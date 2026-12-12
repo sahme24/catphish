@@ -62,7 +62,7 @@ retrieve it later.
 
 ```bash
 ssh -i your-key.pem ubuntu@YOUR_VM_IP
-git clone https://github.com/sahme24/reportit.git catphish
+git clone https://github.com/sahme24/catphish.git catphish
 cd catphish
 sudo bash deploy/bootstrap.sh
 ```
