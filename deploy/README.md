@@ -168,10 +168,27 @@ forced every scan onto the HTTP fallback. Caddy proxies WebSockets
 natively, so live scan progress works on this setup — something that was
 never possible on the old domain.
 
-**Memory.** Each scan opens a real browser, so the sandbox needs at least
-**2 GB RAM**; on the 24 GB shape that's a non-issue. `REPORTIT_SANDBOX_CONCURRENCY`
-(default 1) caps how many pages open at once. On a 1 GB VM disable the
-sandbox entirely (`REPORTIT_SANDBOX=off`): Chromium alone peaks near 800 MB
-there, at 3 the same scan measured three times slower, and at 2 a batch
-could stall for minutes while the box swapped. If you size up the VM, raise
-concurrency and `REPORTIT_SANDBOX_BUDGET_S` together.
+## Verify browser isolation
+
+Use Docker Compose on Linux with unprivileged user namespaces available to the worker. The web image has no browser. The dedicated worker runs one Chromium process per batch, uses a fresh context per URL and keeps Chromium's sandbox enabled. It runs as UID 10001 with all container capabilities dropped, a read-only root filesystem and a 448 MiB memory limit. The gateway has a separate 64 MiB limit. Monitor host memory and worker restarts, especially below 2 GB RAM.
+
+The worker only has loopback. A separate gateway resolves and validates every outgoing TCP connection and limits destinations to public addresses on ports 80 and 443. It refuses UDP, private ranges, cloud metadata and Azure's platform IP. The worker receives a URL, visit profile, referrer flag and timeout. It never mounts the app's secrets, database, access logs or TLS data. Compose disables third-party proxies.
+
+Two separate socket volumes are mounted as capped tmpfs filesystems with UID 10001 and mode 0700. Docker initializes these automatically. The app has read-only access to the browser socket. Only the worker has read-only access to the gateway socket. Existing SQLite ownership is handled separately by the volume-permissions service. Never remove the data volume to troubleshoot IPC.
+
+From the deploy directory, run this smoke test against a benign page after an upgrade. No real email is needed.
+
+```bash
+docker compose --env-file ../.env exec -T browser sh -c 'id; ls /sys/class/net; grep -E "CapEff|NoNewPrivs|Seccomp" /proc/self/status'
+docker compose --env-file ../.env exec -T app python - <<'PYTHON'
+import asyncio
+from threadline import sandbox
+result = asyncio.run(sandbox.detonate_bounded("https://example.com/", timeout_ms=12000))
+print(result["status"], result["landed_on"], bool(result["screenshot"]))
+assert result["status"] == 200 and result["landed_on"] == "example.com"
+PYTHON
+```
+
+Expect only `lo`, zero effective capabilities, `NoNewPrivs: 1`, `Seccomp: 2`, and a successful example.com load. The normal web health check alone cannot verify Chromium. The seccomp profile is adapted from [Playwright v1.66.0](https://github.com/microsoft/playwright/blob/v1.66.0/utils/docker/seccomp_profile.json). It allows the sandbox to change root in a child user namespace and returns ENOSYS for clone3 so glibc can use clone. No host capabilities are granted.
+
+If the host's namespace policy prevents Chromium from starting, the app reports unavailable checks. Check the browser and egress service logs, verify that Docker is using the bundled profile and examine host policy or memory limits. Set `REPORTIT_SANDBOX=off` in the root .env and recreate the app to disable browser checks while addressing the cause. Keep the container protections enabled. The plain HTTP redirect tracer has separate controls and can be disabled with `REPORTIT_REDIRECTS=off`.

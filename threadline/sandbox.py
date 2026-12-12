@@ -7,8 +7,8 @@ credential form somewhere the link didn't claim to go, or served over plain
 HTTP, or on a throwaway TLD. The scoring below only fires on those
 *combinations*, so a legitimate sign-in page scores zero.
 
-Playwright is an optional dependency: when it isn't installed, `is_available()`
-returns False and the scan simply skips this stage.
+Playwright only runs in the isolated browser worker. A missing or unreachable
+worker never causes a browser launch inside the application.
 """
 
 from __future__ import annotations
@@ -19,9 +19,10 @@ import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import profiles
+from . import browser_rpc, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding
+from .privacy import is_sensitive_link
 from .proxy import ProxyConfig, redact
 from .redirects import PRIVATE, host_problem
 from .urlscan import SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse
@@ -42,22 +43,14 @@ except ImportError:  # pragma: no cover - depends on the deployment image
 # page to anything that looks like automation or like a desktop when they
 # target phones, which would make every scan look clean.
 
-# Required to run Chromium inside a container:
-#   --no-sandbox            Chromium's own sandbox needs privileges the
-#                           container doesn't have; without this it won't start
-#                           at all on Cloud Run.
-#   --disable-dev-shm-usage Docker gives /dev/shm 64 MB by default and Chromium
-#                           crashes mid-page-load when it runs out. This puts
-#                           shared memory on disk instead.
-#   --disable-blink-features=AutomationControlled
-#                           stops Chromium setting navigator.webdriver to true,
-#                           the first headless tell kits check. The profile's
-#                           init script also forces it false, as a backstop.
-# Dropping our own sandboxing is acceptable here only because the container is
-# itself the isolation boundary, and it's discarded after each request.
-_LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage",
-                "--disable-gpu", "--mute-audio",
+# The app calls the worker over a Unix socket. There is no app-side launch
+# fallback. The worker has no external network interface and uses a separate
+# public-only gateway for every TCP connection.
+_WORKER_SOCKET = os.environ.get("REPORTIT_BROWSER_SOCKET", "")
+_WORKER = os.environ.get("REPORTIT_BROWSER_ROLE") == "worker"
+_LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
                 "--disable-blink-features=AutomationControlled"]
+
 
 # Form fields that mean "this page is collecting credentials or payment data".
 _CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
@@ -72,13 +65,6 @@ _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
 # Set REPORTIT_SANDBOX=off to keep the server from ever opening a link.
 _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
     "off", "0", "false", "no")
-
-# Flipped to False the first time a launch fails because the browser binary
-# isn't there (`pip install playwright` installs the bindings, not Chromium).
-# Without this every scan would burn the full per-URL timeout re-discovering
-# the same missing browser.
-_BROWSER_USABLE = True
-
 
 # Deadlines for the steps of a browser session that have none of their own. A
 # renderer starved of memory on a small box stops answering, and calls such as
@@ -103,7 +89,7 @@ async def _bounded(awaitable, seconds, what):
     except asyncio.TimeoutError:
         logger.warning("%s did not finish within %ss; abandoning it", what, seconds)
     except Exception as e:
-        logger.warning("%s failed: %s", what, e)
+        logger.warning("%s failed (%s)", what, type(e).__name__)
     return None
 
 
@@ -128,9 +114,8 @@ async def acquire_within(gate, seconds):
 
 
 def is_available() -> bool:
-    """True when detonation can actually run: bindings importable, a browser
-    that has launched at least once, and not disabled by config."""
-    return _PLAYWRIGHT_AVAILABLE and _ENABLED and _BROWSER_USABLE
+    """Whether this process is configured for a browser stage."""
+    return _ENABLED and (bool(_WORKER_SOCKET) or (_WORKER and _PLAYWRIGHT_AVAILABLE))
 
 
 def detect_bot_challenge(title: str, body_text: str) -> str:
@@ -461,13 +446,23 @@ async def browser_session():
     context per link is cheap and still gives each one its own cookie jar,
     cache and storage, which is the isolation that actually matters here.
     """
+    if not _ENABLED:
+        raise RuntimeError("browser checks disabled")
+    if _WORKER_SOCKET:
+        async with browser_rpc.connect(_WORKER_SOCKET) as client:
+            yield client
+        return
+    if not _WORKER:
+        raise RuntimeError("isolated browser is not configured")
     # Started and stopped by hand rather than with `async with`, so the
     # shutdown can be given a deadline: a wedged browser otherwise makes the
     # context manager's exit wait forever and the scan never finishes.
     playwright = await asyncio.wait_for(async_playwright().start(), timeout=_START_S)
     try:
         browser = await playwright.chromium.launch(
-            headless=True, args=_LAUNCH_ARGS, timeout=_START_S * 1000)
+            headless=True, args=_LAUNCH_ARGS, timeout=_START_S * 1000,
+            chromium_sandbox=True,
+            proxy={"server": "socks5://127.0.0.1:1080", "bypass": "<-loopback>"})
         try:
             yield browser
         finally:
@@ -502,7 +497,24 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     result["url"] = url
     result["profile"] = profile.name
     result["via_proxy"] = via_proxy
-    if not _PLAYWRIGHT_AVAILABLE:
+    if _safe_urlparse(url).scheme not in ("http", "https") or is_sensitive_link(url):
+        result["error"] = "skipped"
+        return result
+    if _WORKER_SOCKET:
+        # The isolated worker never receives external proxy credentials.
+        if not _ENABLED or proxy is not None:
+            result["error"] = "unavailable"
+            return result
+        try:
+            async with AsyncExitStack() as stack:
+                if browser is None:
+                    browser = await stack.enter_async_context(browser_session())
+                return await browser.visit(url, timeout_ms, profile, referer, result)
+        except Exception:
+            result["error"] = "unavailable"
+            return result
+    if not _PLAYWRIGHT_AVAILABLE or (browser is None and not _WORKER):
+        result["error"] = "unavailable"
         return result
 
     origin_domain = _registered_domain(
@@ -512,7 +524,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     redirects: list[dict] = []
     console_errors: list[str] = []
 
-    # Every request the page makes (the link itself, each redirect, every
+    # For local test transports every request the page makes (the link itself, each redirect, every
     # image and script) is checked before it leaves the browser, and any
     # host that resolves to a private or internal address is refused. The
     # link is attacker-chosen: without this, a scam link to 169.254.169.254
@@ -530,9 +542,15 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     blocked_hosts: list[str] = []
 
     async def host_refused(request_url: str) -> bool:
+        if is_sensitive_link(request_url):
+            return True
         host = (_safe_urlparse(request_url).hostname or "").lower()
         if host == "":
             # data:, blob: and about: URLs never touch the network.
+            return False
+        # Production has only loopback. The separate gateway checks and
+        # connects to a single pinned public IP on each actual connection.
+        if _WORKER:
             return False
         if host not in host_verdicts:
             host_verdicts[host] = await asyncio.to_thread(host_problem, host)
@@ -568,7 +586,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 # the same browser one after the other.
                 options["proxy"] = proxy.for_playwright()
             context = await browser.new_context(
-                ignore_https_errors=True, service_workers="block", **options)
+                ignore_https_errors=True, service_workers="block", accept_downloads=False, **options)
             try:
                 await context.add_init_script(profiles.init_script(profile))
                 await context.route("**/*", refuse_private_hosts)
@@ -576,6 +594,27 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     await context.route_web_socket(
                         lambda _url: True, refuse_private_websockets)
                 page = await context.new_page()
+
+                if _WORKER:
+                    # Playwright route() can skip subsequent requests in a
+                    # redirect chain. Chromium Fetch pauses each navigation.
+                    cdp = await context.new_cdp_session(page)
+
+                    async def guard(event):
+                        request = event["request"]
+                        denied = is_sensitive_link(request["url"])
+                        params = {"requestId": event["requestId"]}
+                        if denied:
+                            params["errorReason"] = "BlockedByClient"
+                        try:
+                            await cdp.send("Fetch.failRequest" if denied else "Fetch.continueRequest",
+                                           params)
+                        except PlaywrightError:
+                            pass  # closed page
+
+                    cdp.on("Fetch.requestPaused", guard)
+                    await cdp.send("Fetch.enable", {"patterns": [
+                        {"urlPattern": "http*://*", "requestStage": "Request"}]})
 
                 page.on("request", lambda r: requests_seen.append(r.url))
                 page.on("response", lambda r: redirects.append({
@@ -602,7 +641,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     except asyncio.TimeoutError:
                         # A page this unresponsive still gets its screenshot
                         # attempt; it just reports nothing about its forms.
-                        logger.warning("reading %s timed out", url)
+                        logger.warning("reading page timed out")
                         observed = {}
                     result.update(observed)
                     result["final_url"] = page.url
@@ -612,7 +651,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                             type="jpeg", quality=60, timeout=8000)
                         result["screenshot"] = base64.b64encode(shot).decode()
                     except Exception as e:
-                        logger.debug("screenshot failed for %s: %s", url, e)
+                        logger.debug("screenshot failed (%s)", type(e).__name__)
 
                 except PlaywrightTimeout:
                     result["error"] = "timeout"
@@ -620,7 +659,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 except PlaywrightError as e:
                     # Unreachable host, DNS failure, cert refusal, etc.
                     # Redacted: a proxy failure can echo its settings.
-                    result["error"] = redact(str(e).splitlines()[0])[:160]
+                    result["error"] = ("navigation failed" if _WORKER
+                                       else redact(str(e).splitlines()[0])[:160])
                     if "ERR_BLOCKED_BY_CLIENT" in str(e) and len(blocked_hosts) > 0:
                         # Our own guard stopped the navigation: say so
                         # plainly instead of passing on Chromium's error code.
@@ -634,15 +674,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 # other links in this batch; closing it here would kill them.
                 await _bounded(context.close(), _CLEANUP_S, "context close")
     except Exception as e:  # launch failure, missing browser binary, ...
-        global _BROWSER_USABLE
-        if "executable doesn't exist" in str(e).lower():
-            # No Chromium on this host. Stop trying: otherwise every URL of
-            # every later scan pays the same failure again.
-            _BROWSER_USABLE = False
-            logger.error("sandbox disabled: no Chromium. Run "
-                         "`playwright install chromium`.")
-        else:
-            logger.warning("detonation failed for %s: %s", url, redact(str(e)))
+        logger.warning("detonation failed (%s)", type(e).__name__)
         result["error"] = type(e).__name__
         return result
 
@@ -712,7 +744,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
                      proxy=proxy, referer=referer), timeout=limit)
     except asyncio.TimeoutError:
-        logger.warning("%s ran past its %.0fs ceiling and was cut off", url, limit)
+        logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
         result["url"] = url
         result["error"] = "timeout"

@@ -74,3 +74,21 @@ def test_case_ids_are_long_enough_not_to_collide():
     assert len(ids) == 5000
     assert all(len(i) == 10 and i == i.upper() for i in ids)
     assert case_id_for(b"same") == case_id_for(b"same")
+
+
+def test_paid_reservations_atomic_across_accounts(monkeypatch, tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "billing.db"))
+    db.init_db()
+    users = [db.upsert_google_user(f"{i}@example.org", "Test", str(i))["id"]
+             for i in range(6)]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        results = list(pool.map(lambda user: db.reserve_paid_use(user, "scan", 2, 1), users))
+    assert results.count(None) == 1
+    assert results.count("server") == 5
+    assert db.reserve_paid_use(users[0], "retry", 1, 1) == "server"
+    assert db.reserve_paid_use(users[0], "deep", 1, 2) is None
+    assert db.reserve_paid_use(users[0], "deep", 1, 2) == "account"
+    assert db.reserve_paid_use(users[1], "deep", 1, 2) is None
+    assert db.reserve_paid_use(users[2], "deep", 1, 2) == "server"

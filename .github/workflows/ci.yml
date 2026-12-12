@@ -112,8 +112,12 @@ jobs:
       - name: Verify the container runs as non-root
         run: test "$(docker run --rm --entrypoint id reportit:test -u)" = "10001"
 
-      - name: Verify Chromium is readable by the app user
-        run: docker run --rm --entrypoint sh reportit:test -c 'ls /ms-playwright | grep -q chromium'
+      - name: Verify browser separation
+        run: |
+          docker run --rm --entrypoint sh reportit:test -c 'test ! -d /ms-playwright'
+          docker build --target browser -f deploy/Dockerfile.browser -t catphish-browser:test .
+          docker build --target egress -f deploy/Dockerfile.browser -t catphish-egress:test .
+          docker run --rm --entrypoint sh catphish-browser:test -c 'test "$(id -u)" = 10001 && ls /ms-playwright | grep -q chromium'
 
       - name: Install Trivy (pinned, checksum verified)
         run: |

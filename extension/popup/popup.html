@@ -12,15 +12,25 @@
       <img src="../icons/icon-32.png" alt="CatPhish" class="logo" />
       <span class="brand-name">CatPhish</span>
     </div>
-    <span class="status-pill">Active</span>
+    <button class="quiet" id="withdraw" type="button" hidden>Withdraw consent</button>
   </header>
 
   <main class="main">
     <label for="scanInput" class="label">Paste an email, text, or link</label>
-    <textarea id="scanInput" rows="4" placeholder="Paste suspicious message or URL..."></textarea>
+    <textarea id="scanInput" spellcheck="false" rows="4" placeholder="Paste suspicious message or URL..."></textarea>
     <button id="scanButton" class="cta" type="button">Scan a message</button>
 
-    <section id="resultBox" class="result hidden"></section>
+    <section id="consent" hidden aria-labelledby="privacyTitle" tabindex="-1">
+      <h2 id="privacyTitle">Before your first scan</h2>
+      <div id="disclosure"></div>
+      <a id="policy" class="auth-link" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+      <div class="actions">
+        <button id="cancel" class="quiet" type="button">Cancel</button>
+        <button id="accept" class="cta" type="button">Agree and scan</button>
+      </div>
+    </section>
+
+    <section id="resultBox" class="result hidden" role="status"></section>
 
     <section class="recent">
       <h2 class="recent-title">Recent scans</h2>
@@ -28,6 +38,7 @@
     </section>
   </main>
 
+  <script src="../content/privacy.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

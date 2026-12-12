@@ -1,6 +1,6 @@
 # CatPhish on a plain VM (written for Oracle Cloud Always Free).
 #
-# Two containers: the app, and Caddy in front of it to terminate TLS.
+# A web app, TLS proxy, and isolated browser with a public-only gateway.
 # Caddy is not decoration -- Let's Encrypt won't issue a certificate for a
 # bare IP address and Google OAuth won't redirect to a plain-http callback,
 # so "run the container on port 80" genuinely cannot serve this app.
@@ -29,12 +29,59 @@ services:
       - catphish-data:/data
     restart: "no"
 
+  # Only this gateway has an outbound interface on the browser side. Its
+  # SOCKS endpoint is a Unix socket, never a TCP listener on that network.
+  egress:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.browser
+      target: egress
+    restart: unless-stopped
+    networks: [outbound]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    mem_limit: 64m
+    pids_limit: 48
+    cpus: 0.35
+    volumes:
+      - outbound-socket:/run/outbound
+
+  browser:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.browser
+      target: browser
+    restart: unless-stopped
+    init: true
+    depends_on: [egress]
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./browser-seccomp.json
+    read_only: true
+    mem_limit: 448m
+    memswap_limit: 512m
+    pids_limit: 160
+    cpus: 0.9
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=128m,mode=1777
+    environment:
+      HOME: /tmp
+      REPORTIT_BROWSER_ROLE: worker
+    volumes:
+      - browser-socket:/run/catphish
+      - outbound-socket:/run/outbound:ro
+
   app:
     build:
       context: ..
       dockerfile: Dockerfile
     restart: unless-stopped
     depends_on:
+      browser:
+        condition: service_started
       volume-permissions:
         condition: service_completed_successfully
     env_file:
@@ -44,9 +91,15 @@ services:
       # volume below, not inside the container's own filesystem, or every
       # rebuild silently wipes the users table.
       REPORTIT_DB_PATH: /data/threadline.db
+      REPORTIT_BROWSER_SOCKET: /run/catphish/browser.sock
+      # External proxies would move DNS resolution outside the policy.
+      REPORTIT_SANDBOX_PROXY_URL: ""
+      REPORTIT_SANDBOX_PROXY_USER: ""
+      REPORTIT_SANDBOX_PROXY_PASS: ""
       PORT: "8080"
     volumes:
       - catphish-data:/data
+      - browser-socket:/run/catphish:ro
       # Caddy's access log, read-only, for the owner's /stats page. Its own
       # volume on purpose: caddy-data holds the TLS private keys.
       - caddy-logs:/caddy-logs:ro
@@ -86,7 +139,19 @@ services:
     depends_on:
       - app
 
+networks:
+  outbound:
+
 volumes:
+  # Keep the IPC mounts separate, memory-backed and capped. A compromised
+  # browser has no path to the database, access logs or TLS certificates.
+  browser-socket:
+    driver_opts: &socket-options
+      type: tmpfs
+      device: tmpfs
+      o: size=128k,uid=10001,gid=10001,mode=0700,nosuid,nodev,noexec
+  outbound-socket:
+    driver_opts: *socket-options
   catphish-data:
   caddy-data:
   caddy-config:

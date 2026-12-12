@@ -15,7 +15,7 @@ from __future__ import annotations
 import io
 from functools import lru_cache
 
-_MAX_PIXELS = 25_000_000  # decompression-bomb guard
+_MAX_PIXELS = 8_500_000  # enough for a 4K screenshot on the small VM
 
 
 @lru_cache(maxsize=1)
@@ -39,6 +39,6 @@ def extract_text(image_bytes: bytes) -> str:
         with Image.open(io.BytesIO(image_bytes)) as img:
             if img.width * img.height > _MAX_PIXELS:
                 return ""
-            return pytesseract.image_to_string(img).strip()
+            return pytesseract.image_to_string(img, timeout=10).strip()
     except Exception:
         return ""

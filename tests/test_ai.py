@@ -233,20 +233,27 @@ def test_brief_rejects_non_dict():
     assert raises_value_error(ai.case_brief, None)
 
 
-def test_screenshots_are_sent_and_capped():
-    # Seeing the landing page is the most direct evidence, but each image
-    # costs tokens; at most _MAX_SCREENSHOTS go to the model.
+def test_deep_review_sends_text_only_and_keeps_private_links_local(monkeypatch):
+    from types import SimpleNamespace
+
+    captured = {}
+
+    def create(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(stop_reason="end_turn",
+                               content=[SimpleNamespace(type="text", text=good_answer())])
+
+    monkeypatch.setattr(ai, "_client", lambda key: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
     case = sample_case()
-    many = []
-    for n in range(6):
-        many.append({"url": "u%d" % n, "landed_on": "site%d.example" % n,
-                     "screenshot": "AAAA"})
-    case["sandbox"] = many
-    images = 0
-    for block in ai._screenshot_blocks(case):
-        if block["type"] == "image":
-            images = images + 1
-    assert images == ai._MAX_SCREENSHOTS
+    case["body_preview"] += " Your verification code is 123456. hello@example.org"
+    ai.analyze_case(case)
+    blocks = captured["messages"][0]["content"]
+    assert [b["type"] for b in blocks] == ["text"]
+    text = blocks[0]["text"]
+    assert "link-1" in text and "cng[.]link" in text
+    for sensitive in ("AAAA", "/deals", "/abc", "123456", "hello@", "uber@"):
+        assert sensitive not in text
 
 
 def test_system_prompt_avoids_overconfident_clean_wording():

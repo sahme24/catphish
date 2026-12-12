@@ -8,3 +8,14 @@ __pycache__
 tests
 .dockerignore
 Dockerfile
+.env.*
+*.db-*
+.venv
+venv
+*.pem
+*.key
+.opencode
+.playwright-mcp
+.pytest_cache
+.ruff_cache
+extension/dist

@@ -17,11 +17,8 @@ every hop the hostname is resolved and refused if ANY address it resolves
 to is not a public internet address. Without that, a link to
 http://169.254.169.254/ (the Azure metadata service) or http://localhost
 would make the server request its own internals on the attacker's behalf.
-Known gap: the address is checked, then `requests` resolves the name again
-to connect, so a hostile DNS server could answer differently the second
-time (DNS rebinding). Closing that needs connecting to the checked IP
-directly; the hop limit, short timeouts and GET-only requests keep the
-damage of that narrow case small.
+The direct transport connects to a vetted numeric IP while preserving the
+original TLS hostname. Production disables third-party proxies.
 
 With the optional residential proxy (proxy.py) configured, every hop still
 gets the same local check BEFORE it is handed to the proxy, and a host that
@@ -39,10 +36,14 @@ import time
 from urllib.parse import urljoin, urlparse
 
 import requests
+from urllib3 import connection, connectionpool
+from urllib3.exceptions import NewConnectionError
 
 from . import profiles
 from . import proxy as proxy_settings
 from .models import INFO, WARN, Finding
+from .privacy import is_sensitive_link
+from .public_net import public_address, public_ip
 from .urlscan import SHORTENERS, _registered_domain, analyze_url
 
 # How many links per message get traced. Matches the sandbox's default
@@ -94,6 +95,34 @@ PRIVATE = "it points to a private or internal network address"
 CROSS_DOMAIN_TITLE = "Link redirects to a different site"
 
 
+class _PinnedConnection:
+    """Keep TLS hostname verification, but never reconnect to an unchecked IP."""
+
+    def _new_conn(self):
+        try:
+            ip = public_ip(self.host, self.port)
+            return socket.create_connection((ip, self.port), self.timeout)
+        except (OSError, ValueError) as e:
+            raise NewConnectionError(self, "public connection unavailable") from e
+
+
+class _HTTPPool(connectionpool.HTTPConnectionPool):
+    class ConnectionCls(_PinnedConnection, connection.HTTPConnection):
+        pass
+
+
+class _HTTPSPool(connectionpool.HTTPSConnectionPool):
+    class ConnectionCls(_PinnedConnection, connection.HTTPSConnection):
+        pass
+
+
+class _PublicAdapter(requests.adapters.HTTPAdapter):
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, **kwargs)
+        # Local to this session. Leave other requests clients untouched.
+        self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
+
+
 def same_evidence_as_sandbox(finding: Finding, domain: str) -> bool:
     """True if `finding` is this module's cross-domain finding for a link
     on `domain`. Used to stop it double-counting with the sandbox."""
@@ -132,16 +161,7 @@ def host_problem(host: str) -> str:
         return NO_RESOLVE
     for info in infos:
         address = info[4][0]
-        # IPv6 link-local addresses can carry a zone suffix ("fe80::1%eth0")
-        # that ipaddress refuses to parse; the part before % is the address.
-        percent = address.find("%")
-        if percent != -1:
-            address = address[:percent]
-        ip = ipaddress.ip_address(address)
-        # is_global is False for private, loopback, link-local (which is
-        # where cloud metadata services live), carrier-grade NAT, reserved
-        # and documentation ranges: everything that isn't the open internet.
-        if not ip.is_global:
+        if not public_address(address):
             return PRIVATE
     return ""
 
@@ -217,7 +237,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     "meta", "script", or "" for the landing page
       redirects     how many times we were sent somewhere else
       stopped       why it ended: "landed", "too_many_hops", "loop",
-                    "blocked", "timeout", "error" or "not_web"
+                    "blocked", "sensitive", "timeout", "error" or "not_web"
       error         a human-readable reason when stopped isn't "landed"
       cross_domain  True if the landing page is on a different registered
                     domain from the one in the message
@@ -248,6 +268,10 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
     error = "gave up after %d redirects" % max_hops
     deadline = time.monotonic() + budget_s
     session = requests.Session()
+    session.trust_env = False  # No implicit proxies or .netrc credentials.
+    if proxies is None:
+        session.mount("http://", _PublicAdapter())
+        session.mount("https://", _PublicAdapter())
 
     try:
         # max_hops redirects means max_hops + 1 pages: the start plus one
@@ -259,6 +283,20 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 break
             seen.add(current)
 
+            if is_sensitive_link(current):
+                stopped = "sensitive"
+                error = "not followed: potentially private or single-use link"
+                # Preserve a private-literal warning without resolving a
+                # sensitive hostname or passing its URL to a transport.
+                try:
+                    address = ipaddress.ip_address(urlparse(current).hostname or "")
+                except ValueError:
+                    pass
+                else:
+                    if not public_address(str(address)):
+                        stopped, error = "blocked", "not followed: " + PRIVATE
+                        hops.append({"url": current, "status": None, "kind": "", "next": ""})
+                break
             host = urlparse(current).hostname or ""
             if host == "":
                 stopped = "error"

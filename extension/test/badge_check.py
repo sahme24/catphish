@@ -12,10 +12,12 @@ the no-auto-scan rule, the card, every error state, caching, scrolling,
 resizing and keyboard use. Screenshots go to screenshot_dir when given.
 """
 import json
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+import zipfile
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -23,7 +25,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
-EXT = str(HERE.parent)
+SOURCE = HERE.parent
 FIXTURE = (HERE / "gmail-fixture.html").read_text()
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-badge-"))
 SHOTS.mkdir(parents=True, exist_ok=True)
@@ -32,8 +34,22 @@ STATE = {"mode": "malicious", "calls": []}
 
 REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
 RESPONSES = {
+    "demo": (200, {
+        "case_id": "demo", "verdict": "MALICIOUS", "score": 91, "tier": "signed_in",
+        "urls": [{"domain": "northbay-check.example"}],
+        "sandbox": [{"final_url": "https://northbay-check.example/account"}],
+        "ai_opinion": {"summary": "The email asks for your bank password on a site outside the sender’s domain."},
+        "findings": [
+            {"severity": "bad", "title": "Different website", "detail": "The button goes to northbay-check.example instead of northbay.example."},
+            {"severity": "bad", "title": "Password request", "detail": "The linked page asks you to sign in."},
+            {"severity": "warn", "title": "Urgent deadline", "detail": "You’re given just 24 hours to respond."},
+        ],
+        "recommendations": ["Avoid the link. Open your bank’s app directly or call the number on your card."],
+    }),
     "malicious": (200, {
         "case_id": "c0ffee", "verdict": "MALICIOUS", "score": 91, "tier": "signed_in",
+        "sandbox": [{"final_url": "https://example.org"}, {"error": "skipped", "landed_on": "example.net"},
+                    {"final_url": "https://example.com", "bot_blocked": True}],
         "findings": [
             {"severity": "ok", "title": "SPF passed", "detail": "", "weight": 0},
             {"severity": "warn", "title": "Urgent deadline", "detail": "Says your account closes in 24 hours.", "weight": 10},
@@ -43,11 +59,20 @@ RESPONSES = {
         ],
         "recommendations": ["Don't click any links, download attachments, or reply.", "Report it."],
     }),
-    "clean": (200, {"case_id": "c1ea7", "verdict": "CLEAN", "score": 4, "tier": "anonymous",
+    "clean": (200, {"case_id": "c1ea7", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
                     "findings": [{"severity": "ok", "title": "Sender matches the signature", "detail": "", "weight": 0}],
                     "recommendations": ["No action needed."]}),
+    "full": (200, {"case_id": "f011", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
+                   "urls": [{"domain": "example.org"}], "sandbox": [{"final_url": "https://example.org"}],
+                   "ai_opinion": {"summary": "This is a routine invitation."}}),
+    "skipped": (200, {"case_id": "5a19", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
+                      "urls": [], "ai_skipped": True}),
+    "declined": (200, {"verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in", "urls": [],
+                       "ai_opinion": {"summary": "The AI analyst declined to review this case. Automated checks only."}}),
+    "invalid": (200, {"message": "Scan interrupted"}),
     "rate_limit": (429, {"detail": {"message": "You've used your 10 free scans for today.", "refresh_at": REFRESH}}),
     "guest": (429, {"detail": {"message": "You've used your 3 free guest scans for today.", "needs_auth": True, "refresh_at": REFRESH}}),
+    "busy": (429, {"detail": {"message": "The scanner is busy. Try again shortly."}}),
     "server": (500, {"detail": "Internal Server Error"}),
     "too_large": (413, {"detail": "That message is too large to scan (1.5 MB limit)."}),
 }
@@ -112,12 +137,24 @@ def attrs(node):
     return dict(zip(a[0::2], a[1::2]))
 
 
+# Exercise the upload archive. Redirect the API in a disposable copy only.
+subprocess.run([str(SOURCE / "package.sh")], check=True)
+version = json.loads((SOURCE / "manifest.json").read_text())["version"]
 with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
+    EXT = Path(profile) / "unpacked"
+    with zipfile.ZipFile(SOURCE / "dist" / f"catphish-{version}.zip") as package:
+        package.extractall(EXT)
+    worker = EXT / "background/service-worker.js"
+    prod = "https://catphish-22592.northcentralus.cloudapp.azure.com"
+    assert prod in worker.read_text()
+    worker.write_text(worker.read_text().replace(prod, API))
+    manifest = EXT / "manifest.json"
+    manifest.write_text(manifest.read_text().replace(prod, "http://127.0.0.1"))
     ctx = p.chromium.launch_persistent_context(
         profile, channel="chromium", headless=True, viewport={"width": 1280, "height": 800},
         args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
     sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
-    sw.evaluate(f"chrome.storage.local.set({{apiBase: '{API}'}})")
+    popup_url = sw.url.split("/background/")[0] + "/popup/popup.html"
 
     ctx.route("https://mail.google.com/**", lambda route: route.fulfill(
         status=200, content_type="text/html", body=FIXTURE))
@@ -170,6 +207,11 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         b = box(badge())
         page.mouse.click((b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2)
 
+    def click_button(label):
+        node = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "BUTTON" and text_of(n) == label)
+        b = box(node)
+        page.mouse.click((b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2)
+
     def visible_body_rect():
         return page.evaluate("""() => {
           const b = [...document.querySelectorAll('[data-message-id] .a3s')].filter(e => e.getClientRects().length && !e.closest('[role=dialog]')).pop();
@@ -207,6 +249,22 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     STATE["mode"] = "malicious"
     click_badge()
     page.wait_for_timeout(250)
+    check("first click asks before scanning", card_open() and "Before your first scan" in text_of(card()) and not STATE["calls"])
+    check("disclosure explains recipients", "Anthropic" in text_of(card()) and "Threat services" in text_of(card()))
+    page.screenshot(path=str(SHOTS / "1b-consent.png"))
+    click_button("Cancel")
+    page.wait_for_timeout(200)
+    check("decline sends nothing", not card_open() and not STATE["calls"])
+    page.evaluate("""() => {
+        const hidden = document.createElement("a");
+        hidden.href = "https://private.example/hidden";
+        hidden.style.display = "none";
+        document.querySelector(".a3s").append(hidden);
+    }""")
+    click_badge()
+    page.wait_for_timeout(250)
+    click_button("Agree and scan")
+    page.wait_for_timeout(250)
     check("badge shows scanning state", "scanning" in attrs(badge()).get("class", ""), attrs(badge()))
     page.screenshot(path=str(SHOTS / "2-badge-scanning.png"))
     page.wait_for_timeout(1200)
@@ -215,21 +273,23 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("request carries sender, subject, body, links", all(s in raw for s in [
         "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
         "unusual activity", "https://paypa1-login.example/verify"]), raw[:300])
+    check("hidden links not sent", "private.example" not in raw)
     check("collapsed earlier message is not what was scanned", "Earlier message" not in raw)
     check("badge takes the malicious colour", "malicious" in attrs(badge()).get("class", ""), attrs(badge()))
     check("badge shows the score", "91" in text_of(badge()), text_of(badge()))
     check("card opened", card_open())
     ctext = text_of(card())
     for s in ["Malicious", "Risk 91/100", "Look-alike domain", "Urgent deadline", "What to do",
-              "Don't click any links", "See full case", "A second opinion"]:
+              "Don't click any links", "View scan history", "A second opinion"]:
         check(f"card shows '{s}'", s in ctext, ctext[:400])
     check("card shows top 3 reasons only (bad first)", ctext.count("Sent from a new domain") == 0 and "SPF passed" not in ctext)
     check("server HTML is rendered as text, not markup", "<img src=x" in ctext)
     check("no script ran from email or server strings", page.evaluate("window.__pwned") is None)
     ca = attrs(card())
     check("card is a labelled dialog", ca.get("role") == "dialog" and ca.get("aria-labelledby") == "cp-title")
-    full = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and "See full case" in text_of(n))
-    check("See full case links to the site in a new tab", full and attrs(full).get("href", "").startswith(API) and attrs(full).get("target") == "_blank" and "noopener" in attrs(full).get("rel", ""), full and attrs(full))
+    check("sandbox excludes skipped and challenged links", "1 of 3 selected links loaded" in ctext and "no result returned" in ctext, ctext)
+    full = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and "View scan history" in text_of(n))
+    check("View scan history links to the site in a new tab", full and attrs(full).get("href", "").startswith(API) and attrs(full).get("target") == "_blank" and "noopener" in attrs(full).get("rel", ""), full and attrs(full))
     cb, bb = box(card()), box(badge())
     room_above = bb["top"] - 10 - 8 >= cb["bottom"] - cb["top"]
     placed = (cb["bottom"] <= bb["top"]) if room_above else (cb["top"] >= bb["bottom"])
@@ -289,6 +349,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
 
+    t = fresh_scan("B", "busy")
+    check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)
     t = fresh_scan("B", "server")
     check("server error card with Try again", "The scan didn't finish" in t and "Try again" in t, t)
     page.screenshot(path=str(SHOTS / "6-card-server-error.png"))
@@ -299,9 +361,10 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.mouse.click((rb["left"] + rb["right"]) / 2, (rb["top"] + rb["bottom"]) / 2)
     page.wait_for_timeout(1300)
     check("Try again rescans", len(STATE["calls"]) == before + 1)
-    check("retry result shows clean green badge", "clean" in attrs(badge()).get("class", ""), attrs(badge()))
+    check("guest low score uses limited-checks badge", "limited" in attrs(badge()).get("class", ""), attrs(badge()))
     t = text_of(card())
-    check("clean card says Likely clean + guest note", "Likely clean" in t and "Guest scan" in t, t)
+    check("guest coverage", "No links opened" in t and "AI analysis did not run" in t and "View scan history" not in t, t)
+    check("guest low score explains coverage", "Limited checks" in t and "Guest scan" in t, t)
     page.screenshot(path=str(SHOTS / "7-card-clean.png"))
 
     page.reload()
@@ -360,6 +423,73 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.emulate_media(reduced_motion="reduce")
     sheet_ok = page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
     check("reduced-motion media emulated", sheet_ok)
+
+    t = fresh_scan("B", "full")
+    check("signed-in full scan explains both checks", "selected link loaded" in t and "AI analysis: complete" in t and "routine invitation" in t and "Likely clean" in t, t)
+    t = fresh_scan("B", "skipped")
+    check("explicit AI skip and no links", "no links found" in t and "AI analysis: skipped" in t and "Limited checks" in t, t)
+    t = fresh_scan("B", "declined")
+    check("AI refusal does not imply full analysis", "AI analysis: declined" in t and "Limited checks" in t, t)
+    t = fresh_scan("B", "invalid")
+    check("invalid API result never labelled clean", "valid verdict" in t and "Likely clean" not in t, t)
+
+    # Use the actual toolbar document and worker. Neither a direct scan message
+    # nor a stale Gmail tab can skip a withdrawal.
+    popup = ctx.new_page()
+    popup.goto(popup_url)
+    popup.locator("#withdraw").click()
+    popup.get_by_text("Consent withdrawn", exact=False).wait_for()
+    check("withdrawal clears browser results", not sw.evaluate("chrome.storage.session.get(null)"))
+    check("withdrawal closes open Gmail result", not card_open())
+    n0 = len(STATE["calls"])
+    response = popup.evaluate("""chrome.runtime.sendMessage({type: "SCAN_TEXT", payload: {text: "Blocked"}})""")
+    check("worker rejects unconsented scans", response.get("kind") == "consent" and len(STATE["calls"]) == n0, response)
+    popup.locator("#scanInput").fill("A private invitation")
+    popup.locator("#scanButton").click()
+    popup.locator("#consent").wait_for()
+    check("popup asks after withdrawal", len(STATE["calls"]) == n0)
+    popup.locator("#cancel").click()
+    check("popup cancel sends nothing", len(STATE["calls"]) == n0 and popup.locator("#consent").is_hidden())
+    STATE["mode"] = "clean"
+    popup.locator("#scanButton").click()
+    popup.locator("#accept").click()
+    popup.locator("#resultBox").wait_for()
+    check("popup guest coverage", "Guest scan" in popup.locator("#resultBox").inner_text())
+    check("popup approval sends only pasted text", len(STATE["calls"]) == n0 + 1 and STATE["calls"][-1]["raw"] == "A private invitation")
+    check("recent scans exclude pasted text", "private invitation" not in str(sw.evaluate("chrome.storage.session.get(null)")))
+    STATE["mode"] = "full"
+    popup.locator("#scanButton").click()
+    popup.get_by_text("AI analysis: complete", exact=False).wait_for()
+    check("popup full scan explains AI and sandbox", "selected link" in popup.locator("#resultBox").inner_text())
+    popup.locator("#scanButton").click()
+    popup.wait_for_timeout(150)
+    popup.locator("#withdraw").click()
+    popup.get_by_text("Consent withdrawn", exact=False).wait_for()
+    popup.wait_for_timeout(950)
+    check("withdrawing during a scan discards the pending result",
+          len(STATE["calls"]) == n0 + 3 and not sw.evaluate("chrome.storage.session.get(null)"))
+    popup.close()
+    page.bring_to_front()
+    page.wait_for_timeout(400)
+    click_badge()
+    page.wait_for_timeout(250)
+    check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 3)
+
+    # Store images use the real extension against a labelled synthetic email.
+    ctx.route("https://mail.google.com/demo", lambda route: route.fulfill(
+        status=200, content_type="text/html", body=(HERE / "store-fixture.html").read_text()))
+    page.set_viewport_size({"width": 1280, "height": 800})
+    page.goto("https://mail.google.com/demo")
+    page.wait_for_timeout(500)
+    click_badge()
+    page.wait_for_timeout(300)
+    check("store demo shows real consent card", "Before your first scan" in text_of(card()))
+    page.screenshot(path=str(SHOTS / "store-consent.png"))
+    STATE["mode"] = "demo"
+    click_button("Agree and scan")
+    page.wait_for_timeout(1400)
+    check("store demo shows real result card", "Password request" in text_of(card()))
+    page.screenshot(path=str(SHOTS / "store-verdict.png"))
 
     errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
     check("no page errors from the content script", not errors, errors)

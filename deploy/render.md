@@ -92,6 +92,4 @@ no separate deploy step.
 disables scheduled workflows in repos with no commits for 60 days, and it
 does so quietly.
 
-**Moving somewhere with more memory** later only means building with
-`--build-arg INSTALL_BROWSER=true` and dropping `REPORTIT_SANDBOX=off`.
-Nothing in the application code is host-specific.
+For browser checks, use the [VM Compose deployment](README.md) with its separate browser worker.

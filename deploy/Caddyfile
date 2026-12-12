@@ -3,7 +3,12 @@
 # That last part is the whole difficulty on Oracle Cloud -- see README.md.
 
 {$CATPHISH_DOMAIN} {
+	request_body {
+		max_size 6MiB
+	}
+
 	reverse_proxy app:8080 {
+		header_up -X-Real-IP
 		# app.py builds the OAuth redirect_uri from the incoming request, and
 		# uvicorn runs with --proxy-headers. Without these the app sees plain
 		# http, generates an http:// redirect_uri, and Google rejects it as
@@ -37,6 +42,12 @@
 			wrap json
 			fields {
 				request>headers>X-Anthropic-Key delete
+				request>headers>X-Inbound-Secret delete
+				resp_headers>Location delete
+				request>uri query {
+					delete code
+					delete state
+				}
 			}
 		}
 	}
