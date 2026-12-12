@@ -6,7 +6,7 @@ The rest of this file describes CatPhish's trust boundaries for maintainers, con
 
 ## Trust model in one paragraph
 
-CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of people who suspect they're being attacked. Every message, link, attachment, image and landing page it touches is hostile input. The app runs in a container behind Caddy, which terminates TLS and is the only thing that can reach it. Message bodies are analysed in memory and discarded: SQLite (`/data/threadline.db`) keeps verdicts, senders, subjects and defanged indicators, never the message. Sign-in is Google OAuth only, so there are no passwords to store or leak, and the session is an HttpOnly, SameSite=Lax cookie. Links are never opened in the user's browser. Signed-in scans may open them in a locked-down headless Chromium on the server that refuses private, loopback and link-local addresses. The AI review sees findings with links defanged and has no tools. The optional deep investigation agent has three read-only tools, may only investigate domains already in the case, and is capped at 8 tool calls.
+CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of people who suspect they're being attacked. Every message, link, attachment, image and landing page it touches is hostile input. The app runs in a container behind Caddy, which terminates TLS and is the only thing that can reach it. Message bodies are analysed in memory and discarded: SQLite (`/data/threadline.db`) keeps verdicts, senders, subjects and defanged indicators, never the message. Sign-in is Google OAuth only, so there are no passwords to store or leak, and the session is an HttpOnly, SameSite=Lax cookie. Links are never opened in the user's browser. Signed-in scans may open them in a locked-down headless Chromium on the server that refuses private, loopback and link-local addresses. To see past phishing kits that hide from scanners, the browser presents an ordinary desktop or phone profile, and when the operator configures one, visits go through a third-party residential proxy. The private-address check still runs on the server, before any request is handed to the proxy, and the proxy credentials are masked everywhere they could surface. The AI review sees findings with links defanged and has no tools. The optional deep investigation agent has three read-only tools, may only investigate domains already in the case, and is capped at 8 tool calls.
 
 ## Principals
 
@@ -17,7 +17,8 @@ CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of peop
 | Chrome extension | `credentials: "include"` to the production host only (`host_permissions`) | Sends the open Gmail message's sender, subject, text and links to `/api/scan` with the user's own session. Can't read other tabs or sites. |
 | Forward-to-scan mail relay | `POST /api/inbound/email` with the `X-Inbound-Secret` header | Submits forwarded mail for scanning. The route returns 503 until `INBOUND_SHARED_SECRET` is set, and has its own hourly limit. |
 | Message content (email, text, image, attachment) | Pasted, uploaded or forwarded | Untrusted data. Parsed, never executed. Attachments are hashed and inspected, never run. Rendered in the UI as escaped text only. |
-| Landing pages | Opened by the sandbox browser | Untrusted remote content. Isolated in a headless browser with no access to the app's cookies, and blocked from private network ranges at every redirect. |
+| Landing pages | Opened by the sandbox browser | Untrusted remote content. Isolated in a headless browser with no access to the app's cookies, and blocked from private network ranges at every redirect, request and WebSocket. The browser's profile (User-Agent, screen, language) only changes what the page sees, never what it may reach. |
+| Residential proxy (optional) | Outbound from the sandbox and redirect tracer, only when `REPORTIT_SANDBOX_PROXY_URL` is set | Carries link visits so they come from a home IP. Sees the URLs opened, never the message. Gets only requests whose host was already resolved and checked as public on the server; hosts that don't resolve on the server are never handed to it. Its credentials come from environment variables only. |
 | AI model output | Text returned to the server | Advisory. Shown as escaped text. Can't change limits, accounts or stored data. |
 | Deep investigation agent | Started by a signed-in user pressing **Investigate deeper**, within its own daily limit | Three read-only tools (redirect trace, sandbox visit, domain age) on domains that appear in the case or that its links were seen to reach. At most 8 tool calls. No shell, files, database or free web access. Tool results are treated as evidence, never instructions. |
 | Ratings (feedback) | `POST /api/feedback`, guest or signed in | Logged for analytics. Only a signed-in account's rating of its own scan, with an unambiguous answer, becomes a confirmed label. The "Repeat offender" finding counts distinct accounts that confirmed a phish, never the scanner's own verdicts, and never applies to well-known brands' real domains. Guest ratings never affect scores. |
@@ -32,7 +33,7 @@ CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of peop
 5. **Rating poisoning.** Making a sender or domain a "Repeat offender" without distinct signed-in accounts confirming it, counting one account more than once, using guest ratings to change scores, or marking a well-known brand's real domain.
 6. **Agent breaking its leash.** A message persuading the deep investigation agent to visit a domain that isn't in the case, exceed its tool limit, or act on instructions found in a page or tool result.
 7. **Limit bypass at scale.** Getting AI reviews or sandbox runs without signing in, or past the daily limits, for example by spoofing `X-Forwarded-For` while `REPORTIT_TRUST_PROXY` is off.
-8. **Credential leakage.** API keys, the OAuth client secret, the inbound secret or session tokens reaching the browser, logs, error messages, reports or the AI prompt.
+8. **Credential leakage.** API keys, the OAuth client secret, the inbound secret, the sandbox proxy credentials or session tokens reaching the browser, logs, error messages, findings, reports or the AI prompt.
 9. **Inbound abuse.** Submitting to `/api/inbound/email` without the shared secret.
 10. **Unsafe advice.** A malicious message that reliably comes back **likely clean** because of a parser bug, rather than a judgement call. Report those as wrong verdicts, and as security issues if you found a systematic bypass.
 
@@ -42,13 +43,18 @@ CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of peop
 - **Reputation lookups.** Domains, IPs, URLs and hashes from a message go to the third parties listed in the privacy policy. That's how reputation checks work.
 - **The sandbox visiting a link.** For signed-in scans this is the feature. The link is opened from the server, never from the user's browser.
 - **Guest limits being per IP.** People behind a shared IP share the guest allowance.
+- **The sandbox looking like an ordinary visitor.** The desktop and phone profiles and the proxy exist so phishing kits show their real page. They aren't a way around a site's access controls, and the browser still can't reach anything private.
+- **DNS answers that change between the check and the proxy.** With a proxy, the proxy resolves the name again on its side. This is the same narrow rebinding gap the redirect tracer already documents: the check runs per hop, requests are short and GET-only, and a host that fails to resolve on the server is refused rather than handed over.
 
 ## Where enforcement lives
 
 - **Sign-in, sessions, limits and routes:** [`app.py`](app.py)
 - **IP hashing, guest quota and 48-hour cleanup:** [`threadline/db.py`](threadline/db.py)
-- **Sandbox network guard and browser lockdown:** [`threadline/sandbox.py`](threadline/sandbox.py), tested in [`tests/test_sandbox.py`](tests/test_sandbox.py)
+- **Sandbox network guard and browser lockdown:** [`threadline/sandbox.py`](threadline/sandbox.py) (`must_refuse`, the route and WebSocket guards), tested in [`tests/test_sandbox.py`](tests/test_sandbox.py) and [`tests/test_cloaking.py`](tests/test_cloaking.py)
 - **Redirect tracing without visiting private ranges:** [`threadline/redirects.py`](threadline/redirects.py)
+- **Proxy settings and credential masking:** [`threadline/proxy.py`](threadline/proxy.py) (`load`, `redact`), tested in [`tests/test_cloaking.py`](tests/test_cloaking.py)
+- **Visit profiles (User-Agent, screen, language, headless tells):** [`threadline/profiles.py`](threadline/profiles.py)
+- **Cloaking comparison and the second visit's time budget:** [`threadline/cloaking.py`](threadline/cloaking.py), [`app.py`](app.py) (`_visit_plan`, `_second_look`)
 - **Deep investigation tool allowlist and call limit:** [`threadline/agent.py`](threadline/agent.py)
 - **Defanging in reports and AI input:** [`threadline/report.py`](threadline/report.py), [`threadline/ai.py`](threadline/ai.py)
 - **Forward-to-scan secret and hourly limit:** [`threadline/inbound.py`](threadline/inbound.py)
