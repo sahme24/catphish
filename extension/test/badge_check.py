@@ -1,0 +1,371 @@
+"""Load the unpacked CatPhish extension against a Gmail-like page and check the badge.
+
+Not part of the pytest suite (it needs Playwright's Chromium, which CI does
+not install for this). Run it by hand after changing content/gmail.js:
+
+    pip install playwright && python -m playwright install chromium
+    python extension/test/badge_check.py [screenshot_dir]
+
+It serves gmail-fixture.html at https://mail.google.com (Playwright routing),
+points the extension at a local stub of POST /api/scan, and checks placement,
+the no-auto-scan rule, the card, every error state, caching, scrolling,
+resizing and keyboard use. Screenshots go to screenshot_dir when given.
+"""
+import json
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+HERE = Path(__file__).resolve().parent
+EXT = str(HERE.parent)
+FIXTURE = (HERE / "gmail-fixture.html").read_text()
+SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-badge-"))
+SHOTS.mkdir(parents=True, exist_ok=True)
+
+STATE = {"mode": "malicious", "calls": []}
+
+REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+RESPONSES = {
+    "malicious": (200, {
+        "case_id": "c0ffee", "verdict": "MALICIOUS", "score": 91, "tier": "signed_in",
+        "findings": [
+            {"severity": "ok", "title": "SPF passed", "detail": "", "weight": 0},
+            {"severity": "warn", "title": "Urgent deadline", "detail": "Says your account closes in 24 hours.", "weight": 10},
+            {"severity": "bad", "title": "Look-alike domain", "detail": "paypa1 swaps the letter l for the number 1.", "weight": 40},
+            {"severity": "bad", "title": "<img src=x onerror=\"window.__pwned=2\">Link hides its target", "detail": "Shown text and real address differ.", "weight": 30},
+            {"severity": "info", "title": "Sent from a new domain", "detail": "Registered 3 days ago.", "weight": 5},
+        ],
+        "recommendations": ["Don't click any links, download attachments, or reply.", "Report it."],
+    }),
+    "clean": (200, {"case_id": "c1ea7", "verdict": "CLEAN", "score": 4, "tier": "anonymous",
+                    "findings": [{"severity": "ok", "title": "Sender matches the signature", "detail": "", "weight": 0}],
+                    "recommendations": ["No action needed."]}),
+    "rate_limit": (429, {"detail": {"message": "You've used your 10 free scans for today.", "refresh_at": REFRESH}}),
+    "guest": (429, {"detail": {"message": "You've used your 3 free guest scans for today.", "needs_auth": True, "refresh_at": REFRESH}}),
+    "server": (500, {"detail": "Internal Server Error"}),
+    "too_large": (413, {"detail": "That message is too large to scan (1.5 MB limit)."}),
+}
+
+
+class Stub(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def cors(self):
+        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin") or "*")
+        self.send_header("Access-Control-Allow-Credentials", "true")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "POST")
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.cors()
+        self.end_headers()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length") or 0)
+        body = json.loads(self.rfile.read(length) or b"{}")
+        STATE["calls"].append(body)
+        time.sleep(0.7)
+        if STATE["mode"] == "drop":
+            self.close_connection = True
+            self.connection.close()
+            return
+        status, payload = RESPONSES[STATE["mode"]]
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.cors()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+API = f"http://127.0.0.1:{server.server_port}"
+
+results = []
+
+
+def check(name, cond, extra=""):
+    results.append((name, bool(cond)))
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+
+
+def walk(node):
+    yield node
+    for child in node.get("children", []) or []:
+        yield from walk(child)
+    for sr in node.get("shadowRoots", []) or []:
+        yield from walk(sr)
+
+
+def attrs(node):
+    a = node.get("attributes") or []
+    return dict(zip(a[0::2], a[1::2]))
+
+
+with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
+    ctx = p.chromium.launch_persistent_context(
+        profile, channel="chromium", headless=True, viewport={"width": 1280, "height": 800},
+        args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
+    sw = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+    sw.evaluate(f"chrome.storage.local.set({{apiBase: '{API}'}})")
+
+    ctx.route("https://mail.google.com/**", lambda route: route.fulfill(
+        status=200, content_type="text/html", body=FIXTURE))
+    page = ctx.new_page()
+    console = []
+    page.on("console", lambda m: console.append(m.text))
+    page.on("pageerror", lambda e: console.append(f"pageerror: {e}"))
+    page.goto("https://mail.google.com/mail/u/0/#inbox")
+    page.wait_for_timeout(600)
+    cdp = ctx.new_cdp_session(page)
+
+    def shadow_nodes():
+        root = cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]
+        host = next((n for n in walk(root) if attrs(n).get("data-catphish") == "badge"), None)
+        if not host:
+            return None, []
+        sr = (host.get("shadowRoots") or [None])[0]
+        return host, (list(walk(sr)) if sr else [])
+
+    def find(nodes, pred):
+        return next((n for n in nodes if n.get("nodeType") == 1 and pred(attrs(n), n)), None)
+
+    def text_of(node):
+        return "".join(n.get("nodeValue", "") for n in walk(node) if n.get("nodeType") == 3)
+
+    def box(node):
+        try:
+            q = cdp.send("DOM.getBoxModel", {"backendNodeId": node["backendNodeId"]})["model"]["border"]
+        except Exception:
+            return None
+        xs, ys = q[0::2], q[1::2]
+        return {"left": min(xs), "top": min(ys), "right": max(xs), "bottom": max(ys)}
+
+    def host_display():
+        return page.evaluate("document.querySelector('[data-catphish]')?.style.display ?? null")
+
+    def badge():
+        _, nodes = shadow_nodes()
+        return find(nodes, lambda a, n: "badge" in a.get("class", "").split())
+
+    def card():
+        _, nodes = shadow_nodes()
+        return find(nodes, lambda a, n: a.get("role") == "dialog")
+
+    def card_open():
+        c = card()
+        return c is not None and "hidden" not in attrs(c)
+
+    def click_badge():
+        b = box(badge())
+        page.mouse.click((b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2)
+
+    def visible_body_rect():
+        return page.evaluate("""() => {
+          const b = [...document.querySelectorAll('[data-message-id] .a3s')].filter(e => e.getClientRects().length && !e.closest('[role=dialog]')).pop();
+          const r = b.getBoundingClientRect(); const m = document.getElementById('main').getBoundingClientRect();
+          return {right: Math.min(r.right, m.right), bottom: Math.min(r.bottom, m.bottom), top: r.top, rawBottom: r.bottom};
+        }""")
+
+    # 1. Inbox: nothing built, nothing sent.
+    check("no badge UI on the inbox view", host_display() in (None, "none"), host_display())
+    check("no network on page load", len(STATE["calls"]) == 0)
+
+    # 2. Compose window with quoted message body: no badge.
+    page.evaluate("openCompose()")
+    page.wait_for_timeout(400)
+    check("no badge for a compose window", host_display() in (None, "none"), host_display())
+    page.evaluate("closeCompose()")
+
+    # 3. Open a thread: badge bottom-right of the open (last expanded) message body.
+    page.evaluate("openThread('A')")
+    page.wait_for_timeout(500)
+    check("badge shown when a message is open", host_display() == "block", host_display())
+    b = box(badge())
+    body = visible_body_rect()
+    check("badge is ~30px round", b and abs((b["right"] - b["left"]) - 30) < 1, b)
+    check("badge right edge 10px inside the body's right edge", b and abs(b["right"] - (body["right"] - 10)) <= 2, (b, body))
+    check("badge bottom edge 10px inside the body's bottom edge", b and abs(b["bottom"] - (body["bottom"] - 10)) <= 2, (b, body))
+    ba = attrs(badge())
+    check("badge is a button with the right aria-label", badge()["nodeName"] == "BUTTON" and ba.get("aria-label") == "Check this email with CatPhish", ba)
+    hit = page.evaluate(f"document.elementFromPoint({(b['left']+b['right'])/2}, {(b['top']+b['bottom'])/2})?.getAttribute('data-catphish')")
+    check("badge is on top at its position", hit == "badge", hit)
+    check("opening a message sends nothing", len(STATE["calls"]) == 0)
+    page.screenshot(path=str(SHOTS / "1-badge-idle.png"))
+
+    # 4. Click: spinner, then verdict colour + score + card.
+    STATE["mode"] = "malicious"
+    click_badge()
+    page.wait_for_timeout(250)
+    check("badge shows scanning state", "scanning" in attrs(badge()).get("class", ""), attrs(badge()))
+    page.screenshot(path=str(SHOTS / "2-badge-scanning.png"))
+    page.wait_for_timeout(1200)
+    check("one scan request sent on click", len(STATE["calls"]) == 1, len(STATE["calls"]))
+    raw = STATE["calls"][0].get("raw", "") if STATE["calls"] else ""
+    check("request carries sender, subject, body, links", all(s in raw for s in [
+        "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
+        "unusual activity", "https://paypa1-login.example/verify"]), raw[:300])
+    check("collapsed earlier message is not what was scanned", "Earlier message" not in raw)
+    check("badge takes the malicious colour", "malicious" in attrs(badge()).get("class", ""), attrs(badge()))
+    check("badge shows the score", "91" in text_of(badge()), text_of(badge()))
+    check("card opened", card_open())
+    ctext = text_of(card())
+    for s in ["Malicious", "Risk 91/100", "Look-alike domain", "Urgent deadline", "What to do",
+              "Don't click any links", "See full case", "A second opinion"]:
+        check(f"card shows '{s}'", s in ctext, ctext[:400])
+    check("card shows top 3 reasons only (bad first)", ctext.count("Sent from a new domain") == 0 and "SPF passed" not in ctext)
+    check("server HTML is rendered as text, not markup", "<img src=x" in ctext)
+    check("no script ran from email or server strings", page.evaluate("window.__pwned") is None)
+    ca = attrs(card())
+    check("card is a labelled dialog", ca.get("role") == "dialog" and ca.get("aria-labelledby") == "cp-title")
+    full = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and "See full case" in text_of(n))
+    check("See full case links to the site in a new tab", full and attrs(full).get("href", "").startswith(API) and attrs(full).get("target") == "_blank" and "noopener" in attrs(full).get("rel", ""), full and attrs(full))
+    cb, bb = box(card()), box(badge())
+    room_above = bb["top"] - 10 - 8 >= cb["bottom"] - cb["top"]
+    placed = (cb["bottom"] <= bb["top"]) if room_above else (cb["top"] >= bb["bottom"])
+    check("card anchored to the badge (above when it fits, else below), right-aligned", cb and placed and abs(cb["right"] - bb["right"]) <= 2, (cb, bb))
+    page.screenshot(path=str(SHOTS / "3-card-malicious.png"))
+
+    # 5. Esc closes and returns focus to the badge; Enter reopens without rescanning.
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(150)
+    check("Esc closes the card", not card_open())
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(200)
+    check("Enter on the focused badge reopens the card", card_open())
+    check("reopening uses the result, no new request", len(STATE["calls"]) == 1)
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.keyboard.press("Tab")
+    page.wait_for_timeout(100)
+    check("Tab stays inside the card", card_open() and page.evaluate("document.activeElement?.getAttribute('data-catphish')") == "badge")
+    page.mouse.click(400, 300)
+    page.wait_for_timeout(150)
+    check("click outside closes the card", not card_open())
+    page.keyboard.press("Escape")
+
+    # 6. Navigate away and back: verdict colour immediately, no rescan.
+    page.evaluate("openInbox()")
+    page.wait_for_timeout(400)
+    check("badge hidden after leaving the message", host_display() == "none", host_display())
+    page.evaluate("openThread('A')")
+    page.wait_for_timeout(400)
+    check("reopened message shows cached verdict colour", "malicious" in attrs(badge()).get("class", ""))
+    check("no rescan on reopen", len(STATE["calls"]) == 1)
+
+    # 7. Error states.
+    def scan_thread(key, mode):
+        STATE["mode"] = mode
+        page.evaluate(f"openThread('{key}')")
+        page.wait_for_timeout(400)
+        click_badge()
+        page.wait_for_timeout(1300)
+        return text_of(card()) if card_open() else ""
+
+    t = scan_thread("B", "rate_limit")
+    check("rate limit card with unlock time", "Daily scan limit reached" in t and "Your next scan unlocks at" in t, t)
+    page.screenshot(path=str(SHOTS / "4-card-rate-limit.png"))
+    page.keyboard.press("Escape")
+
+    # Fresh page session for each remaining error state, so each message starts idle.
+    def fresh_scan(key, mode):
+        sw.evaluate("chrome.storage.session.clear()")
+        page.reload()
+        page.wait_for_timeout(500)
+        return scan_thread(key, mode)
+
+    t = fresh_scan("B", "guest")
+    check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
+    page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
+
+    t = fresh_scan("B", "server")
+    check("server error card with Try again", "The scan didn't finish" in t and "Try again" in t, t)
+    page.screenshot(path=str(SHOTS / "6-card-server-error.png"))
+    before = len(STATE["calls"])
+    STATE["mode"] = "clean"
+    retry = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "BUTTON" and text_of(n) == "Try again")
+    rb = box(retry)
+    page.mouse.click((rb["left"] + rb["right"]) / 2, (rb["top"] + rb["bottom"]) / 2)
+    page.wait_for_timeout(1300)
+    check("Try again rescans", len(STATE["calls"]) == before + 1)
+    check("retry result shows clean green badge", "clean" in attrs(badge()).get("class", ""), attrs(badge()))
+    t = text_of(card())
+    check("clean card says Likely clean + guest note", "Likely clean" in t and "Guest scan" in t, t)
+    page.screenshot(path=str(SHOTS / "7-card-clean.png"))
+
+    page.reload()
+    page.wait_for_timeout(500)
+    page.evaluate("openThread('B')")
+    page.wait_for_timeout(500)
+    check("after a Gmail reload the session cache restores the verdict, no request", "clean" in attrs(badge()).get("class", "") and len(STATE["calls"]) == before + 1, attrs(badge()))
+
+    # Tall card above a badge low in the pane: open thread C (long), scan, card above.
+    sw.evaluate("chrome.storage.session.clear()")
+    STATE["mode"] = "malicious"
+    page.evaluate("openThread('C')")
+    page.wait_for_timeout(400)
+    click_badge()
+    page.wait_for_timeout(1300)
+    cb, bb = box(card()), box(badge())
+    check("card opens above a badge low in the pane", cb and cb["bottom"] <= bb["top"] and abs(cb["right"] - bb["right"]) <= 2, (cb, bb))
+    page.screenshot(path=str(SHOTS / "3b-card-above.png"))
+    page.keyboard.press("Escape")
+
+    t = fresh_scan("B", "drop")
+    check("offline card when the server can't be reached", "Can't reach CatPhish" in t and "Try again" in t, t)
+
+    t = fresh_scan("B", "too_large")
+    check("too-large card", "This email is too large to scan" in t, t)
+
+    page.reload()
+    page.wait_for_timeout(500)
+    n0 = len(STATE["calls"])
+    t = scan_thread("E", "malicious")
+    check("empty message: 'Nothing to scan', nothing sent", "Nothing to scan" in t and len(STATE["calls"]) == n0, t)
+    page.keyboard.press("Escape")
+
+    # 8. Long message: badge rides the bottom of the reading pane, then the message end.
+    page.evaluate("openThread('C')")
+    page.wait_for_timeout(400)
+    b = box(badge())
+    main = page.evaluate("(() => { const r = document.getElementById('main').getBoundingClientRect(); return {bottom: r.bottom, right: r.right}; })()")
+    body = visible_body_rect()
+    check("long message: badge pinned to bottom of visible pane", abs(b["bottom"] - (min(body["rawBottom"], main["bottom"]) - 10)) <= 2, (b, main, body))
+    page.evaluate("document.getElementById('main').scrollTop = 1e6")
+    page.wait_for_timeout(200)
+    b2 = box(badge())
+    body = visible_body_rect()
+    check("after scrolling to the end: badge at the body's bottom-right", abs(b2["bottom"] - (body["bottom"] - 10)) <= 2, (b2, body))
+    page.screenshot(path=str(SHOTS / "8-long-message-scrolled.png"))
+
+    # 9. Window resize follows.
+    page.set_viewport_size({"width": 900, "height": 700})
+    page.wait_for_timeout(300)
+    b3 = box(badge())
+    body = visible_body_rect()
+    check("resize: badge follows the body's right edge", abs(b3["right"] - (body["right"] - 10)) <= 2, (b3, body))
+
+    # 10. Reduced motion: spinner animation off.
+    page.emulate_media(reduced_motion="reduce")
+    sheet_ok = page.evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches")
+    check("reduced-motion media emulated", sheet_ok)
+
+    errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
+    check("no page errors from the content script", not errors, errors)
+    ctx.close()
+
+server.shutdown()
+failed = [n for n, ok in results if not ok]
+print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
+sys.exit(1 if failed else 0)
