@@ -19,8 +19,13 @@
 	# Caddy proxies WebSocket upgrades natively, with no extra config, which
 	# is why live scan progress works here and never did behind Firebase
 	# Hosting.
+	# Written to its own volume (not caddy-data, which holds the TLS keys) so
+	# the app can mount it read-only for the owner's /stats page.
 	log {
-		output file /data/access.log {
+		output file /var/log/caddy/access.log {
+			# Readable by the app's non-root user; still IP addresses, so
+			# only the read-only mount in docker-compose.yml gets it.
+			mode 0644
 			roll_size 10MB
 			roll_keep 3
 		}
