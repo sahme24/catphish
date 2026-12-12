@@ -188,13 +188,14 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
                 (google_sub, name.strip() or row["name"], row["id"]))
             user_id = row["id"]
         else:
-            first_user = conn.execute(
-                "SELECT COUNT(*) c FROM users").fetchone()["c"] == 0
+            # Never grant admin here. "First sign-up becomes admin" let
+            # whoever signed in first on a fresh server own it; admins
+            # come only from REPORTIT_ADMIN_EMAILS (see app._is_owner).
             cur = conn.execute(
                 "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
                 " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
                 (email, name.strip() or email.split("@")[0],
-                 int(first_user), google_sub, _now()))
+                 0, google_sub, _now()))
             user_id = cur.lastrowid
     # look up outside the with-block so the write is committed first
     return get_user(user_id)
