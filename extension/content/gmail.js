@@ -1,43 +1,287 @@
-// CatPhish Gmail Content Script (Shadow DOM isolated)
+// CatPhish for Gmail: a small round badge in the bottom-right corner of the
+// message you have open. Click it to check that message; the verdict shows on
+// the badge and in a compact card above it.
+//
+// Ground rules this file keeps:
+// - Nothing leaves the page until the user clicks the badge. Opening a message
+//   only reads the DOM to place the badge (and asks the extension's own
+//   session cache whether this message was already checked).
+// - Idle when no message is open: one debounced MutationObserver, no polling,
+//   and it disconnects while the tab is hidden.
+// - All UI lives in a closed shadow root built with DOM APIs and textContent.
+//   Server and email strings never go through innerHTML.
 (() => {
-  const ROOT_ID = "catphish-inline-root";
-  const LYNX_ICON_SVG = `
-    <svg width="18" height="18" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <g stroke="#E07B24" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4"/>
-        <path d="M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4"/>
-        <path d="M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4"/>
-        <path d="M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4"/>
-        <path d="M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4"/>
-        <path d="M26.6 42.2 Q32 40.8 37.4 42.2"/>
-        <path d="M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4"/>
-      </g>
-    </svg>`;
+  "use strict";
+  if (window.__catphishBadge) return; // the script can be injected twice after an update
+  window.__catphishBadge = true;
 
-  let lastMessageId = null;
+  const BADGE_SIZE = 30;
+  const INSET = 10; // gap between the badge and the message body's corner
+  const CARD_GAP = 10; // gap between the badge and the card above it
+  const VIEW_MARGIN = 8;
+  const CHECK_DELAY_MS = 150;
+  const IDLE_LABEL = "Check this email with CatPhish";
 
-  function esc(value) {
-    return String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
+  const VERDICTS = {
+    clean: { label: "Likely clean", color: "#5DB36B" },
+    suspicious: { label: "Suspicious", color: "#E5B03A" },
+    malicious: { label: "Malicious", color: "#E0583E" },
+  };
+
+  // The monoline lynx from static/favicon.svg.
+  const LYNX_PATHS = [
+    "M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4",
+    "M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4",
+    "M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4",
+    "M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4",
+    "M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4",
+    "M26.6 42.2 Q32 40.8 37.4 42.2",
+    "M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4",
+  ];
+
+  const STYLES = `
+    :host { all: initial; }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+
+    .badge {
+      position: fixed; top: 0; left: 0;
+      width: ${BADGE_SIZE}px; height: ${BADGE_SIZE}px;
+      margin: 0; padding: 0; border: 0; border-radius: 50%;
+      display: grid; place-items: center;
+      background: #E38A2E; color: #1A1207;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(26, 18, 7, 0.28), 0 0 0 1px rgba(26, 18, 7, 0.14);
+      transition: background-color 0.2s ease, box-shadow 0.15s ease, opacity 0.15s ease;
+      opacity: 0.92;
+    }
+    .badge:hover { opacity: 1; box-shadow: 0 4px 14px rgba(26, 18, 7, 0.36), 0 0 0 1px rgba(26, 18, 7, 0.2); }
+    .badge:focus { outline: none; }
+    .badge:focus-visible { opacity: 1; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #1A1207; }
+    .badge svg { width: 20px; height: 20px; display: block; pointer-events: none; }
+    .badge.clean { background: ${VERDICTS.clean.color}; opacity: 1; }
+    .badge.suspicious { background: ${VERDICTS.suspicious.color}; opacity: 1; }
+    .badge.malicious { background: ${VERDICTS.malicious.color}; opacity: 1; }
+
+    .score {
+      position: absolute; top: -6px; left: -9px;
+      min-width: 19px; height: 16px; padding: 0 4px;
+      border-radius: 8px; background: #1A1207; color: #FFFFFF;
+      font: 700 10px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      text-align: center; font-variant-numeric: tabular-nums;
+      box-shadow: 0 0 0 1.5px #FFFFFF;
+      pointer-events: none;
+    }
+
+    .badge.scanning { opacity: 1; cursor: progress; }
+    .badge.scanning::after {
+      content: ""; position: absolute; inset: -4px; border-radius: 50%;
+      border: 2px solid rgba(227, 138, 46, 0.25); border-top-color: #E38A2E;
+      animation: cp-spin 0.8s linear infinite;
+    }
+    @keyframes cp-spin { to { transform: rotate(360deg); } }
+
+    .card {
+      position: fixed; top: 0; left: 0;
+      width: 320px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
+      max-height: calc(100vh - ${VIEW_MARGIN * 2}px); overflow: auto;
+      background: #221B15; color: #F4EEE6;
+      border: 1px solid #45392D; border-top: 3px solid var(--accent, #E38A2E);
+      border-radius: 14px; padding: 10px 14px 12px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      animation: cp-in 0.14s ease-out;
+    }
+    .card:focus { outline: none; }
+    .card:focus-visible { box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5), 0 0 0 2px #E38A2E; }
+    @keyframes cp-in { from { opacity: 0; transform: translateY(4px); } }
+
+    .head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #BDB2A5; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
+    .head svg { width: 16px; height: 16px; color: #E38A2E; flex: none; }
+    .head .brand { flex: 1; }
+    .close {
+      flex: none; width: 26px; height: 26px; margin: -4px -6px -4px 0; padding: 0;
+      display: grid; place-items: center; border: 0; border-radius: 8px;
+      background: transparent; color: #BDB2A5; font: 18px/1 Arial, sans-serif; cursor: pointer;
+    }
+    .close:hover { background: #332A21; color: #F4EEE6; }
+
+    .verdict { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent, #E38A2E); flex: none; align-self: center; }
+    h2 { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 650; color: #F4EEE6; }
+    .risk { color: #BDB2A5; font-size: 12px; font-variant-numeric: tabular-nums; }
+    .meter { height: 4px; margin: 8px 0 2px; border-radius: 2px; background: #332A21; overflow: hidden; }
+    .meter span { display: block; height: 100%; background: var(--accent, #E38A2E); }
+    .summary { margin: 8px 0 0; color: #F4EEE6; }
+
+    .label { margin: 12px 0 4px; color: #958A7D; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+    ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+    li { display: grid; grid-template-columns: 8px 1fr; gap: 8px; align-items: start; }
+    li::before { content: ""; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: #958A7D; }
+    li.bad::before { background: ${VERDICTS.malicious.color}; }
+    li.warn::before { background: ${VERDICTS.suspicious.color}; }
+    li.ok::before { background: ${VERDICTS.clean.color}; }
+    .reason-title { color: #F4EEE6; font-weight: 600; }
+    .reason-detail { color: #BDB2A5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .step { margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(227, 138, 46, 0.12); color: #F4EEE6; }
+    .message { margin: 6px 0 0; color: #BDB2A5; }
+
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
+    a.link { color: #EE9C46; font-weight: 600; text-decoration: none; }
+    .foot a.link, .foot button { white-space: nowrap; }
+    a.link:hover { text-decoration: underline; }
+    a.link:focus-visible, .ghost:focus-visible, .primary:focus-visible, .close:focus-visible { outline: 2px solid #E38A2E; outline-offset: 2px; }
+    .ghost {
+      border: 0; padding: 4px 2px; background: transparent; color: #BDB2A5;
+      font: inherit; font-size: 12px; cursor: pointer;
+    }
+    .ghost:hover { color: #F4EEE6; text-decoration: underline; }
+    .primary {
+      border: 0; border-radius: 999px; padding: 6px 14px;
+      background: #E38A2E; color: #1A1207; font: inherit; font-weight: 650; cursor: pointer;
+    }
+    .primary:hover { background: #EE9C46; }
+    .fine { margin: 10px 0 0; color: #958A7D; font-size: 11px; }
+    .fine a.link { font-weight: 500; }
+
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+    @media (prefers-reduced-motion: reduce) {
+      .badge, .card { transition: none; animation: none; }
+      .badge.scanning::after { animation: none; border-color: #E38A2E; opacity: 0.55; }
+    }
+  `;
+
+  // ---------------------------------------------------------------------------
+  // State
+  // ---------------------------------------------------------------------------
+
+  const results = new Map(); // Gmail message id -> normalized scan result, for this page session
+  const inflight = new Set(); // message ids with a scan running
+  let current = null; // { messageId, container, body, scroller, error }
+  let ui = null; // built the first time a message is open
+  let observer = null;
+  let resizeObserver = null;
+  let checkTimer = 0;
+  let positionFrame = 0;
+  let returnFocusOnClose = false;
+
+  // ---------------------------------------------------------------------------
+  // Small helpers
+  // ---------------------------------------------------------------------------
+
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs || {})) {
+      if (value === undefined || value === null || value === false) continue;
+      if (key === "class") node.className = value;
+      else if (key === "text") node.textContent = value;
+      else node.setAttribute(key, value === true ? "" : String(value));
+    }
+    for (const child of children) {
+      if (child !== undefined && child !== null && child !== false) node.append(child);
+    }
+    return node;
+  }
+
+  function lynxSvg() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    const g = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    g.setAttribute("stroke", "currentColor");
+    g.setAttribute("stroke-width", "4.6");
+    g.setAttribute("stroke-linecap", "round");
+    g.setAttribute("stroke-linejoin", "round");
+    for (const d of LYNX_PATHS) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      g.append(path);
+    }
+    svg.append(g);
+    return svg;
   }
 
   function safeHttpUrl(url) {
     try {
       const parsed = new URL(String(url || ""));
-      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "#";
+      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : null;
     } catch {
-      return "#";
+      return null;
     }
   }
 
+  function isVisible(node) {
+    if (!node || !node.isConnected) return false;
+    if (typeof node.checkVisibility === "function" && !node.checkVisibility()) return false;
+    const rect = node.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function extensionAlive() {
+    try {
+      return Boolean(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function unlockText(iso) {
+    const when = new Date(iso);
+    if (!iso || Number.isNaN(when.getTime())) return "";
+    const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const now = new Date();
+    if (when.toDateString() === now.toDateString()) return time;
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    if (when.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
+    return when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Finding the open message
+  // ---------------------------------------------------------------------------
+
+  // Compose windows, pop-out replies and inline replies are for writing mail,
+  // not checking it, so the badge never goes there.
+  function inCompose(node) {
+    return Boolean(node.isContentEditable || node.closest('[contenteditable="true"], [role="dialog"], .M9'));
+  }
+
+  // The message the user is reading: in a conversation, the last expanded
+  // message (Gmail expands the newest one). Collapsed messages have no body.
+  function findOpenMessage() {
+    const containers = document.querySelectorAll("[data-message-id]");
+    for (let i = containers.length - 1; i >= 0; i--) {
+      const container = containers[i];
+      const messageId = container.getAttribute("data-message-id");
+      if (!messageId) continue;
+      const body = container.querySelector(".a3s");
+      if (!body || inCompose(container) || inCompose(body) || !isVisible(body)) continue;
+      return { messageId, container, body };
+    }
+    return null;
+  }
+
+  function findScroller(node) {
+    for (let p = node.parentElement; p && p !== document.body; p = p.parentElement) {
+      const overflowY = getComputedStyle(p).overflowY;
+      if (overflowY === "auto" || overflowY === "scroll" || overflowY === "overlay") return p;
+    }
+    return null;
+  }
+
+  // The same fields the previous inline button sent: sender, Reply-To,
+  // subject, the first 2,000 characters of visible body text, and up to 25
+  // http(s) links.
   function extractEmailContext(container) {
-    const subjectEl = document.querySelector("h2.hP");
+    const subjectEl =
+      Array.from(document.querySelectorAll("h2.hP")).find(isVisible) || document.querySelector("h2.hP");
     const senderEl = container.querySelector("span.gD");
-    const replyToEl = container.querySelector('[data-reply-to], span[email].g2');
+    const replyToEl = container.querySelector("[data-reply-to], span[email].g2");
     const bodyEl = container.querySelector(".a3s");
 
     const links = Array.from(bodyEl ? bodyEl.querySelectorAll("a[href]") : [])
@@ -47,168 +291,629 @@
     const senderEmail = senderEl?.getAttribute("email") || "";
     const senderName = senderEl?.getAttribute("name") || senderEl?.textContent?.trim() || "";
     const sender = senderEmail
-      ? (senderName && senderName !== senderEmail ? `${senderName} <${senderEmail}>` : senderEmail)
+      ? senderName && senderName !== senderEmail
+        ? `${senderName} <${senderEmail}>`
+        : senderEmail
       : senderName;
 
     return {
-      messageId: container.getAttribute("data-message-id") || "",
       sender,
       replyTo: replyToEl?.getAttribute("email") || "",
       subject: subjectEl?.textContent?.trim() || "",
       links: Array.from(new Set(links)).slice(0, 25),
-      bodySnippet: (bodyEl?.innerText || "").slice(0, 2000),
+      bodySnippet: (bodyEl?.innerText || "").trim().slice(0, 2000),
     };
   }
 
-  function renderWidget(mountTarget, emailCtx) {
-    const existing = document.getElementById(ROOT_ID);
-    if (existing) existing.remove();
+  // ---------------------------------------------------------------------------
+  // UI: built once, lazily, inside a closed shadow root
+  // ---------------------------------------------------------------------------
 
+  function buildUi() {
     const host = document.createElement("div");
-    host.id = ROOT_ID;
-    host.style.margin = "8px 0";
-    const shadow = host.attachShadow({ mode: "open" });
+    host.setAttribute("data-catphish", "badge");
+    for (const [prop, value] of [
+      ["all", "initial"],
+      ["position", "fixed"],
+      ["top", "0"],
+      ["left", "0"],
+      ["width", "0"],
+      ["height", "0"],
+      ["z-index", "2147483000"],
+      ["display", "none"],
+    ]) {
+      host.style.setProperty(prop, value, "important");
+    }
+    const shadow = host.attachShadow({ mode: "closed" });
 
-    shadow.innerHTML = `
-      <style>
-        :host { all: initial; font-family: Inter, -apple-system, BlinkMacSystemFont, sans-serif; }
-        .wrap { display: inline-flex; flex-direction: column; gap: 8px; }
-        .pill {
-          display: inline-flex; align-items: center; gap: 8px;
-          background: #110D0A; color: #FFFFFF; border: 1px solid #E07B24;
-          border-radius: 9999px; padding: 6px 12px; font-size: 12px; font-weight: 500;
-          cursor: pointer; transition: background 0.15s ease;
-        }
-        .pill:hover { background: #261C16; }
-        .dot { width: 8px; height: 8px; border-radius: 50%; background: #F5A642; flex-shrink: 0; }
-        .dot.scanning { animation: pulse 1.1s ease-in-out infinite; }
-        .dot.clean { background: #10B981; }
-        .dot.suspicious { background: #F59E0B; }
-        .dot.malicious { background: #EF4444; }
-        @keyframes pulse { 50% { opacity: 0.4; } }
-        .drawer {
-          display: none; max-width: 420px; background: #110D0A; color: #FFFFFF;
-          border: 1px solid #261C16; border-radius: 12px; padding: 12px 14px;
-          box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45); font-size: 12px; line-height: 1.5;
-        }
-        .drawer.open { display: block; }
-        .title { font-weight: 600; margin-bottom: 6px; color: #F4E4C1; }
-        ul { margin: 6px 0 8px 16px; padding: 0; color: #B8A99A; }
-        .hops {
-          margin: 6px 0 8px; padding: 6px 8px; border-radius: 8px; background: #0A0806;
-          color: #B8A99A; font-family: ui-monospace, SFMono-Regular, monospace; font-size: 11px;
-          overflow-wrap: anywhere;
-        }
-        .link { color: #F5A642; text-decoration: none; font-weight: 500; }
-        .link:hover { text-decoration: underline; }
-      </style>
-      <div class="wrap">
-        <button class="pill" id="scanBtn" type="button">
-          ${LYNX_ICON_SVG}
-          <span class="dot" id="statusDot"></span>
-          <span id="statusLabel">Scan with CatPhish</span>
-        </button>
-        <div class="drawer" id="drawer"></div>
-      </div>
-    `;
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(STYLES);
+      shadow.adoptedStyleSheets = [sheet];
+    } catch {
+      shadow.append(el("style", { text: STYLES }));
+    }
 
-    const scanBtn = shadow.getElementById("scanBtn");
-    const statusDot = shadow.getElementById("statusDot");
-    const statusLabel = shadow.getElementById("statusLabel");
-    const drawer = shadow.getElementById("drawer");
-    let scanned = false;
-    let scanning = false;
+    const badge = el("button", {
+      class: "badge",
+      type: "button",
+      "aria-label": IDLE_LABEL,
+      title: IDLE_LABEL,
+      "aria-haspopup": "dialog",
+      "aria-expanded": "false",
+      "aria-controls": "cp-card",
+    });
+    badge.append(lynxSvg());
+    const score = el("span", { class: "score", "aria-hidden": "true", hidden: true });
+    badge.append(score);
 
-    scanBtn.addEventListener("click", () => {
-      if (scanning) return;
-      if (scanned) {
-        drawer.classList.toggle("open");
-        return;
+    const card = el("div", {
+      class: "card",
+      id: "cp-card",
+      role: "dialog",
+      "aria-modal": "false",
+      "aria-labelledby": "cp-title",
+      tabindex: "-1",
+      hidden: true,
+    });
+    const live = el("div", { class: "sr", "aria-live": "polite", role: "status" });
+
+    shadow.append(badge, card, live);
+    document.documentElement.append(host);
+
+    badge.addEventListener("click", onBadgeClick);
+    card.addEventListener("keydown", onCardKeydown);
+    // Keep keystrokes inside CatPhish from reaching Gmail's shortcut keys
+    // (for example "#" deletes the conversation).
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      host.addEventListener(type, (event) => event.stopPropagation());
+    }
+
+    return { host, shadow, badge, score, card, live };
+  }
+
+  function showHost(show) {
+    if (!ui) return;
+    ui.host.style.setProperty("display", show ? "block" : "none", "important");
+  }
+
+  function announce(text) {
+    if (!ui) return;
+    ui.live.textContent = "";
+    // A fresh text node after a tick makes screen readers repeat it.
+    setTimeout(() => {
+      if (ui) ui.live.textContent = text;
+    }, 30);
+  }
+
+  function setBadgeIdle() {
+    const { badge, score } = ui;
+    badge.className = "badge";
+    badge.removeAttribute("aria-busy");
+    badge.setAttribute("aria-label", IDLE_LABEL);
+    badge.title = IDLE_LABEL;
+    score.hidden = true;
+    score.textContent = "";
+  }
+
+  function setBadgeScanning() {
+    const { badge, score } = ui;
+    badge.className = "badge scanning";
+    badge.setAttribute("aria-busy", "true");
+    badge.setAttribute("aria-label", "CatPhish is checking this email");
+    badge.title = "Checking this email...";
+    score.hidden = true;
+  }
+
+  function setBadgeResult(data) {
+    const { badge, score } = ui;
+    const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
+    const points = Math.max(0, Math.min(100, Math.round(Number(data.score) || 0)));
+    badge.className = `badge ${verdict}`;
+    badge.removeAttribute("aria-busy");
+    const label = `CatPhish: ${VERDICTS[verdict].label}, risk ${points} out of 100. Show details`;
+    badge.setAttribute("aria-label", label);
+    badge.title = `CatPhish: ${VERDICTS[verdict].label} (risk ${points}/100)`;
+    score.textContent = String(points);
+    score.hidden = false;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Card content
+  // ---------------------------------------------------------------------------
+
+  function cardHeader() {
+    const close = el("button", { class: "close", type: "button", "aria-label": "Close", text: "×" });
+    close.addEventListener("click", () => closeCard(true));
+    const mark = lynxSvg();
+    return el("div", { class: "head" }, mark, el("span", { class: "brand", text: "CatPhish" }), close);
+  }
+
+  function renderResultCard(data) {
+    const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
+    const points = Math.max(0, Math.min(100, Math.round(Number(data.score) || 0)));
+    const { card } = ui;
+    card.style.setProperty("--accent", VERDICTS[verdict].color);
+    card.removeAttribute("aria-describedby");
+
+    const nodes = [cardHeader()];
+    nodes.push(
+      el(
+        "div",
+        { class: "verdict" },
+        el("span", { class: "dot", "aria-hidden": "true" }),
+        el("h2", { id: "cp-title", text: VERDICTS[verdict].label }),
+        el("span", { class: "risk", text: `Risk ${points}/100` })
+      )
+    );
+    const meter = el("div", { class: "meter", "aria-hidden": "true" }, el("span"));
+    meter.firstChild.style.width = `${points}%`;
+    nodes.push(meter);
+
+    if (data.hasAiSummary && data.summary) {
+      nodes.push(el("p", { class: "summary", id: "cp-desc", text: data.summary }));
+      card.setAttribute("aria-describedby", "cp-desc");
+    }
+
+    const items = Array.isArray(data.reasonItems) && data.reasonItems.length
+      ? data.reasonItems
+      : (Array.isArray(data.reasons) ? data.reasons : []).map((r) => ({ title: String(r), detail: "", severity: "info" }));
+    const top = items.slice(0, 3);
+    if (top.length) {
+      nodes.push(el("div", { class: "label", text: verdict === "clean" ? "What we checked" : "Why" }));
+      const list = el("ul");
+      for (const item of top) {
+        list.append(
+          el(
+            "li",
+            { class: ["bad", "warn", "ok"].includes(item.severity) ? item.severity : "" },
+            el(
+              "div",
+              null,
+              el("div", { class: "reason-title", text: String(item.title || "") }),
+              item.detail ? el("div", { class: "reason-detail", text: String(item.detail) }) : null
+            )
+          )
+        );
       }
+      nodes.push(list);
+    }
 
-      scanning = true;
-      statusDot.className = "dot scanning";
-      statusLabel.textContent = "Checking redirects...";
+    if (data.nextStep) {
+      nodes.push(el("div", { class: "label", text: "What to do" }));
+      nodes.push(el("p", { class: "step", text: String(data.nextStep) }));
+    }
+
+    const foot = el("div", { class: "foot" });
+    const href = safeHttpUrl(data.reportUrl);
+    if (href) {
+      foot.append(el("a", { class: "link", href, target: "_blank", rel: "noopener noreferrer", text: "See full case →" }));
+    }
+    const again = el("button", { class: "ghost", type: "button", text: "Scan again" });
+    again.addEventListener("click", () => startScan({ force: true }));
+    foot.append(again);
+    nodes.push(foot);
+
+    const fine = el("p", { class: "fine", text: "A second opinion, not a guarantee." });
+    if (data.tier === "anonymous") {
+      const login = safeHttpUrl(data.loginUrl);
+      fine.append(" Guest scan: sign in for AI analysis and link checks.");
+      if (login) {
+        fine.append(" ", el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: "Sign in" }));
+      }
+    }
+    nodes.push(fine);
+
+    card.replaceChildren(...nodes);
+  }
+
+  const ERROR_COPY = {
+    auth: { title: "Sign in to scan", action: "signin", linkText: "Sign in to CatPhish →" },
+    guest_limit: { title: "Free guest scans used up", action: "signin", linkText: "Sign in for more scans →" },
+    rate_limit: { title: "Daily scan limit reached", action: "none" },
+    offline: { title: "Can't reach CatPhish", action: "retry" },
+    server: { title: "The scan didn't finish", action: "retry" },
+    too_large: {
+      title: "This email is too large to scan",
+      action: "none",
+      fallback: "Paste the headers and the visible text into the CatPhish website instead.",
+    },
+    empty: {
+      title: "Nothing to scan",
+      action: "none",
+      fallback: "This message has no sender, subject, text or links that CatPhish can read.",
+    },
+  };
+
+  function renderErrorCard(error) {
+    const copy = ERROR_COPY[error.kind] || ERROR_COPY.server;
+    const { card } = ui;
+    card.style.setProperty("--accent", "#E38A2E");
+    card.setAttribute("aria-describedby", "cp-desc");
+
+    const nodes = [cardHeader(), el("h2", { id: "cp-title", text: copy.title })];
+    const message = el("p", { class: "message", id: "cp-desc", text: String(error.error || copy.fallback || "") });
+    nodes.push(message);
+
+    const unlock = unlockText(error.refreshAt);
+    if (unlock && (error.kind === "rate_limit" || error.kind === "guest_limit")) {
+      const prefix = error.kind === "guest_limit" ? "More guest scans at " : "Your next scan unlocks at ";
+      nodes.push(el("p", { class: "message", text: `${prefix}${unlock}.` }));
+    }
+
+    const foot = el("div", { class: "foot" });
+    if (copy.action === "signin") {
+      const login = safeHttpUrl(error.loginUrl);
+      if (login) foot.append(el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: copy.linkText }));
+      const again = el("button", { class: "ghost", type: "button", text: "Scan again" });
+      again.addEventListener("click", () => startScan({ force: true }));
+      foot.append(again);
+    } else if (copy.action === "retry") {
+      const retry = el("button", { class: "primary", type: "button", text: "Try again" });
+      retry.addEventListener("click", () => startScan({ force: true }));
+      foot.append(retry);
+    }
+    if (foot.childNodes.length) nodes.push(foot);
+
+    card.replaceChildren(...nodes);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Card open / close and focus management
+  // ---------------------------------------------------------------------------
+
+  function cardOpen() {
+    return Boolean(ui && !ui.card.hidden);
+  }
+
+  function openCard() {
+    if (!ui || !current) return;
+    ui.card.hidden = false;
+    ui.badge.setAttribute("aria-expanded", "true");
+    positionNow();
+    ui.card.focus({ preventScroll: true });
+    document.addEventListener("pointerdown", onOutsidePointer, true);
+    document.addEventListener("keydown", onDocumentKeydown, true);
+  }
+
+  function closeCard(restoreFocus) {
+    if (!ui || ui.card.hidden) return;
+    const focusWasInside = Boolean(ui.shadow.activeElement);
+    ui.card.hidden = true;
+    ui.badge.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", onOutsidePointer, true);
+    document.removeEventListener("keydown", onDocumentKeydown, true);
+    if (restoreFocus && (focusWasInside || returnFocusOnClose)) ui.badge.focus({ preventScroll: true });
+    returnFocusOnClose = false;
+  }
+
+  function onOutsidePointer(event) {
+    if (ui && event.composedPath().includes(ui.host)) return;
+    closeCard(false);
+  }
+
+  function onDocumentKeydown(event) {
+    if (event.key === "Escape" && cardOpen()) {
+      event.stopPropagation();
+      closeCard(true);
+    }
+  }
+
+  function focusables() {
+    return Array.from(ui.card.querySelectorAll("button, a[href]")).filter((n) => !n.disabled);
+  }
+
+  function onCardKeydown(event) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      closeCard(true);
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const items = focusables();
+    if (!items.length) {
+      event.preventDefault();
+      return;
+    }
+    const active = ui.shadow.activeElement;
+    const index = items.indexOf(active);
+    if (event.shiftKey && (index <= 0)) {
+      event.preventDefault();
+      items[items.length - 1].focus();
+    } else if (!event.shiftKey && (index === -1 || index === items.length - 1)) {
+      event.preventDefault();
+      items[0].focus();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Scanning (only ever on a click)
+  // ---------------------------------------------------------------------------
+
+  function onBadgeClick() {
+    if (!current) return;
+    const id = current.messageId;
+    if (inflight.has(id)) return;
+    if (results.has(id) || current.error) {
+      if (cardOpen()) closeCard(true);
+      else {
+        returnFocusOnClose = true;
+        openCard();
+      }
+      return;
+    }
+    startScan({ force: false });
+  }
+
+  function showError(error) {
+    current.error = error;
+    setBadgeIdle();
+    renderErrorCard(error);
+    announce(`CatPhish: ${(ERROR_COPY[error.kind] || ERROR_COPY.server).title}`);
+    returnFocusOnClose = true;
+    openCard();
+  }
+
+  function startScan({ force }) {
+    if (!current || !ui) return;
+    const target = current;
+    const id = target.messageId;
+    if (inflight.has(id)) return;
+    closeCard(false);
+    target.error = null;
+
+    const ctx = extractEmailContext(target.container);
+    if (!ctx.sender && !ctx.subject && !ctx.bodySnippet && !ctx.links.length) {
+      showError({ kind: "empty" });
+      return;
+    }
+    if (navigator.onLine === false) {
+      showError({ kind: "offline", error: "You appear to be offline. Reconnect, then try again." });
+      return;
+    }
+    if (!extensionAlive()) {
+      showError({ kind: "server", error: "CatPhish was updated. Reload this Gmail tab to keep using it." });
+      return;
+    }
+
+    inflight.add(id);
+    results.delete(id);
+    setBadgeScanning();
+    announce("CatPhish is checking this email");
+
+    const finish = (res) => {
+      inflight.delete(id);
+      if (res && res.ok && res.data) results.set(id, res.data);
+      // The user may have moved on to another message meanwhile; the result
+      // is kept and shown when they come back.
+      if (!current || current.messageId !== id || !ui) return;
+      if (res && res.ok && res.data) {
+        current.error = null;
+        setBadgeResult(res.data);
+        renderResultCard(res.data);
+        const label = VERDICTS[res.data.verdict]?.label || "Suspicious";
+        announce(`CatPhish verdict: ${label}, risk ${Math.round(Number(res.data.score) || 0)} out of 100`);
+        returnFocusOnClose = true;
+        openCard();
+      } else {
+        showError({
+          kind: res?.kind || "server",
+          error: res?.error || "Something went wrong. Try again in a moment.",
+          loginUrl: res?.loginUrl,
+          refreshAt: res?.refreshAt,
+        });
+      }
+    };
+
+    try {
       chrome.runtime.sendMessage(
-        {
-          type: "SCAN_EMAIL",
-          cacheKey: emailCtx.messageId || null,
-          payload: {
-            sender: emailCtx.sender,
-            replyTo: emailCtx.replyTo,
-            subject: emailCtx.subject,
-            links: emailCtx.links,
-            bodySnippet: emailCtx.bodySnippet,
-          },
-        },
+        { type: "SCAN_EMAIL", cacheKey: id, force: Boolean(force), payload: ctx },
         (res) => {
-          scanning = false;
-          if (!res || !res.ok) {
-            statusDot.className = "dot";
-            if (res?.needsAuth) {
-              statusLabel.textContent = "Sign in to CatPhish";
-              const loginHref = safeHttpUrl(res.loginUrl);
-              drawer.innerHTML = `
-                <div class="title">Sign in required</div>
-                <div style="color:#B8A99A;margin-bottom:8px;">${esc(res.error || "Sign in once on CatPhish, then click to scan this message.")}</div>
-                <a class="link" href="${esc(loginHref)}" target="_blank" rel="noopener noreferrer">Sign in to CatPhish &rarr;</a>
-              `;
-              drawer.classList.add("open");
-              return;
-            }
-            statusLabel.textContent = "Scan failed — retry";
+          if (chrome.runtime.lastError) {
+            finish({ ok: false, kind: "server", error: "CatPhish couldn't start the scan. Reload Gmail and try again." });
             return;
           }
-
-          scanned = true;
-          const verdictRaw = String(res.data?.verdict || "suspicious").toLowerCase();
-          const verdict = ["clean", "suspicious", "malicious"].includes(verdictRaw) ? verdictRaw : "suspicious";
-          const summary = res.data?.summary || "Verdict ready";
-          const reasons = Array.isArray(res.data?.reasons) ? res.data.reasons : [];
-          const hops = Array.isArray(res.data?.hops) ? res.data.hops : [];
-          const reportUrl = safeHttpUrl(res.data?.reportUrl);
-
-          statusDot.className = `dot ${verdict}`;
-          statusLabel.textContent = `CatPhish: ${verdict.toUpperCase()}`;
-
-          const reasonsHtml = reasons.length
-            ? `<ul>${reasons.map((r) => `<li>${esc(r)}</li>`).join("")}</ul>`
-            : "";
-          const hopsHtml = hops.length
-            ? `<div class="hops">${hops.map((h) => esc(h)).join("<br>")}</div>`
-            : "";
-
-          drawer.innerHTML = `
-            <div class="title">${esc(summary)}</div>
-            ${reasonsHtml}
-            ${hopsHtml}
-            <a class="link" href="${esc(reportUrl)}" target="_blank" rel="noopener noreferrer">Open full report in CatPhish &rarr;</a>
-          `;
-          drawer.classList.add("open");
+          finish(res);
         }
       );
-    });
-
-    mountTarget.parentElement?.insertBefore(host, mountTarget.nextSibling);
+    } catch {
+      finish({ ok: false, kind: "server", error: "CatPhish was updated. Reload this Gmail tab to keep using it." });
+    }
   }
 
-  function scanDomForOpenMessage() {
-    const containers = Array.from(document.querySelectorAll("[data-message-id]"));
-    if (!containers.length) return;
-    const expanded = containers.filter((el) => el.querySelector(".a3s"));
-    const msgContainer = expanded.length ? expanded[expanded.length - 1] : containers[containers.length - 1];
-    const msgId = msgContainer.getAttribute("data-message-id");
-    if (msgId && msgId === lastMessageId && document.getElementById(ROOT_ID)) return;
-
-    const headerTarget = msgContainer.querySelector(".gE") || msgContainer.querySelector("h2.hP");
-    if (!headerTarget) return;
-
-    lastMessageId = msgId;
-    const ctx = extractEmailContext(msgContainer);
-    renderWidget(headerTarget, ctx);
+  // A local question to the extension's own session cache. No network.
+  function restoreCachedVerdict(messageId) {
+    if (!extensionAlive()) return;
+    try {
+      chrome.runtime.sendMessage({ type: "GET_CACHED_VERDICT", cacheKey: messageId }, (res) => {
+        if (chrome.runtime.lastError || !res?.data) return;
+        results.set(messageId, res.data);
+        if (current && current.messageId === messageId && !inflight.has(messageId) && ui) {
+          setBadgeResult(res.data);
+          renderResultCard(res.data);
+        }
+      });
+    } catch {
+      /* extension reloaded; the badge still works after a Gmail refresh */
+    }
   }
 
-  const observer = new MutationObserver(() => scanDomForOpenMessage());
-  observer.observe(document.body, { childList: true, subtree: true });
-  scanDomForOpenMessage();
+  // ---------------------------------------------------------------------------
+  // Following the open message
+  // ---------------------------------------------------------------------------
+
+  function attach(found) {
+    const sameMessage = current && current.messageId === found.messageId;
+    unwatchPosition();
+    if (!sameMessage) closeCard(false);
+
+    current = {
+      messageId: found.messageId,
+      container: found.container,
+      body: found.body,
+      scroller: findScroller(found.body),
+      error: sameMessage ? current.error : null,
+    };
+
+    if (!ui) ui = buildUi();
+    if (!sameMessage) {
+      const cached = results.get(found.messageId);
+      if (inflight.has(found.messageId)) setBadgeScanning();
+      else if (cached) {
+        setBadgeResult(cached);
+        renderResultCard(cached);
+      } else {
+        setBadgeIdle();
+        restoreCachedVerdict(found.messageId);
+      }
+    }
+
+    showHost(true);
+    watchPosition();
+    positionNow();
+  }
+
+  function detach() {
+    if (!current) return;
+    closeCard(false);
+    unwatchPosition();
+    current = null;
+    showHost(false);
+  }
+
+  function watchPosition() {
+    document.addEventListener("scroll", schedulePosition, { capture: true, passive: true });
+    window.addEventListener("resize", schedulePosition, { passive: true });
+    if (typeof ResizeObserver === "function") {
+      resizeObserver = new ResizeObserver(schedulePosition);
+      resizeObserver.observe(current.body);
+    }
+  }
+
+  function unwatchPosition() {
+    document.removeEventListener("scroll", schedulePosition, { capture: true });
+    window.removeEventListener("resize", schedulePosition);
+    if (resizeObserver) resizeObserver.disconnect();
+    resizeObserver = null;
+    if (positionFrame) cancelAnimationFrame(positionFrame);
+    positionFrame = 0;
+  }
+
+  function schedulePosition() {
+    if (!positionFrame) positionFrame = requestAnimationFrame(positionNow);
+  }
+
+  // Pin the badge to the bottom-right of the part of the message body that is
+  // on screen, so in a long email it rides the bottom edge of the reading pane
+  // until the end of the message scrolls into view.
+  function positionNow() {
+    positionFrame = 0;
+    if (!current || !ui) return;
+    const body = current.body;
+    if (!body.isConnected) {
+      scheduleCheck();
+      return;
+    }
+    const rect = body.getBoundingClientRect();
+    const viewW = document.documentElement.clientWidth || window.innerWidth;
+    const viewH = document.documentElement.clientHeight || window.innerHeight;
+    let top = Math.max(rect.top, 0);
+    let bottom = Math.min(rect.bottom, viewH);
+    let left = Math.max(rect.left, 0);
+    let right = Math.min(rect.right, viewW);
+    if (current.scroller && current.scroller.isConnected) {
+      const clip = current.scroller.getBoundingClientRect();
+      top = Math.max(top, clip.top);
+      bottom = Math.min(bottom, clip.bottom);
+      left = Math.max(left, clip.left);
+      right = Math.min(right, clip.right);
+    }
+
+    const onScreen = rect.width > 0 && rect.height > 0 && bottom - top > 4 && right - left >= BADGE_SIZE;
+    if (!onScreen) {
+      closeCard(false);
+      ui.badge.hidden = true;
+      if (rect.width === 0 && rect.height === 0) scheduleCheck(); // the view was hidden
+      return;
+    }
+    ui.badge.hidden = false;
+
+    const x = Math.round(right - BADGE_SIZE - INSET);
+    let y = bottom - BADGE_SIZE - INSET;
+    // A short message: keep the badge level with the body instead of above it.
+    y = Math.round(Math.max(y, Math.min(rect.top, viewH - BADGE_SIZE - VIEW_MARGIN)));
+    ui.badge.style.transform = `translate(${x}px, ${y}px)`;
+
+    if (!ui.card.hidden) {
+      const card = ui.card;
+      const cardW = card.offsetWidth;
+      const cardH = card.offsetHeight;
+      const cardX = Math.max(VIEW_MARGIN, Math.min(x + BADGE_SIZE - cardW, viewW - cardW - VIEW_MARGIN));
+      let cardY = y - CARD_GAP - cardH;
+      if (cardY < VIEW_MARGIN) {
+        // Not enough room above: open below the badge if it fits, else pin to the top.
+        const below = y + BADGE_SIZE + CARD_GAP;
+        cardY = below + cardH <= viewH - VIEW_MARGIN ? below : VIEW_MARGIN;
+      }
+      card.style.transform = `translate(${Math.round(cardX)}px, ${Math.round(cardY)}px)`;
+    }
+  }
+
+  function check() {
+    checkTimer = 0;
+    if (!extensionAlive()) {
+      teardown();
+      return;
+    }
+    const found = findOpenMessage();
+    if (!found) {
+      detach();
+      return;
+    }
+    if (current && current.body === found.body && current.messageId === found.messageId) {
+      schedulePosition();
+      return;
+    }
+    attach(found);
+  }
+
+  function scheduleCheck() {
+    if (!checkTimer) checkTimer = setTimeout(check, CHECK_DELAY_MS);
+  }
+
+  function connect() {
+    if (observer || !document.body) return;
+    observer = new MutationObserver(scheduleCheck);
+    observer.observe(document.body, { childList: true, subtree: true });
+    scheduleCheck();
+  }
+
+  function disconnect() {
+    if (observer) observer.disconnect();
+    observer = null;
+    if (checkTimer) clearTimeout(checkTimer);
+    checkTimer = 0;
+  }
+
+  function onVisibility() {
+    if (document.hidden) disconnect();
+    else connect();
+  }
+
+  // After the extension is reloaded or removed, this copy of the script is
+  // orphaned: stop observing and take the badge away.
+  function teardown() {
+    disconnect();
+    detach();
+    document.removeEventListener("visibilitychange", onVisibility);
+    window.removeEventListener("hashchange", scheduleCheck);
+    window.removeEventListener("popstate", scheduleCheck);
+    if (ui) ui.host.remove();
+    ui = null;
+  }
+
+  document.addEventListener("visibilitychange", onVisibility);
+  window.addEventListener("hashchange", scheduleCheck);
+  window.addEventListener("popstate", scheduleCheck);
+  if (!document.hidden) connect();
 })();
