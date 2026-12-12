@@ -67,6 +67,12 @@
       <span class="note" id="generated"></span>
     </div>
 
+    <div class="panel" id="supportQueue" hidden>
+      <div class="panel-head"><span class="panel-title">Private support requests</span></div>
+      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved only clears it from this list. It does not erase account data.</p>
+        <table class="t" id="supportRows"></table>
+      </div>
+    </div>
     <div class="tiles">
       <div class="panel tile"><div class="lab">Visitors, 30 days</div><div class="num" id="kVisitors">-</div><div class="sub" id="kViews"></div></div>
       <div class="panel tile"><div class="lab">Scans, 7 days</div><div class="num" id="kScans7">-</div><div class="sub" id="kScansAll"></div></div>
@@ -236,6 +242,34 @@ CatPhish.topbar("/stats").then(async user => {
   const u = s.usage, t = s.traffic;
   $("board").style.display = "block";
   $("generated").textContent = "Updated " + new Date(s.generated_at).toLocaleString();
+
+  const requests = s.support_requests || [];
+  if (requests.length) {
+    $("supportQueue").hidden = false;
+    for (const request of requests) {
+      const row = $("supportRows").insertRow();
+      row.insertCell().textContent = shortDay(request.requested.slice(0, 10));
+      row.insertCell().textContent = request.topic === "deletion" ? "Deletion" : "Support";
+      row.insertCell().textContent = request.email;
+      const button = document.createElement("button");
+      button.className = "btn ghost";
+      button.textContent = "Mark resolved";
+      button.onclick = async () => {
+        button.disabled = true;
+        const {user_id, topic, requested} = request;
+        try {
+          const result = await fetch("/api/admin/contact/resolve", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({user_id, topic, requested})
+          });
+          if (!result.ok) throw new Error();
+          row.remove();
+          if (!$("supportRows").rows.length) location.reload();
+        } catch { button.disabled = false; button.textContent = "Retry"; }
+      };
+      row.insertCell().appendChild(button);
+    }
+  }
 
   $("kScans7").textContent = fmt(u.account_scans_7d);
   $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time`;

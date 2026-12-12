@@ -26,6 +26,12 @@ CREATE TABLE IF NOT EXISTS users (
     is_admin INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS support_requests (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    topic TEXT NOT NULL CHECK(topic IN ('support', 'deletion')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, topic)
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -62,6 +68,13 @@ CREATE TABLE IF NOT EXISTS deep_uses (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_deep_uses_user ON deep_uses(user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_uses_created ON ai_uses(created_at);
+CREATE INDEX IF NOT EXISTS idx_deep_uses_created ON deep_uses(created_at);
+CREATE TABLE IF NOT EXISTS ai_retries (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ai_retries_created ON ai_retries(created_at);
 CREATE TABLE IF NOT EXISTS oauth_states (
     state TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
@@ -161,6 +174,7 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_now(),))
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
+        conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
         # needed for the daily limit.
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
@@ -175,8 +189,7 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
     """Create or link an account from a verified Google identity.
 
     Accounts that existed before the Google-only switch are linked by email,
-    so they keep their scan history and admin flag. The first account ever
-    created on the instance becomes the admin.
+    so they keep their scan history. New accounts have no admin rights.
     """
     email = email.strip().lower()
     with _connect() as conn:
@@ -340,6 +353,36 @@ def prior_sightings(from_addr: str, domain: str) -> dict:
     domain_total, domain_bad = _counts("top_domain", domain)
     return {"sender_total": sender_total, "sender_bad": sender_bad,
             "domain_total": domain_total, "domain_bad": domain_bad}
+
+
+def reserve_paid_use(user_id: int, kind: str, account_limit: int,
+                     server_limit: int) -> str | None:
+    """Claim one billable job, or return the scope whose budget is exhausted.
+
+    Retries have their own account allowance but share the server's scan
+    budget. A single write transaction covers both checks and the reservation,
+    including if two processes share the same database. Charge attempts, even
+    if the provider fails. Skipped analysis and user-paid jobs never enter here.
+    """
+    table = {"scan": "ai_uses", "retry": "ai_retries", "deep": "deep_uses"}[kind]
+    shared = ("deep_uses",) if kind == "deep" else ("ai_uses", "ai_retries")
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        now = datetime.now(timezone.utc)
+        cutoff = (now - timedelta(days=1)).isoformat()
+        used = conn.execute(
+            f"SELECT count(*) FROM {table} WHERE user_id = ? AND created_at >= ?",
+            (user_id, cutoff)).fetchone()[0]
+        if used >= account_limit:
+            return "account"
+        total = sum(conn.execute(
+            f"SELECT count(*) FROM {name} WHERE created_at >= ?", (cutoff,)
+        ).fetchone()[0] for name in shared)
+        if total >= server_limit:
+            return "server"
+        conn.execute(f"INSERT INTO {table} (user_id, created_at) VALUES (?, ?)",
+                     (user_id, now.isoformat()))
+    return None
 
 
 def ai_usage(user_id: int) -> tuple[int, str | None]:
@@ -594,3 +637,25 @@ def user_stats(user_id: int) -> dict:
         "sms": kinds.get("sms", 0),
         "last_scan_at": last["created_at"] if last else None,
     }
+
+def request_contact(user_id: int, topic: str) -> None:
+    """One outstanding request per account and topic. No message or scan content."""
+    with _connect() as conn:
+        conn.execute("INSERT INTO support_requests (user_id, topic, created_at)"
+                     " VALUES (?, ?, ?) ON CONFLICT(user_id, topic) DO NOTHING",
+                     (user_id, topic, _now()))
+
+
+def support_queue() -> list[dict]:
+    with _connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT user_id, email, topic, support_requests.created_at AS requested"
+            " FROM support_requests JOIN users ON users.id = support_requests.user_id"
+            " ORDER BY requested LIMIT 100")]
+
+
+def resolve_request(user_id: int, topic: str, requested: str) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM support_requests"
+                     " WHERE user_id = ? AND topic = ? AND created_at = ?",
+                     (user_id, topic, requested))

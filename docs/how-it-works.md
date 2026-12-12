@@ -21,13 +21,13 @@ The investigation engine lives in the `threadline/` package. Every scan runs the
 For signed-in scans, two more steps run:
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
-- **AI review.** The AI sees the findings, never the live links (they're defanged), and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (malicious to suspicious, never straight to clean), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a green result.
+- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (malicious to suspicious, never straight to clean), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a green result.
 
 ## 2. Weigh it
 
 Each finding adds to a 0–100 risk score, which maps to a verdict: **likely clean**, **suspicious** or **malicious**. On a signed-in scan, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
 
-A **likely clean** result means nothing suspicious was found. It never means a message is guaranteed safe.
+A **likely clean** result means the score was low on the checks that ran. It never means a message is guaranteed safe.
 
 ## 3. Tell you what to do
 
@@ -37,12 +37,12 @@ Every case ends with steps for that verdict: forward a scam text to 7726, report
 
 | | Guest | Signed in (Google) |
 | --- | --- | --- |
-| Scans | 2 a day | Unlimited checks; 3 AI reviews a day |
+| Scans | 2 a day | 3 server-paid AI reviews a day |
 | Link sandbox screenshots | No | Yes |
 | AI review | No | Yes |
 | Case history | No | Yes |
 
-Limits use a rolling 24-hour window: each scan frees up exactly 24 hours after it was used.
+Daily allowances use a rolling 24-hour window. There are also short-term limits on scan frequency and available capacity for everyone, including people using their own AI keys. Guest checks do not visit linked sites. Signed-in visits skip recognizable private links. Results show which checks returned evidence.
 
 ## What CatPhish keeps
 

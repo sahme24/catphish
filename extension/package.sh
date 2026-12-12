@@ -18,27 +18,32 @@ OUT="$OUT_DIR/catphish-$VERSION.zip"
 mkdir -p "$OUT_DIR"
 
 python3 - "$OUT" <<'PY'
-import os
+import json
+from pathlib import Path
 import sys
 import zipfile
 
 out = sys.argv[1]
-runtime_entries = ["manifest.json", "background", "content", "popup", "icons"]
-skip_names = {".DS_Store", ".gitkeep", "Thumbs.db"}
+# Allowlist runtime files so a stray backup, secret or developer build is
+# never bundled into the public ZIP.
+manifest = json.loads(Path("manifest.json").read_text())
+api = "https://catphish-22592.northcentralus.cloudapp.azure.com"
+gmail = "https://mail.google.com/*"
+if (manifest["host_permissions"] != [gmail, api + "/*"]
+        or manifest["permissions"] != ["storage"]
+        or [script["matches"] for script in manifest["content_scripts"]] != [[gmail]]
+        or f'DEFAULT_API_BASE = "{api}"' not in Path("background/service-worker.js").read_text()):
+    sys.exit("error: verify production permissions and API before packaging")
 
-files = []
-for entry in runtime_entries:
-    if os.path.isfile(entry):
-        files.append(entry)
-    elif os.path.isdir(entry):
-        for root, dirs, names in os.walk(entry):
-            dirs.sort()
-            for name in sorted(names):
-                if name in skip_names:
-                    continue
-                files.append(os.path.join(root, name).replace(os.sep, "/"))
-    else:
-        sys.exit(f"error: missing runtime file or directory: {entry}")
+files = [
+    "manifest.json", "background/service-worker.js", "content/privacy.js",
+    "content/gmail.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
+    "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png",
+]
+for name in files:
+    path = Path(name)
+    if not path.is_file() or path.resolve() != path.absolute():
+        sys.exit(f"error: missing or linked runtime file: {name}")
 
 with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
     for path in files:

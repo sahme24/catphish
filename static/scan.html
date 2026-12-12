@@ -301,13 +301,14 @@
       </div>
       <textarea id="rawInput" spellcheck="false"></textarea>
       <div class="intake-row">
-        <span class="intake-hint">Analysis runs on this server; reputation lookups are optional.</span>
+        <span class="intake-hint">Remove secrets before scanning. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the raw email?</button>
         <button class="btn ghost" id="loadPhish">Load phishing sample</button>
         <button class="btn ghost" id="loadClean">Load clean sample</button>
         <button class="btn ghost hidden" id="loadSmish">Load smishing sample</button>
         <button class="btn primary" id="analyze">Scan Email →</button>
       </div>
+      <p style="font-size:13px;line-height:1.5;color:var(--dim);">We check domains and eligible links with threat services. Signed-in scans may visit links and send a filtered excerpt and findings to Anthropic. A visit can alert the sender.</p>
       <div class="form-error" id="error"></div>
       <div id="guestNotice" class="hidden" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;">
         Guest mode runs deterministic header, link, attachment, and 10-language checks without saving message history.
@@ -320,7 +321,7 @@
           <b>Use your own Anthropic API key</b>
           <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key &#8599;</a>
         </div>
-        <p>Unlimited AI checks, billed to your own Anthropic account.</p>
+        <p>AI checks billed to your Anthropic account. Server limits still apply.</p>
         <div class="own-key-row">
           <input type="password" id="ownKeyInput" placeholder="sk-ant-..." autocomplete="off"
                  spellcheck="false" aria-label="Anthropic API key" data-1p-ignore data-lpignore="true">
@@ -411,13 +412,14 @@
     <div class="panel hidden" id="guestUpgradePanel" style="margin-bottom:20px;">
       <div class="panel-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;">
         <div style="font-size:13.5px;color:var(--dim);line-height:1.5;flex:1;min-width:220px;">
-          <b style="color:var(--ink);">Guest scan complete.</b>
-          <span id="guestUpgradeMeta">Want AI verdict reasoning, live sandbox link screenshots, and saved case history?</span>
+          <b style="color:var(--ink);">Guest scan · No AI review or sandbox visits.</b>
+          <span id="guestUpgradeMeta">Sign in and scan again to request those checks.</span>
         </div>
         <a class="btn primary" href="/login?next=/scan">Sign in free with Google →</a>
       </div>
     </div>
 
+    <div class="panel" id="scanCoverage" role="status" style="margin-bottom:20px;padding:14px 18px;color:var(--dim);font-size:14px;line-height:1.5;"></div>
     <div class="panel" id="feedbackBar" style="margin-bottom:20px;">
       <div class="panel-body" style="padding:14px 18px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -787,7 +789,7 @@ function renderOwnKey(){
   $("ownKeyRemove").classList.toggle("hidden", !key);
   if (key) {
     showOwnKeyStatus(`Saved: key ending in ${key.slice(-4)}. Your scans use it.`, "on");
-    $("preQuota").textContent = "YOUR OWN KEY · UNLIMITED AI";
+    $("preQuota").textContent = "AI BILLED TO YOUR KEY";
     $("preQuota").title = "AI checks are billed to your Anthropic account";
     $("preQuota").classList.remove("hidden");
   } else {
@@ -917,7 +919,7 @@ function linkCounts(items){
   items.forEach(item => {
     if (item.error === "skipped") counts.skipped++;
     else if (item.error) counts.failed++;
-    else if (item.threat_level === "unverified") counts.unverified++;
+    else if (item.bot_blocked || item.threat_level === "unverified") counts.unverified++;
     else counts.opened++;
   });
   return counts;
@@ -932,6 +934,18 @@ function sandboxNote(counts){
   if (counts.failed) parts.push(counts.failed + " couldn't load");
   if (counts.skipped) parts.push(counts.skipped + " not opened");
   return parts.length ? parts.join(", ") : "no links opened";
+}
+
+function aiCoverage(data){
+  if (data.tier === "anonymous") return "guest scan";
+  if (data.ai_key_error) return "key rejected";
+  if (data.ai_skipped) return "skipped for a clear result";
+  return data.ai_opinion?.summary ? "complete" : "no result returned";
+}
+
+function finishAiStep(data){
+  const status = aiCoverage(data);
+  setStep("ai", status === "complete" ? "done" : "skip", status);
 }
 
 function resetProgress(){
@@ -953,7 +967,7 @@ function buildShot(d){
   card.className = "shot" + (sev ? " " + sev : "");
 
   let frame;
-  if (d.screenshot) {
+  if (typeof d.screenshot === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(d.screenshot)) {
     frame = `<img src="data:image/jpeg;base64,${d.screenshot}" alt="Sandbox screenshot of ${esc(d.landed_on || d.domain)}" loading="lazy">`;
   } else if (d.error === "skipped") {
     frame = "not opened: ran out of time, or the server was busy";
@@ -1112,12 +1126,7 @@ function runScan(payload){
 
         case "scan_complete": {
           sawResult = true;
-          const aiDoneSkip = d.tier === "anonymous" || Boolean(d.ai_skipped) || Boolean(d.ai_key_error);
-          const aiDoneMsg = d.tier === "anonymous"
-            ? "guest deterministic mode"
-            : (d.ai_skipped ? "clear deterministic verdict"
-               : (d.ai_key_error ? "your key didn't work" : ""));
-          setStep("ai", aiDoneSkip ? "skip" : "done", aiDoneMsg);
+          finishAiStep(d);
           finish(resolve, d);
           break;
         }
@@ -1184,12 +1193,7 @@ async function runScanOverHttp(payload, interrupted){
                     || data.detail || r.statusText || `HTTP ${r.status}`);
 
   ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
-  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped) || Boolean(data.ai_key_error);
-  const aiMsg = data.tier === "anonymous"
-    ? "guest deterministic mode"
-    : (data.ai_skipped ? "clear deterministic verdict"
-       : (data.ai_key_error ? "your key didn't work" : ""));
-  setStep("ai", aiSkip ? "skip" : "done", aiMsg);
+  finishAiStep(data);
   // Links are still detonated on this path -- only the per-link progress is
   // missing, so the results arrive in one go at the end.
   const shots = data.sandbox_screenshots || [];
@@ -1238,12 +1242,7 @@ async function runImageScan(file, sender) {
                     || data.detail || r.statusText || `HTTP ${r.status}`);
 
   ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
-  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped) || Boolean(data.ai_key_error);
-  const aiMsg = data.tier === "anonymous"
-    ? "guest deterministic mode"
-    : (data.ai_skipped ? "clear deterministic verdict"
-       : (data.ai_key_error ? "your key didn't work" : ""));
-  setStep("ai", aiSkip ? "skip" : "done", aiMsg);
+  finishAiStep(data);
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
     setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
@@ -1332,17 +1331,19 @@ $("analyze").onclick = async () => {
 /* The one verdict badge on the page, plus everything that follows from it
    (chain connector color, the "ready to report" banner). Returns the
    bad/warn/ok severity so callers don't recompute it separately. */
-function updateVerdictBadge(verdict, confidence, score){
+function updateVerdictBadge(verdict, confidence, score, limited){
   const sev = verdict === "MALICIOUS" ? "bad" : verdict === "SUSPICIOUS" ? "warn" : "ok";
   const v = $("verdict");
   const n = Math.max(0, Math.min(100, Number(score) || 0));
-  v.className = `stamp score-stamp ${sev}`;
+  const partial = limited && sev === "ok";
+  v.className = `stamp score-stamp ${partial ? "warn" : sev}`;
+  const label = partial ? "Low score · limited checks" : verdict;
   // The risk score is the headline: one clear 0-100 number, with the
   // verdict word (derived from that same number on the server) beside it.
   v.innerHTML = `<span class="score-num">${n}<small>/100</small></span>`
-    + `<span class="score-txt">${esc(verdict)}<small>risk score · ${esc(confidence.toLowerCase())} confidence</small></span>`
+    + `<span class="score-txt">${esc(label)}<small>risk score · ${esc(confidence.toLowerCase())} confidence</small></span>`
     + `<span class="score-meter" aria-hidden="true"><i style="width:${Math.max(n, 2)}%"></i></span>`;
-  v.setAttribute("aria-label", `Risk score ${n} out of 100: ${verdict}, ${confidence.toLowerCase()} confidence`);
+  v.setAttribute("aria-label", `Risk score ${n} out of 100: ${label}, ${confidence.toLowerCase()} confidence`);
   $("reportReadyBanner").style.display = (sev === "bad" || sev === "warn") ? "" : "none";
   return sev;
 }
@@ -1436,10 +1437,15 @@ function render(c){
 
   const isGuest = c.tier === "anonymous";
   $("guestUpgradePanel").classList.toggle("hidden", !isGuest);
+  const visits = c.sandbox || [];
+  const total = (c.urls || []).length;
+  const linkStatus = total ? sandboxNote(linkCounts(visits)) + " out of " + total + " links found" : "no links found";
+  $("scanCoverage").classList.toggle("hidden", isGuest);
+  $("scanCoverage").textContent = "Sandbox: " + linkStatus + ". AI review: " + aiCoverage(c) + ".";
   if (isGuest && typeof c.anon_scans_left === "number") {
     $("guestUpgradeMeta").textContent =
       `(${c.anon_scans_left} free guest scan${c.anon_scans_left === 1 ? "" : "s"} left today.) `
-      + "Want AI verdict reasoning, live sandbox screenshots, and saved case history?";
+      + "Sign in and scan again to request those checks.";
   }
 
   // Guest mode or clear deterministic skip: never show authenticated AI retry.
@@ -1462,7 +1468,8 @@ function render(c){
     renderDeepPanel(c);
   }
 
-  const sev = updateVerdictBadge(c.verdict, c.confidence, c.score);
+  const limited = isGuest || aiCoverage(c) !== "complete" || linkCounts(visits).opened < total;
+  const sev = updateVerdictBadge(c.verdict, c.confidence, c.score, limited);
   $("scoreLabel").textContent = `RISK ${c.score}/100`;
 
   const authLine = (label, result) => {
@@ -1699,7 +1706,7 @@ $("aiBtn").onclick = async () => {
     const r = await fetch("/api/explain", {
       method: "POST",
       headers: ownKeyHeaders({"Content-Type": "application/json"}),
-      body: JSON.stringify({case: currentCase}),
+      body: JSON.stringify({case: {...currentCase, sandbox_screenshots: undefined}}),
     });
     const data = await r.json();
     if (!r.ok)

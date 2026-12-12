@@ -142,7 +142,7 @@ async def open_in_sandbox(url: str) -> dict:
     if type(url) is not str or url.strip() == "":
         raise ValueError("url must be a non-empty string")
     if not sandbox.is_available():
-        raise ValueError("Chromium isn't installed: run `playwright install chromium`")
+        raise ValueError("The isolated browser worker is unavailable")
 
     result = await sandbox.detonate_bounded(url.strip(), timeout_ms=20000)
 

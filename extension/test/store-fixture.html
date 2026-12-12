@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Sample inbox</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eff3f8; color: #182536; font: 16px Arial, sans-serif; }
+  header, main { width: 1100px; margin: auto; }
+  header { display: flex; justify-content: space-between; align-items: center; height: 80px; color: #536379; }
+  header b { color: #182536; font-size: 19px; }
+  header span { font-size: 14px; letter-spacing: .02em; }
+  main { background: white; border: 1px solid #dde5ef; border-radius: 20px; padding: 40px 46px; }
+  h2 { font-size: 30px; font-weight: 500; margin: 0 0 28px; }
+  .sender { display: flex; align-items: center; gap: 15px; line-height: 1.5; }
+  .sender strong { background: #245085; color: #fff; border-radius: 50%; width: 46px; text-align: center; line-height: 46px; }
+  .sender small { color: #68748b; font-size: 14px; }
+  .a3s { padding-top: 40px; height: 485px; }
+  article { width: 565px; padding: 32px 38px; border: 1px solid #dce2ed; border-radius: 12px; }
+  article b { font-size: 15px; color: #245085; letter-spacing: .12em; }
+  h3 { margin: 24px 0 18px; font-size: 24px; }
+  p { line-height: 1.6; color: #3f516c; }
+  a { display: inline-block; text-decoration: none; background: #245085; color: #fff; padding: 14px 24px; border-radius: 7px; font-weight: 600; margin: 6px 0; }
+  article small { color: #637086; font-size: 14px; display: block; margin-top: 18px; }
+</style>
+<header><b>Inbox</b><span>Sample email &nbsp;·&nbsp; Demonstration only</span></header>
+<main role="main">
+  <h2 class="hP">Action required to keep your account open</h2>
+  <div data-message-id="store-example">
+    <div class="sender">
+      <strong>NB</strong>
+      <div><span class="gD" email="alerts@northbay.example">Northbay Bank</span>
+        <small>&lt;alerts@northbay.example&gt;<br>to me</small></div>
+    </div>
+    <div class="a3s">
+      <article>
+        <b>NORTHBAY BANK</b>
+        <h3>We’ve paused your account</h3>
+        <p>We noticed a sign-in from a new device. To keep your account open, please confirm your password within 24 hours.</p>
+        <p>Use the button below to restore access.</p>
+        <a href="https://northbay-check.example/account">Verify my account</a>
+        <small>Northbay Bank &nbsp;·&nbsp; Account services</small>
+      </article>
+    </div>
+  </div>
+</main>
+</html>

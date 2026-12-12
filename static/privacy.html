@@ -32,23 +32,35 @@
   <ul>
     <li><b>On the website:</b> the email, text or screenshot you submit.</li>
     <li><b>In the Chrome extension:</b> the Gmail message you have open: its sender, reply-to
-      address, subject, the first 2,000 characters of text and up to 25 links. It's sent to
-      us only when you click the CatPhish badge on it. The extension can't search your mailbox.</li>
+      address, subject, the first 2,000 characters of visible text and up to 25 visible link
+      targets. That text can include quoted replies and additional URLs. The toolbar sends
+      only text you submit. The extension locates the open message to position the badge.
+      Opening an email does not send it to us. The extension does not fetch attachments.</li>
   </ul>
+
+  <p>Before your first extension scan, choose <b>Agree and scan</b> to allow scans from
+    both the badge and the toolbar. Cancel to keep the message on your device.
+    <b>Withdraw consent</b> in the toolbar to clear extension results and require a new
+    decision. This cannot recall an earlier transmission or remove server history.</p>
+  <p>CatPhish uses extension data to check messages, explain results, provide signed-in
+    history and protect the service from abuse. Our use of that data follows the Chrome Web
+    Store User Data Policy, including the Limited Use requirements.</p>
 
   <h2>Who else sees part of it</h2>
   <p>An online scan uses outside services. Each one gets only what it needs:</p>
   <ul>
-    <li><b>Anthropic</b> (signed-in scans) gets the sender, subject, links, our findings, a short
-      excerpt of the message and screenshots of linked pages, to write the AI verdict.</li>
+    <li><b>Anthropic</b> (signed-in scans) may receive a filtered subject, a short excerpt,
+      domains, findings and landing page observations. We remove common secrets and
+      replace full web links with domains in this text. We do not send screenshots to the AI.
+      Filtering can miss sensitive data. Remove confidential information before scanning.</li>
     <li><b>VirusTotal, AbuseIPDB, URLhaus and domain registries</b> may get the domains, links
-      and sending server address found in the message.</li>
+      and sending server address found in the message. URLhaus gets selected URLs.
+      We skip URLs containing query strings, fragments or recognizable private actions
+      for that lookup.</li>
     <li><b>Hybrid Analysis</b> may get a fingerprint (hash) of an attachment, never the file.</li>
-    <li><b>The linked websites</b> are visited from our server. Their owner may be able to tell
-      that the link was opened.</li>
-    <li><b>A proxy network</b>, when we have one set up, may carry those visits so they come
-      from an ordinary home internet connection instead of our server. The proxy company sees
-      the links that are opened, but not the message.</li>
+    <li><b>The linked websites</b> may receive a visit from our server during a signed-in
+      scan or investigation. We skip recognizable reset and unsubscribe links, but a visit
+      could still notify a sender or consume a one-time link.</li>
   </ul>
   <p>Guest scans (without an account) use only the threat lookups: no AI and no link visits.</p>
 
@@ -56,10 +68,9 @@
   <p>If you're signed in, you can paste your own Anthropic API key into the scanner so the AI checks
     are billed to your Anthropic account instead of ours.</p>
   <ul>
-    <li><b>It stays in your browser.</b> It's saved in this browser's storage for your account, and
+    <li><b>Your browser saves the key.</b> It's saved in this browser's storage for your account, and
       you can remove it at any time with the Remove button.</li>
-    <li><b>It's sent only with your scans,</b> over an encrypted connection, and used for that one
-      scan's AI check and nothing else.</li>
+    <li><b>We send it over an encrypted connection to CatPhish and Anthropic</b> for your AI requests.</li>
     <li><b>We never store it:</b> not in our database, our logs, error messages, case history or the
       reports you download. Anthropic sees it, as with any use of your key.</li>
   </ul>
@@ -81,19 +92,51 @@
       overwritten as new ones come in.</li>
     <li><b>In your browser:</b> a sign-in cookie, your display preferences and, if you added one,
       your own Anthropic API key. The extension also keeps recent results until you close the
-      browser.</li>
+      browser. Your consent choice stays on this device until withdrawal or uninstall.</li>
   </ul>
 
-  <h2>Deleting your data</h2>
-  <p>Ask us through the <a href="https://github.com/sahme24/catphish/issues" target="_blank" rel="noopener">CatPhish
-    issues page</a> and we'll arrange it. That page is public, so don't post the message you
-    scanned or your email address there. Uninstalling the extension removes what it stored.</p>
+  <h2 id="contact">Private support and deletion</h2>
+  <p>Uninstalling removes the extension’s local data. We keep account history until deletion.
+    To request help or deletion, sign in to CatPhish and return to this page. Only the
+    site owner sees your account email, request type and request date in the support queue.
+    The owner can contact you at that address. A request does not automatically delete data.</p>
+  <p id="contactLogin"><a href="/login" target="_blank" rel="noopener">Sign in in a new tab</a>
+    and reload this page to request contact. Never share personal details in public issues.</p>
+  <div id="contactActions" hidden>
+    <button type="button" class="btn ghost" data-topic="support">Request help</button>
+    <button type="button" class="btn ghost" data-topic="deletion">Request deletion</button>
+    <p id="contactResult" role="status"></p>
+  </div>
 
   <h2>Children and changes</h2>
   <p>CatPhish isn't meant for children under 13. If this policy changes, we'll update this page
     and the date at the top.</p>
 </main>
 <script src="/static/shared.js?v=20261211"></script>
-<script>CatPhish.topbar("/privacy");</script>
+<script>
+CatPhish.topbar("/privacy").then(user => {
+  if (!user) return;
+  document.getElementById("contactLogin").hidden = true;
+  const actions = document.getElementById("contactActions");
+  actions.hidden = false;
+  for (const button of actions.querySelectorAll("button")) {
+    button.onclick = async () => {
+      const result = document.getElementById("contactResult");
+      button.disabled = true;
+      try {
+        const r = await fetch("/api/contact", {
+          method: "POST", headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({topic: button.dataset.topic})
+        });
+        if (!r.ok) throw new Error();
+        result.textContent = "Request received. The site owner can follow up by email.";
+      } catch {
+        result.textContent = "Request failed. Check that you’re signed in and try again.";
+        button.disabled = false;
+      }
+    };
+  }
+});
+</script>
 </body>
 </html>

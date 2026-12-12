@@ -11,25 +11,8 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# `pip install playwright` only installs the Python bindings -- the browser
-# itself is a separate download, and without it every sandbox detonation
-# fails at launch. --with-deps pulls the shared libraries headless Chromium
-# needs on a slim image.
-#
-# It costs roughly 400 MB and several minutes of build time, which is wasted
-# on a host that can't run it anyway: Chromium needs about a gigabyte of RAM
-# to start, so on a 512 MB free tier the browser would only ever OOM. Build
-# with --build-arg INSTALL_BROWSER=false there (and set REPORTIT_SANDBOX=off)
-# for a small, fast image without link detonation.
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
-ARG INSTALL_BROWSER=true
-RUN if [ "$INSTALL_BROWSER" = "true" ]; then \
-        playwright install --with-deps chromium \
-        && chmod -R a+rX /ms-playwright; \
-    else \
-        echo "Skipping Chromium: this image cannot detonate links."; \
-    fi
-
+# Browsers only run in the separate worker (deploy/Dockerfile.browser).
+# Minimal standalone images skip browser checks until a socket is configured.
 RUN useradd --create-home --uid 10001 appuser
 COPY --chown=appuser:appuser . .
 
@@ -55,4 +38,5 @@ EXPOSE 8080
 # --forwarded-allow-ips='*' is acceptable because the container is never
 # reachable except through that proxy.
 CMD uvicorn app:app --host 0.0.0.0 --port ${PORT:-8080} \
-    --proxy-headers --forwarded-allow-ips='*'
+    --proxy-headers --forwarded-allow-ips='*' --no-access-log \
+    --ws-max-size 6291456 --ws-max-queue 1 --ws-per-message-deflate false
