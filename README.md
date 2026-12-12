@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/sahme24/reportit/actions/workflows/ci.yml"><img src="https://github.com/sahme24/reportit/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/sahme24/catphish/actions/workflows/ci.yml"><img src="https://github.com/sahme24/catphish/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-e8892c" alt="MIT license" /></a>
 </p>
 
@@ -60,8 +60,8 @@ python -m threadline samples/smish-cra.txt --sms --sender "+1 555 013 4477"
 ## Run it yourself
 
 ```bash
-git clone https://github.com/sahme24/reportit
-cd reportit
+git clone https://github.com/sahme24/catphish
+cd catphish
 pip install -r requirements.txt
 cp .env.example .env    # add a Google OAuth client to enable sign-in
 uvicorn app:app         # then open http://127.0.0.1:8000

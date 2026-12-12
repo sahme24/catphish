@@ -1,6 +1,6 @@
 # Reporting a vulnerability
 
-Report security problems privately through GitHub: open the repository's **Security** tab and click **Report a vulnerability**, or go straight to <https://github.com/sahme24/reportit/security/advisories/new>.
+Report security problems privately through GitHub: open the repository's **Security** tab and click **Report a vulnerability**, or go straight to <https://github.com/sahme24/catphish/security/advisories/new>.
 
 Please include:
 

@@ -3,8 +3,8 @@
 ## Run it locally
 
 ```bash
-git clone https://github.com/sahme24/reportit
-cd reportit
+git clone https://github.com/sahme24/catphish
+cd catphish
 pip install -r requirements.txt
 cp .env.example .env
 uvicorn app:app         # then open http://127.0.0.1:8000

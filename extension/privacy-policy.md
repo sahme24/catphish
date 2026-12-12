@@ -87,7 +87,7 @@ at the same URL.
 ## Contact
 
 Questions or deletion requests: open an issue at
-<https://github.com/sahme24/reportit/issues>. Issues are public, so don't put
+<https://github.com/sahme24/catphish/issues>. Issues are public, so don't put
 the message you scanned or your email address in one.
 
 <!--

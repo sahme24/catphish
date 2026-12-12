@@ -17,4 +17,4 @@ CatPhish exists to help people who might be getting scammed. Many of them aren't
 
 ## Enforcement
 
-The maintainer ([@sahme24](https://github.com/sahme24)) may edit or remove comments, close issues and PRs, or block people who break these rules. To report a problem privately, use the repository's private reporting form at <https://github.com/sahme24/reportit/security/advisories/new> and say it's a conduct report.
+The maintainer ([@sahme24](https://github.com/sahme24)) may edit or remove comments, close issues and PRs, or block people who break these rules. To report a problem privately, use the repository's private reporting form at <https://github.com/sahme24/catphish/security/advisories/new> and say it's a conduct report.
