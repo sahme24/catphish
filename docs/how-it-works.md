@@ -21,7 +21,7 @@ The investigation engine lives in the `threadline/` package. Every scan runs the
 For signed-in scans, two more steps run:
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
-- **AI review.** The AI sees the findings, never the live links (they're defanged), and forms its own verdict on the evidence.
+- **AI review.** The AI sees the findings, never the live links (they're defanged), and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (malicious to suspicious, never straight to clean), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a green result.
 
 ## 2. Weigh it
 

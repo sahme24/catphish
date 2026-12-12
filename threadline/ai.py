@@ -17,7 +17,9 @@ import os
 
 import anthropic
 
-from .scanner import _verdict
+from . import cloaking, injection
+from .models import BAD
+from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
 from .urlscan import defang_text
 
 # Claude Sonnet 5.5 by default. Haiku 4.5 was cheap, but it mostly echoed the
@@ -65,6 +67,21 @@ API_TIMEOUT_S = 40.0
 # below 50 (still MALICIOUS). A false alarm like the Uber Eats promo
 # (heuristics ~40) can still come all the way down to clean.
 MAX_REDUCTION = 50
+
+# Findings that are proof, not suspicion: an outside service confirmed the
+# threat, the page was caught showing scanners something else, or the
+# message tries to instruct the AI. With any of these (at BAD severity) the
+# AI may raise the score but never lower it: there is nothing for an
+# opinion to outweigh, and a message that can argue with its own evidence
+# is exactly what prompt injection looks like.
+HARD_EVIDENCE = frozenset({
+    "Hybrid Analysis malware detection",
+    "Link flagged on URLhaus",
+    "VirusTotal detections",
+    "External template injection",
+    cloaking.FINDING_TITLE,
+    injection.FINDING_TITLE,
+})
 
 # Most screenshots sent to the model per case. Each is ~1-2k tokens; three
 # is enough to see the pages a message pushes people to.
@@ -317,28 +334,58 @@ def parse_opinion(text: str) -> dict:
     return data
 
 
-def final_score(heuristic_score: int, ai_score: int) -> int:
-    """The score shown to the person: the AI's, but never more than
-    MAX_REDUCTION points below the heuristic score (see MAX_REDUCTION)."""
+def _field(finding, name: str) -> str:
+    value = finding.get(name) if type(finding) is dict else getattr(finding, name, "")
+    return value if type(value) is str else ""
+
+
+def hard_evidence(findings) -> list[str]:
+    """Titles of the BAD findings in HARD_EVIDENCE. Accepts Finding objects
+    or their dicts (a case that came back from the browser)."""
+    titles = []
+    for f in findings or ():
+        title = _field(f, "title")
+        if _field(f, "severity") == BAD and title in HARD_EVIDENCE:
+            titles.append(title)
+    return titles
+
+
+def score_floor(heuristic_score: int, findings=()) -> int:
+    """The lowest score the AI may set. Three limits, the strictest wins:
+
+    - hard evidence (see HARD_EVIDENCE): no lowering at all;
+    - at most one verdict band down: MALICIOUS can become SUSPICIOUS but
+      never LIKELY CLEAN, so injected text can't turn a scam green;
+    - never more than MAX_REDUCTION points.
+    """
+    if hard_evidence(findings):
+        return heuristic_score
+    if heuristic_score >= MALICIOUS_AT:
+        band_floor = SUSPICIOUS_AT
+    else:
+        band_floor = 0
+    return max(heuristic_score - MAX_REDUCTION, band_floor, 0)
+
+
+def final_score(heuristic_score: int, ai_score: int, findings=()) -> int:
+    """The score shown to the person: the AI's, but never below
+    score_floor. The AI can always raise it."""
     if type(heuristic_score) is not int or type(ai_score) is not int:
         raise ValueError("scores must be integers")
     if heuristic_score < 0 or heuristic_score > 100:
         raise ValueError("heuristic_score must be between 0 and 100")
     if ai_score < 0 or ai_score > 100:
         raise ValueError("ai_score must be between 0 and 100")
-    floor = heuristic_score - MAX_REDUCTION
-    if ai_score < floor:
-        return floor
-    return ai_score
+    return max(ai_score, score_floor(heuristic_score, findings))
 
 
-def apply_opinion(heuristic_score: int, opinion: dict) -> dict:
+def apply_opinion(heuristic_score: int, opinion: dict, findings=()) -> dict:
     """Turn the AI's opinion into what the case shows:
     {score, verdict, confidence}. The verdict always comes from the score
     bands, so "LIKELY CLEAN 85/100" can't happen."""
     if type(opinion) is not dict:
         raise ValueError("opinion must be the dict analyze_case returns")
-    score = final_score(heuristic_score, opinion["risk_score"])
+    score = final_score(heuristic_score, opinion["risk_score"], findings)
     verdict, _band_confidence = _verdict(score)
     confidence = opinion["confidence"]
     if score != opinion["risk_score"]:

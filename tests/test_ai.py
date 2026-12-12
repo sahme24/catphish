@@ -114,6 +114,48 @@ def test_final_score_floor_boundary():
     assert ai.final_score(80, 80 - ai.MAX_REDUCTION - 1) == 80 - ai.MAX_REDUCTION
 
 
+def test_ai_lowers_a_malicious_score_by_one_band_at_most():
+    # Heuristics say MALICIOUS (60). However sure the AI is, the result
+    # can only fall to SUSPICIOUS, never straight to LIKELY CLEAN.
+    shown = ai.apply_opinion(60, {"risk_score": 2, "confidence": "HIGH"})
+    assert shown["verdict"] == "SUSPICIOUS"
+    assert shown["score"] == ai.SUSPICIOUS_AT
+    # Every malicious heuristic score keeps at least a SUSPICIOUS result.
+    for h in range(ai.MALICIOUS_AT, 101):
+        assert ai.apply_opinion(h, {"risk_score": 0, "confidence": "HIGH"})[
+            "verdict"] != "LIKELY CLEAN"
+
+
+def test_ai_can_still_clear_a_suspicious_false_alarm():
+    # SUSPICIOUS is one band above clean, so a promo the heuristics were
+    # wary of can still come all the way down.
+    shown = ai.apply_opinion(40, {"risk_score": 5, "confidence": "HIGH"})
+    assert shown["verdict"] == "LIKELY CLEAN"
+
+
+def test_hard_evidence_means_the_ai_cannot_lower_at_all():
+    from threadline import cloaking, injection
+    for title in (injection.FINDING_TITLE, cloaking.FINDING_TITLE,
+                  "Hybrid Analysis malware detection", "Link flagged on URLhaus"):
+        findings = [{"severity": "bad", "title": title}]
+        assert ai.final_score(55, 0, findings) == 55
+        # Raising is always allowed.
+        assert ai.final_score(55, 90, findings) == 90
+
+
+def test_only_bad_severity_counts_as_hard_evidence():
+    # A WARN-level VirusTotal result (1-2 engines) is a hint, not proof.
+    warn = [{"severity": "warn", "title": "VirusTotal detections"}]
+    assert ai.hard_evidence(warn) == []
+    assert ai.final_score(30, 5, warn) == 5
+
+
+def test_hard_evidence_reads_finding_objects_too():
+    from threadline.models import BAD, Finding
+    f = [Finding(BAD, "Link flagged on URLhaus", "x", weight=30)]
+    assert ai.hard_evidence(f) == ["Link flagged on URLhaus"]
+
+
 def test_final_score_rejects_bad_input():
     # Scores are whole numbers from 0 to 100. Anything else is a bug in the
     # caller and must fail loudly rather than produce a strange number.
