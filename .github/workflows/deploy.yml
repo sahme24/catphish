@@ -67,9 +67,16 @@ jobs:
           cd "$HOME/catphish"
           git fetch --prune origin
           git checkout main
+          before=$(git rev-parse HEAD)
           git reset --hard origin/main
           cd deploy
           docker compose --env-file ../.env up -d --build --remove-orphans
+          # The Caddyfile is bind-mounted and git replaces the file rather
+          # than editing it, so a running Caddy keeps the old one. Compose
+          # doesn't notice either, so restart Caddy when it changed.
+          if ! git diff --quiet "$before" HEAD -- Caddyfile; then
+            docker compose --env-file ../.env restart caddy
+          fi
           docker image prune -f
           # The app port is intentionally not published to the host, so probe
           # it inside the container where it actually listens. --env-file is
