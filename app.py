@@ -1446,13 +1446,12 @@ def page_stats() -> FileResponse:
 
 
 def _is_owner(user: dict | None) -> bool:
-    """The instance's admin account, or an email listed in
-    REPORTIT_ADMIN_EMAILS (comma-separated). The env list exists because
-    the admin flag goes to whichever account signed up first."""
+    """Only an email listed in REPORTIT_ADMIN_EMAILS (comma-separated).
+    The users.is_admin column is ignored on purpose: older versions gave
+    it to whichever account signed up first, so existing databases can
+    hold a stale flag for someone who isn't the owner."""
     if not user:
         return False
-    if user.get("is_admin"):
-        return True
     allowed = {e.strip().lower() for e in
                os.environ.get("REPORTIT_ADMIN_EMAILS", "").split(",") if e.strip()}
     return (user.get("email") or "").lower() in allowed
