@@ -91,5 +91,19 @@ jobs:
             [ "$i" = 12 ] && { echo "healthz never answered"; exit 1; }
             sleep 5
           done
+          # Prove the isolated worker launches Chromium and the gateway
+          # reaches a benign public page. Without this, a broken browser only
+          # shows up later as silently limited scans.
+          docker compose --env-file ../.env exec -T app python - <<'PYTHON'
+          import asyncio
+          from threadline import sandbox
+
+          result = asyncio.run(sandbox.detonate_bounded(
+              "https://example.com/", timeout_ms=20000))
+          print("browser smoke:", result.get("status"), result.get("landed_on"),
+                bool(result.get("screenshot")), result.get("error"))
+          if result.get("status") != 200 or result.get("landed_on") != "example.com":
+              raise SystemExit("isolated browser smoke test failed")
+          PYTHON
           echo "deployed $(git rev-parse --short HEAD)"
           REMOTE
