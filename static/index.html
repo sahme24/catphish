@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatPhish: know if that email or text is real</title>
-<meta name="description" content="Paste a suspicious email or text. CatPhish checks the sender, follows every link to where it really lands, and tells you why it is or isn't a scam.">
+<meta name="description" content="Paste a suspicious email or text. CatPhish checks the sender, checks links for warning signs, and tells you why it is or isn't a scam.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CatPhish">
 <meta property="og:title" content="CatPhish: know if that email or text is real">
@@ -1242,7 +1242,7 @@
         <details class="acc"><summary>Message bodies</summary>
           <div class="acc-body">Analysed, then discarded. The body of what you paste is never written to our database.</div></details>
         <details class="acc"><summary>Case history</summary>
-          <div class="acc-body">We keep the verdict, sender, subject and risk score so you can find a case again. Nothing else.</div></details>
+          <div class="acc-body">Signed-in history includes the verdict, sender, subject, main domain, score and date.</div></details>
       </div>
       <div>
         <details class="acc"><summary>Links</summary>
@@ -1259,15 +1259,13 @@
   <div class="shell">
     <div class="center-head reveal">
       <h2>Catch the phish <em>first</em>.</h2>
-      <p>The same investigation a security team would run: who sent it, where
-        every link lands, what the page asks for, and an AI that reads it all
-        and gives you one score. In seconds, for free.</p>
+      <p>Check who sent the message and where selected links lead. See which checks ran and what you can do next.</p>
     </div>
     <div class="plans">
       <div class="plan reveal">
         <span class="plan-kicker">Online scan</span>
-        <h3>Everything we've got</h3>
-        <p class="plan-lead">Every check, the link sandbox and the AI's written verdict.</p>
+        <h3>Check a message</h3>
+        <p class="plan-lead">Sign in for sandbox visits and AI review when available.</p>
         <div class="price">3 <small>free scans every 24 hours, with a free account</small></div>
         <ul>
           <li>Redirects followed hop by hop</li>
@@ -1278,12 +1276,12 @@
       </div>
       <div class="plan reveal">
         <span class="plan-kicker">Your own key</span>
-        <h3>No daily limit</h3>
-        <p class="plan-lead">Unlimited AI checks, billed to your own Anthropic account.</p>
-        <div class="price">&infin; <small>scans, with a free account and your Anthropic API key</small></div>
+        <h3>Use your own key</h3>
+        <p class="plan-lead">AI checks billed to your Anthropic account. Server limits still apply.</p>
+        <div class="price">BYOK <small>with a free account and your Anthropic API key</small></div>
         <ul>
           <li>Everything in the online scan</li>
-          <li>Your key stays in your browser</li>
+          <li>Sent over HTTPS for each AI request</li>
           <li>Never stored on our server</li>
         </ul>
         <a href="/scan" class="btn lg">Add your key</a>
@@ -1302,13 +1300,13 @@
           <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
           Paste it into the scanner. That's it.</div></details>
       <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-        <div class="acc-body">Yes. First we follow each redirect and record every hop. If you're signed in, we then open the final page in a throwaway headless browser on our server, never in your browser. You get a screenshot, where the link really ended up, and whether it asks for a password. Guest scans don't open links.</div></details>
+        <div class="acc-body">Guest scans check threat lists without visiting the linked sites. Signed-in scans can follow redirects and open selected links on our server. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
       <details class="acc"><summary>Do I need an account?</summary>
         <div class="acc-body">No. You get a couple of scans a day without one, using the built-in checks and threat lookups. A free account adds the AI verdict, link screenshots and your case history.</div></details>
       <details class="acc"><summary>Do you check against threat intel?</summary>
         <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
       <details class="acc"><summary>Can I use my own Anthropic API key?</summary>
-        <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Anthropic API key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic account, with no daily limit. The key stays in your browser and is sent only with your scans; we never store it.</div></details>
+        <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Anthropic API key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic account, subject to server capacity and usage limits. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
       <details class="acc"><summary>What doesn't it do?</summary>
         <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And a clean result isn't a guarantee: it means no phishing indicators showed up in the signals we checked.</div></details>
       <details class="acc"><summary>How is this different from my spam filter?</summary>

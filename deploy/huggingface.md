@@ -1,9 +1,7 @@
 # Deploying CatPhish to Hugging Face Spaces
 
-A free alternative host: no credit card at any point, and enough memory
-that link detonation actually runs. The live app now runs on an Azure VM
-(see [README.md](README.md)); this guide is kept for anyone who wants a
-card-free instance of their own.
+The single-container Space runs the web app without browser visits.
+Use the [VM Compose deployment](README.md) for isolated browser checks.
 
 Hugging Face reads its Space config from a YAML block at the very top of the
 Space's `README.md`. The GitHub README no longer carries it, so put this at
@@ -30,11 +28,6 @@ short_description: Paste a suspicious email, get an analyst-grade verdict
 
 Cloud Run needs a live billing account, and Oracle wants a card at signup.
 Both declined the same card. Spaces asks for neither.
-
-The concrete win over Render (the other card-free option) is memory. Render
-gives 512 MB; headless Chromium needs about a gigabyte before it will even
-start, so detonation would have to be switched off there. Spaces' free CPU
-tier has roughly 16 GB, so the sandbox survives the move intact.
 
 ---
 
@@ -102,13 +95,7 @@ git remote add space https://huggingface.co/spaces/<your-username>/catphish
 git push space main
 ```
 
-The build takes 10–15 minutes the first time: it installs dependencies and
-downloads Chromium. Watch the *Logs* tab.
-
-**5. Check it.** Open the Space URL, sign in, and scan a message with a
-link in it. If "Where the links went" shows a screenshot, **the sandbox is
-working in a container for the first time** — that has never been verified
-anywhere.
+**5. Check it.** Watch the Logs tab, open the Space URL, sign in and scan a sample message. The standalone image has no Chromium worker.
 
 ---
 
@@ -116,16 +103,6 @@ anywhere.
 
 **Updating** is `git push space main`; the Space rebuilds automatically.
 Keep GitHub as your primary remote and treat the Space as a deploy target.
-
-**If detonation fails**, the Logs tab will say why. It's the one part that
-has never run in a container, so a first-time failure is plausible. To
-disable it without touching code, add a Space secret:
-
-```
-REPORTIT_SANDBOX = off
-```
-
-Everything except link detonation keeps working.
 
 **Live scan progress should work here.** Spaces proxies WebSockets — Gradio
 depends on them — so the stage-by-stage progress that Firebase Hosting

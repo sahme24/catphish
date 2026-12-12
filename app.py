@@ -35,10 +35,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import (agent, ai, cloaking, db, inbound, ocr, profiles, proxy,
+from threadline import (admission, agent, ai, cloaking, db, inbound, ocr, profiles, proxy,
                         redirects, sandbox, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
+from threadline.privacy import guest_scan
 from threadline.report import markdown_report
 from threadline.reputation import load_dotenv
 from threadline.scanner import _SEV_ORDER, _verdict, scan
@@ -64,6 +65,19 @@ _CANONICAL_HOST = (
     urlparse(os.environ["OAUTH_REDIRECT_URL"]).hostname
     if os.environ.get("OAUTH_REDIRECT_URL") else None
 )
+
+
+async def _work_identity(connection):
+    # An arbitrary cookie must not buy a new bucket. Resolve the session first.
+    user = await asyncio.to_thread(db.user_for_session, connection.cookies.get(_COOKIE, ""))
+    if user and connection.url.path != "/api/inbound/email":
+        return user["id"]
+    return _client_ip_hash(connection.client.host if connection.client else None,
+                           connection.headers)
+
+
+app.state.work_budget = admission.WorkBudget()
+app.add_middleware(admission.WorkGuard, identity=_work_identity)
 
 
 @app.middleware("http")
@@ -120,7 +134,7 @@ async def security_headers(request: Request, call_next):
     h.setdefault("Content-Security-Policy", _CSP)
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
-    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Referrer-Policy", "no-referrer")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if _is_https(request):
         h.setdefault("Strict-Transport-Security",
@@ -327,9 +341,9 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
             return None, userkey.REJECTED_MESSAGE
         # Logged so a misconfigured model or key shows up in the server
         # log instead of every scan silently using the heuristic score.
-        logger.warning("AI analysis failed%s: %s: %s",
+        logger.warning("AI analysis failed%s: %s",
                        " (own key)" if own_key is not None else "",
-                       type(e).__name__, userkey.redact(e))
+                       type(e).__name__)
         if own_key is not None:
             return None, userkey.FAILED_MESSAGE
         return None, None
@@ -479,10 +493,9 @@ def _trust_proxy() -> bool:
 def _client_ip_hash(client_host: str | None, headers) -> str:
     ip = ""
     if _trust_proxy() and headers is not None:
-        real_ip = (headers.get("x-real-ip") or "").strip()
         xff_raw = headers.get("x-forwarded-for") or ""
         xff_parts = [p.strip() for p in xff_raw.split(",") if p.strip()]
-        ip = real_ip or (xff_parts[-1] if xff_parts else "")
+        ip = xff_parts[-1] if xff_parts else ""
     if not ip:
         ip = client_host or "unknown"
     return hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32]
@@ -493,6 +506,8 @@ async def api_scan(req: ScanRequest, request: Request,
                    user: dict | None = Depends(current_user)) -> dict:
     if not req.raw.strip():
         raise HTTPException(status_code=400, detail="Paste a message first.")
+    if len(req.sender) > 512:
+        raise HTTPException(413, "The sender is too long.")
     if len(req.raw) > _MAX_RAW_CHARS:
         raise HTTPException(
             status_code=413,
@@ -539,13 +554,14 @@ async def api_scan(req: ScanRequest, request: Request,
 
     # Off the event loop: scan() is synchronous and does blocking network I/O,
     # so running it inline would stall every other request on this worker.
-    if req.kind == "sms":
-        case = await asyncio.to_thread(
-            scan_sms, req.raw, sender=req.sender, offline=req.offline,
-            enrich=_sms_enrichment)
-    else:
-        case = await asyncio.to_thread(
-            scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+    with guest_scan(is_anon):
+        if req.kind == "sms":
+            case = await asyncio.to_thread(
+                scan_sms, req.raw, sender=req.sender, offline=req.offline,
+                enrich=_sms_enrichment)
+        else:
+            case = await asyncio.to_thread(
+                scan, req.raw, offline=req.offline, enrich=_email_enrichment)
 
     # Links get detonated for signed-in users (anonymous tier stays deterministic
     # with zero browser RAM / LLM burn).
@@ -617,6 +633,8 @@ async def api_scan_image(request: Request,
                    "Paste the text message instead.")
     sender = fields.get("sender", ("text/plain", b""))[1].decode(
         "utf-8", errors="replace").strip()
+    if len(sender) > 512:
+        raise HTTPException(413, "The sender is too long.")
     offline = fields.get("offline", ("text/plain", b""))[1].strip().lower() in (
         b"1", b"true", b"on", b"yes")
 
@@ -658,9 +676,10 @@ async def api_scan_image(request: Request,
             detail="Couldn't read any text from that screenshot. Try a "
                    "sharper image that shows the whole message.")
 
-    case = await asyncio.to_thread(
-        scan_sms, text, sender=sender, offline=offline,
-        enrich=_sms_enrichment)
+    with guest_scan(is_anon):
+        case = await asyncio.to_thread(
+            scan_sms, text, sender=sender, offline=offline,
+            enrich=_sms_enrichment)
     sandbox_results = [] if is_anon else await _detonate_case(case, offline)
 
     result = await asyncio.to_thread(
@@ -694,15 +713,13 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
     ai_skipped = False
     if user is not None and ai_enabled:
         evidence = case.to_dict()
-        # What the sandbox saw (landing page, title, screenshot) is the
-        # strongest evidence there is, so the AI gets it too, not only the
-        # one-line finding it was boiled down to.
+        # The AI adapter selects the shareable fields from these results.
         evidence["sandbox"] = sandbox_results or []
         if ai.should_skip_ai(evidence):
             ai_skipped = True
         else:
             if own_key is None:
-                db.record_ai_use(user["id"])
+                _reserve_ai(user["id"], "scan")
             opinion, key_problem = _ai_opinion(evidence, own_key)
         if opinion:
             # The AI's score becomes THE score, and the verdict comes from
@@ -839,7 +856,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
         except Exception as e:
             # No browser on this host, or it died mid-batch. The scan still
             # has every non-sandbox finding, so finish it rather than failing.
-            logger.warning("sandbox stage unavailable: %s", proxy.redact(str(e)))
+            logger.warning("sandbox stage unavailable: %s", type(e).__name__)
             not_opened_because = "unavailable"
         finally:
             _DETONATION_GATE.release()
@@ -961,6 +978,9 @@ _inbound_hits: dict[str, list[float]] = {}
 
 def _inbound_quota_ok(ip_hash: str) -> bool:
     now = time.monotonic()
+    for key, times in list(_inbound_hits.items()):
+        if not times or now - times[-1] >= 3600:
+            del _inbound_hits[key]
     hits = [t for t in _inbound_hits.get(ip_hash, []) if now - t < 3600]
     if len(hits) >= _INBOUND_HOURLY_LIMIT:
         _inbound_hits[ip_hash] = hits
@@ -1010,9 +1030,10 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
     if len(raw) > _MAX_RAW_CHARS:
         raise HTTPException(status_code=413, detail=_INBOUND_TOO_LARGE)
 
-    result = await asyncio.to_thread(
-        inbound.analyze_raw_email, raw,
-        source_hint=request.headers.get("X-Inbound-Source", "") or "forward")
+    with guest_scan():
+        result = await asyncio.to_thread(
+            inbound.analyze_raw_email, raw,
+            source_hint=request.headers.get("X-Inbound-Source", "") or "forward")
 
     return {
         "verdict": result["verdict"],
@@ -1044,7 +1065,7 @@ async def ws_scan(websocket: WebSocket,
             return False
 
     try:
-        req = await websocket.receive_json()
+        req = await admission.read_request(websocket)
     except (WebSocketDisconnect, ValueError):
         return
 
@@ -1067,6 +1088,10 @@ async def ws_scan(websocket: WebSocket,
     # to crash the handler on .strip() and drop the socket with no message.
     if type(raw) is not str or type(sender) is not str:
         await send("error", message="The message and sender must be text.")
+        await websocket.close()
+        return
+    if len(sender) > 512:
+        await send("error", message="The sender is too long.")
         await websocket.close()
         return
     if kind != "email" and kind != "sms":
@@ -1138,16 +1163,17 @@ async def ws_scan(websocket: WebSocket,
         # scan()/scan_sms() are synchronous and do blocking network I/O. Run
         # them off the event loop or every other request on this worker --
         # including other people's scans -- stalls until this one finishes.
-        if kind == "sms":
-            case = await asyncio.to_thread(
-                scan_sms, raw, sender=sender, offline=offline,
-                enrich=_sms_enrichment, on_progress=on_progress)
-        else:
-            case = await asyncio.to_thread(
-                scan, raw, offline=offline, enrich=_email_enrichment,
-                on_progress=on_progress)
+        with guest_scan(is_anon):
+            if kind == "sms":
+                case = await asyncio.to_thread(
+                    scan_sms, raw, sender=sender, offline=offline,
+                    enrich=_sms_enrichment, on_progress=on_progress)
+            else:
+                case = await asyncio.to_thread(
+                    scan, raw, offline=offline, enrich=_email_enrichment,
+                    on_progress=on_progress)
     except Exception as e:
-        logger.exception("scan failed")
+        logger.warning("scan failed: %s", type(e).__name__)
         events.put_nowait(None)
         await pump_task
         await send("error", message=f"Scan failed: {type(e).__name__}")
@@ -1205,8 +1231,12 @@ async def ws_scan(websocket: WebSocket,
         result = await asyncio.to_thread(
             _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
             own_key)
+    except HTTPException as e:
+        await send("error", message=e.detail)
+        await websocket.close()
+        return
     except Exception as e:
-        logger.exception("finalize failed")
+        logger.warning("finalize failed: %s", type(e).__name__)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         await websocket.close()
         return
@@ -1261,6 +1291,19 @@ _AI_DAILY_LIMIT = int(os.environ.get("REPORTIT_AI_DAILY_LIMIT", "3"))
 # several times and can open several pages, so it costs roughly five to ten
 # normal scans; the allowance is smaller to match.
 _DEEP_DAILY_LIMIT = int(os.environ.get("REPORTIT_DEEP_DAILY_LIMIT", "2"))
+_AI_RETRY_LIMIT = int(os.environ.get("REPORTIT_AI_RETRY_LIMIT", "3"))
+_SERVER_AI_LIMIT = int(os.environ.get("REPORTIT_SERVER_AI_LIMIT", "100"))
+_SERVER_DEEP_LIMIT = int(os.environ.get("REPORTIT_SERVER_DEEP_LIMIT", "10"))
+_PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
+
+
+def _reserve_ai(user_id, kind):
+    limit = _AI_RETRY_LIMIT if kind == "retry" else _AI_DAILY_LIMIT
+    exhausted = db.reserve_paid_use(user_id, kind, limit, _SERVER_AI_LIMIT)
+    if exhausted:
+        message = (_PAID_BUSY if exhausted == "server" else
+                   "Your daily AI allowance for this action is used up.")
+        raise HTTPException(429, detail=message)
 
 
 @app.get("/api/config")
@@ -1321,8 +1364,8 @@ class ExplainRequest(BaseModel):
 def api_explain(req: ExplainRequest, request: Request,
                 user: dict = Depends(require_user)) -> dict:
     """Retries the AI portion of an already-scanned case, e.g. after a
-    transient API hiccup during the original scan. Doesn't touch the daily
-    quota: that's spent once when the scan itself runs, not per AI call.
+    transient API hiccup during the original scan. Retries have a separate
+    account allowance and count toward the shared server AI budget.
     With the person's own key (X-Anthropic-Key) the retry runs on that key."""
     own_key = _http_user_key(request, user)
     if own_key is None and not ai.is_configured():
@@ -1352,6 +1395,8 @@ def api_explain(req: ExplainRequest, request: Request,
         case = case_from_dict(req.case)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
+    if own_key is None:
+        _reserve_ai(user["id"], "retry")
     try:
         opinion = ai.analyze_case(req.case, api_key=own_key)
         # Same rule as a fresh scan: the AI's score (within the floor)
@@ -1468,7 +1513,7 @@ async def ws_investigate(websocket: WebSocket,
             pass
 
     try:
-        req = await websocket.receive_json()
+        req = await admission.read_request(websocket)
     except (WebSocketDisconnect, ValueError):
         return
     if type(req) is not dict or type(req.get("case")) is not dict:
@@ -1505,9 +1550,12 @@ async def ws_investigate(websocket: WebSocket,
                                "investigations for today.")
             await websocket.close()
             return
-        # Counted before it runs, so opening several tabs at once can't start
-        # more investigations than the allowance.
-        db.record_deep_use(user["id"])
+        exhausted = db.reserve_paid_use(
+            user["id"], "deep", _DEEP_DAILY_LIMIT, _SERVER_DEEP_LIMIT)
+        if exhausted:
+            await fail(_PAID_BUSY if exhausted == "server" else
+                       "Your daily deep investigation allowance is used up.")
+            return
     await send("investigation_started", max_steps=agent.MAX_TOOL_CALLS)
 
     async def on_step(step: dict) -> None:
@@ -1545,8 +1593,8 @@ async def ws_investigate(websocket: WebSocket,
     except anthropic.APIConnectionError:
         await fail("Couldn't reach the AI agent. Try again shortly.")
         return
-    except Exception:
-        logger.exception("deep investigation failed")
+    except Exception as e:
+        logger.warning("deep investigation failed: %s", type(e).__name__)
         await fail("The investigation failed unexpectedly. The scan result "
                    "above still stands.")
         return
@@ -1664,4 +1712,29 @@ def api_admin_stats(user: dict | None = Depends(current_user)) -> dict:
     plain 404, so the route doesn't advertise that it exists."""
     if not _is_owner(user):
         raise HTTPException(status_code=404, detail="Not Found")
-    return stats.report()
+    return {**stats.report(), "support_requests": db.support_queue()}
+
+
+class ContactRequest(BaseModel):
+    topic: Literal["support", "deletion"]
+
+
+class CompletedRequest(ContactRequest):
+    user_id: int
+    requested: str
+
+
+@app.post("/api/contact")
+def api_contact(req: ContactRequest, user: dict = Depends(require_user)) -> dict:
+    # Only the authenticated account can ask for contact. Never accept an
+    # arbitrary recipient, email body or scan contents from the caller.
+    db.request_contact(user["id"], req.topic)
+    return {"received": True}
+
+
+@app.post("/api/admin/contact/resolve")
+def api_resolve_contact(req: CompletedRequest, user: dict | None = Depends(current_user)) -> dict:
+    if not _is_owner(user):
+        raise HTTPException(status_code=404, detail="Not Found")
+    db.resolve_request(req.user_id, req.topic, req.requested)
+    return {"ok": True}

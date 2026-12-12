@@ -50,7 +50,13 @@ def test_anonymous_guest_scan_runs_deterministically_and_rate_limits(monkeypatch
     _clear_anon_state()
     import threadline.scanner as scanner_module
 
-    monkeypatch.setattr(scanner_module, "reputation_findings", lambda *a, **kw: [])
+    from threadline.privacy import is_guest_scan
+
+    def guest_reputation(*args, **kwargs):
+        assert is_guest_scan()
+        return []
+
+    monkeypatch.setattr(scanner_module, "reputation_findings", guest_reputation)
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.ai, "analyze_case",
                         lambda case, **kw: (_ for _ in ()).throw(AssertionError("guest scan must not call AI")))
@@ -102,7 +108,8 @@ def test_trust_proxy_uses_rightmost_xff_against_spoofing(monkeypatch):
         r = client.post(
             "/api/scan",
             json={"raw": raw, "offline": True},
-            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.9"},
+            headers={"X-Forwarded-For": f"198.51.100.{idx + 1}, 203.0.113.9",
+                     "X-Real-IP": f"198.51.100.{idx + 1}"},
         )
         assert r.status_code == 200
     blocked = client.post(
@@ -356,9 +363,11 @@ def test_explain_retry_does_not_spend_quota(monkeypatch):
     assert scanned.status_code == 200
     payload = {"case": scanned.json()}
 
-    # Retries after a real scan are unmetered, even past the daily limit.
+    # Retries have a separate cap so they cannot bypass the paid budget.
     responses = [c.post("/api/explain", json=payload)
-                 for _ in range(app_module._AI_DAILY_LIMIT + 2)]
+                 for _ in range(app_module._AI_RETRY_LIMIT)]
+    assert c.post("/api/explain", json=payload).status_code == 429
+    assert db.ai_usage(c.get("/api/me").json()["user"]["id"])[0] == 1
     assert all(r.status_code == 200 for r in responses)
     assert all("uses_left" not in r.json() for r in responses)
 
@@ -422,7 +431,7 @@ def test_security_headers_on_every_response():
     assert r.headers["X-Content-Type-Options"] == "nosniff"
     assert r.headers["X-Frame-Options"] == "DENY"
     assert "frame-ancestors 'none'" in r.headers["Content-Security-Policy"]
-    assert r.headers["Referrer-Policy"] == "strict-origin-when-cross-origin"
+    assert r.headers["Referrer-Policy"] == "no-referrer"
 
 
 def test_api_responses_are_never_cacheable():
@@ -898,3 +907,75 @@ def test_scan_image_ocr_guest_and_validation(monkeypatch):
         data={"offline": "true"},
     )
     assert r_empty.status_code == 422
+
+
+def test_capacity_shared_across_guests_accounts_and_transports(monkeypatch):
+    from threadline.admission import _BUSY
+
+    budget = app_module.app.state.work_budget
+    monkeypatch.setattr(budget, "slots", 1)
+    signed = _signed_in_client()
+    with client.websocket_connect("/ws/scan") as idle:
+        # The socket is still waiting for its message. The server must shed
+        # new work rather than queue it, even with the caller's own key.
+        for path in ("/api/scan", "/api/scan/image", "/api/explain", "/api/inbound/email"):
+            response = signed.post(path, json={}, headers={"X-Anthropic-Key": "sk-ant-" + "a" * 30})
+            assert response.status_code == 429
+            assert response.headers["Retry-After"] == "5"
+        with signed.websocket_connect("/ws/investigate") as ws:
+            assert ws.receive_json() == {"type": "error", "message": _BUSY}
+        assert signed.get("/healthz").status_code == 200
+        idle.send_json({"raw": ""})
+        assert idle.receive_json()["type"] == "error"
+    # The failed request also released its slot.
+    assert signed.post("/api/scan", json={"raw": "hello", "offline": True}).status_code == 200
+
+
+def test_caller_limit_follows_account_and_expires(monkeypatch):
+    import time
+
+    from threadline import admission
+
+    budget = app_module.app.state.work_budget
+    monkeypatch.setattr(budget, "per_caller", 1)
+    c = _signed_in_client()
+    raw = {"raw": "From: sender@example.org\n\nHello", "offline": True}
+    assert c.post("/api/scan", json=raw).status_code == 200
+    with c.websocket_connect("/ws/scan") as ws:
+        assert "wait a minute" in ws.receive_json()["message"]
+    other = _signed_in_client()
+    assert other.post("/api/scan", json=raw).status_code == 200
+    now = time.monotonic()
+    from types import SimpleNamespace
+    monkeypatch.setattr(admission, "time", SimpleNamespace(monotonic=lambda: now + 61))
+    assert c.post("/api/scan", json=raw).status_code == 200
+
+
+def test_oversized_wire_body_rejected_before_json_parse(monkeypatch):
+    from threadline import admission
+
+    monkeypatch.setattr(admission, "_BODY_BYTES", 12)
+    r = client.post("/api/scan", content=iter([b"x" * 10, b"y" * 10]),
+                    headers={"Content-Type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
+    import threadline.scanner as scanner
+
+    c = _signed_in_client()
+    monkeypatch.setattr(app_module, "_SERVER_AI_LIMIT", 0)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.ai, "analyze_case",
+                        lambda *a, **kw: (_ for _ in ()).throw(AssertionError()))
+    payload = {"raw": "From: sender@example.org\n\nHello"}
+    assert c.post("/api/scan", json=payload).status_code == 429
+    with c.websocket_connect("/ws/scan") as ws:
+        ws.send_json(payload)
+        assert _drain_ws(ws)[-1]["message"] == app_module._PAID_BUSY
+    case = c.post("/api/scan", json={**payload, "offline": True}).json()
+    db.record_ai_use(c.get("/api/me").json()["user"]["id"])
+    assert c.post("/api/explain", json={"case": case}).status_code == 429

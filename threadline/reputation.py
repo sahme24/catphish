@@ -22,6 +22,7 @@ import requests
 
 from . import redirects
 from .models import BAD, INFO, OK, WARN, Finding
+from .privacy import is_guest_scan, is_sensitive_link
 from .urlscan import UrlInfo
 
 TIMEOUT = 8
@@ -105,7 +106,7 @@ def lookup_failed(service: str, problem) -> Finding:
 def _virustotal_domain(domain: str, key: str) -> Finding | None:
     try:
         r = requests.get(f"https://www.virustotal.com/api/v3/domains/{domain}",
-                         headers={"x-apikey": key, **_UA}, timeout=TIMEOUT)
+                         headers={"x-apikey": key, **_UA}, allow_redirects=False, timeout=TIMEOUT)
         if r.status_code == 404:
             # VirusTotal has never seen the domain: an honest "no data",
             # not a fault, so it stays out of the report as before.
@@ -133,7 +134,7 @@ def _abuseipdb(ip: str, key: str) -> Finding | None:
         r = requests.get("https://api.abuseipdb.com/api/v2/check",
                          params={"ipAddress": ip, "maxAgeInDays": 90},
                          headers={"Key": key, "Accept": "application/json", **_UA},
-                         timeout=TIMEOUT)
+                         allow_redirects=False, timeout=TIMEOUT)
         if r.status_code != 200:
             return lookup_failed("AbuseIPDB", r.status_code)
         data = r.json()["data"]
@@ -170,7 +171,7 @@ def _urlhaus(url: str, key: str) -> Finding | None:
     try:
         r = requests.post("https://urlhaus-api.abuse.ch/v1/url/",
                           data={"url": url},
-                          headers={"Auth-Key": key, **_UA}, timeout=TIMEOUT)
+                          headers={"Auth-Key": key, **_UA}, allow_redirects=False, timeout=TIMEOUT)
         if r.status_code != 200:
             return lookup_failed("URLhaus", r.status_code)
         data = r.json()
@@ -201,7 +202,7 @@ def _hybrid_analysis_hash(sha256: str, key: str) -> Finding | None:
                 "User-Agent": "Falcon Sandbox",
                 "Accept": "application/json",
             },
-            timeout=TIMEOUT,
+            allow_redirects=False, timeout=TIMEOUT,
         )
         if r.status_code == 404:
             return None
@@ -324,23 +325,26 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
         tasks.append(lambda: _abuseipdb(sender_ip, abuse_key))
     if ha_key and hashes:
         tasks += [lambda h=h: _hybrid_analysis_hash(h, ha_key) for h in hashes]
+    # URLhaus requires an exact URL. Don't send a personalized URL or
+    # pretend that looking up its origin checked the original link.
+    candidates = [u for u in urls[:10] if "?" not in u.url and "#" not in u.url
+                  and not is_sensitive_link(u.url)]
     urlhaus_tasks = [lambda u=u: _urlhaus(u.url, urlhaus_key)
-                     for u in urls[:10]] if urlhaus_key else []
+                     for u in candidates] if urlhaus_key else []
 
     findings: list[Finding] = []
     # 16 workers, up from 12: the redirect traces below are submitted first
     # so they start immediately (they have the longest budget), and the
     # extra workers stop them queueing the lookups behind them.
     with ThreadPoolExecutor(max_workers=16) as pool:
-        # Redirect tracing needs no key, so unlike VirusTotal and friends it
-        # runs for everyone. Each trace carries its own time budget.
+        # Guest scans must never contact the linked site, even via HTTP.
         redirect_jobs = []
-        if redirects.is_enabled():
+        if redirects.is_enabled() and not is_guest_scan():
             traced = []
             for u in urls:
                 if len(traced) >= redirects.MAX_URLS:
                     break
-                if u.url not in traced:
+                if u.url not in traced and not is_sensitive_link(u.url):
                     traced.append(u.url)
             for link in traced:
                 redirect_jobs.append(pool.submit(_redirect_job, link, domains[:5], kind))
@@ -392,6 +396,10 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                                     f"0 of {urlhaus_clean} links listed on URLhaus.",
                                     category="reputation"))
 
+    if urlhaus_key and len(candidates) < len(urls[:10]):
+        findings.append(Finding(INFO, "Some links withheld from URLhaus",
+                                "Links with private-looking data or query strings were skipped.",
+                                category="reputation"))
     providers = [("VirusTotal", vt_key),
                  ("AbuseIPDB", abuse_key),
                  ("URLhaus", urlhaus_key)]

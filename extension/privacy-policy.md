@@ -1,100 +1,66 @@
-# CatPhish Chrome extension — Privacy Policy
+# CatPhish extension privacy policy
 
-Last updated: 2026-12-12
+Updated December 12, 2026
 
-CatPhish ("we", "us") makes a Chrome extension that helps you check an email for
-phishing signs. This policy describes exactly what the extension does with your
-data. It covers the browser extension, not the CatPhish website account beyond
-the scan request described below.
+CatPhish checks messages for phishing when you request a scan. Before your first
+scan, choose **Agree and scan** to allow both the Gmail badge and toolbar scanner
+to send data to CatPhish. **Cancel** leaves the message on your device. The
+[public policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
+also covers the website.
 
-## What the extension reads
+## What we read
 
-The extension runs only on `https://mail.google.com/*`. It shows a small
-CatPhish badge on the message currently open in the Gmail tab. When you click
-the badge, it reads that message:
+- In Gmail, the extension locates the open message to position its badge. After
+  consent, it can use the message ID to look up a previous result locally.
+  Opening a message does not send it to CatPhish.
+- When you select the badge to scan, CatPhish receives the sender name and address,
+  Reply-To if present, subject, first 2,000 characters of visible body text and
+  up to 25 visible HTTP or HTTPS link targets. The body may include visible quoted
+  text or additional written URLs. The extension does not fetch attachments,
+  search your mailbox or scan other tabs.
+- When you submit text in the toolbar, CatPhish receives the text you entered.
+  Avoid submitting passwords, one-time codes and confidential information.
 
-- the sender name and address,
-- the Reply-To address, if present,
-- the subject line,
-- the first 2,000 characters of visible message body text,
-- up to 25 `http`/`https` links in the message.
+## How scans work
 
-In the toolbar popup, it reads only the text you paste or type and then submit.
+The extension sends the selected data over HTTPS to the CatPhish scan API.
+Chrome may include a CatPhish session cookie to identify a signed-in account.
+The extension does not request access to Chrome’s cookie store.
 
-It sends those fields only when you click the **CatPhish badge** (or the popup's
-Scan button). Opening a message never sends anything: the badge only checks the
-extension's own in-browser cache to see whether you already scanned that
-message this session. It does not read other tabs, attachments, passwords, or messages
-you have not opened, and it does not search your mailbox.
+CatPhish checks the message and may send selected links, domains or IP addresses
+to reputation services such as URLhaus, VirusTotal, AbuseIPDB and domain
+registries. Guest scans skip browser visits and AI. Signed-in scans may also
+visit selected links and send a filtered subject, a redacted excerpt, domains,
+findings and landing page observations to Anthropic for AI analysis. Redaction can miss sensitive data. A visit may alert
+the site operator, trigger tracking or consume a one-time link. If a proxy is
+configured, the proxy provider may see the destinations.
 
-## What it sends
+CatPhish uses this information to check messages, explain results, keep scan
+history for signed-in users and protect the service from abuse. We do not sell
+your data or use it for advertising. CatPhish’s use of information received
+through the extension follows the Chrome Web Store User Data Policy, including
+its Limited Use restrictions.
 
-When you click the badge, the extension sends the fields above to the CatPhish scan
-API at `POST /api/scan` on `https://catphish-22592.northcentralus.cloudapp.azure.com` (or a different API base
-you configure yourself for development). The request body is JSON:
+## Storage
 
-```json
-{ "raw": "From: ...\nSubject: ...\n\n...body and links...", "kind": "email", "offline": false }
-```
-
-If you are signed in to CatPhish in the same browser, the request includes your
-CatPhish session cookie so the server can run the signed-in scan and save the
-result to your CatPhish history. The extension sends nothing until you click
-the badge.
-
-## What it stores
-
-- **In your browser:** your optional API-base preference (`chrome.storage.local`)
-  and, for the current browser session only, a cache of scan verdicts keyed by
-  the Gmail message id (so a message you already checked shows its result when
-  you reopen it) and a short "recent scans" list (`chrome.storage.session`). Session data is cleared
-  when the browser closes. There is no analytics, tracking, or advertising code.
-- **On the CatPhish server:** anonymous scans are not added to a scan history. If
-  you are signed in, the scan is saved to your CatPhish account history so the
-  website can show it, as described on the CatPhish website. Anonymous use also
-  keeps a short-lived, hashed IP counter for the daily free-scan limit.
-
-## What we do not do
-
-- We do not sell your data.
-- We do not use scanned content for advertising.
-- We do not use scanned content for any purpose unrelated to checking the
-  message and showing you the result.
-- We do not read data from sites other than Gmail, and only the message
-  currently open in the Gmail tab (plus text you paste into the popup).
-
-## Honesty about results
-
-CatPhish gives a second opinion, not certainty. A **clean** result means no
-warning signs were found, not that a message is guaranteed safe. A
-**malicious** result means strong evidence was found. Always check the reasons
-shown with the verdict.
+- The extension stores the consent version locally until you withdraw it or
+  uninstall. It keeps cached results keyed by Gmail message ID and a short list
+  of recent verdicts for the browser session. Results can include excerpts from
+  the findings or AI explanation. The recent list uses generic labels.
+- CatPhish stores signed-in scan summaries including sender, subject, main link
+  domain, score, verdict and timestamp. It does not store the original message
+  body in scan history. Guests have no account history. CatPhish uses a
+  short-lived hashed IP counter for guest limits. Server access logs can include
+  your IP address. See the public policy for more about retention.
 
 ## Your choices
 
-- Don't click the badge: nothing is sent.
-- Switch back to the production API or clear your override:
-  `chrome.storage.local.remove("apiBase")`.
-- Sign out of CatPhish on the website to stop signed-in scans and history.
-- Uninstall the extension to remove its browser storage.
+Select **Withdraw consent** in the toolbar popup to clear the extension’s
+session results and require fresh consent. This cannot recall a request already
+sent or erase account history. For support or deletion, sign in to
+[send a private request](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy#contact).
+Only the CatPhish owner sees the submitted request in the support dashboard.
+Never post a message, scan report or account information in a public issue.
 
-## Children
-
-The extension is not directed to children under 13, and we do not knowingly
-collect their data.
-
-## Changes
-
-If this policy changes, we will update the date above and post the new version
-at the same URL.
-
-## Contact
-
-Questions or deletion requests: open an issue at
-<https://github.com/sahme24/catphish/issues>. Issues are public, so don't put
-the message you scanned or your email address in one.
-
-<!--
-The public version is static/privacy.html, served at /privacy. Keep the two in
-sync with what the extension actually does.
--->
+CatPhish is not intended for children under 13. We will update this page and its
+date if our practices change.

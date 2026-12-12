@@ -106,3 +106,26 @@ def test_traffic_counts_people_pages_funnel_and_errors(tmp_path):
 
 def test_no_log_directory_means_unavailable(tmp_path):
     assert stats.traffic_stats(NOW, directory=tmp_path / "missing") == {"available": False}
+
+
+def test_private_support_is_account_bound_and_only_owner_can_resolve(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "private-support.db"))
+    monkeypatch.setenv("REPORTIT_ACCESS_LOG_DIR", str(tmp_path))
+    monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "owner@example.org")
+    db.init_db()
+    owner, _ = _client_for("owner@example.org", "admin")
+    member, account = _client_for("member@example.org", "member")
+    assert client.post("/api/contact", json={"topic": "support"}).status_code == 401
+    assert member.post("/api/contact", json={"topic": "other"}).status_code == 422
+    for _ in range(2):
+        assert member.post("/api/contact", json={"topic": "deletion", "user_id": 1}).is_success
+    pending = owner.get("/api/admin/stats").json()["support_requests"]
+    assert len(pending) == 1 and pending[0]["user_id"] == account["id"]
+    assert pending[0]["email"] == "member@example.org"
+    assert "member@example.org" not in client.get("/api/stats").text
+    route = "/api/admin/contact/resolve"
+    assert member.post(route, json=pending[0]).status_code == 404
+    assert client.post(route, json=pending[0]).status_code == 404
+    assert owner.post(route, json=pending[0]).is_success
+    assert not owner.get("/api/admin/stats").json()["support_requests"]
+    assert member.post("/api/contact", json={"topic": "support"}).is_success
