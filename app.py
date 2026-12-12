@@ -645,7 +645,7 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
             # The AI's score becomes THE score, and the verdict comes from
             # it, so there's only ever one result on screen. Recompute the
             # advice list so it matches too.
-            shown = ai.apply_opinion(case.score, opinion)
+            shown = ai.apply_opinion(case.score, opinion, case.findings)
             case.score = shown["score"]
             case.verdict = shown["verdict"]
             case.confidence = shown["confidence"]
@@ -1281,7 +1281,7 @@ def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict
         opinion = ai.analyze_case(req.case)
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
-        shown = ai.apply_opinion(heuristic, opinion)
+        shown = ai.apply_opinion(heuristic, opinion, case.findings)
     except ValueError:
         raise HTTPException(status_code=502,
                             detail="The AI analyst gave an unusable answer. "
@@ -1459,7 +1459,7 @@ async def ws_investigate(websocket: WebSocket,
     # Same rules as every other AI result: the floor applies, the verdict
     # comes from the score, and the advice, report and history follow it.
     opinion = result["opinion"]
-    shown = ai.apply_opinion(case.score, opinion)
+    shown = ai.apply_opinion(case.score, opinion, case.findings)
     case.score = shown["score"]
     case.verdict = shown["verdict"]
     case.confidence = shown["confidence"]

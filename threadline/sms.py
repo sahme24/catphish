@@ -12,6 +12,7 @@ import re
 
 from .advice import advice_for
 from .content import content_findings
+from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
@@ -157,6 +158,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
     language, lang_findings, matched_phrases = content_findings(text, kind="sms")
+    lang_findings += injection_findings(text)
 
     findings = _sender_findings(sender)
     findings += _lure_findings(text, urls)

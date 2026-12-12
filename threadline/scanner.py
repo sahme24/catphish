@@ -7,6 +7,7 @@ from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
 from .content import content_findings
+from .injection import injection_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
 from .parser import ParsedEmail, parse_email
@@ -98,15 +99,21 @@ def _attachment_findings(attachments: list[dict],
     return analyze_attachments(attachments, blobs)
 
 
+# Where each verdict band starts. ai.score_floor uses these too, so the
+# "one band down" limit moves with the bands.
+MALICIOUS_AT = 45
+SUSPICIOUS_AT = 20
+
+
 def _verdict(score: int) -> tuple[str, str]:
     # No "SUSPICIOUS, LOW confidence" tier: a low-confidence amber warning
     # for a barely-above-zero score reads as alarming without being useful.
     # Below the SUSPICIOUS floor, call it clean rather than hedge.
     if score >= 70:
         return "MALICIOUS", "HIGH"
-    if score >= 45:
+    if score >= MALICIOUS_AT:
         return "MALICIOUS", "MEDIUM"
-    if score >= 20:
+    if score >= SUSPICIOUS_AT:
         return "SUSPICIOUS", "MEDIUM"
     return "LIKELY CLEAN", "MEDIUM"
 
@@ -202,6 +209,10 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     # claims, template anomalies) from the config-driven layer.
     language, lang_findings, matched_phrases = content_findings(
         f"{email.subject}\n{email.body_text}")
+    # Text aimed at the AI analyst, hidden HTML included. Plain code, so
+    # the message can't talk its way past it.
+    lang_findings += injection_findings(email.subject, email.body_text,
+                                        email.body_html)
 
     if on_progress:
         on_progress("reputation_check_started", {"url_count": len(urls)})
