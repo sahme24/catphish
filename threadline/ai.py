@@ -21,6 +21,7 @@ from . import cloaking, injection
 from .models import BAD
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
 from .urlscan import defang_text
+from .userkey import UserKey
 
 # Claude Sonnet 5.5 by default. Haiku 4.5 was cheap, but it mostly echoed the
 # heuristic findings back: a clean Uber Eats promo came out SUSPICIOUS
@@ -171,6 +172,19 @@ _SCHEMA = {
 
 def is_configured() -> bool:
     return bool(os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def _client(api_key: UserKey | None):
+    """The Anthropic client for one analysis.
+
+    With the person's own key, it is passed explicitly, and the SDK then
+    reads no credential from the environment, so the server's key can't be
+    used for that request even by accident.
+    """
+    if api_key is not None:
+        return anthropic.Anthropic(api_key=api_key.reveal(),
+                                   timeout=API_TIMEOUT_S, max_retries=0)
+    return anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=0)
 
 
 def _sandbox_lines(sandbox: list) -> list:
@@ -436,13 +450,15 @@ def should_skip_ai(case: dict) -> bool:
     return _skip_obvious_enabled() and select_tier(case) == "fast"
 
 
-def analyze_case(case: dict) -> dict:
+def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     """Return the AI analyst's read of the case:
     {risk_score, confidence, summary, actions}.
 
     `case` is Case.to_dict(), optionally with a "sandbox" list of the
-    sandbox results (screenshots included) added by the caller. Raises on
-    API errors; the web layer maps those to friendly responses.
+    sandbox results (screenshots included) added by the caller. `api_key`
+    is the person's own Anthropic key, when they gave one: it is then the
+    only credential this call uses, never the server's. Raises on API
+    errors; the web layer maps those to friendly responses.
     """
     tier = select_tier(case)
     content = [{"type": "text",
@@ -454,7 +470,7 @@ def analyze_case(case: dict) -> dict:
     effort = "low" if tier == "fast" else _EFFORT
     fallback = _MODEL if (tier == "fast" and _FAST_MODEL) else _FALLBACK_MODEL
 
-    client = anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=0)
+    client = _client(api_key)
     output_config: dict = {"format": {"type": "json_schema", "schema": _SCHEMA}}
     if "haiku" not in model.lower():
         output_config["effort"] = effort

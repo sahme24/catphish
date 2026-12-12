@@ -53,7 +53,7 @@ def test_anonymous_guest_scan_runs_deterministically_and_rate_limits(monkeypatch
     monkeypatch.setattr(scanner_module, "reputation_findings", lambda *a, **kw: [])
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.ai, "analyze_case",
-                        lambda case: (_ for _ in ()).throw(AssertionError("guest scan must not call AI")))
+                        lambda case, **kw: (_ for _ in ()).throw(AssertionError("guest scan must not call AI")))
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
 
     async def _no_sandbox(*a, **kw):
@@ -121,7 +121,7 @@ def test_skip_obvious_sets_ai_skipped_without_spending_quota(monkeypatch):
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.ai, "analyze_case",
-                        lambda case: (_ for _ in ()).throw(AssertionError("skip_obvious should skip AI")))
+                        lambda case, **kw: (_ for _ in ()).throw(AssertionError("skip_obvious should skip AI")))
     monkeypatch.setenv("REPORTIT_AI_SKIP_OBVIOUS", "on")
 
     raw = (app_module.SAMPLES / "clean-notification.eml").read_text(encoding="utf-8")
@@ -265,7 +265,7 @@ def test_ai_score_replaces_heuristic_score(monkeypatch):
     top-level badge."""
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 30, "confidence": "HIGH",
         "summary": "stub", "actions": ["check it yourself"]})
 
@@ -293,7 +293,7 @@ def test_ai_cannot_talk_a_phish_down_to_clean(monkeypatch):
     a message the checks scored 100 stays MALICIOUS."""
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 2, "confidence": "HIGH",
         "summary": "stub", "actions": []})
 
@@ -312,7 +312,7 @@ def test_scan_quota_enforced(monkeypatch):
     itself once AI is configured."""
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 90, "confidence": "HIGH",
         "summary": "stub", "actions": []})
 
@@ -343,7 +343,7 @@ def test_explain_retry_does_not_spend_quota(monkeypatch):
     and an ungated endpoint would be a free side door to the AI."""
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 90, "confidence": "HIGH",
         "summary": "stub", "actions": []})
 
@@ -373,7 +373,7 @@ def test_explain_retry_updates_the_report_and_history(monkeypatch):
 
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.db, "ai_usage", lambda user_id: (1, None))
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: {
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 97, "confidence": "HIGH",
         "summary": "Retry summary text", "actions": ["Delete it"]})
     r = c.post("/api/explain", json={"case": scanned})
@@ -396,7 +396,7 @@ def test_explain_rejects_a_malformed_case(monkeypatch):
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.db, "ai_usage", lambda user_id: (1, None))
     calls = []
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case: calls.append(case))
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: calls.append(case))
     r = c.post("/api/explain", json={"case": {"verdict": "MALICIOUS", "score": 80}})
     assert r.status_code == 400
     assert calls == []

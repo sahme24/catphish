@@ -98,6 +98,19 @@
   .mtab.active{background:var(--primary);color:var(--primary-ink);}
   .sender-row{margin-bottom:14px;max-width:340px;}
 
+  /* "Use your own Anthropic API key": same quiet box as the guest notice. */
+  .own-key{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--bg-soft);
+    border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;}
+  .own-key-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;}
+  .own-key-head b{font-size:13px;color:var(--ink);}
+  .own-key-head a{color:var(--primary);font-weight:500;}
+  .own-key p{margin:4px 0 10px;}
+  .own-key-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .own-key-row input{flex:1;min-width:200px;font-family:'IBM Plex Mono',monospace;font-size:12.5px;padding:8px 12px;}
+  .own-key-status{margin-top:8px;min-height:18px;}
+  .own-key-status.on{color:var(--teal);font-weight:600;}
+  .own-key-status.bad{color:var(--red);}
+
   /* At 375px the intake header needs ~485px for its title, quota chip
      and both tabs, so the tab group sat 110px past the right edge: the
      Email tab was half cut and the SMS tab was off-screen entirely,
@@ -293,15 +306,28 @@
         <button class="btn ghost" id="loadPhish">Load phishing sample</button>
         <button class="btn ghost" id="loadClean">Load clean sample</button>
         <button class="btn ghost hidden" id="loadSmish">Load smishing sample</button>
-        <label style="font-size:13px;color:var(--faint);display:flex;gap:6px;align-items:center;">
-          <input type="checkbox" id="offline" style="width:auto;"> offline
-        </label>
         <button class="btn primary" id="analyze">Scan Email →</button>
       </div>
       <div class="form-error" id="error"></div>
       <div id="guestNotice" class="hidden" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;">
         Guest mode runs deterministic header, link, attachment, and 10-language checks without saving message history.
         <a href="/login?next=/scan" style="color:var(--primary);font-weight:500;">Sign in free with Google</a> for AI explanations, sandbox link detonation, and case history.
+      </div>
+      <!-- Bring your own key. The key is kept in this browser's localStorage
+           only and sent with each scan; the server never stores it. -->
+      <div id="ownKeyCard" class="own-key hidden">
+        <div class="own-key-head">
+          <b>Use your own Anthropic API key</b>
+          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key &#8599;</a>
+        </div>
+        <p>Unlimited AI checks, billed to your own Anthropic account.</p>
+        <div class="own-key-row">
+          <input type="password" id="ownKeyInput" placeholder="sk-ant-..." autocomplete="off"
+                 spellcheck="false" aria-label="Anthropic API key" data-1p-ignore data-lpignore="true">
+          <button type="button" class="btn primary" id="ownKeySave">Save</button>
+          <button type="button" class="btn ghost" id="ownKeyRemove">Remove</button>
+        </div>
+        <div class="own-key-status" id="ownKeyStatus" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -722,6 +748,91 @@ function fmtTime(iso){
 let aiEnabled = false, aiLimit = 3, anonLimit = 2;
 let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
 
+/* ---------------------------------------------- your own Anthropic key
+   Kept only in this browser (localStorage), per signed-in account, so the
+   next person to sign in on a shared computer doesn't scan on it. Sent with
+   each scan: as a header over HTTP, or in the first message over the
+   WebSocket (browsers can't set WebSocket headers). Never put in the case,
+   the report or an export. */
+const OWN_KEY_RE = /^sk-ant-[A-Za-z0-9_-]{20,200}$/;
+function ownKeySlot(){
+  return currentUser && currentUser.id != null ? `catphish-anthropic-key:${currentUser.id}` : null;
+}
+function getOwnKey(){
+  const slot = ownKeySlot();
+  // Only ever sent over HTTPS (or to localhost while developing).
+  if (!slot || !window.isSecureContext) return "";
+  try { return localStorage.getItem(slot) || ""; } catch { return ""; }
+}
+function ownKeyHeaders(extra = {}){
+  const key = getOwnKey();
+  return key ? Object.assign({"X-Anthropic-Key": key}, extra) : extra;
+}
+const hasAi = () => aiEnabled || Boolean(getOwnKey());
+const hasDeep = () => deepEnabled || Boolean(getOwnKey());
+
+function showOwnKeyStatus(message, cls){
+  const el = $("ownKeyStatus");
+  el.textContent = message;
+  el.className = "own-key-status" + (cls ? " " + cls : "");
+}
+function renderOwnKey(){
+  if (!window.isSecureContext) {
+    $("ownKeySave").disabled = true;
+    $("ownKeyRemove").classList.add("hidden");
+    showOwnKeyStatus("Your own key can only be used over a secure (https) connection.", "bad");
+    return;
+  }
+  const key = getOwnKey();
+  $("ownKeyRemove").classList.toggle("hidden", !key);
+  if (key) {
+    showOwnKeyStatus(`Saved: key ending in ${key.slice(-4)}. Your scans use it.`, "on");
+    $("preQuota").textContent = "YOUR OWN KEY · UNLIMITED AI";
+    $("preQuota").title = "AI checks are billed to your Anthropic account";
+    $("preQuota").classList.remove("hidden");
+  } else {
+    showOwnKeyStatus("No key saved. It would stay in this browser and is never stored on our server.");
+  }
+}
+$("ownKeySave").onclick = () => {
+  const slot = ownKeySlot();
+  const value = $("ownKeyInput").value.trim();
+  if (!slot) return;
+  if (!OWN_KEY_RE.test(value)) {
+    showOwnKeyStatus("That doesn't look like an Anthropic API key. Keys start with sk-ant-.", "bad");
+    return;
+  }
+  try { localStorage.setItem(slot, value); } catch {
+    showOwnKeyStatus("Your browser won't let this page save it (private mode?).", "bad");
+    return;
+  }
+  $("ownKeyInput").value = "";
+  renderOwnKey();
+};
+$("ownKeyInput").onkeydown = (e) => { if (e.key === "Enter") $("ownKeySave").click(); };
+$("ownKeyRemove").onclick = () => {
+  const slot = ownKeySlot();
+  if (slot) { try { localStorage.removeItem(slot); } catch {} }
+  $("ownKeyInput").value = "";
+  renderOwnKey();
+  refreshQuotaChip();
+};
+
+async function refreshQuotaChip(){
+  if (getOwnKey()) return;   // renderOwnKey owns the chip then
+  $("preQuota").classList.add("hidden");
+  if (!aiEnabled && !deepEnabled) return;
+  try {
+    const s = await (await fetch("/api/my/stats")).json();
+    if (typeof s.deep_uses_left === "number") deepUsesLeft = s.deep_uses_left;
+    if (aiEnabled && typeof s.ai_uses_left === "number" && !getOwnKey()) {
+      $("preQuota").textContent = `${s.ai_uses_left} OF ${aiLimit} SCANS LEFT TODAY`;
+      $("preQuota").title = s.ai_refresh_at ? `Next slot frees ${fmtTime(s.ai_refresh_at)}` : "";
+      $("preQuota").classList.remove("hidden");
+    }
+  } catch {}
+}
+
 Promise.all([
   CatPhish.topbar("/scan"),
   fetch("/api/config").then(r => r.json()).catch(() => ({})),
@@ -742,17 +853,9 @@ Promise.all([
   }
 
   $("guestNotice").classList.add("hidden");
-  if (deepEnabled || aiEnabled) {
-    try {
-      const s = await (await fetch("/api/my/stats")).json();
-      if (typeof s.deep_uses_left === "number") deepUsesLeft = s.deep_uses_left;
-      if (aiEnabled && typeof s.ai_uses_left === "number") {
-        $("preQuota").textContent = `${s.ai_uses_left} OF ${aiLimit} SCANS LEFT TODAY`;
-        if (s.ai_refresh_at) $("preQuota").title = `Next slot frees ${fmtTime(s.ai_refresh_at)}`;
-        $("preQuota").classList.remove("hidden");
-      }
-    } catch {}
-  }
+  $("ownKeyCard").classList.remove("hidden");
+  renderOwnKey();
+  await refreshQuotaChip();
 });
 
 async function loadSample(name){
@@ -946,7 +1049,8 @@ function runScan(payload){
 
     ws.onopen = () => {
       setStep("parse", "run");
-      ws.send(JSON.stringify(payload));
+      const key = getOwnKey();
+      ws.send(JSON.stringify(key ? Object.assign({anthropic_key: key}, payload) : payload));
     };
 
     ws.onmessage = (event) => {
@@ -1008,10 +1112,11 @@ function runScan(payload){
 
         case "scan_complete": {
           sawResult = true;
-          const aiDoneSkip = d.tier === "anonymous" || Boolean(d.ai_skipped);
+          const aiDoneSkip = d.tier === "anonymous" || Boolean(d.ai_skipped) || Boolean(d.ai_key_error);
           const aiDoneMsg = d.tier === "anonymous"
             ? "guest deterministic mode"
-            : (d.ai_skipped ? "clear deterministic verdict" : "");
+            : (d.ai_skipped ? "clear deterministic verdict"
+               : (d.ai_key_error ? "your key didn't work" : ""));
           setStep("ai", aiDoneSkip ? "skip" : "done", aiDoneMsg);
           finish(resolve, d);
           break;
@@ -1053,7 +1158,7 @@ async function runScanOverHttp(payload, interrupted){
     : "live progress unavailable");
   const r = await fetch("/api/scan", {
     method: "POST",
-    headers: {"Content-Type": "application/json"},
+    headers: ownKeyHeaders({"Content-Type": "application/json"}),
     body: JSON.stringify(payload),
   });
   let data = {};
@@ -1079,10 +1184,11 @@ async function runScanOverHttp(payload, interrupted){
                     || data.detail || r.statusText || `HTTP ${r.status}`);
 
   ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
-  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped);
+  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped) || Boolean(data.ai_key_error);
   const aiMsg = data.tier === "anonymous"
     ? "guest deterministic mode"
-    : (data.ai_skipped ? "clear deterministic verdict" : "");
+    : (data.ai_skipped ? "clear deterministic verdict"
+       : (data.ai_key_error ? "your key didn't work" : ""));
   setStep("ai", aiSkip ? "skip" : "done", aiMsg);
   // Links are still detonated on this path -- only the per-link progress is
   // missing, so the results arrive in one go at the end.
@@ -1102,15 +1208,15 @@ async function runScanOverHttp(payload, interrupted){
   return data;
 }
 
-async function runImageScan(file, sender, offline) {
+async function runImageScan(file, sender) {
   setStep("parse", "run", "reading screenshot text (OCR)");
   const form = new FormData();
   form.append("file", file, file.name || "screenshot.png");
   if (sender) form.append("sender", sender);
-  form.append("offline", offline ? "true" : "false");
 
   const r = await fetch("/api/scan/image", {
     method: "POST",
+    headers: ownKeyHeaders(),
     body: form,
   });
   let data = {};
@@ -1132,10 +1238,11 @@ async function runImageScan(file, sender, offline) {
                     || data.detail || r.statusText || `HTTP ${r.status}`);
 
   ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
-  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped);
+  const aiSkip = data.tier === "anonymous" || Boolean(data.ai_skipped) || Boolean(data.ai_key_error);
   const aiMsg = data.tier === "anonymous"
     ? "guest deterministic mode"
-    : (data.ai_skipped ? "clear deterministic verdict" : "");
+    : (data.ai_skipped ? "clear deterministic verdict"
+       : (data.ai_key_error ? "your key didn't work" : ""));
   setStep("ai", aiSkip ? "skip" : "done", aiMsg);
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
@@ -1183,14 +1290,13 @@ $("analyze").onclick = async () => {
 
   const payload = {
     raw,
-    offline: $("offline").checked,
     kind,
     sender: $("smsSender").value,
   };
 
   try {
     if (shotFile) {
-      currentCase = await runImageScan(shotFile, payload.sender, payload.offline);
+      currentCase = await runImageScan(shotFile, payload.sender);
     } else {
       try {
         currentCase = await runScan(payload);
@@ -1200,9 +1306,6 @@ $("analyze").onclick = async () => {
         if (!currentCase) return;   // redirected to login
       }
     }
-    // The case itself doesn't record this, but render needs it: an offline
-    // scan skips the AI on purpose, and must not be shown as a failed one.
-    currentCase.offline = payload.offline;
     $("progressPanel").classList.add("hidden");
     render(currentCase);
     if (typeof currentCase.uses_left === "number") {
@@ -1339,11 +1442,13 @@ function render(c){
       + "Want AI verdict reasoning, live sandbox screenshots, and saved case history?";
   }
 
-  // Offline, guest mode, or clear deterministic skip: never show authenticated AI retry.
-  $("aiPanel").style.display = (!isGuest && aiEnabled && !c.offline && !c.ai_skipped) ? "" : "none";
+  // Guest mode or clear deterministic skip: never show authenticated AI retry.
+  $("aiPanel").style.display = (!isGuest && hasAi() && !c.ai_skipped) ? "" : "none";
   $("aiIntro").style.display = "flex";
   $("aiSummary").style.display = "none";
-  $("aiError").textContent = "";
+  // The person's own key didn't work: say so plainly. The result below is
+  // the built-in checks' verdict; the server's key was not used instead.
+  $("aiError").textContent = c.ai_key_error || "";
   $("aiBtn").disabled = false;
   $("aiBtn").textContent = "Retry AI analysis →";
   if (!isGuest && c.ai_opinion) {
@@ -1481,10 +1586,9 @@ function setDeepQuota(){
 }
 
 /* Called from render(): the panel either offers an investigation or, once
-   one has run, shows what the agent did. Offline scans never get it, since
-   the investigation opens links and offline promises it won't. */
+   one has run, shows what the agent did. */
 function renderDeepPanel(c){
-  const show = deepEnabled && !c.offline;
+  const show = hasDeep();
   $("deepPanel").style.display = show ? "" : "none";
   if (!show) return;
   setDeepQuota();
@@ -1503,8 +1607,9 @@ function renderDeepPanel(c){
   $("deepStatus").textContent = "";
   const btn = $("deepBtn");
   btn.textContent = "Investigate deeper →";
-  btn.disabled = deepUsesLeft === 0;
-  if (deepUsesLeft === 0) $("deepError").textContent = "No deep investigations left today.";
+  const outOfDeep = deepUsesLeft === 0 && !getOwnKey();
+  btn.disabled = outOfDeep;
+  if (outOfDeep) $("deepError").textContent = "No deep investigations left today.";
 }
 
 $("deepBtn").onclick = () => {
@@ -1548,7 +1653,10 @@ $("deepBtn").onclick = () => {
     fail("Couldn't start the investigation. Check your connection and try again.");
     return;
   }
-  ws.onopen = () => ws.send(JSON.stringify({case: payload}));
+  ws.onopen = () => {
+    const key = getOwnKey();
+    ws.send(JSON.stringify(key ? {case: payload, anthropic_key: key} : {case: payload}));
+  };
   ws.onmessage = (event) => {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
@@ -1574,7 +1682,7 @@ $("deepBtn").onclick = () => {
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
-      deepUsesLeft = d.deep_uses_left;
+      if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
       render(currentCase);
     }
   };
@@ -1590,7 +1698,7 @@ $("aiBtn").onclick = async () => {
   try {
     const r = await fetch("/api/explain", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
+      headers: ownKeyHeaders({"Content-Type": "application/json"}),
       body: JSON.stringify({case: currentCase}),
     });
     const data = await r.json();
@@ -1607,6 +1715,7 @@ $("aiBtn").onclick = async () => {
     currentCase.recommendations = data.recommendations;
     currentCase.report_markdown = data.report_markdown;
     currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
+    delete currentCase.ai_key_error;
     render(currentCase);
   } catch (e) {
     $("aiError").textContent = e.message;

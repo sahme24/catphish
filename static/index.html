@@ -1235,7 +1235,7 @@
       <div class="stat"><b>0</b><span>message bodies stored</span></div>
       <div class="stat"><b>Server-side</b><span>links open on our machine, never on yours</span></div>
       <div class="stat"><b>Google</b><span>sign-in, so we never see a password</span></div>
-      <div class="stat"><b>Offline</b><span>mode with no network calls at all</span></div>
+      <div class="stat"><b>Your key</b><span>optional, and it never leaves your browser except with your scan</span></div>
     </div>
     <div class="accordions reveal">
       <div>
@@ -1246,7 +1246,7 @@
       </div>
       <div>
         <details class="acc"><summary>Links</summary>
-          <div class="acc-body">Opened only on our server, in a throwaway browser, never in yours. URLs stay defanged everywhere they're shown. Offline mode skips this entirely.</div></details>
+          <div class="acc-body">Opened only on our server, in a throwaway browser, never in yours. URLs stay defanged everywhere they're shown.</div></details>
         <details class="acc"><summary>Passwords</summary>
           <div class="acc-body">We don't handle them. Sign-in is through Google only.</div></details>
       </div>
@@ -1277,16 +1277,16 @@
         <a href="/scan" class="btn primary lg">Start scanning</a>
       </div>
       <div class="plan reveal">
-        <span class="plan-kicker">Offline scan</span>
-        <h3>Nothing leaves our server</h3>
-        <p class="plan-lead">The built-in checks only. No lookups, no sandbox, no AI.</p>
-        <div class="price">&infin; <small>unlimited when signed in</small></div>
+        <span class="plan-kicker">Your own key</span>
+        <h3>No daily limit</h3>
+        <p class="plan-lead">Unlimited AI checks, billed to your own Anthropic account.</p>
+        <div class="price">&infin; <small>scans, with a free account and your Anthropic API key</small></div>
         <ul>
-          <li>Lookalike domains and odd characters</li>
-          <li>Sender authentication from the headers</li>
-          <li>Pressure wording and known scam patterns</li>
+          <li>Everything in the online scan</li>
+          <li>Your key stays in your browser</li>
+          <li>Never stored on our server</li>
         </ul>
-        <a href="/scan" class="btn lg">Scan offline</a>
+        <a href="/scan" class="btn lg">Add your key</a>
       </div>
     </div>
   </div>
@@ -1302,13 +1302,13 @@
           <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
           Paste it into the scanner. That's it.</div></details>
       <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-        <div class="acc-body">Yes. First we follow each redirect and record every hop. If you're signed in, we then open the final page in a throwaway headless browser on our server, never in your browser. You get a screenshot, where the link really ended up, and whether it asks for a password. Tick &ldquo;offline&rdquo; if you'd rather we didn't: opening a link tells the sender their message was read.</div></details>
+        <div class="acc-body">Yes. First we follow each redirect and record every hop. If you're signed in, we then open the final page in a throwaway headless browser on our server, never in your browser. You get a screenshot, where the link really ended up, and whether it asks for a password. Guest scans don't open links.</div></details>
       <details class="acc"><summary>Do I need an account?</summary>
         <div class="acc-body">No. You get a couple of scans a day without one, using the built-in checks and threat lookups. A free account adds the AI verdict, link screenshots and your case history.</div></details>
       <details class="acc"><summary>Do you check against threat intel?</summary>
-        <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. All lookups are optional; run fully offline if you prefer.</div></details>
-      <details class="acc"><summary>What if I just want the built-in checks?</summary>
-        <div class="acc-body">Tick the &ldquo;offline&rdquo; box. We still catch lookalike domains, odd characters, suspicious endings like .top, and failed sender checks. No internet calls needed.</div></details>
+        <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
+      <details class="acc"><summary>Can I use my own Anthropic API key?</summary>
+        <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Anthropic API key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic account, with no daily limit. The key stays in your browser and is sent only with your scans; we never store it.</div></details>
       <details class="acc"><summary>What doesn't it do?</summary>
         <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And a clean result isn't a guarantee: it means no phishing indicators showed up in the signals we checked.</div></details>
       <details class="acc"><summary>How is this different from my spam filter?</summary>

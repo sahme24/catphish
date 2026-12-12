@@ -11,7 +11,8 @@ takes longer and costs more than a normal scan.
 Kept apart from everything else on purpose:
 - It may use its own API key (REPORTIT_AGENT_API_KEY), so it can live in a
   separate workspace with its own spending cap. Without one it falls back
-  to ANTHROPIC_API_KEY.
+  to ANTHROPIC_API_KEY. When the person brought their own key, that key is
+  used instead and neither server key is touched.
 - Its only tools are the three below, and all of them only read. It has no
   shell, no files, no database and no free web access.
 - It can only investigate domains that appear in the message, or that the
@@ -32,6 +33,7 @@ import anthropic
 
 from . import ai, redirects, reputation
 from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
+from .userkey import UserKey
 
 # The same model as the quick review, so a deep investigation never
 # disagrees with it just because a different model is judging. Its backup
@@ -310,7 +312,8 @@ async def run_tool(name: str, tool_input: dict, allowed: list, open_page) -> tup
     return content, step, False
 
 
-async def investigate(case: dict, open_page, on_step=None) -> dict:
+async def investigate(case: dict, open_page, on_step=None,
+                      api_key: UserKey | None = None) -> dict:
     """Investigate a case and return {opinion, steps}.
 
     case       Case.to_dict(), optionally with the scan's "sandbox" list
@@ -318,6 +321,8 @@ async def investigate(case: dict, open_page, on_step=None) -> dict:
                web app so pages go through its browser queue
     on_step    optional async function(step) called as each tool finishes,
                so the page can show the investigation live
+    api_key    the person's own Anthropic key, when they gave one. It is
+               then the only credential used, never the server's.
 
     opinion has the same shape as ai.analyze_case's, so the caller applies
     it with ai.apply_opinion and the same score floor. Raises ValueError if
@@ -334,8 +339,10 @@ async def investigate(case: dict, open_page, on_step=None) -> dict:
     content += ai._screenshot_blocks(case)
     messages = [{"role": "user", "content": content}]
 
-    client = anthropic.AsyncAnthropic(api_key=_api_key(), timeout=API_TIMEOUT_S,
+    key = api_key.reveal() if api_key is not None else _api_key()
+    client = anthropic.AsyncAnthropic(api_key=key, timeout=API_TIMEOUT_S,
                                       max_retries=0)
+    del key
     steps = []
     tool_calls = 0
 

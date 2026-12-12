@@ -43,6 +43,8 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 Without a key, scans still run every check; they just skip the AI review.
 
+Signed-in users can also bring their own Anthropic API key, from the "Use your own Anthropic API key" box on the scanner. It's kept in their browser only and sent with each of their scans (the `X-Anthropic-Key` header over HTTP, or the first WebSocket message). That scan's AI review and deep investigation then run on their key instead of yours and don't count against `REPORTIT_AI_DAILY_LIMIT` or `REPORTIT_DEEP_DAILY_LIMIT`. If Anthropic rejects their key, the scan finishes without AI; your key is never used as a fallback. Guests can't use a key. This works even when `ANTHROPIC_API_KEY` is empty. If you run a reverse proxy other than the bundled Caddy, make sure its access log doesn't record the `X-Anthropic-Key` header (the bundled [Caddyfile](../deploy/Caddyfile) drops it).
+
 ## Threat-intel keys
 
 Each provider switches on when its key is present, and every lookup fails soft, so a dead API never breaks a scan. RDAP domain-age checks need no key.
