@@ -12,7 +12,7 @@ const CatPhish = {
      navbar, the browser tab and the phone mock-ups can never drift into
      different marks. alt is empty because the wordmark
      beside it already says "CatPhish" to a screen reader. */
-  logo: `<img class="brand-mark" src="/static/favicon.svg?v=20261210" alt="" width="34" height="34">`,
+  logo: `<img class="brand-mark" src="/static/favicon.svg?v=20261212" alt="" width="34" height="34">`,
 
   icon: {
     email: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>`,
