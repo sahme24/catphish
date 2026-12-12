@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Gmail fixture</title>
+<style>
+  body { margin: 0; font: 14px Arial, sans-serif; background: #f6f8fc; }
+  .topbar { height: 64px; background: #fff; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 16px; }
+  .layout { display: flex; height: calc(100vh - 65px); }
+  nav { width: 200px; padding: 12px; }
+  #main { flex: 1; overflow-y: auto; background: #fff; border-radius: 16px; margin: 0 16px 16px 0; padding: 16px 24px; position: relative; }
+  .kv { padding: 8px; border-bottom: 1px solid #eee; color: #555; }
+  .adn { padding: 8px 0 24px; }
+  .gE { padding: 8px 0; }
+  .a3s { padding: 8px 40px 8px 0; line-height: 1.6; }
+  .compose { position: fixed; right: 24px; bottom: 0; width: 480px; height: 360px; background: #fff; box-shadow: 0 0 12px rgba(0,0,0,.3); }
+</style></head>
+<body>
+<div class="topbar">Gmail fixture</div>
+<div class="layout">
+  <nav>Inbox<br>Sent</nav>
+  <div role="main" id="main">
+    <div id="inbox"><div>Inbox list: 3 conversations</div></div>
+    <div id="thread" style="display:none">
+      <h2 class="hP" id="subject"></h2>
+      <div id="messages"></div>
+    </div>
+  </div>
+</div>
+<div id="composeWrap"></div>
+<script>
+  const THREADS = {
+    A: { subject: "Your account is on hold", messages: [
+      { id: "#msg-f:A0", collapsed: true, from: "PayPal Security", email: "security@paypa1-alerts.example", text: "Earlier message" },
+      { id: "#msg-f:A1", from: "PayPal Security", email: "security@paypa1-alerts.example",
+        text: "We noticed unusual activity. <img src=x onerror=\"window.__pwned=1\"> Verify within 24 hours or your account will be closed.",
+        links: ["https://paypa1-login.example/verify", "https://paypa1-login.example/help"] } ] },
+    B: { subject: "Lunch on Friday?", messages: [
+      { id: "#msg-f:B1", from: "Sam", email: "sam@example.org", text: "Want to grab lunch on Friday?", links: [] } ] },
+    C: { subject: "Monthly newsletter", messages: [
+      { id: "#msg-f:C1", from: "News", email: "news@example.com", text: "Long newsletter. ".repeat(400), links: ["https://example.com/read"] } ] },
+    E: { subject: "", messages: [ { id: "#msg-f:E1", from: "", email: "", text: "", links: [] } ] },
+  };
+  function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; }
+  function render(key) {
+    const t = THREADS[key];
+    document.getElementById("subject").textContent = t.subject;
+    const box = document.getElementById("messages");
+    box.replaceChildren();
+    for (const m of t.messages) {
+      const c = el("div", m.collapsed ? "kv" : "adn ads");
+      c.setAttribute("data-message-id", m.id);
+      const head = el("div", "gE");
+      const s = el("span", "gD", m.from);
+      if (m.email) s.setAttribute("email", m.email);
+      if (m.from) s.setAttribute("name", m.from);
+      head.append(s); c.append(head);
+      if (!m.collapsed) {
+        const body = el("div", "a3s aiL", m.text);
+        for (const href of m.links || []) { body.append(" "); const a = el("a", "", "link"); a.href = href; body.append(a); }
+        c.append(body);
+      } else { c.append(" " + m.text); }
+      box.append(c);
+    }
+  }
+  window.openThread = (key) => {
+    location.hash = "#inbox/" + key;
+    render(key);
+    document.getElementById("inbox").style.display = "none";
+    document.getElementById("thread").style.display = "block";
+    document.getElementById("main").scrollTop = 0;
+  };
+  window.openInbox = () => {
+    location.hash = "#inbox";
+    document.getElementById("thread").style.display = "none";
+    document.getElementById("inbox").style.display = "block";
+  };
+  window.openCompose = () => {
+    const w = el("div", "compose"); w.setAttribute("role", "dialog");
+    const form = el("div", "M9");
+    const ed = el("div", "Am"); ed.setAttribute("contenteditable", "true");
+    const q = el("div"); q.setAttribute("data-message-id", "#msg-f:Q1");
+    q.append(el("div", "a3s", "Quoted text from an earlier message in the reply."));
+    ed.append("Hi there,", q); form.append(ed); w.append(form);
+    document.getElementById("composeWrap").replaceChildren(w);
+  };
+  window.closeCompose = () => document.getElementById("composeWrap").replaceChildren();
+</script>
+</body></html>
