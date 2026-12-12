@@ -29,5 +29,15 @@
 			roll_size 10MB
 			roll_keep 3
 		}
+		# Caddy logs request headers, and only masks the standard credential
+		# ones (Cookie, Authorization). A signed-in user's own Anthropic key
+		# arrives in X-Anthropic-Key on HTTP scans, so it's dropped here
+		# before the line is written. stats.py still gets plain JSON.
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Anthropic-Key delete
+			}
+		}
 	}
 }
