@@ -23,9 +23,23 @@ def _client_for(email, sub):
 def test_stats_api_is_hidden_from_guests_and_other_accounts(monkeypatch):
     monkeypatch.delenv("REPORTIT_ADMIN_EMAILS", raising=False)
     assert client.get("/api/admin/stats").status_code == 404
-    other, user = _client_for("not-the-owner@example.com", "sub-stats-other")
-    if not user["is_admin"]:
-        assert other.get("/api/admin/stats").status_code == 404
+    other, _ = _client_for("not-the-owner@example.com", "sub-stats-other")
+    assert other.get("/api/admin/stats").status_code == 404
+
+
+def test_first_sign_up_is_not_made_admin(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "fresh.db"))
+    db.init_db()
+    first = db.upsert_google_user("first@example.com", "First", "sub-first")
+    assert first["is_admin"] is False
+
+
+def test_a_stale_admin_flag_does_not_open_the_stats(monkeypatch):
+    monkeypatch.delenv("REPORTIT_ADMIN_EMAILS", raising=False)
+    c, user = _client_for("stale-admin@example.com", "sub-stale-admin")
+    with db._connect() as conn:
+        conn.execute("UPDATE users SET is_admin = 1 WHERE id = ?", (user["id"],))
+    assert c.get("/api/admin/stats").status_code == 404
 
 
 def test_owner_email_list_opens_the_stats(monkeypatch, tmp_path):
