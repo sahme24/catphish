@@ -50,7 +50,19 @@
       from an ordinary home internet connection instead of our server. The proxy company sees
       the links that are opened, but not the message.</li>
   </ul>
-  <p>Tick &ldquo;offline&rdquo; to skip all of these. The message still comes to our server to be checked.</p>
+  <p>Guest scans (without an account) use only the threat lookups: no AI and no link visits.</p>
+
+  <h2>Your own Anthropic API key</h2>
+  <p>If you're signed in, you can paste your own Anthropic API key into the scanner so the AI checks
+    are billed to your Anthropic account instead of ours.</p>
+  <ul>
+    <li><b>It stays in your browser.</b> It's saved in this browser's storage for your account, and
+      you can remove it at any time with the Remove button.</li>
+    <li><b>It's sent only with your scans,</b> over an encrypted connection, and used for that one
+      scan's AI check and nothing else.</li>
+    <li><b>We never store it:</b> not in our database, our logs, error messages, case history or the
+      reports you download. Anthropic sees it, as with any use of your key.</li>
+  </ul>
 
   <h2>What we keep</h2>
   <ul>
@@ -67,8 +79,9 @@
       way. Well-known brands' real domains are never marked.</li>
     <li><b>Server logs:</b> our web server records visits, including IP addresses. Old logs are
       overwritten as new ones come in.</li>
-    <li><b>In your browser:</b> a sign-in cookie and your display preferences. The extension also
-      keeps recent results until you close the browser.</li>
+    <li><b>In your browser:</b> a sign-in cookie, your display preferences and, if you added one,
+      your own Anthropic API key. The extension also keeps recent results until you close the
+      browser.</li>
   </ul>
 
   <h2>Deleting your data</h2>

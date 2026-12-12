@@ -36,7 +36,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from threadline import (agent, ai, cloaking, db, inbound, ocr, profiles, proxy,
-                        redirects, sandbox, stats, urlscan)
+                        redirects, sandbox, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -50,6 +50,9 @@ app = FastAPI(title="CatPhish", version="0.5.0")
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
+# A person's own Anthropic key rides along with their scan. Nothing here
+# logs it on purpose; this masks it if an exception message ever carries it.
+logger.addFilter(userkey.RedactingFilter())
 
 db.init_db()
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -306,16 +309,70 @@ def _sms_enrichment(sender: str, urls) -> list[Finding]:
     return _sightings_finding(sender.strip().lower(), urls)
 
 
-def _ai_opinion(case_dict: dict) -> dict | None:
-    """Independent AI read of a finished case, or None on any failure.
-    Fails soft: the heuristic verdict stands alone when this returns None."""
+def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
+    """Independent AI read of a finished case: (opinion, key_problem).
+
+    opinion is None on any failure. Fails soft: the heuristic verdict
+    stands alone then. key_problem is a plain-English message for the
+    person when their own key was used and didn't work, else None. A
+    failed own-key call never falls back to the server's key: they asked
+    for their account to be billed, so the scan goes on without AI.
+    """
     try:
-        return ai.analyze_case(case_dict)
+        return ai.analyze_case(case_dict, api_key=own_key), None
     except Exception as e:
+        if own_key is not None and userkey.is_rejection(e):
+            logger.info("AI analysis: the person's own key was rejected (%s)",
+                        type(e).__name__)
+            return None, userkey.REJECTED_MESSAGE
         # Logged so a misconfigured model or key shows up in the server
         # log instead of every scan silently using the heuristic score.
-        logger.warning("AI analysis failed: %s: %s", type(e).__name__, e)
-        return None
+        logger.warning("AI analysis failed%s: %s: %s",
+                       " (own key)" if own_key is not None else "",
+                       type(e).__name__, userkey.redact(e))
+        if own_key is not None:
+            return None, userkey.FAILED_MESSAGE
+        return None, None
+
+
+def _http_user_key(request: Request, user: dict | None):
+    """The person's own Anthropic key from the X-Anthropic-Key header, or
+    None. Raises a 400 for a malformed key and a 401 for a guest, and
+    neither message repeats what was sent."""
+    try:
+        key = userkey.parse(request.headers.get(userkey.HEADER))
+    except userkey.InvalidKey:
+        raise HTTPException(status_code=400, detail=userkey.INVALID_MESSAGE)
+    if key is not None and user is None:
+        # Guests can't use a key: see SECURITY.md. Checked before the guest
+        # quota, so a refused request doesn't spend a free scan.
+        raise HTTPException(status_code=401, detail=userkey.GUEST_MESSAGE)
+    return key
+
+
+def _ws_user_key(req: dict, user: dict | None):
+    """Same as _http_user_key, for the first WebSocket message, where the
+    key arrives as a field (browsers can't set WebSocket headers). Pops it,
+    so the request dict that stays in scope no longer holds it. Returns
+    (key, error_message)."""
+    try:
+        key = userkey.parse(req.pop(userkey.WS_FIELD, None))
+    except userkey.InvalidKey:
+        return None, userkey.INVALID_MESSAGE
+    if key is not None and user is None:
+        return None, userkey.GUEST_MESSAGE
+    return key, None
+
+
+def _ai_quota_error(user: dict) -> tuple:
+    """(used, refresh_at, message): message is set when the server's daily
+    AI limit is spent. Only called for scans on the server's key."""
+    used, refresh_at = db.ai_usage(user["id"])
+    if used >= _AI_DAILY_LIMIT:
+        return used, refresh_at, (f"You've used your {_AI_DAILY_LIMIT} free "
+                                  "scans for today. Each one frees up 24 "
+                                  "hours after it ran.")
+    return used, refresh_at, None
 
 
 # Generous for any real email (most are under 100 KB with headers), but a
@@ -443,6 +500,7 @@ async def api_scan(req: ScanRequest, request: Request,
                    "Paste the headers plus the visible body, not an "
                    "entire mailbox export.")
 
+    own_key = _http_user_key(request, user)
     is_anon = user is None
     ip_hash = _client_ip_hash(
         request.client.host if request.client else None, request.headers
@@ -466,19 +524,18 @@ async def api_scan(req: ScanRequest, request: Request,
     else:
         # Every online scan runs the full toolset plus the AI analysis as one
         # unit, so the daily quota gates the scan itself, not a separate "AI
-        # opinion" add-on. Offline mode (no network/AI at all) stays unmetered.
-        ai_enabled = ai.is_configured() and not req.offline
-        if ai_enabled:
-            used, refresh_at = db.ai_usage(user["id"])
-            if used >= _AI_DAILY_LIMIT:
+        # opinion" add-on. The legacy `offline` flag (no network/AI at all)
+        # stays unmetered, and so does a scan on the person's own key: it's
+        # billed to their Anthropic account, not ours.
+        ai_enabled = (own_key is not None or ai.is_configured()) and not req.offline
+        if ai_enabled and own_key is None:
+            used, refresh_at, quota_message = _ai_quota_error(user)
+            if quota_message:
                 # Frontend renders refresh_at in the user's local time,
                 # Claude/ChatGPT-style ("more scans at 3:45 PM").
                 raise HTTPException(
                     status_code=429,
-                    detail={"message": f"You've used your {_AI_DAILY_LIMIT} free "
-                                       "scans for today. Each one frees up 24 "
-                                       "hours after it ran.",
-                            "refresh_at": refresh_at})
+                    detail={"message": quota_message, "refresh_at": refresh_at})
 
     # Off the event loop: scan() is synchronous and does blocking network I/O,
     # so running it inline would stall every other request on this worker.
@@ -495,7 +552,8 @@ async def api_scan(req: ScanRequest, request: Request,
     sandbox_results = [] if is_anon else await _detonate_case(case, req.offline)
 
     result = await asyncio.to_thread(
-        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)
+        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
+        own_key)
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
@@ -562,6 +620,7 @@ async def api_scan_image(request: Request,
     offline = fields.get("offline", ("text/plain", b""))[1].strip().lower() in (
         b"1", b"true", b"on", b"yes")
 
+    own_key = _http_user_key(request, user)
     is_anon = user is None
     ip_hash = _client_ip_hash(
         request.client.host if request.client else None, request.headers
@@ -584,16 +643,13 @@ async def api_scan_image(request: Request,
                 })
         ai_enabled = False
     else:
-        ai_enabled = ai.is_configured() and not offline
-        if ai_enabled:
-            used, refresh_at = db.ai_usage(user["id"])
-            if used >= _AI_DAILY_LIMIT:
+        ai_enabled = (own_key is not None or ai.is_configured()) and not offline
+        if ai_enabled and own_key is None:
+            used, refresh_at, quota_message = _ai_quota_error(user)
+            if quota_message:
                 raise HTTPException(
                     status_code=429,
-                    detail={"message": f"You've used your {_AI_DAILY_LIMIT} free "
-                                       "scans for today. Each one frees up 24 "
-                                       "hours after it ran.",
-                            "refresh_at": refresh_at})
+                    detail={"message": quota_message, "refresh_at": refresh_at})
 
     text = await asyncio.to_thread(ocr.extract_text, image_bytes)
     if not text.strip():
@@ -608,7 +664,8 @@ async def api_scan_image(request: Request,
     sandbox_results = [] if is_anon else await _detonate_case(case, offline)
 
     result = await asyncio.to_thread(
-        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)
+        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
+        own_key)
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
@@ -622,13 +679,18 @@ async def api_scan_image(request: Request,
 
 
 def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
-                   sandbox_results=None, anon_left: int = 0) -> dict:
+                   sandbox_results=None, anon_left: int = 0,
+                   own_key=None) -> dict:
     """AI pass, report, quota accounting, persistence -> the response dict.
 
     Shared by the POST endpoint and the WebSocket one so the two can't drift
-    into producing different results for the same message.
+    into producing different results for the same message. `own_key` is the
+    person's own Anthropic key, if they sent one: the AI call then uses it
+    instead of the server's, and the scan doesn't count against the daily
+    limit.
     """
     opinion = None
+    key_problem = None
     ai_skipped = False
     if user is not None and ai_enabled:
         evidence = case.to_dict()
@@ -639,8 +701,9 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
         if ai.should_skip_ai(evidence):
             ai_skipped = True
         else:
-            db.record_ai_use(user["id"])
-            opinion = _ai_opinion(evidence)
+            if own_key is None:
+                db.record_ai_use(user["id"])
+            opinion, key_problem = _ai_opinion(evidence, own_key)
         if opinion:
             # The AI's score becomes THE score, and the verdict comes from
             # it, so there's only ever one result on screen. Recompute the
@@ -662,10 +725,15 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
     result["tier"] = "signed_in"
     if ai_skipped:
         result["ai_skipped"] = True
+    if own_key is not None:
+        result["own_key"] = True
+    if key_problem:
+        result["ai_key_error"] = key_problem
     if opinion:
         result["ai_opinion"] = {"summary": opinion["summary"],
                                 "actions": opinion["actions"]}
-        result["uses_left"] = max(_AI_DAILY_LIMIT - used - 1, 0)
+        if own_key is None:
+            result["uses_left"] = max(_AI_DAILY_LIMIT - used - 1, 0)
 
     db.record_scan(user["id"], result)
     return result
@@ -984,6 +1052,11 @@ async def ws_scan(websocket: WebSocket,
         await send("error", message="Send the scan request as a JSON object.")
         await websocket.close()
         return
+    own_key, key_error = _ws_user_key(req, user)
+    if key_error:
+        await send("error", message=key_error)
+        await websocket.close()
+        return
     raw = (req.get("raw") or "")
     kind = req.get("kind") or "email"
     offline = bool(req.get("offline"))
@@ -1035,15 +1108,11 @@ async def ws_scan(websocket: WebSocket,
             return
         ai_enabled = False
     else:
-        ai_enabled = ai.is_configured() and not offline
-        if ai_enabled:
-            used, refresh_at = db.ai_usage(user["id"])
-            if used >= _AI_DAILY_LIMIT:
-                await send("error",
-                           message=f"You've used your {_AI_DAILY_LIMIT} free scans "
-                                   "for today. Each one frees up 24 hours after it "
-                                   "ran.",
-                           refresh_at=refresh_at)
+        ai_enabled = (own_key is not None or ai.is_configured()) and not offline
+        if ai_enabled and own_key is None:
+            used, refresh_at, quota_message = _ai_quota_error(user)
+            if quota_message:
+                await send("error", message=quota_message, refresh_at=refresh_at)
                 await websocket.close()
                 return
 
@@ -1134,7 +1203,8 @@ async def ws_scan(websocket: WebSocket,
 
     try:
         result = await asyncio.to_thread(
-            _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left)
+            _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
+            own_key)
     except Exception as e:
         logger.exception("finalize failed")
         await send("error", message=f"Scan failed: {type(e).__name__}")
@@ -1248,25 +1318,30 @@ class ExplainRequest(BaseModel):
 
 
 @app.post("/api/explain")
-def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict:
+def api_explain(req: ExplainRequest, request: Request,
+                user: dict = Depends(require_user)) -> dict:
     """Retries the AI portion of an already-scanned case, e.g. after a
     transient API hiccup during the original scan. Doesn't touch the daily
-    quota: that's spent once when the scan itself runs, not per AI call."""
-    if not ai.is_configured():
+    quota: that's spent once when the scan itself runs, not per AI call.
+    With the person's own key (X-Anthropic-Key) the retry runs on that key."""
+    own_key = _http_user_key(request, user)
+    if own_key is None and not ai.is_configured():
         raise HTTPException(
             status_code=503,
             detail="The AI analyst isn't configured on this server. Add an "
                    "ANTHROPIC_API_KEY to .env to enable it.")
-    # This endpoint exists only to retry a scan that already spent a quota
-    # slot. Requiring a recorded use in the window (and a sane payload
-    # size) stops it from being a free, unmetered side door to the AI.
     if len(str(req.case)) > 100_000:
         raise HTTPException(status_code=413, detail="Case payload too large.")
-    used, _ = db.ai_usage(user["id"])
-    if used == 0:
-        raise HTTPException(
-            status_code=400,
-            detail="Nothing to retry: run a scan first.")
+    # On the server's key this endpoint exists only to retry a scan that
+    # already spent a quota slot. Requiring a recorded use in the window
+    # stops it from being a free, unmetered side door to the AI. On the
+    # person's own key there's nothing of ours to protect.
+    if own_key is None:
+        used, _ = db.ai_usage(user["id"])
+        if used == 0:
+            raise HTTPException(
+                status_code=400,
+                detail="Nothing to retry: run a scan first.")
     heuristic = req.case.get("score")
     if type(heuristic) is not int or heuristic < 0 or heuristic > 100:
         raise HTTPException(status_code=400,
@@ -1278,10 +1353,15 @@ def api_explain(req: ExplainRequest, user: dict = Depends(require_user)) -> dict
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
     try:
-        opinion = ai.analyze_case(req.case)
+        opinion = ai.analyze_case(req.case, api_key=own_key)
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
         shown = ai.apply_opinion(heuristic, opinion, case.findings)
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
+        if own_key is not None:
+            raise HTTPException(status_code=400, detail=userkey.REJECTED_MESSAGE)
+        raise HTTPException(status_code=502,
+                            detail=f"AI analyst error ({e.status_code}).")
     except ValueError:
         raise HTTPException(status_code=502,
                             detail="The AI analyst gave an unusable answer. "
@@ -1394,6 +1474,10 @@ async def ws_investigate(websocket: WebSocket,
     if type(req) is not dict or type(req.get("case")) is not dict:
         await fail("Send the case to investigate.")
         return
+    own_key, key_error = _ws_user_key(req, user)
+    if key_error:
+        await fail(key_error)
+        return
     case_data = req["case"]
     if len(str(case_data)) > _MAX_CASE_CHARS:
         await fail("That case is too large to investigate.")
@@ -1406,20 +1490,24 @@ async def ws_investigate(websocket: WebSocket,
     if case.score < 0 or case.score > 100:
         await fail("The case's score must be between 0 and 100.")
         return
-    if not agent.is_configured():
+    if own_key is None and not agent.is_configured():
         await fail("The AI agent isn't set up on this server.")
         return
 
-    used, refresh_at = db.deep_usage(user["id"])
-    if used >= _DEEP_DAILY_LIMIT:
-        await send("quota", refresh_at=refresh_at,
-                   message=f"You've used your {_DEEP_DAILY_LIMIT} deep "
-                           "investigations for today.")
-        await websocket.close()
-        return
-    # Counted before it runs, so opening several tabs at once can't start
-    # more investigations than the allowance.
-    db.record_deep_use(user["id"])
+    # The deep allowance exists to cap what investigations cost the server's
+    # Anthropic account. On the person's own key they pay, so it doesn't apply.
+    used = 0
+    if own_key is None:
+        used, refresh_at = db.deep_usage(user["id"])
+        if used >= _DEEP_DAILY_LIMIT:
+            await send("quota", refresh_at=refresh_at,
+                       message=f"You've used your {_DEEP_DAILY_LIMIT} deep "
+                               "investigations for today.")
+            await websocket.close()
+            return
+        # Counted before it runs, so opening several tabs at once can't start
+        # more investigations than the allowance.
+        db.record_deep_use(user["id"])
     await send("investigation_started", max_steps=agent.MAX_TOOL_CALLS)
 
     async def on_step(step: dict) -> None:
@@ -1429,7 +1517,8 @@ async def ws_investigate(websocket: WebSocket,
 
     try:
         result = await asyncio.wait_for(
-            agent.investigate(case_data, _open_for_case(case_data), on_step),
+            agent.investigate(case_data, _open_for_case(case_data), on_step,
+                              api_key=own_key),
             timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
         return
@@ -1440,6 +1529,12 @@ async def ws_investigate(websocket: WebSocket,
     except ValueError:
         await fail("The AI agent didn't reach a usable verdict. The scan "
                    "result above still stands.")
+        return
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
+        if own_key is not None:
+            await fail(userkey.REJECTED_MESSAGE)
+        else:
+            await fail(f"AI agent error ({e.status_code}).")
         return
     except anthropic.RateLimitError:
         await fail("The AI agent is busy. Try again in a minute.")
@@ -1474,7 +1569,8 @@ async def ws_investigate(websocket: WebSocket,
         "recommendations": case.recommendations,
         "report_markdown": report,
         "steps": result["steps"],
-        "deep_uses_left": max(_DEEP_DAILY_LIMIT - used - 1, 0),
+        "deep_uses_left": (None if own_key is not None
+                           else max(_DEEP_DAILY_LIMIT - used - 1, 0)),
     })
     try:
         await websocket.close()
