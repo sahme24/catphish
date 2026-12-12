@@ -35,7 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import agent, ai, db, inbound, ocr, redirects, sandbox
+from threadline import agent, ai, db, inbound, ocr, redirects, sandbox, urlscan
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -274,20 +274,26 @@ def _sightings_finding(sender: str, urls) -> list[Finding]:
     never make its legitimate mail look more suspicious over time.
     """
     top_domain = next((u.domain for u in urls if u.domain), "")
+    # A phish that links to the real microsoft.com (a common trick, to look
+    # legitimate) must never mark microsoft.com itself as an offender.
+    if urlscan.is_legit_brand_domain(top_domain):
+        top_domain = ""
     seen = db.prior_sightings(sender, top_domain)
     bad = []
     if seen["sender_bad"]:
-        bad.append(f"sender {sender} in {seen['sender_bad']} prior flagged case(s)")
+        bad.append(f"sender {sender} confirmed as a scam by "
+                   f"{seen['sender_bad']} other account(s)")
     if seen["domain_bad"]:
-        bad.append(f"domain {top_domain} in {seen['domain_bad']} prior flagged case(s)")
+        bad.append(f"domain {top_domain} confirmed as a scam by "
+                   f"{seen['domain_bad']} other account(s)")
     if bad:
         return [Finding(WARN, "Repeat offender",
                         "Seen before on this instance: " + " and ".join(bad) + ".",
                         weight=10, category="history")]
     if seen["sender_total"] or seen["domain_total"]:
         return [Finding(OK, "Known sender",
-                        "Seen before on this instance with no prior "
-                        "malicious or suspicious verdicts.", category="history")]
+                        "Seen before on this instance, and nobody has "
+                        "confirmed it as a scam.", category="history")]
     return []
 
 
@@ -1110,6 +1116,9 @@ class FeedbackRequest(BaseModel):
     kind: Literal["email", "sms"] = "email"
     rating: Literal["accurate", "wrong"]
     note: str = ""
+    # With "wrong": what the message really was. Optional, because "wrong"
+    # alone is still worth logging, but only an answer can teach anything.
+    correct_label: Literal["phish", "legit", "unsure", ""] = ""
 
 
 @app.post("/api/feedback")
@@ -1129,9 +1138,12 @@ def api_feedback(req: FeedbackRequest, request: Request,
     ip_hash = _client_ip_hash(
         request.client.host if request.client else None, request.headers)
     tier = "signed_in" if user is not None else "anonymous"
+    label = db.confirmed_label(verdict, req.rating, req.correct_label)
     if not db.record_feedback_if_allowed(
             case_id, verdict, req.kind, req.rating, note, tier, ip_hash,
-            _FEEDBACK_DAILY_LIMIT):
+            _FEEDBACK_DAILY_LIMIT,
+            user_id=user["id"] if user is not None else None,
+            label=label):
         raise HTTPException(
             status_code=429,
             detail="Feedback limit reached for today. Thanks for helping improve CatPhish.")

@@ -39,3 +39,5 @@ AGENT_BOARD.md
 SANDBOX_FEATURE.md
 deploy_catphish.bat
 setup-cicd.sh
+*.db-shm
+*.db-wal

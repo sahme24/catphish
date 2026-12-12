@@ -152,16 +152,16 @@ def test_scan_roundtrip_and_history():
     assert history and history[0]["case_id"] == case["case_id"]
 
 
-def test_repeat_offender_only_flags_prior_bad_verdicts():
-    """A sender/domain scanned before is only a warning sign if those
-    prior scans were themselves MALICIOUS/SUSPICIOUS -- not just for
-    having appeared before, which would penalize any real, high-volume
-    sender (a bank, a delivery service, a government agency) more the
-    more of its legitimate mail gets scanned.
+def test_repeat_offender_counts_only_confirmed_scams():
+    """The scanner's own MALICIOUS verdicts are never evidence on their own:
+    counting them made one false alarm raise every later scan of that sender.
+    A sender/domain only becomes a "Repeat offender" once a signed-in account
+    confirms a phish on its own scan, and each account counts once.
 
     Domains are made unique per call so this test doesn't collide with
     scan history left behind by other tests sharing the same database.
     """
+    _clear_anon_state()
     n = next(_next_user)
     malicious_raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(
         encoding="utf-8").replace("0ffice365-secure.com", f"evil{n}.example")
@@ -171,22 +171,91 @@ def test_repeat_offender_only_flags_prior_bad_verdicts():
     def titles(case):
         return {f["title"] for f in case["findings"]}
 
-    case1 = _signed_in_client().post(
+    first = _signed_in_client()
+    case1 = first.post(
         "/api/scan", json={"raw": malicious_raw, "offline": True}).json()
+    assert case1["verdict"] == "MALICIOUS"
     assert "Repeat offender" not in titles(case1)
 
+    # Flagged before, but nobody confirmed it: not a repeat offender.
     case2 = _signed_in_client().post(
         "/api/scan", json={"raw": malicious_raw, "offline": True}).json()
-    assert "Repeat offender" in titles(case2)
+    assert "Repeat offender" not in titles(case2)
 
+    # A guest saying "looks right" teaches nothing.
+    assert client.post("/api/feedback", json={
+        "case_id": case1["case_id"], "verdict": "MALICIOUS",
+        "kind": "email", "rating": "accurate"}).status_code == 200
     case3 = _signed_in_client().post(
-        "/api/scan", json={"raw": clean_raw, "offline": True}).json()
+        "/api/scan", json={"raw": malicious_raw, "offline": True}).json()
     assert "Repeat offender" not in titles(case3)
 
+    # The account that scanned it confirms it: now it counts.
+    assert first.post("/api/feedback", json={
+        "case_id": case1["case_id"], "verdict": "MALICIOUS",
+        "kind": "email", "rating": "accurate"}).status_code == 200
     case4 = _signed_in_client().post(
+        "/api/scan", json={"raw": malicious_raw, "offline": True}).json()
+    assert "Repeat offender" in titles(case4)
+
+    case5 = _signed_in_client().post(
         "/api/scan", json={"raw": clean_raw, "offline": True}).json()
-    assert "Repeat offender" not in titles(case4)
-    assert "Known sender" in titles(case4)
+    assert "Repeat offender" not in titles(case5)
+    case6 = _signed_in_client().post(
+        "/api/scan", json={"raw": clean_raw, "offline": True}).json()
+    assert "Repeat offender" not in titles(case6)
+    assert "Known sender" in titles(case6)
+
+
+def test_wrong_verdict_with_an_answer_confirms_a_phish():
+    """"Wrong" on a LIKELY CLEAN case, answered "it was a scam", is a
+    confirmed phish; a bare "wrong" confirms nothing."""
+    _clear_anon_state()
+    n = next(_next_user)
+    clean_raw = (app_module.SAMPLES / "clean-notification.eml").read_text(
+        encoding="utf-8").replace("github.com", f"sneaky{n}.example")
+    owner = _signed_in_client()
+    case = owner.post("/api/scan", json={"raw": clean_raw, "offline": True}).json()
+    assert case["verdict"] == "LIKELY CLEAN"
+
+    owner.post("/api/feedback", json={
+        "case_id": case["case_id"], "verdict": case["verdict"],
+        "kind": "email", "rating": "wrong"})
+    with db._connect() as conn:
+        labels = [r["confirmed_label"] for r in conn.execute(
+            "SELECT confirmed_label FROM feedback WHERE case_id = ?",
+            (case["case_id"],))]
+    assert labels == [""]
+
+    owner.post("/api/feedback", json={
+        "case_id": case["case_id"], "verdict": case["verdict"],
+        "kind": "email", "rating": "wrong", "correct_label": "phish"})
+    later = _signed_in_client().post(
+        "/api/scan", json={"raw": clean_raw, "offline": True}).json()
+    assert "Repeat offender" in {f["title"] for f in later["findings"]}
+
+
+def test_feedback_rejects_an_unknown_correct_label():
+    r = client.post("/api/feedback", json={
+        "case_id": "ABCDEF1234", "verdict": "MALICIOUS", "kind": "email",
+        "rating": "wrong", "correct_label": "spam"})
+    assert r.status_code == 422
+
+
+def test_real_brand_domains_never_become_repeat_offenders(monkeypatch):
+    """A phish linking to the real microsoft.com must not mark it."""
+    seen = []
+    monkeypatch.setattr(app_module.db, "prior_sightings",
+                        lambda sender, domain: seen.append(domain) or {
+                            "sender_total": 0, "sender_bad": 0,
+                            "domain_total": 0, "domain_bad": 0})
+
+    class U:
+        def __init__(self, domain):
+            self.domain = domain
+    app_module._sightings_finding("a@b.example", [U("login.microsoftonline.com")])
+    app_module._sightings_finding("a@b.example", [U("micr0soft-login.example")])
+    assert seen == ["", "micr0soft-login.example"]
 
 
 def test_ai_score_replaces_heuristic_score(monkeypatch):
