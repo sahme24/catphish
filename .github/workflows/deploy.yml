@@ -72,8 +72,17 @@ jobs:
           docker compose --env-file ../.env up -d --build --remove-orphans
           docker image prune -f
           # The app port is intentionally not published to the host, so probe
-          # it inside the container where it actually listens.
-          docker compose exec -T app python -c \
-            "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=5)"
+          # it inside the container where it actually listens. --env-file is
+          # needed here too: compose re-reads the whole file on every command,
+          # and the caddy service requires CATPHISH_DOMAIN from ../.env. The
+          # app was just restarted, so give it up to a minute to answer.
+          for i in $(seq 1 12); do
+            if docker compose --env-file ../.env exec -T app python -c \
+              "import urllib.request; urllib.request.urlopen('http://localhost:8080/healthz', timeout=5)"; then
+              break
+            fi
+            [ "$i" = 12 ] && { echo "healthz never answered"; exit 1; }
+            sleep 5
+          done
           echo "deployed $(git rev-parse --short HEAD)"
           REMOTE
