@@ -8,6 +8,7 @@ route handler before it is sent), and the proxy and target servers in the
 redirect tests are real servers on localhost that must receive nothing.
 """
 
+import re
 import asyncio
 import base64
 import http.server
@@ -194,7 +195,7 @@ def test_redact_removes_credentials_in_every_form():
     assert SECRET_PASS not in cleaned
     assert "fake-pass-bbbb%21" not in cleaned
     assert "[redacted]" in cleaned
-    assert "proxy.example.net" in cleaned  # the useful part stays
+    assert re.search(r"\bproxy\.example\.net\b", cleaned)  # the useful part stays
 
 
 def test_redact_strips_userinfo_from_any_url_even_without_config(monkeypatch):
@@ -606,7 +607,7 @@ def test_login_for_phones_and_google_for_scanners_is_cloaking():
     assert finding.severity == BAD
     assert finding.title == cloaking.FINDING_TITLE
     assert finding.weight >= 25
-    assert "google.com" in finding.detail
+    assert re.search(r"\bgoogle\.com\b", finding.detail)
     assert "a phone on a home internet connection" in finding.detail
     assert "a desktop browser from our server" in finding.detail
 
