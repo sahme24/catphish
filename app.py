@@ -35,7 +35,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import agent, ai, db, inbound, ocr, redirects, sandbox, stats, urlscan
+from threadline import (agent, ai, cloaking, db, inbound, ocr, profiles, proxy,
+                        redirects, sandbox, stats, urlscan)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -391,6 +392,17 @@ _SANDBOX_TIMEOUT_MS = int(os.environ.get("REPORTIT_SANDBOX_TIMEOUT_MS", "12000")
 _SANDBOX_BUDGET_S = float(os.environ.get("REPORTIT_SANDBOX_BUDGET_S", "20"))
 # Base64 chars, ~= 400 KB of JPEG. Bigger screenshots are dropped, not cut.
 _SANDBOX_MAX_SHOT_B64 = 550_000
+# Cloaking check (threadline/cloaking.py): after the batch, links that loaded
+# are opened once more as a different visitor, in the same browser, one at a
+# time, with whatever is left of the budget above. Never extends the budget.
+# REPORTIT_CLOAKING=off turns the second look off.
+_CLOAKING_ON = os.environ.get("REPORTIT_CLOAKING", "on").strip().lower() not in (
+    "off", "0", "false", "no")
+# At most this many links get a second look per scan.
+_CLOAKING_MAX_URLS = int(os.environ.get("REPORTIT_CLOAKING_MAX_URLS", "2"))
+# Below this many seconds of budget left, a second visit can't finish loading
+# a page, so none is started.
+_CLOAKING_MIN_S = 5.0
 
 
 _ANON_DAILY_LIMIT = int(os.environ.get("REPORTIT_ANON_DAILY_LIMIT", "2"))
@@ -686,19 +698,29 @@ async def _detonate_case(case, offline: bool, on_result=None):
 
     results: list[dict] = []
     reported = set()       # indexes of links that produced a real result
+    by_index: dict = {}    # target index -> its first-visit result
     aborted = False
     not_opened_because = "skipped"
+
+    # Who the first visit looks like: a phone for a text, a desktop for an
+    # email, through the residential proxy when one is configured. The
+    # second look (if there's time) is the other kind of visitor.
+    first, second = _visit_plan(case.kind)
+    referer = profiles.referer_for(case.kind)
 
     async def stage():
         # One browser for the batch, a context per link: a browser per URL is
         # hundreds of MB each and OOMs the container.
         async with sandbox.browser_session() as browser:
+            loop = asyncio.get_running_loop()
+            started = loop.time()
 
             def make_job(url_info):
                 async def job():
                     return await sandbox.detonate_bounded(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
-                        browser=browser)
+                        browser=browser, profile=first[0], proxy=first[1],
+                        referer=referer)
                 return job
 
             jobs = []
@@ -708,6 +730,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
             async def handle_result(index, res):
                 url_info = targets[index]
                 reported.add(index)
+                by_index[index] = res
                 results.append(res)
                 finding = sandbox.sandbox_finding(res, url_info.defanged)
                 if finding:
@@ -726,6 +749,11 @@ async def _detonate_case(case, offline: bool, on_result=None):
 
             finished, skipped, stage_aborted = await sandbox.run_with_budget(
                 jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            if stage_aborted:
+                return stage_aborted
+            remaining = _SANDBOX_BUDGET_S - (loop.time() - started)
+            await _second_look(case, targets, by_index, browser, second,
+                               remaining)
             return stage_aborted
 
     # Only one batch of links at a time, across every scan on this server.
@@ -743,7 +771,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
         except Exception as e:
             # No browser on this host, or it died mid-batch. The scan still
             # has every non-sandbox finding, so finish it rather than failing.
-            logger.warning("sandbox stage unavailable: %s", e)
+            logger.warning("sandbox stage unavailable: %s", proxy.redact(str(e)))
             not_opened_because = "unavailable"
         finally:
             _DETONATION_GATE.release()
@@ -778,6 +806,71 @@ async def _detonate_case(case, offline: bool, on_result=None):
         # where the link really went.
         case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
+
+
+def _visit_plan(kind: str) -> tuple:
+    """((profile, proxy), (profile, proxy)) for the first visit to a link
+    and for the cloaking check's second look.
+
+    The first visit is the victim-like one, since its result is what the
+    scan shows: the device the message would be opened on, through the
+    residential proxy when configured. The second is what a plain scanner
+    sees: with a proxy, a desktop from this server's own address; without
+    one, the other kind of device, also direct.
+    """
+    configured = proxy.load()
+    primary = profiles.for_kind(kind)
+    if configured is not None:
+        return (primary, configured), (profiles.DESKTOP, None)
+    return (primary, None), (profiles.other(primary), None)
+
+
+async def _second_look(case, targets, by_index: dict, browser, visit,
+                       remaining_s: float) -> None:
+    """Open links that loaded once more as a different visitor, and add a
+    cloaking finding when the two visits disagree in a way that matters.
+
+    Runs inside the batch's slot and browser, one page at a time, and only
+    with the time the batch left over: it is skipped entirely, or cut
+    short, when the budget is spent. Results are attached to the first
+    visit's result as "second_look" rather than shown as extra links.
+    """
+    if not _CLOAKING_ON or _CLOAKING_MAX_URLS < 1 or remaining_s < _CLOAKING_MIN_S:
+        return
+    picked = []
+    for index in range(len(targets)):
+        res = by_index.get(index)
+        if res is None or res.get("error") or res.get("bot_blocked"):
+            continue
+        picked.append(index)
+        if len(picked) >= _CLOAKING_MAX_URLS:
+            break
+    if not picked:
+        return
+    timeout_ms = int(min(_SANDBOX_TIMEOUT_MS, remaining_s * 1000))
+
+    def make_job(index):
+        async def job():
+            return await sandbox.detonate_bounded(
+                targets[index].url, timeout_ms=timeout_ms, browser=browser,
+                profile=visit[0], proxy=visit[1],
+                referer=profiles.referer_for(case.kind))
+        return job
+
+    jobs = []
+    for index in picked:
+        jobs.append(make_job(index))
+
+    async def handle(position, res):
+        index = picked[position]
+        first_res = by_index[index]
+        first_res["second_look"] = cloaking.second_look_summary(res)
+        finding = cloaking.compare(first_res, res, targets[index].defanged)
+        if finding is not None:
+            case.findings.append(finding)
+        return True
+
+    await sandbox.run_with_budget(jobs, 1, remaining_s, handle)
 
 
 # --------------------------------------------------------------------------
@@ -1232,11 +1325,12 @@ _DEEP_BUDGET_S = float(os.environ.get("REPORTIT_DEEP_BUDGET_S", "180"))
 _MAX_CASE_CHARS = 200_000
 
 
-async def _agent_open_page(url: str) -> dict:
+async def _agent_open_page(url: str, kind: str = "email") -> dict:
     """Open one page for the agent through the same one-at-a-time queue as
     scans, so an investigation can never run a second browser on the small
     VM. A busy or missing browser gives the agent a "not opened" result to
-    work around rather than an error that ends the investigation."""
+    work around rather than an error that ends the investigation. The page
+    is opened as the message's recipient would see it (see _visit_plan)."""
     domain = urlparse(url).hostname or ""
     if not sandbox.is_available():
         return sandbox.skipped_result(url, domain, "unavailable")
@@ -1244,11 +1338,22 @@ async def _agent_open_page(url: str) -> dict:
     if not got_slot:
         return sandbox.skipped_result(url, domain, "skipped")
     try:
+        first, _second = _visit_plan(kind)
         async with sandbox.browser_session() as browser:
             return await sandbox.detonate_bounded(
-                url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser)
+                url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser,
+                profile=first[0], proxy=first[1])
     finally:
         _DETONATION_GATE.release()
+
+
+def _open_for_case(case_data: dict):
+    """The agent's page opener, bound to the case's message kind."""
+    kind = "sms" if case_data.get("kind") == "sms" else "email"
+
+    async def open_page(url: str) -> dict:
+        return await _agent_open_page(url, kind)
+    return open_page
 
 
 @app.websocket("/ws/investigate")
@@ -1324,7 +1429,7 @@ async def ws_investigate(websocket: WebSocket,
 
     try:
         result = await asyncio.wait_for(
-            agent.investigate(case_data, _agent_open_page, on_step),
+            agent.investigate(case_data, _open_for_case(case_data), on_step),
             timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
         return

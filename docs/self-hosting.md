@@ -70,6 +70,29 @@ Without Tesseract, scans still work. Cases with images note that the image text 
 
 The sandbox opens links in headless Chromium on the server and needs about 1 GB of RAM on its own, so give the host at least 2 GB. The Docker image installs the browser by default. On a small host, build with `--build-arg INSTALL_BROWSER=false` and set `REPORTIT_SANDBOX=off`. Every other check keeps running.
 
+### Cloaking resistance
+
+Phishing kits often "cloak": they show the real sign-in page only to people who look like victims and send scanners to google.com, a 404 or a blank page. The sandbox works against this in three ways:
+
+- **Visit profiles.** Links from a text message are opened as an iPhone running Safari, and links from an email as desktop Chrome arriving from webmail. The User-Agent, screen size, touch support, language and time zone are consistent with each other, and the obvious headless tells (`HeadlessChrome`, `navigator.webdriver`) are removed. If you use a proxy in another country, set `REPORTIT_SANDBOX_LOCALE` (for example `en-GB`) and `REPORTIT_SANDBOX_TIMEZONE` (for example `Europe/London`) to match it.
+- **A second look.** When the time budget has room left after the first pass, up to `REPORTIT_CLOAKING_MAX_URLS` links (default 2) are opened again as a different visitor, one at a time in the same browser. If one visit sees a sign-in form and the other a decoy, the scan gets a "Cloaking" finding. It never runs a second browser and never extends `REPORTIT_SANDBOX_BUDGET_S`. Set `REPORTIT_CLOAKING=off` to turn it off.
+- **An optional residential proxy.** Many kits block cloud and data-centre addresses, which is where this server lives. With a proxy configured, the first visit and the redirect tracer go out through a home internet connection, and the second look goes direct from the server, so the two can be compared.
+
+| Variable | What it does |
+| --- | --- |
+| `REPORTIT_SANDBOX_PROXY_URL` | `http://host:port` or `https://host:port` of the proxy. Off when unset. SOCKS isn't supported. |
+| `REPORTIT_SANDBOX_PROXY_USER` | Proxy username, if it needs one. |
+| `REPORTIT_SANDBOX_PROXY_PASS` | Proxy password, if it needs one. |
+
+Before you turn the proxy on:
+
+- **Choose a provider that sources its residential IPs ethically**, from people who knowingly agreed to share their connection and are paid for it, not from apps or browser extensions that enrol users without clear consent. Your scans are traffic through someone's home connection.
+- **It costs money.** Residential proxies are billed per GB. A scan's pages are small, but a busy instance adds up, so set a spending cap with the provider.
+- **The provider sees the links you open**, so mention it in your privacy policy (the bundled one already does).
+- **The credentials are a secret.** Keep them in `.env` or your secret store, never in the repository. CatPhish masks them in logs, errors, reports and the AI prompt.
+
+The private-address guard still applies. Every hostname, including each redirect and each request the page makes, is resolved and checked on the server before anything is handed to the proxy. With a proxy, a host that can't be resolved on the server is refused as well, because the proxy would resolve it on its own side.
+
 ## Docker
 
 ```bash

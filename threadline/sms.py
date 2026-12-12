@@ -162,7 +162,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += _lure_findings(text, urls)
     findings += lang_findings
     findings += _url_findings(urls)
-    findings += reputation_findings("", urls, offline=offline)
+    findings += reputation_findings("", urls, offline=offline, kind="sms")
     if enrich:
         findings += enrich(sender, urls)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))

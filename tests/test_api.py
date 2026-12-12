@@ -561,7 +561,7 @@ def test_ws_scan_detonation_findings_change_the_verdict(monkeypatch):
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
     monkeypatch.setattr(app_module.sandbox, "browser_session", _fake_browser)
 
-    async def _fake(url, timeout_ms=0, browser=None):
+    async def _fake(url, timeout_ms=0, browser=None, **kwargs):
         return {"url": url, "landed_on": "evil.example", "title": "Sign in",
                 "threat_level": "malicious", "screenshot": None, "error": "",
                 "threat_signals": ["asks for credentials on a domain the link "
@@ -594,7 +594,7 @@ def test_post_scan_also_detonates_links(monkeypatch):
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
     monkeypatch.setattr(app_module.sandbox, "browser_session", _fake_browser)
 
-    async def _fake(url, timeout_ms=0, browser=None):
+    async def _fake(url, timeout_ms=0, browser=None, **kwargs):
         return {"url": url, "landed_on": "evil.example", "title": "Sign in",
                 "threat_level": "malicious", "error": "",
                 "screenshot": "Zm9v", "observations": ["collects password"],

@@ -19,8 +19,10 @@ import logging
 import os
 from contextlib import AsyncExitStack, asynccontextmanager
 
+from . import profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding
+from .proxy import ProxyConfig, redact
 from .redirects import PRIVATE, host_problem
 from .urlscan import SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse
 
@@ -35,10 +37,10 @@ try:
 except ImportError:  # pragma: no cover - depends on the deployment image
     PlaywrightError = PlaywrightTimeout = Exception
 
-# A real browser UA: many phishing kits serve a blank decoy page to anything
-# that self-identifies as automation, which would make every scan look clean.
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-       "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+# The browser identity (User-Agent, screen, touch, language, time zone) comes
+# from a visit profile in profiles.py: many phishing kits serve a blank decoy
+# page to anything that looks like automation or like a desktop when they
+# target phones, which would make every scan look clean.
 
 # Required to run Chromium inside a container:
 #   --no-sandbox            Chromium's own sandbox needs privileges the
@@ -47,10 +49,15 @@ _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
 #   --disable-dev-shm-usage Docker gives /dev/shm 64 MB by default and Chromium
 #                           crashes mid-page-load when it runs out. This puts
 #                           shared memory on disk instead.
+#   --disable-blink-features=AutomationControlled
+#                           stops Chromium setting navigator.webdriver to true,
+#                           the first headless tell kits check. The profile's
+#                           init script also forces it false, as a backstop.
 # Dropping our own sandboxing is acceptable here only because the container is
 # itself the isolation boundary, and it's discarded after each request.
 _LAUNCH_ARGS = ["--no-sandbox", "--disable-dev-shm-usage",
-                "--disable-gpu", "--mute-audio"]
+                "--disable-gpu", "--mute-audio",
+                "--disable-blink-features=AutomationControlled"]
 
 # Form fields that mean "this page is collecting credentials or payment data".
 _CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
@@ -178,6 +185,17 @@ def _blank_result() -> dict:
         "threat_signals": [],
         "blocked_hosts": [],
         "error": "",
+        # Who the browser pretended to be, and whether it went through the
+        # residential proxy. Shown so a result can be read in context.
+        "profile": "",
+        "via_proxy": False,
+        # HTTP status of the page itself and how much text it had, for the
+        # cloaking comparison (cloaking.py). None when never measured.
+        "status": None,
+        "text_length": None,
+        # What a second visit as a different visitor saw, when there was
+        # time for one (see cloaking.second_look_summary).
+        "second_look": None,
     }
 
 
@@ -355,6 +373,7 @@ async def _observe_page(page) -> dict:
     body = ""
     try:
         body = (await page.inner_text("body", timeout=5000)).lower()
+        out["text_length"] = len(body.strip())
         hit = next((p for p in URGENCY_PHRASES if p in body), "")
         out["urgent_text"] = hit
     except Exception:
@@ -366,6 +385,23 @@ async def _observe_page(page) -> dict:
         out["bot_challenge_reason"] = challenge
 
     return out
+
+
+def must_refuse(problem: str, via_proxy: bool) -> bool:
+    """Whether the network guard must block a host, given host_problem()'s
+    answer for it.
+
+    A host resolving to a private, loopback, link-local or metadata address
+    is always refused. Through a proxy, a host that doesn't resolve locally
+    (or is malformed) is refused as well: the proxy would resolve it on its
+    own side, so it can't be shown to be public, and it must never be handed
+    over unchecked. Without a proxy such a host simply fails to load.
+    """
+    if type(problem) is not str:
+        raise ValueError("problem must be a str from host_problem()")
+    if problem == PRIVATE:
+        return True
+    return via_proxy and problem != ""
 
 
 def _score(result: dict) -> tuple[int, list[str]]:
@@ -440,17 +476,32 @@ async def browser_session():
         await _bounded(playwright.stop(), _CLEANUP_S, "playwright stop")
 
 
-async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
+async def detonate(url: str, timeout_ms: int = 30000, browser=None,
+                   profile: profiles.VisitProfile | None = None,
+                   proxy: ProxyConfig | None = None, referer: str = "") -> dict:
     """Open `url` in a disposable browser context and report what it does.
 
     Pass `browser` from `browser_session()` to share one browser across a
     batch; without it this launches (and closes) its own.
 
+    profile  who to look like (profiles.DESKTOP when not given)
+    proxy    send this visit through the residential proxy; None goes direct
+    referer  Referer for the first navigation only, or "" for none
+
     Never raises: any failure comes back as a result with `error` set, so one
     dead link can't take a scan down.
     """
+    if profile is None:
+        profile = profiles.DESKTOP
+    if type(profile) is not profiles.VisitProfile:
+        raise ValueError("profile must be a VisitProfile")
+    if proxy is not None and type(proxy) is not ProxyConfig:
+        raise ValueError("proxy must be a ProxyConfig or None")
+    via_proxy = proxy is not None
     result = _blank_result()
     result["url"] = url
+    result["profile"] = profile.name
+    result["via_proxy"] = via_proxy
     if not _PLAYWRIGHT_AVAILABLE:
         return result
 
@@ -469,23 +520,41 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
     # opened by our browser and its contents screenshotted back to the
     # person scanning. Same rule as redirects.host_problem uses for the
     # plain-HTTP tracer. One DNS lookup per distinct host, cached.
+    #
+    # With a proxy the check is unchanged and still runs HERE, before the
+    # request is handed to the proxy: the proxy resolves names on its own
+    # side, so this local lookup is the only point where a private target
+    # can be caught. Through a proxy, hosts that don't resolve locally are
+    # refused too (see must_refuse).
     host_verdicts: dict = {}
     blocked_hosts: list[str] = []
 
-    async def refuse_private_hosts(route):
-        host = (_safe_urlparse(route.request.url).hostname or "").lower()
+    async def host_refused(request_url: str) -> bool:
+        host = (_safe_urlparse(request_url).hostname or "").lower()
         if host == "":
             # data:, blob: and about: URLs never touch the network.
-            await route.continue_()
-            return
+            return False
         if host not in host_verdicts:
             host_verdicts[host] = await asyncio.to_thread(host_problem, host)
-        if host_verdicts[host] == PRIVATE:
+        if must_refuse(host_verdicts[host], via_proxy):
             if host not in blocked_hosts:
                 blocked_hosts.append(host)
+            return True
+        return False
+
+    async def refuse_private_hosts(route):
+        if await host_refused(route.request.url):
             await route.abort("blockedbyclient")
             return
         await route.continue_()
+
+    async def refuse_private_websockets(ws):
+        # context.route never sees WebSockets, so without this a page could
+        # open ws://169.254.169.254/ (or one through the proxy) unchecked.
+        if await host_refused(ws.url):
+            await ws.close()
+            return
+        ws.connect_to_server()  # messages are forwarded both ways by default
 
     try:
         async with AsyncExitStack() as stack:
@@ -493,12 +562,19 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
                 browser = await stack.enter_async_context(browser_session())
             # Service workers are blocked because their requests bypass
             # context.route, which would let a page slip past the guard.
+            options = profiles.context_options(profile)
+            if proxy is not None:
+                # Per context, so a direct visit and a proxied one can share
+                # the same browser one after the other.
+                options["proxy"] = proxy.for_playwright()
             context = await browser.new_context(
-                user_agent=_UA, ignore_https_errors=True,
-                viewport={"width": 1280, "height": 800},
-                service_workers="block")
+                ignore_https_errors=True, service_workers="block", **options)
             try:
+                await context.add_init_script(profiles.init_script(profile))
                 await context.route("**/*", refuse_private_hosts)
+                if hasattr(context, "route_web_socket"):
+                    await context.route_web_socket(
+                        lambda _url: True, refuse_private_websockets)
                 page = await context.new_page()
 
                 page.on("request", lambda r: requests_seen.append(r.url))
@@ -511,8 +587,13 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
                         if m.type in ("error", "warning") else None)
 
                 try:
-                    await page.goto(url, wait_until="domcontentloaded",
-                                    timeout=timeout_ms)
+                    goto_options = {"wait_until": "domcontentloaded",
+                                    "timeout": timeout_ms}
+                    if referer != "":
+                        goto_options["referer"] = referer
+                    response = await page.goto(url, **goto_options)
+                    if response is not None:
+                        result["status"] = response.status
                     # Let client-side redirects and injected forms settle.
                     await asyncio.sleep(2)
                     try:
@@ -538,11 +619,15 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
                     result["final_url"] = page.url or url
                 except PlaywrightError as e:
                     # Unreachable host, DNS failure, cert refusal, etc.
-                    result["error"] = str(e).splitlines()[0][:160]
+                    # Redacted: a proxy failure can echo its settings.
+                    result["error"] = redact(str(e).splitlines()[0])[:160]
                     if "ERR_BLOCKED_BY_CLIENT" in str(e) and len(blocked_hosts) > 0:
                         # Our own guard stopped the navigation: say so
                         # plainly instead of passing on Chromium's error code.
                         result["error"] = "blocked: the link leads to a private network address"
+                        if host_verdicts.get(blocked_hosts[0]) != PRIVATE:
+                            result["error"] = ("blocked: the link's address could not "
+                                               "be checked before using the proxy")
 
             finally:
                 # Close the CONTEXT only. The browser may be shared with the
@@ -557,7 +642,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
             logger.error("sandbox disabled: no Chromium. Run "
                          "`playwright install chromium`.")
         else:
-            logger.warning("detonation failed for %s: %s", url, e)
+            logger.warning("detonation failed for %s: %s", url, redact(str(e)))
         result["error"] = type(e).__name__
         return result
 
@@ -609,7 +694,10 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None) -> dict:
     return result
 
 
-async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None) -> dict:
+async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
+                           profile: profiles.VisitProfile | None = None,
+                           proxy: ProxyConfig | None = None,
+                           referer: str = "") -> dict:
     """detonate() with a hard ceiling on the whole link.
 
     The page timeout only covers loading. Everything after it (settling,
@@ -621,12 +709,15 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None) -> d
     limit = timeout_ms / 1000 + _LINK_GRACE_S
     try:
         return await asyncio.wait_for(
-            detonate(url, timeout_ms=timeout_ms, browser=browser), timeout=limit)
+            detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
+                     proxy=proxy, referer=referer), timeout=limit)
     except asyncio.TimeoutError:
         logger.warning("%s ran past its %.0fs ceiling and was cut off", url, limit)
         result = _blank_result()
         result["url"] = url
         result["error"] = "timeout"
+        result["profile"] = (profile or profiles.DESKTOP).name
+        result["via_proxy"] = proxy is not None
         return result
 
 

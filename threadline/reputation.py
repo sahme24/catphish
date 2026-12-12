@@ -274,7 +274,7 @@ def _age_finding(domain: str) -> Finding | None:
                    category="reputation")
 
 
-def _redirect_job(link: str, already_aged: list) -> list[Finding]:
+def _redirect_job(link: str, already_aged: list, kind: str = "email") -> list[Finding]:
     """Trace one link, then check how old the site it lands on is.
 
     A redirect to another site is normal (click trackers) and no longer
@@ -283,7 +283,7 @@ def _redirect_job(link: str, already_aged: list) -> list[Finding]:
     directly are already aged by the main task list, so they're skipped
     here instead of being looked up twice.
     """
-    trace = redirects.trace_url(link)
+    trace = redirects.trace_url(link, kind)
     if trace is None:
         return []
     found = redirects.redirect_findings(trace)
@@ -297,7 +297,8 @@ def _redirect_job(link: str, already_aged: list) -> list[Finding]:
 
 def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                         offline: bool = False,
-                        attachment_hashes: list[str] | None = None) -> list[Finding]:
+                        attachment_hashes: list[str] | None = None,
+                        kind: str = "email") -> list[Finding]:
     if offline:
         return [Finding(INFO, "Reputation checks skipped",
                         "Running in offline mode. No external lookups performed.",
@@ -342,7 +343,7 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                 if u.url not in traced:
                     traced.append(u.url)
             for link in traced:
-                redirect_jobs.append(pool.submit(_redirect_job, link, domains[:5]))
+                redirect_jobs.append(pool.submit(_redirect_job, link, domains[:5], kind))
 
         urlhaus_results = pool.map(lambda t: t(), urlhaus_tasks) \
             if urlhaus_tasks else []

@@ -22,6 +22,11 @@ to connect, so a hostile DNS server could answer differently the second
 time (DNS rebinding). Closing that needs connecting to the checked IP
 directly; the hop limit, short timeouts and GET-only requests keep the
 damage of that narrow case small.
+
+With the optional residential proxy (proxy.py) configured, every hop still
+gets the same local check BEFORE it is handed to the proxy, and a host that
+doesn't resolve locally is not handed over either: the proxy would resolve
+it on its own side, where it could be anything.
 """
 
 from __future__ import annotations
@@ -35,6 +40,8 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 
+from . import profiles
+from . import proxy as proxy_settings
 from .models import INFO, WARN, Finding
 from .urlscan import SHORTENERS, _registered_domain, analyze_url
 
@@ -58,15 +65,10 @@ _PAGE_BYTES = 65536
 
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
-# A normal desktop browser's user agent. Phishing kits commonly serve a
-# harmless page to anything that looks like a bot, which would hide the
-# very redirect we are trying to see.
-_HEADERS = {
-    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "en-US,en;q=0.9",
-}
+# Requests carry the same browser identity as the sandbox's visit profile
+# (profiles.request_headers): phishing kits commonly serve a harmless page to
+# anything that looks like a bot, or like a desktop when they target phones,
+# which would hide the very redirect we are trying to see.
 
 _META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
 _META_REFRESH = re.compile(r"http-equiv\s*=\s*[\"']?\s*refresh", re.IGNORECASE)
@@ -198,8 +200,12 @@ def _read_start_of_page(response) -> str:
 
 def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     timeout_s: float = DEFAULT_TIMEOUT_S,
-                    budget_s: float = DEFAULT_BUDGET_S) -> dict:
+                    budget_s: float = DEFAULT_BUDGET_S,
+                    profile: profiles.VisitProfile | None = None) -> dict:
     """Follow `url` hop by hop and return the whole chain.
+
+    `profile` sets the browser identity the requests claim (desktop when not
+    given). The residential proxy is used when one is configured.
 
     The returned dict:
       start_url     the URL given
@@ -225,6 +231,15 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
             raise ValueError(name + " must be a number")
         if value <= 0:
             raise ValueError(name + " must be greater than zero")
+    if profile is None:
+        profile = profiles.DESKTOP
+    if type(profile) is not profiles.VisitProfile:
+        raise ValueError("profile must be a VisitProfile")
+    headers = profiles.request_headers(profile)
+    proxy = proxy_settings.load()
+    proxies = None
+    if proxy is not None:
+        proxies = proxy.for_requests()
 
     hops = []
     seen = set()
@@ -249,6 +264,10 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 stopped = "error"
                 error = "a hop has no hostname"
                 break
+            # Checked here, locally, before anything is sent: through a proxy
+            # this is the only place a private target can still be caught.
+            # Any problem stops the trace, so an unresolvable host is never
+            # handed to the proxy to resolve on its side.
             problem = host_problem(host)
             if problem != "":
                 hops.append({"url": current, "status": None, "kind": "", "next": ""})
@@ -266,9 +285,12 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 break
 
             try:
-                response = session.get(current, headers=_HEADERS, allow_redirects=False,
-                                       timeout=min(timeout_s, remaining), stream=True)
+                response = session.get(current, headers=headers, allow_redirects=False,
+                                       timeout=min(timeout_s, remaining), stream=True,
+                                       proxies=proxies)
             except requests.RequestException as exc:
+                # Only the exception's class name is kept: its message can
+                # echo the proxy URL, credentials included.
                 hops.append({"url": current, "status": None, "kind": "", "next": ""})
                 stopped = "error"
                 error = "request failed: " + type(exc).__name__
@@ -464,8 +486,11 @@ def landing_domain(trace: dict) -> str:
     return _registered_domain(host)
 
 
-def trace_url(url: str) -> dict | None:
+def trace_url(url: str, kind: str = "email") -> dict | None:
     """Trace one link taken from a message, or None if it isn't a web link.
+
+    `kind` is the message type ("email" or "sms"): a link from a text is
+    traced as a phone would open it, since that is who the kit expects.
 
     Like findings_for_url, a mailto: or tel: link is skipped rather than
     raised, because one odd link in untrusted message text must not fail
@@ -475,7 +500,7 @@ def trace_url(url: str) -> dict | None:
         raise ValueError("url must be a string")
     if not _is_web_url(url):
         return None
-    return trace_redirects(url)
+    return trace_redirects(url, profile=profiles.for_kind(kind))
 
 
 def findings_for_url(url: str) -> list[Finding]:
