@@ -35,7 +35,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import agent, ai, db, inbound, ocr, redirects, sandbox, urlscan
+from threadline import agent, ai, db, inbound, ocr, redirects, sandbox, stats, urlscan
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.report import markdown_report
@@ -1388,7 +1388,7 @@ def api_stats() -> dict:
 
 _PAGES = {"/": "index.html", "/login": "auth.html", "/scan": "scan.html",
           "/history": "history.html", "/dashboard": "dashboard.html",
-          "/privacy": "privacy.html"}
+          "/privacy": "privacy.html", "/stats": "stats.html"}
 
 
 @app.get("/healthz")
@@ -1436,3 +1436,32 @@ def page_privacy() -> FileResponse:
 @app.get("/dashboard")
 def page_dashboard() -> FileResponse:
     return FileResponse(STATIC / "dashboard.html")
+
+
+@app.get("/stats")
+def page_stats() -> FileResponse:
+    # The page itself is just a shell; the numbers come from
+    # /api/admin/stats, which only answers the owner.
+    return FileResponse(STATIC / "stats.html")
+
+
+def _is_owner(user: dict | None) -> bool:
+    """The instance's admin account, or an email listed in
+    REPORTIT_ADMIN_EMAILS (comma-separated). The env list exists because
+    the admin flag goes to whichever account signed up first."""
+    if not user:
+        return False
+    if user.get("is_admin"):
+        return True
+    allowed = {e.strip().lower() for e in
+               os.environ.get("REPORTIT_ADMIN_EMAILS", "").split(",") if e.strip()}
+    return (user.get("email") or "").lower() in allowed
+
+
+@app.get("/api/admin/stats")
+def api_admin_stats(user: dict | None = Depends(current_user)) -> dict:
+    """Usage, traffic and error numbers for the owner. Anyone else gets a
+    plain 404, so the route doesn't advertise that it exists."""
+    if not _is_owner(user):
+        raise HTTPException(status_code=404, detail="Not Found")
+    return stats.report()

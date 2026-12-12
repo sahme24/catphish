@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Stats · CatPhish</title>
+<link rel="icon" href="/favicon.ico?v=20261212" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261212">
+<meta name="theme-color" content="#14100C">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/theme.css?v=20261210">
+<style>
+  .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
+  @media (max-width:900px){.tiles{grid-template-columns:1fr 1fr;}}
+  .tile{padding:18px 20px;}
+  .tile .lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
+  .tile .num{font-family:var(--font-display);font-size:32px;font-weight:400;margin-top:4px;color:var(--ink);}
+  .tile .sub{font-size:12.5px;color:var(--faint);margin-top:2px;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;}
+  @media (max-width:900px){.grid2{grid-template-columns:1fr;}}
+  .panel{margin-bottom:16px;}
+  .grid2 .panel{margin-bottom:0;}
+  .chart{position:relative;}
+  .chart svg{display:block;width:100%;height:auto;overflow:visible;}
+  .chart .axis{fill:var(--faint);font-size:11px;font-family:"IBM Plex Mono",ui-monospace,monospace;}
+  .chart .grid{stroke:var(--line);stroke-width:1;}
+  .chart .bar{fill:var(--primary);}
+  .chart .hit{fill:transparent;cursor:default;}
+  .chart .hit:hover + .bar,.chart .bar.on{fill:var(--primary-hover);}
+  .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line-strong);
+       border-radius:8px;padding:6px 9px;font-size:12.5px;color:var(--ink);white-space:nowrap;
+       transform:translate(-50%,-100%);margin-top:-8px;opacity:0;transition:opacity .1s;}
+  .tip.show{opacity:1;}
+  .tip b{font-family:var(--font-display);font-weight:400;font-size:15px;}
+  .caption{font-size:12px;color:var(--faint);margin-top:8px;}
+  .rows{display:flex;flex-direction:column;gap:10px;}
+  .row{display:grid;grid-template-columns:150px 1fr 56px;align-items:center;gap:12px;font-size:13.5px;color:var(--dim);}
+  .row .track{height:10px;background:var(--bg-soft);border-radius:4px;overflow:hidden;}
+  .row .fill{height:100%;border-radius:0 4px 4px 0;background:var(--primary);}
+  .row .val{text-align:right;color:var(--ink);font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px;}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px;}
+  table.t{width:100%;border-collapse:collapse;font-size:13px;}
+  table.t th{text-align:left;font-weight:600;color:var(--faint);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;padding:0 8px 8px 0;}
+  table.t td{padding:7px 8px 7px 0;border-top:1px solid var(--line);color:var(--dim);vertical-align:top;}
+  table.t td.n{text-align:right;color:var(--ink);font-family:"IBM Plex Mono",ui-monospace,monospace;}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px;}
+  .empty{color:var(--faint);font-size:13px;}
+  .note{font-size:12.5px;color:var(--faint);line-height:1.55;}
+  #gate{display:none;}
+</style>
+</head>
+<body>
+<div id="topbar"></div>
+
+<div class="wrap page">
+  <div id="gate" class="panel"><div class="panel-body">
+    <h2 style="font-size:26px;font-weight:400;margin-bottom:6px;">Owner only</h2>
+    <p class="note">This page shows instance-wide usage numbers. Sign in with the owner's account to see it.</p>
+  </div></div>
+
+  <div id="board" style="display:none;">
+    <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
+      <h2 style="font-size:34px;font-weight:400;">Stats</h2>
+      <span class="note" id="generated"></span>
+    </div>
+
+    <div class="tiles">
+      <div class="panel tile"><div class="lab">Visitors, 30 days</div><div class="num" id="kVisitors">-</div><div class="sub" id="kViews"></div></div>
+      <div class="panel tile"><div class="lab">Scans, 7 days</div><div class="num" id="kScans7">-</div><div class="sub" id="kScansAll"></div></div>
+      <div class="panel tile"><div class="lab">Accounts</div><div class="num" id="kAccounts">-</div><div class="sub" id="kAccountsSub"></div></div>
+      <div class="panel tile"><div class="lab">Server errors, 7 days</div><div class="num" id="kErrors">-</div><div class="sub" id="kErrorsSub"></div></div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Visitors per day</span><span class="note">last 30 days</span></div>
+        <div class="panel-body"><div class="chart" id="cVisitors"></div><div class="caption">People, not page loads: bots and scripts are left out. One person on two days counts twice.</div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Account scans per day</span><span class="note">last 30 days</span></div>
+        <div class="panel-body"><div class="chart" id="cScans"></div><div class="caption">Signed-in scans only. Guest scans aren't stored per day; their total is in the tile above.</div></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">From the home page to a scan</span><span class="note">last 30 days</span></div>
+        <div class="panel-body"><div class="rows" id="funnel"></div><div class="caption" id="funnelNote"></div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Verdicts on account scans</span><span class="note">last 30 days</span></div>
+        <div class="panel-body"><div class="rows" id="verdicts"></div></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Most visited pages</span><span class="note">last 30 days</span></div>
+        <div class="panel-body"><table class="t" id="pages"></table></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Where visitors came from</span><span class="note">other sites, last 30 days</span></div>
+        <div class="panel-body"><table class="t" id="refs"></table></div>
+      </div>
+    </div>
+
+    <div class="grid2">
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Ratings</span><span class="note">all time</span></div>
+        <div class="panel-body"><div class="rows" id="ratings"></div><div class="caption" id="ratingsNote"></div></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><span class="panel-title">Server errors by route</span><span class="note">last 7 days</span></div>
+        <div class="panel-body"><table class="t" id="errors"></table></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">Latest "wrong verdict" reports</span><span class="note">newest first</span></div>
+      <div class="panel-body"><table class="t" id="wrong"></table></div>
+    </div>
+
+    <p class="note" style="margin-top:6px;">Counted on the server from the database and the web server's log. Nothing runs in visitors' browsers, so there are no tracking cookies. IP addresses are only used in memory to tell visitors apart within a day.</p>
+  </div>
+</div>
+
+<script src="/static/shared.js?v=20261211"></script>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => (n || 0).toLocaleString();
+const pct = (a, b) => b ? Math.round(100 * a / b) + "%" : "-";
+const SVG = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  if (parent) parent.appendChild(n);
+  return n;
+};
+const shortDay = d => new Date(d + "T00:00:00Z").toLocaleDateString([], { month: "short", day: "numeric", timeZone: "UTC" });
+
+/* One-series daily bar chart: thin bars anchored to the baseline with a
+   4px rounded top, recessive grid, a hover tooltip per bar, and a hidden
+   table for screen readers. */
+function barChart(host, series, unit) {
+  host.textContent = "";
+  const W = 560, H = 190, L = 30, R = 6, T = 10, B = 24;
+  const max = Math.max(1, ...series.map(p => p.count));
+  const step = max <= 4 ? 1 : Math.ceil(max / 4);
+  const top = Math.ceil(max / step) * step;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `${unit} per day for the last ${series.length} days` }, host);
+  const y = v => T + (H - T - B) * (1 - v / top);
+  for (let v = 0; v <= top; v += step) {
+    el("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }, svg);
+    const t = el("text", { class: "axis", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, svg);
+    t.textContent = v;
+  }
+  const slot = (W - L - R) / series.length;
+  const bw = Math.max(3, Math.min(14, slot - 2));  // >= 2px gap between bars
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  host.appendChild(tip);
+  series.forEach((p, i) => {
+    const x = L + i * slot + (slot - bw) / 2;
+    const hit = el("rect", { class: "hit", x: L + i * slot, y: T, width: slot, height: H - T - B }, svg);
+    let bar = null;
+    if (p.count > 0) {
+      const h = Math.max(2, y(0) - y(p.count)), r = Math.min(4, bw / 2, h);
+      bar = el("path", { class: "bar", d:
+        `M${x} ${y(0)} V${y(0) - h + r} Q${x} ${y(0) - h} ${x + r} ${y(0) - h} H${x + bw - r}` +
+        ` Q${x + bw} ${y(0) - h} ${x + bw} ${y(0) - h + r} V${y(0)} Z` }, svg);
+    }
+    hit.addEventListener("mouseenter", () => {
+      if (bar) bar.classList.add("on");
+      tip.textContent = "";
+      const b = document.createElement("b"); b.textContent = fmt(p.count);
+      tip.append(b, ` ${unit} · ${shortDay(p.day)}`);
+      const box = host.getBoundingClientRect(), sb = svg.getBoundingClientRect();
+      tip.style.left = (sb.left - box.left + (x + bw / 2) * sb.width / W) + "px";
+      tip.style.top = (sb.top - box.top + Math.min(y(p.count), y(0) - 2) * sb.height / H) + "px";
+      tip.classList.add("show");
+    });
+    hit.addEventListener("mouseleave", () => { if (bar) bar.classList.remove("on"); tip.classList.remove("show"); });
+    if (i === 0 || i === series.length - 1 || i === Math.floor(series.length / 2)) {
+      const t = el("text", { class: "axis", x: x + bw / 2, y: H - 6, "text-anchor": "middle" }, svg);
+      t.textContent = shortDay(p.day);
+    }
+  });
+  // Table view for screen readers.
+  const table = document.createElement("table");
+  table.className = "sr-only";
+  table.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);";
+  series.forEach(p => { const tr = table.insertRow(); tr.insertCell().textContent = p.day; tr.insertCell().textContent = p.count; });
+  host.appendChild(table);
+}
+
+function rows(host, items) {
+  host.textContent = "";
+  const max = Math.max(1, ...items.map(i => i.value));
+  for (const it of items) {
+    const row = document.createElement("div"); row.className = "row";
+    const lab = document.createElement("span");
+    if (it.color) { const d = document.createElement("span"); d.className = "dot"; d.style.background = it.color; lab.appendChild(d); }
+    lab.append(it.label);
+    const track = document.createElement("div"); track.className = "track";
+    const fill = document.createElement("div"); fill.className = "fill";
+    fill.style.width = (100 * it.value / max) + "%";
+    if (it.color) fill.style.background = it.color;
+    track.appendChild(fill);
+    const val = document.createElement("span"); val.className = "val"; val.textContent = it.text ?? fmt(it.value);
+    row.append(lab, track, val);
+    host.appendChild(row);
+  }
+}
+
+function table(host, head, data, empty) {
+  host.textContent = "";
+  if (!data.length) { const r = host.insertRow(); const c = r.insertCell(); c.className = "empty"; c.textContent = empty; return; }
+  const h = host.createTHead().insertRow();
+  head.forEach(([label]) => { const th = document.createElement("th"); th.textContent = label; h.appendChild(th); });
+  const body = host.createTBody();
+  for (const d of data) {
+    const r = body.insertRow();
+    head.forEach(([, key, cls]) => { const c = r.insertCell(); c.textContent = d[key] ?? ""; if (cls) c.className = cls; });
+  }
+}
+
+CatPhish.topbar("/stats").then(async user => {
+  if (!user) { location.href = "/login?next=/stats"; return; }
+  const r = await fetch("/api/admin/stats");
+  if (!r.ok) { $("gate").style.display = "block"; return; }
+  const s = await r.json();
+  const u = s.usage, t = s.traffic;
+  $("board").style.display = "block";
+  $("generated").textContent = "Updated " + new Date(s.generated_at).toLocaleString();
+
+  $("kScans7").textContent = fmt(u.account_scans_7d);
+  $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time`;
+  $("kAccounts").textContent = fmt(u.accounts);
+  $("kAccountsSub").textContent = `${fmt(u.new_accounts_7d)} new this week · ${fmt(u.active_accounts_7d)} active · ${fmt(u.returning_accounts)} came back`;
+
+  barChart($("cScans"), u.scans_per_day, "scans");
+
+  rows($("verdicts"), [
+    { label: "Malicious", value: u.verdicts["MALICIOUS"], color: "var(--red)" },
+    { label: "Suspicious", value: u.verdicts["SUSPICIOUS"], color: "var(--amber)" },
+    { label: "Likely clean", value: u.verdicts["LIKELY CLEAN"], color: "var(--teal)" },
+  ]);
+
+  const rated = u.rated_accurate + u.rated_wrong;
+  rows($("ratings"), [
+    { label: "Looks right", value: u.rated_accurate },
+    { label: "Wrong verdict", value: u.rated_wrong },
+    { label: "Confirmed scams", value: u.confirmed_phish },
+  ]);
+  $("ratingsNote").textContent = rated
+    ? `${pct(u.rated_wrong, rated)} of rated results were reported wrong.`
+    : "No ratings yet. They appear here as people use the buttons under a result.";
+
+  const who = { signed_in: "signed in", anonymous: "guest" };
+  const really = { phish: "a scam", legit: "a real message", "": "not said" };
+  table($("wrong"), [["When", "created_at", "mono"], ["Case", "case_id", "mono"], ["Verdict", "verdict"],
+                     ["Really was", "really"], ["Who", "who"], ["Note", "note"]],
+        u.recent_wrong.map(w => ({ ...w, created_at: w.created_at.replace("T", " "),
+                                   really: really[w.confirmed_label] ?? w.confirmed_label,
+                                   who: who[w.tier] ?? w.tier })),
+        "No wrong-verdict reports yet.");
+
+  if (!t.available) {
+    for (const id of ["cVisitors"]) $(id).innerHTML = '<p class="empty">The web server log isn\'t available here (it only exists on the live server).</p>';
+    $("kVisitors").textContent = "-"; $("kErrors").textContent = "-";
+    for (const id of ["pages", "refs", "errors"]) table($(id), [], [], "Not available here.");
+    $("funnel").innerHTML = '<p class="empty">Not available here.</p>';
+    return;
+  }
+  $("kVisitors").textContent = fmt(t.visitors_total);
+  $("kViews").textContent = `${fmt(t.views_total)} page views · ${fmt(t.bot_page_hits)} bot hits left out`;
+  $("kErrors").textContent = fmt(t.errors_7d);
+  $("kErrorsSub").textContent = t.errors_7d ? "see the table below" : "none, all good";
+
+  barChart($("cVisitors"), t.visitors_per_day, "visitors");
+
+  const f = t.funnel;
+  rows($("funnel"), [
+    { label: "Landed on home", value: f.landed },
+    { label: "Opened the scanner", value: f.opened_scan, text: `${fmt(f.opened_scan)}` },
+    { label: "Ran a scan", value: f.scanned, text: `${fmt(f.scanned)}` },
+  ]);
+  $("funnelNote").textContent = f.landed
+    ? `${pct(f.opened_scan, f.landed)} of home-page visitors open the scanner, and ${pct(f.scanned, f.landed)} run a scan the same day.`
+    : "No home-page visits in this period yet.";
+
+  table($("pages"), [["Page", "page", "mono"], ["Views", "views", "n"]], t.top_pages, "No page views yet.");
+  table($("refs"), [["Site", "site", "mono"], ["Visits", "visits", "n"]], t.referrers, "No visits from other sites yet.");
+  table($("errors"), [["Route", "route", "mono"], ["Errors", "count", "n"]], t.errors_by_path, "No server errors in the last 7 days.");
+});
+</script>
+</body>
+</html>
