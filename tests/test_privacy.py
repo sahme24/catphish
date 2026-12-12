@@ -1,6 +1,7 @@
 """Exercise the outbound boundaries with fake providers and synthetic data."""
 import asyncio
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -58,7 +59,7 @@ def test_redact_across_fields_and_defanged_links():
     })
     for private in ("Jane", "jane", "private", "123456", "lavender", "0188"):
         assert private not in brief
-    assert "example.org" in brief
+    assert re.search(r"(?m)^Sender domain: example\.org$", brief)
 
 
 def test_deep_investigation_keeps_urls_and_screenshots_local(monkeypatch):
