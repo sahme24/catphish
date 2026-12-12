@@ -178,6 +178,21 @@ def _sandbox_lines(sandbox: list) -> list:
         observations = res.get("observations", [])
         if type(observations) is list and len(observations) > 0:
             lines.append("    observed: " + _join_first(observations, 6))
+        # The cloaking check's second visit, as a different kind of visitor.
+        # Never carries proxy settings: only where it landed and what it saw.
+        second = res.get("second_look")
+        if type(second) is dict:
+            text = "    second visit as " + str(second.get("visitor", "another visitor"))
+            text = text + ": landed on " + str(second.get("landed_on", "") or "nothing")
+            if second.get("title"):
+                text = text + ', title "' + defang_text(str(second["title"])[:120]) + '"'
+            if second.get("credentials"):
+                text = text + ", credential form present"
+            else:
+                text = text + ", no credential form"
+            if second.get("error"):
+                text = text + ", failed: " + str(second["error"])
+            lines.append(text)
     return lines
 
 
