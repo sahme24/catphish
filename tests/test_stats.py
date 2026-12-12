@@ -1,0 +1,94 @@
+"""The owner's /stats dashboard: who can see it, and the log counting."""
+
+import gzip
+import json
+from datetime import datetime, timezone
+
+from fastapi.testclient import TestClient
+
+import app as app_module
+from threadline import db, stats
+
+client = TestClient(app_module.app)
+NOW = datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc)
+
+
+def _client_for(email, sub):
+    user = db.upsert_google_user(email, "Someone", sub)
+    c = TestClient(app_module.app)
+    c.cookies.set("__session", db.create_session(user["id"]))
+    return c, user
+
+
+def test_stats_api_is_hidden_from_guests_and_other_accounts(monkeypatch):
+    monkeypatch.delenv("REPORTIT_ADMIN_EMAILS", raising=False)
+    assert client.get("/api/admin/stats").status_code == 404
+    other, user = _client_for("not-the-owner@example.com", "sub-stats-other")
+    if not user["is_admin"]:
+        assert other.get("/api/admin/stats").status_code == 404
+
+
+def test_owner_email_list_opens_the_stats(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_ACCESS_LOG_DIR", str(tmp_path))
+    owner, _ = _client_for("owner-stats@example.com", "sub-stats-owner")
+    monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "someone@example.com, Owner-Stats@example.com")
+    r = owner.get("/api/admin/stats")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["usage"]["accounts"] >= 1
+    assert len(body["usage"]["scans_per_day"]) == 30
+    assert body["traffic"] == {"available": False}
+
+
+def test_stats_page_shell_is_public_and_not_indexed():
+    r = client.get("/stats")
+    assert r.status_code == 200
+    assert "noindex" in r.text
+
+
+def _line(ts, uri, method="GET", status=200, ip="203.0.113.7",
+          agent="Mozilla/5.0 (Windows NT 10.0) Chrome/140", referer=""):
+    headers = {"User-Agent": [agent]}
+    if referer:
+        headers["Referer"] = [referer]
+    return json.dumps({"ts": ts, "status": status, "request": {
+        "client_ip": ip, "method": method, "uri": uri, "host": "catphish.example",
+        "headers": headers}})
+
+
+def test_traffic_counts_people_pages_funnel_and_errors(tmp_path):
+    t = NOW.timestamp() - 3600
+    old = NOW.timestamp() - 40 * 86400
+    lines = [
+        _line(t, "/", referer="https://www.linkedin.com/feed/"),
+        _line(t + 5, "/static/theme.css"),
+        _line(t + 9, "/scan"),
+        _line(t + 30, "/api/scan", method="POST"),
+        _line(t, "/", ip="198.51.100.9"),                          # second visitor
+        _line(t, "/", ip="192.0.2.1", agent="Googlebot/2.1"),      # bot
+        _line(t, "/api/scan", method="POST", status=502),          # server error
+        _line(old, "/", ip="192.0.2.50"),                          # too old
+        "not json",
+    ]
+    (tmp_path / "access.log").write_text("\n".join(lines) + "\n")
+    with gzip.open(tmp_path / "access-2026-12-10.log.gz", "wt") as fh:
+        fh.write(_line(t - 86400, "/privacy", ip="198.51.100.20") + "\n")
+
+    r = stats.traffic_stats(NOW, directory=tmp_path)
+    assert r["available"] is True
+    assert r["views_total"] == 4          # 2x "/", "/scan", "/privacy"
+    assert r["visitors_total"] == 3       # two today, one yesterday
+    assert r["bot_page_hits"] == 1
+    assert r["funnel"]["landed"] == 2
+    assert r["funnel"]["opened_scan"] == 1
+    assert r["funnel"]["scanned"] == 1
+    assert r["errors_7d"] == 1
+    assert r["errors_by_path"] == [{"route": "POST /api/scan", "count": 1}]
+    assert r["referrers"] == [{"site": "www.linkedin.com", "visits": 1}]
+    assert {"page": "/", "views": 2} in r["top_pages"]
+    # No IP address or visitor token ever comes back out.
+    assert "203.0.113.7" not in json.dumps(r)
+
+
+def test_no_log_directory_means_unavailable(tmp_path):
+    assert stats.traffic_stats(NOW, directory=tmp_path / "missing") == {"available": False}

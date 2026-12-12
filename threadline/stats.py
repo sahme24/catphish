@@ -1,0 +1,219 @@
+"""Owner-only usage and health numbers for the /stats dashboard.
+
+Everything here is counted on the server: the app's own database and the
+web server's access log. Nothing runs in the visitor's browser, so there are
+no tracking cookies and nothing to ask consent for.
+
+Privacy: the access log contains IP addresses. They are only used, in
+memory, to tell visitors apart within a day (hashed with the date, so the
+same person on two days is two visitors) and are never returned or stored.
+No names, emails, subjects or message text leave this module.
+"""
+
+from __future__ import annotations
+
+import gzip
+import hashlib
+import json
+import os
+import re
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from . import db
+
+# The pages a person can land on. Everything else (/static, /api, /healthz)
+# is a resource or a call, not a page view.
+PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/stats")
+
+# Crawlers, uptime checks and scripts. Not exhaustive, just the bulk of it.
+_BOT_RE = re.compile(
+    r"bot|crawl|spider|slurp|curl|wget|python|httpx|go-http|java/|okhttp|"
+    r"headless|monitor|uptime|zgrab|scanner|nmap|zap|masscan|facebookexternalhit|"
+    r"preview|lighthouse", re.I)
+
+_SCAN_PATHS = ("/api/scan", "/api/scan/image")
+
+
+def _log_dir() -> Path:
+    return Path(os.environ.get("REPORTIT_ACCESS_LOG_DIR", "/caddy-logs"))
+
+
+def _day(ts: datetime) -> str:
+    return ts.strftime("%Y-%m-%d")
+
+
+def _days(now: datetime, n: int) -> list[str]:
+    return [_day(now - timedelta(days=i)) for i in range(n - 1, -1, -1)]
+
+
+# ------------------------------------------------------------------ database
+
+def db_stats(now: datetime | None = None, days: int = 30) -> dict:
+    now = now or datetime.now(timezone.utc)
+    week = (now - timedelta(days=7)).isoformat()
+    since = (now - timedelta(days=days)).isoformat()
+    with db._connect() as conn:
+        def one(sql, *args):
+            return conn.execute(sql, args).fetchone()[0] or 0
+
+        per_day = {r["d"]: r["c"] for r in conn.execute(
+            "SELECT substr(created_at, 1, 10) d, COUNT(*) c FROM scans"
+            " WHERE created_at >= ? GROUP BY d", (since,))}
+        signups = {r["d"]: r["c"] for r in conn.execute(
+            "SELECT substr(created_at, 1, 10) d, COUNT(*) c FROM users"
+            " WHERE created_at >= ? GROUP BY d", (since,))}
+        verdicts = {r["verdict"]: r["c"] for r in conn.execute(
+            "SELECT verdict, COUNT(*) c FROM scans WHERE created_at >= ?"
+            " GROUP BY verdict", (since,))}
+        wrong = [dict(r) for r in conn.execute(
+            "SELECT case_id, verdict, confirmed_label, tier, substr(note, 1, 140) note,"
+            " substr(created_at, 1, 16) created_at FROM feedback"
+            " WHERE rating = 'wrong' ORDER BY created_at DESC LIMIT 10")]
+        return {
+            "accounts": one("SELECT COUNT(*) FROM users"),
+            "new_accounts_7d": one("SELECT COUNT(*) FROM users WHERE created_at >= ?", week),
+            "active_accounts_7d": one(
+                "SELECT COUNT(DISTINCT user_id) FROM scans WHERE created_at >= ?", week),
+            "returning_accounts": one(
+                "SELECT COUNT(*) FROM (SELECT user_id FROM scans WHERE user_id IS NOT NULL"
+                " GROUP BY user_id HAVING COUNT(DISTINCT substr(created_at, 1, 10)) > 1)"),
+            "account_scans_total": one("SELECT COUNT(*) FROM scans"),
+            "account_scans_7d": one("SELECT COUNT(*) FROM scans WHERE created_at >= ?", week),
+            "guest_scans_total": one(
+                "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),
+            "rated_accurate": one("SELECT COUNT(*) FROM feedback WHERE rating = 'accurate'"),
+            "rated_wrong": one("SELECT COUNT(*) FROM feedback WHERE rating = 'wrong'"),
+            "confirmed_phish": one(
+                "SELECT COUNT(*) FROM feedback WHERE confirmed_label = 'phish'"),
+            "scans_per_day": [{"day": d, "count": per_day.get(d, 0)}
+                              for d in _days(now, days)],
+            "signups_per_day": [{"day": d, "count": signups.get(d, 0)}
+                                for d in _days(now, days)],
+            "verdicts": {k: verdicts.get(k, 0)
+                         for k in ("MALICIOUS", "SUSPICIOUS", "LIKELY CLEAN")},
+            "recent_wrong": wrong,
+        }
+
+
+# ---------------------------------------------------------------- access log
+
+def _log_files(directory: Path) -> list[Path]:
+    if not directory.is_dir():
+        return []
+    files = sorted(directory.glob("access-*.log.gz")) + sorted(directory.glob("access-*.log"))
+    current = directory / "access.log"
+    if current.exists():
+        files.append(current)
+    return files
+
+
+def _lines(path: Path):
+    opener = gzip.open if path.suffix == ".gz" else open
+    try:
+        with opener(path, "rt", encoding="utf-8", errors="replace") as fh:
+            yield from fh
+    except OSError:
+        return
+
+
+def traffic_stats(now: datetime | None = None, days: int = 30,
+                  directory: Path | None = None) -> dict:
+    """Page views, visitors, the visit-to-scan funnel and server errors,
+    from Caddy's JSON access log. Returns available=False when there's no
+    log to read (local development, or the volume isn't mounted)."""
+    now = now or datetime.now(timezone.utc)
+    directory = directory or _log_dir()
+    files = _log_files(directory)
+    if not files:
+        return {"available": False}
+
+    cutoff = (now - timedelta(days=days)).timestamp()
+    week_cutoff = (now - timedelta(days=7)).timestamp()
+    views_per_day: Counter = Counter()
+    visitors_per_day: dict[str, set] = defaultdict(set)
+    top_pages: Counter = Counter()
+    referrers: Counter = Counter()
+    landed, opened_scan, scanned = set(), set(), set()
+    errors_per_day: Counter = Counter()
+    errors_by_path: Counter = Counter()
+    bots = 0
+
+    for path in files:
+        for line in _lines(path):
+            try:
+                entry = json.loads(line)
+                ts = float(entry["ts"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            if ts < cutoff:
+                continue
+            req = entry.get("request") or {}
+            uri = str(req.get("uri") or "/")
+            route = uri.split("?", 1)[0] or "/"
+            method = req.get("method") or "GET"
+            status = int(entry.get("status") or 0)
+            day = _day(datetime.fromtimestamp(ts, timezone.utc))
+
+            if status >= 500:
+                errors_per_day[day] += 1
+                if ts >= week_cutoff:
+                    errors_by_path[f"{method} {route}"[:80]] += 1
+
+            headers = req.get("headers") or {}
+            agent = (headers.get("User-Agent") or [""])[0]
+            if _BOT_RE.search(agent):
+                if method == "GET" and route in PAGES:
+                    bots += 1
+                continue
+            ip = req.get("client_ip") or req.get("remote_ip") or ""
+            # Same person, same day -> same token. Never leaves this function.
+            visitor = hashlib.sha256(f"{day}|{ip}|{agent}".encode()).hexdigest()[:16]
+
+            if method == "GET" and route in PAGES and status < 400:
+                views_per_day[day] += 1
+                visitors_per_day[day].add(visitor)
+                top_pages[route] += 1
+                if route == "/":
+                    landed.add(visitor)
+                    ref = (headers.get("Referer") or [""])[0]
+                    host = re.sub(r"^https?://([^/]+).*$", r"\1", ref) if ref else ""
+                    if host and not host.startswith(str(req.get("host") or "")):
+                        referrers[host[:60]] += 1
+                elif route == "/scan":
+                    opened_scan.add(visitor)
+            elif method == "POST" and route in _SCAN_PATHS and status < 400:
+                scanned.add(visitor)
+
+    day_list = _days(now, days)
+    return {
+        "available": True,
+        "views_per_day": [{"day": d, "count": views_per_day.get(d, 0)} for d in day_list],
+        "visitors_per_day": [{"day": d, "count": len(visitors_per_day.get(d, ()))}
+                             for d in day_list],
+        "visitors_total": sum(len(v) for v in visitors_per_day.values()),
+        "views_total": sum(views_per_day.values()),
+        "bot_page_hits": bots,
+        "top_pages": [{"page": p, "views": c} for p, c in top_pages.most_common(8)],
+        "referrers": [{"site": s, "visits": c} for s, c in referrers.most_common(6)],
+        # Visitor-days, so one person on two days counts twice everywhere.
+        "funnel": {
+            "landed": len(landed),
+            "opened_scan": len(opened_scan & landed),
+            "scanned": len(scanned & opened_scan & landed),
+            "opened_scan_any": len(opened_scan),
+            "scanned_any": len(scanned),
+        },
+        "errors_7d": sum(errors_by_path.values()),
+        "errors_per_day": [{"day": d, "count": errors_per_day.get(d, 0)}
+                           for d in day_list],
+        "errors_by_path": [{"route": r, "count": c}
+                           for r, c in errors_by_path.most_common(8)],
+    }
+
+
+def report(now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    return {"generated_at": now.isoformat(timespec="seconds"),
+            "usage": db_stats(now), "traffic": traffic_stats(now)}

@@ -47,6 +47,9 @@ services:
       PORT: "8080"
     volumes:
       - catphish-data:/data
+      # Caddy's access log, read-only, for the owner's /stats page. Its own
+      # volume on purpose: caddy-data holds the TLS private keys.
+      - caddy-logs:/caddy-logs:ro
     # Deliberately NOT published to the host. Only Caddy should reach the
     # app, so the plain-http port can't be hit directly on the VM's public
     # IP, bypassing TLS.
@@ -79,6 +82,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data      # issued certificates -- losing this re-requests
       - caddy-config:/config  # them, and Let's Encrypt rate-limits that
+      - caddy-logs:/var/log/caddy
     depends_on:
       - app
 
@@ -86,3 +90,4 @@ volumes:
   catphish-data:
   caddy-data:
   caddy-config:
+  caddy-logs:
