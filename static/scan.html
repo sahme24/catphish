@@ -402,6 +402,13 @@
           </div>
         </div>
         <div id="feedbackNoteWrap" class="hidden" style="margin-top:12px;display:none;flex-direction:column;gap:8px;">
+          <!-- "Wrong" alone can't teach anything: it could mean either way. -->
+          <fieldset id="fbLabel" style="accent-color:var(--primary);border:0;margin:0;padding:0;display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:13.5px;">
+            <legend style="float:left;margin-right:4px;font-weight:500;color:var(--ink);">What was it really?</legend>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="fbLabel" value="phish"> A scam</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="fbLabel" value="legit"> A real message</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;"><input type="radio" name="fbLabel" value="unsure" checked> Not sure</label>
+          </fieldset>
           <textarea id="feedbackNote" rows="2" maxlength="500" placeholder="Optional: what did it miss or misflag? (Avoid pasting passwords or private secrets.)" style="min-height:64px;"></textarea>
           <div style="display:flex;align-items:center;gap:10px;justify-content:flex-end;">
             <button type="button" class="btn ghost" id="fbCancel">Cancel</button>
@@ -1257,13 +1264,14 @@ function resetFeedback() {
   $("fbWrong").disabled = false;
   $("fbSend").disabled = false;
   $("feedbackNote").value = "";
+  document.querySelector('input[name="fbLabel"][value="unsure"]').checked = true;
   $("feedbackNoteWrap").style.display = "none";
   $("feedbackNoteWrap").classList.add("hidden");
   $("feedbackMsg").textContent = "";
   $("feedbackMsg").style.color = "var(--dim)";
 }
 
-async function submitFeedback(rating, note = "") {
+async function submitFeedback(rating, note = "", correctLabel = "") {
   if (!currentCase) return;
   const targetCaseId = currentCase.case_id;
   $("fbGood").disabled = true;
@@ -1279,6 +1287,7 @@ async function submitFeedback(rating, note = "") {
         kind: currentCase.kind || "email",
         rating,
         note,
+        correct_label: correctLabel,
       }),
     });
     let data = {};
@@ -1312,7 +1321,9 @@ $("fbCancel").onclick = () => {
   $("feedbackNoteWrap").style.display = "none";
   $("feedbackNoteWrap").classList.add("hidden");
 };
-$("fbSend").onclick = () => submitFeedback("wrong", $("feedbackNote").value);
+$("fbSend").onclick = () => submitFeedback(
+  "wrong", $("feedbackNote").value,
+  (document.querySelector('input[name="fbLabel"]:checked') || {}).value || "");
 
 function render(c){
   $("intake").classList.add("hidden");

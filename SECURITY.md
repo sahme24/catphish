@@ -20,6 +20,7 @@ CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of peop
 | Landing pages | Opened by the sandbox browser | Untrusted remote content. Isolated in a headless browser with no access to the app's cookies, and blocked from private network ranges at every redirect. |
 | AI model output | Text returned to the server | Advisory. Shown as escaped text. Can't change limits, accounts or stored data. |
 | Deep investigation agent | Started by a signed-in user pressing **Investigate deeper**, within its own daily limit | Three read-only tools (redirect trace, sandbox visit, domain age) on domains that appear in the case or that its links were seen to reach. At most 8 tool calls. No shell, files, database or free web access. Tool results are treated as evidence, never instructions. |
+| Ratings (feedback) | `POST /api/feedback`, guest or signed in | Logged for analytics. Only a signed-in account's rating of its own scan, with an unambiguous answer, becomes a confirmed label. The "Repeat offender" finding counts distinct accounts that confirmed a phish, never the scanner's own verdicts, and never applies to well-known brands' real domains. Guest ratings never affect scores. |
 | Threat-intel APIs (VirusTotal, AbuseIPDB, URLhaus, RDAP, Hybrid Analysis) | Outbound HTTPS from the server | Receive indicators only: domains, IPs, URLs and file hashes, never the message. |
 
 ## What counts as a real vulnerability
@@ -28,11 +29,12 @@ CatPhish is a hosted FastAPI app that reads untrusted messages on behalf of peop
 2. **Sandbox escape or SSRF.** The sandbox, the redirect tracer or any reputation lookup reaching a private, loopback, link-local or cloud-metadata address, including through a redirect or DNS rebinding.
 3. **Stored message bodies.** Any message body, full attachment or un-defanged live link written to the database, logs or exports.
 4. **Account or case exposure.** Reading or changing another user's cases, sessions or profile, or getting admin data without the admin flag.
-5. **Agent breaking its leash.** A message persuading the deep investigation agent to visit a domain that isn't in the case, exceed its tool limit, or act on instructions found in a page or tool result.
-6. **Limit bypass at scale.** Getting AI reviews or sandbox runs without signing in, or past the daily limits, for example by spoofing `X-Forwarded-For` while `REPORTIT_TRUST_PROXY` is off.
-7. **Credential leakage.** API keys, the OAuth client secret, the inbound secret or session tokens reaching the browser, logs, error messages, reports or the AI prompt.
-8. **Inbound abuse.** Submitting to `/api/inbound/email` without the shared secret.
-9. **Unsafe advice.** A malicious message that reliably comes back **likely clean** because of a parser bug, rather than a judgement call. Report those as wrong verdicts, and as security issues if you found a systematic bypass.
+5. **Rating poisoning.** Making a sender or domain a "Repeat offender" without distinct signed-in accounts confirming it, counting one account more than once, using guest ratings to change scores, or marking a well-known brand's real domain.
+6. **Agent breaking its leash.** A message persuading the deep investigation agent to visit a domain that isn't in the case, exceed its tool limit, or act on instructions found in a page or tool result.
+7. **Limit bypass at scale.** Getting AI reviews or sandbox runs without signing in, or past the daily limits, for example by spoofing `X-Forwarded-For` while `REPORTIT_TRUST_PROXY` is off.
+8. **Credential leakage.** API keys, the OAuth client secret, the inbound secret or session tokens reaching the browser, logs, error messages, reports or the AI prompt.
+9. **Inbound abuse.** Submitting to `/api/inbound/email` without the shared secret.
+10. **Unsafe advice.** A malicious message that reliably comes back **likely clean** because of a parser bug, rather than a judgement call. Report those as wrong verdicts, and as security issues if you found a systematic bypass.
 
 ## Intended behaviour (not vulnerabilities)
 
