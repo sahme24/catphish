@@ -133,6 +133,17 @@ def init_db() -> None:
             conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
         except sqlite3.OperationalError:
             pass  # column already exists
+        # Feedback that can teach the scanner: which account rated the case
+        # (so it can be matched to that account's scan) and what the message
+        # really was. Guest feedback keeps user_id NULL and never counts.
+        for column in ("user_id INTEGER REFERENCES users(id)",
+                       "confirmed_label TEXT NOT NULL DEFAULT ''"):
+            try:
+                conn.execute(f"ALTER TABLE feedback ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # column already exists
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_case"
+                     " ON feedback(user_id, case_id)")
     purge_stale()
 
 
@@ -294,25 +305,35 @@ def update_scan_result(user_id: int, case_id: str, verdict: str,
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
-    """Earlier cases on this instance for the same sender/domain, split by
-    whether those cases were flagged MALICIOUS/SUSPICIOUS.
+    """Earlier cases on this instance for the same sender/domain: how many
+    there were, and how many signed-in accounts confirmed one was a phish.
 
-    Only a track record of BAD prior verdicts is a warning sign. Raw
-    appearance count is not: a sender seen only in LIKELY CLEAN cases is
-    just a high-volume real sender (a bank, a delivery service, a
-    government agency) whose legitimate mail keeps getting scanned by
-    cautious users -- that should never make it look MORE suspicious.
+    "bad" counts DISTINCT ACCOUNTS that confirmed a phish on their own scan
+    of this sender/domain, never the scanner's own verdicts. Counting its
+    own MALICIOUS/SUSPICIOUS results made it feed on itself: one false
+    alarm raised the next scan of that sender, which recorded another flag.
+    Guest feedback never counts (it has no account to match a scan to), and
+    one account can only ever count once.
+
+    Raw appearance count is not a warning sign either: a sender seen only
+    in clean cases is a high-volume real sender (a bank, a delivery
+    service) whose mail keeps getting scanned by cautious users.
     """
     def _counts(column: str, value: str) -> tuple[int, int]:
         if not value:
             return 0, 0
         with _connect() as conn:
-            row = conn.execute(
-                f"SELECT COUNT(*) total, SUM(CASE WHEN verdict IN "
-                "('MALICIOUS','SUSPICIOUS') THEN 1 ELSE 0 END) bad "
-                f"FROM scans WHERE {column} = ? AND {column} != ''",
-                (value,)).fetchone()
-        return row["total"], row["bad"] or 0
+            total = conn.execute(
+                f"SELECT COUNT(*) c FROM scans WHERE {column} = ?"
+                f" AND {column} != ''", (value,)).fetchone()["c"]
+            bad = conn.execute(
+                "SELECT COUNT(DISTINCT f.user_id) c FROM scans s"
+                " JOIN feedback f ON f.user_id = s.user_id"
+                " AND f.case_id = s.case_id"
+                f" WHERE s.{column} = ? AND s.{column} != ''"
+                " AND f.tier = 'signed_in' AND f.confirmed_label = 'phish'",
+                (value,)).fetchone()["c"]
+        return total, bad or 0
 
     sender_total, sender_bad = _counts("from_addr", from_addr)
     domain_total, domain_bad = _counts("top_domain", domain)
@@ -447,20 +468,41 @@ def feedback_usage(ip_hash: str) -> int:
     return row["c"] if row else 0
 
 
+CONFIRMED_LABELS = ("phish", "legit", "unsure")
+
+
+def confirmed_label(verdict: str, rating: str, correct_label: str = "") -> str:
+    """What a rating says the message really was: phish, legit, or ''.
+
+    "Looks right" on MALICIOUS confirms a phish and on LIKELY CLEAN confirms
+    a legit message. "Looks right" on SUSPICIOUS and a bare "wrong" confirm
+    nothing: SUSPICIOUS is not an answer, and "wrong" could mean either
+    direction. "Wrong" with the person's own answer is used as given."""
+    if rating == "accurate":
+        return {"MALICIOUS": "phish", "LIKELY CLEAN": "legit"}.get(verdict, "")
+    if correct_label in ("phish", "legit"):
+        return correct_label
+    return ""
+
+
 def record_feedback(case_id: str, verdict: str, kind: str, rating: str,
-                    note: str, tier: str, ip_hash: str) -> None:
+                    note: str, tier: str, ip_hash: str,
+                    user_id: int | None = None, label: str = "") -> None:
     """Persist structured verdict feedback without any raw message text."""
     with _connect() as conn:
         conn.execute(
             "INSERT INTO feedback (case_id, verdict, kind, rating, note, tier,"
-            " ip_hash, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            " ip_hash, created_at, user_id, confirmed_label)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
             (case_id[:64], verdict[:32], kind[:16], rating[:16],
-             note[:500], tier[:16], ip_hash[:64], _now()))
+             note[:500], tier[:16], ip_hash[:64], _now(), user_id, label[:8]))
 
 
 def record_feedback_if_allowed(case_id: str, verdict: str, kind: str,
                                rating: str, note: str, tier: str,
-                               ip_hash: str, limit: int) -> bool:
+                               ip_hash: str, limit: int,
+                               user_id: int | None = None,
+                               label: str = "") -> bool:
     """Atomically check feedback quota and persist one entry inside BEGIN IMMEDIATE."""
     if limit <= 0:
         return False
@@ -482,9 +524,10 @@ def record_feedback_if_allowed(case_id: str, verdict: str, kind: str,
             return False
         conn.execute(
             "INSERT INTO feedback (case_id, verdict, kind, rating, note, tier,"
-            " ip_hash, created_at) VALUES (?,?,?,?,?,?,?,?)",
+            " ip_hash, created_at, user_id, confirmed_label)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
             (case_id[:64], verdict[:32], kind[:16], rating[:16],
-             note[:500], tier[:16], ip_hash[:64], now),
+             note[:500], tier[:16], ip_hash[:64], now, user_id, label[:8]),
         )
         conn.execute("COMMIT")
         return True

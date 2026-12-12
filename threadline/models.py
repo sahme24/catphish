@@ -131,6 +131,9 @@ def case_from_dict(data: dict) -> Case:
 
 
 def case_id_for(raw: bytes) -> str:
-    """Stable 4-digit case number derived from the message content."""
-    digest = hashlib.sha256(raw).hexdigest()
-    return f"{int(digest[:8], 16) % 10000:04d}"
+    """Stable case number derived from the message content.
+
+    Ten hex characters (40 bits). The old 4-digit number collided after a
+    few hundred scans, which meant feedback on one case could land on
+    another; at this length a collision needs about a million scans."""
+    return hashlib.sha256(raw).hexdigest()[:10].upper()

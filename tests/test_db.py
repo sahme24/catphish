@@ -54,3 +54,23 @@ def test_wal_mode_is_enabled(monkeypatch, tmp_path):
     finally:
         conn.close()
     assert mode.lower() == "wal"
+
+
+def test_confirmed_label_only_trusts_unambiguous_answers():
+    from threadline import db as _db
+    assert _db.confirmed_label("MALICIOUS", "accurate") == "phish"
+    assert _db.confirmed_label("LIKELY CLEAN", "accurate") == "legit"
+    # SUSPICIOUS isn't an answer, and "wrong" alone could mean either way.
+    assert _db.confirmed_label("SUSPICIOUS", "accurate") == ""
+    assert _db.confirmed_label("MALICIOUS", "wrong") == ""
+    assert _db.confirmed_label("SUSPICIOUS", "wrong", "unsure") == ""
+    assert _db.confirmed_label("MALICIOUS", "wrong", "legit") == "legit"
+    assert _db.confirmed_label("LIKELY CLEAN", "wrong", "phish") == "phish"
+
+
+def test_case_ids_are_long_enough_not_to_collide():
+    from threadline.models import case_id_for
+    ids = {case_id_for(f"message {i}".encode()) for i in range(5000)}
+    assert len(ids) == 5000
+    assert all(len(i) == 10 and i == i.upper() for i in ids)
+    assert case_id_for(b"same") == case_id_for(b"same")

@@ -69,6 +69,14 @@ BRAND_PATTERNS = {brand: _brand_regex(brand) for brand in BRANDS}
 _ALL_LEGIT = {d for domains in BRANDS.values() for d in domains}
 
 
+def is_legit_brand_domain(domain: str) -> bool:
+    """True for a commonly impersonated brand's real domain or a subdomain
+    of one (login.microsoftonline.com). Used to keep real brand domains out
+    of the instance's history-based scoring."""
+    domain = (domain or "").lower().rstrip(".")
+    return any(domain == d or domain.endswith("." + d) for d in _ALL_LEGIT)
+
+
 def match_brand(domain: str) -> tuple[str, str, bool] | None:
     """If `domain` imitates a known brand without being the real thing,
     return (brand, legit_domain, used_character_substitution)."""
