@@ -1,6 +1,6 @@
 # CatPhish Chrome extension — Privacy Policy
 
-Last updated: 2026-12-11
+Last updated: 2026-12-12
 
 CatPhish ("we", "us") makes a Chrome extension that helps you check an email for
 phishing signs. This policy describes exactly what the extension does with your
@@ -9,8 +9,9 @@ the scan request described below.
 
 ## What the extension reads
 
-The extension runs only on `https://mail.google.com/*`. To show the inline scan
-button, it reads the message currently open in the Gmail tab:
+The extension runs only on `https://mail.google.com/*`. It shows a small
+CatPhish badge on the message currently open in the Gmail tab. When you click
+the badge, it reads that message:
 
 - the sender name and address,
 - the Reply-To address, if present,
@@ -20,13 +21,15 @@ button, it reads the message currently open in the Gmail tab:
 
 In the toolbar popup, it reads only the text you paste or type and then submit.
 
-It sends those fields only when you click **Scan with CatPhish** (or the popup's
-Scan button). It does not read other tabs, attachments, passwords, or messages
+It sends those fields only when you click the **CatPhish badge** (or the popup's
+Scan button). Opening a message never sends anything: the badge only checks the
+extension's own in-browser cache to see whether you already scanned that
+message this session. It does not read other tabs, attachments, passwords, or messages
 you have not opened, and it does not search your mailbox.
 
 ## What it sends
 
-When you click Scan, the extension sends the fields above to the CatPhish scan
+When you click the badge, the extension sends the fields above to the CatPhish scan
 API at `POST /api/scan` on `https://catphish-22592.northcentralus.cloudapp.azure.com` (or a different API base
 you configure yourself for development). The request body is JSON:
 
@@ -37,13 +40,14 @@ you configure yourself for development). The request body is JSON:
 If you are signed in to CatPhish in the same browser, the request includes your
 CatPhish session cookie so the server can run the signed-in scan and save the
 result to your CatPhish history. The extension sends nothing until you click
-Scan.
+the badge.
 
 ## What it stores
 
 - **In your browser:** your optional API-base preference (`chrome.storage.local`)
-  and, for the current browser session only, a cache of recent scan verdicts and
-  a short "recent scans" list (`chrome.storage.session`). Session data is cleared
+  and, for the current browser session only, a cache of scan verdicts keyed by
+  the Gmail message id (so a message you already checked shows its result when
+  you reopen it) and a short "recent scans" list (`chrome.storage.session`). Session data is cleared
   when the browser closes. There is no analytics, tracking, or advertising code.
 - **On the CatPhish server:** anonymous scans are not added to a scan history. If
   you are signed in, the scan is saved to your CatPhish account history so the
@@ -68,7 +72,7 @@ shown with the verdict.
 
 ## Your choices
 
-- Don't click Scan: nothing is sent.
+- Don't click the badge: nothing is sent.
 - Switch back to the production API or clear your override:
   `chrome.storage.local.remove("apiBase")`.
 - Sign out of CatPhish on the website to stop signed-in scans and history.

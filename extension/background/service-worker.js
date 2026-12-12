@@ -2,7 +2,11 @@
 // The app server itself, not catphish.web.app: that address only redirects
 // here, and a redirect turns the scan's POST into a GET, which is a 405.
 const DEFAULT_API_BASE = "https://catphish-22592.northcentralus.cloudapp.azure.com";
-const CACHE_TTL_MS = 15 * 60 * 1000;
+// Verdicts are cached per Gmail message for the browser session, so reopening
+// a message shows its colour at once. chrome.storage.session is cleared when
+// the browser closes; the TTL only bounds a very long-running session.
+const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const SEVERITY_RANK = { bad: 0, warn: 1, info: 2, ok: 3 };
 
 const BADGE_CONFIG = {
   clean: { text: "", color: "#10B981" },
@@ -82,17 +86,38 @@ function normalizeCaseResponse(caseData, apiBase) {
       ? aiSummary.trim()
       : `${rawVerdict} (score ${score}/100)`;
 
-  const findings = Array.isArray(caseData?.findings) ? caseData.findings : [];
-  const nonOk = findings.filter((f) => f && f.severity !== "ok");
-  const picked = (nonOk.length ? nonOk : findings).slice(0, 5);
-  const reasons = picked
+  const findings = Array.isArray(caseData?.findings) ? caseData.findings.filter(Boolean) : [];
+  const nonOk = findings.filter((f) => f.severity !== "ok");
+  // Worst first: severity, then how much the finding added to the score.
+  const picked = (nonOk.length ? nonOk : findings)
+    .map((f, i) => ({ f, i }))
+    .sort(
+      (a, b) =>
+        (SEVERITY_RANK[a.f.severity] ?? 2) - (SEVERITY_RANK[b.f.severity] ?? 2) ||
+        (Number(b.f.weight) || 0) - (Number(a.f.weight) || 0) ||
+        a.i - b.i
+    )
+    .map(({ f }) => f)
+    .slice(0, 5);
+  const reasonItems = picked
     .map((f) => {
       const title = String(f.title || "").trim();
       const detail = String(f.detail || "").trim();
-      if (title && detail && detail !== title) return `${title}: ${detail}`;
-      return title || detail;
+      return {
+        title: title || detail,
+        detail: title && detail !== title ? detail : "",
+        severity: ["bad", "warn", "info", "ok"].includes(f.severity) ? f.severity : "info",
+      };
     })
-    .filter(Boolean);
+    .filter((r) => r.title);
+  const reasons = reasonItems.map((r) => (r.detail ? `${r.title}: ${r.detail}` : r.title));
+
+  // The first thing to do now: the AI's own first action when it gave one,
+  // otherwise the deterministic advice list the server always sends.
+  const aiActions = Array.isArray(caseData?.ai_opinion?.actions) ? caseData.ai_opinion.actions : [];
+  const advice = Array.isArray(caseData?.recommendations) ? caseData.recommendations : [];
+  const nextStep =
+    [...aiActions, ...advice].map((s) => String(s || "").trim()).find(Boolean) || "";
 
   const hops = [];
   const sandbox = Array.isArray(caseData?.sandbox) ? caseData.sandbox : [];
@@ -130,9 +155,13 @@ function normalizeCaseResponse(caseData, apiBase) {
     verdict,
     score,
     summary,
+    hasAiSummary: typeof aiSummary === "string" && Boolean(aiSummary.trim()),
     reasons,
+    reasonItems,
+    nextStep,
     hops,
     reportUrl: tier === "anonymous" ? `${apiBase}/scan` : `${apiBase}/history`,
+    loginUrl: `${apiBase}/login?next=/scan`,
   };
 }
 
@@ -166,14 +195,31 @@ async function updateTabBadge(tabId, verdict) {
   await chrome.action.setBadgeBackgroundColor({ tabId, color: cfg.color });
 }
 
+function scanError(kind, message, extra = {}) {
+  const err = new Error(message);
+  err.kind = kind;
+  Object.assign(err, extra);
+  return err;
+}
+
 async function callCatPhishScanApi(type, payload, apiBase) {
   const scanReq = buildScanRequest(type, payload);
-  const response = await fetch(`${apiBase}/api/scan`, {
-    method: "POST",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(scanReq),
-  });
+  const loginUrl = `${apiBase}/login?next=/scan`;
+  let response;
+  try {
+    response = await fetch(`${apiBase}/api/scan`, {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(scanReq),
+    });
+  } catch {
+    // fetch only rejects when no response came back at all.
+    throw scanError(
+      "offline",
+      "Couldn't reach CatPhish. Check your connection and try again."
+    );
+  }
 
   if (!response.ok) {
     let errBody = null;
@@ -185,15 +231,20 @@ async function callCatPhishScanApi(type, payload, apiBase) {
     } catch {
       /* ignore non-JSON error bodies */
     }
-    if (response.status === 401 || (response.status === 429 && errBody?.detail?.needs_auth)) {
-      const err = new Error(
-        response.status === 401 ? "Sign in to CatPhish to scan" : detail
-      );
-      err.needsAuth = true;
-      err.loginUrl = `${apiBase}/login?next=/scan`;
-      throw err;
+    const refreshAt =
+      typeof errBody?.detail?.refresh_at === "string" ? errBody.detail.refresh_at : null;
+    if (response.status === 401) {
+      throw scanError("auth", "Sign in to CatPhish to scan", { needsAuth: true, loginUrl });
     }
-    throw new Error(detail);
+    if (response.status === 429 && errBody?.detail?.needs_auth) {
+      throw scanError("guest_limit", detail, { needsAuth: true, loginUrl, refreshAt });
+    }
+    if (response.status === 429) {
+      throw scanError("rate_limit", detail, { refreshAt });
+    }
+    if (response.status === 413) throw scanError("too_large", detail);
+    if (response.status === 400) throw scanError("empty", detail);
+    throw scanError("server", detail);
   }
 
   const caseData = await response.json();
@@ -201,18 +252,34 @@ async function callCatPhishScanApi(type, payload, apiBase) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === "SCAN_EMAIL" || message?.type === "SCAN_TEXT") {
+  // A local lookup only: answers "was this Gmail message scanned earlier in
+  // this browser session?" so the badge can show its colour at once. It never
+  // touches the network.
+  if (message?.type === "GET_CACHED_VERDICT") {
     (async () => {
       try {
         const apiBase = await getApiBase();
+        const key = typeof message.cacheKey === "string" && message.cacheKey ? message.cacheKey : null;
+        const data = key ? await getCachedVerdict(`scan:${apiBase}:${key}`) : null;
+        sendResponse({ ok: true, data });
+      } catch {
+        sendResponse({ ok: true, data: null });
+      }
+    })();
+    return true;
+  }
+
+  if (message?.type === "SCAN_EMAIL" || message?.type === "SCAN_TEXT") {
+    (async () => {
+      let apiBase = DEFAULT_API_BASE;
+      try {
+        apiBase = await getApiBase();
         const cacheKey = message.cacheKey ? `scan:${apiBase}:${message.cacheKey}` : null;
-        let data = cacheKey ? await getCachedVerdict(cacheKey) : null;
+        let data = cacheKey && !message.force ? await getCachedVerdict(cacheKey) : null;
 
         if (!data) {
           data = await callCatPhishScanApi(message.type, message.payload || {}, apiBase);
-          if (cacheKey && data.tier !== "anonymous") {
-            await setCachedVerdict(cacheKey, data);
-          }
+          if (cacheKey) await setCachedVerdict(cacheKey, data);
         }
 
         await saveRecentScan({
@@ -231,9 +298,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       } catch (err) {
         sendResponse({
           ok: false,
+          kind: err.kind || "server",
           error: err.message || "Scan failed",
           needsAuth: Boolean(err.needsAuth),
-          loginUrl: err.loginUrl || `${DEFAULT_API_BASE}/login`,
+          loginUrl: err.loginUrl || `${apiBase}/login?next=/scan`,
+          refreshAt: err.refreshAt || null,
         });
       }
     })();
