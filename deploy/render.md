@@ -41,7 +41,7 @@ you don't know the hostname yet.
 
 **2. Create the service.** At
 [dashboard.render.com](https://dashboard.render.com) → **New** →
-**Blueprint** → connect `sahme24/reportit` → Render reads `render.yaml`.
+**Blueprint** → connect `sahme24/catphish` → Render reads `render.yaml`.
 
 It will prompt for the values marked `sync: false`:
 

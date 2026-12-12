@@ -11,7 +11,7 @@
 
 set -e
 
-REPO="${REPO:-https://github.com/sahme24/reportit.git}"
+REPO="${REPO:-https://github.com/sahme24/catphish.git}"
 DIR="${DIR:-$HOME/catphish}"
 
 echo "==> System packages"
