@@ -41,6 +41,8 @@ if (manifest["host_permissions"] != hosts + [api + "/*"]
         or [script["matches"] for script in manifest["content_scripts"]] != [hosts]
         or f'DEFAULT_API_BASE = "{api}"' not in Path("background/service-worker.js").read_text()):
     sys.exit("error: verify production permissions and API before packaging")
+if len(manifest.get("description", "")) > 132:
+    sys.exit("error: manifest description is over the Chrome Web Store's 132-character limit")
 
 files = [
     "manifest.json", "background/service-worker.js", "content/privacy.js",
