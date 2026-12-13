@@ -40,9 +40,25 @@ async def _batch(reader, writer):
 
 async def main():
     gate = asyncio.Lock()
+    ready = asyncio.Event()
+
+    async def warm():
+        # Launch the browser once before serving so the container's first
+        # real scan does not pay the cold-start cost inside its own timeout.
+        try:
+            async with gate:
+                async with sandbox.browser_session():
+                    pass
+            log.info("browser warm")
+        except Exception as e:
+            log.warning("browser warm-up failed (%s)", type(e).__name__)
+        finally:
+            ready.set()
 
     async def serve(reader, writer):
         try:
+            # The first request waits for the warm-up browser to close.
+            await asyncio.wait_for(ready.wait(), 40)
             # The preceding batch may still be closing its browser after
             # the app released its queue slot.
             await asyncio.wait_for(gate.acquire(), 3)
@@ -60,11 +76,13 @@ async def main():
 
     os.umask(0o077)
     Path(browser_rpc.SOCKET).unlink(missing_ok=True)
+    warm_task = asyncio.create_task(warm())
     async with await asyncio.start_server(
             egress.limited(egress.bridge), "127.0.0.1", egress.LOCAL_PORT):
         async with await asyncio.start_unix_server(
                 serve, browser_rpc.SOCKET, limit=browser_rpc.MAX_REQUEST, backlog=2) as server:
             await server.serve_forever()
+    _ = warm_task
 
 
 if __name__ == "__main__":
