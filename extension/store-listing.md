@@ -2,9 +2,9 @@
 
 ## Listing copy
 
-**CatPhish — scam email checker**
+**CatPhish AI — scam email checker**
 
-Check an open Gmail message or pasted text for signs of phishing. See the reasons, checks performed and suggested next step.
+Check an open Gmail message or pasted text for signs of phishing with AI-assisted analysis. See the reasons, checks performed and suggested next step.
 
 Open a message in Gmail and click the CatPhish badge. You can also paste an email, text or link into the toolbar popup. CatPhish checks only the messages you submit. The result shows a risk score, the main warning signs and guidance on what to do next.
 

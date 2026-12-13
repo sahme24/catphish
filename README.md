@@ -6,7 +6,7 @@
 
 <h1 align="center">CatPhish</h1>
 
-<p align="center">Know if that email or text is real, and see every reason why.</p>
+<p align="center">AI-assisted scam detection for email and text, with every reason shown.</p>
 
 <p align="center">
   <a href="https://catphish-22592.northcentralus.cloudapp.azure.com"><strong>Scan a message</strong></a> ·
