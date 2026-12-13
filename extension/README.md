@@ -1,7 +1,7 @@
-# CatPhish Chrome extension
+# CatPhish AI browser extension (Chrome and Firefox)
 
 Check an open Gmail or Outlook message, or paste a message or link into the toolbar.
-CatPhish explains the risk score, which checks ran and what to do next.
+CatPhish explains the risk, which checks ran, and gives a short plan for what to do next.
 A low score does not guarantee a message is safe.
 
 ## Install and use
