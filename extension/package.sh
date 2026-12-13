@@ -75,7 +75,10 @@ firefox["browser_specific_settings"] = {"gecko": {
     "data_collection_permissions": {
         "required": ["personalCommunications", "personallyIdentifyingInfo", "websiteContent"],
     },
-}}
+},
+    # Firefox for Android only supports data_collection_permissions from 142.
+    "gecko_android": {"strict_min_version": "142.0"},
+}
 ff_out = out.replace("catphish-", "catphish-firefox-")
 with zipfile.ZipFile(ff_out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("manifest.json", json.dumps(firefox, indent=2, ensure_ascii=False) + "\n")
