@@ -27,7 +27,7 @@ out = sys.argv[1]
 # Allowlist runtime files so a stray backup, secret or developer build is
 # never bundled into the public ZIP.
 manifest = json.loads(Path("manifest.json").read_text())
-api = "https://catphish-22592.northcentralus.cloudapp.azure.com"
+api = "https://catphishai.com"
 hosts = [
     "https://mail.google.com/*",
     "https://outlook.live.com/*",

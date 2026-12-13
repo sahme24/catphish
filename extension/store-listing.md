@@ -14,13 +14,13 @@ Guest scans include automated checks and reputation lookups. Sign in to request 
 
 Check the coverage line to see which checks returned results. A low risk score cannot guarantee a message is safe. Verify unexpected requests through a separate channel.
 
-[Privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
+[Privacy policy](https://catphishai.com/privacy)
 
 ## Dashboard notes for the publisher
 
 - **Single purpose** — Check a message or link the user selects for phishing and explain the result.
 - **Support email** — `catphish.support@gmail.com` (public in the listing; also on the privacy page).
-- **Support page** — [Private support and deletion requests](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy#contact). Sign in to send a request visible only to the CatPhish owner.
+- **Support page** — [Private support and deletion requests](https://catphishai.com/privacy#contact). Sign in to send a request visible only to the CatPhish owner.
 - **Category** — Privacy & Security.
 - **Storage permission** — Saves the local consent version and session-only results so users can revisit a verdict without resending an email.
 - **Mail access** — Places a badge on an open Gmail or Outlook message, reads its fields when the user requests a scan and checks the browser’s cache by message ID after consent.

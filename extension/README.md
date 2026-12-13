@@ -35,7 +35,7 @@ data used, recipients, retention and account deletion instructions.
 | --- | --- |
 | `storage` | Stores consent locally and results for the current browser session. |
 | `https://mail.google.com/*`, `https://outlook.live.com/*`, `https://outlook.office.com/*`, `https://outlook.office365.com/*`, `https://outlook.office.de/*`, `https://outlook.cloud.microsoft/*` | Places the badge and reads the selected message only when a user requests a scan. |
-| `https://catphish-22592.northcentralus.cloudapp.azure.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
+| `https://catphishai.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
 
 The extension requests no general tab, cookie, browsing history or all-sites
 access. The packaged service worker sends JSON to the fixed `POST /api/scan`

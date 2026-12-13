@@ -2,7 +2,11 @@
 # renews it, provided ports 80 and 443 are reachable from the internet.
 # That last part is the whole difficulty on Oracle Cloud -- see README.md.
 
-{$CATPHISH_DOMAIN} {
+# CATPHISH_ALIASES (optional, space-separated) lists extra hostnames served
+# here too, e.g. www and the old Azure name. The app itself 307-redirects
+# every host but the one in OAUTH_REDIRECT_URL to that canonical domain, so
+# aliases only need a certificate and a proxy, not their own redirect rules.
+{$CATPHISH_DOMAIN} {$CATPHISH_ALIASES} {
 	request_body {
 		max_size 6MiB
 	}
