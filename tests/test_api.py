@@ -979,3 +979,13 @@ def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
     case = c.post("/api/scan", json={**payload, "offline": True}).json()
     db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     assert c.post("/api/explain", json={"case": case}).status_code == 429
+
+
+def test_extension_links_only_accept_the_official_stores(monkeypatch):
+    monkeypatch.setenv("CATPHISH_CHROME_EXTENSION_URL",
+                       "https://chromewebstore.google.com/detail/odannfdljmddamkgnfgodpklipcpimoo")
+    monkeypatch.setenv("CATPHISH_FIREFOX_EXTENSION_URL", "https://evil.example/catphish")
+    links = client.get("/api/config").json()["extension_links"]
+    assert links == {"chrome": "https://chromewebstore.google.com/detail/odannfdljmddamkgnfgodpklipcpimoo"}
+    monkeypatch.delenv("CATPHISH_CHROME_EXTENSION_URL")
+    assert client.get("/api/config").json()["extension_links"] == {}
