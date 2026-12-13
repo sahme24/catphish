@@ -119,18 +119,23 @@
   .mtab.active{background:var(--primary);color:var(--primary-ink);}
   .sender-row{margin-bottom:14px;max-width:340px;}
 
-  /* "Use your own Anthropic API key": same quiet box as the guest notice. */
+  /* "Use your own Claude or OpenRouter key": same quiet box as the guest notice. */
   .own-key{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--bg-soft);
     border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;}
   .own-key-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;}
   .own-key-head b{font-size:13px;color:var(--ink);}
   .own-key-head a{color:var(--primary);font-weight:500;}
+  .own-key-links{display:flex;gap:12px;flex-wrap:wrap;}
   .own-key p{margin:4px 0 10px;}
   .own-key-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
   .own-key-row input{flex:1;min-width:200px;font-family:'IBM Plex Mono',monospace;font-size:12.5px;padding:8px 12px;}
   .own-key-status{margin-top:8px;min-height:18px;}
   .own-key-status.on{color:var(--teal);font-weight:600;}
   .own-key-status.bad{color:var(--red);}
+  .own-key-model{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px;}
+  .own-key-model label{color:var(--ink);font-weight:500;}
+  .own-key-model select{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--line);
+    background:var(--bg);color:var(--ink);}
 
   /* At 375px the intake header needs ~485px for its title, quota chip
      and both tabs, so the tab group sat 110px past the right edge: the
@@ -329,7 +334,7 @@
         <button class="btn ghost hidden" id="loadSmish">Load smishing sample</button>
         <button class="btn primary" id="analyze">Scan Email →</button>
       </div>
-      <p style="font-size:13px;line-height:1.5;color:var(--dim);">We check domains and eligible links with threat services. Signed-in scans may visit links and send a filtered excerpt and findings to Anthropic. A visit can alert the sender.</p>
+      <p style="font-size:13px;line-height:1.5;color:var(--dim);">We check domains and eligible links with threat services. Signed-in scans may visit links and send a filtered excerpt and findings to Anthropic (or, with your own OpenRouter key, through OpenRouter to the model you picked). A visit can alert the sender.</p>
       <div class="form-error" id="error"></div>
       <div id="guestNotice" class="hidden" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;">
         Guest mode runs deterministic header, link, attachment, and 10-language checks without saving message history.
@@ -339,15 +344,23 @@
            only and sent with each scan; the server never stores it. -->
       <div id="ownKeyCard" class="own-key hidden">
         <div class="own-key-head">
-          <b>Use your own Anthropic API key</b>
-          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a key &#8599;</a>
+          <b>Use your own Claude or OpenRouter key</b>
+          <span class="own-key-links">
+            <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude key &#8599;</a>
+            <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key &#8599;</a>
+          </span>
         </div>
-        <p>AI checks billed to your Anthropic account. Server limits still apply.</p>
+        <p>AI checks billed to your own account. Server limits still apply.</p>
         <div class="own-key-row">
-          <input type="password" id="ownKeyInput" placeholder="sk-ant-..." autocomplete="off"
-                 spellcheck="false" aria-label="Anthropic API key" data-1p-ignore data-lpignore="true">
+          <input type="password" id="ownKeyInput" placeholder="sk-ant-... or sk-or-..." autocomplete="off"
+                 spellcheck="false" aria-label="Claude or OpenRouter key" data-1p-ignore data-lpignore="true">
           <button type="button" class="btn primary" id="ownKeySave">Save</button>
           <button type="button" class="btn ghost" id="ownKeyRemove">Remove</button>
+        </div>
+        <!-- Only for OpenRouter keys: which of the tested models to use. -->
+        <div class="own-key-model hidden" id="ownKeyModelRow">
+          <label for="ownKeyModel">AI model</label>
+          <select id="ownKeyModel"></select>
         </div>
         <div class="own-key-status" id="ownKeyStatus" aria-live="polite"></div>
       </div>
@@ -781,15 +794,24 @@ function fmtTime(iso){
 let aiEnabled = false, aiLimit = 3, anonLimit = 2;
 let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
 
-/* ---------------------------------------------- your own Anthropic key
+/* ---------------------------------------------- your own Claude or OpenRouter key
    Kept only in this browser (localStorage), per signed-in account, so the
    next person to sign in on a shared computer doesn't scan on it. Sent with
    each scan: as a header over HTTP, or in the first message over the
    WebSocket (browsers can't set WebSocket headers). Never put in the case,
-   the report or an export. */
-const OWN_KEY_RE = /^sk-ant-[A-Za-z0-9_-]{20,200}$/;
+   the report or an export. The server tells the two apart by the prefix;
+   the header and field keep their old "anthropic" names for both. An
+   OpenRouter key also sends its model choice (no secret). */
+const OWN_KEY_RE = /^sk-(ant|or)-[A-Za-z0-9_-]{20,200}$/;
+const isOpenRouterKey = (key) => key.startsWith("sk-or-");
+// Filled from /api/config: the server's allowlist, default first.
+let openRouterModels = [];
 function ownKeySlot(){
+  // The slot name predates OpenRouter keys; kept so saved keys still work.
   return currentUser && currentUser.id != null ? `catphish-anthropic-key:${currentUser.id}` : null;
+}
+function ownModelSlot(){
+  return currentUser && currentUser.id != null ? `catphish-ai-model:${currentUser.id}` : null;
 }
 function getOwnKey(){
   const slot = ownKeySlot();
@@ -797,12 +819,33 @@ function getOwnKey(){
   if (!slot || !window.isSecureContext) return "";
   try { return localStorage.getItem(slot) || ""; } catch { return ""; }
 }
+// The OpenRouter model to ask for, or "" for the server's default (and
+// always "" for a Claude key, which runs the server's own model).
+function getOwnModel(){
+  const key = getOwnKey(), slot = ownModelSlot();
+  if (!key || !isOpenRouterKey(key) || !slot) return "";
+  let model = "";
+  try { model = localStorage.getItem(slot) || ""; } catch {}
+  return openRouterModels.some(m => m.id === model) ? model : "";
+}
+// Deep investigation is a Claude-only agent: an OpenRouter key doesn't
+// apply there, and that investigation uses the daily allowance instead.
+const getClaudeKey = () => { const k = getOwnKey(); return k && !isOpenRouterKey(k) ? k : ""; };
 function ownKeyHeaders(extra = {}){
   const key = getOwnKey();
-  return key ? Object.assign({"X-Anthropic-Key": key}, extra) : extra;
+  if (!key) return extra;
+  const model = getOwnModel();
+  return Object.assign({"X-Anthropic-Key": key}, model ? {"X-AI-Model": model} : {}, extra);
+}
+// The key fields for a WebSocket's first message.
+function ownKeyFields(){
+  const key = getOwnKey();
+  if (!key) return {};
+  const model = getOwnModel();
+  return Object.assign({anthropic_key: key}, model ? {ai_model: model} : {});
 }
 const hasAi = () => aiEnabled || Boolean(getOwnKey());
-const hasDeep = () => deepEnabled || Boolean(getOwnKey());
+const hasDeep = () => deepEnabled || Boolean(getClaudeKey());
 
 function showOwnKeyStatus(message, cls){
   const el = $("ownKeyStatus");
@@ -818,24 +861,59 @@ function renderOwnKey(){
   }
   const key = getOwnKey();
   $("ownKeyRemove").classList.toggle("hidden", !key);
+  renderOwnModel();
   if (key) {
-    showOwnKeyStatus(`Saved: key ending in ${key.slice(-4)}. Your scans use it.`, "on");
+    const which = isOpenRouterKey(key) ? "OpenRouter" : "Claude";
+    showOwnKeyStatus(`Saved: ${which} key ending in ${key.slice(-4)}. Your scans use it.`, "on");
     $("preQuota").textContent = "AI BILLED TO YOUR KEY";
-    $("preQuota").title = "AI checks are billed to your Anthropic account";
+    $("preQuota").title = `AI checks are billed to your ${which === "Claude" ? "Anthropic" : "OpenRouter"} account`;
     $("preQuota").classList.remove("hidden");
   } else {
     showOwnKeyStatus("No key saved. It would stay in this browser and is never stored on our server.");
   }
 }
+// The model picker shows only for an OpenRouter key: a saved one, or one
+// being typed in.
+function renderOwnModel(){
+  const typed = $("ownKeyInput").value.trim();
+  const saved = getOwnKey();
+  const show = openRouterModels.length > 0
+    && (isOpenRouterKey(typed) || (!typed && Boolean(saved) && isOpenRouterKey(saved)));
+  $("ownKeyModelRow").classList.toggle("hidden", !show);
+  const select = $("ownKeyModel");
+  if (select.options.length !== openRouterModels.length) {
+    select.replaceChildren(...openRouterModels.map((m, i) => {
+      const opt = document.createElement("option");
+      opt.value = m.id;
+      opt.textContent = i === 0 ? `${m.label} - recommended` : m.label;
+      return opt;
+    }));
+  }
+  let stored = "";
+  try { stored = localStorage.getItem(ownModelSlot() || "") || ""; } catch {}
+  select.value = openRouterModels.some(m => m.id === stored) ? stored
+    : (openRouterModels[0] ? openRouterModels[0].id : "");
+}
+$("ownKeyModel").onchange = () => {
+  const slot = ownModelSlot();
+  if (!slot) return;
+  try { localStorage.setItem(slot, $("ownKeyModel").value); } catch {}
+};
+$("ownKeyInput").oninput = renderOwnModel;
 $("ownKeySave").onclick = () => {
   const slot = ownKeySlot();
   const value = $("ownKeyInput").value.trim();
   if (!slot) return;
   if (!OWN_KEY_RE.test(value)) {
-    showOwnKeyStatus("That doesn't look like an Anthropic API key. Keys start with sk-ant-.", "bad");
+    showOwnKeyStatus("That doesn't look like a Claude (sk-ant-) or OpenRouter (sk-or-) key.", "bad");
     return;
   }
-  try { localStorage.setItem(slot, value); } catch {
+  try {
+    localStorage.setItem(slot, value);
+    if (isOpenRouterKey(value) && ownModelSlot()) {
+      localStorage.setItem(ownModelSlot(), $("ownKeyModel").value);
+    }
+  } catch {
     showOwnKeyStatus("Your browser won't let this page save it (private mode?).", "bad");
     return;
   }
@@ -846,6 +924,8 @@ $("ownKeyInput").onkeydown = (e) => { if (e.key === "Enter") $("ownKeySave").cli
 $("ownKeyRemove").onclick = () => {
   const slot = ownKeySlot();
   if (slot) { try { localStorage.removeItem(slot); } catch {} }
+  const modelSlot = ownModelSlot();
+  if (modelSlot) { try { localStorage.removeItem(modelSlot); } catch {} }
   $("ownKeyInput").value = "";
   renderOwnKey();
   refreshQuotaChip();
@@ -876,6 +956,7 @@ Promise.all([
   anonLimit = cfg.anon_daily_limit || 2;
   deepEnabled = Boolean(cfg.deep);
   deepLimit = cfg.deep_daily_limit || 2;
+  openRouterModels = Array.isArray(cfg.openrouter_models) ? cfg.openrouter_models : [];
 
   if (!currentUser) {
     $("guestNotice").classList.remove("hidden");
@@ -1094,8 +1175,7 @@ function runScan(payload){
 
     ws.onopen = () => {
       setStep("parse", "run");
-      const key = getOwnKey();
-      ws.send(JSON.stringify(key ? Object.assign({anthropic_key: key}, payload) : payload));
+      ws.send(JSON.stringify(Object.assign(ownKeyFields(), payload)));
     };
 
     ws.onmessage = (event) => {
@@ -1664,7 +1744,7 @@ function renderDeepPanel(c){
   $("deepStatus").textContent = "";
   const btn = $("deepBtn");
   btn.textContent = "Investigate deeper →";
-  const outOfDeep = deepUsesLeft === 0 && !getOwnKey();
+  const outOfDeep = deepUsesLeft === 0 && !getClaudeKey();
   btn.disabled = outOfDeep;
   if (outOfDeep) $("deepError").textContent = "No deep investigations left today.";
 }
@@ -1711,7 +1791,8 @@ $("deepBtn").onclick = () => {
     return;
   }
   ws.onopen = () => {
-    const key = getOwnKey();
+    // Only a Claude key: the investigator can't run on OpenRouter.
+    const key = getClaudeKey();
     ws.send(JSON.stringify(key ? {case: payload, anthropic_key: key} : {case: payload}));
   };
   ws.onmessage = (event) => {

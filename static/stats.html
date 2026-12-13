@@ -339,7 +339,7 @@ CatPhish.topbar("/stats").then(async user => {
   }
 
   $("kScans7").textContent = fmt(u.account_scans_7d);
-  $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time · ${fmt(u.own_key_scans_total || 0)} on their own key`;
+  $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time · ${fmt(u.own_key_scans_total || 0)} on their own key (${fmt(Math.max((u.own_key_scans_total || 0) - (u.own_key_scans_openrouter_total || 0), 0))} Claude, ${fmt(u.own_key_scans_openrouter_total || 0)} OpenRouter)`;
   $("kAccounts").textContent = fmt(u.accounts);
   $("kAccountsSub").textContent = `${fmt(u.new_accounts_7d)} new this week · ${fmt(u.active_accounts_7d)} active · ${fmt(u.returning_accounts)} came back`;
 

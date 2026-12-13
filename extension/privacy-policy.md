@@ -1,6 +1,6 @@
 # CatPhish extension privacy policy
 
-Updated December 12, 2026
+Updated December 13, 2026
 
 CatPhish checks messages for phishing when you request a scan. Before your first
 scan, choose **Agree and scan** to allow both the message badge and the toolbar
@@ -32,7 +32,11 @@ CatPhish checks the message and may send selected links, domains or IP addresses
 to reputation services such as URLhaus, VirusTotal, AbuseIPDB and domain
 registries. Guest scans skip browser visits and AI. Signed-in scans may also
 visit selected links and send a filtered subject, a redacted excerpt, domains,
-findings and landing page observations to Anthropic for AI analysis. Redaction can miss sensitive data. A visit may alert
+findings and landing page observations to Anthropic for AI analysis. The
+extension never sends an API key of yours. A Claude or OpenRouter key added on
+the CatPhish website applies only to scans made there; with an OpenRouter key,
+that analysis is sent through OpenRouter to the provider of the model you chose
+(Anthropic, OpenAI or Google). Redaction can miss sensitive data. A visit may alert
 the site operator, trigger tracking or consume a one-time link. If a proxy is
 configured, the proxy provider may see the destinations.
 
