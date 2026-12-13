@@ -4,7 +4,7 @@ import "../content/privacy.js";
 // The app server itself, not catphish.web.app: that address only redirects
 // here, and a redirect turns the scan's POST into a GET, which is a 405.
 const DEFAULT_API_BASE = "https://catphish-22592.northcentralus.cloudapp.azure.com";
-// Verdicts are cached per Gmail message for the browser session, so reopening
+// Verdicts are cached per email message for the browser session, so reopening
 // a message shows its colour at once. chrome.storage.session is cleared when
 // the browser closes; the TTL only bounds a very long-running session.
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -238,7 +238,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // A local lookup only: answers "was this Gmail message scanned earlier in
+  // A local lookup only: answers "was this email message scanned earlier in
   // this browser session?" so the badge can show its colour at once. It never
   // touches the network.
   if (message?.type === "GET_CACHED_VERDICT") {
@@ -278,7 +278,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
         await saveRecentScan({
           id: data.id || String(Date.now()),
-          label: message.type === "SCAN_EMAIL" ? "Gmail message" : "Pasted text",
+          label: message.type === "SCAN_EMAIL" ? `${message.provider || "Email"} message` : "Pasted text",
           limited: data.limited,
           verdict: data.verdict,
           scannedAt: Date.now(),

@@ -1,6 +1,6 @@
 # CatPhish Chrome extension
 
-Check an open Gmail message or paste a message or link into the toolbar.
+Check an open Gmail or Outlook message, or paste a message or link into the toolbar.
 CatPhish explains the risk score, which checks ran and what to do next.
 A low score does not guarantee a message is safe.
 
@@ -9,8 +9,8 @@ A low score does not guarantee a message is safe.
 1. Unzip the extension package or download this repository.
 2. Open `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**.
    Select the directory containing the extension’s [manifest](manifest.json).
-3. Refresh Gmail and open a message. Select the round badge at the bottom right
-   of the last expanded message. You can also use the toolbar to paste text.
+3. Refresh Gmail or Outlook and open a message. Select the round badge at the
+   bottom right of the message. You can also use the toolbar to paste text.
 4. Read the disclosure and choose **Agree and scan** or **Cancel**. Your choice
    to allow scans applies to both entry points. Opening a message alone never
    sends it to CatPhish.
@@ -34,7 +34,7 @@ data used, recipients, retention and account deletion instructions.
 | Permission or location | Purpose |
 | --- | --- |
 | `storage` | Stores consent locally and results for the current browser session. |
-| `https://mail.google.com/*` | Places the badge and reads the selected message only when a user requests a scan. |
+| `https://mail.google.com/*`, `https://outlook.live.com/*`, `https://outlook.office.com/*`, `https://outlook.office365.com/*`, `https://outlook.office.de/*`, `https://outlook.cloud.microsoft/*` | Places the badge and reads the selected message only when a user requests a scan. |
 | `https://catphish-22592.northcentralus.cloudapp.azure.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
 
 The extension requests no general tab, cookie, browsing history or all-sites
@@ -42,9 +42,10 @@ access. The packaged service worker sends JSON to the fixed `POST /api/scan`
 endpoint and rejects redirects. Each request contains `raw`, `kind` and
 `offline: false`. No remote JavaScript is loaded.
 
-In Gmail, the script uses a closed shadow root, a debounced observer and
-scroll and resize events. It skips compose windows and depends on Gmail’s
-current markup. If Gmail changes its selectors the badge may stop appearing.
+In Gmail and Outlook on the web, the script uses a closed shadow root, a
+debounced observer and scroll and resize events. It skips compose windows and
+depends on the provider’s current markup. If a provider changes its selectors
+the badge may stop appearing.
 
 ## Build and test
 
@@ -67,5 +68,5 @@ directory and substitutes a local test API in that copy. It checks consent,
 withdrawal, coverage, error states, cache, keyboard use, positioning and the
 popup against synthetic messages. It also writes two 1280×800 screenshots,
 `store-consent.png` and `store-verdict.png`. The demo uses a labelled simulated
-inbox and a stub response. Verify the unpacked store build in real Gmail before
-submission. See [Store listing and submission notes](store-listing.md).
+inbox and a stub response. Verify the unpacked store build in real Gmail and
+Outlook before submission. See [Store listing and submission notes](store-listing.md).

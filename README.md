@@ -41,7 +41,7 @@ CatPhish reads a suspicious message the way an analyst would. It checks who real
 - **Links opened safely, never by you.** When you're signed in, CatPhish follows a link in a locked-down browser on the server and shows you a screenshot of where it lands.
 - **A second opinion from AI.** Signed-in scans get an AI review that weighs all the evidence and explains the verdict in plain English. The checks gather the facts; the AI never visits anything.
 - **What to do next.** Every case ends with concrete steps for that verdict, such as forwarding a scam text to 7726 or where to report a phish.
-- **Works where you read mail.** A Chrome extension puts a small badge in the corner of the message you have open in Gmail: one click checks it and the badge turns green, amber or red. Its popup checks pasted text or a link.
+- **Works where you read mail.** A Chrome extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and the badge turns green, amber or red. Its popup checks pasted text or a link.
 - **No account needed to start.** Guests get 2 free scans a day. Sign in with Google for AI analysis, link screenshots and your case history.
 - **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the verdict and the defanged indicators, never the message. See the [privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy).
 
