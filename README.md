@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://catphish-22592.northcentralus.cloudapp.azure.com">
+  <a href="https://catphishai.com">
     <img src="./extension/icons/icon-128.png" width="80" height="80" alt="CatPhish logo" />
   </a>
 </p>
@@ -9,7 +9,7 @@
 <p align="center">AI-assisted scam detection for email and text, with every reason shown.</p>
 
 <p align="center">
-  <a href="https://catphish-22592.northcentralus.cloudapp.azure.com"><strong>Scan a message</strong></a> ·
+  <a href="https://catphishai.com"><strong>Scan a message</strong></a> ·
   <a href="./extension/README.md">Browser extension</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="./docs/self-hosting.md">Run your own</a> ·
@@ -43,11 +43,11 @@ CatPhish reads a suspicious message the way an analyst would. It checks who real
 - **What to do next.** Every case ends with concrete steps for that verdict, such as forwarding a scam text to 7726 or where to report a phish.
 - **Works where you read mail.** A Chrome extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and the badge turns green, amber or red. Its popup checks pasted text or a link.
 - **No account needed to start.** Guests get 2 free scans a day. Sign in with Google for AI analysis, link screenshots and your case history.
-- **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the verdict and the defanged indicators, never the message. See the [privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy).
+- **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the verdict and the defanged indicators, never the message. See the [privacy policy](https://catphishai.com/privacy).
 
 ## Try it
 
-Open **[CatPhish](https://catphish-22592.northcentralus.cloudapp.azure.com)**, paste the message, and click **Scan**. To check an email properly, paste its full original source: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how.
+Open **[CatPhish](https://catphishai.com)**, paste the message, and click **Scan**. To check an email properly, paste its full original source: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how.
 
 You can also try it on the built-in samples, or from the terminal:
 
@@ -71,7 +71,7 @@ Every key is optional except Google sign-in, and lookups fail soft, so a missing
 
 ## Documentation
 
-- **Using it:** [How it works](./docs/how-it-works.md) · [Browser extension](./extension/README.md) · [Privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
+- **Using it:** [How it works](./docs/how-it-works.md) · [Browser extension](./extension/README.md) · [Privacy policy](https://catphishai.com/privacy)
 - **Running it:** [Self-hosting](./docs/self-hosting.md) · [VM deploy with Docker and Caddy](./deploy/README.md) · [Forward-to-scan email](./deploy/forward-to-scan.md)
 - **Project:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 

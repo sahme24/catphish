@@ -4,14 +4,14 @@
 
 - [How it works](./how-it-works.md): what gets checked, how the verdict is reached, and what CatPhish keeps.
 - [Browser extension](../extension/README.md): scanning straight from Gmail or Outlook.
-- [Privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
+- [Privacy policy](https://catphishai.com/privacy)
 
 ## Running your own
 
 - [Self-hosting](./self-hosting.md): local setup, configuration, the AI analyst, threat-intel keys and OCR.
 - [VM deploy with Docker and Caddy](../deploy/README.md)
 - [Forward-to-scan email](../deploy/forward-to-scan.md)
-- [Hugging Face Spaces](../deploy/huggingface.md) and [Render](../deploy/render.md), the free hosts tried before the Azure VM.
+- [Hugging Face Spaces](../deploy/huggingface.md), a free host tried before the Azure VM. (Render was tried too; its setup has been removed.)
 
 ## Contributing
 

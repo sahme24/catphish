@@ -6,7 +6,7 @@ CatPhish checks messages for phishing when you request a scan. Before your first
 scan, choose **Agree and scan** to allow both the message badge and the toolbar
 scanner to send data to CatPhish. **Cancel** leaves the message on your device.
 The
-[public policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
+[public policy](https://catphishai.com/privacy)
 also covers the website.
 
 ## What we read
@@ -59,7 +59,7 @@ its Limited Use restrictions.
 Select **Withdraw consent** in the toolbar popup to clear the extension’s
 session results and require fresh consent. This cannot recall a request already
 sent or erase account history. For support or deletion, sign in to
-[send a private request](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy#contact).
+[send a private request](https://catphishai.com/privacy#contact).
 Only the CatPhish owner sees the submitted request in the support dashboard.
 You can also email [catphish.support@gmail.com](mailto:catphish.support@gmail.com) for help or deletion requests.
 Never post a message, scan report or account information in a public issue.

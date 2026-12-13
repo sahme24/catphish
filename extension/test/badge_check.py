@@ -146,7 +146,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     with zipfile.ZipFile(SOURCE / "dist" / f"catphish-{version}.zip") as package:
         package.extractall(EXT)
     worker = EXT / "background/service-worker.js"
-    prod = "https://catphish-22592.northcentralus.cloudapp.azure.com"
+    prod = "https://catphishai.com"
     assert prod in worker.read_text()
     worker.write_text(worker.read_text().replace(prod, API))
     manifest = EXT / "manifest.json"
