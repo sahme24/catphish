@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timezone
 
 from .models import BAD, WARN, Case
+from .playbooks import action_plan, verdict_label
 from .urlscan import defang_text
 
 _SEV_MARK = {"bad": "🔴", "warn": "🟠", "ok": "🟢", "info": "⚪"}
@@ -138,7 +139,8 @@ def markdown_report(case: Case, reporter: dict | None = None,
     lines = [
         f"# Phishing/Smishing Report: Case #{case.case_id}",
         "",
-        f"**Automated verdict:** {case.verdict} ({case.confidence} CONFIDENCE), "
+        f"**Automated verdict:** {verdict_label(case.verdict)} "
+        f"({case.confidence} CONFIDENCE), "
         f"risk score {case.score}/100  ",
         f"**Generated:** {now} by CatPhish",
         "",
@@ -194,9 +196,12 @@ def markdown_report(case: Case, reporter: dict | None = None,
     lines += ["", "### Attack Chain", ""]
     lines.append(" → ".join(f"**{n.label}** ({n.sub})" for n in case.chain))
 
-    if case.recommendations:
-        lines += ["", "### What You Should Do", ""]
-        lines += [f"{i}. {step}" for i, step in enumerate(case.recommendations, 1)]
+    plan = action_plan(case.resolved_scam_type(), case.verdict)
+    steps = list(case.recommendations) + [plan["verify"]]
+    lines += ["", "### What You Should Do", ""]
+    lines += [f"{i}. {step}" for i, step in enumerate(steps, 1)]
+    lines += ["", f"### {plan['headings']['if_clicked']}", ""]
+    lines += [f"- {step}" for step in plan["if_clicked"]]
 
     if case.urls:
         lines += ["", "### Indicators of Compromise", ""]

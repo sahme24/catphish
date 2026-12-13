@@ -11,6 +11,7 @@ from .injection import injection_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
 from .parser import ParsedEmail, parse_email
+from .playbooks import classify
 from .reputation import reputation_findings
 from .urlscan import URL_RE, analyze_url, extract_urls
 
@@ -272,4 +273,5 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         language=language,
         highlights=highlights,
         recommendations=advice_for("email", verdict, findings),
+        scam_type=classify(f"{email.subject}\n{email.body_text or email.body_html}"),
     )

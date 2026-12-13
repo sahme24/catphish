@@ -11,17 +11,12 @@ from __future__ import annotations
 import re
 
 from .models import BAD, INFO, OK, WARN
+from .playbooks import GENERIC_VERIFY, verdict_label
 from .report import markdown_report
 from .scanner import scan
 from .urlscan import defang_text
 
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
-
-_VERDICT_LABEL = {
-    "MALICIOUS": "Malicious",
-    "SUSPICIOUS": "Suspicious",
-    "LIKELY CLEAN": "Clean",
-}
 
 _NEXT_STEP = {
     "MALICIOUS": "Do not click, reply, or send anything; report it and delete it.",
@@ -69,7 +64,7 @@ def _reasons(result: dict, limit: int = 5) -> list[str]:
 def render_reply(result: dict) -> str:
     """A short plain-text reply suitable for returning to the forwarder."""
     verdict = str(result.get("verdict") or "LIKELY CLEAN")
-    label = _VERDICT_LABEL.get(verdict, "Unclear")
+    label = verdict_label(verdict)
     score = result.get("score", 0)
     case_id = result.get("case_id", "")
     reasons = _reasons(result)
@@ -86,6 +81,8 @@ def render_reply(result: dict) -> str:
         lines += [f"- {reason}" for reason in reasons]
         lines.append("")
     lines.append(f"What to do next: {next_step}")
+    lines.append("")
+    lines.append(str(result.get("verification_step") or GENERIC_VERIFY))
     lines.append("")
     lines.append(_HONESTY)
     return defang_contacts("\n".join(lines))

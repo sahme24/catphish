@@ -14,6 +14,7 @@ from .advice import advice_for
 from .content import content_findings
 from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for
+from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .urlscan import URL_RE, analyze_url, refang
@@ -209,4 +210,5 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         language=language,
         highlights=highlights,
         recommendations=advice_for("sms", verdict, findings),
+        scam_type=classify(text),
     )
