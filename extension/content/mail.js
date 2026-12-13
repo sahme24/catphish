@@ -22,10 +22,13 @@
   const CHECK_DELAY_MS = 150;
   const IDLE_LABEL = "Check this email with CatPhish";
 
+  // Labels match threadline/playbooks.py VERDICT_LABELS; the server's own
+  // verdict_label wins when present. Never "clean": no check can promise
+  // a message is safe.
   const VERDICTS = {
-    clean: { label: "Likely clean", color: "#5DB36B" },
-    suspicious: { label: "Suspicious", color: "#E5B03A" },
-    malicious: { label: "Malicious", color: "#E0583E" },
+    clean: { label: "No strong signals found", color: "#5DB36B" },
+    suspicious: { label: "Looks unusual — verify another way", color: "#E5B03A" },
+    malicious: { label: "High risk — do not interact", color: "#E0583E" },
   };
 
   // The monoline lynx from static/favicon.svg.
@@ -85,7 +88,7 @@
     .card {
       position: fixed; top: 0; left: 0;
       width: 320px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
-      max-height: calc(100vh - ${VIEW_MARGIN * 2}px); overflow: auto;
+      max-height: min(calc(100vh - ${VIEW_MARGIN * 2}px), 500px); overflow: auto;
       background: #221B15; color: #F4EEE6;
       border: 1px solid #45392D; border-top: 3px solid var(--accent, #E38A2E);
       border-radius: 14px; padding: 10px 14px 12px;
@@ -127,6 +130,20 @@
     .reason-title { color: #F4EEE6; font-weight: 600; }
     .reason-detail { color: #BDB2A5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .step { margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(227, 138, 46, 0.12); color: #F4EEE6; }
+    .verify { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(227, 138, 46, 0.12); color: #F4EEE6; }
+    .verify b { font-weight: 650; }
+    .plan-text { margin: 0; color: #DCD2C6; }
+    ol.plan-list, ul.plan-list { display: block; margin: 0; padding-left: 18px; color: #DCD2C6; }
+    ul.plan-list { list-style: disc; }
+    ol.plan-list { list-style: decimal; }
+    .plan-list li { display: list-item; margin: 2px 0; }
+    .plan-list li::before { content: none; }
+    .plan-list b { color: #F4EEE6; font-weight: 600; }
+    details.clicked.contacts { margin-top: 6px; }
+    details.clicked { margin-top: 12px; border: 1px solid #45392D; border-radius: 10px; padding: 0 10px; }
+    details.clicked summary { cursor: pointer; padding: 7px 0; color: #EE9C46; font-weight: 650; }
+    details.clicked summary:focus-visible { outline: 2px solid #E38A2E; outline-offset: 2px; border-radius: 6px; }
+    details.clicked[open] { padding-bottom: 8px; }
     .message { margin: 6px 0 0; color: #BDB2A5; }
 
     .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
@@ -596,8 +613,60 @@
   }
 
   function resultLabel(data) {
-    if (data.limited && data.verdict === "clean") return "Low risk · Limited checks";
-    return VERDICTS[data.verdict]?.label || "Suspicious";
+    const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
+    const label = (typeof data.label === "string" && data.label) || VERDICTS[verdict].label;
+    if (data.limited && verdict === "clean") return `${label} · Limited checks`;
+    return label;
+  }
+
+  // The action plan (threadline/playbooks.py): the verification step, then
+  // the first three parts visible, "if you already clicked" collapsed but
+  // labelled, then who to contact. Text only, via textContent.
+  function planNodes(data) {
+    const nodes = [];
+    if (data.verify) {
+      nodes.push(el("p", { class: "verify" }, el("b", { text: "Check safely: " }), String(data.verify)));
+    }
+    const plan = data.plan;
+    if (!plan || typeof plan !== "object") return nodes;
+    const h = plan.headings || {};
+    const list = (tag, items) => {
+      const node = el(tag, { class: "plan-list" });
+      for (const item of Array.isArray(items) ? items : []) node.append(el("li", { text: String(item) }));
+      return node;
+    };
+    if (plan.wants) {
+      nodes.push(el("div", { class: "label", text: h.wants || "What this message wants you to do" }));
+      nodes.push(el("p", { class: "plan-text", text: String(plan.wants) }));
+    }
+    if (Array.isArray(plan.next_steps) && plan.next_steps.length) {
+      nodes.push(el("div", { class: "label", text: h.next_steps || "What to do in the next 5 minutes" }));
+      nodes.push(list("ol", plan.next_steps));
+    }
+    if (Array.isArray(plan.dont) && plan.dont.length) {
+      nodes.push(el("div", { class: "label", text: h.dont || "What NOT to do" }));
+      nodes.push(list("ul", plan.dont));
+    }
+    if (Array.isArray(plan.if_clicked) && plan.if_clicked.length) {
+      nodes.push(
+        el(
+          "details",
+          { class: "clicked" },
+          el("summary", { text: h.if_clicked || "If you already clicked, replied or paid" }),
+          list("ol", plan.if_clicked)
+        )
+      );
+    }
+    if (Array.isArray(plan.contacts) && plan.contacts.length) {
+      // Collapsed too: the card has to stay small enough to sit beside the
+      // message. The web result shows this part open.
+      const contacts = el("ul", { class: "plan-list" });
+      for (const c of plan.contacts) {
+        contacts.append(el("li", null, el("b", { text: `${String(c.who || "")}: ` }), String(c.how || "")));
+      }
+      nodes.push(el("details", { class: "clicked contacts" }, el("summary", { text: h.contacts || "Who to contact" }), contacts));
+    }
+    return nodes;
   }
 
   function askForConsent(target, force) {
@@ -652,6 +721,19 @@
     const guest = data.tier === "anonymous";
     nodes.push(el("p", { class: "coverage", text: data.coverage }));
 
+    // What to do comes first, right under the verdict; the reasons follow.
+    if (data.plan) {
+      nodes.push(...planNodes(data));
+    } else {
+      // No plan: a server or cached result from before plans existed. The
+      // verification step still shows, so no result ever goes without one.
+      if (data.nextStep) {
+        nodes.push(el("div", { class: "label", text: "What to do" }));
+        nodes.push(el("p", { class: "step", text: String(data.nextStep) }));
+      }
+      nodes.push(...planNodes(data));
+    }
+
     if (data.hasAiSummary && data.summary) {
       nodes.push(el("p", { class: "summary", id: "cp-desc", text: data.summary }));
       card.setAttribute("aria-describedby", "cp-desc");
@@ -679,11 +761,6 @@
         );
       }
       nodes.push(list);
-    }
-
-    if (data.nextStep) {
-      nodes.push(el("div", { class: "label", text: "What to do" }));
-      nodes.push(el("p", { class: "step", text: String(data.nextStep) }));
     }
 
     const foot = el("div", { class: "foot" });

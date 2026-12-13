@@ -59,7 +59,10 @@ def scan_message(raw: str, kind: str = "email", sender: str = "",
 
     Returns verdict, score (0-100), confidence, findings (each with
     severity, title, detail, weight), the extracted links, header
-    authentication results, and recommendations. When online, findings
+    authentication results, and recommendations. Also verdict_label (the
+    words to show a person; never call a message "clean"), a
+    verification_step, and action_plan: a reviewed, per-scam-type plan with
+    wants, next_steps, dont, if_clicked and contacts. When online, findings
     include domain age, threat-intel lookups (if keys are set) and where
     each link redirects. It does NOT open links in a browser: call
     open_in_sandbox for the links that matter.

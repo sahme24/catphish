@@ -37,6 +37,27 @@
   .src-block{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line-strong);}
   mark.hl{background:var(--amber-wash);color:var(--amber);border-radius:3px;padding:0 3px;font-weight:600;}
   .hl-hint{font-size:11.5px;color:var(--faint);margin-top:8px;}
+  /* action plan */
+  .plan-verify{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:14.5px;line-height:1.55;margin-bottom:16px;}
+  .plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;}
+  @media (max-width:860px){.plan-grid{grid-template-columns:1fr;gap:14px;}}
+  .plan-part h3,.plan-contacts h3{font-size:13px;font-weight:700;letter-spacing:0.02em;color:var(--ink);margin:0 0 6px;}
+  .plan-part p{margin:0;font-size:14px;line-height:1.6;color:var(--dim);}
+  .plan-part ol,.plan-part ul,.plan-clicked ol,.plan-contacts ul{margin:0;padding-left:20px;}
+  .plan-part li,.plan-clicked li,.plan-contacts li{margin:5px 0;font-size:14px;line-height:1.55;color:var(--dim);overflow-wrap:anywhere;}
+  .plan-part ol li::marker,.plan-clicked li::marker{color:var(--primary);font-weight:700;}
+  .plan-dont ul{list-style:none;padding-left:0;}
+  .plan-dont li{position:relative;padding-left:20px;}
+  .plan-dont li::before{content:"✕";position:absolute;left:0;color:var(--red);font-weight:700;}
+  .plan-clicked{margin-top:16px;border:1px solid var(--line-strong);border-radius:10px;}
+  .plan-clicked summary{cursor:pointer;padding:11px 14px;font-weight:700;font-size:14px;color:var(--ink);list-style:none;display:flex;align-items:center;gap:8px;}
+  .plan-clicked summary::-webkit-details-marker{display:none;}
+  .plan-clicked summary::before{content:"▸";color:var(--primary);transition:transform .15s var(--ease);}
+  .plan-clicked[open] summary::before{transform:rotate(90deg);}
+  .plan-clicked summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:10px;}
+  .plan-clicked ol{padding:0 14px 12px 34px;}
+  .plan-contacts{margin-top:16px;}
+  .plan-contacts b{color:var(--ink);font-weight:600;}
   ol.advice{margin:0;padding-left:20px;}
   ol.advice li{margin:7px 0;font-size:14px;color:var(--dim);line-height:1.6;}
   ol.advice li::marker{color:var(--primary);font-weight:700;}
@@ -417,6 +438,16 @@
         </div>
         <a class="btn primary" href="/login?next=/scan">Sign in free with Google →</a>
       </div>
+    </div>
+
+    <!-- The action plan: what to do, right under the verdict. Text comes
+         from threadline/playbooks.py, never from the AI. -->
+    <div class="panel lift" id="planPanel" style="margin-bottom:20px;display:none;">
+      <div class="panel-head">
+        <span class="panel-title">Your action plan</span>
+        <span class="chip" id="planType" style="background:var(--primary-wash);color:var(--primary);"></span>
+      </div>
+      <div class="panel-body" id="planBody"></div>
     </div>
 
     <div class="panel" id="scanCoverage" role="status" style="margin-bottom:20px;padding:14px 18px;color:var(--dim);font-size:14px;line-height:1.5;"></div>
@@ -1337,7 +1368,8 @@ function updateVerdictBadge(verdict, confidence, score, limited){
   const n = Math.max(0, Math.min(100, Number(score) || 0));
   const partial = limited && sev === "ok";
   v.className = `stamp score-stamp ${partial ? "warn" : sev}`;
-  const label = partial ? "Low score · limited checks" : verdict;
+  const word = CatPhish.verdictLabel(verdict);
+  const label = partial ? word + " · limited checks" : word;
   // The risk score is the headline: one clear 0-100 number, with the
   // verdict word (derived from that same number on the server) beside it.
   v.innerHTML = `<span class="score-num">${n}<small>/100</small></span>`
@@ -1508,6 +1540,8 @@ function render(c){
   }
   $("rawSource").innerHTML = src;
 
+  renderPlan(c);
+
   $("adviceList").innerHTML = (c.recommendations || [])
     .map(s => `<li>${esc(s)}</li>`).join("");
   $("advicePanel").style.display =
@@ -1537,6 +1571,22 @@ function render(c){
   }).join("");
 
   renderSandboxPanel();
+}
+
+/* The plan follows the verdict, so this runs after every verdict change
+   (first render, AI retry, deep investigation). */
+function copyPlanFields(target, src){
+  for (const k of ["scam_type", "verdict_label", "verification_step", "action_plan"]) {
+    if (src && src[k] !== undefined) target[k] = src[k];
+  }
+}
+
+function renderPlan(c){
+  const plan = c && c.action_plan;
+  $("planPanel").style.display = plan ? "" : "none";
+  if (!plan) return;
+  $("planType").textContent = plan.scam_label || "";
+  $("planBody").innerHTML = CatPhish.planHtml(plan);
 }
 
 /* "You're out of free scans, more at 3:45 PM" (user's local time). */
@@ -1686,6 +1736,7 @@ $("deepBtn").onclick = () => {
       currentCase.verdict = d.verdict;
       currentCase.confidence = d.confidence;
       currentCase.recommendations = d.recommendations;
+      copyPlanFields(currentCase, d);
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
@@ -1720,6 +1771,7 @@ $("aiBtn").onclick = async () => {
     currentCase.confidence = data.confidence;
     currentCase.score = data.score;
     currentCase.recommendations = data.recommendations;
+    copyPlanFields(currentCase, data);
     currentCase.report_markdown = data.report_markdown;
     currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
     delete currentCase.ai_key_error;

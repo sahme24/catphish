@@ -78,11 +78,53 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-function verdictBadge(data) {
-  const verdict = ["clean", "suspicious", "malicious"].includes(data?.verdict) ? data.verdict : "suspicious";
+// Same strings as threadline/playbooks.py VERDICT_LABELS (full) plus short
+// forms for the narrow recent-scans list. Never "clean".
+const LABELS = {
+  malicious: { full: "High risk — do not interact", short: "High risk" },
+  suspicious: { full: "Looks unusual — verify another way", short: "Looks unusual" },
+  clean: { full: "No strong signals found", short: "No strong signals" },
+};
+
+function verdictBadge(data, compact = false) {
+  const verdict = LABELS[data?.verdict] ? data.verdict : "suspicious";
+  const words = compact ? LABELS[verdict].short : (data?.label || LABELS[verdict].full);
   return verdict === "clean" && data.limited
-    ? '<span class="badge suspicious">Low risk · Limited checks</span>'
-    : `<span class="badge ${verdict}">${verdict}</span>`;
+    ? `<span class="badge suspicious">${esc(words)} · Limited checks</span>`
+    : `<span class="badge ${verdict}">${esc(words)}</span>`;
+}
+
+function listHtml(items, tag) {
+  return Array.isArray(items) && items.length
+    ? `<${tag}>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</${tag}>`
+    : "";
+}
+
+// The action plan from the server (threadline/playbooks.py): the first
+// three parts shown, "if you already clicked" collapsed but easy to spot.
+function planHtml(data) {
+  const verify = data?.verify ? `<div class="verify"><b>Check safely:</b> ${esc(data.verify)}</div>` : "";
+  const plan = data?.plan;
+  if (!plan) return verify;
+  const h = plan.headings || {};
+  const contacts = (plan.contacts || [])
+    .map((c) => `<li><b>${esc(c.who)}:</b> ${esc(c.how)}</li>`)
+    .join("");
+  return `
+    ${verify}
+    <div class="plan">
+      <h3>${esc(h.wants || "What this message wants you to do")}</h3>
+      <p>${esc(plan.wants)}</p>
+      <h3>${esc(h.next_steps || "What to do in the next 5 minutes")}</h3>
+      ${listHtml(plan.next_steps, "ol")}
+      <h3>${esc(h.dont || "What NOT to do")}</h3>
+      ${listHtml(plan.dont, "ul")}
+      <details class="clicked">
+        <summary>${esc(h.if_clicked || "If you already clicked, replied or paid")}</summary>
+        ${listHtml(plan.if_clicked, "ol")}
+      </details>
+      ${contacts ? `<h3>${esc(h.contacts || "Who to contact")}</h3><ul>${contacts}</ul>` : ""}
+    </div>`;
 }
 
 function esc(value) {
@@ -112,7 +154,7 @@ async function loadRecentScans() {
           return `
           <li class="recent-item">
             <span class="recent-label">${esc(item?.label || "Scanned message")}</span>
-            ${verdictBadge(item)}
+            ${verdictBadge(item, true)}
           </li>`;
         })
         .join("")
@@ -168,6 +210,7 @@ function scan() {
         ${res.data.hasAiSummary ? `<div>${esc(summary)}</div>` : ""}
         ${res.data.tier === "anonymous" ? `<a class="auth-link" href="${esc(safeHttpUrl(res.data.loginUrl))}" target="_blank" rel="noopener noreferrer">Sign in, then scan again</a>` : ""}
         ${reasonItems ? `<ul>${reasonItems}</ul>` : ""}
+        ${planHtml(res.data)}
       `;
       await loadRecentScans();
     }

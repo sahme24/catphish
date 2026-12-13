@@ -64,7 +64,7 @@ CatPhish.topbar("/history").then(async user => {
     <tr>
       <td class="mono">#${esc(s.case_id)}</td>
       <td>${s.kind === "sms" ? CatPhish.icon.sms + "SMS" : CatPhish.icon.email + "Email"}</td>
-      <td><span class="chip ${chip(s.verdict)}">${esc(s.verdict)}</span></td>
+      <td><span class="chip ${chip(s.verdict)}">${esc(CatPhish.verdictLabel(s.verdict))}</span></td>
       <td class="mono">${s.score}/100</td>
       <td class="mono">${esc(s.from_addr || "unknown")}</td>
       <td>${esc(s.subject || "(no subject)")}</td>

@@ -346,9 +346,9 @@ CatPhish.topbar("/stats").then(async user => {
   barChart($("cScans"), u.scans_per_day, "scans");
 
   rows($("verdicts"), [
-    { label: "Malicious", value: u.verdicts["MALICIOUS"], color: "var(--red)" },
-    { label: "Suspicious", value: u.verdicts["SUSPICIOUS"], color: "var(--amber)" },
-    { label: "Likely clean", value: u.verdicts["LIKELY CLEAN"], color: "var(--teal)" },
+    { label: "High risk — do not interact", value: u.verdicts["MALICIOUS"], color: "var(--red)" },
+    { label: "Looks unusual — verify another way", value: u.verdicts["SUSPICIOUS"], color: "var(--amber)" },
+    { label: "No strong signals found", value: u.verdicts["LIKELY CLEAN"], color: "var(--teal)" },
   ]);
 
   const rated = u.rated_accurate + u.rated_wrong;

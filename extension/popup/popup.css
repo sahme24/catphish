@@ -70,11 +70,19 @@ textarea:focus { border-color: #E07B24; }
 .auth-link:hover { text-decoration: underline; }
 .badge {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
   margin-bottom: 4px;
 }
+.recent-item .badge { flex: none; margin-bottom: 0; font-size: 11px; }
+.verify { margin: 8px 0 0; padding: 7px 9px; border-radius: 8px; background: rgba(227, 138, 46, 0.14); color: #F4EEE6; }
+.plan h3 { margin: 10px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #F4DFBF; }
+.plan p { margin: 0; color: #D7C8BA; }
+.result .plan ol, .result .plan ul { margin: 2px 0 0 16px; padding: 0; color: #D7C8BA; }
+.plan li { margin: 2px 0; }
+.clicked { margin-top: 10px; border: 1px solid #45392D; border-radius: 8px; padding: 0 8px; }
+.clicked summary { cursor: pointer; padding: 6px 0; font-weight: 700; color: #F5A642; }
+.clicked[open] { padding-bottom: 6px; }
 .badge.clean { color: #10B981; }
 .badge.suspicious { color: #F59E0B; }
 .badge.malicious { color: #EF4444; }

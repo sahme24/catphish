@@ -50,7 +50,7 @@
       <div class="sub" id="uThreatsSub"></div>
     </div>
     <div class="panel tile">
-      <div class="lab">No indicators found</div>
+      <div class="lab">No strong signals found</div>
       <div class="num" id="uClean" style="color:var(--teal);">-</div>
     </div>
     <div class="panel tile">
@@ -149,7 +149,7 @@ CatPhish.topbar("/dashboard").then(async user => {
     <tr>
       <td class="mono">#${esc(c.case_id)}</td>
       <td>${kindIcon(c.kind)}</td>
-      <td><span class="chip ${chip(c.verdict)}">${esc(c.verdict)}</span></td>
+      <td><span class="chip ${chip(c.verdict)}">${esc(CatPhish.verdictLabel(c.verdict))}</span></td>
       <td class="mono">${c.score}/100</td>
       <td class="mono">${esc((c.created_at || "").slice(0, 16).replace("T", " "))}</td>
     </tr>`).join("");

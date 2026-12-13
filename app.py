@@ -35,8 +35,8 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import (admission, agent, ai, cloaking, db, inbound, ocr, profiles, proxy,
-                        redirects, sandbox, stats, urlscan, userkey)
+from threadline import (admission, agent, ai, cloaking, db, inbound, ocr, playbooks,
+                        profiles, proxy, redirects, sandbox, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.privacy import guest_scan
@@ -697,6 +697,17 @@ async def api_scan_image(request: Request,
     return result
 
 
+def _apply_ai_scam_type(case, opinion: dict) -> None:
+    """Let the AI choose which reviewed action plan applies. It picks a
+    playbooks key only; the plan's text never comes from the model, and an
+    "other" or missing answer keeps the keyword match."""
+    hint = opinion.get("scam_type") if isinstance(opinion, dict) else None
+    if hint in playbooks.SCAM_TYPES:
+        case.scam_type = hint
+    else:
+        case.scam_type = case.resolved_scam_type()
+
+
 def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
                    sandbox_results=None, anon_left: int = 0,
                    own_key=None) -> dict:
@@ -730,6 +741,7 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
             case.verdict = shown["verdict"]
             case.confidence = shown["confidence"]
             case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+            _apply_ai_scam_type(case, opinion)
 
     result = case.to_dict()
     result["report_markdown"] = markdown_report(
@@ -1037,6 +1049,9 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
 
     return {
         "verdict": result["verdict"],
+        "verdict_label": result["verdict_label"],
+        "verification_step": result["verification_step"],
+        "action_plan": result["action_plan"],
         "score": result["score"],
         "reasons": result["reasons"],
         "reply": result["reply"],
@@ -1431,6 +1446,7 @@ def api_explain(req: ExplainRequest, request: Request,
     case.verdict = shown["verdict"]
     case.confidence = shown["confidence"]
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+    _apply_ai_scam_type(case, opinion)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"])
     db.update_scan_result(user["id"], case.case_id, case.verdict,
                           case.confidence, case.score)
@@ -1438,6 +1454,8 @@ def api_explain(req: ExplainRequest, request: Request,
             "confidence": case.confidence,
             "summary": opinion["summary"], "actions": opinion["actions"],
             "recommendations": case.recommendations,
+            "scam_type": case.scam_type,
+            **playbooks.presentation(case.verdict, case.scam_type),
             "report_markdown": report}
 
 
@@ -1607,6 +1625,7 @@ async def ws_investigate(websocket: WebSocket,
     case.verdict = shown["verdict"]
     case.confidence = shown["confidence"]
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+    _apply_ai_scam_type(case, opinion)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"])
     db.update_scan_result(user["id"], case.case_id, case.verdict,
                           case.confidence, case.score)
@@ -1615,6 +1634,8 @@ async def ws_investigate(websocket: WebSocket,
         "confidence": case.confidence,
         "summary": opinion["summary"], "actions": opinion["actions"],
         "recommendations": case.recommendations,
+        "scam_type": case.scam_type,
+        **playbooks.presentation(case.verdict, case.scam_type),
         "report_markdown": report,
         "steps": result["steps"],
         "deep_uses_left": (None if own_key is not None

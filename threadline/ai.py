@@ -16,7 +16,7 @@ import os
 
 import anthropic
 
-from . import cloaking, injection
+from . import cloaking, injection, playbooks
 from .models import BAD
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -141,7 +141,15 @@ Writing:
   filler (for a genuine promo, that can be "open the app directly
   instead of the link if you want to be sure").
 - Write like a person typing quickly, not a press release. Never use an
-  em dash anywhere."""
+  em dash anywhere.
+
+Scam type: pick the one that best describes what the message is (or
+would be, if it turned out to be a scam): bank, parcel (delivery), tax
+(tax or government), invoice (supplier invoice or changed payment
+details), account (password reset or account security), job (job offer),
+family (a relative in trouble on a new number), crypto (crypto or
+investment), or other. This only chooses which fixed safety plan is
+shown; it never changes the score."""
 
 # risk_score becomes the case's score. Structured outputs guarantee the
 # shape; the 0-100 range is checked in code (parse_opinion) because a
@@ -156,6 +164,14 @@ _SCHEMA = {
                     "description": "Plain-English explanation for the recipient."},
         "actions": {"type": "array", "items": {"type": "string"},
                     "description": "2-4 concrete next steps specific to this case."},
+        # Only picks which reviewed action plan (threadline/playbooks.py)
+        # the person sees. The plan's steps are fixed text, never the
+        # model's, and this field has no effect on the score.
+        "scam_type": {"type": "string",
+                      "enum": [*playbooks.SCAM_TYPES, "other"],
+                      "description": "The kind of scam this message is or "
+                                     "would be if it is one. \"other\" when "
+                                     "none fits."},
     },
     "required": ["risk_score", "confidence", "summary", "actions"],
     "additionalProperties": False,
@@ -308,6 +324,10 @@ def parse_opinion(text: str) -> dict:
         raise ValueError("summary must be a non-empty string")
     if type(data.get("actions")) is not list:
         raise ValueError("actions must be a list")
+    # Optional and advisory: an unknown value is dropped, not an error, so
+    # it can never cost the person their AI result.
+    if data.get("scam_type") not in playbooks.SCAM_TYPES:
+        data.pop("scam_type", None)
     return data
 
 

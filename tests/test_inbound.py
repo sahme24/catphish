@@ -40,7 +40,9 @@ def test_clean_sample_returns_clean_verdict(monkeypatch):
     assert data["verdict"] == "LIKELY CLEAN"
     assert data["score"] < 10
     assert data["case_id"]
-    assert "Clean" in data["reply"]
+    assert "No strong signals found" in data["reply"]
+    assert "Clean" not in data["reply"]
+    assert data["verification_step"] in data["reply"]
     assert "not a guarantee" in data["reply"]
 
 
@@ -52,7 +54,7 @@ def test_phishing_sample_returns_malicious_with_reasons(monkeypatch):
     assert data["verdict"] == "MALICIOUS"
     assert data["score"] >= 70
     assert 1 <= len(data["reasons"]) <= 5
-    assert "Malicious" in data["reply"]
+    assert "High risk — do not interact" in data["reply"]
     assert "authentication failed" in data["reply"].lower()
 
 

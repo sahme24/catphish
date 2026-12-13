@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from .playbooks import action_plan, verdict_label
 from .report import markdown_report
 from .scanner import scan
 from .sms import scan_sms
@@ -66,7 +67,8 @@ def main(argv: list[str] | None = None) -> int:
                      "LIKELY CLEAN": "ok"}[case.verdict]
         print()
         print(_c("bold", f"  CATPHISH · CASE #{case.case_id}", color))
-        print(f"  {_c(sev_color, f'● {case.verdict} · {case.confidence} CONFIDENCE', color)}"
+        label = verdict_label(case.verdict)
+        print(f"  {_c(sev_color, f'● {label} · {case.confidence} CONFIDENCE', color)}"
               f"  (score {case.score}/100)")
         print()
         if case.kind == "sms":
@@ -93,6 +95,18 @@ def main(argv: list[str] | None = None) -> int:
             for i, step in enumerate(case.recommendations, 1):
                 print(f"   {i}. {step}")
             print()
+        plan = action_plan(case.resolved_scam_type(), case.verdict)
+        print(_c("bold", f"  ACTION PLAN · {plan['scam_label'].upper()}", color))
+        print(f"   {plan['headings']['wants']}: {plan['wants']}")
+        for key in ("next_steps", "dont", "if_clicked"):
+            print(f"   {plan['headings'][key]}:")
+            for step in plan[key]:
+                print(f"     - {step}")
+        print(f"   {plan['headings']['contacts']}:")
+        for c in plan["contacts"]:
+            print(f"     - {c['who']}: {c['how']}")
+        print(f"   {plan['verify']}")
+        print()
 
     if args.report:
         Path(args.report).write_text(markdown_report(case), encoding="utf-8")

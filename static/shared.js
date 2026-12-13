@@ -7,6 +7,58 @@ const CatPhish = {
       .replaceAll('"', "&quot;");
   },
 
+  /* Words people read for a stored verdict. The server sends
+     verdict_label with every result; this map is the fallback for rows
+     that come without one (history, dashboard). Same strings as
+     threadline/playbooks.py VERDICT_LABELS. Never "clean": no automated
+     check can promise a message is safe. */
+  verdictLabels: {
+    "MALICIOUS": "High risk — do not interact",
+    "SUSPICIOUS": "Looks unusual — verify another way",
+    "LIKELY CLEAN": "No strong signals found",
+  },
+  verdictLabel(verdict) {
+    return this.verdictLabels[String(verdict || "").toUpperCase()]
+      || this.verdictLabels["SUSPICIOUS"];
+  },
+
+  /* The action plan under a verdict (server: threadline/playbooks.py).
+     The first three parts are always visible; "if you already clicked"
+     is collapsed but labelled so it's easy to find. All text escaped. */
+  planHtml(plan) {
+    if (!plan || typeof plan !== "object") return "";
+    const e = (v) => this.esc(v);
+    const h = plan.headings || {};
+    const list = (items, tag) => (Array.isArray(items) && items.length)
+      ? `<${tag}>${items.map(i => `<li>${e(i)}</li>`).join("")}</${tag}>` : "";
+    const contacts = Array.isArray(plan.contacts) ? plan.contacts : [];
+    return `
+      <div class="plan-verify" role="note"><b>Check safely:</b> ${e(plan.verify)}</div>
+      <div class="plan-grid">
+        <section class="plan-part plan-wants">
+          <h3>${e(h.wants || "What this message wants you to do")}</h3>
+          <p>${e(plan.wants)}</p>
+        </section>
+        <section class="plan-part plan-next">
+          <h3>${e(h.next_steps || "What to do in the next 5 minutes")}</h3>
+          ${list(plan.next_steps, "ol")}
+        </section>
+        <section class="plan-part plan-dont">
+          <h3>${e(h.dont || "What NOT to do")}</h3>
+          ${list(plan.dont, "ul")}
+        </section>
+      </div>
+      <details class="plan-clicked">
+        <summary>${e(h.if_clicked || "If you already clicked, replied or paid")}</summary>
+        ${list(plan.if_clicked, "ol")}
+      </details>
+      ${contacts.length ? `
+      <section class="plan-contacts">
+        <h3>${e(h.contacts || "Who to contact")}</h3>
+        <ul>${contacts.map(c => `<li><b>${e(c.who)}:</b> ${e(c.how)}</li>`).join("")}</ul>
+      </section>` : ""}`;
+  },
+
   /* The mark is the favicon itself (a symmetrical monoline lynx head),
      loaded as an image rather than inlined. One file means the
      navbar, the browser tab and the phone mock-ups can never drift into
