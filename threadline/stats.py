@@ -147,6 +147,12 @@ def _tag(uri: str) -> str:
     return ""
 
 
+# Hosts that send people back here as part of using the site, not as a
+# source: the Google sign-in page, and the old addresses that redirect here.
+_NOT_A_SOURCE = ("accounts.google.com", "accounts.google.ca",
+                 "catphish.web.app", "catphish.firebaseapp.com")
+
+
 def _site_name(host: str) -> str:
     for domain, name in _KNOWN_SITES.items():
         if host == domain or host.endswith("." + domain):
@@ -227,13 +233,16 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
             # Same person, same day -> same token. Never leaves this function.
             visitor = hashlib.sha256(f"{day}|{ip}|{agent}".encode()).hexdigest()[:16]
 
-            if method == "GET" and route in PAGES and status < 400:
+            # A redirect (e.g. www -> canonical) isn't a page view; the page
+            # it lands on is logged separately.
+            if method == "GET" and route in PAGES and (status < 300 or status == 304):
                 views_per_day[day] += 1
                 visitors_per_day[day].add(visitor)
                 top_pages[route] += 1
                 own = _host(str(req.get("host") or ""))
                 ref_host = _host((headers.get("Referer") or [""])[0])
-                if ref_host == own or (own and ref_host.endswith("." + own)):
+                if (ref_host == own or (own and ref_host.endswith("." + own))
+                        or ref_host in _NOT_A_SOURCE):
                     ref_host = ""
                 # First tagged or outside visit of the day decides the source.
                 if visitor not in source_of:
