@@ -11,7 +11,6 @@
 - [Self-hosting](./self-hosting.md): local setup, configuration, the AI analyst, threat-intel keys and OCR.
 - [VM deploy with Docker and Caddy](../deploy/README.md)
 - [Forward-to-scan email](../deploy/forward-to-scan.md)
-- [Hugging Face Spaces](../deploy/huggingface.md), a free host tried before the Azure VM. (Render was tried too; its setup has been removed.)
 
 ## Contributing
 

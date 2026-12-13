@@ -21,17 +21,17 @@ The investigation engine lives in the `threadline/` package. Every scan runs the
 For signed-in scans, two more steps run:
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
-- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (malicious to suspicious, never straight to clean), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a green result.
+- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (high risk to unusual, never straight to no strong signals), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
 
 ## 2. Weigh it
 
-Each finding adds to a 0–100 risk score, which maps to a verdict: **likely clean**, **suspicious** or **malicious**. On a signed-in scan, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
+Each finding adds to a 0–100 risk score, which maps to one of three verdicts: **No strong signals found**, **Looks unusual — verify another way** or **High risk — do not interact**. CatPhish never calls a message "clean", and every verdict comes with a safe way to check it. On a signed-in scan, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
 
-A **likely clean** result means the score was low on the checks that ran. It never means a message is guaranteed safe.
+**No strong signals found** means the score was low on the checks that ran. It never means a message is guaranteed safe.
 
 ## 3. Tell you what to do
 
-Every case ends with steps for that verdict: forward a scam text to 7726, report a phish, block the sender, or change a password you may have entered. Cases can be exported as Markdown or JSON.
+Every result carries an action plan for the kind of scam the message looks like (bank, parcel, tax, invoice, password, job offer, family emergency, crypto, or a general plan): what it wants you to do, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact. The plans are fixed, reviewed text in `threadline/playbooks.py`; the AI can only pick which one applies, never write the steps. Below that are steps for this message, such as how to report it. Cases can be exported as Markdown or JSON.
 
 ## Limits
 
@@ -81,6 +81,6 @@ threadline/     the investigation engine
   db.py         SQLite: users, sessions, case history
 app.py          FastAPI backend: pages and JSON API
 static/         the web UI
-extension/      the Chrome extension
+extension/      the Chrome and Firefox extension
 tools/          benchmark and usage reports
 ```
