@@ -60,6 +60,12 @@ CREATE TABLE IF NOT EXISTS ai_uses (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_uses_user ON ai_uses(user_id, created_at);
+-- One guest review can count toward an account's allowance. It isn't
+-- another paid call and must not unlock signed-in AI retries.
+CREATE TABLE IF NOT EXISTS guest_ai_debits (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL
+);
 -- Deep investigations are counted apart from scans: one costs several
 -- times as much, so it gets its own, smaller daily allowance.
 CREATE TABLE IF NOT EXISTS deep_uses (
@@ -174,6 +180,7 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_now(),))
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
+        conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
         conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
         # needed for the daily limit.
@@ -355,6 +362,35 @@ def prior_sightings(from_addr: str, domain: str) -> dict:
             "domain_total": domain_total, "domain_bad": domain_bad}
 
 
+def utc_day() -> str:
+    return _now()[:10]
+
+
+def _reset_at(day: str) -> str:
+    return (datetime.fromisoformat(day).replace(tzinfo=timezone.utc)
+            + timedelta(days=1)).isoformat()
+
+
+def carry_guest_ai(user_id: int, day: str) -> None:
+    """Idempotent even across concurrent logins or multiple browsers."""
+    if day != utc_day():
+        return
+    with _connect() as conn:
+        changed = conn.execute(
+            "INSERT INTO guest_ai_debits (user_id, day) VALUES (?, ?)"
+            " ON CONFLICT(user_id) DO UPDATE SET day = excluded.day"
+            " WHERE day < excluded.day", (user_id, day))
+        if changed.rowcount:
+            _bump_metric(conn, "guest_signins")
+
+
+def _scan_count(conn, user_id: int, day: str) -> int:
+    return conn.execute(
+        "SELECT (SELECT count(*) FROM ai_uses WHERE user_id = ? AND created_at >= ?)"
+        " + EXISTS(SELECT 1 FROM guest_ai_debits WHERE user_id = ? AND day = ?)",
+        (user_id, day, user_id, day)).fetchone()[0]
+
+
 def reserve_paid_use(user_id: int, kind: str, account_limit: int,
                      server_limit: int) -> str | None:
     """Claim one billable job, or return the scope whose budget is exhausted.
@@ -370,9 +406,12 @@ def reserve_paid_use(user_id: int, kind: str, account_limit: int,
         conn.execute("BEGIN IMMEDIATE")
         now = datetime.now(timezone.utc)
         cutoff = (now - timedelta(days=1)).isoformat()
-        used = conn.execute(
-            f"SELECT count(*) FROM {table} WHERE user_id = ? AND created_at >= ?",
-            (user_id, cutoff)).fetchone()[0]
+        if kind == "scan":
+            used = _scan_count(conn, user_id, now.date().isoformat())
+        else:
+            used = conn.execute(
+                f"SELECT count(*) FROM {table} WHERE user_id = ? AND created_at >= ?",
+                (user_id, cutoff)).fetchone()[0]
         if used >= account_limit:
             return "account"
         total = sum(conn.execute(
@@ -386,20 +425,19 @@ def reserve_paid_use(user_id: int, kind: str, account_limit: int,
 
 
 def ai_usage(user_id: int) -> tuple[int, str | None]:
-    """Rolling 24-hour AI quota (Claude/ChatGPT style).
-
-    Returns (uses_in_last_24h, refresh_at_iso). refresh_at is when the
-    OLDEST use in the window expires, i.e. when a slot frees up.
-    """
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    """Account scan allowance resets at midnight UTC, including any guest debit."""
+    day = utc_day()
     with _connect() as conn:
-        rows = conn.execute(
-            "SELECT created_at FROM ai_uses WHERE user_id = ? AND"
-            " created_at >= ? ORDER BY created_at", (user_id, cutoff)).fetchall()
-    if not rows:
-        return 0, None
-    oldest = datetime.fromisoformat(rows[0]["created_at"])
-    return len(rows), (oldest + timedelta(hours=24)).isoformat()
+        used = _scan_count(conn, user_id, day)
+    return used, _reset_at(day) if used else None
+
+
+def has_retryable_scan(user_id: int) -> bool:
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT 1 FROM ai_uses WHERE user_id = ? AND created_at >= ? LIMIT 1",
+            (user_id, cutoff)).fetchone() is not None
 
 
 def record_ai_use(user_id: int) -> None:
@@ -427,87 +465,68 @@ def record_deep_use(user_id: int) -> None:
                      (user_id, _now()))
 
 
+def _anon_count(conn, ip_hash: str, day: str) -> int:
+    return conn.execute(
+        "SELECT count(*) FROM anon_uses WHERE ip_hash = ? AND created_at >= ?",
+        (ip_hash, day)).fetchone()[0]
+
+
 def anon_usage(ip_hash: str) -> tuple[int, str | None]:
-    """Rolling 24-hour guest scan usage per hashed client IP."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat()
+    day = utc_day()
     with _connect() as conn:
-        rows = conn.execute(
-            "SELECT created_at FROM anon_uses WHERE ip_hash = ? AND"
-            " created_at >= ? ORDER BY created_at", (ip_hash, cutoff)).fetchall()
-    if not rows:
-        return 0, None
-    oldest = datetime.fromisoformat(rows[0]["created_at"])
-    return len(rows), (oldest + timedelta(hours=24)).isoformat()
+        used = _anon_count(conn, ip_hash, day)
+    return used, _reset_at(day) if used else None
 
 
-def record_anon_use(ip_hash: str) -> None:
-    """Record one anonymous guest scan and bump the aggregate counter."""
-    now = _now()
-    anon_cutoff = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
-    with _connect() as conn:
-        conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
-        conn.execute("INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
-                     (ip_hash, now))
-        conn.execute(
-            "INSERT INTO metrics (key, value) VALUES ('anon_scans', 1)"
-            " ON CONFLICT(key) DO UPDATE SET value = value + 1")
+def _bump_metric(conn, key: str) -> None:
+    conn.execute(
+        "INSERT INTO metrics (key, value) VALUES (?, 1)"
+        " ON CONFLICT(key) DO UPDATE SET value = value + 1", (key,))
 
 
 def bump_metric(key: str) -> None:
     """Add one to an aggregate counter in `metrics` (no user or IP stored)."""
     with _connect() as conn:
-        conn.execute(
-            "INSERT INTO metrics (key, value) VALUES (?, 1)"
-            " ON CONFLICT(key) DO UPDATE SET value = value + 1", (key,))
+        _bump_metric(conn, key)
 
 
-def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str | None]:
-    """Atomically check and consume one guest scan slot inside BEGIN IMMEDIATE."""
-    if limit <= 0:
-        return False, 0, None
-    now_dt = datetime.now(timezone.utc)
-    now = now_dt.isoformat()
-    cutoff = (now_dt - timedelta(hours=24)).isoformat()
-    anon_cutoff = (now_dt - timedelta(hours=48)).isoformat()
-    path = _db_path()
-    _ensure_parent(path)
-    conn = sqlite3.connect(path, timeout=15.0, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA foreign_keys = ON")
+def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str]:
+    """The remaining count identifies the first scan atomically across workers."""
+    with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
-        rows = conn.execute(
-            "SELECT created_at FROM anon_uses WHERE ip_hash = ? AND"
-            " created_at >= ? ORDER BY created_at",
-            (ip_hash, cutoff),
-        ).fetchall()
-        if len(rows) >= limit:
-            oldest = datetime.fromisoformat(rows[0]["created_at"])
-            refresh_at = (oldest + timedelta(hours=24)).isoformat()
-            conn.execute("COMMIT")
-            return False, 0, refresh_at
-        conn.execute(
-            "INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
-            (ip_hash, now),
-        )
-        conn.execute(
-            "INSERT INTO metrics (key, value) VALUES ('anon_scans', 1)"
-            " ON CONFLICT(key) DO UPDATE SET value = value + 1"
-        )
-        remaining = max(limit - (len(rows) + 1), 0)
-        oldest = datetime.fromisoformat(rows[0]["created_at"]) if rows else now_dt
-        refresh_at = (oldest + timedelta(hours=24)).isoformat()
-        conn.execute("COMMIT")
-        return True, remaining, refresh_at
-    except Exception:
-        try:
-            conn.execute("ROLLBACK")
-        except sqlite3.Error:
-            pass
-        raise
-    finally:
-        conn.close()
+        now = datetime.now(timezone.utc)
+        day = now.date().isoformat()
+        conn.execute("DELETE FROM anon_uses WHERE created_at < ?",
+                     ((now - timedelta(hours=48)).isoformat(),))
+        used = _anon_count(conn, ip_hash, day)
+        if used >= limit:
+            return False, 0, _reset_at(day)
+        conn.execute("INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
+                     (ip_hash, now.isoformat()))
+        _bump_metric(conn, "anon_scans")
+        return True, limit - used - 1, _reset_at(day)
+
+
+def guest_ai_available(cap: int) -> bool:
+    """Advisory only, for the pre-scan notice."""
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM metrics WHERE key = ?",
+                           ("guest_ai_calls:" + utc_day(),)).fetchone()
+    return (row[0] if row else 0) < cap
+
+
+def reserve_guest_ai(cap: int) -> str | None:
+    """Charge attempts, including provider failures, separately from accounts."""
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        day = utc_day()
+        key = "guest_ai_calls:" + day
+        row = conn.execute("SELECT value FROM metrics WHERE key = ?", (key,)).fetchone()
+        if (row[0] if row else 0) >= cap:
+            _bump_metric(conn, "guest_ai_cap_hits")
+            return None
+        _bump_metric(conn, key)
+        return day
 
 
 def feedback_usage(ip_hash: str) -> int:

@@ -441,18 +441,18 @@
      trust band. */
   .thesis h2 { font-size: clamp(44px, 6.4vw, 84px); line-height: 1; letter-spacing: -0.035em; }
   .thesis h2 em { font-style: normal; color: var(--primary); }
-  .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; max-width: 820px; margin: 0 auto; }
-  @media (max-width: 760px) { .plans { grid-template-columns: 1fr; } }
+  .plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; margin: 0 auto; }
+  @media (max-width: 940px) { .plans { grid-template-columns: 1fr; max-width: 490px; } }
   .plan {
     border: 1px solid var(--line-strong); border-radius: 28px; padding: 28px 28px 26px;
     background: linear-gradient(180deg, var(--panel), var(--bg));
     display: flex; flex-direction: column;
   }
-  .plan .plan-kicker { font-size: 13px; color: var(--faint); }
+  .plan.account { border-color: var(--primary); background:var(--primary-wash); }
   .plan h3 { font-family: var(--font-display); font-size: 28px; margin: 4px 0 6px; }
   .plan .plan-lead { color: var(--dim); font-size: 14.5px; margin: 0 0 18px; }
-  .plan .price { font-family: var(--font-display); font-size: 52px; line-height: 1; letter-spacing: -0.03em; }
-  .plan .price small { font-size: 16px; color: var(--faint); letter-spacing: 0; }
+  .plan .price { font-family: var(--font-display); font-size: 36px; line-height: 1.15; letter-spacing: -0.03em; }
+  .plan .price small { font-size: 18px; letter-spacing: 0; }
   .plan ul { list-style: none; padding: 0; margin: 20px 0 26px; font-size: 14px; color: var(--dim); }
   .plan li { padding: 7px 0; border-top: 1px solid var(--line); }
   .plan .btn { margin-top: auto; justify-content: center; }
@@ -849,7 +849,7 @@
         <img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">See how it works
       </a>
     </div>
-    <p class="hero-note">Free. Paste an email or a text and CatPhish AI explains the verdict, reason by reason.</p>
+    <p class="hero-note">3 free AI scans a day. Try your first scan without an account.</p>
     <!-- Shown only on desktop Chrome, Edge or Firefox, and only once that
          store listing is live (extension_links in /api/config). -->
     <a class="ext-cta" id="getExt" hidden target="_blank" rel="noopener noreferrer"></a>
@@ -927,10 +927,9 @@
   <section class="feature flip reveal">
     <div class="feature-text">
       <h2>See where the link really goes</h2>
-      <p>CatPhish follows every redirect, hop by hop, then opens the page it
-        lands on in a throwaway browser on our server, never on your phone.
-        You get the whole chain, a screenshot, and whether the page asks for
-        a password or a card.</p>
+      <p>When you sign in, CatPhish can follow redirects and open selected
+        links in an isolated browser on our server. See where the page leads,
+        a screenshot and whether it asks for a password or a card.</p>
       <a class="more-link" href="#faq-links">What the sandbox looks at &rarr;</a>
     </div>
     <div class="feature-phone">
@@ -1131,32 +1130,40 @@
     </div>
     <div class="plans">
       <div class="plan reveal">
-        <span class="plan-kicker">Online scan</span>
-        <h3>Check a message</h3>
-        <p class="plan-lead">Sign in for sandbox visits and AI review when available.</p>
-        <div class="price">3 <small>free scans every 24 hours, with a free account</small></div>
+        <h3>Guest</h3>
+        <p class="plan-lead">No account needed</p>
+        <div class="price">1 <small>free AI scan a day</small></div>
         <ul>
-          <li>Redirects followed hop by hop</li>
-          <li>Links opened in a sandbox, with screenshots</li>
-          <li>Domain age, sender checks, threat lookups</li>
+          <li>Then 2 scans with basic checks</li>
+          <li>A verdict and action plan every time</li>
+          <li>No link visits or saved history</li>
         </ul>
-        <a href="/scan" class="btn primary lg">Start scanning</a>
+        <a href="/scan" class="btn lg">Try a free scan</a>
+      </div>
+      <div class="plan account reveal">
+        <h3>Free account</h3>
+        <p class="plan-lead">Sign in with Google</p>
+        <div class="price">3 <small>free AI scans a day</small></div>
+        <ul>
+          <li>Includes your guest AI scan</li>
+          <li>Safe link check in an isolated browser, with screenshots</li>
+          <li>Saved case history</li>
+        </ul>
+        <a href="/login?next=/scan" class="btn primary lg">Sign in free</a>
       </div>
       <div class="plan reveal">
-        <span class="plan-kicker">Your own key</span>
-        <h3>Scan past the daily limit</h3>
-        <p class="plan-lead">Have a Claude or OpenRouter key? Add it and the AI checks are billed to you, so they don't use your 3 free daily scans. Normal speed limits still apply.</p>
-        <div class="price">No daily cap <small>with your own Claude or OpenRouter key</small></div>
+        <h3>Your own key</h3>
+        <p class="plan-lead">Claude or OpenRouter</p>
+        <div class="price">No daily cap</div>
         <ul>
-          <li>Everything in the online scan</li>
-          <li>Sent securely with each check</li>
-          <li>Never saved on our server</li>
+          <li>All free account features</li>
+          <li>AI reviews billed to your provider account</li>
+          <li>Your key stays out of server storage</li>
         </ul>
         <a href="/scan" class="btn lg">Add your key</a>
-        <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
-        <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
       </div>
     </div>
+    <p class="plan-help" style="text-align:center;margin-top:20px;">Guest scans are shared by network. If guest AI is unavailable, you still get basic checks. Daily scan limits reset at midnight UTC.</p>
   </div>
 </section>
 
@@ -1172,11 +1179,16 @@
       <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
         <div class="acc-body">Guest scans check threat lists without visiting the linked sites. Signed-in scans can follow redirects and open selected links on our server. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
       <details class="acc"><summary>Do I need an account?</summary>
-        <div class="acc-body">No. You get a couple of scans a day without one, using the built-in checks and threat lookups. A free account adds the AI verdict, link screenshots and your case history.</div></details>
+        <div class="acc-body">No. Your first guest scan each day includes AI when available, then you can run two basic scans. Sign in for 3 free AI scans a day, including your guest review, plus safe link checks and case history.</div></details>
       <details class="acc"><summary>Do you check against threat intel?</summary>
         <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
       <details class="acc"><summary>Can I use my own Claude or OpenRouter key?</summary>
         <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Claude or OpenRouter key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic or OpenRouter account, subject to server capacity and usage limits. With an OpenRouter key you can pick from a short list of tested AI models, and every model gets the same safety checks. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
+      <details class="acc"><summary>Where do I get an AI key?</summary>
+        <div class="acc-body">
+        <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
+        <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
+        </div></details>
       <details class="acc"><summary>What doesn't it do?</summary>
         <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And "No strong signals found" isn't a guarantee: it means no phishing indicators showed up in the signals we checked. Every result still tells you how to check another way.</div></details>
       <details class="acc"><summary>How is this different from my spam filter?</summary>
@@ -1191,7 +1203,7 @@
     <h2>Try it on your next<br>suspicious message</h2>
     <p>Paste it in and get an answer before you click anything.</p>
     <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">Scan a message</a>
-    <p class="fine">No account needed for your first scans each day. No card.</p>
+    <p class="fine">Your first scan is free. No account or card needed.</p>
   </div>
 </section>
 </main>
@@ -1377,14 +1389,14 @@ if ("IntersectionObserver" in window && !reduceMotion) {
 })();
 
 /* Floating pill: visible once the hero buttons are off screen, hidden
-   again while the closing call to action is on screen. */
+   while the plan buttons or closing call to action are on screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let closingVisible = false;
+  let closingVisible = false, plansVisible = false;
   function update() {
-    const show = !heroVisible && !closingVisible;
+    const show = !heroVisible && !closingVisible && !plansVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
@@ -1393,6 +1405,8 @@ if ("IntersectionObserver" in window && !reduceMotion) {
   }
   new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("heroCtas"));
+  new IntersectionObserver(es => { plansVisible = es[0].isIntersecting; update(); })
+    .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
 })();

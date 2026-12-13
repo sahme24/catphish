@@ -54,7 +54,7 @@
       <div class="num" id="uClean" style="color:var(--teal);">-</div>
     </div>
     <div class="panel tile">
-      <div class="lab">Free Scans Left Today</div>
+      <div class="lab">Free AI Scans Left Today</div>
       <div class="num" id="uAi">-</div>
       <div class="sub" id="uAiSub"></div>
     </div>
@@ -131,13 +131,8 @@ CatPhish.topbar("/dashboard").then(async user => {
     set("uAi", "∞"); set("uAiSub", "AI not enabled on this server");
   } else {
     set("uAi", `${s.ai_uses_left} / ${s.ai_limit}`);
-    // Claude/ChatGPT-style: surface the precise next-refresh time as soon
-    // as any usage exists, not only once the count hits zero -- a rolling
-    // window is confusing without a concrete "when" attached to it.
-    set("uAiSub", s.ai_refresh_at
-        ? (s.ai_uses_left === 0 ? `more at ${fmtTime(s.ai_refresh_at)}`
-                                : `next slot frees ${fmtTime(s.ai_refresh_at)}`)
-        : "3 free AI scans, any 24h window");
+    set("uAiSub", s.ai_refresh_at ? `Resets at ${fmtTime(s.ai_refresh_at)}`
+                                  : `${s.ai_limit} free AI scans a day`);
   }
 
   if (!s.recent.length) {

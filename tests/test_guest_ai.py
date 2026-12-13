@@ -1,0 +1,177 @@
+"""Guest reviews, cross-transport quota and same-browser sign-in."""
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app as app_module
+from threadline import db, scanner, stats
+
+PAYLOAD = {"raw": "From: customer@example.org\n\nPlease check the invoice."}
+
+
+@pytest.fixture
+def guest(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "guest.db"))
+    db.init_db()
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    review = Mock(return_value={"risk_score": 35, "confidence": "HIGH",
+                                "summary": "Double-check.", "actions": []})
+    monkeypatch.setattr(app_module.ai, "analyze_case", review)
+    return TestClient(app_module.app, base_url="https://testserver"), review
+
+
+def login(client, monkeypatch, email="review@example.org"):
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test")
+    token, info = Mock(), Mock()
+    token.json.return_value = {"id_token": "test"}
+    info.json.return_value = {"aud": "client", "email_verified": True,
+                              "email": email, "sub": email}
+    monkeypatch.setattr(app_module.http, "post", Mock(return_value=token))
+    monkeypatch.setattr(app_module.http, "get", Mock(return_value=info))
+    response = client.get("/auth/google/callback", params={
+        "state": db.create_oauth_state(), "code": "test"}, follow_redirects=False)
+    assert response.headers["location"] == "/dashboard"
+    return client.get("/api/my/stats").json()["ai_uses_left"]
+
+
+def test_cookie_carried_once_and_only_for_this_browser(guest, monkeypatch):
+    client, review = guest
+    assert client.get("/api/config").json()["guest_ai_available"]
+    first = client.post("/api/scan", json=PAYLOAD)
+    assert all(flag in first.headers["set-cookie"].lower()
+               for flag in ("httponly", "secure", "samesite=lax"))
+    assert client.get("/api/config").json()["guest_ai_used"]
+    assert client.post("/api/scan", json=PAYLOAD).json()["signin_prompt"]
+    other = TestClient(app_module.app)
+    assert login(other, monkeypatch, "other@example.org") == 3
+    assert login(client, monkeypatch) == 2
+    assert "__guest_ai" not in client.cookies
+    client.cookies.set("__guest_ai", db.utc_day(), domain="testserver.local")
+    assert login(client, monkeypatch) == 2
+    assert client.post("/api/explain", json={"case": first.json()}).status_code == 400
+    for left in (1, 0):
+        assert client.post("/api/scan", json=PAYLOAD).json()["uses_left"] == left
+    assert client.post("/api/scan", json=PAYLOAD).status_code == 429
+    assert review.call_count == 3
+    monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "review@example.org")
+    assert client.get("/api/admin/stats").json()["usage"]["guest"] == {
+        "ai_scans": 1, "basic_scans": 1, "signin_prompts": 1,
+        "signins": 1, "ai_cap_hits": 0}
+
+    class Tomorrow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            # Just after midnight, still inside the old rolling window.
+            return (datetime.now(tz) + timedelta(days=1)).replace(
+                hour=0, minute=0, second=0, microsecond=0)
+
+    monkeypatch.setattr(db, "datetime", Tomorrow)
+    assert client.get("/api/my/stats").json()["ai_uses_left"] == 3
+    assert db.guest_ai_available(1)
+    assert other.get("/api/config").json()["anon_scans_left"] == 3
+    assert client.post("/api/scan", json=PAYLOAD).json()["uses_left"] == 2
+
+
+def test_expired_cookie_does_not_charge_new_day(guest, monkeypatch):
+    client, _ = guest
+    yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+    client.cookies.set("__guest_ai", yesterday.date().isoformat())
+    assert login(client, monkeypatch) == 3
+    assert stats.db_stats()["guest"]["signins"] == 0
+
+
+@pytest.mark.parametrize("headers", [
+    {"origin": "chrome-extension://abc", "X-CatPhish-Guest-AI": "1"},
+    {"origin": "moz-extension://abc"},
+    {"user-agent": "Mozilla/5.0", "sec-fetch-site": "none"},
+])
+def test_extension_guests_stay_basic(guest, headers):
+    client, review = guest
+    result = client.post("/api/scan", json=PAYLOAD, headers=headers).json()
+    assert result["ai_status"] == "basic" and "ai_opinion" not in result
+    assert "__guest_ai" not in client.cookies
+    review.assert_not_called()
+
+
+def test_cap_falls_back_for_another_network(guest, monkeypatch):
+    client, review = guest
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 1)
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    assert client.post("/api/scan", json=PAYLOAD).json()["ai_status"] == "included"
+    other = TestClient(app_module.app, headers={"X-Forwarded-For": "192.0.2.1"})
+    assert not other.get("/api/config").json()["guest_ai_available"]
+    result = other.post("/api/scan", json=PAYLOAD).json()
+    assert result["ai_status"] == "unavailable" and not result["signin_prompt"]
+    assert result["action_plan"] and "ai_opinion" not in result
+    assert "__guest_ai" not in other.cookies
+    review.assert_called_once()
+    assert stats.db_stats()["guest"]["ai_cap_hits"] == 1
+
+
+def test_failed_calls_spend_budget_without_claiming_review(guest):
+    client, review = guest
+    review.side_effect = RuntimeError()
+    result = client.post("/api/scan", json=PAYLOAD).json()
+    assert result["ai_status"] == "unavailable" and "ai_opinion" not in result
+    assert not db.guest_ai_available(1)
+    assert "__guest_ai" not in client.cookies
+
+
+def test_atomic_guest_cap(guest):
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        days = list(pool.map(db.reserve_guest_ai, [2] * 10))
+    assert days.count(db.utc_day()) == 2
+    assert stats.db_stats()["guest"]["ai_cap_hits"] == 8
+
+
+def test_streamed_review_sets_cookie_via_http(guest):
+    client, review = guest
+    with client.websocket_connect("/ws/scan?guest_ai=1", headers={"origin": "https://testserver"}) as ws:
+        ws.send_json(PAYLOAD)
+        while (event := ws.receive_json())["type"] != "scan_complete":
+            assert event["type"] != "error"
+    result = event["data"]
+    assert result["ai_opinion"]["summary"] == "Double-check."
+    response = client.post("/api/guest-ai-cookie", headers={"X-Guest-AI-Day": result["guest_ai_day"]})
+    assert response.status_code == 204
+    assert client.cookies["__guest_ai"] == db.utc_day()
+    assert client.post("/api/scan", json=PAYLOAD).json()["signin_prompt"]
+    review.assert_called_once()
+
+
+def test_guest_screenshot_uses_filtered_text_pipeline(guest, monkeypatch):
+    client, review = guest
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "extract_text", lambda image: "Check your invoice")
+    response = client.post("/api/scan/image", headers={"X-CatPhish-Guest-AI": "1"},
+                           files={"file": ("sms.png", b"\x89PNG\r\n\x1a\n" + bytes(32), "image/png")})
+    assert response.json()["ai_status"] == "included"
+    assert client.cookies["__guest_ai"] == db.utc_day()
+    review.assert_called_once()
+
+
+def test_streaming_cap_does_not_announce_ai_start(guest, monkeypatch):
+    client, review = guest
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 0)
+    with client.websocket_connect("/ws/scan?guest_ai=1") as ws:
+        ws.send_json(PAYLOAD)
+        while (event := ws.receive_json())["type"] != "ai_started":
+            assert event["type"] not in ("scan_complete", "error")
+        assert not event["data"]["enabled"]
+        assert ws.receive_json()["data"]["ai_status"] == "unavailable"
+    review.assert_not_called()
+
+
+def test_explicit_basic_choice_never_sends_text(guest):
+    client, review = guest
+    response = client.post("/api/scan", json=PAYLOAD, headers={"X-CatPhish-Guest-AI": "0"})
+    assert response.json()["ai_status"] == "basic"
+    assert db.guest_ai_available(1)
+    review.assert_not_called()

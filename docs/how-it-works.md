@@ -37,12 +37,12 @@ Every result carries an action plan for the kind of scam the message looks like 
 
 | | Guest | Signed in (Google) |
 | --- | --- | --- |
-| Scans | 2 a day | 3 server-paid AI reviews a day |
+| Scans | 3 per network a day | 3 free AI reviews a day |
 | Link sandbox screenshots | No | Yes |
-| AI review | No | Yes |
+| AI review | First website scan when available | Yes |
 | Case history | No | Yes |
 
-Daily allowances use a rolling 24-hour window. There are also short-term limits on scan frequency and available capacity for everyone, including people using their own AI keys. Guest checks do not visit linked sites. Signed-in visits skip recognizable private links. Results show which checks returned evidence.
+Scan limits reset at midnight UTC. A guest AI review counts toward the daily three if you sign in from that browser the same day. The extension runs basic checks for guests. Guest AI has a separate site-wide limit of 200 calls per UTC day by default. There are also short-term limits on scan frequency and available capacity for everyone, including people using their own AI keys. Guest checks do not visit linked sites. Signed-in visits skip recognizable private links. Results show which checks returned evidence.
 
 ## What CatPhish keeps
 
