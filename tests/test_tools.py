@@ -62,6 +62,18 @@ def test_privacy_page_is_public(monkeypatch, tmp_path):
     assert "Privacy policy" in response.text
 
 
+def test_terms_page_is_public_and_linked(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "t.db"))
+    import app
+    response = TestClient(app.app).get("/terms")
+    assert response.status_code == 200
+    assert "Terms of use" in response.text
+    assert "not a guarantee" in response.text
+    # Linked where people agree to it: before a scan and at sign-in.
+    for page in ("index.html", "scan.html", "auth.html", "privacy.html"):
+        assert 'href="/terms"' in (ROOT / "static" / page).read_text(), page
+
+
 def test_extension_calls_the_app_not_the_redirect():
     # catphish.web.app answers with a redirect, which breaks the scan's POST.
     worker = (ROOT / "extension/background/service-worker.js").read_text()

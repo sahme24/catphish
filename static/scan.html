@@ -338,7 +338,7 @@
       <textarea id="rawInput" spellcheck="false" aria-describedby="scanPrivacy"></textarea>
       <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Your first guest scan can send a filtered excerpt and findings to Anthropic for AI review. Signed-in reviews use Anthropic or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Only signed-in scans may visit links, which can alert the sender. We don’t save message bodies.</p>
       <div class="intake-row">
-        <span class="intake-hint">Remove secrets before scanning. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
+        <span class="intake-hint">Remove secrets before scanning. By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the raw email?</button>
         <button class="btn ghost" id="loadPhish">Load phishing sample</button>
         <button class="btn ghost" id="loadClean">Load clean sample</button>
@@ -451,6 +451,12 @@
   <div id="results" class="hidden">
     <div class="panel" style="margin-bottom:20px;">
       <div id="scanCoverage" role="status" style="padding:14px 18px;color:var(--ink);font-size:14px;line-height:1.5;"></div>
+      <!-- Shown on every result: what the verdict is, and what it isn't. -->
+      <p id="resultDisclaimer" style="margin:0;padding:0 18px 14px;font-size:12.5px;line-height:1.55;color:var(--dim);">
+        An automated second opinion, not a guarantee. It can miss a scam or flag a real message.
+        Before you pay, reply or sign in, contact the company using a number or app you find yourself.
+        <a href="/terms" target="_blank" rel="noopener">Terms</a>
+      </p>
       <div class="panel-body guest-options hidden" id="guestUpgradePanel" style="border-top:1px solid var(--line);">
         <p id="guestUpgradeMeta"></p>
         <a class="btn primary" id="guestSignIn" href="/login?next=/scan">Sign in free for 2 more AI reviews today</a>
@@ -582,10 +588,11 @@
       <div class="panel-body" style="display:flex;align-items:center;gap:12px;padding:14px 18px;">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8.5 12.5 L11 15 L15.5 10"/></svg>
         <span style="font-size:13.5px;color:var(--ink);line-height:1.6;">
-          <b>This report is ready to submit.</b> The exported markdown below
+          <b>Your report is ready to review.</b> The exported markdown below
           includes a pre-filled checklist for your bank's fraud line or your
-          country's fraud-reporting service. Fill in the blanks, then attach
-          it as-is.
+          country's fraud-reporting service. Check every detail and fill in
+          the blanks before you send it. It records what the checks found,
+          not proof of fraud.
         </span>
       </div>
     </div>
