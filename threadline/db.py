@@ -453,6 +453,14 @@ def record_anon_use(ip_hash: str) -> None:
             " ON CONFLICT(key) DO UPDATE SET value = value + 1")
 
 
+def bump_metric(key: str) -> None:
+    """Add one to an aggregate counter in `metrics` (no user or IP stored)."""
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO metrics (key, value) VALUES (?, 1)"
+            " ON CONFLICT(key) DO UPDATE SET value = value + 1", (key,))
+
+
 def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str | None]:
     """Atomically check and consume one guest scan slot inside BEGIN IMMEDIATE."""
     if limit <= 0:

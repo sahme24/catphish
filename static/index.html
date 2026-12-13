@@ -497,6 +497,8 @@
     box-shadow: 0 12px 30px -8px rgba(0,0,0,0.6);
   }
   .float-cta.show { transform: translate(-50%, 0); }
+.plan-help{margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--dim, inherit)}
+.plan-help a{color:inherit;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -1136,15 +1138,16 @@
       </div>
       <div class="plan reveal">
         <span class="plan-kicker">Your own key</span>
-        <h3>Use your own key</h3>
-        <p class="plan-lead">AI checks billed to your Anthropic account. Server limits still apply.</p>
-        <div class="price">BYOK <small>with a free account and your Anthropic API key</small></div>
+        <h3>Scan past the daily limit</h3>
+        <p class="plan-lead">Have a Claude account from Anthropic? Add your API key and the AI checks are billed to you, so they don't use your 3 free daily scans. Normal speed limits still apply.</p>
+        <div class="price">No daily cap <small>with your own Claude API key</small></div>
         <ul>
           <li>Everything in the online scan</li>
-          <li>Sent over HTTPS for each AI request</li>
-          <li>Never stored on our server</li>
+          <li>Sent securely with each check</li>
+          <li>Never saved on our server</li>
         </ul>
         <a href="/scan" class="btn lg">Add your key</a>
+        <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
       </div>
     </div>
   </div>
