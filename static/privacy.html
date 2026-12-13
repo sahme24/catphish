@@ -61,13 +61,13 @@
       We skip URLs containing query strings, fragments or recognizable private actions
       for that lookup.</li>
     <li><b>Hybrid Analysis</b> may get a fingerprint (hash) of an attachment, never the file.</li>
-    <li><b>The linked websites</b> may receive a visit from our server during a signed-in
-      scan or investigation. We skip recognizable reset and unsubscribe links, but a visit
+    <li><b>The linked websites</b> may receive a visit from our server during a full scan
+      (a signed-in scan, or a guest's first scan of the day on the website) or an investigation. We skip recognizable reset and unsubscribe links, but a visit
       could still notify a sender or consume a one-time link.</li>
   </ul>
-  <p>On the website, the first guest scan on a network each day can include an AI review.
-    Later guest scans and guest scans in the extension use automated checks only.
-    Guest scans never visit linked sites.</p>
+  <p>On the website, the first guest scan on a network each day is a full scan: it can include
+    an AI review and can follow and open links like a signed-in scan. Later guest scans and guest
+    scans in the extension use automated checks only and never visit linked sites.</p>
 
   <h2>Your own Claude or OpenRouter key</h2>
   <p>If you're signed in, you can paste your own Claude (Anthropic) or OpenRouter key into the scanner
