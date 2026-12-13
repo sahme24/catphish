@@ -310,10 +310,10 @@ def _sightings_finding(sender: str, urls) -> list[Finding]:
     seen = db.prior_sightings(sender, top_domain)
     bad = []
     if seen["sender_bad"]:
-        bad.append(f"sender {sender} confirmed as a scam by "
+        bad.append(f"sender {sender} reported as a scam by "
                    f"{seen['sender_bad']} other account(s)")
     if seen["domain_bad"]:
-        bad.append(f"domain {top_domain} confirmed as a scam by "
+        bad.append(f"domain {top_domain} reported as a scam by "
                    f"{seen['domain_bad']} other account(s)")
     if bad:
         return [Finding(WARN, "Repeat offender",
@@ -1712,7 +1712,8 @@ def api_stats() -> dict:
 
 _PAGES = {"/": "index.html", "/login": "auth.html", "/scan": "scan.html",
           "/history": "history.html", "/dashboard": "dashboard.html",
-          "/privacy": "privacy.html", "/stats": "stats.html"}
+          "/privacy": "privacy.html", "/terms": "terms.html",
+          "/stats": "stats.html"}
 
 
 @app.get("/healthz")
@@ -1755,6 +1756,11 @@ def page_history() -> FileResponse:
 @app.get("/privacy")
 def page_privacy() -> FileResponse:
     return FileResponse(STATIC / "privacy.html")
+
+
+@app.get("/terms")
+def page_terms() -> FileResponse:
+    return FileResponse(STATIC / "terms.html")
 
 
 @app.get("/dashboard")
