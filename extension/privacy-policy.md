@@ -61,6 +61,7 @@ session results and require fresh consent. This cannot recall a request already
 sent or erase account history. For support or deletion, sign in to
 [send a private request](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy#contact).
 Only the CatPhish owner sees the submitted request in the support dashboard.
+You can also email [catphish.support@gmail.com](mailto:catphish.support@gmail.com) for help or deletion requests.
 Never post a message, scan report or account information in a public issue.
 
 CatPhish is not intended for children under 13. We will update this page and its
