@@ -1,6 +1,6 @@
-// CatPhish for Gmail: a small round badge in the bottom-right corner of the
-// message you have open. Click it to check that message; the verdict shows on
-// the badge and in a compact card above it.
+// CatPhish for Gmail and Outlook on the web: a small round badge in the
+// bottom-right corner of the message you have open. Click it to check that
+// message; the verdict shows on the badge and in a compact card above it.
 //
 // Ground rules this file keeps:
 // - Nothing leaves the page until the user clicks the badge. Opening a message
@@ -174,9 +174,9 @@
     }
   });
 
-  const results = new Map(); // Gmail message id -> normalized scan result, for this page session
+  const results = new Map(); // message id -> normalized scan result, for this page session
   const inflight = new Set(); // message ids with a scan running
-  let current = null; // { messageId, container, body, scroller, error }
+  let current = null; // { messageId, rawId, container, body, scroller, error }
   let ui = null; // built the first time a message is open
   let observer = null;
   let resizeObserver = null;
@@ -262,26 +262,202 @@
   // Finding the open message
   // ---------------------------------------------------------------------------
 
-  // Compose windows, pop-out replies and inline replies are for writing mail,
-  // not checking it, so the badge never goes there.
-  function inCompose(node) {
-    return Boolean(node.isContentEditable || node.closest('[contenteditable="true"], [role="dialog"], .M9'));
+  function safeHash(text) {
+    let hash = 2166136261;
+    for (let i = 0; i < text.length; i++) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(36);
   }
 
-  // The message the user is reading: in a conversation, the last expanded
-  // message (Gmail expands the newest one). Collapsed messages have no body.
-  function findOpenMessage() {
-    const containers = document.querySelectorAll("[data-message-id]");
-    for (let i = containers.length - 1; i >= 0; i--) {
-      const container = containers[i];
-      const messageId = container.getAttribute("data-message-id");
-      if (!messageId) continue;
-      const body = container.querySelector(".a3s");
-      if (!body || inCompose(container) || inCompose(body) || !isVisible(body)) continue;
-      return { messageId, container, body };
-    }
-    return null;
-  }
+  // Gmail tags each message with a stable data-message-id and a .a3s body.
+  const GMAIL = {
+    name: "Gmail",
+    key: "gmail",
+    // Compose windows, pop-out replies and inline replies are for writing mail,
+    // not checking it, so the badge never goes there.
+    inCompose(node) {
+      return Boolean(node.isContentEditable || node.closest('[contenteditable="true"], [role="dialog"], .M9'));
+    },
+    // The message the user is reading: in a conversation, the last expanded
+    // message (Gmail expands the newest one). Collapsed messages have no body.
+    findMessage() {
+      const containers = document.querySelectorAll("[data-message-id]");
+      for (let i = containers.length - 1; i >= 0; i--) {
+        const container = containers[i];
+        const rawId = container.getAttribute("data-message-id");
+        if (!rawId) continue;
+        const body = container.querySelector(".a3s");
+        if (!body || this.inCompose(container) || this.inCompose(body) || !isVisible(body)) continue;
+        return { rawId, messageId: `${this.key}:${rawId}`, container, body };
+      }
+      return null;
+    },
+    same(target) {
+      return target.container.getAttribute("data-message-id") === target.rawId;
+    },
+    // The same fields the inline button always sent: sender, Reply-To,
+    // subject, the first 2,000 characters of visible body text, and up to
+    // 25 http(s) links.
+    extract(container) {
+      const subjectEl =
+        Array.from(document.querySelectorAll("h2.hP")).find(isVisible);
+      const senderEl = container.querySelector("span.gD");
+      const replyToEl = container.querySelector("[data-reply-to], span[email].g2");
+      const bodyEl = container.querySelector(".a3s");
+
+      const links = Array.from(bodyEl ? bodyEl.querySelectorAll("a[href]") : [])
+        .filter((a) => isVisible(a) && !this.inCompose(a))
+        .map((a) => a.href)
+        .filter((href) => /^https?:\/\//i.test(href));
+
+      const senderEmail = senderEl?.getAttribute("email") || "";
+      const senderName = senderEl?.getAttribute("name") || senderEl?.textContent?.trim() || "";
+      const sender = senderEmail
+        ? senderName && senderName !== senderEmail
+          ? `${senderName} <${senderEmail}>`
+          : senderEmail
+        : senderName;
+
+      return {
+        sender,
+        replyTo: replyToEl?.getAttribute("email") || "",
+        subject: subjectEl?.textContent?.trim() || "",
+        links: Array.from(new Set(links)).slice(0, 25),
+        bodySnippet: (bodyEl?.innerText || "").trim().slice(0, 2000),
+      };
+    },
+  };
+
+  // Outlook on the web (outlook.com, Microsoft 365 and the cloud.microsoft
+  // host) does not expose data attributes as reliably, and its class names
+  // are generated per build. These selectors use stable landmarks: the
+  // reading-pane section, the document role for the message body, and the
+  // item id in the URL.
+  const OUTLOOK = {
+    name: "Outlook",
+    key: "outlook",
+    inCompose(node) {
+      return Boolean(node.isContentEditable || node.closest('[contenteditable="true"], [role="dialog"]'));
+    },
+    pane() {
+      const selectors = [
+        '[data-app-section="MessageReadingPane"]',
+        '[data-app-section="ReadingPane"]',
+        '[aria-label="Reading pane" i]',
+        '[aria-label="Reading Pane" i]',
+        'div[role="main"]',
+      ];
+      for (const selector of selectors) {
+        const nodes = Array.from(document.querySelectorAll(selector)).filter(isVisible);
+        if (nodes.length) return nodes[nodes.length - 1];
+      }
+      return null;
+    },
+    body(pane) {
+      const selectors = [
+        '[data-app-section="MessageBody"]',
+        '[aria-label="Message body" i]',
+        'div[role="document"]',
+        ".allowTextSelection",
+      ];
+      for (const selector of selectors) {
+        const nodes = Array.from(pane.querySelectorAll(selector))
+          .filter((node) => isVisible(node) && !this.inCompose(node));
+        if (nodes.length) return nodes[nodes.length - 1];
+      }
+      return null;
+    },
+    subject(container, body) {
+      const direct = container.querySelector('[data-testid="message-subject"]');
+      if (direct && isVisible(direct) && !body.contains(direct)) {
+        return (direct.textContent || "").trim();
+      }
+      for (const node of container.querySelectorAll('[role="heading"]')) {
+        const text = (node.textContent || "").trim();
+        if (text && !body.contains(node) && isVisible(node) && !this.inCompose(node)) return text;
+      }
+      return "";
+    },
+    sender(container, body) {
+      let display = "";
+      for (const selector of ['[data-testid="message-sender"]', '[data-testid="message-from"]']) {
+        const node = Array.from(container.querySelectorAll(selector))
+          .find((n) => isVisible(n) && !body.contains(n));
+        const text = (node?.textContent || "").trim();
+        if (text) {
+          display = text;
+          if (text.includes("@")) return text;
+          break;
+        }
+      }
+      // The header usually carries "Name <email>" in a title or aria-label.
+      const header = container.querySelector('[data-app-section="MessageHeader"]') || container;
+      for (const node of header.querySelectorAll("[title], [aria-label]")) {
+        if (body.contains(node) || !isVisible(node)) continue;
+        const value = node.getAttribute("title") || node.getAttribute("aria-label") || "";
+        const found = value.match(/[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+/);
+        if (!found) continue;
+        const email = found[0];
+        const name = value.split(email)[0]
+          .replace(/^From\s*:?\s*/i, "").replace(/[<"]/g, "").trim();
+        return name && name !== email ? `${name} <${email}>` : email;
+      }
+      const from = Array.from(header.querySelectorAll('[aria-label*="From" i]'))
+        .find((node) => isVisible(node) && !body.contains(node));
+      const label = (from?.getAttribute("aria-label") || "").replace(/^From\s*:?\s*/i, "").trim();
+      return label || display;
+    },
+    // OWA puts the item id in the URL (ItemID= or /id/); fall back to a
+    // header hash so a reopened message keeps its cached verdict.
+    stableId(container, body) {
+      for (const source of [location.href, location.hash]) {
+        const found = String(source).match(/[?&#]ItemID=([^&/?#]+)/i);
+        if (found) {
+          try { return decodeURIComponent(found[1]); } catch { return found[1]; }
+        }
+      }
+      const path = location.pathname.match(/\/(?:id|read)\/([^/?#]+)/i);
+      if (path) return path[1];
+      for (const attr of ["data-item-id", "data-conversation-id", "data-message-id", "data-itemid"]) {
+        const node = (container.closest && container.closest(`[${attr}]`)) ||
+                     container.querySelector(`[${attr}]`) || document.querySelector(`[${attr}]`);
+        const value = node && node.getAttribute(attr);
+        if (value) return value;
+      }
+      return safeHash(`${this.sender(container, body)}|${this.subject(container, body)}`);
+    },
+    findMessage() {
+      const pane = this.pane();
+      if (!pane) return null;
+      const body = this.body(pane);
+      if (!body) return null;
+      const rawId = this.stableId(pane, body);
+      if (!rawId) return null;
+      return { rawId, messageId: `${this.key}:${rawId}`, container: pane, body };
+    },
+    same(target) {
+      const pane = this.pane();
+      return Boolean(pane) && this.stableId(pane, target.body) === target.rawId;
+    },
+    extract(container) {
+      const body = this.body(container) || container;
+      const links = Array.from(body.querySelectorAll("a[href]"))
+        .filter((a) => isVisible(a) && !this.inCompose(a))
+        .map((a) => a.href)
+        .filter((href) => /^https?:\/\//i.test(href));
+      return {
+        sender: this.sender(container, body),
+        replyTo: "",
+        subject: this.subject(container, body),
+        links: Array.from(new Set(links)).slice(0, 25),
+        bodySnippet: (body.innerText || "").trim().slice(0, 2000),
+      };
+    },
+  };
+
+  const PROVIDER = /(^|\.)mail\.google\.com$/i.test(location.hostname) ? GMAIL : OUTLOOK;
 
   function findScroller(node) {
     for (let p = node.parentElement; p && p !== document.body; p = p.parentElement) {
@@ -291,36 +467,8 @@
     return null;
   }
 
-  // The same fields the previous inline button sent: sender, Reply-To,
-  // subject, the first 2,000 characters of visible body text, and up to 25
-  // http(s) links.
   function extractEmailContext(container) {
-    const subjectEl =
-      Array.from(document.querySelectorAll("h2.hP")).find(isVisible);
-    const senderEl = container.querySelector("span.gD");
-    const replyToEl = container.querySelector("[data-reply-to], span[email].g2");
-    const bodyEl = container.querySelector(".a3s");
-
-    const links = Array.from(bodyEl ? bodyEl.querySelectorAll("a[href]") : [])
-      .filter((a) => isVisible(a) && !inCompose(a))
-      .map((a) => a.href)
-      .filter((href) => /^https?:\/\//i.test(href));
-
-    const senderEmail = senderEl?.getAttribute("email") || "";
-    const senderName = senderEl?.getAttribute("name") || senderEl?.textContent?.trim() || "";
-    const sender = senderEmail
-      ? senderName && senderName !== senderEmail
-        ? `${senderName} <${senderEmail}>`
-        : senderEmail
-      : senderName;
-
-    return {
-      sender,
-      replyTo: replyToEl?.getAttribute("email") || "",
-      subject: subjectEl?.textContent?.trim() || "",
-      links: Array.from(new Set(links)).slice(0, 25),
-      bodySnippet: (bodyEl?.innerText || "").trim().slice(0, 2000),
-    };
+    return PROVIDER.extract(container);
   }
 
   // ---------------------------------------------------------------------------
@@ -381,7 +529,7 @@
 
     badge.addEventListener("click", onBadgeClick);
     card.addEventListener("keydown", onCardKeydown);
-    // Keep keystrokes inside CatPhish from reaching Gmail's shortcut keys
+    // Keep keystrokes inside CatPhish from reaching the page's shortcut keys
     // (for example "#" deletes the conversation).
     for (const type of ["keydown", "keypress", "keyup"]) {
       host.addEventListener(type, (event) => event.stopPropagation());
@@ -709,11 +857,11 @@
     openCard();
   }
 
-  // Gmail can swap out a thread before the debounced observer catches up.
+  // The page can swap out a message before the debounced observer catches up.
   // Never apply an earlier click to another message.
   function stillOpen(target) {
-    return current === target && target.container.getAttribute("data-message-id") === target.messageId &&
-      isVisible(target.body) && findOpenMessage()?.body === target.body;
+    return current === target && PROVIDER.same(target) &&
+      isVisible(target.body) && PROVIDER.findMessage()?.body === target.body;
   }
 
   async function startScan({ force }) {
@@ -730,7 +878,7 @@
       if (epoch !== consentEpoch || !stillOpen(target) || inflight.has(id)) return;
       if (!granted) return askForConsent(target, force);
     } catch {
-      if (stillOpen(target)) showError({ kind: "server", error: "Could not check consent. Reload Gmail and try again." });
+      if (stillOpen(target)) showError({ kind: "server", error: `Could not check consent. Reload ${PROVIDER.name} and try again.` });
       return;
     }
 
@@ -744,7 +892,7 @@
       return;
     }
     if (!extensionAlive()) {
-      showError({ kind: "server", error: "CatPhish was updated. Reload this Gmail tab to keep using it." });
+      showError({ kind: "server", error: `CatPhish was updated. Reload this ${PROVIDER.name} tab to keep using it.` });
       return;
     }
 
@@ -780,17 +928,17 @@
 
     try {
       chrome.runtime.sendMessage(
-        { type: "SCAN_EMAIL", cacheKey: id, force: Boolean(force), payload: ctx },
+        { type: "SCAN_EMAIL", provider: PROVIDER.name, cacheKey: id, force: Boolean(force), payload: ctx },
         (res) => {
           if (chrome.runtime.lastError) {
-            finish({ ok: false, kind: "server", error: "CatPhish couldn't start the scan. Reload Gmail and try again." });
+            finish({ ok: false, kind: "server", error: `CatPhish couldn't start the scan. Reload ${PROVIDER.name} and try again.` });
             return;
           }
           finish(res);
         }
       );
     } catch {
-      finish({ ok: false, kind: "server", error: "CatPhish was updated. Reload this Gmail tab to keep using it." });
+      finish({ ok: false, kind: "server", error: `CatPhish was updated. Reload this ${PROVIDER.name} tab to keep using it.` });
     }
   }
 
@@ -809,7 +957,7 @@
         }
       });
     } catch {
-      /* extension reloaded; the badge still works after a Gmail refresh */
+      /* extension reloaded; the badge still works after a page refresh */
     }
   }
 
@@ -824,6 +972,7 @@
 
     current = {
       messageId: found.messageId,
+      rawId: found.rawId,
       container: found.container,
       body: found.body,
       scroller: findScroller(found.body),
@@ -940,7 +1089,7 @@
       teardown();
       return;
     }
-    const found = findOpenMessage();
+    const found = PROVIDER.findMessage();
     if (!found) {
       detach();
       return;

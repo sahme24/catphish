@@ -1,15 +1,16 @@
-"""Load the unpacked CatPhish extension against a Gmail-like page and check the badge.
+"""Load the unpacked CatPhish extension against Gmail- and Outlook-like pages.
 
 Not part of the pytest suite (it needs Playwright's Chromium, which CI does
-not install for this). Run it by hand after changing content/gmail.js:
+not install for this). Run it by hand after changing content/mail.js:
 
     pip install playwright && python -m playwright install chromium
     python extension/test/badge_check.py [screenshot_dir]
 
-It serves gmail-fixture.html at https://mail.google.com (Playwright routing),
-points the extension at a local stub of POST /api/scan, and checks placement,
-the no-auto-scan rule, the card, every error state, caching, scrolling,
-resizing and keyboard use. Screenshots go to screenshot_dir when given.
+It serves gmail-fixture.html at https://mail.google.com and
+outlook-fixture.html at https://outlook.live.com (Playwright routing), points
+the extension at a local stub of POST /api/scan, and checks placement, the
+no-auto-scan rule, the card, every error state, caching, scrolling, resizing,
+keyboard use and both providers. Screenshots go to screenshot_dir when given.
 """
 import json
 import subprocess
@@ -491,8 +492,116 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("store demo shows real result card", "Password request" in text_of(card()))
     page.screenshot(path=str(SHOTS / "store-verdict.png"))
 
+    # 11. Outlook on the web: the same badge against OWA-style markup.
+    ctx.route("https://outlook.live.com/**", lambda route: route.fulfill(
+        status=200, content_type="text/html", body=(HERE / "outlook-fixture.html").read_text()))
+    opage = ctx.new_page()
+    oconsole = []
+    opage.on("console", lambda m: oconsole.append(m.text))
+    opage.on("pageerror", lambda e: oconsole.append(f"pageerror: {e}"))
+    o0 = len(STATE["calls"])
+    opage.goto("https://outlook.live.com/mail/0/id/AAQkAGI2Z?ItemID=AAQkAGI2Z")
+    opage.wait_for_timeout(700)
+    ocdp = ctx.new_cdp_session(opage)
+
+    def oshadow_nodes():
+        root = ocdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]
+        host = next((n for n in walk(root) if attrs(n).get("data-catphish") == "badge"), None)
+        if not host:
+            return None, []
+        sr = (host.get("shadowRoots") or [None])[0]
+        return host, (list(walk(sr)) if sr else [])
+
+    def ofind(nodes, pred):
+        return next((n for n in nodes if n.get("nodeType") == 1 and pred(attrs(n), n)), None)
+
+    def otext(node):
+        return "".join(n.get("nodeValue", "") for n in walk(node) if n.get("nodeType") == 3)
+
+    def obox(node):
+        try:
+            q = ocdp.send("DOM.getBoxModel", {"backendNodeId": node["backendNodeId"]})["model"]["border"]
+        except Exception:
+            return None
+        xs, ys = q[0::2], q[1::2]
+        return {"left": min(xs), "top": min(ys), "right": max(xs), "bottom": max(ys)}
+
+    def ohost_display():
+        return opage.evaluate("document.querySelector('[data-catphish]')?.style.display ?? null")
+
+    def obadge():
+        _, nodes = oshadow_nodes()
+        return ofind(nodes, lambda a, n: "badge" in a.get("class", "").split())
+
+    def ocard():
+        _, nodes = oshadow_nodes()
+        return ofind(nodes, lambda a, n: a.get("role") == "dialog")
+
+    def oclick_badge():
+        b = obox(obadge())
+        opage.mouse.click((b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2)
+
+    check("Outlook: badge shown for the open message", ohost_display() == "block", ohost_display())
+    check("Outlook: opening a message sends nothing", len(STATE["calls"]) == o0)
+    b = obox(obadge())
+    body = opage.evaluate("""() => {
+      const r = document.querySelector('[data-app-section="MessageBody"]').getBoundingClientRect();
+      return {right: r.right, bottom: r.bottom};
+    }""")
+    check("Outlook: badge sits at the message body's bottom-right",
+          b and abs(b["right"] - (body["right"] - 10)) <= 2 and abs(b["bottom"] - (body["bottom"] - 10)) <= 2,
+          (b, body))
+
+    STATE["mode"] = "malicious"
+    oclick_badge()
+    opage.wait_for_timeout(1400)
+    check("Outlook: one scan request sent", len(STATE["calls"]) == o0 + 1, len(STATE["calls"]))
+    raw = STATE["calls"][-1].get("raw", "") if STATE["calls"] else ""
+    check("Outlook: request carries sender, subject, body, visible links", all(s in raw for s in [
+        "From: Acme Billing <billing@acme-payments.example>", "Subject: Your account is on hold",
+        "unusual activity", "https://acme-payments.example/verify"]), raw[:300])
+    check("Outlook: hidden links not sent", "private.example" not in raw)
+    check("Outlook: badge takes the malicious colour", "malicious" in attrs(obadge()).get("class", ""), attrs(obadge()))
+    check("Outlook: card opened", ocard() is not None and "hidden" not in attrs(ocard()))
+    keys = sw.evaluate("chrome.storage.session.get(null)") or {}
+    check("Outlook: cached under an outlook-prefixed id",
+          any("outlook:AAQkAGI2Z" in k for k in keys), list(keys))
+    recent = (keys.get("recentScans") or [])
+    check("Outlook: recent scan labelled by provider",
+          any(r.get("label") == "Outlook message" for r in recent), recent)
+
+    opage.keyboard.press("Escape")
+    opage.evaluate("openList()")
+    opage.wait_for_timeout(500)
+    check("Outlook: badge hidden on the message list", ohost_display() in (None, "none"), ohost_display())
+    opage.evaluate("openMessage()")
+    opage.wait_for_timeout(600)
+    check("Outlook: reopened message restores the cached verdict", "malicious" in attrs(obadge()).get("class", ""))
+    check("Outlook: no rescan on reopen", len(STATE["calls"]) == o0 + 1)
+
+    opage.evaluate("openComposeOnly()")
+    opage.wait_for_timeout(500)
+    check("Outlook: no badge for a compose window", ohost_display() in (None, "none"), ohost_display())
+
+    opage.goto("https://outlook.live.com/mail/0/id/BBQkAGI2Z?ItemID=BBQkAGI2Z&m=B")
+    opage.wait_for_timeout(700)
+    check("Outlook: badge shown after opening a second message", ohost_display() == "block", ohost_display())
+    oclick_badge()
+    opage.wait_for_timeout(1400)
+    check("Outlook: second message scanned once", len(STATE["calls"]) == o0 + 2, len(STATE["calls"]))
+    raw = STATE["calls"][-1].get("raw", "") if STATE["calls"] else ""
+    check("Outlook: second message extracts its own fields", all(s in raw for s in [
+        "From: Contoso <billing@contoso.example>", "Subject: Invoice due",
+        "https://contoso-billing.example/pay"]), raw[:300])
+    keys = sw.evaluate("chrome.storage.session.get(null)") or {}
+    check("Outlook: second message uses its own cache id",
+          any("outlook:BBQkAGI2Z" in k for k in keys), list(keys))
+    opage.close()
+
     errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
     check("no page errors from the content script", not errors, errors)
+    oerrors = [c for c in oconsole if "pageerror" in c or "Uncaught" in c]
+    check("no page errors on the Outlook page", not oerrors, oerrors)
     ctx.close()
 
 server.shutdown()

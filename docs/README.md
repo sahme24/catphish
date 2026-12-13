@@ -3,7 +3,7 @@
 ## Using CatPhish
 
 - [How it works](./how-it-works.md): what gets checked, how the verdict is reached, and what CatPhish keeps.
-- [Browser extension](../extension/README.md): scanning straight from Gmail.
+- [Browser extension](../extension/README.md): scanning straight from Gmail or Outlook.
 - [Privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
 
 ## Running your own

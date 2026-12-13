@@ -3,16 +3,17 @@
 Updated December 12, 2026
 
 CatPhish checks messages for phishing when you request a scan. Before your first
-scan, choose **Agree and scan** to allow both the Gmail badge and toolbar scanner
-to send data to CatPhish. **Cancel** leaves the message on your device. The
+scan, choose **Agree and scan** to allow both the message badge and the toolbar
+scanner to send data to CatPhish. **Cancel** leaves the message on your device.
+The
 [public policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy)
 also covers the website.
 
 ## What we read
 
-- In Gmail, the extension locates the open message to position its badge. After
-  consent, it can use the message ID to look up a previous result locally.
-  Opening a message does not send it to CatPhish.
+- In Gmail and Outlook on the web, the extension locates the open message to
+  position its badge. After consent, it can use the message ID to look up a
+  previous result locally. Opening a message does not send it to CatPhish.
 - When you select the badge to scan, CatPhish receives the sender name and address,
   Reply-To if present, subject, first 2,000 characters of visible body text and
   up to 25 visible HTTP or HTTPS link targets. The body may include visible quoted
@@ -44,8 +45,8 @@ its Limited Use restrictions.
 ## Storage
 
 - The extension stores the consent version locally until you withdraw it or
-  uninstall. It keeps cached results keyed by Gmail message ID and a short list
-  of recent verdicts for the browser session. Results can include excerpts from
+  uninstall. It keeps cached results keyed by message ID and a short list of
+  recent verdicts for the browser session. Results can include excerpts from
   the findings or AI explanation. The recent list uses generic labels.
 - CatPhish stores signed-in scan summaries including sender, subject, main link
   domain, score, verdict and timestamp. It does not store the original message
