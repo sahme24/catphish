@@ -53,8 +53,10 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
 
     from threadline.privacy import is_guest_scan
 
+    guest_flags = []
+
     def guest_reputation(*args, **kwargs):
-        assert is_guest_scan()
+        guest_flags.append(is_guest_scan())
         return []
 
     monkeypatch.setattr(scanner_module, "reputation_findings", guest_reputation)
@@ -68,9 +70,14 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
     monkeypatch.setattr(app_module.ai, "analyze_case", review)
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
 
-    async def _no_sandbox(*a, **kw):
-        raise AssertionError("guest scan must not open links in sandbox")
-    monkeypatch.setattr(app_module, "_detonate_case", _no_sandbox)
+    shot = {"url": "hxxps://0ffice365-login[.]com/", "landed_on": "", "title": "",
+            "threat_level": "none", "threat_signals": [], "observations": []}
+    sandbox_calls = []
+
+    async def _sandbox(*a, **kw):
+        sandbox_calls.append(1)
+        return [shot]
+    monkeypatch.setattr(app_module, "_detonate_case", _sandbox)
 
     before_scans = db.public_stats()["scans"]
     before_anon = db.public_stats()["anon_scans"]
@@ -84,7 +91,9 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
     assert d1["verdict"] == "MALICIOUS"
     assert d1["score"] == 100 - app_module.ai.MAX_REDUCTION
     assert d1["ai_status"] == "included" and d1["ai_opinion"]["summary"] == "Reviewed"
-    assert "sandbox" not in d1 and calls[0]["sandbox"] == []
+    # The free scan is the full scan: links followed and opened in the sandbox.
+    assert guest_flags == [False] and sandbox_calls == [1]
+    assert d1["sandbox"] and calls[0]["sandbox"] == [shot]
     assert client.cookies["__guest_ai"] == db.utc_day()
     assert d1["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
     assert db.public_stats()["scans"] == before_scans
@@ -102,6 +111,9 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
     assert basic["action_plan"] and basic["verification_step"]
     assert client.post("/api/scan", json={"raw": raw}).json()["anon_scans_left"] == 0
     assert len(calls) == 1
+    # Later guest scans never contact the linked sites.
+    assert guest_flags == [False, True, True] and sandbox_calls == [1]
+    assert "sandbox" not in basic
 
     # The fourth scan hits the IP daily limit on either transport.
     r3 = client.post("/api/scan", json={"raw": raw, "offline": False})
