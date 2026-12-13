@@ -28,6 +28,11 @@
   .chart .axis{fill:var(--faint);font-size:11px;font-family:"IBM Plex Mono",ui-monospace,monospace;}
   .chart .grid{stroke:var(--line);stroke-width:1;}
   .chart .bar{fill:var(--primary);}
+  .chart .line{fill:none;stroke:var(--primary);stroke-width:2.5;stroke-linejoin:round;
+               stroke-linecap:round;vector-effect:non-scaling-stroke;}
+  .chart .area{fill:var(--primary);opacity:.12;}
+  .chart .pt{fill:var(--primary);stroke:var(--bg);stroke-width:2;vector-effect:non-scaling-stroke;}
+  .chart .pt.on{fill:var(--primary-hover);r:5;}
   .chart .hit{fill:transparent;cursor:default;}
   .chart .hit:hover + .bar,.chart .bar.on{fill:var(--primary-hover);}
   .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line-strong);
@@ -78,6 +83,11 @@
       <div class="panel tile"><div class="lab">Scans, 7 days</div><div class="num" id="kScans7">-</div><div class="sub" id="kScansAll"></div></div>
       <div class="panel tile"><div class="lab">Accounts</div><div class="num" id="kAccounts">-</div><div class="sub" id="kAccountsSub"></div></div>
       <div class="panel tile"><div class="lab">Server errors, 7 days</div><div class="num" id="kErrors">-</div><div class="sub" id="kErrorsSub"></div></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">Page views per day</span><span class="note">last 30 days</span></div>
+      <div class="panel-body"><div class="chart" id="cViews"></div><div class="caption">Real page loads across the site each day. Bots and scripts are left out.</div></div>
     </div>
 
     <div class="grid2">
@@ -203,6 +213,63 @@ function barChart(host, series, unit) {
   host.appendChild(table);
 }
 
+/* One-series daily line chart for a trend: grid and axes like the bar
+   chart, a faint area under a 2px line, hover points with a tooltip, and a
+   hidden table for screen readers. */
+function lineChart(host, series, unit) {
+  host.textContent = "";
+  const W = 900, H = 230, L = 38, R = 10, T = 12, B = 26;
+  const max = Math.max(1, ...series.map(p => p.count));
+  const step = max <= 4 ? 1 : Math.ceil(max / 4);
+  const top = Math.ceil(max / step) * step;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, role: "img",
+    "aria-label": `${unit} per day for the last ${series.length} days` }, host);
+  const y = v => T + (H - T - B) * (1 - v / top);
+  const x = i => L + (series.length <= 1 ? (W - L - R) / 2 : i * (W - L - R) / (series.length - 1));
+  for (let v = 0; v <= top; v += step) {
+    el("line", { class: "grid", x1: L, x2: W - R, y1: y(v), y2: y(v) }, svg);
+    const t = el("text", { class: "axis", x: L - 6, y: y(v) + 4, "text-anchor": "end" }, svg);
+    t.textContent = v;
+  }
+  const pts = series.map((p, i) => [x(i), y(p.count)]);
+  if (series.length > 1) {
+    const area = `M${pts[0][0]} ${y(0)} ` + pts.map(p => `L${p[0]} ${p[1]}`).join(" ") +
+                 ` L${pts[pts.length - 1][0]} ${y(0)} Z`;
+    el("path", { class: "area", d: area }, svg);
+    el("path", { class: "line", d: "M" + pts.map(p => p.join(" ")).join(" L") }, svg);
+  }
+  const tip = document.createElement("div");
+  tip.className = "tip";
+  host.appendChild(tip);
+  const dots = [], slot = (W - L - R) / Math.max(1, series.length - 1);
+  series.forEach((p, i) => {
+    const dot = el("circle", { class: "pt", cx: x(i), cy: y(p.count), r: 2.5 }, svg);
+    dots.push(dot);
+    const hit = el("rect", { class: "hit", x: x(i) - slot / 2, y: T, width: slot,
+                             height: H - T - B }, svg);
+    hit.addEventListener("mouseenter", () => {
+      dot.classList.add("on");
+      tip.textContent = "";
+      const b = document.createElement("b"); b.textContent = fmt(p.count);
+      tip.append(b, ` ${unit} · ${shortDay(p.day)}`);
+      const box = host.getBoundingClientRect(), sb = svg.getBoundingClientRect();
+      tip.style.left = (sb.left - box.left + x(i) * sb.width / W) + "px";
+      tip.style.top = (sb.top - box.top + Math.min(y(p.count), y(0) - 4) * sb.height / H) + "px";
+      tip.classList.add("show");
+    });
+    hit.addEventListener("mouseleave", () => { dot.classList.remove("on"); tip.classList.remove("show"); });
+    if (i === 0 || i === series.length - 1 || i === Math.floor(series.length / 2)) {
+      const t = el("text", { class: "axis", x: x(i), y: H - 6, "text-anchor": "middle" }, svg);
+      t.textContent = shortDay(p.day);
+    }
+  });
+  const table = document.createElement("table");
+  table.className = "sr-only";
+  table.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);";
+  series.forEach(p => { const tr = table.insertRow(); tr.insertCell().textContent = p.day; tr.insertCell().textContent = p.count; });
+  host.appendChild(table);
+}
+
 function rows(host, items) {
   host.textContent = "";
   const max = Math.max(1, ...items.map(i => i.value));
@@ -304,7 +371,7 @@ CatPhish.topbar("/stats").then(async user => {
         "No wrong-verdict reports yet.");
 
   if (!t.available) {
-    for (const id of ["cVisitors"]) $(id).innerHTML = '<p class="empty">The web server log isn\'t available here (it only exists on the live server).</p>';
+    for (const id of ["cVisitors", "cViews"]) $(id).innerHTML = '<p class="empty">The web server log isn\'t available here (it only exists on the live server).</p>';
     $("kVisitors").textContent = "-"; $("kErrors").textContent = "-";
     for (const id of ["pages", "refs", "errors"]) table($(id), [], [], "Not available here.");
     $("funnel").innerHTML = '<p class="empty">Not available here.</p>';
@@ -316,6 +383,7 @@ CatPhish.topbar("/stats").then(async user => {
   $("kErrorsSub").textContent = t.errors_7d ? "see the table below" : "none, all good";
 
   barChart($("cVisitors"), t.visitors_per_day, "visitors");
+  lineChart($("cViews"), t.views_per_day, "page views");
 
   const f = t.funnel;
   rows($("funnel"), [
