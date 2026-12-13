@@ -31,14 +31,15 @@ Behind a reverse proxy or a custom domain, also set `OAUTH_REDIRECT_URL`.
 
 ## AI analyst
 
-With an [Anthropic API key](https://platform.claude.com) in `.env`, signed-in scans get an AI review that weighs the evidence and sets the verdict. The AI only sees scan results with links defanged; it never visits anything.
+With an [Anthropic API key](https://platform.claude.com) in `.env`, the first website guest scan and signed-in scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
 # REPORTIT_AI_MODEL=claude-sonnet-5-5   # default
 # REPORTIT_AI_EFFORT=high               # low | medium | high
-# REPORTIT_AI_DAILY_LIMIT=3             # AI reviews per user, rolling 24h
-# REPORTIT_ANON_DAILY_LIMIT=2           # guest scans per IP, rolling 24h
+# REPORTIT_AI_DAILY_LIMIT=3             # AI scans per account per UTC day
+# REPORTIT_ANON_DAILY_LIMIT=3           # guest scans per IP per UTC day
+# REPORTIT_GUEST_AI_DAILY_CAP=200       # guest AI calls per UTC day, 0 for basic only
 ```
 
 Without a key, scans still run every check; they just skip the AI review.

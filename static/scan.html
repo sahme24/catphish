@@ -37,6 +37,11 @@
   .src-block{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line-strong);}
   mark.hl{background:var(--amber-wash);color:var(--amber);border-radius:3px;padding:0 3px;font-weight:600;}
   .hl-hint{font-size:11.5px;color:var(--faint);margin-top:8px;}
+  .guest-options{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .guest-options .btn{justify-content:center;text-align:center;max-width:100%;}
+  .guest-options #guestIntro{flex:1 1 220px;}
+  .guest-options p{flex:1 1 220px;margin:0;font-size:14px;line-height:1.5;color:var(--dim);}
+  @media(max-width:640px){.guest-options .btn{width:100%;}}
   /* action plan */
   .plan-verify{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:14.5px;line-height:1.55;margin-bottom:16px;}
   .plan-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;}
@@ -325,7 +330,13 @@
         <span id="shotMeta" style="font-size:12.5px;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).</span>
         <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:12px;">Remove</button>
       </div>
-      <textarea id="rawInput" spellcheck="false"></textarea>
+      <div id="guestNotice" class="hidden" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);font-size:14px;line-height:1.55;">
+        <span id="guestIntro">Your first scan is free, no account needed, and includes an AI review.</span>
+        <a id="guestLogin" href="/login?next=/scan">Sign in free for 3 AI scans a day.</a>
+        <button type="button" id="guestBasic" class="btn hidden">Continue with basic checks</button>
+      </div>
+      <textarea id="rawInput" spellcheck="false" aria-describedby="scanPrivacy"></textarea>
+      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Your first guest scan can send a filtered excerpt and findings to Anthropic for AI review. Signed-in reviews use Anthropic or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Only signed-in scans may visit links, which can alert the sender. We don’t save message bodies.</p>
       <div class="intake-row">
         <span class="intake-hint">Remove secrets before scanning. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the raw email?</button>
@@ -334,12 +345,7 @@
         <button class="btn ghost hidden" id="loadSmish">Load smishing sample</button>
         <button class="btn primary" id="analyze">Scan Email →</button>
       </div>
-      <p style="font-size:13px;line-height:1.5;color:var(--dim);">We check domains and eligible links with threat services. Signed-in scans may visit links and send a filtered excerpt and findings to Anthropic (or, with your own OpenRouter key, through OpenRouter to the model you picked). A visit can alert the sender.</p>
       <div class="form-error" id="error"></div>
-      <div id="guestNotice" class="hidden" style="margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--bg-soft);border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;">
-        Guest mode runs deterministic header, link, attachment, and 10-language checks without saving message history.
-        <a href="/login?next=/scan" style="color:var(--primary);font-weight:500;">Sign in free with Google</a> for AI explanations, sandbox link detonation, and case history.
-      </div>
       <!-- Bring your own key. The key is kept in this browser's localStorage
            only and sent with each scan; the server never stores it. -->
       <div id="ownKeyCard" class="own-key hidden">
@@ -443,13 +449,12 @@
 
   <!-- results -->
   <div id="results" class="hidden">
-    <div class="panel hidden" id="guestUpgradePanel" style="margin-bottom:20px;">
-      <div class="panel-body" style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 18px;">
-        <div style="font-size:13.5px;color:var(--dim);line-height:1.5;flex:1;min-width:220px;">
-          <b style="color:var(--ink);">Guest scan · No AI review or sandbox visits.</b>
-          <span id="guestUpgradeMeta">Sign in and scan again to request those checks.</span>
-        </div>
-        <a class="btn primary" href="/login?next=/scan">Sign in free with Google →</a>
+    <div class="panel" style="margin-bottom:20px;">
+      <div id="scanCoverage" role="status" style="padding:14px 18px;color:var(--ink);font-size:14px;line-height:1.5;"></div>
+      <div class="panel-body guest-options hidden" id="guestUpgradePanel" style="border-top:1px solid var(--line);">
+        <p id="guestUpgradeMeta"></p>
+        <a class="btn primary" id="guestSignIn" href="/login?next=/scan">Sign in free for 2 more AI reviews today</a>
+        <button class="btn" id="continueBasic" type="button">Continue with basic checks</button>
       </div>
     </div>
 
@@ -463,7 +468,6 @@
       <div class="panel-body" id="planBody"></div>
     </div>
 
-    <div class="panel" id="scanCoverage" role="status" style="margin-bottom:20px;padding:14px 18px;color:var(--dim);font-size:14px;line-height:1.5;"></div>
     <div class="panel" id="feedbackBar" style="margin-bottom:20px;">
       <div class="panel-body" style="padding:14px 18px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -791,7 +795,30 @@ function fmtTime(iso){
   return d.toDateString() === new Date().toDateString() ? t : `${t} tomorrow`;
 }
 
-let aiEnabled = false, aiLimit = 3, anonLimit = 2;
+let aiEnabled = false, aiLimit = 3, anonLimit = 3;
+let basicOnly = false;
+
+function signInOffer(reviewed){
+  if (!reviewed) return `Sign in free for ${aiLimit} AI scans a day`;
+  if (aiLimit <= 1) return "Sign in free for safe link checks";
+  return `Sign in free for ${aiLimit - 1} more AI review${aiLimit === 2 ? "" : "s"} today`;
+}
+
+function guestNotice(left, reviewed, available){
+  const offer = left && reviewed && !basicOnly;
+  $("guestNotice").classList.remove("hidden");
+  $("guestNotice").classList.toggle("guest-options", Boolean(offer));
+  $("guestLogin").className = offer ? "btn primary" : "";
+  $("guestLogin").textContent = signInOffer(reviewed) + (offer ? "" : ".");
+  $("guestBasic").classList.toggle("hidden", !offer);
+  $("guestIntro").textContent = !left ? "This network has used today’s guest scans."
+    : reviewed ? "You’ve used today’s guest AI review. You can still run basic checks."
+    : available ? "Your first scan is free, no account needed, and includes an AI review."
+    : "Guest AI review is not available right now. You can still run basic checks.";
+  $("preQuota").textContent = `GUEST · ${left} OF ${anonLimit} SCANS LEFT TODAY`;
+  $("preQuota").title = "Guest scans are shared by network and reset at midnight UTC.";
+  $("preQuota").classList.remove("hidden");
+}
 let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
 
 /* ---------------------------------------------- your own Claude or OpenRouter key
@@ -953,16 +980,13 @@ Promise.all([
   currentUser = user;
   aiEnabled = Boolean(cfg.ai);
   aiLimit = cfg.ai_daily_limit || 3;
-  anonLimit = cfg.anon_daily_limit || 2;
+  anonLimit = cfg.anon_daily_limit ?? 3;
   deepEnabled = Boolean(cfg.deep);
   deepLimit = cfg.deep_daily_limit || 2;
   openRouterModels = Array.isArray(cfg.openrouter_models) ? cfg.openrouter_models : [];
 
   if (!currentUser) {
-    $("guestNotice").classList.remove("hidden");
-    $("preQuota").textContent = `GUEST MODE · ${anonLimit} FREE INSTANT SCANS/DAY`;
-    $("preQuota").title = "Sign in free for AI analysis, sandbox screenshots, and case history";
-    $("preQuota").classList.remove("hidden");
+    guestNotice(cfg.anon_scans_left ?? anonLimit, cfg.guest_ai_used, cfg.guest_ai_available);
     return;
   }
 
@@ -1049,15 +1073,16 @@ function sandboxNote(counts){
 }
 
 function aiCoverage(data){
-  if (data.tier === "anonymous") return "guest scan";
-  if (data.ai_key_error) return "key rejected";
-  if (data.ai_skipped) return "skipped for a clear result";
-  return data.ai_opinion?.summary ? "complete" : "no result returned";
+  if (data.ai_opinion?.summary) return "included";
+  if (data.ai_key_error) return "not included (key rejected)";
+  if (data.ai_skipped) return "not included (clear automated result)";
+  if (data.ai_status === "basic") return "not included (sign in for AI review)";
+  return "not available right now";
 }
 
 function finishAiStep(data){
   const status = aiCoverage(data);
-  setStep("ai", status === "complete" ? "done" : "skip", status);
+  setStep("ai", status === "included" ? "done" : "skip", status);
 }
 
 function resetProgress(){
@@ -1154,7 +1179,7 @@ function runScan(payload){
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     let ws;
     try {
-      ws = new WebSocket(`${proto}//${location.host}/ws/scan`);
+      ws = new WebSocket(`${proto}//${location.host}/ws/scan?guest_ai=${basicOnly ? 0 : 1}`);
     } catch (e) {
       reject(transportError());
       return;
@@ -1229,7 +1254,7 @@ function runScan(payload){
           }
           setStep("rep", "done");
           const aiSkipMsg = d.tier === "anonymous"
-            ? "guest deterministic mode"
+            ? "basic checks"
             : (d.skipped ? "clear deterministic verdict" : "AI not configured");
           setStep("ai", d.enabled ? "run" : "skip",
                   d.enabled ? "" : aiSkipMsg);
@@ -1278,7 +1303,7 @@ async function runScanOverHttp(payload, interrupted){
     : "live progress unavailable");
   const r = await fetch("/api/scan", {
     method: "POST",
-    headers: ownKeyHeaders({"Content-Type": "application/json"}),
+    headers: ownKeyHeaders({"Content-Type": "application/json", "X-CatPhish-Guest-AI": basicOnly ? "0" : "1"}),
     body: JSON.stringify(payload),
   });
   let data = {};
@@ -1331,7 +1356,7 @@ async function runImageScan(file, sender) {
 
   const r = await fetch("/api/scan/image", {
     method: "POST",
-    headers: ownKeyHeaders(),
+    headers: ownKeyHeaders({"X-CatPhish-Guest-AI": basicOnly ? "0" : "1"}),
     body: form,
   });
   let data = {};
@@ -1410,6 +1435,12 @@ $("analyze").onclick = async () => {
     } else {
       try {
         currentCase = await runScan(payload);
+        if (currentCase.guest_ai_day) {
+          // The upgraded socket can't set an HttpOnly cookie. Never retry
+          // a completed scan if this best-effort acknowledgement fails.
+          await fetch("/api/guest-ai-cookie", {method: "POST",
+            headers: {"X-Guest-AI-Day": currentCase.guest_ai_day}}).catch(() => {});
+        }
       } catch (e) {
         if (!e.transport) throw e;
         currentCase = await runScanOverHttp(payload, e.interrupted);
@@ -1423,9 +1454,7 @@ $("analyze").onclick = async () => {
         `${currentCase.uses_left} OF ${aiLimit} SCANS LEFT TODAY`;
       $("preQuota").classList.remove("hidden");
     } else if (typeof currentCase.anon_scans_left === "number") {
-      $("preQuota").textContent =
-        `GUEST MODE · ${currentCase.anon_scans_left} OF ${anonLimit} SCANS LEFT TODAY`;
-      $("preQuota").classList.remove("hidden");
+      guestNotice(currentCase.anon_scans_left, currentCase.guest_ai_day || currentCase.signin_prompt, false);
     }
   } catch (e) {
     $("progressPanel").classList.add("hidden");
@@ -1449,7 +1478,7 @@ function updateVerdictBadge(verdict, confidence, score, limited){
   const partial = limited && sev === "ok";
   v.className = `stamp score-stamp ${partial ? "warn" : sev}`;
   const word = CatPhish.verdictLabel(verdict);
-  const label = partial ? word + " · limited checks" : word;
+  const label = partial ? word + " in the checks that ran" : word;
   // The risk score is the headline: one clear 0-100 number, with the
   // verdict word (derived from that same number on the server) beside it.
   v.innerHTML = `<span class="score-num">${n}<small>/100</small></span>`
@@ -1552,16 +1581,20 @@ function render(c){
   const visits = c.sandbox || [];
   const total = (c.urls || []).length;
   const linkStatus = total ? sandboxNote(linkCounts(visits)) + " out of " + total + " links found" : "no links found";
-  $("scanCoverage").classList.toggle("hidden", isGuest);
-  $("scanCoverage").textContent = "Sandbox: " + linkStatus + ". AI review: " + aiCoverage(c) + ".";
-  if (isGuest && typeof c.anon_scans_left === "number") {
-    $("guestUpgradeMeta").textContent =
-      `(${c.anon_scans_left} free guest scan${c.anon_scans_left === 1 ? "" : "s"} left today.) `
-      + "Sign in and scan again to request those checks.";
+  $("scanCoverage").textContent = "AI review: " + aiCoverage(c) + ". "
+    + (isGuest ? "No sandbox link visits on guest scans." : "Sandbox: " + linkStatus + ".");
+  if (isGuest) {
+    const left = c.anon_scans_left;
+    $("guestUpgradeMeta").textContent = left
+      ? `${left} basic guest scan${left === 1 ? "" : "s"} left today.`
+      : "This network has used today’s guest scans.";
+    $("guestSignIn").textContent = signInOffer(c.guest_ai_day || c.signin_prompt);
+    $("continueBasic").classList.toggle("hidden", !left);
   }
 
-  // Guest mode or clear deterministic skip: never show authenticated AI retry.
-  $("aiPanel").style.display = (!isGuest && hasAi() && !c.ai_skipped) ? "" : "none";
+  // Guests can read a completed review but cannot request retries.
+  $("aiPanel").style.display = c.ai_opinion || (!isGuest && hasAi() && !c.ai_skipped) ? "" : "none";
+  $("aiQuota").classList.toggle("hidden", isGuest);
   $("aiIntro").style.display = "flex";
   $("aiSummary").style.display = "none";
   // The person's own key didn't work: say so plainly. The result below is
@@ -1569,7 +1602,7 @@ function render(c){
   $("aiError").textContent = c.ai_key_error || "";
   $("aiBtn").disabled = false;
   $("aiBtn").textContent = "Retry AI analysis →";
-  if (!isGuest && c.ai_opinion) {
+  if (c.ai_opinion) {
     // The AI analysis ran as part of this scan and its verdict is already
     // what c.verdict/c.confidence hold below, not a second result.
     showAiOpinion(c.ai_opinion, c.uses_left);
@@ -1580,7 +1613,7 @@ function render(c){
     renderDeepPanel(c);
   }
 
-  const limited = isGuest || aiCoverage(c) !== "complete" || linkCounts(visits).opened < total;
+  const limited = aiCoverage(c) !== "included" || linkCounts(visits).opened < total;
   const sev = updateVerdictBadge(c.verdict, c.confidence, c.score, limited);
   $("scoreLabel").textContent = `RISK ${c.score}/100`;
 
@@ -1888,6 +1921,21 @@ $("newCase").onclick = () => {
   $("intake").classList.remove("hidden");
   $("verdict").className = "stamp hidden";
   $("caseId").textContent = "NEW CASE";
+};
+
+function chooseBasic(){
+  basicOnly = true;
+  $("guestBasic").classList.add("hidden");
+  $("guestNotice").classList.remove("guest-options");
+  $("guestLogin").className = "";
+  $("rawInput").focus();
+}
+$("guestBasic").onclick = chooseBasic;
+$("continueBasic").onclick = () => {
+  $("newCase").click();
+  $("rawInput").value = "";
+  $("smsSender").value = "";
+  chooseBasic();
 };
 
 /* ------------------- "how to get the raw email" walkthrough player ----- */
