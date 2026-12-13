@@ -12,10 +12,12 @@ densely, so nothing stops and starts between hand-set poses:
   land      the cat swings it in through the window
   cast      rod back, flick forward, the line sails out and lands
 
-The rod, the cat's head, the rod's bend and the line are SMIL (Safari can't
-animate a path's d from CSS); the fish is a CSS keyframe animation with a
-separate continuous flap. All of it comes from the functions below, so the
-line always starts at the bent rod's tip and ends at the fish's mouth.
+Everything that has to stay in step (rod, head, bend, line, fish, splash
+rings, verdict chip) is SMIL on the one SVG clock. A CSS animation runs on
+a separate clock, and mobile Safari let the two drift apart, leaving the
+fish in the air while the line lay in the water. Only the fish's flap, which
+needs no sync, is CSS. All of it comes from the functions below, so the line
+always starts at the bent rod's tip and ends at the fish's mouth.
 
 Run from the repo root to rewrite the animation in place:
 
@@ -290,18 +292,55 @@ def smil(values: list[str]) -> str:
             f'keyTimes="{key_times}" values="{";".join(values)}"')
 
 
-def fish_keyframes() -> str:
-    out = ["        @keyframes heroBreach {"]
-    for t in samples(FISH_END):
-        x, y, rot, scale, op = fish(t)
-        pct = "0%" if t == 0 else _n(t / FISH_CYCLE * 100, 3) + "%"
-        sc = "" if abs(scale - 1) < 1e-3 else f" scale({_n(scale, 3)})"
-        out.append(f"          {pct} {{ transform: translate({_n(x - MOUTH[0])}px, "
-                   f"{_n(y - MOUTH[1])}px) rotate({_n(rot)}deg){sc}; opacity: {_n(op, 2)}; }}")
-    out.append(f"          {_n(FISH_END / FISH_CYCLE * 100 + 0.1, 3)}%, 100% "
-               "{ transform: translate(0px, 58px) rotate(0deg); opacity: 0; }")
-    out.append("        }")
-    return "\n".join(out)
+GROUPS = (("s1", "0s"), ("s2", "-12s"), ("s3", "-6s"))
+
+
+def smil_at(key_times: list[float], values: list[str], dur: float, begin: str,
+            spline: str | None = None) -> str:
+    kt = ";".join(_n(k, 4) for k in key_times)
+    extra = ""
+    if spline:
+        extra = (' calcMode="spline" keySplines="'
+                 + ";".join([spline] * (len(key_times) - 1)) + '"')
+    return (f'dur="{dur:g}s" begin="{begin}" repeatCount="indefinite" '
+            f'keyTimes="{kt}" values="{";".join(values)}"{extra}')
+
+
+def fish_tracks():
+    """(keyTimes, translate, rotate, opacity) over the 18s fish cycle."""
+    ts = samples(FISH_END)
+    kts, move, turn, fade = [], [], [], []
+    for t in ts:
+        x, y, rot, _scale, op = fish(t)
+        kts.append(t / FISH_CYCLE)
+        move.append(f"{_n(x - MOUTH[0])} {_n(y - MOUTH[1])}")
+        turn.append(f"{_n(rot)} {MOUTH[0]:g} {MOUTH[1]:g}")
+        fade.append(_n(op, 2))
+    for k in ((FISH_END + STEP) / FISH_CYCLE, 1.0):
+        kts.append(k)
+        move.append("0 58")
+        turn.append(f"0 {MOUTH[0]:g} {MOUTH[1]:g}")
+        fade.append("0")
+    return kts, move, turn, fade
+
+
+# Splash rings and the verdict chip, as fractions of the 18s cycle.
+EASE_OUT = "0 0 0.58 1"
+RING = {
+    "catch-ring-a": ((0, .05, .10, .24, 1), (.38, .38, .86, 1.45, 1.45), (0, 0, .8, 0, 0), (58, 12)),
+    "catch-ring-b": ((0, .08, .13, .27, 1), (.32, .32, .75, 1.75, 1.75), (0, 0, .55, 0, 0), (78, 16)),
+}
+CHIP = ((0, .07, .12, .21, .26, 1), (0, 0, .92, .92, 0, 0), (6, 6, 0, 0, -3, -3))
+
+
+def _group_end(html: str, start: int) -> int:
+    """End of the <g class="sN"> group that opens at start."""
+    depth = 0
+    for m in re.finditer(r"<g\b|</g>", html[start:]):
+        depth += 1 if m.group(0) == "<g" else -1
+        if depth == 0:
+            return start + m.end()
+    raise SystemExit("unbalanced group")
 
 
 def main() -> None:
@@ -325,10 +364,30 @@ def main() -> None:
     swap(r'(<path class="line-[a-z]+"[^>]*><animate attributeName="d" )[^>]*?(/>)',
          smil([line_d(t) for t in ts]), 2)
 
-    html, n = re.subn(r"        @keyframes heroBreach \{.*?\n        \}",
-                      lambda m: fish_keyframes(), html, flags=re.S)
-    if n != 1:
-        raise SystemExit("heroBreach keyframes not found")
+    kts, move, turn, fade = fish_tracks()
+    for group, begin in GROUPS:
+        a = html.index(f'<g class="{group}">')
+        b = _group_end(html, a)
+        part = html[a:b]
+
+        def put(cls: str, attrs: str) -> None:
+            nonlocal part
+            part, n = re.subn(rf'(class="{cls}" )[^>]*?(/>)',
+                              lambda m: m.group(1) + attrs + " " + m.group(2), part)
+            if n != 1:
+                raise SystemExit(f"{group}: expected one {cls}, found {n}")
+
+        put("fish-move", smil_at(kts, move, FISH_CYCLE, begin))
+        put("fish-turn", smil_at(kts, turn, FISH_CYCLE, begin))
+        put("fish-fade", smil_at(kts, fade, FISH_CYCLE, begin))
+        for ring, (rk, scale, op, (rx, ry)) in RING.items():
+            put(f"{ring}-rx", smil_at(list(rk), [_n(rx * v) for v in scale], FISH_CYCLE, begin, EASE_OUT))
+            put(f"{ring}-ry", smil_at(list(rk), [_n(ry * v) for v in scale], FISH_CYCLE, begin, EASE_OUT))
+            put(f"{ring}-op", smil_at(list(rk), [_n(v, 2) for v in op], FISH_CYCLE, begin, EASE_OUT))
+        ck, cop, cy = CHIP
+        put("chip-op", smil_at(list(ck), [_n(v, 2) for v in cop], FISH_CYCLE, begin, EASE_OUT))
+        put("chip-move", smil_at(list(ck), [f"0 {_n(v)}" for v in cy], FISH_CYCLE, begin, EASE_OUT))
+        html = html[:a] + part + html[b:]
     page.write_text(html)
     print(f"{len(ts)} samples; page is {len(html) // 1024} KiB")
 
