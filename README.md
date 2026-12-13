@@ -42,7 +42,7 @@ CatPhish reads a suspicious message the way an analyst would. It checks who real
 - **A second opinion from AI.** Signed-in scans get an AI review that weighs all the evidence and explains the verdict in plain English. The checks gather the facts; the AI never visits anything.
 - **A plan, not just a score.** Results never say "clean". They say *No strong signals found*, *Looks unusual — verify another way* or *High risk — do not interact*, always with a safe way to check. Under that is a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what it wants, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact.
 - **Works where you read mail.** The Chrome and Firefox extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and shows the verdict and plan beside the message. Its popup checks pasted text or a link.
-- **No account needed to start.** Guests get 2 free scans a day. Sign in with Google for 3 AI-reviewed scans a day, link screenshots and your case history, or add your own Claude or OpenRouter key to scan past the daily limit.
+- **No account needed to start.** The first guest scan each UTC day includes AI when available, followed by two basic checks per network. Sign in with Google for 3 free AI scans a day including your guest review, link screenshots and your case history, or add your own Claude or OpenRouter key to scan past the daily limit.
 - **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the verdict and the defanged indicators, never the message. See the [privacy policy](https://catphishai.com/privacy).
 
 ## Try it

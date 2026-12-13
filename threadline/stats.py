@@ -81,6 +81,10 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                 " GROUP BY user_id HAVING COUNT(DISTINCT substr(created_at, 1, 10)) > 1)"),
             "account_scans_total": one("SELECT COUNT(*) FROM scans"),
             "account_scans_7d": one("SELECT COUNT(*) FROM scans WHERE created_at >= ?", week),
+            "guest": {key: one("SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = ?",
+                               "guest_" + key)
+                      for key in ("ai_scans", "basic_scans", "signin_prompts",
+                                  "signins", "ai_cap_hits")},
             "guest_scans_total": one(
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),
             "own_key_scans_total": one(

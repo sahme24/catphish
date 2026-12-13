@@ -46,7 +46,8 @@ def _clear_anon_state():
         conn.execute("DELETE FROM feedback")
 
 
-def test_anonymous_guest_scan_runs_deterministically_and_rate_limits(monkeypatch):
+def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch):
+    client = TestClient(app_module.app)
     _clear_anon_state()
     import threadline.scanner as scanner_module
 
@@ -58,24 +59,33 @@ def test_anonymous_guest_scan_runs_deterministically_and_rate_limits(monkeypatch
 
     monkeypatch.setattr(scanner_module, "reputation_findings", guest_reputation)
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.ai, "analyze_case",
-                        lambda case, **kw: (_ for _ in ()).throw(AssertionError("guest scan must not call AI")))
+    calls = []
+
+    def review(case, **kw):
+        calls.append(case)
+        return {"risk_score": 0, "confidence": "HIGH", "summary": "Reviewed", "actions": []}
+
+    monkeypatch.setattr(app_module.ai, "analyze_case", review)
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
 
     async def _no_sandbox(*a, **kw):
         raise AssertionError("guest scan must not open links in sandbox")
-    monkeypatch.setattr(app_module.sandbox, "detonate", _no_sandbox)
+    monkeypatch.setattr(app_module, "_detonate_case", _no_sandbox)
 
     before_scans = db.public_stats()["scans"]
     before_anon = db.public_stats()["anon_scans"]
     raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
 
-    # Guest scan #1 (POST, offline=False tests that guest tier suppresses AI & sandbox online too)
+    # The guest review uses the same score floor as an account review.
     r1 = client.post("/api/scan", json={"raw": raw, "offline": False})
     assert r1.status_code == 200
     d1 = r1.json()
     assert d1["tier"] == "anonymous"
     assert d1["verdict"] == "MALICIOUS"
+    assert d1["score"] == 100 - app_module.ai.MAX_REDUCTION
+    assert d1["ai_status"] == "included" and d1["ai_opinion"]["summary"] == "Reviewed"
+    assert "sandbox" not in d1 and calls[0]["sandbox"] == []
+    assert client.cookies["__guest_ai"] == db.utc_day()
     assert d1["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
     assert db.public_stats()["scans"] == before_scans
     assert db.public_stats()["anon_scans"] == before_anon + 1
@@ -86,9 +96,14 @@ def test_anonymous_guest_scan_runs_deterministically_and_rate_limits(monkeypatch
         events = _drain_ws(ws)
     assert events[-1]["type"] == "scan_complete"
     assert events[-1]["data"]["tier"] == "anonymous"
-    assert events[-1]["data"]["anon_scans_left"] == 0
+    basic = events[-1]["data"]
+    assert basic["anon_scans_left"] == 1 and basic["signin_prompt"]
+    assert basic["ai_status"] == "basic" and "ai_opinion" not in basic
+    assert basic["action_plan"] and basic["verification_step"]
+    assert client.post("/api/scan", json={"raw": raw}).json()["anon_scans_left"] == 0
+    assert len(calls) == 1
 
-    # Guest scan #3 hits the IP daily limit and prompts sign-in.
+    # The fourth scan hits the IP daily limit on either transport.
     r3 = client.post("/api/scan", json={"raw": raw, "offline": False})
     assert r3.status_code == 429
     assert r3.json()["detail"]["needs_auth"] is True
@@ -381,7 +396,7 @@ def test_explain_retry_updates_the_report_and_history(monkeypatch):
     scanned = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
 
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.db, "ai_usage", lambda user_id: (1, None))
+    db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 97, "confidence": "HIGH",
         "summary": "Retry summary text", "actions": ["Delete it"]})
@@ -403,7 +418,7 @@ def test_explain_rejects_a_malformed_case(monkeypatch):
     # spend an AI call or blame the AI with a 502.
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.db, "ai_usage", lambda user_id: (1, None))
+    db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     calls = []
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: calls.append(case))
     r = c.post("/api/explain", json={"case": {"verdict": "MALICIOUS", "score": 80}})
@@ -881,14 +896,15 @@ def test_scan_image_ocr_guest_and_validation(monkeypatch):
     assert d1["verdict"] in ("MALICIOUS", "SUSPICIOUS")
     assert d1["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
 
-    # Second scan succeeds, third hits 429 needs_auth
+    # The screenshot endpoint uses the same three guest slots.
     r2 = client.post(
         "/api/scan/image",
         files={"file": ("sms.png", _MINI_PNG, "image/png")},
         data={"offline": "true"},
     )
     assert r2.status_code == 200
-    assert r2.json()["anon_scans_left"] == 0
+    assert r2.json()["anon_scans_left"] == 1
+    assert client.post("/api/scan", json={"raw": "hello", "offline": True}).is_success
 
     r3 = client.post(
         "/api/scan/image",
