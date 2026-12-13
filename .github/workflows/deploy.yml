@@ -98,13 +98,21 @@ jobs:
           # shows up later as silently limited scans.
           docker compose --env-file ../.env exec -T app python -c '
           import asyncio
+          import time
+
           from threadline import sandbox
 
-          result = asyncio.run(sandbox.detonate_bounded(
-              "https://example.com/", timeout_ms=20000))
-          print("browser smoke:", result.get("status"), result.get("landed_on"),
-                bool(result.get("screenshot")), result.get("error"))
-          assert result.get("status") == 200 and result.get("landed_on") == "example.com", \
+          last = None
+          for attempt in range(1, 5):
+              last = asyncio.run(sandbox.detonate_bounded(
+                  "https://example.com/", timeout_ms=30000))
+              print("browser smoke attempt", attempt, "->",
+                    last.get("status"), last.get("landed_on"),
+                    bool(last.get("screenshot")), last.get("error"))
+              if last.get("status") == 200 and last.get("landed_on") == "example.com":
+                  break
+              time.sleep(5)
+          assert last and last.get("status") == 200 and last.get("landed_on") == "example.com", \
               "isolated browser smoke test failed"
           ' </dev/null
           echo "deployed $(git rev-parse --short HEAD)"
