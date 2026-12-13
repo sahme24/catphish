@@ -20,12 +20,13 @@ import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import parse_qs
 
 from . import db
 
 # The pages a person can land on. Everything else (/static, /api, /healthz)
 # is a resource or a call, not a page view.
-PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/stats")
+PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms", "/stats")
 
 # Crawlers, uptime checks and scripts. Not exhaustive, just the bulk of it.
 _BOT_RE = re.compile(
@@ -34,6 +35,27 @@ _BOT_RE = re.compile(
     r"preview|lighthouse", re.I)
 
 _SCAN_PATHS = ("/api/scan", "/api/scan/image")
+# The scan page streams its scans over this socket; the upgrade is logged as
+# a GET with status 101 when the socket closes.
+_SCAN_SOCKET = "/ws/scan"
+
+# A tag in a shared link, e.g. catphishai.com/?ref=linkedin. Only the tag is
+# kept, cleaned to a short slug, never anything else from the address.
+_TAG_KEYS = ("ref", "utm_source")
+_TAG_RE = re.compile(r"[^a-z0-9._-]+")
+
+# Sites whose apps often hide the full referrer, folded to one name each so a
+# post's visits add up in one row whether or not the link was tagged.
+_KNOWN_SITES = {
+    "linkedin.com": "linkedin", "lnkd.in": "linkedin",
+    "instagram.com": "instagram", "facebook.com": "facebook", "fb.com": "facebook",
+    "t.co": "x", "x.com": "x", "twitter.com": "x",
+    "reddit.com": "reddit", "news.ycombinator.com": "hackernews",
+    "producthunt.com": "producthunt", "youtube.com": "youtube",
+    "tiktok.com": "tiktok", "google.com": "google", "google.ca": "google",
+    "bing.com": "bing", "duckduckgo.com": "duckduckgo",
+    "chatgpt.com": "chatgpt", "github.com": "github",
+}
 
 
 def _log_dir() -> Path:
@@ -109,6 +131,29 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
 
 # ---------------------------------------------------------------- access log
 
+def _host(url: str) -> str:
+    """Bare host of a URL: no scheme, path, port or leading www."""
+    host = re.sub(r"^[a-z][a-z0-9+.-]*://", "", url.strip().lower())
+    host = re.split(r"[/?#]", host, 1)[0].rsplit("@", 1)[-1].split(":", 1)[0]
+    return host[4:] if host.startswith("www.") else host
+
+
+def _tag(uri: str) -> str:
+    """The cleaned ?ref= / ?utm_source= tag of a page address, or ""."""
+    query = parse_qs(uri.split("?", 1)[1]) if "?" in uri else {}
+    for key in _TAG_KEYS:
+        if query.get(key):
+            return _TAG_RE.sub("", query[key][0].strip().lower())[:32]
+    return ""
+
+
+def _site_name(host: str) -> str:
+    for domain, name in _KNOWN_SITES.items():
+        if host == domain or host.endswith("." + domain):
+            return name
+    return ""
+
+
 def _log_files(directory: Path) -> list[Path]:
     if not directory.is_dir():
         return []
@@ -145,6 +190,7 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
     visitors_per_day: dict[str, set] = defaultdict(set)
     top_pages: Counter = Counter()
     referrers: Counter = Counter()
+    source_of: dict[str, str] = {}
     landed, opened_scan, scanned = set(), set(), set()
     errors_per_day: Counter = Counter()
     errors_by_path: Counter = Counter()
@@ -185,16 +231,34 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
                 views_per_day[day] += 1
                 visitors_per_day[day].add(visitor)
                 top_pages[route] += 1
+                own = _host(str(req.get("host") or ""))
+                ref_host = _host((headers.get("Referer") or [""])[0])
+                if ref_host == own or (own and ref_host.endswith("." + own)):
+                    ref_host = ""
+                # First tagged or outside visit of the day decides the source.
+                if visitor not in source_of:
+                    source = _tag(uri) or _site_name(ref_host)
+                    if source:
+                        source_of[visitor] = source
                 if route == "/":
                     landed.add(visitor)
-                    ref = (headers.get("Referer") or [""])[0]
-                    host = re.sub(r"^https?://([^/]+).*$", r"\1", ref) if ref else ""
-                    if host and not host.startswith(str(req.get("host") or "")):
-                        referrers[host[:60]] += 1
+                    if ref_host:
+                        referrers[ref_host[:60]] += 1
                 elif route == "/scan":
                     opened_scan.add(visitor)
-            elif method == "POST" and route in _SCAN_PATHS and status < 400:
+            elif status < 400 and (
+                    (method == "POST" and route in _SCAN_PATHS)
+                    or (method == "GET" and route == _SCAN_SOCKET)):
                 scanned.add(visitor)
+
+    by_source: dict[str, set] = defaultdict(set)
+    for visitor, source in source_of.items():
+        by_source[source].add(visitor)
+    sources = sorted(
+        ({"source": name, "visitors": len(members),
+          "opened_scan": len(members & opened_scan), "scanned": len(members & scanned)}
+         for name, members in by_source.items()),
+        key=lambda row: (-row["visitors"], row["source"]))[:10]
 
     day_list = _days(now, days)
     return {
@@ -207,6 +271,9 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
         "bot_page_hits": bots,
         "top_pages": [{"page": p, "views": c} for p, c in top_pages.most_common(8)],
         "referrers": [{"site": s, "visits": c} for s, c in referrers.most_common(6)],
+        # Visitor-days per tagged link (?ref=) or known site, and how many of
+        # them went on to open the scanner and run a scan.
+        "sources": sources,
         # Visitor-days, so one person on two days counts twice everywhere.
         "funnel": {
             "landed": len(landed),
