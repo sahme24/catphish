@@ -10,11 +10,53 @@ const DEFAULT_API_BASE = "https://catphishai.com";
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const SEVERITY_RANK = { bad: 0, warn: 1, info: 2, ok: 3 };
 
+// The toolbar badge fits about four characters, so it carries a symbol and
+// the full label goes in the tooltip. The lowest band gets a neutral dash,
+// not a tick or "OK": no automated check can promise a message is safe.
 const BADGE_CONFIG = {
-  clean: { text: "", color: "#10B981" },
+  clean: { text: "–", color: "#64748B" },
   suspicious: { text: "?", color: "#F59E0B" },
   malicious: { text: "!", color: "#EF4444" },
 };
+
+// Same strings as threadline/playbooks.py VERDICT_LABELS. The server sends
+// verdict_label with every result; these cover a missing one.
+const VERDICT_LABELS = {
+  malicious: "High risk — do not interact",
+  suspicious: "Looks unusual — verify another way",
+  clean: "No strong signals found",
+};
+const GENERIC_VERIFY =
+  "If in doubt, contact them another way. Use the number on your card or bill, " +
+  "or open their official app or website yourself. Never use the links or numbers in this message.";
+const PLAN_LISTS = ["next_steps", "dont", "if_clicked"];
+const PLAN_HEADINGS = ["wants", "next_steps", "dont", "if_clicked", "contacts"];
+
+function cleanText(value, max = 400) {
+  return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+// Keep only the plan's known string fields, so whatever the server sends,
+// the card renders a fixed shape of plain text.
+function normalizePlan(plan) {
+  if (!plan || typeof plan !== "object") return null;
+  const out = {
+    scamLabel: cleanText(plan.scam_label, 80),
+    wants: cleanText(plan.wants),
+    verify: cleanText(plan.verify),
+    headings: {},
+    contacts: [],
+  };
+  for (const key of PLAN_HEADINGS) out.headings[key] = cleanText(plan.headings?.[key], 80);
+  for (const key of PLAN_LISTS) {
+    out[key] = (Array.isArray(plan[key]) ? plan[key] : []).map((s) => cleanText(s)).filter(Boolean).slice(0, 8);
+  }
+  out.contacts = (Array.isArray(plan.contacts) ? plan.contacts : [])
+    .map((c) => ({ who: cleanText(c?.who, 80), how: cleanText(c?.how) }))
+    .filter((c) => c.who)
+    .slice(0, 6);
+  return out.wants || out.next_steps.length ? out : null;
+}
 
 function normalizeVerdict(verdict) {
   const upper = String(verdict || "").toUpperCase();
@@ -123,10 +165,14 @@ function normalizeCaseResponse(caseData, apiBase) {
     : `${found}Sandbox: ${sandboxStatus}. AI analysis: ${aiStatus}.`;
   const limited = tier === "anonymous" || !hasAiSummary || linkCount === null ||
     opened < linkCount || opened < sandbox.length;
+  const plan = normalizePlan(caseData?.action_plan);
   return {
     id: String(caseData?.case_id || Date.now()),
     tier,
     verdict,
+    label: cleanText(caseData?.verdict_label, 80) || VERDICT_LABELS[verdict],
+    verify: cleanText(caseData?.verification_step) || plan?.verify || GENERIC_VERIFY,
+    plan,
     score,
     summary,
     coverage,
@@ -163,11 +209,15 @@ async function saveRecentScan(scanSummary) {
   await chrome.storage.session.set({ recentScans: updated });
 }
 
-async function updateTabBadge(tabId, verdict) {
+async function updateTabBadge(tabId, verdict, label) {
   if (!tabId) return;
   const cfg = BADGE_CONFIG[verdict] || { text: "", color: "#E07B24" };
   await chrome.action.setBadgeText({ tabId, text: cfg.text });
   await chrome.action.setBadgeBackgroundColor({ tabId, color: cfg.color });
+  await chrome.action.setTitle({
+    tabId,
+    title: `CatPhish: ${label || VERDICT_LABELS[verdict] || "Scan finished"}`,
+  });
 }
 
 function scanError(kind, message, extra = {}) {
@@ -285,7 +335,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
 
         if (sender.tab?.id) {
-          await updateTabBadge(sender.tab.id, data.verdict);
+          await updateTabBadge(sender.tab.id, data.verdict, data.label);
         }
 
         sendResponse({ ok: true, data });

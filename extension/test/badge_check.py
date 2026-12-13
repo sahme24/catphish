@@ -59,6 +59,20 @@ RESPONSES = {
             {"severity": "info", "title": "Sent from a new domain", "detail": "Registered 3 days ago.", "weight": 5},
         ],
         "recommendations": ["Don't click any links, download attachments, or reply.", "Report it."],
+        "verdict_label": "High risk — do not interact",
+        "verification_step": "If in doubt, open the official app yourself.",
+        "action_plan": {
+            "scam_type": "account", "scam_label": "Password or account security message",
+            "headings": {"wants": "What this message wants you to do",
+                         "next_steps": "What to do in the next 5 minutes", "dont": "What NOT to do",
+                         "if_clicked": "If you already clicked, replied or paid", "contacts": "Who to contact"},
+            "wants": "Get you to type your password into a fake sign-in page.",
+            "next_steps": ["Stop. Don't sign in from this message."],
+            "dont": ["Don't share a sign-in code with anyone."],
+            "if_clicked": ["Change your password now, from a device you trust."],
+            "contacts": [{"who": "The company's official support", "how": "Find it in the app."}],
+            "verify": "If in doubt, open the official app yourself.",
+        },
     }),
     "clean": (200, {"case_id": "c1ea7", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
                     "findings": [{"severity": "ok", "title": "Sender matches the signature", "detail": "", "weight": 0}],
@@ -280,8 +294,10 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("badge shows the score", "91" in text_of(badge()), text_of(badge()))
     check("card opened", card_open())
     ctext = text_of(card())
-    for s in ["Malicious", "Risk 91/100", "Look-alike domain", "Urgent deadline", "What to do",
-              "Don't click any links", "View scan history", "A second opinion"]:
+    for s in ["High risk — do not interact", "Risk 91/100", "Look-alike domain", "Urgent deadline",
+              "Check safely", "What this message wants you to do", "What to do in the next 5 minutes",
+              "What NOT to do", "If you already clicked, replied or paid", "Who to contact",
+              "View scan history", "A second opinion"]:
         check(f"card shows '{s}'", s in ctext, ctext[:400])
     check("card shows top 3 reasons only (bad first)", ctext.count("Sent from a new domain") == 0 and "SPF passed" not in ctext)
     check("server HTML is rendered as text, not markup", "<img src=x" in ctext)
@@ -426,13 +442,13 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("reduced-motion media emulated", sheet_ok)
 
     t = fresh_scan("B", "full")
-    check("signed-in full scan explains both checks", "selected link loaded" in t and "AI analysis: complete" in t and "routine invitation" in t and "Likely clean" in t, t)
+    check("signed-in full scan explains both checks", "selected link loaded" in t and "AI analysis: complete" in t and "routine invitation" in t and "No strong signals found" in t and "Check safely" in t, t)
     t = fresh_scan("B", "skipped")
     check("explicit AI skip and no links", "no links found" in t and "AI analysis: skipped" in t and "Limited checks" in t, t)
     t = fresh_scan("B", "declined")
     check("AI refusal does not imply full analysis", "AI analysis: declined" in t and "Limited checks" in t, t)
     t = fresh_scan("B", "invalid")
-    check("invalid API result never labelled clean", "valid verdict" in t and "Likely clean" not in t, t)
+    check("invalid API result never labelled clean", "valid verdict" in t and "No strong signals" not in t and "clean" not in t.lower(), t)
 
     # Use the actual toolbar document and worker. Neither a direct scan message
     # nor a stale Gmail tab can skip a withdrawal.

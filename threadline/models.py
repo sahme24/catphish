@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field, asdict
 
+from . import playbooks
+
 
 # Severity levels used everywhere (findings, chain nodes, verdict).
 BAD = "bad"      # confirmed-malicious indicator
@@ -40,7 +42,7 @@ class UrlInfo:
 @dataclass
 class Case:
     case_id: str
-    verdict: str           # MALICIOUS | SUSPICIOUS | LIKELY CLEAN
+    verdict: str           # MALICIOUS | SUSPICIOUS | LIKELY CLEAN (stored; see playbooks.VERDICT_LABELS for display)
     confidence: str        # HIGH | MEDIUM | LOW
     score: int
     headers: dict
@@ -54,9 +56,23 @@ class Case:
     language: str = "en"                                 # a code from content.LANGUAGES, or "unknown"
     highlights: list[str] = field(default_factory=list)  # substrings of the body worth marking
     recommendations: list[str] = field(default_factory=list)  # what the recipient should do now
+    scam_type: str = ""    # a playbooks.PLAYBOOKS key; "" = work it out from the text
+
+    def resolved_scam_type(self) -> str:
+        if self.scam_type in playbooks.PLAYBOOKS:
+            return self.scam_type
+        return playbooks.classify(
+            f"{self.headers.get('subject', '')}\n{self.body_preview}")
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        # The stored verdict stays MALICIOUS / SUSPICIOUS / LIKELY CLEAN for
+        # history, stats and API clients. The words people read, and the
+        # action plan, are derived here from the current verdict, so they
+        # can never lag behind a verdict the AI or sandbox changed.
+        data = asdict(self)
+        data["scam_type"] = self.resolved_scam_type()
+        data.update(playbooks.presentation(self.verdict, data["scam_type"]))
+        return data
 
 
 _CASE_KEYS = ["case_id", "verdict", "confidence", "score", "headers", "auth",
@@ -127,7 +143,8 @@ def case_from_dict(data: dict) -> Case:
                 kind=str(data.get("kind", "email")),
                 language=str(data.get("language", "en")),
                 highlights=list(data.get("highlights") or []),
-                recommendations=list(data.get("recommendations") or []))
+                recommendations=list(data.get("recommendations") or []),
+                scam_type=str(data.get("scam_type") or ""))
 
 
 def case_id_for(raw: bytes) -> str:
