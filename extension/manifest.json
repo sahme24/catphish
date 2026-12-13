@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "CatPhish — scam email checker",
+  "name": "CatPhish — AI scam email checker",
   "version": "1.2.0",
-  "description": "Check an open Gmail message or pasted text for signs of phishing. See the reasons, checks performed and suggested next step.",
+  "description": "Check an open Gmail message or pasted text for signs of phishing with AI-assisted analysis. See the reasons, checks performed and suggested next step.",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
