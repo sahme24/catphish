@@ -547,6 +547,9 @@ class _ScanAccess:
     signin_prompt: bool = False
     guest_day: str | None = None
     ai_skipped: bool = False
+    # Every check, including following redirects and opening links in the
+    # sandbox. Accounts always; a guest's first scan of the day too.
+    full: bool = False
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -558,7 +561,7 @@ def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
             used, refresh_at, message = _ai_quota_error(user)
             if message:
                 raise HTTPException(429, detail={"message": message, "refresh_at": refresh_at})
-        return _ScanAccess(enabled, used=used)
+        return _ScanAccess(enabled, used=used, full=True)
 
     allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
     if not allowed:
@@ -569,7 +572,8 @@ def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
     if used_guest_ai or offline or left != _ANON_DAILY_LIMIT - 1 or not _guest_ai_allowed(connection):
         return _ScanAccess(False, anon_left=left, guest_status="basic",
                            signin_prompt=used_guest_ai)
-    return _ScanAccess(ai.is_configured(), anon_left=left)
+    # The free scan is the whole product, not a sample of it.
+    return _ScanAccess(ai.is_configured(), anon_left=left, full=True)
 
 
 def _set_guest_cookie(request: Request, response: Response, day: str) -> None:
@@ -602,12 +606,11 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
                    "entire mailbox export.")
 
     own_key = _http_user_key(request, user)
-    is_anon = user is None
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline)
 
     # Off the event loop: scan() is synchronous and does blocking network I/O,
     # so running it inline would stall every other request on this worker.
-    with guest_scan(is_anon):
+    with guest_scan(not access.full):
         if req.kind == "sms":
             case = await asyncio.to_thread(
                 scan_sms, req.raw, sender=req.sender, offline=req.offline,
@@ -616,7 +619,7 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
             case = await asyncio.to_thread(
                 scan, req.raw, offline=req.offline, enrich=_email_enrichment)
 
-    sandbox_results = [] if is_anon else await _detonate_case(case, req.offline)
+    sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
     result = await _finish_scan(case, user, access, sandbox_results, own_key)
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
@@ -689,7 +692,6 @@ async def api_scan_image(request: Request, response: Response,
         b"1", b"true", b"on", b"yes")
 
     own_key = _http_user_key(request, user)
-    is_anon = user is None
     access = await asyncio.to_thread(_scan_access, request, user, own_key, offline)
 
     text = await asyncio.to_thread(ocr.extract_text, image_bytes)
@@ -699,11 +701,11 @@ async def api_scan_image(request: Request, response: Response,
             detail="Couldn't read any text from that screenshot. Try a "
                    "sharper image that shows the whole message.")
 
-    with guest_scan(is_anon):
+    with guest_scan(not access.full):
         case = await asyncio.to_thread(
             scan_sms, text, sender=sender, offline=offline,
             enrich=_sms_enrichment)
-    sandbox_results = [] if is_anon else await _detonate_case(case, offline)
+    sandbox_results = [] if not access.full else await _detonate_case(case, offline)
 
     result = await _finish_scan(case, user, access, sandbox_results, own_key)
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
@@ -1107,8 +1109,9 @@ async def ws_scan(websocket: WebSocket,
     """Streaming version of /api/scan.
 
     Same inputs, same final result -- supports both signed-in accounts
-    (full AI + sandbox + history) and unauthenticated guest scans
-    (first review only, no sandbox or history, rate-limited per IP).
+    (full AI + sandbox + history) and unauthenticated guest scans (the
+    first each day gets AI and the sandbox too; no history; rate-limited
+    per IP).
     """
     user = db.user_for_session(session_cookie)
     await websocket.accept()
@@ -1168,7 +1171,6 @@ async def ws_scan(websocket: WebSocket,
         await websocket.close()
         return
 
-    is_anon = user is None
     try:
         access = await asyncio.to_thread(_scan_access, websocket, user, own_key, offline)
     except HTTPException as e:
@@ -1198,7 +1200,7 @@ async def ws_scan(websocket: WebSocket,
         # scan()/scan_sms() are synchronous and do blocking network I/O. Run
         # them off the event loop or every other request on this worker --
         # including other people's scans -- stalls until this one finishes.
-        with guest_scan(is_anon):
+        with guest_scan(not access.full):
             if kind == "sms":
                 case = await asyncio.to_thread(
                     scan_sms, raw, sender=sender, offline=offline,
@@ -1246,7 +1248,7 @@ async def ws_scan(websocket: WebSocket,
             "error": res.get("error", ""),
             "screenshot": shot})
 
-    sandbox_results = [] if is_anon else await _detonate_case(case, offline, on_result=_emit_shot)
+    sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
     if sandbox_results is _ABORTED:
         return
 
