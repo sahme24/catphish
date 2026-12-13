@@ -98,7 +98,8 @@ def test_traffic_counts_people_pages_funnel_and_errors(tmp_path):
     assert r["funnel"]["scanned"] == 1
     assert r["errors_7d"] == 1
     assert r["errors_by_path"] == [{"route": "POST /api/scan", "count": 1}]
-    assert r["referrers"] == [{"site": "www.linkedin.com", "visits": 1}]
+    assert r["referrers"] == [{"site": "linkedin.com", "visits": 1}]
+    assert r["sources"] == [{"source": "linkedin", "visitors": 1, "opened_scan": 1, "scanned": 1}]
     assert {"page": "/", "views": 2} in r["top_pages"]
     # No IP address or visitor token ever comes back out.
     assert "203.0.113.7" not in json.dumps(r)
@@ -136,3 +137,32 @@ def test_own_key_scans_are_counted_without_identifying_anyone():
     db.bump_metric("own_key_scans")
     db.bump_metric("own_key_scans")
     assert stats.db_stats(NOW)["own_key_scans_total"] == before + 2
+
+
+def test_sources_count_tagged_links_and_known_sites_through_to_a_scan(tmp_path):
+    t = NOW.timestamp() - 3600
+    lines = [
+        # Tagged LinkedIn link, opens the scanner, scans over the socket.
+        _line(t, "/?ref=LinkedIn", ip="203.0.113.1"),
+        _line(t + 5, "/scan", ip="203.0.113.1"),
+        _line(t + 9, "/ws/scan?guest_ai=1", status=101, ip="203.0.113.1"),
+        # Untagged, but the LinkedIn app's short link shows as the referrer.
+        _line(t, "/", ip="203.0.113.2", referer="https://lnkd.in/abc"),
+        # Tagged with utm_source, lands on the scan page directly.
+        _line(t, "/scan?utm_source=reddit&utm_medium=post", ip="203.0.113.3"),
+        # A junk tag is cleaned down to a short slug.
+        _line(t, "/?ref=<script>x", ip="203.0.113.4"),
+        # Coming back from our own site isn't a referrer or a source.
+        _line(t, "/", ip="203.0.113.5", referer="https://www.catphish.example:443/scan"),
+    ]
+    (tmp_path / "access.log").write_text("\n".join(lines) + "\n")
+    r = stats.traffic_stats(NOW, directory=tmp_path)
+    rows = {row["source"]: row for row in r["sources"]}
+    assert rows["linkedin"] == {"source": "linkedin", "visitors": 2,
+                                "opened_scan": 1, "scanned": 1}
+    assert rows["reddit"]["visitors"] == 1 and rows["reddit"]["opened_scan"] == 1
+    assert "scriptx" in rows
+    assert set(rows) == {"linkedin", "reddit", "scriptx"}
+    assert r["funnel"]["scanned"] == 1
+    assert r["referrers"] == [{"site": "lnkd.in", "visits": 1}]
+    assert {"page": "/", "views": 4} in r["top_pages"]

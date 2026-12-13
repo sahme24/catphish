@@ -117,6 +117,11 @@
       </div>
     </div>
 
+    <div class="panel">
+      <div class="panel-head"><span class="panel-title">Which links brought people</span><span class="note">last 30 days</span></div>
+      <div class="panel-body"><table class="t" id="sources"></table><div class="caption">Tag a link you share with <code>?ref=</code>, for example <code>catphishai.com/?ref=linkedin</code>. Untagged visits from well-known sites are grouped by site. One person on two days counts twice.</div></div>
+    </div>
+
     <div class="grid2">
       <div class="panel">
         <div class="panel-head"><span class="panel-title">Most visited pages</span><span class="note">last 30 days</span></div>
@@ -382,7 +387,7 @@ CatPhish.topbar("/stats").then(async user => {
   if (!t.available) {
     for (const id of ["cVisitors", "cViews"]) $(id).innerHTML = '<p class="empty">The web server log isn\'t available here (it only exists on the live server).</p>';
     $("kVisitors").textContent = "-"; $("kErrors").textContent = "-";
-    for (const id of ["pages", "refs", "errors"]) table($(id), [], [], "Not available here.");
+    for (const id of ["pages", "refs", "sources", "errors"]) table($(id), [], [], "Not available here.");
     $("funnel").innerHTML = '<p class="empty">Not available here.</p>';
     return;
   }
@@ -406,6 +411,9 @@ CatPhish.topbar("/stats").then(async user => {
 
   table($("pages"), [["Page", "page", "mono"], ["Views", "views", "n"]], t.top_pages, "No page views yet.");
   table($("refs"), [["Site", "site", "mono"], ["Visits", "visits", "n"]], t.referrers, "No visits from other sites yet.");
+  table($("sources"), [["Source", "source", "mono"], ["Visitors", "visitors", "n"],
+                       ["Opened the scanner", "opened_scan", "n"], ["Ran a scan", "scanned", "n"]],
+        t.sources || [], "No tagged links or visits from known sites yet.");
   table($("errors"), [["Route", "route", "mono"], ["Errors", "count", "n"]], t.errors_by_path, "No server errors in the last 7 days.");
 });
 </script>
