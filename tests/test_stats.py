@@ -129,3 +129,10 @@ def test_private_support_is_account_bound_and_only_owner_can_resolve(monkeypatch
     assert owner.post(route, json=pending[0]).is_success
     assert not owner.get("/api/admin/stats").json()["support_requests"]
     assert member.post("/api/contact", json={"topic": "support"}).is_success
+
+
+def test_own_key_scans_are_counted_without_identifying_anyone():
+    before = stats.db_stats(NOW)["own_key_scans_total"]
+    db.bump_metric("own_key_scans")
+    db.bump_metric("own_key_scans")
+    assert stats.db_stats(NOW)["own_key_scans_total"] == before + 2

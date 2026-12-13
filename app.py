@@ -756,6 +756,8 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
         result["ai_skipped"] = True
     if own_key is not None:
         result["own_key"] = True
+        # Aggregate only: tells the owner whether anyone uses their own key.
+        db.bump_metric("own_key_scans")
     if key_problem:
         result["ai_key_error"] = key_problem
     if opinion:

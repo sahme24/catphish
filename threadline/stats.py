@@ -83,6 +83,8 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
             "account_scans_7d": one("SELECT COUNT(*) FROM scans WHERE created_at >= ?", week),
             "guest_scans_total": one(
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),
+            "own_key_scans_total": one(
+                "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'own_key_scans'"),
             "rated_accurate": one("SELECT COUNT(*) FROM feedback WHERE rating = 'accurate'"),
             "rated_wrong": one("SELECT COUNT(*) FROM feedback WHERE rating = 'wrong'"),
             "confirmed_phish": one(

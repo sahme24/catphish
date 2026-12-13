@@ -152,7 +152,7 @@ def test_abuseipdb_high_confidence_is_flagged(monkeypatch):
 def test_report_includes_advice_and_defanged_urls():
     case = _scan_sample("phish-0ffice365.eml")
     report = markdown_report(case)
-    assert "What You Should Do" in report
+    assert "Report It and Check Safely" in report
     assert "hxxps://" in report and "[.]" in report
     assert "https://0ffice365-secure.com" not in report, "URLs must be defanged"
 
@@ -175,9 +175,11 @@ def test_report_checklist_is_filled_and_message_excerpt_defanged():
 
 def test_advice_is_verdict_specific():
     assert any("7726" in s for s in advice_for("sms", "MALICIOUS", []))
-    assert any("Verify directly" in s for s in advice_for("email", "SUSPICIOUS", []))
+    assert any("unsafe until" in s for s in advice_for("email", "SUSPICIOUS", []))
     clean = advice_for("email", "LIKELY CLEAN", [])
-    assert any("Golden rule" in s for s in clean)
+    assert clean and all("report" in s.lower() for s in clean)
+    # General do/don't steps live in the action plan, not here.
+    assert not any("Don't click" in s for s in advice_for("email", "MALICIOUS", []))
 
 
 def test_auth_check_is_not_pass_when_there_are_no_results():

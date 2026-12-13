@@ -91,7 +91,7 @@ def main(argv: list[str] | None = None) -> int:
             _c(n.severity, f"{n.label} [{n.sub}]", color) for n in case.chain))
         print()
         if case.recommendations:
-            print(_c("bold", "  WHAT YOU SHOULD DO", color))
+            print(_c("bold", "  REPORT IT AND CLEAN UP", color))
             for i, step in enumerate(case.recommendations, 1):
                 print(f"   {i}. {step}")
             print()

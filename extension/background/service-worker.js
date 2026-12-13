@@ -138,11 +138,14 @@ function normalizeCaseResponse(caseData, apiBase) {
   const reasons = reasonItems.map((r) => (r.detail ? `${r.title}: ${r.detail}` : r.title));
 
   // The first thing to do now: the AI's own first action when it gave one,
-  // otherwise the deterministic advice list the server always sends.
+  // otherwise the deterministic steps the server always sends.
   const aiActions = Array.isArray(caseData?.ai_opinion?.actions) ? caseData.ai_opinion.actions : [];
+  // Then the reviewed action plan's first step, then the per-message
+  // advice (which is now mostly "how to report it").
+  const planSteps = Array.isArray(caseData?.action_plan?.next_steps) ? caseData.action_plan.next_steps : [];
   const advice = Array.isArray(caseData?.recommendations) ? caseData.recommendations : [];
   const nextStep =
-    [...aiActions, ...advice].map((s) => String(s || "").trim()).find(Boolean) || "";
+    [...aiActions, ...planSteps, ...advice].map((s) => String(s || "").trim()).find(Boolean) || "";
 
   // Count sandbox outcomes without storing the raw redirect list or screenshots.
   const sandbox = Array.isArray(caseData?.sandbox) ? caseData.sandbox : [];

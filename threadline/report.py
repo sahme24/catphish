@@ -144,10 +144,10 @@ def markdown_report(case: Case, reporter: dict | None = None,
         f"risk score {case.score}/100  ",
         f"**Generated:** {now} by CatPhish",
         "",
-        "This report is shaped to submit to your bank's fraud line, the CRA, "
-        "or a national fraud centre (e.g. the Canadian Anti-Fraud Centre, "
-        "the FTC, Action Fraud). Fill in the blanks below, then attach or "
-        "paste this whole document.",
+        "This report is shaped to submit to your bank's fraud line or a "
+        "national fraud-reporting service (for example the FTC in the US, "
+        "Action Fraud in the UK or the Canadian Anti-Fraud Centre). Fill in "
+        "the blanks below, then attach or paste this whole document.",
         "",
     ]
     if ai_summary:
@@ -198,7 +198,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
 
     plan = action_plan(case.resolved_scam_type(), case.verdict)
     steps = list(case.recommendations) + [plan["verify"]]
-    lines += ["", "### What You Should Do", ""]
+    lines += ["", "### Report It and Check Safely", ""]
     lines += [f"{i}. {step}" for i, step in enumerate(steps, 1)]
     lines += ["", f"### {plan['headings']['if_clicked']}", ""]
     lines += [f"- {step}" for step in plan["if_clicked"]]
