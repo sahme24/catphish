@@ -28,16 +28,23 @@ out = sys.argv[1]
 # never bundled into the public ZIP.
 manifest = json.loads(Path("manifest.json").read_text())
 api = "https://catphish-22592.northcentralus.cloudapp.azure.com"
-gmail = "https://mail.google.com/*"
-if (manifest["host_permissions"] != [gmail, api + "/*"]
+hosts = [
+    "https://mail.google.com/*",
+    "https://outlook.live.com/*",
+    "https://outlook.office.com/*",
+    "https://outlook.office365.com/*",
+    "https://outlook.office.de/*",
+    "https://outlook.cloud.microsoft/*",
+]
+if (manifest["host_permissions"] != hosts + [api + "/*"]
         or manifest["permissions"] != ["storage"]
-        or [script["matches"] for script in manifest["content_scripts"]] != [[gmail]]
+        or [script["matches"] for script in manifest["content_scripts"]] != [hosts]
         or f'DEFAULT_API_BASE = "{api}"' not in Path("background/service-worker.js").read_text()):
     sys.exit("error: verify production permissions and API before packaging")
 
 files = [
     "manifest.json", "background/service-worker.js", "content/privacy.js",
-    "content/gmail.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
+    "content/mail.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
     "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png",
 ]
 for name in files:
