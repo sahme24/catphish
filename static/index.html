@@ -499,6 +499,9 @@
   .float-cta.show { transform: translate(-50%, 0); }
 .plan-help{margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--dim, inherit)}
 .plan-help a{color:inherit;text-decoration:underline}
+.ext-cta{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 16px;border-radius:999px;border:1px solid currentColor;font-size:14px;color:inherit;opacity:.9;text-decoration:none}
+.ext-cta:hover,.ext-cta:focus-visible{opacity:1;text-decoration:underline}
+.ext-cta[hidden]{display:none}
 </style>
 </head>
 <body>
@@ -847,6 +850,9 @@
       </a>
     </div>
     <p class="hero-note">Free. Paste an email or a text and CatPhish AI explains the verdict, reason by reason.</p>
+    <!-- Shown only on desktop Chrome, Edge or Firefox, and only once that
+         store listing is live (extension_links in /api/config). -->
+    <a class="ext-cta" id="getExt" hidden target="_blank" rel="noopener noreferrer"></a>
   </div>
 </header>
 
@@ -1389,6 +1395,27 @@ if ("IntersectionObserver" in window && !reduceMotion) {
     .observe(document.getElementById("heroCtas"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
+})();
+
+// "Add to Chrome / Firefox": desktop only, and only for a browser whose
+// store listing is live. Edge and Brave install from the Chrome Web Store.
+(function () {
+  const a = document.getElementById("getExt");
+  const ua = navigator.userAgent;
+  if (!a || (navigator.userAgentData && navigator.userAgentData.mobile) ||
+      /Mobi|Android|iPhone|iPad|iPod/i.test(ua)) return;
+  const firefox = /Firefox\//.test(ua);
+  const chromium = !firefox && /Chrome\//.test(ua) && !/OPR\//.test(ua);
+  if (!firefox && !chromium) return;
+  fetch("/api/config").then(r => r.json()).then(cfg => {
+    const links = (cfg && cfg.extension_links) || {};
+    const url = firefox ? links.firefox : links.chrome;
+    if (!url) return;
+    const name = firefox ? "Firefox" : (/Edg\//.test(ua) ? "Edge" : "Chrome");
+    a.href = url;
+    a.textContent = `Add CatPhish to ${name} — it's free`;
+    a.hidden = false;
+  }).catch(() => {});
 })();
 </script>
 </body>

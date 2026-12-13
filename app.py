@@ -1331,6 +1331,24 @@ def _reserve_ai(user_id, kind):
         raise HTTPException(429, detail=message)
 
 
+# Store listings for the browser extension, shown as an "Add to Chrome /
+# Firefox" button on the home page. Unset until a listing is live, which
+# keeps the button hidden. Only the official store hosts are accepted, so a
+# typo or a bad env value can never send people somewhere else.
+_EXTENSION_STORE_HOSTS = {"chrome": "chromewebstore.google.com",
+                          "firefox": "addons.mozilla.org"}
+
+
+def _extension_links() -> dict:
+    links = {}
+    for browser, host in _EXTENSION_STORE_HOSTS.items():
+        url = os.environ.get(f"CATPHISH_{browser.upper()}_EXTENSION_URL", "").strip()
+        parsed = urlparse(url)
+        if parsed.scheme == "https" and parsed.hostname == host:
+            links[browser] = url
+    return links
+
+
 @app.get("/api/config")
 def api_config() -> dict:
     """What optional integrations are configured on this instance."""
@@ -1341,7 +1359,8 @@ def api_config() -> dict:
             "deep_daily_limit": _DEEP_DAILY_LIMIT,
             # The models an OpenRouter key may pick from, default first.
             "openrouter_models": [{"id": mid, "label": label}
-                                  for mid, label in userkey.MODELS.items()]}
+                                  for mid, label in userkey.MODELS.items()],
+            "extension_links": _extension_links()}
 
 
 class FeedbackRequest(BaseModel):
