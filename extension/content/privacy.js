@@ -2,7 +2,7 @@
 // Bump the version whenever a change requires renewed consent.
 globalThis.CatPhishPrivacy = Object.freeze({
   version: 1,
-  policy: "https://catphish-22592.northcentralus.cloudapp.azure.com/privacy",
+  policy: "https://catphishai.com/privacy",
   disclosure: [
     "For each scan you request, CatPhish receives the text you paste or the message you have open in Gmail or Outlook: its sender, Reply-To, subject, first 2,000 visible characters and up to 25 links to check for phishing.",
     "Threat services may receive links, domains and IP addresses. Checking links can notify their owners. Signed-in scans may open links in a sandbox and send a redacted excerpt, domains and findings to Anthropic for AI analysis.",

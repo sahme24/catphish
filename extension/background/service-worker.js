@@ -3,7 +3,7 @@ import "../content/privacy.js";
 
 // The app server itself, not catphish.web.app: that address only redirects
 // here, and a redirect turns the scan's POST into a GET, which is a 405.
-const DEFAULT_API_BASE = "https://catphish-22592.northcentralus.cloudapp.azure.com";
+const DEFAULT_API_BASE = "https://catphishai.com";
 // Verdicts are cached per email message for the browser session, so reopening
 // a message shows its colour at once. chrome.storage.session is cleared when
 // the browser closes; the TTL only bounds a very long-running session.

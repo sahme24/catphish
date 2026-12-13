@@ -6,7 +6,7 @@
     "redirects": [
       {
         "regex": "^/(?P<rest>.*)$",
-        "destination": "https://catphish-22592.northcentralus.cloudapp.azure.com/:rest",
+        "destination": "https://catphishai.com/:rest",
         "type": 302
       }
     ]

@@ -131,6 +131,7 @@ services:
       # key or the OAuth secret, and handing a container credentials it
       # doesn't need is how those credentials end up somewhere unexpected.
       CATPHISH_DOMAIN: ${CATPHISH_DOMAIN:?set CATPHISH_DOMAIN in .env}
+      CATPHISH_ALIASES: ${CATPHISH_ALIASES:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data      # issued certificates -- losing this re-requests

@@ -51,7 +51,7 @@ Daily allowances use a rolling 24-hour window. There are also short-term limits 
 - **No passwords.** Sign-in is Google only, so there is no password to leak.
 - **Guest limits use a hashed IP**, cleared after 48 hours.
 
-The [privacy policy](https://catphish-22592.northcentralus.cloudapp.azure.com/privacy) lists every third party a scan can reach.
+The [privacy policy](https://catphishai.com/privacy) lists every third party a scan can reach.
 
 ## From the terminal
 
