@@ -20,6 +20,8 @@ import logging
 import os
 import re
 import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from email import policy
 from email.parser import BytesParser
 from pathlib import Path
@@ -162,6 +164,7 @@ async def security_headers(request: Request, call_next):
 # called "__session". Kept because the name is arbitrary and renaming it
 # would sign out every existing session to gain nothing.
 _COOKIE = "__session"
+_GUEST_AI_COOKIE = "__guest_ai"
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -248,6 +251,13 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
     user = db.upsert_google_user(info["email"], info.get("name", ""),
                                  info.get("sub", ""))
     response = RedirectResponse("/dashboard")
+    # Carry only this browser's review, never someone else's on a shared IP.
+    # Clearing the cookie before login can buy one extra review. The IP
+    # allowance and the global guest budget are enforced independently.
+    if day := request.cookies.get(_GUEST_AI_COOKIE):
+        db.carry_guest_ai(user["id"], day)
+        response.delete_cookie(_GUEST_AI_COOKIE, secure=_is_https(request),
+                               httponly=True, samesite="lax")
     # secure=True everywhere except plain-HTTP local dev, so the session
     # token can never travel over an unencrypted connection.
     response.set_cookie(_COOKIE, db.create_session(user["id"]),
@@ -389,8 +399,7 @@ def _ai_quota_error(user: dict) -> tuple:
     used, refresh_at = db.ai_usage(user["id"])
     if used >= _AI_DAILY_LIMIT:
         return used, refresh_at, (f"You've used your {_AI_DAILY_LIMIT} free "
-                                  "scans for today. Each one frees up 24 "
-                                  "hours after it ran.")
+                                  "AI scans for today. They reset at midnight UTC.")
     return used, refresh_at, None
 
 
@@ -481,7 +490,8 @@ _CLOAKING_MAX_URLS = int(os.environ.get("REPORTIT_CLOAKING_MAX_URLS", "2"))
 _CLOAKING_MIN_S = 5.0
 
 
-_ANON_DAILY_LIMIT = int(os.environ.get("REPORTIT_ANON_DAILY_LIMIT", "2"))
+_ANON_DAILY_LIMIT = int(os.environ.get("REPORTIT_ANON_DAILY_LIMIT", "3"))
+_GUEST_AI_DAILY_CAP = int(os.environ.get("REPORTIT_GUEST_AI_DAILY_CAP", "200"))
 _FEEDBACK_DAILY_LIMIT = 10
 
 
@@ -506,8 +516,79 @@ def _client_ip_hash(client_host: str | None, headers) -> str:
     return hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32]
 
 
+def _guest_ip(connection) -> str:
+    return _client_ip_hash(connection.client.host if connection.client else None,
+                           connection.headers)
+
+
+def _guest_ai_allowed(connection) -> bool:
+    # TODO: enable extension guest AI only after its consent text is updated.
+    # Extension service workers can omit Origin. Require the updated site's
+    # marker on browser requests even when the extension origin is missing.
+    headers = connection.headers
+    origin = headers.get("origin", "").lower()
+    if origin.startswith(("chrome-extension:", "moz-extension:", "safari-web-extension:")):
+        return False
+    marker = (connection.query_params.get("guest_ai") if isinstance(connection, WebSocket)
+              else headers.get("x-catphish-guest-ai"))
+    if marker is not None:
+        return marker == "1"
+    # Plain API clients don't send browser fetch metadata.
+    return not (origin or "sec-fetch-site" in headers
+                or "mozilla/" in headers.get("user-agent", "").lower())
+
+
+@dataclass
+class _ScanAccess:
+    ai_enabled: bool
+    used: int = 0
+    anon_left: int = 0
+    guest_status: str = "unavailable"
+    signin_prompt: bool = False
+    guest_day: str | None = None
+    ai_skipped: bool = False
+
+
+def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
+    """One admission decision for text, screenshot and streaming scans."""
+    if user is not None:
+        enabled = not offline and (own_key is not None or ai.is_configured())
+        used = 0
+        if enabled and own_key is None:
+            used, refresh_at, message = _ai_quota_error(user)
+            if message:
+                raise HTTPException(429, detail={"message": message, "refresh_at": refresh_at})
+        return _ScanAccess(enabled, used=used)
+
+    allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
+    if not allowed:
+        raise HTTPException(429, detail={
+            "message": "This network has used today's guest scans. Sign in free to keep scanning.",
+            "needs_auth": True, "refresh_at": refresh_at})
+    used_guest_ai = connection.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
+    if used_guest_ai or offline or left != _ANON_DAILY_LIMIT - 1 or not _guest_ai_allowed(connection):
+        return _ScanAccess(False, anon_left=left, guest_status="basic",
+                           signin_prompt=used_guest_ai)
+    return _ScanAccess(ai.is_configured(), anon_left=left)
+
+
+def _set_guest_cookie(request: Request, response: Response, day: str) -> None:
+    if day and day == db.utc_day():
+        expires = datetime.fromisoformat(day).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        response.set_cookie(_GUEST_AI_COOKIE, day, expires=expires,
+                            httponly=True, samesite="lax", secure=_is_https(request))
+
+
+@app.post("/api/guest-ai-cookie", status_code=204)
+def guest_ai_cookie(request: Request, response: Response):
+    # A WebSocket can't set cookies once upgraded. The same-origin page
+    # acknowledges only the date, never any case data. Inventing today's
+    # date can only reduce the caller's own allowance.
+    _set_guest_cookie(request, response, request.headers.get("x-guest-ai-day", ""))
+
+
 @app.post("/api/scan")
-async def api_scan(req: ScanRequest, request: Request,
+async def api_scan(req: ScanRequest, request: Request, response: Response,
                    user: dict | None = Depends(current_user)) -> dict:
     if not req.raw.strip():
         raise HTTPException(status_code=400, detail="Paste a message first.")
@@ -522,40 +603,7 @@ async def api_scan(req: ScanRequest, request: Request,
 
     own_key = _http_user_key(request, user)
     is_anon = user is None
-    ip_hash = _client_ip_hash(
-        request.client.host if request.client else None, request.headers
-    ) if is_anon else ""
-
-    used = 0
-    anon_left = 0
-    if is_anon:
-        allowed, anon_left, refresh_at = db.consume_anon_quota(ip_hash, _ANON_DAILY_LIMIT)
-        if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "message": f"You've used your {_ANON_DAILY_LIMIT} free guest "
-                               "scans for today. Sign in free with Google for "
-                               "AI analysis, link detonation, and scan history.",
-                    "needs_auth": True,
-                    "refresh_at": refresh_at,
-                })
-        ai_enabled = False
-    else:
-        # Every online scan runs the full toolset plus the AI analysis as one
-        # unit, so the daily quota gates the scan itself, not a separate "AI
-        # opinion" add-on. The legacy `offline` flag (no network/AI at all)
-        # stays unmetered, and so does a scan on the person's own key: it's
-        # billed to their Anthropic account, not ours.
-        ai_enabled = (own_key is not None or ai.is_configured()) and not req.offline
-        if ai_enabled and own_key is None:
-            used, refresh_at, quota_message = _ai_quota_error(user)
-            if quota_message:
-                # Frontend renders refresh_at in the user's local time,
-                # Claude/ChatGPT-style ("more scans at 3:45 PM").
-                raise HTTPException(
-                    status_code=429,
-                    detail={"message": quota_message, "refresh_at": refresh_at})
+    access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline)
 
     # Off the event loop: scan() is synchronous and does blocking network I/O,
     # so running it inline would stall every other request on this worker.
@@ -568,13 +616,10 @@ async def api_scan(req: ScanRequest, request: Request,
             case = await asyncio.to_thread(
                 scan, req.raw, offline=req.offline, enrich=_email_enrichment)
 
-    # Links get detonated for signed-in users (anonymous tier stays deterministic
-    # with zero browser RAM / LLM burn).
     sandbox_results = [] if is_anon else await _detonate_case(case, req.offline)
 
-    result = await asyncio.to_thread(
-        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
-        own_key)
+    result = await _finish_scan(case, user, access, sandbox_results, own_key)
+    _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
@@ -588,7 +633,7 @@ async def api_scan(req: ScanRequest, request: Request,
 
 
 @app.post("/api/scan/image")
-async def api_scan_image(request: Request,
+async def api_scan_image(request: Request, response: Response,
                          user: dict | None = Depends(current_user)) -> dict:
     """Scan an SMS screenshot: OCR the image, then run the text pipeline.
 
@@ -645,34 +690,7 @@ async def api_scan_image(request: Request,
 
     own_key = _http_user_key(request, user)
     is_anon = user is None
-    ip_hash = _client_ip_hash(
-        request.client.host if request.client else None, request.headers
-    ) if is_anon else ""
-
-    used = 0
-    anon_left = 0
-    if is_anon:
-        allowed, anon_left, refresh_at = db.consume_anon_quota(
-            ip_hash, _ANON_DAILY_LIMIT)
-        if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail={
-                    "message": f"You've used your {_ANON_DAILY_LIMIT} free guest "
-                               "scans for today. Sign in free with Google for "
-                               "AI analysis, link detonation, and scan history.",
-                    "needs_auth": True,
-                    "refresh_at": refresh_at,
-                })
-        ai_enabled = False
-    else:
-        ai_enabled = (own_key is not None or ai.is_configured()) and not offline
-        if ai_enabled and own_key is None:
-            used, refresh_at, quota_message = _ai_quota_error(user)
-            if quota_message:
-                raise HTTPException(
-                    status_code=429,
-                    detail={"message": quota_message, "refresh_at": refresh_at})
+    access = await asyncio.to_thread(_scan_access, request, user, own_key, offline)
 
     text = await asyncio.to_thread(ocr.extract_text, image_bytes)
     if not text.strip():
@@ -687,9 +705,8 @@ async def api_scan_image(request: Request,
             enrich=_sms_enrichment)
     sandbox_results = [] if is_anon else await _detonate_case(case, offline)
 
-    result = await asyncio.to_thread(
-        _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
-        own_key)
+    result = await _finish_scan(case, user, access, sandbox_results, own_key)
+    _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
@@ -713,52 +730,70 @@ def _apply_ai_scam_type(case, opinion: dict) -> None:
         case.scam_type = case.resolved_scam_type()
 
 
-def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
-                   sandbox_results=None, anon_left: int = 0,
-                   own_key=None) -> dict:
-    """AI pass, report, quota accounting, persistence -> the response dict.
-
-    Shared by the POST endpoint and the WebSocket one so the two can't drift
-    into producing different results for the same message. `own_key` is the
-    person's own Anthropic key, if they sent one: the AI call then uses it
-    instead of the server's, and the scan doesn't count against the daily
-    limit.
-    """
-    opinion = None
-    key_problem = None
-    ai_skipped = False
-    if user is not None and ai_enabled:
+async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key, send=None):
+    """Decide once, before reporting progress, whether a review will run."""
+    evidence = None
+    if access.ai_enabled:
         evidence = case.to_dict()
         # The AI adapter selects the shareable fields from these results.
         evidence["sandbox"] = sandbox_results or []
-        if ai.should_skip_ai(evidence):
-            ai_skipped = True
-        else:
-            if own_key is None:
-                _reserve_ai(user["id"], "scan")
-            opinion, key_problem = _ai_opinion(evidence, own_key)
-        if opinion:
-            # The AI's score becomes THE score, and the verdict comes from
-            # it, so there's only ever one result on screen. Recompute the
-            # advice list so it matches too.
-            shown = ai.apply_opinion(case.score, opinion, case.findings)
-            case.score = shown["score"]
-            case.verdict = shown["verdict"]
-            case.confidence = shown["confidence"]
-            case.recommendations = advice_for(case.kind, case.verdict, case.findings)
-            _apply_ai_scam_type(case, opinion)
+        access.ai_skipped = ai.should_skip_ai(evidence)
+        if access.ai_skipped:
+            evidence = None
+        elif user is None:
+            access.guest_day = await asyncio.to_thread(db.reserve_guest_ai, _GUEST_AI_DAILY_CAP)
+            if not access.guest_day:
+                evidence = None
+
+    if send and not await send("ai_started", data={
+            "enabled": evidence is not None,
+            "tier": "anonymous" if user is None else "signed_in",
+            "skipped": access.ai_skipped}):
+        return _ABORTED
+
+    return await asyncio.to_thread(_finalize_case, case, user, access, evidence, own_key)
+
+
+def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_key) -> dict:
+    """Run the same AI, score guardrails and report for all scan transports."""
+    opinion = None
+    key_problem = None
+    if evidence is not None:
+        if user is not None and own_key is None:
+            _reserve_ai(user["id"], "scan")
+        opinion, key_problem = _ai_opinion(evidence, own_key)
+    if opinion:
+        # The AI's score becomes THE score, and the verdict comes from
+        # it, so there's only ever one result on screen. Recompute the
+        # advice list so it matches too.
+        shown = ai.apply_opinion(case.score, opinion, case.findings)
+        case.score = shown["score"]
+        case.verdict = shown["verdict"]
+        case.confidence = shown["confidence"]
+        case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+        _apply_ai_scam_type(case, opinion)
 
     result = case.to_dict()
     result["report_markdown"] = markdown_report(
         case, reporter=user, ai_summary=opinion["summary"] if opinion else None)
+    if opinion:
+        result["ai_opinion"] = {"summary": opinion["summary"],
+                                "actions": opinion["actions"]}
+    if access.ai_skipped:
+        result["ai_skipped"] = True
     if user is None:
         result["tier"] = "anonymous"
-        result["anon_scans_left"] = anon_left
+        result["anon_scans_left"] = access.anon_left
+        result["ai_status"] = "included" if opinion else access.guest_status
+        result["signin_prompt"] = access.signin_prompt
+        if opinion:
+            result["guest_ai_day"] = access.guest_day
+        db.bump_metric("guest_ai_scans" if opinion else "guest_basic_scans")
+        if access.signin_prompt:
+            db.bump_metric("guest_signin_prompts")
         return result
 
     result["tier"] = "signed_in"
-    if ai_skipped:
-        result["ai_skipped"] = True
     if own_key is not None:
         result["own_key"] = True
         # Aggregate only: tells the owner whether anyone uses their own key,
@@ -768,11 +803,8 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
             db.bump_metric("own_key_scans_openrouter")
     if key_problem:
         result["ai_key_error"] = key_problem
-    if opinion:
-        result["ai_opinion"] = {"summary": opinion["summary"],
-                                "actions": opinion["actions"]}
-        if own_key is None:
-            result["uses_left"] = max(_AI_DAILY_LIMIT - used - 1, 0)
+    if opinion and own_key is None:
+        result["uses_left"] = max(_AI_DAILY_LIMIT - access.used - 1, 0)
 
     db.record_scan(user["id"], result)
     return result
@@ -1076,7 +1108,7 @@ async def ws_scan(websocket: WebSocket,
 
     Same inputs, same final result -- supports both signed-in accounts
     (full AI + sandbox + history) and unauthenticated guest scans
-    (deterministic checks + threat intel, rate-limited per IP).
+    (first review only, no sandbox or history, rate-limited per IP).
     """
     user = db.user_for_session(session_cookie)
     await websocket.accept()
@@ -1137,34 +1169,12 @@ async def ws_scan(websocket: WebSocket,
         return
 
     is_anon = user is None
-    ip_hash = _client_ip_hash(
-        websocket.client.host if websocket.client else None, websocket.headers
-    ) if is_anon else ""
-
-    used = 0
-    anon_left = 0
-    if is_anon:
-        allowed, anon_left, refresh_at = db.consume_anon_quota(ip_hash, _ANON_DAILY_LIMIT)
-        if not allowed:
-            await send(
-                "error",
-                message=f"You've used your {_ANON_DAILY_LIMIT} free guest scans "
-                        "for today. Sign in free with Google for AI analysis, "
-                        "link detonation, and scan history.",
-                needs_auth=True,
-                refresh_at=refresh_at,
-            )
-            await websocket.close()
-            return
-        ai_enabled = False
-    else:
-        ai_enabled = (own_key is not None or ai.is_configured()) and not offline
-        if ai_enabled and own_key is None:
-            used, refresh_at, quota_message = _ai_quota_error(user)
-            if quota_message:
-                await send("error", message=quota_message, refresh_at=refresh_at)
-                await websocket.close()
-                return
+    try:
+        access = await asyncio.to_thread(_scan_access, websocket, user, own_key, offline)
+    except HTTPException as e:
+        await send("error", **e.detail)
+        await websocket.close()
+        return
 
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -1240,22 +1250,10 @@ async def ws_scan(websocket: WebSocket,
     if sandbox_results is _ABORTED:
         return
 
-    will_skip_ai = False
-    if not is_anon and ai_enabled:
-        evidence_check = case.to_dict()
-        evidence_check["sandbox"] = sandbox_results or []
-        will_skip_ai = ai.should_skip_ai(evidence_check)
-
-    if not await send("ai_started", data={
-            "enabled": ai_enabled and not will_skip_ai,
-            "tier": "anonymous" if is_anon else "signed_in",
-            "skipped": will_skip_ai}):
-        return
-
     try:
-        result = await asyncio.to_thread(
-            _finalize_case, case, user, ai_enabled, used, sandbox_results, anon_left,
-            own_key)
+        result = await _finish_scan(case, user, access, sandbox_results, own_key, send)
+        if result is _ABORTED:
+            return
     except HTTPException as e:
         await send("error", message=e.detail)
         await websocket.close()
@@ -1350,9 +1348,16 @@ def _extension_links() -> dict:
 
 
 @app.get("/api/config")
-def api_config() -> dict:
+def api_config(request: Request) -> dict:
     """What optional integrations are configured on this instance."""
-    return {"google": _google_configured(), "ai": ai.is_configured(),
+    guest_used, _ = db.anon_usage(_guest_ip(request))
+    configured = ai.is_configured()
+    reviewed = request.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
+    return {"google": _google_configured(), "ai": configured,
+            "guest_ai_used": reviewed,
+            "guest_ai_available": (not guest_used and not reviewed and configured
+                                   and db.guest_ai_available(_GUEST_AI_DAILY_CAP)),
+            "anon_scans_left": max(0, _ANON_DAILY_LIMIT - guest_used),
             "ai_daily_limit": _AI_DAILY_LIMIT,
             "anon_daily_limit": _ANON_DAILY_LIMIT,
             "deep": agent.is_configured(),
@@ -1428,8 +1433,7 @@ def api_explain(req: ExplainRequest, request: Request,
     # stops it from being a free, unmetered side door to the AI. On the
     # person's own key there's nothing of ours to protect.
     if own_key is None:
-        used, _ = db.ai_usage(user["id"])
-        if used == 0:
+        if not db.has_retryable_scan(user["id"]):
             raise HTTPException(
                 status_code=400,
                 detail="Nothing to retry: run a scan first.")
