@@ -35,8 +35,9 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from threadline import (admission, agent, ai, cloaking, db, inbound, ocr, playbooks,
-                        profiles, proxy, redirects, sandbox, stats, urlscan, userkey)
+from threadline import (admission, agent, ai, cloaking, db, inbound, ocr, openrouter,
+                        playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
+                        userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.privacy import guest_scan
@@ -51,7 +52,7 @@ app = FastAPI(title="CatPhish", version="0.5.0")
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
-# A person's own Anthropic key rides along with their scan. Nothing here
+# A person's own Claude or OpenRouter key rides along with their scan. Nothing here
 # logs it on purpose; this masks it if an exception message ever carries it.
 logger.addFilter(userkey.RedactingFilter())
 
@@ -336,27 +337,30 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
         return ai.analyze_case(case_dict, api_key=own_key), None
     except Exception as e:
         if own_key is not None and userkey.is_rejection(e):
-            logger.info("AI analysis: the person's own key was rejected (%s)",
-                        type(e).__name__)
-            return None, userkey.REJECTED_MESSAGE
+            logger.info("AI analysis: the person's own %s key was rejected (%s)",
+                        own_key.provider, type(e).__name__)
+            return None, userkey.rejected_message(own_key)
         # Logged so a misconfigured model or key shows up in the server
         # log instead of every scan silently using the heuristic score.
+        # Only the exception's type: its text could quote the request.
         logger.warning("AI analysis failed%s: %s",
-                       " (own key)" if own_key is not None else "",
+                       f" (own {own_key.provider} key)" if own_key is not None else "",
                        type(e).__name__)
         if own_key is not None:
-            return None, userkey.FAILED_MESSAGE
+            return None, userkey.problem_message(e, own_key)
         return None, None
 
 
 def _http_user_key(request: Request, user: dict | None):
-    """The person's own Anthropic key from the X-Anthropic-Key header, or
-    None. Raises a 400 for a malformed key and a 401 for a guest, and
-    neither message repeats what was sent."""
+    """The person's own Claude or OpenRouter key from the X-Anthropic-Key
+    header (with an OpenRouter model choice from X-AI-Model), or None.
+    Raises a 400 for a malformed key or a model outside the allowlist and a
+    401 for a guest, and no message repeats what was sent."""
     try:
-        key = userkey.parse(request.headers.get(userkey.HEADER))
-    except userkey.InvalidKey:
-        raise HTTPException(status_code=400, detail=userkey.INVALID_MESSAGE)
+        key = userkey.parse(request.headers.get(userkey.HEADER),
+                            request.headers.get(userkey.MODEL_HEADER))
+    except (userkey.InvalidKey, userkey.InvalidModel) as e:
+        raise HTTPException(status_code=400, detail=str(e))
     if key is not None and user is None:
         # Guests can't use a key: see SECURITY.md. Checked before the guest
         # quota, so a refused request doesn't spend a free scan.
@@ -370,9 +374,10 @@ def _ws_user_key(req: dict, user: dict | None):
     so the request dict that stays in scope no longer holds it. Returns
     (key, error_message)."""
     try:
-        key = userkey.parse(req.pop(userkey.WS_FIELD, None))
-    except userkey.InvalidKey:
-        return None, userkey.INVALID_MESSAGE
+        key = userkey.parse(req.pop(userkey.WS_FIELD, None),
+                            req.pop(userkey.MODEL_WS_FIELD, None))
+    except (userkey.InvalidKey, userkey.InvalidModel) as e:
+        return None, str(e)
     if key is not None and user is None:
         return None, userkey.GUEST_MESSAGE
     return key, None
@@ -756,8 +761,11 @@ def _finalize_case(case, user: dict | None, ai_enabled: bool, used: int,
         result["ai_skipped"] = True
     if own_key is not None:
         result["own_key"] = True
-        # Aggregate only: tells the owner whether anyone uses their own key.
+        # Aggregate only: tells the owner whether anyone uses their own key,
+        # and how many of those are OpenRouter keys. Never which model.
         db.bump_metric("own_key_scans")
+        if own_key.is_openrouter:
+            db.bump_metric("own_key_scans_openrouter")
     if key_problem:
         result["ai_key_error"] = key_problem
     if opinion:
@@ -1330,7 +1338,10 @@ def api_config() -> dict:
             "ai_daily_limit": _AI_DAILY_LIMIT,
             "anon_daily_limit": _ANON_DAILY_LIMIT,
             "deep": agent.is_configured(),
-            "deep_daily_limit": _DEEP_DAILY_LIMIT}
+            "deep_daily_limit": _DEEP_DAILY_LIMIT,
+            # The models an OpenRouter key may pick from, default first.
+            "openrouter_models": [{"id": mid, "label": label}
+                                  for mid, label in userkey.MODELS.items()]}
 
 
 class FeedbackRequest(BaseModel):
@@ -1383,7 +1394,8 @@ def api_explain(req: ExplainRequest, request: Request,
     """Retries the AI portion of an already-scanned case, e.g. after a
     transient API hiccup during the original scan. Retries have a separate
     account allowance and count toward the shared server AI budget.
-    With the person's own key (X-Anthropic-Key) the retry runs on that key."""
+    With the person's own key (X-Anthropic-Key) the retry runs on that key,
+    a Claude key directly and an OpenRouter key on its chosen model."""
     own_key = _http_user_key(request, user)
     if own_key is None and not ai.is_configured():
         raise HTTPException(
@@ -1419,19 +1431,30 @@ def api_explain(req: ExplainRequest, request: Request,
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
         shown = ai.apply_opinion(heuristic, opinion, case.findings)
-    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
+    except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
+            openrouter.KeyRejected) as e:
         if own_key is not None:
-            raise HTTPException(status_code=400, detail=userkey.REJECTED_MESSAGE)
+            raise HTTPException(status_code=400,
+                                detail=userkey.rejected_message(own_key))
         raise HTTPException(status_code=502,
                             detail=f"AI analyst error ({e.status_code}).")
+    except openrouter.NoCredits:
+        raise HTTPException(status_code=402, detail=userkey.NO_CREDITS_MESSAGE)
+    except (anthropic.RateLimitError, openrouter.RateLimited):
+        raise HTTPException(status_code=429,
+                            detail="The AI analyst is busy. Try again in a "
+                                   "minute.")
+    except openrouter.OpenRouterError as e:
+        raise HTTPException(status_code=502,
+                            detail=f"AI analyst error ({e.status_code}).")
+    except http.RequestException:
+        raise HTTPException(status_code=502,
+                            detail="Couldn't reach the AI analyst. Try again "
+                                   "in a minute.")
     except ValueError:
         raise HTTPException(status_code=502,
                             detail="The AI analyst gave an unusable answer. "
                                    "Try again.")
-    except anthropic.RateLimitError:
-        raise HTTPException(status_code=429,
-                            detail="The AI analyst is busy. Try again in a "
-                                   "minute.")
     except anthropic.APIStatusError as e:
         raise HTTPException(status_code=502,
                             detail=f"AI analyst error ({e.status_code}).")
@@ -1543,6 +1566,12 @@ async def ws_investigate(websocket: WebSocket,
     if key_error:
         await fail(key_error)
         return
+    if own_key is not None and own_key.is_openrouter:
+        # The investigator is a Claude tool-use agent with no OpenRouter
+        # version, so an OpenRouter key doesn't apply here: this runs like
+        # any signed-in investigation, on the server's key and the daily
+        # deep allowance. The key is dropped, not used.
+        own_key = None
     case_data = req["case"]
     if len(str(case_data)) > _MAX_CASE_CHARS:
         await fail("That case is too large to investigate.")
