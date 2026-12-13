@@ -23,7 +23,7 @@
 <div id="topbar"></div>
 <main class="policy">
   <h1>Privacy policy</h1>
-  <p class="date">Last updated 12 December 2026. Covers the CatPhish website and Chrome extension.</p>
+  <p class="date">Last updated 13 December 2026. Covers the CatPhish website and Chrome extension.</p>
 
   <p>CatPhish reads a message when you ask it to, and doesn't save the message itself.
     We don't sell your data or use it for advertising.</p>
@@ -53,6 +53,9 @@
       domains, findings and landing page observations. We remove common secrets and
       replace full web links with domains in this text. We do not send screenshots to the AI.
       Filtering can miss sensitive data. Remove confidential information before scanning.</li>
+    <li><b>OpenRouter and the AI model's provider</b> (only if you add your own OpenRouter key) receive
+      the same filtered text in place of Anthropic. OpenRouter passes it to the company behind the
+      model you picked (Anthropic, OpenAI or Google), under your OpenRouter account and its terms.</li>
     <li><b>VirusTotal, AbuseIPDB, URLhaus and domain registries</b> may get the domains, links
       and sending server address found in the message. URLhaus gets selected URLs.
       We skip URLs containing query strings, fragments or recognizable private actions
@@ -64,15 +67,18 @@
   </ul>
   <p>Guest scans (without an account) use only the threat lookups: no AI and no link visits.</p>
 
-  <h2>Your own Anthropic API key</h2>
-  <p>If you're signed in, you can paste your own Anthropic API key into the scanner so the AI checks
-    are billed to your Anthropic account instead of ours.</p>
+  <h2>Your own Claude or OpenRouter key</h2>
+  <p>If you're signed in, you can paste your own Claude (Anthropic) or OpenRouter key into the scanner
+    so the AI checks are billed to your account instead of ours. With an OpenRouter key, the AI
+    analysis is sent through OpenRouter to the provider of the model you chose. Deep investigations
+    always run on Anthropic under our account and your daily allowance.</p>
   <ul>
     <li><b>Your browser saves the key.</b> It's saved in this browser's storage for your account, and
       you can remove it at any time with the Remove button.</li>
-    <li><b>We send it over an encrypted connection to CatPhish and Anthropic</b> for your AI requests.</li>
+    <li><b>We send it over an encrypted connection to CatPhish and then to Anthropic or OpenRouter</b>
+      for your AI requests. Your model choice is saved in your browser too.</li>
     <li><b>We never store it:</b> not in our database, our logs, error messages, case history or the
-      reports you download. Anthropic sees it, as with any use of your key.</li>
+      reports you download. Anthropic or OpenRouter sees it, as with any use of your key.</li>
   </ul>
 
   <h2>What we keep</h2>
@@ -91,7 +97,7 @@
     <li><b>Server logs:</b> our web server records visits, including IP addresses. Old logs are
       overwritten as new ones come in.</li>
     <li><b>In your browser:</b> a sign-in cookie, your display preferences and, if you added one,
-      your own Anthropic API key. The extension also keeps recent results until you close the
+      your own Claude or OpenRouter key and model choice. The extension also keeps recent results until you close the
       browser. Your consent choice stays on this device until withdrawal or uninstall.</li>
   </ul>
 

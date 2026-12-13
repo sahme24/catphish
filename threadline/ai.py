@@ -16,7 +16,7 @@ import os
 
 import anthropic
 
-from . import cloaking, injection, playbooks
+from . import cloaking, injection, openrouter, playbooks
 from .models import BAD
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -439,13 +439,19 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
 
     `case` is Case.to_dict(), optionally with a "sandbox" list of the
     sandbox results (screenshots included) added by the caller. `api_key`
-    is the person's own Anthropic key, when they gave one: it is then the
-    only credential this call uses, never the server's. Raises on API
-    errors; the web layer maps those to friendly responses.
+    is the person's own Claude or OpenRouter key, when they gave one: it is
+    then the only credential this call uses, never the server's. Raises on
+    API errors; the web layer maps those to friendly responses.
+
+    Whichever provider answers, the prompt, the case brief and the checks
+    in parse_opinion are the same, and the caller applies the same floor
+    (apply_opinion) to the result.
     """
     tier = select_tier(case)
-    content = [{"type": "text",
-                "text": "Review this scan and give your risk score:\n\n" + case_brief(case)}]
+    prompt = "Review this scan and give your risk score:\n\n" + case_brief(case)
+    if api_key is not None and api_key.is_openrouter:
+        return parse_opinion(openrouter.complete(api_key, _SYSTEM, prompt, _SCHEMA))
+    content = [{"type": "text", "text": prompt}]
 
     model = _FAST_MODEL if (tier == "fast" and _FAST_MODEL) else _MODEL
     effort = "low" if tier == "fast" else _EFFORT
