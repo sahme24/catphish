@@ -166,3 +166,22 @@ def test_sources_count_tagged_links_and_known_sites_through_to_a_scan(tmp_path):
     assert r["funnel"]["scanned"] == 1
     assert r["referrers"] == [{"site": "lnkd.in", "visits": 1}]
     assert {"page": "/", "views": 4} in r["top_pages"]
+
+
+def test_sign_in_returns_and_redirects_are_not_sources_or_views(tmp_path):
+    t = NOW.timestamp() - 3600
+    lines = [
+        # Back from Google sign-in: not a visit "from Google".
+        _line(t, "/scan", ip="203.0.113.8", referer="https://accounts.google.com/"),
+        # The www -> canonical redirect, then the real page.
+        _line(t, "/", status=307, ip="203.0.113.9", referer="https://catphishai.com/"),
+        _line(t + 1, "/", ip="203.0.113.9"),
+        # Google search still counts.
+        _line(t, "/", ip="203.0.113.10", referer="https://www.google.ca/"),
+    ]
+    (tmp_path / "access.log").write_text("\n".join(lines) + "\n")
+    r = stats.traffic_stats(NOW, directory=tmp_path)
+    assert r["views_total"] == 3
+    assert r["sources"] == [{"source": "google", "visitors": 1,
+                             "opened_scan": 0, "scanned": 0}]
+    assert r["referrers"] == [{"site": "google.ca", "visits": 1}]
