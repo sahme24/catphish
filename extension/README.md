@@ -62,7 +62,10 @@ python -m playwright install chromium
 python extension/test/badge_check.py /tmp/catphish-shots
 ```
 
-The package contains only runtime files in `extension/dist/catphish-<version>.zip`.
+The package contains only runtime files in `extension/dist/catphish-<version>.zip`
+for the Chrome Web Store, plus `catphish-firefox-<version>.zip` for
+addons.mozilla.org (same files; the manifest gets `background.scripts`, an
+add-on ID and the data-collection declaration Firefox requires).
 The Playwright check builds the same package, extracts it into a temporary
 directory and substitutes a local test API in that copy. It checks consent,
 withdrawal, coverage, error states, cache, keyboard use, positioning and the

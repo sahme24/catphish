@@ -59,4 +59,29 @@ with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         archive.write(path, path)
 
 print(f"Wrote {out} ({len(files)} files)")
+
+# Firefox (addons.mozilla.org) build: same files, manifest adjusted at build
+# time so the Chrome manifest stays untouched.
+#  - Firefox runs MV3 background code as an event page, not a service
+#    worker, so it needs background.scripts.
+#  - AMO requires an add-on ID and, for new add-ons, a declaration of what
+#    data leaves the browser: the message text and sender go to CatPhish.
+firefox = json.loads(json.dumps(manifest))
+worker = firefox["background"]["service_worker"]
+firefox["background"] = {"scripts": [worker], "type": firefox["background"].get("type", "module")}
+firefox["browser_specific_settings"] = {"gecko": {
+    "id": "catphish@catphishai.com",
+    "strict_min_version": "140.0",
+    "data_collection_permissions": {
+        "required": ["personalCommunications", "personallyIdentifyingInfo", "websiteContent"],
+    },
+}}
+ff_out = out.replace("catphish-", "catphish-firefox-")
+with zipfile.ZipFile(ff_out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("manifest.json", json.dumps(firefox, indent=2, ensure_ascii=False) + "\n")
+    for path in files:
+        if path != "manifest.json":
+            archive.write(path, path)
+
+print(f"Wrote {ff_out} ({len(files)} files)")
 PY
