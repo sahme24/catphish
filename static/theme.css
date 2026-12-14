@@ -479,3 +479,16 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   .wrap{padding:0 16px;}
   .nav-inner{padding:12px 16px;}
 }
+
+/* ------------------------------------------------------------- app pages
+   The scanner, history and dashboard are tools, not marketing, so they set
+   headings, buttons and navigation in the system sans and use squarer
+   controls. The serif stays on the landing page and in the wordmark, which
+   carry the brand. Pages opt in with <body class="app">. */
+.app h1,.app h2,.app h3,.app .panel-title{
+  font-family:var(--font-body);font-weight:600;letter-spacing:-0.015em;
+}
+.app .btn{font-family:var(--font-body);font-size:14px;font-weight:600;border-radius:10px;}
+.app .btn.lg{font-size:15px;}
+.app .nav-links a,.app .nav-right .text-link{font-family:var(--font-body);font-size:14px;font-weight:500;}
+.app .score-num{font-family:var(--font-body);font-weight:600;letter-spacing:-0.03em;}
