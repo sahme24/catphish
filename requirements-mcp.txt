@@ -4,4 +4,4 @@
 #   pip install -r requirements.txt -r requirements-mcp.txt
 # Pinned below 2.0: catphish_mcp.py uses mcp.server.fastmcp.FastMCP from
 # the 1.x line, and a major version is allowed to move it.
-mcp>=1.29,<2
+mcp>=2.3.0,<3
