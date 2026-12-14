@@ -1353,6 +1353,16 @@ def _extension_links() -> dict:
     return links
 
 
+def _iphone_shortcut_link() -> str:
+    """The iCloud link that adds the iPhone shortcut, once there is one."""
+    url = os.environ.get("CATPHISH_IPHONE_SHORTCUT_URL", "").strip()
+    parsed = urlparse(url)
+    if (parsed.scheme == "https" and parsed.hostname == "www.icloud.com"
+            and parsed.path.startswith("/shortcuts/")):
+        return url
+    return ""
+
+
 @app.get("/api/config")
 def api_config(request: Request) -> dict:
     """What optional integrations are configured on this instance."""
@@ -1371,6 +1381,7 @@ def api_config(request: Request) -> dict:
             # The models an OpenRouter key may pick from, default first.
             "openrouter_models": [{"id": mid, "label": label}
                                   for mid, label in userkey.MODELS.items()],
+            "iphone_shortcut": _iphone_shortcut_link(),
             "extension_links": _extension_links()}
 
 
