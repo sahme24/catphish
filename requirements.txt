@@ -5,6 +5,6 @@ uvicorn>=0.30
 # ASGI directly and does NOT catch this -- it only shows up over a real socket.
 websockets>=17.4
 requests>=2.34.2
-anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
+anthropic>=2.17.0   # server-side refusal fallbacks (fallbacks=[...])
 pillow>=10.0
 pytesseract>=0.3.13
