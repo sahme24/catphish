@@ -1,0 +1,113 @@
+"""Emails support tickets to the site owner's support inbox.
+
+The ticket is always saved first (see db.open_ticket), so a mail problem never
+loses one: it stays in the owner's /stats queue and is sent on a later try.
+Nothing here emails the person who wrote in, and the recipient is never taken
+from a request.
+"""
+from __future__ import annotations
+
+import logging
+import os
+import smtplib
+import ssl
+import threading
+from email.message import EmailMessage
+
+from . import db
+
+logger = logging.getLogger(__name__)
+TIMEOUT = 20
+RETRY_SECONDS = 600
+_sending = threading.Lock()
+_retry: threading.Timer | None = None
+
+CATEGORIES = {
+    "wrong_result": "A scan result looks wrong",
+    "not_working": "Something isn't working",
+    "account": "My account or sign-in",
+    "privacy": "Privacy or my data",
+    "other": "Something else",
+}
+
+
+def configured() -> bool:
+    return bool(os.environ.get("REPORTIT_SMTP_USER") and os.environ.get("REPORTIT_SMTP_PASSWORD"))
+
+
+def build(ticket: dict) -> EmailMessage:
+    # Some services sign in with a fixed name ("resend"), not an address.
+    sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
+    deletion = ticket["topic"] == "deletion"
+    what = ("Delete my account and history" if deletion
+            else CATEGORIES.get(ticket["category"], "Help"))
+    msg = EmailMessage()
+    msg["From"] = f"CatPhish support <{sender}>"
+    msg["To"] = os.environ.get("REPORTIT_SUPPORT_EMAIL") or sender
+    # Hitting Reply in the inbox answers the person, not the robot.
+    msg["Reply-To"] = ticket["email"]
+    msg["Subject"] = f"[CatPhish #{ticket['id']}] {what}"
+    body = (
+        "They asked for their account and scan history to be deleted. "
+        "Nothing has been deleted yet." if deletion
+        else ticket["message"] or "(No message. Sent before the ticket form existed.)")
+    msg.set_content(
+        f"Ticket:  #{ticket['id']}\n"
+        f"From:    {ticket['email']}\n"
+        f"Sent:    {ticket['requested'][:16].replace('T', ' ')} UTC\n"
+        f"About:   {what}\n\n{body}\n\n--\n"
+        "Reply to this email to answer them. "
+        "Mark the ticket resolved on the /stats page when it's done.\n")
+    return msg
+
+
+def deliver_pending() -> int:
+    """Send every ticket that hasn't been emailed yet. Returns how many went."""
+    if not configured():
+        return 0
+    sent = 0
+    with _sending:  # two tickets at once must not send the same one twice
+        pending = db.unsent_tickets()
+        if not pending:
+            return 0
+        try:
+            with smtplib.SMTP_SSL(os.environ.get("REPORTIT_SMTP_HOST") or "smtp.gmail.com",
+                                  int(os.environ.get("REPORTIT_SMTP_PORT") or 465),
+                                  timeout=TIMEOUT,
+                                  # smtplib skips certificate checks without this.
+                                  context=ssl.create_default_context()) as smtp:
+                smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
+                for ticket in pending:
+                    try:
+                        smtp.send_message(build(ticket))
+                    except smtplib.SMTPServerDisconnected:
+                        raise
+                    except smtplib.SMTPException as exc:
+                        # One refused ticket must not hold up the ones behind it.
+                        logger.warning("Ticket #%s was refused (%s), will retry.",
+                                       ticket["id"], type(exc).__name__)
+                        _retry_later()
+                        continue
+                    db.mark_ticket_emailed(ticket["id"])
+                    sent += 1
+        except smtplib.SMTPAuthenticationError:
+            # Retrying a bad password only gets the mailbox locked.
+            logger.error("Support email sign-in was refused. Check REPORTIT_SMTP_PASSWORD.")
+        except (OSError, ValueError, smtplib.SMTPException) as exc:
+            logger.warning("Support email failed (%s), will retry.", type(exc).__name__)
+            _retry_later()
+    return sent
+
+
+def _retry_later() -> None:
+    global _retry
+    if _retry is not None and _retry.is_alive():
+        return
+    _retry = threading.Timer(RETRY_SECONDS, deliver_pending)
+    _retry.daemon = True
+    _retry.start()
+
+
+def deliver_in_background() -> None:
+    if configured():
+        threading.Thread(target=deliver_pending, daemon=True).start()

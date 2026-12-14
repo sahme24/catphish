@@ -173,7 +173,7 @@
   .howto-modal{
     width:100%;max-width:620px;background:var(--panel);
     border:1px solid var(--line);border-radius:14px;
-    box-shadow:var(--shadow-lg);overflow:hidden;
+    box-shadow:var(--shadow-lg);overflow:auto;max-height:100%;
   }
   /* Wraps on a phone: the title keeps at least 180px and the tabs drop to
      their own row, instead of the title being crushed into a narrow
@@ -195,7 +195,8 @@
      screenshot would) regardless of the site theme. */
   .demo-window{
     position:relative;background:#fff;border:1px solid var(--line-strong);
-    border-radius:10px;overflow:hidden;height:322px;
+    border-radius:10px;overflow:hidden;height:410px;
+    display:flex;flex-direction:column;
   }
   .demo-titlebar{
     display:flex;gap:6px;align-items:center;padding:8px 12px;
@@ -203,7 +204,7 @@
   }
   .demo-titlebar i{width:9px;height:9px;border-radius:50%;background:#d2d6da;}
   .demo-titlebar span{margin-left:6px;}
-  .demo-client{position:relative;height:100%;}
+  .demo-client{position:relative;flex:1;min-height:0;}
   .hl-ring{transition:box-shadow .2s, background .2s;}
 
   /* ---- Gmail replica (modeled on the real message view) ---- */
@@ -223,16 +224,15 @@
   .gm-more.hl{background:#e8f0fe;box-shadow:0 0 0 3px rgba(26,115,232,0.25);color:#1a73e8;}
   .gm-body{margin-top:13px;font-size:12.5px;line-height:1.7;color:#3c4043;}
   .gm-menu{
-    position:absolute;top:62px;right:12px;z-index:3;min-width:212px;
+    position:absolute;top:79px;right:12px;z-index:3;min-width:212px;
     background:#fff;border-radius:4px;box-shadow:0 1px 3px rgba(60,64,67,0.3),0 4px 12px rgba(60,64,67,0.15);
-    padding:6px 0;opacity:0;transform:scale(0.97);pointer-events:none;
+    padding:4px 0;opacity:0;transform:scale(0.97);pointer-events:none;
     transition:opacity .16s var(--ease), transform .16s var(--ease);
   }
   .gm-menu.open{opacity:1;transform:none;}
-  .gm-mi{display:flex;align-items:center;gap:13px;font-size:12.5px;color:#202124;padding:4.5px 16px;}
+  .gm-mi{display:flex;align-items:center;gap:13px;font-size:12.5px;line-height:15px;color:#202124;padding:4px 16px;}
   .gm-mi svg{color:#5f6368;flex-shrink:0;}
   .gm-mi.hl{background:#e8f0fe;}
-  .gm-div{height:1px;background:#e8eaed;margin:5px 0;}
   .gm-raw{
     position:absolute;inset:0;z-index:4;background:#fff;padding:13px 18px;
     font-family:Roboto,Arial,sans-serif;color:#202124;overflow:hidden;
@@ -251,44 +251,87 @@
   .gm-raw pre{font-size:9.5px;line-height:1.6;color:#5f6368;margin:4px 0 0;font-family:'IBM Plex Mono',monospace;overflow:hidden;}
 
   /* ---- Outlook (web) replica ---- */
-  .ol-mail{position:relative;padding:13px 18px;font-family:'Segoe UI',system-ui,sans-serif;color:#242424;height:100%;}
-  .ol-subject{font-size:16.5px;font-weight:600;}
-  .ol-row{display:flex;align-items:flex-start;gap:10px;margin-top:12px;}
-  .ol-avatar{width:32px;height:32px;border-radius:50%;flex-shrink:0;background:#0f6cbd;color:#fff;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;}
+  .ol-mail{position:relative;padding:11px 14px;font-family:'Segoe UI',system-ui,sans-serif;color:#242424;background:#eaf0f8;height:100%;}
+  .ol-subject{font-size:15px;font-weight:500;padding:0 4px;}
+  .ol-card{margin-top:9px;background:#fff;border-radius:7px;padding:11px 14px 14px;box-shadow:0 1px 3px rgba(0,0,0,0.14);}
+  .ol-row{display:flex;align-items:flex-start;gap:10px;}
+  .ol-avatar{width:32px;height:32px;border-radius:50%;flex-shrink:0;background:#f9e2ae;color:#4d3a08;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;}
   .ol-meta{flex:1;min-width:0;font-size:12px;}
-  .ol-name{font-size:13px;font-weight:600;color:#242424;}
+  .ol-name{font-size:12.5px;font-weight:600;color:#242424;overflow-wrap:anywhere;}
   .ol-name span{font-weight:400;color:#616161;}
-  .ol-to{font-size:11.5px;color:#616161;margin-top:1px;}
-  .ol-actions{display:flex;align-items:center;gap:10px;color:#616161;flex-shrink:0;}
-  .ol-time{font-size:11px;white-space:nowrap;}
-  .ol-more{width:26px;height:26px;border-radius:4px;display:flex;align-items:center;justify-content:center;}
+  .ol-to{font-size:11px;color:#616161;margin-top:1px;}
+  .ol-side{flex-shrink:0;text-align:right;}
+  .ol-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;}
+  .ol-ic{display:flex;align-items:center;justify-content:center;width:20px;height:20px;}
+  .re{color:#9b4f96;} .fw{color:#0f6cbd;}
+  .ol-apps{border-left:1px solid #e0e0e0;border-right:1px solid #e0e0e0;width:33px;}
+  .ol-time{font-size:10px;white-space:nowrap;color:#616161;margin-top:2px;}
+  .ol-more{width:24px;height:24px;border-radius:4px;display:flex;align-items:center;justify-content:center;color:#424242;}
   .ol-more.hl{background:#ebf3fc;box-shadow:0 0 0 3px rgba(15,108,189,0.22);color:#0f6cbd;}
-  .ol-body{margin-top:13px;font-size:12.5px;line-height:1.7;color:#424242;}
+  .ol-body{margin-top:12px;font-size:12px;line-height:1.65;color:#242424;}
+  .ol-btns{display:flex;gap:6px;margin-top:13px;font-size:11px;color:#242424;}
+  .ol-btns span{display:flex;align-items:center;gap:6px;border:1px solid #d1d1d1;border-radius:4px;padding:4px 10px;}
+  .ol-btns svg{color:#9b4f96;} .ol-btns .fw{color:#242424;} .ol-btns .fw svg{color:#0f6cbd;}
   .ol-menu,.ol-sub{
-    position:absolute;z-index:3;background:#fff;border-radius:8px;
+    position:absolute;z-index:3;background:#fff;border-radius:5px;
     box-shadow:0 2px 6px rgba(0,0,0,0.14),0 8px 20px rgba(0,0,0,0.14);
-    padding:4px;opacity:0;transform:scale(0.97);pointer-events:none;
-    transition:opacity .16s var(--ease), transform .16s var(--ease);
+    padding:3px;opacity:0;pointer-events:none;
+    transition:opacity .16s var(--ease);
   }
-  .ol-menu{top:56px;right:12px;min-width:186px;}
-  .ol-sub{top:232px;right:200px;min-width:196px;z-index:4;}
-  .ol-menu.open,.ol-sub.open{opacity:1;transform:none;}
-  .ol-mi{display:flex;align-items:center;gap:11px;font-size:12.5px;color:#242424;padding:6px 12px;border-radius:4px;}
-  .ol-mi svg{color:#616161;flex-shrink:0;}
-  .ol-mi .ol-caret{margin-left:auto;color:#616161;}
-  .ol-mi.hl{background:#ebf3fc;}
-  .ol-div{height:1px;background:#f0f0f0;margin:4px 2px;}
+  /* Opens under the "..." button; the View submenu opens to its left, level
+     with the View row, as it does in Outlook. */
+  .ol-menu{top:84px;right:16px;width:184px;}
+  .ol-viewrow{position:relative;}
+  .ol-sub{top:50%;right:calc(100% + 1px);width:156px;margin-top:-20px;z-index:4;}
+  .ol-menu.open,.ol-menu.open .ol-sub.open{opacity:1;}
+  .ol-mi{display:flex;align-items:center;gap:8px;font-size:11px;line-height:13px;color:#242424;padding:2px 8px;border-radius:3px;white-space:nowrap;}
+  .ol-mi svg{color:#0f6cbd;flex-shrink:0;}
+  .ol-mi.flag svg{color:#c4314b;}
+  .ol-noic{width:13px;height:13px;flex-shrink:0;}
+  .ol-mi svg.ol-caret{margin-left:auto;color:#424242;}
+  .ol-mi.hl{background:#ececec;}
+  .ol-div{height:1px;background:#e0e0e0;margin:3px -3px;}
+  /* The source opens as a dialog over a dimmed inbox. */
   .ol-raw{
-    position:absolute;inset:12px 16px;z-index:5;background:#fff;
-    border:1px solid #d1d1d1;border-radius:8px;
-    box-shadow:0 8px 24px rgba(0,0,0,0.22);padding:12px 14px;
-    display:none;flex-direction:column;font-family:'Segoe UI',system-ui,sans-serif;
+    position:absolute;inset:0;z-index:5;background:rgba(0,0,0,0.4);
+    display:none;align-items:center;justify-content:center;padding:12px 24px;
+    font-family:'Segoe UI',system-ui,sans-serif;
   }
   .ol-raw.show{display:flex;}
-  .ol-raw-h{font-weight:600;font-size:13px;color:#242424;margin-bottom:7px;}
-  .ol-raw pre{flex:1;font-size:9.5px;line-height:1.6;color:#616161;margin:0;font-family:'IBM Plex Mono',monospace;overflow:hidden;border-radius:4px;padding:3px 5px;}
-  .ol-raw.selected pre{background:#cfe4fa;}
-  .ol-close{align-self:flex-end;margin-top:9px;background:#0f6cbd;color:#fff;font-size:11.5px;font-weight:600;padding:5px 16px;border-radius:4px;border:none;}
+  .ol-dialog{
+    width:100%;max-width:460px;height:100%;background:#fff;border-radius:7px;
+    box-shadow:0 8px 24px rgba(0,0,0,0.28);padding:14px 16px;
+    display:flex;flex-direction:column;
+  }
+  .ol-raw-h{font-weight:600;font-size:14px;color:#242424;margin-bottom:7px;}
+  .ol-src{
+    position:relative;flex:1;min-height:0;overflow:hidden;padding-right:20px;
+    font-size:10.5px;line-height:1.5;color:#242424;white-space:pre-wrap;overflow-wrap:anywhere;
+  }
+  .ol-src::after{content:"";position:absolute;top:4px;right:3px;width:5px;height:34px;border-radius:3px;background:#8a8a8a;}
+  .ol-raw.selected .ol-src span{background:#b4d5fe;}
+  .ol-close{align-self:flex-end;margin-top:10px;background:#fff;color:#242424;font-size:11.5px;font-weight:600;padding:4px 20px;border-radius:4px;border:1px solid #d1d1d1;}
+  .howto-foot{display:flex;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line);}
+  .demo-caption{flex:1;font-size:13px;color:var(--ink);line-height:1.5;min-height:38px;display:flex;align-items:center;}
+  .demo-dots{display:flex;gap:5px;flex-shrink:0;}
+  .demo-dots i{width:7px;height:7px;border-radius:50%;background:var(--line-strong);transition:background .2s;}
+  .demo-dots i.on{background:var(--primary);}
+  /* Both menus fit side by side in a phone-width window. */
+  @media (max-width:560px){
+    .howto-overlay{padding:12px;}
+    .demo-stage{padding:10px;}
+    .howto-foot{flex-wrap:wrap;}
+    .demo-caption{flex:1 1 100%;min-height:58px;}
+    .demo-dots{flex:1;}
+    .ol-mail{padding:10px 8px;}
+    .ol-card{padding:10px;}
+    .ol-apps,.ol-time{display:none;}
+    .ol-actions{gap:3px;}
+    .ol-menu{top:73px;right:10px;width:162px;}
+    .ol-sub{width:134px;}
+    .ol-mi{font-size:9.5px;gap:5px;padding:2px 5px;}
+    .ol-raw{padding:10px;}
+  }
   .demo-cursor{
     position:absolute;left:50%;top:82%;z-index:6;pointer-events:none;
     transition:left .75s var(--ease), top .75s var(--ease);
@@ -297,11 +340,6 @@
   .demo-cursor.noanim{transition:none;}
   .demo-cursor.click svg{animation:curClick .38s ease;}
   @keyframes curClick{40%{transform:scale(0.72);}100%{transform:scale(1);}}
-  .howto-foot{display:flex;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--line);}
-  .demo-caption{flex:1;font-size:13px;color:var(--ink);line-height:1.5;min-height:38px;display:flex;align-items:center;}
-  .demo-dots{display:flex;gap:5px;flex-shrink:0;}
-  .demo-dots i{width:7px;height:7px;border-radius:50%;background:var(--line-strong);transition:background .2s;}
-  .demo-dots i.on{background:var(--primary);}
 </style>
 </head>
 <body>
@@ -660,15 +698,18 @@
               details within 24 hours or the package will be returned to sender.
             </div>
             <div class="gm-menu" id="gmMenu">
-              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8.5 L4.5 13 L10 17.5 M4.5 13 H15 A5 5 0 0 1 20 18 V19"/></svg>Reply</div>
-              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8.5 L19.5 13 L14 17.5 M19.5 13 H9 A5 5 0 0 0 4 18 V19"/></svg>Forward</div>
-              <div class="gm-div"></div>
-              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7 H19 M9 7 V5 H15 V7 M7 7 L8 20 H16 L17 7"/></svg>Delete</div>
-              <div class="gm-div"></div>
-              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21 V4 M5 4 H18 L15 8.5 L18 13 H5"/></svg>Report phishing</div>
-              <div class="gm-div"></div>
-              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8 V4 H17 V8 M7 16 H5 V9.5 H19 V16 H17 M7 13.5 H17 V20 H7 Z"/></svg>Print</div>
-              <div class="gm-mi target hl-ring" id="gmTarget"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 L4 12 L9 17 M15 7 L20 12 L15 17"/></svg>Show original</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6 L4 12 L10 18 M4 12 H13 A7 7 0 0 1 20 19"/></svg>Reply</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6 L20 12 L14 18 M20 12 H11 A7 7 0 0 0 4 19"/></svg>Forward</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6 H20 L14 13 V19 L10 17 V13 Z"/></svg>Filter messages like this</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8 V4 H17 V8 M7 16 H4.5 V8.5 H19.5 V16 H17 M7 13 H17 V20 H7 Z"/></svg>Print</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 H20 M9 7 V4.5 H15 V7 M6.5 7 L7.5 20 H16.5 L17.5 7 M10.3 11 V16 M13.7 11 V16"/></svg>Delete this message</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M18 6 L6 18"/></svg>Block &ldquo;Canada Post&rdquo;</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.3 3.5 H15.7 L20.5 8.3 V15.7 L15.7 20.5 H8.3 L3.5 15.7 V8.3 Z M12 8 V13 M12 16 V16.1"/></svg>Report spam</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21 V4 H19 L15.5 8.5 L19 13 H6"/></svg>Report phishing</div>
+              <div class="gm-mi hl-ring" id="gmTarget"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 L4 12 L9 17 M15 7 L20 12 L15 17"/></svg>Show original</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6 H12.5 M8 4 V6 M11 6 C10 10 7 12.5 4 13.5 M5.5 8.5 C7 11 9 12.5 11 13.2 M12.5 20 L16.5 10.5 L20.5 20 M14 17 H19"/></svg>Translate message</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4 V15 M7.5 11 L12 15.5 L16.5 11 M5 20 H19"/></svg>Download message</div>
+              <div class="gm-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 8 L12 13 L20.5 8"/></svg>Mark as unread</div>
             </div>
           </div>
           <div class="gm-raw" id="gmRaw">
@@ -689,50 +730,82 @@ From: "Canada Post" &lt;delivery@canadap0st-notice.com&gt;</pre>
           </div>
         </div>
 
-        <!-- Outlook (web) replica -->
+        <!-- Outlook on the web replica. Menu items, their order and the source
+             window follow the real client (checked December 2026). -->
         <div class="demo-client" id="demoOutlook" style="display:none;">
           <div class="ol-mail">
             <div class="ol-subject">Your package could not be delivered</div>
-            <div class="ol-row">
-              <div class="ol-avatar">CP</div>
-              <div class="ol-meta">
-                <div class="ol-name">Canada Post <span>&lt;delivery@canadap0st-notice.com&gt;</span></div>
-                <div class="ol-to">To: You</div>
+            <div class="ol-card">
+              <div class="ol-row">
+                <div class="ol-avatar">CP</div>
+                <div class="ol-meta">
+                  <div class="ol-name">Canada Post <span>&lt;delivery@canadap0st-notice.com&gt;</span></div>
+                  <div class="ol-to">To: You</div>
+                </div>
+                <div class="ol-side">
+                  <div class="ol-actions">
+                    <span class="ol-ic re"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6 L4 12 L10 18 M4 12 H13 A7 7 0 0 1 20 19"/></svg></span>
+                    <span class="ol-ic re"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6 L6 12 L12 18 M7 6 L1.5 12 L7 18 M6 12 H14 A7 7 0 0 1 21 19"/></svg></span>
+                    <span class="ol-ic fw"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6 L20 12 L14 18 M20 12 H11 A7 7 0 0 0 4 19"/></svg></span>
+                    <span class="ol-ic fw ol-apps"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M8.5 8.5 H10 M14 8.5 H15.5 M8.5 12 H10 M14 12 H15.5 M8.5 15.5 H10 M14 15.5 H15.5"/></svg></span>
+                    <span class="ol-more hl-ring" id="olMore"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.2" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.8" cy="12" r="1.7"/></svg></span>
+                  </div>
+                  <div class="ol-time">Mon 2026-12-14 12:42 PM</div>
+                </div>
               </div>
-              <div class="ol-actions">
-                <span class="ol-time">Tue 12:42 PM</span>
-                <span class="gm-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8.5 L4.5 13 L10 17.5 M4.5 13 H15 A5 5 0 0 1 20 18 V19"/></svg></span>
-                <span class="ol-more hl-ring" id="olMore"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5.2" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18.8" cy="12" r="1.7"/></svg></span>
+              <div class="ol-body">
+                Hello, your Canada Post package #CA-884120 could not be delivered
+                due to an incomplete address. To reschedule delivery, confirm your
+                details within 24 hours or the package will be returned to sender.
               </div>
-            </div>
-            <div class="ol-body">
-              Hello, your Canada Post package #CA-884120 could not be delivered
-              due to an incomplete address. To reschedule delivery, confirm your
-              details within 24 hours or the package will be returned to sender.
+              <div class="ol-btns"><span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6 L4 12 L10 18 M4 12 H13 A7 7 0 0 1 20 19"/></svg>Reply</span><span class="fw"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 6 L20 12 L14 18 M20 12 H11 A7 7 0 0 0 4 19"/></svg>Forward</span></div>
             </div>
             <div class="ol-menu" id="olMenu">
-              <div class="ol-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8.5 L4.5 13 L10 17.5 M4.5 13 H15 A5 5 0 0 1 20 18 V19"/></svg>Reply</div>
-              <div class="ol-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 8.5 L19.5 13 L14 17.5 M19.5 13 H9 A5 5 0 0 0 4 18 V19"/></svg>Forward</div>
+              <div class="ol-mi"><span class="ol-noic"></span>Other reply actions<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="ol-caret"><path d="M9.5 5.5 L16 12 L9.5 18.5"/></svg></div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7 H20 M9 7 V4.5 H15 V7 M6.5 7 L7.5 20 H16.5 L17.5 7 M10.3 11 V16 M13.7 11 V16"/></svg>Delete</div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5.5" width="18" height="13" rx="2"/><path d="M3.5 8 L12 13 L20.5 8"/></svg>Mark as unread</div>
+              <div class="ol-mi flag"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21 V4 H19 L15.5 8.5 L19 13 H6"/></svg>Flag</div>
+              <div class="ol-mi"><span class="ol-noic"></span>Customize actions</div>
               <div class="ol-div"></div>
-              <div class="ol-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7 H19 M9 7 V5 H15 V7 M7 7 L8 20 H16 L17 7"/></svg>Delete</div>
-              <div class="ol-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 8 V13 M12 16 V16.01"/></svg>Report</div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="M18 6 L6 18"/></svg>Report junk</div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 L19.5 5.8 V11.5 C19.5 16 16.5 19.3 12 21 C7.5 19.3 4.5 16 4.5 11.5 V5.8 Z M12 8 V12.5 M12 15.8 V15.9"/></svg>Report phishing</div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 L19.5 5.8 V11.5 C19.5 16 16.5 19.3 12 21 C7.5 19.3 4.5 16 4.5 11.5 V5.8 Z M12 8 V12.5 M12 15.8 V15.9"/></svg>Report a concern</div>
+              <div class="ol-mi"><span class="ol-noic"></span>Block<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="ol-caret"><path d="M9.5 5.5 L16 12 L9.5 18.5"/></svg></div>
               <div class="ol-div"></div>
-              <div class="ol-mi"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8 V4 H17 V8 M7 16 H5 V9.5 H19 V16 H17 M7 13.5 H17 V20 H7 Z"/></svg>Print</div>
-              <div class="ol-mi hl-ring" id="olView"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 12 C5 7 9 4.5 12 4.5 C15 4.5 19 7 21.5 12 C19 17 15 19.5 12 19.5 C9 19.5 5 17 2.5 12 Z"/><circle cx="12" cy="12" r="3"/></svg>View<span class="ol-caret">&#9656;</span></div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8 V4 H17 V8 M7 16 H4.5 V8.5 H19.5 V16 H17 M7 13 H17 V20 H7 Z"/></svg>Print</div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6 H12.5 M8 4 V6 M11 6 C10 10 7 12.5 4 13.5 M5.5 8.5 C7 11 9 12.5 11 13.2 M12.5 20 L16.5 10.5 L20.5 20 M14 17 H19"/></svg>Translate</div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6 C9.5 4.5 6.5 4.5 3.5 5.5 V18.5 C6.5 17.5 9.5 17.5 12 19 M12 6 C14.5 4.5 17.5 4.5 20.5 5.5 V10 M12 6 V19 M15 15 H16.5 L19 13 V20 L16.5 18 H15 Z"/></svg>Show in immersive reader</div>
+              <div class="ol-viewrow">
+                <div class="ol-mi hl-ring" id="olView"><span class="ol-noic"></span>View<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="ol-caret"><path d="M9.5 5.5 L16 12 L9.5 18.5"/></svg></div>
+                <div class="ol-sub" id="olSub">
+                  <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M9 15 L15.5 8.5 M10.5 8.5 H15.5 V13.5"/></svg>Open in new window</div>
+                  <div class="ol-mi hl-ring" id="olTarget"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.3"/><circle cx="6" cy="18" r="2.3"/><circle cx="18" cy="15" r="2.3"/><path d="M6 8.3 V15.7 M6 9 C6 13 10 15 15.7 15"/></svg>View message source</div>
+                </div>
+              </div>
+              <div class="ol-mi"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4 H16 L20 8 V20 H4 V5 Z M8 4 V9 H15 V4 M7.5 20 V14 H16.5 V20"/></svg>Save as<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="ol-caret"><path d="M9.5 5.5 L16 12 L9.5 18.5"/></svg></div>
+              <div class="ol-div"></div>
+              <div class="ol-mi"><span class="ol-noic"></span>Advanced actions<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="ol-caret"><path d="M9.5 5.5 L16 12 L9.5 18.5"/></svg></div>
             </div>
-            <div class="ol-sub" id="olSub">
-              <div class="ol-mi">View message details</div>
-              <div class="ol-mi target hl-ring" id="olTarget"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 L4 12 L9 17 M15 7 L20 12 L15 17"/></svg>View message source</div>
-            </div>
-            <div class="ol-raw" id="olRaw">
+          </div>
+          <div class="ol-raw" id="olRaw">
+            <div class="ol-dialog">
               <div class="ol-raw-h">Message source</div>
-              <pre>Received: from CH5PR02CU005.outbound.protection.outlook.com
-Authentication-Results: spf=softfail smtp.mailfrom=canadap0st-notice.com;
-  dkim=neutral; dmarc=fail action=quarantine
-From: "Canada Post" &lt;delivery@canadap0st-notice.com&gt;
-Subject: Your package could not be delivered
-Content-Type: multipart/alternative</pre>
-              <button class="ol-close">Close</button>
+              <div class="ol-src" id="olSrc"><span>Received: from YT2PR01MB0001.example.prod.outlook.com (::1) by
+ YT2PR01MB0002.example.prod.outlook.com with HTTPS; Mon, 14 Dec 2026
+ 17:42:09 +0000
+Received: from mail.canadap0st-notice.com (203.0.113.24) by
+ mx.example.protection.outlook.com (192.0.2.10) with Microsoft SMTP
+ Server; Mon, 14 Dec 2026 17:42:07 +0000
+Authentication-Results: spf=softfail (sender IP is 203.0.113.24)
+ smtp.mailfrom=canadap0st-notice.com; dkim=none (message not signed)
+ header.d=none;dmarc=fail action=quarantine
+ header.from=canadap0st-notice.com;compauth=fail reason=000
+Received-SPF: SoftFail (protection.outlook.com: domain of transitioning
+ canadap0st-notice.com discourages use of 203.0.113.24 as permitted
+ sender)
+From: Canada Post &lt;delivery@canadap0st-notice.com&gt;
+Subject: Your package could not be delivered</span></div>
+              <div class="ol-close">Close</div>
             </div>
           </div>
         </div>
@@ -2045,7 +2118,7 @@ const DEMO_CFG = {
       {dur: 2000, cap: "Open the suspicious email in Gmail."},
       {dur: 2600, cap: "Click the three-dot “More” button on the message (top-right, next to Reply).",
        run(){ demoMove("#gmMore", {click: true}); }},
-      {dur: 2800, cap: "Choose “Show original”, the last item in the menu.",
+      {dur: 2800, cap: "Choose “Show original”, near the bottom of the menu.",
        run(){ $("gmMenu").classList.add("open");
               demoT(() => demoMove("#gmTarget", {click: true}), 200); }},
       {dur: 3400, cap: "Gmail opens the full source in a new tab. Click “Copy to clipboard”.",
@@ -2057,25 +2130,24 @@ const DEMO_CFG = {
     ],
   },
   outlook: {
-    title: "Outlook (web)",
+    title: "Outlook on the web",
     scenes: [
-      {dur: 2000, cap: "Open the email at outlook.com (or Outlook 365 on the web)."},
-      {dur: 2600, cap: "Click the “…” More actions button on the message.",
+      {dur: 2600, cap: "Open the suspicious email in Outlook on the web, in your browser."},
+      {dur: 3200, cap: "Click the “…” on the message itself, beside Reply and Forward. Not the one in the top toolbar.",
        run(){ demoMove("#olMore", {click: true}); }},
-      {dur: 2800, cap: "Hover “View” near the bottom of the menu.",
+      {dur: 3200, cap: "Point to “View”, near the bottom of the menu. A smaller menu opens beside it.",
        run(){ $("olMenu").classList.add("open");
-              demoT(() => demoMove("#olView", {click: true}), 200); }},
-      {dur: 2800, cap: "Choose “View message source”.",
-       run(){ $("olSub").classList.add("open");
-              demoT(() => demoMove("#olTarget", {click: true}), 200); }},
-      {dur: 3600, cap: "The source pops up. Select it all and copy it (Ctrl+A, then Ctrl+C).",
+              demoT(() => demoMove("#olView", {hover: true}), 300);
+              demoT(() => $("olSub").classList.add("open"), 1250); }},
+      {dur: 2600, cap: "Click “View message source”.",
+       run(){ demoMove("#olTarget", {click: true}); }},
+      {dur: 4800, cap: "Click inside the text, press Ctrl+A to select all of it, then Ctrl+C to copy. On a Mac, use ⌘ instead of Ctrl.",
        run(){ $("olMenu").classList.remove("open");
               $("olSub").classList.remove("open");
-              const raw = $("olRaw");
-              raw.classList.add("show");
-              demoT(() => raw.classList.add("selected"), 900);
-              demoT(() => demoPark(), 500); }},
-      {dur: 3000, cap: "Paste it into the box here and hit Scan. Same steps in the Outlook desktop app.",
+              $("olRaw").classList.add("show");
+              demoT(() => demoMove("#olSrc", {click: true}), 400);
+              demoT(() => $("olRaw").classList.add("selected"), 2000); }},
+      {dur: 3000, cap: "Come back here, paste the whole thing into the box, and hit Scan.",
        run(){ demoPark(); }},
     ],
   },
@@ -2093,6 +2165,7 @@ function demoMove(sel, opts = {}){
   const cur = $("demoCursor");
   cur.style.left = (r.left - s.left + r.width / 2) + "px";
   cur.style.top = (r.top - s.top + r.height / 2) + "px";
+  if (opts.hover) demoT(() => el.classList.add("hl"), 780);
   if (opts.click) demoT(() => {
     cur.classList.add("click");
     el.classList.add("hl");

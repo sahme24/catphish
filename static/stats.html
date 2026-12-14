@@ -74,7 +74,7 @@
 
     <div class="panel" id="supportQueue" hidden>
       <div class="panel-head"><span class="panel-title">Private support requests</span></div>
-      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved only clears it from this list. It does not erase account data.</p>
+      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved removes it and its message from this list. It does not erase account data.</p>
         <table class="t" id="supportRows"></table>
       </div>
     </div>
@@ -326,18 +326,22 @@ CatPhish.topbar("/stats").then(async user => {
     for (const request of requests) {
       const row = $("supportRows").insertRow();
       row.insertCell().textContent = shortDay(request.requested.slice(0, 10));
-      row.insertCell().textContent = request.topic === "deletion" ? "Deletion" : "Support";
+      row.insertCell().textContent = "#" + request.id;
+      row.insertCell().textContent = request.topic === "deletion" ? "Deletion" : "Help";
       row.insertCell().textContent = request.email;
+      const said = row.insertCell();
+      said.textContent = request.message;
+      said.style.cssText = "white-space:pre-wrap;overflow-wrap:anywhere";
+      row.insertCell().textContent = request.emailed_at ? "Emailed" : "Not emailed";
       const button = document.createElement("button");
       button.className = "btn ghost";
       button.textContent = "Mark resolved";
       button.onclick = async () => {
         button.disabled = true;
-        const {user_id, topic, requested} = request;
         try {
           const result = await fetch("/api/admin/contact/resolve", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({user_id, topic, requested})
+            body: JSON.stringify({id: request.id})
           });
           if (!result.ok) throw new Error();
           row.remove();

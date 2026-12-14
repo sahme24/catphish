@@ -32,6 +32,15 @@ CREATE TABLE IF NOT EXISTS support_requests (
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, topic)
 );
+CREATE TABLE IF NOT EXISTS support_tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    topic TEXT NOT NULL CHECK(topic IN ('support', 'deletion')),
+    category TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL DEFAULT '',
+    emailed_at TEXT,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -163,6 +172,12 @@ def init_db() -> None:
                 pass  # column already exists
         conn.execute("CREATE INDEX IF NOT EXISTS idx_feedback_case"
                      " ON feedback(user_id, case_id)")
+        # Requests made before tickets existed had no message. Move them over
+        # once, so they are numbered and emailed like the rest.
+        conn.execute("INSERT INTO support_tickets (user_id, topic, created_at)"
+                     " SELECT user_id, topic, created_at FROM support_requests"
+                     " ORDER BY created_at")
+        conn.execute("DELETE FROM support_requests")
     purge_stale()
 
 
@@ -665,24 +680,60 @@ def user_stats(user_id: int) -> dict:
         "last_scan_at": last["created_at"] if last else None,
     }
 
-def request_contact(user_id: int, topic: str) -> None:
-    """One outstanding request per account and topic. No message or scan content."""
+TICKETS_PER_DAY = 3
+
+
+def open_ticket(user_id: int, topic: str, category: str = "", message: str = "") -> int | None:
+    """Save a help ticket or deletion request and return its number.
+
+    Asking for deletion twice returns the request that is already open. Help
+    tickets are limited per account per day, and None means that limit is hit.
+    """
     with _connect() as conn:
-        conn.execute("INSERT INTO support_requests (user_id, topic, created_at)"
-                     " VALUES (?, ?, ?) ON CONFLICT(user_id, topic) DO NOTHING",
-                     (user_id, topic, _now()))
+        conn.execute("BEGIN IMMEDIATE")
+        if topic == "deletion":
+            row = conn.execute("SELECT id FROM support_tickets WHERE user_id = ? AND topic = ?",
+                               (user_id, topic)).fetchone()
+            if row:
+                return row["id"]
+        else:
+            cutoff = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+            recent = conn.execute(
+                "SELECT COUNT(*) c FROM support_tickets"
+                " WHERE user_id = ? AND topic = ? AND created_at >= ?",
+                (user_id, topic, cutoff)).fetchone()["c"]
+            if recent >= TICKETS_PER_DAY:
+                return None
+        return conn.execute(
+            "INSERT INTO support_tickets (user_id, topic, category, message, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (user_id, topic, category, message, _now())).lastrowid
+
+
+def _tickets(where: str = "") -> list[dict]:
+    with _connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT t.id, email, topic, category, message, emailed_at,"
+            " t.created_at AS requested"
+            f" FROM support_tickets t JOIN users ON users.id = t.user_id {where}"
+            " ORDER BY t.id LIMIT 100")]
 
 
 def support_queue() -> list[dict]:
-    with _connect() as conn:
-        return [dict(row) for row in conn.execute(
-            "SELECT user_id, email, topic, support_requests.created_at AS requested"
-            " FROM support_requests JOIN users ON users.id = support_requests.user_id"
-            " ORDER BY requested LIMIT 100")]
+    return _tickets()
 
 
-def resolve_request(user_id: int, topic: str, requested: str) -> None:
+def unsent_tickets() -> list[dict]:
+    return _tickets("WHERE emailed_at IS NULL")
+
+
+def mark_ticket_emailed(ticket_id: int) -> None:
     with _connect() as conn:
-        conn.execute("DELETE FROM support_requests"
-                     " WHERE user_id = ? AND topic = ? AND created_at = ?",
-                     (user_id, topic, requested))
+        conn.execute("UPDATE support_tickets SET emailed_at = ? WHERE id = ?",
+                     (_now(), ticket_id))
+
+
+def resolve_ticket(ticket_id: int) -> None:
+    """Resolving removes the ticket and what the person wrote in it."""
+    with _connect() as conn:
+        conn.execute("DELETE FROM support_tickets WHERE id = ?", (ticket_id,))
