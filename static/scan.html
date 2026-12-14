@@ -1589,7 +1589,8 @@ function render(c){
   const total = (c.urls || []).length;
   const linkStatus = total ? sandboxNote(linkCounts(visits)) + " out of " + total + " links found" : "no links found";
   $("scanCoverage").textContent = "AI review: " + aiCoverage(c) + ". "
-    + (isGuest ? "No sandbox link visits on guest scans." : "Sandbox: " + linkStatus + ".");
+    + (isGuest && !c.link_check ? "No sandbox link visits on basic guest scans."
+       : "Sandbox: " + linkStatus + ".");
   if (isGuest) {
     const left = c.anon_scans_left;
     $("guestUpgradeMeta").textContent = left
