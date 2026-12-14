@@ -1048,6 +1048,13 @@
       <p>Long-press it, copy it, and paste it into CatPhish. Texts and emails
         both work. For an email, paste the original source and we read the
         headers too, which is where most fakes give themselves away.</p>
+      <!-- iPhone and iPad only, once the shortcut's iCloud link is set. -->
+      <div class="install" id="iphone" hidden>
+        <p>Quicker: add our shortcut once. After that, take a screenshot of the
+          text, tap Share and choose CatPhish. Your iPhone reads the words itself,
+          and nothing is sent to us until you tap Scan.</p>
+        <a class="btn primary lg" id="iphoneBtn" target="_blank" rel="noopener noreferrer">Add CatPhish to your iPhone</a>
+      </div>
       <a class="more-link" href="#faq-source">How to get an email's source &rarr;</a>
     </div>
     <div class="feature-phone for-desktop">
@@ -1712,6 +1719,17 @@ if ("IntersectionObserver" in window && !reduceMotion) {
     if (outcome !== "accepted") { how.innerHTML = menuSteps; how.hidden = false; }
     else say("Adding CatPhish to your phone. It can take a minute to show up in the Share menu.");
   };
+})();
+
+// "Add CatPhish to your iPhone": stays hidden until the shortcut exists.
+(function () {
+  if (!/iPhone|iPad|iPod/.test(navigator.userAgent) &&
+      !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) return;
+  fetch("/api/config").then(r => r.json()).then(cfg => {
+    if (!cfg || !cfg.iphone_shortcut) return;
+    document.getElementById("iphoneBtn").href = cfg.iphone_shortcut;
+    document.getElementById("iphone").hidden = false;
+  }).catch(() => {});
 })();
 
 // The "Check an email without leaving your inbox" row (computers only):

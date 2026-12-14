@@ -1035,6 +1035,18 @@ def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
     assert c.post("/api/explain", json={"case": case}).status_code == 429
 
 
+def test_iphone_shortcut_link_must_be_an_icloud_shortcut(monkeypatch):
+    def link(url):
+        monkeypatch.setenv("CATPHISH_IPHONE_SHORTCUT_URL", url)
+        return client.get("/api/config").json()["iphone_shortcut"]
+
+    good = "https://www.icloud.com/shortcuts/0123456789abcdef0123456789abcdef"
+    assert link(good) == good
+    for bad in ("", "http://www.icloud.com/shortcuts/a", "https://www.icloud.com/photos/a",
+                "https://www.icloud.com.evil.example/shortcuts/a", "javascript:alert(1)"):
+        assert link(bad) == ""
+
+
 def test_extension_links_only_accept_the_official_stores(monkeypatch):
     monkeypatch.setenv("CATPHISH_CHROME_EXTENSION_URL",
                        "https://chromewebstore.google.com/detail/odannfdljmddamkgnfgodpklipcpimoo")
