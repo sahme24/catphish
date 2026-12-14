@@ -1195,6 +1195,29 @@ setKind("email");
   reader.readAsDataURL(shot);
 })();
 
+/* A text shared from an iPhone. The CatPhish shortcut opens
+   /scan#text=<the text>. Browsers never send the part after "#" to a server,
+   so the text stays on the phone until the person taps Scan. Any site could
+   make such a link, so it only ever fills the box: it never starts a scan. */
+function takeLinkedText() {
+  if (!location.hash.startsWith("#text=")) return;
+  let text = "";
+  try { text = decodeURIComponent(location.hash.slice(6)).slice(0, 20000).trim(); } catch {}
+  // Keeps the text out of the address bar, and a reload from filling it again.
+  history.replaceState(null, "", "/scan");
+  if ($("intake").classList.contains("hidden")) $("newCase").click();  // a result is open
+  clearShot();
+  setKind("sms");
+  $("sharedShot").classList.add("hidden");
+  $("rawInput").value = text;
+  $("sharedText").textContent = text
+    ? "This is the text you shared. Check it, then tap Scan. The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below."
+    : "We couldn’t find any text in what you shared. Try a clearer screenshot, or paste the text below.";
+  $("sharedNotice").classList.remove("hidden");
+}
+takeLinkedText();
+window.addEventListener("hashchange", takeLinkedText);
+
 /* ---------------------------------------------------------------- scanning
    The scan streams over a websocket so each stage reports as it finishes.
    Stage state lives here; render() still owns the finished case. */
