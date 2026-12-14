@@ -3,6 +3,20 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+/* Which version of the feature rows to show: computers get the browser
+   extension and browser windows, phones keep the phone mockups. Set before
+   first paint so nobody sees the wrong one flash. iPadOS reports a Mac, so
+   a touch "Mac" counts as a phone here (it can't install the extension).
+   Without JS the phone version shows. */
+(function () {
+  var ua = navigator.userAgent;
+  var mobile = (navigator.userAgentData && navigator.userAgentData.mobile) ||
+    /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  document.documentElement.dataset.device = mobile ? "phone" : "desktop";
+})();
+</script>
 <title>CatPhish AI: check if that email or text is real</title>
 <meta name="description" content="Paste a suspicious email or text. CatPhish AI checks the sender, checks links for warning signs, and explains why it is or isn't a scam.">
 <meta property="og:type" content="website">
@@ -328,6 +342,92 @@
     border-radius: 999px; z-index: 4; box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
   .shot { position: relative; }
 
+  /* ------------------------------------------- computer vs phone rows */
+  html:not([data-device="desktop"]) .for-desktop,
+  html[data-device="desktop"] .for-phone { display: none !important; }
+
+  /* A browser window drawn in CSS, the computer counterpart of .phone. */
+  .desk {
+    width: 580px; max-width: 100%; border-radius: 14px; overflow: hidden; position: relative;
+    background: #14100C; color: #F4EEE6; font-family: var(--font-body); font-size: 12.5px; line-height: 1.5;
+    box-shadow: 0 0 0 1.5px #3E3832, 0 40px 80px -24px rgba(0,0,0,0.75);
+  }
+  .desk-chrome { display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: #221B15; }
+  .desk-dots { display: flex; gap: 6px; }
+  .desk-dots i { width: 10px; height: 10px; border-radius: 50%; background: #45392D; display: block; }
+  .desk-url { flex: 1; border-radius: 7px; padding: 4px 10px; font-size: 11.5px; background: #14100C; color: #958A7D; }
+  .desk-ext { width: 22px; height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #14100C; }
+  .desk-ext img { width: 15px; height: 15px; }
+
+  /* Webmail: light, so the CatPhish card stands out on top of it. */
+  .desk.mail { background: #FFFFFF; color: #1F1F1F; }
+  .desk.mail .desk-chrome { background: #EDEBE8; }
+  .desk.mail .desk-dots i { background: #D4D0CB; }
+  .desk.mail .desk-url { background: #FFFFFF; color: #6B6B6B; }
+  .desk.mail .desk-ext { background: #FFFFFF; }
+  .mail-grid { display: grid; grid-template-columns: 112px 1fr; min-height: 320px; }
+  .mail-side { background: #F6F5F3; padding: 12px 10px; color: #6B6B6B; font-size: 11.5px; display: flex; flex-direction: column; gap: 7px; }
+  .mail-side b { color: #1F1F1F; font-weight: 600; }
+  .mail-msg { padding: 16px 18px; position: relative; }
+  .mail-subj { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
+  .mail-from { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+  .mail-av { width: 28px; height: 28px; border-radius: 50%; background: #C9C3BB; color: #FFFFFF; display: flex;
+    align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+  .mail-from small { display: block; color: #6B6B6B; font-size: 11px; }
+  .mail-btn { display: inline-block; background: #D9302B; color: #FFFFFF; border-radius: 6px; padding: 6px 14px; font-weight: 600; margin: 8px 0 4px; }
+  .mail-sig { color: #6B6B6B; font-size: 11.5px; }
+  .cp-badge { position: absolute; right: 16px; bottom: 16px; width: 42px; height: 42px; border-radius: 50%; background: #14100C;
+    display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
+  .cp-badge img { width: 24px; height: 24px; }
+  .anim .cp-badge.on { opacity: 1; transform: none; animation: badgePulse 1.1s ease-out infinite; }
+  @keyframes badgePulse { 0% { box-shadow: 0 0 0 0 rgba(227,138,46,0.55); } 100% { box-shadow: 0 0 0 16px rgba(227,138,46,0); } }
+  .click { position: absolute; right: 25px; bottom: 25px; width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(227,138,46,0.25); border: 2px solid rgba(227,138,46,0.7); z-index: 3; pointer-events: none; }
+  .ext-card { position: absolute; right: 14px; bottom: 68px; width: 252px; background: #14100C; color: #F4EEE6; border-radius: 12px;
+    padding: 12px 13px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); font-size: 11.5px; }
+  .ext-score { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+  .ext-score b { font-size: 26px; color: #D9705A; font-weight: 700; letter-spacing: -0.02em; }
+  .ext-score span { color: #D9705A; font-weight: 600; font-size: 12px; }
+  .ext-card ul { margin: 0 0 8px; padding: 0; list-style: none; }
+  .ext-card li { padding: 3px 0 3px 14px; position: relative; color: #BDB2A5; }
+  .ext-card li::before { content: ''; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #D9705A; }
+  .ext-card .todo { border-top: 1px solid #332A21; padding-top: 7px; }
+
+  /* The CatPhish site in a browser window (rows 2 and 3). */
+  .site-bar { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid #332A21; }
+  .site-bar img { width: 18px; height: 18px; }
+  .site-bar b { font-family: var(--font-display); font-weight: 400; font-size: 15px; }
+  .site-bar b span { color: #E38A2E; }
+  .site-bar .case { margin-left: auto; color: #958A7D; font-family: 'IBM Plex Mono', monospace; font-size: 11px; }
+  .site-body { padding: 14px; display: grid; gap: 12px; }
+  .site-body.two { grid-template-columns: 1fr 1fr; }
+  .site-lbl { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #958A7D; margin-bottom: 6px; }
+  .site-box { background: #221B15; border: 1px solid #332A21; border-radius: 10px; padding: 10px; }
+  .site-hop { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid #332A21; }
+  .site-hop:last-child { border-bottom: 0; }
+  .site-hop .n { width: 18px; height: 18px; border-radius: 50%; background: #332A21; color: #BDB2A5; font-size: 10px;
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .site-hop.last .n { background: #E38A2E; color: #1A1207; }
+  .site-hop .u { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; overflow-wrap: anywhere; }
+  .site-hop .c { font-size: 10.5px; color: #958A7D; }
+  .site-find { display: flex; gap: 7px; align-items: center; padding: 4px 0; }
+  .site-find i { width: 7px; height: 7px; border-radius: 50%; background: #D9705A; flex-shrink: 0; }
+  .site-find i.warn { background: #D9A94E; }
+  .site-verdict { display: flex; align-items: center; gap: 14px; }
+  .site-verdict .big { font-size: 40px; font-weight: 700; color: #D9705A; letter-spacing: -0.03em; line-height: 1; }
+  .site-verdict .big small { font-size: 13px; color: #958A7D; font-weight: 400; }
+  .site-verdict .stamp { color: #D9705A; font-weight: 700; font-size: 13px; }
+  .site-meter { height: 5px; border-radius: 3px; background: #332A21; margin-top: 6px; overflow: hidden; }
+  .site-meter i { display: block; height: 100%; width: 94%; background: #D9705A; }
+  .site-plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .site-plan b { display: block; font-size: 11px; margin-bottom: 3px; }
+  .site-plan div { color: #BDB2A5; font-size: 10.5px; }
+  .desk .shot { font-size: 10.5px; }
+  .ext-ctas { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+  .ext-soon { font-size: 14px; color: var(--dim); }
+  .feature .fine { font-size: 14px; color: var(--faint); margin: 0 0 18px; }
+  @media (max-width: 560px) { .site-body.two, .site-plan { grid-template-columns: 1fr; } }
+
   /* ------------------------------------------------- phone animations */
   /* Each phone plays its story as a loop once it scrolls into view; the
      script adds .anim and sets .on per step (see data-play). Without the
@@ -335,37 +435,37 @@
      shows its finished screen, so the content is never hidden. Elements
      that exist only mid-story (typing dots, the finger, the toast) are
      hidden in that finished screen. */
-  .phone:not(.anim) [data-until] { display: none; }
-  .phone.anim [data-step], .phone.anim [data-until] {
+  [data-play]:not(.anim) [data-until] { display: none; }
+  .anim [data-step], .anim [data-until] {
     opacity: 0; transform: translateY(10px) scale(0.98);
     transition: opacity .45s var(--ease), transform .45s var(--ease);
   }
-  .phone.anim .on { opacity: 1; transform: none; }
+  .anim .on { opacity: 1; transform: none; }
   /* The typing dots make room for the text that replaces them. */
-  .phone.anim .typing:not(.on) { display: none; }
+  .anim .typing:not(.on) { display: none; }
   /* Long-press: the bubble dips under the finger, the finger ripples. */
-  .phone.anim .bubble { transition: opacity .45s var(--ease), transform .3s var(--ease), box-shadow .3s; }
-  .phone.anim .bubble.lit { transform: scale(0.97); box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
-  .phone.anim .touch { transform: scale(0.4); }
-  .phone.anim .touch.on { transform: scale(1); animation: touchRing 1s ease-out .2s infinite; }
+  .anim .bubble { transition: opacity .45s var(--ease), transform .3s var(--ease), box-shadow .3s; }
+  .anim .bubble.lit { transform: scale(0.97); box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
+  .anim .touch { transform: scale(0.4); }
+  .anim .touch.on { transform: scale(1); animation: touchRing 1s ease-out .2s infinite; }
   @keyframes touchRing { 0% { box-shadow: 0 0 0 0 rgba(10,96,255,0.35); } 100% { box-shadow: 0 0 0 16px rgba(10,96,255,0); } }
-  .phone.anim .msgs-menu .on { background: transparent; transition: background .25s; }
-  .phone.anim .msgs-menu .on.lit { background: rgba(255,255,255,0.16); }
+  .anim .msgs-menu .on { background: transparent; transition: background .25s; }
+  .anim .msgs-menu .on.lit { background: rgba(255,255,255,0.16); }
   /* Each hop's number pulses as the tracer reaches it. */
-  .phone.anim .cp-hop.on .n { animation: hopPulse .9s ease-out; }
+  .anim .cp-hop.on .n { animation: hopPulse .9s ease-out; }
   @keyframes hopPulse { 0% { box-shadow: 0 0 0 0 rgba(227,138,46,0.6); } 100% { box-shadow: 0 0 0 10px rgba(227,138,46,0); } }
-  .phone.anim .cp-live.on { animation: livePulse 1s ease-in-out infinite; }
+  .anim .cp-live.on { animation: livePulse 1s ease-in-out infinite; }
   @keyframes livePulse { 50% { opacity: .45; } }
   /* The sandbox screenshot gets one amber scan line passing over it. */
   .shot::after { content: ''; position: absolute; left: 0; right: 0; top: -40%; height: 40%;
     background: linear-gradient(180deg, transparent, rgba(227,138,46,0.38), transparent); opacity: 0; }
-  .phone.anim .shot.on::after { animation: shotScan 1.3s ease-in-out .25s both; }
+  .anim .shot.on::after { animation: shotScan 1.3s ease-in-out .25s both; }
   @keyframes shotScan { 0% { top: -40%; opacity: 1; } 100% { top: 100%; opacity: 1; } }
   /* The verdict stamps in, and the meter fills as the score counts up. */
-  .phone.anim .cp-stamp.on { animation: stampPop .4s var(--ease); }
+  .anim .cp-stamp.on { animation: stampPop .4s var(--ease); }
   @keyframes stampPop { 0% { transform: scale(1.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-  .phone.anim .cp-meter i { opacity: 1; transform: scaleX(0); transform-origin: left; transition: transform 1s var(--ease); }
-  .phone.anim .cp-meter i.on { transform: scaleX(1); }
+  .anim .cp-meter i { opacity: 1; transform: scaleX(0); transform-origin: left; transition: transform 1s var(--ease); }
+  .anim .cp-meter i.on { transform: scaleX(1); }
 
   /* ------------------------------------------------------------ trio */
   .center-head { text-align: center; max-width: 760px; margin: 0 auto 56px; }
@@ -885,14 +985,55 @@
 <!-- ======================================================= feature: paste -->
 <div class="shell">
   <section class="feature reveal" id="how">
-    <div class="feature-text">
+    <div class="feature-text for-desktop">
+      <h2>Check an email without leaving your inbox</h2>
+      <p>Add CatPhish to Chrome or Firefox. Open a suspicious email in Gmail
+        or Outlook, select the cat badge, and the verdict appears right
+        beside the message. Nothing is sent until you select it.</p>
+      <!-- Filled from /api/config once a store listing is live. -->
+      <div class="ext-ctas" id="extCtas">
+        <span class="ext-soon">Coming soon to Chrome and Firefox.</span>
+        <a class="btn primary lg" href="/scan">Scan a message</a>
+      </div>
+      <p class="fine">Works in Edge and Brave too. It reads only the message you choose to check.
+        Got it as a text? Copy it on your phone and paste it into the scanner.</p>
+      <a class="more-link" href="/scan">Rather paste it? Open the scanner &rarr;</a>
+    </div>
+    <div class="feature-text for-phone">
       <h2>Got a text that feels off?</h2>
       <p>Long-press it, copy it, and paste it into CatPhish. Texts and emails
         both work. For an email, paste the original source and we read the
         headers too, which is where most fakes give themselves away.</p>
       <a class="more-link" href="#faq-source">How to get an email's source &rarr;</a>
     </div>
-    <div class="feature-phone">
+    <div class="feature-phone for-desktop">
+      <!-- Steps: 1 the badge pulses, 2 it is selected, 3 the verdict card. -->
+      <div class="desk mail" aria-label="The CatPhish extension checking an email" data-play="900,1400,500">
+        <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span>
+          <span class="desk-url">Your webmail: Gmail or Outlook</span>
+          <span class="desk-ext" title="CatPhish extension"><img src="/static/favicon.svg?v=20261212" alt=""></span></div>
+        <div class="mail-grid">
+          <div class="mail-side"><b>Inbox</b><span>Starred</span><span>Sent</span><span>Drafts</span></div>
+          <div class="mail-msg">
+            <div class="mail-subj">Your package is on hold: $1.99 redelivery fee</div>
+            <div class="mail-from"><span class="mail-av">P</span><div>ParcelPost Delivery
+              <small>notice@parcelpost-redeliver.top</small></div></div>
+            <div>We tried to deliver your parcel today but there is an unpaid $1.99
+              redelivery fee. Pay within 24 hours or your parcel will be returned to the sender.</div>
+            <span class="mail-btn">Pay $1.99 now</span>
+            <div class="mail-sig">ParcelPost Customer Care</div>
+            <div class="ext-card" data-step="3">
+              <div class="ext-score"><b>94</b><span>High risk — do not interact</span></div>
+              <ul><li>Sender domain registered 2 days ago</li><li>Pay button goes to a different site</li><li>Sender checks (SPF/DMARC) fail</li></ul>
+              <div class="todo"><b>What to do:</b> don't pay. Open the courier's app yourself.</div>
+            </div>
+            <div class="cp-badge" data-step="1" title="Check with CatPhish"><img src="/static/favicon.svg?v=20261212" alt=""></div>
+            <div class="click" data-step="2" data-until="3" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="feature-phone for-phone">
       <!-- data-play: milliseconds before each step of the loop. Steps:
            1 typing, 2 first text, 3 second text, 4 finger presses the
            first text, 5 menu opens, 6 Copy chosen, 7 toast gone. -->
@@ -932,7 +1073,33 @@
         a screenshot and whether it asks for a password or a card.</p>
       <a class="more-link" href="#faq-links">What the sandbox looks at &rarr;</a>
     </div>
-    <div class="feature-phone">
+    <div class="feature-phone for-desktop">
+      <!-- Steps: 1-3 each hop, 4 the sandbox screenshot, 5 the finding. -->
+      <div class="desk" aria-label="CatPhish showing where a link redirects" data-play="600,700,700,900,900">
+        <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span><span class="desk-url">catphishai.com/scan</span></div>
+        <div class="site-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="case">Case #A1F3</span></div>
+        <div class="site-body two">
+          <div><div class="site-lbl">Where the link went</div>
+            <div class="site-box">
+              <div class="site-hop" data-step="1"><span class="n">1</span><div><div class="u">parcelpost-redeliver[.]top/p/8KQ2</div><div class="c">302, sent on</div></div></div>
+              <div class="site-hop" data-step="2"><span class="n">2</span><div><div class="u">trk-gate[.]xyz/r?id=8KQ2</div><div class="c">301, sent on</div></div></div>
+              <div class="site-hop last" data-step="3"><span class="n">3</span><div><div class="u">pay-parcelpost[.]top/checkout</div><div class="c">Landed. A different site from the one in the message</div></div></div>
+            </div>
+            <div class="site-find" data-step="5" style="margin-top:8px"><i></i>Asks for a payment card</div>
+          </div>
+          <div data-step="4"><div class="site-lbl">Screenshot from our sandbox</div>
+            <div class="shot" aria-hidden="true">
+              <div class="shot-top">ParcelPost &middot; Redelivery</div>
+              <div class="shot-body">Pay the $1.99 fee to reschedule.
+                <div class="shot-field">Card number</div>
+                <div class="shot-field">MM / YY &nbsp;&nbsp; CVV</div>
+                <div class="shot-btn">Pay $1.99</div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="feature-phone for-phone">
       <!-- Steps: 1-3 each hop is followed, 4 the landing page is opened
            and scanned, 5 the finding. -->
       <div class="phone" aria-label="CatPhish showing where a link redirects"
@@ -975,7 +1142,29 @@
         accident.</p>
       <a class="more-link" href="/scan">Open the scanner &rarr;</a>
     </div>
-    <div class="feature-phone">
+    <div class="feature-phone for-desktop">
+      <!-- Steps: 1 the score, 2-5 the findings, 6 the action plan. -->
+      <div class="desk" aria-label="CatPhish verdict for the scam message" data-play="600,700,450,450,450,700">
+        <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span><span class="desk-url">catphishai.com/scan</span></div>
+        <div class="site-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="case">Case #A1F3</span></div>
+        <div class="site-body">
+          <div class="site-box" data-step="1"><div class="site-verdict"><div class="big"><span data-count="94">94</span><small>/100</small></div>
+            <div style="flex:1"><div class="stamp">High risk — do not interact</div><div class="site-meter"><i></i></div></div></div></div>
+          <div class="site-box">
+            <div class="site-lbl">Why</div>
+            <div class="site-find" data-step="2"><i></i>Link domain was registered 2 days ago</div>
+            <div class="site-find" data-step="3"><i></i>Lands on a different site after 3 redirects</div>
+            <div class="site-find" data-step="4"><i></i>Final page asks for card details</div>
+            <div class="site-find" data-step="5"><i class="warn"></i>Pressure wording to pay fast</div>
+          </div>
+          <div class="site-box" data-step="6"><div class="site-lbl">Your action plan</div><div class="site-plan">
+            <div><b>What it wants</b>Your card number on a fake payment page.</div>
+            <div><b>Do now</b>Don't pay or reply. Check the courier's own app.</div>
+            <div><b>Report it</b>Forward it to your provider's spam reporting, or export the report.</div></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="feature-phone for-phone">
       <!-- Steps: 1 the score counts up, 2 the verdict stamps, 3-7 the
            findings behind it, 8 what to do. -->
       <div class="phone" aria-label="CatPhish verdict for the scam text"
@@ -1386,7 +1575,7 @@ if ("IntersectionObserver" in window && !reduceMotion) {
     }, { threshold: 0.35 }).observe(phone);
   }
 
-  document.querySelectorAll(".phone[data-play]").forEach(setup);
+  document.querySelectorAll("[data-play]").forEach(setup);
 })();
 
 /* Floating pill: visible once the hero buttons are off screen, hidden
@@ -1410,6 +1599,32 @@ if ("IntersectionObserver" in window && !reduceMotion) {
     .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
+})();
+
+// The "Check an email without leaving your inbox" row (computers only):
+// this browser's store first, then the other. Stays "Coming soon" until a
+// listing is live. Runs in any desktop browser, Safari included, since
+// someone on a Mac may also use Chrome or Firefox.
+(function () {
+  const ctas = document.getElementById("extCtas");
+  if (!ctas || document.documentElement.dataset.device !== "desktop") return;
+  const firefox = /Firefox\//.test(navigator.userAgent);
+  fetch("/api/config").then(r => r.json()).then(cfg => {
+    const links = (cfg && cfg.extension_links) || {};
+    const order = firefox ? ["firefox", "chrome"] : ["chrome", "firefox"];
+    const live = order.filter(b => links[b]);
+    if (!live.length) return;
+    ctas.replaceChildren(...live.map((b, i) => {
+      const btn = document.createElement("a");
+      const name = b === "chrome" ? "Chrome" : "Firefox";
+      btn.className = i === 0 ? "btn primary lg" : "btn lg";
+      btn.href = links[b];
+      btn.target = "_blank";
+      btn.rel = "noopener noreferrer";
+      btn.textContent = i === 0 ? `Add to ${name}, it's free` : name;
+      return btn;
+    }));
+  }).catch(() => {});
 })();
 
 // "Add to Chrome / Firefox": desktop only, and only for a browser whose
