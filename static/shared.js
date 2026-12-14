@@ -4,6 +4,10 @@ const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" st
   + 'stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/>'
   + '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
 
+// Change this with each new announcement, so people who closed the last
+// one still see the next.
+const BANNER_ID = "deep-investigation";
+
 const CatPhish = {
   esc(s) {
     return (s ?? "").toString()
@@ -107,7 +111,7 @@ const CatPhish = {
   },
 
   dismissBanner() {
-    localStorage.setItem("catphish-banner", "off");
+    localStorage.setItem("catphish-banner", BANNER_ID);
     const el = document.querySelector(".announce");
     if (el) el.remove();
   },
@@ -120,9 +124,10 @@ const CatPhish = {
     const link = (href, label) =>
       `<a href="${href}" class="${active === href ? "active" : ""}">${label}</a>`;
 
-    const banner = localStorage.getItem("catphish-banner") === "off" ? "" : `
+    const banner = localStorage.getItem("catphish-banner") === BANNER_ID ? "" : `
       <div class="announce">
-        New: check a message without an account<span class="announce-more">, or upload a screenshot of a text</span>.
+        <span class="announce-long">New: <a href="/scan">Deep Investigation</a>. An AI agent follows the links, opens them in a safe sandbox and digs into the scam for you.</span>
+        <span class="announce-short">New: an <a href="/scan">AI agent</a> that digs into scams for you.</span>
         <button class="dismiss" aria-label="Dismiss" onclick="CatPhish.dismissBanner()">✕</button>
       </div>`;
 
