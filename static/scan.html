@@ -125,8 +125,18 @@
   .sender-row{margin-bottom:14px;max-width:340px;}
 
   /* "Use your own Claude or OpenRouter key": same quiet box as the guest notice. */
-  .own-key{margin-top:12px;padding:12px 14px;border-radius:10px;background:var(--bg-soft);
+  .own-key{margin-top:12px;border-radius:10px;background:var(--bg-soft);
     border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;}
+  /* Collapsed to one line until someone opens it. */
+  .own-key > summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;
+    font-size:13px;color:var(--ink);font-weight:600;}
+  .own-key > summary::-webkit-details-marker{display:none;}
+  .own-key > summary::before{content:"";width:6px;height:6px;border-right:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint);
+    transform:rotate(-45deg);transition:transform .15s var(--ease);flex-shrink:0;}
+  .own-key[open] > summary::before{transform:rotate(45deg);}
+  .own-key-state{margin-left:auto;font-weight:400;color:var(--faint);}
+  .own-key-state.on{color:var(--teal);}
+  .own-key-body{padding:0 14px 12px;}
   .own-key-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;}
   .own-key-head b{font-size:13px;color:var(--ink);}
   .own-key-head a{color:var(--primary);font-weight:500;}
@@ -348,9 +358,10 @@
       <div class="form-error" id="error"></div>
       <!-- Bring your own key. The key is kept in this browser's localStorage
            only and sent with each scan; the server never stores it. -->
-      <div id="ownKeyCard" class="own-key hidden">
+      <details id="ownKeyCard" class="own-key hidden">
+        <summary>Use your own Claude or OpenRouter key<span class="own-key-state" id="ownKeyState">Optional</span></summary>
+        <div class="own-key-body">
         <div class="own-key-head">
-          <b>Use your own Claude or OpenRouter key</b>
           <span class="own-key-links">
             <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude key &#8599;</a>
             <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key &#8599;</a>
@@ -369,7 +380,8 @@
           <select id="ownKeyModel"></select>
         </div>
         <div class="own-key-status" id="ownKeyStatus" aria-live="polite"></div>
-      </div>
+        </div>
+      </details>
     </div>
   </div>
 
@@ -886,8 +898,15 @@ function showOwnKeyStatus(message, cls){
   el.textContent = message;
   el.className = "own-key-status" + (cls ? " " + cls : "");
 }
+// The card's one-line summary, shown while it is collapsed.
+function showOwnKeyState(text, on){
+  const el = $("ownKeyState");
+  el.textContent = text;
+  el.classList.toggle("on", Boolean(on));
+}
 function renderOwnKey(){
   if (!window.isSecureContext) {
+    showOwnKeyState("Needs a secure connection");
     $("ownKeySave").disabled = true;
     $("ownKeyRemove").classList.add("hidden");
     showOwnKeyStatus("Your own key can only be used over a secure (https) connection.", "bad");
@@ -899,11 +918,13 @@ function renderOwnKey(){
   if (key) {
     const which = isOpenRouterKey(key) ? "OpenRouter" : "Claude";
     showOwnKeyStatus(`Saved: ${which} key ending in ${key.slice(-4)}. Your scans use it.`, "on");
+    showOwnKeyState(`Using your ${which} key`, true);
     $("preQuota").textContent = "AI BILLED TO YOUR KEY";
     $("preQuota").title = `AI checks are billed to your ${which === "Claude" ? "Anthropic" : "OpenRouter"} account`;
     $("preQuota").classList.remove("hidden");
   } else {
     showOwnKeyStatus("No key saved. It would stay in this browser and is never stored on our server.");
+    showOwnKeyState("Optional");
   }
 }
 // The model picker shows only for an OpenRouter key: a saved one, or one
