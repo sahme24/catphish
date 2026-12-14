@@ -29,15 +29,15 @@ from urllib.parse import urlencode, urlparse
 
 import anthropic
 import requests as http
-from fastapi import (Cookie, Depends, FastAPI, HTTPException, Request,
+from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
                      Response, WebSocket, WebSocketDisconnect)
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from threadline import (admission, agent, ai, cloaking, db, inbound, ocr, openrouter,
+from threadline import (admission, agent, ai, cloaking, db, inbound, mailer, ocr, openrouter,
                         playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
                         userkey)
 from threadline.advice import advice_for
@@ -59,6 +59,7 @@ logger = logging.getLogger(__name__)
 logger.addFilter(userkey.RedactingFilter())
 
 db.init_db()
+mailer.deliver_in_background()  # tickets still waiting from before a restart
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 # The one public domain this app should ever be used from. Derived from
@@ -1803,24 +1804,39 @@ def api_admin_stats(user: dict | None = Depends(current_user)) -> dict:
 
 class ContactRequest(BaseModel):
     topic: Literal["support", "deletion"]
+    category: Literal["wrong_result", "not_working", "account", "privacy", "other"] = "other"
+    message: str = Field("", max_length=2000)
+    confirm: str = Field("", max_length=20)
 
 
-class CompletedRequest(ContactRequest):
-    user_id: int
-    requested: str
+class ResolvedTicket(BaseModel):
+    id: int
 
 
 @app.post("/api/contact")
-def api_contact(req: ContactRequest, user: dict = Depends(require_user)) -> dict:
-    # Only the authenticated account can ask for contact. Never accept an
-    # arbitrary recipient, email body or scan contents from the caller.
-    db.request_contact(user["id"], req.topic)
-    return {"received": True}
+def api_contact(req: ContactRequest, background: BackgroundTasks,
+                user: dict = Depends(require_user)) -> dict:
+    # Only the signed-in account can open a ticket, and only for itself. The
+    # email goes to the configured support inbox, never to a caller's address.
+    if req.topic == "deletion":
+        if req.confirm.strip().upper() != "DELETE":
+            raise HTTPException(status_code=422, detail="Type DELETE to confirm.")
+        ticket = db.open_ticket(user["id"], "deletion")
+    else:
+        message = req.message.strip()
+        if len(message) < 10:
+            raise HTTPException(status_code=422, detail="Tell us a little more about what you need.")
+        ticket = db.open_ticket(user["id"], "support", req.category, message)
+    if ticket is None:
+        raise HTTPException(status_code=429, detail="You've sent 3 tickets today. "
+                            "Please email catphish.support@gmail.com instead.")
+    background.add_task(mailer.deliver_pending)
+    return {"received": True, "ticket": ticket}
 
 
 @app.post("/api/admin/contact/resolve")
-def api_resolve_contact(req: CompletedRequest, user: dict | None = Depends(current_user)) -> dict:
+def api_resolve_contact(req: ResolvedTicket, user: dict | None = Depends(current_user)) -> dict:
     if not _is_owner(user):
         raise HTTPException(status_code=404, detail="Not Found")
-    db.resolve_request(req.user_id, req.topic, req.requested)
+    db.resolve_ticket(req.id)
     return {"ok": True}
