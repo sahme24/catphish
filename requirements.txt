@@ -6,5 +6,5 @@ uvicorn>=0.30
 websockets>=17.4
 requests>=2.34.2
 anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
-pillow>=10.0
+pillow>=13.0.0
 pytesseract>=0.3.13
