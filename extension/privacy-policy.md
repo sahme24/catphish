@@ -64,8 +64,8 @@ Select **Withdraw consent** in the toolbar popup to clear the extension’s
 session results and require fresh consent. This cannot recall a request already
 sent or erase account history. For support or deletion, sign in to
 [send a private request](https://catphishai.com/privacy#contact).
-It goes to CatPhish's private support inbox, hosted by Google (Gmail), with your
-account email and what you write. Our own copy is removed once it is resolved.
+Resend, an email delivery service, sends it to CatPhish's private support inbox,
+hosted by Google (Gmail), with your account email and what you write. Our own copy is removed once it is resolved.
 You can also email [catphish.support@gmail.com](mailto:catphish.support@gmail.com) for help or deletion requests.
 Never post a message, scan report or account information in a public issue.
 

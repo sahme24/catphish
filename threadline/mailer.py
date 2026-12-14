@@ -36,7 +36,8 @@ def configured() -> bool:
 
 
 def build(ticket: dict) -> EmailMessage:
-    sender = os.environ["REPORTIT_SMTP_USER"]
+    # Some services sign in with a fixed name ("resend"), not an address.
+    sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
     deletion = ticket["topic"] == "deletion"
     what = ("Delete my account and history" if deletion
             else CATEGORIES.get(ticket["category"], "Help"))
@@ -77,7 +78,16 @@ def deliver_pending() -> int:
                                   context=ssl.create_default_context()) as smtp:
                 smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
                 for ticket in pending:
-                    smtp.send_message(build(ticket))
+                    try:
+                        smtp.send_message(build(ticket))
+                    except smtplib.SMTPServerDisconnected:
+                        raise
+                    except smtplib.SMTPException as exc:
+                        # One refused ticket must not hold up the ones behind it.
+                        logger.warning("Ticket #%s was refused (%s), will retry.",
+                                       ticket["id"], type(exc).__name__)
+                        _retry_later()
+                        continue
                     db.mark_ticket_emailed(ticket["id"])
                     sent += 1
         except smtplib.SMTPAuthenticationError:

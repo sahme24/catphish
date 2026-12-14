@@ -25,7 +25,7 @@ def fresh(monkeypatch, tmp_path):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "support.db"))
     monkeypatch.setenv("REPORTIT_ACCESS_LOG_DIR", str(tmp_path))
     monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "owner@example.org")
-    for name in ("USER", "PASSWORD", "HOST", "PORT"):
+    for name in ("USER", "PASSWORD", "HOST", "PORT", "FROM"):
         monkeypatch.delenv(f"REPORTIT_SMTP_{name}", raising=False)
     monkeypatch.delenv("REPORTIT_SUPPORT_EMAIL", raising=False)
     monkeypatch.setattr(mailer, "_retry_later", lambda: None)
@@ -97,6 +97,32 @@ def test_ticket_is_emailed_to_support_and_replies_go_to_the_person(outbox):
     assert "The scan button does nothing." in msg.get_content()
     assert db.support_queue()[0]["emailed_at"]
     assert mailer.deliver_pending() == 0 and len(outbox.sent) == 1
+
+
+def test_a_service_with_a_fixed_login_name_sends_from_the_configured_address(outbox, monkeypatch):
+    monkeypatch.setenv("REPORTIT_SMTP_FROM", "onboarding@resend.dev")
+    monkeypatch.setenv("REPORTIT_SUPPORT_EMAIL", "inbox@example.org")
+    member = _client_for("member@example.org", "member")
+    assert member.post("/api/contact", json=HELP).is_success
+    [msg] = outbox.sent
+    assert msg["From"] == "CatPhish support <onboarding@resend.dev>"
+    assert msg["To"] == "inbox@example.org"
+
+
+def test_one_refused_ticket_does_not_block_the_rest(outbox, monkeypatch):
+    user = db.upsert_google_user("member@example.org", "Someone", "member")
+    for text in ("first one is refused", "second one is fine"):
+        db.open_ticket(user["id"], "support", "other", text)
+    send = outbox.smtp.send_message
+
+    def picky(self, msg):
+        if "refused" in msg.get_content():
+            raise smtplib.SMTPDataError(550, b"no")
+        send(self, msg)
+
+    monkeypatch.setattr(outbox.smtp, "send_message", picky)
+    assert mailer.deliver_pending() == 1
+    assert [t["emailed_at"] is None for t in db.support_queue()] == [True, False]
 
 
 @pytest.mark.parametrize("error", [OSError("down"), smtplib.SMTPAuthenticationError(535, b"no")])
