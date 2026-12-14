@@ -1,5 +1,9 @@
 /* Shared chrome: announcement bar, navbar, theme toggle, session helpers. */
 
+const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+  + 'stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/>'
+  + '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+
 const CatPhish = {
   esc(s) {
     return (s ?? "").toString()
@@ -83,7 +87,9 @@ const CatPhish = {
       try { localStorage.setItem("catphish-theme", mode); } catch { /* private mode */ }
       document.documentElement.dataset.theme = mode;
       const btn = document.querySelector(".theme-toggle");
-      if (btn) btn.textContent = mode === "dark" ? "☀" : "☾";
+      // The sun is drawn, not typed: iPhones show "☀" as a yellow colour
+      // emoji. currentColor keeps it white on dark and dark on light.
+      if (btn) btn.innerHTML = mode === "dark" ? SUN_ICON : "☾";
     },
     toggle() { this.set(this.get() === "dark" ? "light" : "dark"); },
   },
@@ -116,7 +122,7 @@ const CatPhish = {
 
     const banner = localStorage.getItem("catphish-banner") === "off" ? "" : `
       <div class="announce">
-        New: check a message without an account, or upload a screenshot of a text.
+        New: check a message without an account<span class="announce-more">, or upload a screenshot of a text</span>.
         <button class="dismiss" aria-label="Dismiss" onclick="CatPhish.dismissBanner()">✕</button>
       </div>`;
 
