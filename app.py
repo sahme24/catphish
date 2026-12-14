@@ -788,6 +788,9 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["anon_scans_left"] = access.anon_left
         result["ai_status"] = "included" if opinion else access.guest_status
         result["signin_prompt"] = access.signin_prompt
+        # The first guest scan of the day may open links; later ones never do.
+        # The page reads this to say which one it was.
+        result["link_check"] = access.full
         if opinion:
             result["guest_ai_day"] = access.guest_day
         db.bump_metric("guest_ai_scans" if opinion else "guest_basic_scans")

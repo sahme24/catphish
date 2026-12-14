@@ -94,6 +94,7 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
     # The free scan is the full scan: links followed and opened in the sandbox.
     assert guest_flags == [False] and sandbox_calls == [1]
     assert d1["sandbox"] and calls[0]["sandbox"] == [shot]
+    assert d1["link_check"] is True
     assert client.cookies["__guest_ai"] == db.utc_day()
     assert d1["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
     assert db.public_stats()["scans"] == before_scans
@@ -108,6 +109,7 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
     basic = events[-1]["data"]
     assert basic["anon_scans_left"] == 1 and basic["signin_prompt"]
     assert basic["ai_status"] == "basic" and "ai_opinion" not in basic
+    assert basic["link_check"] is False
     assert basic["action_plan"] and basic["verification_step"]
     assert client.post("/api/scan", json={"raw": raw}).json()["anon_scans_left"] == 0
     assert len(calls) == 1
