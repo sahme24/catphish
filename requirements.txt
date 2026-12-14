@@ -1,5 +1,5 @@
 fastapi>=0.165.2
-uvicorn>=0.30
+uvicorn>=0.55.0
 # Bare uvicorn ships no WebSocket protocol implementation, so /ws/scan 404s
 # with "No supported WebSocket library detected". Starlette's TestClient talks
 # ASGI directly and does NOT catch this -- it only shows up over a real socket.
