@@ -1739,6 +1739,27 @@ def page_favicon() -> FileResponse:
     return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
 
 
+# The installable web app for Android (static/sw.js explains the flow). The
+# worker has to be served from the root, or it couldn't answer /share.
+@app.get("/manifest.webmanifest")
+def web_manifest() -> FileResponse:
+    return FileResponse(STATIC / "manifest.webmanifest",
+                        media_type="application/manifest+json")
+
+
+@app.get("/sw.js")
+def service_worker() -> FileResponse:
+    return FileResponse(STATIC / "sw.js", media_type="text/javascript")
+
+
+@app.post("/share")
+def share_fallback() -> RedirectResponse:
+    """A share that reached the server because the phone's service worker was
+    gone. The body is never read, so the message isn't processed or kept; the
+    scan page asks for it to be shared or pasted again."""
+    return RedirectResponse("/scan?shared=failed", status_code=303)
+
+
 @app.get("/")
 def page_index() -> FileResponse:
     return FileResponse(STATIC / "index.html")
