@@ -178,6 +178,23 @@ const CatPhish = {
   },
 };
 
+/* On Android, CatPhish can be added to the phone and then shows up in the
+   Share menu (static/sw.js). Other systems don't offer websites that, so
+   they get no manifest and no worker. The browser's install prompt is held
+   here for the button on the landing page. */
+if (/Android/i.test(navigator.userAgent) && "serviceWorker" in navigator) {
+  const manifest = document.createElement("link");
+  manifest.rel = "manifest";
+  manifest.href = "/manifest.webmanifest";
+  document.head.appendChild(manifest);
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    CatPhish.installPrompt = e;
+    document.dispatchEvent(new Event("catphish:installable"));
+  });
+}
+
 /* Apply saved theme as early as this script runs. Each page's <html> tag
    also says data-theme="dark", so the default paints correctly even
    before this line executes. */

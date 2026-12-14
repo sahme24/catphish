@@ -15,6 +15,7 @@
     /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ||
     (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   document.documentElement.dataset.device = mobile ? "phone" : "desktop";
+  if (/Android/i.test(ua)) document.documentElement.dataset.os = "android";
 })();
 </script>
 <title>CatPhish AI: check if that email or text is real</title>
@@ -345,6 +346,35 @@
   /* ------------------------------------------- computer vs phone rows */
   html:not([data-device="desktop"]) .for-desktop,
   html[data-device="desktop"] .for-phone { display: none !important; }
+
+  /* Android can share straight to CatPhish; other phones copy and paste. */
+  html:not([data-os="android"]) .for-android,
+  html[data-os="android"] .not-android { display: none !important; }
+  .install { margin: 0 0 18px; }
+  .feature .install-how { font-size: 15px; margin: 0; color: var(--ink); }
+  .feature .install-how[hidden], .install .btn[hidden] { display: none; }
+
+  /* The Android version of .phone: squarer, with a small round camera. */
+  .phone.droid { border-radius: 38px; }
+  .phone.droid .screen { border-radius: 29px; }
+  .phone.droid .island { width: 13px; height: 13px; top: 15px; }
+  .droid-shot { position: absolute; left: 14px; bottom: 20px; z-index: 4; width: 112px; padding: 5px; border-radius: 14px;
+    background: #FFFFFF; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
+  .droid-shot .mini { background: #F1F1F3; border-radius: 9px; padding: 10px 8px; font-size: 6.5px; line-height: 1.35; color: #333333; }
+  .droid-shot .act { display: block; margin-top: 5px; padding: 5px 0; border-radius: 999px; background: #E4E2EC; color: #1C1B1F;
+    text-align: center; font-size: 11.5px; font-weight: 600; transition: background .25s; }
+  .droid-shot .act.lit { background: #C9C4DA; }
+  .droid-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 14px 16px 26px; background: #F3F1F7; color: #1C1B1F;
+    border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,0.22); }
+  .droid-sheet b { display: block; text-align: center; font-size: 13px; margin-bottom: 14px; }
+  .droid-apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 10px; text-align: center; }
+  .droid-apps i { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 auto 5px; border-radius: 50%; background: #D3D0DC; }
+  .droid-apps img { width: 44px; height: 44px; border-radius: 50%; }
+  .droid-apps .pick.lit i { box-shadow: 0 0 0 5px rgba(227,138,46,0.35); }
+  .droid-open { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; }
+  .droid-open .mini { background: #F1F1F3; color: #222222; border-radius: 12px; padding: 12px; font-size: 11.5px; line-height: 1.4; }
+  .droid-open .go { background: #E38A2E; color: #1A1207; border-radius: 999px; padding: 10px; text-align: center; font-weight: 600; }
+  .droid-open .say { font-size: 12.5px; line-height: 1.45; color: #E9E1D6; }
 
   /* A browser window drawn in CSS, the computer counterpart of .phone. */
   .desk {
@@ -999,7 +1029,20 @@
         Got it as a text? Copy it on your phone and paste it into the scanner.</p>
       <a class="more-link" href="/scan">Rather paste it? Open the scanner &rarr;</a>
     </div>
-    <div class="feature-text for-phone">
+    <div class="feature-text for-phone for-android">
+      <h2>Got a text that feels off?</h2>
+      <p>Share it to CatPhish. Take a screenshot of the text, tap Share and
+        choose CatPhish. Some message apps let you share the text itself too.
+        Nothing is sent to us until you tap Scan.</p>
+      <div class="install" id="install">
+        <button type="button" class="btn primary lg" id="installBtn" hidden>Add CatPhish to your phone</button>
+        <p class="install-how" id="installHow">To set it up once: in Chrome, open the &#8942; menu and choose <b>Add to Home screen</b>.</p>
+      </div>
+      <p class="fine">Free, and there's no app to download. CatPhish can't read your
+        messages. It only sees what you share.</p>
+      <a class="more-link" href="/scan">Or paste it into the scanner &rarr;</a>
+    </div>
+    <div class="feature-text for-phone not-android">
       <h2>Got a text that feels off?</h2>
       <p>Long-press it, copy it, and paste it into CatPhish. Texts and emails
         both work. For an email, paste the original source and we read the
@@ -1033,7 +1076,45 @@
         </div>
       </div>
     </div>
-    <div class="feature-phone for-phone">
+    <div class="feature-phone for-phone for-android">
+      <!-- Steps: 1 the text, 2 screenshot taken, 3 Share pressed, 4 the Share
+           menu, 5 CatPhish picked, 6 CatPhish opens with it, ready to scan. -->
+      <div class="phone droid" aria-label="Sharing a screenshot of a scam text to CatPhish on Android"
+           data-play="600,1500,1000,600,1300,700">
+        <div class="screen msgs">
+          <div class="island"></div>
+          <div class="status"><span>9:41</span><span class="bars">&#9679;&#9679;&#9679;</span></div>
+          <div class="msgs-head"><div class="msgs-name">+1 (604) 555-0199</div></div>
+          <div class="msgs-body">
+            <div class="msgs-time">Today 9:12 AM</div>
+            <div class="bubble in" data-step="1">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: <span class="lnk">parcelpost-redeliver.top/p/8KQ2</span></div>
+          </div>
+          <div class="msgs-input">Text message</div>
+          <div class="droid-shot" data-step="2" data-until="4" aria-hidden="true">
+            <div class="mini">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee&hellip;</div>
+            <span class="act" data-lit="3">Share</span>
+          </div>
+          <div class="droid-sheet" data-step="4" data-until="6" aria-hidden="true">
+            <b>Share image</b>
+            <div class="droid-apps">
+              <span class="pick" data-lit="5"><i><img src="/static/icons/icon-192.png" alt=""></i>CatPhish</span>
+              <span><i></i>Photos</span><span><i></i>Email</span><span><i></i>Drive</span>
+            </div>
+          </div>
+          <div class="droid-open screen cp" data-step="6">
+            <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;</span></div>
+            <div class="cp-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b></div>
+            <div class="cp-body">
+              <div class="cp-label">The screenshot you shared</div>
+              <div class="mini">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: parcelpost-redeliver[.]top/p/8KQ2</div>
+              <div class="go">Scan Text &rarr;</div>
+              <div class="say">Nothing is sent until you tap Scan.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="feature-phone for-phone not-android">
       <!-- data-play: milliseconds before each step of the loop. Steps:
            1 typing, 2 first text, 3 second text, 4 finger presses the
            first text, 5 menu opens, 6 Copy chosen, 7 toast gone. -->
@@ -1599,6 +1680,36 @@ if ("IntersectionObserver" in window && !reduceMotion) {
     .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
+})();
+
+// "Add CatPhish to your phone" (Android only). Chrome tells us when it can be
+// installed; until then, or if it was dismissed, the menu steps stay visible.
+(function () {
+  if (document.documentElement.dataset.os !== "android") return;
+  const btn = document.getElementById("installBtn");
+  const how = document.getElementById("installHow");
+  const say = (words) => { btn.hidden = true; how.textContent = words; how.hidden = false; };
+  const added = "CatPhish is on your phone. Share a screenshot and choose CatPhish.";
+  if (window.matchMedia("(display-mode: standalone)").matches) { say(added); return; }
+  if (/Firefox\//.test(navigator.userAgent)) {
+    say("Sharing needs Chrome. In Firefox, copy the text and paste it into the scanner.");
+    return;
+  }
+  const menuSteps = how.innerHTML;
+  const offer = () => { btn.hidden = false; how.hidden = true; };
+  if (CatPhish.installPrompt) offer();
+  document.addEventListener("catphish:installable", offer);
+  window.addEventListener("appinstalled", () => say(added));
+  btn.onclick = async () => {
+    const prompt = CatPhish.installPrompt;
+    if (!prompt) return;
+    CatPhish.installPrompt = null;   // each prompt works once
+    btn.hidden = true;
+    prompt.prompt();
+    const { outcome } = await prompt.userChoice;
+    if (outcome !== "accepted") { how.innerHTML = menuSteps; how.hidden = false; }
+    else say("Adding CatPhish to your phone. It can take a minute to show up in the Share menu.");
+  };
 })();
 
 // The "Check an email without leaving your inbox" row (computers only):

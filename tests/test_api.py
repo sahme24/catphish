@@ -463,6 +463,30 @@ def test_security_headers_on_every_response():
     assert r.headers["Referrer-Policy"] == "no-referrer"
 
 
+def test_android_share_files_are_served_from_the_root():
+    # The worker can only answer /share if it is served from the root, and
+    # browsers refuse a worker that isn't sent as JavaScript.
+    sw = client.get("/sw.js")
+    assert sw.status_code == 200
+    assert sw.headers["Content-Type"].startswith("text/javascript")
+
+    manifest = client.get("/manifest.webmanifest")
+    assert manifest.headers["Content-Type"].startswith("application/manifest+json")
+    target = manifest.json()["share_target"]
+    # POST, never GET: a GET share would put the message in the address and
+    # so in the server's log.
+    assert (target["action"], target["method"]) == ("/share", "POST")
+    for icon in manifest.json()["icons"]:
+        assert client.get(icon["src"]).status_code == 200, icon["src"]
+
+
+def test_a_share_that_reaches_the_server_is_not_processed():
+    r = client.post("/share", data={"text": "secret message"},
+                    follow_redirects=False)
+    assert r.status_code == 303
+    assert r.headers["Location"] == "/scan?shared=failed"
+
+
 def test_api_responses_are_never_cacheable():
     # Behind a CDN, a cached per-user API response served to the wrong
     # person is a cross-user data leak. Every /api/ response must opt out.

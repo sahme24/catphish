@@ -329,6 +329,11 @@
       </div>
     </div>
     <div class="panel-body">
+      <!-- Only after a share from an Android phone; see takeShared(). -->
+      <div id="sharedNotice" class="hidden" role="status" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid var(--line-strong);font-size:14px;line-height:1.55;">
+        <span id="sharedText"></span>
+        <img id="sharedShot" class="hidden" alt="The screenshot you shared" style="display:block;max-width:100%;max-height:260px;margin-top:10px;border-radius:8px;">
+      </div>
       <div class="sender-row hidden" id="senderRow">
         <label><span class="field-label">Sender number or address</span>
           <input type="text" id="smsSender" placeholder="+1 (555) 013-4477, shortcode, or email">
@@ -767,6 +772,14 @@ function clearShot() {
     $("shotMeta").style.color = "var(--dim)";
   }
   if ($("shotClear")) $("shotClear").classList.add("hidden");
+  hideShared();
+}
+
+// The "you shared this" note only describes the share it came with.
+function hideShared() {
+  $("sharedNotice").classList.add("hidden");
+  $("sharedShot").classList.add("hidden");
+  $("sharedShot").removeAttribute("src");
 }
 
 function setKind(k){
@@ -1041,6 +1054,7 @@ $("shotClear").onclick = () => clearShot();
 $("smsShot").onchange = () => {
   const f = $("smsShot").files && $("smsShot").files[0];
   if (!f) { clearShot(); return; }
+  hideShared();
   if (f.size > 5 * 1024 * 1024) {
     clearShot();
     setScanError("That screenshot is too large (5 MB limit). Crop it or paste the text instead.");
@@ -1052,6 +1066,61 @@ $("smsShot").onchange = () => {
   $("shotClear").classList.remove("hidden");
 };
 setKind("email");
+
+/* A text or screenshot shared from an Android phone. The service worker
+   (static/sw.js) parked it in this browser; it is shown here, and nothing is
+   sent until the person taps Scan. The parked copy is deleted on every visit
+   to this page, so a share that was never opened doesn't linger. */
+(async function takeShared() {
+  const INBOX = "shared-message";   // same name in static/sw.js
+  const state = new URLSearchParams(location.search).get("shared");
+  if (!("caches" in window)) return;
+  let message = null, shot = null;
+  try {
+    if (state === "1") {
+      const inbox = await caches.open(INBOX);
+      const saved = await inbox.match("/shared/message");
+      message = saved ? await saved.json() : null;
+      const picture = message && message.file ? await inbox.match("/shared/screenshot") : null;
+      if (picture) {
+        const blob = await picture.blob();
+        shot = new File([blob], message.file, { type: blob.type });
+      }
+    }
+    await caches.delete(INBOX);
+  } catch { message = null; }
+  if (!state) return;
+  // A reload must not look like a second share.
+  history.replaceState(null, "", "/scan");
+  setKind("sms");
+  const note = (words) => {
+    $("sharedText").textContent = words;
+    $("sharedNotice").classList.remove("hidden");
+  };
+
+  if (!message || (!message.text && !shot)) {
+    note("We couldn’t open what you shared. Share it again, or paste the text below.");
+    return;
+  }
+  const sender = "The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below.";
+  if (!shot) {
+    $("rawInput").value = message.text;
+    note(`This is the text you shared. Check it, then tap Scan. ${sender}`);
+    return;
+  }
+  const picked = new DataTransfer();
+  picked.items.add(shot);
+  $("smsShot").files = picked.files;
+  $("smsShot").onchange();
+  if (!$("smsShot").files.length) return;   // too large; onchange said so
+  note(`This is the screenshot you shared. Tap Scan and we’ll read the text in it. ${sender}`);
+  const reader = new FileReader();
+  reader.onload = () => {
+    $("sharedShot").src = reader.result;
+    $("sharedShot").classList.remove("hidden");
+  };
+  reader.readAsDataURL(shot);
+})();
 
 /* ---------------------------------------------------------------- scanning
    The scan streams over a websocket so each stage reports as it finishes.
