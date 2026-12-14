@@ -6,7 +6,7 @@
 
 <h1 align="center">CatPhish AI</h1>
 
-<p align="center">AI-assisted scam detection for email and text, with every reason shown.</p>
+<p align="center"><strong>Smells phishy? Ask the cat.</strong><br />AI-assisted scam detection for email and text, with every reason shown.</p>
 
 <p align="center">
   <a href="https://catphishai.com"><strong>Scan a message</strong></a> ·
