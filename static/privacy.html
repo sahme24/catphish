@@ -17,6 +17,23 @@
   .policy h2 { font-size: 25px; margin: 44px 0 10px; }
   .policy .date { color: var(--dim); margin: 0 0 28px; }
   .policy li { margin: 8px 0; }
+  .ticket { width: min(480px, calc(100vw - 32px)); padding: 24px; color: var(--ink); line-height: 1.6;
+    background: var(--panel); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow-lg); }
+  .ticket::backdrop { background: rgba(0, 0, 0, 0.6); }
+  .ticket h3 { font-family: var(--font-display); font-size: 22px; margin: 0 0 8px; }
+  .ticket p { margin: 0 0 14px; }
+  .ticket b { overflow-wrap: anywhere; }
+  .ticket .dim { color: var(--dim); }
+  .ticket .small { font-size: 13px; margin: 8px 0 0; }
+  .ticket label { display: block; font-size: 14px; font-weight: 600; margin: 16px 0 6px; }
+  .ticket select, .ticket textarea, .ticket input { width: 100%; font: inherit; font-size: 16px; }
+  .ticket select { padding: 10px 12px; border-radius: 8px; color: var(--ink);
+    background: var(--bg); border: 1px solid var(--line-strong); }
+  .ticket textarea { resize: vertical; }
+  .ticket .form-error { margin: 8px 0 0; }
+  .ticket-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+  .ticket .btn:disabled { cursor: not-allowed; }
+  .btn.danger { background: var(--red); border-color: var(--red); color: #17110B; }
 </style>
 </head>
 <body>
@@ -99,6 +116,10 @@
       confirm that a sender or link domain sent them a scam, later scans of it get flagged as a
       repeat offender. Each account counts once, and ratings from guests are never used this
       way. Well-known brands' real domains are never marked.</li>
+    <li><b>If you ask for help or deletion:</b> your account email, the date, the topic and
+      what you write. Resend, an email delivery service, sends it to our support inbox, which
+      Google (Gmail) hosts. We remove our own copy once the request is resolved. Resend may keep
+      a delivery record, and the email stays in the inbox until we delete it.</li>
     <li><b>Server logs:</b> our web server records visits, including IP addresses. Old logs are
       overwritten as new ones come in. We count visits from these logs on the server, as totals
       only: how many people visited, which site or tagged link (like <code>?ref=linkedin</code>)
@@ -114,19 +135,60 @@
 
   <h2 id="contact">Private support and deletion</h2>
   <p>Uninstalling removes the extension’s local data. We keep account history until deletion.
-    To request help or deletion, sign in to CatPhish and return to this page. Only the
-    site owner sees your account email, request type and request date in the support queue.
-    The owner can contact you at that address. A request does not automatically delete data.</p>
+    To request help or deletion, sign in to CatPhish and return to this page. Your request goes
+    to our private support inbox, and we reply to your account email. We delete accounts by hand,
+    so asking doesn't erase anything right away.</p>
   <p>You can also email <a href="mailto:catphish.support@gmail.com">catphish.support@gmail.com</a>. Use it for questions,
     deletion requests or anything you can’t send while signed out. Never include the
     suspicious message itself or any passwords.</p>
   <p id="contactLogin"><a href="/login" target="_blank" rel="noopener">Sign in in a new tab</a>
     and reload this page to request contact. Never share personal details in public issues.</p>
   <div id="contactActions" hidden>
-    <button type="button" class="btn ghost" data-topic="support">Request help</button>
-    <button type="button" class="btn ghost" data-topic="deletion">Request deletion</button>
+    <button type="button" class="btn ghost" id="askHelp">Request help</button>
+    <button type="button" class="btn ghost" id="askDelete">Request deletion</button>
     <p id="contactResult" role="status"></p>
   </div>
+
+  <dialog class="ticket" id="helpBox" aria-labelledby="helpTitle">
+    <form id="helpForm">
+      <h3 id="helpTitle">How can we help?</h3>
+      <p class="dim">We'll reply to <b class="ticket-email"></b>.</p>
+      <label for="helpCategory">What is it about?</label>
+      <select id="helpCategory">
+        <option value="wrong_result">A scan result looks wrong</option>
+        <option value="not_working">Something isn't working</option>
+        <option value="account">My account or sign-in</option>
+        <option value="privacy">Privacy or my data</option>
+        <option value="other">Something else</option>
+      </select>
+      <label for="helpMessage">What happened?</label>
+      <textarea id="helpMessage" rows="6" minlength="10" maxlength="2000" required
+        aria-describedby="helpHint"></textarea>
+      <p class="dim small" id="helpHint">If it's about a scan, add the case number. Please don't
+        paste the suspicious message, passwords or card numbers.</p>
+      <p class="form-error" role="alert"></p>
+      <div class="ticket-btns">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn primary">Send ticket</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="ticket" id="deleteBox" aria-labelledby="deleteTitle">
+    <form id="deleteForm">
+      <h3 id="deleteTitle">Delete your account?</h3>
+      <p>This asks us to permanently delete the CatPhish account for
+        <b class="ticket-email"></b> and its scan history. We'll email you when it's done.
+        We can't bring it back after that.</p>
+      <label for="deleteWord">Type DELETE to confirm</label>
+      <input type="text" id="deleteWord" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <p class="form-error" role="alert"></p>
+      <div class="ticket-btns">
+        <button type="button" class="btn ghost" data-close>Cancel</button>
+        <button type="submit" class="btn danger" disabled>Request deletion</button>
+      </div>
+    </form>
+  </dialog>
 
   <h2>Children and changes</h2>
   <p>CatPhish isn't meant for children under 13. If this policy changes, we'll update this page
@@ -137,26 +199,54 @@
 <script>
 CatPhish.topbar("/privacy").then(user => {
   if (!user) return;
-  document.getElementById("contactLogin").hidden = true;
-  const actions = document.getElementById("contactActions");
-  actions.hidden = false;
-  for (const button of actions.querySelectorAll("button")) {
-    button.onclick = async () => {
-      const result = document.getElementById("contactResult");
-      button.disabled = true;
+  const $ = id => document.getElementById(id);
+  $("contactLogin").hidden = true;
+  $("contactActions").hidden = false;
+  document.querySelectorAll(".ticket-email").forEach(el => { el.textContent = user.email; });
+
+  // Nothing is sent until the form inside the box is submitted.
+  function ticketBox(openBtn, box, form, body, done, ready) {
+    const error = form.querySelector(".form-error");
+    const send = form.querySelector("[type=submit]");
+    openBtn.onclick = () => { error.textContent = ""; $("contactResult").textContent = ""; box.showModal(); };
+    form.querySelector("[data-close]").onclick = () => box.close();
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (!ready()) return;
+      error.textContent = "";
+      send.disabled = true;
       try {
         const r = await fetch("/api/contact", {
           method: "POST", headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({topic: button.dataset.topic})
+          body: JSON.stringify(body())
         });
-        if (!r.ok) throw new Error();
-        result.textContent = "Request received. The site owner can follow up by email.";
+        const reply = await r.json().catch(() => ({}));
+        if (!r.ok) {
+          error.textContent = r.status === 401 ? "You've been signed out. Sign in and try again."
+            : typeof reply.detail === "string" ? reply.detail : "That didn't send. Please try again.";
+          return;
+        }
+        form.reset();
+        box.close();
+        $("contactResult").textContent = done(reply.ticket);
       } catch {
-        result.textContent = "Request failed. Check that you’re signed in and try again.";
-        button.disabled = false;
+        error.textContent = "That didn't send. Check your connection and try again.";
+      } finally {
+        send.disabled = !ready();
       }
     };
   }
+
+  const word = $("deleteWord");
+  const typed = () => word.value.trim().toUpperCase() === "DELETE";
+  word.oninput = () => { $("deleteForm").querySelector("[type=submit]").disabled = !typed(); };
+
+  ticketBox($("askHelp"), $("helpBox"), $("helpForm"),
+    () => ({topic: "support", category: $("helpCategory").value, message: $("helpMessage").value}),
+    n => `Ticket #${n} received. We'll reply to ${user.email}.`, () => true);
+  ticketBox($("askDelete"), $("deleteBox"), $("deleteForm"),
+    () => ({topic: "deletion", confirm: word.value}),
+    n => `Deletion request #${n} received. We'll email ${user.email} when it's done.`, typed);
 });
 </script>
 </body>
