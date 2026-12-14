@@ -216,6 +216,12 @@ p{text-wrap:pretty;}
   font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;
 }
 .announce .dismiss:hover{border-color:var(--dim);color:var(--dim);}
+/* On phones the full sentence wrapped to two lines and pushed the hero's
+   cat scene below the fold. Keep the bar to one line there. */
+@media (max-width:720px){
+  .announce{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .announce-more{display:none;}
+}
 
 /* ---------------------------------------------------------------- navbar */
 /* Section links on the left, the wordmark dead
