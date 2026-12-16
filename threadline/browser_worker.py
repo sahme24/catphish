@@ -28,7 +28,8 @@ async def _batch(reader, writer):
                 return
             result = await sandbox.detonate_bounded(
                 url, timeout_ms=timeout, browser=browser, profile=profiles.PROFILES[data["profile"]],
-                referer=profiles.referer_for("email") if data["email"] else "")
+                referer=profiles.referer_for("email") if data["email"] else "",
+                consented=data.get("consented") is True)
             if len(result.get("screenshot") or "") > 550_000:
                 result["screenshot"] = None
             reply = json.dumps(result).encode()

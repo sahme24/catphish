@@ -50,6 +50,8 @@ ADVICE = {
                     "password, check another way first."),
 }
 
+_RANK = {NOTHING_FOUND: 0, CANT_CONFIRM: 1, LIKELY_SCAM: 2}
+
 # The stored verdict on its own, for rows and clients with nothing more.
 _FROM_VERDICT = {
     "MALICIOUS": LIKELY_SCAM,
@@ -118,6 +120,9 @@ class Run:
     saved: bool = False             # a summary goes into the person's history
     deep_steps: list | None = None  # the steps of a deeper investigation
     deep_proxy: bool = False        # its visits went through a proxy service
+    # The result the person already has, when only a page they asked for was
+    # added. The new result is never more reassuring than this one.
+    at_least: str = ""
 
 
 def from_verdict(verdict: str) -> str:
@@ -327,7 +332,12 @@ def _opening(case, run: Run) -> dict | None:
     hits = _warnings(case, "sandbox")
     private = run.is_private_link or (lambda url: False)
     results = [r for r in run.sandbox if isinstance(r, dict)]
-    wanted = [r for r in results if not private(str(r.get("url", "")))]
+    wanted = [r for r in results
+              if r.get("by_request") is True or not private(str(r.get("url", "")))]
+    left = _many(len(unopened_personal(case, run)), "link")
+    personal = "" if left.startswith("0 ") else (
+        f" We didn't open {left} that " +
+        ("looks" if left == "1 link" else "look") + " personal.")
     seen = [r for r in wanted if _viewed(r)]
     total = len(case.urls)
     if not results:
@@ -350,18 +360,26 @@ def _opening(case, run: Run) -> dict | None:
     elif any(str(r.get("url", "")) in flagged and not _viewed(r) for r in wanted):
         missed = "We couldn't see the page behind a link that looks odd."
     if missed:
-        return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else ""))
+        return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else "") + personal)
     if hits:
-        return _check(name, HIT, _titles(hits))
+        return _check(name, HIT, _titles(hits) + personal)
     if len(seen) < total:
         return _check(name, DONE, f"Opened {len(seen)} of {total} links in a separate "
-                      "browser. Nothing bad seen.")
+                      "browser. Nothing bad seen." + personal)
     return _check(name, DONE, "Opened " + _many(len(seen), "link") +
                   " in a separate browser. Nothing bad seen.")
 
 
 _PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
                   "so we didn't open them.")
+
+
+def unopened_personal(case, run: Run) -> list:
+    """The links that look personal and that nobody asked us to open."""
+    private = run.is_private_link or (lambda url: False)
+    asked = {str(r.get("url", "")) for r in run.sandbox
+             if isinstance(r, dict) and r.get("by_request") is True}
+    return [u.url for u in case.urls if private(u.url) and u.url not in asked]
 
 
 def _pictures(case, run: Run) -> dict | None:
@@ -474,6 +492,8 @@ def left_device(case, run: Run) -> list:
         how = "A visit from our server, not from your device."
         if any(r.get("via_proxy") for r in opened) or (deep_visits and run.deep_proxy):
             how = "A visit from our server through a proxy service, not from your device."
+        if any(r.get("by_request") is True for r in opened):
+            how += " That includes a link you asked us to open."
         out.append({"to": "The linked websites", "what": how})
     names = ai_recipients(run)
     if names:
@@ -501,8 +521,14 @@ def present(case, run: Run) -> dict:
     """The fields every scan result carries on top of the older ones."""
     checks = check_list(case, run)
     key = decide(case.verdict, case.rules_verdict, checks)
+    if _RANK.get(run.at_least, 0) > _RANK[key]:
+        key = run.at_least
     checks = settle(key, checks)
     clean = looks_clean(case.verdict, case.rules_verdict)
     lowered = from_verdict(case.verdict) == NOTHING_FOUND and not clean
-    return {"outcome": describe(key, checks, lowered, clean), "checks": checks,
+    shown = describe(key, checks, lowered, clean)
+    if key == NOTHING_FOUND and run.links_allowed and not run.offline \
+            and unopened_personal(case, run):
+        shown["advice"] += " We didn't open every link, because some look personal."
+    return {"outcome": shown, "checks": checks,
             "left_device": left_device(case, run)}

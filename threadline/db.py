@@ -333,8 +333,10 @@ def record_scan(user_id: int | None, case: dict) -> None:
 
 
 def update_scan_result(user_id: int, case_id: str, verdict: str,
-                       confidence: str, score: int, result: str = "") -> None:
-    """Rewrite the verdict of this user's latest scan of a case.
+                       confidence: str, score: int, result: str = "",
+                       only_raise: bool = False) -> None:
+    """Rewrite the verdict of this user's latest scan of a case. `only_raise`
+    leaves a row alone when it already holds a higher score.
 
     Used when the AI retry changes the score, so Case History and the
     dashboard show what the person saw, not the pre-AI number. Case ids are
@@ -346,8 +348,9 @@ def update_scan_result(user_id: int, case_id: str, verdict: str,
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?"
             " WHERE id = (SELECT id FROM scans WHERE user_id = ? AND case_id = ?"
-            " ORDER BY id DESC LIMIT 1)",
-            (verdict, confidence, score, outcome.clean(result), user_id, case_id))
+            " ORDER BY id DESC LIMIT 1) AND score <= ?",
+            (verdict, confidence, score, outcome.clean(result), user_id, case_id,
+             score if only_raise else 100))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:

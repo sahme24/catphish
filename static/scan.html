@@ -595,6 +595,16 @@
     .shot-title{font-size:11.5px;color:var(--faint);margin-top:2px;
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
     .shot-sig{font-size:11.5px;line-height:1.5;margin-top:6px;color:var(--dim);}
+    .ask-why{margin:0;font-size:14px;line-height:1.55;color:var(--dim);}
+    .ask-list{list-style:none;margin:12px 0 0;padding:0;}
+    .ask-list li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;
+      flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);}
+    .ask-link{flex:1 1 220px;min-width:0;}
+    .ask-link b{display:block;font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+    .ask-link span{display:block;margin-top:2px;font-family:'IBM Plex Mono',monospace;font-size:12px;
+      color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .ask-status{margin:0;font-size:14px;line-height:1.55;color:var(--ink);}
+    .ask-status:not(:empty){margin-top:8px;}
     .shot.bad{border-color:var(--red);}
     .shot.warn{border-color:var(--amber);}
   </style>
@@ -626,6 +636,17 @@
         <span class="chip meta" id="planType"></span>
       </div>
       <div class="panel-body" id="planBody"></div>
+    </div>
+
+    <!-- Links we skipped because they look personal. Nothing here is opened
+         until the person picks one: see renderAsk(). -->
+    <div class="panel" id="askPanel" style="margin-bottom:20px;display:none;">
+      <div class="panel-head"><span class="panel-title" id="askTitle">Links we didn't open</span></div>
+      <div class="panel-body">
+        <p id="askWhy" class="ask-why"></p>
+        <ul id="askList" class="ask-list" aria-labelledby="askTitle"></ul>
+        <p id="askStatus" class="ask-status" role="status"></p>
+      </div>
     </div>
 
     <div class="panel" id="feedbackBar" style="margin-bottom:20px;">
@@ -687,7 +708,7 @@
       </div>
       <div class="panel-body">
         <p style="font-size:13px;color:var(--faint);margin:0 0 14px;line-height:1.6;">
-          Each link was opened on our server in a throwaway browser, never in yours.
+          Links open on our server in a throwaway browser, never in yours.
         </p>
         <div class="shots" id="sandboxShots"></div>
       </div>
@@ -1527,7 +1548,7 @@ let sandboxCards = [];
 function linkCounts(items){
   const counts = { opened: 0, unverified: 0, failed: 0, skipped: 0 };
   items.forEach(item => {
-    if (item.error === "skipped") counts.skipped++;
+    if (item.error === "skipped" || item.personal) counts.skipped++;
     else if (item.error) counts.failed++;
     else if (item.bot_blocked || item.threat_level === "unverified") counts.unverified++;
     else counts.opened++;
@@ -1581,6 +1602,8 @@ function buildShot(d){
   let frame;
   if (typeof d.screenshot === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(d.screenshot)) {
     frame = `<img src="data:image/jpeg;base64,${d.screenshot}" alt="Sandbox screenshot of ${esc(d.landed_on || d.domain)}" loading="lazy">`;
+  } else if (d.personal) {
+    frame = "not opened: it may be personal or work only once";
   } else if (d.error === "skipped") {
     frame = "not opened: ran out of time, or the server was busy";
   } else if (d.error === "timeout") {
@@ -1610,6 +1633,88 @@ function buildShot(d){
 function addShot(d){
   sandboxCards.push(d);
   $("shotList").appendChild(buildShot(d));
+}
+
+/* "Open it anyway": the links we skipped. The server signs what it needs to
+   open them, so the page only sends that back with the number of one link. */
+let askOffer = null;
+
+function takeOffer(c){
+  askOffer = (c && c.open_links) || null;
+  if (c) delete c.open_links;   // never in an export or a later request
+}
+
+function renderAsk(status = ""){
+  const links = (askOffer && askOffer.links) || [];
+  const left = links.filter(l => !l.opened);
+  $("askPanel").style.display = left.length || status ? "" : "none";
+  $("askStatus").textContent = status;
+  $("askTitle").textContent = left.length === 1 ? "A link we didn't open" : "Links we didn't open";
+  $("askWhy").textContent = !left.length ? "" :
+    (left.length === 1 ? "This link may be personal, or work only once."
+                       : "These links may be personal, or work only once.")
+    + " Opening one can use it up, confirm a request, change a setting, or tell the sender you got the message."
+    + " It opens on our server, not on your device.";
+  $("askList").replaceChildren(...links.map((l, i) => {
+    if (l.opened) return null;
+    const item = document.createElement("li");
+    const words = document.createElement("div");
+    words.className = "ask-link";
+    const site = document.createElement("b");
+    site.textContent = l.domain;
+    const full = document.createElement("span");
+    full.textContent = full.title = l.defanged;
+    words.append(site, full);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = "Open it anyway";
+    button.setAttribute("aria-label", `Open the ${l.domain} link anyway`);
+    button.setAttribute("aria-describedby", "askWhy");
+    button.onclick = () => openAnyway(i);
+    item.append(words, button);
+    return item;
+  }).filter(Boolean));
+}
+
+async function openAnyway(number){
+  const offer = askOffer, shown = currentCase;
+  if (!offer || !shown) return;
+  // One at a time: each answer carries the state the next one needs. The AI
+  // buttons rewrite the same result, so they wait too.
+  const buttons = [...$("askList").querySelectorAll("button"), $("aiBtn"), $("deepBtn")];
+  const were = buttons.map(b => b.disabled);
+  buttons.forEach(b => { b.disabled = true; });
+  $("askStatus").textContent = "Opening the link on our server. This can take up to a minute.";
+  let data = {}, problem = "";
+  try {
+    const r = await fetch("/api/open-link", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ticket: offer.ticket, link: number}),
+    });
+    data = await r.json().catch(() => ({}));
+    if (!r.ok) problem = (data.detail && data.detail.message)
+      || (typeof data.detail === "string" && data.detail) || "We couldn't open the link. Try again.";
+  } catch {
+    problem = "The connection dropped. The link may have been opened.";
+  }
+  if (currentCase !== shown) return;   // another message is on the page now
+  buttons.forEach((b, i) => { b.disabled = were[i]; });
+  if (problem) { $("askStatus").textContent = problem; return; }
+
+  Object.assign(currentCase, data.case);
+  askOffer = data.open_links;
+  const page = data.page;
+  sandboxCards = sandboxCards.filter(c => c.url !== page.url && c.url !== page.raw_url);
+  sandboxCards.unshift(page);
+  render(currentCase);
+  const seen = page.error ? "We opened the link, but couldn't see the page."
+    : page.threat_level === "unverified" ? "We opened the link, but the site blocked our check."
+    : page.threat_level === "malicious" || page.threat_level === "suspicious"
+      ? "We opened the link and found warning signs."
+      : "We opened the link and saw nothing bad on the page. That's not a guarantee.";
+  renderAsk(`${seen} The result above now includes it.`);
 }
 
 function renderSandboxPanel(){
@@ -1815,7 +1920,7 @@ async function runScanOverHttp(payload, interrupted){
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, screenshot: byHost[s.landed_on] || null,
+      error: s.error, personal: s.personal, screenshot: byHost[s.landed_on] || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -1862,7 +1967,7 @@ async function runImageScan(file, sender) {
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, screenshot: byHost[s.landed_on] || null,
+      error: s.error, personal: s.personal, screenshot: byHost[s.landed_on] || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -1924,6 +2029,7 @@ $("analyze").onclick = async () => {
       }
     }
     $("progressPanel").classList.add("hidden");
+    takeOffer(currentCase);
     render(currentCase);
     offerToKeep();
     if (typeof currentCase.uses_left === "number") {
@@ -2161,6 +2267,7 @@ function render(c){
   }).join("");
 
   renderSandboxPanel();
+  renderAsk();
 }
 
 /* The plan follows the verdict, so this runs after every verdict change
@@ -2332,6 +2439,7 @@ $("deepBtn").onclick = () => {
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
+      askOffer = null;   // signed for the result before this investigation
       if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
       render(currentCase);
     }
@@ -2367,6 +2475,7 @@ $("aiBtn").onclick = async () => {
     currentCase.report_markdown = data.report_markdown;
     currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
     delete currentCase.ai_key_error;
+    askOffer = null;   // signed for the result before this review
     render(currentCase);
   } catch (e) {
     $("aiError").textContent = e.message;

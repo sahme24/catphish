@@ -23,7 +23,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from . import browser_rpc, clickfix, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding
-from .privacy import is_sensitive_link
+from .privacy import is_sensitive_link, refuse_sensitive
 from .proxy import ProxyConfig, redact
 from .public_net import public_address
 from .redirects import PRIVATE, host_problem
@@ -77,6 +77,7 @@ _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
 _STEPS_S = 3           # of which: looking for "paste this command" steps
+_ASKED_HOPS = 10       # personal-looking addresses one "open it anyway" may pass through
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
 
 
@@ -518,7 +519,8 @@ async def browser_session():
 
 async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                    profile: profiles.VisitProfile | None = None,
-                   proxy: ProxyConfig | None = None, referer: str = "") -> dict:
+                   proxy: ProxyConfig | None = None, referer: str = "",
+                   consented: bool = False) -> dict:
     """Open `url` in a disposable browser context and report what it does.
 
     Pass `browser` from `browser_session()` to share one browser across a
@@ -527,6 +529,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     profile  who to look like (profiles.DESKTOP when not given)
     proxy    send this visit through the residential proxy; None goes direct
     referer  Referer for the first navigation only, or "" for none
+    consented  the person asked us to open this one link although it looks
+             personal (privacy.refuse_sensitive says what that covers)
 
     Never raises: any failure comes back as a result with `error` set, so one
     dead link can't take a scan down.
@@ -542,7 +546,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     result["url"] = url
     result["profile"] = profile.name
     result["via_proxy"] = via_proxy
-    if _safe_urlparse(url).scheme not in ("http", "https") or is_sensitive_link(url):
+    if _safe_urlparse(url).scheme not in ("http", "https") or refuse_sensitive(
+            url, consented, True):
         result["error"] = "skipped"
         return result
     if _WORKER_SOCKET:
@@ -554,7 +559,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
             async with AsyncExitStack() as stack:
                 if browser is None:
                     browser = await stack.enter_async_context(browser_session())
-                return await browser.visit(url, timeout_ms, profile, referer, result)
+                return await browser.visit(url, timeout_ms, profile, referer, result,
+                                           consented=consented)
         except Exception:
             result["error"] = "unavailable"
             return result
@@ -593,9 +599,15 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     host_verdicts: dict = {}
     blocked_hosts: list[str] = []
 
-    async def host_refused(request_url: str) -> bool:
-        if is_sensitive_link(request_url):
+    asked_for: set[str] = set()    # sensitive pages opened because of the yes
+
+    async def host_refused(request_url: str, main_page_get: bool = False) -> bool:
+        if refuse_sensitive(request_url, consented, main_page_get):
             return True
+        if is_sensitive_link(request_url):
+            asked_for.add(request_url)
+            if len(asked_for) > _ASKED_HOPS:
+                return True
         host = (_safe_urlparse(request_url).hostname or "").lower()
         if host == "":
             # data:, blob: and about: URLs never touch the network.
@@ -618,8 +630,17 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
             return True
         return False
 
+    pages: list = []    # the one page this visit opened, once it exists
+
+    def is_main_page_get(request) -> bool:
+        try:
+            return (request.method == "GET" and request.is_navigation_request()
+                    and len(pages) == 1 and request.frame == pages[0].main_frame)
+        except Exception:
+            return False    # no frame to show for it: not covered
+
     async def refuse_private_hosts(route):
-        if await host_refused(route.request.url):
+        if await host_refused(route.request.url, is_main_page_get(route.request)):
             await route.abort("blockedbyclient")
             return
         await route.continue_()
@@ -653,15 +674,21 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     await context.route_web_socket(
                         lambda _url: True, refuse_private_websockets)
                 page = await context.new_page()
+                pages.append(page)
 
                 if _WORKER:
                     # Playwright route() can skip subsequent requests in a
                     # redirect chain. Chromium Fetch pauses each navigation.
                     cdp = await context.new_cdp_session(page)
+                    tree = await cdp.send("Page.getFrameTree")
+                    main_frame = tree["frameTree"]["frame"]["id"]
 
                     async def guard(event):
                         request = event["request"]
-                        denied = await host_refused(request["url"])
+                        denied = await host_refused(
+                            request["url"], request.get("method") == "GET"
+                            and event.get("resourceType") == "Document"
+                            and event.get("frameId") == main_frame)
                         params = {"requestId": event["requestId"]}
                         if denied:
                             params["errorReason"] = "BlockedByClient"
@@ -791,7 +818,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
                            profile: profiles.VisitProfile | None = None,
                            proxy: ProxyConfig | None = None,
-                           referer: str = "") -> dict:
+                           referer: str = "", consented: bool = False) -> dict:
     """detonate() with a hard ceiling on the whole link.
 
     The page timeout only covers loading. Everything after it (settling,
@@ -804,7 +831,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     try:
         return await asyncio.wait_for(
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
-                     proxy=proxy, referer=referer), timeout=limit)
+                     proxy=proxy, referer=referer, consented=consented), timeout=limit)
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
