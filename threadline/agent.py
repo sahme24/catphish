@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 
 import anthropic
 
@@ -38,8 +39,9 @@ from .userkey import UserKey
 
 # The same model as the quick review, so a deep investigation never
 # disagrees with it just because a different model is judging. Its backup
-# model is ai._FALLBACK_MODEL, which has to suit this model too.
-_MODEL = os.environ.get("REPORTIT_AGENT_MODEL", "claude-sonnet-5-5")
+# model is ai._FALLBACK_MODEL, which has to suit this model too (Haiku 5.5
+# takes none: see ai.refusal_backup).
+_MODEL = os.environ.get("REPORTIT_AGENT_MODEL", "claude-haiku-5-5")
 
 # "high": the person chose to wait for a deeper look, and deciding what to
 # check next is the part that benefits from more thought.
@@ -352,20 +354,28 @@ async def investigate(case: dict, open_page, on_step=None,
             tool_choice = {"type": "none"}
         else:
             tool_choice = {"type": "auto"}
-        response = await client.beta.messages.create(
-            model=_MODEL,
-            max_tokens=16000,
-            betas=[ai._FALLBACK_BETA],
-            fallbacks=[{"model": ai._FALLBACK_MODEL}],
-            output_config={
-                "effort": _EFFORT,
-                "format": {"type": "json_schema", "schema": ai._SCHEMA},
-            },
-            system=_SYSTEM,
-            tools=TOOLS,
-            tool_choice=tool_choice,
-            messages=messages,
-        )
+        started = time.monotonic()
+        try:
+            response = await client.beta.messages.create(
+                model=_MODEL,
+                max_tokens=16000,
+                **ai.refusal_backup(_MODEL, ai._FALLBACK_MODEL),
+                output_config={
+                    "effort": _EFFORT,
+                    "format": {"type": "json_schema", "schema": ai._SCHEMA},
+                },
+                system=_SYSTEM,
+                tools=TOOLS,
+                tool_choice=tool_choice,
+                messages=messages,
+            )
+        except (Exception, asyncio.CancelledError) as e:
+            # Cancelled means app.py's overall time limit ran out mid-call.
+            ai.record_usage("investigation", _MODEL, started, error=e,
+                            own_key=api_key is not None)
+            raise
+        ai.record_usage("investigation", _MODEL, started, response,
+                        own_key=api_key is not None)
 
         if response.stop_reason == "refusal":
             raise ValueError("Deep investigation declined by the model")
