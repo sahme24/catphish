@@ -92,6 +92,7 @@ class Run:
     """What the web app knows about a scan that the case itself doesn't."""
     ai: str = AI_OFF
     ai_name: str = "Claude"
+    ai_flagged: bool = False   # the AI's own score was above the warning line
     ai_earlier: list = field(default_factory=list)   # sent to before a retry
     offline: bool = False
     # False for a basic scan, which never contacts the linked websites.
@@ -265,7 +266,7 @@ def _lists(case, run: Run) -> dict:
                       " or ".join(label for label, _ in tried) + ".")
     if not case.urls and not case.attachments:
         return _check(name, SKIPPED, "There was no link or file to look up.")
-    return _check(name, SKIPPED, "Nothing here that we could look up.")
+    return _check(name, SKIPPED, "Not set up on this server.")
 
 
 def _viewed(res: dict) -> bool:
@@ -354,8 +355,10 @@ def _files(case) -> dict | None:
 def _ai(case, run: Run) -> dict:
     name = "AI review"
     if run.ai == AI_DONE:
-        return _check(name, HIT if from_verdict(case.verdict) != NOTHING_FOUND else DONE,
-                      run.ai_name + " read a filtered copy of the message.")
+        read = run.ai_name + " read a filtered copy of the message and "
+        if run.ai_flagged:
+            return _check(name, HIT, read + "saw warning signs.")
+        return _check(name, DONE, read + "saw no clear warning signs.")
     if run.ai == AI_FAILED:
         return _check(name, FAILED, run.ai_name + " didn't give an answer.")
     if run.ai == AI_KEY_FAILED:
