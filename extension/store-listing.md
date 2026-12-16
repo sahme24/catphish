@@ -18,6 +18,14 @@ Why 10 AI scans a day? I'm a university student building CatPhish with no sponso
 
 [Privacy policy](https://catphishai.com/privacy)
 
+## What's new in 1.8.0
+
+- The result is now the biggest thing you see, and the advice is easier to read.
+- The toolbar, the inbox card and the welcome page follow your light or dark setting.
+- Plainer words, bigger buttons and a clearer outline when you use the keyboard.
+- After you answer "Was this right?", your keys no longer reach Gmail's or Outlook's shortcuts.
+- What a scan sends, what you agree to and the permissions are the same.
+
 ## What's new in 1.7.1
 
 - 3 free AI scans a day without an account. 10 a day with a free account.
@@ -46,7 +54,7 @@ Why 10 AI scans a day? I'm a university student building CatPhish with no sponso
 - **Remote code:** All executable code ships in the ZIP. The API returns data.
 - **Data use:** Review the dashboard categories against the deployed policy. Include personal communications, personally identifiable information, website content, authentication information for signed-in sessions and IP-related location data. Disclose the links and user-selected screenshots supplied for analysis. Mail message IDs stay in the browser. The "Was this right?" answer carries the case number and the result, never message content. Check any additional categories that apply to the actual deployment.
 - **Images:** Use the 128×128 icon in `icons/`, the 440×280 small promo tile in `store-assets/promo-440x280.jpg`, and the 1280×800 `store-verdict.png` and `store-consent.png` from the [browser check](README.md#build-and-test). Both screenshots use a labelled demonstration inbox with synthetic data.
-- **Reviewer instructions:** Open the toolbar, paste “Please check this message” and select **Scan a message**. Choose **Agree and scan** to run a guest check without a CatPhish account. To test in Gmail or Outlook, open a sample message and click the corner badge. Choose a screenshot in the toolbar or select **Investigate deeper** after a signed-in scan. Select **Withdraw consent** in the toolbar to reset the disclosure. Signed-in features use a CatPhish session from the same Chrome profile.
+- **Reviewer instructions:** Open the toolbar, paste “Please check this message” and select **Check a message**. Choose **Agree and scan** to run a guest check without a CatPhish account. To test in Gmail or Outlook, open a sample message and click the corner badge. Choose a screenshot in the toolbar or select **Investigate deeper** after a signed-in scan. Select **Withdraw consent** in the toolbar to reset the disclosure. Signed-in features use a CatPhish session from the same Chrome profile.
 
 Before submission, verify the contact address and live policy, confirm the privacy certifications, test the packaged build in real Gmail and Outlook and review the selected countries and visibility. The ZIP, screenshots and this document are separate uploads or dashboard fields.
 

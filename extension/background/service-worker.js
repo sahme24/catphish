@@ -308,10 +308,11 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
 
   if (!response.ok) {
     let errBody = null;
-    let detail = `CatPhish API error (${response.status})`;
+    let detail = "CatPhish couldn't finish this check. Try again in a moment.";
     try {
       errBody = await response.json();
-      if (typeof errBody?.detail === "string") detail = errBody.detail;
+      // A crash only says "Internal Server Error", which helps nobody.
+      if (typeof errBody?.detail === "string" && response.status !== 500) detail = errBody.detail;
       else if (typeof errBody?.detail?.message === "string") detail = errBody.detail.message;
     } catch {
       /* ignore non-JSON error bodies */
@@ -341,12 +342,12 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
       if (step === "scan_complete") report = data;
       if (step === "parse_started") progress("Reading the message");
       if (step === "urls_extracted") progress(`${data.count} ${data.count === 1 ? "link" : "links"} found · Checking for warning signs`);
-      if (step === "reputation_check_started") progress("Checking sender and reputation signals");
-      if (step === "sandbox_starting") progress(`Isolated browser · ${data.url_count} of ${data.total_links} links selected`);
+      if (step === "reputation_check_started") progress("Checking the sender and the scam lists");
+      if (step === "sandbox_starting") progress(`Opening ${data.url_count} of ${data.total_links} ${data.total_links === 1 ? "link" : "links"} in a separate browser`);
       if (step === "sandbox_url_result") {
         if (shots.length < 5) shots.push(data.screenshot);
         completed++;
-        progress(`Isolated browser · Link ${completed} ${data.loaded ? "loaded" : "could not be inspected"}`);
+        progress(`Link ${completed} ${data.loaded ? "opened" : "could not be opened"} in a separate browser`);
       }
       if (step === "ai_started") progress(data.enabled ? "Claude is reviewing the evidence" : "Preparing the automated result");
     }
@@ -409,7 +410,7 @@ async function investigate(ticket, progress, signal) {
         status: data.blocked ? "Challenge page" : "Deep review", jpeg: data.screenshot });
     }
     if (type === "investigation_step" && steps.length < 8) {
-      const tool = { trace_redirects: "Redirects", open_in_sandbox: "Isolated browser", domain_age: "Domain age" };
+      const tool = { trace_redirects: "Redirects", open_in_sandbox: "Separate browser", domain_age: "Domain age" };
       const description = `${tool[step.tool] || "Check"} · ${cleanText(step.outcome, 180)}`;
       steps.push(description);
       progress(description);

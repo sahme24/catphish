@@ -26,9 +26,9 @@
   // present. Never "clean": no check can promise a message is safe. The mark
   // sits on the badge, so the result never depends on colour alone.
   const VERDICTS = {
-    clean: { label: "Nothing found", mark: "–", color: "#5DB36B" },
-    suspicious: { label: "Can't confirm", mark: "?", color: "#E5B03A" },
-    malicious: { label: "Likely scam", mark: "!", color: "#E0583E" },
+    clean: { label: "Nothing found", mark: "–", color: "#5DB36B", accent: "ok" },
+    suspicious: { label: "Can't confirm", mark: "?", color: "#E5B03A", accent: "warn" },
+    malicious: { label: "Likely scam", mark: "!", color: "#E0583E", accent: "bad" },
   };
 
   // The monoline lynx from static/favicon.svg.
@@ -70,7 +70,7 @@
       position: absolute; top: -6px; left: -9px;
       min-width: 19px; height: 16px; padding: 0 4px;
       border-radius: 8px; background: #1A1207; color: #FFFFFF;
-      font: 700 10px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      font: 700 11px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       text-align: center;
       box-shadow: 0 0 0 1.5px #FFFFFF;
       pointer-events: none;
@@ -84,81 +84,129 @@
     }
     @keyframes cp-spin { to { transform: rotate(360deg); } }
 
+    /* Colours from static/theme.css; tests/test_copy.py keeps the copies
+       equal. Set on the card, so a page's own variables can't reach it. */
+    .card {
+      color-scheme: light dark;
+      --panel: #221B15;
+      --line: #332A21;
+      --line-strong: #45392D;
+      --ink: #F4EEE6;
+      --dim: #BDB2A5;
+      --primary: #E38A2E;
+      --primary-hover: #EE9C46;
+      --primary-ink: #1A1207;
+      --primary-wash: rgba(227,138,46,0.16);
+      --edge: #7A6048;
+      --bad: ${VERDICTS.malicious.color};
+      --warn: ${VERDICTS.suspicious.color};
+      --ok: ${VERDICTS.clean.color};
+      --shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+    }
+    @media (prefers-color-scheme: light) {
+      .card {
+        --panel: #FFFFFF;
+        --line: #E4E1DC;
+        --line-strong: #D2CEC7;
+        --ink: #1A1B1D;
+        --dim: #63625F;
+        --primary: #A34E08;
+        --primary-hover: #8A4006;
+        --primary-ink: #FFFFFF;
+        --primary-wash: #FBE9D3;
+        --edge: #8B857B;
+        --bad: #A32F2F;
+        --warn: #8A5A0C;
+        --ok: #276B5C;
+        --shadow: 0 12px 40px rgba(36, 28, 16, 0.28);
+      }
+    }
+
     .card {
       position: fixed; top: 0; left: 0;
       width: 364px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
       max-height: min(calc(100vh - ${VIEW_MARGIN * 2}px), 500px); overflow: auto;
-      background: #221B15; color: #F4EEE6;
-      border: 1px solid #45392D; border-top: 3px solid var(--accent, #E38A2E);
-      border-radius: 14px; padding: 10px 14px 12px;
-      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+      background: var(--panel); color: var(--ink);
+      border: 1px solid var(--line-strong); border-top: 3px solid var(--accent, var(--primary));
+      border-radius: 14px; padding: 12px 16px 14px;
+      box-shadow: var(--shadow);
       font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      overflow-wrap: anywhere;
       -webkit-font-smoothing: antialiased;
       animation: cp-in 0.14s ease-out;
     }
     .card:focus { outline: none; }
-    .card:focus-visible { box-shadow: 0 22px 54px rgba(0, 0, 0, 0.5), 0 0 0 2px #E38A2E; }
+    .card:focus-visible { box-shadow: var(--shadow), 0 0 0 2px var(--primary); }
     @keyframes cp-in { from { opacity: 0; transform: translateY(4px); } }
 
-    .head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #BDB2A5; font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
-    .head svg { width: 16px; height: 16px; color: #E38A2E; flex: none; }
+    .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--dim); font-weight: 600; }
+    .head svg { width: 16px; height: 16px; color: var(--primary); flex: none; }
     .head .brand { flex: 1; }
     .close {
-      flex: none; width: 26px; height: 26px; margin: -4px -6px -4px 0; padding: 0;
-      display: grid; place-items: center; border: 0; border-radius: 8px;
-      background: transparent; color: #BDB2A5; font: 18px/1 Arial, sans-serif; cursor: pointer;
+      flex: none; width: 36px; height: 36px; margin: -6px -10px -6px 0; padding: 0;
+      display: grid; place-items: center; border: 0; border-radius: 10px;
+      background: transparent; color: var(--dim); font: 20px/1 Arial, sans-serif; cursor: pointer;
     }
-    .close:hover { background: #332A21; color: #F4EEE6; }
+    .close:hover { background: var(--line); color: var(--ink); }
 
-    .verdict { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent, #E38A2E); flex: none; align-self: center; }
-    h2 { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 650; color: #F4EEE6; }
-    .advice { margin: 9px 0 0; border-left: 2px solid var(--accent); padding-left: 9px; }
-    .summary { margin: 8px 0 0; color: #F4EEE6; }
+    .verdict { display: flex; align-items: center; gap: 9px; }
+    .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent, var(--primary)); flex: none; }
+    h2 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 600; }
+    .verdict h2 { font-size: 22px; line-height: 1.2; }
+    .advice { margin: 8px 0 0; border-left: 2px solid var(--accent); padding-left: 10px; font-size: 15px; }
+    .summary { margin: 8px 0 0; }
 
-    .label { margin: 12px 0 4px; color: #958A7D; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
+    .label { margin: 14px 0 4px; font-weight: 600; }
     ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
     li { display: grid; grid-template-columns: 8px 1fr; gap: 8px; align-items: start; }
-    li::before { content: ""; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: #958A7D; }
-    li.bad::before { background: ${VERDICTS.malicious.color}; }
-    li.warn::before { background: ${VERDICTS.suspicious.color}; }
-    li.ok::before { background: ${VERDICTS.clean.color}; }
-    .reason-title { color: #F4EEE6; font-weight: 600; }
-    .reason-detail { color: #BDB2A5; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .step { margin: 0; padding: 8px 10px; border-radius: 10px; background: rgba(227, 138, 46, 0.12); color: #F4EEE6; }
-    .verify { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(227, 138, 46, 0.12); color: #F4EEE6; }
-    .verify b { font-weight: 650; }
-    .plan-text { margin: 0; color: #DCD2C6; }
-    ol.plan-list, ul.plan-list { display: block; margin: 0; padding-left: 18px; color: #DCD2C6; }
+    li::before { content: ""; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--dim); }
+    li.bad::before { background: var(--bad); }
+    li.warn::before { background: var(--warn); }
+    li.ok::before { background: var(--ok); }
+    .reason-title { font-weight: 600; }
+    .reason-detail { color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .step, .verify { margin: 0; padding: 9px 11px; border-radius: 10px; background: var(--primary-wash); }
+    .verify { margin-top: 12px; }
+    .verify b { font-weight: 600; }
+    .plan-text { margin: 0; }
+    ol.plan-list, ul.plan-list { display: block; margin: 0; padding-left: 18px; }
     ul.plan-list { list-style: disc; }
     ol.plan-list { list-style: decimal; }
-    .plan-list li { display: list-item; margin: 2px 0; }
+    .plan-list li { display: list-item; margin: 3px 0; }
     .plan-list li::before { content: none; }
-    .plan-list b { color: #F4EEE6; font-weight: 600; }
-    details.clicked.contacts { margin-top: 6px; }
-    details.clicked { margin-top: 12px; border: 1px solid #45392D; border-radius: 10px; padding: 0 10px; }
-    details.clicked summary { cursor: pointer; padding: 7px 0; color: #EE9C46; font-weight: 650; }
-    details.clicked summary:focus-visible { outline: 2px solid #E38A2E; outline-offset: 2px; border-radius: 6px; }
-    details.clicked[open] { padding-bottom: 8px; }
-    .message { margin: 6px 0 0; color: #BDB2A5; }
+    .plan-list b { font-weight: 600; }
+    details.clicked { margin-top: 12px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 11px; }
+    details.clicked.contacts { margin-top: 8px; }
+    details.clicked summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
+    details.clicked:not(.contacts) summary { color: var(--primary-hover); }
+    details.clicked summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+    details.clicked[open] { padding-bottom: 9px; }
+    .message { margin: 8px 0 0; color: var(--dim); }
 
-    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; }
-    a.link { color: #EE9C46; font-weight: 600; text-decoration: none; }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+    a.link { color: var(--primary-hover); font-weight: 600; text-decoration: none; }
     .foot a.link, .foot button { white-space: nowrap; }
     a.link:hover { text-decoration: underline; }
-    a.link:focus-visible, .ghost:focus-visible, .primary:focus-visible, .close:focus-visible { outline: 2px solid #E38A2E; outline-offset: 2px; }
+    a.link:focus-visible, .ghost:focus-visible, .primary:focus-visible, .close:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .close:focus-visible { outline-offset: -2px; }
     .ghost {
-      border: 0; padding: 4px 2px; background: transparent; color: #BDB2A5;
-      font: inherit; font-size: 12px; cursor: pointer;
+      min-height: 36px; border: 0; padding: 4px 2px; background: transparent; color: var(--dim);
+      font: inherit; cursor: pointer;
     }
-    .ghost:hover { color: #F4EEE6; text-decoration: underline; }
+    .ghost:hover { color: var(--ink); text-decoration: underline; }
     .primary {
-      border: 0; border-radius: 999px; padding: 6px 14px;
-      background: #E38A2E; color: #1A1207; font: inherit; font-weight: 650; cursor: pointer;
+      min-height: 36px; border: 0; border-radius: 999px; padding: 6px 16px;
+      background: var(--primary); color: var(--primary-ink); font: inherit; font-weight: 600; cursor: pointer;
     }
-    .primary:hover { background: #EE9C46; }
-    .fine { margin: 10px 0 0; color: #958A7D; font-size: 11px; }
-    .fine a.link { font-weight: 500; }
+    .primary:hover { background: var(--primary-hover); }
+    .fine { margin: 8px 0 0; color: var(--dim); font-size: 12px; }
+    /* Signing in is an offer, so it stays quieter than the result. */
+    .fine a.link { color: inherit; font-weight: 500; text-decoration: underline; }
+    .fine a.link:hover { color: var(--ink); }
+    @media (pointer: coarse) {
+      .close { width: 44px; height: 44px; margin: -10px -14px -10px 0; }
+      .ghost, .primary, details.clicked summary { min-height: 44px; }
+    }
 
     ${CatPhishPanel.css}
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -501,6 +549,10 @@
       ["height", "0"],
       ["z-index", "2147483000"],
       ["display", "none"],
+      // "all" leaves the text direction alone, so a right-to-left inbox would
+      // turn the card's English around.
+      ["direction", "ltr"],
+      ["unicode-bidi", "isolate"],
     ]) {
       host.style.setProperty(prop, value, "important");
     }
@@ -664,7 +716,7 @@
 
   function askForConsent(target, heading) {
     const { card } = ui;
-    card.style.setProperty("--accent", "#E38A2E");
+    card.style.setProperty("--accent", "var(--primary)");
     card.setAttribute("aria-describedby", "cp-desc");
     const accept = el("button", { class: "primary", type: "button", text: "Agree and scan" });
     const cancel = el("button", { class: "ghost", type: "button", text: "Cancel" });
@@ -714,7 +766,7 @@
   function renderResultCard(data) {
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
     const { card } = ui;
-    card.style.setProperty("--accent", VERDICTS[verdict].color);
+    card.style.setProperty("--accent", `var(--${VERDICTS[verdict].accent})`);
     card.removeAttribute("aria-describedby");
 
     const nodes = [cardHeader()];
@@ -816,7 +868,7 @@
   function renderErrorCard(error) {
     const copy = ERROR_COPY[error.kind] || ERROR_COPY.server;
     const { card } = ui;
-    card.style.setProperty("--accent", "#E38A2E");
+    card.style.setProperty("--accent", "var(--primary)");
     card.setAttribute("aria-describedby", "cp-desc");
 
     const nodes = [cardHeader(), el("h2", { id: "cp-title", text: copy.title })];
@@ -992,7 +1044,7 @@
 
     const local = CatPhishPanel.localChecks(ctx.bodySnippet, target.body);
     const status = el("div", { class: "cp-progress", role: "status", text: "Checking this message…" });
-    ui.card.style.setProperty("--accent", "#e38a2e");
+    ui.card.style.setProperty("--accent", "var(--primary)");
     ui.card.removeAttribute("aria-describedby");
     ui.card.replaceChildren(cardHeader(), el("h2", { id: "cp-title", text: "Scan in progress" }), status);
     openCard();
@@ -1109,6 +1161,7 @@
     if (typeof ResizeObserver === "function") {
       resizeObserver = new ResizeObserver(schedulePosition);
       resizeObserver.observe(current.body);
+      resizeObserver.observe(ui.card); // Opening a section makes the card taller.
     }
   }
 

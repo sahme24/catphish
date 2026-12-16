@@ -3,27 +3,27 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CatPhish Scanner</title>
+  <title>CatPhish: check a message</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
   <header class="header">
     <div class="brand">
-      <img src="../icons/icon-32.png" alt="CatPhish" class="logo" />
-      <span class="brand-name">CatPhish</span>
+      <img src="../icons/icon-32.png" alt="" class="logo" />
+      <span class="brand-name">Cat<span>Phish</span></span>
     </div>
     <button class="quiet" id="withdraw" type="button" hidden>Withdraw consent</button>
   </header>
 
   <main class="main">
-    <label for="scanInput" class="label">Paste an email, text, or link</label>
-    <textarea id="scanInput" spellcheck="false" rows="4" placeholder="Paste suspicious message or URL..."></textarea>
+    <label for="scanInput" class="label">Paste an email, text or link</label>
+    <textarea id="scanInput" spellcheck="false" rows="4" placeholder="Paste the message or link here"></textarea>
     <div class="picker">
       <label for="scanImage" class="label">Or choose a screenshot · up to 5 MB</label>
       <input id="scanImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
       <button id="clearImage" type="button" class="quiet" hidden>Remove image</button>
     </div>
-    <button id="scanButton" class="cta" type="button">Scan a message</button>
+    <button id="scanButton" class="cta" type="button">Check a message</button>
 
     <section id="consent" hidden aria-labelledby="privacyTitle" tabindex="-1">
       <h2 id="privacyTitle">Before your first scan</h2>
