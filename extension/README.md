@@ -9,7 +9,7 @@ CatPhish is a free, not-for-profit, open-source project.
 
 ## Install and use
 
-[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo) for Chrome, Brave or Edge. The steps below are for testing an unpacked build.
+[Install from the Chrome Web Store](https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo) for Chrome, Brave or Edge, or from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/) for Firefox. The steps below are for testing an unpacked build.
 
 1. Unzip the extension package or download this repository.
 2. Open `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**.
