@@ -52,7 +52,7 @@ from threadline.wording import plain_opinion
 
 load_dotenv()
 
-app = FastAPI(title="CatPhish", version="1.6.0")
+app = FastAPI(title="CatPhish", version="1.7.0")
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)

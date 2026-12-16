@@ -96,13 +96,8 @@ chrome.storage.onChanged.addListener((changes, area) => {
   }
 });
 
-// Same strings as threadline/playbooks.py VERDICT_LABELS (full) plus short
-// forms for the narrow recent-scans list. Never "clean".
-const LABELS = {
-  malicious: { full: "Likely scam", short: "Likely scam" },
-  suspicious: { full: "Can't confirm", short: "Can't confirm" },
-  clean: { full: "Nothing found", short: "Nothing found" },
-};
+// Same strings as threadline/outcome.py. Never "clean".
+const LABELS = { malicious: "Likely scam", suspicious: "Can't confirm", clean: "Nothing found" };
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -110,12 +105,9 @@ function node(tag, text, className) {
   if (className) el.className = className;
   return el;
 }
-function badge(data, compact = false) {
+function badge(data) {
   const verdict = Object.hasOwn(LABELS, data?.verdict) ? data.verdict : "suspicious";
-  const words = compact ? LABELS[verdict].short : data.label || LABELS[verdict].full;
-  return verdict === "clean" && data.limited
-    ? node("span", words + " · Limited checks", "badge suspicious")
-    : node("span", words, "badge " + verdict);
+  return node("span", data.label || LABELS[verdict], "badge " + verdict);
 }
 function signIn() {
   const a = node("a", "Sign in to CatPhish →", "auth-link");
@@ -156,7 +148,7 @@ async function loadRecentScans() {
   recentList.replaceChildren();
   for (const item of recentScans.slice(0, 4)) {
     const row = node("li", "", "recent-item");
-    row.append(node("span", item.label, "recent-label"), badge(item, true));
+    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict }));
     recentList.append(row);
   }
   if (!recentList.children.length) recentList.append(node("li", "No scans yet", "recent-item"));
@@ -199,13 +191,17 @@ function render(data) {
       });
     } catch { busy(false); fail("Reopen CatPhish to investigate."); }
   });
-  resultBox.replaceChildren(badge(data), node("div", `Risk ${data.score}/100 · ${data.coverage}`, "coverage"), panel);
+  resultBox.replaceChildren(badge(data));
+  if (data.advice) resultBox.append(node("div", data.advice, "advice"));
+  resultBox.append(panel);
   if (data.reasonItems?.length) {
     const list = node("ul");
     for (const reason of data.reasons) list.append(node("li", reason));
     resultBox.append(list);
   }
   resultBox.append(actions(data), node("p", "A second opinion, not a guarantee."));
+  const question = CatPhishPanel.ask(data);
+  if (question) resultBox.append(question);
   if (data.tier === "anonymous") resultBox.append(signIn());
   resultBox.classList.remove("hidden");
   loadRecentScans();
@@ -248,6 +244,7 @@ async function scan() {
         busy(false);
         if (!res.ok) {
           notice(res.error || "Couldn't complete this check.");
+          if (res.kind === "guest_limit") resultBox.append(CatPhishPanel.limitNote());
           if (res.needsAuth) resultBox.append(node("br"), signIn());
           return;
         }
