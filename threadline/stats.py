@@ -26,7 +26,9 @@ from . import db, outcome
 
 # The pages a person can land on. Everything else (/static, /api, /healthz)
 # is a resource or a call, not a page view.
-PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms", "/stats")
+PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms", "/stats",
+         "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
+         "/guides/interac-e-transfer-scam")
 
 # Crawlers, uptime checks and scripts. Not exhaustive, just the bulk of it.
 _BOT_RE = re.compile(
