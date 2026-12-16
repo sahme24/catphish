@@ -17,7 +17,8 @@ from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for
 from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
-from .urlscan import URL_RE, analyze_url, refang
+from .stories import story_findings
+from .urlscan import URL_RE, _safe_urlparse, analyze_url, bare_links, refang
 
 # Organizations smishers impersonate BY NAME in the message text, mapped to
 # the domains they actually send from. A brand mention + a link anywhere
@@ -35,7 +36,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "cibc": ("cibc.com",),
     "scotiabank": ("scotiabank.com",),
     "national bank": ("nbc.ca",),
-    "amazon": ("amazon.com", "amazon.ca"),
+    "amazon": ("amazon.com", "amazon.ca", "amzn.to"),
     "netflix": ("netflix.com",),
     "apple": ("apple.com", "icloud.com"),
     "usps": ("usps.com",),
@@ -148,7 +149,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         on_progress("parse_started", {})
 
     text = refang(text.strip())
-    urls = [analyze_url(m.rstrip(".,;")) for m in dict.fromkeys(URL_RE.findall(text))]
+    links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
+    urls = [analyze_url(link) for link in dict.fromkeys(links)]
 
     if on_progress:
         on_progress("urls_extracted", {
@@ -164,6 +166,10 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings = _sender_findings(sender)
     findings += _lure_findings(text, urls)
     findings += lang_findings
+    if not any(f.title.startswith("Brand lure") for f in findings):
+        findings += story_findings(
+            text, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls],
+            tuple(d for domains in LURE_BRANDS.values() for d in domains))
     findings += _url_findings(urls)
     activity: list[dict] = []
     findings += reputation_findings("", urls, offline=offline, kind="sms",
