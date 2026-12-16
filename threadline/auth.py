@@ -2,15 +2,60 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
 from .content import _patterns
 from .models import BAD, INFO, OK, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, _deglyph, _registered_domain, match_brand
+from .urlscan import BRANDS, NAME_ONLY, _deglyph, _registered_domain, match_brand
 
 FREEMAIL = {
-    "gmail.com", "outlook.com", "hotmail.com", "yahoo.com", "aol.com",
-    "proton.me", "protonmail.com", "icloud.com", "mail.com", "gmx.com",
+    "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.ca",
+    "live.com", "live.ca", "yahoo.com", "yahoo.ca", "aol.com", "proton.me",
+    "protonmail.com", "icloud.com", "mail.com", "gmx.com",
 }
+
+# Names that are also ordinary words, surnames or part of other names: Craig,
+# Interactive Brokers, Scotiabank Arena. They only count when the rest of the
+# sender's name is office words, so "RBC Alerts" does and "RBC Canadian Open"
+# doesn't. First the wording only that organisation would use, then wording it
+# shares with other people, which needs a money word as well.
+_NAMES: dict[str, tuple[str, str]] = {
+    "rbc": ("rbc royal bank|royal bank of canada|banque royale du canada|rbc banque royale|rbc", ""),
+    "td": ("td canada trust|canada trust|td bank", "td"),
+    "scotiabank": ("scotia ?bank|banque scotia", ""),
+    "bmo": ("bmo bank of montreal|bmo banque de montreal|bank of montreal|banque de montreal|bmo", ""),
+    "cibc": ("cibc", ""),
+    "nationalbank": ("national bank of canada|national bank canada|banque nationale du canada|"
+                     "banque nationale", ""),
+    "desjardins": ("mouvement desjardins|caisses? desjardins|accesd desjardins|desjardins accesd",
+                   "desjardins"),
+    "tangerine": ("tangerine bank|banque tangerine", "tangerine"),
+    "simplii": ("simplii", ""),
+    "interac": ("interac", ""),
+    "cra": ("canada revenue agency|agence du revenu du canada|cra arc|arc cra", "cra"),
+    "canadapost": ("canada ?post|postes ?canada", ""),
+    "407etr": ("407 ?etr", ""),
+    "ups": ("ups", ""),
+    "outlook": ("^outlook", ""),
+    "apple": ("apple (?:id|inc|pay|store|support|music|billing)", "apple"),
+    "chase": ("jp ?morgan chase|chase bank|chase online", "chase"),
+}
+_MONEY_WORDS = set(
+    "account accounts alert alerts alerte alertes bank banking banque bancaire billing card carte "
+    "compte credit fraud fraude impot invoice locked login payment paiement receipt refund "
+    "remboursement revenue secure securite security suspended tax verification verify".split())
+_OFFICE_WORDS = _MONEY_WORDS | set(
+    "a action admin agence agency and app assistance au avis bureau by ca canada canadian care center "
+    "centre client clients com confirmation contact corp customer customers de debit delivery "
+    "department dept des desk digital direct do du e en equipe express financial financiere for "
+    "from group groupe help helpdesk important inc info information la le les ligne livraison llc "
+    "ltd mail message messages mobile my no noreply not notice notification notifications notify "
+    "of official online order orders our package parcel payments personal prevention reply required "
+    "service services shipment shipping store support system team the to tracking transaction "
+    "transactions transfer transfers transfert trust update updates urgent virement visa "
+    "your".split())
 
 # Kept as a public name for existing callers (OCR pressure check), but the
 # single source of truth is now threadline/patterns/en.json.
@@ -19,6 +64,51 @@ URGENCY_PHRASES = tuple(_patterns("en").get("urgency", []))
 
 def _fail(result: str) -> bool:
     return result in ("fail", "softfail", "permerror")
+
+
+def belongs(domain: str, owners: tuple[str, ...]) -> bool:
+    """True if mail from `domain` can only come from the owners of `owners`.
+    Anyone can open a gmail.com or outlook.com mailbox, so those never do."""
+    return domain not in FREEMAIL and any(
+        domain == d or domain.endswith("." + d) for d in owners)
+
+
+def from_brand(email: ParsedEmail, owners: tuple[str, ...]) -> bool:
+    """True if the address is the brand's, or a passed sign-in check proves the
+    brand sent it some other way, such as through a mailing service."""
+    return any(belongs(d, owners)
+               for d in (email.from_addr.rsplit("@", 1)[-1], *email.proven_domains))
+
+
+def _squeeze(name: str) -> str:
+    return _deglyph(name.lower()).replace(" ", "").replace("-", "")
+
+
+def _words(text: str) -> str:
+    text = unicodedata.normalize("NFKD", text[:300]).casefold()
+    return " ".join(re.findall(r"[a-z0-9]+", re.sub("[\u0300-\u036f]", "", text)))
+
+
+def _claim_weight(brand: str, display: str, subject: str) -> int:
+    """How strongly a sender's name says it is `brand`. 0 if it doesn't."""
+    if brand not in _NAMES:
+        return 25 if brand in _squeeze(display) else 0
+    sure, shared = _NAMES[brand]
+    plain = _words(display)
+    # The second spelling undoes swaps such as R0yal for Royal.
+    for name in (plain, plain.translate(str.maketrans("01357", "olest"))):
+        for pattern in filter(None, (sure, shared)):
+            rest, found = re.subn(rf"\b(?:{pattern})\b", " ", name)
+            words = set(rest.split())
+            if not found or not words <= _OFFICE_WORDS:
+                continue
+            if pattern == sure or words & _MONEY_WORDS:
+                return 25
+            # The name alone could be a person's. A money word in the subject
+            # makes it odd, but not enough for a warning of its own.
+            if _MONEY_WORDS & set(_words(subject).split()):
+                return 10
+    return 0
 
 
 def auth_findings(email: ParsedEmail) -> list[Finding]:
@@ -92,6 +182,8 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     # --- Display name / sender domain impersonation ------------------------
     if from_domain:
         hit = match_brand(_registered_domain(from_domain))
+        if hit and from_brand(email, BRANDS[hit[0]]):
+            hit = None
         if hit:
             brand, legit, substituted = hit
             detail = (f'{email.from_addr}: the sender domain imitates '
@@ -101,21 +193,18 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
             findings.append(Finding(BAD, "Domain impersonation", detail,
                                     weight=30, category="domain"))
         else:
-            # Display name claims a brand the sender domain doesn't own.
-            display = _deglyph(email.from_display.lower()).replace(" ", "").replace("-", "")
-            for brand, legit in BRANDS.items():
-                if any(from_domain == d or from_domain.endswith("." + d) for d in legit):
-                    continue
-                if brand in display:
+            # The name claims a brand that didn't send it.
+            for brand, owners in (BRANDS | NAME_ONLY).items():
+                weight = _claim_weight(brand, email.from_display, email.subject)
+                if weight and not from_brand(email, owners):
                     findings.append(Finding(
-                        BAD, "Display name impersonation",
-                        f'Display name "{email.from_display}" claims "{brand}" '
-                        f"but the message was sent from @{from_domain}, "
-                        f"not {legit[0]}.", weight=25, category="domain"))
+                        BAD if weight == 25 else WARN, "Sender name doesn't match the address",
+                        f'The sender is called "{email.from_display}", but the email came from '
+                        f"{from_domain}, not {owners[0]}.", weight=weight, category="domain"))
                     break
 
         if from_domain in FREEMAIL and any(
-                w in display for w in ("support", "helpdesk", "billing", "security",
+                w in _squeeze(email.from_display) for w in ("support", "helpdesk", "billing", "security",
                                        "it ", "admin", "service")):
             findings.append(Finding(WARN, "Corporate identity on freemail",
                                     f'Display name "{email.from_display}" claims an '

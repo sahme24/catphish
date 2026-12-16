@@ -11,10 +11,11 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Category | What's checked |
 | --- | --- |
 | Authentication | SPF, DKIM and DMARC results, and the real sender IP recovered from the `Received` chain |
-| Spoofing | Reply-To and Return-Path mismatches, display names claiming a brand, company names on free mail accounts |
+| Spoofing | Reply-To and Return-Path mismatches, sender names claiming a brand the email didn't come from (Canadian banks, Interac, the CRA, Canada Post and 407 ETR included), company names on free mail accounts. The name check stays quiet when SPF, DKIM or DMARC passes for one of the brand's own domains |
 | Links | Look-alike domains (`0ffice365`, `paypa1`, `rnicrosoft`), punycode, `@` tricks, high-abuse TLDs, shorteners, link text that doesn't match the real address, links to bare IP addresses |
 | Attachments | Executable and macro-capable file types, and a SHA-256 hash for every file |
 | Wording | Urgency, requests for credentials and claims of authority in 10 languages: English, French, Spanish, Portuguese, Italian, German, Arabic, Russian, Hindi and Chinese. A message in another language is marked as not covered instead of being judged as English |
+| Email stories | Receipts for something you never bought, with a number to call or from the wrong address, and bills with new bank details and pressure to pay. Each needs several signs at once, because real companies send receipts and change banks too |
 | Reputation | Domain age through RDAP (no key needed), VirusTotal, AbuseIPDB and URLhaus |
 | History | Senders and domains that already showed up in earlier cases |
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize or account problem) with a link that is not on an official site, links written without http, and every link check above |

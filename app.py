@@ -23,8 +23,6 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -43,6 +41,7 @@ from threadline import (admission, agent, ai, cloaking, db, inbound, mailer, ocr
                         userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
+from threadline.parser import read_message
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
 from threadline.reputation import load_dotenv
@@ -429,7 +428,7 @@ def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, byt
         return {}
     header = (f"Content-Type: {content_type}\r\n"
               "MIME-Version: 1.0\r\n\r\n").encode("latin-1", errors="ignore")
-    message = BytesParser(policy=policy.default).parsebytes(header + body)
+    message, _ = read_message(header + body)
     fields: dict[str, tuple[str, bytes]] = {}
     if not message.is_multipart():
         return fields
@@ -2001,6 +2000,17 @@ def page_favicon() -> FileResponse:
     return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
 
 
+@app.get("/robots.txt")
+def robots() -> FileResponse:
+    return FileResponse(STATIC / "robots.txt", media_type="text/plain")
+
+
+# Public pages only, written by hand: add a line when a new one goes live.
+@app.get("/sitemap.xml")
+def sitemap() -> FileResponse:
+    return FileResponse(STATIC / "sitemap.xml", media_type="application/xml")
+
+
 # The installable web app for Android (static/sw.js explains the flow). The
 # worker has to be served from the root, or it couldn't answer /share.
 @app.get("/manifest.webmanifest")
@@ -2067,6 +2077,26 @@ def page_privacy() -> FileResponse:
 @app.get("/terms")
 def page_terms() -> FileResponse:
     return FileResponse(STATIC / "terms.html")
+
+
+@app.get("/guides")
+def page_guides() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "index.html")
+
+
+@app.get("/guides/fake-cra-message")
+def page_guide_cra() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "fake-cra-message.html")
+
+
+@app.get("/guides/407-etr-text-scam")
+def page_guide_407() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "407-etr-text-scam.html")
+
+
+@app.get("/guides/interac-e-transfer-scam")
+def page_guide_interac() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "interac-e-transfer-scam.html")
 
 
 @app.get("/dashboard")

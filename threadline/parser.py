@@ -6,12 +6,65 @@ import hashlib
 import ipaddress
 import re
 from dataclasses import dataclass, field
-from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
+from email.policy import EmailPolicy
 from email.utils import parseaddr
 
 from . import htmltext
+
+
+# Python reads addresses and file details with a full grammar, and that takes
+# far longer as they grow: a few thousand quote marks take seconds. Real ones
+# stay well under these limits.
+_GRAMMAR = {"from", "sender", "reply-to", "return-path", "resent-from", "resent-to",
+            "resent-message-id", "message-id", "mime-version", "content-type",
+            "content-disposition", "content-transfer-encoding"}
+_MAX_GRAMMAR = 2500         # a long file name in Japanese, encoded, comes close
+_MAX_GRAMMAR_TOTAL = 100_000  # all of them together
+_MAX_MARKS = 40             # quote marks and semicolons
+_MAX_BRACKETS = 40          # nested ones also run Python out of stack
+_MAX_OTHER = 10_000
+
+
+class _Limits(EmailPolicy):
+    """The standard email rules, with a limit on the headers this app reads.
+    `used` is [grammar characters so far, headers cut]. `seen` keeps each
+    header once it's read, because Python reads it again at every use."""
+
+    used: list | None = None
+    seen: dict | None = None
+
+    def header_source_parse(self, sourcelines):
+        name, value = super().header_source_parse(sourcelines)
+        key, size = name.lower(), len(value)
+        if key in ("to", "cc", "bcc"):      # never read, and long ones are normal
+            return name, value
+        if key not in _GRAMMAR:
+            if size > _MAX_OTHER:
+                self.used[1] += 1
+            return name, value[:_MAX_OTHER]
+        self.used[0] += size
+        if (size > _MAX_GRAMMAR or value.count("(") > _MAX_BRACKETS
+                or value.count('"') + value.count(";") > _MAX_MARKS):
+            self.used[1] += 1
+            value = re.sub(r'["();]', " ", value[:_MAX_GRAMMAR])
+        if self.used[0] > _MAX_GRAMMAR_TOTAL:
+            self.used[1] += 1
+            value = ""
+        return name, value
+
+    def header_fetch_parse(self, name, value):
+        key = name, value
+        if key not in self.seen:
+            self.seen[key] = super().header_fetch_parse(name, value)
+        return self.seen[key]
+
+
+def read_message(raw: bytes) -> tuple[EmailMessage, bool]:
+    """The message, and whether any of its headers had to be cut."""
+    used = [0, 0]
+    return BytesParser(policy=_Limits(used=used, seen={})).parsebytes(raw), used[1] > 0
 
 
 @dataclass
@@ -35,6 +88,8 @@ class ParsedEmail:
     body_hidden: str = ""            # text the HTML hides from the reader
     forwarded: bool = False          # Resent-*/X-Forwarded-* headers present
     auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
+    proven_domains: tuple[str, ...] = ()  # domains a passing sign-in check names
+    headers_cut: bool = False        # a header was too long to read in full
     attachments: list[dict] = field(default_factory=list)
     attachment_blobs: list[dict] = field(default_factory=list)
     images: list[dict] = field(default_factory=list)  # {filename, data} for OCR
@@ -75,6 +130,26 @@ def _auth_results(msg: EmailMessage) -> dict[str, str]:
         details["spf"] = received_spf.strip()
 
     return {**results, **{f"{k}_detail": v for k, v in details.items()}}
+
+
+# Comments and quoted text can hold words the sender chose, such as an address
+# that spells out "dkim=pass".
+_FREE_TEXT_RE = re.compile(r'\([^()]*\)|"[^"]*"')
+_PASSED_RE = re.compile(r"\s*(?:spf|dkim|dmarc)\s*=\s*pass\b", re.I)
+_PROVEN_RE = re.compile(r"\b(?:header\.(?:d|i|from)|smtp\.mailfrom)\s*=\s*(?:[^\s;@]*@)?"
+                        r"([a-z0-9.-]+)", re.I)
+
+
+def _proven_domains(msg: EmailMessage) -> tuple[str, ...]:
+    """The domains that SPF, DKIM or DMARC passed for. Only the newest header
+    counts: the mailbox wrote that one, and the sender may have written the
+    older ones."""
+    newest = str(msg.get("Authentication-Results", ""))[:5000]
+    found = []
+    for part in _FREE_TEXT_RE.sub(" ", newest).split(";"):
+        if _PASSED_RE.match(part):
+            found += [d.lower().strip(".") for d in _PROVEN_RE.findall(part)]
+    return tuple(dict.fromkeys(found))
 
 
 def _earlier_hop_pass(msg: EmailMessage) -> bool:
@@ -193,7 +268,7 @@ def _images(msg: EmailMessage) -> list[dict]:
 def parse_email(raw: bytes | str) -> ParsedEmail:
     if isinstance(raw, str):
         raw = raw.encode("utf-8", errors="replace")
-    msg = BytesParser(policy=policy.default).parsebytes(raw)
+    msg, cut = read_message(raw)
 
     from_display, from_addr = parseaddr(str(msg.get("From", "")))
     _, reply_to = parseaddr(str(msg.get("Reply-To", "")))
@@ -224,6 +299,8 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         body_hidden=hidden,
         forwarded=_is_forwarded(msg),
         auth_earlier_pass=_earlier_hop_pass(msg),
+        proven_domains=_proven_domains(msg),
+        headers_cut=cut,
         attachments=att_meta,
         attachment_blobs=att_blobs,
         images=_images(msg),
