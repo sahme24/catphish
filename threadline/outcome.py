@@ -473,10 +473,22 @@ def left_device(case, run: Run) -> list:
     return out
 
 
+def settle(key: str, checks: list) -> list:
+    """The checks as shown under this result. Small signs that don't add up to
+    a warning are still named, but a warning mark next to "Nothing found" would
+    say two things at once."""
+    if key != NOTHING_FOUND:
+        return checks
+    return [{**c, "status": DONE,
+             "detail": "Not enough for a warning, but worth knowing: " + c["detail"]}
+            if c["status"] == HIT else c for c in checks]
+
+
 def present(case, run: Run) -> dict:
     """The fields every scan result carries on top of the older ones."""
     checks = check_list(case, run)
     key = decide(case.verdict, case.rules_verdict, checks)
+    checks = settle(key, checks)
     clean = looks_clean(case.verdict, case.rules_verdict)
     lowered = from_verdict(case.verdict) == NOTHING_FOUND and not clean
     return {"outcome": describe(key, checks, lowered, clean), "checks": checks,

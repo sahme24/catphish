@@ -183,6 +183,21 @@ def test_a_finished_clean_scan_is_nothing_found(ai_on):
     assert "Claude" in sent and "The linked websites" not in sent
 
 
+def test_small_signs_carry_no_warning_mark_under_nothing_found():
+    case = scan_sms("Please reply today. " + CLEAN_TEXT, offline=True)
+    case.findings = [Finding("warn", "Urgency and pressure language", "x", weight=8,
+                             category="content")]
+    case.score, case.verdict, case.rules_verdict = 8, "LIKELY CLEAN", "LIKELY CLEAN"
+    quiet = outcome.present(case, _run(ai=outcome.AI_DONE, ai_name="Claude"))
+    assert quiet["outcome"]["key"] == "nothing_found"
+    assert outcome.HIT not in [c["status"] for c in quiet["checks"]]
+    assert "Urgency and pressure language" in _by_name(quiet["checks"])["Wording"]["detail"]
+
+    case.verdict = "SUSPICIOUS"     # the same sign under a warning keeps its mark
+    loud = outcome.present(case, _run(ai=outcome.AI_DONE, ai_name="Claude"))
+    assert _by_name(loud["checks"])["Wording"]["status"] == outcome.HIT
+
+
 def test_an_offline_scan_says_nothing_else_left(ai_on):
     c, _ = _client()
     case = c.post("/api/scan", json={"raw": CLEAN_TEXT + " https://example.com/a",
