@@ -3,6 +3,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,6 +29,11 @@ def guest(monkeypatch, tmp_path):
     return TestClient(app_module.app, base_url="https://testserver"), review
 
 
+def start_sign_in(client):
+    response = client.get("/auth/google", follow_redirects=False)
+    return parse_qs(urlparse(response.headers["location"]).query)["state"][0]
+
+
 def login(client, monkeypatch, email="review@example.org"):
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test")
@@ -38,7 +44,7 @@ def login(client, monkeypatch, email="review@example.org"):
     monkeypatch.setattr(app_module.http, "post", Mock(return_value=token))
     monkeypatch.setattr(app_module.http, "get", Mock(return_value=info))
     response = client.get("/auth/google/callback", params={
-        "state": db.create_oauth_state(), "code": "test"}, follow_redirects=False)
+        "state": start_sign_in(client), "code": "test"}, follow_redirects=False)
     assert response.headers["location"] == "/dashboard"
     return client.get("/api/my/stats").json()["ai_uses_left"]
 
@@ -293,3 +299,34 @@ def test_extension_deep_requires_login_and_client_marker(guest, monkeypatch):
     headers = {"origin": "https://example.org", "X-CatPhish-Client": "extension-v2"}
     assert client.post("/api/investigate", headers=headers, json=payload).status_code == 403
     assert "/api/investigate" in app_module.admission._PATHS
+
+
+def test_sign_in_only_finishes_in_the_browser_that_started_it(guest, monkeypatch):
+    client, _ = guest
+    assert login(client, monkeypatch) == 3
+    assert "__signin" not in client.cookies
+
+    started = client.get("/auth/google", follow_redirects=False)
+    cookie = started.headers["set-cookie"].lower()
+    assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age=600"))
+    state = parse_qs(urlparse(started.headers["location"]).query)["state"][0]
+    link = {"state": state, "code": "test"}
+
+    other = TestClient(app_module.app, base_url="https://testserver")
+    start_sign_in(other)    # a different sign-in of their own doesn't help
+    for browser in (TestClient(app_module.app, base_url="https://testserver"), other):
+        refused = browser.get("/auth/google/callback", params=link, follow_redirects=False)
+        assert refused.headers["location"] == "/login?error=state"
+        assert browser.get("/api/me").json()["user"] is None
+    for bad in ("", "é"):
+        refused = client.get("/auth/google/callback", params={"state": bad, "code": "test"},
+                             follow_redirects=False)
+        assert refused.headers["location"] == "/login?error=state"
+
+    # Nobody else's attempt used it up, and it works once.
+    cookies = {"__signin": client.cookies["__signin"]}
+    done = client.get("/auth/google/callback", params=link, follow_redirects=False)
+    assert done.headers["location"] == "/dashboard"
+    again = TestClient(app_module.app, base_url="https://testserver", cookies=cookies)
+    assert again.get("/auth/google/callback", params=link,
+                     follow_redirects=False).headers["location"] == "/login?error=state"
