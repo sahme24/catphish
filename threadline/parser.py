@@ -35,6 +35,7 @@ class ParsedEmail:
     body_hidden: str = ""            # text the HTML hides from the reader
     forwarded: bool = False          # Resent-*/X-Forwarded-* headers present
     auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
+    proven_domains: tuple[str, ...] = ()  # domains a passing sign-in check names
     attachments: list[dict] = field(default_factory=list)
     attachment_blobs: list[dict] = field(default_factory=list)
     images: list[dict] = field(default_factory=list)  # {filename, data} for OCR
@@ -75,6 +76,26 @@ def _auth_results(msg: EmailMessage) -> dict[str, str]:
         details["spf"] = received_spf.strip()
 
     return {**results, **{f"{k}_detail": v for k, v in details.items()}}
+
+
+# Comments and quoted text can hold words the sender chose, such as an address
+# that spells out "dkim=pass".
+_FREE_TEXT_RE = re.compile(r'\([^()]*\)|"[^"]*"')
+_PASSED_RE = re.compile(r"\s*(?:spf|dkim|dmarc)\s*=\s*pass\b", re.I)
+_PROVEN_RE = re.compile(r"\b(?:header\.(?:d|i|from)|smtp\.mailfrom)\s*=\s*(?:[^\s;@]*@)?"
+                        r"([a-z0-9.-]+)", re.I)
+
+
+def _proven_domains(msg: EmailMessage) -> tuple[str, ...]:
+    """The domains that SPF, DKIM or DMARC passed for. Only the newest header
+    counts: the mailbox wrote that one, and the sender may have written the
+    older ones."""
+    newest = str(msg.get("Authentication-Results", ""))[:5000]
+    found = []
+    for part in _FREE_TEXT_RE.sub(" ", newest).split(";"):
+        if _PASSED_RE.match(part):
+            found += [d.lower().strip(".") for d in _PROVEN_RE.findall(part)]
+    return tuple(dict.fromkeys(found))
 
 
 def _earlier_hop_pass(msg: EmailMessage) -> bool:
@@ -224,6 +245,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         body_hidden=hidden,
         forwarded=_is_forwarded(msg),
         auth_earlier_pass=_earlier_hop_pass(msg),
+        proven_domains=_proven_domains(msg),
         attachments=att_meta,
         attachment_blobs=att_blobs,
         images=_images(msg),
