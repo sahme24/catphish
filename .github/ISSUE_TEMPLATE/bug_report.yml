@@ -43,7 +43,7 @@ body:
       label: Steps to reproduce
       placeholder: |
         1. Open the scan page
-        2. Click Load smishing sample, then Scan
+        2. Click Scam text example, then Scan
         3. See ...
     validations:
       required: true

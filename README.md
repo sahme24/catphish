@@ -38,7 +38,7 @@ CatPhish is a free, not-for-profit, open-source project. It reads a suspicious m
 
 ## What you get
 
-- **Emails, texts and screenshots.** Paste a raw email, paste a text message, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks.
+- **Emails, texts and screenshots.** Paste a full email, paste a text message, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks.
 - **Every reason shown.** Each scan becomes a numbered case file with the findings in plain language, a risk score in the details, and the suspicious phrases highlighted right in the message.
 - **Analyst-grade checks.** Over 40 checks across sender authentication (SPF, DKIM, DMARC), look-alike domains like `0ffice365` and `paypa1`, hidden link tricks, risky attachments, pressure language in 10 languages, and reputation lookups.
 - **Isolated link previews.** On AI scans, CatPhish can follow a link in a locked-down browser on the server and show you a screenshot of where it lands. Basic scans never open links.
