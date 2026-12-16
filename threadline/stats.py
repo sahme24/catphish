@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs
 
-from . import db
+from . import db, outcome
 
 # The pages a person can land on. Everything else (/static, /api, /healthz)
 # is a resource or a call, not a page view.
@@ -86,9 +86,13 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
         signups = {r["d"]: r["c"] for r in conn.execute(
             "SELECT substr(created_at, 1, 10) d, COUNT(*) c FROM users"
             " WHERE created_at >= ? GROUP BY d", (since,))}
-        verdicts = {r["verdict"]: r["c"] for r in conn.execute(
-            "SELECT verdict, COUNT(*) c FROM scans WHERE created_at >= ?"
-            " GROUP BY verdict", (since,))}
+        verdicts, results = Counter(), Counter()
+        for r in conn.execute(
+                "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE created_at >= ?"
+                " GROUP BY verdict, outcome", (since,)):
+            verdicts[r["verdict"]] += r["c"]
+            # Scans from before results were stored only have the verdict.
+            results[r["outcome"] or outcome.from_verdict(r["verdict"])] += r["c"]
         wrong = [dict(r) for r in conn.execute(
             "SELECT case_id, verdict, confirmed_label, tier, substr(note, 1, 140) note,"
             " substr(created_at, 1, 16) created_at FROM feedback"
@@ -117,6 +121,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                 " WHERE key = 'own_key_scans_openrouter'"),
             "rated_accurate": one("SELECT COUNT(*) FROM feedback WHERE rating = 'accurate'"),
             "rated_wrong": one("SELECT COUNT(*) FROM feedback WHERE rating = 'wrong'"),
+            "rated_unsure": one("SELECT COUNT(*) FROM feedback WHERE rating = 'unsure'"),
             "confirmed_phish": one(
                 "SELECT COUNT(*) FROM feedback WHERE confirmed_label = 'phish'"),
             "scans_per_day": [{"day": d, "count": per_day.get(d, 0)}
@@ -125,6 +130,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                                 for d in _days(now, days)],
             "verdicts": {k: verdicts.get(k, 0)
                          for k in ("MALICIOUS", "SUSPICIOUS", "LIKELY CLEAN")},
+            "results": {k: results[k] for k in outcome.LABELS},
             "recent_wrong": wrong,
         }
 
