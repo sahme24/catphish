@@ -7,7 +7,6 @@ import json
 import sys
 from pathlib import Path
 
-from .playbooks import action_plan, verdict_label
 from .report import markdown_report
 from .scanner import scan
 from .sms import scan_sms
@@ -67,9 +66,11 @@ def main(argv: list[str] | None = None) -> int:
                      "LIKELY CLEAN": "ok"}[case.verdict]
         print()
         print(_c("bold", f"  CATPHISH · CASE #{case.case_id}", color))
-        label = verdict_label(case.verdict)
-        print(f"  {_c(sev_color, f'● {label} · {case.confidence} CONFIDENCE', color)}"
-              f"  (score {case.score}/100)")
+        shown = case.to_dict()
+        label = shown["verdict_label"]
+        print(f"  {_c(sev_color, f'● {label}', color)}")
+        print(f"  {shown['outcome']['advice']}")
+        print(f"  Risk score {case.score}/100, {case.confidence.lower()} confidence")
         print()
         if case.kind == "sms":
             print(f"  Sender:    {case.headers['from']}")
@@ -95,7 +96,7 @@ def main(argv: list[str] | None = None) -> int:
             for i, step in enumerate(case.recommendations, 1):
                 print(f"   {i}. {step}")
             print()
-        plan = action_plan(case.resolved_scam_type(), case.verdict)
+        plan = shown["action_plan"]
         print(_c("bold", f"  ACTION PLAN · {plan['scam_label'].upper()}", color))
         print(f"   {plan['headings']['wants']}: {plan['wants']}")
         for key in ("next_steps", "dont", "if_clicked"):

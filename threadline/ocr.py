@@ -29,16 +29,23 @@ def is_available() -> bool:
         return False
 
 
-def extract_text(image_bytes: bytes) -> str:
-    """Best-effort OCR. Returns "" on any failure, never raises."""
+def try_text(image_bytes: bytes) -> str | None:
+    """The words in an image, "" when it has none, or None when the image
+    couldn't be read (too large, damaged, out of time, no Tesseract). Never
+    raises. The difference matters: "no words" is an answer and None isn't."""
     if not is_available():
-        return ""
+        return None
     try:
         import pytesseract
         from PIL import Image
         with Image.open(io.BytesIO(image_bytes)) as img:
             if img.width * img.height > _MAX_PIXELS:
-                return ""
+                return None
             return pytesseract.image_to_string(img, timeout=10).strip()
     except Exception:
-        return ""
+        return None
+
+
+def extract_text(image_bytes: bytes) -> str:
+    """Best-effort OCR. Returns "" on any failure, never raises."""
+    return try_text(image_bytes) or ""

@@ -109,9 +109,9 @@ def test_label_mapping_covers_every_verdict_the_scanner_can_produce():
     for verdict in produced:
         assert playbooks.verdict_label(verdict) == playbooks.VERDICT_LABELS[verdict]
     assert playbooks.VERDICT_LABELS == {
-        "MALICIOUS": "High risk — do not interact",
-        "SUSPICIOUS": "Looks unusual — verify another way",
-        "LIKELY CLEAN": "No strong signals found",
+        "MALICIOUS": "Likely scam",
+        "SUSPICIOUS": "Can't confirm",
+        "LIKELY CLEAN": "Nothing found",
     }
 
 
@@ -142,7 +142,7 @@ def test_client_label_copies_match_the_server():
 @pytest.mark.parametrize("key", list(playbooks.PLAYBOOKS))
 def test_lowest_band_always_includes_a_verification_step(key):
     shown = playbooks.presentation("LIKELY CLEAN", key)
-    assert shown["verdict_label"] == "No strong signals found"
+    assert shown["verdict_label"] == "Nothing found"
     step = shown["verification_step"]
     assert step.startswith("If in doubt")
     assert "Never use the" in step
@@ -152,7 +152,7 @@ def test_clean_scan_carries_label_step_and_plan():
     raw = (app_module.SAMPLES / "clean-notification.eml").read_bytes()
     data = scan(raw, offline=True).to_dict()
     assert data["verdict"] == "LIKELY CLEAN"            # stored value unchanged
-    assert data["verdict_label"] == "No strong signals found"
+    assert data["verdict_label"] == "Nothing found"
     assert data["verification_step"]
     assert data["action_plan"]["verify"] == data["verification_step"]
     assert data["action_plan"]["headings"]["wants"].startswith("If this were a scam")
@@ -218,7 +218,7 @@ def test_api_scan_returns_the_plan():
     assert r.status_code == 200, r.text
     case = r.json()
     assert case["verdict"] == "MALICIOUS"
-    assert case["verdict_label"] == "High risk — do not interact"
+    assert case["verdict_label"] == "Likely scam"
     assert case["verification_step"]
     plan = case["action_plan"]
     assert plan["scam_type"] in playbooks.PLAYBOOKS

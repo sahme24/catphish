@@ -14,6 +14,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import outcome
+
 SESSION_DAYS = 30
 
 _SCHEMA = """
@@ -154,6 +156,13 @@ def init_db() -> None:
         try:
             conn.execute("ALTER TABLE scans ADD COLUMN kind TEXT NOT NULL"
                          " DEFAULT 'email'")
+        except sqlite3.OperationalError:
+            pass  # column already exists
+        # The result the person saw, when the verdict alone can't say it. Rows
+        # from before 1.7 keep '' and read as their verdict does.
+        try:
+            conn.execute("ALTER TABLE scans ADD COLUMN outcome TEXT NOT NULL"
+                         " DEFAULT ''")
         except sqlite3.OperationalError:
             pass  # column already exists
         # migration for databases created before Google-only sign-in
@@ -314,16 +323,17 @@ def record_scan(user_id: int | None, case: dict) -> None:
     with _connect() as conn:
         conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
-            " from_addr, subject, top_domain, bad_findings, kind, created_at)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, case["case_id"], case["verdict"], case["confidence"],
              case["score"], case["headers"]["from_addr"],
              case["headers"]["subject"][:200], top_domain, bad,
-             case.get("kind", "email"), _now()))
+             case.get("kind", "email"), _now(),
+             outcome.clean((case.get("outcome") or {}).get("key"))))
 
 
 def update_scan_result(user_id: int, case_id: str, verdict: str,
-                       confidence: str, score: int) -> None:
+                       confidence: str, score: int, result: str = "") -> None:
     """Rewrite the verdict of this user's latest scan of a case.
 
     Used when the AI retry changes the score, so Case History and the
@@ -334,10 +344,10 @@ def update_scan_result(user_id: int, case_id: str, verdict: str,
     """
     with _connect() as conn:
         conn.execute(
-            "UPDATE scans SET verdict = ?, confidence = ?, score = ?"
+            "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?"
             " WHERE id = (SELECT id FROM scans WHERE user_id = ? AND case_id = ?"
             " ORDER BY id DESC LIMIT 1)",
-            (verdict, confidence, score, user_id, case_id))
+            (verdict, confidence, score, outcome.clean(result), user_id, case_id))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
@@ -562,16 +572,21 @@ def feedback_usage(ip_hash: str) -> int:
 CONFIRMED_LABELS = ("phish", "legit", "unsure")
 
 
-def confirmed_label(verdict: str, rating: str, correct_label: str = "") -> str:
+def confirmed_label(verdict: str, rating: str, correct_label: str = "",
+                    result: str = "") -> str:
     """What a rating says the message really was: phish, legit, or ''.
 
-    "Looks right" on MALICIOUS confirms a phish and on LIKELY CLEAN confirms
-    a legit message. "Looks right" on SUSPICIOUS and a bare "wrong" confirm
-    nothing: SUSPICIOUS is not an answer, and "wrong" could mean either
-    direction. "Wrong" with the person's own answer is used as given."""
+    "Yes, right" on MALICIOUS confirms a phish and on LIKELY CLEAN confirms
+    a legit message. "Right" on SUSPICIOUS, "not sure" and a bare "wrong"
+    confirm nothing: SUSPICIOUS is not an answer, and "wrong" could mean
+    either direction. "Wrong" with the person's own answer is used as given.
+    `result` is the outcome key the person saw: agreeing with "Can't confirm"
+    confirms nothing, whatever verdict is stored underneath."""
     if rating == "accurate":
+        if result == outcome.CANT_CONFIRM:
+            return ""
         return {"MALICIOUS": "phish", "LIKELY CLEAN": "legit"}.get(verdict, "")
-    if correct_label in ("phish", "legit"):
+    if rating == "wrong" and correct_label in ("phish", "legit"):
         return correct_label
     return ""
 
@@ -636,9 +651,16 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(
             "SELECT case_id, verdict, confidence, score, from_addr, subject,"
-            " top_domain, kind, created_at FROM scans WHERE user_id = ?"
+            " top_domain, kind, created_at, outcome FROM scans WHERE user_id = ?"
             " ORDER BY id DESC LIMIT ?", (user_id, limit)).fetchall()
-    return [dict(r) for r in rows]
+    scans = []
+    for row in rows:
+        scan = dict(row)
+        key = scan.pop("outcome") or outcome.from_verdict(scan["verdict"])
+        scan["outcome"] = key
+        scan["verdict_label"] = outcome.LABELS[key]
+        scans.append(scan)
+    return scans
 
 
 # --------------------------------------------------------------------------
@@ -666,9 +688,13 @@ def public_stats() -> dict:
 def user_stats(user_id: int) -> dict:
     """Personal dashboard numbers for one signed-in user."""
     with _connect() as conn:
-        verdicts = {r["verdict"]: r["c"] for r in conn.execute(
-            "SELECT verdict, COUNT(*) c FROM scans WHERE user_id = ?"
-            " GROUP BY verdict", (user_id,))}
+        verdicts: dict = {}
+        results = dict.fromkeys(outcome.LABELS, 0)
+        for r in conn.execute(
+                "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE user_id = ?"
+                " GROUP BY verdict, outcome", (user_id,)):
+            verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + r["c"]
+            results[r["outcome"] or outcome.from_verdict(r["verdict"])] += r["c"]
         kinds = {r["kind"]: r["c"] for r in conn.execute(
             "SELECT kind, COUNT(*) c FROM scans WHERE user_id = ?"
             " GROUP BY kind", (user_id,))}
@@ -680,6 +706,7 @@ def user_stats(user_id: int) -> dict:
         "malicious": verdicts.get("MALICIOUS", 0),
         "suspicious": verdicts.get("SUSPICIOUS", 0),
         "clean": verdicts.get("LIKELY CLEAN", 0),
+        **results,
         "email": kinds.get("email", 0),
         "sms": kinds.get("sms", 0),
         "last_scan_at": last["created_at"] if last else None,
