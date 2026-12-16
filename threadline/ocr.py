@@ -14,9 +14,43 @@ from __future__ import annotations
 
 import io
 import os
+import re
 from functools import lru_cache
 
 _MAX_PIXELS = 8_500_000  # enough for a 4K screenshot on the small VM
+
+
+# A phone breaks a long link over two lines, and reading the halves apart names
+# the wrong site: "https://parcelpost-" and "redeliver.top/p/8KQ2" looked like a
+# link to redeliver.top. The first half is the last thing on its line.
+_WRAPPED_LINK = re.compile(
+    r"((?<!\S)(?:https?://|www\.)[^\s]{1,300}|(?<!\S)[\w.-]{1,100}-)[ \t]*\n[ \t]*"
+    r"(?!https?://|www\.)([^\s]{1,300})", re.IGNORECASE)
+_HAS_DOMAIN = re.compile(r"^[\w-]*(?:\.[\w-]+)*\.?[a-z]{2,}/|^[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}$",
+                         re.IGNORECASE)
+
+
+def join_wrapped_links(text: str) -> str:
+    """Put a link back together when the picture showed it on several lines.
+
+    The next line is only taken when it can't be a new sentence: the link
+    stopped at a hyphen, or what follows is an address or the rest of a path."""
+    def join(match: re.Match) -> str:
+        first, rest = match.groups()
+        is_link = first.lower().startswith(("http", "www."))
+        more = bool(_HAS_DOMAIN.match(rest.rstrip(".,;:!?)")))
+        if is_link:
+            more = more or first.endswith("-") or bool(
+                re.search(r"[/=&?%_]", rest)
+                or first[-1] in "/=&?%_" and re.search(r"\d", rest))
+        return first + rest if more else match.group(0)
+
+    for _ in range(4):   # a very long link takes several lines
+        joined = _WRAPPED_LINK.sub(join, text)
+        if joined == text:
+            break
+        text = joined
+    return text
 
 
 @lru_cache(maxsize=1)
@@ -48,7 +82,8 @@ def try_text(image_bytes: bytes) -> str | None:
         with Image.open(io.BytesIO(image_bytes)) as img:
             if img.width * img.height > _MAX_PIXELS:
                 return None
-            return pytesseract.image_to_string(img, timeout=10).strip()
+            return join_wrapped_links(
+                pytesseract.image_to_string(img, timeout=10).strip())
     except Exception:
         return None
 

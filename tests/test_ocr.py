@@ -77,3 +77,37 @@ def test_hidden_link_in_image_is_detected():
         # OCR may read the zero in "0ffice365" as the letter O, so match the tail.
     assert any("ffice365-secure" in u.url for u in case.urls)
     assert case.verdict in ("MALICIOUS", "SUSPICIOUS")
+
+
+@pytest.mark.parametrize("seen, link", [
+    ("avoid return:\nhttps://parcelpost-\nredeliver.top/p/8KQ2\n\nReport Junk",
+     "https://parcelpost-redeliver.top/p/8KQ2"),
+    ("pay: parcelpost-\nredeliver.top/p/8KQ2", "parcelpost-redeliver.top/p/8KQ2"),
+    ("Go to parcelpost-\nredeliver.top.", "parcelpost-redeliver.top."),
+    ("https://parcelpostredeliv\ner.top/p/8KQ2 now", "https://parcelpostredeliver.top/p/8KQ2"),
+    ("https://secure-login.\nexample.top/a", "https://secure-login.example.top/a"),
+    ("https://a.example/p/\n8KQ2?x=1\nReply STOP", "https://a.example/p/8KQ2?x=1"),
+    ("www.parcel-\npost-\nredeliver.top/p", "www.parcel-post-redeliver.top/p"),
+])
+def test_a_link_split_over_lines_is_put_back(seen, link):
+    assert link in ocr.join_wrapped_links(seen).split()
+
+
+@pytest.mark.parametrize("seen", [
+    "See https://canada.ca\nThanks, Dana",
+    "See https://canada.ca.\nReply STOP to opt out",
+    "Go to https://canada.ca/taxes\nhttps://example.com/b",
+    "This is a well-\nknown trick",
+    "Call 1-\n800-959-8281 today",
+    "https://canada.ca/\n\nReport Junk",
+])
+def test_ordinary_lines_stay_apart(seen):
+    assert ocr.join_wrapped_links(seen) == seen
+
+
+def test_joining_links_is_quick_on_odd_text():
+    import time
+    start = time.perf_counter()
+    for piece in ("a-", "-\n", "https://a\n", "www." * 3 + "-\n", "a" * 50 + "-\n"):
+        ocr.join_wrapped_links(piece * 20_000)
+    assert time.perf_counter() - start < 5
