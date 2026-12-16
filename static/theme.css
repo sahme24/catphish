@@ -356,21 +356,10 @@ p{text-wrap:pretty;}
 .stamp.warn{background:var(--amber-wash);color:var(--amber);}
 .stamp.ok{background:var(--teal-wash);color:var(--teal);}
 
-/* Score stamp: the 0-100 risk number is the headline, the verdict word
-   and confidence sit beside it, and a meter shows where it falls. */
-.stamp.score-stamp{
-  display:inline-grid;grid-template-columns:auto auto;align-items:center;
-  column-gap:14px;row-gap:8px;padding:12px 18px 12px 20px;border-radius:var(--r-panel);
-  white-space:normal;
-}
-.score-num{font-family:var(--font-display);font-weight:400;font-size:44px;line-height:1;letter-spacing:-0.02em;}
-.score-num small{font-family:var(--font-body);font-size:13px;font-weight:600;opacity:.75;margin-left:2px;letter-spacing:0;}
-.score-txt{display:flex;flex-direction:column;gap:2px;font-size:14px;font-weight:700;letter-spacing:0.04em;}
-.score-txt small{font-size:11.5px;font-weight:600;opacity:.8;letter-spacing:0.02em;}
-.score-meter{grid-column:1 / -1;height:6px;border-radius:99px;background:color-mix(in srgb, currentColor 18%, transparent);overflow:hidden;}
-.score-meter i{display:block;height:100%;border-radius:inherit;background:currentColor;transform-origin:left;animation:meterIn .9s var(--ease);}
-@keyframes meterIn{from{transform:scaleX(0);}to{transform:scaleX(1);}}
-@media (prefers-reduced-motion: reduce){.score-meter i{animation:none;}}
+/* The result in words. The 0-100 score is a detail, shown with the findings. */
+.stamp.result-stamp{padding:12px 20px;border-radius:var(--r-panel);white-space:normal;}
+.score-txt{display:flex;flex-direction:column;gap:2px;font-size:19px;font-weight:700;line-height:1.3;}
+.score-txt small{font-size:12px;font-weight:600;opacity:.8;letter-spacing:0.02em;}
 
 .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
 .dot.bad{background:var(--red);}

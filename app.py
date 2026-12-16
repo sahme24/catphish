@@ -46,7 +46,7 @@ from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
 from threadline.reputation import load_dotenv
-from threadline.scanner import _SEV_ORDER, _verdict, scan
+from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
 from threadline.wording import plain_opinion
 
@@ -756,6 +756,7 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
             "enabled": evidence is not None,
             "tier": "anonymous" if user is None else "signed_in",
             "limit_reached": access.limit_resets_at is not None,
+            "basic": not access.full,
             "skipped": access.ai_skipped}):
         return _ABORTED
 
@@ -797,6 +798,7 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
     """Fold a retry's or an investigation's opinion into the case. Returns the
     fields to show."""
     case.rules_verdict = case.rules_verdict or case.verdict
+    run.ai_flagged = _ai_flagged(opinion)
     case.score = shown["score"]
     case.verdict = shown["verdict"]
     case.confidence = shown["confidence"]
@@ -808,6 +810,13 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
 _OPENROUTER_NAMES = {mid: "OpenRouter, running " + label
                      for mid, label in userkey.MODELS.items()}
 _AI_NAMES = ("Claude", *_OPENROUTER_NAMES.values())
+
+
+def _ai_flagged(opinion) -> bool:
+    """What the AI itself thought, before the floor that stops it from
+    clearing a message the rules are sure about."""
+    score = (opinion or {}).get("risk_score")
+    return isinstance(score, int) and score >= SUSPICIOUS_AT
 
 
 def _ai_name(own_key) -> str:
@@ -864,7 +873,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
 
     run = outcome.Run(
         ai=_ai_ending(user, access, asked, opinion, key_problem),
-        ai_name=_ai_name(own_key), offline=access.offline,
+        ai_name=_ai_name(own_key), ai_flagged=_ai_flagged(opinion),
+        offline=access.offline,
         links_allowed=access.full, sandbox=list(sandbox_results or []),
         is_private_link=is_sensitive_link, screenshot=access.screenshot,
         saved=user is not None)

@@ -123,6 +123,18 @@ def test_ai_lowering_a_flagged_message_over_the_api(ai_on):
     assert c.get("/api/my/stats").json()["cant_confirm"] == 1
 
 
+def test_the_ai_line_says_what_the_ai_thought_not_the_final_result(ai_on):
+    # The floor keeps this above the warning line although the AI shrugged.
+    raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
+    c, _ = _client()
+    case = c.post("/api/scan", json={"raw": raw}).json()
+    assert case["outcome"]["key"] == "likely_scam"
+    assert _by_name(case["checks"])["AI review"]["status"] == "done"
+    ai_on.setattr(app_module.ai, "analyze_case", _ai(95))
+    case = c.post("/api/scan", json={"raw": raw}).json()
+    assert _by_name(case["checks"])["AI review"]["status"] == "hit"
+
+
 def test_an_ai_failure_is_cant_confirm_but_still_went_to_the_ai(ai_on):
     def broken(case, **_):
         raise ValueError("no answer")
@@ -140,7 +152,8 @@ def test_a_finished_clean_scan_is_nothing_found(ai_on):
     case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
     assert case["outcome"]["key"] == "nothing_found"
     assert "not a guarantee" in case["outcome"]["advice"]
-    assert _by_name(case["checks"])["AI review"]["status"] == "done"
+    review = _by_name(case["checks"])["AI review"]
+    assert review["status"] == "done" and "no clear warning signs" in review["detail"]
     sent = _sent_to(case)
     assert "history" in sent["CatPhish's server"]
     assert "Claude" in sent and "The linked websites" not in sent
