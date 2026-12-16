@@ -2,13 +2,13 @@
 
 Let someone forward a suspicious email to `scan@yourdomain` and get a short
 plain-text verdict back. The server runs the same deterministic checks as a
-guest web scan — parser, authentication, link heuristics, threat intel when
-configured — but **no AI and no sandbox**. The raw message is analyzed in
+basic guest web scan (parser, authentication, link heuristics, and threat intel
+when configured), with **no AI and no sandbox**. The raw message is analyzed in
 memory and is never written to the database.
 
-The reply leads with **Clean / Suspicious / Malicious**, lists the top
-reasons, says what to do next, and always ends with the honesty line: *no
-phishing indicators detected is not a guarantee*. URLs and email addresses in
+The reply leads with **Likely scam / Can't confirm / Nothing found**, lists the top
+reasons, says what to do next, and always ends by saying that
+*Nothing found* is not a guarantee. URLs and email addresses in
 the reply are defanged.
 
 ## Enable the endpoint
@@ -21,8 +21,8 @@ INBOUND_SHARED_SECRET=<long random string>
 # REPORTIT_INBOUND_HOURLY_LIMIT=120
 ```
 
-Restart the app. With no secret the route is **disabled and returns 503** —
-it is never open by default. The caller must send the secret as
+Restart the app. With no secret the route is **disabled and returns 503**,
+so it is never open by default. The caller must send the secret as
 `X-Inbound-Secret`; a missing or wrong value returns 401.
 
 ## Endpoint contract
@@ -133,9 +133,9 @@ required (HTTP Basic auth in the webhook URL does not replace it).
 
 1. Verify a domain (a subdomain such as `inbound.yourdomain` is best) and
    enable **Receiving** for it.
-2. Add the MX record Resend shows on the domain page — the value is
+2. Add the MX record Resend shows on the domain page. The value is
    account/region-specific, e.g. `10 inbound-smtp.us-east-1.amazonaws.com` or
-   `10 receive.forge.rmta.net` — and wait for it to verify.
+   `10 receive.forge.rmta.net`. Then wait for it to verify.
 3. Create a webhook for the `email.received` event pointing at your relay.
 4. Resend's webhook carries metadata only. The relay fetches the content,
    downloads the raw file, then base64-encodes it:

@@ -26,8 +26,8 @@ _NEXT_STEP = {
                     "organization before acting.",
 }
 
-_HONESTY = ("No phishing indicators detected is not a guarantee — never send "
-            "codes, passwords or payment to an unexpected request.")
+_HONESTY = ("\"Nothing found\" is not a guarantee. Never send codes, passwords "
+            "or payment to an unexpected request.")
 
 
 def defang_contacts(text: str) -> str:
@@ -64,7 +64,7 @@ def _reasons(result: dict, limit: int = 5) -> list[str]:
 def render_reply(result: dict) -> str:
     """A short plain-text reply suitable for returning to the forwarder."""
     verdict = str(result.get("verdict") or "LIKELY CLEAN")
-    label = verdict_label(verdict)
+    label = result.get("verdict_label") or verdict_label(verdict)
     score = result.get("score", 0)
     case_id = result.get("case_id", "")
     reasons = _reasons(result)

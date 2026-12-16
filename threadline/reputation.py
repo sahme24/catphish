@@ -20,7 +20,7 @@ from pathlib import Path
 
 import requests
 
-from . import redirects
+from . import outcome, redirects
 from .models import BAD, INFO, OK, WARN, Finding
 from .privacy import is_guest_scan, is_sensitive_link
 from .urlscan import UrlInfo
@@ -102,6 +102,11 @@ def lookup_failed(service: str, problem) -> Finding:
     return Finding(INFO, service + " lookup unavailable",
                    service + " couldn't be checked: " + reason + ".",
                    category="reputation")
+
+
+def _is_lookup_failure(finding) -> bool:
+    return finding is not None and finding.title.endswith(" lookup unavailable")
+
 
 def _virustotal_domain(domain: str, key: str) -> Finding | None:
     try:
@@ -275,18 +280,22 @@ def _age_finding(domain: str) -> Finding | None:
                    category="reputation")
 
 
-def _redirect_job(link: str, already_aged: list, kind: str = "email") -> list[Finding]:
+def _redirect_job(link: str, already_aged: list, kind: str = "email",
+                  landed_links: list | None = None) -> list[Finding]:
     """Trace one link, then check how old the site it lands on is.
 
     A redirect to another site is normal (click trackers) and no longer
     scores on its own, so the landing domain's age is the evidence that
     separates a newsletter from a scam. Domains the message links to
     directly are already aged by the main task list, so they're skipped
-    here instead of being looked up twice.
+    here instead of being looked up twice. A link that led to a page is
+    added to `landed_links`.
     """
     trace = redirects.trace_url(link, kind)
     if trace is None:
         return []
+    if landed_links is not None and trace["stopped"] == "landed":
+        landed_links.append(link)
     found = redirects.redirect_findings(trace)
     landed = redirects.landing_domain(trace)
     if landed != "" and landed not in already_aged:
@@ -299,7 +308,11 @@ def _redirect_job(link: str, already_aged: list, kind: str = "email") -> list[Fi
 def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                         offline: bool = False,
                         attachment_hashes: list[str] | None = None,
-                        kind: str = "email") -> list[Finding]:
+                        kind: str = "email",
+                        activity: list | None = None) -> list[Finding]:
+    """Look the sender, links and files up outside. `activity` gets a note of
+    each service that was asked, how many times and how often it answered, so
+    the result can say what really left this server (see outcome.py)."""
     if offline:
         return [Finding(INFO, "Reputation checks skipped",
                         "Running in offline mode. No external lookups performed.",
@@ -317,14 +330,16 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
     # Every provider call is independent network I/O with an 8s timeout, so
     # run them all concurrently: worst case drops from the SUM of the slow
     # calls to the single slowest one. Results keep deterministic order.
-    tasks: list = []
-    tasks += [lambda d=d: _age_finding(d) for d in domains[:5]]
+    # Each task carries the name of the service it asks.
+    tasks: list = [(outcome.RDAP, lambda d=d: _age_finding(d)) for d in domains[:5]]
     if vt_key:
-        tasks += [lambda d=d: _virustotal_domain(d, vt_key) for d in domains[:4]]
+        tasks += [(outcome.VIRUSTOTAL, lambda d=d: _virustotal_domain(d, vt_key))
+                  for d in domains[:4]]
     if abuse_key and sender_ip:
-        tasks.append(lambda: _abuseipdb(sender_ip, abuse_key))
+        tasks.append((outcome.ABUSEIPDB, lambda: _abuseipdb(sender_ip, abuse_key)))
     if ha_key and hashes:
-        tasks += [lambda h=h: _hybrid_analysis_hash(h, ha_key) for h in hashes]
+        tasks += [(outcome.HYBRID, lambda h=h: _hybrid_analysis_hash(h, ha_key))
+                  for h in hashes]
     # URLhaus requires an exact URL. Don't send a personalized URL or
     # pretend that looking up its origin checked the original link.
     candidates = [u for u in urls[:10] if "?" not in u.url and "#" not in u.url
@@ -333,12 +348,20 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                      for u in candidates] if urlhaus_key else []
 
     findings: list[Finding] = []
+    asked: dict = {}
+    answers: dict = {}
+
+    def note(service: str, answered: bool) -> None:
+        asked[service] = asked.get(service, 0) + 1
+        answers[service] = answers.get(service, 0) + (1 if answered else 0)
+
     # 16 workers, up from 12: the redirect traces below are submitted first
     # so they start immediately (they have the longest budget), and the
     # extra workers stop them queueing the lookups behind them.
     with ThreadPoolExecutor(max_workers=16) as pool:
         # Guest scans must never contact the linked site, even via HTTP.
         redirect_jobs = []
+        landed_links: list = []
         if redirects.is_enabled() and not is_guest_scan():
             traced = []
             for u in urls:
@@ -347,13 +370,15 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                 if u.url not in traced and not is_sensitive_link(u.url):
                     traced.append(u.url)
             for link in traced:
-                redirect_jobs.append(pool.submit(_redirect_job, link, domains[:5], kind))
+                redirect_jobs.append(pool.submit(_redirect_job, link, domains[:5], kind,
+                                                 landed_links))
 
         urlhaus_results = pool.map(lambda t: t(), urlhaus_tasks) \
             if urlhaus_tasks else []
         # The same failure (say a rate limit on four VirusTotal lookups)
         # gives four identical findings; the report needs it once.
-        for f in pool.map(lambda t: t(), tasks):
+        for (service, _), f in zip(tasks, pool.map(lambda t: t[1](), tasks)):
+            note(service, not _is_lookup_failure(f))
             if f is None:
                 continue
             if _already_reported(findings, f):
@@ -362,6 +387,7 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
         urlhaus_hits = 0
         urlhaus_clean = 0
         for f in urlhaus_results:
+            note(outcome.URLHAUS, not _is_lookup_failure(f))
             if f is None:
                 urlhaus_clean += 1
                 continue
@@ -395,6 +421,13 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
             findings.append(Finding(INFO, "URLhaus",
                                     f"0 of {urlhaus_clean} links listed on URLhaus.",
                                     category="reputation"))
+
+    if activity is not None:
+        for service, count in asked.items():
+            activity.append(outcome.activity(service, count, answers[service]))
+        if redirect_jobs:
+            activity.append(outcome.activity(
+                outcome.REDIRECTS, len(redirect_jobs), len(landed_links)))
 
     if urlhaus_key and len(candidates) < len(urls[:10]):
         findings.append(Finding(INFO, "Some links withheld from URLhaus",

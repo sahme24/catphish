@@ -12,6 +12,22 @@ globalThis.CatPhishPanel = (() => {
       background:#33271c; color:#ffca89; cursor:pointer; padding:8px; font:inherit; font-weight:650; }
     .cp-evidence button:disabled { opacity:.7; cursor:progress; }
     .cp-evidence :focus-visible { outline:2px solid #ffb75c; outline-offset:1px; }
+    .cp-evidence [role=listitem] { display:grid; grid-template-columns:16px 1fr; gap:1px 6px; padding:5px 0; border-top:1px solid #3d3128; }
+    .cp-evidence [role=listitem] i { font-style:normal; font-weight:700; color:#a99885; }
+    .cp-evidence [role=listitem] b { color:#f4eee6; font-weight:600; }
+    .cp-evidence [role=listitem] span { grid-column:2; color:#cbbba8; }
+    .cp-evidence .done i { color:#7fd8a4; }
+    .cp-evidence .hit i, .cp-evidence .failed i { color:#ff9a76; }
+    .cp-ask { margin:12px 0 0; color:#e4d9cb; font-size:12px; }
+    .cp-ask p { margin:0 0 6px; }
+    .cp-ask button { border:1px solid #7a6048; border-radius:999px; background:transparent; color:#f4eee6;
+      cursor:pointer; padding:5px 12px; margin:0 6px 6px 0; font:inherit; font-weight:600; }
+    .cp-ask button:hover { background:#33271c; }
+    .cp-ask button:disabled { opacity:.6; cursor:progress; }
+    .cp-ask :focus-visible { outline:2px solid #ffb75c; outline-offset:1px; }
+    .cp-limit { margin:10px 0; padding:8px 10px; border:1px solid #514337; border-radius:10px; color:#e4d9cb; font-size:12px; }
+    .cp-limit p { margin:0 0 6px; }
+    .cp-limit a { color:#ffc380; font-weight:600; }
     .cp-progress { color:#ffca89; font: 600 13px/1.5 system-ui,sans-serif; padding:6px 0; overflow-wrap:anywhere; }
   `;
   function node(tag, text, className) {
@@ -19,6 +35,118 @@ globalThis.CatPhishPanel = (() => {
     if (text) n.textContent = text;
     if (className) n.className = className;
     return n;
+  }
+
+  const FUNDING = "Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. " +
+    "I've put in over US$600 of my own money so far. Have your own AI key? " +
+    "Add it on the website and scan as much as your key allows.";
+
+  function clock(iso) {
+    const at = new Date(iso || "");
+    return Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  // Shown where the daily AI scans, or a guest's scans, run out.
+  function limitNote(lead) {
+    const box = node("div", "", "cp-limit");
+    if (lead) box.append(node("p", lead));
+    const link = node("a", "Open the website");
+    link.href = "https://catphishai.com/scan";
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    box.append(node("p", FUNDING), link);
+    return box;
+  }
+
+  const MARKS = { done: ["✓", "Done"], hit: ["!", "Warning sign"],
+    skipped: ["–", "Skipped"], failed: ["✕", "Didn't work"] };
+
+  function row(mark, name, detail, status) {
+    const item = node("div", "", status);
+    item.setAttribute("role", "listitem");
+    const icon = node("i", mark[0]);
+    if (mark[1]) {
+      icon.setAttribute("role", "img");
+      icon.setAttribute("aria-label", mark[1]);
+    }
+    item.append(icon, node("b", name));
+    if (detail) item.append(node("span", detail));
+    return item;
+  }
+
+  function list(title, rows, open) {
+    const details = node("details");
+    details.open = open;
+    const items = node("div");
+    items.setAttribute("role", "list");
+    items.append(...rows);
+    details.append(node("summary", title), items);
+    return details;
+  }
+
+  // The server's own account of this scan: every check and how it ended, then
+  // who received what. A server without one sends a short summary instead.
+  function account(data) {
+    const out = [];
+    if (data.checks?.length) {
+      out.push(list("What we checked",
+        data.checks.map(c => row(MARKS[c.status] || MARKS.skipped, c.name, c.detail, c.status)), true));
+    } else if (data.coverage) out.push(node("p", data.coverage));
+    if (data.leftDevice?.length) {
+      out.push(list("What left your device", data.leftDevice.map(s => row(["→"], s.to, s.what)), true));
+    }
+    const score = Math.round(Number(data.score));
+    if (Number.isFinite(score)) {
+      const details = node("details");
+      details.append(node("summary", "Risk score"),
+        node("p", `${score} out of 100, from the warning signs we found. Higher means more of them.`));
+      out.push(details);
+    }
+    return out;
+  }
+
+  // Asks about a live result only. Sends the answer, never message content.
+  function ask(data) {
+    if (data.cached || !data.answer) return null;
+    const box = node("div", "", "cp-ask");
+    const question = node("p", "Was this right?"), choices = node("div"), status = node("p");
+    status.setAttribute("role", "status");
+    const show = (text, options) => {
+      question.textContent = text;
+      choices.replaceChildren(...options.map(([label, pick]) => {
+        const button = node("button", label);
+        button.type = "button";
+        button.addEventListener("click", event => { if (event.isTrusted) pick(); });
+        return button;
+      }));
+    };
+    const send = async (rating, correctLabel = "") => {
+      for (const button of choices.children) button.disabled = true;
+      let res;
+      try {
+        res = await chrome.runtime.sendMessage(
+          { type: "FEEDBACK", id: data.id, answer: data.answer, rating, correctLabel });
+      } catch { /* The extension was updated under this page. */ }
+      if (res?.ok) {
+        choices.remove();
+        question.remove();
+        status.textContent = "Thanks. We saved your answer, not the message.";
+        return;
+      }
+      for (const button of choices.children) button.disabled = false;
+      status.textContent = res?.error || "Could not send your answer. Reload and try again.";
+    };
+    show("Was this right?", [
+      ["Yes", () => send("accurate")],
+      ["No", () => {
+        show("What was it really?", [["A scam", () => send("wrong", "phish")],
+          ["A real message", () => send("wrong", "legit")], ["Not sure", () => send("wrong", "unsure")]]);
+        choices.firstChild.focus();
+      }],
+      ["Not sure", () => send("unsure")],
+    ]);
+    box.append(question, choices, status);
+    return box;
   }
 
   // Local context is displayed alongside the server score. Never turn one
@@ -83,8 +211,14 @@ globalThis.CatPhishPanel = (() => {
   function evidence(data, investigate) {
     const box = node("div", "", "cp-evidence");
     const title = text => node("p", text, "cp-tag");
+    if (data.aiLimitReached && !data.deep) {
+      const back = clock(data.refreshAt);
+      box.append(limitNote("You've used today's AI scans, so this was a basic scan: no AI review, and no links opened." +
+        (back ? ` AI scans are back at ${back}.` : "")));
+    }
+    box.append(...account(data));
     if (data.cached) {
-      box.append(node("p", "Saved result · Scan again for live evidence and screenshots."));
+      box.append(node("p", "Saved result. Scan again for the details and screenshots."));
       return box;
     }
     if (data.hasAiSummary) box.append(title(data.deep ? "Claude · Deep investigation" : "Claude review"), node("p", data.summary));
@@ -94,7 +228,6 @@ globalThis.CatPhishPanel = (() => {
       details.append(node("summary", "On this device"), ...data.local.map(note => node("p", note)));
       box.append(details);
     }
-    if (data.checks?.length) box.append(node("p", "Checks reported · " + data.checks.join(" · ")));
     const visits = [...(data.visits || []), ...(data.captures || [])];
     if (visits.length) {
       box.append(title("Isolated browser"));
@@ -137,5 +270,5 @@ globalThis.CatPhishPanel = (() => {
     return box;
   }
 
-  return Object.freeze({ css, localChecks, run, evidence });
+  return Object.freeze({ css, localChecks, run, evidence, ask, limitNote });
 })();

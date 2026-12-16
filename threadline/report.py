@@ -13,7 +13,7 @@ import re
 from datetime import datetime, timezone
 
 from .models import BAD, WARN, Case
-from .playbooks import action_plan, verdict_label
+from .playbooks import action_plan
 from .urlscan import defang_text
 
 _SEV_MARK = {"bad": "🔴", "warn": "🟠", "ok": "🟢", "info": "⚪"}
@@ -134,14 +134,17 @@ def _checklist(case: Case, reporter: dict | None) -> list[str]:
 
 
 def markdown_report(case: Case, reporter: dict | None = None,
-                    ai_summary: str | None = None) -> str:
+                    ai_summary: str | None = None, label: str = "") -> str:
+    """`label` is the result the person saw. Without one, the case's checks
+    decide it (Case.to_dict)."""
+    label = label or case.to_dict()["verdict_label"]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         f"# Phishing/Smishing Report: Case #{case.case_id}",
         "",
-        f"**Automated verdict:** {verdict_label(case.verdict)} "
-        f"({case.confidence} CONFIDENCE), "
-        f"risk score {case.score}/100  ",
+        f"**Automated result:** {label}  ",
+        f"**Risk score:** {case.score}/100 "
+        f"({case.confidence.lower()} confidence)  ",
         f"**Generated:** {now} by CatPhish",
         "",
         "This report is shaped to submit to your bank's fraud line or a "

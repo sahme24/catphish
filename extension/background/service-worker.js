@@ -19,13 +19,15 @@ const BADGE_CONFIG = {
   malicious: { text: "!", color: "#EF4444" },
 };
 
-// Same strings as threadline/playbooks.py VERDICT_LABELS. The server sends
-// verdict_label with every result; these cover a missing one.
+// The server's result (threadline/outcome.py) sets the colour, the words and
+// the advice. The stored verdict covers an answer without one.
+const OUTCOMES = { likely_scam: "malicious", cant_confirm: "suspicious", nothing_found: "clean" };
 const VERDICT_LABELS = {
-  malicious: "High risk — do not interact",
-  suspicious: "Looks unusual — verify another way",
-  clean: "No strong signals found",
+  malicious: "Likely scam",
+  suspicious: "Can't confirm",
+  clean: "Nothing found",
 };
+const CHECK_STATUSES = ["done", "hit", "skipped", "failed"];
 const GENERIC_VERIFY =
   "If in doubt, contact them another way. Use the number on your card or bill, " +
   "or open their official app or website yourself. Never use the links or numbers in this message.";
@@ -108,28 +110,16 @@ function jpeg(shot) {
     /^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(shot) ? shot : "";
 }
 
-function checkLabels(findings) {
-  const labels = new Set();
-  for (const finding of findings) {
-    const title = cleanText(finding.title);
-    const service = title.match(/VirusTotal|URLhaus|AbuseIPDB|Hybrid Analysis/i)?.[0];
-    if (service) {
-      labels.add(service + (/unavailable/i.test(title) ? " unavailable" : ""));
-    } else if (/^(Domain age|Newly registered domain|Recently registered domain)$/.test(title)) {
-      labels.add("RDAP");
-    } else if (cleanText(finding.detail).includes("AbuseIPDB confidence")) {
-      labels.add("AbuseIPDB");
-    } else {
-      const label = { url: "Links", sender: "Sender", content: "Wording",
-        auth: "Mail headers", redirect: "Redirects", attachment: "Attachment" }[finding.category];
-      if (typeof label === "string") labels.add(label);
-    }
-  }
-  return [...labels];
+function cleanList(list, fields, max) {
+  return (Array.isArray(list) ? list : []).slice(0, max)
+    .map(item => Object.fromEntries(fields.map(key => [key, cleanText(item?.[key])])))
+    .filter(item => item[fields[0]]);
 }
 
 function normalizeCaseResponse(caseData, apiBase, shots = []) {
-  const verdict = normalizeVerdict(caseData?.verdict);
+  const stored = normalizeVerdict(caseData?.verdict);
+  const outcome = Object.hasOwn(OUTCOMES, caseData.outcome?.key) ? caseData.outcome.key : "";
+  const verdict = OUTCOMES[outcome] || stored;
   const score = caseData?.score;
   if (!Number.isFinite(score) || score < 0 || score > 100 || !["signed_in", "anonymous"].includes(caseData?.tier)) {
     throw scanError("server", "CatPhish returned an incomplete response. Try again.");
@@ -194,14 +184,15 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
   const coverage = basic
     ? `Guest scan · ${found}No links opened in the sandbox. AI analysis did not run.`
     : `${tier === "anonymous" ? "Guest scan · " : ""}${found}Sandbox: ${sandboxStatus}. AI analysis: ${aiStatus}.`;
-  const limited = basic || !hasAiSummary || linkCount === null ||
-    opened < linkCount || opened < sandbox.length;
   const plan = normalizePlan(caseData?.action_plan);
   return {
     id: String(caseData?.case_id || Date.now()),
     tier,
     verdict,
-    label: cleanText(caseData?.verdict_label, 80) || VERDICT_LABELS[verdict],
+    label: cleanText(caseData.outcome?.label, 80) || cleanText(caseData?.verdict_label, 80) || VERDICT_LABELS[verdict],
+    advice: outcome ? cleanText(caseData.outcome.advice) : "",
+    // What "Was this right?" sends back: the case number and these four.
+    answer: { verdict: String(caseData.verdict).toUpperCase(), outcome, kind: caseData.kind === "sms" ? "sms" : "email" },
     verify: cleanText(caseData?.verification_step) || plan?.verify || GENERIC_VERIFY,
     plan,
     score,
@@ -225,8 +216,11 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
         jpeg: jpeg(shot),
       };
     }),
-    checks: checkLabels(findings),
-    limited,
+    checks: cleanList(caseData.checks, ["name", "status", "detail"], 12)
+      .map(check => ({ ...check, status: CHECK_STATUSES.includes(check.status) ? check.status : "skipped" })),
+    leftDevice: cleanList(caseData.left_device, ["to", "what"], 12),
+    aiLimitReached: caseData.ai_status === "limit_reached",
+    refreshAt: cleanText(caseData.refresh_at, 40),
     hasAiSummary,
     reasons,
     reasonItems,
@@ -428,11 +422,35 @@ async function investigate(ticket, progress, signal) {
 }
 
 // Never put a case, destination, image, or investigation transcript in storage.
+// A check's detail can name a website from the message, so only its name and
+// how it ended are kept.
 function forCache(data) {
-  const keys = ["id", "tier", "verdict", "label", "score", "coverage", "limited",
-    "verify", "plan", "loginUrl", "reportUrl", "deep", "checks"];
-  return { ...Object.fromEntries(keys.map(k => [k, data[k]])), cached: true };
+  const keys = ["id", "tier", "verdict", "label", "advice", "score", "coverage",
+    "verify", "plan", "loginUrl", "reportUrl", "deep"];
+  return { ...Object.fromEntries(keys.map(k => [k, data[k]])),
+    checks: data.checks.map(({ name, status }) => ({ name, status, detail: "" })), cached: true };
 }
+
+// "Was this right?" The answer and the case number, never message content.
+async function sendAnswer({ id, answer, rating, correctLabel }) {
+  const failed = { ok: false, error: "Could not send your answer. Try again." };
+  if (!await CatPhishPrivacy.granted()) return failed;
+  const response = await fetch(DEFAULT_API_BASE + "/api/feedback", {
+    method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ case_id: cleanText(id, 64), verdict: cleanText(answer?.verdict, 20),
+      outcome: cleanText(answer?.outcome, 20), kind: answer?.kind === "sms" ? "sms" : "email",
+      rating: cleanText(rating, 10), correct_label: cleanText(correctLabel, 10) }),
+  });
+  if (response.ok) return { ok: true };
+  return response.status === 429
+    ? { ok: false, error: "That's all the answers we can take today. Thanks for helping." } : failed;
+}
+
+// Once, on a new install. Never on an update or a browser start.
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/welcome.html") });
+});
 
 const active = new Set();
 let consentEpoch = 0;
@@ -449,6 +467,10 @@ function cacheName(key) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "FEEDBACK") {
+    sendAnswer(message).then(reply, () => reply({ ok: false, error: "Couldn't reach CatPhish. Try again." }));
+    return true;
+  }
   if (message?.type !== "GET_CACHED_VERDICT") {
     reply({ ok: false, kind: "consent", error: "Reload this tab before scanning." });
     return;
@@ -495,7 +517,7 @@ chrome.runtime.onConnect.addListener(port => {
         await saveRecentScan({
           id: data.id, label: key ? (cacheKey.startsWith("outlook:") ? "Outlook message" : "Gmail message")
             : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
-          limited: data.limited, verdict: data.verdict, scannedAt: Date.now(),
+          verdict: data.verdict, scannedAt: Date.now(),
         });
         if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict, data.label);
       } catch { /* A full session cache must not discard the live scan. */ }

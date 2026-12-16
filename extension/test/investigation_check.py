@@ -122,7 +122,8 @@ def exercise(directory, api, token, sample, opened, calls):
         page.locator("#accept").click()
         page.get_by_text("Isolated browser · 1 of 1", exact=False).wait_for()
         page.get_by_text("A synthetic review.", exact=True).wait_for()
-        assert "Guest scan" in page.locator(".coverage").inner_text()
+        sent = page.locator(".cp-evidence").inner_text()
+        assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Claude" in sent
         assert not page.get_by_text("Investigate deeper").count()
         assert "account or payment" in page.locator(".cp-evidence").inner_text()
         page.locator(".cp-evidence summary", has_text="Screenshot").click()
@@ -133,7 +134,8 @@ def exercise(directory, api, token, sample, opened, calls):
         assert any(c["name"] == "__guest_ai" for c in ctx.cookies())
         print("PASS renewed consent, guest stream, local checks, capture and cookie")
         page.locator("#scanButton").click()
-        page.get_by_text("AI analysis did not run", exact=False).wait_for()
+        page.get_by_text("Nothing went to an AI.").wait_for()
+        assert page.get_by_text("Basic scans don't open links.").count() == 1
         assert len(opened) == 1
         assert not page.locator(".cp-evidence img").count()
         print("PASS second guest result has no real or stale browser evidence")
@@ -147,7 +149,11 @@ def exercise(directory, api, token, sample, opened, calls):
         page.get_by_text("Investigate deeper").click()
         page.get_by_text("Sample finding", exact=False).wait_for()
         page.get_by_text("A deeper review.").wait_for()
-        assert "91/100" in page.locator(".coverage").inner_text()
+        page.locator(".cp-evidence summary", has_text="Risk score").click()
+        assert page.get_by_text("91 out of 100", exact=False).is_visible()
+        assert page.locator("#resultBox > .badge").inner_text() == "Likely scam"
+        page.get_by_role("button", name="Yes").click()
+        page.get_by_text("We saved your answer", exact=False).wait_for()
         assert len(calls) == 1 and len(opened) == 3
         assert page.locator(".cp-evidence img").count() == 2
         assert not page.locator(".cp-evidence a").count()

@@ -162,3 +162,22 @@ def test_sign_in_returns_and_redirects_are_not_sources_or_views(tmp_path):
     assert r["sources"] == [{"source": "google", "visitors": 1,
                              "opened_scan": 0, "scanned": 0}]
     assert r["referrers"] == [{"site": "google.ca", "visits": 1}]
+
+
+def test_results_follow_what_people_saw_and_old_rows_still_count(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "results.db"))
+    db.init_db()
+    user = db.upsert_google_user("results@example.com", "Someone", "sub-results")
+    # (stored verdict, the result shown): the last two are from before 1.7.
+    for number, (verdict, key) in enumerate((
+            ("LIKELY CLEAN", "cant_confirm"), ("LIKELY CLEAN", "nothing_found"),
+            ("LIKELY CLEAN", ""), ("MALICIOUS", ""))):
+        db.record_scan(user["id"], {
+            "case_id": f"case{number}", "verdict": verdict, "confidence": "LOW", "score": 1,
+            "headers": {"from_addr": "", "subject": ""}, "urls": [], "findings": [], "kind": "email",
+            "outcome": {"key": key}})
+    db.record_feedback("case0", "LIKELY CLEAN", "email", "unsure", "", "signed_in", "hash")
+    usage = stats.db_stats()
+    assert usage["results"] == {"likely_scam": 1, "cant_confirm": 1, "nothing_found": 2}
+    assert usage["verdicts"]["LIKELY CLEAN"] == 3
+    assert (usage["rated_unsure"], usage["rated_wrong"]) == (1, 0)

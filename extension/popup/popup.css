@@ -23,7 +23,7 @@ body {
 #consent p { margin: 6px 0; }
 .actions { display: flex; align-items: center; justify-content: space-between; margin-top: 8px; }
 .actions .cta { width: auto; margin: 0; background: #E38A2E; }
-.coverage { margin: 4px 0 8px; color: #F4DFBF; }
+.advice { margin: 4px 0 8px; color: #F4DFBF; }
 .label { display: block; font-size: 12px; color: #B8A99A; margin-bottom: 6px; }
 textarea {
   width: 100%;
@@ -83,6 +83,7 @@ textarea:focus { border-color: #E07B24; }
 .clicked { margin-top: 10px; border: 1px solid #45392D; border-radius: 8px; padding: 0 8px; }
 .clicked summary { cursor: pointer; padding: 6px 0; font-weight: 700; color: #F5A642; }
 .clicked[open] { padding-bottom: 6px; }
+#resultBox > .badge { font-size: 17px; }
 .badge.clean { color: #10B981; }
 .badge.suspicious { color: #F59E0B; }
 .badge.malicious { color: #EF4444; }

@@ -251,7 +251,7 @@ def test_own_key_scans_do_not_use_the_daily_limit(api, monkeypatch):
     db.carry_guest_ai(c.user_id, db.utc_day())
     for _ in range(2):
         assert c.post("/api/scan", json={"raw": _raw()}).status_code == 200
-    assert c.post("/api/scan", json={"raw": _raw()}).status_code == 429
+    assert c.post("/api/scan", json={"raw": _raw()}).json()["ai_status"] == "limit_reached"
     used_before, _ = db.ai_usage(c.user_id)
 
     for _ in range(4):

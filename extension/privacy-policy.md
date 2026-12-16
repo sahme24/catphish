@@ -32,10 +32,12 @@ The extension does not request access to Chrome’s cookie store.
 
 CatPhish checks the message and may send selected links, domains or IP addresses
 to reputation services such as URLhaus, VirusTotal, AbuseIPDB and domain
-registries. Version 1.6 asks again before scanning. With that consent,
-the first eligible guest scan per network each UTC day and signed-in scans
-may visit selected links and send a filtered subject, a redacted excerpt, domains,
-findings and landing page observations to Anthropic for AI analysis. The
+registries. The extension asks for your agreement before the first scan. With it,
+the first eligible guest scan per network each UTC day, and the 3 daily AI scans
+of a signed-in account, may visit selected links and send a filtered subject, a redacted excerpt, domains,
+findings and landing page observations to Anthropic for AI analysis. Other scans
+use basic checks, with no AI and no visits. Every result lists which checks ran
+and what was sent. The
 extension never sends an API key of yours. A Claude or OpenRouter key added on
 the CatPhish website applies only to scans made there; with an OpenRouter key,
 that analysis is sent through OpenRouter to the provider of the model you chose
@@ -51,17 +53,25 @@ your data or use it for advertising. CatPhish’s use of information received
 through the extension follows the Chrome Web Store User Data Policy, including
 its Limited Use restrictions.
 
+## Was this right?
+
+Under a result you can answer Yes, No or Not sure. If you pick No, we ask whether
+it was a scam or a real message. CatPhish records the answer, the case number and
+the result it was about, never message content. When you are signed in, the answer
+is linked to your account. The public policy explains how answers are used.
+
 ## Storage
 
 - The extension stores the consent version locally until you withdraw it or
   uninstall. It keeps cached results keyed by message ID and a short list of
-  recent verdicts for the browser session. The recent list uses generic labels.
+  recent results for the browser session. The recent list uses generic labels.
   The open card or popup can hold a scan excerpt, links, AI summary and
-  sandbox captures in memory. The session cache keeps a verdict, coverage and
-  action plan. It excludes those captures, links, AI text and the case used
+  sandbox captures in memory. The session cache keeps the result, the risk score, the names of the checks
+  and the action plan. It excludes those captures, links, AI text and the case used
   for deeper investigation. Changing messages clears the live evidence.
+- The welcome page opens once after install. It stores and sends nothing.
 - CatPhish stores signed-in scan summaries including sender, subject, main link
-  domain, score, verdict and timestamp. It does not store the original message
+  domain, score, result and timestamp. It does not store the original message
   body in scan history. Guests have no account history. CatPhish uses a
   short-lived hashed IP counter for guest limits. Server access logs can include
   your IP address. See the public policy for more about retention.
