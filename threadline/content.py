@@ -102,7 +102,13 @@ _LATIN_MARKERS = {
            " zahlung ", " sendung ", " bestätigen ", " haben ", " ist "),
     "en": (" the ", " your ", " you ", " please ", " with ", " have ",
            " will ", " this ", " that ", " are ", " and ", " our ", " not ",
-           " been ", " from ", " could ", " would ", " here "),
+           " been ", " from ", " could ", " would ", " here ",
+           # Short texts often have one function word or none ("Failed
+           # delivery attempt. Incomplete address."), so these count too.
+           " if ", " when ", " what ", " there ", " because ", " within ",
+           " until ", " before ", " did ", " needs ", " today ", " hours ",
+           " failed ", " avoid ", " delivery ", " address ", " payment ",
+           " pay ", " call ", " reply ", " click ", " thanks ", " order "),
 }
 
 # Ties go to the language listed first. English comes last: its markers are
