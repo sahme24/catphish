@@ -114,7 +114,7 @@ def exercise(directory, api, token, sample, opened, calls):
         page = ctx.new_page()
         page.set_default_timeout(6500)
         page.goto(worker.url.split("/background/")[0] + "/popup/popup.html")
-        worker.evaluate("chrome.storage.local.set({scanConsent:1})")
+        worker.evaluate("chrome.storage.local.set({scanConsent:2})")
         page.locator("#scanInput").fill("Please confirm your password https://sample.example/offer")
         page.locator("#scanButton").click()
         page.locator("#consent").wait_for()
@@ -133,19 +133,24 @@ def exercise(directory, api, token, sample, opened, calls):
         assert "start.example → sample.example" in trace and "/secret" not in trace
         assert any(c["name"] == "__guest_ai" for c in ctx.cookies())
         print("PASS renewed consent, guest stream, local checks, capture and cookie")
+        for done in (2, 3):
+            page.locator("#scanButton").click()
+            page.get_by_text("Isolated browser · 1 of 1", exact=False).wait_for()
+            page.get_by_text("A synthetic review.", exact=True).wait_for()
+            assert len(opened) == done
+        print("PASS all three guest scans get the AI review and open the link")
         page.locator("#scanButton").click()
-        page.get_by_text("Nothing went to an AI.").wait_for()
-        assert page.get_by_text("Basic scans don't open links.").count() == 1
-        assert len(opened) == 1
-        assert not page.locator(".cp-evidence img").count()
-        print("PASS second guest result has no real or stale browser evidence")
+        page.get_by_text("3 free AI scans a day without an account.", exact=False).wait_for()
+        assert len(opened) == 3
+        assert not page.locator(".cp-evidence").count()
+        print("PASS a fourth guest scan is refused with no stale evidence")
         ctx.add_cookies([{"name": "__session", "value": token, "url": api, "sameSite": "Lax", "httpOnly": True}])
         page.locator("#scanInput").fill("")
         page.locator("#scanImage").set_input_files(
             {"name": "personal-name.jpg", "mimeType": "image/jpeg", "buffer": sample})
         page.locator("#scanButton").click()
         page.get_by_text("Investigate deeper").wait_for()
-        assert len(opened) == 2
+        assert len(opened) == 4
         page.get_by_text("Investigate deeper").click()
         page.get_by_text("Sample finding", exact=False).wait_for()
         page.get_by_text("A deeper review.").wait_for()
@@ -154,7 +159,7 @@ def exercise(directory, api, token, sample, opened, calls):
         assert page.locator("#resultBox > .badge").inner_text() == "Likely scam"
         page.get_by_role("button", name="Yes").click()
         page.get_by_text("We saved your answer", exact=False).wait_for()
-        assert len(calls) == 1 and len(opened) == 3
+        assert len(calls) == 1 and len(opened) == 5
         assert page.locator(".cp-evidence img").count() == 2
         assert not page.locator(".cp-evidence a").count()
         session = str(worker.evaluate("chrome.storage.session.get(null)"))

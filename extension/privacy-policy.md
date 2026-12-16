@@ -33,12 +33,19 @@ The extension does not request access to Chrome’s cookie store.
 CatPhish checks the message and may send selected links, domains or IP addresses
 to reputation services such as URLhaus, VirusTotal, AbuseIPDB and domain
 registries. The extension asks for your agreement before the first scan. With it,
-the first eligible guest scan per network each UTC day, and the 3 daily AI scans
-of a signed-in account, may visit selected links and send a filtered subject, a redacted excerpt, domains,
-findings and landing page observations to Anthropic for AI analysis. Other scans
-use basic checks, with no AI and no visits. Every result lists which checks ran
-and what was sent. The
-extension never sends an API key of yours. A Claude or OpenRouter key added on
+every guest scan (3 per network each UTC day), and the 10 daily AI scans of a
+signed-in account, may visit selected links from a separate browser on our server
+and send a filtered subject, a redacted excerpt, domains, findings and landing
+page observations to Anthropic (Claude) for AI analysis. Signed-in scans after
+that use basic checks, with no AI and no visits. If the shared daily AI budget is
+used up, nothing goes to Anthropic, but a scan may still visit links. Every result
+lists which checks ran and what was sent.
+
+Version 1.6 and 1.7.0 asked about AI and link visits on the first guest scan of
+the day only. If you agreed to that text, version 1.7.1 asks you again and sends
+nothing until you agree.
+
+The extension never sends an API key of yours. A Claude or OpenRouter key added on
 the CatPhish website applies only to scans made there; with an OpenRouter key,
 that analysis is sent through OpenRouter to the provider of the model you chose
 (Anthropic, OpenAI or Google). Redaction can miss sensitive data. A visit may alert
