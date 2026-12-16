@@ -641,7 +641,7 @@
     <!-- Links we skipped because they look personal. Nothing here is opened
          until the person picks one: see renderAsk(). -->
     <div class="panel" id="askPanel" style="margin-bottom:20px;display:none;">
-      <div class="panel-head"><span class="panel-title" id="askTitle">Links we didn't open</span></div>
+      <div class="panel-head"><span class="panel-title" id="askTitle">Links we skipped</span></div>
       <div class="panel-body">
         <p id="askWhy" class="ask-why"></p>
         <ul id="askList" class="ask-list" aria-labelledby="askTitle"></ul>
@@ -1649,7 +1649,7 @@ function renderAsk(status = ""){
   const left = links.filter(l => !l.opened);
   $("askPanel").style.display = left.length || status ? "" : "none";
   $("askStatus").textContent = status;
-  $("askTitle").textContent = left.length === 1 ? "A link we didn't open" : "Links we didn't open";
+  $("askTitle").textContent = left.length === 1 ? "A link we skipped" : "Links we skipped";
   $("askWhy").textContent = !left.length ? "" :
     (left.length === 1 ? "This link may be personal, or work only once."
                        : "These links may be personal, or work only once.")
