@@ -11,6 +11,8 @@ from .models import UrlInfo
 URL_RE = re.compile(r"""(?:hxxps?|https?)://[^\s<>"'\)\]]+""", re.I)
 
 # Brands most commonly impersonated, mapped to their legitimate apex domains.
+# Each name is also looked for inside web addresses, so it has to be a
+# distinctive one. Shorter and more ordinary names go in NAME_ONLY.
 BRANDS: dict[str, tuple[str, ...]] = {
     "office365": ("microsoft.com", "office.com", "microsoftonline.com", "office365.com"),
     "microsoft": ("microsoft.com", "live.com", "outlook.com"),
@@ -18,21 +20,45 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "paypal": ("paypal.com",),
     "google": ("google.com", "gmail.com"),
     "apple": ("apple.com", "icloud.com"),
-    "amazon": ("amazon.com", "amazon.ca"),
+    "amazon": ("amazon.com", "amazon.ca", "amazon.co.uk", "amazon.de", "amazon.fr",
+               "amazon.it", "amazon.es", "amazon.nl", "amazon.se", "amazon.pl",
+               "amazon.com.be", "amazon.com.au", "amazon.co.jp", "amazon.in",
+               "amazon.com.mx", "amazon.com.br", "amazon.com.tr", "amazon.ae",
+               "amazon.sa", "amazon.eg", "amazon.sg", "amazon.ie", "amazon.co.za"),
     "netflix": ("netflix.com",),
     "docusign": ("docusign.com", "docusign.net"),
-    "dropbox": ("dropbox.com",),
+    "dropbox": ("dropbox.com", "dropboxmail.com"),
     "linkedin": ("linkedin.com",),
-    "facebook": ("facebook.com",),
+    "facebook": ("facebook.com", "facebookmail.com", "fb.com", "meta.com", "metamail.com"),
     "instagram": ("instagram.com",),
     "interac": ("interac.ca",),
     "fedex": ("fedex.com",),
     "dhl": ("dhl.com",),
     "ups": ("ups.com",),
     "canadapost": ("canadapost.ca", "canadapost-postescanada.ca"),
-    "cra": ("canada.ca",),
+    "cra": ("canada.ca", "cra-arc.gc.ca"),
     "chase": ("chase.com",),
     "wellsfargo": ("wellsfargo.com",),
+    "scotiabank": ("scotiabank.com", "scotiaitrade.com", "scotiafunds.com"),
+    "coinbase": ("coinbase.com",),
+    "407etr": ("407etr.com",),
+}
+
+# Names too short or too ordinary to look for inside a web address ("td", the
+# fruit, the surname). Only a sender's whole name is compared (see auth.py).
+NAME_ONLY: dict[str, tuple[str, ...]] = {
+    "rbc": ("rbc.com", "rbcroyalbank.com", "royalbank.com", "royalbank.ca",
+            "rbcdirectinvesting.com", "rbcbank.com", "rbcwealthmanagement.com",
+            "rbcgam.com"),
+    "td": ("td.com", "tdbank.com", "tdcanadatrust.com", "tdsecurities.com",
+           "tdinsurance.com"),
+    "bmo": ("bmo.com",),
+    "cibc": ("cibc.com", "cibccm.com", "cibcrewards.com"),
+    "nationalbank": ("nbc.ca", "bnc.ca", "nbdb.ca", "nbfwm.ca", "nbinvestments.ca"),
+    "desjardins": ("desjardins.com", "desjardinsbank.com", "dsf-dfs.com",
+                   "fiduciedesjardins.com"),
+    "tangerine": ("tangerine.ca",),
+    "simplii": ("simplii.com", "cibc.com"),
 }
 
 SUSPICIOUS_TLDS = {
@@ -66,7 +92,7 @@ def _brand_regex(brand: str) -> re.Pattern:
 
 
 BRAND_PATTERNS = {brand: _brand_regex(brand) for brand in BRANDS}
-_ALL_LEGIT = {d for domains in BRANDS.values() for d in domains}
+_ALL_LEGIT = {d for names in (BRANDS, NAME_ONLY) for domains in names.values() for d in domains}
 
 
 def is_legit_brand_domain(domain: str) -> bool:
@@ -87,7 +113,9 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
         m = BRAND_PATTERNS[brand].search(domain)
         if m:
             return brand, legit[0], m.group(0) != brand
-        if _levenshtein(label, brand) <= (1 if len(brand) <= 6 else 2):
+        # One letter away from a name this short is a different name: usps.com
+        # isn't a fake UPS, and dol.gov isn't a fake DHL.
+        if len(brand) > 4 and _levenshtein(label, brand) <= (1 if len(brand) <= 6 else 2):
             return brand, legit[0], False
     return None
 

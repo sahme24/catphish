@@ -13,7 +13,8 @@ from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
 from .parser import ParsedEmail, parse_email
 from .playbooks import classify
 from .reputation import reputation_findings
-from .urlscan import URL_RE, analyze_url, extract_urls
+from .stories import email_story_findings
+from .urlscan import URL_RE, _safe_urlparse, analyze_url, extract_urls
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
 
@@ -171,7 +172,6 @@ def _build_chain(email: ParsedEmail, urls: list[UrlInfo],
         link_sev = WARN if worst.flags else OK
         if by_cat("url", BAD) or by_cat("reputation", BAD):
             link_sev = BAD
-        from .urlscan import _safe_urlparse
         parsed = _safe_urlparse(worst.url)
         path = parsed.path.lstrip("/") or worst.domain
         query = parsed.query
@@ -236,6 +236,14 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     attachment_hashes = [a["sha256"] for a in email.attachments if a.get("sha256")][:5]
     findings = auth_findings(email)
+    posing = any(f.category == "domain" and f.severity == BAD for f in findings)
+    findings += email_story_findings(
+        email, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls], posing)
+    if email.headers_cut:
+        findings.append(Finding(
+            WARN, "Email headers far too long",
+            "The hidden technical part of this email is much longer than in any real one, so we "
+            "didn't read all of it.", weight=20, category="auth"))
     findings += lang_findings
     findings += image_findings
     findings += _url_findings(urls)
