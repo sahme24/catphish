@@ -347,6 +347,24 @@ def test_a_picture_nobody_could_read_is_cant_confirm(monkeypatch):
     assert _by_name(outcome.check_list(case))["Text in pictures"]["status"] == "done"
 
 
+def test_a_picture_that_ran_out_of_time_is_cant_confirm(monkeypatch):
+    import pytesseract
+    from tests.test_ocr import _email_with_image, _phish_png
+    limits = []
+
+    def out_of_time(img, timeout=0, **kwargs):
+        limits.append(timeout)
+        raise RuntimeError("Tesseract process timeout")
+
+    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(pytesseract, "image_to_string", out_of_time)
+    case = scan(_email_with_image(_phish_png()), offline=True)
+    assert limits == [10]
+    shown = outcome.present(case, _run(ai=outcome.AI_DONE))
+    assert _by_name(shown["checks"])["Text in pictures"]["status"] == "failed"
+    assert shown["outcome"]["key"] == "cant_confirm"
+
+
 # ------------------------------------------------------------ investigation
 
 def test_an_investigation_adds_its_own_check_and_visits():

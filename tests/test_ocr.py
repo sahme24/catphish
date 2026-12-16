@@ -5,6 +5,7 @@ isn't installed (CI installs it). The fail-soft path is always tested.
 """
 
 import io
+import os
 from email.message import EmailMessage
 
 import pytest
@@ -41,6 +42,20 @@ def _phish_png() -> bytes:
 def test_ocr_never_raises_without_tesseract():
     # extract_text must fail soft on garbage input regardless of install.
     assert ocr.extract_text(b"not an image") == ""
+
+
+def test_tesseract_gets_one_thread_and_the_server_keeps_its_own(monkeypatch, tmp_path):
+    # A stand-in for Tesseract that answers with the limit it was started
+    # with, so this checks the real process and never depends on speed.
+    import pytesseract
+    fake = tmp_path / "tesseract"
+    fake.write_text('#!/bin/sh\nprintf "limit=%s" "$OMP_THREAD_LIMIT" > "$2.txt"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(ocr, "is_available", lambda: True)
+    monkeypatch.setattr(pytesseract.pytesseract, "tesseract_cmd", str(fake))
+    monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
+    assert ocr.try_text(_phish_png()) == "limit=1"
+    assert "OMP_THREAD_LIMIT" not in os.environ
 
 
 def test_image_email_notes_ocr_state():
