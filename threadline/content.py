@@ -108,7 +108,8 @@ _LATIN_MARKERS = {
            " if ", " when ", " what ", " there ", " because ", " within ",
            " until ", " before ", " did ", " needs ", " today ", " hours ",
            " failed ", " avoid ", " delivery ", " address ", " payment ",
-           " pay ", " call ", " reply ", " click ", " thanks ", " order "),
+           " pay ", " call ", " reply ", " click ", " thanks ", " order ",
+           " transfer ", " accepted ", " received "),
 }
 
 # Ties go to the language listed first. English comes last: its markers are

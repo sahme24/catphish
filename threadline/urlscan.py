@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import re
 from html.parser import HTMLParser
 from urllib.parse import urlparse
@@ -69,6 +70,8 @@ SUSPICIOUS_TLDS = {
 # Web-infrastructure domains that appear in HTML boilerplate (DOCTYPEs,
 # xmlns declarations, font CDNs). Never meaningful phishing indicators.
 INFRA_DOMAINS = {"w3.org", "schema.org", "googleapis.com", "gstatic.com"}
+
+PLAIN_HTTP = "unencrypted http link"
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly",
@@ -250,7 +253,8 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
         for href, text in hp.links:
             if href.lower().startswith(("http", "hxxp")):
                 seen[refang(href)] = text
-        for match in URL_RE.findall(body_html):
+        # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
+        for match in URL_RE.findall(html.unescape(body_html)):
             seen.setdefault(refang(match.rstrip(".,;")), "")
     return [(u, t) for u, t in seen.items() if not _is_infra(u)]
 
@@ -291,7 +295,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Plain HTTP
     if parsed.scheme == "http":
-        flags.append("unencrypted http link")
+        flags.append(PLAIN_HTTP)
 
     # Brand impersonation: brand string appears in the domain (possibly
     # homoglyphed) but the registered domain isn't the brand's real one.
