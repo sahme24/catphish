@@ -61,9 +61,9 @@ def _plain(text: str, limit: int) -> str:
 
 # Between two keys: "+", "and", "then press the", or the one or two stray
 # letters and lines that reading a picture makes of a drawn key.
-_PLUS = (r"[^a-z0-9]{0,12}(?:(?:and|then|plus|press|hit|the|letter|key|button|und|[a-z0-9]{1,2})"
+_PLUS = (r"[^a-z0-9]{0,12}(?:(?:and|then|plus|press|hit|tap|the|letter|key|button|und|[a-z0-9]{1,2})"
          r"[^a-z0-9]{1,6}){0,4}")
-_WIN = r"\bwin(?:dows?)?(?:[ -]?(?:logo|start))?(?:[ -]?(?:key|button|taste|icon))?"
+_WIN = r"(?:\bwin(?:dows?)?(?:[ -]?(?:logo|start))?(?:[ -]?(?:key|button|taste|icon))?|\bstart key)"
 _SHELL = r"(?:powershell|terminal|command prompt|command line|cmd|run (?:box|dialogu?e?|window|prompt|command))"
 _OPEN_VERB = (r"\b(?:open|launch|start|select|choose|pick|type|search for|bring up|go to|into|"
               r"ouvrez|ouvrir|abre|abra|abrir|\u00f6ffnen|apri|aprire)\b")
@@ -91,7 +91,7 @@ _ENTER = _any(r"\b(?:enter|return|ok|entr\u00e9e|intro|invio|eingabe\w*)\b")
 
 _HUMAN = _any(
     r"\bnot (?:an? )?(?:ro)?bots?\b", r"\b(?:ro)?bot or (?:a )?human\b",
-    r"\b(?:you're|you are|are you|you were|as) (?:an? )?human\b",
+    r"\b(?:you're|you are|are you|you were|as) (?:an? )?(?:human|(?:real )?person)\b",
     r"\bhuman (?:check|verification|or)\b", r"\brobot (?:check|verification|or)\b",
     r"\bverification (?:steps|window)\b", r"\bkeyboard verification\b",
     r"\bverify (?:that )?you(?:'re| are)\b",
