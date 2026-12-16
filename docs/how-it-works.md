@@ -20,7 +20,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize or account problem) with a link that is not on an official site, links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 
-That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website are AI scans, and so are 10 scans a day with an account.
+That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
 - **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (never straight from the highest to the lowest), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
@@ -48,8 +48,8 @@ Every result carries an action plan for the kind of scam the message looks like 
 | | Guest | Signed in (Google) |
 | --- | --- | --- |
 | Scans | 3 a day per network | 10 AI scans a day, then basic scans with no daily limit |
-| AI review | On all 3 website scans | On the 10 daily AI scans |
-| Link sandbox screenshots | On all 3 website scans | On the 10 daily AI scans |
+| AI review | On all 3 scans | On the 10 daily AI scans |
+| Link sandbox screenshots | On all 3 scans | On the 10 daily AI scans |
 | Investigate deeper | No | 2 in any 24 hours |
 | Case history | No | Yes |
 
