@@ -6,15 +6,24 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # The two CodeQL steps only work at the same version.
+    groups:
+      codeql:
+        patterns: ["github/codeql-action*"]
 
-  # Python dependencies (requirements.txt and requirements-dev.txt, including
-  # the pinned ruff version).
+  # Python dependencies, including the pinned ruff version. Dependabot raises a
+  # range in requirements.in or requirements-dev.in and remakes the exact
+  # versions in the matching .txt files with pip-compile.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # catphish_mcp.py needs mcp 1.x.
+    ignore:
+      - dependency-name: "mcp"
+        update-types: ["version-update:semver-major"]
 
   # Base image in the Dockerfile.
   - package-ecosystem: "docker"
