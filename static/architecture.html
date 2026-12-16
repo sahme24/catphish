@@ -60,8 +60,8 @@ main{margin:10px auto}header small{font-size:10px}nav{display:grid;grid-template
 <main>
 <header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <small>SCAN ARCHITECTURE · 1.7</small></header>
 <nav aria-label="Choose a scan path">
-<button aria-pressed="true" data-path="full">Full scan</button>
-<button aria-pressed="false" data-path="basic">Basic guest</button>
+<button aria-pressed="true" data-path="full">AI scan</button>
+<button aria-pressed="false" data-path="basic">Basic scan</button>
 <button aria-pressed="false" data-path="deep">Deep review</button>
 <button aria-pressed="false" data-path="ios">iPhone Shortcut</button>
 </nav>
@@ -112,9 +112,9 @@ function show(path) {
   document.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.path === path)));
   set("context", ios ? "Quick Check runs from the Share menu. A network connection is required." :
     deep ? "A signed-in user chooses Investigate deeper on a fresh result." :
-    basic ? "Later guest scans, and signed-in scans after the 3 daily AI scans, use automated checks." :
-    "Available on eligible first guest scans and the 3 daily AI scans with an account. Select another path to see what changes.");
-  set("client", ios ? "iPhone or iPad · Quick Check" : deep ? "An existing scan · Investigate deeper" : basic ? "Guest · Website or extension" : "Chrome or Brave · Gmail, Outlook and toolbar");
+    basic ? "Used after an account's 10 daily AI scans, and for later guest scans in extension 1.6 and 1.7.0." :
+    "All 3 daily guest scans on the website and 10 scans a day with an account. Guests on extension 1.6 or 1.7.0 get one a day. Select another path to see what changes.");
+  set("client", ios ? "iPhone or iPad · Quick Check" : deep ? "An existing scan · Investigate deeper" : basic ? "Guest or signed in · Website or extension" : "Chrome or Brave · Gmail, Outlook and toolbar");
   set("input", ios ? "Your phone extracts text from a screenshot or reads shared text. Preview it and confirm." :
     deep ? "Reuse the case you just reviewed. No second inbox read or image upload." :
     basic ? "Submit the message you want checked. An extension user must consent before the first scan." :
@@ -136,8 +136,8 @@ function show(path) {
   set("modelText", limited ? "No model request." : deep ? "Chooses tools from the case and weighs their observations. No screenshots go to the model." :
     "Reviews filtered text, findings and landing page observations when available. Images stay out of the model.");
   set("combine", limited ? "Rules only" : "Evidence and review");
-  set("decision", limited ? "The server scores the available signals. A low score can still miss a scam." :
-    "The server applies risk thresholds. AI can lower the verdict by at most one level. Strong evidence can block a downgrade.");
+  set("decision", limited ? "The server scores the available signals. Without an AI review, a message with no warning signs is marked Can't confirm." :
+    "The server applies risk thresholds. AI can lower the verdict by at most one level. Strong evidence can block a downgrade. Nothing found needs an answer from the AI review.");
   set("output", ios ? "Share Sheet" : "Live response");
   set("resultName", ios ? "Result and optional copy" : "Result, checks and next steps");
   set("report", ios ? "See the risk score and advice in place, or copy the result to the device clipboard." :

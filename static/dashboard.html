@@ -127,7 +127,7 @@ CatPhish.topbar("/dashboard").then(async user => {
   set("uThreatsSub", `${s.cant_confirm} more we couldn't confirm`);
   set("uClean", fmt(s.nothing_found));
   if (!s.ai_enabled) {
-    set("uAi", "∞"); set("uAiSub", "AI not enabled on this server");
+    set("uAi", "0"); set("uAiSub", "This server has no AI set up. Other checks still run.");
   } else {
     set("uAi", `${s.ai_uses_left} / ${s.ai_limit}`);
     set("uAiSub", s.ai_refresh_at ? `Resets at ${fmtTime(s.ai_refresh_at)}`

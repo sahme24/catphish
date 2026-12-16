@@ -961,7 +961,7 @@
       <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
       <a id="howLink" href="#how" class="btn light lg">See how it works</a>
     </div>
-    <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. Try your first scan without an account.</p>
+    <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. 3 free AI scans a day without an account.</p>
   </div>
 </header>
 
@@ -1133,7 +1133,7 @@
   <section class="feature flip reveal">
     <div class="feature-text">
       <h2>See where the link really goes</h2>
-      <p>On eligible scans, CatPhish can follow redirects and open selected
+      <p>On AI scans, CatPhish can follow redirects and open selected
         links in an isolated browser on our server. See where the page leads,
         a screenshot and whether it asks for a password or a card.</p>
       <a class="more-link" href="#faq-links">What the sandbox looks at &rarr;</a>
@@ -1384,10 +1384,10 @@
       <div class="plan reveal">
         <h3>Guest</h3>
         <p class="plan-lead">No account needed</p>
-        <div class="price">1 <small>full free scan a day</small></div>
+        <div class="price">3 <small>free AI scans a day</small></div>
         <ul>
           <li>AI review and safe link check, with screenshots</li>
-          <li>Then 2 scans with basic checks</li>
+          <li>Then sign in, or come back tomorrow</li>
           <li>A result and action plan every time</li>
         </ul>
         <a href="/scan" class="btn lg">Try a free scan</a>
@@ -1395,11 +1395,11 @@
       <div class="plan account reveal">
         <h3>Free account</h3>
         <p class="plan-lead">Sign in with Google</p>
-        <div class="price">3 <small>free AI scans a day</small></div>
+        <div class="price">10 <small>free AI scans a day</small></div>
         <ul>
-          <li>Includes your guest AI scan</li>
+          <li>AI review on all 10</li>
           <li>Safe link check in an isolated browser, with screenshots</li>
-          <li>Then basic checks for the rest of the day</li>
+          <li>Then basic scans with no daily limit</li>
           <li>Saved case history</li>
         </ul>
         <a href="/login?next=/scan" class="btn primary lg">Sign in free</a>
@@ -1416,7 +1416,7 @@
         <a href="/scan" class="btn lg">Add your key</a>
       </div>
     </div>
-    <p class="plan-help" style="text-align:center;margin-top:20px;">Guest scans are shared by network. If guest AI is unavailable, you still get basic checks. Daily scan limits reset at midnight UTC.</p>
+    <p class="plan-help" style="text-align:center;margin-top:20px;">Guest scans are shared by network. If the day's shared AI budget is used up, scans still run without the AI review and say so. In browser extension 1.6 and 1.7.0, guests get AI on the first scan of the day only. Limits reset at midnight UTC.</p>
     <p class="plan-help" style="text-align:center;">CatPhish is a free, not-for-profit, open-source project.</p>
   </div>
 </section>
@@ -1431,9 +1431,9 @@
           <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
           Paste it into the scanner. That's it.</div></details>
       <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-        <div class="acc-body">Your first guest scan each day and your 3 daily AI scans with an account can follow redirects and open selected links on our server, and show you a screenshot. Basic scans only check threat lists without visiting the sites. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
+        <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. That covers all 3 daily guest scans on the website and your 10 daily AI scans with an account. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
       <details class="acc"><summary>Do I need an account?</summary>
-        <div class="acc-body">No. Your first guest scan each day is a full scan, with AI when available and a safe link check. Then you can run two basic scans. Sign in for 3 full scans a day, including your guest scan, plus saved case history. After those, basic scans keep going.</div></details>
+        <div class="acc-body">No. 3 free AI scans a day without an account. 10 a day with a free account, plus saved case history. After 10 AI scans, basic scans keep going with no daily limit. If you sign in on the same day as a guest AI scan, it counts as one of your 10.</div></details>
       <details class="acc"><summary>Do you check against threat intel?</summary>
         <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
       <details class="acc"><summary>Can I use my own Claude or OpenRouter key?</summary>
@@ -1444,7 +1444,7 @@
         <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
         </div></details>
       <details class="acc"><summary>What doesn't it do?</summary>
-        <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And "Nothing found" isn't a guarantee: it means no warning signs showed up in what we checked. Every result still tells you how to check another way.</div></details>
+        <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs shows "Can't confirm" instead. Every result still tells you how to check another way.</div></details>
       <details class="acc"><summary>How is this different from my spam filter?</summary>
         <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
     </div>
@@ -1457,7 +1457,7 @@
     <h2>Try it on your next<br>suspicious message</h2>
     <p>Paste it in and get an answer before you click anything.</p>
     <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">Scan a message</a>
-    <p class="fine">Your first scan is free. No account or card needed.</p>
+    <p class="fine">3 free AI scans a day. No account or card needed.</p>
   </div>
 </section>
 </main>

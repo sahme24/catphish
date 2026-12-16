@@ -72,9 +72,26 @@
     Store User Data Policy, including the Limited Use requirements.</p>
 
   <h2>Who else sees part of it</h2>
-  <p>An online scan uses outside services. Each one gets only what it needs:</p>
+  <p>There are two kinds of online scan. An <b>AI scan</b> includes an AI review and can open
+    selected links in a separate browser on our server. A <b>basic scan</b> uses the built-in
+    checks and lookups only, with no AI review and no link visits. These are AI scans:</p>
   <ul>
-    <li><b>Anthropic</b> (eligible first guest scans, the 3 daily AI scans with an account, and optional deeper investigations) may receive a filtered subject, a short excerpt,
+    <li><b>On the website without an account:</b> all 3 daily guest scans. They are counted per
+      network.</li>
+    <li><b>With an account:</b> your 10 daily AI scans, on the website or in the extension.</li>
+    <li><b>With your own AI key on the website:</b> every scan that uses your key.</li>
+    <li><b>In extension versions 1.6 and 1.7.0 without an account:</b> only the network's first
+      guest scan of the day, because that is what those versions ask you to agree to.</li>
+  </ul>
+  <p>All other scans are basic scans. That covers account scans after the 10 daily AI scans, later
+    guest scans in extension versions 1.6 and 1.7.0, and every guest scan in older extension
+    versions. Quick Check on iPhone does less than a basic scan: no AI, no outside lookups and no
+    link visits. If the shared daily AI budget is used up, scans still run without the AI review and
+    say so. Scan limits reset at midnight UTC.</p>
+  <p>AI scans and basic scans use outside services. Each one gets only what it needs:</p>
+  <ul>
+    <li><b>Anthropic</b> (on AI scans, and in any deeper investigation you ask for) may receive a
+      filtered subject, a short excerpt of the message,
       domains, findings and landing page observations. We remove common secrets and
       replace full web links with domains in this text. We do not send screenshots to the AI.
       Filtering can miss sensitive data. Remove confidential information before scanning.</li>
@@ -86,14 +103,11 @@
       We skip URLs containing query strings, fragments or recognizable private actions
       for that lookup.</li>
     <li><b>Hybrid Analysis</b> may get a fingerprint (hash) of an attachment, never the file.</li>
-    <li><b>The linked websites</b> may receive a visit from our server during a full scan
-      (one of the 3 daily AI scans with an account, a scan on your own AI key, or a first eligible guest scan) or an investigation. We skip recognizable reset and unsubscribe links, but a visit
+    <li><b>The linked websites</b> may receive a visit from our server during an AI scan or an
+      investigation. We skip recognizable reset and unsubscribe links, but a visit
       could still notify a sender or consume a one-time link.</li>
   </ul>
-  <p>The website and the extension (version 1.6 or later) share a first guest scan per network per UTC day.
-    This scan can include AI and link visits. The extension asks for your agreement before its first scan.
-    Guest scans on earlier extension versions, later guest scans and signed-in scans after the
-    3 daily AI scans use basic checks without AI or visits.
+  <p>The extension asks for your agreement before its first scan (version 1.6 or later).
     Every result lists which checks ran and who received what.
     Signed-in users can choose a separate investigation that may visit more links.</p>
 
@@ -101,7 +115,8 @@
   <p>If you're signed in, you can paste your own Claude (Anthropic) or OpenRouter key into the scanner
     so the AI checks are billed to your account instead of ours. With an OpenRouter key, the AI
     analysis is sent through OpenRouter to the provider of the model you chose. Deep investigations
-    always run on Anthropic under our account and your daily allowance.</p>
+    always run on Anthropic. With a Claude key they are billed to you. With an OpenRouter key they
+    run under our account and your daily allowance.</p>
   <ul>
     <li><b>Your browser saves the key.</b> It's saved in this browser's storage for your account, and
       you can remove it at any time with the Remove button.</li>
@@ -134,8 +149,8 @@
       only: how many people visited, which site or tagged link (like <code>?ref=linkedin</code>)
       sent them, and how many went on to scan. No cookies or tracking scripts are used for this.</li>
     <li><b>After a guest AI review:</b> a cookie called <code>__guest_ai</code> holds the UTC date
-      until midnight UTC. If you sign in from this browser that day, the review counts once
-      toward your three free AI scans. We count guest reviews, basic checks, sign-in prompts,
+      until midnight UTC. If you sign in from this browser that day, it counts as one of
+      your 10 free AI scans. We count guest reviews, basic checks, sign-in prompts,
       sign-ins after a review and daily cap hits in aggregate.</li>
     <li><b>In your browser:</b> a sign-in cookie, your display preferences and, if you added one,
       your own Claude or OpenRouter key and model choice. The extension also keeps recent results until you close the
