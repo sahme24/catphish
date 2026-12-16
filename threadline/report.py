@@ -154,7 +154,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
         "",
     ]
     if ai_summary:
-        lines += ["## Why This Verdict", "", ai_summary, ""]
+        lines += ["## Why This Result", "", ai_summary, ""]
     lines += _checklist(case, reporter)
     lines += ["", "---", "", "## Automated Scan Details", ""]
 
@@ -190,13 +190,13 @@ def markdown_report(case: Case, reporter: dict | None = None,
         ]
     lines += [
         "",
-        "### Findings",
+        "### What We Noticed",
         "",
     ]
     for f in case.findings:
         lines.append(f"- {_SEV_MARK.get(f.severity, '•')} **{f.title}:** {f.detail}")
 
-    lines += ["", "### Attack Chain", ""]
+    lines += ["", "### Path of the Message", ""]
     lines.append(" → ".join(f"**{n.label}** ({n.sub})" for n in case.chain))
 
     plan = action_plan(case.resolved_scam_type(), case.verdict)
