@@ -11,7 +11,7 @@ globalThis.CatPhishPanel = (() => {
     .cp-evidence img { display: block; width: 100%; height: auto; border-radius: 6px; margin: 5px 0; }
     .cp-evidence button { width: 100%; min-height: 36px; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 999px;
       background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
-    .cp-evidence button:hover, .cp-ask button:hover { background: var(--line); }
+    .cp-evidence button:hover, .cp-ask button:hover, .cp-ask a:hover { background: var(--line); }
     .cp-evidence button:disabled, .cp-ask button:disabled { opacity: .7; cursor: progress; }
     .cp-evidence [role=listitem] { display: grid; grid-template-columns: 16px 1fr; gap: 1px 6px; padding: 6px 0; border-top: 1px solid var(--line); }
     .cp-evidence [role=listitem] i { font-style: normal; font-weight: 700; color: var(--dim); }
@@ -21,8 +21,8 @@ globalThis.CatPhishPanel = (() => {
     .cp-evidence .hit i, .cp-evidence .failed i { color: var(--bad); }
     .cp-ask { margin: 14px 0 0; font-size: 13px; }
     .cp-ask p { margin: 0 0 6px; }
-    .cp-ask button { min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0; border: 1px solid var(--edge); border-radius: 999px;
-      background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
+    .cp-ask button, .cp-ask a { display: inline-flex; align-items: center; vertical-align: middle; box-sizing: border-box; min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0; border: 1px solid var(--edge); border-radius: 999px;
+      background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; text-decoration: none; }
     .cp-limit { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 13px; }
     .cp-limit p { margin: 0 0 6px; }
     .cp-limit a { color: var(--primary-hover); font-weight: 600; }
@@ -30,7 +30,7 @@ globalThis.CatPhishPanel = (() => {
     .cp-evidence :focus-visible, .cp-ask :focus-visible, .cp-limit :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
     .cp-evidence p:focus, .cp-ask p:focus { outline: none; }
     .cp-evidence summary:focus-visible { outline-offset: -2px; border-radius: 6px; }
-    @media (pointer: coarse) { .cp-evidence button, .cp-ask button { min-height: 44px; } }
+    @media (pointer: coarse) { .cp-evidence button, .cp-ask button, .cp-ask a { min-height: 44px; } }
   `;
   function node(tag, text, className) {
     const n = document.createElement(tag);
@@ -280,5 +280,47 @@ globalThis.CatPhishPanel = (() => {
     return box;
   }
 
-  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, limitNote });
+  const STORE = chrome.runtime.getURL("").startsWith("moz-extension:")
+    ? "https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/reviews/"
+    : "https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo/reviews";
+
+  // Asks for a store rating after a week and 5 finished scans. It stops for
+  // good once someone answers, or after it was shown 3 times. Never under a
+  // warning, where it would get in the way. Everyone gets the same link.
+  function rate(data) {
+    const box = node("div", "", "cp-ask");
+    box.hidden = true;
+    if (data.cached || data.verdict !== "clean") return box;
+    const save = async change => {
+      const { usage = {} } = await chrome.storage.local.get("usage");
+      await chrome.storage.local.set({ usage: { ...usage, ...change } });
+    };
+    (async () => {
+      const { usage = {} } = await chrome.storage.local.get("usage");
+      const seen = usage.seen || 0;
+      if (usage.done || seen >= 3 || !(usage.scans >= 5) || Date.now() - usage.since < 7 * 86400000) return;
+      await save({ seen: seen + 1 });
+      const text = node("p", "Enjoying CatPhish? An honest rating helps other people find it.");
+      text.tabIndex = -1;
+      const choices = node("div"), link = node("a", "Rate CatPhish"), no = node("button", "No thanks");
+      link.href = STORE;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      no.type = "button";
+      link.addEventListener("click", event => { if (event.isTrusted) save({ done: true }).catch(() => {}); });
+      no.addEventListener("click", event => {
+        if (!event.isTrusted) return;
+        save({ done: true }).catch(() => {});
+        text.textContent = "No problem. We won't ask again.";
+        text.focus({ preventScroll: true }); // A removed button drops the focus.
+        choices.remove();
+      });
+      choices.append(link, no);
+      box.append(text, choices);
+      box.hidden = false;
+    })().catch(() => {}); // The extension was updated under this page.
+    return box;
+  }
+
+  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, rate, limitNote });
 })();

@@ -212,6 +212,7 @@ function render(data) {
   resultBox.append(actions(data), node("p", "A second opinion, not a guarantee.", "fine"));
   const question = CatPhishPanel.ask(data);
   if (question) resultBox.append(question);
+  resultBox.append(CatPhishPanel.rate(data));
   if (data.tier === "anonymous") resultBox.append(signIn());
   resultBox.classList.remove("hidden");
   loadRecentScans();

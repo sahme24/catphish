@@ -821,6 +821,7 @@
 
     const question = CatPhishPanel.ask(data);
     if (question) nodes.push(question);
+    nodes.push(CatPhishPanel.rate(data));
 
     const foot = el("div", { class: "foot" });
     const href = safeHttpUrl(data.reportUrl);
