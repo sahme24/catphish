@@ -248,12 +248,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome page sends nothing by itself", not STATE["calls"])
         first, second = hello.locator("#signIn").bounding_box(), hello.locator("#skip").bounding_box()
         check("skipping is as easy as signing in", (first["width"], first["height"]) == (second["width"], second["height"]), (first, second))
+        for scheme, ink in (("dark", "rgb(244, 238, 230)"), ("light", "rgb(26, 27, 29)")):
+            hello.emulate_media(color_scheme=scheme)
+            check(f"welcome page follows a {scheme} setting", hello.evaluate("getComputedStyle(document.body).color") == ink)
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
             ["AI scans, per day", "10", "3"], ["Basic scans after that", "No daily limit", "–"]], rows)
-        for name, size in (("desktop", (1280, 900)), ("phone", (390, 844))):
+        for name, size in (("desktop", (1280, 900)), ("phone", (390, 844)), ("narrow", (320, 640))):
             hello.set_viewport_size({"width": size[0], "height": size[1]})
             check(f"welcome page fits a {name} screen", hello.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             hello.screenshot(path=str(SHOTS / f"welcome-{name}.png"), full_page=True)
@@ -418,6 +421,29 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("card anchored to the badge (above when it fits, else below), right-aligned", cb and placed and abs(cb["right"] - bb["right"]) <= 2, (cb, bb))
     page.screenshot(path=str(SHOTS / "3-card-malicious.png"))
 
+    def style(node):
+        object_id = cdp.send("DOM.resolveNode", {"backendNodeId": node["backendNodeId"]})["object"]["objectId"]
+        return cdp.send("Runtime.callFunctionOn", {"objectId": object_id, "returnByValue": True, "functionDeclaration":
+            "function() { const s = getComputedStyle(this); return [s.color, s.backgroundColor, s.direction, s.fontSize]; }"})["result"]["value"]
+
+    # The page's styles stay out, ours stay in, and the card follows the system.
+    before, heading = style(card()), page.evaluate("getComputedStyle(document.querySelector('h2.hP')).fontSize")
+    page.evaluate("""() => {
+        document.documentElement.dir = "rtl";
+        const sheet = document.createElement("style");
+        sheet.id = "leak";
+        sheet.textContent = `:root, * { --ink: lime; --panel: red; --accent: lime; }
+            h2, p, button, summary, .card, .badge { color: lime !important; font-size: 40px !important; }`;
+        document.head.append(sheet);
+    }""")
+    check("page styles and a right-to-left page don't reach the card", style(card()) == before and before[2] == "ltr", (before, style(card())))
+    page.evaluate("document.getElementById('leak').remove(); document.documentElement.removeAttribute('dir')")
+    check("our styles don't reach the page", page.evaluate("getComputedStyle(document.querySelector('h2.hP')).fontSize") == heading
+          and page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ink')") == "")
+    for scheme, colours in (("dark", ["rgb(244, 238, 230)", "rgb(34, 27, 21)"]), ("light", ["rgb(26, 27, 29)", "rgb(255, 255, 255)"])):
+        page.emulate_media(color_scheme=scheme)
+        check(f"card follows a {scheme} setting", style(card())[:2] == colours, style(card()))
+
     # 5. Esc closes and returns focus to the badge; Enter reopens without rescanning.
     page.keyboard.press("Escape")
     page.wait_for_timeout(150)
@@ -477,7 +503,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "busy")
     check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)
     t = fresh_scan("B", "server")
-    check("server error card with Try again", "The scan didn't finish" in t and "Try again" in t, t)
+    check("server error card with Try again", "The scan didn't finish" in t and "Try again" in t
+          and "Internal Server Error" not in t, t)
     page.screenshot(path=str(SHOTS / "6-card-server-error.png"))
     before = len(STATE["calls"])
     STATE["mode"] = "clean"
@@ -531,6 +558,24 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     cb, bb = box(card()), box(badge())
     check("card opens above a badge low in the pane", cb and cb["bottom"] <= bb["top"] and abs(cb["right"] - bb["right"]) <= 2, (cb, bb))
     page.screenshot(path=str(SHOTS / "3b-card-above.png"))
+    page.keyboard.press("Escape")
+
+    # A short card above the badge moves up when a section opens, not over the badge.
+    # A saved result is the short one.
+    fresh_scan("C", "old_server")
+    page.reload()
+    page.wait_for_timeout(500)
+    page.evaluate("openThread('C')")
+    page.wait_for_timeout(400)
+    click_badge()
+    page.wait_for_timeout(250)
+    short = box(card())
+    summary = box(find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "SUMMARY" and text_of(n) == "Risk score"))
+    page.mouse.click(summary["left"] + 20, (summary["top"] + summary["bottom"]) / 2)
+    page.wait_for_timeout(250)
+    cb, bb = box(card()), box(badge())
+    check("opening a section keeps the card above the badge", cb["bottom"] - cb["top"] > short["bottom"] - short["top"]
+          and cb["bottom"] <= bb["top"], (short, cb, bb))
     page.keyboard.press("Escape")
 
     t = fresh_scan("B", "drop")
@@ -592,6 +637,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.screenshot(path=str(SHOTS / "9-card-feedback.png"))
     t = answer("A real message")
     check("answer is confirmed", "We saved your answer, not the message." in t and "What was it really?" not in t, t)
+    page.evaluate("window.__keys = 0; document.addEventListener('keydown', () => { window.__keys++; })")
+    page.keyboard.press("#")
+    check("after an answer, keys still stay out of the inbox's shortcuts", page.evaluate("window.__keys") == 0)
     check("the answer carries no message content", STATE["answers"] == [{
         "case_id": "10wered", "verdict": "LIKELY CLEAN", "outcome": "cant_confirm", "kind": "sms",
         "rating": "wrong", "correct_label": "legit"}] and len(STATE["calls"]) == n0, STATE["answers"])
@@ -725,6 +773,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     # Store images use the real extension against a labelled synthetic email.
     ctx.route("https://mail.google.com/demo", lambda route: route.fulfill(
         status=200, content_type="text/html", body=(HERE / "store-fixture.html").read_text()))
+    page.emulate_media(color_scheme="dark")
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto("https://mail.google.com/demo")
     page.wait_for_timeout(500)
@@ -751,7 +800,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     bounds = box(summary)
     page.mouse.click(bounds["left"] + 6, bounds["top"] + 9)
     page.wait_for_timeout(160)
-    capture = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "IMG" and "Isolated browser" in a.get("alt", ""))
+    capture = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "IMG" and "Screenshot of" in a.get("alt", ""))
     check("sandbox capture renders as a JPEG with no external image request",
           capture and attrs(capture)["src"].startswith("data:image/jpeg;base64,") and box(capture))
     cache = str(sw.evaluate("chrome.storage.session.get(null)"))

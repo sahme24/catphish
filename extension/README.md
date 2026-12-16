@@ -42,6 +42,7 @@ to Anthropic (Claude) and open links. Nothing is sent until they agree, and
 **Investigate deeper** uses a separate signed-in allowance. The button
 appears on eligible, fresh results. Browser cookie settings can prevent the
 session from being recognized. A cached result never contains a screenshot.
+The toolbar popup, the card and the welcome page follow the browser's light or dark setting.
 The badge is red with `!` for Likely scam, amber with `?` for Can't confirm and
 green with `–` for Nothing found. The risk score is in the card's details.
 

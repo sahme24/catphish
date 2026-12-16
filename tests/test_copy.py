@@ -93,6 +93,24 @@ def test_extension_asks_for_no_new_permissions():
     assert len(manifest["description"]) <= 132
 
 
+@pytest.mark.parametrize("name", ["extension/popup/popup.css", "extension/welcome/welcome.css",
+                                  "extension/content/mail.js"])
+def test_extension_colours_match_the_site(name):
+    def colours(css):
+        return dict(re.findall(r"(--[a-z-]+):\s*([^;]+);", css))
+
+    theme = _read("static/theme.css")
+    site = {"light": colours(re.search(r'\n:root\[data-theme="light"\][{](.*?)\n[}]', theme, re.S)[1]),
+            "dark": colours(re.search(r':root\[data-theme="dark"\][{](.*?)\n[}]', theme, re.S)[1])}
+    dark, light = _read(name).split("@media (prefers-color-scheme: light)", 1)
+    # The result colours and the control edge are the extension's own.
+    own = {"--bad", "--warn", "--ok", "--edge", "--field", "--shadow", "--accent"}
+    for theme_name, css in (("dark", dark), ("light", light)):
+        ours = {key: value for key, value in colours(css).items() if key not in own}
+        assert len(ours) >= 9
+        assert ours == {key: site[theme_name][key] for key in ours}, theme_name
+
+
 def test_privacy_page_covers_the_phone_buttons():
     page, privacy = _read("static/scan.html"), _read("static/privacy.html")
     for button in ("Paste and check", "Check a screenshot"):
