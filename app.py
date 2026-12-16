@@ -21,6 +21,7 @@ import logging
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,7 +37,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from threadline import (admission, agent, ai, cloaking, db, inbound, mailer, ocr, openrouter,
+from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer, ocr, openrouter,
                         outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
                         userkey)
 from threadline.advice import advice_for
@@ -51,7 +52,15 @@ from threadline.wording import plain_opinion
 
 load_dotenv()
 
-app = FastAPI(title="CatPhish", version="1.7.1")
+
+@asynccontextmanager
+async def _lifespan(_app):
+    stop = feeds.start()    # keeps the scam lists fresh in the background
+    yield
+    stop.set()
+
+
+app = FastAPI(title="CatPhish", version="1.7.1", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
