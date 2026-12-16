@@ -20,6 +20,8 @@ def guest(monkeypatch, tmp_path):
     monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    # Below the 10 scans a minute one person may start.
+    monkeypatch.setattr(app_module, "_AI_DAILY_LIMIT", 3)
     review = Mock(return_value={"risk_score": 35, "confidence": "HIGH",
                                 "summary": "Double-check.", "actions": []})
     monkeypatch.setattr(app_module.ai, "analyze_case", review)
@@ -48,7 +50,9 @@ def test_cookie_carried_once_and_only_for_this_browser(guest, monkeypatch):
     assert all(flag in first.headers["set-cookie"].lower()
                for flag in ("httponly", "secure", "samesite=lax"))
     assert client.get("/api/config").json()["guest_ai_used"]
-    assert client.post("/api/scan", json=PAYLOAD).json()["signin_prompt"]
+    # An older page promised one AI scan a day, so the next one is basic.
+    older = client.post("/api/scan", json=PAYLOAD, headers={"X-CatPhish-Guest-AI": "1"})
+    assert older.json()["signin_prompt"]
     other = TestClient(app_module.app)
     assert login(other, monkeypatch, "other@example.org") == 3
     assert login(client, monkeypatch) == 2
@@ -143,7 +147,8 @@ def test_streamed_review_sets_cookie_via_http(guest):
     response = client.post("/api/guest-ai-cookie", headers={"X-Guest-AI-Day": result["guest_ai_day"]})
     assert response.status_code == 204
     assert client.cookies["__guest_ai"] == db.utc_day()
-    assert client.post("/api/scan", json=PAYLOAD).json()["signin_prompt"]
+    older = client.post("/api/scan", json=PAYLOAD, headers={"X-CatPhish-Guest-AI": "1"})
+    assert older.json()["signin_prompt"]
     review.assert_called_once()
 
 
@@ -229,6 +234,29 @@ def test_extension_image_uses_stream_and_no_raw_image(guest, monkeypatch):
         "file": ("sms.png", b"\x89PNG\r\n\x1a\n" + b"private-image"*3, "image/png")}))
     assert events[-1]["data"]["ai_status"] == "included"
     assert "private-image" not in str(events) + str(review.call_args)
+
+
+@pytest.mark.parametrize("marker, headers, ai_scans", [
+    ("1", {"origin": "https://testserver"}, 1),
+    ("2", {"origin": "https://testserver"}, 3),
+    ("extension-v2", {"origin": "chrome-extension://abc"}, 1),
+    ("extension-v3", {"origin": "chrome-extension://abc"}, 3),
+    ("shortcut-v2", {}, 3),
+    ("0", {}, 0),
+    ("extension-v3", {"origin": "https://example.org"}, 0),
+    ("shortcut-v2", {"origin": "https://example.org"}, 0),
+    ("2", {"origin": "chrome-extension://abc"}, 0),
+    ("extension-v9", {"origin": "chrome-extension://abc"}, 0),
+])
+def test_guests_get_the_ai_scans_their_text_promised(guest, marker, headers, ai_scans):
+    client, review = guest
+    got = [client.post("/api/scan", json=PAYLOAD,
+                       headers={**headers, "X-CatPhish-Guest-AI": marker}).json()
+           for _ in range(3)]
+    assert [r["ai_status"] for r in got] == ["included"] * ai_scans + ["basic"] * (3 - ai_scans)
+    assert [r["link_check"] for r in got] == [True] * ai_scans + [False] * (3 - ai_scans)
+    assert review.call_count == ai_scans
+    assert client.post("/api/scan", json=PAYLOAD).status_code == 429
 
 
 def test_web_origin_cannot_use_extension_opt_in(guest):
