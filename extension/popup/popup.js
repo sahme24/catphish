@@ -70,7 +70,7 @@ withdraw.addEventListener("click", async () => {
   try {
     await chrome.storage.local.remove("scanConsent");
     await chrome.storage.session.clear();
-    await loadRecentScans();
+    noRecentScans();
     notice("Consent withdrawn. Local results cleared. This does not delete signed-in account history.");
   } catch {
     notice("Could not confirm removal. Reopen CatPhish and try again.");
@@ -92,7 +92,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     scanInput.value = "";
     toggleInput();
     resultBox.replaceChildren();
-    recentList.replaceChildren();
+    noRecentScans();
   }
 });
 
@@ -110,7 +110,7 @@ function badge(data) {
   return node("span", data.label || LABELS[verdict], "badge " + verdict);
 }
 function signIn() {
-  const a = node("a", "Sign in to CatPhish →", "auth-link");
+  const a = node("a", "Sign in to CatPhish →", "auth-link sign-in");
   a.href = "https://catphishai.com/login?next=/scan";
   a.target = "_blank";
   a.rel = "noopener noreferrer";
@@ -119,7 +119,9 @@ function signIn() {
 
 function actions(data) {
   const box = node("div", "", "plan");
-  box.append(node("div", "Check safely · " + data.verify, "verify"));
+  const verify = node("p", "", "verify");
+  verify.append(node("b", "Check safely: "), data.verify);
+  box.append(verify);
   const plan = data.plan;
   if (!plan) {
     if (data.nextStep) box.append(node("p", data.nextStep));
@@ -129,16 +131,24 @@ function actions(data) {
   for (const key of ["next_steps", "dont", "if_clicked", "contacts"]) {
     const items = plan[key];
     if (!items.length) continue;
-    const list = node(key === "next_steps" ? "ol" : "ul");
-    for (const item of items) list.append(node("li", key === "contacts" ? item.who + " · " + item.how : item));
+    const list = node(key === "next_steps" || key === "if_clicked" ? "ol" : "ul");
+    for (const item of items) {
+      const row = node("li", key === "contacts" ? "" : item);
+      if (key === "contacts") row.append(node("b", item.who + ": "), item.how);
+      list.append(row);
+    }
     const title = plan.headings[key] || key.replaceAll("_", " ");
     if (key === "if_clicked" || key === "contacts") {
-      const section = node("details", "", "clicked");
+      const section = node("details", "", key === "if_clicked" ? "clicked urgent" : "clicked");
       section.append(node("summary", title), list);
       box.append(section);
     } else box.append(node("h3", title), list);
   }
   return box;
+}
+
+function noRecentScans() {
+  recentList.replaceChildren(node("li", "No scans yet", "recent-item"));
 }
 
 async function loadRecentScans() {
@@ -151,14 +161,14 @@ async function loadRecentScans() {
     row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict }));
     recentList.append(row);
   }
-  if (!recentList.children.length) recentList.append(node("li", "No scans yet", "recent-item"));
+  if (!recentList.children.length) noRecentScans();
 }
 
 function toggleInput() {
   scanInput.disabled = !!image.files.length;
   image.disabled = !!scanInput.value.trim();
   clearImage.hidden = !image.files.length;
-  scanButton.textContent = image.files.length ? "Scan screenshot" : "Scan a message";
+  scanButton.textContent = image.files.length ? "Check a screenshot" : "Check a message";
 }
 scanInput.addEventListener("input", toggleInput);
 image.addEventListener("change", toggleInput);
@@ -195,11 +205,11 @@ function render(data) {
   if (data.advice) resultBox.append(node("div", data.advice, "advice"));
   resultBox.append(panel);
   if (data.reasonItems?.length) {
-    const list = node("ul");
+    const list = node("ul", "", "why");
     for (const reason of data.reasons) list.append(node("li", reason));
-    resultBox.append(list);
+    resultBox.append(node("h3", data.verdict === "clean" ? "What we noticed" : "Why"), list);
   }
-  resultBox.append(actions(data), node("p", "A second opinion, not a guarantee."));
+  resultBox.append(actions(data), node("p", "A second opinion, not a guarantee.", "fine"));
   const question = CatPhishPanel.ask(data);
   if (question) resultBox.append(question);
   if (data.tier === "anonymous") resultBox.append(signIn());
@@ -262,5 +272,5 @@ async function scan() {
 CatPhishPrivacy.granted().then(granted => {
   withdraw.hidden = !granted;
   if (granted) loadRecentScans();
-  else recentList.textContent = "No scans yet";
+  else noRecentScans();
 });
