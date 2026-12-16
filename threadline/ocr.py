@@ -13,6 +13,7 @@ scans still work, images just aren't read.
 from __future__ import annotations
 
 import io
+import os
 from functools import lru_cache
 
 _MAX_PIXELS = 8_500_000  # enough for a 4K screenshot on the small VM
@@ -38,6 +39,12 @@ def try_text(image_bytes: bytes) -> str | None:
     try:
         import pytesseract
         from PIL import Image
+        # Tesseract splits the work over several threads, and they spin while
+        # they wait for each other. On a busy machine that turned a half second
+        # read into 40 seconds. One thread is just as fast when it's calm.
+        # pytesseract has no option for this, so set the environment it starts
+        # Tesseract with and leave the server's own alone.
+        pytesseract.pytesseract.environ = {**os.environ, "OMP_THREAD_LIMIT": "1"}
         with Image.open(io.BytesIO(image_bytes)) as img:
             if img.width * img.height > _MAX_PIXELS:
                 return None
