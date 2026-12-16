@@ -74,7 +74,7 @@
   <h2>Who else sees part of it</h2>
   <p>An online scan uses outside services. Each one gets only what it needs:</p>
   <ul>
-    <li><b>Anthropic</b> (eligible first guest scans, signed-in scans and optional deeper investigations) may receive a filtered subject, a short excerpt,
+    <li><b>Anthropic</b> (eligible first guest scans, the 3 daily AI scans with an account, and optional deeper investigations) may receive a filtered subject, a short excerpt,
       domains, findings and landing page observations. We remove common secrets and
       replace full web links with domains in this text. We do not send screenshots to the AI.
       Filtering can miss sensitive data. Remove confidential information before scanning.</li>
@@ -87,12 +87,14 @@
       for that lookup.</li>
     <li><b>Hybrid Analysis</b> may get a fingerprint (hash) of an attachment, never the file.</li>
     <li><b>The linked websites</b> may receive a visit from our server during a full scan
-      (a signed-in scan, or a first eligible guest scan) or an investigation. We skip recognizable reset and unsubscribe links, but a visit
+      (one of the 3 daily AI scans with an account, a scan on your own AI key, or a first eligible guest scan) or an investigation. We skip recognizable reset and unsubscribe links, but a visit
       could still notify a sender or consume a one-time link.</li>
   </ul>
-  <p>The website and version 1.6 of the extension share a first guest scan per network per UTC day.
-    This scan can include AI and link visits. The extension asks for fresh consent before sending a scan.
-    Guest scans on earlier extension versions and later guest scans use basic checks without AI or visits.
+  <p>The website and the extension (version 1.6 or later) share a first guest scan per network per UTC day.
+    This scan can include AI and link visits. The extension asks for your agreement before its first scan.
+    Guest scans on earlier extension versions, later guest scans and signed-in scans after the
+    3 daily AI scans use basic checks without AI or visits.
+    Every result lists which checks ran and who received what.
     Signed-in users can choose a separate investigation that may visit more links.</p>
 
   <h2>Your own Claude or OpenRouter key</h2>
@@ -115,9 +117,10 @@
       to count free scans. It's cleared once it is more than 48 hours old, the next time
       someone scans or signs in.</li>
     <li><b>With an account:</b> your name and email from Google, and for each scan the sender,
-      subject, main link domain, verdict, score and date. Never the message body.</li>
-    <li><b>If you rate a result:</b> the rating, the case number, any note you write and, if you
-      say a verdict was wrong, what the message really was. When you're signed in, your rating
+      subject, main link domain, result, score and date. Never the message body.</li>
+    <li><b>If you answer "Was this right?":</b> your answer, the case number, the result it was about
+      and, if you say it was wrong, what the message really was. Never message content. Ratings sent
+      from older versions could include a short note. When you're signed in, your answer
       is linked to your account and that scan. Ratings help score later scans: once people
       confirm that a sender or link domain sent them a scam, later scans of it get flagged as a
       repeat offender. Each account counts once, and ratings from guests are never used this
@@ -136,8 +139,9 @@
       sign-ins after a review and daily cap hits in aggregate.</li>
     <li><b>In your browser:</b> a sign-in cookie, your display preferences and, if you added one,
       your own Claude or OpenRouter key and model choice. The extension also keeps recent results until you close the
-      browser. Version 1.6 keeps message excerpts, AI explanations and sandbox images in the
-      live view only, outside the session cache. Your consent choice stays on this device until
+      browser. It keeps message excerpts, AI explanations and sandbox images in the
+      live view only, outside the session cache. A welcome page opens once after you install the
+      extension. It stores and sends nothing. Your consent choice stays on this device until
       withdrawal, a disclosure change or uninstall.</li>
   </ul>
 

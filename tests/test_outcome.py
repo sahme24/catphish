@@ -21,7 +21,7 @@ from threadline.wording import plain_opinion, without_em_dashes  # noqa: E402
 db.init_db()
 _users = count()
 CLEAN_TEXT = "Your weekly team meeting notes are ready to read."
-EM = "—"
+EM = "\u2014"
 
 
 def _client():

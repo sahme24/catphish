@@ -20,16 +20,22 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 
-Signed-in and first eligible guest scans can include two more steps.
+A guest's first eligible scan of the day, and a signed-in person's 3 daily AI scans, can include two more steps.
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
-- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (high risk to unusual, never straight to no strong signals), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
+- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (never straight from the highest to the lowest), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
 
 ## 2. Weigh it
 
-Each finding adds to a 0–100 risk score, which maps to one of three verdicts: **No strong signals found**, **Looks unusual — verify another way** or **High risk — do not interact**. CatPhish never calls a message "clean", and every verdict comes with a safe way to check it. On a signed-in scan, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
+Each finding adds to a 0–100 risk score. What you see first is one of three plain results, and the number sits in the details:
 
-**No strong signals found** means the score was low on the checks that ran. It never means a message is guaranteed safe.
+- **Likely scam.** The score is high. Don't click or reply.
+- **Can't confirm.** The score is in the middle, our own checks flagged the message and the AI lowered it, or a check that should have run couldn't finish.
+- **Nothing found.** The checks that ran found no warning signs.
+
+The mapping is in `threadline/outcome.py`. CatPhish never calls a message "clean", and every result comes with a safe way to check it. On a scan with an AI review, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
+
+**Nothing found** is not a guarantee, and the result always says so. Under every result is a list of which checks ran, which were skipped or failed and why, and who received what. It's built from what happened in that scan.
 
 ## 3. Tell you what to do
 
@@ -39,16 +45,20 @@ Every result carries an action plan for the kind of scam the message looks like 
 
 | | Guest | Signed in (Google) |
 | --- | --- | --- |
-| Scans | 3 per network a day | 3 free AI reviews a day |
-| Link sandbox screenshots | First eligible web or extension scan | Yes |
-| AI review | First eligible web or extension scan when available | Yes |
+| Scans | 3 per network a day | 3 free AI scans a day, then basic scans |
+| Link sandbox screenshots | First eligible web or extension scan | On the daily AI scans |
+| AI review | First eligible web or extension scan when available | On the daily AI scans |
 | Case history | No | Yes |
 
-Scan limits reset at midnight UTC. A guest AI review counts toward the daily three if you sign in from that browser the same day.
+Scan limits reset at midnight UTC. After the daily AI scans, a signed-in scan still runs every basic check, with no AI review and no links opened. Scans on your own AI key don't count toward the limit. A guest AI review counts toward the daily three if you sign in from that browser the same day.
 
-Extension 1.6 requests a fresh decision before sending data. Guests on older releases keep basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan. Android shares to the web scanner for review.
+The extension asks for your agreement before it sends anything (since version 1.6). Guests on older releases keep basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan. Android shares to the web scanner for review.
 
 For a deeper investigation, a signed-in user explicitly asks Claude to check the case. The agent can follow redirects, look up domain age or request another isolated visit. It has up to eight tool calls. Only filtered observations go to Claude. Screenshots go back to the person scanning. If the investigation fails, the original verdict remains visible.
+
+## Was this right?
+
+Under a result you can answer Yes, No or Not sure. CatPhish records the answer, the case number and which result it was about, never message content.
 
 ## What CatPhish keeps
 
@@ -84,6 +94,7 @@ threadline/     the investigation engine
   sandbox.py    the locked-down link browser
   ai.py         the AI review
   scanner.py    orchestration, scoring and the attack chain
+  outcome.py    the three plain results, the check list and what left the device
   db.py         SQLite: users, sessions, case history
 app.py          FastAPI backend: pages and JSON API
 static/         the web UI

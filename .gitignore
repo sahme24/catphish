@@ -1,4 +1,4 @@
-# secrets & local state — never commit these
+# Secrets and local state. Never commit these.
 .env
 threadline.db
 *.db

@@ -31,7 +31,7 @@ Behind a reverse proxy or a custom domain, also set `OAUTH_REDIRECT_URL`.
 
 ## AI analyst
 
-With an [Anthropic API key](https://platform.claude.com) in `.env`, the first website guest scan and signed-in scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
+With an [Anthropic API key](https://platform.claude.com) in `.env`, the first guest scan of the day and each account's daily AI scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
