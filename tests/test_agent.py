@@ -208,9 +208,9 @@ def _investigate(monkeypatch, model=None, stop="end_turn"):
     return requests
 
 
-def test_sonnet_investigation_request_is_unchanged(monkeypatch):
+def test_sonnet_investigation_request_names_a_backup(monkeypatch):
     import json
-    (request,) = _investigate(monkeypatch)
+    (request,) = _investigate(monkeypatch, "claude-sonnet-5-5")
     expected = {
         "model": "claude-sonnet-5-5",
         "max_tokens": 16000,
@@ -228,9 +228,10 @@ def test_sonnet_investigation_request_is_unchanged(monkeypatch):
     assert json.dumps(request) == json.dumps(expected)
 
 
-def test_haiku_5_5_investigation_request_names_no_backup(monkeypatch):
+def test_the_live_investigation_uses_haiku_5_5_with_no_backup(monkeypatch):
     # Haiku 5.5 answers a list of backup models with a 400.
-    (request,) = _investigate(monkeypatch, "claude-haiku-5-5")
+    (request,) = _investigate(monkeypatch)
+    assert request["model"] == "claude-haiku-5-5"
     assert "fallbacks" not in request and "betas" not in request
     assert request["output_config"]["effort"] == "high"
 
