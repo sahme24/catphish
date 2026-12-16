@@ -32,7 +32,7 @@ FIXTURE = (HERE / "gmail-fixture.html").read_text()
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-badge-"))
 SHOTS.mkdir(parents=True, exist_ok=True)
 
-STATE = {"mode": "malicious", "calls": [], "answers": []}
+STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": []}
 
 REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
 ADVICE = {
@@ -103,9 +103,12 @@ RESPONSES = {
         },
     }),
     "clean": (200, {"case_id": "c1ea7", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
-                    **shown("nothing_found", ("skipped", "Basic scans don't include it."), NOT_OPENED),
+                    **shown("nothing_found", AI_DONE, OPENED),
                     "findings": [{"severity": "ok", "title": "Sender matches the signature", "detail": "", "weight": 0}],
                     "recommendations": ["No action needed."]}),
+    # A guest scan the AI didn't review, such as when the shared budget is spent.
+    "guest_basic": (200, {"case_id": "ba51c", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
+                          **shown("cant_confirm", ("skipped", "Basic scans don't include it."), NOT_OPENED)}),
     "full": (200, {"case_id": "f011", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
                    "urls": [{"domain": "example.org"}], "sandbox": [{"final_url": "https://example.org"}],
                    **shown("nothing_found", AI_DONE, OPENED),
@@ -116,12 +119,13 @@ RESPONSES = {
                       **shown("cant_confirm", AI_DONE, OPENED), "kind": "sms",
                       "ai_opinion": {"summary": "Probably ordinary."}}),
     "over_limit": (200, {"case_id": "0ver", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
-                         **shown("nothing_found", ("skipped", "You've used today's AI scans."), NOT_OPENED),
+                         **shown("cant_confirm", ("skipped", "You've used today's AI scans."), NOT_OPENED),
                          "ai_status": "limit_reached", "uses_left": 0, "refresh_at": REFRESH}),
     # A server from before 1.7: no outcome, checks or left_device.
     "old_server": (200, {"case_id": "01d", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
                          "urls": [], "ai_opinion": {"summary": "This is a routine invitation."}}),
     "skipped": (200, {"case_id": "5a19", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
+                      "verdict_label": "Nothing found",
                       "urls": [], "ai_skipped": True}),
     "declined": (200, {"verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in", "urls": [],
                        "ai_opinion": {"summary": "The AI analyst declined to review this case. Automated checks only."}}),
@@ -163,6 +167,7 @@ class Stub(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
         STATE["calls"].append(body)
+        STATE["markers"].append(self.headers.get("X-CatPhish-Guest-AI"))
         time.sleep(0.7)
         if STATE["mode"] == "drop":
             self.close_connection = True
@@ -245,6 +250,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("skipping is as easy as signing in", (first["width"], first["height"]) == (second["width"], second["height"]), (first, second))
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
+        rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
+        check("welcome page gives the daily limits", rows[:2] == [
+            ["AI scans, per day", "10", "3"], ["Basic scans after that", "No daily limit", "–"]], rows)
         for name, size in (("desktop", (1280, 900)), ("phone", (390, 844))):
             hello.set_viewport_size({"width": size[0], "height": size[1]})
             check(f"welcome page fits a {name} screen", hello.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -355,6 +363,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(250)
     check("first click asks before scanning", card_open() and "Before your first scan" in text_of(card()) and not STATE["calls"])
     check("disclosure explains recipients", "Anthropic" in text_of(card()) and "Threat services" in text_of(card()))
+    check("disclosure covers every guest scan", "Every guest scan, not only the first each day, can send a filtered excerpt" in text_of(card())
+          and "to Anthropic (Claude)" in text_of(card()) and "open links in a separate browser on our server" in text_of(card()), text_of(card()))
     page.screenshot(path=str(SHOTS / "1b-consent.png"))
     click_button("Cancel")
     page.wait_for_timeout(200)
@@ -373,6 +383,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.screenshot(path=str(SHOTS / "2-badge-scanning.png"))
     page.wait_for_timeout(1200)
     check("one scan request sent on click", len(STATE["calls"]) == 1, len(STATE["calls"]))
+    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v3"], STATE["markers"])
     raw = STATE["calls"][0].get("raw", "") if STATE["calls"] else ""
     check("request carries sender, subject, body, links", all(s in raw for s in [
         "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
@@ -459,7 +470,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "guest")
     check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
-    check("guest limit card has the funding note", "Why 3 AI scans a day?" in t, t)
+    check("guest limit card has the funding note", "Why 10 AI scans a day?" in t, t)
+    check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
 
     t = fresh_scan("B", "busy")
@@ -476,8 +488,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("Try again rescans", len(STATE["calls"]) == before + 1)
     check("guest low score takes the clean colour", "clean" in attrs(badge()).get("class", ""), attrs(badge()))
     t = text_of(card())
-    check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t and "View scan history" not in t, t)
-    check("nothing found is never a promise", "Nothing found" in t and "That's not a guarantee" in t and "Nothing went to an AI." in t, t)
+    check("guest AI scan lists the AI review and the links", "saw no clear warning signs" in t and "Opened 1 link" in t and "View scan history" not in t, t)
+    check("nothing found is never a promise", "Nothing found" in t and "That's not a guarantee" in t, t)
+    check("guest result says what an account adds", "Sign in for 10 AI scans a day" in t, t)
     page.screenshot(path=str(SHOTS / "7-card-clean.png"))
 
     page.reload()
@@ -485,6 +498,28 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.evaluate("openThread('B')")
     page.wait_for_timeout(500)
     check("after a Gmail reload the session cache restores the verdict, no request", "clean" in attrs(badge()).get("class", "") and len(STATE["calls"]) == before + 1, attrs(badge()))
+
+    # A result saved by 1.7.0, written out here in its stored shape.
+    sw.evaluate("""entry => chrome.storage.session.get(null).then(all => {
+        const key = Object.keys(all).find(k => k.startsWith("v2:"));
+        return chrome.storage.session.set({[key]: {timestamp: Date.now(), data: entry}});
+    })""", {"id": "01d", "tier": "anonymous", "verdict": "suspicious", "label": "Can't confirm",
+            "advice": ADVICE["cant_confirm"], "score": 33, "coverage": "", "verify": "Call them.", "plan": None,
+            "checks": [{"name": "Sender", "status": "done", "detail": ""}], "cached": True})
+    page.reload()
+    page.wait_for_timeout(500)
+    page.evaluate("openThread('B')")
+    page.wait_for_timeout(500)
+    click_badge()
+    page.wait_for_timeout(200)
+    t = text_of(card())
+    check("a result saved by 1.7.0 still opens", card_open() and "Can't confirm" in t and "Sender" in t
+          and "Saved result" in t and "undefined" not in t and len(STATE["calls"]) == before + 1, t)
+
+    t = fresh_scan("B", "guest_basic")
+    check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t
+          and "Nothing went to an AI." in t and "View scan history" not in t, t)
+    check("no AI review, no Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
 
     # Tall card above a badge low in the pane: open thread C (long), scan, card above.
     sw.evaluate("chrome.storage.session.clear()")
@@ -538,7 +573,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("reduced-motion media emulated", sheet_ok)
 
     t = fresh_scan("B", "full")
-    check("signed-in full scan explains both checks", "Opened 1 link" in t and "saw no clear warning signs" in t and "routine invitation" in t and "Nothing found" in t and "Check safely" in t and "Why 3 AI scans" not in t, t)
+    check("signed-in full scan explains both checks", "Opened 1 link" in t and "saw no clear warning signs" in t and "routine invitation" in t and "Nothing found" in t and "Check safely" in t and "AI scans a day?" not in t, t)
     t = fresh_scan("B", "lowered")
     check("a message the AI lowered says Can't confirm", "Can't confirm" in t and ADVICE["cant_confirm"] in t and "Nothing found" not in t, t)
     check("a lowered message takes the amber colour", "suspicious" in attrs(badge()).get("class", ""), attrs(badge()))
@@ -563,7 +598,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "over_limit")
     check("over the daily limit: a result, the reason and the funding note",
-          "Nothing found" in t and "this was a basic scan" in t and "AI scans are back at" in t and "Why 3 AI scans a day?" in t, t)
+          "Can't confirm" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
+          and "AI scans are back at" in t and "Why 10 AI scans a day?" in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])
@@ -571,6 +607,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("an older server still gives a result and its coverage", "Nothing found" in t and "AI analysis: complete" in t and "undefined" not in t, t)
     t = fresh_scan("B", "skipped")
     check("older server: explicit AI skip and no links", "no links found" in t and "AI analysis: skipped" in t, t)
+    check("older server: no AI review is never Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
     t = fresh_scan("B", "declined")
     check("older server: AI refusal does not imply full analysis", "AI analysis: declined" in t, t)
     t = fresh_scan("B", "invalid")
@@ -593,12 +630,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("popup asks after withdrawal", len(STATE["calls"]) == n0)
     popup.locator("#cancel").click()
     check("popup cancel sends nothing", len(STATE["calls"]) == n0 and popup.locator("#consent").is_hidden())
-    STATE["mode"] = "clean"
+    STATE["mode"] = "guest_basic"
     popup.locator("#scanButton").click()
     popup.locator("#accept").click()
     popup.locator("#resultBox").wait_for()
     t = popup.locator("#resultBox").inner_text()
-    check("popup shows the result, the checks and what left", "Nothing found" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
+    check("popup shows the result, the checks and what left", "Can't confirm" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
     check("popup approval sends only pasted text", len(STATE["calls"]) == n0 + 1 and STATE["calls"][-1]["raw"] == "A private invitation")
     check("recent scans exclude pasted text", "private invitation" not in str(sw.evaluate("chrome.storage.session.get(null)")))
     STATE["mode"] = "full"
@@ -621,6 +658,69 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     click_badge()
     page.wait_for_timeout(250)
     check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 3)
+
+    # 1.6 and 1.7.0 stored consent 2, for AI on the first guest scan only, and
+    # 1.5 stored 1. Both are asked again, and nothing is sent until they agree.
+    STATE["mode"] = "clean"
+    changed = "What a scan can send has changed"
+    consent = "chrome.storage.local.get('scanConsent').then(all => all.scanConsent)"
+    page.keyboard.press("Escape")
+    n0 = len(STATE["calls"])
+    for old in (1, 2):
+        sw.evaluate("old => chrome.storage.local.set({scanConsent: old})", old)
+        page.reload()
+        page.wait_for_timeout(500)
+        page.evaluate("openThread('B')")
+        page.wait_for_timeout(400)
+        click_badge()
+        page.wait_for_timeout(300)
+        t = text_of(card()) if card_open() else ""
+        check(f"consent {old}: the inbox asks again and says why", changed in t and "Every guest scan" in t and len(STATE["calls"]) == n0, t)
+        page.screenshot(path=str(SHOTS / "11-card-asked-again.png"))
+        click_button("Cancel")
+        page.wait_for_timeout(900)
+        check(f"consent {old}: Cancel closes the box and sends nothing", not card_open() and len(STATE["calls"]) == n0)
+        click_badge()
+        page.wait_for_timeout(300)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(900)
+        check(f"consent {old}: Escape closes the box and sends nothing", not card_open() and len(STATE["calls"]) == n0)
+
+        popup = ctx.new_page()
+        popup.goto(popup_url)
+        for message in ({"type": "SCAN_TEXT", "payload": {"text": "Blocked"}},
+                        {"type": "SCAN_EMAIL", "payload": {"sender": "a@b.example", "bodySnippet": "Blocked"}},
+                        {"type": "INVESTIGATE", "case": {"evidence": "{}"}}):
+            response = popup.evaluate("""message => new Promise(resolve => {
+                const port = chrome.runtime.connect({name: "catphish-v2"});
+                port.onMessage.addListener(resolve);
+                port.postMessage(message);
+            })""", message)
+            check(f"consent {old}: the worker refuses {message['type']}",
+                  response.get("kind") == "consent" and len(STATE["calls"]) == n0, response)
+        popup.locator("#scanInput").fill("A private invitation")
+        popup.locator("#scanButton").click()
+        popup.locator("#consent").wait_for()
+        check(f"consent {old}: the popup asks again and says why", popup.locator("#privacyTitle").inner_text() == changed
+              and "Every guest scan" in popup.locator("#disclosure").inner_text() and len(STATE["calls"]) == n0)
+        popup.screenshot(path=str(SHOTS / "12-popup-asked-again.png"))
+        # Chrome cuts a toolbar popup off at 600px.
+        bottom = popup.locator("#accept").bounding_box()
+        check(f"consent {old}: both buttons fit in the toolbar popup", bottom["y"] + bottom["height"] <= 600, bottom)
+        popup.locator("#cancel").click()
+        popup.wait_for_timeout(900)
+        check(f"consent {old}: popup Cancel closes the box and sends nothing", popup.locator("#consent").is_hidden()
+              and popup.locator("#scanInput").input_value() == "A private invitation" and len(STATE["calls"]) == n0)
+        popup.close()
+        page.bring_to_front()
+        check(f"consent {old}: cancelling agrees to nothing", sw.evaluate(consent) == old, sw.evaluate(consent))
+    click_badge()
+    page.wait_for_timeout(300)
+    click_button("Agree and scan")
+    page.wait_for_timeout(1300)
+    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 3 and len(STATE["calls"]) == n0 + 1
+          and STATE["markers"][-1] == "extension-v3", (sw.evaluate(consent), STATE["markers"][-1]))
+    sw.evaluate("chrome.storage.local.remove('scanConsent')")
 
     # Store images use the real extension against a labelled synthetic email.
     ctx.route("https://mail.google.com/demo", lambda route: route.fulfill(
@@ -754,7 +854,18 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     opage.goto("https://outlook.live.com/mail/0/id/BBQkAGI2Z?ItemID=BBQkAGI2Z&m=B")
     opage.wait_for_timeout(700)
     check("Outlook: badge shown after opening a second message", ohost_display() == "block", ohost_display())
-    oclick_badge()
+    sw.evaluate("chrome.storage.local.set({scanConsent: 2})")
+    opage.wait_for_timeout(200)
+    for label in ("Cancel", "Agree and scan"):
+        oclick_badge()
+        opage.wait_for_timeout(300)
+        check(f"Outlook: an older consent is asked again ({label})", "hidden" not in attrs(ocard())
+              and changed in otext(ocard()) and len(STATE["calls"]) == o0 + 1, otext(ocard()))
+        b = obox(ofind(oshadow_nodes()[1], lambda a, n: n["nodeName"] == "BUTTON" and otext(n) == label))
+        opage.mouse.click((b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2)
+        if label == "Cancel":
+            opage.wait_for_timeout(900)
+            check("Outlook: Cancel closes the box and sends nothing", "hidden" in attrs(ocard()) and len(STATE["calls"]) == o0 + 1)
     opage.wait_for_timeout(1400)
     check("Outlook: second message scanned once", len(STATE["calls"]) == o0 + 2, len(STATE["calls"]))
     raw = STATE["calls"][-1].get("raw", "") if STATE["calls"] else ""
@@ -766,6 +877,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
           any("outlook:BBQkAGI2Z" in k for k in keys), list(keys))
     opage.close()
 
+    check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])
+          and set(STATE["markers"]) == {"extension-v3"}, STATE["markers"])
     errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
     check("no page errors from the content script", not errors, errors)
     oerrors = [c for c in oconsole if "pageerror" in c or "Uncaught" in c]
