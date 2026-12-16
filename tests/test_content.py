@@ -1,6 +1,7 @@
 """Language-aware content layer: detection, per-language patterns, anomalies."""
 
 import json
+import time
 from pathlib import Path
 
 from threadline.content import (LANGUAGES, UNKNOWN, _LANG_NAMES,
@@ -269,3 +270,15 @@ def test_dashboard_detection_check_floor_is_still_true():
                 continue
             count += 1
     assert count >= 40, "only " + str(count) + " detection checks remain"
+
+
+def test_one_huge_word_is_checked_quickly():
+    # This used to take minutes, because every letter was tried as the start
+    # of an email address.
+    started = time.perf_counter()
+    detect_language("a-" * 100_000)
+    assert time.perf_counter() - started < 5
+
+
+def test_addresses_are_still_left_out_when_picking_the_language():
+    assert detect_language("عاجل: راسل support.team@some-long-domain.example الآن") == "ar"
