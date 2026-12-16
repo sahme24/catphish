@@ -112,7 +112,7 @@
         <div class="panel-body"><div class="rows" id="funnel"></div><div class="caption" id="funnelNote"></div></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Verdicts on account scans</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><span class="panel-title">Results of account scans</span><span class="note">last 30 days</span></div>
         <div class="panel-body"><div class="rows" id="verdicts"></div></div>
       </div>
     </div>
@@ -364,19 +364,20 @@ CatPhish.topbar("/stats").then(async user => {
   barChart($("cScans"), u.scans_per_day, "scans");
 
   rows($("verdicts"), [
-    { label: "High risk — do not interact", value: u.verdicts["MALICIOUS"], color: "var(--red)" },
-    { label: "Looks unusual — verify another way", value: u.verdicts["SUSPICIOUS"], color: "var(--amber)" },
-    { label: "No strong signals found", value: u.verdicts["LIKELY CLEAN"], color: "var(--teal)" },
+    { label: "Likely scam", value: u.results.likely_scam, color: "var(--red)" },
+    { label: "Can't confirm", value: u.results.cant_confirm, color: "var(--amber)" },
+    { label: "Nothing found", value: u.results.nothing_found, color: "var(--teal)" },
   ]);
 
   const rated = u.rated_accurate + u.rated_wrong;
   rows($("ratings"), [
-    { label: "Looks right", value: u.rated_accurate },
-    { label: "Wrong verdict", value: u.rated_wrong },
+    { label: "Yes, this was right", value: u.rated_accurate },
+    { label: "No", value: u.rated_wrong },
+    { label: "Not sure", value: u.rated_unsure },
     { label: "Confirmed scams", value: u.confirmed_phish },
   ]);
   $("ratingsNote").textContent = rated
-    ? `${pct(u.rated_wrong, rated)} of rated results were reported wrong.`
+    ? `${pct(u.rated_wrong, rated)} of Yes or No answers said the result was wrong.`
     : "No ratings yet. They appear here as people use the buttons under a result.";
 
   const who = { signed_in: "signed in", anonymous: "guest" };
