@@ -12,6 +12,7 @@ the extension at a local stub of POST /api/scan, and checks placement, the
 no-auto-scan rule, the card, every error state, caching, scrolling, resizing,
 keyboard use and both providers. Screenshots go to screenshot_dir when given.
 """
+import base64
 import json
 import subprocess
 import sys
@@ -38,7 +39,7 @@ RESPONSES = {
     "demo": (200, {
         "case_id": "demo", "verdict": "MALICIOUS", "score": 91, "tier": "signed_in",
         "urls": [{"domain": "northbay-check.example"}],
-        "sandbox": [{"final_url": "https://northbay-check.example/account"}],
+        "sandbox": [{"final_url": "https://northbay-check.example/account", "landed_on": "northbay-check.example"}],
         "ai_opinion": {"summary": "The email asks for your bank password on a site outside the sender’s domain."},
         "findings": [
             {"severity": "bad", "title": "Different website", "detail": "The button goes to northbay-check.example instead of northbay.example."},
@@ -119,12 +120,21 @@ class Stub(BaseHTTPRequestHandler):
             return
         status, payload = RESPONSES[STATE["mode"]]
         data = json.dumps(payload).encode()
+        mime = "application/json"
+        if STATE["mode"] == "demo":
+            mime = "application/x-ndjson"
+            frames = [{"type": "sandbox_url_result", "data": {"screenshot": STATE["capture"]}},
+                      {"type": "scan_complete", "data": payload}]
+            data = "".join(json.dumps(frame) + "\n" for frame in frames).encode()
         self.send_response(status)
         self.cors()
-        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except (ConnectionResetError, BrokenPipeError):
+            pass  # Withdrawing consent cancels the active request.
 
 
 server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
@@ -502,10 +512,29 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(300)
     check("store demo shows real consent card", "Before your first scan" in text_of(card()))
     page.screenshot(path=str(SHOTS / "store-consent.png"))
+    preview = ctx.new_page()
+    preview.set_viewport_size({"width": 560, "height": 210})
+    preview.set_content("""<body style="margin:0;background:#edf3f9;font:18px system-ui;color:#1b335c">
+        <header style="padding:14px;background:#1b335c;color:white">NORTHBAY · DEMONSTRATION PAGE</header>
+        <main style="margin:24px"><b>Account verification</b><p>We need you to confirm your password.</p>
+        <div style="padding:8px 12px;background:white;color:#61708a">Password</div></main>""")
+    STATE["capture"] = base64.b64encode(preview.screenshot(type="jpeg")).decode()
+    preview.close()
+    page.bring_to_front()
     STATE["mode"] = "demo"
     click_button("Agree and scan")
     page.wait_for_timeout(1400)
     check("store demo shows real result card", "Password request" in text_of(card()))
+    summary = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "SUMMARY" and "Screenshot" in text_of(n))
+    check("demo capture is attached to the loaded domain", summary and "northbay-check.example" in text_of(summary))
+    bounds = box(summary)
+    page.mouse.click(bounds["left"] + 6, bounds["top"] + 9)
+    page.wait_for_timeout(160)
+    capture = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "IMG" and "Isolated browser" in a.get("alt", ""))
+    check("sandbox capture renders as a JPEG with no external image request",
+          capture and attrs(capture)["src"].startswith("data:image/jpeg;base64,") and box(capture))
+    cache = str(sw.evaluate("chrome.storage.session.get(null)"))
+    check("inbox cache excludes the capture and full URL", "/9j/" not in cache and "northbay-check.example" not in cache)
     page.screenshot(path=str(SHOTS / "store-verdict.png"))
 
     # 11. Outlook on the web: the same badge against OWA-style markup.

@@ -109,11 +109,12 @@ jobs:
               print("browser smoke attempt", attempt, "->",
                     last.get("status"), last.get("landed_on"),
                     bool(last.get("screenshot")), last.get("error"))
-              if last.get("status") == 200 and last.get("landed_on") == "example.com":
+              if (last.get("status") == 200 and last.get("landed_on") == "example.com"
+                      and last.get("screenshot")):
                   break
               time.sleep(5)
-          assert last and last.get("status") == 200 and last.get("landed_on") == "example.com", \
-              "isolated browser smoke test failed"
+          assert (last and last.get("status") == 200 and last.get("landed_on") == "example.com"
+                  and last.get("screenshot")), "isolated browser screenshot smoke test failed"
           ' </dev/null
           echo "deployed $(git rev-parse --short HEAD)"
           REMOTE

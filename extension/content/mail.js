@@ -87,7 +87,7 @@
 
     .card {
       position: fixed; top: 0; left: 0;
-      width: 320px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
+      width: 364px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
       max-height: min(calc(100vh - ${VIEW_MARGIN * 2}px), 500px); overflow: auto;
       background: #221B15; color: #F4EEE6;
       border: 1px solid #45392D; border-top: 3px solid var(--accent, #E38A2E);
@@ -164,6 +164,7 @@
     .fine { margin: 10px 0 0; color: #958A7D; font-size: 11px; }
     .fine a.link { font-weight: 500; }
 
+    ${CatPhishPanel.css}
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     @media (prefers-reduced-motion: reduce) {
@@ -180,8 +181,7 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.scanConsent || changes.scanConsent.newValue === CatPhishPrivacy.version) return;
     consentEpoch++;
-    results.clear();
-    inflight.clear();
+    cancelCurrent();
     if (current) current.error = null;
     if (ui) {
       closeCard(false);
@@ -191,7 +191,8 @@
     }
   });
 
-  const results = new Map(); // message id -> normalized scan result, for this page session
+  let cancelJob = null;
+  const results = new Map(); // Active message only. Drop live evidence on navigation.
   const inflight = new Set(); // message ids with a scan running
   let current = null; // { messageId, rawId, container, body, scroller, error }
   let ui = null; // built the first time a message is open
@@ -669,7 +670,7 @@
     return nodes;
   }
 
-  function askForConsent(target, force) {
+  function askForConsent(target) {
     const { card } = ui;
     card.style.setProperty("--accent", "#E38A2E");
     card.setAttribute("aria-describedby", "cp-desc");
@@ -681,7 +682,7 @@
       accept.disabled = true;
       try {
         await CatPhishPrivacy.accept();
-        if (stillOpen(target) && cardOpen()) startScan({ force });
+        if (stillOpen(target) && cardOpen()) startScan();
       } catch {
         if (stillOpen(target)) showError({ kind: "server", error: "Could not save consent. Nothing was sent." });
       }
@@ -695,6 +696,27 @@
     );
     returnFocusOnClose = true;
     openCard();
+  }
+
+  function beginInvestigation(data, progress, failed) {
+    const target = current;
+    if (!target || !stillOpen(target) || cancelJob) return failed("Scan this message again.");
+    const id = target.messageId;
+    const epoch = consentEpoch;
+    try {
+      cancelJob = CatPhishPanel.run({ type: "INVESTIGATE", case: data.case, cacheKey: id }, progress, res => {
+        cancelJob = null;
+        if (epoch !== consentEpoch || !stillOpen(target)) return;
+        if (!res?.ok) return failed(res?.error || "Investigation interrupted.");
+        const next = { ...res.data, visits: data.visits, local: data.local };
+        results.set(id, next);
+        setBadgeResult(next);
+        renderResultCard(next);
+        positionNow();
+        ui.card.focus({ preventScroll: true });
+        announce("Investigation complete. " + resultLabel(next));
+      });
+    } catch { failed("Reload this tab to investigate."); }
   }
 
   function renderResultCard(data) {
@@ -721,7 +743,7 @@
     const guest = data.tier === "anonymous";
     nodes.push(el("p", { class: "coverage", text: data.coverage }));
 
-    // What to do comes first, right under the verdict; the reasons follow.
+    nodes.push(CatPhishPanel.evidence(data, (progress, failed) => beginInvestigation(data, progress, failed)));
     if (data.plan) {
       nodes.push(...planNodes(data));
     } else {
@@ -732,11 +754,6 @@
         nodes.push(el("p", { class: "step", text: String(data.nextStep) }));
       }
       nodes.push(...planNodes(data));
-    }
-
-    if (data.hasAiSummary && data.summary) {
-      nodes.push(el("p", { class: "summary", id: "cp-desc", text: data.summary }));
-      card.setAttribute("aria-describedby", "cp-desc");
     }
 
     const items = Array.isArray(data.reasonItems) && data.reasonItems.length
@@ -769,14 +786,14 @@
       foot.append(el("a", { class: "link", href, target: "_blank", rel: "noopener noreferrer", text: "View scan history →" }));
     }
     const again = el("button", { class: "ghost", type: "button", text: "Scan again" });
-    again.addEventListener("click", () => startScan({ force: true }));
+    again.addEventListener("click", () => startScan());
     foot.append(again);
     nodes.push(foot);
 
     const fine = el("p", { class: "fine", text: "A second opinion, not a guarantee." });
     if (data.tier === "anonymous") {
       const login = safeHttpUrl(data.loginUrl);
-      fine.append(" Sign in to CatPhish, then choose Scan again for sandbox and AI checks.");
+      fine.append(" Sign in for more AI reviews and deeper investigations.");
       if (login) {
         fine.append(" ", el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: "Sign in" }));
       }
@@ -784,6 +801,7 @@
     nodes.push(fine);
 
     card.replaceChildren(...nodes);
+    card.scrollTop = 0;
   }
 
   const ERROR_COPY = {
@@ -826,16 +844,17 @@
       const login = safeHttpUrl(error.loginUrl);
       if (login) foot.append(el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: copy.linkText }));
       const again = el("button", { class: "ghost", type: "button", text: "Scan again" });
-      again.addEventListener("click", () => startScan({ force: true }));
+      again.addEventListener("click", () => startScan());
       foot.append(again);
     } else if (copy.action === "retry") {
       const retry = el("button", { class: "primary", type: "button", text: "Try again" });
-      retry.addEventListener("click", () => startScan({ force: true }));
+      retry.addEventListener("click", () => startScan());
       foot.append(retry);
     }
     if (foot.childNodes.length) nodes.push(foot);
 
     card.replaceChildren(...nodes);
+    card.scrollTop = 0;
   }
 
   // ---------------------------------------------------------------------------
@@ -880,7 +899,7 @@
   }
 
   function focusables() {
-    return Array.from(ui.card.querySelectorAll("button, a[href]")).filter((n) => !n.disabled);
+    return Array.from(ui.card.querySelectorAll("button, a[href], summary")).filter((n) => !n.disabled);
   }
 
   function onCardKeydown(event) {
@@ -922,7 +941,7 @@
       }
       return;
     }
-    startScan({ force: false });
+    startScan();
   }
 
   function showError(error) {
@@ -941,11 +960,11 @@
       isVisible(target.body) && PROVIDER.findMessage()?.body === target.body;
   }
 
-  async function startScan({ force }) {
+  async function startScan() {
     if (!current || !ui) return;
     const target = current;
     const id = target.messageId;
-    if (inflight.has(id)) return;
+    if (inflight.has(id) || cancelJob) return;
     closeCard(false);
     target.error = null;
 
@@ -953,7 +972,7 @@
     try {
       const granted = await CatPhishPrivacy.granted();
       if (epoch !== consentEpoch || !stillOpen(target) || inflight.has(id)) return;
-      if (!granted) return askForConsent(target, force);
+      if (!granted) return askForConsent(target);
     } catch {
       if (stillOpen(target)) showError({ kind: "server", error: `Could not check consent. Reload ${PROVIDER.name} and try again.` });
       return;
@@ -978,13 +997,21 @@
     setBadgeScanning();
     announce("CatPhish is checking this email");
 
+    const local = CatPhishPanel.localChecks(ctx.bodySnippet, target.body);
+    const status = el("div", { class: "cp-progress", role: "status", text: "Checking this message…" });
+    ui.card.style.setProperty("--accent", "#e38a2e");
+    ui.card.removeAttribute("aria-describedby");
+    ui.card.replaceChildren(cardHeader(), el("h2", { id: "cp-title", text: "Scan in progress" }), status);
+    openCard();
     const finish = (res) => {
+      cancelJob = null;
       if (epoch !== consentEpoch) return;
       inflight.delete(id);
-      if (res && res.ok && res.data) results.set(id, res.data);
-      // The user may have moved on to another message meanwhile; the result
-      // is kept and shown when they come back.
-      if (!current || current.messageId !== id || !ui) return;
+      if (!ui || !stillOpen(target)) return;
+      if (res?.ok && res.data) {
+        res.data.local = local;
+        results.set(id, res.data);
+      }
       if (res && res.ok && res.data) {
         current.error = null;
         setBadgeResult(res.data);
@@ -1004,15 +1031,9 @@
     };
 
     try {
-      chrome.runtime.sendMessage(
-        { type: "SCAN_EMAIL", provider: PROVIDER.name, cacheKey: id, force: Boolean(force), payload: ctx },
-        (res) => {
-          if (chrome.runtime.lastError) {
-            finish({ ok: false, kind: "server", error: `CatPhish couldn't start the scan. Reload ${PROVIDER.name} and try again.` });
-            return;
-          }
-          finish(res);
-        }
+      cancelJob = CatPhishPanel.run(
+        { type: "SCAN_EMAIL", cacheKey: id, payload: ctx },
+        text => { status.textContent = text; schedulePosition(); }, finish
       );
     } catch {
       finish({ ok: false, kind: "server", error: `CatPhish was updated. Reload this ${PROVIDER.name} tab to keep using it.` });
@@ -1027,8 +1048,8 @@
       if (!await CatPhishPrivacy.granted() || epoch !== consentEpoch) return;
       chrome.runtime.sendMessage({ type: "GET_CACHED_VERDICT", cacheKey: messageId }, (res) => {
         if (chrome.runtime.lastError || !res?.data || epoch !== consentEpoch) return;
-        results.set(messageId, res.data);
-        if (current && current.messageId === messageId && !inflight.has(messageId) && ui) {
+        if (current && current.messageId === messageId && !inflight.has(messageId) && !results.has(messageId) && ui) {
+          results.set(messageId, res.data);
           setBadgeResult(res.data);
           renderResultCard(res.data);
         }
@@ -1042,10 +1063,27 @@
   // Following the open message
   // ---------------------------------------------------------------------------
 
+  function cancelCurrent() {
+    if (cancelJob) cancelJob();
+    cancelJob = null;
+    inflight.clear();
+    results.clear();
+    if (ui) ui.card.replaceChildren();
+  }
+
   function attach(found) {
     const sameMessage = current && current.messageId === found.messageId;
     unwatchPosition();
-    if (!sameMessage) closeCard(false);
+    if (!sameMessage) {
+      closeCard(false);
+      cancelCurrent();
+    } else {
+      // A view can be re-rendered while a scan is in progress.
+      Object.assign(current, found, { scroller: findScroller(found.body) });
+      watchPosition();
+      positionNow();
+      return;
+    }
 
     current = {
       messageId: found.messageId,
@@ -1053,22 +1091,12 @@
       container: found.container,
       body: found.body,
       scroller: findScroller(found.body),
-      error: sameMessage ? current.error : null,
+      error: null,
     };
 
     if (!ui) ui = buildUi();
-    if (!sameMessage) {
-      const cached = results.get(found.messageId);
-      if (inflight.has(found.messageId)) setBadgeScanning();
-      else if (cached) {
-        setBadgeResult(cached);
-        renderResultCard(cached);
-      } else {
-        setBadgeIdle();
-        restoreCachedVerdict(found.messageId);
-      }
-    }
-
+    setBadgeIdle();
+    restoreCachedVerdict(found.messageId);
     showHost(true);
     watchPosition();
     positionNow();
@@ -1078,6 +1106,7 @@
     if (!current) return;
     closeCard(false);
     unwatchPosition();
+    cancelCurrent();
     current = null;
     showHost(false);
   }

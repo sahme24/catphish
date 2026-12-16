@@ -1,4 +1,20 @@
-# iPhone shortcut
+# CatPhish Quick Check
+
+[Download the signed Shortcut](https://catphishai.com/iphone) and open it
+in Shortcuts on iPhone or iPad. Review the actions and add it. Share a
+screenshot, selected text or a URL. Running it directly uses the clipboard.
+The phone extracts text, shows a preview, and asks before sending the full
+text to the CatPhish server. The result appears in the Share Sheet with
+options for advice and copying the result.
+
+[Source](CatPhish-Quick-Check.cherri) · [Signed file](../static/shortcuts/CatPhish-Quick-Check.shortcut)
+
+The request uses `offline: true` on the **server** and disables guest AI.
+It needs internet access and consumes a guest scan. It skips link visits,
+reputation lookups and AI. Use the [full scanner](https://catphishai.com/scan)
+to request additional checks. Never share passwords or one-time codes.
+
+## Alternative that opens the full scanner
 
 Adds CatPhish to the iPhone Share menu. Share a screenshot of a suspicious text,
 and the scan page opens with the words already filled in. If you open the
@@ -10,7 +26,7 @@ nothing until you tap **Scan**. The sender's number isn't included.
 
 ## Build it
 
-Apple only lets a shortcut be created and shared from an Apple device. In the
+In the
 Shortcuts app, tap **+**, name it `CatPhish`, and add these actions in order:
 
 1. **Receive input.** Tap the shortcut's name (or the ⓘ button) and turn on
@@ -24,6 +40,4 @@ Shortcuts app, tap **+**, name it `CatPhish`, and add these actions in order:
 7. **Open URLs**, with `https://catphishai.com/scan#text=` followed directly by
    *URL Encoded Text*.
 
-To publish it, open the shortcut's share menu, choose **Copy iCloud Link**, and
-set `CATPHISH_IPHONE_SHORTCUT_URL` to that link. The home page then shows
-**Add CatPhish to your iPhone** to iPhone and iPad visitors.
+An optional iCloud link can be configured with `CATPHISH_IPHONE_SHORTCUT_URL`.
