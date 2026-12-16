@@ -1,10 +1,12 @@
 # How CatPhish works
 
-A scan has three stages: gather the evidence, weigh it, and tell you what to do.
+[Explore the interactive architecture](https://catphishai.com/architecture) or [open its source](../static/architecture.html).
+
+The Chrome and Brave extension checks visible text locally for requests involving payments or credentials, mismatched link labels and visible form structure. Those notes give context alongside the server score. Opening an email alone does not trigger a scan. The inbox view cannot verify original authentication headers. Use the full email source for those checks.
 
 ## 1. Gather the evidence
 
-The investigation engine lives in the `threadline/` package. Every scan runs these checks:
+The investigation engine lives in the `threadline/` package. Available checks depend on the input, consent and service configuration.
 
 | Category | What's checked |
 | --- | --- |
@@ -18,7 +20,7 @@ The investigation engine lives in the `threadline/` package. Every scan runs the
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 
-For signed-in scans, two more steps run:
+Signed-in and first eligible guest scans can include two more steps.
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
 - **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (high risk to unusual, never straight to no strong signals), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
@@ -38,11 +40,15 @@ Every result carries an action plan for the kind of scam the message looks like 
 | | Guest | Signed in (Google) |
 | --- | --- | --- |
 | Scans | 3 per network a day | 3 free AI reviews a day |
-| Link sandbox screenshots | First website scan | Yes |
-| AI review | First website scan when available | Yes |
+| Link sandbox screenshots | First eligible web or extension scan | Yes |
+| AI review | First eligible web or extension scan when available | Yes |
 | Case history | No | Yes |
 
-Scan limits reset at midnight UTC. A guest AI review counts toward the daily three if you sign in from that browser the same day. The extension runs basic checks for guests. Guest AI has a separate site-wide limit of 200 calls per UTC day by default. There are also short-term limits on scan frequency and available capacity for everyone, including people using their own AI keys. A guest's first website scan each day is a full scan and can visit linked sites; later guest checks and extension guest checks do not. Every visit skips recognizable private links. Results show which checks returned evidence.
+Scan limits reset at midnight UTC. A guest AI review counts toward the daily three if you sign in from that browser the same day.
+
+Extension 1.6 requests a fresh decision before sending data. Guests on older releases keep basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan. Android shares to the web scanner for review.
+
+For a deeper investigation, a signed-in user explicitly asks Claude to check the case. The agent can follow redirects, look up domain age or request another isolated visit. It has up to eight tool calls. Only filtered observations go to Claude. Screenshots go back to the person scanning. If the investigation fails, the original verdict remains visible.
 
 ## What CatPhish keeps
 

@@ -16,6 +16,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
@@ -31,7 +32,7 @@ import anthropic
 import requests as http
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
                      Response, WebSocket, WebSocketDisconnect)
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
@@ -50,7 +51,7 @@ from threadline.sms import scan_sms
 
 load_dotenv()
 
-app = FastAPI(title="CatPhish", version="0.5.0")
+app = FastAPI(title="CatPhish", version="1.6.0")
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -523,15 +524,17 @@ def _guest_ip(connection) -> str:
 
 
 def _guest_ai_allowed(connection) -> bool:
-    # TODO: enable extension guest AI only after its consent text is updated.
-    # Extension service workers can omit Origin. Require the updated site's
-    # marker on browser requests even when the extension origin is missing.
+    # This marker records which disclosure the client presented. It grants
+    # no account privileges and never bypasses the shared usage limits.
     headers = connection.headers
     origin = headers.get("origin", "").lower()
-    if origin.startswith(("chrome-extension:", "moz-extension:", "safari-web-extension:")):
-        return False
     marker = (connection.query_params.get("guest_ai") if isinstance(connection, WebSocket)
               else headers.get("x-catphish-guest-ai"))
+    extension = origin.startswith(("chrome-extension://", "moz-extension://"))
+    if marker == "extension-v2":
+        return extension or not origin
+    if extension or origin.startswith("safari-web-extension:"):
+        return False
     if marker is not None:
         return marker == "1"
     # Plain API clients don't send browser fetch metadata.
@@ -609,8 +612,16 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline)
 
-    # Off the event loop: scan() is synchronous and does blocking network I/O,
-    # so running it inline would stall every other request on this worker.
+    return await _scan_response(req, request, response, user, own_key, access)
+
+
+async def _scan_response(req, request, response, user, own_key, access):
+    if request.headers.get("accept") == "application/x-ndjson":
+        # Stream from the same pipeline as the website. The client acknowledges
+        # guest_ai_day via /api/guest-ai-cookie after the response has started.
+        return _event_response(_stream_scan, req.raw, req.kind, req.sender,
+                               req.offline, user, own_key, access, True)
+
     with guest_scan(not access.full):
         if req.kind == "sms":
             case = await asyncio.to_thread(
@@ -702,24 +713,8 @@ async def api_scan_image(request: Request, response: Response,
             detail="Couldn't read any text from that screenshot. Try a "
                    "sharper image that shows the whole message.")
 
-    with guest_scan(not access.full):
-        case = await asyncio.to_thread(
-            scan_sms, text, sender=sender, offline=offline,
-            enrich=_sms_enrichment)
-    sandbox_results = [] if not access.full else await _detonate_case(case, offline)
-
-    result = await _finish_scan(case, user, access, sandbox_results, own_key)
-    _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
-    if sandbox_results:
-        result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
-                             for r in sandbox_results]
-        result["sandbox_screenshots"] = [
-            {"landed_on": r.get("landed_on", ""),
-             "screenshot": r["screenshot"]}
-            for r in sandbox_results
-            if r.get("screenshot")
-            and len(r["screenshot"]) <= _SANDBOX_MAX_SHOT_B64]
-    return result
+    req = ScanRequest(raw=text, sender=sender, offline=offline, kind="sms")
+    return await _scan_response(req, request, response, user, own_key, access)
 
 
 def _apply_ai_scam_type(case, opinion: dict) -> None:
@@ -1182,6 +1177,52 @@ async def ws_scan(websocket: WebSocket,
         await websocket.close()
         return
 
+    await _stream_scan(raw, kind, sender, offline, user, own_key, access, False, send)
+    try:
+        await websocket.close()
+    except (RuntimeError, WebSocketDisconnect):
+        pass
+
+
+def _event_response(job, *args):
+    return StreamingResponse(_events(job, args), media_type="application/x-ndjson",
+                             headers={"X-Accel-Buffering": "no"})
+
+
+async def _events(job, args):
+    """Keep progress, images and the verdict on one bounded request."""
+    events = asyncio.Queue(maxsize=8)
+
+    async def send(kind, **payload):
+        await events.put({"type": kind, **payload})
+        return True
+
+    async def produce():
+        try:
+            await job(*args, send=send)
+        except Exception as exc:
+            logger.warning("scan stream failed: %s", type(exc).__name__)
+            await send("error", message="Could not finish the scan.")
+        await events.put(None)
+
+    task = asyncio.create_task(produce())
+    try:
+        yield b'{"type":"accepted"}\n'
+        while True:
+            try:
+                event = await asyncio.wait_for(events.get(), timeout=12)
+            except asyncio.TimeoutError:
+                yield b'{"type":"waiting"}\n'
+                continue
+            if event is None:
+                break
+            yield (json.dumps(event, ensure_ascii=True) + "\n").encode()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
 
@@ -1215,13 +1256,12 @@ async def ws_scan(websocket: WebSocket,
                     on_progress=on_progress)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
-        events.put_nowait(None)
-        await pump_task
         await send("error", message=f"Scan failed: {type(e).__name__}")
-        await websocket.close()
         return
     finally:
         if not pump_task.done():
+            if asyncio.current_task().cancelling():
+                pump_task.cancel()
             events.put_nowait(None)
             await pump_task
 
@@ -1244,6 +1284,9 @@ async def ws_scan(websocket: WebSocket,
         return await send("sandbox_url_result", data={
             "url": url_info.defanged,
             "domain": url_info.domain,
+            "blocked": bool(res.get("bot_blocked")),
+            "loaded": bool(res.get("final_url") and not res.get("error")
+                           and not res.get("bot_blocked")),
             "landed_on": res.get("landed_on", ""),
             "title": res.get("title", ""),
             "threat_level": res.get("threat_level", "none"),
@@ -1262,12 +1305,10 @@ async def ws_scan(websocket: WebSocket,
             return
     except HTTPException as e:
         await send("error", message=e.detail)
-        await websocket.close()
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
         await send("error", message=f"Scan failed: {type(e).__name__}")
-        await websocket.close()
         return
 
     if sandbox_results:
@@ -1275,8 +1316,9 @@ async def ws_scan(websocket: WebSocket,
             {k: v for k, v in r.items() if k != "screenshot"}
             for r in sandbox_results]
 
+    if extension and user and agent.is_configured() and not offline:
+        result["investigation"] = _investigation_ticket(user["id"], result)
     await send("scan_complete", data=result)
-    await websocket.close()
 
 
 @app.get("/api/history")
@@ -1337,8 +1379,9 @@ def _reserve_ai(user_id, kind):
 
 # Store listings for the browser extension, shown as an "Add to Chrome /
 # Firefox" button on the home page. Unset until a listing is live, which
-# keeps the button hidden. Only the official store hosts are accepted, so a
+# keeps the button hidden on self-hosted instances. Only the official store hosts are accepted, so a
 # typo or a bad env value can never send people somewhere else.
+_CHROME_ID = "odannfdijmddamkgnfgodpklipcpimoo"
 _EXTENSION_STORE_HOSTS = {"chrome": "chromewebstore.google.com",
                           "firefox": "addons.mozilla.org"}
 
@@ -1346,7 +1389,10 @@ _EXTENSION_STORE_HOSTS = {"chrome": "chromewebstore.google.com",
 def _extension_links() -> dict:
     links = {}
     for browser, host in _EXTENSION_STORE_HOSTS.items():
-        url = os.environ.get(f"CATPHISH_{browser.upper()}_EXTENSION_URL", "").strip()
+        default = ""
+        if browser == "chrome" and _CANONICAL_HOST == "catphishai.com":
+            default = f"https://{host}/detail/{_CHROME_ID}"
+        url = os.environ.get(f"CATPHISH_{browser.upper()}_EXTENSION_URL", default).strip()
         parsed = urlparse(url)
         if parsed.scheme == "https" and parsed.hostname == host:
             links[browser] = url
@@ -1575,6 +1621,10 @@ async def ws_investigate(websocket: WebSocket,
     replaces the case's score, advice, report and history row, exactly as
     the AI retry does.
     """
+    origin = websocket.headers.get("origin", "")
+    if _CANONICAL_HOST and origin and origin != f"https://{_CANONICAL_HOST}":
+        await websocket.close(code=1008)
+        return
     user = db.user_for_session(session_cookie)
     if not user:
         await websocket.close(code=1008)
@@ -1588,31 +1638,78 @@ async def ws_investigate(websocket: WebSocket,
         except (WebSocketDisconnect, RuntimeError):
             return False
 
-    async def fail(message: str) -> None:
-        await send("error", message=message)
-        try:
-            await websocket.close()
-        except RuntimeError:
-            pass
-
     try:
         req = await admission.read_request(websocket)
     except (WebSocketDisconnect, ValueError):
         return
-    if type(req) is not dict or type(req.get("case")) is not dict:
-        await fail("Send the case to investigate.")
-        return
-    own_key, key_error = _ws_user_key(req, user)
-    if key_error:
-        await fail(key_error)
-        return
+    try:
+        if type(req) is not dict or type(req.get("case")) is not dict:
+            await send("error", message="Send the case to investigate.")
+            return
+        own_key, key_error = _ws_user_key(req, user)
+        if key_error:
+            await send("error", message=key_error)
+            return
+        await _investigate(req["case"], user, own_key, False, send)
+    finally:
+        try:
+            await websocket.close()
+        except (RuntimeError, WebSocketDisconnect):
+            pass
+
+
+# One Uvicorn process. Restarting it invalidates outstanding cases. Bind the
+# exact scan evidence to this account without keeping message bodies in a DB.
+_INVESTIGATION_SECRET = os.urandom(32)
+
+
+def _case_signature(user_id, expires, evidence):
+    message = f"{user_id}:{expires}:{evidence}".encode()
+    return hmac.new(_INVESTIGATION_SECRET, message, hashlib.sha256).hexdigest()
+
+
+def _investigation_ticket(user_id, result):
+    keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
+            "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
+            "language", "sandbox")
+    case = {k: result[k] for k in keys if k in result}
+    if len(str(case)) > _MAX_CASE_CHARS:
+        return None
+    expires = int(time.time()) + 900
+    evidence = json.dumps(case, separators=(",", ":"), ensure_ascii=True)
+    return {"expires": expires, "evidence": evidence,
+            "signature": _case_signature(user_id, expires, evidence)}
+
+
+@app.post("/api/investigate")
+def extension_investigate(req: ExplainRequest, request: Request, user: dict = Depends(require_user)):
+    """The extension uses credentialed HTTPS for both stages of one scan."""
+    origin = request.headers.get("origin", "")
+    if (request.headers.get("x-catphish-client") != "extension-v2" or
+            (origin and not origin.startswith(("chrome-extension://", "moz-extension://")))):
+        raise HTTPException(403, "Use the CatPhish extension for this request.")
+    evidence = req.case.get("evidence")
+    expires = req.case.get("expires")
+    signature = req.case.get("signature")
+    if (not isinstance(evidence, str) or len(evidence) > 12 * _MAX_CASE_CHARS or
+            type(expires) is not int or expires <= time.time() or
+            not isinstance(signature, str) or not re.fullmatch("[0-9a-f]{64}", signature) or
+            not hmac.compare_digest(signature, _case_signature(user["id"], expires, evidence))):
+        raise HTTPException(403, "Scan again with the account that scanned this message. "
+                                 "Investigation access expires after 15 minutes.")
+    return _event_response(_investigate, json.loads(evidence), user, None, True)
+
+
+async def _investigate(case_data, user, own_key, extension, send):
+    async def fail(message):
+        await send("error", message=message)
+
     if own_key is not None and own_key.is_openrouter:
         # The investigator is a Claude tool-use agent with no OpenRouter
         # version, so an OpenRouter key doesn't apply here: this runs like
         # any signed-in investigation, on the server's key and the daily
         # deep allowance. The key is dropped, not used.
         own_key = None
-    case_data = req["case"]
     if len(str(case_data)) > _MAX_CASE_CHARS:
         await fail("That case is too large to investigate.")
         return
@@ -1637,7 +1734,6 @@ async def ws_investigate(websocket: WebSocket,
             await send("quota", refresh_at=refresh_at,
                        message=f"You've used your {_DEEP_DAILY_LIMIT} deep "
                                "investigations for today.")
-            await websocket.close()
             return
         exhausted = db.reserve_paid_use(
             user["id"], "deep", _DEEP_DAILY_LIMIT, _SERVER_DEEP_LIMIT)
@@ -1652,9 +1748,26 @@ async def ws_investigate(websocket: WebSocket,
         if not await send("investigation_step", step=step):
             raise WebSocketDisconnect(code=1001)
 
+    open_page = _open_for_case(case_data)
+    captures = 0
+
+    async def visit(url):
+        nonlocal captures
+        evidence = await open_page(url)
+        if extension:
+            shot = evidence.get("screenshot")
+            if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 and captures < _SANDBOX_MAX_URLS:
+                captures += 1
+                if not await send("investigation_capture", data={
+                        "landed_on": evidence.get("landed_on", ""),
+                        "blocked": bool(evidence.get("bot_blocked")),
+                        "screenshot": shot}):
+                    raise WebSocketDisconnect(code=1001)
+        return evidence
+
     try:
         result = await asyncio.wait_for(
-            agent.investigate(case_data, _open_for_case(case_data), on_step,
+            agent.investigate(case_data, visit, on_step,
                               api_key=own_key),
             timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
@@ -1712,10 +1825,6 @@ async def ws_investigate(websocket: WebSocket,
         "deep_uses_left": (None if own_key is not None
                            else max(_DEEP_DAILY_LIMIT - used - 1, 0)),
     })
-    try:
-        await websocket.close()
-    except RuntimeError:
-        pass
 
 
 @app.get("/api/stats")
@@ -1779,6 +1888,23 @@ def page_index() -> FileResponse:
 @app.get("/login")
 def page_login() -> FileResponse:
     return FileResponse(STATIC / "auth.html")
+
+
+@app.get("/architecture")
+def page_architecture() -> FileResponse:
+    return FileResponse(STATIC / "architecture.html")
+
+
+@app.get("/iphone")
+def page_iphone() -> FileResponse:
+    return FileResponse(STATIC / "iphone.html")
+
+
+@app.get("/iphone/CatPhish-Quick-Check.shortcut")
+def quick_check() -> FileResponse:
+    return FileResponse(STATIC / "shortcuts" / "CatPhish-Quick-Check.shortcut",
+                        media_type="application/octet-stream",
+                        filename="CatPhish-Quick-Check.shortcut")
 
 
 @app.get("/scan")

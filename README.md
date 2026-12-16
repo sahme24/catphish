@@ -9,8 +9,10 @@
 <p align="center"><strong>Smells phishy? Ask the cat.</strong><br />AI-assisted scam detection for email and text, with every reason shown.</p>
 
 <p align="center">
-  <a href="https://catphishai.com"><strong>Scan a message</strong></a> ·
-  <a href="./extension/README.md">Browser extension</a> ·
+  <a href="https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"><strong>Chrome and Brave</strong></a> ·
+  <a href="https://catphishai.com/iphone">iPhone Shortcut</a> ·
+  <a href="https://catphishai.com/scan">Web scanner</a> ·
+  <a href="https://catphishai.com/architecture">Architecture</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="./docs/self-hosting.md">Run your own</a> ·
   <a href="./.github/ISSUE_TEMPLATE/wrong_verdict.yml">Report a wrong verdict</a>
@@ -27,7 +29,7 @@
 
 Everyone gets phishing emails and scam texts. Companies have a security team to look at them. Everyone else has a spam folder and a gut feeling.
 
-CatPhish reads a suspicious message the way an analyst would. It checks who really sent it, whether the sender's domain vouches for it, where every link actually goes, and what the wording is trying to make you do. Then it gives you one verdict with every reason written out, so you learn the tells instead of just trusting a score.
+CatPhish reads a suspicious message the way an analyst would. It checks who really sent it, whether the sender's domain vouches for it, where selected links lead, and what the wording is trying to make you do. Then it gives you one verdict with every reason written out, so you learn the tells instead of just trusting a score.
 
 <p align="center">
   <img src="./.github/readme/case.png" width="100%" alt="A CatPhish AI result for a fake Office 365 password email: risk 100 out of 100, High risk — do not interact, with a check-safely step and an action plan for a password scam" />
@@ -38,10 +40,10 @@ CatPhish reads a suspicious message the way an analyst would. It checks who real
 - **Emails, texts and screenshots.** Paste a raw email, paste a text message, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks.
 - **Every reason shown.** Each scan becomes a numbered case file with a 0–100 risk score, the findings in plain language, and the suspicious phrases highlighted right in the message.
 - **Analyst-grade checks.** Over 40 checks across sender authentication (SPF, DKIM, DMARC), look-alike domains like `0ffice365` and `paypa1`, hidden link tricks, risky attachments, pressure language in 10 languages, and reputation lookups.
-- **Links opened safely, never by you.** On your first free scan of the day and whenever you're signed in, CatPhish follows a link in a locked-down browser on the server and shows you a screenshot of where it lands.
+- **Isolated link previews.** On your first free scan of the day and whenever you're signed in, CatPhish follows a link in a locked-down browser on the server and shows you a screenshot of where it lands.
 - **A second opinion from AI.** Signed-in scans and the first guest scan each day get an AI review that weighs all the evidence and explains the verdict in plain English. The checks gather the facts; the AI never visits anything.
 - **A plan, not just a score.** Results never say "clean". They say *No strong signals found*, *Looks unusual — verify another way* or *High risk — do not interact*, always with a safe way to check. Under that is a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what it wants, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact.
-- **Works where you read mail.** The Chrome and Firefox extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and shows the verdict and plan beside the message. Its popup checks pasted text or a link.
+- **Works where you read mail.** The browser extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and shows the verdict and plan beside the message. Its popup checks pasted text or a link.
 - **No account needed to start.** The first guest scan each UTC day is a full scan, with AI when available and the link sandbox, followed by two basic checks per network. Sign in with Google for 3 free AI scans a day including your guest review, link screenshots and your case history, or add your own Claude or OpenRouter key to scan past the daily limit.
 - **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the verdict and the defanged indicators, never the message. See the [privacy policy](https://catphishai.com/privacy).
 

@@ -18,7 +18,7 @@ from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 _PATHS = {"/api/scan", "/api/scan/image", "/api/inbound/email", "/api/explain",
-          "/ws/scan", "/ws/investigate"}
+          "/api/investigate", "/ws/scan", "/ws/investigate"}
 _BODY_BYTES = 6 * 1024 * 1024
 _UPLOAD_SECONDS = 30
 _BUSY = "The scanner is busy. Please try again shortly."

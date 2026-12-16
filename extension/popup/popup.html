@@ -18,6 +18,11 @@
   <main class="main">
     <label for="scanInput" class="label">Paste an email, text, or link</label>
     <textarea id="scanInput" spellcheck="false" rows="4" placeholder="Paste suspicious message or URL..."></textarea>
+    <div class="picker">
+      <label for="scanImage" class="label">Or choose a screenshot · up to 5 MB</label>
+      <input id="scanImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+      <button id="clearImage" type="button" class="quiet" hidden>Remove image</button>
+    </div>
     <button id="scanButton" class="cta" type="button">Scan a message</button>
 
     <section id="consent" hidden aria-labelledby="privacyTitle" tabindex="-1">
@@ -39,6 +44,7 @@
   </main>
 
   <script src="../content/privacy.js"></script>
+  <script src="../content/panel.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

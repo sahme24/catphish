@@ -40,7 +40,7 @@
 <div id="topbar"></div>
 <main class="policy">
   <h1>Privacy policy</h1>
-  <p class="date">Last updated 14 December 2026. Covers the CatPhish website and the extensions for Chrome and Firefox.</p>
+  <p class="date">Last updated 16 December 2026. Covers the CatPhish website and the extensions for Chrome and Firefox.</p>
 
   <p>CatPhish reads a message when you ask it to, and doesn't save the message itself.
     We don't sell your data or use it for advertising.</p>
@@ -53,11 +53,13 @@
       shows it. CatPhish can’t read your other messages.</li>
     <li><b>From the iPhone shortcut:</b> the one text or screenshot you share, or the text you copied if you
       open the shortcut on its own. Your iPhone reads the words in a screenshot itself and
-      passes them to the scan page. Nothing is sent to us until you tap Scan.</li>
+      Quick Check asks before sending the full text to CatPhish for a limited online
+      check without external lookups, AI or link visits. The older scan-page shortcut
+      waits until you tap Scan.</li>
     <li><b>In the browser extension:</b> the Gmail or Outlook message you have open: its sender, reply-to
       address, subject, the first 2,000 characters of visible text and up to 25 visible link
       targets. That text can include quoted replies and additional URLs. The toolbar sends
-      only text you submit. The extension locates the open message to position the badge.
+      the text or screenshot you choose. We extract text from a screenshot on our server. The extension locates the open message to position the badge.
       Opening an email does not send it to us. The extension does not fetch attachments.</li>
   </ul>
 
@@ -72,7 +74,7 @@
   <h2>Who else sees part of it</h2>
   <p>An online scan uses outside services. Each one gets only what it needs:</p>
   <ul>
-    <li><b>Anthropic</b> (your first guest scan on the website and signed-in scans) may receive a filtered subject, a short excerpt,
+    <li><b>Anthropic</b> (eligible first guest scans, signed-in scans and optional deeper investigations) may receive a filtered subject, a short excerpt,
       domains, findings and landing page observations. We remove common secrets and
       replace full web links with domains in this text. We do not send screenshots to the AI.
       Filtering can miss sensitive data. Remove confidential information before scanning.</li>
@@ -85,12 +87,13 @@
       for that lookup.</li>
     <li><b>Hybrid Analysis</b> may get a fingerprint (hash) of an attachment, never the file.</li>
     <li><b>The linked websites</b> may receive a visit from our server during a full scan
-      (a signed-in scan, or a guest's first scan of the day on the website) or an investigation. We skip recognizable reset and unsubscribe links, but a visit
+      (a signed-in scan, or a first eligible guest scan) or an investigation. We skip recognizable reset and unsubscribe links, but a visit
       could still notify a sender or consume a one-time link.</li>
   </ul>
-  <p>On the website, the first guest scan on a network each day is a full scan: it can include
-    an AI review and can follow and open links like a signed-in scan. Later guest scans and guest
-    scans in the extension use automated checks only and never visit linked sites.</p>
+  <p>The website and version 1.6 of the extension share a first guest scan per network per UTC day.
+    This scan can include AI and link visits. The extension asks for fresh consent before sending a scan.
+    Guest scans on earlier extension versions and later guest scans use basic checks without AI or visits.
+    Signed-in users can choose a separate investigation that may visit more links.</p>
 
   <h2>Your own Claude or OpenRouter key</h2>
   <p>If you're signed in, you can paste your own Claude (Anthropic) or OpenRouter key into the scanner
@@ -133,7 +136,9 @@
       sign-ins after a review and daily cap hits in aggregate.</li>
     <li><b>In your browser:</b> a sign-in cookie, your display preferences and, if you added one,
       your own Claude or OpenRouter key and model choice. The extension also keeps recent results until you close the
-      browser. Your consent choice stays on this device until withdrawal or uninstall.</li>
+      browser. Version 1.6 keeps message excerpts, AI explanations and sandbox images in the
+      live view only, outside the session cache. Your consent choice stays on this device until
+      withdrawal, a disclosure change or uninstall.</li>
   </ul>
 
   <h2 id="contact">Private support and deletion</h2>
