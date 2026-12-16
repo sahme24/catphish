@@ -68,18 +68,20 @@ function normalizeVerdict(verdict) {
 
 function buildScanRequest(type, payload) {
   if (type === "SCAN_EMAIL") {
+    // A display name or subject cannot create a second, forged header.
+    const header = value => cleanText(value, 512).replace(/[\r\n]+/g, " ");
     const hasHeaders = Boolean(payload.sender || payload.replyTo || payload.subject);
     const lines = [];
     if (hasHeaders) {
-      if (payload.sender) lines.push(`From: ${payload.sender}`);
-      if (payload.replyTo) lines.push(`Reply-To: ${payload.replyTo}`);
-      if (payload.subject) lines.push(`Subject: ${payload.subject}`);
+      if (payload.sender) lines.push(`From: ${header(payload.sender)}`);
+      if (payload.replyTo) lines.push(`Reply-To: ${header(payload.replyTo)}`);
+      if (payload.subject) lines.push(`Subject: ${header(payload.subject)}`);
       lines.push("");
     }
-    const body = String(payload.bodySnippet || "").trim();
+    const body = cleanText(payload.bodySnippet, 2000);
     if (body) lines.push(body);
     const links = Array.isArray(payload.links)
-      ? payload.links.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u) && !body.includes(u))
+      ? payload.links.filter((u) => typeof u === "string" && /^https?:\/\//i.test(u) && !body.includes(u) && u.length <= 4096 && !/[\r\n]/.test(u)).slice(0, 25)
       : [];
     if (links.length) {
       if (body) lines.push("");
@@ -101,7 +103,32 @@ function buildScanRequest(type, payload) {
   };
 }
 
-function normalizeCaseResponse(caseData, apiBase) {
+function jpeg(shot) {
+  return typeof shot === "string" && shot.length <= 550000 &&
+    /^\/9j\/[a-zA-Z0-9+/]+={0,2}$/.test(shot) ? shot : "";
+}
+
+function checkLabels(findings) {
+  const labels = new Set();
+  for (const finding of findings) {
+    const title = cleanText(finding.title);
+    const service = title.match(/VirusTotal|URLhaus|AbuseIPDB|Hybrid Analysis/i)?.[0];
+    if (service) {
+      labels.add(service + (/unavailable/i.test(title) ? " unavailable" : ""));
+    } else if (/^(Domain age|Newly registered domain|Recently registered domain)$/.test(title)) {
+      labels.add("RDAP");
+    } else if (cleanText(finding.detail).includes("AbuseIPDB confidence")) {
+      labels.add("AbuseIPDB");
+    } else {
+      const label = { url: "Links", sender: "Sender", content: "Wording",
+        auth: "Mail headers", redirect: "Redirects", attachment: "Attachment" }[finding.category];
+      if (typeof label === "string") labels.add(label);
+    }
+  }
+  return [...labels];
+}
+
+function normalizeCaseResponse(caseData, apiBase, shots = []) {
   const verdict = normalizeVerdict(caseData?.verdict);
   const score = caseData?.score;
   if (!Number.isFinite(score) || score < 0 || score > 100 || !["signed_in", "anonymous"].includes(caseData?.tier)) {
@@ -153,7 +180,7 @@ function normalizeCaseResponse(caseData, apiBase) {
   const linkCount = Array.isArray(caseData?.urls) ? caseData.urls.length : null;
   const tier = caseData.tier;
   const declined = caseData.ai_declined || summary.startsWith("The AI analyst declined to review this case");
-  const hasAiSummary = tier === "signed_in" && !declined && !caseData.ai_skipped && Boolean(summary);
+  const hasAiSummary = !declined && !caseData.ai_skipped && Boolean(summary);
   const aiStatus = declined ? "declined"
     : hasAiSummary ? "complete"
     : caseData.ai_skipped ? "skipped"
@@ -163,10 +190,11 @@ function normalizeCaseResponse(caseData, apiBase) {
     : sandbox.length ? `${opened} of ${sandbox.length} selected links loaded for inspection`
     : linkCount === 0 ? "no links found" : "no results returned";
   const found = linkCount ? `${linkCount} ${linkCount === 1 ? "link" : "links"} found. ` : "";
-  const coverage = tier === "anonymous"
+  const basic = tier === "anonymous" && !caseData.link_check && !hasAiSummary;
+  const coverage = basic
     ? `Guest scan · ${found}No links opened in the sandbox. AI analysis did not run.`
-    : `${found}Sandbox: ${sandboxStatus}. AI analysis: ${aiStatus}.`;
-  const limited = tier === "anonymous" || !hasAiSummary || linkCount === null ||
+    : `${tier === "anonymous" ? "Guest scan · " : ""}${found}Sandbox: ${sandboxStatus}. AI analysis: ${aiStatus}.`;
+  const limited = basic || !hasAiSummary || linkCount === null ||
     opened < linkCount || opened < sandbox.length;
   const plan = normalizePlan(caseData?.action_plan);
   return {
@@ -179,6 +207,25 @@ function normalizeCaseResponse(caseData, apiBase) {
     score,
     summary,
     coverage,
+    visits: sandbox.slice(0, 5).map((item, index) => {
+      const domain = cleanText(item?.landed_on, 255) || hostname(item?.final_url) || hostname(item?.url) || "Selected link";
+      const status = item?.bot_blocked ? "Challenge page"
+        : item?.error === "timeout" ? "Timed out"
+        : item?.error === "skipped" ? "Skipped"
+        : item?.error === "unavailable" ? "Unavailable"
+        : item?.error || !item?.final_url ? "Could not inspect" : "Loaded";
+      const hosts = (Array.isArray(item?.redirects) ? item.redirects : [])
+        .slice(0, 6).flatMap(hop => [hostname(hop?.from), hostname(hop?.to)]);
+      const path = [hostname(item?.url), ...hosts, hostname(item?.final_url)].filter(Boolean);
+      const shot = shots[index];
+      return {
+        domain, status,
+        path: path.filter((host, i) => host !== path[i-1]).join(" → "),
+        signal: cleanText(item?.threat_signals?.[0], 180),
+        jpeg: jpeg(shot),
+      };
+    }),
+    checks: checkLabels(findings),
     limited,
     hasAiSummary,
     reasons,
@@ -230,24 +277,37 @@ function scanError(kind, message, extra = {}) {
   return err;
 }
 
-async function callCatPhishScanApi(type, payload, apiBase) {
-  const scanReq = buildScanRequest(type, payload);
+function hostname(value) {
+  try { return new URL(value).hostname; } catch { return ""; }
+}
+
+async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
   const loginUrl = `${apiBase}/login?next=/scan`;
+  const headers = { Accept: "application/x-ndjson", "X-CatPhish-Guest-AI": "extension-v2" };
+  let body, path = "/api/scan";
+  if (type === "SCAN_IMAGE") {
+    if (typeof payload.image !== "string" || payload.image.length > 7000000 ||
+        !/^data:image\/(png|jpeg|webp|gif);base64,/.test(payload.image)) {
+      throw scanError("too_large", "Choose a PNG, JPEG, GIF or WebP up to 5 MB.");
+    }
+    const [prefix, encoded] = payload.image.split(",");
+    const bytes = Uint8Array.from(atob(encoded), char => char.charCodeAt(0));
+    if (bytes.length > 5242880) throw scanError("too_large", "Choose a screenshot up to 5 MB.");
+    body = new FormData();
+    body.append("file", new Blob([bytes], { type: prefix.slice(5, -7) }), "screenshot");
+    path += "/image";
+  } else {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(buildScanRequest(type, payload));
+  }
   let response;
   try {
-    response = await fetch(`${apiBase}/api/scan`, {
-      method: "POST",
-      credentials: "include",
-      redirect: "error",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(scanReq),
+    response = await fetch(apiBase + path, {
+      method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+      headers, body, signal,
     });
   } catch {
-    // fetch only rejects when no response came back at all.
-    throw scanError(
-      "offline",
-      "Couldn't reach CatPhish. Check your connection and try again."
-    );
+    throw scanError("offline", "Couldn't reach CatPhish. Check your connection and try again.");
   }
 
   if (!response.ok) {
@@ -277,83 +337,185 @@ async function callCatPhishScanApi(type, payload, apiBase) {
     throw scanError("server", detail);
   }
 
-  const caseData = await response.json();
-  return normalizeCaseResponse(caseData, apiBase);
+  const shots = [];
+  let report;
+  if (response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    let completed = 0;
+    for await (const { type: step, data } of events(response)) {
+      if (step === "scan_complete") report = data;
+      if (step === "parse_started") progress("Reading the message");
+      if (step === "urls_extracted") progress(`${data.count} ${data.count === 1 ? "link" : "links"} found · Checking for warning signs`);
+      if (step === "reputation_check_started") progress("Checking sender and reputation signals");
+      if (step === "sandbox_starting") progress(`Isolated browser · ${data.url_count} of ${data.total_links} links selected`);
+      if (step === "sandbox_url_result") {
+        if (shots.length < 5) shots.push(data.screenshot);
+        completed++;
+        progress(`Isolated browser · Link ${completed} ${data.loaded ? "loaded" : "could not be inspected"}`);
+      }
+      if (step === "ai_started") progress(data.enabled ? "Claude is reviewing the evidence" : "Preparing the automated result");
+    }
+    if (!report) throw scanError("server", "Scan interrupted. Try again.");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(report.guest_ai_day)) {
+      await fetch(apiBase + "/api/guest-ai-cookie", {
+        method: "POST", headers: { "X-Guest-AI-Day": report.guest_ai_day },
+        credentials: "include", redirect: "error", signal,
+      }).catch(() => {}); // A failed acknowledgement must not discard a verdict.
+    }
+  } else {
+    // An older server may return a single result. Never resubmit a scan.
+    report = await response.json();
+  }
+  const result = normalizeCaseResponse(report, apiBase, shots);
+  if (report.investigation && result.tier === "signed_in") result.case = report.investigation;
+  return result;
 }
 
-// Discard responses from requests that were in transit during withdrawal,
-// even if someone grants fresh consent before the response arrives.
+async function* events(response) {
+  const stream = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await stream.read();
+    if (done) break;
+    buffer += value;
+    if (buffer.length > 8 * 1024 * 1024) throw scanError("server", "Scan response was too large.");
+    const lines = buffer.split("\n");
+    buffer = lines.pop();
+    for (const line of lines) {
+      if (!line) continue;
+      const event = JSON.parse(line);
+      if (event.type === "error" || event.type === "quota") {
+        throw scanError("server", cleanText(event.message) || "Check interrupted.");
+      }
+      yield event;
+    }
+  }
+  if (buffer.trim()) throw scanError("server", "Check interrupted. Try again.");
+}
+
+async function investigate(ticket, progress, signal) {
+  if (!ticket?.evidence) throw scanError("server", "Scan this message again first.");
+  const response = await fetch(DEFAULT_API_BASE + "/api/investigate", {
+    method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+    headers: { "Content-Type": "application/json", "X-CatPhish-Client": "extension-v2" },
+    body: JSON.stringify({ case: ticket }), signal,
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw scanError("server", cleanText(problem.detail?.message || problem.detail) ||
+      "Investigation unavailable. Check your sign-in and try again.");
+  }
+  const steps = [], captures = [];
+  let result;
+  for await (const { type, step, data } of events(response)) {
+    if (type === "investigation_started") progress("Claude is reviewing the case");
+    if (type === "investigation_capture" && captures.length < 5 && jpeg(data?.screenshot)) {
+      captures.push({ domain: cleanText(data.landed_on, 255) || "Selected link",
+        status: data.blocked ? "Challenge page" : "Deep review", jpeg: data.screenshot });
+    }
+    if (type === "investigation_step" && steps.length < 8) {
+      const tool = { trace_redirects: "Redirects", open_in_sandbox: "Isolated browser", domain_age: "Domain age" };
+      const description = `${tool[step.tool] || "Check"} · ${cleanText(step.outcome, 180)}`;
+      steps.push(description);
+      progress(description);
+    }
+    if (type === "investigation_complete") {
+      result = normalizeCaseResponse({ ...JSON.parse(ticket.evidence), ...data, tier: "signed_in",
+        ai_opinion: { summary: data.summary, actions: data.actions } }, DEFAULT_API_BASE);
+    }
+  }
+  if (!result) throw scanError("server", "Investigation interrupted.");
+  return { ...result, steps, captures, deep: true };
+}
+
+// Never put a case, destination, image, or investigation transcript in storage.
+function forCache(data) {
+  const keys = ["id", "tier", "verdict", "label", "score", "coverage", "limited",
+    "verify", "plan", "loginUrl", "reportUrl", "deep", "checks"];
+  return { ...Object.fromEntries(keys.map(k => [k, data[k]])), cached: true };
+}
+
+const active = new Set();
 let consentEpoch = 0;
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes.scanConsent && changes.scanConsent.newValue !== CatPhishPrivacy.version) {
     consentEpoch++;
+    for (const controller of active) controller.abort();
+    chrome.storage.session.clear().catch(() => {});
   }
 });
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  // A local lookup only: answers "was this email message scanned earlier in
-  // this browser session?" so the badge can show its colour at once. It never
-  // touches the network.
-  if (message?.type === "GET_CACHED_VERDICT") {
-    (async () => {
-      try {
-        if (!await CatPhishPrivacy.granted()) return sendResponse({ ok: true, data: null });
-        const apiBase = DEFAULT_API_BASE;
-        const key = typeof message.cacheKey === "string" && message.cacheKey ? message.cacheKey : null;
-        const data = key ? await getCachedVerdict(`scan:${apiBase}:${key}`) : null;
-        sendResponse({ ok: true, data });
-      } catch {
-        sendResponse({ ok: true, data: null });
-      }
-    })();
-    return true;
+function cacheName(key) {
+  return typeof key === "string" && key && key.length < 1024 ? `v2:${DEFAULT_API_BASE}:${key}` : null;
+}
+
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type !== "GET_CACHED_VERDICT") {
+    reply({ ok: false, kind: "consent", error: "Reload this tab before scanning." });
+    return;
   }
+  const key = cacheName(message.cacheKey);
+  const epoch = consentEpoch;
+  (async () => {
+    const data = key && await CatPhishPrivacy.granted() ? await getCachedVerdict(key) : null;
+    reply({ ok: true, data: epoch === consentEpoch ? data : null });
+  })().catch(() => reply({ ok: true, data: null }));
+  return true;
+});
 
-  if (message?.type === "SCAN_EMAIL" || message?.type === "SCAN_TEXT") {
-    (async () => {
-      const apiBase = DEFAULT_API_BASE;
+// One job per port. Closing a popup or leaving a message releases the request.
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== "catphish-v2" || port.sender?.id !== chrome.runtime.id) return port.disconnect();
+  const controller = new AbortController();
+  const epoch = consentEpoch;
+  const signal = controller.signal;
+  const progress = status => { if (!signal.aborted) port.postMessage({ status }); };
+  port.onDisconnect.addListener(() => controller.abort());
+  async function start(message) {
+    port.onMessage.removeListener(start);
+    const timeout = setTimeout(() => controller.abort(), 210000);
+    const check = async () => {
+      if (!await CatPhishPrivacy.granted() || epoch !== consentEpoch || signal.aborted) {
+        throw scanError("consent", "Scan permission is no longer active.");
+      }
+    };
+    active.add(controller);
+    try {
+      await check();
+      const { type, payload, cacheKey } = message;
+      const key = cacheName(cacheKey);
+      if (!["INVESTIGATE", "SCAN_TEXT", "SCAN_IMAGE", "SCAN_EMAIL"].includes(type)) {
+        throw scanError("server", "Unsupported request.");
+      }
+      const data = type === "INVESTIGATE"
+        ? await investigate(message.case, progress, signal)
+        : await callCatPhishScanApi(type, payload, DEFAULT_API_BASE, progress, signal);
+      await check();
       try {
-        const epoch = consentEpoch;
-        // Both entry points ask before reading the message. Enforce consent
-        // independently here, including after a scan finishes in another tab.
-        if (!await CatPhishPrivacy.granted()) throw scanError("consent", "Consent required. Please scan again.");
-        const cacheKey = message.cacheKey ? `scan:${apiBase}:${message.cacheKey}` : null;
-        let data = cacheKey && !message.force ? await getCachedVerdict(cacheKey) : null;
-
-        if (epoch !== consentEpoch) throw scanError("consent", "Scan consent withdrawn.");
-        if (!data) {
-          data = await callCatPhishScanApi(message.type, message.payload || {}, apiBase);
-          if (!await CatPhishPrivacy.granted() || epoch !== consentEpoch) {
-            throw scanError("consent", "Scan consent withdrawn.");
-          }
-          if (cacheKey) await setCachedVerdict(cacheKey, data);
-        }
-
+        if (key) await setCachedVerdict(key, forCache(data));
         await saveRecentScan({
-          id: data.id || String(Date.now()),
-          label: message.type === "SCAN_EMAIL" ? `${message.provider || "Email"} message` : "Pasted text",
-          limited: data.limited,
-          verdict: data.verdict,
-          scannedAt: Date.now(),
+          id: data.id, label: key ? (cacheKey.startsWith("outlook:") ? "Outlook message" : "Gmail message")
+            : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
+          limited: data.limited, verdict: data.verdict, scannedAt: Date.now(),
         });
-
-        if (sender.tab?.id) {
-          await updateTabBadge(sender.tab.id, data.verdict, data.label);
-        }
-
-        sendResponse({ ok: true, data });
-      } catch (err) {
-        sendResponse({
-          ok: false,
-          kind: err.kind || "server",
-          error: err.message || "Scan failed",
-          needsAuth: Boolean(err.needsAuth),
-          loginUrl: err.loginUrl || `${apiBase}/login?next=/scan`,
+        if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict, data.label);
+      } catch { /* A full session cache must not discard the live scan. */ }
+      await check();
+      port.postMessage({ ok: true, data });
+    } catch (err) {
+      if (epoch !== consentEpoch) await chrome.storage.session.clear().catch(() => {});
+      try {
+        port.postMessage({
+          ok: false, kind: err.kind || "server",
+          error: err.kind ? err.message : "The scan was interrupted. Try again.",
+          needsAuth: Boolean(err.needsAuth), loginUrl: DEFAULT_API_BASE + "/login?next=/scan",
           refreshAt: err.refreshAt || null,
         });
-      }
-    })();
-
-    return true;
+      } catch { /* The requesting tab closed. */ }
+    } finally {
+      active.delete(controller);
+      clearTimeout(timeout);
+      controller.abort();
+    }
   }
+  port.onMessage.addListener(start);
 });

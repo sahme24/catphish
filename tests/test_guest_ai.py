@@ -175,3 +175,92 @@ def test_explicit_basic_choice_never_sends_text(guest):
     assert response.json()["ai_status"] == "basic"
     assert db.guest_ai_available(1)
     review.assert_not_called()
+
+
+EXTENSION = {"origin": "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo",
+             "X-CatPhish-Guest-AI": "extension-v2", "accept": "application/x-ndjson"}
+
+
+def _stream(response):
+    import json
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    return [json.loads(line) for line in response.iter_lines()]
+
+
+def test_extension_consent_stream_screenshots_and_shared_limit(guest, monkeypatch):
+    client, review = guest
+
+    async def visit(case, offline, on_result):
+        assert not offline
+        await on_result(None, {"_starting": 1, "_total": 1})
+        shot = {"final_url": "https://example.org", "landed_on": "example.org",
+                "screenshot": "/9j/AAAA", "error": ""}
+        await on_result(case.urls[0], shot)
+        return [shot]
+
+    monkeypatch.setattr(app_module, "_detonate_case", visit)
+    events = _stream(client.post("/api/scan", headers=EXTENSION,
+                                 json={"raw": PAYLOAD["raw"] + " https://example.org"}))
+    types = [e["type"] for e in events]
+    assert types[0] == "accepted"
+    assert types[-4:] == ["sandbox_starting", "sandbox_url_result", "ai_started", "scan_complete"]
+    assert events[-3]["data"]["loaded"] and events[-3]["data"]["screenshot"] == "/9j/AAAA"
+    result = events[-1]["data"]
+    assert "screenshot" not in result["sandbox"][0]
+    assert result["link_check"] and "investigation" not in result
+    assert result["ai_status"] == "included"
+    client.post("/api/guest-ai-cookie", headers={"X-Guest-AI-Day": result["guest_ai_day"]})
+    again = _stream(client.post("/api/scan", headers=EXTENSION, json=PAYLOAD))
+    assert again[-1]["data"]["ai_status"] == "basic"
+    assert again[-1]["data"]["signin_prompt"]
+    assert not again[-1]["data"]["link_check"]
+    review.assert_called_once()
+    assert login(client, monkeypatch) == 2
+
+
+def test_extension_image_uses_stream_and_no_raw_image(guest, monkeypatch):
+    client, review = guest
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "extract_text", lambda image: "Check an invoice")
+    events = _stream(client.post("/api/scan/image", headers=EXTENSION, files={
+        "file": ("sms.png", b"\x89PNG\r\n\x1a\n" + b"private-image"*3, "image/png")}))
+    assert events[-1]["data"]["ai_status"] == "included"
+    assert "private-image" not in str(events) + str(review.call_args)
+
+
+def test_web_origin_cannot_use_extension_opt_in(guest):
+    client, review = guest
+    result = _stream(client.post("/api/scan", headers={**EXTENSION, "origin": "https://example.org"},
+                                 json=PAYLOAD))[-1]["data"]
+    assert result["ai_status"] == "basic" and not result["link_check"]
+    review.assert_not_called()
+
+
+def test_extension_deep_cannot_use_different_account(guest, monkeypatch):
+    client, _ = guest
+    login(client, monkeypatch)
+    monkeypatch.setattr(app_module.agent, "is_configured", lambda: True)
+    case = _stream(client.post("/api/scan", headers=EXTENSION, json=PAYLOAD))[-1]["data"]["investigation"]
+    assert "report_markdown" not in case["evidence"]
+    headers = {**EXTENSION, "X-CatPhish-Client": "extension-v2"}
+    for altered in ({"evidence": case["evidence"] + " "}, {"expires": 0}, {"signature": "abc"}):
+        response = client.post("/api/investigate", headers=headers, json={"case": {**case, **altered}})
+        assert response.status_code == 403
+    client.cookies.clear()
+    login(client, monkeypatch, "next@example.org")
+    response = client.post("/api/investigate", headers={**EXTENSION, "X-CatPhish-Client": "extension-v2"},
+                           json={"case": case})
+    assert response.status_code == 403 and "account that scanned" in response.json()["detail"]
+
+
+def test_extension_deep_requires_login_and_client_marker(guest, monkeypatch):
+    client, _ = guest
+    payload = {"case": {}}
+    assert client.post("/api/investigate", json=payload).status_code == 401
+    login(client, monkeypatch)
+    assert client.post("/api/investigate", json=payload).status_code == 403
+    headers = {"origin": "https://example.org", "X-CatPhish-Client": "extension-v2"}
+    assert client.post("/api/investigate", headers=headers, json=payload).status_code == 403
+    assert "/api/investigate" in app_module.admission._PATHS
