@@ -38,7 +38,7 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from urllib3 import connection, connectionpool
-from urllib3.exceptions import NewConnectionError
+from urllib3.exceptions import HTTPError, NewConnectionError
 
 from . import profiles
 from . import proxy as proxy_settings
@@ -294,14 +294,20 @@ def page_redirect(html: str, base_url: str) -> tuple[str, str]:
 
 
 def _read_start_of_page(response) -> str:
-    """Up to _PAGE_BYTES of the body, decoded leniently."""
+    """Up to _PAGE_BYTES of the body, decoded leniently. A page that sends a
+    whole redirect and then goes quiet still counts for what it sent: read1
+    hands over bytes as they arrive instead of waiting for a full block."""
     chunks = []
     total = 0
-    for chunk in response.iter_content(chunk_size=8192):
+    while total < _PAGE_BYTES:
+        try:
+            chunk = response.raw.read1(8192, decode_content=True)
+        except (HTTPError, OSError, ValueError):
+            break    # it stalled, hung up or sent something broken
+        if not chunk:
+            break
         chunks.append(chunk)
         total = total + len(chunk)
-        if total >= _PAGE_BYTES:
-            break
     raw = b"".join(chunks)[:_PAGE_BYTES]
     encoding = response.encoding
     if not encoding:
