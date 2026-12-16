@@ -50,6 +50,10 @@ green with `–` for Nothing found. The risk score is in the card's details.
 result it was about. It never sends message content. AI keys of your own work
 only on the website, so the card links there when the daily AI scans run out.
 
+After a week and 5 finished scans, a Nothing found result can end with a request
+for a store rating. It stops after an answer, or after it was shown 3 times. The
+count stays on the device.
+
 Choose **Withdraw consent** in the toolbar popup to clear local results and
 require approval again. See the [privacy policy](privacy-policy.md) for the
 data used, recipients, retention and account deletion instructions.
@@ -58,7 +62,7 @@ data used, recipients, retention and account deletion instructions.
 
 | Permission or location | Purpose |
 | --- | --- |
-| `storage` | Stores consent locally and results for the current browser session. |
+| `storage` | Stores consent and a scan count (for the rating question) locally, and results for the current browser session. |
 | `https://mail.google.com/*`, `https://outlook.live.com/*`, `https://outlook.office.com/*`, `https://outlook.office365.com/*`, `https://outlook.office.de/*`, `https://outlook.cloud.microsoft/*` | Places the badge and reads the selected message only when a user requests a scan. |
 | `https://catphishai.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
 

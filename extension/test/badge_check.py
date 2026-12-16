@@ -644,6 +644,39 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         "case_id": "10wered", "verdict": "LIKELY CLEAN", "outcome": "cant_confirm", "kind": "sms",
         "rating": "wrong", "correct_label": "legit"}] and len(STATE["calls"]) == n0, STATE["answers"])
 
+    # The rating question: after a week and 5 scans, never under a warning.
+    def usage(**change):
+        sw.evaluate("change => chrome.storage.local.set({usage: change})", change)
+
+    def used():
+        return sw.evaluate("chrome.storage.local.get('usage').then(all => all.usage)")
+
+    asks, week = "Enjoying CatPhish?", 8 * 86400000
+    old = int(time.time() * 1000) - week
+    before = used()["scans"]
+    t = fresh_scan("B", "full")
+    check("a new user isn't asked for a rating, and scans are counted", asks not in t and used()["scans"] == before + 1, used())
+    usage(scans=3, since=old)
+    check("no rating question before 5 scans", asks not in fresh_scan("B", "full"))
+    usage(scans=40, since=int(time.time() * 1000))
+    check("no rating question in the first week", asks not in fresh_scan("B", "full"))
+    usage(scans=40, since=old)
+    check("no rating question under a warning", asks not in fresh_scan("B", "malicious") + fresh_scan("B", "lowered"))
+    t = fresh_scan("B", "full")
+    check("then it asks, after a Nothing found result", asks in t and "Rate CatPhish" in t and "No thanks" in t, t)
+    link = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and text_of(n) == "Rate CatPhish")
+    check("the rating link is the store's", "odannfdijmddamkgnfgodpklipcpimoo/reviews" in attrs(link)["href"], attrs(link))
+    cdp.send("DOM.scrollIntoViewIfNeeded", {"backendNodeId": link["backendNodeId"]})
+    page.screenshot(path=str(SHOTS / "9b-card-rating.png"))
+    calls, answers = len(STATE["calls"]), len(STATE["answers"])
+    t = answer("No thanks")
+    check("No thanks ends it and sends nothing", "We won't ask again." in t and asks not in t and used()["done"]
+          and (len(STATE["calls"]), len(STATE["answers"])) == (calls, answers), (t, used()))
+    check("it never asks again", asks not in fresh_scan("B", "full"))
+    usage(scans=40, since=old)
+    check("ignored, it stops after 3 times", [asks in fresh_scan("B", "full") for _ in range(4)] == [True, True, True, False], used())
+    usage(scans=40, since=old)
+
     t = fresh_scan("B", "over_limit")
     check("over the daily limit: a result, the reason and the funding note",
           "Can't confirm" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
@@ -690,6 +723,16 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     popup.locator("#scanButton").click()
     popup.get_by_text("saw no clear warning signs", exact=False).wait_for()
     check("popup full scan explains AI and links", "Opened 1 link" in popup.locator("#resultBox").inner_text())
+    popup.get_by_role("link", name="Rate CatPhish").wait_for()
+    popup.locator(".cp-ask").last.scroll_into_view_if_needed()
+    popup.screenshot(path=str(SHOTS / "12b-popup-rating.png"))
+    # Aborted, not faked: Chromium quits when a stand-in page loads there.
+    visited = []
+    ctx.route("https://chromewebstore.google.com/**", lambda route: (visited.append(route.request.url), route.abort()))
+    with ctx.expect_page() as store:
+        popup.get_by_role("link", name="Rate CatPhish").click()
+    check("the popup opens the store and won't ask again", used()["done"] and visited and visited[0].endswith("/reviews"), (used(), visited))
+    store.value.close()
     popup.get_by_role("button", name="Not sure").click()
     popup.get_by_text("We saved your answer", exact=False).wait_for()
     check("popup sends Not sure", STATE["answers"][-1]["rating"] == "unsure", STATE["answers"][-1])

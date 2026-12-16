@@ -77,6 +77,9 @@ is linked to your account. The public policy explains how answers are used.
   and the action plan. It excludes those captures, links, AI text and the case used
   for deeper investigation. Changing messages clears the live evidence.
 - The welcome page opens once after install. It stores and sends nothing.
+- From version 1.8.1, the extension keeps a count of your scans, the date of the
+  first one and whether it has asked you for a store rating. It only uses this to
+  time the question. It never leaves your device and stays until you uninstall.
 - CatPhish stores signed-in scan summaries including sender, subject, main link
   domain, score, result and timestamp. It does not store the original message
   body in scan history. Guests have no account history. CatPhish uses a
