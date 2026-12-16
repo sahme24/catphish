@@ -22,13 +22,13 @@
   const CHECK_DELAY_MS = 150;
   const IDLE_LABEL = "Check this email with CatPhish";
 
-  // Labels match threadline/playbooks.py VERDICT_LABELS; the server's own
-  // verdict_label wins when present. Never "clean": no check can promise
-  // a message is safe.
+  // Labels match threadline/outcome.py; the server's own label wins when
+  // present. Never "clean": no check can promise a message is safe. The mark
+  // sits on the badge, so the result never depends on colour alone.
   const VERDICTS = {
-    clean: { label: "No strong signals found", color: "#5DB36B" },
-    suspicious: { label: "Looks unusual — verify another way", color: "#E5B03A" },
-    malicious: { label: "High risk — do not interact", color: "#E0583E" },
+    clean: { label: "Nothing found", mark: "–", color: "#5DB36B" },
+    suspicious: { label: "Can't confirm", mark: "?", color: "#E5B03A" },
+    malicious: { label: "Likely scam", mark: "!", color: "#E0583E" },
   };
 
   // The monoline lynx from static/favicon.svg.
@@ -66,17 +66,16 @@
     .badge.suspicious { background: ${VERDICTS.suspicious.color}; opacity: 1; }
     .badge.malicious { background: ${VERDICTS.malicious.color}; opacity: 1; }
 
-    .score {
+    .mark {
       position: absolute; top: -6px; left: -9px;
       min-width: 19px; height: 16px; padding: 0 4px;
       border-radius: 8px; background: #1A1207; color: #FFFFFF;
       font: 700 10px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
-      text-align: center; font-variant-numeric: tabular-nums;
+      text-align: center;
       box-shadow: 0 0 0 1.5px #FFFFFF;
       pointer-events: none;
     }
 
-    .badge.clean.limited { background: #E5B03A; }
     .badge.scanning { opacity: 1; cursor: progress; }
     .badge.scanning::after {
       content: ""; position: absolute; inset: -4px; border-radius: 50%;
@@ -114,10 +113,7 @@
     .verdict { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent, #E38A2E); flex: none; align-self: center; }
     h2 { margin: 0; font-size: 17px; line-height: 1.25; font-weight: 650; color: #F4EEE6; }
-    .risk { color: #BDB2A5; font-size: 12px; font-variant-numeric: tabular-nums; }
-    .meter { height: 4px; margin: 8px 0 2px; border-radius: 2px; background: #332A21; overflow: hidden; }
-    .meter span { display: block; height: 100%; background: var(--accent, #E38A2E); }
-    .coverage { margin: 9px 0 0; border-left: 2px solid var(--accent); padding-left: 9px; font-size: 12px; }
+    .advice { margin: 9px 0 0; border-left: 2px solid var(--accent); padding-left: 9px; }
     .summary { margin: 8px 0 0; color: #F4EEE6; }
 
     .label { margin: 12px 0 4px; color: #958A7D; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; }
@@ -528,8 +524,8 @@
       "aria-controls": "cp-card",
     });
     badge.append(lynxSvg());
-    const score = el("span", { class: "score", "aria-hidden": "true", hidden: true });
-    badge.append(score);
+    const mark = el("span", { class: "mark", "aria-hidden": "true", hidden: true });
+    badge.append(mark);
 
     const card = el("div", {
       class: "card",
@@ -553,7 +549,7 @@
       host.addEventListener(type, (event) => event.stopPropagation());
     }
 
-    return { host, shadow, badge, score, card, live };
+    return { host, shadow, badge, mark, card, live };
   }
 
   function showHost(show) {
@@ -571,35 +567,33 @@
   }
 
   function setBadgeIdle() {
-    const { badge, score } = ui;
+    const { badge, mark } = ui;
     badge.className = "badge";
     badge.removeAttribute("aria-busy");
     badge.setAttribute("aria-label", IDLE_LABEL);
     badge.title = IDLE_LABEL;
-    score.hidden = true;
-    score.textContent = "";
+    mark.hidden = true;
+    mark.textContent = "";
   }
 
   function setBadgeScanning() {
-    const { badge, score } = ui;
+    const { badge, mark } = ui;
     badge.className = "badge scanning";
     badge.setAttribute("aria-busy", "true");
     badge.setAttribute("aria-label", "CatPhish is checking this email");
     badge.title = "Checking this email...";
-    score.hidden = true;
+    mark.hidden = true;
   }
 
   function setBadgeResult(data) {
-    const { badge, score } = ui;
+    const { badge, mark } = ui;
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
-    const points = Math.max(0, Math.min(100, Math.round(Number(data.score) || 0)));
-    badge.className = `badge ${verdict}${data.limited ? " limited" : ""}`;
+    badge.className = `badge ${verdict}`;
     badge.removeAttribute("aria-busy");
-    const label = `CatPhish: ${resultLabel(data)}, risk ${points} out of 100. Show details`;
-    badge.setAttribute("aria-label", label);
-    badge.title = `CatPhish: ${resultLabel(data)} (risk ${points}/100)`;
-    score.textContent = String(points);
-    score.hidden = false;
+    badge.setAttribute("aria-label", `CatPhish: ${resultLabel(data)}. Show details`);
+    badge.title = `CatPhish: ${resultLabel(data)}`;
+    mark.textContent = VERDICTS[verdict].mark;
+    mark.hidden = false;
   }
 
   // ---------------------------------------------------------------------------
@@ -615,9 +609,7 @@
 
   function resultLabel(data) {
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
-    const label = (typeof data.label === "string" && data.label) || VERDICTS[verdict].label;
-    if (data.limited && verdict === "clean") return `${label} · Limited checks`;
-    return label;
+    return (typeof data.label === "string" && data.label) || VERDICTS[verdict].label;
   }
 
   // The action plan (threadline/playbooks.py): the verification step, then
@@ -721,9 +713,8 @@
 
   function renderResultCard(data) {
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
-    const points = Math.max(0, Math.min(100, Math.round(Number(data.score) || 0)));
     const { card } = ui;
-    card.style.setProperty("--accent", data.limited && verdict === "clean" ? VERDICTS.suspicious.color : VERDICTS[verdict].color);
+    card.style.setProperty("--accent", VERDICTS[verdict].color);
     card.removeAttribute("aria-describedby");
 
     const nodes = [cardHeader()];
@@ -732,16 +723,12 @@
         "div",
         { class: "verdict" },
         el("span", { class: "dot", "aria-hidden": "true" }),
-        el("h2", { id: "cp-title", text: resultLabel(data) }),
-        el("span", { class: "risk", text: `Risk ${points}/100` })
+        el("h2", { id: "cp-title", text: resultLabel(data) })
       )
     );
-    const meter = el("div", { class: "meter", "aria-hidden": "true" }, el("span"));
-    meter.firstChild.style.width = `${points}%`;
-    nodes.push(meter);
 
     const guest = data.tier === "anonymous";
-    nodes.push(el("p", { class: "coverage", text: data.coverage }));
+    if (data.advice) nodes.push(el("p", { class: "advice", text: data.advice }));
 
     nodes.push(CatPhishPanel.evidence(data, (progress, failed) => beginInvestigation(data, progress, failed)));
     if (data.plan) {
@@ -761,7 +748,7 @@
       : (Array.isArray(data.reasons) ? data.reasons : []).map((r) => ({ title: String(r), detail: "", severity: "info" }));
     const top = items.slice(0, 3);
     if (top.length) {
-      nodes.push(el("div", { class: "label", text: verdict === "clean" ? "What we checked" : "Why" }));
+      nodes.push(el("div", { class: "label", text: verdict === "clean" ? "What we noticed" : "Why" }));
       const list = el("ul");
       for (const item of top) {
         list.append(
@@ -779,6 +766,9 @@
       }
       nodes.push(list);
     }
+
+    const question = CatPhishPanel.ask(data);
+    if (question) nodes.push(question);
 
     const foot = el("div", { class: "foot" });
     const href = safeHttpUrl(data.reportUrl);
@@ -838,6 +828,8 @@
       const prefix = error.kind === "guest_limit" ? "More guest scans at " : "Your next scan unlocks at ";
       nodes.push(el("p", { class: "message", text: `${prefix}${unlock}.` }));
     }
+
+    if (error.kind === "guest_limit") nodes.push(CatPhishPanel.limitNote());
 
     const foot = el("div", { class: "foot" });
     if (copy.action === "signin") {
@@ -1016,8 +1008,7 @@
         current.error = null;
         setBadgeResult(res.data);
         renderResultCard(res.data);
-        const label = resultLabel(res.data);
-        announce(`CatPhish verdict: ${label}, risk ${Math.round(Number(res.data.score) || 0)} out of 100`);
+        announce(`CatPhish result: ${resultLabel(res.data)}. ${res.data.advice || ""}`);
         returnFocusOnClose = true;
         openCard();
       } else {

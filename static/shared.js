@@ -16,19 +16,50 @@ const CatPhish = {
   },
 
   /* Words people read for a stored verdict. The server sends
-     verdict_label with every result; this map is the fallback for rows
-     that come without one (history, dashboard). Same strings as
-     threadline/playbooks.py VERDICT_LABELS. Never "clean": no automated
-     check can promise a message is safe. */
+     verdict_label with every result and history row; this map is the
+     fallback for anything older. Same strings as threadline/playbooks.py
+     VERDICT_LABELS. Never "clean": no automated check can promise a message
+     is safe. */
   verdictLabels: {
-    "MALICIOUS": "High risk — do not interact",
-    "SUSPICIOUS": "Looks unusual — verify another way",
-    "LIKELY CLEAN": "No strong signals found",
+    "MALICIOUS": "Likely scam",
+    "SUSPICIOUS": "Can't confirm",
+    "LIKELY CLEAN": "Nothing found",
   },
   verdictLabel(verdict) {
     return this.verdictLabels[String(verdict || "").toUpperCase()]
       || this.verdictLabels["SUSPICIOUS"];
   },
+
+  /* bad, warn or ok for a scan result or a history row. The outcome decides,
+     because "Can't confirm" can sit on top of a low score. */
+  tone(c) {
+    const key = (c && c.outcome && c.outcome.key) || (c && c.outcome);
+    const byOutcome = { likely_scam: "bad", cant_confirm: "warn", nothing_found: "ok" };
+    if (Object.hasOwn(byOutcome, key)) return byOutcome[key];
+    return { "MALICIOUS": "bad", "LIKELY CLEAN": "ok" }[c && c.verdict] || "warn";
+  },
+
+  /* What ran, what didn't and who received what. The server builds both lists
+     from the scan itself (threadline/outcome.py). All text escaped. */
+  checksHtml(c) {
+    const e = (v) => this.esc(v);
+    const marks = { done: ["✓", "Done"], hit: ["!", "Warning sign"],
+                    skipped: ["–", "Skipped"], failed: ["✕", "Didn't work"] };
+    const checks = Array.isArray(c.checks) ? c.checks : [];
+    const sent = Array.isArray(c.left_device) ? c.left_device : [];
+    return (checks.length ? `<h3>What we checked</h3><ul class="check-list">${checks.map(k => {
+      const status = Object.hasOwn(marks, k.status) ? k.status : "skipped";
+      return `<li class="${status}"><i role="img" aria-label="${marks[status][1]}">${marks[status][0]}</i>`
+        + `<b>${e(k.name)}</b><span>${e(k.detail)}</span></li>`;
+    }).join("")}</ul>` : "")
+      + (sent.length ? `<h3>What left your device</h3><ul class="sent-list">${sent.map(s =>
+        `<li><b>${e(s.to)}</b><span>${e(s.what)}</span></li>`).join("")}</ul>` : "");
+  },
+
+  /* Shown where the daily AI scans run out. */
+  fundingNote: "Why 3 AI scans a day? I'm a university student building CatPhish with no "
+    + "sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? "
+    + "Add it on the website and scan as much as your key allows.",
 
   /* The action plan under a verdict (server: threadline/playbooks.py).
      The first three parts are always visible; "if you already clicked"

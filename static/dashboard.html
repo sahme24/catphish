@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="/static/theme.css?v=20261210">
+<link rel="stylesheet" href="/static/theme.css?v=20261216">
 <style>
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
   @media (max-width:860px){.tiles{grid-template-columns:1fr 1fr;}}
@@ -50,7 +50,7 @@
       <div class="sub" id="uThreatsSub"></div>
     </div>
     <div class="panel tile">
-      <div class="lab">No strong signals found</div>
+      <div class="lab">Nothing found</div>
       <div class="num" id="uClean" style="color:var(--teal);">-</div>
     </div>
     <div class="panel tile">
@@ -101,10 +101,9 @@
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261211"></script>
+<script src="/static/shared.js?v=20261216"></script>
 <script>
 const esc = CatPhish.esc;
-const chip = v => v === "MALICIOUS" ? "bad" : v === "SUSPICIOUS" ? "warn" : "ok";
 const kindIcon = k => k === "sms" ? "SMS" : "Email";
 
 /* "3:45 PM" today, "3:45 PM tomorrow" if it lands on another day. */
@@ -124,9 +123,9 @@ CatPhish.topbar("/dashboard").then(async user => {
 
   set("uScans", fmt(s.scans));
   set("uKinds", `${s.email} email, ${s.sms} SMS`);
-  set("uThreats", fmt(s.malicious + s.suspicious));
-  set("uThreatsSub", `${s.malicious} malicious, ${s.suspicious} suspicious`);
-  set("uClean", fmt(s.clean));
+  set("uThreats", fmt(s.likely_scam));
+  set("uThreatsSub", `${s.cant_confirm} more we couldn't confirm`);
+  set("uClean", fmt(s.nothing_found));
   if (!s.ai_enabled) {
     set("uAi", "∞"); set("uAiSub", "AI not enabled on this server");
   } else {
@@ -144,7 +143,7 @@ CatPhish.topbar("/dashboard").then(async user => {
     <tr>
       <td class="mono">#${esc(c.case_id)}</td>
       <td>${kindIcon(c.kind)}</td>
-      <td><span class="chip ${chip(c.verdict)}">${esc(CatPhish.verdictLabel(c.verdict))}</span></td>
+      <td><span class="chip ${CatPhish.tone(c)}">${esc(c.verdict_label || CatPhish.verdictLabel(c.verdict))}</span></td>
       <td class="mono">${c.score}/100</td>
       <td class="mono">${esc((c.created_at || "").slice(0, 16).replace("T", " "))}</td>
     </tr>`).join("");

@@ -1,8 +1,11 @@
 # CatPhish AI browser extension (Chrome and Firefox)
 
 Check an open Gmail or Outlook message, or paste a message or link into the toolbar.
-CatPhish explains the risk, which checks ran, and gives a short plan for what to do next.
-A low score does not guarantee a message is safe.
+CatPhish gives one of three plain results (Likely scam, Can't confirm or Nothing found), lists
+which checks ran and what left your device, and gives a short plan for what to do next.
+Nothing found does not guarantee a message is safe.
+
+CatPhish is a free, not-for-profit, open-source project.
 
 ## Install and use
 
@@ -11,23 +14,29 @@ A low score does not guarantee a message is safe.
 1. Unzip the extension package or download this repository.
 2. Open `chrome://extensions`, enable **Developer mode** and choose **Load unpacked**.
    Select the directory containing the extension’s [manifest](manifest.json).
-3. Refresh Gmail or Outlook and open a message. Select the round badge at the
+3. A welcome page opens once after the first install. Signing in is optional.
+4. Refresh Gmail or Outlook and open a message. Select the round badge at the
    bottom right of the message. You can also use the toolbar to paste text or choose a screenshot up to 5 MB.
-4. Read the disclosure and choose **Agree and scan** or **Cancel**. Your choice
+5. Read the disclosure and choose **Agree and scan** or **Cancel**. Your choice
    to allow scans applies to both entry points. Opening a message alone never
    sends it to CatPhish.
-5. Review the score, reasons and suggested next step. Press Escape or select the
+6. Read the result, the reasons and the suggested next step. Press Escape or select the
    badge to close the card. Reopening the same message can show a cached result.
    Choose **Scan again** for a fresh assessment.
 
-Version 1.6 asks for fresh consent. An eligible first guest scan and signed-in
-scans can include AI analysis and isolated link visits. Other guest scans
-get basic checks. Expand a domain to see its capture, when available.
+An eligible first guest scan and a signed-in person's 3 daily AI scans can
+include AI analysis and isolated link visits. Other scans get basic checks,
+and the result says so. People who agreed in version 1.6 are not asked again,
+because 1.7 sends nothing new with a scan. Expand a domain to see its capture, when available.
 **Investigate deeper** uses a separate signed-in allowance. The button
 appears on eligible, fresh results. Browser cookie settings can prevent the
 session from being recognized. A cached result never contains a screenshot.
-A low score with incomplete checks has an amber badge. A full low-risk result
-has a green badge. Suspicious results are amber and malicious results are red.
+The badge is red with `!` for Likely scam, amber with `?` for Can't confirm and
+green with `–` for Nothing found. The risk score is in the card's details.
+
+**Was this right?** sends Yes, No or Not sure with the case number and the
+result it was about. It never sends message content. AI keys of your own work
+only on the website, so the card links there when the daily AI scans run out.
 
 Choose **Withdraw consent** in the toolbar popup to clear local results and
 require approval again. See the [privacy policy](privacy-policy.md) for the
@@ -43,7 +52,7 @@ data used, recipients, retention and account deletion instructions.
 
 The extension requests no general tab, cookie, browsing history or all-sites
 access. The worker streams HTTPS responses from `/api/scan`, `/api/scan/image`
-and `/api/investigate`. It rejects redirects. The guest review acknowledgement
+and `/api/investigate`, and posts answers to `/api/feedback`. It rejects redirects. The guest review acknowledgement
 only sends a date to `/api/guest-ai-cookie`. Server-signed evidence is valid
 for 15 minutes on the same account or until a service restart. No remote
 JavaScript is loaded.
@@ -76,7 +85,7 @@ addons.mozilla.org (same files; the manifest gets `background.scripts`, an
 add-on ID and the data-collection declaration Firefox requires).
 The Playwright check builds the same package, extracts it into a temporary
 directory and substitutes a local test API in that copy. It checks consent,
-withdrawal, coverage, error states, cache, keyboard use, positioning and the
+withdrawal, the welcome page, the check list, feedback, error states, cache, keyboard use, positioning and the
 popup against synthetic messages. It also writes two 1280×800 screenshots,
 `store-consent.png` and `store-verdict.png`. The demo uses a labelled simulated
 inbox and a stub response. Verify the unpacked store build in real Gmail and

@@ -1,0 +1,459 @@
+"""The three results people read, and the honest account behind each one.
+
+The scanner keeps its own verdicts (MALICIOUS, SUSPICIOUS, LIKELY CLEAN) and
+0-100 score for history, stats and API clients. This module turns a finished
+scan into what a person sees:
+
+    Likely scam      the checks point to a scam
+    Can't confirm    there are warning signs, or we couldn't finish the job
+    Nothing found    the checks that ran found no warning signs
+
+Two rules keep "Nothing found" honest:
+
+1. If the rules flagged the message and the AI talked the score down below
+   the warning line, the result is "Can't confirm". Two reviewers disagreed,
+   and that is worth telling the person.
+2. If a check that matters was tried and failed, the result is "Can't
+   confirm". A check that was never part of this scan (a basic scan has no AI
+   review, for example) is listed as skipped instead, and the advice says so.
+
+The list of checks, and the list of what left the device, are built from what
+this scan recorded while it ran. Nothing here is fixed text that could claim
+a check that never happened.
+
+This module imports nothing from the rest of the package, so anything may
+import it.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+LIKELY_SCAM = "likely_scam"
+CANT_CONFIRM = "cant_confirm"
+NOTHING_FOUND = "nothing_found"
+
+LABELS = {
+    LIKELY_SCAM: "Likely scam",
+    CANT_CONFIRM: "Can't confirm",
+    NOTHING_FOUND: "Nothing found",
+}
+
+ADVICE = {
+    LIKELY_SCAM: ("Don't click or reply. Open the company's site yourself to "
+                  "check."),
+    CANT_CONFIRM: ("Call the person or company on a number you already have "
+                   "before you act."),
+    NOTHING_FOUND: ("That's not a guarantee. If it asks for money or a "
+                    "password, check another way first."),
+}
+
+# The stored verdict on its own, for rows and clients with nothing more.
+_FROM_VERDICT = {
+    "MALICIOUS": LIKELY_SCAM,
+    "SUSPICIOUS": CANT_CONFIRM,
+    "LIKELY CLEAN": NOTHING_FOUND,
+}
+
+# How one check ended.
+DONE = "done"          # ran, nothing unusual
+HIT = "hit"            # ran and found something
+SKIPPED = "skipped"    # not part of this scan
+FAILED = "failed"      # should have run and couldn't
+
+# The things a scan writes down as it goes (see Case.activity). Each entry is
+# {"what": key, "count": tried, "answered": got an answer}.
+VIRUSTOTAL = "virustotal"
+URLHAUS = "urlhaus"
+ABUSEIPDB = "abuseipdb"
+HYBRID = "hybrid_analysis"
+RDAP = "rdap"
+REDIRECTS = "redirects"
+IMAGES = "images"
+_ACTIVITY = (VIRUSTOTAL, URLHAUS, ABUSEIPDB, HYBRID, RDAP, REDIRECTS, IMAGES)
+_LISTS = ((VIRUSTOTAL, "VirusTotal"), (URLHAUS, "URLhaus"),
+          (ABUSEIPDB, "AbuseIPDB"), (HYBRID, "Hybrid Analysis"))
+
+# Why the AI review ended the way it did.
+AI_DONE = "done"
+AI_FAILED = "failed"            # asked, no usable answer
+AI_KEY_FAILED = "key_failed"    # the person's own key didn't work
+AI_BUSY = "busy"                # the shared daily budget was spent
+AI_LIMIT = "limit"              # this account's AI scans are used up
+AI_BASIC = "basic"              # a guest's basic scan
+AI_OFFLINE = "offline"          # the person turned outside checks off
+AI_NOT_NEEDED = "not_needed"    # every other check agreed
+AI_OFF = "off"                  # no AI on this server
+_AI_SENT = (AI_DONE, AI_FAILED, AI_KEY_FAILED)
+
+
+@dataclass
+class Run:
+    """What the web app knows about a scan that the case itself doesn't."""
+    ai: str = AI_OFF
+    ai_name: str = "Claude"
+    ai_flagged: bool = False   # the AI's own score was above the warning line
+    ai_earlier: list = field(default_factory=list)   # sent to before a retry
+    offline: bool = False
+    # False for a basic scan, which never contacts the linked websites.
+    links_allowed: bool = True
+    # One result per link picked for the isolated browser (sandbox.detonate).
+    sandbox: list = field(default_factory=list)
+    # Links the safety rule keeps us from opening (privacy.is_sensitive_link).
+    is_private_link: object = None
+    screenshot: bool = False        # the message came from a picture
+    saved: bool = False             # a summary goes into the person's history
+    deep_steps: list | None = None  # the steps of a deeper investigation
+    deep_proxy: bool = False        # its visits went through a proxy service
+
+
+def from_verdict(verdict: str) -> str:
+    """Unknown or missing is never the reassuring answer."""
+    return _FROM_VERDICT.get(str(verdict or "").upper(), CANT_CONFIRM)
+
+
+def clean(key) -> str:
+    """A stored or received outcome key, or "" when it isn't one of ours."""
+    return key if isinstance(key, str) and key in LABELS else ""
+
+
+def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
+    """The result for a scan.
+
+    verdict        the final stored verdict, after any AI review
+    rules_verdict  the verdict of the fixed rules, before the AI review
+    checks         check_list() for this scan
+    """
+    key = from_verdict(verdict)
+    if key != NOTHING_FOUND:
+        return key
+    if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
+        return CANT_CONFIRM
+    if any(c["status"] == FAILED for c in checks):
+        return CANT_CONFIRM
+    return NOTHING_FOUND
+
+
+def describe(key: str, checks=(), lowered: bool = False) -> dict:
+    """The label and advice for a result, as sent to every client."""
+    advice = ADVICE[key]
+    failed = [c["name"] for c in checks if c["status"] == FAILED]
+    skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
+    if key == CANT_CONFIRM and lowered:
+        advice = "Our checks and the AI review didn't agree. " + advice
+    elif key != LIKELY_SCAM and failed:
+        advice = "We couldn't finish every check. " + advice
+    elif key == NOTHING_FOUND and skipped:
+        advice += " Some checks were skipped, and they're listed below."
+    return {"key": key, "label": LABELS[key], "advice": advice}
+
+
+def activity(what: str, count: int, answered: int) -> dict:
+    if what not in _ACTIVITY:
+        raise ValueError("unknown activity " + repr(what))
+    return {"what": what, "count": count, "answered": answered}
+
+
+def clean_activity(items) -> list:
+    """Activity from a case a browser sent back: known keys and small whole
+    numbers only, so it can't put its own words into the result."""
+    kept = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict) or item.get("what") not in _ACTIVITY:
+            continue
+        count, answered = item.get("count"), item.get("answered")
+        if type(count) is int and type(answered) is int and 0 <= answered <= count <= 1000:
+            kept.append(activity(item["what"], count, answered))
+    return kept[:len(_ACTIVITY)]
+
+
+def _check(name: str, status: str, detail: str) -> dict:
+    return {"name": name, "status": status, "detail": detail}
+
+
+def _many(count: int, one: str, more: str = "") -> str:
+    return f"{count} {one if count == 1 else more or one + 's'}"
+
+
+def _warnings(case, *categories) -> list:
+    return [f for f in case.findings
+            if f.category in categories and f.severity in ("bad", "warn")]
+
+
+def _titles(findings) -> str:
+    """The warning signs by name. Titles only: details can quote the message."""
+    return "; ".join(dict.fromkeys(f.title for f in findings[:3])) + "."
+
+
+def _has(case, title: str) -> bool:
+    return any(f.title == title for f in case.findings)
+
+
+def _log(case) -> dict:
+    return {item["what"]: item for item in case.activity}
+
+
+def _sender(case) -> dict:
+    sms = case.kind == "sms"
+    # A text's "domain" findings belong to its link: see _links.
+    hits = _warnings(case, "sender") if sms else _warnings(case, "auth", "domain")
+    if hits:
+        return _check("Sender", HIT, _titles(hits))
+    if sms:
+        if _has(case, "Sender not provided"):
+            return _check("Sender", SKIPPED, "No number or address was given.")
+        return _check("Sender", DONE, "Nothing unusual about the number.")
+    results = [case.auth.get(k) for k in ("spf", "dkim", "dmarc")]
+    if not case.headers.get("from_addr"):
+        return _check("Sender", SKIPPED, "No sender in what we were given.")
+    if all(r == "pass" for r in results):
+        return _check("Sender", DONE, "The mail records confirm the sender's domain.")
+    if "pass" in results:
+        return _check("Sender", DONE,
+                      "Nothing unusual. Some of the sender's mail records were missing.")
+    if any(r in ("fail", "softfail", "permerror") for r in results):
+        return _check("Sender", DONE,
+                      "Looks forwarded, so the mail records can't confirm the sender.")
+    return _check("Sender", DONE,
+                  "Nothing unusual in the address. The full mail records weren't "
+                  "included, so we can't confirm who sent it.")
+
+
+def _wording(case, run: Run) -> dict:
+    hits = _warnings(case, "content")
+    if hits:
+        return _check("Wording", HIT, _titles(hits))
+    if _has(case, "Language not covered"):
+        if run.ai == AI_DONE:
+            return _check("Wording", SKIPPED,
+                          "Our word checks don't cover this language. The AI "
+                          "review read it.")
+        return _check("Wording", FAILED,
+                      "Our word checks don't cover this language.")
+    return _check("Wording", DONE, "No pressure or requests for private details found.")
+
+
+def _links(case) -> dict:
+    if not case.urls:
+        return _check("Links", SKIPPED, "None in this message.")
+    # In a text the "domain" finding is about the link, not the sender.
+    hits = _warnings(case, "url", *(["domain"] if case.kind == "sms" else []))
+    if hits:
+        return _check("Links", HIT, _titles(hits))
+    return _check("Links", DONE, _many(len(case.urls), "link") + " looked at. "
+                  "No tricks found in the address" + ("." if len(case.urls) == 1 else "es."))
+
+
+def _lists(case, run: Run) -> dict:
+    name = "Scam and abuse lists"
+    hits = _warnings(case, "reputation")
+    if hits:
+        return _check(name, HIT, _titles(hits))
+    if run.offline or _has(case, "Reputation checks skipped"):
+        return _check(name, SKIPPED, "Outside checks were turned off for this scan.")
+    log = _log(case)
+    tried = [(label, log[key]) for key, label in _LISTS
+             if key in log and log[key]["count"]]
+    answered = [label for label, item in tried if item["answered"]]
+    if answered:
+        detail = "Nothing bad on " + " or ".join(answered) + "."
+        silent = [label for label, item in tried if not item["answered"]]
+        if silent:
+            detail += " No answer from " + " or ".join(silent) + "."
+        return _check(name, DONE, detail)
+    if tried:
+        return _check(name, FAILED, "No answer from " +
+                      " or ".join(label for label, _ in tried) + ".")
+    if not case.urls and not case.attachments:
+        return _check(name, SKIPPED, "There was no link or file to look up.")
+    return _check(name, SKIPPED, "Not set up on this server.")
+
+
+def _viewed(res: dict) -> bool:
+    return not res.get("error") and not res.get("bot_blocked")
+
+
+def _visited(res: dict) -> bool:
+    """True if the browser contacted the site, whether or not a page loaded."""
+    error = str(res.get("error") or "")
+    return error not in ("skipped", "unavailable") and not error.startswith("blocked:")
+
+
+def _opening(case, run: Run) -> dict | None:
+    name = "Opening the links"
+    if not case.urls:
+        return None
+    if run.offline:
+        return _check(name, SKIPPED, "Outside checks were turned off for this scan.")
+    if not run.links_allowed:
+        return _check(name, SKIPPED, "Basic scans don't open links.")
+    hits = _warnings(case, "sandbox")
+    private = run.is_private_link or (lambda url: False)
+    results = [r for r in run.sandbox if isinstance(r, dict)]
+    wanted = [r for r in results if not private(str(r.get("url", "")))]
+    seen = [r for r in wanted if _viewed(r)]
+    total = len(case.urls)
+    if not results:
+        followed = _log(case).get(REDIRECTS)
+        if followed and followed["answered"]:
+            return _check(name, DONE, "Followed " + _many(followed["answered"], "link") +
+                          " to the final address. We didn't open any pages.")
+        if followed:
+            return _check(name, FAILED, "We couldn't follow the links in this message.")
+        if all(private(u.url) for u in case.urls):
+            return _check(name, SKIPPED, _PRIVATE_LINKS)
+        return _check(name, SKIPPED, "This server can't open links.")
+    if not wanted:
+        return _check(name, SKIPPED, _PRIVATE_LINKS)
+    flagged = {u.url for u in case.urls if u.flags}
+    missed = ""
+    if not seen:
+        missed = ("We couldn't see the page behind " +
+                  ("the link." if len(wanted) == 1 else "any of the links."))
+    elif any(str(r.get("url", "")) in flagged and not _viewed(r) for r in wanted):
+        missed = "We couldn't see the page behind a link that looks odd."
+    if missed:
+        return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else ""))
+    if hits:
+        return _check(name, HIT, _titles(hits))
+    if len(seen) < total:
+        return _check(name, DONE, f"Opened {len(seen)} of {total} links in a separate "
+                      "browser. Nothing bad seen.")
+    return _check(name, DONE, "Opened " + _many(len(seen), "link") +
+                  " in a separate browser. Nothing bad seen.")
+
+
+_PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
+                  "so we didn't open them.")
+
+
+def _pictures(case, run: Run) -> dict | None:
+    name = "Text in pictures"
+    if run.screenshot:
+        return _check(name, DONE, "We read the message from your screenshot.")
+    item = _log(case).get(IMAGES)
+    if not item:
+        return None
+    hits = _warnings(case, "image")
+    if hits:
+        return _check(name, HIT, _titles(hits))
+    if item["answered"] < item["count"]:
+        return _check(name, FAILED, "We couldn't read every picture in this message.")
+    return _check(name, DONE, "Read " + _many(item["count"], "picture") + ". Nothing unusual.")
+
+
+def _files(case) -> dict | None:
+    if not case.attachments:
+        return None
+    hits = _warnings(case, "attachment")
+    if hits:
+        return _check("Attachments", HIT, _titles(hits))
+    return _check("Attachments", DONE, "Nothing unusual in " +
+                  _many(len(case.attachments), "file") + ". We never open the files.")
+
+
+def _ai(case, run: Run) -> dict:
+    name = "AI review"
+    if run.ai == AI_DONE:
+        read = run.ai_name + " read a filtered copy of the message and "
+        if run.ai_flagged:
+            return _check(name, HIT, read + "saw warning signs.")
+        return _check(name, DONE, read + "saw no clear warning signs.")
+    if run.ai == AI_FAILED:
+        return _check(name, FAILED, run.ai_name + " didn't give an answer.")
+    if run.ai == AI_KEY_FAILED:
+        return _check(name, FAILED, "The AI check with your own key didn't work.")
+    if run.ai == AI_BUSY:
+        return _check(name, FAILED, "The free AI reviews for today are all used.")
+    return _check(name, SKIPPED, {
+        AI_LIMIT: "You've used today's AI scans.",
+        AI_BASIC: "Basic scans don't include it.",
+        AI_OFFLINE: "Outside checks were turned off for this scan.",
+        AI_NOT_NEEDED: "Not needed: the other checks agreed.",
+    }.get(run.ai, "This server has no AI set up."))
+
+
+def check_list(case, run: Run | None = None) -> list:
+    """Every check for this scan and how it ended, in reading order."""
+    run = run or Run(offline=_has(case, "Reputation checks skipped"))
+    checks = [_sender(case), _wording(case, run), _links(case), _opening(case, run),
+              _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
+    if run.deep_steps is not None:
+        worked = [s for s in run.deep_steps if not s.get("failed")]
+        checks.append(_check("Deeper investigation", DONE,
+                             "The AI took " + _many(len(run.deep_steps), "more step") +
+                             (". Not all of them worked."
+                              if len(worked) < len(run.deep_steps) else ".")))
+    return [c for c in checks if c]
+
+
+def ai_recipients(run: Run) -> list:
+    """Every AI service that was sent this message, answered or not."""
+    names = list(run.ai_earlier)
+    if run.ai in _AI_SENT:
+        names.append(run.ai_name)
+    if run.deep_steps is not None:
+        names.append("Claude")
+    return list(dict.fromkeys(names))
+
+
+def left_device(case, run: Run) -> list:
+    """Who received something from this scan, and what. [{"to", "what"}]"""
+    what = "The screenshot. We read the words in it and" if run.screenshot else \
+        "The message and who sent it. We"
+    what += " don't keep the message."
+    if run.saved:
+        what += " We save the sender, subject and result to your history."
+    out = [{"to": "CatPhish's server", "what": what}]
+    log = _log(case)
+
+    def tried(key: str) -> int:
+        return log[key]["count"] if key in log else 0
+
+    steps = [s for s in run.deep_steps or [] if isinstance(s, dict)
+             and not str(s.get("outcome", "")).startswith("refused")]
+    if tried(VIRUSTOTAL):
+        out.append({"to": "VirusTotal",
+                    "what": _many(tried(VIRUSTOTAL), "website name") + " from the links."})
+    if tried(URLHAUS):
+        out.append({"to": "URLhaus",
+                    "what": _many(tried(URLHAUS), "link address", "link addresses") + "."})
+    if tried(ABUSEIPDB):
+        out.append({"to": "AbuseIPDB",
+                    "what": "The internet address of the mail server that sent it."})
+    if tried(HYBRID):
+        out.append({"to": "Hybrid Analysis",
+                    "what": "A fingerprint of " + _many(tried(HYBRID), "attached file") +
+                            ", not the file itself."})
+    if tried(RDAP) or any(s.get("tool") == "domain_age" for s in steps):
+        out.append({"to": "The public website register (rdap.org)",
+                    "what": "Website names from the links, to see how old the sites are."})
+
+    opened = [r for r in run.sandbox if isinstance(r, dict) and _visited(r)]
+    deep_visits = [s for s in steps if s.get("tool") in ("trace_redirects", "open_in_sandbox")
+                   and "couldn't open: skipped" not in str(s.get("outcome", ""))
+                   and "couldn't open: unavailable" not in str(s.get("outcome", ""))]
+    if opened or tried(REDIRECTS) or deep_visits:
+        how = "A visit from our server, not from your device."
+        if any(r.get("via_proxy") for r in opened) or (deep_visits and run.deep_proxy):
+            how = "A visit from our server through a proxy service, not from your device."
+        out.append({"to": "The linked websites", "what": how})
+    names = ai_recipients(run)
+    if names:
+        out.append({"to": " and ".join(names),
+                    "what": "The start of the message and what our checks found. Links are "
+                            "cut to the website name, and we hide the addresses, long "
+                            "numbers and codes we can spot."})
+    else:
+        out.append({"to": "AI", "what": "Nothing went to an AI."})
+    return out
+
+
+def present(case, run: Run) -> dict:
+    """The fields every scan result carries on top of the older ones."""
+    checks = check_list(case, run)
+    key = decide(case.verdict, case.rules_verdict, checks)
+    lowered = (key == CANT_CONFIRM and from_verdict(case.verdict) == NOTHING_FOUND
+               and from_verdict(case.rules_verdict or case.verdict) != NOTHING_FOUND)
+    return {"outcome": describe(key, checks, lowered), "checks": checks,
+            "left_device": left_device(case, run)}

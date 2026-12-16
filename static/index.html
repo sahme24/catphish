@@ -18,11 +18,11 @@
   if (/Android/i.test(ua)) document.documentElement.dataset.os = "android";
 })();
 </script>
-<title>CatPhish AI — Check emails and texts for scams</title>
+<title>CatPhish AI: check emails and texts for scams</title>
 <meta name="description" content="Paste a suspicious email or text. CatPhish AI checks the sender, checks links for warning signs, and explains the risk.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CatPhish AI">
-<meta property="og:title" content="CatPhish AI — Check emails and texts for scams">
+<meta property="og:title" content="CatPhish AI: check emails and texts for scams">
 <meta property="og:description" content="A free AI-assisted scam and phishing checker for ordinary people. Paste a suspicious email or text and see every reason behind the verdict.">
 <meta property="og:url" content="https://catphishai.com/">
 <meta property="og:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
@@ -31,7 +31,7 @@
 <meta property="og:image:alt" content="CatPhish AI logo, an orange line-drawn lynx head, with the words: Smells phishy? Ask the cat.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
-<meta name="twitter:title" content="CatPhish AI — Check emails and texts for scams">
+<meta name="twitter:title" content="CatPhish AI: check emails and texts for scams">
 <meta name="twitter:description" content="A free AI-assisted scam and phishing checker for ordinary people. Paste a suspicious email or text and see every reason behind the verdict.">
 <link rel="icon" href="/favicon.ico?v=20261212" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
@@ -44,7 +44,7 @@
      after the redesign they showed the new page with the old header and
      styles. A new query string is a new URL, which no browser has cached.
      Change it on every page whenever one of those three files changes. -->
-<link rel="stylesheet" href="/static/theme.css?v=20261210">
+<link rel="stylesheet" href="/static/theme.css?v=20261216">
 <style>
   /* Layout: a full-bleed illustrated hero with the
      nav laid over it, then alternating text-and-phone sections, a row of
@@ -290,10 +290,8 @@
   .cp-label { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #958A7D; }
   .cp-card { background: #221B15; border: 1px solid #332A21; border-radius: 16px; padding: 12px 13px; }
   .cp-verdict { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .cp-score { font-family: var(--font-display); font-size: 40px; line-height: 1; letter-spacing: -0.02em; }
-  .cp-score small { font-size: 15px; color: #958A7D; }
   .cp-stamp { background: rgba(217,112,90,0.16); color: #E8826B; font-weight: 700;
-    font-size: 11px; letter-spacing: 0.06em; padding: 5px 10px; border-radius: 999px; }
+    font-size: 20px; padding: 6px 14px; border-radius: 999px; }
   .cp-find { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; line-height: 1.35; color: #E9E1D6; }
   .cp-find + .cp-find { margin-top: 8px; }
   .cp-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; background: #D9705A; }
@@ -315,9 +313,6 @@
   .shot-btn { margin-top: 7px; background: #3D4F7A; color: #fff; border-radius: 4px; text-align: center; padding: 5px; font-weight: 700; }
   .cp-next { font-size: 12px; color: #BDB2A5; line-height: 1.45; }
   .cp-next b { color: #F4EEE6; font-weight: 600; }
-  .cp-verdict { flex-wrap: wrap; }
-  .cp-meter { flex-basis: 100%; height: 5px; border-radius: 99px; background: #3A2D22; overflow: hidden; }
-  .cp-meter i { display: block; width: 94%; height: 100%; border-radius: inherit; background: #E8826B; }
   .cp-live { text-transform: none; letter-spacing: 0; color: #E38A2E; margin-left: 4px; }
   .typing { display: inline-flex; gap: 4px; background: #E9E9EB; border-radius: 18px;
     border-bottom-left-radius: 6px; padding: 11px 13px; margin-bottom: 4px; }
@@ -406,8 +401,7 @@
   .ext-card { position: absolute; right: 14px; bottom: 68px; width: 252px; background: #14100C; color: #F4EEE6; border-radius: 12px;
     padding: 12px 13px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); font-size: 11.5px; }
   .ext-score { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-  .ext-score b { font-size: 26px; color: #D9705A; font-weight: 700; letter-spacing: -0.02em; }
-  .ext-score span { color: #D9705A; font-weight: 600; font-size: 12px; }
+  .ext-score b { font-size: 20px; color: #D9705A; font-weight: 700; letter-spacing: -0.02em; }
   .ext-card ul { margin: 0 0 8px; padding: 0; list-style: none; }
   .ext-card li { padding: 3px 0 3px 14px; position: relative; color: #BDB2A5; }
   .ext-card li::before { content: ''; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #D9705A; }
@@ -434,11 +428,8 @@
   .site-find i { width: 7px; height: 7px; border-radius: 50%; background: #D9705A; flex-shrink: 0; }
   .site-find i.warn { background: #D9A94E; }
   .site-verdict { display: flex; align-items: center; gap: 14px; }
-  .site-verdict .big { font-size: 40px; font-weight: 700; color: #D9705A; letter-spacing: -0.03em; line-height: 1; }
-  .site-verdict .big small { font-size: 13px; color: #958A7D; font-weight: 400; }
+  .site-verdict .big { font-size: 28px; font-weight: 700; color: #D9705A; letter-spacing: -0.03em; line-height: 1; }
   .site-verdict .stamp { color: #D9705A; font-weight: 700; font-size: 13px; }
-  .site-meter { height: 5px; border-radius: 3px; background: #332A21; margin-top: 6px; overflow: hidden; }
-  .site-meter i { display: block; height: 100%; width: 94%; background: #D9705A; }
   .site-plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .site-plan b { display: block; font-size: 11px; margin-bottom: 3px; }
   .site-plan div { color: #BDB2A5; font-size: 10.5px; }
@@ -481,11 +472,9 @@
     background: linear-gradient(180deg, transparent, rgba(227,138,46,0.38), transparent); opacity: 0; }
   .anim .shot.on::after { animation: shotScan 1.3s ease-in-out .25s both; }
   @keyframes shotScan { 0% { top: -40%; opacity: 1; } 100% { top: 100%; opacity: 1; } }
-  /* The verdict stamps in, and the meter fills as the score counts up. */
+  /* The result stamps in. */
   .anim .cp-stamp.on { animation: stampPop .4s var(--ease); }
   @keyframes stampPop { 0% { transform: scale(1.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-  .anim .cp-meter i { opacity: 1; transform: scaleX(0); transform-origin: left; transition: transform 1s var(--ease); }
-  .anim .cp-meter i.on { transform: scaleX(1); }
 
   /* ------------------------------------------------------------ trio */
   .center-head { text-align: center; max-width: 760px; margin: 0 auto 56px; }
@@ -900,9 +889,9 @@
       <g class="catch-chip" opacity="0">
         <animate attributeName="opacity" class="chip-op" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0;0;0.92;0.92;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
-        <rect x="1160" y="680" width="152" height="24" rx="12" fill="#14100C" stroke="#10B981" stroke-opacity="0.55" stroke-width="1"/>
-        <circle cx="1174" cy="692" r="3.5" fill="#10B981"/>
-        <text x="1184" y="696" fill="#ECFDF5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">NO STRONG SIGNALS</text>
+        <rect x="1171" y="680" width="130" height="24" rx="12" fill="#14100C" stroke="#10B981" stroke-opacity="0.55" stroke-width="1"/>
+        <circle cx="1185" cy="692" r="3.5" fill="#10B981"/>
+        <text x="1195" y="696" fill="#ECFDF5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">NOTHING FOUND</text>
       </g>
     </g>
 
@@ -927,7 +916,7 @@
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <rect x="1170" y="680" width="132" height="24" rx="12" fill="#14100C" stroke="#F59E0B" stroke-opacity="0.6" stroke-width="1"/>
         <circle cx="1184" cy="692" r="3.5" fill="#F59E0B"/>
-        <text x="1194" y="696" fill="#FFFBEB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">LOOKS UNUSUAL</text>
+        <text x="1194" y="696" fill="#FFFBEB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">CAN'T CONFIRM</text>
       </g>
     </g>
 
@@ -950,9 +939,9 @@
       <g class="catch-chip" opacity="0">
         <animate attributeName="opacity" class="chip-op" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0;0;0.92;0.92;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
-        <rect x="1185" y="680" width="102" height="24" rx="12" fill="#14100C" stroke="#EF4444" stroke-opacity="0.6" stroke-width="1"/>
-        <circle cx="1199" cy="692" r="3.5" fill="#EF4444"/>
-        <text x="1209" y="696" fill="#FEF2F2" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">HIGH RISK</text>
+        <rect x="1177" y="680" width="118" height="24" rx="12" fill="#14100C" stroke="#EF4444" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="1191" cy="692" r="3.5" fill="#EF4444"/>
+        <text x="1201" y="696" fill="#FEF2F2" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">LIKELY SCAM</text>
       </g>
     </g>
 
@@ -1008,7 +997,7 @@
     <div class="feature-text for-desktop">
       <h2>Check an email without leaving your inbox</h2>
       <p>Add CatPhish to Chrome or Brave. Open a suspicious email in Gmail
-        or Outlook, select the cat badge, and the verdict appears right
+        or Outlook, select the cat badge, and the result appears right
         beside the message. Nothing is sent until you select it.</p>
       <!-- Filled from /api/config once a store listing is live. -->
       <div class="ext-ctas" id="extCtas">
@@ -1061,7 +1050,7 @@
             <span class="mail-btn">Pay $1.99 now</span>
             <div class="mail-sig">ParcelPost Customer Care</div>
             <div class="ext-card" data-step="3">
-              <div class="ext-score"><b>94</b><span>High risk — do not interact</span></div>
+              <div class="ext-score"><b>Likely scam</b></div>
               <ul><li>Sender domain registered 2 days ago</li><li>Pay button goes to a different site</li><li>Sender checks (SPF/DMARC) fail</li></ul>
               <div class="todo"><b>What to do:</b> don't pay. Open the courier's app yourself.</div>
             </div>
@@ -1211,21 +1200,21 @@
   <!-- =================================================== feature: verdict -->
   <section class="feature reveal">
     <div class="feature-text">
-      <h2>Get a verdict you can explain</h2>
-      <p>A risk score from 0 to 100 with every finding spelled out, plain next
-        steps, and a report you can export for your bank's fraud team or your
+      <h2>Get a result you can explain</h2>
+      <p>Likely scam, can't confirm or nothing found, with every finding spelled
+        out, plain next steps, and a report you can export for your bank's fraud team or your
         IT department. Links stay defanged everywhere, so nobody clicks one by
         accident.</p>
       <a class="more-link" href="/scan">Open the scanner &rarr;</a>
     </div>
     <div class="feature-phone for-desktop">
-      <!-- Steps: 1 the score, 2-5 the findings, 6 the action plan. -->
+      <!-- Steps: 1 the result, 2-5 the findings, 6 the action plan. -->
       <div class="desk" aria-label="CatPhish verdict for the scam message" data-play="600,700,450,450,450,700">
         <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span><span class="desk-url">catphishai.com/scan</span></div>
         <div class="site-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="case">Case #A1F3</span></div>
         <div class="site-body">
-          <div class="site-box" data-step="1"><div class="site-verdict"><div class="big"><span data-count="94">94</span><small>/100</small></div>
-            <div style="flex:1"><div class="stamp">High risk — do not interact</div><div class="site-meter"><i></i></div></div></div></div>
+          <div class="site-box" data-step="1"><div class="site-verdict"><div class="big">Likely scam</div>
+            <div class="stamp">Don't click or reply.</div></div></div>
           <div class="site-box">
             <div class="site-lbl">Why</div>
             <div class="site-find" data-step="2"><i></i>Link domain was registered 2 days ago</div>
@@ -1241,7 +1230,7 @@
       </div>
     </div>
     <div class="feature-phone for-phone">
-      <!-- Steps: 1 the score counts up, 2 the verdict stamps, 3-7 the
+      <!-- Steps: 1 the result card, 2 the result stamps, 3-7 the
            findings behind it, 8 what to do. -->
       <div class="phone" aria-label="CatPhish verdict for the scam text"
            data-play="600,1100,500,450,450,450,450,700">
@@ -1251,9 +1240,7 @@
           <div class="cp-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
           <div class="cp-body">
             <div class="cp-card cp-verdict" data-step="1">
-              <div class="cp-score"><span data-count="94">94</span><small>/100</small></div>
-              <span class="cp-stamp" data-step="2">High risk — do not interact</span>
-              <div class="cp-meter" aria-hidden="true"><i data-step="1"></i></div>
+              <span class="cp-stamp" data-step="2">Likely scam</span>
             </div>
             <div class="cp-card">
               <div class="cp-find" data-step="3"><span class="cp-dot"></span>Link domain was registered 2 days ago</div>
@@ -1374,7 +1361,7 @@
         <details class="acc"><summary>Message bodies</summary>
           <div class="acc-body">Analysed, then discarded. The body of what you paste is never written to our database.</div></details>
         <details class="acc"><summary>Case history</summary>
-          <div class="acc-body">Signed-in history includes the verdict, sender, subject, main domain, score and date.</div></details>
+          <div class="acc-body">Signed-in history includes the result, sender, subject, main domain, score and date.</div></details>
       </div>
       <div>
         <details class="acc"><summary>Links</summary>
@@ -1401,7 +1388,7 @@
         <ul>
           <li>AI review and safe link check, with screenshots</li>
           <li>Then 2 scans with basic checks</li>
-          <li>A verdict and action plan every time</li>
+          <li>A result and action plan every time</li>
         </ul>
         <a href="/scan" class="btn lg">Try a free scan</a>
       </div>
@@ -1412,6 +1399,7 @@
         <ul>
           <li>Includes your guest AI scan</li>
           <li>Safe link check in an isolated browser, with screenshots</li>
+          <li>Then basic checks for the rest of the day</li>
           <li>Saved case history</li>
         </ul>
         <a href="/login?next=/scan" class="btn primary lg">Sign in free</a>
@@ -1429,6 +1417,7 @@
       </div>
     </div>
     <p class="plan-help" style="text-align:center;margin-top:20px;">Guest scans are shared by network. If guest AI is unavailable, you still get basic checks. Daily scan limits reset at midnight UTC.</p>
+    <p class="plan-help" style="text-align:center;">CatPhish is a free, not-for-profit, open-source project.</p>
   </div>
 </section>
 
@@ -1442,9 +1431,9 @@
           <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
           Paste it into the scanner. That's it.</div></details>
       <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-        <div class="acc-body">Your first guest scan each day and every signed-in scan can follow redirects and open selected links on our server, and show you a screenshot. Later guest scans only check threat lists without visiting the sites. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
+        <div class="acc-body">Your first guest scan each day and your 3 daily AI scans with an account can follow redirects and open selected links on our server, and show you a screenshot. Basic scans only check threat lists without visiting the sites. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
       <details class="acc"><summary>Do I need an account?</summary>
-        <div class="acc-body">No. Your first guest scan each day is a full scan, with AI when available and a safe link check. Then you can run two basic scans. Sign in for 3 full scans a day, including your guest scan, plus saved case history.</div></details>
+        <div class="acc-body">No. Your first guest scan each day is a full scan, with AI when available and a safe link check. Then you can run two basic scans. Sign in for 3 full scans a day, including your guest scan, plus saved case history. After those, basic scans keep going.</div></details>
       <details class="acc"><summary>Do you check against threat intel?</summary>
         <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
       <details class="acc"><summary>Can I use my own Claude or OpenRouter key?</summary>
@@ -1455,7 +1444,7 @@
         <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
         </div></details>
       <details class="acc"><summary>What doesn't it do?</summary>
-        <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And "No strong signals found" isn't a guarantee: it means no phishing indicators showed up in the signals we checked. Every result still tells you how to check another way.</div></details>
+        <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. And "Nothing found" isn't a guarantee: it means no warning signs showed up in what we checked. Every result still tells you how to check another way.</div></details>
       <details class="acc"><summary>How is this different from my spam filter?</summary>
         <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
     </div>
@@ -1517,7 +1506,7 @@
   <img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">Scan a message
 </a>
 
-<script src="/static/shared.js?v=20261211"></script>
+<script src="/static/shared.js?v=20261216"></script>
 <script>
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you
@@ -1553,7 +1542,6 @@ if ("IntersectionObserver" in window && !reduceMotion) {
      data-step="n"   shown from step n
      data-until="m"  hidden again from step m
      data-lit="n"    gets .lit from step n (until data-lit-until)
-     data-count="N"  counts up from 0 to N when its card appears
    With reduced motion nothing runs and the finished screen stays put. */
 (function phoneStories() {
   if (reduceMotion || !("IntersectionObserver" in window)) return;
@@ -1562,22 +1550,9 @@ if ("IntersectionObserver" in window && !reduceMotion) {
   function setup(phone) {
     const delays = phone.dataset.play.split(",").map(Number);
     const parts = phone.querySelectorAll("[data-step], [data-until], [data-lit]");
-    const counters = phone.querySelectorAll("[data-count]");
     let at = 0;
     let timer = null;
     let running = false;
-
-    function countUp(el) {
-      const target = Number(el.dataset.count);
-      const start = performance.now();
-      function frame(now) {
-        const t = Math.min((now - start) / 1000, 1);
-        // Ease out, so the number slows as it settles on the score.
-        el.textContent = Math.round(target * (1 - Math.pow(1 - t, 3)));
-        if (t < 1 && running) requestAnimationFrame(frame);
-      }
-      requestAnimationFrame(frame);
-    }
 
     function paint() {
       parts.forEach(el => {
@@ -1590,12 +1565,6 @@ if ("IntersectionObserver" in window && !reduceMotion) {
           const litUntil = el.dataset.litUntil === undefined ? Infinity : Number(el.dataset.litUntil);
           el.classList.toggle("lit", at >= Number(el.dataset.lit) && at < litUntil);
         }
-      });
-      counters.forEach(el => {
-        const card = el.closest("[data-step]");
-        const from = card ? Number(card.dataset.step) : 0;
-        if (at === 0) el.textContent = "0";
-        if (at === from) countUp(el);
       });
     }
 

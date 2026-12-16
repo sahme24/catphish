@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="/static/theme.css?v=20261210">
+<link rel="stylesheet" href="/static/theme.css?v=20261216">
 <style>
   .empty{text-align:center;padding:56px 20px;color:var(--faint);font-size:14px;}
 </style>
@@ -45,10 +45,9 @@
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261211"></script>
+<script src="/static/shared.js?v=20261216"></script>
 <script>
 const esc = CatPhish.esc;
-const chip = v => v === "MALICIOUS" ? "bad" : v === "SUSPICIOUS" ? "warn" : "ok";
 
 CatPhish.topbar("/history").then(async user => {
   if (!user) { location.href = "/login?next=/history"; return; }
@@ -64,7 +63,7 @@ CatPhish.topbar("/history").then(async user => {
     <tr>
       <td class="mono">#${esc(s.case_id)}</td>
       <td>${s.kind === "sms" ? CatPhish.icon.sms + "SMS" : CatPhish.icon.email + "Email"}</td>
-      <td><span class="chip ${chip(s.verdict)}">${esc(CatPhish.verdictLabel(s.verdict))}</span></td>
+      <td><span class="chip ${CatPhish.tone(s)}">${esc(s.verdict_label || CatPhish.verdictLabel(s.verdict))}</span></td>
       <td class="mono">${s.score}/100</td>
       <td class="mono">${esc(s.from_addr || "unknown")}</td>
       <td>${esc(s.subject || "(no subject)")}</td>

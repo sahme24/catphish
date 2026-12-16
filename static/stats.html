@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=20261210">
+<link rel="stylesheet" href="/static/theme.css?v=20261216">
 <style>
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
   @media (max-width:900px){.tiles{grid-template-columns:1fr 1fr;}}
@@ -112,7 +112,7 @@
         <div class="panel-body"><div class="rows" id="funnel"></div><div class="caption" id="funnelNote"></div></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Verdicts on account scans</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><span class="panel-title">Results of account scans</span><span class="note">last 30 days</span></div>
         <div class="panel-body"><div class="rows" id="verdicts"></div></div>
       </div>
     </div>
@@ -153,7 +153,7 @@
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261211"></script>
+<script src="/static/shared.js?v=20261216"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => (n || 0).toLocaleString();
@@ -364,19 +364,20 @@ CatPhish.topbar("/stats").then(async user => {
   barChart($("cScans"), u.scans_per_day, "scans");
 
   rows($("verdicts"), [
-    { label: "High risk — do not interact", value: u.verdicts["MALICIOUS"], color: "var(--red)" },
-    { label: "Looks unusual — verify another way", value: u.verdicts["SUSPICIOUS"], color: "var(--amber)" },
-    { label: "No strong signals found", value: u.verdicts["LIKELY CLEAN"], color: "var(--teal)" },
+    { label: "Likely scam", value: u.results.likely_scam, color: "var(--red)" },
+    { label: "Can't confirm", value: u.results.cant_confirm, color: "var(--amber)" },
+    { label: "Nothing found", value: u.results.nothing_found, color: "var(--teal)" },
   ]);
 
   const rated = u.rated_accurate + u.rated_wrong;
   rows($("ratings"), [
-    { label: "Looks right", value: u.rated_accurate },
-    { label: "Wrong verdict", value: u.rated_wrong },
+    { label: "Yes, this was right", value: u.rated_accurate },
+    { label: "No", value: u.rated_wrong },
+    { label: "Not sure", value: u.rated_unsure },
     { label: "Confirmed scams", value: u.confirmed_phish },
   ]);
   $("ratingsNote").textContent = rated
-    ? `${pct(u.rated_wrong, rated)} of rated results were reported wrong.`
+    ? `${pct(u.rated_wrong, rated)} of Yes or No answers said the result was wrong.`
     : "No ratings yet. They appear here as people use the buttons under a result.";
 
   const who = { signed_in: "signed in", anonymous: "guest" };

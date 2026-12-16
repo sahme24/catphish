@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import ocr
+from . import ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
@@ -50,16 +50,21 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     return findings
 
 
-def _image_findings(email: ParsedEmail) -> tuple[list[Finding], list[UrlInfo]]:
+def _image_findings(email: ParsedEmail,
+                    activity: list | None = None) -> tuple[list[Finding], list[UrlInfo]]:
     """OCR attached/inline images and analyze whatever text hides in them.
     Returns the findings plus any URLs recovered from the images so they
-    join the normal URL/reputation pipeline."""
+    join the normal URL/reputation pipeline. `activity` gets a note of how
+    many images were there and how many could be read (see outcome.py)."""
     findings: list[Finding] = []
     urls: list[UrlInfo] = []
     if not email.images:
         return findings, urls
+    images = email.images[:3]
 
     if not ocr.is_available():
+        if activity is not None:
+            activity.append(outcome.activity(outcome.IMAGES, len(images), 0))
         findings.append(Finding(
             INFO, "Image text not checked",
             f"{len(email.images)} image(s) present, but Tesseract OCR isn't "
@@ -67,8 +72,11 @@ def _image_findings(email: ParsedEmail) -> tuple[list[Finding], list[UrlInfo]]:
             category="image"))
         return findings, urls
 
-    for img in email.images[:3]:
-        text = ocr.extract_text(img["data"])
+    read = 0
+    for img in images:
+        text = ocr.try_text(img["data"])
+        if text is not None:
+            read += 1
         if not text:
             continue
         found = [analyze_url(m.rstrip(".,;"))
@@ -92,6 +100,13 @@ def _image_findings(email: ParsedEmail) -> tuple[list[Finding], list[UrlInfo]]:
                     + ", ".join(f'"{h}"' for h in hits[:3])
                     + ". Hiding the lure in an image is a filter-evasion "
                     "technique.", weight=10, category="image"))
+    if read < len(images):
+        findings.append(Finding(
+            INFO, "Image text not checked",
+            f"{len(images) - read} image(s) couldn't be read, so any text in "
+            "them wasn't analyzed.", category="image"))
+    if activity is not None:
+        activity.append(outcome.activity(outcome.IMAGES, len(images), read))
     return findings, urls
 
 
@@ -202,7 +217,8 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     # OCR any images and merge recovered URLs into the main pipeline so
     # they get the same heuristics + reputation checks as body links.
-    image_findings, image_urls = _image_findings(email)
+    activity: list[dict] = []
+    image_findings, image_urls = _image_findings(email, activity)
     seen_urls = {u.url for u in urls}
     urls += [u for u in image_urls if u.url not in seen_urls]
 
@@ -225,7 +241,8 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     findings += _url_findings(urls)
     findings += analyze_attachments(email.attachments, email.attachment_blobs)
     findings += reputation_findings(
-        email.sender_ip, urls, offline=offline, attachment_hashes=attachment_hashes)
+        email.sender_ip, urls, offline=offline, attachment_hashes=attachment_hashes,
+        activity=activity)
     if enrich:
         findings += enrich(email, urls)
 
@@ -274,4 +291,5 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         highlights=highlights,
         recommendations=advice_for("email", verdict, findings),
         scam_type=classify(f"{email.subject}\n{email.body_text or email.body_html}"),
+        activity=activity,
     )

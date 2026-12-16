@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Welcome to CatPhish AI</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="welcome.css">
+</head>
+<body>
+  <main>
+    <p class="brand"><img src="../icons/icon-48.png" alt="" width="28" height="28">CatPhish AI</p>
+    <h1>You're ready to check a message</h1>
+    <p class="lead">Create a free account to keep track of your scans, or start without one.</p>
+
+    <table>
+      <thead>
+        <tr><td></td><th scope="col">Account</th><th scope="col">No account</th></tr>
+      </thead>
+      <tbody>
+        <tr><th scope="row">Full scans with AI, per day</th><td>3</td><td>1</td></tr>
+        <tr><th scope="row">Basic scans after that</th><td>Keep going</td><td>2</td></tr>
+        <tr><th scope="row">Scan history</th><td><span role="img" aria-label="Yes">✓</span></td><td><span role="img" aria-label="No">–</span></td></tr>
+        <tr><th scope="row">Investigate deeper</th><td><span role="img" aria-label="Yes">✓</span></td><td><span role="img" aria-label="No">–</span></td></tr>
+      </tbody>
+    </table>
+
+    <div class="choices">
+      <a class="button main" id="signIn" href="https://catphishai.com/login?next=/scan">Continue with Google</a>
+      <a class="button" id="skip" href="https://catphishai.com/scan">Try it without an account</a>
+    </div>
+    <p class="small">With an account we save a summary of each scan: the sender, subject and result. Ask us to delete it any time.</p>
+
+    <section>
+      <h2>How to use it</h2>
+      <ol>
+        <li>Open an email in Gmail or Outlook on the web. If it was already open, reload the tab first.</li>
+        <li>Click the round cat badge in the corner of the message.</li>
+        <li>Read the result: Likely scam, Can't confirm or Nothing found. You'll see why, and what to do next.</li>
+      </ol>
+      <p>Got a text, a link or a screenshot? Click the CatPhish button in your browser's toolbar, then paste the text or choose the picture.</p>
+      <p>CatPhish is a second opinion, not a guarantee.</p>
+    </section>
+
+    <section>
+      <h2>What leaves your device</h2>
+      <p>Nothing, until you ask for a scan. We'll ask you to agree before the first one.</p>
+      <ul>
+        <li><b>CatPhish's server</b> gets the message you chose: the sender, the subject, the start of the text and its links.</li>
+        <li><b>Scam and abuse lists</b>, like VirusTotal, can get the links and website names.</li>
+        <li><b>The linked websites</b> can get a visit from our server on a full scan, never from your device.</li>
+        <li><b>Claude, an AI made by Anthropic</b>, gets a filtered excerpt on a full scan.</li>
+      </ul>
+      <p>Every result lists what was sent for that scan. <a href="https://catphishai.com/privacy">Read the privacy policy</a>.</p>
+    </section>
+
+    <section class="note">
+      <p>Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.</p>
+    </section>
+  </main>
+</body>
+</html>

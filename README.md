@@ -29,23 +29,28 @@
 
 Everyone gets phishing emails and scam texts. Companies have a security team to look at them. Everyone else has a spam folder and a gut feeling.
 
-CatPhish reads a suspicious message the way an analyst would. It checks who really sent it, whether the sender's domain vouches for it, where selected links lead, and what the wording is trying to make you do. Then it gives you one verdict with every reason written out, so you learn the tells instead of just trusting a score.
+CatPhish is a free, not-for-profit, open-source project. It reads a suspicious message the way an analyst would. It checks who really sent it, whether the sender's domain vouches for it, where selected links lead, and what the wording is trying to make you do. Then it gives you one plain result with every reason written out, so you learn the tells instead of just trusting a score.
 
 <p align="center">
-  <img src="./.github/readme/case.png" width="100%" alt="A CatPhish AI result for a fake Office 365 password email: risk 100 out of 100, High risk — do not interact, with a check-safely step and an action plan for a password scam" />
+  <img src="./.github/readme/case.png" width="100%" alt="A CatPhish AI result for a fake Office 365 password email: a warning not to interact with the message, the reasons, a safe way to check and an action plan for a password scam" />
 </p>
 
 ## What you get
 
 - **Emails, texts and screenshots.** Paste a raw email, paste a text message, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks.
-- **Every reason shown.** Each scan becomes a numbered case file with a 0–100 risk score, the findings in plain language, and the suspicious phrases highlighted right in the message.
+- **Every reason shown.** Each scan becomes a numbered case file with the findings in plain language, a risk score in the details, and the suspicious phrases highlighted right in the message.
 - **Analyst-grade checks.** Over 40 checks across sender authentication (SPF, DKIM, DMARC), look-alike domains like `0ffice365` and `paypa1`, hidden link tricks, risky attachments, pressure language in 10 languages, and reputation lookups.
-- **Isolated link previews.** On your first free scan of the day and whenever you're signed in, CatPhish follows a link in a locked-down browser on the server and shows you a screenshot of where it lands.
-- **A second opinion from AI.** Signed-in scans and the first guest scan each day get an AI review that weighs all the evidence and explains the verdict in plain English. The checks gather the facts; the AI never visits anything.
-- **A plan, not just a score.** Results never say "clean". They say *No strong signals found*, *Looks unusual — verify another way* or *High risk — do not interact*, always with a safe way to check. Under that is a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what it wants, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact.
-- **Works where you read mail.** The browser extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and shows the verdict and plan beside the message. Its popup checks pasted text or a link.
-- **No account needed to start.** The first guest scan each UTC day is a full scan, with AI when available and the link sandbox, followed by two basic checks per network. Sign in with Google for 3 free AI scans a day including your guest review, link screenshots and your case history, or add your own Claude or OpenRouter key to scan past the daily limit.
-- **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the verdict and the defanged indicators, never the message. See the [privacy policy](https://catphishai.com/privacy).
+- **Isolated link previews.** On your first free scan of the day, and on your daily AI scans when you're signed in, CatPhish follows a link in a locked-down browser on the server and shows you a screenshot of where it lands.
+- **A second opinion from AI.** The first guest scan each day and 3 scans a day with an account get an AI review that weighs all the evidence and explains the verdict in plain English. The checks gather the facts; the AI never visits anything.
+- **A plan, not just a score.** Results say *Likely scam*, *Can't confirm* or *Nothing found*. They never say "clean", and *Nothing found* always tells you it isn't a guarantee. If the AI plays down a warning from our own checks, or a check couldn't finish, the result is *Can't confirm*. Under that is a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what it wants, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact.
+- **An honest account of every scan.** Each result lists which checks ran, which were skipped and why, and exactly what left your device.
+- **Works where you read mail.** The browser extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and shows the result and plan beside the message. Its popup checks pasted text or a link.
+- **No account needed to start.** The first guest scan each UTC day is a full scan, with AI when available and the link sandbox, followed by two basic checks per network. Sign in with Google for 3 free AI scans a day including your guest review, link screenshots and your case history. Basic scans keep going after that. Or add your own Claude or OpenRouter key to scan past the daily limit.
+- **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the result and the defanged indicators, never the message. See the [privacy policy](https://catphishai.com/privacy).
+
+## The daily limit
+
+Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.
 
 ## Try it
 

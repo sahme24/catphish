@@ -39,19 +39,20 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from threadline import (admission, agent, ai, cloaking, db, inbound, mailer, ocr, openrouter,
-                        playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
+                        outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
                         userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
-from threadline.privacy import guest_scan
+from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
 from threadline.reputation import load_dotenv
-from threadline.scanner import _SEV_ORDER, _verdict, scan
+from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
+from threadline.wording import plain_opinion
 
 load_dotenv()
 
-app = FastAPI(title="CatPhish", version="1.6.0")
+app = FastAPI(title="CatPhish", version="1.7.0")
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -346,7 +347,7 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
     for their account to be billed, so the scan goes on without AI.
     """
     try:
-        return ai.analyze_case(case_dict, api_key=own_key), None
+        return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
     except Exception as e:
         if own_key is not None and userkey.is_rejection(e):
             logger.info("AI analysis: the person's own %s key was rejected (%s)",
@@ -393,16 +394,6 @@ def _ws_user_key(req: dict, user: dict | None):
     if key is not None and user is None:
         return None, userkey.GUEST_MESSAGE
     return key, None
-
-
-def _ai_quota_error(user: dict) -> tuple:
-    """(used, refresh_at, message): message is set when the server's daily
-    AI limit is spent. Only called for scans on the server's key."""
-    used, refresh_at = db.ai_usage(user["id"])
-    if used >= _AI_DAILY_LIMIT:
-        return used, refresh_at, (f"You've used your {_AI_DAILY_LIMIT} free "
-                                  "AI scans for today. They reset at midnight UTC.")
-    return used, refresh_at, None
 
 
 # Generous for any real email (most are under 100 KB with headers), but a
@@ -552,19 +543,36 @@ class _ScanAccess:
     guest_day: str | None = None
     ai_skipped: bool = False
     # Every check, including following redirects and opening links in the
-    # sandbox. Accounts always; a guest's first scan of the day too.
+    # sandbox. Accounts until their daily AI scans run out; a guest's first
+    # scan of the day too.
     full: bool = False
+    # Set when an account has used its daily AI scans: when they come back.
+    # The scan still runs, with the same basic checks a guest gets.
+    limit_resets_at: str | None = None
+    offline: bool = False
+    # The message came from a picture of it.
+    screenshot: bool = False
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
     """One admission decision for text, screenshot and streaming scans."""
+    access = _admit_scan(connection, user, own_key, offline)
+    access.offline = offline
+    return access
+
+
+def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
     if user is not None:
         enabled = not offline and (own_key is not None or ai.is_configured())
         used = 0
         if enabled and own_key is None:
-            used, refresh_at, message = _ai_quota_error(user)
-            if message:
-                raise HTTPException(429, detail={"message": message, "refresh_at": refresh_at})
+            used, refresh_at = db.ai_usage(user["id"])
+            if used >= _AI_DAILY_LIMIT:
+                # Out of AI scans, not out of scans. Opening links stays off
+                # too: the daily limit is also what bounds one account's use
+                # of the shared browser.
+                return _ScanAccess(False, used=used,
+                                   limit_resets_at=refresh_at or db.next_reset())
         return _ScanAccess(enabled, used=used, full=True)
 
     allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
@@ -713,6 +721,7 @@ async def api_scan_image(request: Request, response: Response,
             detail="Couldn't read any text from that screenshot. Try a "
                    "sharper image that shows the whole message.")
 
+    access.screenshot = True
     req = ScanRequest(raw=text, sender=sender, offline=offline, kind="sms")
     return await _scan_response(req, request, response, user, own_key, access)
 
@@ -746,34 +755,136 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
     if send and not await send("ai_started", data={
             "enabled": evidence is not None,
             "tier": "anonymous" if user is None else "signed_in",
+            "limit_reached": access.limit_resets_at is not None,
+            "basic": not access.full,
             "skipped": access.ai_skipped}):
         return _ABORTED
 
-    return await asyncio.to_thread(_finalize_case, case, user, access, evidence, own_key)
+    return await asyncio.to_thread(_finalize_case, case, user, access, evidence, own_key,
+                                   sandbox_results)
 
 
-def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_key) -> dict:
+def _shown_result(case, run: outcome.Run) -> dict:
+    """The result a person reads: the outcome, every check and how it ended,
+    what left their device, and the label and plan that go with it."""
+    shown = outcome.present(case, run)
+    shown["ai_sent_to"] = outcome.ai_recipients(run)
+    key = shown["outcome"]["key"]
+    if key == outcome.CANT_CONFIRM and case.verdict == "LIKELY CLEAN":
+        case.recommendations = advice_for(case.kind, "SUSPICIOUS", case.findings)
+    shown["recommendations"] = case.recommendations
+    shown.update(playbooks.presentation(case.verdict, case.resolved_scam_type(), key))
+    return shown
+
+
+def _run_so_far(sent: dict, case) -> outcome.Run:
+    """The facts of an earlier scan, from the case a client sent back, ready
+    for a new AI review of it. Only known values are read, so a client can't
+    put its own words into its result."""
+    sandbox_results = sent.get("sandbox")
+    names = sent.get("ai_sent_to")
+    return outcome.Run(
+        ai=outcome.AI_DONE,
+        ai_earlier=[n for n in names if n in _AI_NAMES] if isinstance(names, list) else [],
+        offline=any(f.title == "Reputation checks skipped" for f in case.findings),
+        links_allowed=sent.get("link_check") is not False,
+        sandbox=[r for r in sandbox_results if isinstance(r, dict)]
+        if isinstance(sandbox_results, list) else [],
+        is_private_link=is_sensitive_link,
+        screenshot=sent.get("from_screenshot") is True, saved=True)
+
+
+def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> dict:
+    """Fold a retry's or an investigation's opinion into the case. Returns the
+    fields to show."""
+    case.rules_verdict = case.rules_verdict or case.verdict
+    run.ai_flagged = _ai_flagged(opinion)
+    case.score = shown["score"]
+    case.verdict = shown["verdict"]
+    case.confidence = shown["confidence"]
+    case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+    _apply_ai_scam_type(case, opinion)
+    return _shown_result(case, run)
+
+
+_OPENROUTER_NAMES = {mid: "OpenRouter, running " + label
+                     for mid, label in userkey.MODELS.items()}
+_AI_NAMES = ("Claude", *_OPENROUTER_NAMES.values())
+
+
+def _ai_flagged(opinion) -> bool:
+    """What the AI itself thought, before the floor that stops it from
+    clearing a message the rules are sure about."""
+    score = (opinion or {}).get("risk_score")
+    return isinstance(score, int) and score >= SUSPICIOUS_AT
+
+
+def _ai_name(own_key) -> str:
+    if own_key is not None and own_key.is_openrouter:
+        return _OPENROUTER_NAMES[own_key.model]
+    return "Claude"
+
+
+def _ai_ending(user, access: _ScanAccess, asked: bool, opinion, key_problem) -> str:
+    """How the AI part of a scan ended, in outcome.py's words."""
+    if opinion:
+        return outcome.AI_DONE
+    if key_problem:
+        return outcome.AI_KEY_FAILED
+    if asked:
+        return outcome.AI_FAILED
+    if access.ai_skipped:
+        return outcome.AI_NOT_NEEDED
+    if access.offline:
+        return outcome.AI_OFFLINE
+    if access.limit_resets_at:
+        return outcome.AI_LIMIT
+    if access.ai_enabled:
+        return outcome.AI_BUSY
+    if user is None and not access.full:
+        return outcome.AI_BASIC
+    return outcome.AI_OFF
+
+
+def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_key,
+                   sandbox_results=()) -> dict:
     """Run the same AI, score guardrails and report for all scan transports."""
     opinion = None
     key_problem = None
+    asked = False
     if evidence is not None:
-        if user is not None and own_key is None:
-            _reserve_ai(user["id"], "scan")
-        opinion, key_problem = _ai_opinion(evidence, own_key)
+        if user is not None and own_key is None and not _reserve_scan_ai(user["id"]):
+            # The last AI scan went while this one was running.
+            access.limit_resets_at = db.next_reset()
+        else:
+            asked = True
+            opinion, key_problem = _ai_opinion(evidence, own_key)
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the
         # advice list so it matches too.
         shown = ai.apply_opinion(case.score, opinion, case.findings)
+        case.rules_verdict = case.verdict
         case.score = shown["score"]
         case.verdict = shown["verdict"]
         case.confidence = shown["confidence"]
         case.recommendations = advice_for(case.kind, case.verdict, case.findings)
         _apply_ai_scam_type(case, opinion)
 
+    run = outcome.Run(
+        ai=_ai_ending(user, access, asked, opinion, key_problem),
+        ai_name=_ai_name(own_key), ai_flagged=_ai_flagged(opinion),
+        offline=access.offline,
+        links_allowed=access.full, sandbox=list(sandbox_results or []),
+        is_private_link=is_sensitive_link, screenshot=access.screenshot,
+        saved=user is not None)
     result = case.to_dict()
+    result.update(_shown_result(case, run))
+    if access.screenshot:
+        result["from_screenshot"] = True
     result["report_markdown"] = markdown_report(
-        case, reporter=user, ai_summary=opinion["summary"] if opinion else None)
+        case, reporter=user, ai_summary=opinion["summary"] if opinion else None,
+        label=result["verdict_label"])
     if opinion:
         result["ai_opinion"] = {"summary": opinion["summary"],
                                 "actions": opinion["actions"]}
@@ -806,6 +917,11 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["ai_key_error"] = key_problem
     if opinion and own_key is None:
         result["uses_left"] = max(_AI_DAILY_LIMIT - access.used - 1, 0)
+    if access.limit_resets_at:
+        result["ai_status"] = "limit_reached"
+        result["link_check"] = access.full
+        result["uses_left"] = 0
+        result["refresh_at"] = access.limit_resets_at
 
     db.record_scan(user["id"], result)
     return result
@@ -1368,9 +1484,18 @@ _SERVER_DEEP_LIMIT = int(os.environ.get("REPORTIT_SERVER_DEEP_LIMIT", "10"))
 _PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
 
 
-def _reserve_ai(user_id, kind):
-    limit = _AI_RETRY_LIMIT if kind == "retry" else _AI_DAILY_LIMIT
-    exhausted = db.reserve_paid_use(user_id, kind, limit, _SERVER_AI_LIMIT)
+def _reserve_scan_ai(user_id) -> bool:
+    """Claim one daily AI scan. False when the account has none left, which
+    costs the scan its AI review and nothing else. The server-wide cap still
+    stops the scan."""
+    exhausted = db.reserve_paid_use(user_id, "scan", _AI_DAILY_LIMIT, _SERVER_AI_LIMIT)
+    if exhausted == "server":
+        raise HTTPException(429, detail=_PAID_BUSY)
+    return exhausted is None
+
+
+def _reserve_ai_retry(user_id) -> None:
+    exhausted = db.reserve_paid_use(user_id, "retry", _AI_RETRY_LIMIT, _SERVER_AI_LIMIT)
     if exhausted:
         message = (_PAID_BUSY if exhausted == "server" else
                    "Your daily AI allowance for this action is used up.")
@@ -1435,11 +1560,15 @@ class FeedbackRequest(BaseModel):
     case_id: str
     verdict: str
     kind: Literal["email", "sms"] = "email"
-    rating: Literal["accurate", "wrong"]
+    rating: Literal["accurate", "wrong", "unsure"]
+    # Older extensions and pages could send a short note. Nothing asks for one
+    # any more: the answer alone is what gets recorded.
     note: str = ""
     # With "wrong": what the message really was. Optional, because "wrong"
     # alone is still worth logging, but only an answer can teach anything.
     correct_label: Literal["phish", "legit", "unsure", ""] = ""
+    # The result the person was answering about (an outcome.py key).
+    outcome: Literal["likely_scam", "cant_confirm", "nothing_found", ""] = ""
 
 
 @app.post("/api/feedback")
@@ -1459,7 +1588,7 @@ def api_feedback(req: FeedbackRequest, request: Request,
     ip_hash = _client_ip_hash(
         request.client.host if request.client else None, request.headers)
     tier = "signed_in" if user is not None else "anonymous"
-    label = db.confirmed_label(verdict, req.rating, req.correct_label)
+    label = db.confirmed_label(verdict, req.rating, req.correct_label, req.outcome)
     if not db.record_feedback_if_allowed(
             case_id, verdict, req.kind, req.rating, note, tier, ip_hash,
             _FEEDBACK_DAILY_LIMIT,
@@ -1511,9 +1640,9 @@ def api_explain(req: ExplainRequest, request: Request,
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
     if own_key is None:
-        _reserve_ai(user["id"], "retry")
+        _reserve_ai_retry(user["id"])
     try:
-        opinion = ai.analyze_case(req.case, api_key=own_key)
+        opinion = plain_opinion(ai.analyze_case(req.case, api_key=own_key))
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
         shown = ai.apply_opinion(heuristic, opinion, case.findings)
@@ -1549,24 +1678,23 @@ def api_explain(req: ExplainRequest, request: Request,
                             detail="Couldn't reach the AI analyst. Check the "
                                    "server's network connection.")
 
+    run = _run_so_far(req.case, case)
+    run.ai_name = _ai_name(own_key)
     # Everything downstream of the score has to follow it, as on a fresh
     # scan: the advice list, the exported report, and the history row.
     # Before this, a retry changed only the badge, so the downloaded report
     # still carried the old score and no AI summary.
-    case.score = shown["score"]
-    case.verdict = shown["verdict"]
-    case.confidence = shown["confidence"]
-    case.recommendations = advice_for(case.kind, case.verdict, case.findings)
-    _apply_ai_scam_type(case, opinion)
-    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"])
-    db.update_scan_result(user["id"], case.case_id, case.verdict,
-                          case.confidence, case.score)
+    presented = _apply_later_opinion(case, shown, opinion, run)
+    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
+                             label=presented["verdict_label"])
+    db.update_scan_result(user["id"], case.case_id, case.verdict, case.confidence,
+                          case.score, presented["outcome"]["key"])
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
             "summary": opinion["summary"], "actions": opinion["actions"],
-            "recommendations": case.recommendations,
             "scam_type": case.scam_type,
-            **playbooks.presentation(case.verdict, case.scam_type),
+            "rules_verdict": case.rules_verdict,
+            **presented,
             "report_markdown": report}
 
 
@@ -1671,7 +1799,8 @@ def _case_signature(user_id, expires, evidence):
 def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
-            "language", "sandbox")
+            "language", "sandbox", "rules_verdict", "activity", "link_check",
+            "from_screenshot", "ai_sent_to")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
@@ -1803,23 +1932,23 @@ async def _investigate(case_data, user, own_key, extension, send):
 
     # Same rules as every other AI result: the floor applies, the verdict
     # comes from the score, and the advice, report and history follow it.
-    opinion = result["opinion"]
+    opinion = plain_opinion(result["opinion"])
+    run = _run_so_far(case_data, case)
+    run.deep_steps = result["steps"]
+    run.deep_proxy = proxy.load() is not None
     shown = ai.apply_opinion(case.score, opinion, case.findings)
-    case.score = shown["score"]
-    case.verdict = shown["verdict"]
-    case.confidence = shown["confidence"]
-    case.recommendations = advice_for(case.kind, case.verdict, case.findings)
-    _apply_ai_scam_type(case, opinion)
-    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"])
-    db.update_scan_result(user["id"], case.case_id, case.verdict,
-                          case.confidence, case.score)
+    presented = _apply_later_opinion(case, shown, opinion, run)
+    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
+                             label=presented["verdict_label"])
+    db.update_scan_result(user["id"], case.case_id, case.verdict, case.confidence,
+                          case.score, presented["outcome"]["key"])
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
         "confidence": case.confidence,
         "summary": opinion["summary"], "actions": opinion["actions"],
-        "recommendations": case.recommendations,
         "scam_type": case.scam_type,
-        **playbooks.presentation(case.verdict, case.scam_type),
+        "rules_verdict": case.rules_verdict,
+        **presented,
         "report_markdown": report,
         "steps": result["steps"],
         "deep_uses_left": (None if own_key is not None
