@@ -176,6 +176,9 @@ async def security_headers(request: Request, call_next):
 # would sign out every existing session to gain nothing.
 _COOKIE = "__session"
 _GUEST_AI_COOKIE = "__guest_ai"
+# Ties a Google sign-in to the browser that started it.
+_SIGNIN_COOKIE = "__signin"
+_SIGNIN_PATH = "/auth/google"
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -212,10 +215,8 @@ def auth_google(request: Request) -> RedirectResponse:
     """Kick off the Google OAuth 2.0 authorization-code flow."""
     if not _google_configured():
         return RedirectResponse("/login?error=not_configured")
-    # Stored server-side rather than in a second cookie. That started as a
-    # workaround for Firebase Hosting dropping every cookie but "__session";
-    # it's kept because server-side state is the better design anyway -- it
-    # can be expired and audited, and it never rides on the client.
+    # Kept on the server, where it expires and works once, and in a cookie, so
+    # only the browser that started this sign-in can finish it.
     state = db.create_oauth_state()
     params = urlencode({
         "client_id": os.environ["GOOGLE_CLIENT_ID"],
@@ -231,13 +232,22 @@ def auth_google(request: Request) -> RedirectResponse:
         # a user testing in what they believed was a clean session.
         "prompt": "select_account",
     })
-    return RedirectResponse(f"{_GOOGLE_AUTH_URL}?{params}")
+    response = RedirectResponse(f"{_GOOGLE_AUTH_URL}?{params}")
+    # Lax, not Strict: Google sends the browser back here from its own site.
+    response.set_cookie(_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
+                        path=_SIGNIN_PATH, httponly=True, samesite="lax",
+                        secure=_is_https(request))
+    return response
 
 
 @app.get("/auth/google/callback")
 def auth_google_callback(request: Request, code: str = "", state: str = ""
                          ) -> RedirectResponse:
-    if not code or not db.consume_oauth_state(state):
+    # Without the cookie check, a callback link started by someone else would
+    # sign this browser in to their account.
+    started_here = hmac.compare_digest(
+        request.cookies.get(_SIGNIN_COOKIE, "").encode(), state.encode())
+    if not code or not started_here or not db.consume_oauth_state(state):
         return RedirectResponse("/login?error=state")
     try:
         token = http.post(_GOOGLE_TOKEN_URL, data={
@@ -262,6 +272,8 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
     user = db.upsert_google_user(info["email"], info.get("name", ""),
                                  info.get("sub", ""))
     response = RedirectResponse("/dashboard")
+    response.delete_cookie(_SIGNIN_COOKIE, path=_SIGNIN_PATH, secure=_is_https(request),
+                           httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
     # Clearing the cookie before login can buy one extra review. The IP
     # allowance and the global guest budget are enforced independently.
