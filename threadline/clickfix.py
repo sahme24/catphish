@@ -94,7 +94,10 @@ _HUMAN = _any(
     r"\b(?:you're|you are|are you|you were|as) (?:an? )?(?:human|(?:real )?person)\b",
     r"\bhuman (?:check|verification|or)\b", r"\brobot (?:check|verification|or)\b",
     r"\bverification (?:steps|window)\b", r"\bkeyboard verification\b",
-    r"\bverify (?:that )?you(?:'re| are)\b",
+    # Cut short by a picture or a trick, or followed by what a person is. "Verify
+    # you are on the main branch" is ordinary help.
+    r"\bverify (?:that )?you(?:'re| are)(?= ?(?:[.,:;!?]|$|not\b|(?:an? )?(?:real|human|person|genuine|"
+    r"legit\w*)\b))",
     r"\b(?:humain|humano|umano|roboter|mensch)\b", r"\bun robot\b")
 
 # Also written by people who build or describe sign-up pages, so it counts for
@@ -172,6 +175,12 @@ _ABOUT = (
     _any(r"\b(?:websites?|sites?|page|pop-?up|captcha|it|that) (?:that |which )?(?:tells?|told|asks?|asked|"
          r"asking|says?|said|instructs?|instructed) (?:you|them|the|visitors|people|users|press|victims)\b"),
 )
+
+
+def stronger(one, other) -> str:
+    """The stronger of two levels. Anything that isn't a level counts as NONE."""
+    one, other = (x if isinstance(x, str) and x in _RANK else NONE for x in (one, other))
+    return other if _RANK[other] > _RANK[one] else one
 
 
 def _known_installer(command: str) -> bool:
