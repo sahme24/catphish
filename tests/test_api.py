@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 import app as app_module  # noqa: E402
 from threadline import db  # noqa: E402
 
+# Reinitialize the isolated path even if another module imported app first.
+db.init_db()
 client = TestClient(app_module.app)
 
 
@@ -1055,3 +1057,18 @@ def test_extension_links_only_accept_the_official_stores(monkeypatch):
     assert links == {"chrome": "https://chromewebstore.google.com/detail/odannfdljmddamkgnfgodpklipcpimoo"}
     monkeypatch.delenv("CATPHISH_CHROME_EXTENSION_URL")
     assert client.get("/api/config").json()["extension_links"] == {}
+
+
+def test_hosted_store_and_iphone_download(monkeypatch):
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "catphishai.com")
+    monkeypatch.delenv("CATPHISH_CHROME_EXTENSION_URL", raising=False)
+    hosted = TestClient(app_module.app, base_url="https://catphishai.com")
+    url = hosted.get("/api/config").json()["extension_links"]["chrome"]
+    assert url == "https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"
+    assert 'id="getExt"' in hosted.get("/").text
+    assert "Scan architecture" in hosted.get("/architecture").text
+    path = "/iphone/CatPhish-Quick-Check.shortcut"
+    assert path in hosted.get("/iphone").text
+    shortcut = hosted.get(path)
+    assert shortcut.content.startswith(b"AEA1")
+    assert "attachment" in shortcut.headers["content-disposition"]

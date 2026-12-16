@@ -1,12 +1,12 @@
 // Shared by the toolbar, the isolated Gmail script and the service worker.
 // Bump the version whenever a change requires renewed consent.
 globalThis.CatPhishPrivacy = Object.freeze({
-  version: 1,
+  version: 2,
   policy: "https://catphishai.com/privacy",
   disclosure: [
-    "For each scan you request, CatPhish receives the text you paste or the message you have open in Gmail or Outlook: its sender, Reply-To, subject, first 2,000 visible characters and up to 25 links to check for phishing.",
-    "Threat services may receive links, domains and IP addresses. Checking links can notify their owners. Signed-in scans may open links in a sandbox and send a redacted excerpt, domains and findings to Anthropic for AI analysis.",
-    "CatPhish saves signed-in scan summaries, including sender and subject. This choice covers both scan buttons. You can withdraw consent in the toolbar popup.",
+    "When you scan, CatPhish receives your pasted text, chosen screenshot, or the open email’s sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. Remove sensitive information first.",
+    "Threat services may receive links, domains and IPs. Signed-in scans and your first eligible guest scan can visit links in an isolated browser, which may alert the sender. Anthropic can receive filtered text, domains and findings for AI review. Screenshots stay out of AI requests.",
+    "Signed-in history includes the sender and subject. You can request a deeper investigation separately. This choice covers the inbox and toolbar. Withdraw consent in the toolbar at any time.",
   ],
   async granted() {
     const { scanConsent } = await chrome.storage.local.get("scanConsent");

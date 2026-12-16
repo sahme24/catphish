@@ -1,0 +1,44 @@
+#include 'actions/text'
+#include 'actions/web'
+#include 'actions/sharing'
+
+#define color orange
+#define glyph shield
+#define inputs image, text, url
+#define from sharesheet
+#define noinput getclipboard
+
+const kind = typeOf(ShortcutInput)
+if kind == "Image" || kind == "Photo" {
+    @message = getTextFromImage(ShortcutInput)
+} else {
+    @message = getText(ShortcutInput)
+}
+const bodyText = trimWhitespace(@message)
+if !bodyText {
+    alert("Share a screenshot, text or a link, or copy a message first.", "No text found")
+    stop()
+}
+const snippet = matchText('(?s)^.{1,120}', bodyText)
+confirm("Send the full text to catphishai.com? No link visits or AI review. Cancel if it contains private details.\n\nStarts with…\n{snippet}", "CatPhish Quick Check")
+const response = jsonRequest("https://catphishai.com/api/scan", "POST", {"kind":"sms","offline":true,"raw":"{bodyText}"}, {"X-CatPhish-Guest-AI":"0"})
+const result = getDictionary(response)
+const verdict = getValue(result, "verdict_label")
+if !verdict {
+    alert("No verdict was returned. You may have reached the guest limit. Verify the message independently.", "Check unavailable")
+    stop()
+}
+const risk = getValue(result, "score")
+const advice = getValue(result, "verification_step")
+const summary = "CatPhish · {verdict}\nRisk {risk}/100 · Limited check\nVerify before acting."
+const report = "{summary}\n\n{advice}"
+menu "{summary}" {
+    item "Done":
+        stop()
+    item "What should I do?":
+        alert("{advice}", "{verdict}")
+        stop()
+    item "Copy result":
+        setClipboard(report, true)
+        stop()
+}

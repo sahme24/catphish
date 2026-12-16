@@ -105,3 +105,9 @@ textarea:focus { border-color: #E07B24; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.picker { margin-top: 8px; }
+.picker input { width: 100%; font-size: 12px; color: #ccc0b1; }
+.picker input::file-selector-button { background: #33271c; border: 1px solid #79512a; color: #ffca89; border-radius: 6px; padding: 6px; cursor: pointer; }
+.result { overflow-wrap: anywhere; }
+.recent-title { color: #b8a99a; }
+[hidden] { display: none !important; }

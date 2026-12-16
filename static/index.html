@@ -13,16 +13,16 @@
   var ua = navigator.userAgent;
   var mobile = (navigator.userAgentData && navigator.userAgentData.mobile) ||
     /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ||
-    (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0);
   document.documentElement.dataset.device = mobile ? "phone" : "desktop";
   if (/Android/i.test(ua)) document.documentElement.dataset.os = "android";
 })();
 </script>
-<title>CatPhish AI: check if that email or text is real</title>
-<meta name="description" content="Paste a suspicious email or text. CatPhish AI checks the sender, checks links for warning signs, and explains why it is or isn't a scam.">
+<title>CatPhish AI — Check emails and texts for scams</title>
+<meta name="description" content="Paste a suspicious email or text. CatPhish AI checks the sender, checks links for warning signs, and explains the risk.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="CatPhish AI">
-<meta property="og:title" content="CatPhish AI: check if that email or text is real">
+<meta property="og:title" content="CatPhish AI — Check emails and texts for scams">
 <meta property="og:description" content="A free AI-assisted scam and phishing checker for ordinary people. Paste a suspicious email or text and see every reason behind the verdict.">
 <meta property="og:url" content="https://catphishai.com/">
 <meta property="og:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
@@ -31,7 +31,7 @@
 <meta property="og:image:alt" content="CatPhish AI logo, an orange line-drawn lynx head, with the words: Smells phishy? Ask the cat.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
-<meta name="twitter:title" content="CatPhish AI: check if that email or text is real">
+<meta name="twitter:title" content="CatPhish AI — Check emails and texts for scams">
 <meta name="twitter:description" content="A free AI-assisted scam and phishing checker for ordinary people. Paste a suspicious email or text and see every reason behind the verdict.">
 <link rel="icon" href="/favicon.ico?v=20261212" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
@@ -105,16 +105,6 @@
     margin: 0 0 26px;
     text-wrap: balance;
   }
-  /* The headline retypes its last word in place. The caret is a plain
-     border so it inherits the text colour and never shifts the line. */
-  .rot { white-space: nowrap; }
-  .rot::after {
-    content: ''; display: inline-block; width: 2px; height: 0.86em;
-    margin-left: 3px; vertical-align: -0.06em;
-    background: currentColor;
-    animation: caret 1s steps(1) infinite;
-  }
-  @keyframes caret { 50% { opacity: 0; } }
   .hero-ctas { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .hero-note {
     margin: 22px auto 0;
@@ -630,9 +620,14 @@
   .float-cta.show { transform: translate(-50%, 0); }
 .plan-help{margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--dim, inherit)}
 .plan-help a{color:inherit;text-decoration:underline}
-.ext-cta{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 16px;border-radius:999px;border:1px solid currentColor;font-size:14px;color:inherit;opacity:.9;text-decoration:none}
-.ext-cta:hover,.ext-cta:focus-visible{opacity:1;text-decoration:underline}
-.ext-cta[hidden]{display:none}
+  .hero-ctas [hidden] { display: none; }
+  .hero-ctas .btn.install-main { background: #ffac4f; color: #20140b; border-color: #ffac4f; }
+  .hero-ctas .btn.install-main:hover { background: #ffc27c; }
+  .hero-ctas.has-install #webScan { background: #19140fc9; color: white; border: 1px solid #ffffff66; }
+  @media(max-width: 490px) {
+    .hero-ctas .btn.lg { padding: 12px 16px; font-size: 15px; }
+    .hero-ctas { gap: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -971,19 +966,13 @@
     <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
   </svg>
   <div class="hero-copy">
-    <h1 aria-label="Check if that email or text is real.">
-      Check if that <span class="rot" id="rot" aria-hidden="true">email</span><br>is real.
-    </h1>
+    <h1 aria-label="Smells phishy? Ask the cat.">Smells phishy?<br>Ask the cat.</h1>
     <div class="hero-ctas" id="heroCtas">
-      <a href="/scan" class="btn light lg">Scan a message</a>
-      <a href="#how" class="btn light lg">
-        <img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">See how it works
-      </a>
+      <a class="btn lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
+      <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
+      <a id="howLink" href="#how" class="btn light lg">See how it works</a>
     </div>
-    <p class="hero-note">3 free AI scans a day. Try your first scan without an account.</p>
-    <!-- Shown only on desktop Chrome, Edge or Firefox, and only once that
-         store listing is live (extension_links in /api/config). -->
-    <a class="ext-cta" id="getExt" hidden target="_blank" rel="noopener noreferrer"></a>
+    <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. Try your first scan without an account.</p>
   </div>
 </header>
 
@@ -1018,15 +1007,14 @@
   <section class="feature reveal" id="how">
     <div class="feature-text for-desktop">
       <h2>Check an email without leaving your inbox</h2>
-      <p>Add CatPhish to Chrome or Firefox. Open a suspicious email in Gmail
+      <p>Add CatPhish to Chrome or Brave. Open a suspicious email in Gmail
         or Outlook, select the cat badge, and the verdict appears right
         beside the message. Nothing is sent until you select it.</p>
       <!-- Filled from /api/config once a store listing is live. -->
       <div class="ext-ctas" id="extCtas">
-        <span class="ext-soon">Coming soon to Chrome and Firefox.</span>
         <a class="btn primary lg" href="/scan">Scan a message</a>
       </div>
-      <p class="fine">Works in Edge and Brave too. It reads only the message you choose to check.
+      <p class="fine">Also works in Edge. It reads only the message you choose to check.
         Got it as a text? Copy it on your phone and paste it into the scanner.</p>
       <a class="more-link" href="/scan">Rather paste it? Open the scanner &rarr;</a>
     </div>
@@ -1048,11 +1036,10 @@
       <p>Long-press it, copy it, and paste it into CatPhish. Texts and emails
         both work. For an email, paste the original source and we read the
         headers too, which is where most fakes give themselves away.</p>
-      <!-- iPhone and iPad only, once the shortcut's iCloud link is set. -->
+      <!-- The installed Shortcut runs in the Share Sheet. -->
       <div class="install" id="iphone" hidden>
-        <p>Quicker: add our shortcut once. After that, take a screenshot of the
-          text, tap Share and choose CatPhish. Your iPhone reads the words itself,
-          and nothing is sent to us until you tap Scan.</p>
+        <p>Share a screenshot with CatPhish Quick Check. Your iPhone reads the words and
+          asks before sending the text for a basic check. The result appears right there.</p>
         <a class="btn primary lg" id="iphoneBtn" target="_blank" rel="noopener noreferrer">Add CatPhish to your iPhone</a>
       </div>
       <a class="more-link" href="#faq-source">How to get an email's source &rarr;</a>
@@ -1157,7 +1144,7 @@
   <section class="feature flip reveal">
     <div class="feature-text">
       <h2>See where the link really goes</h2>
-      <p>When you sign in, CatPhish can follow redirects and open selected
+      <p>On eligible scans, CatPhish can follow redirects and open selected
         links in an isolated browser on our server. See where the page leads,
         a screenshot and whether it asks for a password or a card.</p>
       <a class="more-link" href="#faq-links">What the sandbox looks at &rarr;</a>
@@ -1511,6 +1498,8 @@
       </div>
       <div class="foot-col">
         <h4>About</h4>
+        <a href="/iphone">iPhone Shortcut</a>
+        <a href="/architecture">How scans work</a>
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms of use</a>
         <a href="#faq">Questions</a>
@@ -1545,39 +1534,6 @@ if (reduceMotion) {
   const art = document.querySelector(".hero-art");
   if (art && art.pauseAnimations) { art.pauseAnimations(); art.setCurrentTime(3.4); }
 }
-
-/* Headline retyping: delete the last word, type the next. The
-   h1 carries a fixed aria-label, so screen readers hear one sentence
-   rather than a stream of keystrokes. */
-(function rotateHeadline() {
-  const el = document.getElementById("rot");
-  const words = ["email", "text", "invoice", "delivery text"];
-  if (reduceMotion) return;
-  let index = 0;
-  function erase(done) {
-    const t = setInterval(() => {
-      el.textContent = el.textContent.slice(0, -1);
-      if (el.textContent.length === 0) { clearInterval(t); done(); }
-    }, 55);
-  }
-  function type(word, done) {
-    let n = 0;
-    const t = setInterval(() => {
-      n = n + 1;
-      el.textContent = word.slice(0, n);
-      if (n === word.length) { clearInterval(t); done(); }
-    }, 85);
-  }
-  function cycle() {
-    setTimeout(() => {
-      erase(() => {
-        index = (index + 1) % words.length;
-        type(words[index], cycle);
-      });
-    }, 2600);
-  }
-  cycle();
-})();
 
 /* Scroll reveals. Only switched on when IntersectionObserver exists, so
    older browsers simply see everything. */
@@ -1721,62 +1677,66 @@ if ("IntersectionObserver" in window && !reduceMotion) {
   };
 })();
 
-// "Add CatPhish to your iPhone": stays hidden until the shortcut exists.
-(function () {
-  if (!/iPhone|iPad|iPod/.test(navigator.userAgent) &&
-      !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) return;
-  fetch("/api/config").then(r => r.json()).then(cfg => {
-    if (!cfg || !cfg.iphone_shortcut) return;
-    document.getElementById("iphoneBtn").href = cfg.iphone_shortcut;
-    document.getElementById("iphone").hidden = false;
-  }).catch(() => {});
-})();
-
-// The "Check an email without leaving your inbox" row (computers only):
-// this browser's store first, then the other. Stays "Coming soon" until a
-// listing is live. Runs in any desktop browser, Safari included, since
-// someone on a Mac may also use Chrome or Firefox.
-(function () {
-  const ctas = document.getElementById("extCtas");
-  if (!ctas || document.documentElement.dataset.device !== "desktop") return;
-  const firefox = /Firefox\//.test(navigator.userAgent);
-  fetch("/api/config").then(r => r.json()).then(cfg => {
-    const links = (cfg && cfg.extension_links) || {};
-    const order = firefox ? ["firefox", "chrome"] : ["chrome", "firefox"];
-    const live = order.filter(b => links[b]);
-    if (!live.length) return;
-    ctas.replaceChildren(...live.map((b, i) => {
-      const btn = document.createElement("a");
-      const name = b === "chrome" ? "Chrome" : "Firefox";
-      btn.className = i === 0 ? "btn primary lg" : "btn lg";
-      btn.href = links[b];
-      btn.target = "_blank";
-      btn.rel = "noopener noreferrer";
-      btn.textContent = i === 0 ? `Add to ${name}, it's free` : name;
-      return btn;
-    }));
-  }).catch(() => {});
-})();
-
-// "Add to Chrome / Firefox": desktop only, and only for a browser whose
-// store listing is live. Edge and Brave install from the Chrome Web Store.
-(function () {
-  const a = document.getElementById("getExt");
+// Choose the install action from the platform, never the viewport width.
+// A missing store listing leaves the web scan usable without a dead link.
+(async function installActions() {
   const ua = navigator.userAgent;
-  if (!a || (navigator.userAgentData && navigator.userAgentData.mobile) ||
-      /Mobi|Android|iPhone|iPad|iPod/i.test(ua)) return;
+  const desktop = document.documentElement.dataset.device === "desktop";
+  const android = document.documentElement.dataset.os === "android";
+  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0);
+  function promote(label, url, note, external = false) {
+    for (const id of ["getExt", "floatCta"]) {
+      const link = document.getElementById(id);
+      link.textContent = label;
+      link.href = url;
+      link.rel = "noopener noreferrer";
+      if (external) link.target = "_blank";
+      link.hidden = false;
+    }
+    document.getElementById("heroCtas").classList.add("has-install");
+    document.getElementById("howLink").hidden = true;
+    document.getElementById("heroNote").textContent = note;
+  }
+  if (android) {
+    if (/Chrome\//.test(ua) && !matchMedia("(display-mode: standalone)").matches) {
+      promote("Add to Android", "#install", "Share a screenshot or text from your Android Share menu.");
+    }
+    return;
+  }
+  if (ios) {
+    const shortcut = document.getElementById("iphoneBtn");
+    shortcut.href = "/iphone";
+    document.getElementById("iphone").hidden = false;
+    promote("Get iPhone Shortcut", "/iphone", "Check a screenshot or text from the Share menu. You decide what to send.");
+    const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
+    if (cfg?.iphone_shortcut) shortcut.href = cfg.iphone_shortcut;
+    return;
+  }
+  if (!desktop) return;
+  const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
+  const links = cfg?.extension_links || {};
   const firefox = /Firefox\//.test(ua);
-  const chromium = !firefox && /Chrome\//.test(ua) && !/OPR\//.test(ua);
-  if (!firefox && !chromium) return;
-  fetch("/api/config").then(r => r.json()).then(cfg => {
-    const links = (cfg && cfg.extension_links) || {};
-    const url = firefox ? links.firefox : links.chrome;
-    if (!url) return;
-    const name = firefox ? "Firefox" : (/Edg\//.test(ua) ? "Edge" : "Chrome");
-    a.href = url;
-    a.textContent = `Add CatPhish to ${name} — it's free`;
-    a.hidden = false;
-  }).catch(() => {});
+  const chromium = /Chrome\//.test(ua) && !/OPR\//.test(ua);
+  let name = /Edg\//.test(ua) ? "Edge" : "Chrome";
+  if (navigator.brave?.isBrave) {
+    try { if (await navigator.brave.isBrave()) name = "Brave"; } catch { /* Chrome store fallback */ }
+  }
+  const current = firefox ? links.firefox : chromium ? links.chrome : "";
+  if (current) {
+    promote("Add to " + (firefox ? "Firefox" : name), current,
+      "Check suspicious mail right inside Gmail and Outlook. Only messages you choose are sent.", true);
+  }
+  const available = (firefox ? ["firefox", "chrome"] : ["chrome", "firefox"]).filter(key => links[key]);
+  if (!available.length) return;
+  document.getElementById("extCtas").replaceChildren(...available.map((key, index) => {
+    const link = document.createElement("a");
+    link.className = index === 0 ? "btn primary lg" : "btn lg";
+    link.href = links[key];
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Get the " + (key === "chrome" ? name : "Firefox") + " extension";
+    return link;
+  }));
 })();
 </script>
 </body>

@@ -1,0 +1,171 @@
+"""Exercise the built extension with real streaming HTTP and session code.
+
+Run from the repository root with Python. All external services and browser
+visits are replaced by deterministic fixtures. No live mailbox is opened.
+"""
+import asyncio
+import base64
+import io
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import zipfile
+from pathlib import Path
+from unittest.mock import patch
+
+import uvicorn
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+EXT = ROOT / "extension"
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+
+
+def run(directory):
+    os.environ["REPORTIT_DB_PATH"] = str(directory / "test.db")
+    os.environ["REPORTIT_SANDBOX"] = "off"
+    import app
+    from threadline import scanner, sms
+
+    app._CANONICAL_HOST = None
+    app.ai.is_configured = app.agent.is_configured = app.ocr.is_available = lambda: True
+    app.ocr.extract_text = lambda data: "Sample image text https://sample.example/offer"
+    scanner.reputation_findings = sms.reputation_findings = lambda *args, **kwargs: []
+    sample = io.BytesIO()
+    Image.new("RGB", (400, 120), (80, 93, 154)).save(sample, "JPEG")
+    jpeg = base64.b64encode(sample.getvalue()).decode()
+    url = "https://sample.example/offer"
+    opened = []
+    calls = []
+
+    async def visit(link, kind):
+        opened.append(link)
+        return {"final_url": link, "url": link, "landed_on": "sample.example",
+                "screenshot": jpeg, "error": "", "title": "Sample",
+                "redirects": [{"from": "https://start.example/secret", "to": link, "status": 302}]}
+
+    async def batch(case, offline, on_result):
+        assert not offline
+        await on_result(None, {"_starting": 1, "_total": len(case.urls)})
+        await asyncio.sleep(0.3)
+        result = await visit(case.urls[0].url, case.kind)
+        await on_result(case.urls[0], result)
+        return [result]
+
+    opinion = {"summary": "A synthetic review.", "actions": ["Call independently."],
+               "confidence": "HIGH", "risk_score": 65}
+
+    async def investigate(case, open_page, on_step, **kwargs):
+        calls.append(case)
+        assert jpeg not in str(case)
+        await open_page(url)
+        step = {"tool": "domain_age", "outcome": "Sample finding", "failed": False}
+        await on_step(step)
+        await asyncio.sleep(0.3)
+        return {"opinion": {**opinion, "summary": "A deeper review.", "risk_score": 91},
+                "steps": [step]}
+
+    app.agent.investigate = investigate
+    app.ai.analyze_case = lambda *args, **kwargs: opinion
+    app._detonate_case = batch
+    app._agent_open_page = visit
+    user = app.db.upsert_google_user("demo@example.org", "Demo", "sample")
+    token = app.db.create_session(user["id"])
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        api = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(app.app, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.05)
+            assert server.started
+            with patch("requests.sessions.Session.send", side_effect=AssertionError("external request")):
+                exercise(directory, api, token, sample.getvalue(), opened, calls)
+        finally:
+            server.should_exit = True
+            thread.join(5)
+
+
+def exercise(directory, api, token, sample, opened, calls):
+    manifest = json.loads((EXT / "manifest.json").read_text())
+    build = directory / "unpacked"
+    with zipfile.ZipFile(EXT / "dist" / f"catphish-{manifest['version']}.zip") as z:
+        z.extractall(build)
+    for path, base in (("background/service-worker.js", api), ("manifest.json", "http://127.0.0.1")):
+        file = build / path
+        file.write_text(file.read_text().replace("https://catphishai.com", base))
+
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            directory / "browser", channel="chromium", headless=True,
+            args=[f"--disable-extensions-except={build}", f"--load-extension={build}"])
+        worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+        page = ctx.new_page()
+        page.set_default_timeout(6500)
+        page.goto(worker.url.split("/background/")[0] + "/popup/popup.html")
+        worker.evaluate("chrome.storage.local.set({scanConsent:1})")
+        page.locator("#scanInput").fill("Please confirm your password https://sample.example/offer")
+        page.locator("#scanButton").click()
+        page.locator("#consent").wait_for()
+        assert not opened
+        page.locator("#accept").click()
+        page.get_by_text("Isolated browser · 1 of 1", exact=False).wait_for()
+        page.get_by_text("A synthetic review.", exact=True).wait_for()
+        assert "Guest scan" in page.locator(".coverage").inner_text()
+        assert not page.get_by_text("Investigate deeper").count()
+        assert "account or payment" in page.locator(".cp-evidence").inner_text()
+        page.locator(".cp-evidence summary", has_text="Screenshot").click()
+        page.wait_for_function("document.querySelector('.cp-evidence img')?.naturalWidth === 400")
+        assert len(opened) == 1
+        trace = page.locator(".cp-evidence").inner_text()
+        assert "start.example → sample.example" in trace and "/secret" not in trace
+        assert any(c["name"] == "__guest_ai" for c in ctx.cookies())
+        print("PASS renewed consent, guest stream, local checks, capture and cookie")
+        page.locator("#scanButton").click()
+        page.get_by_text("AI analysis did not run", exact=False).wait_for()
+        assert len(opened) == 1
+        assert not page.locator(".cp-evidence img").count()
+        print("PASS second guest result has no real or stale browser evidence")
+        ctx.add_cookies([{"name": "__session", "value": token, "url": api, "sameSite": "Lax", "httpOnly": True}])
+        page.locator("#scanInput").fill("")
+        page.locator("#scanImage").set_input_files(
+            {"name": "personal-name.jpg", "mimeType": "image/jpeg", "buffer": sample})
+        page.locator("#scanButton").click()
+        page.get_by_text("Investigate deeper").wait_for()
+        assert len(opened) == 2
+        page.get_by_text("Investigate deeper").click()
+        page.get_by_text("Sample finding", exact=False).wait_for()
+        page.get_by_text("A deeper review.").wait_for()
+        assert "91/100" in page.locator(".coverage").inner_text()
+        assert len(calls) == 1 and len(opened) == 3
+        assert page.locator(".cp-evidence img").count() == 2
+        assert not page.locator(".cp-evidence a").count()
+        session = str(worker.evaluate("chrome.storage.session.get(null)"))
+        for term in ("sample.example", "personal-name", "body_preview", "screenshot", "/9j/"):
+            assert term not in session
+        print("PASS screenshot upload, signed-in deep stream, both captures, no raw cache")
+        if OUT:
+            OUT.mkdir(parents=True, exist_ok=True)
+            page.locator("body").screenshot(path=str(OUT / "deep.png"))
+        page.locator("#withdraw").click()
+        page.get_by_text("Consent withdrawn", exact=False).wait_for()
+        assert not worker.evaluate("chrome.storage.session.get(null)")
+        assert not page.locator(".cp-evidence img").count()
+        ctx.close()
+
+
+if __name__ == "__main__":
+    subprocess.run([str(EXT / "package.sh")], check=True)
+    with tempfile.TemporaryDirectory() as temp:
+        run(Path(temp))
