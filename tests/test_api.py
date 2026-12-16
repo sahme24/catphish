@@ -1108,9 +1108,11 @@ def test_extension_links_only_accept_the_official_stores(monkeypatch):
 def test_hosted_store_and_iphone_download(monkeypatch):
     monkeypatch.setattr(app_module, "_CANONICAL_HOST", "catphishai.com")
     monkeypatch.delenv("CATPHISH_CHROME_EXTENSION_URL", raising=False)
+    monkeypatch.delenv("CATPHISH_FIREFOX_EXTENSION_URL", raising=False)
     hosted = TestClient(app_module.app, base_url="https://catphishai.com")
-    url = hosted.get("/api/config").json()["extension_links"]["chrome"]
-    assert url == "https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"
+    assert hosted.get("/api/config").json()["extension_links"] == {
+        "chrome": "https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo",
+        "firefox": "https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/"}
     assert 'id="getExt"' in hosted.get("/").text
     assert "Scan architecture" in hosted.get("/architecture").text
     path = "/iphone/CatPhish-Quick-Check.shortcut"
