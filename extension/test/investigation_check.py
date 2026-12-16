@@ -120,7 +120,7 @@ def exercise(directory, api, token, sample, opened, calls):
         page.locator("#consent").wait_for()
         assert not opened
         page.locator("#accept").click()
-        page.get_by_text("Isolated browser · 1 of 1", exact=False).wait_for()
+        page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
         page.get_by_text("A synthetic review.", exact=True).wait_for()
         sent = page.locator(".cp-evidence").inner_text()
         assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Claude" in sent
@@ -135,7 +135,7 @@ def exercise(directory, api, token, sample, opened, calls):
         print("PASS renewed consent, guest stream, local checks, capture and cookie")
         for done in (2, 3):
             page.locator("#scanButton").click()
-            page.get_by_text("Isolated browser · 1 of 1", exact=False).wait_for()
+            page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
             page.get_by_text("A synthetic review.", exact=True).wait_for()
             assert len(opened) == done
         print("PASS all three guest scans get the AI review and open the link")

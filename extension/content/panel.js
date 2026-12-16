@@ -1,34 +1,36 @@
-// Shared by the isolated inbox panel and the toolbar. Only display text and
+// Shared by the isolated inbox panel and the toolbar. The colours come from
+// whichever one it is shown in (STYLES in mail.js, or popup.css). Only display text and
 // server-captured JPEGs. Never embed the destination or request its favicon.
 globalThis.CatPhishPanel = (() => {
   const css = `
-    .cp-evidence { margin: 10px 0; overflow-wrap: anywhere; color: #e4d9cb; font-size: 12px; }
-    .cp-evidence summary { color: #ffc380; cursor: pointer; font-weight: 650; padding: 7px 0; }
-    .cp-evidence details { border-top: 1px solid #514337; }
+    .cp-evidence { margin: 12px 0; overflow-wrap: anywhere; font-size: 13px; }
+    .cp-evidence summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+    .cp-evidence details { border-top: 1px solid var(--line-strong); }
     .cp-evidence p { margin: 4px 0 8px; }
-    .cp-evidence .cp-tag { margin: 10px 0 4px; font-weight: 700; color: #ffbd72; }
-    .cp-evidence img { display:block; width:100%; height:auto; border-radius:6px; margin:5px 0; }
-    .cp-evidence button { border: 1px solid #c88440; border-radius: 8px; width:100%;
-      background:#33271c; color:#ffca89; cursor:pointer; padding:8px; font:inherit; font-weight:650; }
-    .cp-evidence button:disabled { opacity:.7; cursor:progress; }
-    .cp-evidence :focus-visible { outline:2px solid #ffb75c; outline-offset:1px; }
-    .cp-evidence [role=listitem] { display:grid; grid-template-columns:16px 1fr; gap:1px 6px; padding:5px 0; border-top:1px solid #3d3128; }
-    .cp-evidence [role=listitem] i { font-style:normal; font-weight:700; color:#a99885; }
-    .cp-evidence [role=listitem] b { color:#f4eee6; font-weight:600; }
-    .cp-evidence [role=listitem] span { grid-column:2; color:#cbbba8; }
-    .cp-evidence .done i { color:#7fd8a4; }
-    .cp-evidence .hit i, .cp-evidence .failed i { color:#ff9a76; }
-    .cp-ask { margin:12px 0 0; color:#e4d9cb; font-size:12px; }
-    .cp-ask p { margin:0 0 6px; }
-    .cp-ask button { border:1px solid #7a6048; border-radius:999px; background:transparent; color:#f4eee6;
-      cursor:pointer; padding:5px 12px; margin:0 6px 6px 0; font:inherit; font-weight:600; }
-    .cp-ask button:hover { background:#33271c; }
-    .cp-ask button:disabled { opacity:.6; cursor:progress; }
-    .cp-ask :focus-visible { outline:2px solid #ffb75c; outline-offset:1px; }
-    .cp-limit { margin:10px 0; padding:8px 10px; border:1px solid #514337; border-radius:10px; color:#e4d9cb; font-size:12px; }
-    .cp-limit p { margin:0 0 6px; }
-    .cp-limit a { color:#ffc380; font-weight:600; }
-    .cp-progress { color:#ffca89; font: 600 13px/1.5 system-ui,sans-serif; padding:6px 0; overflow-wrap:anywhere; }
+    .cp-evidence .cp-tag { margin: 12px 0 4px; font-weight: 600; }
+    .cp-evidence img { display: block; width: 100%; height: auto; border-radius: 6px; margin: 5px 0; }
+    .cp-evidence button { width: 100%; min-height: 36px; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 999px;
+      background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
+    .cp-evidence button:hover, .cp-ask button:hover { background: var(--line); }
+    .cp-evidence button:disabled, .cp-ask button:disabled { opacity: .7; cursor: progress; }
+    .cp-evidence [role=listitem] { display: grid; grid-template-columns: 16px 1fr; gap: 1px 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+    .cp-evidence [role=listitem] i { font-style: normal; font-weight: 700; color: var(--dim); }
+    .cp-evidence [role=listitem] b { font-weight: 600; }
+    .cp-evidence [role=listitem] span { grid-column: 2; color: var(--dim); }
+    .cp-evidence .done i { color: var(--ok); }
+    .cp-evidence .hit i, .cp-evidence .failed i { color: var(--bad); }
+    .cp-ask { margin: 14px 0 0; font-size: 13px; }
+    .cp-ask p { margin: 0 0 6px; }
+    .cp-ask button { min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0; border: 1px solid var(--edge); border-radius: 999px;
+      background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
+    .cp-limit { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 13px; }
+    .cp-limit p { margin: 0 0 6px; }
+    .cp-limit a { color: var(--primary-hover); font-weight: 600; }
+    .cp-progress { padding: 8px 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+    .cp-evidence :focus-visible, .cp-ask :focus-visible, .cp-limit :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .cp-evidence p:focus, .cp-ask p:focus { outline: none; }
+    .cp-evidence summary:focus-visible { outline-offset: -2px; border-radius: 6px; }
+    @media (pointer: coarse) { .cp-evidence button, .cp-ask button { min-height: 44px; } }
   `;
   function node(tag, text, className) {
     const n = document.createElement(tag);
@@ -112,6 +114,7 @@ globalThis.CatPhishPanel = (() => {
     const box = node("div", "", "cp-ask");
     const question = node("p", "Was this right?"), choices = node("div"), status = node("p");
     status.setAttribute("role", "status");
+    status.tabIndex = -1;
     const show = (text, options) => {
       question.textContent = text;
       choices.replaceChildren(...options.map(([label, pick]) => {
@@ -123,6 +126,9 @@ globalThis.CatPhishPanel = (() => {
     };
     const send = async (rating, correctLabel = "") => {
       for (const button of choices.children) button.disabled = true;
+      // A disabled or removed button drops the focus, and the next key would
+      // reach the inbox's own shortcuts. Keep it in the panel.
+      status.focus({ preventScroll: true });
       let res;
       try {
         res = await chrome.runtime.sendMessage(
@@ -156,7 +162,7 @@ globalThis.CatPhishPanel = (() => {
     const notes = [];
     const normalized = text.slice(0, 20000).normalize("NFKC").replace(/[\u200B-\u200D\uFEFF]/g, "");
     if (/\b(?:share|send|enter|confirm|reply with|provide|verify)\b.{0,45}\b(?:password|passcode|security code|one.time code|bank details|card number)\b/i.test(normalized)) {
-      notes.push("The wording asks for account or payment details. Verify through a trusted channel.");
+      notes.push("The wording asks for account or payment details. Check another way before you give any.");
     }
     if (/\b(?:gift cards?|wire transfer|crypto(?:currency)?|bitcoin)\b/i.test(normalized)) {
       notes.push("Mentions a payment method that can be difficult to reverse.");
@@ -168,7 +174,7 @@ globalThis.CatPhishPanel = (() => {
         if (!/^https?:\/\/\S+$/i.test(label)) continue;
         try {
           if (new URL(label).hostname !== new URL(link.href).hostname) {
-            notes.push("A visible web address points to another host. Mail services can also rewrite links.");
+            notes.push("A web address in the message goes to a different site. Mail services can also rewrite links.");
             break;
           }
         } catch { /* malformed display text */ }
@@ -179,7 +185,7 @@ globalThis.CatPhishPanel = (() => {
       if (body.querySelector('form input[type=hidden]')) {
         notes.push("There are hidden form fields. These also occur in ordinary forms.");
       }
-      notes.push("The inbox view lacks original mail headers. SPF, DKIM and DMARC could not be verified here.");
+      notes.push("The inbox view doesn't show the email's hidden sending details, so we couldn't check them here.");
     }
     return notes;
   }
@@ -223,7 +229,7 @@ globalThis.CatPhishPanel = (() => {
       box.append(node("p", "Saved result. Scan again for the details and screenshots."));
       return box;
     }
-    if (data.hasAiSummary) box.append(title(data.deep ? "Claude · Deep investigation" : "Claude review"), node("p", data.summary));
+    if (data.hasAiSummary) box.append(title(data.deep ? "Claude's deeper review" : "Claude's review"), node("p", data.summary));
     if (data.local?.length) {
       const details = node("details");
       details.open = data.local.length > 1 || !data.local[0].startsWith("The inbox");
@@ -232,7 +238,7 @@ globalThis.CatPhishPanel = (() => {
     }
     const visits = [...(data.visits || []), ...(data.captures || [])];
     if (visits.length) {
-      box.append(title("Isolated browser"));
+      box.append(title("Where the links go"));
       for (const visit of visits) {
         const details = node("details");
         details.append(node("summary", `${visit.domain} · ${visit.status}${visit.jpeg ? " · Screenshot" : ""}`));
@@ -240,7 +246,7 @@ globalThis.CatPhishPanel = (() => {
         if (visit.signal) details.append(node("p", visit.signal));
         if (visit.jpeg) {
           const img = node("img");
-          img.alt = "Isolated browser capture for " + visit.domain;
+          img.alt = "Screenshot of " + visit.domain;
           img.referrerPolicy = "no-referrer";
           img.src = "data:image/jpeg;base64," + visit.jpeg;
           details.append(img);
@@ -258,10 +264,12 @@ globalThis.CatPhishPanel = (() => {
       button.type = "button";
       const status = node("p", "Uses one deep review. Claude may check more links in isolation.");
       status.setAttribute("role", "status");
+      status.tabIndex = -1;
       button.addEventListener("click", event => {
         if (!event.isTrusted || button.disabled) return;
         button.disabled = true;
         status.textContent = "Starting the investigation…";
+        status.focus({ preventScroll: true }); // A disabled button drops the focus.
         investigate(text => { status.textContent = text; }, error => {
           button.disabled = false;
           status.textContent = error + " Your original result is still shown.";
