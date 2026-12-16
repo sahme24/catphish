@@ -33,8 +33,8 @@
   --dim:#63625F;
   --faint:#67655F;
 
-  --primary:#B5590C;
-  --primary-hover:#9A4A08;
+  --primary:#A34E08;
+  --primary-hover:#8A4006;
   --primary-ink:#FFFFFF;
   --primary-wash:#FBE9D3;
   --purple:#7A3B33;
@@ -284,7 +284,7 @@ p{text-wrap:pretty;}
 .btn{
   /* Buttons are set in the serif too, at body size. It's the detail
      that stops the pills reading as stock UI-kit buttons. */
-  font-family:var(--font-display);font-size:15px;font-weight:400;
+  font-family:var(--font-display);font-size:15px;font-weight:400;line-height:1.4;
   padding:9px 20px;border-radius:var(--r-control);cursor:pointer;
   border:1px solid var(--line-strong);background:var(--panel);color:var(--ink);
   transition:border-color 0.18s var(--ease), color 0.18s var(--ease),
@@ -298,7 +298,7 @@ p{text-wrap:pretty;}
 .btn:active{transform:translateY(0) scale(0.97);}
 .btn.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary);}
 .btn.primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);
-  color:var(--primary-ink);box-shadow:0 6px 18px -6px var(--primary);}
+  color:var(--primary-ink);}
 .btn.purple{background:var(--purple);color:#fff;border-color:var(--purple);}
 .btn.purple:hover{background:var(--purple-hover);border-color:var(--purple-hover);color:#fff;}
 .btn.outline{background:transparent;border-color:var(--primary);color:var(--primary);}
@@ -357,9 +357,9 @@ p{text-wrap:pretty;}
 .stamp.ok{background:var(--teal-wash);color:var(--teal);}
 
 /* The result in words. The 0-100 score is a detail, shown with the findings. */
-.stamp.result-stamp{padding:12px 20px;border-radius:var(--r-panel);white-space:normal;}
-.score-txt{display:flex;flex-direction:column;gap:2px;font-size:19px;font-weight:700;line-height:1.3;}
-.score-txt small{font-size:12px;font-weight:600;opacity:.8;letter-spacing:0.02em;}
+.stamp.result-stamp{padding:12px 24px 14px;border-radius:var(--r-panel);white-space:normal;letter-spacing:0;}
+.score-txt{display:flex;flex-direction:column;gap:4px;font-family:var(--font-display);font-size:32px;font-weight:400;line-height:1.1;letter-spacing:-0.02em;}
+.score-txt small{font-family:var(--font-body);font-size:14px;font-weight:400;line-height:1.4;letter-spacing:0;color:var(--ink);}
 
 .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
 .dot.bad{background:var(--red);}
@@ -372,6 +372,7 @@ p{text-wrap:pretty;}
   padding:4px 11px;border-radius:999px;white-space:nowrap;
   transition:background-color 0.2s var(--ease), color 0.2s var(--ease);
 }
+.chip.meta{background:var(--bg-soft);color:var(--dim);font-size:12px;font-weight:600;}
 .chip.bad{background:var(--red-wash);color:var(--red);}
 .chip.warn{background:var(--amber-wash);color:var(--amber);}
 .chip.ok{background:var(--teal-wash);color:var(--teal);}
@@ -389,7 +390,8 @@ input[type=text],input[type=email],input[type=password],textarea{
   padding:11px 14px;outline:none;
   transition:border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
-textarea{font-family:'IBM Plex Mono',monospace;font-size:12.5px;}
+textarea{font-family:'IBM Plex Mono',monospace;font-size:13px;}
+input::placeholder,textarea::placeholder{color:var(--faint);opacity:1;}
 input:focus,textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-wash);}
 label .field-label{
   display:block;margin-bottom:6px;font-size:13px;font-weight:600;color:var(--ink);
@@ -465,6 +467,24 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
    gutters buy back the room without changing anything on larger
    phones, where 28px still reads as intended. */
 @media (max-width:420px){
-  .wrap{padding:0 16px;}
-  .nav-inner{padding:12px 16px;}
+  .wrap{padding-left:16px;padding-right:16px;}
+  .nav-inner{padding:8px 16px;}
+  /* Without the greeting, Sign out and the theme button share the logo's row. */
+  .welcome{display:none;}
+}
+
+/* Thumb-sized controls on phones. */
+@media (max-width:720px){
+  .btn,.btn.pill{min-height:44px;justify-content:center;}
+  .theme-toggle{width:44px;height:44px;}
+  .nav-links{margin:0 -8px;}
+  .nav-links a{min-height:44px;display:inline-flex;align-items:center;}
+  .nav-links a.active::after{bottom:6px;}
+  .nav-right .text-link{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;}
+  .brand{min-height:44px;}
+  /* The cross keeps its size; the area you can press grows to 44px, and
+     the bar is tall enough to hold it. */
+  .announce{padding-top:13px;padding-bottom:13px;}
+  .announce .dismiss::after{content:"";position:absolute;inset:-13px;}
+  .page{padding-top:24px;padding-bottom:48px;}
 }
