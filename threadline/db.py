@@ -386,6 +386,11 @@ def _reset_at(day: str) -> str:
             + timedelta(days=1)).isoformat()
 
 
+def next_reset() -> str:
+    """When today's allowances come back: the next midnight UTC."""
+    return _reset_at(utc_day())
+
+
 def carry_guest_ai(user_id: int, day: str) -> None:
     """Idempotent even across concurrent logins or multiple browsers."""
     if day != utc_day():

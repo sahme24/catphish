@@ -58,7 +58,8 @@ def test_cookie_carried_once_and_only_for_this_browser(guest, monkeypatch):
     assert client.post("/api/explain", json={"case": first.json()}).status_code == 400
     for left in (1, 0):
         assert client.post("/api/scan", json=PAYLOAD).json()["uses_left"] == left
-    assert client.post("/api/scan", json=PAYLOAD).status_code == 429
+    over = client.post("/api/scan", json=PAYLOAD)
+    assert over.status_code == 200 and over.json()["ai_status"] == "limit_reached"
     assert review.call_count == 3
     monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "review@example.org")
     assert client.get("/api/admin/stats").json()["usage"]["guest"] == {
