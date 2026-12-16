@@ -1,18 +1,25 @@
-"""The stories scam texts tell.
+"""The stories scam texts and emails tell.
 
 Most scam texts are one of a few stories: a parcel that can't be delivered, a
 payment you didn't make, a fine, a tax refund, a prize. The words alone prove
 nothing, because real couriers and banks write about the same things. A story
 that needs you to act, next to a link that isn't on an official site, is the
 pattern. That earns a warning on its own, not a "likely scam".
+
+Emails have two more: a receipt for something you never bought, and a supplier
+whose bank details changed. Real companies send both, so each needs several
+signs at once (see email_story_findings).
 """
 
 from __future__ import annotations
 
 import re
+from itertools import islice
 
-from .models import WARN, Finding
-from .urlscan import BRANDS
+from .auth import FREEMAIL, belongs, from_brand
+from .models import INFO, WARN, Finding
+from .parser import ParsedEmail
+from .urlscan import BRANDS, _registered_domain
 
 # Government sites. A name ending in one of these belongs to that government.
 _GOVERNMENT = ("gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "ontario.ca",
@@ -115,3 +122,195 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = ()) 
                 f"It talks about {said} and gives a number to call. Real prizes don't ask you "
                 "to call or pay to collect them.", weight=25, category="content")]
     return []
+
+
+# --- Emails ----------------------------------------------------------------
+
+# Who a fake receipt says it is from, and the domains they really use.
+_SELLERS = {
+    "paypal": BRANDS["paypal"], "apple": BRANDS["apple"], "app store": BRANDS["apple"],
+    "itunes": BRANDS["apple"], "google play": BRANDS["google"], "amazon": BRANDS["amazon"],
+    "netflix": BRANDS["netflix"], "microsoft": BRANDS["microsoft"],
+    "coinbase": BRANDS["coinbase"], "norton": ("norton.com", "nortonlifelock.com"),
+    "mcafee": ("mcafee.com",), "geek squad": ("bestbuy.com", "bestbuy.ca", "geeksquad.com"),
+    "best buy": ("bestbuy.com", "bestbuy.ca"),
+}
+_SELLER = "|".join(_SELLERS)
+_ANY_SELLER = _any(rf"\b({_SELLER})\b")
+_RECEIPT = r"(?:receipt|invoice|order|purchase|subscription|renewal|bill|statement|re[cç]u|facture)"
+# A subject that says the receipt is the seller's own: "Your receipt from
+# Apple", "PayPal invoice". A shop that only takes PayPal doesn't say that.
+_ISSUED_BY = _any(rf"\b{_RECEIPT} (?:from|de|d') ?(?:the )?({_SELLER})\b",
+                  rf"\b({_SELLER})(?:'s)? (?:account |payment )?{_RECEIPT}\b")
+# What the fake receipts with a phone number are usually for.
+_PROTECTION = _any(r"\banti-?virus\b", r"\b(norton|mcafee|geek squad|(windows|microsoft) defender)\b",
+                   r"\b(pc|computer|device|desktop|laptop) (protection|security|support|care)\b",
+                   r"\btech(nical)? support\b")
+
+_MONEY = _any(r"(?:[$£€]|\b(?:usd|cad|gbp|eur|aud)\b) ?\d",
+              r"\b\d[\d,]{0,9}(?:[.,]\d\d)? ?(?:[$£€]|(?:usd|cad|gbp|eur|aud|dollars)\b)")
+# Said to you about your money, so "I was charged twice" in a friend's email
+# doesn't count.
+_DONE = r"(?:charged|debited|deducted|renewed|processed|completed|placed|approved)"
+_CHARGED = _any(
+    rf"\b(?:you|your (?:\w+ ){{1,5}}?)(?:have|has|had|was|were|will be|is|are)(?: \w+){{0,3}} {_DONE}\b",
+    rf"\b(?:amount|payment|subscription|membership|plan|order|purchase|transaction|invoice|"
+    rf"renewal)\b.{{0,40}}\b(?:has been|have been|was|were|will be|is)(?: \w+){{0,2}} {_DONE}\b",
+    r"\bwe(?:'ve| have)?(?: \w+)? (?:charged|debited|renewed|processed)\b",
+    r"\bauto(?:matic(?:ally)?)?[- ]?(?:renew\w*|debit\w*|pay)\b",
+    r"\b(?:thank you|thanks) for (?:your )?(?:order|purchase|payment|renew\w*|subscri\w*)\b",
+    r"\b(?:votre|le|la|un) .{0,40}\b(?:a été|sera)(?: \w+)? (?:débitée?|facturée?|prélevée?|renouvelée?|traitée?)\b",
+    r"\bmerci (?:de|pour) votre (?:achat|commande|paiement|abonnement)\b")
+# "If this wasn't you": the line that makes people call or click.
+_NOT_YOU = _any(
+    r"\b(?:if|in case) (?:you|this|it)\b.{0,20}(?:n't|\bnot|\bnever)\b.{0,30}\b(?:you|authori[sz]\w*|ma[dk]e|"
+    r"plac\w+|recogni[sz]e|request\w*|order\w*|purchas\w+|approv\w+)\b",
+    r"\bdid(?:n't| not) (?:authori[sz]e|make|place|request|recogni[sz]e) this\b",
+    r"\b(?:un|not )authori[sz]ed\b", r"\bdispute\b",
+    r"\bcancel (?:or \w+ )?(?:this|the|your) (?:\w+ )?(?:charge|payment|transaction|debit|renewal)\b",
+    r"\bsi vous n'(?:avez|êtes) pas\b", r"\b(?:non autorisée?|contester)\b")
+_CANCEL = _any(r"\bcancel\w*\b", r"\brefund\w*\b", r"\b(?:annul\w+|rembours\w+)\b")
+# "Call me" is a person, not a fake help line.
+_CALL = _any(r"\b(?:(?:call|contact|phone|ring|reach)(?! me\b)|dial|speak|help ?line|help ?desk|hot ?line|"
+             r"toll[- ]?free|customer (?:care|service|support)|support)\b",
+             r"\b(?:appel\w+|compos\w+|joindre|contact\w+|téléphon\w+)\b")
+_EMAIL_PHONE = re.compile(r"(?<![\d.-])\+?\d(?:[ .()‐-―-]{0,3}\d){9,12}(?![\d-])")
+
+_BANK = r"(?:bank(?:ing)?|wire|ach|remittance|payment)"
+_DETAILS = r"(?:details|information|info|instructions|accounts?)"
+_NEW_BANK = _any(
+    r"\b(?:we|i)(?:'ve| have| had)?(?: just| recently| now)? (?:changed|switched|moved)(?: \w+){0,3} "
+    rf"(?:banks?|{_BANK} {_DETAILS}|account (?:details|number|information))\b",
+    rf"\b(?:our|my) (?:\w+ )?{_BANK} (?:\w+ )?{_DETAILS} (?:has|have|had|was|were|is|are)(?: \w+){{0,2}} "
+    r"(?:changed|updated|different|new)\b",
+    rf"\b(?:new|updated|revised|change (?:of|in|to)(?: our)?) (?:bank(?:ing)?|wire|ach|remittance) {_DETAILS}\b",
+    r"\bnous avons (?:\w+ )?changé de (?:banque|compte)\b",
+    r"\b(?:nouve(?:lles?|aux?)|changement de) (?:coordonnées bancaires|compte bancaire|rib)\b",
+    r"\bnos coordonnées bancaires (?:ont|sont)\b")
+_TO_PAY = r"(?:pay|remit|send|transfer|wire|deposit|settle|process|make|release)"
+_PAY_INTO = _any(
+    rf"\b(?:{_TO_PAY}|payments?|invoices?)\b.{{0,80}}\b(?:to|into|in|using|use|with)\b.{{0,30}}"
+    r"\b(?:new|this|following|below|updated|attached|revised)\b.{0,25}\b(?:account|bank|details|"
+    r"information|instructions)\b",
+    r"\buse\b.{0,30}\b(?:new|this|following|below|updated|attached|revised)\b.{0,25}\b(?:account|bank|"
+    r"details|information|instructions)\b.{0,60}\b(?:payments?|invoices?|transfers?)\b",
+    r"\b(?:pay\w*|vir\w+|vers\w+|régl\w+|factures?)\b.{0,80}\b(?:nouveau|nouvelles|ce|suivant|ci-dessous)\b"
+    r".{0,25}\b(?:compte|coordonnées|rib)\b")
+# Hurry about the payment itself. "Effective immediately" and "as of today"
+# are how real companies announce a change.
+_NOW = (r"(?:(?<!effective )immediately|(?<!effective )(?<!from )(?<!as of )today|tonight|urgent(?:ly)?|"
+        r"asap|right away|without delay|within (?:the )?(?:next )?\d+ hours?|(?:by|before) (?:the )?"
+        r"(?:end of (?:the )?(?:day|business)|close of business|cob|eod))")
+_HURRY = _any(
+    rf"\b{_TO_PAY}\b[^.!?]{{0,90}}\b(?:{_NOW}|as soon as possible)\b",
+    rf"\b{_NOW}\b[^.!?]{{0,40}}\b(?:pay|payment|remit|transfer|wire)\b",
+    r"\b(?:pay\w*|vir\w+|vers\w+|régl\w+)\b[^.!?]{0,90}\b(?:aujourd'hui|immédiatement|d'urgence|"
+    r"sans délai|dès que possible)",
+    r"\burgente?\b[^.!?]{0,40}\b(?:paiement|virement)\b")
+# Why the old account can't be used, or why you can't check by phone.
+_EXCUSE = _any(
+    r"\b(?:old|previous|current|usual|other|our) (?:\w+ )?accounts?\b.{0,40}\b(?:audit\w*|frozen|on hold|"
+    r"under (?:review|investigation)|restricted)\b",
+    r"\b(?:can't|cannot|can not|unable to|not able to) (?:talk|speak|(?:take|answer|receive) (?:\w+ )?calls?)\b",
+    r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b")
+
+# Where somebody else's message starts inside this one.
+_PASSED_ON = _any(
+    r"-{2,} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{2,}",
+    r"\bbegin forwarded message\b", r"\bon [\s\S]{5,160}?\bwrote:", r"\ble [\s\S]{5,160}?\ba écrit ?:")
+_PASSED_ON_FROM = re.compile(r"[\w.+-]{1,64}@((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})", re.I)
+
+
+def _flat(text: str) -> str:
+    return re.sub(r"\s+", " ", text.replace("\u2019", "'"))
+
+
+def _parts(email: ParsedEmail) -> list[tuple[str, str, str]]:
+    """(subject, text, sender's domain) for what the sender wrote, then for the
+    message they passed on, if any. A receipt a friend forwards from Gmail is
+    the shop's, so it's judged by the address it first came from, or by none
+    ("") if that isn't shown."""
+    subject, body = email.subject, email.body_seen
+    domain = email.from_addr.rsplit("@", 1)[-1]
+    start = _PASSED_ON.search(body)
+    if not start:
+        if re.match(r"\s*(?:fwd?|tr) ?:", subject, re.I):
+            domain = ""
+        return [(subject, _flat(f"{subject}\n{body}"), domain)]
+    first = _PASSED_ON_FROM.search(body[start.start():start.end() + 400])
+    return [("", _flat(body[:start.start()]), domain),
+            (subject, _flat(body[start.start():]), first.group(1).lower() if first else "")]
+
+
+def _named(text: str, hosts: list[str], domain: str) -> bool:
+    """True if the message names its sender's own site or company anywhere."""
+    site = _registered_domain(domain)
+    name = re.sub(r"[^a-z0-9]", "", site.split(".")[0].lower())
+    return name in re.sub(r"[^a-z0-9]", "", text.lower()) or \
+        any(_registered_domain(h) == site for h in hosts)
+
+
+def _ways_out(text: str) -> str:
+    """The words around each phone number the message asks you to call."""
+    around = []
+    for phone in islice(_EMAIL_PHONE.finditer(text), 200):
+        start, end = phone.span()
+        if _CALL.search(text, max(0, start - 90), end + 30):
+            around.append(text[max(0, start - 200):end + 120])
+    return " | ".join(around)
+
+
+def _receipt(email: ParsedEmail, hosts: list[str], posing: bool,
+             subject: str, text: str, domain: str) -> Finding | None:
+    if not (domain and _MONEY.search(text) and _CHARGED.search(text)):
+        return None
+    free = domain in FREEMAIL
+    if free or not _named(text, hosts, domain):
+        call = _ways_out(text)
+        protection = _PROTECTION.search(text)
+        if (_NOT_YOU.search(call) and (free or protection or _ANY_SELLER.search(text))) or \
+                (_CANCEL.search(call) and protection):
+            sender = "a free email account" if free else f"{domain}, which it never mentions"
+            return Finding(
+                WARN, "Receipt with a number to call",
+                "It says you were charged and gives a number to call to cancel, but it came from "
+                f"{sender}, and the number on a fake receipt reaches the scammer.",
+                weight=25, category="content")
+    issuer = _ISSUED_BY.search(subject)
+    if issuer:
+        seller = next(g for g in issuer.groups() if g).lower()
+        posing = not (belongs(domain, _SELLERS[seller]) or from_brand(email, _SELLERS[seller]))
+    if posing and _NOT_YOU.search(text):
+        # With a borrowed sender name this is the second warning for one
+        # mistake, so it adds less.
+        return Finding(
+            WARN, "Receipt from the wrong address",
+            f"It looks like a receipt from a well-known company, but it came from {domain}, "
+            "which isn't one of that company's addresses.",
+            weight=25 if issuer else 15, category="content")
+    return None
+
+
+def _bank_change(text: str) -> Finding | None:
+    if not (_NEW_BANK.search(text) and _PAY_INTO.search(text)):
+        return None
+    if _HURRY.search(text) or _EXCUSE.search(text):
+        return Finding(
+            WARN, "New bank details and pressure to pay",
+            "It asks you to pay into a new account and hurries you or puts off a check, which is how "
+            "scammers redirect a real bill.", weight=25, category="content")
+    return Finding(
+        INFO, "New bank details",
+        "It asks you to pay into a new account, so call the company on a number you already have "
+        "before you send money.", category="content")
+
+
+def email_story_findings(email: ParsedEmail, hosts: list[str], posing: bool) -> list[Finding]:
+    """At most one finding for each story. `hosts` are the sites the email
+    links to. `posing` says the sender's name or address imitates a brand."""
+    found: dict[str, Finding] = {}
+    for subject, text, domain in _parts(email):
+        for finding in (_receipt(email, hosts, posing, subject, text, domain), _bank_change(text)):
+            if finding:
+                found.setdefault(finding.title, finding)
+    return list(found.values())
