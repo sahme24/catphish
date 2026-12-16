@@ -41,7 +41,7 @@ from .userkey import UserKey
 # disagrees with it just because a different model is judging. Its backup
 # model is ai._FALLBACK_MODEL, which has to suit this model too (Haiku 5.5
 # takes none: see ai.refusal_backup).
-_MODEL = os.environ.get("REPORTIT_AGENT_MODEL", "claude-sonnet-5-5")
+_MODEL = os.environ.get("REPORTIT_AGENT_MODEL", "claude-haiku-5-5")
 
 # "high": the person chose to wait for a deeper look, and deciding what to
 # check next is the part that benefits from more thought.

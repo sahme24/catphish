@@ -365,10 +365,31 @@ def _response(stop="end_turn", iterations=None, model="claude-sonnet-5-5"):
                               iterations=iterations))
 
 
-def test_sonnet_request_is_unchanged(monkeypatch):
-    # The live request, written out in full. A change here changes what
-    # every user gets, so it has to be deliberate and go through tools/evals.
+def test_the_live_request_in_full(monkeypatch):
+    # A change here changes what every user gets, so it has to be deliberate
+    # and go through tools/evals. Haiku 5.5 answers a list of backup models
+    # with a 400, so there is none.
+    requests = _capture(monkeypatch, _response(model="claude-haiku-5-5"))
+    case = sample_case()
+    ai.analyze_case(case)
+    expected = {
+        "model": "claude-haiku-5-5",
+        "max_tokens": 16000,
+        "output_config": {"format": {"type": "json_schema", "schema": ai._SCHEMA},
+                          "effort": "medium"},
+        "system": ai._SYSTEM,
+        "messages": [{"role": "user", "content": [{
+            "type": "text",
+            "text": "Review this scan and give your risk score:\n\n" + ai.case_brief(case)}]}],
+    }
+    assert json.dumps(requests[0]) == json.dumps(expected)
+
+
+def test_a_sonnet_request_names_a_backup(monkeypatch):
+    # What a server gets with REPORTIT_AI_MODEL and REPORTIT_AI_EFFORT set.
     requests = _capture(monkeypatch, _response())
+    monkeypatch.setattr(ai, "_MODEL", "claude-sonnet-5-5")
+    monkeypatch.setattr(ai, "_EFFORT", "high")
     case = sample_case()
     ai.analyze_case(case)
     expected = {
@@ -386,14 +407,8 @@ def test_sonnet_request_is_unchanged(monkeypatch):
     assert json.dumps(requests[0]) == json.dumps(expected)
 
 
-def test_haiku_5_5_request_is_valid(monkeypatch):
-    # Haiku 5.5 takes effort (its own default is medium, so it must be sent)
-    # and answers a list of backup models with a 400.
-    requests = _capture(monkeypatch, _response(model="claude-haiku-5-5"))
-    monkeypatch.setattr(ai, "_MODEL", "claude-haiku-5-5")
-    ai.analyze_case(sample_case())
-    assert list(requests[0]) == ["model", "max_tokens", "output_config", "system", "messages"]
-    assert requests[0]["output_config"]["effort"] == "high"
+def test_only_older_haiku_models_reject_effort():
+    assert ai.accepts_effort("claude-haiku-5-5")
     assert not ai.accepts_effort("claude-haiku-4-5")
 
 

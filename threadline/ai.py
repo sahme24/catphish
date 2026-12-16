@@ -27,23 +27,21 @@ from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
 from .urlscan import defang_text
 from .userkey import UserKey
 
-# Claude Sonnet 5.5 by default. Haiku 4.5 was cheap, but it mostly echoed the
-# heuristic findings back: a clean Uber Eats promo came out SUSPICIOUS
-# because it trusted "redirects to a different site" instead of noticing the
-# link landed on uber.com. Telling a promo from a scam is the judgement this
-# tool exists for. Sonnet 5.5 at high effort makes that call well at a
-# fraction of Opus's price. Override with REPORTIT_AI_MODEL, but only after
-# the test in tools/evals says the new model is as good.
-_MODEL = os.environ.get("REPORTIT_AI_MODEL", "claude-sonnet-5-5")
+# Claude Haiku 5.5 by default. In tools/evals, at medium effort, it missed 3
+# of 101 real scams (the rules alone missed 81) for about US$0.0006 a message.
+# Sonnet 5.5 cost about 13 times as much on the few messages both were given;
+# the two haven't been compared on the full set. Override with
+# REPORTIT_AI_MODEL, and run tools/evals before changing the default.
+_MODEL = os.environ.get("REPORTIT_AI_MODEL", "claude-haiku-5-5")
 _FAST_MODEL = os.environ.get("REPORTIT_AI_FAST_MODEL", "")
 
-# "high" gives the model room to weigh conflicting evidence (a real brand's
-# link inside a scam script, say) instead of going with the first signal.
-# It is slower than "low", so lower it with REPORTIT_AI_EFFORT if scans on
-# phones start to feel sluggish.
-_EFFORT = os.environ.get("REPORTIT_AI_EFFORT", "high")
+# The effort the default model was tested at. Use "high" with Sonnet 5.5: it
+# gives the model room to weigh conflicting evidence (a real brand's link
+# inside a scam script, say) instead of going with the first signal.
+_EFFORT = os.environ.get("REPORTIT_AI_EFFORT", "medium")
 
-# If the model's safety filter declines a case (phishing kits can trip
+# Not used by Haiku 5.5, which takes no backup (see refusal_backup). For the
+# other models: if the safety filter declines a case (phishing kits can trip
 # it), the API re-runs the same request on this model inside the same call
 # instead of returning nothing. Each model only accepts certain backups:
 # Sonnet 5.5 accepts Sonnet 5, and naming any other model makes every
