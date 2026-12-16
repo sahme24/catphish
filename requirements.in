@@ -1,0 +1,16 @@
+# What the server needs. requirements.txt is made from this file and holds the
+# exact versions that CI and the server install. After a change here, remake it:
+#   pip install pip-tools
+#   pip-compile --strip-extras requirements.in
+#   pip-compile --strip-extras requirements-dev.in
+# Use Python 3.12, like CI. Add --upgrade to move everything to new versions.
+fastapi>=0.165.2
+uvicorn>=0.30
+# Bare uvicorn ships no WebSocket protocol implementation, so /ws/scan 404s
+# with "No supported WebSocket library detected". Starlette's TestClient talks
+# ASGI directly and does NOT catch this -- it only shows up over a real socket.
+websockets>=17.4
+requests>=2.34.2
+anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
+pillow>=10.0
+pytesseract>=0.3.13

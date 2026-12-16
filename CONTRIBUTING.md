@@ -53,6 +53,8 @@ ruff check . && pytest
 python -m tools.benchmark CORPUS    # for detection changes: catch rate and false alarms, before and after
 ```
 
+`requirements.txt` and `requirements-dev.txt` hold exact versions and are made from the `.in` files. To add or change a dependency, edit the `.in` file and follow the steps at the top of `requirements.in`.
+
 For UI changes, attach before and after screenshots to the PR on GitHub. Don't commit them.
 
 ### Commit titles
