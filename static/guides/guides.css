@@ -1,0 +1,40 @@
+/* Only the pages under /guides use this. Colours and type come from theme.css.
+   The text is larger than on other pages because many readers are older. */
+.guide { max-width: 720px; margin: 0 auto; padding: 48px 24px 72px; font-size: 17px; line-height: 1.65; }
+.guide h1 { font-size: clamp(34px, 6vw, 50px); margin: 0 0 12px; }
+.guide h2 { font-size: 27px; margin: 44px 0 12px; }
+.guide h3 { font-family: var(--font-body); font-size: 17px; font-weight: 650; letter-spacing: 0; margin: 20px 0 6px; }
+.guide p { margin: 0 0 14px; }
+.guide ul, .guide ol { margin: 0 0 14px; padding-left: 1.4em; }
+.guide li { margin: 8px 0; }
+.guide a:not(.btn) { text-decoration: underline; text-underline-offset: 3px; }
+.guide .checked, .guide .source { color: var(--dim); font-size: 15px; }
+/* "e-Transfer", "407 ETR" and phone numbers shouldn't split across lines. */
+.guide .tel, .guide .keep { white-space: nowrap; }
+
+.guide .answer { margin: 24px 0 0; padding: 20px 22px; background: var(--panel);
+  border: 1px solid var(--line-strong); border-radius: var(--r-panel); font-size: 18px; }
+.guide .answer p:last-child { margin-bottom: 0; }
+
+/* The invented message. The label stays inside the box, so a screenshot of
+   the example still says it's made up. */
+.guide .example { margin: 0 0 14px; padding: 16px 18px 18px; background: var(--bg-soft);
+  border: 2px dashed var(--line-strong); border-radius: var(--r-panel); }
+.guide .example figcaption { color: var(--dim); font-size: 15px; margin-bottom: 12px; }
+.guide .example p { margin: 0; padding: 12px 16px; max-width: 34em; overflow-wrap: anywhere;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; }
+.guide .example .address { display: inline-block; }
+
+.guide .second-opinion { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
+.guide .second-opinion h2 { margin-top: 0; }
+.guide .second-opinion .btn { margin: 4px 0 16px; padding: 12px 24px; font-size: 16px; }
+.guide .small { color: var(--dim); font-size: 15px; }
+
+.guide .guide-list { list-style: none; margin: 28px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.guide .guide-list li { margin: 0; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.guide .guide-list a { font-family: var(--font-display); font-size: 23px; line-height: 1.25; }
+.guide .guide-list p { color: var(--dim); margin: 6px 0 0; }
+
+.guide-foot { width: min(672px, 100% - 48px); margin: 0 auto; padding: 20px 0 48px; display: flex; flex-wrap: wrap;
+  gap: 4px 22px; font-size: 15px; border-top: 1px solid var(--line); }
+.guide-foot a { padding: 6px 0; color: var(--dim); }
