@@ -61,6 +61,11 @@ class Case:
     activity: list[dict] = field(default_factory=list)   # lookups that ran (outcome.activity)
 
     def resolved_scam_type(self) -> str:
+        # What to do after running a command is urgent and unlike any other
+        # plan, so this check outranks the keywords and the AI's pick.
+        if any(f.title in (playbooks.COMMAND_MESSAGE, playbooks.COMMAND_PAGE)
+               for f in self.findings):
+            return playbooks.COMMAND
         if self.scam_type in playbooks.PLAYBOOKS:
             return self.scam_type
         return playbooks.classify(

@@ -16,6 +16,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Attachments | Executable and macro-capable file types, and a SHA-256 hash for every file |
 | Wording | Urgency, requests for credentials and claims of authority in 10 languages: English, French, Spanish, Portuguese, Italian, German, Arabic, Russian, Hindi and Chinese. A message in another language is marked as not covered instead of being judged as English |
 | Email stories | Receipts for something you never bought, with a number to call or from the wrong address, and bills with new bank details and pressure to pay. Each needs several signs at once, because real companies send receipts and change banks too |
+| Commands to paste | A fake human check, update or error that tells you to open Run, Terminal, PowerShell or the File Explorer address bar, paste something and press Enter (known as ClickFix). It takes several signs at once, so IT help, installers of well-known projects and articles about the trick are left alone. Read in messages, screenshots, pictures in an email and pages the link sandbox opens |
 | Saved scam lists | Copies of three public scam lists, kept on our server and refreshed through the day, so these lookups send the link to nobody. See [Scam lists and credits](#scam-lists-and-credits) |
 | Reputation | Domain age through RDAP (no key needed), VirusTotal, AbuseIPDB and URLhaus |
 | History | Senders and domains that already showed up in earlier cases |
@@ -24,7 +25,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 
 That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
 
-- **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
+- **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network. It also looks for steps that tell you to paste and run a command, in what the page shows and in its code, and notes whether the page fills the clipboard. It never clicks anything, so steps that a page only fetches after a click stay unseen. The copied text is never kept, run or sent anywhere.
 - **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (never straight from the highest to the lowest), and not at all when there's hard proof: a malware or URLhaus hit, a website on CERT Polska's official warning list, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
 
 ## 2. Weigh it
@@ -43,7 +44,7 @@ Under every result is a list of which checks ran, which were skipped or failed a
 
 ## 3. Tell you what to do
 
-Every result carries an action plan for the kind of scam the message looks like (bank, parcel, tax, invoice, password, job offer, family emergency, crypto, or a general plan): what it wants you to do, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact. The plans are fixed, reviewed text in `threadline/playbooks.py`; the AI can only pick which one applies, never write the steps. Below that are steps for this message, such as how to report it. Cases can be exported as Markdown or JSON.
+Every result carries an action plan for the kind of scam the message looks like (bank, parcel, tax, invoice, password, job offer, family emergency, crypto, a command to paste, or a general plan): what it wants you to do, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact. The plans are fixed, reviewed text in `threadline/playbooks.py`; the AI can only pick which one applies, never write the steps. The plan for a pasted command is picked by its own check, not by the AI. Below that are steps for this message, such as how to report it. Cases can be exported as Markdown or JSON.
 
 ## Limits
 
@@ -117,6 +118,7 @@ threadline/     the investigation engine
   feeds.py      saved copies of public scam lists
   reputation.py saved lists, RDAP, VirusTotal, AbuseIPDB, URLhaus
   sms.py        text-message (smishing) analysis
+  clickfix.py   steps that tell you to paste and run a command
   sandbox.py    the locked-down link browser
   ai.py         the AI review
   scanner.py    orchestration, scoring and the attack chain

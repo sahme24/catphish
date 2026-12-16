@@ -390,6 +390,48 @@ PLAYBOOKS: dict[str, dict] = {
                   "regulator and talk to someone you trust first. Never use "
                   "the links or numbers in this message.",
     },
+    "command": {
+        "label": "Message or page that asks you to run a command",
+        "headings": {"if_clicked": "If you already pasted or ran it"},
+        "wants": "Get you to paste a hidden command into your own computer. "
+                 "It can steal your passwords and files.",
+        "next_steps": [
+            "Stop. Don't paste anything, and don't press Enter.",
+            "Close the page or message.",
+            "Copy any ordinary word, so the command is no longer waiting to "
+            "be pasted.",
+        ],
+        "dont": [
+            "Don't open Run, Terminal or PowerShell because a page or "
+            "message tells you to.",
+            "Don't trust a human check that needs more than a tick or a "
+            "picture puzzle.",
+            "Don't turn off your antivirus to make it work.",
+        ],
+        "if_clicked": [
+            "Disconnect that computer from the internet now. Turn off Wi-Fi "
+            "or unplug the cable.",
+            "Use a different device to change your passwords. Start with "
+            "email and banking.",
+            "Turn on two-step verification (2FA) and sign out of all other "
+            "sessions.",
+            "Have the computer checked before you use it again. Ask your IT "
+            "support or a repair shop you trust.",
+            "Call your bank's fraud line if you bank or shop on that "
+            "computer.",
+            _NEVER_CODES,
+            _REPORT,
+        ],
+        "contacts": [
+            {"who": "Your IT support, for a work computer",
+             "how": "Tell them right away, even if nothing seems wrong."},
+            {"who": "A repair shop you trust, for your own computer",
+             "how": "Find it yourself. Don't use a number from the page."},
+            _FRAUD_AUTHORITY,
+        ],
+        "verify": "If in doubt, don't run it. Ask your IT support or someone "
+                  "you trust. Never use the links or numbers in this message.",
+    },
     "generic": {
         "label": "General message",
         "wants": "Get you to act fast: click a link, reply, pay, or share "
@@ -425,7 +467,14 @@ PLAYBOOKS: dict[str, dict] = {
 }
 
 GENERIC = "generic"
-SCAM_TYPES = tuple(k for k in PLAYBOOKS if k != GENERIC)
+# Picked by a check, never by keywords or the AI (see clickfix.py). Keeping it
+# out of SCAM_TYPES also leaves the AI's instructions as they were tested.
+COMMAND = "command"
+SCAM_TYPES = tuple(k for k in PLAYBOOKS if k not in (GENERIC, COMMAND))
+
+# The findings that pick it.
+COMMAND_MESSAGE = "Asks you to paste and run a command"
+COMMAND_PAGE = "Linked page asks you to paste and run a command"
 
 # ---------------------------------------------------------------------------
 # Picking a scam type
@@ -550,6 +599,7 @@ def action_plan(scam_type: str, verdict: str) -> dict:
     headings = dict(_HEADINGS)
     headings["wants"] = _WANTS_HEADING.get(str(verdict or "").upper(),
                                            _WANTS_HEADING[SUSPICIOUS])
+    headings.update(book.get("headings", {}))
     return {
         "scam_type": key,
         "scam_label": book["label"],

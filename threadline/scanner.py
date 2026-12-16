@@ -6,6 +6,7 @@ from . import ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
+from .clickfix import message_finding
 from .content import content_findings
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt
@@ -95,6 +96,8 @@ def _image_findings(email: ParsedEmail,
             read += 1
         if not text:
             continue
+        if command := message_finding(text, "image"):
+            findings.append(command)
         found = [analyze_url(m.rstrip(".,;"))
                  for m in dict.fromkeys(URL_RE.findall(text))]
         if found:
@@ -247,6 +250,9 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     # the message can't talk its way past it.
     lang_findings += injection_findings(email.subject, email.body_text,
                                         email.body_html)
+
+    if command := message_finding(words):
+        lang_findings.append(command)
 
     if on_progress:
         on_progress("reputation_check_started", {"url_count": len(urls)})
