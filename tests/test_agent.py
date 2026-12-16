@@ -182,3 +182,65 @@ def test_investigate_rejects_a_non_dict_case():
     except ValueError:
         raised = True
     assert raised
+
+
+def _investigate(monkeypatch, model=None, stop="end_turn"):
+    """Run one investigation against a fake client. Returns its requests."""
+    import json
+    from types import SimpleNamespace
+    requests = []
+
+    async def create(**kwargs):
+        requests.append(dict(kwargs, messages=list(kwargs["messages"])))
+        text = json.dumps({"risk_score": 5, "confidence": "HIGH", "summary": "Fine.",
+                           "actions": ["Nothing to do."]})
+        return SimpleNamespace(stop_reason=stop, model=kwargs["model"], usage=None,
+                               content=[SimpleNamespace(type="text", text=text)])
+
+    async def open_page(url):
+        return {}
+
+    monkeypatch.setattr(agent.anthropic, "AsyncAnthropic", lambda **options: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
+    if model is not None:
+        monkeypatch.setattr(agent, "_MODEL", model)
+    asyncio.run(agent.investigate(a_case(), open_page))
+    return requests
+
+
+def test_sonnet_investigation_request_names_a_backup(monkeypatch):
+    import json
+    (request,) = _investigate(monkeypatch, "claude-sonnet-5-5")
+    expected = {
+        "model": "claude-sonnet-5-5",
+        "max_tokens": 16000,
+        "betas": ["server-side-fallback-2026-07-01"],
+        "fallbacks": [{"model": "claude-sonnet-5"}],
+        "output_config": {"effort": "high",
+                          "format": {"type": "json_schema", "schema": agent.ai._SCHEMA}},
+        "system": agent._SYSTEM,
+        "tools": agent.TOOLS,
+        "tool_choice": {"type": "auto"},
+        "messages": [{"role": "user", "content": [{
+            "type": "text", "text": "Investigate this scan, then give your risk score.\n\n" +
+                                    agent.ai.case_brief(a_case())}]}],
+    }
+    assert json.dumps(request) == json.dumps(expected)
+
+
+def test_the_live_investigation_uses_haiku_5_5_with_no_backup(monkeypatch):
+    # Haiku 5.5 answers a list of backup models with a 400.
+    (request,) = _investigate(monkeypatch)
+    assert request["model"] == "claude-haiku-5-5"
+    assert "fallbacks" not in request and "betas" not in request
+    assert request["output_config"]["effort"] == "high"
+
+
+def test_a_refused_investigation_is_a_value_error(monkeypatch):
+    # app.py keeps the scan's own result when this is raised.
+    raised = False
+    try:
+        _investigate(monkeypatch, "claude-haiku-5-5", stop="refusal")
+    except ValueError:
+        raised = True
+    assert raised

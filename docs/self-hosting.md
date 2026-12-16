@@ -35,8 +35,9 @@ With an [Anthropic API key](https://platform.claude.com) in `.env`, the first gu
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
-# REPORTIT_AI_MODEL=claude-sonnet-5-5   # default
-# REPORTIT_AI_EFFORT=high               # low | medium | high
+# REPORTIT_AI_MODEL=claude-haiku-5-5    # default
+# REPORTIT_AI_EFFORT=medium             # low | medium | high
+# REPORTIT_AGENT_MODEL=claude-haiku-5-5 # deep investigations
 # REPORTIT_AI_DAILY_LIMIT=3             # AI scans per account per UTC day
 # REPORTIT_ANON_DAILY_LIMIT=3           # guest scans per IP per UTC day
 # REPORTIT_GUEST_AI_DAILY_CAP=200       # guest AI calls per UTC day, 0 for basic only
