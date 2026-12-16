@@ -2,7 +2,7 @@
 
 ## Listing copy
 
-**CatPhish AI: scam email checker**
+**CatPhish AI: scam & phishing checker**
 
 Paste this into the description field of both stores:
 
@@ -45,6 +45,11 @@ If you like CatPhish, I'd appreciate a star on GitHub.
 Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
+
+## What's new in 1.8.2
+
+- New name, because CatPhish checks texts, links and screenshots too, not only email.
+- Nothing else changed.
 
 ## What's new in 1.8.1
 
