@@ -12,7 +12,11 @@ label on screen can never disagree.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 
 import anthropic
 
@@ -28,8 +32,8 @@ from .userkey import UserKey
 # because it trusted "redirects to a different site" instead of noticing the
 # link landed on uber.com. Telling a promo from a scam is the judgement this
 # tool exists for. Sonnet 5.5 at high effort makes that call well at a
-# fraction of Opus's price. Override with REPORTIT_AI_MODEL; it must be a
-# current model that accepts `effort` (Haiku 4.5 does not).
+# fraction of Opus's price. Override with REPORTIT_AI_MODEL, but only after
+# the test in tools/evals says the new model is as good.
 _MODEL = os.environ.get("REPORTIT_AI_MODEL", "claude-sonnet-5-5")
 _FAST_MODEL = os.environ.get("REPORTIT_AI_FAST_MODEL", "")
 
@@ -49,6 +53,24 @@ _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 _FALLBACK_MODEL = os.environ.get("REPORTIT_AI_FALLBACK_MODEL", "claude-sonnet-5")
 
 
+def accepts_effort(model: str) -> bool:
+    """Haiku 5.5 is the first Haiku with effort levels; older ones reject it."""
+    name = model.lower()
+    return "haiku" not in name or "haiku-5" in name
+
+
+def refusal_backup(model: str, fallback: str) -> dict:
+    """The request fields that name a backup model for refusals.
+
+    Haiku 5.5 has no server-side backup and rejects a request that lists
+    one. Its refusals end as a ValueError like any other unusable answer,
+    so the person keeps the result of the built-in checks.
+    """
+    if "haiku-5" in model.lower():
+        return {}
+    return {"betas": [_FALLBACK_BETA], "fallbacks": [{"model": fallback}]}
+
+
 def _skip_obvious_enabled() -> bool:
     return os.environ.get("REPORTIT_AI_SKIP_OBVIOUS", "off").strip().lower() in (
         "on", "1", "true", "yes"
@@ -59,6 +81,9 @@ def _skip_obvious_enabled() -> bool:
 # Giving up costs little: the caller keeps the heuristic score, and
 # "Retry AI analysis" retries on demand.
 API_TIMEOUT_S = 40.0
+
+# The most the model may write for one review, hidden thinking included.
+MAX_TOKENS = 16000
 
 # How far the AI may pull the score BELOW the heuristic score. The message
 # text now goes to the model, and a phishing email can contain text aimed
@@ -176,6 +201,122 @@ _SCHEMA = {
     "required": ["risk_score", "confidence", "summary", "actions"],
     "additionalProperties": False,
 }
+
+
+# US dollars per million tokens: input, output, cache read, cache write.
+# Only for the cost estimate in the usage log and in tools/evals. The
+# provider's bill is the truth. A model missing here logs no estimate.
+PRICES = {
+    "claude-sonnet-5-5": (2.00, 10.00, 0.10, 2.50),
+    "claude-sonnet-5": (2.00, 10.00, 0.20, 2.50),
+    "claude-haiku-5-5": (0.10, 0.50, 0.01, 0.125),
+    "z-ai/glm-5.3-flash": (0.074, 0.24, 0.074, 0.074),
+}
+# Haiku 5.5 costs five times as much when the prompt passes 100K tokens.
+_LONG_PROMPT = {"claude-haiku-5-5": (100_000, 5.0)}
+
+
+def call_cost(model: str, tokens_in: int, tokens_out: int,
+              cache_read: int = 0, cache_write: int = 0) -> float | None:
+    """Estimated US dollars for one call, or None for an unknown model."""
+    if model not in PRICES:
+        return None
+    price_in, price_out, price_read, price_write = PRICES[model]
+    limit, factor = _LONG_PROMPT.get(model, (None, 1.0))
+    if limit is None or tokens_in + cache_read + cache_write <= limit:
+        factor = 1.0
+    return factor * (tokens_in * price_in + tokens_out * price_out +
+                     cache_read * price_read + cache_write * price_write) / 1_000_000
+
+
+def _usage_handler() -> logging.Handler:
+    """The app sets up no logging of its own, and Python then drops INFO
+    lines. This prints the usage line unless the host did set logging up,
+    in which case the line goes there and isn't printed twice."""
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter("%(levelname)s: %(message)s"))
+    handler.addFilter(lambda _record: not logging.getLogger().handlers)
+    return handler
+
+
+usage_logger = logging.getLogger("threadline.ai_usage")
+usage_logger.setLevel(logging.INFO)
+if not usage_logger.handlers:
+    usage_logger.addHandler(_usage_handler())
+
+_collected: ContextVar[list | None] = ContextVar("ai_usage", default=None)
+
+
+@contextmanager
+def collect_usage():
+    """Collect what each AI call in this block used, for tools/evals. It is
+    kept apart from the opinion, so it can't end up in an API response."""
+    calls: list[dict] = []
+    token = _collected.set(calls)
+    try:
+        yield calls
+    finally:
+        _collected.reset(token)
+
+
+def _count(usage, name: str) -> int:
+    value = getattr(usage, name, None)
+    return value if type(value) is int else 0
+
+
+def _usage_of(response, model: str) -> dict:
+    """Tokens and cost of one response. When the backup model stepped in,
+    the top-level usage covers only the last attempt, so add them all up."""
+    out: dict = {"model": model, "input": None, "output": None,
+                 "cache_read": None, "cache_write": None, "usd": None}
+    served = getattr(response, "model", None)
+    if type(served) is str and served:
+        out["model"] = served
+    usage = getattr(response, "usage", None)
+    if usage is None:
+        return out
+    attempts = getattr(usage, "iterations", None)
+    if type(attempts) is not list or len(attempts) == 0:
+        attempts = [usage]
+    out.update({"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "usd": 0.0})
+    for attempt in attempts:
+        tokens = [_count(attempt, "input_tokens"), _count(attempt, "output_tokens"),
+                  _count(attempt, "cache_read_input_tokens"),
+                  _count(attempt, "cache_creation_input_tokens")]
+        for name, amount in zip(("input", "output", "cache_read", "cache_write"), tokens):
+            out[name] += amount
+        ran = getattr(attempt, "model", None) or out["model"]
+        cost = call_cost(ran if ran in PRICES else model, *tokens)
+        if cost is None or out["usd"] is None:
+            out["usd"] = None
+        else:
+            out["usd"] += cost
+    return out
+
+
+def record_usage(use: str, model: str, started: float, response=None,
+                 error: BaseException | None = None, own_key: bool = False) -> None:
+    """Log what one AI call used: numbers, the model and how it ended. Never
+    the message, the sender, a link or a key. An error is logged by its type
+    only, because its text can repeat the request. `started` is a
+    time.monotonic() reading. Never raises: a scan must not fail over this."""
+    try:
+        call = {"use": use, **_usage_of(response, model),
+                "seconds": round(time.monotonic() - started, 2),
+                "outcome": type(error).__name__ if error is not None
+                else str(getattr(response, "stop_reason", None) or "answered")}
+        usd = "unknown" if call["usd"] is None else f"{call['usd']:.6f}"
+        usage_logger.info(
+            "ai_usage use=%s model=%s key=%s outcome=%s input=%s output=%s "
+            "cache_read=%s cache_write=%s est_usd=%s seconds=%s",
+            use, call["model"], "own" if own_key else "server", call["outcome"],
+            call["input"], call["output"], call["cache_read"], call["cache_write"],
+            usd, call["seconds"])
+        calls = _collected.get()
+        if calls is not None:
+            calls.append(call)
+    except Exception as e:
+        usage_logger.warning("ai_usage could not be recorded (%s)", type(e).__name__)
 
 
 def is_configured() -> bool:
@@ -433,6 +574,11 @@ def should_skip_ai(case: dict) -> bool:
     return _skip_obvious_enabled() and select_tier(case) == "fast"
 
 
+def review_prompt(case: dict) -> str:
+    """The user message analyze_case sends for this case."""
+    return "Review this scan and give your risk score:\n\n" + case_brief(case)
+
+
 def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     """Return the AI analyst's read of the case:
     {risk_score, confidence, summary, actions}.
@@ -448,9 +594,16 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     (apply_opinion) to the result.
     """
     tier = select_tier(case)
-    prompt = "Review this scan and give your risk score:\n\n" + case_brief(case)
+    prompt = review_prompt(case)
+    started = time.monotonic()
     if api_key is not None and api_key.is_openrouter:
-        return parse_opinion(openrouter.complete(api_key, _SYSTEM, prompt, _SCHEMA))
+        try:
+            answer = openrouter.complete(api_key, _SYSTEM, prompt, _SCHEMA)
+        except Exception as e:
+            record_usage("review", str(api_key.model), started, error=e, own_key=True)
+            raise
+        record_usage("review", str(api_key.model), started, own_key=True)
+        return parse_opinion(answer)
     content = [{"type": "text", "text": prompt}]
 
     model = _FAST_MODEL if (tier == "fast" and _FAST_MODEL) else _MODEL
@@ -459,19 +612,23 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
 
     client = _client(api_key)
     output_config: dict = {"format": {"type": "json_schema", "schema": _SCHEMA}}
-    if "haiku" not in model.lower():
+    if accepts_effort(model):
         output_config["effort"] = effort
     # No `thinking` parameter: current models think adaptively by default,
     # and effort is the control for how much.
-    response = client.beta.messages.create(
-        model=model,
-        max_tokens=16000,
-        betas=[_FALLBACK_BETA],
-        fallbacks=[{"model": fallback}],
-        output_config=output_config,
-        system=_SYSTEM,
-        messages=[{"role": "user", "content": content}],
-    )
+    try:
+        response = client.beta.messages.create(
+            model=model,
+            max_tokens=MAX_TOKENS,
+            **refusal_backup(model, fallback),
+            output_config=output_config,
+            system=_SYSTEM,
+            messages=[{"role": "user", "content": content}],
+        )
+    except Exception as e:
+        record_usage("review", model, started, error=e, own_key=api_key is not None)
+        raise
+    record_usage("review", model, started, response, own_key=api_key is not None)
     if response.stop_reason == "refusal":
         raise ValueError("AI review declined by the model")
     if response.stop_reason == "max_tokens":
