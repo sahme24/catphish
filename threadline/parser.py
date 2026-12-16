@@ -11,6 +11,8 @@ from email.message import EmailMessage
 from email.parser import BytesParser
 from email.utils import parseaddr
 
+from . import htmltext
+
 
 @dataclass
 class ParsedEmail:
@@ -29,6 +31,8 @@ class ParsedEmail:
     dmarc_detail: str
     body_text: str
     body_html: str
+    body_seen: str = ""              # what shows on screen: the HTML if there is any
+    body_hidden: str = ""            # text the HTML hides from the reader
     forwarded: bool = False          # Resent-*/X-Forwarded-* headers present
     auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
     attachments: list[dict] = field(default_factory=list)
@@ -196,6 +200,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     _, return_path = parseaddr(str(msg.get("Return-Path", "")))
     auth = _auth_results(msg)
     text, html = _bodies(msg)
+    seen, hidden = htmltext.read(html) if html else ("", "")
     att_meta, att_blobs = _extract_attachments(msg)
 
     return ParsedEmail(
@@ -214,6 +219,9 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         dmarc_detail=auth["dmarc_detail"],
         body_text=text,
         body_html=html,
+        # An HTML part can be all pictures, so fall back to the plain copy.
+        body_seen=next((t for t in (seen, text, hidden) if t.strip()), ""),
+        body_hidden=hidden,
         forwarded=_is_forwarded(msg),
         auth_earlier_pass=_earlier_hop_pass(msg),
         attachments=att_meta,

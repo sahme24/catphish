@@ -225,7 +225,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     # Language-aware content signals (urgency, info requests, authority
     # claims, template anomalies) from the config-driven layer.
     language, lang_findings, matched_phrases = content_findings(
-        f"{email.subject}\n{email.body_text}")
+        f"{email.subject}\n{email.body_seen}\n{email.body_hidden}")
     # Text aimed at the AI analyst, hidden HTML included. Plain code, so
     # the message can't talk its way past it.
     lang_findings += injection_findings(email.subject, email.body_text,
@@ -255,7 +255,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     score = min(sum(f.weight for f in findings), 100)
     verdict, confidence = _verdict(score)
 
-    preview = (email.body_text or email.body_html)[:600]
+    preview = email.body_seen[:600]
 
     # Substrings the UI should visually mark inside the body preview:
     # matched content phrases plus every link that raised a flag.
@@ -290,6 +290,6 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         language=language,
         highlights=highlights,
         recommendations=advice_for("email", verdict, findings),
-        scam_type=classify(f"{email.subject}\n{email.body_text or email.body_html}"),
+        scam_type=classify(f"{email.subject}\n{email.body_seen}"),
         activity=activity,
     )
