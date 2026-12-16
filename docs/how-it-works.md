@@ -17,7 +17,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Wording | Urgency, requests for credentials and claims of authority in 10 languages: English, French, Spanish, Portuguese, Italian, German, Arabic, Russian, Hindi and Chinese. A message in another language is marked as not covered instead of being judged as English |
 | Reputation | Domain age through RDAP (no key needed), VirusTotal, AbuseIPDB and URLhaus |
 | History | Senders and domains that already showed up in earlier cases |
-| Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, and every link check above |
+| Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize or account problem) with a link that is not on an official site, links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 
 A guest's first eligible scan of the day, and a signed-in person's 3 daily AI scans, can include two more steps.

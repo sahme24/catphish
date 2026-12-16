@@ -101,6 +101,32 @@ def refang(url: str) -> str:
     return url.replace("hxxp", "http").replace("[.]", ".").replace("[:]", ":")
 
 
+# Endings that are also everyday words ("see you there.in a bit") or common
+# file names count as a link only with a path, a hyphen or www.
+_PLAIN = ("com", "net", "org", "info", "biz", "ca", "au", "fr", "de", "uk", "nz", "eu",
+          "xyz", "icu", "vip", "cc", "tk", "ml", "ga", "cf", "pm", "ly", "gov")
+_WORDLIKE = ("co", "me", "in", "is", "it", "to", "us", "so", "my", "id", "be", "at", "am",
+             "do", "gs", "rs", "live", "link", "online", "app", "club", "shop", "top",
+             "site", "store", "click", "support", "help", "one", "page", "pro", "io")
+_NAME = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+BARE_LINK_RE = re.compile(
+    rf"(?<![\w@./:-])({_NAME}(?:{'|'.join(_PLAIN + _WORDLIKE)}))(?![\w@-]|\.\w)(/[^\s<>\"')\]]*)?",
+    re.I)
+
+
+def bare_links(text: str) -> list[str]:
+    """Web addresses with no http in front, as https links. Phones make these
+    tappable, so scam texts often leave it out."""
+    found = []
+    for match in BARE_LINK_RE.finditer(URL_RE.sub(" ", text)):
+        name, path = match.group(1).lower(), match.group(2) or ""
+        ending = name.rsplit(".", 1)[1]
+        if ending in _WORDLIKE and not (path or "-" in name or name.startswith("www.")):
+            continue
+        found.append(f"https://{name}{path}".rstrip(".,;:!?"))
+    return list(dict.fromkeys(found))
+
+
 def defang_text(text: str) -> str:
     """Defang every URL inside a free-text blob, e.g. a message excerpt
     quoted into a report, without touching anything else in the text."""
