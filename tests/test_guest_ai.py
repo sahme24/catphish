@@ -155,7 +155,7 @@ def test_streamed_review_sets_cookie_via_http(guest):
 def test_guest_screenshot_uses_filtered_text_pipeline(guest, monkeypatch):
     client, review = guest
     monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
-    monkeypatch.setattr(app_module.ocr, "extract_text", lambda image: "Check your invoice")
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: "Check your invoice")
     response = client.post("/api/scan/image", headers={"X-CatPhish-Guest-AI": "1"},
                            files={"file": ("sms.png", b"\x89PNG\r\n\x1a\n" + bytes(32), "image/png")})
     assert response.json()["ai_status"] == "included"
@@ -229,7 +229,7 @@ def test_extension_consent_stream_screenshots_and_shared_limit(guest, monkeypatc
 def test_extension_image_uses_stream_and_no_raw_image(guest, monkeypatch):
     client, review = guest
     monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
-    monkeypatch.setattr(app_module.ocr, "extract_text", lambda image: "Check an invoice")
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: "Check an invoice")
     events = _stream(client.post("/api/scan/image", headers=EXTENSION, files={
         "file": ("sms.png", b"\x89PNG\r\n\x1a\n" + b"private-image"*3, "image/png")}))
     assert events[-1]["data"]["ai_status"] == "included"
