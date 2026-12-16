@@ -252,7 +252,7 @@ _EXCUSE = _any(
 
 # Where somebody else's message starts inside this one.
 _PASSED_ON = _any(
-    r"-{2,} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{2,}",
+    r"(?<!-)-{2,} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{2,}",
     r"\bbegin forwarded message\b", r"\bon [\s\S]{5,160}?\bwrote:", r"\ble [\s\S]{5,160}?\ba écrit ?:")
 _PASSED_ON_FROM = re.compile(r"[\w.+-]{1,64}@((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})", re.I)
 
