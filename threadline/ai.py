@@ -20,7 +20,7 @@ from contextvars import ContextVar
 
 import anthropic
 
-from . import cloaking, injection, openrouter, playbooks
+from . import cloaking, injection, openrouter, playbooks, reputation
 from .models import BAD
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -92,15 +92,17 @@ MAX_TOKENS = 16000
 # (heuristics ~40) can still come all the way down to clean.
 MAX_REDUCTION = 50
 
-# Findings that are proof, not suspicion: an outside service confirmed the
-# threat, the page was caught showing scanners something else, or the
-# message tries to instruct the AI. With any of these (at BAD severity) the
-# AI may raise the score but never lower it: there is nothing for an
-# opinion to outweigh, and a message that can argue with its own evidence
-# is exactly what prompt injection looks like.
+# Findings that are proof, not suspicion: an outside service or an official
+# warning list confirmed the threat, the page was caught showing scanners
+# something else, or the message tries to instruct the AI. With any of these
+# (at BAD severity) the AI may raise the score but never lower it: there is
+# nothing for an opinion to outweigh, and a message that can argue with its
+# own evidence is exactly what prompt injection looks like. The two community
+# lists in feeds.py are left out on purpose: both have had real sites on them.
 HARD_EVIDENCE = frozenset({
     "Hybrid Analysis malware detection",
     "Link flagged on URLhaus",
+    reputation.OFFICIAL_LIST,
     "VirusTotal detections",
     "External template injection",
     cloaking.FINDING_TITLE,

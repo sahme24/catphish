@@ -1,8 +1,13 @@
 """Tests share the imported FastAPI instance. Isolate short-lived work limits."""
 
+import os
+
 import pytest
 
-from threadline.admission import WorkBudget
+# Tests never download the real scam lists. test_feeds.py brings its own.
+os.environ["REPORTIT_SCAM_LISTS"] = "off"
+
+from threadline.admission import WorkBudget  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
