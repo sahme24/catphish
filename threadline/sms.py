@@ -12,6 +12,8 @@ import re
 
 from .advice import advice_for
 from .content import content_findings
+from .disguise import disguise_findings, reveal
+from .excerpt import excerpt
 from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for
 from .playbooks import classify
@@ -139,9 +141,12 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
 
 
 def scan_sms(text: str, sender: str = "", offline: bool = False,
-             enrich=None, on_progress=None) -> Case:
+             enrich=None, on_progress=None, from_picture: bool = False) -> Case:
     """Investigate a text message. `enrich(sender, urls) -> list[Finding]`
     lets the caller add instance history the engine can't know.
+
+    `from_picture` says the text was read out of a screenshot. Reading mixes up
+    letters such as l and I by itself, so that proves nothing there.
 
     `on_progress(step: str, data: dict)` callback for streaming progress updates.
     """
@@ -160,15 +165,19 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
 
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
-    language, lang_findings, matched_phrases = content_findings(text, kind="sms")
+    words, disguised = reveal(text)
+    words = " ".join(words.split())
+    language, lang_findings, matched_phrases = content_findings(words, kind="sms")
+    if not from_picture:
+        lang_findings += disguise_findings(disguised)
     lang_findings += injection_findings(text)
 
     findings = _sender_findings(sender)
-    findings += _lure_findings(text, urls)
+    findings += _lure_findings(words, urls)
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
         findings += story_findings(
-            text, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls],
+            words, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls],
             tuple(d for domains in LURE_BRANDS.values() for d in domains))
     findings += _url_findings(urls)
     activity: list[dict] = []
@@ -180,7 +189,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
 
     score = min(sum(f.weight for f in findings), 100)
     verdict, confidence = _verdict(score)
-    preview = text[:600]
+    preview = excerpt(text)
 
     # Substrings the UI should visually mark: matched content phrases,
     # invoked brand names, and every link that raised a flag.
@@ -218,6 +227,6 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         language=language,
         highlights=highlights,
         recommendations=advice_for("sms", verdict, findings),
-        scam_type=classify(text),
+        scam_type=classify(words),
         activity=activity,
     )

@@ -53,6 +53,8 @@ ruff check . && pytest
 python -m tools.benchmark CORPUS    # for detection changes: catch rate and false alarms, before and after
 ```
 
+`tests/test_gate.py` blocks a change that misses a scam or flags an ordinary message it used to get right. All its messages are invented. If your change is meant to move scores, the top of that file says how to accept the new ones. Changing the AI's instructions also needs a practice run with `tools/evals`.
+
 `requirements.txt` and `requirements-dev.txt` hold exact versions and are made from the `.in` files. To add or change a dependency, edit the `.in` file and follow the steps at the top of `requirements.in`.
 
 For UI changes, attach before and after screenshots to the PR on GitHub. Don't commit them.

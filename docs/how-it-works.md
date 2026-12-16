@@ -19,7 +19,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Saved scam lists | Copies of three public scam lists, kept on our server and refreshed through the day, so these lookups send the link to nobody. See [Scam lists and credits](#scam-lists-and-credits) |
 | Reputation | Domain age through RDAP (no key needed), VirusTotal, AbuseIPDB and URLhaus |
 | History | Senders and domains that already showed up in earlier cases |
-| Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize or account problem) with a link that is not on an official site, links written without http, and every link check above |
+| Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize, found phone, paid buyer or account problem) with a link that is not on an official site, a payment or police story with a number to call, words disguised with look-alike letters ("parceI" with a capital i), links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 
 That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.

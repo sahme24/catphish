@@ -7,6 +7,8 @@ from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
 from .content import content_findings
+from .disguise import disguise_findings, reveal
+from .excerpt import excerpt
 from .injection import injection_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
@@ -14,7 +16,7 @@ from .parser import ParsedEmail, parse_email
 from .playbooks import classify
 from .reputation import reputation_findings
 from .stories import email_story_findings
-from .urlscan import URL_RE, _safe_urlparse, analyze_url, extract_urls
+from .urlscan import PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, extract_urls
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
 
@@ -23,8 +25,11 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     # Aggregate per registered domain, so a newsletter with 30 links to one
     # bad domain is one finding, not 30 findings' worth of score.
     by_domain: dict[str, list[UrlInfo]] = {}
+    plain: list[UrlInfo] = []
     for u in urls:
-        if u.flags:
+        if u.flags == [PLAIN_HTTP]:
+            plain.append(u)
+        elif u.flags:
             by_domain.setdefault(u.domain or u.url, []).append(u)
 
     findings: list[Finding] = []
@@ -39,6 +44,16 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
             severity, f"Suspicious link: {domain}",
             f"{flagged[0].defanged}{count}: " + "; ".join(flags) + ".",
             weight=weight, category="url"))
+
+    # Old-style http is a weak sign on its own, and a newsletter can link to ten
+    # sites that still use it. So it counts once, however many sites there are.
+    if plain:
+        sites = list(dict.fromkeys(u.domain or u.url for u in plain))
+        others = f" and {len(sites) - 1} more" if len(sites) > 1 else ""
+        findings.append(Finding(
+            WARN, f"Suspicious link: {sites[0]}{others}",
+            f"{plain[0].defanged}: {PLAIN_HTTP}.",
+            weight=min(5, remaining_weight), category="url"))
 
     if urls and not findings:
         findings.append(Finding(OK, "Link heuristics clean",
@@ -224,8 +239,10 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     # Language-aware content signals (urgency, info requests, authority
     # claims, template anomalies) from the config-driven layer.
+    words, disguised = reveal(f"{email.subject}\n{email.body_seen}")
     language, lang_findings, matched_phrases = content_findings(
-        f"{email.subject}\n{email.body_seen}\n{email.body_hidden}")
+        f"{words}\n{email.body_hidden}")
+    lang_findings += disguise_findings(disguised)
     # Text aimed at the AI analyst, hidden HTML included. Plain code, so
     # the message can't talk its way past it.
     lang_findings += injection_findings(email.subject, email.body_text,
@@ -263,7 +280,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     score = min(sum(f.weight for f in findings), 100)
     verdict, confidence = _verdict(score)
 
-    preview = email.body_seen[:600]
+    preview = excerpt(email.body_seen)
 
     # Substrings the UI should visually mark inside the body preview:
     # matched content phrases plus every link that raised a flag.

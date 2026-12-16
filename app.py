@@ -1396,7 +1396,8 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             if kind == "sms":
                 case = await asyncio.to_thread(
                     scan_sms, raw, sender=sender, offline=offline,
-                    enrich=_sms_enrichment, on_progress=on_progress)
+                    enrich=_sms_enrichment, on_progress=on_progress,
+                    from_picture=access.screenshot)
             else:
                 case = await asyncio.to_thread(
                     scan, raw, offline=offline, enrich=_email_enrichment,
