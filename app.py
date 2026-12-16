@@ -23,8 +23,6 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
 
@@ -43,6 +41,7 @@ from threadline import (admission, agent, ai, cloaking, db, inbound, mailer, ocr
                         userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
+from threadline.parser import read_message
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
 from threadline.reputation import load_dotenv
@@ -429,7 +428,7 @@ def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, byt
         return {}
     header = (f"Content-Type: {content_type}\r\n"
               "MIME-Version: 1.0\r\n\r\n").encode("latin-1", errors="ignore")
-    message = BytesParser(policy=policy.default).parsebytes(header + body)
+    message, _ = read_message(header + body)
     fields: dict[str, tuple[str, bytes]] = {}
     if not message.is_multipart():
         return fields
