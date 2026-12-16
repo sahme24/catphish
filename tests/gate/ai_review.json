@@ -1,0 +1,7 @@
+{
+  "instructions": "c73649090b588f1a",
+  "model": "claude-haiku-5-5, medium effort",
+  "tested": "2026-12-16",
+  "practice_set": "real messages: 0 of 101 scams missed, 3 of 47 ordinary flagged",
+  "unseen_set": "real messages: 3 of 102 scams missed, 4 of 46 ordinary flagged (before: 3 and 7)"
+}
