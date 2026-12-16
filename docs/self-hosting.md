@@ -58,6 +58,18 @@ URLHAUS_API_KEY=           # auth.abuse.ch, free
 HYBRID_ANALYSIS_API_KEY=   # hybrid-analysis.com, attachment hash lookups
 ```
 
+## Saved scam lists
+
+The server downloads three public scam lists in the background and checks links against its own copies. No key is needed, and no link leaves your server for this. The first download starts about 15 seconds after the server does. [How it works](how-it-works.md#scam-lists-and-credits) explains the lists, their licences and how a match counts.
+
+The copies take about 13 MB of disk, in `scam-list-*.db` files next to the main database, and add about 11 MB of memory. They don't need a backup, because the server downloads them again. Expect about 25 MB of downloads the first day and up to 55 MB on a day when every list changes.
+
+```
+# REPORTIT_SCAM_LISTS=off   # no downloads and no lookups in these lists
+```
+
+The lists' own terms apply to you too. Read them before you use CatPhish commercially.
+
 ## OCR for screenshots and image-only phish
 
 Scammers often put the whole lure in a picture so text filters see nothing. With [Tesseract](https://github.com/tesseract-ocr/tesseract) installed, CatPhish reads attached images and uploaded screenshots and checks the hidden text. The Docker image already includes it.

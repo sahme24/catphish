@@ -7,6 +7,8 @@ when the matching environment variable is set:
     VT_API_KEY, ABUSEIPDB_API_KEY, URLHAUS_API_KEY, HYBRID_ANALYSIS_API_KEY
 
 Keys can also live in a .env file in the working directory.
+Copies of public scam lists kept on this server (feeds.py) are checked first,
+offline scans included, because nothing leaves the server.
 Every lookup fails soft, so a dead API never breaks a scan; a lookup
 that was tried and got no answer is reported as an INFO finding.
 """
@@ -20,7 +22,7 @@ from pathlib import Path
 
 import requests
 
-from . import outcome, redirects
+from . import feeds, outcome, redirects
 from .models import BAD, INFO, OK, WARN, Finding
 from .privacy import is_guest_scan, is_sensitive_link
 from .urlscan import UrlInfo
@@ -305,6 +307,43 @@ def _redirect_job(link: str, already_aged: list, kind: str = "email",
     return found
 
 
+OFFICIAL_LIST = "Website on an official scam warning list"
+
+
+def _saved_list_findings(urls: list[UrlInfo], activity: list | None) -> list[Finding]:
+    """Check the links against our own copies of public scam lists. One
+    finding per list, however many links it has."""
+    links = list(dict.fromkeys(u.url for u in urls))[:1000]
+    listed = feeds.check(links)
+    if activity is not None:
+        activity += [outcome.activity(key, len(links), len(links)) for key in listed]
+
+    def names(key: str) -> str:
+        return ", ".join(listed.get(key, [])[:3])
+
+    findings = []
+    if names(outcome.CERT_POLSKA):
+        findings.append(Finding(
+            BAD, OFFICIAL_LIST,
+            f"{names(outcome.CERT_POLSKA)}: on the warning list run by CERT Polska, Poland's "
+            "national computer security team, for websites that trick people out of money "
+            "or personal details.", weight=45, category="reputation"))
+    if names(outcome.PHISHING_DATABASE):
+        findings.append(Finding(
+            BAD, "Link on a phishing list",
+            f"{names(outcome.PHISHING_DATABASE)}: this exact link is in Phishing.Database, "
+            "a public list of phishing links.", weight=30, category="reputation"))
+    # Volunteers name whole sites here and a few are real companies, so this
+    # alone only gets a message to "Can't confirm".
+    if names(outcome.PHISHDESTROY):
+        findings.append(Finding(
+            WARN, "Website on a volunteer scam list",
+            f"{names(outcome.PHISHDESTROY)}: on PhishDestroy's list of scam websites. "
+            "Volunteers run it, and it can be wrong about a site.",
+            weight=20, category="reputation"))
+    return findings
+
+
 def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                         offline: bool = False,
                         attachment_hashes: list[str] | None = None,
@@ -313,10 +352,11 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
     """Look the sender, links and files up outside. `activity` gets a note of
     each service that was asked, how many times and how often it answered, so
     the result can say what really left this server (see outcome.py)."""
+    saved = _saved_list_findings(urls, activity)
     if offline:
-        return [Finding(INFO, "Reputation checks skipped",
-                        "Running in offline mode. No external lookups performed.",
-                        category="reputation")]
+        return saved + [Finding(INFO, "Reputation checks skipped",
+                                "Running in offline mode. No external lookups performed.",
+                                category="reputation")]
 
     load_dotenv()
     domains = list(dict.fromkeys(u.domain for u in urls if u.domain))
@@ -347,7 +387,7 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
     urlhaus_tasks = [lambda u=u: _urlhaus(u.url, urlhaus_key)
                      for u in candidates] if urlhaus_key else []
 
-    findings: list[Finding] = []
+    findings: list[Finding] = saved
     asked: dict = {}
     answers: dict = {}
 
