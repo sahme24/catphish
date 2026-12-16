@@ -1011,27 +1011,23 @@
       <h2>Got a text that feels off?</h2>
       <p>Share it to CatPhish. Take a screenshot of the text, tap Share and
         choose CatPhish. Some message apps let you share the text itself too.
-        Nothing is sent to us until you tap Scan.</p>
+        Nothing is sent to us until you tap Check it.</p>
       <div class="install" id="install">
         <button type="button" class="btn primary lg" id="installBtn" hidden>Add CatPhish to your phone</button>
         <p class="install-how" id="installHow">To set it up once: in Chrome, open the &#8942; menu and choose <b>Add to Home screen</b>.</p>
       </div>
       <p class="fine">Free, and there's no app to download. CatPhish can't read your
         messages. It only sees what you share.</p>
-      <a class="more-link" href="/scan">Or paste it into the scanner &rarr;</a>
+      <a class="more-link" href="/scan">Or copy it, then tap Paste and check &rarr;</a>
     </div>
     <div class="feature-text for-phone not-android">
-      <h2>Got a text that feels off?</h2>
-      <p>Long-press it, copy it, and paste it into CatPhish. Texts and emails
-        both work. For an email, paste the original source and we read the
-        headers too, which is where most fakes give themselves away.</p>
-      <!-- The installed Shortcut runs in the Share Sheet. -->
-      <div class="install" id="iphone" hidden>
-        <p>Share a screenshot with CatPhish Quick Check. Your iPhone reads the words and
-          asks before sending the text for a basic check. The result appears right there.</p>
-        <a class="btn primary lg" id="iphoneBtn" target="_blank" rel="noopener noreferrer">Add CatPhish to your iPhone</a>
-      </div>
-      <a class="more-link" href="#faq-source">How to get an email's source &rarr;</a>
+      <h2>Got a message that feels off?</h2>
+      <p>Copy it, open CatPhish and tap <b>Paste and check</b>. Or take a
+        screenshot and tap <b>Check a screenshot</b>. It works for texts,
+        emails and chats.</p>
+      <div class="install"><a class="btn primary lg" href="/scan">Check a message</a></div>
+      <p class="fine">Free, and there's nothing to install. To keep it one tap away, tap
+        your browser's Share button, then <b>Add to Home Screen</b>.</p>
     </div>
     <div class="feature-phone for-desktop">
       <!-- Steps: 1 the badge pulses, 2 it is selected, 3 the verdict card. -->
@@ -1091,8 +1087,8 @@
             <div class="cp-body">
               <div class="cp-label">The screenshot you shared</div>
               <div class="mini">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: parcelpost-redeliver[.]top/p/8KQ2</div>
-              <div class="go">Scan Text &rarr;</div>
-              <div class="say">Nothing is sent until you tap Scan.</div>
+              <div class="go">Check it</div>
+              <div class="say">Nothing is sent until you tap Check it.</div>
             </div>
           </div>
         </div>
@@ -1487,7 +1483,7 @@
       </div>
       <div class="foot-col">
         <h4>About</h4>
-        <a href="/iphone">iPhone Shortcut</a>
+        <a href="/iphone">On your iPhone</a>
         <a href="/architecture">How scans work</a>
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms of use</a>
@@ -1651,8 +1647,6 @@ if ("IntersectionObserver" in window && !reduceMotion) {
 (async function installActions() {
   const ua = navigator.userAgent;
   const desktop = document.documentElement.dataset.device === "desktop";
-  const android = document.documentElement.dataset.os === "android";
-  const ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0);
   function promote(label, url, note, external = false) {
     for (const id of ["getExt", "floatCta"]) {
       const link = document.getElementById(id);
@@ -1666,22 +1660,14 @@ if ("IntersectionObserver" in window && !reduceMotion) {
     document.getElementById("howLink").hidden = true;
     document.getElementById("heroNote").textContent = note;
   }
-  if (android) {
-    if (/Chrome\//.test(ua) && !matchMedia("(display-mode: standalone)").matches) {
-      promote("Add to Android", "#install", "Share a screenshot or text from your Android Share menu.");
-    }
+  // A phone needs nothing installed, so checking a message stays the main
+  // button. The scan page offers the home screen icon after a first result.
+  if (!desktop) {
+    document.getElementById("webScan").textContent = "Check a message";
+    document.getElementById("heroNote").textContent =
+      "Paste a message or pick a screenshot. 3 free AI scans a day without an account.";
     return;
   }
-  if (ios) {
-    const shortcut = document.getElementById("iphoneBtn");
-    shortcut.href = "/iphone";
-    document.getElementById("iphone").hidden = false;
-    promote("Get iPhone Shortcut", "/iphone", "Check a screenshot or text from the Share menu. You decide what to send.");
-    const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
-    if (cfg?.iphone_shortcut) shortcut.href = cfg.iphone_shortcut;
-    return;
-  }
-  if (!desktop) return;
   const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
   const links = cfg?.extension_links || {};
   const firefox = /Firefox\//.test(ua);

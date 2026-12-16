@@ -4,7 +4,7 @@
    worker answers it on the phone, so the message never reaches our server
    that way. It parks the message in this browser and opens the scan page,
    which shows it, deletes the parked copy, and waits for the person to tap
-   Scan.
+   Check it.
 
    It caches no pages and touches no other request: the site must always be
    the current version. */
