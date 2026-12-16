@@ -295,3 +295,17 @@ def test_hostile_text_is_read_quickly(unit):
     assess(text)
     assess_page(text, text)
     assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize("text", [
+    "Please confirm you're a person. Hold the Windows key and tap R. Press CTRL and V together. Hit Enter.",
+    "Verification ID 4471. Press the Start key and R. Paste. Enter. Then return to this page."])
+def test_other_words_for_the_same_keys(text):
+    assert assess(text) != NONE
+
+
+@pytest.mark.parametrize("text", [
+    "Hold the Windows key and tap R, type msinfo32 and press Enter to see the BIOS version.",
+    "Press the Start key and type Word. Are you a person who likes shortcuts? Paste with Ctrl+V."])
+def test_the_same_words_in_ordinary_help(text):
+    assert assess(text) == NONE
