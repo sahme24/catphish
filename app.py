@@ -2001,6 +2001,17 @@ def page_favicon() -> FileResponse:
     return FileResponse(STATIC / "favicon.ico", media_type="image/x-icon")
 
 
+@app.get("/robots.txt")
+def robots() -> FileResponse:
+    return FileResponse(STATIC / "robots.txt", media_type="text/plain")
+
+
+# Public pages only, written by hand: add a line when a new one goes live.
+@app.get("/sitemap.xml")
+def sitemap() -> FileResponse:
+    return FileResponse(STATIC / "sitemap.xml", media_type="application/xml")
+
+
 # The installable web app for Android (static/sw.js explains the flow). The
 # worker has to be served from the root, or it couldn't answer /share.
 @app.get("/manifest.webmanifest")
@@ -2067,6 +2078,26 @@ def page_privacy() -> FileResponse:
 @app.get("/terms")
 def page_terms() -> FileResponse:
     return FileResponse(STATIC / "terms.html")
+
+
+@app.get("/guides")
+def page_guides() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "index.html")
+
+
+@app.get("/guides/fake-cra-message")
+def page_guide_cra() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "fake-cra-message.html")
+
+
+@app.get("/guides/407-etr-text-scam")
+def page_guide_407() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "407-etr-text-scam.html")
+
+
+@app.get("/guides/interac-e-transfer-scam")
+def page_guide_interac() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "interac-e-transfer-scam.html")
 
 
 @app.get("/dashboard")
