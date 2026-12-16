@@ -26,8 +26,9 @@ _NEXT_STEP = {
                     "organization before acting.",
 }
 
-_HONESTY = ("\"Nothing found\" is not a guarantee. Never send codes, passwords "
-            "or payment to an unexpected request.")
+# Forwarded emails get the basic checks only, so the reply never reassures.
+_HONESTY = ("This was a basic scan with no AI review, so it can miss scams. Never "
+            "send codes, passwords or payment to an unexpected request.")
 
 
 def defang_contacts(text: str) -> str:

@@ -212,7 +212,10 @@ scanButton.addEventListener("click", async () => {
   if (image.files[0]?.size > 5242880) return notice("Choose a screenshot up to 5 MB.");
   try {
     if (await CatPhishPrivacy.granted()) scan();
-    else showDisclosure(true);
+    else {
+      document.getElementById("privacyTitle").textContent = await CatPhishPrivacy.heading();
+      showDisclosure(true);
+    }
   } catch {
     notice("Could not check consent. Nothing was sent.");
   }
@@ -244,7 +247,7 @@ async function scan() {
         busy(false);
         if (!res.ok) {
           notice(res.error || "Couldn't complete this check.");
-          if (res.kind === "guest_limit") resultBox.append(CatPhishPanel.limitNote());
+          if (res.kind === "guest_limit") resultBox.append(CatPhishPanel.limitNote(CatPhishPanel.LIMITS));
           if (res.needsAuth) resultBox.append(node("br"), signIn());
           return;
         }

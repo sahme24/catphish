@@ -31,19 +31,19 @@ Behind a reverse proxy or a custom domain, also set `OAUTH_REDIRECT_URL`.
 
 ## AI analyst
 
-With an [Anthropic API key](https://platform.claude.com) in `.env`, the first guest scan of the day and each account's daily AI scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
+With an [Anthropic API key](https://platform.claude.com) in `.env`, guest scans and each account's daily AI scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
 
 ```
 ANTHROPIC_API_KEY=sk-ant-...
 # REPORTIT_AI_MODEL=claude-haiku-5-5    # default
 # REPORTIT_AI_EFFORT=medium             # low | medium | high
 # REPORTIT_AGENT_MODEL=claude-haiku-5-5 # deep investigations
-# REPORTIT_AI_DAILY_LIMIT=3             # AI scans per account per UTC day
+# REPORTIT_AI_DAILY_LIMIT=10            # AI scans per account per UTC day
 # REPORTIT_ANON_DAILY_LIMIT=3           # guest scans per IP per UTC day
 # REPORTIT_GUEST_AI_DAILY_CAP=200       # guest AI calls per UTC day, 0 for basic only
 ```
 
-Without a key, scans still run every check; they just skip the AI review.
+Without a key, scans still run every other check. A message with no warning signs then gets "Can't confirm", because "Nothing found" needs an AI review.
 
 Signed-in users can also bring their own Claude (`sk-ant-`) or OpenRouter (`sk-or-`) key, from the "Use your own Claude or OpenRouter key" box on the scanner. The provider is read from the prefix. It's kept in their browser only and sent with each of their scans (the `X-Anthropic-Key` header over HTTP, or the first WebSocket message, for either kind of key). That scan's AI review then runs on their key instead of yours and doesn't count against `REPORTIT_AI_DAILY_LIMIT`. A Claude key also runs deep investigations, outside `REPORTIT_DEEP_DAILY_LIMIT`; the investigator is Claude-only, so with an OpenRouter key an investigation uses your key and the normal allowance. An OpenRouter key runs one of a short allowlist of models (`userkey.MODELS` in [`threadline/userkey.py`](../threadline/userkey.py)), chosen with the optional `X-AI-Model` header; any other model is refused. Every model's answer goes through the same checks and score floor. If the provider rejects their key, or OpenRouter says it has no credits, the scan finishes without AI; your key is never used as a fallback. Guests can't use a key. This works even when `ANTHROPIC_API_KEY` is empty. If you run a reverse proxy other than the bundled Caddy, make sure its access log doesn't record the `X-Anthropic-Key` header (the bundled [Caddyfile](../deploy/Caddyfile) drops it, and `X-AI-Model` too).
 

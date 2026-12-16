@@ -18,12 +18,13 @@
         <tr><td></td><th scope="col">Account</th><th scope="col">No account</th></tr>
       </thead>
       <tbody>
-        <tr><th scope="row">Full scans with AI, per day</th><td>3</td><td>1</td></tr>
-        <tr><th scope="row">Basic scans after that</th><td>Keep going</td><td>2</td></tr>
+        <tr><th scope="row">AI scans, per day</th><td>10</td><td>3</td></tr>
+        <tr><th scope="row">Basic scans after that</th><td>No daily limit</td><td><span role="img" aria-label="No">–</span></td></tr>
         <tr><th scope="row">Scan history</th><td><span role="img" aria-label="Yes">✓</span></td><td><span role="img" aria-label="No">–</span></td></tr>
         <tr><th scope="row">Investigate deeper</th><td><span role="img" aria-label="Yes">✓</span></td><td><span role="img" aria-label="No">–</span></td></tr>
       </tbody>
     </table>
+    <p class="small">An AI scan includes the AI review and can open links in a separate browser on our server. A basic scan does neither.</p>
 
     <div class="choices">
       <a class="button main" id="signIn" href="https://catphishai.com/login?next=/scan">Continue with Google</a>
@@ -39,7 +40,7 @@
         <li>Read the result: Likely scam, Can't confirm or Nothing found. You'll see why, and what to do next.</li>
       </ol>
       <p>Got a text, a link or a screenshot? Click the CatPhish button in your browser's toolbar, then paste the text or choose the picture.</p>
-      <p>CatPhish is a second opinion, not a guarantee.</p>
+      <p>Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs says Can't confirm.</p>
     </section>
 
     <section>
@@ -48,14 +49,14 @@
       <ul>
         <li><b>CatPhish's server</b> gets the message you chose: the sender, the subject, the start of the text and its links.</li>
         <li><b>Scam and abuse lists</b>, like VirusTotal, can get the links and website names.</li>
-        <li><b>The linked websites</b> can get a visit from our server on a full scan, never from your device.</li>
-        <li><b>Claude, an AI made by Anthropic</b>, gets a filtered excerpt on a full scan.</li>
+        <li><b>The linked websites</b> can get a visit from our server on an AI scan, never from your device.</li>
+        <li><b>Claude, an AI made by Anthropic</b>, gets a filtered excerpt on an AI scan, with or without an account.</li>
       </ul>
       <p>Every result lists what was sent for that scan. <a href="https://catphishai.com/privacy">Read the privacy policy</a>.</p>
     </section>
 
     <section class="note">
-      <p>Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.</p>
+      <p>Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.</p>
     </section>
   </main>
 </body>

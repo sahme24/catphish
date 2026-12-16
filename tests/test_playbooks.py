@@ -152,7 +152,7 @@ def test_clean_scan_carries_label_step_and_plan():
     raw = (app_module.SAMPLES / "clean-notification.eml").read_bytes()
     data = scan(raw, offline=True).to_dict()
     assert data["verdict"] == "LIKELY CLEAN"            # stored value unchanged
-    assert data["verdict_label"] == "Nothing found"
+    assert data["verdict_label"] == "Can't confirm"     # no AI read it
     assert data["verification_step"]
     assert data["action_plan"]["verify"] == data["verification_step"]
     assert data["action_plan"]["headings"]["wants"].startswith("If this were a scam")

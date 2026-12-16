@@ -247,6 +247,7 @@ def test_own_key_works_when_the_server_has_no_key(api, monkeypatch):
 
 def test_own_key_scans_do_not_use_the_daily_limit(api, monkeypatch):
     monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 0)
+    monkeypatch.setattr(app_module, "_AI_DAILY_LIMIT", 3)
     c = _signed_in_client()
     db.carry_guest_ai(c.user_id, db.utc_day())
     for _ in range(2):

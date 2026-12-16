@@ -6,21 +6,30 @@
 
 Check an open Gmail or Outlook message, or pasted text, for signs of phishing with AI-assisted analysis. CatPhish is a free, not-for-profit, open-source project.
 
-Open a message in Gmail or Outlook and click the CatPhish badge. You can also paste text or choose a screenshot in the toolbar. CatPhish checks only the messages you submit. You get one of three plain results: Likely scam, Can't confirm or Nothing found. Each one lists the main warning signs, which checks ran, what left your device and what to do next. You don't need an account.
+Open a message in Gmail or Outlook and click the CatPhish badge. You can also paste text or choose a screenshot in the toolbar. CatPhish checks only the messages you submit. You get one of three plain results: Likely scam, Can't confirm or Nothing found. Each one lists the main warning signs, which checks ran, what left your device and what to do next. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. You don't need an account.
 
-Before your first scan, CatPhish asks for permission to send your chosen screenshot, pasted text or the open message’s sender, Reply-To, subject, first 2,000 visible characters and up to 25 links to its server. Threat intelligence services can receive selected links, domains and IP addresses. Withdraw consent in the toolbar popup at any time.
+Before your first scan, CatPhish asks for permission to send your chosen screenshot, pasted text or the open message’s sender, Reply-To, subject, first 2,000 visible characters and up to 25 links to its server. Threat intelligence services can receive selected links, domains and IP addresses. If you agreed in an earlier version, CatPhish asks again before it sends anything, because every guest scan can now include AI and link checks. Withdraw consent in the toolbar popup at any time.
 
-The first eligible guest scan each day, and 3 scans a day with a free account, can include AI and link checks. Scans after that get basic checks: 2 more a day without an account, and no daily limit on basic checks when signed in. Signed-in users can select Investigate deeper for an additional review. CatPhish may open selected links in a sandbox and send a filtered subject, a redacted excerpt, domains, findings and landing page observations to Anthropic for AI analysis. Visiting a link can alert its owner. Signed-in scans save a summary in your account history.
+3 free AI scans a day without an account. 10 a day with a free account. After 10 AI scans, basic scans keep going with no daily limit. Basic scans have no AI review and open no links. Signed-in users can select Investigate deeper for an additional review. On an AI scan, CatPhish may open selected links in a separate browser on our server and send a filtered subject, a redacted excerpt, domains, findings and landing page observations to Anthropic (Claude) for AI analysis. Visiting a link can alert its owner. Signed-in scans save a summary in your account history.
 
-Follow the live scan and expand a destination to see a screenshot when available. Nothing found is not a guarantee that a message is safe. Verify unexpected requests through a separate channel.
+Follow the live scan and expand a destination to see a screenshot when available. If the AI review didn't run, a message with no warning signs says Can't confirm. Verify unexpected requests through a separate channel.
+
+Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.
 
 [Privacy policy](https://catphishai.com/privacy)
+
+## What's new in 1.7.1
+
+- 3 free AI scans a day without an account. 10 a day with a free account.
+- Nothing found now needs an AI review. If it didn't run, you see Can't confirm.
+- CatPhish asks for your agreement again, because every guest scan, not only the first each day, can send a filtered excerpt to Anthropic (Claude) and open links in a separate browser on our server.
+- No new permissions.
 
 ## What's new in 1.7.0
 
 - Three plain results: Likely scam, Can't confirm and Nothing found. The number moved into the details.
 - Every result lists which checks ran, which were skipped and what left your device.
-- Signed-in scans keep going with basic checks after the 3 daily AI scans.
+- Signed-in scans keep going with basic checks after the daily AI scans.
 - "Was this right?" lets you answer Yes, No or Not sure. It never sends your message.
 - A welcome page opens once after install. Signing in is optional.
 - No new permissions.

@@ -662,7 +662,7 @@
     return nodes;
   }
 
-  function askForConsent(target) {
+  function askForConsent(target, heading) {
     const { card } = ui;
     card.style.setProperty("--accent", "#E38A2E");
     card.setAttribute("aria-describedby", "cp-desc");
@@ -681,7 +681,7 @@
     });
     card.replaceChildren(
       cardHeader(),
-      el("h2", { id: "cp-title", text: "Before your first scan" }),
+      el("h2", { id: "cp-title", text: heading }),
       el("div", { id: "cp-desc" }, ...CatPhishPrivacy.disclosure.map(text => el("p", { class: "summary", text }))),
       el("p", { class: "summary" }, el("a", { class: "link", href: CatPhishPrivacy.policy, target: "_blank", rel: "noopener noreferrer", text: "Privacy policy" })),
       el("div", { class: "foot" }, cancel, accept)
@@ -783,7 +783,7 @@
     const fine = el("p", { class: "fine", text: "A second opinion, not a guarantee." });
     if (data.tier === "anonymous") {
       const login = safeHttpUrl(data.loginUrl);
-      fine.append(" Sign in for more AI reviews and deeper investigations.");
+      fine.append(" Sign in for 10 AI scans a day and deeper investigations.");
       if (login) {
         fine.append(" ", el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: "Sign in" }));
       }
@@ -829,7 +829,7 @@
       nodes.push(el("p", { class: "message", text: `${prefix}${unlock}.` }));
     }
 
-    if (error.kind === "guest_limit") nodes.push(CatPhishPanel.limitNote());
+    if (error.kind === "guest_limit") nodes.push(CatPhishPanel.limitNote(CatPhishPanel.LIMITS));
 
     const foot = el("div", { class: "foot" });
     if (copy.action === "signin") {
@@ -963,8 +963,9 @@
     const epoch = consentEpoch;
     try {
       const granted = await CatPhishPrivacy.granted();
+      const heading = granted ? "" : await CatPhishPrivacy.heading();
       if (epoch !== consentEpoch || !stillOpen(target) || inflight.has(id)) return;
-      if (!granted) return askForConsent(target);
+      if (!granted) return askForConsent(target, heading);
     } catch {
       if (stillOpen(target)) showError({ kind: "server", error: `Could not check consent. Reload ${PROVIDER.name} and try again.` });
       return;

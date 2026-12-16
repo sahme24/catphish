@@ -37,7 +37,8 @@ globalThis.CatPhishPanel = (() => {
     return n;
   }
 
-  const FUNDING = "Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. " +
+  const LIMITS = "3 free AI scans a day without an account. 10 a day with a free account.";
+  const FUNDING = "Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. " +
     "I've put in over US$600 of my own money so far. Have your own AI key? " +
     "Add it on the website and scan as much as your key allows.";
 
@@ -213,7 +214,8 @@ globalThis.CatPhishPanel = (() => {
     const title = text => node("p", text, "cp-tag");
     if (data.aiLimitReached && !data.deep) {
       const back = clock(data.refreshAt);
-      box.append(limitNote("You've used today's AI scans, so this was a basic scan: no AI review, and no links opened." +
+      box.append(limitNote("You've used today's AI scans, so this was a basic scan: no AI review, and no links opened. " +
+        "Basic scans keep going with no daily limit." +
         (back ? ` AI scans are back at ${back}.` : "")));
     }
     box.append(...account(data));
@@ -270,5 +272,5 @@ globalThis.CatPhishPanel = (() => {
     return box;
   }
 
-  return Object.freeze({ css, localChecks, run, evidence, ask, limitNote });
+  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, limitNote });
 })();
