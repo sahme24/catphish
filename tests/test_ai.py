@@ -335,3 +335,117 @@ def test_analyze_case_fast_tier_skips_screenshots_and_uses_low_effort(monkeypatc
     monkeypatch.setattr(ai, "_FAST_MODEL", "")
     ai.analyze_case(fast_case)
     assert captured["output_config"]["effort"] == "low"
+
+
+# ------------------------------------------- the request, and what it used
+
+def _capture(monkeypatch, response):
+    """Replace the Claude client and return the list of requests it gets."""
+    from types import SimpleNamespace
+    requests = []
+
+    def create(**kwargs):
+        requests.append(kwargs)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    monkeypatch.setattr(ai, "_client", lambda key: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
+    return requests
+
+
+def _response(stop="end_turn", iterations=None, model="claude-sonnet-5-5"):
+    from types import SimpleNamespace
+    return SimpleNamespace(
+        stop_reason=stop, model=model,
+        content=[SimpleNamespace(type="text", text=good_answer())],
+        usage=SimpleNamespace(input_tokens=3000, output_tokens=1000,
+                              cache_read_input_tokens=0, cache_creation_input_tokens=0,
+                              iterations=iterations))
+
+
+def test_sonnet_request_is_unchanged(monkeypatch):
+    # The live request, written out in full. A change here changes what
+    # every user gets, so it has to be deliberate and go through tools/evals.
+    requests = _capture(monkeypatch, _response())
+    case = sample_case()
+    ai.analyze_case(case)
+    expected = {
+        "model": "claude-sonnet-5-5",
+        "max_tokens": 16000,
+        "betas": ["server-side-fallback-2026-07-01"],
+        "fallbacks": [{"model": "claude-sonnet-5"}],
+        "output_config": {"format": {"type": "json_schema", "schema": ai._SCHEMA},
+                          "effort": "high"},
+        "system": ai._SYSTEM,
+        "messages": [{"role": "user", "content": [{
+            "type": "text",
+            "text": "Review this scan and give your risk score:\n\n" + ai.case_brief(case)}]}],
+    }
+    assert json.dumps(requests[0]) == json.dumps(expected)
+
+
+def test_haiku_5_5_request_is_valid(monkeypatch):
+    # Haiku 5.5 takes effort (its own default is medium, so it must be sent)
+    # and answers a list of backup models with a 400.
+    requests = _capture(monkeypatch, _response(model="claude-haiku-5-5"))
+    monkeypatch.setattr(ai, "_MODEL", "claude-haiku-5-5")
+    ai.analyze_case(sample_case())
+    assert list(requests[0]) == ["model", "max_tokens", "output_config", "system", "messages"]
+    assert requests[0]["output_config"]["effort"] == "high"
+    assert not ai.accepts_effort("claude-haiku-4-5")
+
+
+def test_a_haiku_refusal_is_no_opinion(monkeypatch):
+    # The web layer turns any exception into "keep the rules' result".
+    import app
+    _capture(monkeypatch, _response(stop="refusal", model="claude-haiku-5-5"))
+    monkeypatch.setattr(ai, "_MODEL", "claude-haiku-5-5")
+    assert raises_value_error(ai.analyze_case, sample_case())
+    assert app._ai_opinion(sample_case()) == (None, None)
+
+
+def test_usage_is_logged_without_anything_private(monkeypatch, caplog):
+    _capture(monkeypatch, _response())
+    with caplog.at_level("INFO", logger="threadline.ai_usage"), ai.collect_usage() as calls:
+        opinion = ai.analyze_case(sample_case())
+    (record,) = caplog.records
+    line = record.getMessage()
+    for part in ("model=claude-sonnet-5-5", "input=3000", "output=1000", "cache_read=0",
+                 "est_usd=0.016000", "seconds="):
+        assert part in line
+    for private in ("40%", "uber", "cng", "normal promo"):
+        assert private not in line.lower()
+    assert calls[0]["usd"] == 0.016
+    # The opinion is what the API hands on, so usage must not be in it.
+    assert set(opinion) == {"risk_score", "confidence", "summary", "actions"}
+
+
+def test_a_failed_call_is_logged_by_type_only(monkeypatch, caplog):
+    _capture(monkeypatch, RuntimeError("the request said sk-ant-secret uber.com"))
+    with caplog.at_level("INFO", logger="threadline.ai_usage"):
+        try:
+            ai.analyze_case(sample_case())
+        except RuntimeError:
+            pass
+    assert "outcome=RuntimeError" in caplog.text
+    assert "secret" not in caplog.text and "uber" not in caplog.text
+
+
+def test_usage_adds_up_a_refusal_and_its_backup(monkeypatch):
+    # The top-level usage covers only the attempt that answered.
+    from types import SimpleNamespace
+    attempts = [SimpleNamespace(model="claude-sonnet-5-5", input_tokens=3000, output_tokens=500),
+                SimpleNamespace(model="claude-sonnet-5", input_tokens=3000, output_tokens=1000)]
+    _capture(monkeypatch, _response(iterations=attempts, model="claude-sonnet-5"))
+    with ai.collect_usage() as calls:
+        ai.analyze_case(sample_case())
+    assert (calls[0]["input"], calls[0]["output"]) == (6000, 1500)
+    assert round(calls[0]["usd"], 6) == 0.027
+
+
+def test_cost_uses_haikus_long_prompt_price():
+    assert round(ai.call_cost("claude-haiku-5-5", 100_000, 1000), 6) == 0.0105
+    assert round(ai.call_cost("claude-haiku-5-5", 100_001, 1000), 4) == 0.0525
+    assert ai.call_cost("some-other-model", 1, 1) is None
