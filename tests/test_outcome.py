@@ -62,13 +62,16 @@ def ai_on(monkeypatch):
 
 # ----------------------------------------------------------------- mapping
 
+AI_READ_IT = [{"name": "AI review", "status": outcome.DONE, "detail": ""}]
+
+
 @pytest.mark.parametrize("verdict, key, label", [
     ("MALICIOUS", "likely_scam", "Likely scam"),
     ("SUSPICIOUS", "cant_confirm", "Can't confirm"),
     ("LIKELY CLEAN", "nothing_found", "Nothing found"),
 ])
 def test_three_results(verdict, key, label):
-    assert outcome.decide(verdict) == key
+    assert outcome.decide(verdict, "", AI_READ_IT) == key
     assert outcome.describe(key)["label"] == label
 
 
@@ -79,13 +82,34 @@ def test_an_unknown_verdict_is_never_nothing_found(odd):
 
 @pytest.mark.parametrize("rules", ["SUSPICIOUS", "MALICIOUS"])
 def test_ai_lowering_a_flagged_message_is_cant_confirm(rules):
-    assert outcome.decide("LIKELY CLEAN", rules) == outcome.CANT_CONFIRM
-    assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN") == outcome.NOTHING_FOUND
+    assert outcome.decide("LIKELY CLEAN", rules, AI_READ_IT) == outcome.CANT_CONFIRM
+    assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN", AI_READ_IT) == outcome.NOTHING_FOUND
+
+
+@pytest.mark.parametrize("checks", [
+    [], [{"name": "AI review", "status": outcome.SKIPPED, "detail": ""}],
+    [{"name": "AI review", "status": outcome.FAILED, "detail": ""}],
+    [{"name": "Wording", "status": outcome.DONE, "detail": ""}]])
+def test_nothing_found_needs_an_ai_review(checks):
+    assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN", checks) == outcome.CANT_CONFIRM
+    # A deeper investigation is an AI reading the message too.
+    deeper = [c for c in checks if c["status"] != outcome.FAILED] + [
+        {"name": "Deeper investigation", "status": outcome.DONE, "detail": ""}]
+    assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN", deeper) == outcome.NOTHING_FOUND
+
+
+@pytest.mark.parametrize("ending", [
+    outcome.AI_LIMIT, outcome.AI_BASIC, outcome.AI_OFFLINE, outcome.AI_NOT_NEEDED, outcome.AI_OFF])
+def test_a_clean_scan_without_ai_says_why_it_is_not_an_all_clear(ending):
+    case = scan_sms(CLEAN_TEXT, offline=True)
+    shown = outcome.present(case, _run(ai=ending))["outcome"]
+    assert shown["key"] == "cant_confirm"
+    assert "the AI didn't review this one" in shown["advice"]
 
 
 def test_a_failed_check_is_cant_confirm_and_a_skipped_one_is_not():
-    failed = [{"name": "AI review", "status": outcome.FAILED, "detail": ""}]
-    skipped = [{"name": "AI review", "status": outcome.SKIPPED, "detail": ""}]
+    failed = AI_READ_IT + [{"name": "Opening the links", "status": outcome.FAILED, "detail": ""}]
+    skipped = AI_READ_IT + [{"name": "Opening the links", "status": outcome.SKIPPED, "detail": ""}]
     assert outcome.decide("LIKELY CLEAN", "", failed) == outcome.CANT_CONFIRM
     assert outcome.decide("LIKELY CLEAN", "", skipped) == outcome.NOTHING_FOUND
     # A failed check never softens a warning.
@@ -94,7 +118,7 @@ def test_a_failed_check_is_cant_confirm_and_a_skipped_one_is_not():
 
 @pytest.mark.parametrize("status", [outcome.DONE, outcome.SKIPPED])
 def test_nothing_found_always_says_it_is_no_guarantee(status):
-    checks = [{"name": "AI review", "status": status, "detail": ""}]
+    checks = AI_READ_IT + [{"name": "Opening the links", "status": status, "detail": ""}]
     advice = outcome.describe(outcome.NOTHING_FOUND, checks)["advice"]
     assert "not a guarantee" in advice
     assert ("skipped" in advice) == (status == outcome.SKIPPED)
@@ -178,7 +202,8 @@ def test_over_the_limit_lists_what_was_skipped(ai_on):
     assert case["ai_status"] == "limit_reached"
     assert _by_name(case["checks"])["AI review"]["detail"] == "You've used today's AI scans."
     assert _sent_to(case)["AI"] == "Nothing went to an AI."
-    assert "skipped" in case["outcome"]["advice"]
+    assert case["outcome"]["key"] == "cant_confirm"
+    assert "the AI didn't review this one" in case["outcome"]["advice"]
 
 
 def test_openrouter_is_named_with_its_model(ai_on):

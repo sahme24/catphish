@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scan a message · CatPhish AI</title>
-<meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. No account needed for the first scan.">
+<meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. 3 free AI scans a day without an account.">
 <link rel="icon" href="/favicon.ico?v=20261212" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261212">
@@ -39,7 +39,6 @@
   .hl-hint{font-size:11.5px;color:var(--faint);margin-top:8px;}
   .guest-options{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
   .guest-options .btn{justify-content:center;text-align:center;max-width:100%;}
-  .guest-options #guestIntro{flex:1 1 220px;}
   .guest-options p{flex:1 1 220px;margin:0;font-size:14px;line-height:1.5;color:var(--dim);}
   @media(max-width:640px){.guest-options .btn{width:100%;}}
   /* action plan */
@@ -406,13 +405,12 @@
         <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:12px;">Remove</button>
       </div>
       <div id="guestNotice" class="hidden" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);font-size:14px;line-height:1.55;">
-        <span id="guestIntro">Your first scan is free, no account needed, and includes an AI review.</span>
-        <a id="guestLogin" href="/login?next=/scan">Sign in free for 3 AI scans a day.</a>
-        <button type="button" id="guestBasic" class="btn hidden">Continue with basic checks</button>
+        <span id="guestIntro">3 free AI scans a day, no account needed.</span>
+        <a id="guestLogin" href="/login?next=/scan">Sign in free for 10 a day.</a>
       </div>
       <div id="intakeLimit" class="limit-note hidden" style="margin-bottom:14px;"></div>
       <textarea id="rawInput" spellcheck="false" aria-describedby="scanPrivacy"></textarea>
-      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Your first guest scan can send a filtered excerpt and findings to Anthropic for AI review. Signed-in reviews use Anthropic or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
+      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to Anthropic for AI review. Signed-in reviews use Anthropic or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
       <div class="intake-row">
         <span class="intake-hint">Remove secrets before scanning. By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the raw email?</button>
@@ -539,8 +537,8 @@
       </p>
       <div class="panel-body guest-options hidden" id="guestUpgradePanel" style="border-top:1px solid var(--line);">
         <p id="guestUpgradeMeta"></p>
-        <a class="btn primary" id="guestSignIn" href="/login?next=/scan">Sign in free for 2 more AI reviews today</a>
-        <button class="btn" id="continueBasic" type="button">Continue with basic checks</button>
+        <a class="btn primary" id="guestSignIn" href="/login?next=/scan">Sign in free for 10 AI scans a day</a>
+        <button class="btn" id="scanAnother" type="button">Scan another message</button>
       </div>
     </div>
 
@@ -919,38 +917,26 @@ function fmtTime(iso){
   return d.toDateString() === new Date().toDateString() ? t : `${t} tomorrow`;
 }
 
-let aiEnabled = false, aiLimit = 3, anonLimit = 3;
-let basicOnly = false;
+let aiEnabled = false, aiLimit = 10, anonLimit = 3;
 
-function signInOffer(reviewed){
-  if (!reviewed) return `Sign in free for ${aiLimit} AI scans a day`;
-  if (aiLimit <= 1) return "Sign in free for safe link checks";
-  return `Sign in free for ${aiLimit - 1} more AI review${aiLimit === 2 ? "" : "s"} today`;
-}
-
-function guestNotice(left, reviewed, available){
-  const offer = left && reviewed && !basicOnly;
+function guestNotice(left, available){
   $("guestNotice").classList.remove("hidden");
-  $("guestNotice").classList.toggle("guest-options", Boolean(offer));
-  $("guestLogin").className = offer ? "btn primary" : "";
-  $("guestLogin").textContent = signInOffer(reviewed) + (offer ? "" : ".");
-  $("guestBasic").classList.toggle("hidden", !offer);
+  $("guestLogin").textContent = `Sign in free for ${aiLimit}${left && available ? "" : " AI scans"} a day.`;
   $("guestIntro").textContent = !left ? "This network has used today’s guest scans."
-    : reviewed ? "You’ve used today’s guest AI review. You can still run basic checks."
-    : available ? "Your first scan is free, no account needed, and includes an AI review."
+    : available ? `${anonLimit} free AI scans a day, no account needed.`
     : "Guest AI review is not available right now. You can still run basic checks.";
   $("preQuota").textContent = `GUEST · ${left} OF ${anonLimit} SCANS LEFT TODAY`;
   $("preQuota").title = "Guest scans are shared by network and reset at midnight UTC.";
   $("preQuota").classList.remove("hidden");
-  limitNote("intakeLimit", !left || reviewed ? [] : null);
+  limitNote("intakeLimit", left ? null : []);
 }
 
 /* The funding note, where the daily AI scans run out. `lines` come first;
-   null hides it. The note names the hosted site's limit of 3, so a server
+   null hides it. The note names the hosted site's limit of 10, so a server
    with another limit shows only its own lines. */
 function limitNote(id, lines){
   const box = $(id);
-  const all = lines && aiLimit === 3 ? [...lines, CatPhish.fundingNote] : lines || [];
+  const all = lines && aiLimit === 10 ? [...lines, CatPhish.fundingNote] : lines || [];
   box.replaceChildren(...all.map(text => {
     const p = document.createElement("p");
     p.textContent = text;
@@ -1145,14 +1131,14 @@ Promise.all([
 ]).then(async ([user, cfg]) => {
   currentUser = user;
   aiEnabled = Boolean(cfg.ai);
-  aiLimit = cfg.ai_daily_limit || 3;
+  aiLimit = cfg.ai_daily_limit || 10;
   anonLimit = cfg.anon_daily_limit ?? 3;
   deepEnabled = Boolean(cfg.deep);
   deepLimit = cfg.deep_daily_limit || 2;
   openRouterModels = Array.isArray(cfg.openrouter_models) ? cfg.openrouter_models : [];
 
   if (!currentUser) {
-    guestNotice(cfg.anon_scans_left ?? anonLimit, cfg.guest_ai_used, cfg.guest_ai_available);
+    guestNotice(cfg.anon_scans_left ?? anonLimit, cfg.guest_ai_available);
     return;
   }
 
@@ -1425,7 +1411,7 @@ function runScan(payload){
     const proto = location.protocol === "https:" ? "wss:" : "ws:";
     let ws;
     try {
-      ws = new WebSocket(`${proto}//${location.host}/ws/scan?guest_ai=${basicOnly ? 0 : 1}`);
+      ws = new WebSocket(`${proto}//${location.host}/ws/scan?guest_ai=2`);
     } catch (e) {
       reject(transportError());
       return;
@@ -1549,7 +1535,7 @@ async function runScanOverHttp(payload, interrupted){
     : "live progress unavailable");
   const r = await fetch("/api/scan", {
     method: "POST",
-    headers: ownKeyHeaders({"Content-Type": "application/json", "X-CatPhish-Guest-AI": basicOnly ? "0" : "1"}),
+    headers: ownKeyHeaders({"Content-Type": "application/json", "X-CatPhish-Guest-AI": "2"}),
     body: JSON.stringify(payload),
   });
   let data = {};
@@ -1602,7 +1588,7 @@ async function runImageScan(file, sender) {
 
   const r = await fetch("/api/scan/image", {
     method: "POST",
-    headers: ownKeyHeaders({"X-CatPhish-Guest-AI": basicOnly ? "0" : "1"}),
+    headers: ownKeyHeaders({"X-CatPhish-Guest-AI": "2"}),
     body: form,
   });
   let data = {};
@@ -1700,7 +1686,7 @@ $("analyze").onclick = async () => {
         `${currentCase.uses_left} OF ${aiLimit} AI SCANS LEFT TODAY`;
       $("preQuota").classList.remove("hidden");
     } else if (typeof currentCase.anon_scans_left === "number") {
-      guestNotice(currentCase.anon_scans_left, currentCase.guest_ai_day || currentCase.signin_prompt, false);
+      guestNotice(currentCase.anon_scans_left, currentCase.ai_status !== "unavailable");
     }
   } catch (e) {
     $("progressPanel").classList.add("hidden");
@@ -1831,10 +1817,10 @@ function render(c){
   if (isGuest) {
     const left = c.anon_scans_left;
     $("guestUpgradeMeta").textContent = left
-      ? `${left} basic guest scan${left === 1 ? "" : "s"} left today.`
+      ? `${left} free AI scan${left === 1 ? "" : "s"} left today without an account.`
       : "This network has used today’s guest scans.";
-    $("guestSignIn").textContent = signInOffer(c.guest_ai_day || c.signin_prompt);
-    $("continueBasic").classList.toggle("hidden", !left);
+    $("guestSignIn").textContent = `Sign in free for ${aiLimit} AI scans a day`;
+    $("scanAnother").classList.toggle("hidden", !left);
   }
 
   // Guests can read a completed review but cannot request retries.
@@ -2170,19 +2156,11 @@ $("newCase").onclick = () => {
   if (currentUser) refreshQuotaChip();   // today's count, and the note when it's used up
 };
 
-function chooseBasic(){
-  basicOnly = true;
-  $("guestBasic").classList.add("hidden");
-  $("guestNotice").classList.remove("guest-options");
-  $("guestLogin").className = "";
-  $("rawInput").focus();
-}
-$("guestBasic").onclick = chooseBasic;
-$("continueBasic").onclick = () => {
+$("scanAnother").onclick = () => {
   $("newCase").click();
   $("rawInput").value = "";
   $("smsSender").value = "";
-  chooseBasic();
+  $("rawInput").focus();
 };
 
 /* ------------------- "how to get the raw email" walkthrough player ----- */

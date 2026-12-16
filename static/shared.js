@@ -57,7 +57,7 @@ const CatPhish = {
   },
 
   /* Shown where the daily AI scans run out. */
-  fundingNote: "Why 3 AI scans a day? I'm a university student building CatPhish with no "
+  fundingNote: "Why 10 AI scans a day? I'm a university student building CatPhish with no "
     + "sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? "
     + "Add it on the website and scan as much as your key allows.",
 
