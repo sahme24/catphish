@@ -365,6 +365,14 @@ def test_a_picture_that_ran_out_of_time_is_cant_confirm(monkeypatch):
     assert shown["outcome"]["key"] == "cant_confirm"
 
 
+def test_a_screenshot_without_a_link_says_a_button_can_hide_one():
+    case = scan_sms("Your mailbox password expires today. Keep my password", offline=True)
+    shown = outcome.present(case, _run(ai=outcome.AI_DONE, screenshot=True))
+    assert "A button" in _by_name(shown["checks"])["Links"]["detail"]
+    shown = outcome.present(case, _run(ai=outcome.AI_DONE))
+    assert _by_name(shown["checks"])["Links"]["detail"] == "None in this message."
+
+
 # ------------------------------------------------------------ investigation
 
 def test_an_investigation_adds_its_own_check_and_visits():

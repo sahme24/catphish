@@ -91,3 +91,10 @@ def test_extension_asks_for_no_new_permissions():
     assert manifest["permissions"] == ["storage"]
     assert "optional_permissions" not in manifest
     assert len(manifest["description"]) <= 132
+
+
+def test_privacy_page_covers_the_phone_buttons():
+    page, privacy = _read("static/scan.html"), _read("static/privacy.html")
+    for button in ("Paste and check", "Check a screenshot"):
+        assert f"</svg>{button}</button>" in page
+        assert button in privacy

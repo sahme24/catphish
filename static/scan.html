@@ -13,7 +13,18 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta name="apple-mobile-web-app-title" content="CatPhish">
 <link rel="stylesheet" href="/static/theme.css?v=20261216">
+<script>
+/* Phones and tablets get the two-button form (#quick). Same test as the
+   landing page, and set here so the other form never flashes up first. */
+(function () {
+  const ua = navigator.userAgent;
+  const phone = /Mobi|Android|iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0);
+  document.documentElement.dataset.device = phone ? "phone" : "desktop";
+})();
+</script>
 <style>
   .casebar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px;flex-wrap:wrap;}
   .casebar h2{font-size:24px;}
@@ -202,6 +213,39 @@
     .intake-row .btn.primary{min-height:52px;margin:0;font-size:18px;}
     .actions .btn{flex:1 1 100%;}
   }
+
+  /* ------------------------------------------------ the two-button form
+     On a phone nobody can copy an email's source, so the page offers what a
+     phone can do: paste what was copied, or pick a screenshot. Each button
+     starts the check itself. The ordinary form takes its place on request
+     (.typing), or when a message was shared in (.shared). */
+  .quick,#quickBack{display:none;}
+  html[data-device="phone"] .quick{display:block;}
+  html[data-device="phone"] #intake.typing:not(.shared) #quickBack{display:block;}
+  html[data-device="phone"] #intake .panel-body{display:flex;flex-direction:column;}
+  html[data-device="phone"] #intake.typing #rawInput{order:1;margin-bottom:14px;min-height:150px !important;font-size:16px;}
+  html[data-device="phone"] #intake.typing #senderRow{order:2;max-width:none;}
+  html[data-device="phone"] #intake .intake-row{order:3;margin-bottom:16px;}
+  html[data-device="phone"] #intake .intake-row .btn.primary{order:-1;}
+  html[data-device="phone"] #intake :is(#error,#guestNotice,#intakeLimit,#scanPrivacy,#ownKeyCard){order:4;}
+  html[data-device="phone"] #intake #error{order:3;}
+  html[data-device="phone"] #intake.typing .quick,
+  html[data-device="phone"] #intake:not(.typing) :is(#senderRow,#shotRow,#rawInput,.intake-row .btn),
+  html[data-device="phone"] #intake .mode-tabs,
+  html[data-device="phone"] #shotRow{display:none !important;}
+  .quick .btn{width:100%;min-height:60px;font-size:20px;gap:12px;display:flex;align-items:center;justify-content:center;}
+  .quick .btn svg{flex-shrink:0;}
+  .quick p{margin:8px 4px 20px;font-size:15px;line-height:1.45;color:var(--dim);text-align:center;}
+  .quick .quick-more{display:flex;justify-content:center;gap:8px 28px;flex-wrap:wrap;margin:0 0 12px;}
+  .quick-more button,#quickBack,#keepTip .close{border:none;background:none;color:var(--primary);font:inherit;font-size:15px;
+    min-height:44px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+  #quickBack{align-self:flex-start;margin:-8px 0 4px;}
+  #quickNote:empty{display:none;}
+  #quickNote{margin:0 0 16px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);
+    color:var(--ink);font-size:15px;line-height:1.5;text-align:left;}
+  #keepTip{padding:16px 18px;margin-bottom:20px;font-size:15px;line-height:1.5;}
+  #keepTip b{display:block;font-size:16px;margin-bottom:4px;}
+  #keepTip .row{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;margin-top:10px;}
 
   /* ------------------------- "how to get the raw email" walkthrough ---- */
   .howto-overlay{
@@ -406,13 +450,27 @@
       </div>
     </div>
     <div class="panel-body">
+      <!-- Phones only: see quickPaste() and quickShot(). -->
+      <button type="button" id="quickBack">Back</button>
+      <div id="quickNote" role="status"></div>
+      <div class="quick" id="quick">
+        <button type="button" class="btn primary" id="quickPaste"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15"/><rect x="9" y="3" width="6" height="3.5" rx="1"/></svg>Paste and check</button>
+        <p>Copy the message first. If your phone shows a small Paste button, tap that too.</p>
+        <button type="button" class="btn" id="quickShot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l4.8-4.2 3.4 2.9 3.2-3.2 4.6 4.3"/></svg>Check a screenshot</button>
+        <p>Works for texts, emails and chats.</p>
+        <div class="quick-more">
+          <button type="button" id="quickType">Type it in instead</button>
+          <button type="button" id="quickExample">See an example</button>
+        </div>
+        <input type="file" id="quickFile" accept="image/png,image/jpeg,image/webp" class="hidden" aria-label="Choose a screenshot">
+      </div>
       <!-- Only after a share from an Android phone; see takeShared(). -->
       <div id="sharedNotice" class="hidden" role="status" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid var(--line-strong);font-size:14px;line-height:1.55;">
         <span id="sharedText"></span>
         <img id="sharedShot" class="hidden" alt="The screenshot you shared" style="display:block;max-width:100%;max-height:260px;margin-top:10px;border-radius:8px;">
       </div>
       <div class="sender-row hidden" id="senderRow">
-        <label><span class="field-label">Sender number or address</span>
+        <label><span class="field-label">Sender number or address (optional)</span>
           <input type="text" id="smsSender" placeholder="+1 (555) 013-4477, shortcode, or email">
         </label>
       </div>
@@ -588,6 +646,16 @@
           <button type="button" class="btn" data-label="unsure">I don't know</button>
         </div>
         <div id="feedbackMsg" style="font-size:12.5px;color:var(--dim);margin-top:6px;"></div>
+      </div>
+    </div>
+
+    <!-- Phones only, after the first result: see offerToKeep(). -->
+    <div class="panel hidden" id="keepTip">
+      <b>Keep CatPhish one tap away</b>
+      <span id="keepHow"></span>
+      <div class="row">
+        <button type="button" class="btn primary hidden" id="keepAdd">Add to my phone</button>
+        <button type="button" class="close" id="keepClose">No thanks</button>
       </div>
     </div>
 
@@ -861,6 +929,8 @@ Subject: Your package could not be delivered</span></div>
 <script>
 let currentCase = null;
 let kind = "email";
+let quickShotFile = null;   // the picture behind a two-button check
+const onPhone = document.documentElement.dataset.device === "phone";
 const $ = id => document.getElementById(id);
 const esc = CatPhish.esc;
 
@@ -894,8 +964,8 @@ function setKind(k){
   kind = k;
   $("modeEmail").classList.toggle("active", k === "email");
   $("modeSms").classList.toggle("active", k === "sms");
-  $("intakeTitle").textContent =
-    k === "sms" ? "Paste a suspicious text message" : "Paste a suspicious email";
+  $("intakeTitle").textContent = onPhone ? "What did you get?"
+    : k === "sms" ? "Paste a suspicious text message" : "Paste a suspicious email";
   $("rawInput").placeholder = PLACEHOLDERS[k];
   $("rawInput").style.minHeight = k === "sms" ? "140px" : "300px";
   $("senderRow").classList.toggle("hidden", k !== "sms");
@@ -907,7 +977,7 @@ function setKind(k){
   $("loadClean").classList.toggle("hidden", k === "sms");
   $("loadSmish").classList.toggle("hidden", k !== "sms");
   $("howToBtn").classList.toggle("hidden", k === "sms");
-  $("analyze").textContent = k === "sms" ? "Scan text →" : "Scan email →";
+  $("analyze").textContent = onPhone ? "Check it" : k === "sms" ? "Scan text →" : "Scan email →";
   $("error").textContent = "";
 }
 
@@ -1194,11 +1264,163 @@ $("smsShot").onchange = () => {
   $("shotMeta").style.color = "var(--ink)";
   $("shotClear").classList.remove("hidden");
 };
-setKind("email");
+setKind(onPhone ? "sms" : "email");
+
+/* ------------------------------------------------ the two-button form (#quick)
+   The tap is the go-ahead, so each button reads one thing and starts the
+   check. Copied text that looks like a password or holds a card number is
+   shown first instead: nothing is sent until the person taps Check it. */
+function quickNote(words) { $("quickNote").textContent = words || ""; }
+
+function openTyping(words, text = "") {
+  $("intake").classList.add("typing");
+  setKind("sms");
+  $("rawInput").value = text;
+  quickNote(words);
+}
+
+$("quickBack").onclick = () => {
+  $("intake").classList.remove("typing");
+  $("rawInput").value = "";
+  $("smsSender").value = "";
+  setScanError("");
+  quickNote("");
+};
+
+async function quickRun(k, raw, shot = null) {
+  quickNote("");
+  $("intake").classList.remove("typing");
+  clearShot();
+  setKind(k);
+  $("rawInput").value = raw;
+  $("smsSender").value = "";
+  quickShotFile = shot;
+  await $("analyze").onclick();
+  quickShotFile = null;
+  // If it didn't work, say why above the buttons, where the person is looking.
+  if (!$("intake").classList.contains("hidden"))
+    $("quickNote").replaceChildren(...$("error").childNodes);
+  // The boxes behind the buttons are out of sight, so don't leave a copied
+  // message (or an email's code) sitting in them for the next check.
+  $("rawInput").value = "";
+  setKind("sms");
+}
+
+/* Why copied text shouldn't go straight to the server, or "". */
+function holdBack(text) {
+  if (!/\s/.test(text) && !/[a-z0-9-]\.[a-z]{2,}/i.test(text))
+    return "This is one word or code, not a message. If it’s a password, don’t send it. Copy the whole message and tap Paste and check again.";
+  for (const run of text.match(/\d(?:[ -]?\d){12,18}/g) || []) {
+    const digits = run.replace(/\D/g, "");
+    let sum = 0;
+    [...digits].reverse().forEach((c, i) => {
+      const n = Number(c) * (i % 2 ? 2 : 1);
+      sum += n > 9 ? n - 9 : n;
+    });
+    if (sum % 10 === 0)
+      return "This looks like it has a card number in it. Take the number out, then tap Check it.";
+  }
+  return "";
+}
+
+/* Copied from an email app, the clipboard also holds the email's code, with
+   the real address behind each button. The email checks read that. */
+function emailFrom(html) {
+  const links = new DOMParser().parseFromString(html, "text/html").querySelectorAll("a[href^='http']");
+  return links.length ? `Content-Type: text/html; charset=utf-8\n\n${html}` : "";
+}
+
+async function quickPaste() {
+  quickNote("");
+  setScanError("");
+  let text = "", html = "", picture = null;
+  try {
+    // Must be the first thing after the tap, or the phone refuses.
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find(t => /^image\/(png|jpeg|webp)$/.test(t));
+      if (item.types.includes("text/plain")) text += await (await item.getType("text/plain")).text();
+      else if (type) picture = await item.getType(type);
+      if (item.types.includes("text/html")) html += await (await item.getType("text/html")).text();
+    }
+  } catch {
+    openTyping("Your phone didn’t let us paste. Press and hold in the box below, tap Paste, then tap Check it.");
+    return;
+  }
+  text = text.trim();
+  if (!text && picture) { await quickPicture(picture); return; }
+  if (!text) {
+    quickNote("There’s nothing copied yet. Press and hold the message, tap Copy, then come back and tap Paste and check.");
+    return;
+  }
+  const why = holdBack(text);
+  if (why) { openTyping(why, text); return; }
+  const email = emailFrom(html);
+  await quickRun(email ? "email" : "sms", email || text);
+}
+
+/* Phone photos can be bigger than the server reads (5 MB, 8.5 megapixels),
+   so a big one is made smaller here first. A screenshot already fits. */
+async function quickPicture(file) {
+  let shot = file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, Math.sqrt(8e6 / (bitmap.width * bitmap.height)));
+    if (scale < 1 || file.size > 4.5 * 1024 * 1024) {
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.floor(bitmap.width * scale);
+      canvas.height = Math.floor(bitmap.height * scale);
+      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      shot = await new Promise(done => canvas.toBlob(done, "image/jpeg", 0.9)) || file;
+    }
+  } catch { /* the server says what's wrong with it */ }
+  await quickRun("sms", "", new File([shot], "screenshot", { type: shot.type }));
+}
+
+$("quickPaste").onclick = quickPaste;
+$("quickShot").onclick = () => $("quickFile").click();
+$("quickFile").onchange = async () => {
+  const file = $("quickFile").files[0];
+  $("quickFile").value = "";   // the same picture can be picked again
+  if (file) await quickPicture(file);
+};
+$("quickType").onclick = () => { openTyping(""); $("rawInput").focus(); };
+$("quickExample").onclick = async () => {
+  openTyping("This is a made-up scam text. Tap Check it to see a result.");
+  await $("loadSmish").onclick();
+};
+
+/* Once someone has seen a result, show them how to get back here in one tap.
+   Asked once: either button ends it, and so does opening it from the icon. */
+function offerToKeep() {
+  const KEY = "catphish-keep";
+  const tip = $("keepTip");
+  let asked = true;
+  try { asked = Boolean(localStorage.getItem(KEY)); } catch {}
+  if (!onPhone || asked || navigator.standalone
+      || window.matchMedia("(display-mode: standalone)").matches) return;
+  const done = () => {
+    tip.classList.add("hidden");
+    try { localStorage.setItem(KEY, "1"); } catch {}
+  };
+  const android = /Android/i.test(navigator.userAgent);
+  const prompt = CatPhish.installPrompt;
+  $("keepHow").textContent = android
+    ? "Add it to your phone, and you can also share a screenshot straight to CatPhish."
+      + (prompt ? "" : " Open your browser’s ⋮ menu and choose Add to Home screen.")
+    : "Tap your browser’s Share button, then Add to Home Screen. Next time, tap the cat.";
+  $("keepAdd").classList.toggle("hidden", !prompt);
+  $("keepAdd").onclick = () => {
+    CatPhish.installPrompt = null;   // each prompt works once
+    done();
+    prompt.prompt();
+  };
+  $("keepClose").onclick = done;
+  tip.classList.remove("hidden");
+}
 
 /* A text or screenshot shared from an Android phone. The service worker
    (static/sw.js) parked it in this browser; it is shown here, and nothing is
-   sent until the person taps Scan. The parked copy is deleted on every visit
+   sent until the person taps Check it. The parked copy is deleted on every visit
    to this page, so a share that was never opened doesn't linger. */
 (async function takeShared() {
   const INBOX = "shared-message";   // same name in static/sw.js
@@ -1221,6 +1443,7 @@ setKind("email");
   if (!state) return;
   // A reload must not look like a second share.
   history.replaceState(null, "", "/scan");
+  $("intake").classList.add("typing", "shared");
   setKind("sms");
   const note = (words) => {
     $("sharedText").textContent = words;
@@ -1234,7 +1457,7 @@ setKind("email");
   const sender = "The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below.";
   if (!shot) {
     $("rawInput").value = message.text;
-    note(`This is the text you shared. Check it, then tap Scan. ${sender}`);
+    note(`This is the text you shared. Read it over, then tap Check it. ${sender}`);
     return;
   }
   const picked = new DataTransfer();
@@ -1242,7 +1465,7 @@ setKind("email");
   $("smsShot").files = picked.files;
   $("smsShot").onchange();
   if (!$("smsShot").files.length) return;   // too large; onchange said so
-  note(`This is the screenshot you shared. Tap Scan and we’ll read the text in it. ${sender}`);
+  note(`This is the screenshot you shared. Tap Check it and we’ll read the text in it. ${sender}`);
   const reader = new FileReader();
   reader.onload = () => {
     $("sharedShot").src = reader.result;
@@ -1253,7 +1476,7 @@ setKind("email");
 
 /* A text shared from an iPhone. The CatPhish shortcut opens
    /scan#text=<the text>. Browsers never send the part after "#" to a server,
-   so the text stays on the phone until the person taps Scan. Any site could
+   so the text stays on the phone until the person taps Check it. Any site could
    make such a link, so it only ever fills the box: it never starts a scan. */
 function takeLinkedText() {
   if (!location.hash.startsWith("#text=")) return;
@@ -1262,12 +1485,14 @@ function takeLinkedText() {
   // Keeps the text out of the address bar, and a reload from filling it again.
   history.replaceState(null, "", "/scan");
   if ($("intake").classList.contains("hidden")) $("newCase").click();  // a result is open
+  $("intake").classList.add("typing", "shared");
+  quickNote("");
   clearShot();
   setKind("sms");
   $("sharedShot").classList.add("hidden");
   $("rawInput").value = text;
   $("sharedText").textContent = text
-    ? "This is the text you shared. Check it, then tap Scan. The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below."
+    ? "This is the text you shared. Read it over, then tap Check it. The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below."
     : "We couldn’t find any text in what you shared. Try a clearer screenshot, or paste the text below.";
   $("sharedNotice").classList.remove("hidden");
 }
@@ -1647,9 +1872,10 @@ async function runImageScan(file, sender) {
 
 $("analyze").onclick = async () => {
   const raw = $("rawInput").value;
-  const shotFile = (kind === "sms" && $("smsShot").files && $("smsShot").files[0]) || null;
+  const shotFile = quickShotFile
+    || (kind === "sms" && $("smsShot").files && $("smsShot").files[0]) || null;
   if (!raw.trim() && !shotFile) {
-    $("error").textContent = kind === "sms"
+    $("error").textContent = onPhone ? "Paste or type the message first." : kind === "sms"
       ? "Paste the text message or upload a screenshot first." : "Paste the email first.";
     return;
   }
@@ -1699,6 +1925,7 @@ $("analyze").onclick = async () => {
     }
     $("progressPanel").classList.add("hidden");
     render(currentCase);
+    offerToKeep();
     if (typeof currentCase.uses_left === "number") {
       $("preQuota").textContent =
         `${currentCase.uses_left} OF ${aiLimit} AI SCANS LEFT TODAY`;
@@ -1874,7 +2101,7 @@ function render(c){
   let src;
   if (c.kind === "sms") {
     src = `
-      <div class="src-line"><b>Channel:</b> Text message (SMS)</div>
+      <div class="src-line"><b>Channel:</b> Text or chat message</div>
       <div class="src-line"><b>Sender:</b> ${esc(c.headers.from)}</div>
       <div class="src-block">
         <div class="src-line">${highlightPreview(c.body_preview, c.highlights)}</div>
@@ -2169,7 +2396,8 @@ $("newCase").onclick = () => {
   clearShot();
   resetFeedback();
   $("results").classList.add("hidden");
-  $("intake").classList.remove("hidden");
+  $("intake").classList.remove("hidden", "typing", "shared");
+  quickNote("");
   $("verdict").className = "stamp hidden";
   $("caseId").textContent = "";
   $("pageTitle").textContent = "Check a message";
@@ -2180,7 +2408,7 @@ $("scanAnother").onclick = () => {
   $("newCase").click();
   $("rawInput").value = "";
   $("smsSender").value = "";
-  $("rawInput").focus();
+  if (!onPhone) $("rawInput").focus();
 };
 
 /* ------------------- "how to get the raw email" walkthrough player ----- */

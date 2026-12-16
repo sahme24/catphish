@@ -253,7 +253,11 @@ def _wording(case, run: Run) -> dict:
     return _check("Wording", DONE, "No pressure or requests for private details found.")
 
 
-def _links(case) -> dict:
+def _links(case, run: Run) -> dict:
+    if not case.urls and run.screenshot:
+        # A button's address isn't written on it, so a picture can't show it.
+        return _check("Links", SKIPPED, "None written in the screenshot. A button "
+                      "in it can still lead somewhere, and we can't see where.")
     if not case.urls:
         return _check("Links", SKIPPED, "None in this message.")
     # In a text the "domain" finding is about the link, not the sender.
@@ -396,7 +400,7 @@ def _ai(case, run: Run) -> dict:
 def check_list(case, run: Run | None = None) -> list:
     """Every check for this scan and how it ended, in reading order."""
     run = run or Run(offline=_has(case, "Reputation checks skipped"))
-    checks = [_sender(case), _wording(case, run), _links(case), _opening(case, run),
+    checks = [_sender(case), _wording(case, run), _links(case, run), _opening(case, run),
               _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
