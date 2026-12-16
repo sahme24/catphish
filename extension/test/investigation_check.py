@@ -36,7 +36,7 @@ def run(directory):
 
     app._CANONICAL_HOST = None
     app.ai.is_configured = app.agent.is_configured = app.ocr.is_available = lambda: True
-    app.ocr.extract_text = lambda data: "Sample image text https://sample.example/offer"
+    app.ocr.try_text = lambda data: "Sample image text https://sample.example/offer"
     scanner.reputation_findings = sms.reputation_findings = lambda *args, **kwargs: []
     sample = io.BytesIO()
     Image.new("RGB", (400, 120), (80, 93, 154)).save(sample, "JPEG")

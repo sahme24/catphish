@@ -468,6 +468,10 @@ _SIGNALS: dict[str, list[tuple[str, int]]] = {
          r"instructions) (have |has )?(changed|updated)\b", 2),
         (r"\b(new|updated|change of) (bank|banking|remittance) "
          r"(details|account|information)\b", 2),
+        (r"\b(we|i)('ve| have)?( just| recently)? (changed|switched|moved) "
+         r"(our )?banks?\b", 2),
+        (r"\bchangé de banque\b|\bnouvelles? coordonnées bancaires\b", 2),
+        (r"\bfactures?\b", 1),
         (r"\b(remittance|wire transfer|purchase order|accounts payable)\b", 1),
         (r"\b(supplier|vendor)\b", 1),
         (r"\b(overdue|outstanding|unpaid) (invoice|payment|balance)\b", 1),
@@ -521,7 +525,7 @@ def classify(text: str) -> str:
     Deterministic keyword scoring. Ties go to the type listed first in
     SCAM_TYPES; there's no ranking subtlety worth more than that, and the
     AI's pick (when one ran) takes priority anyway (see resolve_type)."""
-    lowered = str(text or "").lower()
+    lowered = str(text or "").lower().replace("\u2019", "'")
     best, best_score = GENERIC, 0
     for key in SCAM_TYPES:
         score = sum(w for rx, w in _COMPILED[key] if rx.search(lowered))

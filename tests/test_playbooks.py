@@ -168,6 +168,8 @@ def test_clean_scan_carries_label_step_and_plan():
     ("HMRC: you are due a tax refund. Claim it now.", "tax"),
     ("Please note our bank details have changed. Pay the attached invoice to "
      "the new account.", "invoice"),
+    ("Hi, we\u2019ve just changed banks. Please pay into this new account today.", "invoice"),
+    ("Bonjour, nous avons changé de banque. Merci de payer la facture.", "invoice"),
     ("Security alert: verify your account or it will be suspended. Reset "
      "your password.", "account"),
     ("Job offer: work from home, part-time, earn 300 per day. Training fee "

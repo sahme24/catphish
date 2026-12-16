@@ -13,7 +13,8 @@ name: Uptime check
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # GitHub drops some runs when it is busy, most of all on the hour.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:        # so you can trigger it by hand to test
 
 jobs:

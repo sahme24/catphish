@@ -920,7 +920,7 @@ def test_scan_image_ocr_guest_and_validation(monkeypatch):
     monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
     monkeypatch.setattr(
         app_module.ocr,
-        "extract_text",
+        "try_text",
         lambda raw: "CRA: Your tax refund is ready. Verify urgently at https://cra-refund-pay.top/login",
     )
 
@@ -998,7 +998,7 @@ def test_scan_image_ocr_guest_and_validation(monkeypatch):
     assert r3.json()["detail"]["needs_auth"] is True
 
     # Signed-in empty OCR text returns 422
-    monkeypatch.setattr(app_module.ocr, "extract_text", lambda raw: "   ")
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda raw: "   ")
     c = _signed_in_client()
     r_empty = c.post(
         "/api/scan/image",
@@ -1006,6 +1006,17 @@ def test_scan_image_ocr_guest_and_validation(monkeypatch):
         data={"offline": "true"},
     )
     assert r_empty.status_code == 422
+    assert "sharper image" in r_empty.json()["detail"]
+
+    # A picture that took too long to read isn't a blurry one.
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda raw: None)
+    r_slow = c.post(
+        "/api/scan/image",
+        files={"file": ("slow.png", _MINI_PNG, "image/png")},
+        data={"offline": "true"},
+    )
+    assert r_slow.status_code == 422
+    assert "took too long" in r_slow.json()["detail"]
 
 
 def test_capacity_shared_across_guests_accounts_and_transports(monkeypatch):
