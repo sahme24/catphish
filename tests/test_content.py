@@ -4,6 +4,8 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 from threadline.content import (LANGUAGES, UNKNOWN, _LANG_NAMES,
                                 content_findings, detect_language)
 from threadline.sms import scan_sms
@@ -282,3 +284,25 @@ def test_one_huge_word_is_checked_quickly():
 
 def test_addresses_are_still_left_out_when_picking_the_language():
     assert detect_language("عاجل: راسل support.team@some-long-domain.example الآن") == "ar"
+
+
+@pytest.mark.parametrize("text", [
+    "ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. "
+    "Pay within 24 hours to avoid return: http://parcelpost-redeliver.top/p/8KQ2",
+    "Failed delivery attempt. Reason: incomplete delivery address. Reply STOP to opt out",
+    "The courier is missing the recipient address, click the link to modify address and redeliver",
+])
+def test_short_english_texts_are_english(text):
+    assert detect_language(text) == "en"
+
+
+@pytest.mark.parametrize("text", [
+    # Dutch, Polish, Swedish and Indonesian have no pack, and delivery texts in
+    # them borrow a little English.
+    "Uw pakket is onderweg. Controleer je zending met Track and Trace en betaal de kosten voor bezorging",
+    "Twoja paczka jest wstrzymana z powodu niepoprawnego adresu. Prosimy o dopłatę do przesyłki dzisiaj",
+    "Ditt paket väntar på leverans. Betala avgiften idag för att undvika att det skickas tillbaka",
+    "Paket Anda ditahan karena alamat tidak lengkap. Silakan bayar biaya pengiriman hari ini juga",
+])
+def test_languages_without_a_pack_stay_unknown(text):
+    assert detect_language(text) == UNKNOWN
