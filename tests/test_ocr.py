@@ -40,8 +40,8 @@ def _phish_png() -> bytes:
 
 
 def test_ocr_never_raises_without_tesseract():
-    # extract_text must fail soft on garbage input regardless of install.
-    assert ocr.extract_text(b"not an image") == ""
+    # try_text must fail soft on garbage input regardless of install.
+    assert ocr.try_text(b"not an image") is None
 
 
 def test_tesseract_gets_one_thread_and_the_server_keeps_its_own(monkeypatch, tmp_path):

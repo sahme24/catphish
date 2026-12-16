@@ -728,7 +728,13 @@ async def api_scan_image(request: Request, response: Response,
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, offline)
 
-    text = await asyncio.to_thread(ocr.extract_text, image_bytes)
+    text = await asyncio.to_thread(ocr.try_text, image_bytes)
+    if text is None:
+        raise HTTPException(
+            status_code=422,
+            detail="We couldn't open that screenshot, or it took too long to "
+                   "read. Crop it to the message and try again, or paste the "
+                   "text instead.")
     if not text.strip():
         raise HTTPException(
             status_code=422,

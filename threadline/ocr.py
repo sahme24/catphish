@@ -86,8 +86,3 @@ def try_text(image_bytes: bytes) -> str | None:
                 pytesseract.image_to_string(img, timeout=10).strip())
     except Exception:
         return None
-
-
-def extract_text(image_bytes: bytes) -> str:
-    """Best-effort OCR. Returns "" on any failure, never raises."""
-    return try_text(image_bytes) or ""
