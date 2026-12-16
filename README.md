@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"><strong>Chrome and Brave</strong></a> ·
+  <a href="https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/"><strong>Firefox</strong></a> ·
   <a href="https://catphishai.com/iphone">iPhone Shortcut</a> ·
   <a href="https://catphishai.com/scan">Web scanner</a> ·
   <a href="https://catphishai.com/architecture">Architecture</a> ·

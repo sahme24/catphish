@@ -1516,10 +1516,12 @@ def _reserve_ai_retry(user_id) -> None:
 
 
 # Store listings for the browser extension, shown as an "Add to Chrome /
-# Firefox" button on the home page. Unset until a listing is live, which
-# keeps the button hidden on self-hosted instances. Only the official store hosts are accepted, so a
-# typo or a bad env value can never send people somewhere else.
-_CHROME_ID = "odannfdijmddamkgnfgodpklipcpimoo"
+# Firefox" button on the home page. Our own site links to our listings. A
+# self-hosted copy shows no button until it sets its own. Only the official
+# store hosts are accepted, so a typo can never send people somewhere else.
+_OUR_LISTINGS = {
+    "chrome": "https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo",
+    "firefox": "https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/"}
 _EXTENSION_STORE_HOSTS = {"chrome": "chromewebstore.google.com",
                           "firefox": "addons.mozilla.org"}
 
@@ -1527,9 +1529,7 @@ _EXTENSION_STORE_HOSTS = {"chrome": "chromewebstore.google.com",
 def _extension_links() -> dict:
     links = {}
     for browser, host in _EXTENSION_STORE_HOSTS.items():
-        default = ""
-        if browser == "chrome" and _CANONICAL_HOST == "catphishai.com":
-            default = f"https://{host}/detail/{_CHROME_ID}"
+        default = _OUR_LISTINGS[browser] if _CANONICAL_HOST == "catphishai.com" else ""
         url = os.environ.get(f"CATPHISH_{browser.upper()}_EXTENSION_URL", default).strip()
         parsed = urlparse(url)
         if parsed.scheme == "https" and parsed.hostname == host:
