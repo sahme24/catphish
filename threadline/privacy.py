@@ -61,6 +61,31 @@ def is_sensitive_link(url: str) -> bool:
     return bool(_ACTION.search(value) or _EMAIL.search(value) or _OPAQUE.search(value))
 
 
+def may_ask_to_open(url: str) -> bool:
+    """Whether a skipped link can be offered to the person as "open it anyway".
+    Only whole, ordinary web links: never one with a login in the address, and
+    never one that is too long to show and open exactly as it was written."""
+    if not is_sensitive_link(url) or not isinstance(url, str) or len(url) > 4096:
+        return False
+    try:
+        parts = urlsplit(url)
+        return bool(parts.scheme in ("http", "https") and parts.hostname
+                    and parts.username is None)
+    except ValueError:
+        return False
+
+
+def refuse_sensitive(url: str, consented: bool, main_page_get: bool) -> bool:
+    """The skip rule for one browser request.
+
+    A person's yes covers the page they asked to see: the main page of that one
+    visit, and the redirects on the way to it. It never covers what the page
+    then loads or sends by itself, such as pictures, frames, popups and forms."""
+    if not is_sensitive_link(url):
+        return False
+    return not (consented is True and main_page_get is True and may_ask_to_open(url))
+
+
 def _domain_only(match: re.Match) -> str:
     raw = match.group().replace("[.]", ".").replace("[:]", ":")
     try:
