@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#14100c">
-<title>CatPhish Quick Check for iPhone</title>
+<title>CatPhish on your iPhone</title>
 <link rel="icon" href="/static/favicon.svg">
 <link rel="stylesheet" href="/static/theme.css?v=20261216">
 <style>
@@ -17,14 +17,27 @@ ol { padding:0 0 0 1.3em; } li { margin: 12px 0; padding-left:5px; }
 li::marker,a { color:#ffb75f; } strong { color:#fff4e6; }
 .get { display:block; background:#ffaf52; color:#251501; text-align:center; border-radius:30px; padding:15px; font-weight:700; margin:24px 0 12px; }
 aside { padding:16px; font-size:14px; border:1px solid #594129; border-radius:16px; background:#2b2015; line-height:1.6; }
+h2 { font: 500 24px/1.2 var(--font-display, Georgia); margin: 44px 0 8px; }
+summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:#ffb75f; }
 footer { margin-top:24px; display:flex; gap:20px; flex-wrap:wrap; }
 </style>
 </head>
 <body>
 <main>
 <a class="brandmark" href="/"><img width="34" height="34" alt="" src="/static/favicon.svg">CatPhish AI</a>
-<h1>Check a text without leaving the app.</h1>
-<p>Quick Check is a free Apple Shortcut for iPhone and iPad. Share a screenshot, text or link and see the result in the Share Sheet.</p>
+<h1>Copy it. Paste it. Know.</h1>
+<p>Nothing to install and no account. It works for texts, emails and chats.</p>
+<a class="get" href="/scan">Check a message</a>
+<ol>
+<li>Press and hold the message and tap <strong>Copy</strong>. Or take a screenshot.</li>
+<li>Open CatPhish and tap <strong>Paste and check</strong>, or <strong>Check a screenshot</strong>.</li>
+<li>Read the result and what to do next.</li>
+</ol>
+<h2>Keep it one tap away</h2>
+<p>On the scan page, tap your browser’s <strong>Share</strong> button, then <strong>Add to Home Screen</strong>. Next time, tap the cat.</p>
+<details>
+<summary>Use the Share menu instead (Apple Shortcut)</summary>
+<p>Quick Check is a free Apple Shortcut for iPhone and iPad. It takes a few more steps to set up, and then shows the result in the Share Sheet.</p>
 <a class="get" href="/iphone/CatPhish-Quick-Check.shortcut" download>Download Quick Check</a>
 <ol>
 <li>Open the downloaded file in <strong>Files → Downloads</strong>. Review the actions in Shortcuts and tap <strong>Add Shortcut</strong>.</li>
@@ -33,6 +46,7 @@ footer { margin-top:24px; display:flex; gap:20px; flex-wrap:wrap; }
 <li>Read the result, see the recommended next step or choose <strong>Copy result</strong>.</li>
 </ol>
 <aside>Your device reads the screenshot. Only the text is submitted. Quick Check uses automated rules without AI or link visits. It can miss scams. For an eligible AI review and sandbox screenshots, <a href="/scan">use the full scanner</a>.</aside>
+</details>
 <footer><a href="/privacy">Privacy</a><a href="https://github.com/sahme24/catphish/blob/main/docs/CatPhish-Quick-Check.cherri" rel="noopener noreferrer">Shortcut source</a></footer>
 </main>
 </body>
