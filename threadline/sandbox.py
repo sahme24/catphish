@@ -17,9 +17,10 @@ import asyncio
 import base64
 import logging
 import os
+import secrets
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, profiles
+from . import browser_rpc, clickfix, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding
 from .privacy import is_sensitive_link
@@ -75,6 +76,7 @@ _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
 _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
+_STEPS_S = 3           # of which: looking for "paste this command" steps
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
 
 
@@ -163,6 +165,9 @@ def _blank_result() -> dict:
         "urgent_text": "",
         "bot_blocked": False,
         "bot_challenge_reason": "",
+        # "likely" or "maybe" when the page asks visitors to paste and run a
+        # command (clickfix.py). Only the level: never the command.
+        "run_command": "",
         "redirects": [],
         "third_party_hosts": [],
         "console_errors": [],
@@ -307,7 +312,26 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
     return finished, skipped, aborted
 
 
-async def _observe_page(page) -> dict:
+async def _asks_to_run_command(page, shown: str, copies: list) -> str:
+    """The clickfix level for the page and the first few frames in it. Nothing
+    is clicked: the page's HTML shows steps and copy code that wait for a click.
+    `copies` has one entry for each time the page filled the clipboard, True
+    when the text looked like a command."""
+    level = clickfix.NONE
+    for number, frame in enumerate(page.frames[:5]):
+        try:
+            text = shown if number == 0 else await frame.inner_text("body", timeout=500)
+            found = await asyncio.to_thread(
+                clickfix.assess_page, text, await frame.content(), bool(copies), any(copies))
+        except Exception:
+            continue    # a frame that is gone or empty
+        if found == clickfix.LIKELY:
+            return found
+        level = level or found
+    return level
+
+
+async def _observe_page(page, copies=()) -> dict:
     """Read the loaded page. Pure observation -- no scoring here."""
     out = {
         "title": "",
@@ -317,6 +341,7 @@ async def _observe_page(page) -> dict:
         "urgent_text": "",
         "bot_blocked": False,
         "bot_challenge_reason": "",
+        "run_command": "",
     }
     try:
         out["title"] = await page.title()
@@ -365,7 +390,15 @@ async def _observe_page(page) -> dict:
     except Exception:
         pass
 
-    challenge = detect_bot_challenge(out["title"], body)
+    try:
+        out["run_command"] = await asyncio.wait_for(
+            _asks_to_run_command(page, body, list(copies)), timeout=_STEPS_S)
+    except Exception as e:
+        logger.debug("command check failed (%s)", type(e).__name__)
+
+    # A fake human check uses the same words as a real one. The steps give it
+    # away, and then the page was seen, not blocked.
+    challenge = "" if out["run_command"] else detect_bot_challenge(out["title"], body)
     if challenge:
         out["bot_blocked"] = True
         out["bot_challenge_reason"] = challenge
@@ -398,6 +431,13 @@ def _score(result: dict) -> tuple[int, list[str]]:
     creds = result["has_password_field"] or bool(result["credential_fields"])
     tld = result["landed_on"].rsplit(".", 1)[-1] if result["landed_on"] else ""
     bad_tld = tld in SUSPICIOUS_TLDS
+
+    if result["run_command"] == clickfix.LIKELY:
+        score += 55
+        signals.append("tells visitors to paste and run a command on their own computer, "
+                       "which no real page needs")
+    elif result["run_command"] == clickfix.MAYBE:
+        signals.append("asks visitors to paste and run a command")
 
     if result["cross_domain"]:
         score += 20
@@ -435,6 +475,10 @@ def _score(result: dict) -> tuple[int, list[str]]:
         score += 15
         signals.append("landing page runs obfuscated script")
 
+    if result["run_command"] == clickfix.MAYBE:
+        # Some real install guides look like this too, so it makes a page
+        # suspicious and never helps to make it worse than that.
+        score = max(score, 25)
     return score, signals
 
 
@@ -521,6 +565,13 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     origin_domain = _registered_domain(
         (_safe_urlparse(url).hostname or "").lower())
 
+    copies: list[bool] = []
+    copy_mark = secrets.token_hex(16)    # so a page can't write these notes itself
+
+    def note_copy(message):
+        if message.type == "debug" and message.text.startswith(copy_mark):
+            copies.append(message.text.endswith("1"))
+
     requests_seen: list[str] = []
     redirects: list[dict] = []
     console_errors: list[str] = []
@@ -596,6 +647,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 ignore_https_errors=True, service_workers="block", accept_downloads=False, **options)
             try:
                 await context.add_init_script(profiles.init_script(profile))
+                await context.add_init_script(clickfix.watch_script(copy_mark))
                 await context.route("**/*", refuse_private_hosts)
                 if hasattr(context, "route_web_socket"):
                     await context.route_web_socket(
@@ -631,6 +683,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 }) if 300 <= r.status < 400 else None)
                 page.on("console", lambda m: console_errors.append(m.text)
                         if m.type in ("error", "warning") else None)
+                page.on("console", note_copy)
 
                 try:
                     goto_options = {"wait_until": "domcontentloaded",
@@ -644,7 +697,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     await asyncio.sleep(2)
                     try:
                         observed = await asyncio.wait_for(
-                            _observe_page(page), timeout=_OBSERVE_S)
+                            _observe_page(page, copies), timeout=_OBSERVE_S)
                     except asyncio.TimeoutError:
                         # A page this unresponsive still gets its screenshot
                         # attempt; it just reports nothing about its forms.
@@ -701,6 +754,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 
     # Plain-language observations, shown whether or not anything scored.
     obs = []
+    if result["run_command"]:
+        obs.append("asks visitors to run a command")
     if result["credential_fields"]:
         obs.append("collects " + ", ".join(result["credential_fields"][:4]))
     if result["cross_domain"]:
@@ -840,6 +895,20 @@ def _redirect_node(worst: dict | None) -> ChainNode:
     return ChainNode("Redirect", "none", OK)
 
 
+def add_second_look(first: dict, second: dict, url: str) -> Finding | None:
+    """Fold "paste this command" steps that only the second visitor was shown
+    into the first visit's result. Pages that want a Windows command often show
+    it to desktops only, and the link in a text is first opened as a phone."""
+    if not second.get("run_command") or first.get("run_command"):
+        return None
+    first["run_command"] = second["run_command"]
+    if _LEVEL_RANK.get(second.get("threat_level"), 0) > _LEVEL_RANK.get(first.get("threat_level"), 0):
+        first["threat_level"] = second["threat_level"]
+    first["threat_signals"] = list(dict.fromkeys(
+        [*(first.get("threat_signals") or []), *(second.get("threat_signals") or [])]))
+    return clickfix.page_finding(second["run_command"], str(second.get("landed_on", "")), url)
+
+
 def _landing_node(before: ChainNode, worst: dict | None, any_failed: bool) -> ChainNode:
     if worst is None:
         # Nothing loaded. A "suspected phish" worked out from the link itself
@@ -851,7 +920,8 @@ def _landing_node(before: ChainNode, worst: dict | None, any_failed: bool) -> Ch
         return ChainNode("Landing Page", "not opened", INFO)
     level = worst.get("threat_level", "none")
     if level == "malicious":
-        return ChainNode("Landing Page", "credential trap", BAD)
+        trap = "run-command trap" if worst.get("run_command") == clickfix.LIKELY else "credential trap"
+        return ChainNode("Landing Page", trap, BAD)
     if level == "suspicious":
         return ChainNode("Landing Page", "suspicious page", WARN)
     if level == "unverified":
@@ -866,6 +936,9 @@ def sandbox_finding(result: dict, url: str) -> Finding | None:
     signals = result.get("threat_signals") or []
     level = result.get("threat_level", "none")
 
+    command = clickfix.page_finding(result.get("run_command"), str(result.get("landed_on", "")), url)
+    if command and (command.severity == BAD or level != "malicious"):
+        return command
     if level == "malicious":
         return Finding(BAD, f"Landing page is a credential trap: {result['landed_on']}",
                        f"Opened {url} in a sandbox: " + "; ".join(signals) + ".",
