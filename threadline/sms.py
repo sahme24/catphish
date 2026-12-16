@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 
 from .advice import advice_for
+from .clickfix import message_finding
 from .content import content_findings
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt
@@ -171,6 +172,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if not from_picture:
         lang_findings += disguise_findings(disguised)
     lang_findings += injection_findings(text)
+    if command := message_finding(words):
+        lang_findings.append(command)
 
     findings = _sender_findings(sender)
     findings += _lure_findings(words, urls)
