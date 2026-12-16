@@ -10,8 +10,11 @@ CMD ["python", "-m", "threadline.egress"]
 
 FROM runtime AS browser
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# The exact versions the tests ran with. -c installs nothing by itself, it only
+# picks the versions of the two packages below and of what they need.
+COPY requirements-dev.txt .
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
-    && pip install --no-cache-dir 'playwright>=1.50' 'requests>=2.32' \
+    && pip install --no-cache-dir -c requirements-dev.txt playwright requests \
     && playwright install --with-deps --only-shell chromium \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*

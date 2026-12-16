@@ -7,8 +7,9 @@ updates:
     cooldown:
       default-days: 7
 
-  # Python dependencies (requirements.txt and requirements-dev.txt, including
-  # the pinned ruff version).
+  # Python dependencies, including the pinned ruff version. Dependabot raises a
+  # range in requirements.in or requirements-dev.in and remakes the exact
+  # versions in the matching .txt files with pip-compile.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:
