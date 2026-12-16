@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.parse import unquote, urlsplit
 
+from .urlscan import BARE_LINK_RE
+
 _guest = ContextVar("guest_scan", default=False)
 
 
@@ -73,6 +75,8 @@ def _domain_only(match: re.Match) -> str:
 def model_text(value: str) -> str:
     """Reduce exposure even when findings/agent observations repeat user text."""
     text = _URL.sub(_domain_only, value)
+    # The same for links written without http: keep the site, drop the rest.
+    text = BARE_LINK_RE.sub(lambda m: m.group(1) if m.group(2) else m.group(), text)
     text = _EMAIL.sub(r"[address]@\1", text)
     text = _CREDENTIAL.sub(r"\1 [hidden]", text)
     text = _NUMBER.sub("[number]", text)
