@@ -19,7 +19,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
     && chmod -R a+rX /ms-playwright \
     && rm -rf /var/lib/apt/lists/*
 COPY threadline/__init__.py threadline/auth.py threadline/browser_rpc.py threadline/browser_worker.py \
-    threadline/content.py threadline/egress.py threadline/htmltext.py threadline/models.py threadline/parser.py \
+    threadline/clickfix.py threadline/content.py threadline/egress.py threadline/htmltext.py threadline/models.py threadline/parser.py \
     threadline/outcome.py threadline/playbooks.py \
     threadline/privacy.py threadline/profiles.py threadline/proxy.py threadline/public_net.py \
     threadline/redirects.py threadline/sandbox.py threadline/urlscan.py ./threadline/

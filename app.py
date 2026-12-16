@@ -1165,9 +1165,10 @@ async def _second_look(case, targets, by_index: dict, browser, visit,
         index = picked[position]
         first_res = by_index[index]
         first_res["second_look"] = cloaking.second_look_summary(res)
-        finding = cloaking.compare(first_res, res, targets[index].defanged)
-        if finding is not None:
-            case.findings.append(finding)
+        for finding in (sandbox.add_second_look(first_res, res, targets[index].defanged),
+                        cloaking.compare(first_res, res, targets[index].defanged)):
+            if finding is not None:
+                case.findings.append(finding)
         return True
 
     await sandbox.run_with_budget(jobs, 1, remaining_s, handle)
