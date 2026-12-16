@@ -21,9 +21,9 @@ const CatPhish = {
      threadline/playbooks.py VERDICT_LABELS. Never "clean": no automated
      check can promise a message is safe. */
   verdictLabels: {
-    "MALICIOUS": "High risk — do not interact",
-    "SUSPICIOUS": "Looks unusual — verify another way",
-    "LIKELY CLEAN": "No strong signals found",
+    "MALICIOUS": "Likely scam",
+    "SUSPICIOUS": "Can't confirm",
+    "LIKELY CLEAN": "Nothing found",
   },
   verdictLabel(verdict) {
     return this.verdictLabels[String(verdict || "").toUpperCase()]

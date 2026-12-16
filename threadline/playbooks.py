@@ -25,6 +25,8 @@ from __future__ import annotations
 
 import re
 
+from . import outcome
+
 # ---------------------------------------------------------------------------
 # Verdict labels
 # ---------------------------------------------------------------------------
@@ -34,21 +36,19 @@ SUSPICIOUS = "SUSPICIOUS"
 LIKELY_CLEAN = "LIKELY CLEAN"
 VERDICTS = (MALICIOUS, SUSPICIOUS, LIKELY_CLEAN)
 
-# The one place stored verdicts become words on screen. static/shared.js
-# and extension/background/service-worker.js carry the same three strings
-# for rows that come without a label (tests/test_playbooks.py checks they
-# match).
-VERDICT_LABELS = {
-    MALICIOUS: "High risk — do not interact",
-    SUSPICIOUS: "Looks unusual — verify another way",
-    LIKELY_CLEAN: "No strong signals found",
-}
+# A stored verdict on its own, in the words from outcome.py. A full scan
+# result carries its own label, which can be "Can't confirm" where the
+# verdict alone would say "Nothing found" (see outcome.decide).
+# static/shared.js, extension/background/service-worker.js and the
+# extension's panels carry the same three strings for rows that come without
+# a label (tests/test_playbooks.py checks they match).
+VERDICT_LABELS = {v: outcome.LABELS[outcome.from_verdict(v)] for v in VERDICTS}
 
 # Shown when a verdict is missing or unknown: never the reassuring label.
 UNKNOWN_LABEL = VERDICT_LABELS[SUSPICIOUS]
 
 # Used when no scam type matched. Every result carries a verification step,
-# the lowest band included, because "no strong signals" is not "safe".
+# the lowest band included, because "nothing found" is not "safe".
 GENERIC_VERIFY = (
     "If in doubt, contact them another way. Use the number on your card or "
     "bill, or open their official app or website yourself. Never use the "
@@ -559,12 +559,16 @@ def action_plan(scam_type: str, verdict: str) -> dict:
     }
 
 
-def presentation(verdict: str, scam_type: str) -> dict:
+def presentation(verdict: str, scam_type: str, result: str = "") -> dict:
     """The human-readable fields every result carries next to its stored
-    verdict: the label, the verification step and the action plan."""
+    verdict: the label, the verification step and the action plan. `result`
+    is the outcome key when the caller has worked one out."""
+    result = result or outcome.from_verdict(verdict)
+    if result == outcome.CANT_CONFIRM:
+        verdict = SUSPICIOUS
     plan = action_plan(scam_type, verdict)
     return {
-        "verdict_label": verdict_label(verdict),
+        "verdict_label": outcome.LABELS[result],
         "verification_step": plan["verify"],
         "action_plan": plan,
     }

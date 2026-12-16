@@ -99,9 +99,9 @@ chrome.storage.onChanged.addListener((changes, area) => {
 // Same strings as threadline/playbooks.py VERDICT_LABELS (full) plus short
 // forms for the narrow recent-scans list. Never "clean".
 const LABELS = {
-  malicious: { full: "High risk — do not interact", short: "High risk" },
-  suspicious: { full: "Looks unusual — verify another way", short: "Looks unusual" },
-  clean: { full: "No strong signals found", short: "No strong signals" },
+  malicious: { full: "Likely scam", short: "Likely scam" },
+  suspicious: { full: "Can't confirm", short: "Can't confirm" },
+  clean: { full: "Nothing found", short: "Nothing found" },
 };
 
 function node(tag, text, className) {

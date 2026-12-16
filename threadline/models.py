@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass, field, asdict
 
-from . import playbooks
+from . import outcome, playbooks
 
 
 # Severity levels used everywhere (findings, chain nodes, verdict).
@@ -57,6 +57,8 @@ class Case:
     highlights: list[str] = field(default_factory=list)  # substrings of the body worth marking
     recommendations: list[str] = field(default_factory=list)  # what the recipient should do now
     scam_type: str = ""    # a playbooks.PLAYBOOKS key; "" = work it out from the text
+    rules_verdict: str = ""  # the verdict before any AI review; "" = no AI has changed it
+    activity: list[dict] = field(default_factory=list)   # lookups that ran (outcome.activity)
 
     def resolved_scam_type(self) -> str:
         if self.scam_type in playbooks.PLAYBOOKS:
@@ -71,7 +73,12 @@ class Case:
         # can never lag behind a verdict the AI or sandbox changed.
         data = asdict(self)
         data["scam_type"] = self.resolved_scam_type()
-        data.update(playbooks.presentation(self.verdict, data["scam_type"]))
+        # What the checks alone say. The web app replaces this with the full
+        # account of the scan, AI review and link visits included.
+        checks = outcome.check_list(self)
+        key = outcome.decide(self.verdict, self.rules_verdict, checks)
+        data["outcome"] = outcome.describe(key, checks)
+        data.update(playbooks.presentation(self.verdict, data["scam_type"], key))
         return data
 
 
@@ -144,7 +151,10 @@ def case_from_dict(data: dict) -> Case:
                 language=str(data.get("language", "en")),
                 highlights=list(data.get("highlights") or []),
                 recommendations=list(data.get("recommendations") or []),
-                scam_type=str(data.get("scam_type") or ""))
+                scam_type=str(data.get("scam_type") or ""),
+                rules_verdict=(data["rules_verdict"]
+                               if data.get("rules_verdict") in playbooks.VERDICTS else ""),
+                activity=outcome.clean_activity(data.get("activity")))
 
 
 def case_id_for(raw: bytes) -> str:

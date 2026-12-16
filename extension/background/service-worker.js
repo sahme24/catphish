@@ -22,9 +22,9 @@ const BADGE_CONFIG = {
 // Same strings as threadline/playbooks.py VERDICT_LABELS. The server sends
 // verdict_label with every result; these cover a missing one.
 const VERDICT_LABELS = {
-  malicious: "High risk — do not interact",
-  suspicious: "Looks unusual — verify another way",
-  clean: "No strong signals found",
+  malicious: "Likely scam",
+  suspicious: "Can't confirm",
+  clean: "Nothing found",
 };
 const GENERIC_VERIFY =
   "If in doubt, contact them another way. Use the number on your card or bill, " +

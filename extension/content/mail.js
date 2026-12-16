@@ -26,9 +26,9 @@
   // verdict_label wins when present. Never "clean": no check can promise
   // a message is safe.
   const VERDICTS = {
-    clean: { label: "No strong signals found", color: "#5DB36B" },
-    suspicious: { label: "Looks unusual — verify another way", color: "#E5B03A" },
-    malicious: { label: "High risk — do not interact", color: "#E0583E" },
+    clean: { label: "Nothing found", color: "#5DB36B" },
+    suspicious: { label: "Can't confirm", color: "#E5B03A" },
+    malicious: { label: "Likely scam", color: "#E0583E" },
   };
 
   // The monoline lynx from static/favicon.svg.
