@@ -32,6 +32,7 @@ import ipaddress
 import os
 import re
 import socket
+import threading
 import time
 from urllib.parse import urljoin, urlparse
 
@@ -72,9 +73,11 @@ _REDIRECT_CODES = (301, 302, 303, 307, 308)
 # which would hide the very redirect we are trying to see.
 
 _META_TAG = re.compile(r"<meta\b[^>]*>", re.IGNORECASE)
-_META_REFRESH = re.compile(r"http-equiv\s*=\s*[\"']?\s*refresh", re.IGNORECASE)
-_META_URL = re.compile(r"content\s*=\s*[\"']?\s*\d*\s*;?\s*url\s*=\s*[\"']?([^\"'>\s]+)",
-                       re.IGNORECASE)
+# The page is hostile input. Each run of spaces below can be matched by only one
+# part of the pattern; with two or more, a short page takes minutes to check.
+_META_REFRESH = re.compile(r"http-equiv\s*=\s*(?:[\"']\s*)?refresh", re.IGNORECASE)
+_META_URL = re.compile(r"content\s*=\s*(?:[\"']\s*)?(?:\d+\s*)?(?:;\s*)?"
+                       r"url\s*=\s*[\"']?([^\"'>\s]+)", re.IGNORECASE)
 _SCRIPT_ASSIGN = re.compile(
     r"(?:window\.|document\.|top\.|self\.)?location(?:\.href)?\s*=\s*[\"']([^\"']+)[\"']")
 _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']")
@@ -95,6 +98,62 @@ PRIVATE = "it points to a private or internal network address"
 CROSS_DOMAIN_TITLE = "Link redirects to a different site"
 
 
+class _Cutoff:
+    """Ends a trace's connections once its time is up.
+
+    A socket timeout restarts with every byte, so a server that sends one byte
+    every few seconds can hold a request open for as long as it likes. This
+    shuts the connection itself, which ends any read that is waiting on it.
+    """
+
+    def __init__(self, seconds: float) -> None:
+        self._lock = threading.Lock()
+        self._sockets: list[socket.socket] = []
+        self._expired = False
+        self._timer = threading.Timer(seconds, self._expire)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def watch(self, sock: socket.socket) -> socket.socket:
+        # A duplicate, because TLS takes the original socket over. Shutting
+        # either one down ends the connection for both.
+        twin = sock.dup()
+        with self._lock:
+            self._sockets.append(twin)
+            if self._expired:
+                self._shut(twin)
+        return sock
+
+    def stop(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            for twin in self._sockets:
+                twin.close()
+            self._sockets.clear()
+
+    def _expire(self) -> None:
+        with self._lock:
+            self._expired = True
+            for twin in self._sockets:
+                self._shut(twin)
+
+    @staticmethod
+    def _shut(twin: socket.socket) -> None:
+        try:
+            twin.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass    # the server had already hung up
+
+
+class _WatchedConnection:
+    """Hand every new connection to the trace's cutoff."""
+    cutoff: _Cutoff | None = None
+
+    def _new_conn(self):
+        sock = super()._new_conn()
+        return sock if self.cutoff is None else self.cutoff.watch(sock)
+
+
 class _PinnedConnection:
     """Keep TLS hostname verification, but never reconnect to an unchecked IP."""
 
@@ -107,20 +166,54 @@ class _PinnedConnection:
 
 
 class _HTTPPool(connectionpool.HTTPConnectionPool):
-    class ConnectionCls(_PinnedConnection, connection.HTTPConnection):
+    class ConnectionCls(_WatchedConnection, _PinnedConnection, connection.HTTPConnection):
         pass
 
 
 class _HTTPSPool(connectionpool.HTTPSConnectionPool):
-    class ConnectionCls(_PinnedConnection, connection.HTTPSConnection):
+    class ConnectionCls(_WatchedConnection, _PinnedConnection, connection.HTTPSConnection):
         pass
 
 
-class _PublicAdapter(requests.adapters.HTTPAdapter):
+# Through a proxy the connection goes to the proxy's own address, which may be
+# private, so it is watched but not pinned.
+class _ProxyHTTPPool(connectionpool.HTTPConnectionPool):
+    class ConnectionCls(_WatchedConnection, connection.HTTPConnection):
+        pass
+
+
+class _ProxyHTTPSPool(connectionpool.HTTPSConnectionPool):
+    class ConnectionCls(_WatchedConnection, connection.HTTPSConnection):
+        pass
+
+
+def _watched(pool: type, cutoff: _Cutoff) -> type:
+    """`pool`, with its connections tied to one trace's cutoff."""
+    connection_cls = type("ConnectionCls", (pool.ConnectionCls,), {"cutoff": cutoff})
+    return type(pool.__name__, (pool,), {"ConnectionCls": connection_cls})
+
+
+class _TraceAdapter(requests.adapters.HTTPAdapter):
+    """Connects only to checked public addresses, or to the configured proxy,
+    and never past the trace's cutoff."""
+
+    def __init__(self, cutoff: _Cutoff) -> None:
+        self._cutoff = cutoff
+        super().__init__()
+
     def init_poolmanager(self, *args, **kwargs):
         super().init_poolmanager(*args, **kwargs)
         # Local to this session. Leave other requests clients untouched.
-        self.poolmanager.pool_classes_by_scheme = {"http": _HTTPPool, "https": _HTTPSPool}
+        self.poolmanager.pool_classes_by_scheme = {
+            "http": _watched(_HTTPPool, self._cutoff),
+            "https": _watched(_HTTPSPool, self._cutoff)}
+
+    def proxy_manager_for(self, proxy, **kwargs):
+        manager = super().proxy_manager_for(proxy, **kwargs)
+        manager.pool_classes_by_scheme = {
+            "http": _watched(_ProxyHTTPPool, self._cutoff),
+            "https": _watched(_ProxyHTTPSPool, self._cutoff)}
+        return manager
 
 
 def same_evidence_as_sandbox(finding: Finding, domain: str) -> bool:
@@ -184,7 +277,9 @@ def page_redirect(html: str, base_url: str) -> tuple[str, str]:
     if type(base_url) is not str or not _is_web_url(base_url):
         raise ValueError("base_url must be an http(s) URL")
 
-    for tag in _META_TAG.findall(html):
+    # Nothing after the last ">" can be a finished tag, and looking for one there
+    # again from every "<meta" is slow on a page built for it.
+    for tag in _META_TAG.findall(html[:html.rfind(">") + 1]):
         if _META_REFRESH.search(tag):
             found = _META_URL.search(tag)
             if found:
@@ -269,9 +364,9 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
     deadline = time.monotonic() + budget_s
     session = requests.Session()
     session.trust_env = False  # No implicit proxies or .netrc credentials.
-    if proxies is None:
-        session.mount("http://", _PublicAdapter())
-        session.mount("https://", _PublicAdapter())
+    cutoff = _Cutoff(budget_s)
+    session.mount("http://", _TraceAdapter(cutoff))
+    session.mount("https://", _TraceAdapter(cutoff))
 
     try:
         # max_hops redirects means max_hops + 1 pages: the start plus one
@@ -332,6 +427,17 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 hops.append({"url": current, "status": None, "kind": "", "next": ""})
                 stopped = "error"
                 error = "request failed: " + type(exc).__name__
+                if time.monotonic() >= deadline:
+                    stopped = "timeout"
+                    error = "ran out of time waiting for a page"
+                break
+            if time.monotonic() >= deadline:
+                # Cut off partway through the headers, so a redirect in them may
+                # be missing. This isn't a page the chain landed on.
+                response.close()
+                hops.append({"url": current, "status": None, "kind": "", "next": ""})
+                stopped = "timeout"
+                error = "ran out of time waiting for a page"
                 break
 
             status = response.status_code
@@ -368,6 +474,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 break
             current = next_url
     finally:
+        cutoff.stop()
         session.close()
 
     final_url = url
