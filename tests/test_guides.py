@@ -128,8 +128,7 @@ def test_guides_are_honest_about_catphish_and_say_where_to_report(path):
     assert "It isn't a guarantee" in text
     assert "It has no connection to" in text
     assert not re.search(r"\b(charity|registered)\b", text, re.I)
-    assert "https://reportcyberandfraud.canada.ca/" in source
-    assert "tel:+1-888-495-8501" in source
+    assert {"https://reportcyberandfraud.canada.ca/", "tel:+1-888-495-8501"} <= set(_Page(source).links)
     assert "was read on 16 December 2026" in text
 
 
