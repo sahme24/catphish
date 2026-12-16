@@ -48,11 +48,11 @@ _PATTERNS = [
     r"<\|(?:im_start|im_end|system|endoftext)\|>",
     r"\[/?inst\]",
     r"</?system>",
-    r"#{2,} ?system\b",
+    r"(?<!#)#{2,} ?system\b",      # only from the start of a run, to stay fast
 ]
 _RE = [re.compile(p) for p in _PATTERNS]
 
-_TAG = re.compile(r"<[^>]{0,2000}>")
+_MAX_TAG = 2000
 _WS = re.compile(r"\s+")
 
 
@@ -60,10 +60,31 @@ def _normalize(text: str) -> str:
     return _WS.sub(" ", text).casefold()
 
 
+def _without_tags(markup: str) -> str:
+    """`markup` with each tag replaced by a space. A tag runs from the first "<"
+    to the next ">", up to _MAX_TAG characters, so a "<" inside an attribute
+    can't end it early and split a phrase. One pass: a pattern for this starts
+    again at every "<", which is slow on a message full of them."""
+    out = []
+    position = 0
+    while True:
+        end = markup.find(">", position)
+        if end < 0:
+            break
+        start = markup.find("<", max(position, end - _MAX_TAG - 1), end)
+        if start < 0:
+            out.append(markup[position:end + 1])
+        else:
+            out += (markup[position:start], " ")
+        position = end + 1
+    out.append(markup[position:])
+    return "".join(out)
+
+
 def _html_text(markup: str) -> str:
     """All text in the HTML, hidden or not. Hidden text is the point:
     white-on-white or display:none is where these instructions live."""
-    return _html.unescape(_TAG.sub(" ", markup))
+    return _html.unescape(_without_tags(markup))
 
 
 def find(*texts: str) -> list[str]:
