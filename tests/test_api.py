@@ -344,33 +344,74 @@ def test_ai_cannot_talk_a_phish_down_to_clean(monkeypatch):
     assert case["confidence"] == "LOW"
 
 
-def test_scan_quota_enforced(monkeypatch):
-    """There's one scan action (heuristics + AI together), not a separate
-    'unlimited scans, limited AI' split -- the daily cap gates the scan
-    itself once AI is configured."""
+def test_basic_scans_carry_on_after_the_daily_ai_scans(monkeypatch):
+    """Running out of AI scans used to block a signed-in person with a 429
+    while a guest's basic scans carried on. Now the scan runs without the AI
+    and without opening links, and says so."""
+    import threadline.scanner as scanner_module
+
+    from threadline.privacy import is_guest_scan
+
     c = _signed_in_client()
+    calls, visits, no_visit_flags = [], [], []
+
+    def review(case, **kw):
+        calls.append(case)
+        return {"risk_score": 90, "confidence": "HIGH", "summary": "stub", "actions": []}
+
+    async def visit(*a, **kw):
+        visits.append(1)
+        return []
+
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
-    monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
-        "risk_score": 90, "confidence": "HIGH",
-        "summary": "stub", "actions": []})
+    monkeypatch.setattr(app_module.ai, "analyze_case", review)
+    monkeypatch.setattr(app_module, "_detonate_case", visit)
+    monkeypatch.setattr(scanner_module, "reputation_findings",
+                        lambda *a, **kw: no_visit_flags.append(is_guest_scan()) or [])
 
     raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
-    allowed = [c.post("/api/scan", json={"raw": raw})
-               for _ in range(app_module._AI_DAILY_LIMIT)]
+    limit = app_module._AI_DAILY_LIMIT
+    allowed = [c.post("/api/scan", json={"raw": raw}) for _ in range(limit)]
     assert all(r.status_code == 200 for r in allowed)
     assert all(r.json()["verdict"] == "MALICIOUS" for r in allowed)
     assert allowed[-1].json()["uses_left"] == 0
+    assert "ai_status" not in allowed[-1].json()
 
-    blocked = c.post("/api/scan", json={"raw": raw})
-    assert blocked.status_code == 429
-    detail = blocked.json()["detail"]
-    # Rolling 24h window: the response tells the client when a slot frees up.
-    assert detail["refresh_at"] is not None
+    basic = [c.post("/api/scan", json={"raw": raw}) for _ in range(2)]
+    with c.websocket_connect("/ws/scan") as ws:
+        ws.send_json({"raw": raw})
+        events = _drain_ws(ws)
+    started = next(e for e in events if e["type"] == "ai_started")
+    assert started["data"]["limit_reached"] and not started["data"]["enabled"]
+    for case in [r.json() for r in basic] + [events[-1]["data"]]:
+        assert case["tier"] == "signed_in"
+        assert case["ai_status"] == "limit_reached"
+        assert case["uses_left"] == 0 and case["refresh_at"]
+        assert case["link_check"] is False
+        assert "ai_opinion" not in case
+        assert case["verdict"] == "MALICIOUS" and case["action_plan"]
 
-    # Offline mode never touches the AI, so it stays unmetered even once
-    # the daily quota is spent.
-    offline = c.post("/api/scan", json={"raw": raw, "offline": True})
-    assert offline.status_code == 200
+    # Nothing was spent, no page was opened, and the cap itself is unchanged.
+    user_id = c.get("/api/me").json()["user"]["id"]
+    assert db.ai_usage(user_id)[0] == limit
+    assert len(calls) == limit and len(visits) == limit
+    assert no_visit_flags == [False] * limit + [True] * 3
+    # Each one is still in the person's history.
+    assert len(c.get("/api/history").json()["scans"]) == limit + 3
+
+    # Offline mode never touches the AI, so nothing about it changes.
+    offline = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
+    assert "ai_status" not in offline
+
+
+def test_last_ai_scan_spent_mid_scan_still_gives_a_result(monkeypatch):
+    c = _signed_in_client()
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda *a, **kw: 1 / 0)
+    monkeypatch.setattr(app_module.db, "reserve_paid_use", lambda *a: "account")
+    r = c.post("/api/scan", json={"raw": "From: a@example.org\n\nHello"})
+    assert r.status_code == 200
+    assert r.json()["ai_status"] == "limit_reached"
 
 
 def test_explain_retry_does_not_spend_quota(monkeypatch):

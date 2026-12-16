@@ -395,16 +395,6 @@ def _ws_user_key(req: dict, user: dict | None):
     return key, None
 
 
-def _ai_quota_error(user: dict) -> tuple:
-    """(used, refresh_at, message): message is set when the server's daily
-    AI limit is spent. Only called for scans on the server's key."""
-    used, refresh_at = db.ai_usage(user["id"])
-    if used >= _AI_DAILY_LIMIT:
-        return used, refresh_at, (f"You've used your {_AI_DAILY_LIMIT} free "
-                                  "AI scans for today. They reset at midnight UTC.")
-    return used, refresh_at, None
-
-
 # Generous for any real email (most are under 100 KB with headers), but a
 # hard stop against someone feeding the parser/OCR multi-hundred-MB blobs.
 _MAX_RAW_CHARS = 1_500_000
@@ -552,8 +542,12 @@ class _ScanAccess:
     guest_day: str | None = None
     ai_skipped: bool = False
     # Every check, including following redirects and opening links in the
-    # sandbox. Accounts always; a guest's first scan of the day too.
+    # sandbox. Accounts until their daily AI scans run out; a guest's first
+    # scan of the day too.
     full: bool = False
+    # Set when an account has used its daily AI scans: when they come back.
+    # The scan still runs, with the same basic checks a guest gets.
+    limit_resets_at: str | None = None
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -562,9 +556,13 @@ def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
         enabled = not offline and (own_key is not None or ai.is_configured())
         used = 0
         if enabled and own_key is None:
-            used, refresh_at, message = _ai_quota_error(user)
-            if message:
-                raise HTTPException(429, detail={"message": message, "refresh_at": refresh_at})
+            used, refresh_at = db.ai_usage(user["id"])
+            if used >= _AI_DAILY_LIMIT:
+                # Out of AI scans, not out of scans. Opening links stays off
+                # too: the daily limit is also what bounds one account's use
+                # of the shared browser.
+                return _ScanAccess(False, used=used,
+                                   limit_resets_at=refresh_at or db.next_reset())
         return _ScanAccess(enabled, used=used, full=True)
 
     allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
@@ -746,6 +744,7 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
     if send and not await send("ai_started", data={
             "enabled": evidence is not None,
             "tier": "anonymous" if user is None else "signed_in",
+            "limit_reached": access.limit_resets_at is not None,
             "skipped": access.ai_skipped}):
         return _ABORTED
 
@@ -757,9 +756,11 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
     opinion = None
     key_problem = None
     if evidence is not None:
-        if user is not None and own_key is None:
-            _reserve_ai(user["id"], "scan")
-        opinion, key_problem = _ai_opinion(evidence, own_key)
+        if user is not None and own_key is None and not _reserve_scan_ai(user["id"]):
+            # The last AI scan went while this one was running.
+            access.limit_resets_at = db.next_reset()
+        else:
+            opinion, key_problem = _ai_opinion(evidence, own_key)
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the
@@ -806,6 +807,11 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["ai_key_error"] = key_problem
     if opinion and own_key is None:
         result["uses_left"] = max(_AI_DAILY_LIMIT - access.used - 1, 0)
+    if access.limit_resets_at:
+        result["ai_status"] = "limit_reached"
+        result["link_check"] = access.full
+        result["uses_left"] = 0
+        result["refresh_at"] = access.limit_resets_at
 
     db.record_scan(user["id"], result)
     return result
@@ -1368,9 +1374,18 @@ _SERVER_DEEP_LIMIT = int(os.environ.get("REPORTIT_SERVER_DEEP_LIMIT", "10"))
 _PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
 
 
-def _reserve_ai(user_id, kind):
-    limit = _AI_RETRY_LIMIT if kind == "retry" else _AI_DAILY_LIMIT
-    exhausted = db.reserve_paid_use(user_id, kind, limit, _SERVER_AI_LIMIT)
+def _reserve_scan_ai(user_id) -> bool:
+    """Claim one daily AI scan. False when the account has none left, which
+    costs the scan its AI review and nothing else. The server-wide cap still
+    stops the scan."""
+    exhausted = db.reserve_paid_use(user_id, "scan", _AI_DAILY_LIMIT, _SERVER_AI_LIMIT)
+    if exhausted == "server":
+        raise HTTPException(429, detail=_PAID_BUSY)
+    return exhausted is None
+
+
+def _reserve_ai_retry(user_id) -> None:
+    exhausted = db.reserve_paid_use(user_id, "retry", _AI_RETRY_LIMIT, _SERVER_AI_LIMIT)
     if exhausted:
         message = (_PAID_BUSY if exhausted == "server" else
                    "Your daily AI allowance for this action is used up.")
@@ -1511,7 +1526,7 @@ def api_explain(req: ExplainRequest, request: Request,
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
     if own_key is None:
-        _reserve_ai(user["id"], "retry")
+        _reserve_ai_retry(user["id"])
     try:
         opinion = ai.analyze_case(req.case, api_key=own_key)
         # Same rule as a fresh scan: the AI's score (within the floor)
