@@ -1,7 +1,7 @@
 # Running CatPhish on your own VM
 
 Written for Oracle Cloud's Always Free tier, but nothing here is
-Oracle-specific except step 3 — any Ubuntu box with a public IP works.
+Oracle-specific except step 3. Any Ubuntu box with a public IP works.
 
 Unlike Cloud Run, this is a machine you own: no per-request billing, no
 scale-to-zero, no cold starts. The trade is that certificates, the
@@ -11,7 +11,7 @@ firewall and restarts are now yours to run.
 
 ## Before you start: three things that will block you
 
-**1. Oracle asks for a credit card at signup.** It's an identity check —
+**1. Oracle asks for a credit card at signup.** It's an identity check:
 they authorise about $1 and refund it, and the Always Free resources stay
 free afterwards. If the card that's currently declining is declining
 because of a problem at the *bank* rather than at Google, it will decline
@@ -19,7 +19,7 @@ here too. Find that out first, before doing any of the work below.
 
 **2. The 24 GB ARM shape is often unavailable.** `VM.Standard.A1.Flex` is
 the one worth having, and busy regions return "Out of capacity" for days.
-Retry, or pick a quieter region at signup — the home region can't be
+Retry, or pick a quieter region at signup, because the home region can't be
 changed later. Give the Playwright sandbox at least **2 GB of RAM**
 (Chromium alone peaks near 1 GB, and the OS plus the app need the rest).
 The always-available fallback (`VM.Standard.E2.1.Micro`) has only 1 GB, so
@@ -29,7 +29,7 @@ keep every other check.
 **3. Your OAuth client is in a project you're abandoning.** Sign-in is
 Google-only, and the existing client lives in the delinquent GCP project.
 If Google suspends or deletes that project, nobody can sign in, wherever
-the app is hosted. Fix it before it happens — OAuth clients cost nothing
+the app is hosted. Fix it before it happens. OAuth clients cost nothing
 and need no billing:
 
 - Create a **new** GCP project (console.cloud.google.com, no billing needed)
@@ -47,7 +47,7 @@ Google OAuth will not redirect to a plain-http callback. So the VM's IP
 alone is not enough.
 
 If you don't want to buy one, [DuckDNS](https://duckdns.org) gives free
-subdomains (`catphish.duckdns.org`) — sign in, pick a name, point it at the
+subdomains (`catphish.duckdns.org`). Sign in, pick a name, point it at the
 VM's public IP. Caddy issues the certificate automatically from there.
 
 ---
@@ -55,7 +55,7 @@ VM's public IP. Caddy issues the certificate automatically from there.
 ## Steps
 
 **1. Create the VM.** Ubuntu 22.04 or 24.04, `VM.Standard.A1.Flex`, 4 OCPU
-/ 24 GB if you can get it. Save the SSH key it offers — there's no way to
+/ 24 GB if you can get it. Save the SSH key it offers. There's no way to
 retrieve it later.
 
 **2. Get the code onto it.**
@@ -127,7 +127,7 @@ cd deploy
 docker compose up -d --build
 ```
 
-First build takes 10–15 minutes — it compiles dependencies and downloads
+First build takes 10–15 minutes, because it compiles dependencies and downloads
 Chromium, on ARM.
 
 **7. Check it worked.**
@@ -160,12 +160,12 @@ bash deploy/backup.sh                 # -> ./backups/threadline-YYYYMMDD-HHMM.db
 bash deploy/backup.sh /mnt/external   # write the snapshot elsewhere
 ```
 
-Run it on a daily cron, and copy the snapshots off the VM — a backup on the
+Run it on a daily cron, and copy the snapshots off the VM. A backup on the
 same machine only protects against a bad deploy.
 
 **WebSockets work here.** Firebase Hosting was dropping the upgrade, which
 forced every scan onto the HTTP fallback. Caddy proxies WebSockets
-natively, so live scan progress works on this setup — something that was
+natively, so live scan progress works on this setup. That was
 never possible on the old domain.
 
 ## Verify browser isolation

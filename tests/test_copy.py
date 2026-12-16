@@ -1,0 +1,93 @@
+"""Wording rules that hold across the whole repo."""
+import html
+import json
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+# Built from its number, so this file holds no em dash of its own.
+EM_DASH = re.compile(chr(0x2014) + "|&mdash;|&#0*8212;|&#x0*2014;", re.I)
+# An escape still prints one on a page. Python may name it to remove it.
+ESCAPED = re.compile(r"\\u2014|\\u[{]2014[}]", re.I)
+# Test messages and AI grading material stay exactly as they were written.
+# This file spells the HTML forms out in order to catch them.
+SKIP = ("tools/evals/", "samples/", "tests/test_copy.py")
+FUNDING = ("Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or "
+           "funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it "
+           "on the website and scan as much as your key allows.")
+
+
+def _tracked():
+    # Untracked files count too, so a new page is checked before it's committed.
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT, capture_output=True, check=False)
+    if listed.returncode:
+        pytest.skip("not a git checkout")
+    return sorted(set(listed.stdout.decode().split("\0")) - {""})
+
+
+def _read(name: str) -> str:
+    return (ROOT / name).read_text(encoding="utf-8")
+
+
+def test_no_em_dashes_in_tracked_text():
+    found, read = [], 0
+    for name in _tracked():
+        path = ROOT / name
+        if name.startswith(SKIP) or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if b"\0" in data:
+            continue  # a picture or another binary file
+        read += 1
+        for number, line in enumerate(data.decode("utf-8", "replace").splitlines(), 1):
+            if EM_DASH.search(line) or (not name.endswith(".py") and ESCAPED.search(line)):
+                found.append(f"{name}:{number}")
+    assert read > 100
+    assert not found, "Rewrite these without an em dash: " + ", ".join(found)
+
+
+@pytest.mark.parametrize("text", [chr(0x2014), "&mdash;", "&#8212;", "&#x2014;"])
+def test_the_check_knows_every_spelling(text):
+    assert EM_DASH.search("a " + text + " b")
+
+
+def test_the_check_knows_an_escape():
+    assert ESCAPED.search("a " + chr(92) + "u2014 b")
+
+
+def test_this_file_never_holds_the_character():
+    assert chr(0x2014) not in _read("tests/test_copy.py")
+
+
+def _joined(source: str) -> str:
+    """Text from a script, with its split strings put back together."""
+    return re.sub(r'"\s*\+\s*"', "", source)
+
+
+@pytest.mark.parametrize("name", ["README.md", "static/shared.js", "extension/content/panel.js",
+                                  "extension/welcome/welcome.html"])
+def test_funding_note_is_word_for_word(name):
+    assert FUNDING in _joined(html.unescape(_read(name)))
+
+
+@pytest.mark.parametrize("name", ["README.md", "static/index.html", "extension/store-listing.md"])
+def test_says_what_the_project_is(name):
+    assert "a free, not-for-profit, open-source project" in _read(name)
+
+
+def test_versions_match():
+    version = json.loads(_read("extension/manifest.json"))["version"]
+    assert f'version="{version}"' in _read("app.py")
+    assert f"What's new in {version}" in _read("extension/store-listing.md")
+
+
+def test_extension_asks_for_no_new_permissions():
+    manifest = json.loads(_read("extension/manifest.json"))
+    assert manifest["permissions"] == ["storage"]
+    assert "optional_permissions" not in manifest
+    assert len(manifest["description"]) <= 132
