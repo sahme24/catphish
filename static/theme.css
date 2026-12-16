@@ -469,6 +469,8 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
 @media (max-width:420px){
   .wrap{padding-left:16px;padding-right:16px;}
   .nav-inner{padding:8px 16px;}
+  /* Without the greeting, Sign out and the theme button share the logo's row. */
+  .welcome{display:none;}
 }
 
 /* Thumb-sized controls on phones. */
