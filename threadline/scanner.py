@@ -239,6 +239,11 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     posing = any(f.category == "domain" and f.severity == BAD for f in findings)
     findings += email_story_findings(
         email, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls], posing)
+    if email.headers_cut:
+        findings.append(Finding(
+            WARN, "Email headers far too long",
+            "The hidden technical part of this email is much longer than in any real one, so we "
+            "didn't read all of it.", weight=20, category="auth"))
     findings += lang_findings
     findings += image_findings
     findings += _url_findings(urls)
