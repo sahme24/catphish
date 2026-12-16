@@ -158,7 +158,7 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     if reply_domain and from_domain and reply_domain != from_domain:
         findings.append(Finding(WARN, "Reply-To mismatch",
                                 f"From is @{from_domain} but replies are routed to "
-                                f"@{reply_domain}.", weight=15, category="auth"))
+                                f"@{reply_domain}.", weight=14, category="auth"))
     return_domain = email.return_path.split("@")[-1] if "@" in email.return_path else ""
     if return_domain and from_domain and return_domain != from_domain \
             and return_domain != reply_domain:

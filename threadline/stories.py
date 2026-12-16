@@ -42,6 +42,10 @@ def _any(*parts: str) -> re.Pattern:
 
 # story: (what it is about, what makes it need action, how to say it)
 _STORIES = {
+    "login": (
+        _any(r"\blog ?in\b.{0,40}\b(pass\w*|pw|p\*+\w*)\s*:"),
+        _any(r"\d{1,3}(,\d{3})+(\.\d\d)?\b"),
+        "the login to somebody else's account full of money"),
     "fine": (
         _any(r"\b(speeding|parking|traffic|driving|red[- ]light|toll)\b.{0,30}"
              r"\b(tickets?|violations?|infractions?|fines?|citations?|offen[cs]es?|penalt(y|ies)|"
@@ -68,17 +72,27 @@ _STORIES = {
              r"\b(frais|en attente|interrompue?|impossible|suspendue?|adresse incompl[eè]te)\b"),
         "a parcel that needs something from you"),
     "account": (
-        _any(r"\b(accounts?|transactions?|payments?|debit|transfer(red)?|banking|card|payid|"
-             r"log ?in|sign ?in)\b", r"\b(compte|carte|virement|paiement)\b"),
+        _any(r"\b(accounts?|acc?t|identity|log ?ins?|authori[sz]ation code|transactions?|payments?|debit|transfer(red)?|banking|card|payid|"
+             r"log ?in|sign ?in|payee|access code)\b", r"\b(compte|carte|virement|paiement)\b"),
         _any(r"\b(was ?n[o']?t|not|did ?n[o']?t)\b.{0,12}\b(you|authori[sz]ed?)\b",
              r"\bdid you (authori[sz]e|make|request)\b", r"\b(un|not )authori[sz]ed\b",
-             r"\b(suspend\w*|locked|restricted|deactivated|deleted|blocked|limited)\b",
+             r"\b(suspend\w*|locked|restricted|de-?activated|deleted|block(ed)?|limited|disabled)\b",
+             r"\b((do|did) ?(not|n'?t) recogni[sz]e|unrecogni[sz]ed|frozen|not you)\b",
              r"\b(unusual|suspicious|wrong|new device)\b", r"\bon hold\b",
              r"\b(verify|verification|validate|confirm|review|update)\b",
              r"\b(suspendue?|bloqu[eé]e?|v[eé]rifi(er|ez)|confirme[rz]|inhabituelle?)\b"),
         "a problem with your account or a payment"),
+    "device": (
+        _any(r"\b(iphone|ipad|find my|lost (phone|device)|appareil|dispositivo)\b"),
+        _any(r"\b(found|located|turned on|localisée?|localizad[oa]|encontrad[oa])\b"),
+        "a lost phone that was found"),
+    "buyer": (
+        _any(r"\b(buyer|acheteur|acheteuse|comprador|acquirente|käufer)\b"),
+        _any(r"\b(has paid|paid for|payée?|pagado|pagato|bezahlt)\b"),
+        "a buyer who already paid you"),
     "refund": (
-        _any(r"\b(tax|ato|hmrc|cra|irs|mygov|revenue|benefits?|department of labor|grant|rebate)\b",
+        _any(r"\b(tax|ato|hmrc|cra|irs|mygov|cent(re|er)link|medicare|revenue|benefits?|department of labor|grant|rebate)\b",
+             r"\b(overbill|overcharg|overpa)\w*",
              r"\b(imp[oô]ts?|remboursement|allocation)\b"),
         _any(r"\b(refund|claim|return|owed|funded|penalty|eligible|update|rebate)\b",
              r"\b(r[eé]clame[rz]|recevoir|en attente)\b"),
@@ -91,6 +105,20 @@ _STORIES = {
              r"\b(r[eé]clame[rz]|f[eé]licitations)\b"),
         "a prize or money waiting for you"),
 }
+
+# Stories that want a call instead of a click. Real banks and agencies do text
+# people, but they can't be told apart by a text alone, so it is only a warning.
+_CALL_STORIES = (
+    (_any(r"\b(purchase|order|charge[ds]?|payment|transaction|transfer|subscription)\b"),
+     _any(r"\bif (this|it) (was|is) ?(not|n'?t) you\b", r"\bnot you\?",
+          r"\b(did|do) ?(not|n'?t) (make|place|authori[sz]e|request|recogni[sz]e)\b",
+          r"\bto (cancel|dispute|stop)\b", r"\b(un|not )authori[sz]ed\b"),
+     "a payment you may not know about"),
+    (_any(r"\b(s\.?i\.?n\.?|social (insurance|security)|service canada|cra|irs|hmrc|revenue agency|"
+          r"border services|immigration|police|court)\b"),
+     _any(r"\b(suspend\w*|warrant|arrest\w*|legal action|lawsuit|deport\w*|blocked|fraud\w*)\b"),
+     "trouble with the government or the police"),
+)
 
 _PHONE = re.compile(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){8,13}(?!\d)")
 
@@ -121,6 +149,14 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = ()) 
                 WARN, "Common scam story with a number to call",
                 f"It talks about {said} and gives a number to call. Real prizes don't ask you "
                 "to call or pay to collect them.", weight=25, category="content")]
+    if not hosts and _PHONE.search(text):
+        for about, act, said in _CALL_STORIES:
+            if about.search(text) and act.search(text):
+                return [Finding(
+                    WARN, "Common scam story with a number to call",
+                    f"It talks about {said} and gives a number to call. Scammers answer numbers "
+                    "like that. Call the number on your card or the official website instead.",
+                    weight=20, category="content")]
     return []
 
 

@@ -205,13 +205,29 @@ def _sender_ip(msg: EmailMessage) -> str:
     return ""
 
 
+def _part_text(part: EmailMessage) -> str:
+    """The text of one part. Mail programs show a message whose letter coding
+    is missing or made up, so it has to be read here too, not skipped."""
+    charset = str(part.get_content_charset() or "us-ascii").lower()
+    try:
+        if charset not in ("us-ascii", "ascii"):
+            return part.get_content()
+    except Exception:       # a coding that doesn't exist, or a broken part
+        pass
+    payload = part.get_payload(decode=True) or b""
+    try:
+        return payload.decode("utf-8")
+    except UnicodeDecodeError:
+        return payload.decode("cp1252", "replace")
+
+
 def _bodies(msg: EmailMessage) -> tuple[str, str]:
     text, html = "", ""
     for part in msg.walk():
         if part.get_content_maintype() != "text" or part.get_filename():
             continue
         try:
-            content = part.get_content()
+            content = _part_text(part)
         except Exception:
             continue
         if part.get_content_subtype() == "plain" and not text:
