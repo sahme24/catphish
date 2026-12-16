@@ -24,6 +24,7 @@ from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding
 from .privacy import is_sensitive_link
 from .proxy import ProxyConfig, redact
+from .public_net import public_address
 from .redirects import PRIVATE, host_problem
 from .urlscan import SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse
 
@@ -548,12 +549,18 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         if host == "":
             # data:, blob: and about: URLs never touch the network.
             return False
-        # Production has only loopback. The separate gateway checks and
-        # connects to a single pinned public IP on each actual connection.
-        if _WORKER:
-            return False
         if host not in host_verdicts:
-            host_verdicts[host] = await asyncio.to_thread(host_problem, host)
+            if _WORKER and not via_proxy:
+                # The isolated worker cannot resolve DNS. Reject local names
+                # and private literals here too. The separate gateway still
+                # validates and pins the destination on every connection.
+                try:
+                    private = not public_address(host)
+                except ValueError:
+                    private = host.rstrip(".").split(".")[-1] == "localhost"
+                host_verdicts[host] = PRIVATE if private else ""
+            else:
+                host_verdicts[host] = await asyncio.to_thread(host_problem, host)
         if must_refuse(host_verdicts[host], via_proxy):
             if host not in blocked_hosts:
                 blocked_hosts.append(host)
@@ -602,7 +609,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 
                     async def guard(event):
                         request = event["request"]
-                        denied = is_sensitive_link(request["url"])
+                        denied = await host_refused(request["url"])
                         params = {"requestId": event["requestId"]}
                         if denied:
                             params["errorReason"] = "BlockedByClient"
