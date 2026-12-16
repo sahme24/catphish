@@ -244,6 +244,22 @@ def test_a_slow_server_cannot_outlast_the_budget(slow_server, monkeypatch, stage
     assert threading.active_count() <= threads
 
 
+META = b"<meta http-equiv=refresh content='0; url=https://hidden.example/reset?token=1'>"
+
+
+@pytest.mark.parametrize("head", [
+    b"Content-Type: text/html\r\n\r\n" + META,
+    b"Content-Type: text/html\r\nContent-Length: 9000\r\n\r\n" + META,
+    b"Content-Type: text/html\r\nTransfer-Encoding: chunked\r\n\r\n"
+    + b"%x\r\n" % len(META) + META + b"\r\n",
+    b"Content-Type: text/html\r\n\r\n<script>location='https://hidden.example/reset?token=1'</script>"])
+def test_a_redirect_counts_even_if_the_page_never_finishes(slow_server, head):
+    port = slow_server(b"HTTP/1.1 200 OK\r\n" + head)
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=1.0)
+    assert trace["hops"][0]["next"] == "https://hidden.example/reset?token=1"
+    assert trace["redirects"] == 1 and trace["stopped"] != "landed"
+
+
 def test_dead_link_stops_with_error_not_crash():
     # A link that no longer resolves is common in old scams; the trace must
     # end cleanly so the rest of the scan still runs.

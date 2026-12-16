@@ -1528,7 +1528,7 @@ function linkCounts(items){
   const counts = { opened: 0, unverified: 0, failed: 0, skipped: 0 };
   items.forEach(item => {
     if (item.error === "skipped") counts.skipped++;
-    else if (item.error) counts.failed++;
+    else if (item.error || item.unread) counts.failed++;
     else if (item.bot_blocked || item.threat_level === "unverified") counts.unverified++;
     else counts.opened++;
   });
@@ -1737,6 +1737,14 @@ function runScan(payload){
 
         case "scan_complete": {
           sawResult = true;
+          // A link's card is drawn after its first visit. A second visit can
+          // still change what we know, so the final answer for each link, in
+          // the same order, has the last word.
+          if ((d.sandbox || []).length === sandboxCards.length)
+            sandboxCards.forEach((card, i) => {
+              for (const k of ["threat_level", "threat_signals", "observations", "unread"])
+                card[k] = d.sandbox[i][k];
+            });
           finishAiStep(d);
           finish(resolve, d);
           break;
@@ -1815,7 +1823,7 @@ async function runScanOverHttp(payload, interrupted){
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, screenshot: byHost[s.landed_on] || null,
+      error: s.error, unread: s.unread, screenshot: byHost[s.landed_on] || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -1862,7 +1870,7 @@ async function runImageScan(file, sender) {
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, screenshot: byHost[s.landed_on] || null,
+      error: s.error, unread: s.unread, screenshot: byHost[s.landed_on] || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
