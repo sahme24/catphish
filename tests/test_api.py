@@ -48,7 +48,7 @@ def _clear_anon_state():
         conn.execute("DELETE FROM feedback")
 
 
-def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch):
+def test_every_guest_scan_gets_ai_then_the_daily_limit(monkeypatch):
     client = TestClient(app_module.app)
     _clear_anon_state()
     import threadline.scanner as scanner_module
@@ -108,16 +108,16 @@ def test_first_guest_scan_gets_ai_then_basic_checks_then_rate_limit(monkeypatch)
         events = _drain_ws(ws)
     assert events[-1]["type"] == "scan_complete"
     assert events[-1]["data"]["tier"] == "anonymous"
-    basic = events[-1]["data"]
-    assert basic["anon_scans_left"] == 1 and basic["signin_prompt"]
-    assert basic["ai_status"] == "basic" and "ai_opinion" not in basic
-    assert basic["link_check"] is False
-    assert basic["action_plan"] and basic["verification_step"]
-    assert client.post("/api/scan", json={"raw": raw}).json()["anon_scans_left"] == 0
-    assert len(calls) == 1
-    # Later guest scans never contact the linked sites.
-    assert guest_flags == [False, True, True] and sandbox_calls == [1]
-    assert "sandbox" not in basic
+    second = events[-1]["data"]
+    assert second["anon_scans_left"] == 1
+    assert second["ai_status"] == "included" and second["ai_opinion"]["summary"] == "Reviewed"
+    assert second["link_check"] is True
+    assert second["action_plan"] and second["verification_step"]
+    # And so is the third: every guest scan is the whole scan.
+    last = client.post("/api/scan", json={"raw": raw}).json()
+    assert last["anon_scans_left"] == 0 and last["ai_status"] == "included"
+    assert len(calls) == 3
+    assert guest_flags == [False] * 3 and sandbox_calls == [1] * 3
 
     # The fourth scan hits the IP daily limit on either transport.
     r3 = client.post("/api/scan", json={"raw": raw, "offline": False})
@@ -353,6 +353,8 @@ def test_basic_scans_carry_on_after_the_daily_ai_scans(monkeypatch):
     from threadline.privacy import is_guest_scan
 
     c = _signed_in_client()
+    # Below the 10 scans a minute one person may start.
+    monkeypatch.setattr(app_module, "_AI_DAILY_LIMIT", 3)
     calls, visits, no_visit_flags = [], [], []
 
     def review(case, **kw):
@@ -1069,10 +1071,13 @@ def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
     monkeypatch.setattr(app_module.ai, "analyze_case",
                         lambda *a, **kw: (_ for _ in ()).throw(AssertionError()))
     payload = {"raw": "From: sender@example.org\n\nHello"}
-    assert c.post("/api/scan", json=payload).status_code == 429
+    # A scan goes on without its AI review, and doesn't claim the all-clear.
+    scan = c.post("/api/scan", json=payload).json()
     with c.websocket_connect("/ws/scan") as ws:
         ws.send_json(payload)
-        assert _drain_ws(ws)[-1]["message"] == app_module._PAID_BUSY
+        streamed = _drain_ws(ws)[-1]["data"]
+    for result in (scan, streamed):
+        assert "ai_opinion" not in result and result["outcome"]["key"] == "cant_confirm"
     case = c.post("/api/scan", json={**payload, "offline": True}).json()
     db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     assert c.post("/api/explain", json={"case": case}).status_code == 429

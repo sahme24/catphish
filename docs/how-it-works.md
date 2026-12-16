@@ -20,7 +20,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize or account problem) with a link that is not on an official site, links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 
-A guest's first eligible scan of the day, and a signed-in person's 3 daily AI scans, can include two more steps.
+That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
 - **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (never straight from the highest to the lowest), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
@@ -30,12 +30,14 @@ A guest's first eligible scan of the day, and a signed-in person's 3 daily AI sc
 Each finding adds to a 0–100 risk score. What you see first is one of three plain results, and the number sits in the details:
 
 - **Likely scam.** The score is high. Don't click or reply.
-- **Can't confirm.** The score is in the middle, our own checks flagged the message and the AI lowered it, or a check that should have run couldn't finish.
-- **Nothing found.** The checks that ran found no warning signs.
+- **Can't confirm.** The score is in the middle, our own checks flagged the message and the AI lowered it, or a check that should have run couldn't finish. A message with no warning signs also lands here when the AI review didn't run.
+- **Nothing found.** The AI review and every check that ran found no warning signs.
 
 The mapping is in `threadline/outcome.py`. CatPhish never calls a message "clean", and every result comes with a safe way to check it. On a scan with an AI review, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
 
-**Nothing found** is not a guarantee, and the result always says so. Under every result is a list of which checks ran, which were skipped or failed and why, and who received what. It's built from what happened in that scan.
+**Nothing found** is not a guarantee, and the result always says so. It is only shown when the AI review ran and answered. If the daily AI scans are used up, outside checks are turned off, the AI is down, or a self-hosted server has no AI, the result is **Can't confirm** instead, because the built-in checks alone miss too many scams.
+
+Under every result is a list of which checks ran, which were skipped or failed and why, and who received what. It's built from what happened in that scan.
 
 ## 3. Tell you what to do
 
@@ -45,14 +47,17 @@ Every result carries an action plan for the kind of scam the message looks like 
 
 | | Guest | Signed in (Google) |
 | --- | --- | --- |
-| Scans | 3 per network a day | 3 free AI scans a day, then basic scans |
-| Link sandbox screenshots | First eligible web or extension scan | On the daily AI scans |
-| AI review | First eligible web or extension scan when available | On the daily AI scans |
+| Scans | 3 a day per network | 10 AI scans a day, then basic scans with no daily limit |
+| AI review | On all 3 scans | On the 10 daily AI scans |
+| Link sandbox screenshots | On all 3 scans | On the 10 daily AI scans |
+| Investigate deeper | No | 2 in any 24 hours |
 | Case history | No | Yes |
 
-Scan limits reset at midnight UTC. After the daily AI scans, a signed-in scan still runs every basic check, with no AI review and no links opened. Scans on your own AI key don't count toward the limit. A guest AI review counts toward the daily three if you sign in from that browser the same day.
+Scan limits reset at midnight UTC. After 3 guest scans, sign in to keep scanning or come back tomorrow. After 10 AI scans, basic scans keep going with no daily limit. A basic scan runs the built-in checks and lookups, with no AI review and no links opened. Scans on your own AI key don't count toward the limit. If you had a guest AI review and sign in from that browser the same day, it counts as one of your 10.
 
-The extension asks for your agreement before it sends anything (since version 1.6). Guests on older releases keep basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan. Android shares to the web scanner for review.
+Guests share one daily AI budget, and accounts share another. If one is used up, those scans still run without the AI review and say so.
+
+The extension asks for your agreement before it sends anything (since version 1.6). Guests on versions 1.6 and 1.7.0 get AI only when theirs is the network's first guest scan of the day, because that is what those versions ask them to agree to. Guests on older releases get basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan with no AI, lookups or link visits, so it never says Nothing found. Android shares to the web scanner, which works like any other website scan.
 
 For a deeper investigation, a signed-in user explicitly asks Claude to check the case. The agent can follow redirects, look up domain age or request another isolated visit. It has up to eight tool calls. Only filtered observations go to Claude. Screenshots go back to the person scanning. If the investigation fails, the original verdict remains visible.
 

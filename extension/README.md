@@ -3,7 +3,7 @@
 Check an open Gmail or Outlook message, or paste a message or link into the toolbar.
 CatPhish gives one of three plain results (Likely scam, Can't confirm or Nothing found), lists
 which checks ran and what left your device, and gives a short plan for what to do next.
-Nothing found does not guarantee a message is safe.
+Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee.
 
 CatPhish is a free, not-for-profit, open-source project.
 
@@ -24,10 +24,21 @@ CatPhish is a free, not-for-profit, open-source project.
    badge to close the card. Reopening the same message can show a cached result.
    Choose **Scan again** for a fresh assessment.
 
-An eligible first guest scan and a signed-in person's 3 daily AI scans can
-include AI analysis and isolated link visits. Other scans get basic checks,
-and the result says so. People who agreed in version 1.6 are not asked again,
-because 1.7 sends nothing new with a scan. Expand a domain to see its capture, when available.
+3 free AI scans a day without an account. 10 a day with a free account. An AI
+scan includes the AI review and can open links in a separate browser on our
+server. After 10 AI scans, basic scans keep going with no daily limit. A basic
+scan has no AI review and opens no links, and the result says so. If the AI
+review didn't run, a message with no warning signs says Can't confirm. Limits
+reset at midnight UTC. Expand a domain to see its capture, when available.
+
+Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.
+
+People who agreed in version 1.6 or 1.7.0 are asked again in 1.7.1, because
+every guest scan, not only the first each day, can now send a filtered excerpt
+to Anthropic (Claude) and open links. Nothing is sent until they agree, and
+**Cancel** closes the box. The consent version and the marker sent with a scan
+(`extension-v3`) are both in [privacy.js](content/privacy.js), and change together.
+
 **Investigate deeper** uses a separate signed-in allowance. The button
 appears on eligible, fresh results. Browser cookie settings can prevent the
 session from being recognized. A cached result never contains a screenshot.
@@ -85,7 +96,7 @@ addons.mozilla.org (same files; the manifest gets `background.scripts`, an
 add-on ID and the data-collection declaration Firefox requires).
 The Playwright check builds the same package, extracts it into a temporary
 directory and substitutes a local test API in that copy. It checks consent,
-withdrawal, the welcome page, the check list, feedback, error states, cache, keyboard use, positioning and the
+asking again after an older consent, withdrawal, the welcome page, the check list, feedback, error states, cache, keyboard use, positioning and the
 popup against synthetic messages. It also writes two 1280×800 screenshots,
 `store-consent.png` and `store-verdict.png`. The demo uses a labelled simulated
 inbox and a stub response. Verify the unpacked store build in real Gmail and

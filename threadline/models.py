@@ -77,8 +77,10 @@ class Case:
         # account of the scan, AI review and link visits included.
         checks = outcome.check_list(self)
         key = outcome.decide(self.verdict, self.rules_verdict, checks)
-        data["outcome"] = outcome.describe(key, checks)
-        data.update(playbooks.presentation(self.verdict, data["scam_type"], key))
+        clean = outcome.looks_clean(self.verdict, self.rules_verdict)
+        data["outcome"] = outcome.describe(key, checks, clean=clean)
+        data.update(playbooks.presentation(
+            self.verdict, data["scam_type"], key, clean))
         return data
 
 

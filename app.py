@@ -52,7 +52,7 @@ from threadline.wording import plain_opinion
 
 load_dotenv()
 
-app = FastAPI(title="CatPhish", version="1.7.0")
+app = FastAPI(title="CatPhish", version="1.7.1")
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -514,23 +514,36 @@ def _guest_ip(connection) -> str:
                            connection.headers)
 
 
-def _guest_ai_allowed(connection) -> bool:
-    # This marker records which disclosure the client presented. It grants
-    # no account privileges and never bypasses the shared usage limits.
+# Which disclosure a client showed before it sent a guest's message. The older
+# texts promised AI and link visits on the first scan of the day only, so the
+# people who read those get exactly that. The newer ones cover every scan.
+_DISCLOSED_FIRST_SCAN = ("1", "extension-v2")
+_DISCLOSED_EVERY_SCAN = ("2", "extension-v3", "shortcut-v2")
+
+
+def _guest_ai_scans(connection) -> int:
+    """How many of a guest's daily scans may use the AI and open links. The
+    marker grants no account privileges and never bypasses the shared limits."""
     headers = connection.headers
     origin = headers.get("origin", "").lower()
     marker = (connection.query_params.get("guest_ai") if isinstance(connection, WebSocket)
               else headers.get("x-catphish-guest-ai"))
     extension = origin.startswith(("chrome-extension://", "moz-extension://"))
-    if marker == "extension-v2":
-        return extension or not origin
-    if extension or origin.startswith("safari-web-extension:"):
-        return False
-    if marker is not None:
-        return marker == "1"
-    # Plain API clients don't send browser fetch metadata.
-    return not (origin or "sec-fetch-site" in headers
-                or "mozilla/" in headers.get("user-agent", "").lower())
+    if marker in ("extension-v2", "extension-v3"):
+        allowed = extension or not origin
+    elif extension or origin.startswith("safari-web-extension:"):
+        allowed = False
+    elif marker == "shortcut-v2":
+        allowed = not origin
+    elif marker is not None:
+        allowed = marker in _DISCLOSED_FIRST_SCAN + _DISCLOSED_EVERY_SCAN
+    else:
+        # Plain API clients don't send browser fetch metadata.
+        allowed = not (origin or "sec-fetch-site" in headers
+                       or "mozilla/" in headers.get("user-agent", "").lower())
+    if not allowed:
+        return 0
+    return 1 if marker in _DISCLOSED_FIRST_SCAN else _ANON_DAILY_LIMIT
 
 
 @dataclass
@@ -543,8 +556,8 @@ class _ScanAccess:
     guest_day: str | None = None
     ai_skipped: bool = False
     # Every check, including following redirects and opening links in the
-    # sandbox. Accounts until their daily AI scans run out; a guest's first
-    # scan of the day too.
+    # sandbox. Accounts until their daily AI scans run out, and guests as far
+    # as the text they agreed to covers it (_guest_ai_scans).
     full: bool = False
     # Set when an account has used its daily AI scans: when they come back.
     # The scan still runs, with the same basic checks a guest gets.
@@ -581,7 +594,9 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
             "message": "This network has used today's guest scans. Sign in free to keep scanning.",
             "needs_auth": True, "refresh_at": refresh_at})
     used_guest_ai = connection.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
-    if used_guest_ai or offline or left != _ANON_DAILY_LIMIT - 1 or not _guest_ai_allowed(connection):
+    ai_scans = _guest_ai_scans(connection)
+    beyond = _ANON_DAILY_LIMIT - left > ai_scans or (ai_scans == 1 and used_guest_ai)
+    if offline or beyond:
         return _ScanAccess(False, anon_left=left, guest_status="basic",
                            signin_prompt=used_guest_ai)
     # The free scan is the whole product, not a sample of it.
@@ -773,7 +788,9 @@ def _shown_result(case, run: outcome.Run) -> dict:
     if key == outcome.CANT_CONFIRM and case.verdict == "LIKELY CLEAN":
         case.recommendations = advice_for(case.kind, "SUSPICIOUS", case.findings)
     shown["recommendations"] = case.recommendations
-    shown.update(playbooks.presentation(case.verdict, case.resolved_scam_type(), key))
+    shown.update(playbooks.presentation(
+        case.verdict, case.resolved_scam_type(), key,
+        outcome.looks_clean(case.verdict, case.rules_verdict)))
     return shown
 
 
@@ -853,10 +870,12 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
     key_problem = None
     asked = False
     if evidence is not None:
-        if user is not None and own_key is None and not _reserve_scan_ai(user["id"]):
+        exhausted = (_reserve_scan_ai(user["id"])
+                     if user is not None and own_key is None else None)
+        if exhausted == "account":
             # The last AI scan went while this one was running.
             access.limit_resets_at = db.next_reset()
-        else:
+        elif exhausted is None:
             asked = True
             opinion, key_problem = _ai_opinion(evidence, own_key)
     if opinion:
@@ -895,8 +914,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["anon_scans_left"] = access.anon_left
         result["ai_status"] = "included" if opinion else access.guest_status
         result["signin_prompt"] = access.signin_prompt
-        # The first guest scan of the day may open links; later ones never do.
-        # The page reads this to say which one it was.
+        # A basic scan never opens links. The page reads this to say so.
         result["link_check"] = access.full
         if opinion:
             result["guest_ai_day"] = access.guest_day
@@ -1225,8 +1243,7 @@ async def ws_scan(websocket: WebSocket,
 
     Same inputs, same final result -- supports both signed-in accounts
     (full AI + sandbox + history) and unauthenticated guest scans (the
-    first each day gets AI and the sandbox too; no history; rate-limited
-    per IP).
+    same scan, without history; rate-limited per IP).
     """
     user = db.user_for_session(session_cookie)
     await websocket.accept()
@@ -1473,7 +1490,7 @@ def api_sample(name: str) -> PlainTextResponse:
 # --------------------------------------------------------------------------
 
 # Free AI analyses per user per UTC day (keeps API costs predictable).
-_AI_DAILY_LIMIT = int(os.environ.get("REPORTIT_AI_DAILY_LIMIT", "3"))
+_AI_DAILY_LIMIT = int(os.environ.get("REPORTIT_AI_DAILY_LIMIT", "10"))
 # Deep investigations per person per rolling 24 hours. One runs the model
 # several times and can open several pages, so it costs roughly five to ten
 # normal scans; the allowance is smaller to match.
@@ -1484,14 +1501,10 @@ _SERVER_DEEP_LIMIT = int(os.environ.get("REPORTIT_SERVER_DEEP_LIMIT", "10"))
 _PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
 
 
-def _reserve_scan_ai(user_id) -> bool:
-    """Claim one daily AI scan. False when the account has none left, which
-    costs the scan its AI review and nothing else. The server-wide cap still
-    stops the scan."""
-    exhausted = db.reserve_paid_use(user_id, "scan", _AI_DAILY_LIMIT, _SERVER_AI_LIMIT)
-    if exhausted == "server":
-        raise HTTPException(429, detail=_PAID_BUSY)
-    return exhausted is None
+def _reserve_scan_ai(user_id) -> str | None:
+    """Claim one daily AI scan. Returns what ran out, "account" or "server",
+    if anything did. That costs the scan its AI review and nothing else."""
+    return db.reserve_paid_use(user_id, "scan", _AI_DAILY_LIMIT, _SERVER_AI_LIMIT)
 
 
 def _reserve_ai_retry(user_id) -> None:
@@ -1542,7 +1555,7 @@ def api_config(request: Request) -> dict:
     reviewed = request.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
     return {"google": _google_configured(), "ai": configured,
             "guest_ai_used": reviewed,
-            "guest_ai_available": (not guest_used and not reviewed and configured
+            "guest_ai_available": (configured
                                    and db.guest_ai_available(_GUEST_AI_DAILY_CAP)),
             "anon_scans_left": max(0, _ANON_DAILY_LIMIT - guest_used),
             "ai_daily_limit": _AI_DAILY_LIMIT,

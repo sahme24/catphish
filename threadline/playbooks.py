@@ -559,12 +559,14 @@ def action_plan(scam_type: str, verdict: str) -> dict:
     }
 
 
-def presentation(verdict: str, scam_type: str, result: str = "") -> dict:
+def presentation(verdict: str, scam_type: str, result: str = "",
+                 clean: bool = False) -> dict:
     """The human-readable fields every result carries next to its stored
     verdict: the label, the verification step and the action plan. `result`
-    is the outcome key when the caller has worked one out."""
+    is the outcome key when the caller has worked one out. `clean` says the
+    checks saw no warning signs, so the plan isn't worded as an accusation."""
     result = result or outcome.from_verdict(verdict)
-    if result == outcome.CANT_CONFIRM:
+    if result == outcome.CANT_CONFIRM and not clean:
         verdict = SUSPICIOUS
     plan = action_plan(scam_type, verdict)
     return {

@@ -119,7 +119,6 @@ function cleanList(list, fields, max) {
 function normalizeCaseResponse(caseData, apiBase, shots = []) {
   const stored = normalizeVerdict(caseData?.verdict);
   const outcome = Object.hasOwn(OUTCOMES, caseData.outcome?.key) ? caseData.outcome.key : "";
-  const verdict = OUTCOMES[outcome] || stored;
   const score = caseData?.score;
   if (!Number.isFinite(score) || score < 0 || score > 100 || !["signed_in", "anonymous"].includes(caseData?.tier)) {
     throw scanError("server", "CatPhish returned an incomplete response. Try again.");
@@ -171,6 +170,9 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
   const tier = caseData.tier;
   const declined = caseData.ai_declined || summary.startsWith("The AI analyst declined to review this case");
   const hasAiSummary = !declined && !caseData.ai_skipped && Boolean(summary);
+  // "Nothing found" needs an AI review that answered. The server applies that
+  // rule to its own result; this covers an answer without one.
+  const verdict = OUTCOMES[outcome] || (stored === "clean" && !hasAiSummary ? "suspicious" : stored);
   const aiStatus = declined ? "declined"
     : hasAiSummary ? "complete"
     : caseData.ai_skipped ? "skipped"
@@ -189,7 +191,7 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
     id: String(caseData?.case_id || Date.now()),
     tier,
     verdict,
-    label: cleanText(caseData.outcome?.label, 80) || cleanText(caseData?.verdict_label, 80) || VERDICT_LABELS[verdict],
+    label: (outcome && (cleanText(caseData.outcome.label, 80) || cleanText(caseData.verdict_label, 80))) || VERDICT_LABELS[verdict],
     advice: outcome ? cleanText(caseData.outcome.advice) : "",
     // What "Was this right?" sends back: the case number and these four.
     answer: { verdict: String(caseData.verdict).toUpperCase(), outcome, kind: caseData.kind === "sms" ? "sms" : "email" },
@@ -277,7 +279,7 @@ function hostname(value) {
 
 async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
   const loginUrl = `${apiBase}/login?next=/scan`;
-  const headers = { Accept: "application/x-ndjson", "X-CatPhish-Guest-AI": "extension-v2" };
+  const headers = { Accept: "application/x-ndjson", "X-CatPhish-Guest-AI": CatPhishPrivacy.marker };
   let body, path = "/api/scan";
   if (type === "SCAN_IMAGE") {
     if (typeof payload.image !== "string" || payload.image.length > 7000000 ||

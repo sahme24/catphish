@@ -6,16 +6,18 @@ scan into what a person sees:
 
     Likely scam      the checks point to a scam
     Can't confirm    there are warning signs, or we couldn't finish the job
-    Nothing found    the checks that ran found no warning signs
+    Nothing found    the AI review and the other checks found no warning signs
 
-Two rules keep "Nothing found" honest:
+Three rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
    the warning line, the result is "Can't confirm". Two reviewers disagreed,
    and that is worth telling the person.
-2. If a check that matters was tried and failed, the result is "Can't
-   confirm". A check that was never part of this scan (a basic scan has no AI
-   review, for example) is listed as skipped instead, and the advice says so.
+2. If the AI didn't review the message, for any reason, the result is "Can't
+   confirm". The fixed rules miss most scams, so their silence isn't enough.
+3. If a check that matters was tried and failed, the result is "Can't
+   confirm". A check that was never part of this scan (a message with no
+   links, for example) is listed as skipped instead, and the advice says so.
 
 The list of checks, and the list of what left the device, are built from what
 this scan recorded while it ran. Nothing here is fixed text that could claim
@@ -54,6 +56,10 @@ _FROM_VERDICT = {
     "SUSPICIOUS": CANT_CONFIRM,
     "LIKELY CLEAN": NOTHING_FOUND,
 }
+
+# The two lines in the list of checks where an AI read the message.
+AI_REVIEW = "AI review"
+DEEPER = "Deeper investigation"
 
 # How one check ended.
 DONE = "done"          # ran, nothing unusual
@@ -129,13 +135,24 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
         return key
     if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
         return CANT_CONFIRM
-    if any(c["status"] == FAILED for c in checks):
+    if any(c["status"] == FAILED for c in checks) or not _ai_reviewed(checks):
         return CANT_CONFIRM
     return NOTHING_FOUND
 
 
-def describe(key: str, checks=(), lowered: bool = False) -> dict:
-    """The label and advice for a result, as sent to every client."""
+def _ai_reviewed(checks) -> bool:
+    return any(c["name"] in (AI_REVIEW, DEEPER) and c["status"] in (DONE, HIT)
+               for c in checks)
+
+
+def looks_clean(verdict: str, rules_verdict: str = "") -> bool:
+    """True if neither the rules nor the final verdict raised a warning."""
+    return all(from_verdict(v) == NOTHING_FOUND for v in (verdict, rules_verdict or verdict))
+
+
+def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) -> dict:
+    """The label and advice for a result, as sent to every client. `clean`
+    says the checks that ran found no warning signs."""
     advice = ADVICE[key]
     failed = [c["name"] for c in checks if c["status"] == FAILED]
     skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
@@ -143,6 +160,9 @@ def describe(key: str, checks=(), lowered: bool = False) -> dict:
         advice = "Our checks and the AI review didn't agree. " + advice
     elif key != LIKELY_SCAM and failed:
         advice = "We couldn't finish every check. " + advice
+    elif key == CANT_CONFIRM and clean and not _ai_reviewed(checks):
+        advice = ("Our basic checks saw no warning signs, but they miss many scams "
+                  "and the AI didn't review this one. ") + advice
     elif key == NOTHING_FOUND and skipped:
         advice += " Some checks were skipped, and they're listed below."
     return {"key": key, "label": LABELS[key], "advice": advice}
@@ -353,7 +373,7 @@ def _files(case) -> dict | None:
 
 
 def _ai(case, run: Run) -> dict:
-    name = "AI review"
+    name = AI_REVIEW
     if run.ai == AI_DONE:
         read = run.ai_name + " read a filtered copy of the message and "
         if run.ai_flagged:
@@ -380,7 +400,7 @@ def check_list(case, run: Run | None = None) -> list:
               _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
-        checks.append(_check("Deeper investigation", DONE,
+        checks.append(_check(DEEPER, DONE,
                              "The AI took " + _many(len(run.deep_steps), "more step") +
                              (". Not all of them worked."
                               if len(worked) < len(run.deep_steps) else ".")))
@@ -453,7 +473,7 @@ def present(case, run: Run) -> dict:
     """The fields every scan result carries on top of the older ones."""
     checks = check_list(case, run)
     key = decide(case.verdict, case.rules_verdict, checks)
-    lowered = (key == CANT_CONFIRM and from_verdict(case.verdict) == NOTHING_FOUND
-               and from_verdict(case.rules_verdict or case.verdict) != NOTHING_FOUND)
-    return {"outcome": describe(key, checks, lowered), "checks": checks,
+    clean = looks_clean(case.verdict, case.rules_verdict)
+    lowered = from_verdict(case.verdict) == NOTHING_FOUND and not clean
+    return {"outcome": describe(key, checks, lowered, clean), "checks": checks,
             "left_device": left_device(case, run)}

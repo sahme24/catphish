@@ -15,7 +15,7 @@ ESCAPED = re.compile(r"\\u2014|\\u[{]2014[}]", re.I)
 # Test messages and AI grading material stay exactly as they were written.
 # This file spells the HTML forms out in order to catch them.
 SKIP = ("tools/evals/", "samples/", "tests/test_copy.py")
-FUNDING = ("Why 3 AI scans a day? I'm a university student building CatPhish with no sponsors or "
+FUNDING = ("Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or "
            "funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it "
            "on the website and scan as much as your key allows.")
 
