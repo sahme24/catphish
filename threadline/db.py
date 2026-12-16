@@ -120,7 +120,8 @@ CREATE TABLE IF NOT EXISTS feedback (
 CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
 """
 
-_OAUTH_STATE_MAX_AGE = timedelta(minutes=10)
+OAUTH_STATE_MINUTES = 10
+_OAUTH_STATE_MAX_AGE = timedelta(minutes=OAUTH_STATE_MINUTES)
 
 
 def _db_path() -> Path:
@@ -284,10 +285,9 @@ def delete_session(token: str) -> None:
 # --------------------------------------------------------------------------
 # OAuth CSRF state
 #
-# Stored server-side rather than in a cookie: Firebase Hosting's rewrite to
-# Cloud Run strips every request cookie except one literally named
-# "__session", so a second cookie for the OAuth state never survives the
-# round trip to Google and back.
+# Kept here so each one expires and works once. app.py also puts it in a cookie,
+# which is what ties it to one browser: a row here only proves that somebody
+# started a sign-in.
 # --------------------------------------------------------------------------
 
 def create_oauth_state() -> str:
