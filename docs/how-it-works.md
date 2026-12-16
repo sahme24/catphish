@@ -16,6 +16,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Attachments | Executable and macro-capable file types, and a SHA-256 hash for every file |
 | Wording | Urgency, requests for credentials and claims of authority in 10 languages: English, French, Spanish, Portuguese, Italian, German, Arabic, Russian, Hindi and Chinese. A message in another language is marked as not covered instead of being judged as English |
 | Email stories | Receipts for something you never bought, with a number to call or from the wrong address, and bills with new bank details and pressure to pay. Each needs several signs at once, because real companies send receipts and change banks too |
+| Saved scam lists | Copies of three public scam lists, kept on our server and refreshed through the day, so these lookups send the link to nobody. See [Scam lists and credits](#scam-lists-and-credits) |
 | Reputation | Domain age through RDAP (no key needed), VirusTotal, AbuseIPDB and URLhaus |
 | History | Senders and domains that already showed up in earlier cases |
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize or account problem) with a link that is not on an official site, links written without http, and every link check above |
@@ -24,7 +25,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. It refuses private and internal addresses, so a link can't be used to probe the server's network.
-- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (never straight from the highest to the lowest), and not at all when there's hard proof: a malware or URLhaus hit, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
+- **AI review.** The AI sees filtered text and findings with links reduced to domains, and forms its own verdict on the evidence. It can always raise the risk. It can lower it by at most one step (never straight from the highest to the lowest), and not at all when there's hard proof: a malware or URLhaus hit, a website on CERT Polska's official warning list, a page caught hiding from scanners, or text in the message written to instruct an AI checker. That last one is caught by plain code before the AI reads anything, so a scam can't talk its way to a reassuring result.
 
 ## 2. Weigh it
 
@@ -58,7 +59,7 @@ Scan limits reset at midnight UTC. After 3 guest scans, sign in to keep scanning
 
 Guests share one daily AI budget, and accounts share another. If one is used up, those scans still run without the AI review and say so.
 
-The extension asks for your agreement before it sends anything (since version 1.6). Guests on versions 1.6 and 1.7.0 get AI only when theirs is the network's first guest scan of the day, because that is what those versions ask them to agree to. Guests on older releases get basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan with no AI, lookups or link visits, so it never says Nothing found. Android shares to the web scanner, which works like any other website scan.
+The extension asks for your agreement before it sends anything (since version 1.6). Guests on versions 1.6 and 1.7.0 get AI only when theirs is the network's first guest scan of the day, because that is what those versions ask them to agree to. Guests on older releases get basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan with no AI, outside lookups or link visits, so it never says Nothing found. Android shares to the web scanner, which works like any other website scan.
 
 For a deeper investigation, a signed-in user explicitly asks Claude to check the case. The agent can follow redirects, look up domain age or request another isolated visit. It has up to eight tool calls. Only filtered observations go to Claude. Screenshots go back to the person scanning. If the investigation fails, the original verdict remains visible.
 
@@ -75,6 +76,24 @@ Under a result you can answer Yes, No or Not sure. CatPhish records the answer, 
 
 The [privacy policy](https://catphishai.com/privacy) lists every third party a scan can reach.
 
+## Scam lists and credits
+
+The server downloads these lists in the background and checks links against its own copies. It never opens an address from a list, and it stores fingerprints of the entries instead of the addresses.
+
+| List | What counts as a match | What it does to the result | Refreshed |
+| --- | --- | --- | --- |
+| [CERT Polska warning list](https://cert.pl/en/warning-list/) | The website or a subdomain of it. Entries older than 6 months are dropped | Likely scam, and the AI can't lower it | Every 3 hours |
+| [PhishDestroy destroylist](https://github.com/phishdestroy/destroylist), the project's own list of live sites | The website itself | A warning sign. On its own it leads to Can't confirm | Every 3 hours |
+| [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | The exact link only, never a whole website | A strong warning sign the AI still weighs | Once a day |
+
+Lists make mistakes, so a few rules limit the damage. Places anyone can publish on (Google Docs, github.io, web.app, link shorteners) and well-known brands never match as a whole website, even if a list names them. A broken or suspiciously small download never replaces a good copy. A copy that couldn't be refreshed for 3 days isn't used, and a result only names the lists that were really checked. Phishing.Database doesn't date its entries, so an old link stays until the project removes it.
+
+Credits:
+
+- **CERT Polska** allows use of its list ["by any user for any purpose"](https://cert.pl/en/warning-list/). CatPhish isn't connected to or endorsed by NASK-PIB or CERT Polska.
+- **PhishDestroy destroylist** is under the [MIT License](https://github.com/phishdestroy/destroylist/blob/main/LICENSE), copyright (c) 2019 PhishDestroy.
+- **Phishing.Database** is under the [MIT License](https://github.com/Phishing-Database/Phishing.Database/blob/master/LICENSE), copyright (c) 2018-2025 Mitchell Krog, Nissar Chababy and Phishing.Database Contributors.
+
 ## From the terminal
 
 The engine runs without the web app:
@@ -86,7 +105,7 @@ python -m threadline suspicious.eml --json
 python -m threadline samples/smish-cra.txt --sms --sender "+1 555 013 4477"
 ```
 
-`--offline` skips every network lookup; the header and link checks still run.
+`--offline` skips every network lookup; the header and link checks still run, and so do the saved scam lists if a server has downloaded them next to the same database.
 
 ## Code map
 
@@ -95,7 +114,8 @@ threadline/     the investigation engine
   parser.py     raw email -> headers, auth results, sender IP, bodies, attachments
   auth.py       SPF / DKIM / DMARC and spoofing findings
   urlscan.py    link extraction and look-alike detection
-  reputation.py RDAP, VirusTotal, AbuseIPDB, URLhaus
+  feeds.py      saved copies of public scam lists
+  reputation.py saved lists, RDAP, VirusTotal, AbuseIPDB, URLhaus
   sms.py        text-message (smishing) analysis
   sandbox.py    the locked-down link browser
   ai.py         the AI review

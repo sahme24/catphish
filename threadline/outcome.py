@@ -76,9 +76,16 @@ HYBRID = "hybrid_analysis"
 RDAP = "rdap"
 REDIRECTS = "redirects"
 IMAGES = "images"
-_ACTIVITY = (VIRUSTOTAL, URLHAUS, ABUSEIPDB, HYBRID, RDAP, REDIRECTS, IMAGES)
+# Lists we keep a copy of (feeds.py). Looking in one sends nothing anywhere.
+CERT_POLSKA = "cert_polska"
+PHISHDESTROY = "phishdestroy"
+PHISHING_DATABASE = "phishing_database"
+_ACTIVITY = (VIRUSTOTAL, URLHAUS, ABUSEIPDB, HYBRID, RDAP, REDIRECTS, IMAGES,
+             CERT_POLSKA, PHISHDESTROY, PHISHING_DATABASE)
 _LISTS = ((VIRUSTOTAL, "VirusTotal"), (URLHAUS, "URLhaus"),
           (ABUSEIPDB, "AbuseIPDB"), (HYBRID, "Hybrid Analysis"))
+_SAVED_LISTS = ((CERT_POLSKA, "CERT Polska"), (PHISHDESTROY, "PhishDestroy"),
+                (PHISHING_DATABASE, "Phishing.Database"))
 
 # Why the AI review ended the way it did.
 AI_DONE = "done"
@@ -273,9 +280,12 @@ def _lists(case, run: Run) -> dict:
     hits = _warnings(case, "reputation")
     if hits:
         return _check(name, HIT, _titles(hits))
-    if run.offline or _has(case, "Reputation checks skipped"):
-        return _check(name, SKIPPED, "Outside checks were turned off for this scan.")
     log = _log(case)
+    # Only lists with a fresh copy are in the log, so only those are named.
+    saved = [label for key, label in _SAVED_LISTS if key in log]
+    note = " Not on the lists we keep on our server: " + ", ".join(saved) + "." if saved else ""
+    if run.offline or _has(case, "Reputation checks skipped"):
+        return _check(name, SKIPPED, "Outside checks were turned off for this scan." + note)
     tried = [(label, log[key]) for key, label in _LISTS
              if key in log and log[key]["count"]]
     answered = [label for label, item in tried if item["answered"]]
@@ -284,10 +294,13 @@ def _lists(case, run: Run) -> dict:
         silent = [label for label, item in tried if not item["answered"]]
         if silent:
             detail += " No answer from " + " or ".join(silent) + "."
-        return _check(name, DONE, detail)
+        return _check(name, DONE, detail + note)
+    # Our own copies don't make up for an outside service that didn't answer.
     if tried:
         return _check(name, FAILED, "No answer from " +
-                      " or ".join(label for label, _ in tried) + ".")
+                      " or ".join(label for label, _ in tried) + "." + note)
+    if saved:
+        return _check(name, DONE, note.strip())
     if not case.urls and not case.attachments:
         return _check(name, SKIPPED, "There was no link or file to look up.")
     return _check(name, SKIPPED, "Not set up on this server.")
