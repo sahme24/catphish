@@ -69,7 +69,9 @@ def _patterns(lang: str) -> dict:
 # Links and email addresses are long runs of Latin letters. Left in, a single
 # URL outweighs the words of a short Arabic or Russian SMS and the message is
 # no longer recognised as that language.
-_URL_OR_EMAIL_RE = re.compile(r"(?:https?://|www\.)\S+|\S+@\S+", re.IGNORECASE)
+# The email part only starts at the beginning of a word. Trying it from every
+# letter gives the same matches, but takes far too long on one huge word.
+_URL_OR_EMAIL_RE = re.compile(r"(?:https?://|www\.)\S+|(?<!\S)\S+@\S+", re.IGNORECASE)
 
 # Punctuation becomes spaces before marker words are looked for, so "cuenta,"
 # and "cuenta." still count as the word "cuenta".
