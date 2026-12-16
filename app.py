@@ -1177,8 +1177,14 @@ async def _second_look(case, targets, by_index: dict, browser, visit,
     async def handle(position, res):
         index = picked[position]
         first_res = by_index[index]
+        url = targets[index].defanged
+        weaker = sandbox.clickfix.page_finding(
+            first_res.get("run_command"), str(first_res.get("landed_on", "")), url)
         first_res["second_look"] = cloaking.second_look_summary(res)
-        for finding in (sandbox.add_second_look(first_res, res, targets[index].defanged),
+        steps = sandbox.add_second_look(first_res, res, url)
+        if steps is not None and weaker in case.findings:
+            case.findings.remove(weaker)    # the same steps, seen more clearly
+        for finding in (steps,
                         cloaking.compare(first_res, res, targets[index].defanged)):
             if finding is not None:
                 case.findings.append(finding)
@@ -1468,6 +1474,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "observations": res.get("observations", []),
             "error": res.get("error", ""),
             "personal": bool(res.get("personal")),
+            "unread": bool(res.get("unread")),
             "screenshot": shot})
 
     sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
@@ -2139,7 +2146,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     return {"case": updated, "open_links": _open_ticket(uid, state, req.ticket["expires"]),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,
-                     **{k: page.get(k) for k in ("landed_on", "title", "threat_level", "error",
+                     **{k: page.get(k) for k in ("landed_on", "title", "threat_level", "error", "unread",
                                                  "threat_signals", "observations")}}}
 
 

@@ -169,6 +169,9 @@ def _blank_result() -> dict:
         # "likely" or "maybe" when the page asks visitors to paste and run a
         # command (clickfix.py). Only the level: never the command.
         "run_command": "",
+        # The page opened but we couldn't read its words, so finding nothing
+        # on it means nothing.
+        "unread": False,
         "redirects": [],
         "third_party_hosts": [],
         "console_errors": [],
@@ -313,28 +316,36 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
     return finished, skipped, aborted
 
 
-async def _asks_to_run_command(page, shown: str, copies: list) -> str:
-    """The clickfix level for the page and the first few frames in it. Nothing
-    is clicked: the page's HTML shows steps and copy code that wait for a click.
-    `copies` has one entry for each time the page filled the clipboard, True
-    when the text looked like a command."""
-    level = clickfix.NONE
+async def _asks_to_run_command(page, shown: str, copies: list, out: dict) -> None:
+    """Put the clickfix level for the page and the first few frames in it into
+    `out`, as each one is read, so running out of time keeps what was found.
+    Nothing is clicked: the page's HTML shows steps and copy code that wait for a
+    click. `copies` has one entry for each time the page filled the clipboard,
+    True when the text looked like a command."""
     for number, frame in enumerate(page.frames[:5]):
         try:
             text = shown if number == 0 else await frame.inner_text("body", timeout=500)
-            found = await asyncio.to_thread(
-                clickfix.assess_page, text, await frame.content(), bool(copies), any(copies))
         except Exception:
             continue    # a frame that is gone or empty
+        try:
+            html = await asyncio.wait_for(frame.content(), timeout=1)
+        except Exception:
+            html = ""   # the words on the page still count
+        found = await asyncio.to_thread(
+            clickfix.assess_page, text, html, bool(copies), any(copies))
+        out["run_command"] = clickfix.stronger(out["run_command"], found)
+        if number == 0:
+            out["unread"] = not out.get("text_length") and not html
         if found == clickfix.LIKELY:
-            return found
-        level = level or found
-    return level
+            return
 
 
-async def _observe_page(page, copies=()) -> dict:
-    """Read the loaded page. Pure observation -- no scoring here."""
-    out = {
+async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
+    """Read the loaded page. Pure observation -- no scoring here. Everything is
+    written to `out` as it is learned, so a page that stops answering halfway
+    keeps what was already seen."""
+    out = {} if out is None else out
+    out.update({
         "title": "",
         "has_password_field": False,
         "credential_fields": [],
@@ -343,7 +354,8 @@ async def _observe_page(page, copies=()) -> dict:
         "bot_blocked": False,
         "bot_challenge_reason": "",
         "run_command": "",
-    }
+        "unread": True,
+    })
     try:
         out["title"] = await page.title()
     except Exception:
@@ -392,8 +404,8 @@ async def _observe_page(page, copies=()) -> dict:
         pass
 
     try:
-        out["run_command"] = await asyncio.wait_for(
-            _asks_to_run_command(page, body, list(copies)), timeout=_STEPS_S)
+        await asyncio.wait_for(
+            _asks_to_run_command(page, body, list(copies), out), timeout=_STEPS_S)
     except Exception as e:
         logger.debug("command check failed (%s)", type(e).__name__)
 
@@ -722,14 +734,14 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                         result["status"] = response.status
                     # Let client-side redirects and injected forms settle.
                     await asyncio.sleep(2)
+                    observed: dict = {}
                     try:
-                        observed = await asyncio.wait_for(
-                            _observe_page(page, copies), timeout=_OBSERVE_S)
+                        await asyncio.wait_for(
+                            _observe_page(page, copies, observed), timeout=_OBSERVE_S)
                     except asyncio.TimeoutError:
                         # A page this unresponsive still gets its screenshot
-                        # attempt; it just reports nothing about its forms.
+                        # attempt, and keeps whatever was read before this.
                         logger.warning("reading page timed out")
-                        observed = {}
                     result.update(observed)
                     result["final_url"] = page.url
 
@@ -781,6 +793,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 
     # Plain-language observations, shown whether or not anything scored.
     obs = []
+    if result["unread"]:
+        obs.append("opened, but we couldn't read the page")
     if result["run_command"]:
         obs.append("asks visitors to run a command")
     if result["credential_fields"]:
@@ -885,6 +899,9 @@ def chain_after_detonation(chain: list, results: list) -> list:
             if error != "skipped" and error != "unavailable":
                 any_failed = True
             continue
+        if res.get("unread") and res.get("threat_level", "none") == "none":
+            any_failed = True
+            continue
         if worst is None:
             worst = res
             continue
@@ -926,7 +943,8 @@ def add_second_look(first: dict, second: dict, url: str) -> Finding | None:
     """Fold "paste this command" steps that only the second visitor was shown
     into the first visit's result. Pages that want a Windows command often show
     it to desktops only, and the link in a text is first opened as a phone."""
-    if not second.get("run_command") or first.get("run_command"):
+    level = second.get("run_command")
+    if clickfix.stronger(first.get("run_command"), level) == first.get("run_command"):
         return None
     first["run_command"] = second["run_command"]
     if _LEVEL_RANK.get(second.get("threat_level"), 0) > _LEVEL_RANK.get(first.get("threat_level"), 0):

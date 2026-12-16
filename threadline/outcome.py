@@ -312,7 +312,7 @@ def _lists(case, run: Run) -> dict:
 
 
 def _viewed(res: dict) -> bool:
-    return not res.get("error") and not res.get("bot_blocked")
+    return not (res.get("error") or res.get("bot_blocked") or res.get("unread"))
 
 
 def _visited(res: dict) -> bool:
