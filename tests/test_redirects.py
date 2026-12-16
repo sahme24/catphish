@@ -8,7 +8,11 @@ the reserved .invalid domain, which never resolves anywhere).
 
 import http.server
 import os
+import socket
 import threading
+import time
+
+import pytest
 
 from threadline import redirects
 from threadline.models import INFO, WARN
@@ -92,6 +96,27 @@ def test_ordinary_page_has_no_redirect():
     assert redirects.page_redirect(html, "https://start.example/") == ("", "")
 
 
+def test_spaces_and_order_in_a_meta_refresh_do_not_hide_it():
+    for content in ("0;url=/next", " 5 ; url = '/next'", "'0; url=/next'", "url=/next",
+                    '" 0 url=/next"', ";url=/next"):
+        for equiv in ("refresh", '"refresh"', "' refresh'", " refresh"):
+            html = "<meta http-equiv=%s content=%s>" % (equiv, content)
+            assert redirects.page_redirect(html, "https://a.example/x") == (
+                "meta", "https://a.example/next"), html
+
+
+@pytest.mark.parametrize("html", [
+    "<meta http-equiv=refresh content=" + " " * 60_000 + ">",
+    "<meta http-equiv=refresh content=0" + " " * 60_000 + ">",
+    "<meta http-equiv=" + " " * 60_000 + ">",
+    "<meta " * 10_000,
+])
+def test_a_page_built_to_be_slow_to_read_is_not(html):
+    start = time.perf_counter()
+    assert redirects.page_redirect(html, "https://a.example/") == ("", "")
+    assert time.perf_counter() - start < 1
+
+
 def test_page_redirect_rejects_bad_input():
     # Passing bytes or a non-web base URL is a programming mistake, and
     # urljoin would quietly produce nonsense from it rather than failing.
@@ -162,6 +187,62 @@ def test_private_server_is_never_contacted():
 
 
 # ---------------------------------------------------------- trace_redirects
+
+@pytest.fixture
+def slow_server(monkeypatch):
+    """Sends `first` at once, then one byte at a time for as long as anyone listens."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    stop = threading.Event()
+    port = listener.getsockname()[1]
+
+    def serve(first):
+        def run():
+            try:
+                client, _ = listener.accept()
+                with client:
+                    client.recv(4096)
+                    client.sendall(first)
+                    while not stop.wait(0.1):
+                        client.sendall(b"a")
+            except OSError:
+                pass
+        threading.Thread(target=run, daemon=True).start()
+        return port
+
+    # The local server stands in for a public one.
+    monkeypatch.setattr(redirects, "host_problem", lambda host: "")
+    monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    yield serve
+    stop.set()
+    listener.close()
+
+
+SLOW = {
+    "status": (b"HTTP/1.1 2", "timeout", None),
+    "headers": (b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Slow: ", "timeout", None),
+    # The page was reached; only its text never finished.
+    "body": (b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<p>", "landed", 200),
+}
+
+
+@pytest.mark.parametrize("through_proxy", [False, True])
+@pytest.mark.parametrize("stage", SLOW)
+def test_a_slow_server_cannot_outlast_the_budget(slow_server, monkeypatch, stage, through_proxy):
+    # Each byte arrives well inside the per-read timeout, so only the limit on
+    # the whole trace can end this.
+    first, stopped, status = SLOW[stage]
+    port = slow_server(first)
+    url = "http://slow.example:%d/" % port
+    if through_proxy:
+        monkeypatch.setenv("REPORTIT_SANDBOX_PROXY_URL", "http://127.0.0.1:%d" % port)
+        url = "http://slow.example/"
+    threads = threading.active_count()
+    start = time.perf_counter()
+    trace = redirects.trace_redirects(url, budget_s=1.0)
+    assert time.perf_counter() - start < 3
+    assert (trace["stopped"], trace["hops"][0]["status"]) == (stopped, status)
+    assert threading.active_count() <= threads
+
 
 def test_dead_link_stops_with_error_not_crash():
     # A link that no longer resolves is common in old scams; the trace must
