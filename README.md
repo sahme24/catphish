@@ -53,6 +53,8 @@ CatPhish is a free, not-for-profit, open-source project. It reads a suspicious m
 
 Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.
 
+If you like CatPhish, I'd appreciate a star on this repository. It helps other people find it.
+
 ## Try it
 
 Open **[CatPhish](https://catphishai.com)**, paste the message, and click **Scan**. To check an email properly, paste its full original source: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how.

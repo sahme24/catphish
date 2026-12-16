@@ -78,6 +78,7 @@ li { margin: 5px 0; }
 a { color: var(--primary-hover); }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .note p { margin: 0; color: var(--dim); font-size: 14px; }
+.note .star { margin-top: 12px; }
 @media (max-width: 480px) {
   main { margin: 0; padding: 22px 18px; border: 0; border-radius: 0; }
   h1 { font-size: 24px; }

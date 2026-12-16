@@ -4,19 +4,52 @@
 
 **CatPhish AI: scam email checker**
 
-Check an open Gmail or Outlook message, or pasted text, for signs of phishing with AI-assisted analysis. CatPhish is a free, not-for-profit, open-source project.
+Paste this into the description field of both stores:
 
-Open a message in Gmail or Outlook and click the CatPhish badge. You can also paste text or choose a screenshot in the toolbar. CatPhish checks only the messages you submit. You get one of three plain results: Likely scam, Can't confirm or Nothing found. Each one lists the main warning signs, which checks ran, what left your device and what to do next. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. You don't need an account.
+```text
+CatPhish AI checks suspicious emails, texts and links for signs of a scam, and tells you what to do next in plain English. It is a free, not-for-profit, open-source project.
 
-Before your first scan, CatPhish asks for permission to send your chosen screenshot, pasted text or the open message’s sender, Reply-To, subject, first 2,000 visible characters and up to 25 links to its server. Threat intelligence services can receive selected links, domains and IP addresses. If you agreed in an earlier version, CatPhish asks again before it sends anything, because every guest scan can now include AI and link checks. Withdraw consent in the toolbar popup at any time.
+HOW IT WORKS
+• Open a message in Gmail or Outlook on the web and click the CatPhish badge. Or click CatPhish in your toolbar to paste a message or link, or choose a screenshot.
+• You get one of three results: Likely scam, Can't confirm or Nothing found.
+• Every result explains why, what to do next, and what to do if you already clicked.
 
-3 free AI scans a day without an account. 10 a day with a free account. After 10 AI scans, basic scans keep going with no daily limit. Basic scans have no AI review and open no links. Signed-in users can select Investigate deeper for an additional review. On an AI scan, CatPhish may open selected links in a separate browser on our server and send a filtered subject, a redacted excerpt, domains, findings and landing page observations to Anthropic (Claude) for AI analysis. Visiting a link can alert its owner. Signed-in scans save a summary in your account history.
+WHAT IT CHECKS
+• Look-alike web addresses and links on known scam lists
+• Where links really lead
+• Pressure, threats and common scam stories, with support for 10 languages
+• An AI review by Claude, made by Anthropic
 
-Follow the live scan and expand a destination to see a screenshot when available. If the AI review didn't run, a message with no warning signs says Can't confirm. Verify unexpected requests through a separate channel.
+FREE TO USE
+• No account needed: 3 AI scans a day
+• Free account: 10 AI scans a day, then basic scans with no daily limit
+• Basic scans have no AI review and don't open links
 
-Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.
+PRIVACY
+CatPhish only checks messages you choose to scan, and asks for your permission before the first one.
 
-[Privacy policy](https://catphishai.com/privacy)
+When you scan, our server gets your pasted text or screenshot, or the open email's sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
+
+Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, Claude may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
+
+You can withdraw your consent in the toolbar at any time.
+
+GOOD TO KNOW
+"Nothing found" means our checks found no warning signs. It doesn't guarantee a message is safe. If you're unsure, contact the company through its official app or a phone number you already trust.
+
+No ads, no subscriptions, and we never sell your data.
+
+Source code: https://github.com/sahme24/catphish
+If you like CatPhish, I'd appreciate a star on GitHub.
+
+Privacy policy: https://catphishai.com/privacy
+Support: catphish.support@gmail.com
+```
+
+## What's new in 1.8.1
+
+- After a week and 5 scans, CatPhish may ask for a store rating. Say no once and it won't ask again.
+- No new permissions, and a scan sends the same things as before.
 
 ## What's new in 1.8.0
 
@@ -48,7 +81,7 @@ Why 10 AI scans a day? I'm a university student building CatPhish with no sponso
 - **Support email:** `catphish.support@gmail.com` (public in the listing; also on the privacy page).
 - **Support page:** [Private support and deletion requests](https://catphishai.com/privacy#contact). Sign in to send a request visible only to the CatPhish owner.
 - **Category:** Privacy & Security.
-- **Storage permission:** Saves the local consent version and session-only results so users can revisit a result without resending an email.
+- **Storage permission:** Saves the local consent version, a scan count that times the rating question, and session-only results so users can revisit a result without resending an email.
 - **Mail access:** Places a badge on an open Gmail or Outlook message, reads its fields when the user requests a scan and checks the browser’s cache by message ID after consent.
 - **CatPhish host access:** Sends the requested scan to the HTTPS API and allows the browser to include the CatPhish session for signed-in checks. Also sends the Yes, No or Not sure answer when the user chooses one.
 - **Remote code:** All executable code ships in the ZIP. The API returns data.

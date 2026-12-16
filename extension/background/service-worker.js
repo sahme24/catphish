@@ -255,6 +255,14 @@ async function saveRecentScan(scanSummary) {
   await chrome.storage.session.set({ recentScans: updated });
 }
 
+// Only a number and a date, so the rating question waits until someone has
+// used CatPhish for a while. See rate() in content/panel.js.
+async function countScan() {
+  const { usage = {} } = await chrome.storage.local.get("usage");
+  if (usage.done) return;
+  await chrome.storage.local.set({ usage: { ...usage, scans: (usage.scans || 0) + 1, since: usage.since || Date.now() } });
+}
+
 async function updateTabBadge(tabId, verdict, label) {
   if (!tabId) return;
   const cfg = BADGE_CONFIG[verdict] || { text: "", color: "#E07B24" };
@@ -524,6 +532,7 @@ chrome.runtime.onConnect.addListener(port => {
         });
         if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict, data.label);
       } catch { /* A full session cache must not discard the live scan. */ }
+      if (type !== "INVESTIGATE") await countScan().catch(() => {});
       await check();
       port.postMessage({ ok: true, data });
     } catch (err) {
