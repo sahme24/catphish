@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
 import logging
 import os
+import re
 import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -28,7 +30,9 @@ from .privacy import is_sensitive_link, refuse_sensitive
 from .proxy import ProxyConfig, redact
 from .public_net import public_address
 from .redirects import PRIVATE, host_problem
-from .urlscan import SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse
+from .urlscan import (
+    SOCIAL_SITES, SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse, is_legit_brand_domain,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +60,11 @@ _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
 
 
 # Form fields that mean "this page is collecting credentials or payment data".
-_CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
-                      "cardnumber", "ssn", "sin", "socialsecurity", "iban",
-                      "routing", "accountnumber", "pin", "otp", "mfa", "2fa")
+# Long names count anywhere, so "userPassword1" does. Short ones have to be a
+# word of their own: there's a "pin" in shipping and a "sin" in business.
+_CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "cardnumber",
+                      "socialsecurity", "socialinsurance", "accountnumber")
+_CREDENTIAL_WORDS = ("card", "ssn", "sin", "iban", "routing", "pin", "otp", "mfa", "2fa")
 
 # Console text that indicates deliberately obfuscated payloads.
 _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
@@ -78,8 +84,11 @@ _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
 _STEPS_S = 3           # of which: looking for "paste this command" steps
+_WORDS_S = 3           # longer for a page that is still empty
 _ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
+# Files that never change what we read on a page, and weigh a small server down.
+_NOT_NEEDED = ("media", "font")
 
 
 async def _bounded(awaitable, seconds, what):
@@ -121,6 +130,29 @@ async def acquire_within(gate, seconds):
 def is_available() -> bool:
     """Whether this process is configured for a browser stage."""
     return _ENABLED and (bool(_WORKER_SOCKET) or (_WORKER and _PLAYWRIGHT_AVAILABLE))
+
+
+# Less text than this is an empty page (cloaking.py draws the same line).
+_BLANK_TEXT_CHARS = 40
+_ERROR_TITLE = re.compile(
+    r"\s*(access denied|forbidden|(page )?not found|(error |http )?[45]\d\d\b)", re.I)
+
+
+def _not_shown(result: dict) -> str:
+    """Why the page that loaded isn't what the link leads to, or "" when it is.
+
+    A website often answers a visitor it doesn't want with an error page or an
+    empty one. Finding nothing bad on those says nothing about the link.
+    """
+    if result["has_password_field"] or result["credential_fields"] or result["run_command"]:
+        return ""    # something to judge, whatever the page calls itself
+    if (result["status"] or 0) >= 400:
+        return f"the site answered with an error page ({result['status']})"
+    if _ERROR_TITLE.match(result["title"]):
+        return "the site answered with an error page"
+    if (result["text_length"] or 0) < _BLANK_TEXT_CHARS:
+        return "opened, but there was nothing we could read"
+    return ""
 
 
 def detect_bot_challenge(title: str, body_text: str) -> str:
@@ -170,8 +202,8 @@ def _blank_result() -> dict:
         # "likely" or "maybe" when the page asks visitors to paste and run a
         # command (clickfix.py). Only the level: never the command.
         "run_command": "",
-        # The page opened but we couldn't read its words, so finding nothing
-        # on it means nothing.
+        # The page opened, but it had no words we could read or was only an
+        # error page, so finding nothing on it means nothing.
         "unread": False,
         "redirects": [],
         "third_party_hosts": [],
@@ -196,47 +228,26 @@ def _blank_result() -> dict:
 
 
 def skipped_result(url: str, domain: str, reason: str = "skipped") -> dict:
-    """The result for a link that was never opened. It is a real result rather
-    than silence, so the person sees "not opened" instead of assuming every
-    link in their email was checked.
+    """The result for a link whose page we have nothing from. It is a real
+    result rather than silence, so the person sees "not opened" instead of
+    assuming every link in their email was checked.
 
     reason  "skipped"      ran out of time, or the server was busy
             "unavailable"  the browser itself could not be used
+            "timeout"      it had its time and the page still wasn't done
     """
     if type(url) is not str:
         raise ValueError("url must be a str, got " + type(url).__name__)
     if type(domain) is not str:
         raise ValueError("domain must be a str, got " + type(domain).__name__)
-    if reason != "skipped" and reason != "unavailable":
-        raise ValueError("reason must be 'skipped' or 'unavailable', got " + repr(reason))
+    if reason not in ("skipped", "unavailable", "timeout"):
+        raise ValueError("reason must be 'skipped', 'unavailable' or 'timeout', got "
+                         + repr(reason))
     result = _blank_result()
     result["url"] = url
     result["landed_on"] = domain
     result["error"] = reason
     return result
-
-
-def prioritize(urls: list) -> list:
-    """Put links with warning signs ahead of links with none.
-
-    Only a handful of links get opened, and the time budget can cut that
-    further. The order links appear in an email says nothing about which one
-    is dangerous: the logo, the social icons and the unsubscribe link come
-    first, and the phishing link is often the eighth. Worse, an attacker who
-    knows only the first five are opened can simply put five harmless links
-    in front of it. Flagged links go first; within each group the original
-    order is kept, so the result is predictable.
-    """
-    if type(urls) is not list:
-        raise ValueError("urls must be a list, got " + type(urls).__name__)
-    flagged = []
-    unflagged = []
-    for url_info in urls:
-        if len(url_info.flags) > 0:
-            flagged.append(url_info)
-        else:
-            unflagged.append(url_info)
-    return flagged + unflagged
 
 
 async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
@@ -317,26 +328,75 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
     return finished, skipped, aborted
 
 
-async def _asks_to_run_command(page, shown: str, copies: list, out: dict) -> None:
+# Everything we want to know about a loaded page, in one question. A busy page
+# on a small server takes seconds to answer each, and asking about every field
+# on its own left no time for the words. The page can't change the answer: this
+# runs in a world of its own, and gets each value the long way round, because a
+# field with the name "body" or "shadowRoot" takes the place of the real one.
+_READ = """((parts, words) => {
+  const reader = (type, name) => {
+    const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
+    return node => node && get.call(node);
+  };
+  const tagOf = reader(Element, "localName"), shadowOf = reader(Element, "shadowRoot");
+  const asks = new Set();
+  let frames = 0;
+  const trees = [Document.prototype.querySelectorAll.call(document, "*")];
+  for (const tree of trees) for (const el of tree) {
+    const tag = tagOf(el), shadow = shadowOf(el);
+    if (shadow) trees.push(shadow.querySelectorAll("*"));
+    if (tag === "iframe") frames++;
+    // Only what a person types into.
+    if (tag !== "input" || /^(hidden|checkbox|radio|submit|button|reset|image|file|range|color)$/i
+        .test(el.getAttribute("type"))) continue;
+    // The type plus the names, since kits routinely use type="text" with a
+    // name of "passwd" to dodge scanners.
+    for (const name of ["type", "name", "id", "placeholder", "autocomplete"]) {
+      const said = (el.getAttribute(name) || "").replace(/([a-z])([A-Z])/g, "$1 $2")
+        .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
+      for (const part of parts) if (said.join("").includes(part)) asks.add(part);
+      for (const word of words) if (said.some(s => s.replace(/\\d+$/, "") === word)) asks.add(word);
+    }
+  }
+  const get = (name, type = Document, node = document) => reader(type, name)(node) || "";
+  return {title: get("title"), asks: [...asks], frames,
+          text: get("innerText", HTMLElement, get("body")).slice(0, 1e6),
+          html: get("outerHTML", Element, get("documentElement")).slice(0, 1e6)};
+})"""
+
+
+async def _ask(page) -> dict:
+    """The page's answer to _READ."""
+    cdp = await page.context.new_cdp_session(page)
+    tree = await cdp.send("Page.getFrameTree")
+    world = await cdp.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"]})
+    answer = await cdp.send("Runtime.evaluate", {
+        "expression": f"{_READ}({json.dumps(_CREDENTIAL_FIELDS)}, {json.dumps(_CREDENTIAL_WORDS)})",
+        "contextId": world["executionContextId"],
+        "returnByValue": True, "timeout": 5000})
+    return answer["result"]["value"]
+
+
+async def _asks_to_run_command(page, shown: str, html: str, copies: list, out: dict) -> None:
     """Put the clickfix level for the page and the first few frames in it into
     `out`, as each one is read, so running out of time keeps what was found.
     Nothing is clicked: the page's HTML shows steps and copy code that wait for a
     click. `copies` has one entry for each time the page filled the clipboard,
     True when the text looked like a command."""
     for number, frame in enumerate(page.frames[:5]):
-        try:
-            text = shown if number == 0 else await frame.inner_text("body", timeout=500)
-        except Exception:
-            continue    # a frame that is gone or empty
-        try:
-            html = await asyncio.wait_for(frame.content(), timeout=1)
-        except Exception:
-            html = ""   # the words on the page still count
+        text, markup = shown, html
+        if number > 0:
+            try:
+                text = await frame.inner_text("body", timeout=500)
+            except Exception:
+                continue    # a frame that is gone or empty
+            try:
+                markup = await asyncio.wait_for(frame.content(), timeout=1)
+            except Exception:
+                markup = ""   # the words in it still count
         found = await asyncio.to_thread(
-            clickfix.assess_page, text, html, bool(copies), any(copies))
+            clickfix.assess_page, text, markup, bool(copies), any(copies))
         out["run_command"] = clickfix.stronger(out["run_command"], found)
-        if number == 0:
-            out["unread"] = not out.get("text_length") and not html
         if found == clickfix.LIKELY:
             return
 
@@ -357,56 +417,37 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
         "run_command": "",
         "unread": True,
     })
-    try:
-        out["title"] = await page.title()
-    except Exception:
-        pass
+    # A page that is still empty gets a little longer. Many are put together by
+    # their scripts, and some first check that the visitor runs them.
+    seen: dict = {}
+    deadline = time.monotonic() + _WORDS_S
+    while True:
+        try:
+            seen = await _ask(page)
+        except Exception as e:    # on its way to another page
+            logger.debug("reading page failed (%s)", type(e).__name__)
+        if (len(seen.get("text", "").strip()) >= _BLANK_TEXT_CHARS
+                or time.monotonic() >= deadline):
+            break
+        await asyncio.sleep(0.5)
+    if not seen:
+        return out
 
-    # Credential inputs: check the type plus the name/placeholder/id, since
-    # kits routinely use type="text" with a name of "passwd" to dodge scanners.
-    try:
-        fields: set[str] = set()
-        for handle in await page.query_selector_all("input"):
-            attrs = []
-            for attr in ("type", "name", "id", "placeholder", "autocomplete"):
-                try:
-                    value = await handle.get_attribute(attr)
-                except Exception:
-                    value = None
-                if value:
-                    attrs.append(value.lower())
-            if "password" in attrs:
-                out["has_password_field"] = True
-                fields.add("password")
-            blob = " ".join(attrs).replace("-", "").replace("_", "")
-            for name in _CREDENTIAL_FIELDS:
-                if name in blob:
-                    fields.add(name)
-                    if name in ("password", "passwd", "pwd"):
-                        out["has_password_field"] = True
-        out["credential_fields"] = sorted(fields)
-    except Exception as e:
-        logger.debug("input inspection failed: %s", e)
-
-    try:
-        out["iframe_count"] = len(await page.query_selector_all("iframe"))
-    except Exception:
-        pass
+    out["title"] = seen["title"]
+    out["iframe_count"] = seen["frames"]
+    out["credential_fields"] = sorted(seen["asks"])
+    out["has_password_field"] = not {"password", "passwd", "pwd"}.isdisjoint(seen["asks"])
 
     # Urgency wording on the landing page itself, using the same phrase list
     # the message-content analyzer already uses.
-    body = ""
-    try:
-        body = (await page.inner_text("body", timeout=5000)).lower()
-        out["text_length"] = len(body.strip())
-        hit = next((p for p in URGENCY_PHRASES if p in body), "")
-        out["urgent_text"] = hit
-    except Exception:
-        pass
+    body = seen["text"].lower()
+    out["text_length"] = len(body.strip())
+    out["urgent_text"] = next((p for p in URGENCY_PHRASES if p in body), "")
+    out["unread"] = not out["text_length"] and not seen["html"]
 
     try:
         await asyncio.wait_for(
-            _asks_to_run_command(page, body, list(copies), out), timeout=_STEPS_S)
+            _asks_to_run_command(page, body, seen["html"], list(copies), out), timeout=_STEPS_S)
     except Exception as e:
         logger.debug("command check failed (%s)", type(e).__name__)
 
@@ -442,7 +483,10 @@ def _score(result: dict) -> tuple[int, list[str]]:
     credential form on its own domain over HTTPS is worth nothing."""
     score = 0
     signals: list[str] = []
-    creds = result["has_password_field"] or bool(result["credential_fields"])
+    # A sign-in box on a well-known company's own site is that company's. Many
+    # have one on every page, and their short links lead there from elsewhere.
+    own = result["landed_on"] in SOCIAL_SITES or is_legit_brand_domain(result["landed_on"])
+    creds = not own and (result["has_password_field"] or bool(result["credential_fields"]))
     tld = result["landed_on"].rsplit(".", 1)[-1] if result["landed_on"] else ""
     bad_tld = tld in SUSPICIOUS_TLDS
 
@@ -658,8 +702,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 
     async def refuse_private_hosts(route):
         # In the worker the guard below sees the same request, and counts it.
-        if await host_refused(route.request.url, is_main_page_get(route.request),
-                              count=not _WORKER):
+        if route.request.resource_type in _NOT_NEEDED or await host_refused(
+                route.request.url, is_main_page_get(route.request), count=not _WORKER):
             await route.abort("blockedbyclient")
             return
         await route.continue_()
@@ -699,6 +743,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     # Playwright route() can skip subsequent requests in a
                     # redirect chain. Chromium Fetch pauses each navigation.
                     cdp = await context.new_cdp_session(page)
+                    await cdp.send("Emulation.setUserAgentOverride",
+                                   profiles.user_agent_override(profile))
                     tree = await cdp.send("Page.getFrameTree")
                     main_frame = tree["frameTree"]["frame"]["id"]
 
@@ -722,11 +768,21 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                         {"urlPattern": "http*://*", "requestStage": "Request"}]})
 
                 page.on("request", lambda r: requests_seen.append(r.url))
-                page.on("response", lambda r: redirects.append({
-                    "from": r.request.url,
-                    "to": r.headers.get("location", ""),
-                    "status": r.status,
-                }) if 300 <= r.status < 400 else None)
+
+                def note_response(r):
+                    # Only the page itself. The pictures and scripts in it have
+                    # redirects of their own, and those aren't the link's.
+                    if not (r.request.is_navigation_request() and r.frame == page.main_frame):
+                        return
+                    if 300 <= r.status < 400:
+                        redirects.append({"from": r.request.url, "status": r.status,
+                                          "to": r.headers.get("location", "")})
+                    else:
+                        # The last one counts: a check for real browsers
+                        # answers with an error first, then with the page.
+                        result["status"] = r.status
+
+                page.on("response", note_response)
                 page.on("console", lambda m: console_errors.append(m.text)
                         if m.type in ("error", "warning") else None)
                 page.on("console", note_copy)
@@ -741,7 +797,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     if referer != "":
                         goto_options["referer"] = referer
                     response = await page.goto(url, **goto_options)
-                    if response is not None:
+                    if response is not None and result["status"] is None:
                         result["status"] = response.status
                     # Let client-side redirects and injected forms settle.
                     await asyncio.sleep(2)
@@ -754,7 +810,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                         # attempt, and keeps whatever was read before this.
                         logger.warning("reading page timed out")
                     result.update(observed)
-                    result["final_url"] = page.url
+                    # A page can build the next one itself, at blob:https://its.site/id
+                    result["final_url"] = page.url.removeprefix("blob:")
 
                     try:
                         shot = await page.screenshot(
@@ -805,7 +862,11 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 
     # Plain-language observations, shown whether or not anything scored.
     obs = []
-    if result["unread"]:
+    not_shown = "" if result["error"] or result["bot_blocked"] else _not_shown(result)
+    if not_shown:
+        result["unread"] = True
+        obs.append(not_shown)
+    elif result["unread"]:
         obs.append("opened, but we couldn't read the page")
     if result["run_command"]:
         obs.append("asks visitors to run a command")

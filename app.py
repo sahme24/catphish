@@ -997,15 +997,17 @@ async def _detonate_case(case, offline: bool, on_result=None):
     if offline or not (sandbox.is_available() and case.urls):
         return []
 
-    # Links with warning signs first: only a few get opened, and the time
-    # budget can trim that further (see sandbox.prioritize).
-    targets = sandbox.prioritize(case.urls)[:_SANDBOX_MAX_URLS]
+    # The ones worth a look first: only a few get opened, and the time
+    # budget can trim that further.
+    targets = open_link.targets(case.urls, _SANDBOX_MAX_URLS)
     if on_result and not await on_result(
             None, {"_starting": len(targets), "_total": len(case.urls)}):
         return _ABORTED
 
     results: list[dict] = []
     reported = set()       # indexes of links that produced a real result
+    began: dict = {}       # target index -> when we started to open it
+    late = set()           # indexes of links that had their time and weren't done
     by_index: dict = {}    # target index -> its first-visit result
     aborted = False
     not_opened_because = "skipped"
@@ -1023,17 +1025,16 @@ async def _detonate_case(case, offline: bool, on_result=None):
             loop = asyncio.get_running_loop()
             started = loop.time()
 
-            def make_job(url_info):
+            def make_job(index, url_info):
                 async def job():
+                    began[index] = loop.time()
                     return await sandbox.detonate_bounded(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
                         browser=browser, profile=first[0], proxy=first[1],
                         referer=referer)
                 return job
 
-            jobs = []
-            for url_info in targets:
-                jobs.append(make_job(url_info))
+            jobs = [make_job(index, url_info) for index, url_info in enumerate(targets)]
 
             async def handle_result(index, res):
                 url_info = targets[index]
@@ -1060,6 +1061,9 @@ async def _detonate_case(case, offline: bool, on_result=None):
                 jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
             if stage_aborted:
                 return stage_aborted
+            stopped = min(loop.time(), started + _SANDBOX_BUDGET_S)
+            late.update(index for index in skipped if index in began
+                        and stopped - began[index] >= _SANDBOX_TIMEOUT_MS / 1000)
             remaining = _SANDBOX_BUDGET_S - (loop.time() - started)
             await _second_look(case, targets, by_index, browser, second,
                                remaining)
@@ -1077,6 +1081,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
                 stage(), timeout=_SANDBOX_BUDGET_S + _SANDBOX_STAGE_GRACE_S)
         except asyncio.TimeoutError:
             logger.warning("sandbox stage overran its limit; reporting what finished")
+            late.update(began)
         except Exception as e:
             # No browser on this host, or it died mid-batch. The scan still
             # has every non-sandbox finding, so finish it rather than failing.
@@ -1094,8 +1099,12 @@ async def _detonate_case(case, offline: bool, on_result=None):
             if index in reported:
                 continue
             url_info = targets[index]
+            # A page that had its full time and still wasn't done is one we
+            # tried, so nobody can hide a page by making it slow. The rest we
+            # never got to.
             res = sandbox.skipped_result(
-                url_info.url, url_info.domain, not_opened_because)
+                url_info.url, url_info.domain,
+                "timeout" if index in late else not_opened_because)
             _mark_personal(res)
             results.append(res)
             if on_result and not await on_result(url_info, res):
