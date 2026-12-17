@@ -51,7 +51,7 @@ CatPhish is a free, not-for-profit, open-source project. It reads a suspicious m
 
 ## The daily limit
 
-Why 10 AI scans a day? I'm a university student building CatPhish with no sponsors or funding. I've put in over US$600 of my own money so far. Have your own AI key? Add it on the website and scan as much as your key allows.
+Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.
 
 If you like CatPhish, I'd appreciate a star on this repository. It helps other people find it.
 
