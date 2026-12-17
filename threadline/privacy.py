@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.parse import unquote, urlsplit
 
-from .urlscan import BARE_LINK_RE
+from .urlscan import BARE_LINK_RE, unwrap_safe_link
 
 _guest = ContextVar("guest_scan", default=False)
 
@@ -89,7 +89,7 @@ def refuse_sensitive(url: str, consented: bool, main_page_get: bool) -> bool:
 def _domain_only(match: re.Match) -> str:
     raw = match.group().replace("[.]", ".").replace("[:]", ":")
     try:
-        host = urlsplit(raw).hostname
+        host = urlsplit(unwrap_safe_link(raw)).hostname
     except ValueError:
         host = None
     if not host:
