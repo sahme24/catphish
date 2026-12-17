@@ -42,9 +42,7 @@ main {
   border: 1px solid var(--line-strong);
   border-radius: 16px;
 }
-.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; font: 400 22px/1 "Times New Roman", Times, serif; letter-spacing: -0.02em; }
-.name span { color: var(--primary); }
-.brand img { border-radius: 7px; }
+.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; font-size: 18px; font-weight: 600; line-height: 1; }
 h1 { margin: 0 0 6px; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; }
 h2 { margin: 0 0 8px; font-size: 18px; }
 p { margin: 0 0 10px; }
