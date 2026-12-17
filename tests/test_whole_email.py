@@ -157,6 +157,50 @@ def test_a_scam_in_any_part_is_read(email):
     assert "suspended" in parse_email(email).body_seen
 
 
+CODED_PART = part("text/html", CODED, "Content-Transfer-Encoding: base64\n")
+
+
+@pytest.mark.parametrize("parts", [
+    f"--b--\n{CODED_PART}", f"Hi\n--b--\n{CODED_PART}", f"--b--\n--b--\n{CODED_PART}", f"--b--  \n{CODED_PART}",
+    f"--b--\n{SCAM}\n", f"--b--\nNotice: {SCAM}\n", f"{part('text/plain', HI)}--b--\n{CODED_PART}",
+    part("multipart/mixed; boundary=c", "--c--\n" + CODED_PART.replace("--b", "--c")) + part("text/plain", HI),
+])
+def test_a_scam_below_the_line_that_ends_the_parts_is_read(parts):
+    # When that line comes first, Python leaves out everything below it.
+    for end in ("\n", "\r\n", "\r"):
+        case = scan(mail(parts).replace("\n", end), offline=True)
+        assert case.score >= SUSPICIOUS_AT
+        assert links(case) == [LINK]
+
+
+@pytest.mark.parametrize("parts", [
+    CODED_PART.replace("--b", "--c"), CODED_PART.replace("--b\n", "--b\n\n"), CODED_PART.replace("--b", "--b:"),
+    part("multipart/mixed; boundary=b", CODED_PART), part("multipart/mixed; boundary=c", CODED_PART),
+    part("multipart/mixed", CODED_PART), part("text/plain", f"{HI}\n{CODED_PART.replace('--b', '--c')}"),
+    f"Notice: {SCAM}\n--c\nContent-Type: text/plain\n\n{HI}\n", f"From Monday: {SCAM}\n--c\nContent-Type: text/plain\n\n{HI}\n",
+])
+def test_a_scam_is_read_when_the_lines_between_parts_are_wrong(parts):
+    for above in ("", "Hi\n"):
+        case = scan(mail(f"{above}{parts}"), offline=True)
+        assert case.score >= SUSPICIOUS_AT
+        assert links(case) == [LINK]
+
+
+@pytest.mark.parametrize("kind", ["text/x", "text/markdown", "text/calendar", "text/x-vcard"])
+def test_every_kind_of_text_is_read(kind):
+    email = mail(part("text/plain", HI), part(kind, SCAM))
+    assert links(scan(email, offline=True)) == [LINK]
+    assert "suspended" in parse_email(email).body_seen
+
+
+def test_an_invitation_is_read_the_way_a_calendar_shows_it():
+    event = ("BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:8F0C2A@home.example\nSUMMARY:Your account\\, suspended\n"
+             f"DESCRIPTION;LANGUAGE=en:Log in here: {LINK[:30]}\n {LINK[30:]}\\nToday\nEND:VEVENT\nEND:VCALENDAR\n")
+    email = mail(part("text/plain", HI), part("text/calendar; method=REQUEST", event))
+    assert links(scan(email, offline=True)) == [LINK]
+    assert parse_email(email).body_seen.split("\n\n") == [HI, f"Your account, suspended\nLog in here: {LINK}\nToday"]
+
+
 def test_the_plain_copy_of_a_page_isnt_on_screen():
     email = parse_email(mail(part("text/plain", "Only here"), part("text/html", HI), kind="alternative"))
     assert (email.body_text, email.body_seen) == ("Only here", HI)
@@ -228,12 +272,78 @@ def test_an_odd_way_to_say_base64_is_understood(coding):
     assert links(scan(EMAIL.replace("Encoding: base64", f"Encoding: {coding}"), offline=True)) == [LINK]
 
 
-@pytest.mark.parametrize("boundary", ["b", '"b"', '" b"', "b (x)", '"b" x', "=_b", "b; x=y", "x'b", '"b', "b\n\t; x=y"])
+@pytest.mark.parametrize("boundary", ["b", '"b"', '" b"', "b (x)", '"b" x', "=_b", "b; x=y", "x'b", '"b', "b\n\t; x=y", "<b>", '"b "'])
 def test_the_line_between_parts_is_found(boundary):
     line = re.sub(r'^"|"( x)?$|;.*| \(x\)', "", boundary, flags=re.S).rstrip()
     for said in (f"; boundary={boundary}", f" ;\n boundary = {boundary}", f" boundary={boundary}"):
         email = BAD.replace("; boundary=b", said).replace("--b", f"--{line}")
         assert links(scan(email, offline=True)) == [LINK]
+
+
+@pytest.mark.parametrize("said, odd", [
+    # These are correct.
+    ("mixed; boundary=b", 'mixed; x="=?utf-8?q?=22=3B_boundary=3Dc?="; boundary="b"'),
+    ("mixed; boundary=b", 'mixed; x="; boundary=c"; (d (\\) ; boundary=e)) boundary=b'),
+    ("text/html", 'text/html; x="; charset=cp037"'),
+    ("text/html", "text/html (; charset=cp037)"),
+    ("text/html", "text/html; charset=us-ascii"),
+    ("Encoding: base64", "Encoding: (coded (in)) base64"),
+    # And these aren't.
+    ("mixed; boundary=b", "mixed; boundary=c; boundary=b"),
+    ("mixed; boundary=b", 'mixed; x="; boundary=b'),
+    ("text/html", "text/html; charset=cp037"),
+    ("text/html", "text/html; charset=utf-16"),
+    ("text/html", 'text/html; x="; charset=cp037'),
+    ("mixed; boundary=b", "mixed; boundary=b(c"),
+    ("mixed; boundary=b", "mixed"),
+    ("multipart/mixed", "multipart"),
+    ("multipart/mixed", "multipart/<mixed>"),
+    ("Version: 1.0", "Version : 1.0"),
+    ("Content-Type: text", "Content-Type\t: text"),
+])
+def test_a_scam_behind_an_odd_header_is_read(said, odd):
+    email = BAD.replace(said, odd, 1)
+    assert email != BAD
+    assert links(scan(email, offline=True)) == [LINK]
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n", "\r"])
+@pytest.mark.parametrize("line", [f"From Monday you pay here: {LINK}", f"From Monday you\n pay here: {LINK}",
+                                  f":: Pay here: {LINK}", f"  Pay here: {LINK}"])
+def test_a_line_that_isnt_a_header_is_read(line, end):
+    # Python leaves these out when they stand among the headers.
+    for email in (f"From: Shop <a@shop.example>\n{line}\nReason: customs\n\nHi\n" * (line[0] != " "),
+                  mail(f"--b\n{line}\n\nHi\n"), mail(f"--b\n{line}\nContent-Type: text/plain\n\nHi\n")):
+        assert not email or links(scan(email.replace("\n", end), offline=True)) == [LINK]
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n", "\r"])
+@pytest.mark.parametrize("first", ["", "ARC-Authentication-Results: i=1\n", "Archived-At: <http://a.example/1>\n", "From MAILER-DAEMON\n",
+                                   "From a@b.example Thu, 17 Dec 2026 10:00:00 -0500 (EST)\n"])
+def test_the_lines_of_an_email_can_end_in_any_way(first, end):
+    top, _, body = EMAIL.partition("\n\n")
+    email = parse_email((first + top).replace("\n", end) + end + end + body)
+    assert (email.from_addr, email.subject, email.body_seen[:len(SCAM)]) == ("a@evil.example", "Account", SCAM)
+
+
+def test_a_coded_line_can_end_in_any_way():
+    for end in ("\n", "\r\n", "\r", " \n", "\t \r\n"):
+        email = mail(part("text/plain", f"Hi ={end}{SCAM}", "Content-Transfer-Encoding: quoted-printable\n"))
+        assert parse_email(email).body_seen.strip() == f"Hi {SCAM}"
+
+
+@pytest.mark.parametrize("kind", ["message/delivery-status", "message/disposition-notification", "message/x"])
+def test_the_lines_of_a_report_are_read(kind):
+    # Python takes them for headers. Mail programs show them.
+    for report in (f"Notice: {SCAM}", f"Reporting-MTA: dns; mail.example\n\nNotice: {SCAM}", f"Notice: log in\n at {LINK}"):
+        assert links(scan(mail(part("text/plain", HI), part(kind, report)), offline=True)) == [LINK]
+
+
+def test_a_link_cut_in_two_is_read():
+    # Apple's and Google's mail programs cut long lines this way.
+    for end in (" \n", " \r\n", " \n "):
+        case = scan(mail(part("text/plain; format=flowed; delsp=yes", f"Log in at {LINK[:20]}{end}{LINK[20:]}")), offline=True)
+        assert links(case) == [LINK]
 
 
 def test_a_big_email_with_many_pictures_is_read_in_full():
@@ -263,7 +373,7 @@ def nested(kind: str, levels: int, end: str = "") -> str:
     TOP + "--b0\n\nx\n" * 200_000,
     TOP + "--b0\nContent-Type: text/html; name=a\n\nx\n" * 35_000,
     "A:\n" * 230_000 + TOP + "--b0\n\n" * 130_000,
-    TOP + "--b0\nContent-Type: message/delivery-status\n\n" + "a: b\n\n" * 230_000,
+    TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n--c{n}--\n" for n in range(9000)) + "x\n" * 400_000,
 ])
 def test_an_email_built_to_be_slow_is_cut(email):
     started = time.perf_counter()
@@ -283,6 +393,8 @@ SEMICOLONS = base64.b64encode(b"text/plain; a=" + b";" * 1700).decode()
     TOP + f"--b0\nContent-Type: =?utf-8?b?{SEMICOLONS}?=\n\nhello\n" * 590,
     "From: " + '\\"' * 700_000 + "\n\nhello",
     "Content-Type: text/plain" + ';a="\\' * 280_000 + "\n\nhello",
+    TOP + "--b0\nContent-Type: message/delivery-status\n\n" + "a: b\n\n" * 230_000 + "hello",
+    TOP + "--b0\nContent-Type: text/calendar\n\n" + "SUMMARY\n" * 160_000 + "\nhello",
 ])
 def test_an_email_with_slow_headers_is_read_in_full(email):
     started = time.perf_counter()

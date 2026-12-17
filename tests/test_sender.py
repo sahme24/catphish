@@ -29,6 +29,33 @@ from threadline.scanner import scan
     ("Shop <=?utf-8?q?a=40shop.example?=>", "Shop", "a@shop.example"),
     ("Shop <a@shop.example", "Shop", "a@shop.example"),
     (f"{'Shop ' * 3000}<a@shop.example>", " ".join(["Shop"] * 2000), "a@shop.example"),
+    # One address after another, or a note with others in it.
+    ("Shop <a@evil.example> <info@bank.example>", "Shop <info@bank.example>", "a@evil.example"),
+    ('Shop <a@evil.example> "<info@bank.example>', "Shop <info@bank.example>", "a@evil.example"),
+    ("Shop <a@evil.example> (b (c) <info@bank.example>)", "Shop (b (c) <info@bank.example>)", "a@evil.example"),
+    ("a@evil.example (Sam (HR) cc info@bank.example)", "(Sam (HR) cc info@bank.example)", "a@evil.example"),
+    ("Shop \\<info@bank.example> <a@evil.example>", "Shop \\<info@bank.example>", "a@evil.example"),
+    ('Shop <a@evil.example> "b, c" <info@bank.example>', "Shop b, c <info@bank.example>", "a@evil.example"),
+    # In a list it's the last one.
+    ("info@bank.example, a@evil.example", "info@bank.example", "a@evil.example"),
+    ("Shop <info@bank.example>, a@evil.example (b)", "Shop <info@bank.example>, (b)", "a@evil.example"),
+    # Rare, but correct.
+    ("Shop <a(b)@evil(c).example>", "Shop", "a@evil.example"),
+    ("a (Shop)@evil.example", "", "a@evil.example"),
+    ("Shop < a @ evil . example >", "Shop", "a@evil.example"),
+    ("Shop <@b.example,@c.example:a@evil.example>", "Shop", "a@evil.example"),
+    ('Shop <"a b"@evil.example>', "Shop", '"a b"@evil.example'),
+    ('"a, b"@evil.example', "", '"a, b"@evil.example'),
+    ("Shop <a@[192.0.2.1]>", "Shop", "a@[192.0.2.1]"),
+    # And not.
+    ("Shop <mailto:a@evil.example>", "Shop", "a@evil.example"),
+    ("Shop <a@evil.example.>", "Shop", "a@evil.example"),
+    ("Shop <a@evil.example;b>", "Shop", "a@evil.example"),
+    ("Shop <info@bank.example@evil.example>", "Shop", "info@bank.example@evil.example"),
+    ('"Bank Support""@evil.example', "Bank", "support@evil.example"),
+    ('Bank "Support" "@evil.example', "Bank", "support@evil.example"),
+    ("(Bank)@evil.example", "", "bank@evil.example"),
+    ("(a@evil.example)", "", "a@evil.example"),
     # A name alone isn't an address.
     ("John Smith", "John Smith", ""),
     ("", "", ""),
