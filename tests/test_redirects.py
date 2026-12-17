@@ -322,6 +322,39 @@ def test_an_unusable_charset_does_not_stop_the_trace(slow_server):
     assert trace["hops"][0]["next"] == "https://hidden.example/reset?token=1"
 
 
+@pytest.mark.parametrize("status, headers, body", [
+    (302, {"Location": "/end"}, b""), (302, {"Location": "/end"}, b"moved"),
+    (200, {"Content-Type": "text/html"}, b"<meta http-equiv=refresh content='0; url=/end'>")])
+def test_a_server_that_takes_one_connection_at_a_time_can_answer_every_step(
+        monkeypatch, status, headers, body):
+    """It waits for us to hang up before it answers anyone else."""
+    class Page(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"    # keeps connections open
+
+        def do_GET(self):
+            first = self.path == "/"
+            self.send_response(status if first else 200)
+            for name, value in (headers if first else {}).items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body) if first else 0))
+            self.end_headers()
+            self.wfile.write(body if first else b"")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(redirects, "host_problem", lambda host: "")
+    monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    try:
+        trace = redirects.trace_redirects("http://slow.example:%d/" % server.server_port, budget_s=3.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert trace["stopped"] == "landed" and trace["final_url"].endswith("/end")
+
+
 @pytest.mark.parametrize("ending, later, complete", [
     (b"Content-Length: 4\r\n\r\n<p>a", b"a", True),
     (b"\r\n<p>", b"a", False),
@@ -447,7 +480,7 @@ NOT_PLAIN = [
         b"\r\nContent-Type: text/plain", b"\r\nContent-Disposition: attachment",
         b"\r\nContent-Security-Policy: sandbox", b"\r\nContent-Encoding: made-up",
         b"\r\nTransfer-Encoding: chunked\t",
-        b"; charset=cp037", b"; charset=utf-7", b"; charset=unicode", b"; charset=x-sjis",
+        b"; charset=cp037", b"; charset=utf-7", b"; charset=unicode", b"; charset=replacement",
         b"; charset=iso-2022-jp; charset=utf-8", b"; charset=utf-16; x=\"; charset=utf-8\"",
         b"; xcharset=utf-8", b"; x=\"charset=utf-8\"", b"; charset='utf-8'", b"; charset = utf-8",
         b"; charset=utf-8 x=y", b"; charset=\"utf-8;x\"", b"; charset=utf-8\x0b", b"\x0c", b"\xa0")),
@@ -467,14 +500,16 @@ def test_a_redirect_a_browser_may_not_follow_leaves_the_check_unfinished(follow,
         assert trace["final_url"].endswith("/pay") and trace["stopped"] == "unfinished"
 
 
+# Half of this tag's name belongs to another letter in some charsets.
+SPLIT = TO_PAY.replace(b"http-", b"\x81http-")
+
+
 @pytest.mark.parametrize("body", [
-    b"<meta charset=shift_jis>\x81" + TO_PAY, b"<meta charset='iso-2022-jp'>" + TO_PAY,
-    b"<?xml encoding='gbk'?>" + TO_PAY, b"\x1b$B" + TO_PAY, b"\x81" + TO_PAY,
-    TO_PAY.decode().encode("utf-16"),
-    b"<meta charset=iso-2022-jp><meta http-equiv=ref\x1b(Bresh content='0; url=/pay'>",
-    # These don't name the charset, so a browser guesses.
-    b"<!-- <meta charset=utf-8> -->\x81" + TO_PAY, b"<meta name='charset=utf-8'>\x81" + TO_PAY,
-    b"<title>charset=utf-8</title>\x1b$B" + TO_PAY])
+    SPLIT, b"<meta charset=shift_jis>" + SPLIT, b"<!-- <meta charset=utf-8> -->" + SPLIT,
+    b"<meta name='charset=utf-8'>" + SPLIT, b"<html x='><meta charset=utf-8>'>" + SPLIT,
+    b"<title>charset=utf-8</title>\x1b$B" + TO_PAY, b"\x1b$B" + TO_PAY,
+    b"<meta charset=iso-2022-cn>" + TO_PAY, TO_PAY.decode().encode("utf-16"),
+    b"<meta charset=iso-2022-jp><meta http-equiv=ref\x1b(Bresh content='0; url=/pay'>"])
 def test_a_redirect_in_text_we_may_misread_leaves_the_check_unfinished(follow, body):
     for extra in (b"", b"; x=\"charset=utf-8\""):
         assert follow(b"200 OK" + HTML + extra, body)["stopped"] == "unfinished"
@@ -499,6 +534,25 @@ def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
     body = zlib.compress(gzip.compress(TO_PAY))
     trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: gzip, identity", body)
     assert trace["stopped"] == "unfinished"
+
+
+@pytest.mark.parametrize("charset", [
+    "utf-8", "windows-1252", "windows-1251", "koi8-r", "shift_jis", "euc-jp", "iso-2022-jp",
+    "gbk", "big5", "euc-kr"])
+@pytest.mark.parametrize("start", [
+    "<meta charset=%s>", "<!-- a tool --><html><head><meta data-x='1' charset='%s'/>",
+    "<script>var charset = document.characterSet</script><meta charset=\"%s\">",
+    "<meta content='text/html; charset=%s' http-equiv=Content-Type>", "<title>%s</title>"])
+def test_a_page_in_a_common_charset_is_read_like_any_other(follow, charset, start):
+    """Wherever it names the charset, or if it never does."""
+    words = {"utf-8": "caf\u00e9", "windows-1252": "caf\u00e9", "big5": "\u6211\u5011", "gbk": "\u6211\u4eec",
+             "euc-kr": "\uc6b0\ub9ac", "windows-1251": "\u041d\u0430\u0448", "koi8-r": "\u041d\u0430\u0448"}
+    page = (start % charset + words.get(charset, "\u3053\u3093") + " Our location").encode(charset)
+    for head in (HTML, HTML + b"; charset=" + charset.encode()):
+        trace = follow(b"200 OK" + head, page)
+        assert (trace["stopped"], trace["redirects"]) == ("landed", 0)
+        trace = follow(b"200 OK" + head, page + TO_PAY)
+        assert trace["stopped"] == "landed" and trace["final_url"].endswith("/pay")
 
 
 @pytest.mark.parametrize("head, body", [
