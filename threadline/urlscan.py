@@ -288,9 +288,8 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
     in virtually every HTML email and carries no signal.
     """
     seen: dict[str, str] = {}
-    for match in URL_RE.findall(body_text or ""):
-        url = unwrap_safe_link(refang(match.rstrip(".,;")))
-        seen.setdefault(url, "")
+    for match in URL_RE.findall(unwrap_safe_links(body_text or "")):
+        seen.setdefault(refang(match.rstrip(".,;")), "")
     if body_html:
         hp = _HrefParser()
         try:
@@ -301,8 +300,8 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
             if href.lower().startswith(("http", "hxxp")):
                 seen[unwrap_safe_link(refang(href))] = text
         # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
-        for match in URL_RE.findall(html.unescape(body_html)):
-            seen.setdefault(unwrap_safe_link(refang(match.rstrip(".,;"))), "")
+        for match in URL_RE.findall(unwrap_safe_links(html.unescape(body_html))):
+            seen.setdefault(refang(match.rstrip(".,;")), "")
     return [(u, t) for u, t in seen.items() if not _is_infra(u)]
 
 
