@@ -128,7 +128,25 @@ def test_the_words_around_a_link_are_kept():
 
 
 def test_an_ipv6_address_is_read():
-    assert unwrap_safe_link(wrapped("http://[2001:db8::1]/a)b]")) == "http://[2001:db8::1]/a%29b%5D"
+    assert unwrap_safe_link(wrapped("http://[2001:db8::1]/a")) == "http://[2001:db8::1]/a"
+
+
+@pytest.mark.parametrize("url", ["https://club.example/events(2026)/members/jo",
+                                 "https://club.example/a]b/c", "https://club.example/a.b,c;d"])
+def test_a_text_reads_exactly_as_much_of_the_link_as_it_would_unwrapped(url):
+    plain, hidden = scan_sms("See " + url, offline=True), scan_sms("See " + wrapped(url), offline=True)
+    assert [u.url for u in hidden.urls] == [u.url for u in plain.urls]
+
+
+def test_a_wrapped_link_right_after_a_colon_is_found():
+    case = scan_sms("See:" + wrapped()[len("https://"):], offline=True)
+    assert [u.url for u in case.urls] == [REAL]
+
+
+def test_a_wrapped_link_inside_another_link_is_left_alone():
+    outer = "https://club.example/share?next=" + wrapped("https://news.example/")
+    assert unwrap_safe_links("See " + outer) == "See " + outer
+    assert [u.url for u in scan_sms(outer, offline=True).urls] == [outer]
 
 
 @pytest.mark.parametrize("as_quoted", [str, defang_text])
