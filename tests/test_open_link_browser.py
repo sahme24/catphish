@@ -33,6 +33,8 @@ class _Server(BaseHTTPRequestHandler):
         self.end_headers()
         if self.path == "/script/confirm?token=1":
             self.wfile.write(b"<script>location='/later/confirm?token=2'</script>")
+        elif self.path == "/again/confirm?token=1":
+            self.wfile.write(b"<script>location.reload()</script>")
         elif self.path == "/selfpost/confirm?token=1":
             self.wfile.write(b"<form id=f method=post action='/main/confirm?token=1'></form>"
                              b"<script>f.submit()</script>")
@@ -110,4 +112,11 @@ def test_a_yes_covers_a_page_that_moves_on_by_itself(visit):
 
 def test_a_yes_has_an_end(visit):
     result, hits = visit("/loop/confirm?token=1", True)
-    assert result["error"] and len(hits) <= 21
+    assert result["error"] and len(hits) == (10 if sandbox._WORKER else len(hits))
+    assert len(hits) <= 21    # Playwright's own guard doesn't see every redirect
+
+
+@pytest.mark.parametrize("visit", ["worker"], indirect=True)
+def test_going_round_one_address_has_an_end_too(visit):
+    result, hits = visit("/again/confirm?token=1", True)
+    assert hits == [("GET", "/again/confirm?token=1")] * 10

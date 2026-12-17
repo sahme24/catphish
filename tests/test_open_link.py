@@ -264,7 +264,8 @@ def test_a_stale_tab_and_a_late_ticket_change_nothing(site, monkeypatch):
     assert _open(client, offer, 1).status_code == 409
     high = newer["case"]["score"]
     assert client.get("/api/history").json()["scans"][0]["score"] == high
-    db.update_scan_result(1, newer["case"].get("case_id", ""), "LIKELY CLEAN", "LOW", 0, "", True)
+    row = 1    # the only scan in this database
+    db.raise_scan_result(1, row, "LIKELY CLEAN", "LOW", 0, "nothing_found")
     assert client.get("/api/history").json()["scans"][0]["score"] == high
     # The next ticket ends when the first one would have.
     assert newer["open_links"]["ticket"]["expires"] == offer["ticket"]["expires"]
@@ -307,3 +308,119 @@ def test_basic_offline_and_extension_scans_get_no_offer(site):
 
 def test_open_link_shares_the_scan_limits():
     assert "/api/open-link" in app_module.admission._PATHS
+
+
+# ---- found by the QA review of 2026-12-17 ---------------------------------
+
+BAD = {"threat_level": "malicious", "run_command": "likely", "threat_signals": ["x"]}
+
+
+def test_an_older_scan_never_touches_a_newer_history_row(site):
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    first = _scan(client)
+    review.side_effect = TimeoutError
+    second = _scan(client)
+    assert first["case_id"] == second["case_id"]
+    assert second["outcome"]["key"] == "cant_confirm"
+    browser.answer = BAD
+    opened = _open(client, first["open_links"]).json()["case"]
+    newest, oldest = db.user_scans(uid)
+    assert (newest["score"], newest["outcome"]) == (second["score"], "cant_confirm")
+    assert (oldest["score"], oldest["outcome"]) == (opened["score"], "likely_scam")
+
+
+def test_history_keeps_the_more_serious_score_and_result(site):
+    uid = _sign_in(site[0], "a@example.org")
+    _scan(site[0])
+    row = 1    # the only scan in this database
+    ranks = outcome._RANK
+    rng, score, rank = random.Random(3), db.user_scans(uid)[0]["score"], 0
+    for _ in range(300):
+        new, key = rng.randint(0, 100), rng.choice(list(ranks))
+        db.raise_scan_result(uid, row, "SUSPICIOUS", "LOW", new, key)
+        db.raise_scan_result(uid + 1, row, "MALICIOUS", "HIGH", 100, "likely_scam")
+        score, rank = max(score, new), max(rank, ranks[key])
+        saved = db.user_scans(uid)[0]
+        assert (saved["score"], ranks[saved["outcome"]]) == (score, rank)
+
+
+def test_a_ticket_from_before_an_ai_retry_is_refused(site):
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    review.side_effect = TimeoutError
+    scan = _scan(client)
+    offer = scan.pop("open_links")
+    review.side_effect = None
+    review.return_value["risk_score"] = 90
+    assert client.post("/api/explain", json={"case": scan}).json()["score"] == 90
+    assert _open(client, offer).status_code == 409
+    assert browser.visits == [] and db.user_scans(uid)[0]["score"] == 90
+    review.return_value["risk_score"] = 5
+    assert _open(client, _scan(client)["open_links"]).status_code == 200
+
+
+def test_a_long_queue_never_outlives_the_ticket(site, monkeypatch):
+    client, browser, _ = site
+    offer = _scan(client)["open_links"]
+    now, real = [offer["ticket"]["expires"] - 1], sandbox.acquire_within
+    monkeypatch.setattr(app_module.time, "time", lambda: now[0])
+
+    async def slow(*args):
+        now[0] += 2
+        return await real(*args)
+    monkeypatch.setattr(sandbox, "acquire_within", slow)
+    assert _open(client, offer).status_code == 403
+    assert browser.visits == [] and not app_module._OPEN_CLAIMS._visits
+
+
+def test_a_refund_goes_to_the_person_who_is_owed_it():
+    claims = open_link.Claims(per_person=2)
+    assert claims.take("a", 0, 0, "ann") == ""
+    assert claims.take("b", 0, 0, "bob") == ""
+    claims.finish("a", 0, False)
+    claims.finish("b", 0, True)
+    assert [visit[1] for visit in claims._visits] == ["bob"]
+
+
+def test_every_skipped_link_stays_named(site, monkeypatch):
+    client, browser, _ = site
+    raw = "From: a@shop.example\nSubject: Hi\n\n" + "\n".join(
+        f"https://shop.example/confirm?token={n}" for n in range(6))
+    scan = _scan(client, raw=raw)
+    offer, named = scan["open_links"], {u["defanged"] for u in scan["urls"]}
+    assert len(offer["links"]) == 5 and len(offer["more"]) == 1
+    assert {row["defanged"] for row in offer["links"]} | set(offer["more"]) == named
+    for number in range(5):
+        offer = _open(client, offer, number).json()["open_links"]
+    assert len(offer["more"]) == 1 and len(browser.visits) == 5
+    # Too big to sign: nothing to open, but still named.
+    monkeypatch.setattr(app_module, "_MAX_CASE_CHARS", 10)
+    offer = _scan(client, raw=raw)["open_links"]
+    assert offer["links"] == [] and offer["ticket"] is None and set(offer["more"]) == named
+
+
+def test_an_opened_page_leaves_no_private_details_behind(site):
+    client, browser, _ = site
+    secret = "https://parcel-help.example/confirm?token=abc123&name=MARKER"
+    browser.answer = {"console_errors": ["MARKER"], "redirects": [
+        {"from": secret, "to": "/MARKER", "status": 302}, {"from": secret, "to": secret, "status": 302}]}
+    case = _open(client, _scan(client)["open_links"]).json()["case"]
+    assert "MARKER" not in str(case)
+    assert case["sandbox"][-1]["final_url"] == "https://parcel-help.example/"
+
+
+def test_a_website_that_answered_is_listed_even_if_a_later_step_was_refused(site):
+    client, browser, _ = site
+    browser.answer = {"error": "blocked: the link leads to a private network address",
+                      "redirects": [{"from": PERSONAL, "to": "http://127.0.0.1/", "status": 302}]}
+    case = _open(client, _scan(client)["open_links"]).json()["case"]
+    assert any(row["to"] == "The linked websites" for row in case["left_device"])
+
+
+def test_silence_is_never_called_a_visit(site):
+    client, browser, _ = site
+    browser.answer = {"error": "unavailable"}
+    case = _open(client, _scan(client)["open_links"]).json()["case"]
+    row = next(r for r in case["left_device"] if r["to"] == "The linked websites")
+    assert "may include a link you asked us to open" in row["what"]
