@@ -1,6 +1,7 @@
 const scanInput = document.getElementById("scanInput");
 const scanButton = document.getElementById("scanButton");
 const resultBox = document.getElementById("resultBox");
+const recent = document.getElementById("recent");
 const recentList = document.getElementById("recentList");
 
 const consent = document.getElementById("consent");
@@ -11,6 +12,8 @@ let consentEpoch = 0;
 let cancelJob = null;
 const image = document.getElementById("scanImage");
 const clearImage = document.getElementById("clearImage");
+const imageName = document.getElementById("imageName");
+const imageHint = imageName.textContent;
 const progress = document.createElement("div");
 progress.className = "cp-progress";
 progress.setAttribute("role", "status");
@@ -27,13 +30,22 @@ for (const text of CatPhishPrivacy.disclosure) {
   document.getElementById("disclosure").append(p);
 }
 
-function notice(text) {
+function notice(text, className = "notice error") {
   resultBox.textContent = text;
-  resultBox.classList.remove("hidden");
+  resultBox.className = className;
+  compact(false);
+}
+
+// Folds the text box away to make room for the consent step or a result.
+function compact(on) {
+  document.body.classList.toggle("compact", on);
+  scanInput.scrollTop = 0;
 }
 
 function showDisclosure(show) {
   consent.hidden = !show;
+  compact(show);
+  document.body.classList.toggle("asking", show);
   scanButton.hidden = show;
   scanInput.readOnly = show;
   image.disabled = show || Boolean(scanInput.value.trim());
@@ -71,7 +83,7 @@ withdraw.addEventListener("click", async () => {
     await chrome.storage.local.remove("scanConsent");
     await chrome.storage.session.clear();
     noRecentScans();
-    notice("Consent withdrawn. Local results cleared. This does not delete signed-in account history.");
+    notice("Consent withdrawn. Local results cleared. This does not delete signed-in account history.", "notice");
   } catch {
     notice("Could not confirm removal. Reopen CatPhish and try again.");
   } finally {
@@ -92,6 +104,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     scanInput.value = "";
     toggleInput();
     resultBox.replaceChildren();
+    resultBox.className = "hidden";
     noRecentScans();
   }
 });
@@ -148,7 +161,8 @@ function actions(data) {
 }
 
 function noRecentScans() {
-  recentList.replaceChildren(node("li", "No scans yet", "recent-item"));
+  recentList.replaceChildren();
+  recent.hidden = true;
 }
 
 async function loadRecentScans() {
@@ -157,22 +171,29 @@ async function loadRecentScans() {
   if (epoch !== consentEpoch) return;
   recentList.replaceChildren();
   for (const item of recentScans.slice(0, 4)) {
-    const row = node("li", "", "recent-item");
+    const row = node("li");
     row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict }));
     recentList.append(row);
   }
-  if (!recentList.children.length) noRecentScans();
+  recent.hidden = !recentList.children.length;
 }
 
 function toggleInput() {
-  scanInput.disabled = !!image.files.length;
+  const file = image.files[0];
+  document.body.classList.toggle("has-image", Boolean(file));
+  imageName.textContent = imageName.title = file ? file.name : imageHint;
+  scanInput.disabled = Boolean(file);
   image.disabled = !!scanInput.value.trim();
-  clearImage.hidden = !image.files.length;
-  scanButton.textContent = image.files.length ? "Check a screenshot" : "Check a message";
+  clearImage.hidden = !file;
+  scanButton.textContent = file ? "Check a screenshot" : "Check a message";
 }
 scanInput.addEventListener("input", toggleInput);
 image.addEventListener("change", toggleInput);
-clearImage.addEventListener("click", () => { image.value = ""; toggleInput(); });
+clearImage.addEventListener("click", () => {
+  image.value = "";
+  toggleInput();
+  image.focus(); // A hidden button drops the focus.
+});
 
 function busy(on) {
   scanButton.disabled = on;
@@ -201,9 +222,11 @@ function render(data) {
       });
     } catch { busy(false); fail("Reopen CatPhish to investigate."); }
   });
-  resultBox.replaceChildren(badge(data));
-  if (data.advice) resultBox.append(node("div", data.advice, "advice"));
-  resultBox.append(panel);
+  const label = badge(data);
+  const verdict = node("div", "", label.className.replace("badge", "verdict"));
+  verdict.append(label);
+  if (data.advice) verdict.append(node("div", data.advice, "advice"));
+  resultBox.replaceChildren(verdict, panel);
   if (data.reasonItems?.length) {
     const list = node("ul", "", "why");
     for (const reason of data.reasons) list.append(node("li", reason));
@@ -214,7 +237,8 @@ function render(data) {
   if (question) resultBox.append(question);
   resultBox.append(CatPhishPanel.rate(data));
   if (data.tier === "anonymous") resultBox.append(signIn());
-  resultBox.classList.remove("hidden");
+  resultBox.className = "";
+  compact(true);
   loadRecentScans();
 }
 
@@ -240,6 +264,7 @@ async function scan() {
   busy(true);
   resultBox.replaceChildren();
   resultBox.classList.add("hidden");
+  compact(true);
   progress.textContent = file ? "Reading the screenshot…" : "Checking your message…";
   progress.hidden = false;
   try {
@@ -258,8 +283,13 @@ async function scan() {
         busy(false);
         if (!res.ok) {
           notice(res.error || "Couldn't complete this check.");
-          if (res.kind === "guest_limit") resultBox.append(CatPhishPanel.limitNote(CatPhishPanel.LIMITS));
-          if (res.needsAuth) resultBox.append(node("br"), signIn());
+          if (res.kind === "guest_limit") {
+            // A used-up limit is not an error, and the sign-in offer has to fit.
+            resultBox.className = "notice";
+            compact(true);
+            resultBox.append(CatPhishPanel.limitNote(CatPhishPanel.LIMITS));
+          }
+          if (res.needsAuth) resultBox.append(signIn());
           return;
         }
         render({ ...res.data, local });

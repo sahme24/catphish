@@ -156,7 +156,7 @@ def exercise(directory, api, token, sample, opened, calls):
         page.get_by_text("A deeper review.").wait_for()
         page.locator(".cp-evidence summary", has_text="Risk score").click()
         assert page.get_by_text("91 out of 100", exact=False).is_visible()
-        assert page.locator("#resultBox > .badge").inner_text() == "Likely scam"
+        assert page.locator("#resultBox .badge").inner_text() == "Likely scam"
         page.get_by_role("button", name="Yes").click()
         page.get_by_text("We saved your answer", exact=False).wait_for()
         assert len(calls) == 1 and len(opened) == 5
