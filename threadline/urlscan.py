@@ -76,8 +76,8 @@ PLAIN_HTTP = "unencrypted http link"
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
 _SAFE_LINK_RE = re.compile(
-    r"""(?<![\w@./:-])((?:hxxps?|https?)://)?([a-z0-9-]+\.safelinks\.protection\.outlook\.com/"""
-    r"""[^\s<>"'\)\]]*)""", re.I)
+    r"""(?:((?:hxxps?|https?)://)|(?<![\w@./:-]))[a-z0-9-]+\.safelinks\.protection\.outlook\.com/"""
+    r"""[^\s<>"'\)\]]*""", re.I)
 # Characters that end a link when we read it from text, so decoding one must not
 # add them. Brackets are fine in the host, where they hold an IPv6 address.
 _ENDS_HOST = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f]""")

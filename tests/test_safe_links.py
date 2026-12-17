@@ -104,8 +104,9 @@ def test_the_readers_address_is_not_kept_with_the_link():
     assert all("jo%40home" not in u.url and "jo@home" not in u.url for u in case.urls)
 
 
-@pytest.mark.parametrize("words", ["", "Your account is locked: ", "Canada Post: your parcel is held "])
-@pytest.mark.parametrize("link", [wrapped(), wrapped()[len("https://"):], wrapped(wrapped())])
+@pytest.mark.parametrize("words", ["", "Your account is locked: ", "Canada Post: your parcel is held ",
+                                   "Activate your account:"])
+@pytest.mark.parametrize("link", [wrapped(), " " + wrapped()[len("https://"):], wrapped(wrapped())])
 def test_a_text_message_scores_the_same_wrapped_or_not(words, link):
     plain, hidden = scan_sms(words + REAL, offline=True), scan_sms(words + link, offline=True)
     assert [u.url for u in hidden.urls] == [REAL]
