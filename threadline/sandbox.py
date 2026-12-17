@@ -23,7 +23,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 
 from . import browser_rpc, clickfix, profiles
 from .auth import URGENCY_PHRASES
-from .models import BAD, INFO, OK, WARN, ChainNode, Finding
+from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
 from .proxy import ProxyConfig, redact
 from .public_net import public_address
@@ -80,6 +80,7 @@ _OBSERVE_S = 10        # reading the loaded page
 _STEPS_S = 3           # of which: looking for "paste this command" steps
 _ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
+_MAX_TEXT = 2000       # any one thing we write down; a page can make its address far longer
 
 
 async def _bounded(awaitable, seconds, what):
@@ -852,14 +853,16 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     reading the page, the screenshot, closing the context) has its own limit
     now, but this is the backstop: whatever goes wrong inside, one link
     cannot hold the batch for longer than its page timeout plus a grace
-    period, and it comes back as an ordinary result with an error.
+    period, and it comes back as an ordinary result with an error. What the
+    page wrote is tidied here too, so it can always be sent and saved.
     """
     limit = timeout_ms / 1000 + _LINK_GRACE_S
     try:
-        return await asyncio.wait_for(
+        result = await asyncio.wait_for(
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
                      proxy=proxy, referer=referer, consented=consented, until=until),
             timeout=limit)
+        return {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
