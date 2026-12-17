@@ -5,7 +5,7 @@ from __future__ import annotations
 import html
 import re
 from html.parser import HTMLParser
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from .models import UrlInfo
 
@@ -72,6 +72,16 @@ SUSPICIOUS_TLDS = {
 INFRA_DOMAINS = {"w3.org", "schema.org", "googleapis.com", "gstatic.com"}
 
 PLAIN_HTTP = "unencrypted http link"
+
+# Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
+SAFE_LINKS = ".safelinks.protection.outlook.com"
+# Whole links, plus wrapped ones written without https. A wrapper inside another
+# link's address is part of that link, so it's never matched on its own.
+_LINK_OR_WRAPPED_RE = re.compile(
+    URL_RE.pattern + r"""|(?<![\w@./-])[a-z0-9-]+\.safelinks\.protection\.outlook\.com/"""
+    r"""[^\s<>"'\)\]]*""", re.I)
+# Never part of a link, so decoding one must not add them.
+_NOT_IN_LINKS = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f]""")
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly",
@@ -234,6 +244,43 @@ def _is_infra(url: str) -> bool:
     return _registered_domain(host) in INFRA_DOMAINS
 
 
+def unwrap_safe_link(url: str) -> str:
+    """The real address inside a Microsoft Safe Links address.
+
+    Outlook rewrites links to https://<place>.safelinks.protection.outlook.com/
+    ?url=<real link>&data=<who it was sent to>. Judged as it stands, every
+    wrapped link looks like Microsoft's own. Anything that isn't plainly one
+    real web link inside Microsoft's wrapper is returned unchanged."""
+    for _ in range(5):    # a forwarded message can be wrapped more than once
+        parsed = _safe_urlparse(url)
+        if not (parsed.hostname or "").endswith(SAFE_LINKS) or parsed.username is not None:
+            break
+        try:
+            inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
+        except ValueError:
+            break
+        if len(inside) != 1:
+            break
+        link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0])
+        real = _safe_urlparse(link)
+        if real.scheme not in ("http", "https") or not real.hostname:
+            break
+        url = link
+    return url
+
+
+def unwrap_safe_links(text: str) -> str:
+    """The same for every wrapped link in a text, with or without its https, so
+    the checks that read the words see where the links really go."""
+    def real(match: re.Match) -> str:
+        whole = match.group()
+        link = whole.rstrip(".,;")
+        wrapped = refang(link if "://" in link[:8] else "https://" + link)
+        found = unwrap_safe_link(wrapped)
+        return whole if found == wrapped else found + whole[len(link):]
+    return _LINK_OR_WRAPPED_RE.sub(real, text)
+
+
 def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
     """Return deduped (url, anchor_text) pairs from both bodies.
 
@@ -241,9 +288,8 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
     in virtually every HTML email and carries no signal.
     """
     seen: dict[str, str] = {}
-    for match in URL_RE.findall(body_text or ""):
-        url = refang(match.rstrip(".,;"))
-        seen.setdefault(url, "")
+    for match in URL_RE.findall(unwrap_safe_links(body_text or "")):
+        seen.setdefault(refang(match.rstrip(".,;")), "")
     if body_html:
         hp = _HrefParser()
         try:
@@ -252,9 +298,9 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
             pass
         for href, text in hp.links:
             if href.lower().startswith(("http", "hxxp")):
-                seen[refang(href)] = text
+                seen[unwrap_safe_link(refang(href))] = text
         # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
-        for match in URL_RE.findall(html.unescape(body_html)):
+        for match in URL_RE.findall(unwrap_safe_links(html.unescape(body_html))):
             seen.setdefault(refang(match.rstrip(".,;")), "")
     return [(u, t) for u, t in seen.items() if not _is_infra(u)]
 
@@ -312,7 +358,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
         m = URL_RE.search(anchor_text)
         if m:
             shown = _registered_domain(
-                (_safe_urlparse(refang(m.group(0))).hostname or "").lower())
+                (_safe_urlparse(unwrap_safe_link(refang(m.group(0)))).hostname or "").lower())
             if shown and shown != domain:
                 flags.append(f"link text shows {shown} but points to {domain}")
 
