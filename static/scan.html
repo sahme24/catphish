@@ -1702,14 +1702,29 @@ function renderAsk(status = ""){
   }));
 }
 
-async function openAnyway(number){
-  const offer = askOffer, shown = currentCase;
-  if (!offer || !shown) return;
-  // One at a time: each answer carries the state the next one needs. The AI
-  // buttons rewrite the same result, so they wait too.
+/* Opening a link, the AI retry and an investigation all rewrite the result, so
+   only one runs at a time. An answer that arrives after "Check another message"
+   belongs to a result that's gone, and is dropped. */
+let acting = null;
+
+function startAction(){
+  if (acting || !currentCase) return null;
   const buttons = [...$("askList").querySelectorAll("button"), $("aiBtn"), $("deepBtn")];
-  const were = buttons.map(b => b.disabled);
+  acting = {buttons, were: buttons.map(b => b.disabled)};
   buttons.forEach(b => { b.disabled = true; });
+  return acting;
+}
+
+function endAction(action){   // true when its result is still on the page
+  if (acting !== action) return false;
+  acting = null;
+  action.buttons.forEach((b, i) => { b.disabled = action.were[i]; });
+  return true;
+}
+
+async function openAnyway(number){
+  const offer = askOffer, action = offer && startAction();
+  if (!action) return;
   $("askStatus").textContent = "Opening the link on our server. This can take up to a minute.";
   let data = {}, problem = "";
   try {
@@ -1724,8 +1739,7 @@ async function openAnyway(number){
   } catch {
     problem = "The connection dropped. The link may have been opened.";
   }
-  if (currentCase !== shown) return;   // another message is on the page now
-  buttons.forEach((b, i) => { b.disabled = were[i]; });
+  if (!endAction(action)) return;
   if (problem) { $("askStatus").textContent = problem; return; }
 
   Object.assign(currentCase, data.case);
@@ -2404,15 +2418,15 @@ function renderDeepPanel(c){
 }
 
 $("deepBtn").onclick = () => {
-  if (!currentCase) return;
-  const btn = $("deepBtn");
-  btn.disabled = true;
+  const btn = $("deepBtn"), action = startAction();
+  if (!action) return;
   btn.textContent = "Investigating…";
   $("deepError").textContent = "";
   $("deepSteps").innerHTML = "";
 
   const started = Date.now();
   const tick = setInterval(() => {
+    if (acting !== action) { clearInterval(tick); return; }
     const s = Math.round((Date.now() - started) / 1000);
     $("deepStatus").textContent = `The agent is working… ${s}s`;
   }, 500);
@@ -2430,9 +2444,9 @@ $("deepBtn").onclick = () => {
     if (settled) return;
     settled = true;
     clearInterval(tick);
+    if (!endAction(action)) return;
     $("deepStatus").textContent = "";
     $("deepError").textContent = message;
-    btn.disabled = false;
     btn.textContent = "Investigate deeper →";
   };
 
@@ -2453,7 +2467,7 @@ $("deepBtn").onclick = () => {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === "investigation_step") {
-      addDeepStep(msg.step);
+      if (acting === action) addDeepStep(msg.step);
     } else if (msg.type === "quota") {
       deepUsesLeft = 0;
       setDeepQuota();
@@ -2465,6 +2479,8 @@ $("deepBtn").onclick = () => {
       settled = true;
       clearInterval(tick);
       const d = msg.data;
+      if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
+      if (!endAction(action)) return;
       // Same as the AI retry: everything on the page follows the new
       // score, so the whole case is re-rendered from the updated data.
       currentCase.score = d.score;
@@ -2476,7 +2492,6 @@ $("deepBtn").onclick = () => {
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
       retireOffer();
-      if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
       render(currentCase);
     }
   };
@@ -2485,38 +2500,44 @@ $("deepBtn").onclick = () => {
 };
 
 $("aiBtn").onclick = async () => {
-  if (!currentCase) return;
-  const btn = $("aiBtn");
-  btn.disabled = true; btn.textContent = "Analyzing…";
+  const btn = $("aiBtn"), action = startAction();
+  if (!action) return;
+  btn.textContent = "Analyzing…";
   $("aiError").textContent = "";
+  let data = null, problem = "";
   try {
     const r = await fetch("/api/explain", {
       method: "POST",
       headers: ownKeyHeaders({"Content-Type": "application/json"}),
       body: JSON.stringify({case: {...currentCase, sandbox_screenshots: undefined}}),
     });
-    const data = await r.json();
+    data = await r.json();
     if (!r.ok)
-      throw new Error((data.detail && data.detail.message) || data.detail || r.statusText);
-    // The original scan never got an AI opinion (that's why this button
-    // was visible), so this retry's verdict becomes the shown one now,
-    // same as the automatic path. Retrying doesn't spend a scan.
-    // The advice list and the exported report follow the new score too, so
-    // the whole case is re-rendered rather than just the badge.
-    currentCase.verdict = data.verdict;
-    currentCase.confidence = data.confidence;
-    currentCase.score = data.score;
-    currentCase.recommendations = data.recommendations;
-    copyPlanFields(currentCase, data);
-    currentCase.report_markdown = data.report_markdown;
-    currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
-    delete currentCase.ai_key_error;
-    retireOffer();
-    render(currentCase);
+      problem = (data.detail && data.detail.message) || data.detail || r.statusText;
   } catch (e) {
-    $("aiError").textContent = e.message;
-    btn.disabled = false; btn.textContent = "Retry AI analysis →";
+    problem = e.message;
   }
+  if (!endAction(action)) return;
+  if (problem) {
+    $("aiError").textContent = problem;
+    btn.textContent = "Retry AI analysis →";
+    return;
+  }
+  // The original scan never got an AI opinion (that's why this button
+  // was visible), so this retry's verdict becomes the shown one now,
+  // same as the automatic path. Retrying doesn't spend a scan.
+  // The advice list and the exported report follow the new score too, so
+  // the whole case is re-rendered rather than just the badge.
+  currentCase.verdict = data.verdict;
+  currentCase.confidence = data.confidence;
+  currentCase.score = data.score;
+  currentCase.recommendations = data.recommendations;
+  copyPlanFields(currentCase, data);
+  currentCase.report_markdown = data.report_markdown;
+  currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
+  delete currentCase.ai_key_error;
+  retireOffer();
+  render(currentCase);
 };
 
 function download(content, filename, type){
@@ -2533,11 +2554,12 @@ $("exportJson").onclick = () => {
   if (!currentCase) return;
   const exported = Object.assign({}, currentCase);
   delete exported.sandbox_screenshots;
+  delete exported.history_row;
   download(JSON.stringify(exported, null, 2), `catphish-case-${currentCase.case_id}.json`, "application/json");
 };
 
 $("newCase").onclick = () => {
-  currentCase = askOffer = null;
+  currentCase = askOffer = acting = null;
   renderAsk();
   clearShot();
   resetFeedback();

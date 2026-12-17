@@ -18,6 +18,7 @@ import base64
 import logging
 import os
 import secrets
+import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from . import browser_rpc, clickfix, profiles
@@ -532,7 +533,7 @@ async def browser_session():
 async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                    profile: profiles.VisitProfile | None = None,
                    proxy: ProxyConfig | None = None, referer: str = "",
-                   consented: bool = False) -> dict:
+                   consented: bool = False, until: float | None = None) -> dict:
     """Open `url` in a disposable browser context and report what it does.
 
     Pass `browser` from `browser_session()` to share one browser across a
@@ -543,6 +544,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     referer  Referer for the first navigation only, or "" for none
     consented  the person asked us to open this one link although it looks
              personal (privacy.refuse_sensitive says what that covers)
+    until    don't start the visit at or after this time (time.time())
 
     Never raises: any failure comes back as a result with `error` set, so one
     dead link can't take a scan down.
@@ -572,7 +574,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 if browser is None:
                     browser = await stack.enter_async_context(browser_session())
                 return await browser.visit(url, timeout_ms, profile, referer, result,
-                                           consented=consented)
+                                           consented=consented, until=until)
         except Exception:
             result["error"] = "unavailable"
             return result
@@ -728,6 +730,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                         if m.type in ("error", "warning") else None)
                 page.on("console", note_copy)
 
+                if until is not None and time.time() >= until:
+                    result["error"] = "skipped"
+                    return result
                 try:
                     goto_options = {"wait_until": "domcontentloaded",
                                     "timeout": timeout_ms}
@@ -836,7 +841,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
 async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
                            profile: profiles.VisitProfile | None = None,
                            proxy: ProxyConfig | None = None,
-                           referer: str = "", consented: bool = False) -> dict:
+                           referer: str = "", consented: bool = False,
+                           until: float | None = None) -> dict:
     """detonate() with a hard ceiling on the whole link.
 
     The page timeout only covers loading. Everything after it (settling,
@@ -849,7 +855,8 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     try:
         return await asyncio.wait_for(
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
-                     proxy=proxy, referer=referer, consented=consented), timeout=limit)
+                     proxy=proxy, referer=referer, consented=consented, until=until),
+            timeout=limit)
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()

@@ -24,7 +24,7 @@ from .scanner import _SEV_ORDER, _verdict
 TICKET_S = 900
 
 
-USED = "We already opened this link for you. Scan the message again to open it once more."
+USED = "You already asked us to open this link. Scan the message again to open it once more."
 STALE = "This result was updated since. Scan the message again to open more links."
 BUSY = "We're still opening another link for you. Please wait for it to finish."
 DAILY = "You've opened as many skipped links as we allow in a day. Please try again tomorrow."
@@ -40,7 +40,7 @@ class Claims:
         self.per_person, self.everyone = per_person, everyone
         self._scans: dict = {}     # nonce -> {"at", "used", "version", "busy"}
         self._visits: deque = deque()    # (when, who, nonce, number), the last 24 hours
-        self._reviewed: dict = {}  # (who, case id) -> when an AI review changed it
+        self._rows: dict = {}      # (who, history row) -> what changed that saved scan since
         self._lock = Lock()
 
     def take(self, nonce: str, number: int, version: int, who) -> str:
@@ -79,18 +79,31 @@ class Claims:
                 # This visit and no other: someone else's may have come after it.
                 self._visits = deque(v for v in self._visits if v[2:] != (nonce, number))
 
-    def reviewed(self, who: str, case_id: str) -> None:
-        """A later AI review changed this person's result, so a ticket signed
-        before it must not bring the older one back."""
-        now = time.time()
+    def changed(self, row: tuple | None, *, opened: int | None = None) -> None:
+        """Note what changed one saved scan: an AI review, or the number of links
+        opened so far. A page that missed the change must not undo it."""
+        if row is None:
+            return
+        now = time.monotonic()
         with self._lock:
-            self._reviewed = {k: at for k, at in self._reviewed.items()
-                              if now - at < TICKET_S + 60}
-            self._reviewed[(who, case_id)] = now
+            self._rows = {k: v for k, v in self._rows.items() if now - v["at"] < 86400}
+            kept = self._rows.setdefault(row, {"opened": 0, "reviewed": False})
+            kept["at"] = now
+            if opened is None:
+                kept["reviewed"] = True
+            else:
+                kept["opened"] = opened
 
-    def outdated(self, who: str, case_id: str, made: float) -> bool:
+    def reviewed(self, row: tuple | None) -> bool:
+        """An AI review came after the scan, so its offer no longer counts."""
         with self._lock:
-            return self._reviewed.get((who, case_id), 0) >= made
+            return self._rows.get(row, {}).get("reviewed", False)
+
+    def missed_one(self, row: tuple | None, opened) -> bool:
+        """The page asking for an AI review hasn't seen every link we opened."""
+        with self._lock:
+            return self._rows.get(row, {}).get("opened", 0) > (
+                opened if type(opened) is int else 0)
 
 
 def choices(case: Case, limit: int) -> list:
@@ -104,12 +117,10 @@ def choices(case: Case, limit: int) -> list:
 
 
 def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
-         ai_summary: str | None, version: int = 0, row: int | None = None,
-         made: float = 0.0) -> dict:
-    """`row` is the history row of this scan, if it has one, and `made` is when
-    the scan finished."""
+         ai_summary: str | None, version: int = 0, row: int | None = None) -> dict:
+    """`row` is the history row of this scan, if it has one."""
     return {"case": case.to_dict(), "ended": ended, "links": links, "nonce": nonce,
-            "version": version, "row": row, "made": made,
+            "version": version, "row": row,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
                     "screenshot": run.screenshot, "saved": run.saved,

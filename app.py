@@ -974,7 +974,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["uses_left"] = 0
         result["refresh_at"] = access.limit_resets_at
 
-    access.row = db.record_scan(user["id"], result)
+    # Which saved scan this is, for an AI retry or an investigation of it.
+    access.row = result["history_row"] = db.record_scan(user["id"], result)
     return result
 
 
@@ -1705,6 +1706,8 @@ def api_explain(req: ExplainRequest, request: Request,
         case = case_from_dict(req.case)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
+    if _missed_a_visit(user["id"], req.case):
+        raise HTTPException(status_code=409, detail=open_link.STALE)
     if own_key is None:
         _reserve_ai_retry(user["id"])
     try:
@@ -1753,9 +1756,9 @@ def api_explain(req: ExplainRequest, request: Request,
     presented = _apply_later_opinion(case, shown, opinion, run)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
                              label=presented["verdict_label"])
-    db.update_scan_result(user["id"], case.case_id, case.verdict, case.confidence,
-                          case.score, presented["outcome"]["key"])
-    _OPEN_CLAIMS.reviewed(str(user["id"]), case.case_id)
+    db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
+                          case.confidence, case.score, presented["outcome"]["key"])
+    _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
             "summary": opinion["summary"], "actions": opinion["actions"],
@@ -1867,7 +1870,7 @@ def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
             "language", "sandbox", "rules_verdict", "activity", "link_check",
-            "from_screenshot", "ai_sent_to")
+            "from_screenshot", "ai_sent_to", "history_row")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
@@ -1916,6 +1919,9 @@ async def _investigate(case_data, user, own_key, extension, send):
         return
     if case.score < 0 or case.score > 100:
         await fail("The case's score must be between 0 and 100.")
+        return
+    if _missed_a_visit(user["id"], case_data):
+        await fail(open_link.STALE)
         return
     if own_key is None and not agent.is_configured():
         await fail("The AI agent isn't set up on this server.")
@@ -2007,9 +2013,9 @@ async def _investigate(case_data, user, own_key, extension, send):
     presented = _apply_later_opinion(case, shown, opinion, run)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
                              label=presented["verdict_label"])
-    db.update_scan_result(user["id"], case.case_id, case.verdict, case.confidence,
-                          case.score, presented["outcome"]["key"])
-    _OPEN_CLAIMS.reviewed(str(user["id"]), case.case_id)
+    db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
+                          case.confidence, case.score, presented["outcome"]["key"])
+    _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
         "confidence": case.confidence,
@@ -2030,6 +2036,21 @@ _OPEN_CLAIMS = open_link.Claims()
 _OPEN_EXPIRED = "This result is too old to open more links. Scan the message again first."
 
 
+def _saved_row(user_id: int, case: dict) -> tuple | None:
+    """The saved scan a page talks about. Together with the account, so nobody
+    can mark someone else's scan."""
+    row = case.get("history_row")
+    return (str(user_id), row) if type(row) is int else None
+
+
+def _note_review(user_id: int, case: dict) -> None:
+    _OPEN_CLAIMS.changed(_saved_row(user_id, case))
+
+
+def _missed_a_visit(user_id: int, case: dict) -> bool:
+    return _OPEN_CLAIMS.missed_one(_saved_row(user_id, case), case.get("links_opened"))
+
+
 def _open_ticket(uid: str, state: dict, expires: int, case, run) -> dict:
     """What the page needs to show the choices, and the signed state behind it.
     A ticket for the next link keeps the first one's end time. `more` names the
@@ -2047,13 +2068,13 @@ def _open_ticket(uid: str, state: dict, expires: int, case, run) -> dict:
 def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     """Add the links this person can ask us to open. Full scans only: a basic
     or offline scan promised not to contact any linked website."""
-    if not access.full or access.offline or access.run is None or not sandbox.is_available():
+    if not access.full or access.offline or access.run is None:
         return
-    links = open_link.choices(case, _SANDBOX_MAX_URLS)
+    links = open_link.choices(case, _SANDBOX_MAX_URLS) if sandbox.is_available() else []
     opinion = result.get("ai_opinion") or {}
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
         case, access.run, result["outcome"]["key"], links, secrets.token_hex(16),
-        opinion.get("summary"), row=access.row, made=time.time()),
+        opinion.get("summary"), row=access.row),
         int(time.time()) + open_link.TICKET_S, case, access.run)
     if offer["links"] or offer["more"]:
         result["open_links"] = offer
@@ -2085,7 +2106,8 @@ async def _open_asked_link(url: str, kind: str, expires: int) -> dict | None:
             if time.time() < expires:
                 result = await sandbox.detonate_bounded(
                     url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser, profile=profile,
-                    proxy=through, referer=profiles.referer_for(kind), consented=True)
+                    proxy=through, referer=profiles.referer_for(kind), consented=True,
+                    until=expires)
     except Exception as e:
         logger.warning("asked-for visit stopped (%s)", type(e).__name__)
     finally:
@@ -2116,7 +2138,8 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     if not 0 <= req.link < len(state["links"]):
         raise HTTPException(400, "Choose one of the links in this result.")
     link = state["links"][req.link]
-    if user and _OPEN_CLAIMS.outdated(str(user["id"]), state["case"]["case_id"], state["made"]):
+    saved = (uid, state["row"]) if state["row"] is not None else None
+    if _OPEN_CLAIMS.reviewed(saved):
         raise HTTPException(409, open_link.STALE)
     who = uid if uid != "guest" else _guest_ip(request)
     problem = _OPEN_CLAIMS.take(state["nonce"], req.link, state["version"], who)
@@ -2144,15 +2167,17 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "findings": [vars(f) for f in case.findings],
                "chain": [vars(n) for n in case.chain], "sandbox": run.sandbox,
                "rules_verdict": case.rules_verdict,
-               "scam_type": case.resolved_scam_type(), **shown}
+               "scam_type": case.resolved_scam_type(),
+               "links_opened": state["version"] + 1, **shown}
     updated["report_markdown"] = markdown_report(
         case, reporter=user if uid != "guest" else None, ai_summary=state["ai_summary"],
         label=shown["verdict_label"])
-    if uid != "guest" and state["row"] is not None:
+    if saved:
+        _OPEN_CLAIMS.changed(saved, opened=state["version"] + 1)
         await asyncio.to_thread(db.raise_scan_result, int(uid), state["row"], case.verdict,
                                 case.confidence, case.score, shown["outcome"]["key"])
     state = open_link.pack(case, run, shown["outcome"]["key"], state["links"], state["nonce"],
-                           state["ai_summary"], state["version"] + 1, state["row"], state["made"])
+                           state["ai_summary"], state["version"] + 1, state["row"])
     return {"case": updated,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
