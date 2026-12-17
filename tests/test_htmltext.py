@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from threadline import ai, htmltext
+from threadline import ai, clickfix, htmltext
 from threadline.scanner import scan
 
 ASK = ("Dear customer, your account will be suspended within 24 hours. "
@@ -84,9 +84,22 @@ def test_hidden_text_stays_out_of_the_excerpt_but_is_still_checked(wrap):
     assert _content(scan(_email(wrap.format(ASK) + "<p>Hello</p>"), offline=True))
 
 
+@pytest.mark.parametrize("code, shown", [
+    ("&#65;", "A"), (f"&#{'0' * 5000}65;", "A"), (f"&#{'0' * 5000}", "\ufffd"), (f"&#{'9' * 5000};", "\ufffd"),
+    (f"&#x{'0' * 5000}41;", "A"),
+])
+def test_a_long_character_code_doesnt_stop_a_scan(code, shown):
+    for body in (f"<p>{code}</p><p>{ASK}</p>", f"<p title='{code}'>{shown}</p><p>{ASK}</p>"):
+        case = scan(_email(body), offline=True)
+        assert case.body_preview == f"{shown}\n{ASK}" and _content(case)
+    assert _content(scan(_email(f"{code}\n{ASK}", "plain"), offline=True))
+    assert clickfix.assess_page("", f"<p>{code}</p>") == clickfix.NONE
+
+
 def test_broken_markup_is_read_in_reasonable_time():
     start = time.perf_counter()
     for markup in ("<div style='display:none'>" * 5000 + "</p>" * 40000, "<a b='" * 30000,
-                   "<!--" * 30000, "<div hidden>" * 15000 + "</div>" * 15000):
+                   "<!--" * 30000, "<div hidden>" * 15000 + "</div>" * 15000,
+                   *(f"<p style='{style}:{'0' * 500_000}1'>x</p>" for style in ("opacity", "font-size", "max-height"))):
         htmltext.read(markup)
     assert time.perf_counter() - start < 5

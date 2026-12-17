@@ -65,6 +65,12 @@ def test_a_missing_or_made_up_coding_does_not_hide_the_message(kind, charset):
     assert any(f.title == "Asks for sensitive information" for f in scan(raw, offline=True).findings)
 
 
+def test_a_coding_for_web_addresses_isnt_used_for_a_message():
+    # Python needs minutes for a long text in it, and turns this one into nonsense.
+    raw = email("A <a@b.example>", "Hi", "Enter your password on our well-known page", 'text/plain; charset=" PUNYCODE "')
+    assert parse_email(raw).body_seen == "Enter your password on our well-known page"
+
+
 def test_old_western_coding_is_read():
     raw = email("A <a@b.example>", "Hi", "Votre carte a été bloquée".encode("cp1252"), "text/plain")
     assert "été bloquée" in parse_email(raw).body_seen
