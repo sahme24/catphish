@@ -75,8 +75,13 @@ PLAIN_HTTP = "unencrypted http link"
 
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
-# Never part of a link as we read them from text, so decoding must not add them.
-_NOT_IN_LINKS = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f]""")
+_SAFE_LINK_RE = re.compile(
+    r"""(?<![\w@./:-])((?:hxxps?|https?)://)?([a-z0-9-]+\.safelinks\.protection\.outlook\.com/"""
+    r"""[^\s<>"'\)\]]*)""", re.I)
+# Characters that end a link when we read it from text, so decoding one must not
+# add them. Brackets are fine in the host, where they hold an IPv6 address.
+_ENDS_HOST = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f]""")
+_ENDS_PATH = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f\)\]]""")
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly",
@@ -239,6 +244,10 @@ def _is_infra(url: str) -> bool:
     return _registered_domain(host) in INFRA_DOMAINS
 
 
+def _encode(match: re.Match) -> str:
+    return quote(match.group())
+
+
 def unwrap_safe_link(url: str) -> str:
     """The real address inside a Microsoft Safe Links address.
 
@@ -256,12 +265,26 @@ def unwrap_safe_link(url: str) -> str:
             break
         if len(inside) != 1:
             break
-        link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0])
+        host = re.match(r"(?:https?://)?[^/?#]*", inside[0], re.I).end()
+        link = (_ENDS_HOST.sub(_encode, inside[0][:host])
+                + _ENDS_PATH.sub(_encode, inside[0][host:]))
         real = _safe_urlparse(link)
         if real.scheme not in ("http", "https") or not real.hostname:
             break
         url = link
     return url
+
+
+def unwrap_safe_links(text: str) -> str:
+    """The same for every wrapped link in a text, with or without its https, so
+    the checks that read the words see where the links really go."""
+    def real(match: re.Match) -> str:
+        whole = match.group()
+        link = whole.rstrip(".,;")
+        wrapped = refang(link if match.group(1) else "https://" + link)
+        found = unwrap_safe_link(wrapped)
+        return whole if found == wrapped else found + whole[len(link):]
+    return _SAFE_LINK_RE.sub(real, text)
 
 
 def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
