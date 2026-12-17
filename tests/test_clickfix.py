@@ -276,6 +276,90 @@ def test_the_second_look_moves_the_case(monkeypatch):
     assert first["run_command"] == LIKELY
 
 
+def test_a_stronger_second_look_replaces_the_weaker_finding(monkeypatch):
+    def seen(level):
+        return {**sandbox._blank_result(), "url": "https://check.example/a", "landed_on": "check.example",
+                "run_command": level, "threat_level": {LIKELY: "malicious", MAYBE: "suspicious"}.get(level, "none")}
+
+    monkeypatch.setattr(app_module, "_CLOAKING_ON", True)
+    for one in (NONE, MAYBE, LIKELY):
+        for two in (NONE, MAYBE, LIKELY):
+            first, second = seen(one), seen(two)
+
+            async def visit(url, answer=second, **kwargs):
+                return answer
+
+            monkeypatch.setattr(app_module.sandbox, "detonate_bounded", visit)
+            case = scan_sms("look https://check.example/a", "", offline=True)
+            finding = sandbox.sandbox_finding(first, case.urls[0].defanged)
+            case.findings += [finding] if finding else []
+            asyncio.run(app_module._second_look(
+                case, case.urls, {0: first}, None, (app_module.profiles.DESKTOP, None), 20))
+            weights = [f.weight for f in case.findings if f.title == playbooks.COMMAND_PAGE]
+            best = clickfix.stronger(one, two)
+            assert weights == {NONE: [], MAYBE: [20], LIKELY: [50]}[best], (one, two)
+            assert first["run_command"] == best
+
+
+class _Stuck(_Page):
+    """A page that stops answering at one step."""
+
+    def __init__(self, where, text=STEPS):
+        super().__init__("Library", text)
+        self.where = where
+        if where == "frame":
+            self.frames = [self, _Stuck("content")]
+
+    async def inner_text(self, *args, **kwargs):
+        if self.where == "text":
+            await asyncio.Event().wait()
+        return await super().inner_text(*args, **kwargs)
+
+    async def content(self):
+        if self.where == "content":
+            await asyncio.Event().wait()
+        if self.where == "gone":
+            raise RuntimeError("frame closed")
+        return await super().content()
+
+
+@pytest.mark.parametrize("where", ["frame", "gone", "content"])
+def test_what_was_read_before_a_page_got_stuck_still_counts(where, monkeypatch):
+    monkeypatch.setattr(sandbox, "_STEPS_S", 1.5)
+    out = asyncio.run(sandbox._observe_page(_Stuck(where)))
+    assert out["run_command"] == LIKELY and not out["unread"]
+
+
+def test_a_page_we_could_not_read_is_never_called_clean():
+    async def read():
+        out = {}
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(sandbox._observe_page(_Stuck("text"), (), out), 0.3)
+        return out
+
+    out = asyncio.run(read())
+    assert out["unread"] and out["title"] == "Library"
+    page = {**sandbox._blank_result(), **out, "url": "https://check.example/a", "landed_on": "check.example"}
+    case = scan_sms("look https://check.example/a", "", offline=True)
+    assert outcome._opening(case, outcome.Run(sandbox=[page]))["status"] == outcome.FAILED
+    chain = sandbox.chain_after_detonation([ChainNode("Landing Page", "not visited", INFO)], [page])
+    assert chain[0].sub == "couldn't load"
+
+
+@pytest.mark.parametrize("text", [
+    "Open Terminal and paste pwd, then press Enter to verify you are in the project directory.",
+    "Open Terminal, paste git status and press Enter. Verify you are on the main branch.",
+    "Open the command prompt and paste whoami. Press Enter to verify you are signed in with your work account.",
+    "Press Windows + R, paste C:\\Users\\Public and press Enter. Verify you are in the Public folder."])
+def test_checking_where_you_are_is_not_a_human_check(text):
+    assert assess(text) == NONE
+
+
+@pytest.mark.parametrize("end", ["human", "a human", "not a robot", "a real person", ""])
+def test_a_human_check_still_counts(end):
+    assert assess(f"Press Windows + R, paste with Ctrl + V and press Enter. Verify you are {end}") == LIKELY
+
+
 def test_the_page_result_holds_a_level_and_no_words_from_the_page():
     result = _opened(_Page("", STEPS, "<script>navigator.clipboard.writeText('mshta https://x.example/SECRET')"
                                       "</script>"), copies=[True])

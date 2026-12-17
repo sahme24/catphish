@@ -92,3 +92,14 @@ def test_paid_reservations_atomic_across_accounts(monkeypatch, tmp_path):
     assert db.reserve_paid_use(users[0], "deep", 1, 2) == "account"
     assert db.reserve_paid_use(users[1], "deep", 1, 2) is None
     assert db.reserve_paid_use(users[2], "deep", 1, 2) == "server"
+
+
+def test_history_never_keeps_the_words_of_a_text(tmp_path, monkeypatch):
+    from threadline.sms import scan_sms
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "words.db"))
+    db.init_db()
+    uid = db.upsert_google_user("w@example.org", "W", "w")["id"]
+    text = "Reset here https://x.example/r?t=SECRETWORD"
+    db.record_scan(uid, scan_sms(text, sender="+15550100", offline=True).to_dict())
+    assert db.user_scans(uid)[0]["subject"] == "Text message"
+    assert b"SECRETWORD" not in (tmp_path / "words.db").read_bytes()

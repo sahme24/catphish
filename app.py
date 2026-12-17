@@ -1164,8 +1164,14 @@ async def _second_look(case, targets, by_index: dict, browser, visit,
     async def handle(position, res):
         index = picked[position]
         first_res = by_index[index]
+        url = targets[index].defanged
+        weaker = sandbox.clickfix.page_finding(
+            first_res.get("run_command"), str(first_res.get("landed_on", "")), url)
         first_res["second_look"] = cloaking.second_look_summary(res)
-        for finding in (sandbox.add_second_look(first_res, res, targets[index].defanged),
+        steps = sandbox.add_second_look(first_res, res, url)
+        if steps is not None and weaker in case.findings:
+            case.findings.remove(weaker)    # the same steps, seen more clearly
+        for finding in (steps,
                         cloaking.compare(first_res, res, targets[index].defanged)):
             if finding is not None:
                 case.findings.append(finding)
@@ -1454,6 +1460,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "threat_signals": res.get("threat_signals", []),
             "observations": res.get("observations", []),
             "error": res.get("error", ""),
+            "unread": bool(res.get("unread")),
             "screenshot": shot})
 
     sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
