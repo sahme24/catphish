@@ -595,6 +595,17 @@
     .shot-title{font-size:11.5px;color:var(--faint);margin-top:2px;
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
     .shot-sig{font-size:11.5px;line-height:1.5;margin-top:6px;color:var(--dim);}
+    .ask-why{margin:0;font-size:14px;line-height:1.55;color:var(--dim);}
+    .ask-list{list-style:none;margin:12px 0 0;padding:0;}
+    .ask-list li{display:flex;align-items:center;justify-content:space-between;gap:8px 16px;
+      flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);}
+    .ask-link{flex:1 1 220px;min-width:0;}
+    .ask-link b{display:block;font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+    .ask-link span{display:block;margin-top:2px;font-family:'IBM Plex Mono',monospace;font-size:12px;
+      color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .ask-note{font-size:13px;color:var(--dim);}
+    .ask-status{margin:0;font-size:14px;line-height:1.55;color:var(--ink);}
+    .ask-status:not(:empty){margin-top:8px;}
     .shot.bad{border-color:var(--red);}
     .shot.warn{border-color:var(--amber);}
   </style>
@@ -626,6 +637,17 @@
         <span class="chip meta" id="planType"></span>
       </div>
       <div class="panel-body" id="planBody"></div>
+    </div>
+
+    <!-- Links we skipped because they look personal. Nothing here is opened
+         until the person picks one: see renderAsk(). -->
+    <div class="panel" id="askPanel" style="margin-bottom:20px;display:none;">
+      <div class="panel-head"><span class="panel-title" id="askTitle">Links we skipped</span></div>
+      <div class="panel-body">
+        <p id="askWhy" class="ask-why"></p>
+        <ul id="askList" class="ask-list" aria-labelledby="askTitle"></ul>
+        <p id="askStatus" class="ask-status" role="status"></p>
+      </div>
     </div>
 
     <div class="panel" id="feedbackBar" style="margin-bottom:20px;">
@@ -687,7 +709,7 @@
       </div>
       <div class="panel-body">
         <p style="font-size:13px;color:var(--faint);margin:0 0 14px;line-height:1.6;">
-          Each link was opened on our server in a throwaway browser, never in yours.
+          Links open on our server in a throwaway browser, never in yours.
         </p>
         <div class="shots" id="sandboxShots"></div>
       </div>
@@ -1527,7 +1549,7 @@ let sandboxCards = [];
 function linkCounts(items){
   const counts = { opened: 0, unverified: 0, failed: 0, skipped: 0 };
   items.forEach(item => {
-    if (item.error === "skipped") counts.skipped++;
+    if (item.error === "skipped" || item.personal) counts.skipped++;
     else if (item.error || item.unread) counts.failed++;
     else if (item.bot_blocked || item.threat_level === "unverified") counts.unverified++;
     else counts.opened++;
@@ -1581,6 +1603,8 @@ function buildShot(d){
   let frame;
   if (typeof d.screenshot === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(d.screenshot)) {
     frame = `<img src="data:image/jpeg;base64,${d.screenshot}" alt="Sandbox screenshot of ${esc(d.landed_on || d.domain)}" loading="lazy">`;
+  } else if (d.personal) {
+    frame = "not opened: it may be personal or work only once";
   } else if (d.error === "skipped") {
     frame = "not opened: ran out of time, or the server was busy";
   } else if (d.error === "timeout") {
@@ -1610,6 +1634,153 @@ function buildShot(d){
 function addShot(d){
   sandboxCards.push(d);
   $("shotList").appendChild(buildShot(d));
+}
+
+/* "Open it anyway": the links we skipped. The server signs what it needs to
+   open them, so the page only sends that back with the number of one link. */
+let askOffer = null;
+
+function takeOffer(c){
+  askOffer = (c && c.open_links) || null;
+  if (c) delete c.open_links;   // never in an export or a later request
+}
+
+/* After an AI retry or an investigation the old offer no longer matches the
+   result, so its links are only named. */
+function retireOffer(){
+  if (askOffer) askOffer = {links: [], more: [
+    ...askOffer.links.filter(l => !l.opened).map(l => l.defanged), ...askOffer.more]};
+}
+
+function renderAsk(status = ""){
+  const links = (askOffer && askOffer.links) || [];
+  const more = (askOffer && askOffer.more) || [];   // named, but not offered
+  const left = links.filter(l => !l.opened);
+  const skipped = left.length + more.length;
+  $("askPanel").style.display = skipped || status ? "" : "none";
+  $("askStatus").textContent = status;
+  $("askTitle").textContent = skipped === 1 ? "A link we skipped" : "Links we skipped";
+  $("askWhy").textContent = !skipped ? "" :
+    (skipped === 1 ? "This link may be personal, or work only once."
+                   : "These links may be personal, or work only once.")
+    + (left.length ? " Opening one can use it up, confirm a request, change a setting, or tell the sender you got the message."
+                     + " It opens on our server, not on your device." : " So we didn't open "
+                     + (skipped === 1 ? "it." : "them."));
+  const words = (name, address, id) => {
+    const box = document.createElement("div");
+    box.className = "ask-link";
+    const full = document.createElement("span");
+    full.id = id;
+    full.textContent = full.title = address;
+    if (name) {
+      const site = document.createElement("b");
+      site.textContent = name;
+      box.append(site);
+    }
+    box.append(full);
+    return box;
+  };
+  $("askList").replaceChildren(...links.map((l, i) => {
+    if (l.opened) return null;
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = "Open it anyway";
+    button.setAttribute("aria-label", `Open skipped link ${i + 1}, ${l.domain}, anyway`);
+    button.setAttribute("aria-describedby", `askLink${i} askWhy`);
+    button.onclick = () => openAnyway(i);
+    item.append(words(l.domain, l.defanged, `askLink${i}`), button);
+    return item;
+  }).filter(Boolean), ...more.map((address, i) => {
+    const item = document.createElement("li");
+    const note = document.createElement("span");
+    note.className = "ask-note";
+    note.textContent = "Not opened";
+    item.append(words("", address, `askMore${i}`), note);
+    return item;
+  }));
+}
+
+/* Opening a link, the AI retry and an investigation all rewrite the result, so
+   only one runs at a time. An answer that arrives after "Check another message"
+   belongs to a result that's gone, and is dropped. */
+let acting = null;
+
+function startAction(){
+  if (acting || !currentCase) return null;
+  const buttons = [...$("askList").querySelectorAll("button"), $("aiBtn"), $("deepBtn")];
+  acting = {buttons, were: buttons.map(b => b.disabled)};
+  buttons.forEach(b => { b.disabled = true; });
+  return acting;
+}
+
+function endAction(action){   // true when its result is still on the page
+  if (acting !== action) return false;
+  acting = null;
+  action.buttons.forEach((b, i) => { b.disabled = action.were[i]; });
+  return true;
+}
+
+/* The link may have been opened, but what we saw never reached this page. The
+   result can't stay "Nothing found", and everything saved from it says so. */
+function answerLost(link){
+  const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
+    + "reached this page. Scan the message again.";
+  const c = currentCase;
+  if (c.outcome && c.outcome.key === "nothing_found") {
+    c.outcome.key = "cant_confirm";
+    c.outcome.label = c.verdict_label = "Can't confirm";
+  }
+  if (c.outcome) c.outcome.advice = note;
+  const opening = (c.checks || []).find(k => k.name === "Opening the links");
+  if (opening) Object.assign(opening, {
+    status: "failed", detail: "We lost the answer about a link you asked us to open."});
+  if (Array.isArray(c.left_device) && !c.left_device.some(s => s.to === "The linked websites"))
+    c.left_device.push({to: "The linked websites",
+                        what: "Maybe a visit from our server to the link you asked us to open."});
+  c.report_markdown = `**${note}**\n\n${c.report_markdown || ""}`;
+  link.opened = true;   // not listed as skipped any more
+  retireOffer();
+  render(c);
+  renderAsk(note);
+}
+
+async function openAnyway(number){
+  const offer = askOffer, action = offer && startAction();
+  if (!action) return;
+  $("askStatus").textContent = "Opening the link on our server. This can take up to a minute.";
+  let data = null, problem = "";
+  try {
+    const r = await fetch("/api/open-link", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ticket: offer.ticket, link: number}),
+    });
+    const reply = await r.json();
+    if (r.ok) data = reply.case && reply.page && reply.open_links ? reply : null;
+    else problem = (reply.detail && reply.detail.message)
+      || (typeof reply.detail === "string" ? reply.detail : "");
+  } catch {
+    // No whole answer arrived: handled below.
+  }
+  if (!endAction(action)) return;
+  if (problem) { $("askStatus").textContent = problem; return; }
+  if (!data) { answerLost(offer.links[number]); return; }
+
+  Object.assign(currentCase, data.case);
+  askOffer = data.open_links;
+  const page = data.page;
+  sandboxCards = sandboxCards.filter(c => c.url !== page.url && c.url !== page.raw_url);
+  sandboxCards.unshift(page);
+  render(currentCase);
+  const seen = page.error ? "We couldn't see the page. The website may still have counted a visit."
+    : page.unread ? "We opened the link, but couldn't read the page."
+    : page.threat_level === "unverified" ? "We opened the link, but the site blocked our check."
+    : page.threat_level === "malicious" || page.threat_level === "suspicious"
+      ? "We opened the link and found warning signs."
+      : "We opened the link and saw nothing bad on the page. That's not a guarantee.";
+  renderAsk(`${seen} The result above now includes it.`);
 }
 
 function renderSandboxPanel(){
@@ -1818,12 +1989,13 @@ async function runScanOverHttp(payload, interrupted){
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
     setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
-    const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
+    const byLink = new Map(shots.map(s => [s.url, s.screenshot]));
     data.sandbox.forEach(s => addShot({
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, unread: s.unread, screenshot: byHost[s.landed_on] || null,
+      error: s.error, personal: s.personal, unread: s.unread,
+      screenshot: byLink.get(s.url) || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -1865,12 +2037,13 @@ async function runImageScan(file, sender) {
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
     setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
-    const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
+    const byLink = new Map(shots.map(s => [s.url, s.screenshot]));
     data.sandbox.forEach(s => addShot({
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, unread: s.unread, screenshot: byHost[s.landed_on] || null,
+      error: s.error, personal: s.personal, unread: s.unread,
+      screenshot: byLink.get(s.url) || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -1932,6 +2105,7 @@ $("analyze").onclick = async () => {
       }
     }
     $("progressPanel").classList.add("hidden");
+    takeOffer(currentCase);
     render(currentCase);
     offerToKeep();
     if (typeof currentCase.uses_left === "number") {
@@ -2169,6 +2343,7 @@ function render(c){
   }).join("");
 
   renderSandboxPanel();
+  renderAsk();
 }
 
 /* The plan follows the verdict, so this runs after every verdict change
@@ -2269,15 +2444,15 @@ function renderDeepPanel(c){
 }
 
 $("deepBtn").onclick = () => {
-  if (!currentCase) return;
-  const btn = $("deepBtn");
-  btn.disabled = true;
+  const btn = $("deepBtn"), action = startAction();
+  if (!action) return;
   btn.textContent = "Investigating…";
   $("deepError").textContent = "";
   $("deepSteps").innerHTML = "";
 
   const started = Date.now();
   const tick = setInterval(() => {
+    if (acting !== action) { clearInterval(tick); return; }
     const s = Math.round((Date.now() - started) / 1000);
     $("deepStatus").textContent = `The agent is working… ${s}s`;
   }, 500);
@@ -2295,9 +2470,9 @@ $("deepBtn").onclick = () => {
     if (settled) return;
     settled = true;
     clearInterval(tick);
+    if (!endAction(action)) return;
     $("deepStatus").textContent = "";
     $("deepError").textContent = message;
-    btn.disabled = false;
     btn.textContent = "Investigate deeper →";
   };
 
@@ -2318,7 +2493,7 @@ $("deepBtn").onclick = () => {
     let msg;
     try { msg = JSON.parse(event.data); } catch { return; }
     if (msg.type === "investigation_step") {
-      addDeepStep(msg.step);
+      if (acting === action) addDeepStep(msg.step);
     } else if (msg.type === "quota") {
       deepUsesLeft = 0;
       setDeepQuota();
@@ -2330,6 +2505,8 @@ $("deepBtn").onclick = () => {
       settled = true;
       clearInterval(tick);
       const d = msg.data;
+      if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
+      if (!endAction(action)) return;
       // Same as the AI retry: everything on the page follows the new
       // score, so the whole case is re-rendered from the updated data.
       currentCase.score = d.score;
@@ -2340,7 +2517,7 @@ $("deepBtn").onclick = () => {
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
-      if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
+      retireOffer();
       render(currentCase);
     }
   };
@@ -2349,37 +2526,44 @@ $("deepBtn").onclick = () => {
 };
 
 $("aiBtn").onclick = async () => {
-  if (!currentCase) return;
-  const btn = $("aiBtn");
-  btn.disabled = true; btn.textContent = "Analyzing…";
+  const btn = $("aiBtn"), action = startAction();
+  if (!action) return;
+  btn.textContent = "Analyzing…";
   $("aiError").textContent = "";
+  let data = null, problem = "";
   try {
     const r = await fetch("/api/explain", {
       method: "POST",
       headers: ownKeyHeaders({"Content-Type": "application/json"}),
       body: JSON.stringify({case: {...currentCase, sandbox_screenshots: undefined}}),
     });
-    const data = await r.json();
+    data = await r.json();
     if (!r.ok)
-      throw new Error((data.detail && data.detail.message) || data.detail || r.statusText);
-    // The original scan never got an AI opinion (that's why this button
-    // was visible), so this retry's verdict becomes the shown one now,
-    // same as the automatic path. Retrying doesn't spend a scan.
-    // The advice list and the exported report follow the new score too, so
-    // the whole case is re-rendered rather than just the badge.
-    currentCase.verdict = data.verdict;
-    currentCase.confidence = data.confidence;
-    currentCase.score = data.score;
-    currentCase.recommendations = data.recommendations;
-    copyPlanFields(currentCase, data);
-    currentCase.report_markdown = data.report_markdown;
-    currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
-    delete currentCase.ai_key_error;
-    render(currentCase);
+      problem = (data.detail && data.detail.message) || data.detail || r.statusText;
   } catch (e) {
-    $("aiError").textContent = e.message;
-    btn.disabled = false; btn.textContent = "Retry AI analysis →";
+    problem = e.message;
   }
+  if (!endAction(action)) return;
+  if (problem) {
+    $("aiError").textContent = problem;
+    btn.textContent = "Retry AI analysis →";
+    return;
+  }
+  // The original scan never got an AI opinion (that's why this button
+  // was visible), so this retry's verdict becomes the shown one now,
+  // same as the automatic path. Retrying doesn't spend a scan.
+  // The advice list and the exported report follow the new score too, so
+  // the whole case is re-rendered rather than just the badge.
+  currentCase.verdict = data.verdict;
+  currentCase.confidence = data.confidence;
+  currentCase.score = data.score;
+  currentCase.recommendations = data.recommendations;
+  copyPlanFields(currentCase, data);
+  currentCase.report_markdown = data.report_markdown;
+  currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
+  delete currentCase.ai_key_error;
+  retireOffer();
+  render(currentCase);
 };
 
 function download(content, filename, type){
@@ -2396,11 +2580,13 @@ $("exportJson").onclick = () => {
   if (!currentCase) return;
   const exported = Object.assign({}, currentCase);
   delete exported.sandbox_screenshots;
+  delete exported.history_row;
   download(JSON.stringify(exported, null, 2), `catphish-case-${currentCase.case_id}.json`, "application/json");
 };
 
 $("newCase").onclick = () => {
-  currentCase = null;
+  currentCase = askOffer = acting = null;
+  renderAsk();
   clearShot();
   resetFeedback();
   $("results").classList.add("hidden");
