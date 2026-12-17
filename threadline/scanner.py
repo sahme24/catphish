@@ -17,7 +17,9 @@ from .parser import ParsedEmail, parse_email
 from .playbooks import classify
 from .reputation import reputation_findings
 from .stories import email_story_findings
-from .urlscan import PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, extract_urls
+from .urlscan import (
+    PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, extract_urls, unwrap_safe_links,
+)
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
 
@@ -224,6 +226,8 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     email = parse_email(raw)
 
+    for part in ("body_text", "body_seen", "body_hidden"):
+        setattr(email, part, unwrap_safe_links(getattr(email, part)))
     url_pairs = extract_urls(email.body_text, email.body_html)
     urls = [analyze_url(u, text) for u, text in url_pairs]
 

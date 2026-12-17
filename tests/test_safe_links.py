@@ -7,7 +7,9 @@ import pytest
 from threadline.privacy import model_text
 from threadline.scanner import scan
 from threadline.sms import scan_sms
-from threadline.urlscan import defang_text, extract_urls, unwrap_safe_link
+from threadline.urlscan import (
+    defang_text, extract_urls, unwrap_safe_link, unwrap_safe_links,
+)
 
 REAL = "https://paypa1-login.example/verify?a=1&b=2"
 
@@ -102,9 +104,30 @@ def test_the_readers_address_is_not_kept_with_the_link():
     assert all("jo%40home" not in u.url and "jo@home" not in u.url for u in case.urls)
 
 
-def test_a_text_message_gets_the_same_treatment():
-    case = scan_sms("Your account is locked: " + wrapped(), offline=True)
-    assert [u.domain for u in case.urls] == ["paypa1-login.example"]
+@pytest.mark.parametrize("words", ["", "Your account is locked: ", "Canada Post: your parcel is held "])
+@pytest.mark.parametrize("link", [wrapped(), wrapped()[len("https://"):], wrapped(wrapped())])
+def test_a_text_message_scores_the_same_wrapped_or_not(words, link):
+    plain, hidden = scan_sms(words + REAL, offline=True), scan_sms(words + link, offline=True)
+    assert [u.url for u in hidden.urls] == [REAL]
+    assert hidden.score == plain.score
+    assert [f.title for f in hidden.findings] == [f.title for f in plain.findings]
+
+
+def test_an_email_gives_the_same_findings_wrapped_or_not():
+    words = "Your mailbox is full. Sign in within 24 hours or lose your email: "
+    plain, hidden = (scan(email(words + link), offline=True) for link in (REAL, wrapped()))
+    assert [f.title for f in hidden.findings] == [f.title for f in plain.findings]
+
+
+def test_the_words_around_a_link_are_kept():
+    text = f"First ({wrapped()}), then {wrapped('https://b.example/x')}. Ask nam01 or me."
+    assert unwrap_safe_links(text) == f"First ({REAL}), then https://b.example/x. Ask nam01 or me."
+    fake = "See evil-nam01.safelinks.protection.outlook.com.evil.example/?url=https%3A%2F%2Fa.example"
+    assert unwrap_safe_links(fake) == fake
+
+
+def test_an_ipv6_address_is_read():
+    assert unwrap_safe_link(wrapped("http://[2001:db8::1]/a)b]")) == "http://[2001:db8::1]/a%29b%5D"
 
 
 @pytest.mark.parametrize("as_quoted", [str, defang_text])
