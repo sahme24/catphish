@@ -76,8 +76,11 @@ _SENT_BYTES = 2 * _PAGE_BYTES
 # never ends can't use up the time needed to open the page it leads to.
 _CHECK_PAGE_S = 0.5
 # The line before each chunk of a page: its size in hex, and maybe a note.
-_CHUNK_SIZE = re.compile(rb"([0-9a-f]{1,16}) *(?:;[^\r\n]*)?\r\n", re.IGNORECASE)
+_CHUNK_SIZE = re.compile(rb"0*([0-9a-f]{1,16}) *(?:;[^\r\n]*)?\r\n", re.IGNORECASE)
 _MAX_SIZE_LINE = 1024
+# The lines that may follow the last chunk, with the limits of http.client.
+_MAX_TRAILER = 65536
+_MAX_TRAILERS = 100
 # How many unreadable addresses in one page are skipped to find one that works.
 _MAX_BROKEN = 20
 
@@ -227,6 +230,16 @@ class _Reply(http.client.HTTPResponse):
         if found is None:
             raise ValueError("odd chunk size")
         return int(found.group(1), 16)
+
+    def _read_and_discard_trailer(self):
+        # An empty line ends the page. http.client also accepts a hang up.
+        for _ in range(_MAX_TRAILERS):
+            line = self.fp.readline(_MAX_TRAILER)
+            if line in (b"\r\n", b"\n"):
+                return
+            if not line.endswith(b"\n"):
+                break
+        raise http.client.HTTPException("odd end of page")
 
 
 class _WatchedConnection:
@@ -400,11 +413,12 @@ def page_redirect(html: str, base_url: str) -> tuple[str, str]:
 def _can_decode(response) -> bool:
     """False unless the encoding is one our libraries and a browser are sure to
     undo the same way. A stray space is enough to make them differ: urllib3 and
-    http.client can even disagree on whether the page comes in chunks. Browsers
-    undo no chunks before HTTP/1.1."""
+    http.client can even disagree on whether the page comes in chunks, or how
+    long it is. Browsers undo no chunks before HTTP/1.1."""
     original = response.raw._original_response
     return (response.headers.get("Transfer-Encoding", "chunked").lower() == "chunked"
             and original is not None and response.raw.chunked == original.chunked
+            and response.raw.length_remaining == original.length
             and (original.version >= 11 or "Transfer-Encoding" not in response.headers)
             and response.headers.get("Content-Encoding", "").lower()
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
@@ -465,6 +479,8 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff) -> tuple[str, 
                 break
             chunks.append(chunk)
             total = total + len(chunk)
+    if seen_enough:
+        missing = missing or STALLED    # we hung up, which can look like its end
     return text(), missing
 
 
@@ -617,11 +633,12 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     # A redirect we found in garbled text may be a decoy.
                     unclear = unclear or missing == UNREADABLE
                     kind, next_url = page_redirect(html, current)
+                    # Browsers act on a refresh tag only when the whole page has
+                    # arrived. Scripts run at once, unless the server hangs up.
+                    if missing == CUT_SHORT or (missing == STALLED and kind == "meta"):
+                        unclear = unclear or kind != ""
                     if missing == CUT_SHORT:
-                        # Nothing more is coming, and its scripts run, but
-                        # browsers don't act on its refresh tag.
-                        missing = ""
-                        unclear = unclear or kind == "meta"
+                        missing = ""    # nothing more is coming
             except (requests.RequestException, ValueError):
                 # The page broke off, or sends us to an address nothing can open.
                 missing = UNREADABLE
