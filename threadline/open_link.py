@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from collections import deque
 from threading import Lock
+from urllib.parse import urlsplit
 
 from . import outcome, sandbox
 from .models import Case, UrlInfo, case_from_dict
@@ -38,7 +39,8 @@ class Claims:
     def __init__(self, per_person: int = 15, everyone: int = 300):
         self.per_person, self.everyone = per_person, everyone
         self._scans: dict = {}     # nonce -> {"at", "used", "version", "busy"}
-        self._visits: deque = deque()    # (when, who), the last 24 hours
+        self._visits: deque = deque()    # (when, who, nonce, number), the last 24 hours
+        self._reviewed: dict = {}  # (who, case id) -> when an AI review changed it
         self._lock = Lock()
 
     def take(self, nonce: str, number: int, version: int, who) -> str:
@@ -57,11 +59,11 @@ class Claims:
             if version != scan["version"]:
                 return STALE
             if (len(self._visits) >= self.everyone
-                    or sum(w == who for _, w in self._visits) >= self.per_person):
+                    or sum(visit[1] == who for visit in self._visits) >= self.per_person):
                 return DAILY
             scan["used"].add(number)
             self._scans[nonce] = {**scan, "at": now, "busy": True}
-            self._visits.append((now, who))
+            self._visits.append((now, who, nonce, number))
             return ""
 
     def finish(self, nonce: str, number: int, contacted: bool) -> None:
@@ -74,7 +76,21 @@ class Claims:
                 scan["version"] += 1
             else:
                 scan["used"].discard(number)
-                self._visits.pop()
+                # This visit and no other: someone else's may have come after it.
+                self._visits = deque(v for v in self._visits if v[2:] != (nonce, number))
+
+    def reviewed(self, who: str, case_id: str) -> None:
+        """A later AI review changed this person's result, so a ticket signed
+        before it must not bring the older one back."""
+        now = time.time()
+        with self._lock:
+            self._reviewed = {k: at for k, at in self._reviewed.items()
+                              if now - at < TICKET_S + 60}
+            self._reviewed[(who, case_id)] = now
+
+    def outdated(self, who: str, case_id: str, made: float) -> bool:
+        with self._lock:
+            return self._reviewed.get((who, case_id), 0) >= made
 
 
 def choices(case: Case, limit: int) -> list:
@@ -88,9 +104,12 @@ def choices(case: Case, limit: int) -> list:
 
 
 def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
-         ai_summary: str | None, version: int = 0) -> dict:
+         ai_summary: str | None, version: int = 0, row: int | None = None,
+         made: float = 0.0) -> dict:
+    """`row` is the history row of this scan, if it has one, and `made` is when
+    the scan finished."""
     return {"case": case.to_dict(), "ended": ended, "links": links, "nonce": nonce,
-            "version": version,
+            "version": version, "row": row, "made": made,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
                     "screenshot": run.screenshot, "saved": run.saved,
@@ -105,9 +124,31 @@ def unpack(state: dict) -> tuple:
     return case_from_dict(state["case"]), run
 
 
+def _site(url) -> str:
+    """Only the website of an address: "https://shop.example/"."""
+    try:
+        parts = urlsplit(str(url or ""))
+        return f"{parts.scheme}://{parts.hostname}/" if parts.hostname else ""
+    except ValueError:
+        return ""
+
+
+def skipped(case: Case, run: outcome.Run, offered: list) -> list:
+    """The links we didn't open and can't offer, so the page can still name them."""
+    urls = {link["url"] for link in offered}
+    left = set(outcome.unopened_personal(case, run)) - urls
+    return list(dict.fromkeys(u.defanged for u in case.urls if u.url in left))
+
+
 def add_page(case: Case, run: outcome.Run, link: dict, result: dict) -> None:
     """Fold one opened page into the case: add its finding, never lower a score."""
     result["by_request"] = True
+    # A personal page can put private details in its addresses and its console.
+    # The result only needs to know which websites were involved.
+    result["console_errors"] = []
+    result["final_url"] = _site(result.get("final_url"))
+    result["redirects"] = [{**hop, "from": _site(hop.get("from")), "to": _site(hop.get("to"))}
+                           for hop in result.get("redirects") or []]
     run.sandbox = [r for r in run.sandbox if r.get("url") != link["url"]] + [result]
     finding = sandbox.sandbox_finding(result, link["defanged"])
     if finding is not None:

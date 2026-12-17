@@ -52,6 +52,12 @@ ADVICE = {
 
 _RANK = {NOTHING_FOUND: 0, CANT_CONFIRM: 1, LIKELY_SCAM: 2}
 
+
+def milder_than(key: str) -> list:
+    """The results that are more reassuring than this one."""
+    return [k for k, rank in _RANK.items() if rank < _RANK[key]]
+
+
 # The stored verdict on its own, for rows and clients with nothing more.
 _FROM_VERDICT = {
     "MALICIOUS": LIKELY_SCAM,
@@ -318,6 +324,8 @@ def _viewed(res: dict) -> bool:
 def _visited(res: dict) -> bool:
     """True if the browser contacted the site, whether or not a page loaded."""
     error = str(res.get("error") or "")
+    if res.get("redirects"):
+        return True    # a website answered, even if a later step was refused
     return error not in ("skipped", "unavailable") and not error.startswith("blocked:")
 
 
@@ -492,8 +500,11 @@ def left_device(case, run: Run) -> list:
         how = "A visit from our server, not from your device."
         if any(r.get("via_proxy") for r in opened) or (deep_visits and run.deep_proxy):
             how = "A visit from our server through a proxy service, not from your device."
-        if any(r.get("by_request") is True for r in opened):
+        asked = [r for r in opened if r.get("by_request") is True]
+        if any(r.get("error") != "no answer" for r in asked):
             how += " That includes a link you asked us to open."
+        elif asked:
+            how += " That may include a link you asked us to open. Our browser didn't answer."
         out.append({"to": "The linked websites", "what": how})
     names = ai_recipients(run)
     if names:

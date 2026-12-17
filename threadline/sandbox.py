@@ -77,7 +77,7 @@ _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
 _STEPS_S = 3           # of which: looking for "paste this command" steps
-_ASKED_HOPS = 10       # personal-looking addresses one "open it anyway" may pass through
+_ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
 
 
@@ -611,14 +611,16 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     host_verdicts: dict = {}
     blocked_hosts: list[str] = []
 
-    asked_for: set[str] = set()    # sensitive pages opened because of the yes
+    asked_visits = 0    # visits made because of the yes, the same address included
 
-    async def host_refused(request_url: str, main_page_get: bool = False) -> bool:
+    async def host_refused(request_url: str, main_page_get: bool = False,
+                           count: bool = True) -> bool:
+        nonlocal asked_visits
         if refuse_sensitive(request_url, consented, main_page_get):
             return True
-        if is_sensitive_link(request_url):
-            asked_for.add(request_url)
-            if len(asked_for) > _ASKED_HOPS:
+        if count and is_sensitive_link(request_url):
+            asked_visits += 1
+            if asked_visits > _ASKED_HOPS:
                 return True
         host = (_safe_urlparse(request_url).hostname or "").lower()
         if host == "":
@@ -652,7 +654,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
             return False    # no frame to show for it: not covered
 
     async def refuse_private_hosts(route):
-        if await host_refused(route.request.url, is_main_page_get(route.request)):
+        # In the worker the guard below sees the same request, and counts it.
+        if await host_refused(route.request.url, is_main_page_get(route.request),
+                              count=not _WORKER):
             await route.abort("blockedbyclient")
             return
         await route.continue_()

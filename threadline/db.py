@@ -317,14 +317,15 @@ def consume_oauth_state(state: str) -> bool:
 # Scans
 # --------------------------------------------------------------------------
 
-def record_scan(user_id: int | None, case: dict) -> None:
+def record_scan(user_id: int | None, case: dict) -> int:
+    """Save one line about a scan. Returns its row number."""
     # A text has no subject. Its case carries the first words of the message
     # there, for the result on screen, and history never keeps message text.
     subject = "Text message" if case.get("kind") == "sms" else case["headers"]["subject"][:200]
     top_domain = next((u["domain"] for u in case["urls"] if u["domain"]), "")
     bad = sum(1 for f in case["findings"] if f["severity"] == "bad")
     with _connect() as conn:
-        conn.execute(
+        return conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
             " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -332,14 +333,12 @@ def record_scan(user_id: int | None, case: dict) -> None:
              case["score"], case["headers"]["from_addr"],
              subject, top_domain, bad,
              case.get("kind", "email"), _now(),
-             outcome.clean((case.get("outcome") or {}).get("key"))))
+             outcome.clean((case.get("outcome") or {}).get("key")))).lastrowid
 
 
 def update_scan_result(user_id: int, case_id: str, verdict: str,
-                       confidence: str, score: int, result: str = "",
-                       only_raise: bool = False) -> None:
-    """Rewrite the verdict of this user's latest scan of a case. `only_raise`
-    leaves a row alone when it already holds a higher score.
+                       confidence: str, score: int, result: str = "") -> None:
+    """Rewrite the verdict of this user's latest scan of a case.
 
     Used when the AI retry changes the score, so Case History and the
     dashboard show what the person saw, not the pre-AI number. Case ids are
@@ -351,9 +350,22 @@ def update_scan_result(user_id: int, case_id: str, verdict: str,
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?"
             " WHERE id = (SELECT id FROM scans WHERE user_id = ? AND case_id = ?"
-            " ORDER BY id DESC LIMIT 1) AND score <= ?",
-            (verdict, confidence, score, outcome.clean(result), user_id, case_id,
-             score if only_raise else 100))
+            " ORDER BY id DESC LIMIT 1)",
+            (verdict, confidence, score, outcome.clean(result), user_id, case_id))
+
+
+def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
+                      score: int, result: str) -> None:
+    """Make one saved scan more serious, never milder. The score and the result
+    are compared on their own, because a failed check raises only the result."""
+    milder = outcome.milder_than(result)
+    with _connect() as conn:
+        conn.execute("UPDATE scans SET verdict = ?, confidence = ?, score = ?"
+                     " WHERE id = ? AND user_id = ? AND score < ?",
+                     (verdict, confidence, score, row, user_id, score))
+        conn.execute("UPDATE scans SET outcome = ? WHERE id = ? AND user_id = ?"
+                     f" AND outcome IN ({','.join('?' * len(milder))})",
+                     (result, row, user_id, *milder))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:

@@ -603,6 +603,7 @@
     .ask-link b{display:block;font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
     .ask-link span{display:block;margin-top:2px;font-family:'IBM Plex Mono',monospace;font-size:12px;
       color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .ask-note{font-size:13px;color:var(--dim);}
     .ask-status{margin:0;font-size:14px;line-height:1.55;color:var(--ink);}
     .ask-status:not(:empty){margin-top:8px;}
     .shot.bad{border-color:var(--red);}
@@ -1644,37 +1645,61 @@ function takeOffer(c){
   if (c) delete c.open_links;   // never in an export or a later request
 }
 
+/* After an AI retry or an investigation the old offer no longer matches the
+   result, so its links are only named. */
+function retireOffer(){
+  if (askOffer) askOffer = {links: [], more: [
+    ...askOffer.links.filter(l => !l.opened).map(l => l.defanged), ...askOffer.more]};
+}
+
 function renderAsk(status = ""){
   const links = (askOffer && askOffer.links) || [];
+  const more = (askOffer && askOffer.more) || [];   // named, but not offered
   const left = links.filter(l => !l.opened);
-  $("askPanel").style.display = left.length || status ? "" : "none";
+  const skipped = left.length + more.length;
+  $("askPanel").style.display = skipped || status ? "" : "none";
   $("askStatus").textContent = status;
-  $("askTitle").textContent = left.length === 1 ? "A link we skipped" : "Links we skipped";
-  $("askWhy").textContent = !left.length ? "" :
-    (left.length === 1 ? "This link may be personal, or work only once."
-                       : "These links may be personal, or work only once.")
-    + " Opening one can use it up, confirm a request, change a setting, or tell the sender you got the message."
-    + " It opens on our server, not on your device.";
+  $("askTitle").textContent = skipped === 1 ? "A link we skipped" : "Links we skipped";
+  $("askWhy").textContent = !skipped ? "" :
+    (skipped === 1 ? "This link may be personal, or work only once."
+                   : "These links may be personal, or work only once.")
+    + (left.length ? " Opening one can use it up, confirm a request, change a setting, or tell the sender you got the message."
+                     + " It opens on our server, not on your device." : " So we didn't open "
+                     + (skipped === 1 ? "it." : "them."));
+  const words = (name, address, id) => {
+    const box = document.createElement("div");
+    box.className = "ask-link";
+    const full = document.createElement("span");
+    full.id = id;
+    full.textContent = full.title = address;
+    if (name) {
+      const site = document.createElement("b");
+      site.textContent = name;
+      box.append(site);
+    }
+    box.append(full);
+    return box;
+  };
   $("askList").replaceChildren(...links.map((l, i) => {
     if (l.opened) return null;
     const item = document.createElement("li");
-    const words = document.createElement("div");
-    words.className = "ask-link";
-    const site = document.createElement("b");
-    site.textContent = l.domain;
-    const full = document.createElement("span");
-    full.textContent = full.title = l.defanged;
-    words.append(site, full);
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
     button.textContent = "Open it anyway";
-    button.setAttribute("aria-label", `Open the ${l.domain} link anyway`);
-    button.setAttribute("aria-describedby", "askWhy");
+    button.setAttribute("aria-label", `Open skipped link ${i + 1}, ${l.domain}, anyway`);
+    button.setAttribute("aria-describedby", `askLink${i} askWhy`);
     button.onclick = () => openAnyway(i);
-    item.append(words, button);
+    item.append(words(l.domain, l.defanged, `askLink${i}`), button);
     return item;
-  }).filter(Boolean));
+  }).filter(Boolean), ...more.map((address, i) => {
+    const item = document.createElement("li");
+    const note = document.createElement("span");
+    note.className = "ask-note";
+    note.textContent = "Not opened";
+    item.append(words("", address, `askMore${i}`), note);
+    return item;
+  }));
 }
 
 async function openAnyway(number){
@@ -1709,7 +1734,8 @@ async function openAnyway(number){
   sandboxCards = sandboxCards.filter(c => c.url !== page.url && c.url !== page.raw_url);
   sandboxCards.unshift(page);
   render(currentCase);
-  const seen = page.error || page.unread ? "We opened the link, but couldn't see the page."
+  const seen = page.error ? "We couldn't see the page. The website may still have counted a visit."
+    : page.unread ? "We opened the link, but couldn't read the page."
     : page.threat_level === "unverified" ? "We opened the link, but the site blocked our check."
     : page.threat_level === "malicious" || page.threat_level === "suspicious"
       ? "We opened the link and found warning signs."
@@ -1923,13 +1949,13 @@ async function runScanOverHttp(payload, interrupted){
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
     setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
-    const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
+    const byLink = new Map(shots.map(s => [s.url, s.screenshot]));
     data.sandbox.forEach(s => addShot({
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
       error: s.error, personal: s.personal, unread: s.unread,
-      screenshot: byHost[s.landed_on] || null,
+      screenshot: byLink.get(s.url) || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -1971,13 +1997,13 @@ async function runImageScan(file, sender) {
   const shots = data.sandbox_screenshots || [];
   if (data.sandbox && data.sandbox.length) {
     setStep("sandbox", "done", sandboxNote(linkCounts(data.sandbox)));
-    const byHost = Object.fromEntries(shots.map(s => [s.landed_on, s.screenshot]));
+    const byLink = new Map(shots.map(s => [s.url, s.screenshot]));
     data.sandbox.forEach(s => addShot({
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
       error: s.error, personal: s.personal, unread: s.unread,
-      screenshot: byHost[s.landed_on] || null,
+      screenshot: byLink.get(s.url) || null,
     }));
   } else {
     setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
@@ -2449,7 +2475,7 @@ $("deepBtn").onclick = () => {
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
-      askOffer = null;   // signed for the result before this investigation
+      retireOffer();
       if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
       render(currentCase);
     }
@@ -2485,7 +2511,7 @@ $("aiBtn").onclick = async () => {
     currentCase.report_markdown = data.report_markdown;
     currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
     delete currentCase.ai_key_error;
-    askOffer = null;   // signed for the result before this review
+    retireOffer();
     render(currentCase);
   } catch (e) {
     $("aiError").textContent = e.message;
@@ -2511,7 +2537,8 @@ $("exportJson").onclick = () => {
 };
 
 $("newCase").onclick = () => {
-  currentCase = null;
+  currentCase = askOffer = null;
+  renderAsk();
   clearShot();
   resetFeedback();
   $("results").classList.add("hidden");
