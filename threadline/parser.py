@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import hashlib
 import ipaddress
 import re
@@ -122,12 +123,12 @@ def _auth_results(msg: EmailMessage) -> dict[str, str]:
                 results[mech] = outcome.lower()
                 details[mech] = header.strip()
 
-    received_spf = msg.get("Received-SPF", "")
+    received_spf = msg.get("Received-SPF", "").strip()
     if received_spf and results["spf"] == "unknown":
         results["spf"] = received_spf.split()[0].strip(";").lower()
-        details["spf"] = received_spf.strip()
+        details["spf"] = received_spf
     elif received_spf and not details["spf"]:
-        details["spf"] = received_spf.strip()
+        details["spf"] = received_spf
 
     return {**results, **{f"{k}_detail": v for k, v in details.items()}}
 
@@ -210,7 +211,8 @@ def _part_text(part: EmailMessage) -> str:
     is missing or made up, so it has to be read here too, not skipped."""
     charset = str(part.get_content_charset() or "us-ascii").lower()
     try:
-        if charset not in ("us-ascii", "ascii"):
+        # Punycode is for web addresses, and Python needs minutes for a long text in it.
+        if charset not in ("us-ascii", "ascii") and codecs.lookup(charset).name != "punycode":
             return part.get_content()
     except Exception:       # a coding that doesn't exist, or a broken part
         pass
