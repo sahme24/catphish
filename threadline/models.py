@@ -83,7 +83,7 @@ class Case:
         checks = outcome.check_list(self)
         key = outcome.decide(self.verdict, self.rules_verdict, checks)
         clean = outcome.looks_clean(self.verdict, self.rules_verdict)
-        data["outcome"] = outcome.describe(key, checks, clean=clean)
+        data["outcome"] = outcome.describe(key, checks, self.verdict, clean)
         data.update(playbooks.presentation(
             self.verdict, data["scam_type"], key, clean))
         return data

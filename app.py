@@ -817,7 +817,7 @@ def _shown_result(case, run: outcome.Run) -> dict:
     shown = outcome.present(case, run)
     shown["ai_sent_to"] = outcome.ai_recipients(run)
     key = shown["outcome"]["key"]
-    if key == outcome.CANT_CONFIRM and case.verdict == "LIKELY CLEAN":
+    if key == outcome.NOT_FINISHED and case.verdict == "LIKELY CLEAN":
         case.recommendations = advice_for(case.kind, "SUSPICIOUS", case.findings)
     shown["recommendations"] = case.recommendations
     shown.update(playbooks.presentation(
@@ -936,7 +936,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["from_screenshot"] = True
     result["report_markdown"] = markdown_report(
         case, reporter=user, ai_summary=opinion["summary"] if opinion else None,
-        label=result["verdict_label"])
+        label=outcome.sentence(result["outcome"]))
     if opinion:
         result["ai_opinion"] = {"summary": opinion["summary"],
                                 "actions": opinion["actions"]}
@@ -1755,7 +1755,7 @@ def api_explain(req: ExplainRequest, request: Request,
     # still carried the old score and no AI summary.
     presented = _apply_later_opinion(case, shown, opinion, run)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
-                             label=presented["verdict_label"])
+                             label=outcome.sentence(presented["outcome"]))
     db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
                           req.case.get("links_opened"))
@@ -2013,7 +2013,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     shown = ai.apply_opinion(case.score, opinion, case.findings)
     presented = _apply_later_opinion(case, shown, opinion, run)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
-                             label=presented["verdict_label"])
+                             label=outcome.sentence(presented["outcome"]))
     db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
                           case_data.get("links_opened"))
@@ -2169,7 +2169,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "links_opened": state["version"] + 1, **shown}
     updated["report_markdown"] = markdown_report(
         case, reporter=user if uid != "guest" else None, ai_summary=state["ai_summary"],
-        label=shown["verdict_label"])
+        label=outcome.sentence(shown["outcome"]))
     if saved:
         await asyncio.to_thread(db.raise_scan_result, int(uid), state["row"], case.verdict,
                                 case.confidence, case.score, shown["outcome"]["key"],

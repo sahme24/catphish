@@ -33,13 +33,13 @@ That is a basic scan. An AI scan can include two more steps. All 3 daily guest s
 
 Each finding adds to a 0–100 risk score. What you see first is one of three plain results, and the number sits in the details:
 
-- **Likely scam.** The score is high. Don't click or reply.
-- **Can't confirm.** The score is in the middle, our own checks flagged the message and the AI lowered it, or a check that should have run couldn't finish. A message with no warning signs also lands here when the AI review didn't run.
-- **Nothing found.** The AI review and every check that ran found no warning signs.
+- **Fail.** There are warning signs, strong or weak. Don't click or reply.
+- **Pass.** The AI review and every check that ran found nothing worth a warning. If our own checks saw something small and the AI judged it harmless, it passes and the small sign is still listed.
+- **Not finished.** There are no warning signs, but something stopped us: the AI review didn't run, we couldn't see the page behind a link, or a list didn't answer. The result says which.
 
 The mapping is in `threadline/outcome.py`. CatPhish never calls a message "clean", and every result comes with a safe way to check it. On a scan with an AI review, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
 
-**Nothing found** is not a guarantee, and the result always says so. It is only shown when the AI review ran and answered. If the daily AI scans are used up, outside checks are turned off, the AI is down, or a self-hosted server has no AI, the result is **Can't confirm** instead, because the built-in checks alone miss too many scams.
+**Pass** is not a guarantee, and the result always says so. It is only shown when the AI review ran and answered. If the daily AI scans are used up, outside checks are turned off, the AI is down, or a self-hosted server has no AI, the result is **Not finished** instead, because the built-in checks alone miss too many scams.
 
 Under every result is a list of which checks ran, which were skipped or failed and why, and who received what. It's built from what happened in that scan.
 
@@ -61,7 +61,7 @@ Scan limits reset at midnight UTC. After 3 guest scans, sign in to keep scanning
 
 Guests share one daily AI budget, and accounts share another. If one is used up, those scans still run without the AI review and say so.
 
-The extension asks for your agreement before it sends anything (since version 1.6). Guests on versions 1.6 and 1.7.0 get AI only when theirs is the network's first guest scan of the day, because that is what those versions ask them to agree to. Guests on older releases get basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan with no AI, outside lookups or link visits, so it never says Nothing found. Android shares to the web scanner, which works like any other website scan.
+The extension asks for your agreement before it sends anything (since version 1.6). Guests on versions 1.6 and 1.7.0 get AI only when theirs is the network's first guest scan of the day, because that is what those versions ask them to agree to. Guests on older releases get basic checks. Quick Check on iPhone extracts text on the device and requests a limited server scan with no AI, outside lookups or link visits, so it never says Pass. Android shares to the web scanner, which works like any other website scan.
 
 For a deeper investigation, a signed-in user explicitly asks Claude to check the case. The agent can follow redirects, look up domain age or request another isolated visit. It has up to eight tool calls. Only filtered observations go to Claude. Screenshots go back to the person scanning. If the investigation fails, the original verdict remains visible.
 
@@ -84,8 +84,8 @@ The server downloads these lists in the background and checks links against its 
 
 | List | What counts as a match | What it does to the result | Refreshed |
 | --- | --- | --- | --- |
-| [CERT Polska warning list](https://cert.pl/en/warning-list/) | The website or a subdomain of it. Entries older than 6 months are dropped | Likely scam, and the AI can't lower it | Every 3 hours |
-| [PhishDestroy destroylist](https://github.com/phishdestroy/destroylist), the project's own list of live sites | The website itself | A warning sign. On its own it leads to Can't confirm | Every 3 hours |
+| [CERT Polska warning list](https://cert.pl/en/warning-list/) | The website or a subdomain of it. Entries older than 6 months are dropped | Fail, and the AI can't lower it | Every 3 hours |
+| [PhishDestroy destroylist](https://github.com/phishdestroy/destroylist), the project's own list of live sites | The website itself | A warning sign the AI still weighs. On its own it is enough for a Fail | Every 3 hours |
 | [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | The exact link only, never a whole website | A strong warning sign the AI still weighs | Once a day |
 
 Lists make mistakes, so a few rules limit the damage. Places anyone can publish on (Google Docs, github.io, web.app, link shorteners) and well-known brands never match as a whole website, even if a list names them. A broken or suspiciously small download never replaces a good copy. A copy that couldn't be refreshed for 3 days isn't used, and a result only names the lists that were really checked. Phishing.Database doesn't date its entries, so an old link stays until the project removes it.

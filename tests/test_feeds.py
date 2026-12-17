@@ -232,7 +232,7 @@ def test_an_official_listing_is_a_likely_scam_the_ai_cannot_lower(lists):
     assert shown["outcome"]["key"] == "likely_scam" and check["status"] == "hit"
 
 
-def test_a_volunteer_listing_alone_is_only_cant_confirm(lists):
+def test_a_volunteer_listing_alone_is_never_strong_evidence(lists):
     lists(feeds.PHISHDESTROY, BAD_HOST + "\n")
     urls = [reputation.UrlInfo(f"https://{BAD_HOST}/", BAD_HOST, "")]
     found = reputation.reputation_findings("", urls, offline=True)

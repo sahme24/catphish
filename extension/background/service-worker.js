@@ -11,21 +11,20 @@ const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const SEVERITY_RANK = { bad: 0, warn: 1, info: 2, ok: 3 };
 
 // The toolbar badge fits about four characters, so it carries a symbol and
-// the full label goes in the tooltip. The lowest band gets a neutral dash,
-// not a tick or "OK": no automated check can promise a message is safe.
+// the full label goes in the tooltip. Same marks as the cat (content/mail.js).
 const BADGE_CONFIG = {
-  clean: { text: "–", color: "#64748B" },
-  suspicious: { text: "?", color: "#F59E0B" },
-  malicious: { text: "!", color: "#EF4444" },
+  clean: { text: "✓", color: "#13773A" },
+  suspicious: { text: "–", color: "#5A5A5A" },
+  malicious: { text: "✕", color: "#C9271B" },
 };
 
 // The server's result (threadline/outcome.py) sets the colour, the words and
 // the advice. The stored verdict covers an answer without one.
 const OUTCOMES = { likely_scam: "malicious", cant_confirm: "suspicious", nothing_found: "clean" };
 const VERDICT_LABELS = {
-  malicious: "Likely scam",
-  suspicious: "Can't confirm",
-  clean: "Nothing found",
+  malicious: "Fail",
+  suspicious: "Not finished",
+  clean: "Pass",
 };
 const CHECK_STATUSES = ["done", "hit", "skipped", "failed"];
 const GENERIC_VERIFY =
@@ -62,8 +61,7 @@ function normalizePlan(plan) {
 
 function normalizeVerdict(verdict) {
   const upper = String(verdict || "").toUpperCase();
-  if (upper === "MALICIOUS") return "malicious";
-  if (upper === "SUSPICIOUS") return "suspicious";
+  if (upper === "MALICIOUS" || upper === "SUSPICIOUS") return "malicious";
   if (upper === "CLEAN" || upper === "LIKELY CLEAN") return "clean";
   throw scanError("server", "CatPhish did not return a valid verdict. Try again.");
 }
@@ -170,7 +168,7 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
   const tier = caseData.tier;
   const declined = caseData.ai_declined || summary.startsWith("The AI analyst declined to review this case");
   const hasAiSummary = !declined && !caseData.ai_skipped && Boolean(summary);
-  // "Nothing found" needs an AI review that answered. The server applies that
+  // A "Pass" needs an AI review that answered. The server applies that
   // rule to its own result; this covers an answer without one.
   const verdict = OUTCOMES[outcome] || (stored === "clean" && !hasAiSummary ? "suspicious" : stored);
   const aiStatus = declined ? "declined"
@@ -192,6 +190,7 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
     tier,
     verdict,
     label: (outcome && (cleanText(caseData.outcome.label, 80) || cleanText(caseData.verdict_label, 80))) || VERDICT_LABELS[verdict],
+    reason: outcome ? cleanText(caseData.outcome.reason, 120) : "",
     advice: outcome ? cleanText(caseData.outcome.advice) : "",
     // What "Was this right?" sends back: the case number and these four.
     answer: { verdict: String(caseData.verdict).toUpperCase(), outcome, kind: caseData.kind === "sms" ? "sms" : "email" },

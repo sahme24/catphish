@@ -321,7 +321,7 @@ def test_ai_score_replaces_heuristic_score(monkeypatch):
     assert case["ai_opinion"]["summary"] == "stub"
     # Advice matches the FINAL verdict, and the report says it too.
     assert case["recommendations"]
-    assert "Can't confirm" in case["report_markdown"]
+    assert "Fail: we found warning signs" in case["report_markdown"]
 
 
 def test_ai_cannot_talk_a_phish_down_to_clean(monkeypatch):

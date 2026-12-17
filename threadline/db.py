@@ -630,10 +630,10 @@ def confirmed_label(verdict: str, rating: str, correct_label: str = "",
     a legit message. "Right" on SUSPICIOUS, "not sure" and a bare "wrong"
     confirm nothing: SUSPICIOUS is not an answer, and "wrong" could mean
     either direction. "Wrong" with the person's own answer is used as given.
-    `result` is the outcome key the person saw: agreeing with "Can't confirm"
+    `result` is the outcome key the person saw: agreeing with "Not finished"
     confirms nothing, whatever verdict is stored underneath."""
     if rating == "accurate":
-        if result == outcome.CANT_CONFIRM:
+        if result == outcome.NOT_FINISHED:
             return ""
         return {"MALICIOUS": "phish", "LIKELY CLEAN": "legit"}.get(verdict, "")
     if rating == "wrong" and correct_label in ("phish", "legit"):
@@ -706,7 +706,7 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     scans = []
     for row in rows:
         scan = dict(row)
-        key = scan.pop("outcome") or outcome.from_verdict(scan["verdict"])
+        key = outcome.saved(scan["verdict"], scan["outcome"])
         scan["outcome"] = key
         scan["verdict_label"] = outcome.LABELS[key]
         scans.append(scan)
@@ -744,7 +744,7 @@ def user_stats(user_id: int) -> dict:
                 "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE user_id = ?"
                 " GROUP BY verdict, outcome", (user_id,)):
             verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + r["c"]
-            results[r["outcome"] or outcome.from_verdict(r["verdict"])] += r["c"]
+            results[outcome.saved(r["verdict"], r["outcome"])] += r["c"]
         kinds = {r["kind"]: r["c"] for r in conn.execute(
             "SELECT kind, COUNT(*) c FROM scans WHERE user_id = ?"
             " GROUP BY kind", (user_id,))}
