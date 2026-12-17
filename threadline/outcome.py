@@ -350,6 +350,10 @@ def _opening(case, run: Run) -> dict | None:
     total = len(case.urls)
     if not results:
         followed = _log(case).get(REDIRECTS)
+        if followed and 0 < followed["answered"] < followed["count"]:
+            return _check(name, FAILED, f"Followed {followed['answered']} of "
+                          f"{followed['count']} links to the final address. We couldn't "
+                          "finish following the rest.")
         if followed and followed["answered"]:
             return _check(name, DONE, "Followed " + _many(followed["answered"], "link") +
                           " to the final address. We didn't open any pages.")
