@@ -8,40 +8,57 @@
 </head>
 <body>
   <header class="header">
-    <div class="brand">
-      <img src="../icons/icon-32.png" alt="" class="logo" />
-      <span class="brand-name">Cat<span>Phish</span></span>
-    </div>
-    <button class="quiet" id="withdraw" type="button" hidden>Withdraw consent</button>
+    <img src="../icons/icon-128.png" alt="" class="logo" />
+    <span class="brand-name">CatPhish</span>
   </header>
 
   <main class="main">
-    <label for="scanInput" class="label">Paste an email, text or link</label>
-    <textarea id="scanInput" spellcheck="false" rows="4" placeholder="Paste the message or link here"></textarea>
-    <div class="picker">
-      <label for="scanImage" class="label">Or choose a screenshot · up to 5 MB</label>
-      <input id="scanImage" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
-      <button id="clearImage" type="button" class="quiet" hidden>Remove image</button>
+    <div class="intro">
+      <h1>Got a message that smells off?</h1>
+      <p>Paste it here to check for signs of a scam.</p>
     </div>
-    <button id="scanButton" class="cta" type="button">Check a message</button>
+
+    <div class="composer">
+      <label class="field">
+        <span class="sr-only">Paste an email, text or link</span>
+        <textarea id="scanInput" spellcheck="false" rows="4" placeholder="Paste an email, text or link"></textarea>
+      </label>
+      <div class="picker">
+        <!-- The browser's own file button stays in the page for keyboards and
+             screen readers. The label is what people see. -->
+        <input id="scanImage" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="imageName">
+        <label for="scanImage">
+          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2.5"/><circle cx="7" cy="8" r="1.25"/><path d="m3 14 3.8-3.4 2.7 2.3 3.3-3.4 4.4 4.2"/>
+          </svg>
+          <span class="picker-title">Add a screenshot</span>
+          <span id="imageName">Up to 5 MB</span>
+        </label>
+        <button id="clearImage" type="button" class="quiet" aria-label="Remove screenshot" hidden>Remove</button>
+      </div>
+      <button id="scanButton" class="cta" type="button">Check a message</button>
+    </div>
 
     <section id="consent" hidden aria-labelledby="privacyTitle" tabindex="-1">
       <h2 id="privacyTitle">Before your first scan</h2>
       <div id="disclosure"></div>
       <a id="policy" class="auth-link" target="_blank" rel="noopener noreferrer">Privacy policy</a>
       <div class="actions">
-        <button id="cancel" class="quiet" type="button">Cancel</button>
+        <button id="cancel" class="secondary" type="button">Cancel</button>
         <button id="accept" class="cta" type="button">Agree and scan</button>
       </div>
     </section>
 
-    <section id="resultBox" class="result hidden" role="status"></section>
-
-    <section class="recent">
-      <h2 class="recent-title">Recent scans</h2>
-      <ul id="recentList" class="recent-list"></ul>
-    </section>
+    <section id="resultBox" class="hidden" role="status"></section>
   </main>
+
+  <footer class="footer">
+    <details id="recent" hidden>
+      <summary>Recent scans</summary>
+      <ul id="recentList"></ul>
+    </details>
+    <button class="quiet" id="withdraw" type="button" hidden>Withdraw consent</button>
+  </footer>
 
   <script src="../content/privacy.js"></script>
   <script src="../content/panel.js"></script>
