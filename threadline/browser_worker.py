@@ -22,14 +22,16 @@ async def _batch(reader, writer):
                 return
             data = json.loads(line)
             url, timeout = data["url"], data["timeout_ms"]
+            until = data.get("until")
             parts = urlsplit(url)
             if (parts.scheme not in ("http", "https") or not parts.hostname
-                    or type(timeout) is not int or not 0 < timeout <= 30000):
+                    or type(timeout) is not int or not 0 < timeout <= 30000
+                    or type(until) not in (int, float, type(None))):
                 return
             result = await sandbox.detonate_bounded(
                 url, timeout_ms=timeout, browser=browser, profile=profiles.PROFILES[data["profile"]],
                 referer=profiles.referer_for("email") if data["email"] else "",
-                consented=data.get("consented") is True)
+                consented=data.get("consented") is True, until=until)
             if len(result.get("screenshot") or "") > 550_000:
                 result["screenshot"] = None
             reply = json.dumps(result).encode()

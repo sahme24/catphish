@@ -23,8 +23,8 @@ MESSAGE = {"raw": f"From: a@shop.example\nSubject: Hi\n\nYour parcel: {PERSONAL}
 
 def page(url, **changes):
     result = sandbox._blank_result()
-    result.update(url=url, final_url=url, landed_on="parcel-help.example", status=200,
-                  text_length=50, title="Parcel", **changes)
+    result.update({"url": url, "final_url": url, "landed_on": "parcel-help.example", "status": 200,
+                   "text_length": 50, "title": "Parcel", **changes})
     return result
 
 
@@ -264,8 +264,7 @@ def test_a_stale_tab_and_a_late_ticket_change_nothing(site, monkeypatch):
     assert _open(client, offer, 1).status_code == 409
     high = newer["case"]["score"]
     assert client.get("/api/history").json()["scans"][0]["score"] == high
-    row = 1    # the only scan in this database
-    db.raise_scan_result(1, row, "LIKELY CLEAN", "LOW", 0, "nothing_found")
+    db.raise_scan_result(1, 1, "LIKELY CLEAN", "LOW", 0, "nothing_found")
     assert client.get("/api/history").json()["scans"][0]["score"] == high
     # The next ticket ends when the first one would have.
     assert newer["open_links"]["ticket"]["expires"] == offer["ticket"]["expires"]
@@ -418,9 +417,60 @@ def test_a_website_that_answered_is_listed_even_if_a_later_step_was_refused(site
     assert any(row["to"] == "The linked websites" for row in case["left_device"])
 
 
-def test_silence_is_never_called_a_visit(site):
+@pytest.mark.parametrize("error", ["unavailable", "timeout", "navigation failed"])
+def test_an_unconfirmed_visit_is_never_called_a_visit(site, error):
     client, browser, _ = site
-    browser.answer = {"error": "unavailable"}
+    browser.answer = {"error": error, "status": None}
     case = _open(client, _scan(client)["open_links"]).json()["case"]
     row = next(r for r in case["left_device"] if r["to"] == "The linked websites")
     assert "may include a link you asked us to open" in row["what"]
+
+
+def test_a_retry_changes_only_its_own_scan(site):
+    """Found by QA: a retry used to rewrite the newest scan of the same message."""
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    review.side_effect = TimeoutError
+    first = _scan(client)
+    review.side_effect = None
+    later = _scan(client)
+    browser.answer = BAD
+    opened = _open(client, later["open_links"]).json()
+    assert opened["case"]["score"] > 5
+    del first["open_links"]
+    again = client.post("/api/explain", json={"case": first}).json()
+    newest, oldest = db.user_scans(uid)
+    assert (newest["score"], newest["outcome"]) == (opened["case"]["score"], "likely_scam")
+    assert (oldest["score"], oldest["outcome"]) == (again["score"], again["outcome"]["key"])
+    # The newer scan's own offer still works.
+    assert _open(client, opened["open_links"], 1).status_code == 200
+    before = db.user_scans(uid)
+    # Nobody else's row, no other message's row, and nothing that isn't a row.
+    for who, row, case_id in ((uid + 1, 2, first["case_id"]), (uid, 2, "other"), (uid, None, first["case_id"]),
+                              (uid, True, first["case_id"]), (uid, 2 ** 70, first["case_id"])):
+        db.update_scan_result(who, row, case_id, "LIKELY CLEAN", "LOW", 0, "nothing_found")
+    assert db.user_scans(uid) == before
+
+
+def test_a_page_that_missed_an_opened_link_cannot_undo_it(site):
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    review.side_effect = TimeoutError
+    scan = _scan(client)
+    offer = scan.pop("open_links")
+    review.side_effect = None
+    browser.answer = BAD
+    opened = _open(client, offer).json()["case"]    # say this reply never arrived
+    calls = review.call_count
+    assert client.post("/api/explain", json={"case": scan}).status_code == 409
+    assert review.call_count == calls
+    assert db.user_scans(uid)[0]["score"] == opened["score"]
+    assert client.post("/api/explain", json={"case": {**scan, **opened}}).status_code == 200
+
+
+def test_skipped_links_are_named_without_a_browser_too(site, monkeypatch):
+    client, _, _ = site
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    scan = _scan(client)
+    assert scan["open_links"]["links"] == []
+    assert set(scan["open_links"]["more"]) == {u["defanged"] for u in scan["urls"]}

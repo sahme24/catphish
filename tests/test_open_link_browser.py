@@ -3,6 +3,7 @@ writes down every request. Skipped where Chromium isn't installed."""
 
 import asyncio
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -59,7 +60,7 @@ def visit(request, monkeypatch):
     monkeypatch.setattr(sandbox, "public_address", lambda host: True)
     _Server.hits = []
 
-    def go(path, consented):
+    def go(path, consented, until=None):
         async def run():
             async with sandbox.async_playwright() as playwright:
                 try:
@@ -67,7 +68,8 @@ def visit(request, monkeypatch):
                 except sandbox.PlaywrightError:
                     return None
                 result = await sandbox.detonate(f"http://localhost:{server.server_port}{path}", 8000,
-                                                browser=browser, consented=consented)
+                                                browser=browser, consented=consented,
+                                                until=until)
                 await browser.close()
                 return result
         result = asyncio.run(run())
@@ -120,3 +122,10 @@ def test_a_yes_has_an_end(visit):
 def test_going_round_one_address_has_an_end_too(visit):
     result, hits = visit("/again/confirm?token=1", True)
     assert hits == [("GET", "/again/confirm?token=1")] * 10
+
+
+def test_nothing_starts_after_the_ticket_ends(visit):
+    result, hits = visit("/start/confirm?token=1", True, until=time.time() - 1)
+    assert result["error"] == "skipped" and hits == []
+    result, hits = visit("/start/confirm?token=1", True, until=time.time() + 60)
+    assert result["error"] == "" and len(hits) == 3

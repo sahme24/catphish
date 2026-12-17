@@ -336,22 +336,23 @@ def record_scan(user_id: int | None, case: dict) -> int:
              outcome.clean((case.get("outcome") or {}).get("key")))).lastrowid
 
 
-def update_scan_result(user_id: int, case_id: str, verdict: str,
+def update_scan_result(user_id: int, row, case_id: str, verdict: str,
                        confidence: str, score: int, result: str = "") -> None:
-    """Rewrite the verdict of this user's latest scan of a case.
+    """Rewrite the verdict of one saved scan.
 
     Used when the AI retry changes the score, so Case History and the
-    dashboard show what the person saw, not the pre-AI number. Case ids are
-    a short hash of the message, so the same message scanned twice shares
-    one; only the newest row is the scan being retried. The user_id filter
-    means a retry can only ever touch the caller's own history.
+    dashboard show what the person saw, not the pre-AI number. `row` comes
+    from the page, so the user_id and case_id filters make sure a retry can
+    only touch the caller's own scan of that message. The same message
+    scanned twice has two rows, and a result without a row changes neither.
     """
+    if type(row) is not int or not 0 < row < 2 ** 63:
+        return
     with _connect() as conn:
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?"
-            " WHERE id = (SELECT id FROM scans WHERE user_id = ? AND case_id = ?"
-            " ORDER BY id DESC LIMIT 1)",
-            (verdict, confidence, score, outcome.clean(result), user_id, case_id))
+            " WHERE id = ? AND user_id = ? AND case_id = ?",
+            (verdict, confidence, score, outcome.clean(result), row, user_id, case_id))
 
 
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,

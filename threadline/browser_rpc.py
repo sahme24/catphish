@@ -48,10 +48,11 @@ class BrowserClient:
         self.writer = writer
         self.lock = asyncio.Lock()
 
-    async def visit(self, url, timeout_ms, profile, referer, template, consented=False):
+    async def visit(self, url, timeout_ms, profile, referer, template, consented=False,
+                    until=None):
         payload = json.dumps({"url": url, "timeout_ms": timeout_ms, "profile": profile.name,
                               "email": referer == profiles.referer_for("email"),
-                              "consented": consented is True}).encode()
+                              "consented": consented is True, "until": until}).encode()
         if len(payload) >= MAX_REQUEST:
             raise ValueError("oversized URL")
         async with self.lock:
