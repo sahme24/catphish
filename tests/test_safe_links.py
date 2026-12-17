@@ -1,5 +1,6 @@
 """Outlook wraps links in a Microsoft address. We judge where they really go."""
 
+import html
 from urllib.parse import quote, urlsplit
 
 import pytest
@@ -147,6 +148,20 @@ def test_a_wrapped_link_inside_another_link_is_left_alone():
     outer = "https://club.example/share?next=" + wrapped("https://news.example/")
     assert unwrap_safe_links("See " + outer) == "See " + outer
     assert [u.url for u in scan_sms(outer, offline=True).urls] == [outer]
+
+
+@pytest.mark.parametrize("read", [
+    lambda text: extract_urls(text, ""),
+    lambda text: extract_urls("", "<p>" + html.escape(text) + "</p>"),
+    lambda text: [u.url for u in scan_sms(text, offline=True).urls],
+    model_text,
+], ids=["email text", "email page", "text message", "what the AI reads"])
+@pytest.mark.parametrize("before", ["See ", "See:", "("])
+@pytest.mark.parametrize("url", ["https://club.example/x)secret", "https://club.example/a]b", REAL])
+def test_wrapped_and_plain_read_the_same_everywhere(read, before, url):
+    plain = read(before + url + " now")
+    assert read(before + wrapped(url) + " now") == plain
+    assert read(before + wrapped(url)[len("https://"):] + " now") == plain
 
 
 @pytest.mark.parametrize("as_quoted", [str, defang_text])
