@@ -420,7 +420,6 @@ def test_a_browser_would_follow_these_so_we_do(follow, head, body, kind):
     (b"200 OK" + HTML + b"\r\nContent-Encoding: br", b"\x0b\x02\x80<p>\x03"),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip, br", b"\x0b\x02\x80<p>\x03"),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", b"not gzip"),
-    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip ", gzip.compress(TO_PAY)),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked ",
      b"3\r\n<me\r\n%x\r\n%s\r\n0\r\n\r\n" % (len(TO_PAY) - 3, TO_PAY[3:])),
     (b"200 OK" + HTML + b"\r\nRefresh: 0; url=http://[x", b"<p>"),
@@ -447,7 +446,7 @@ NOT_PLAIN = [
     *(b"200 OK" + HTML + more for more in (
         b"\r\nContent-Type: text/plain", b"\r\nContent-Disposition: attachment",
         b"\r\nContent-Security-Policy: sandbox", b"\r\nContent-Encoding: made-up",
-        b"\r\nContent-Encoding: gzip ", b"\r\nTransfer-Encoding: chunked\t",
+        b"\r\nTransfer-Encoding: chunked\t",
         b"; charset=cp037", b"; charset=utf-7", b"; charset=unicode", b"; charset=x-sjis",
         b"; charset=iso-2022-jp; charset=utf-8", b"; charset=utf-16; x=\"; charset=utf-8\"",
         b"; xcharset=utf-8", b"; x=\"charset=utf-8\"", b"; charset='utf-8'", b"; charset = utf-8",
@@ -487,6 +486,12 @@ def test_an_address_that_depends_on_the_charset_leaves_the_check_unfinished(foll
     trace = follow(b"200 OK" + HTML + b"; charset=" + charset,
                    start + b"<meta http-equiv=refresh content='0; url=/p\xc3\xa9'>")
     assert (trace["redirects"], trace["stopped"]) == (1, "unfinished")
+
+
+def test_a_stray_space_after_an_encoding_hides_no_redirect(follow):
+    # Whether we can unpack it depends on the version of urllib3.
+    trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: gzip ", gzip.compress(TO_PAY))
+    assert trace["stopped"] == "unfinished" or trace["final_url"].endswith("/pay")
 
 
 def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
