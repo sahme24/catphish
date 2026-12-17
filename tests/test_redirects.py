@@ -8,6 +8,7 @@ the reserved .invalid domain, which never resolves anywhere).
 
 import contextlib
 import gzip
+import http.client
 import http.server
 import os
 import socket
@@ -399,8 +400,8 @@ def follow(monkeypatch):
                 if first and pages[1]:
                     client.recv(1)    # go quiet until we hang up
 
-    def trace(head, body=b"", quiet=False):
-        pages[:] = [b"HTTP/1.1 " + head + b"\r\nConnection: close\r\n\r\n" + body, quiet]
+    def trace(head, body=b"", quiet=False, version=b"1.1"):
+        pages[:] = [b"HTTP/" + version + b" " + head + b"\r\nConnection: close\r\n\r\n" + body, quiet]
         return redirects.trace_redirects("http://page.example:%d/" % listener.getsockname()[1])
 
     threading.Thread(target=run, daemon=True).start()
@@ -421,6 +422,8 @@ PADDING = b"<!--" + b" " * redirects._PAGE_BYTES + b"-->"
     (b"404 Not Found" + HTML, TO_PAY, "meta"),
     (b"403 Forbidden" + HTML, b"<script>location='/pay'</script>", "script"),
     (b"503 Busy" + HTML, TO_PAY, "meta"),
+    # Browsers run the scripts of a page that was cut short.
+    (b"200 OK" + HTML + b"\r\nContent-Length: 900", b"<script>location='/pay'</script>", "script"),
     (b"302 Found" + HTML, TO_PAY, "meta"),    # with no Location, browsers show the page
     (b"200 OK" + HTML, TO_PAY + PADDING, "meta"),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta")])
@@ -443,16 +446,43 @@ def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
     (b"404 Not Found" + HTML, b"<meta http-equiv=refresh content='0; url=http://[x'>", redirects.UNREADABLE),
     # A chunk that ends in a bare line feed. Browsers read on past it.
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
-     b"5\r\n<p>hi\n2f\r\n" + TO_PAY + b"\r\n0\r\n\r\n", redirects.STALLED)])
+     b"5\r\n<p>hi\n2f\r\n" + TO_PAY + b"\r\n0\r\n\r\n", redirects.UNREADABLE),
+    # Taking two characters off there would leave a size of 0, which ends the page.
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+     b"5\r\n<p>hi\n30\r\n" + TO_PAY.ljust(48) + b"\r\n0\r\n\r\n", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+     b"0x0\r\n\r\n" + TO_PAY, redirects.UNREADABLE)])
 def test_a_page_we_cannot_read_in_full_is_never_called_the_end(follow, head, body, reason):
     # It may lead somewhere else, so the check didn't finish.
     trace = follow(head, body)
     assert (trace["stopped"], trace["error"], trace["redirects"]) == ("unfinished", reason, 0)
 
 
-def test_a_redirect_in_garbled_text_leaves_the_check_unfinished(follow):
-    # A browser wouldn't show this page, so it may not go there.
-    trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: made-up", TO_PAY)
+def test_chunks_in_an_old_reply_are_not_undone(follow):
+    # Browsers show the sizes as part of the page, so the page goes on after the 0.
+    trace = follow(b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+                   b"0\r\n\r\n" + TO_PAY, version=b"1.0")
+    assert (trace["stopped"], trace["error"]) == ("unfinished", redirects.UNREADABLE)
+
+
+def test_a_long_page_that_unpacks_to_nothing_is_given_up_on(follow, monkeypatch):
+    got = []
+    read1 = http.client.HTTPResponse.read1
+    monkeypatch.setattr(http.client.HTTPResponse, "read1", lambda *args: (
+        got.append(read1(*args)) or got[-1]))
+    empty = b"\x78\x01" + b"\x00\x00\x00\xff\xff" * 400_000
+    trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: deflate", empty)
+    assert trace["stopped"] == "unfinished"
+    assert len(b"".join(got)) < 3 * redirects._PAGE_BYTES
+
+
+@pytest.mark.parametrize("head, body", [
+    (b"\r\nContent-Encoding: made-up", TO_PAY),
+    (b"\r\nTransfer-Encoding: chunked", b"%x\r\n%s\r\n" % (len(TO_PAY), TO_PAY)),
+    (b"\r\nContent-Length: 900", TO_PAY)])
+def test_a_redirect_in_a_broken_page_leaves_the_check_unfinished(follow, head, body):
+    # A browser may show an error instead, or the page without going there.
+    trace = follow(b"200 OK" + HTML + head, body)
     assert trace["final_url"].endswith("/pay")
     assert (trace["stopped"], trace["error"]) == ("unfinished", redirects.UNCLEAR)
 
@@ -477,9 +507,14 @@ def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
     (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(b"<p>Hello")),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: identity", b"<p>Hello"),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0003  ;a=b\r\n<p>\r\n0\r\nX: y\r\n\r\n"),
     (b"200 OK\r\nContent-Type: application/pdf\r\nContent-Encoding: br", PADDING),
     (b"404 Not Found" + HTML, b"<p>Nothing here"),
-    (b"204 No Content", b"")])
+    (b"204 No Content", b""),
+    # These have no page, so there is nothing to read whatever they say.
+    (b"204 No Content" + HTML + b"\r\nContent-Encoding: br", b""),
+    (b"205 Reset Content" + HTML, TO_PAY),
+    (b"304 Not Modified" + HTML + b"\r\nContent-Encoding: br", b"")])
 def test_an_ordinary_page_is_where_the_link_ends(follow, head, body):
     trace = follow(head, body)
     assert (trace["stopped"], trace["error"], trace["redirects"]) == ("landed", "", 0)
