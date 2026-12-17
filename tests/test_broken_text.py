@@ -70,6 +70,7 @@ def test_a_file_name_written_in_an_odd_way_is_read(name, read):
     # Mail programs don't agree on which one counts.
     "filename=photo.png; filename=bill.js", 'filename="bill.js"; filename*0="photo"; filename*1=".png"',
     "filename*0=photo; filename*1=.png; filename=bill.js", "filename=photo.png\nContent-Type: x/y; name=bill.js",
+    "filename*00000=bill.js", "filename=photo.png; filename*=utf-8''bill.js; filename=photo.png",
 ])
 def test_a_risky_file_is_noticed_however_its_named(name):
     case = scan(with_file(name).replace("Content-Type: application/octet-stream\n", "Content-Type: x/y\n" * ("x/y" not in name)), offline=True)
@@ -105,11 +106,11 @@ def test_no_letter_coding_stops_a_scan(coding):
 
 def test_reading_a_broken_header_again_is_quick():
     broken = "=?utf-7?q?+2D0-?= "
-    started = time.perf_counter()
+    started = time.process_time()
     for piece in ("*=", "*='", "*=a'b'", "=?", "=?a?b?", broken):
         email = parse_email(f"Subject: {broken}{piece * (9_900 // len(piece))}\n" * 50 + "\nhello\n")
         assert sent(email.subject)
-    assert time.perf_counter() - started < 5
+    assert time.process_time() - started < 5
 
 
 def test_a_text_message_with_half_an_emoji_gets_a_result():
