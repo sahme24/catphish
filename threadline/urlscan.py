@@ -7,6 +7,7 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urlparse
 
+from .htmltext import short_codes
 from .models import UrlInfo
 
 URL_RE = re.compile(r"""(?:hxxps?|https?)://[^\s<>"'\)\]]+""", re.I)
@@ -291,6 +292,7 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
     for match in URL_RE.findall(unwrap_safe_links(body_text or "")):
         seen.setdefault(refang(match.rstrip(".,;")), "")
     if body_html:
+        body_html = short_codes(body_html)
         hp = _HrefParser()
         try:
             hp.feed(body_html)

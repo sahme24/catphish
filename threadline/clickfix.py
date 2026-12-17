@@ -27,6 +27,7 @@ import html
 import json
 import re
 
+from .htmltext import short_codes
 from .models import BAD, WARN, Finding
 from .playbooks import COMMAND_MESSAGE, COMMAND_PAGE
 
@@ -270,7 +271,7 @@ def _all_text(markup: str) -> str:
         out += (markup[position:start if start >= 0 else end], " ")
         position = end + 1
     out.append(markup[position:])
-    return html.unescape("".join(out))
+    return html.unescape(short_codes("".join(out)))
 
 
 def assess_page(shown: str, markup: str = "", copied: bool = False, copied_command: bool = False) -> str:
