@@ -127,6 +127,9 @@ class Run:
     sandbox: list = field(default_factory=list)
     # Links the safety rule keeps us from opening (privacy.is_sensitive_link).
     is_private_link: object = None
+    # Websites where anyone can put a page (feeds.is_shared_site). Seeing one
+    # page there says nothing about another. Without it, every site counts.
+    is_shared_site: object = None
     screenshot: bool = False        # the message came from a picture
     saved: bool = False             # a summary goes into the person's history
     deep_steps: list | None = None  # the steps of a deeper investigation
@@ -148,9 +151,10 @@ def clean(key) -> str:
 
 def saved(verdict: str, key: str = "") -> str:
     """The result for a history row. Rows from before 2026-12-17 can hold a
-    warning under the middle key, and a warning is always a "Fail"."""
-    base = from_verdict(verdict)
-    return base if base == FAIL else clean(key) or base
+    warning under the middle key, and a warning is always a "Fail". Rows from
+    before results were stored don't say whether an AI read the message, so
+    they can't be a "Pass"."""
+    return FAIL if from_verdict(verdict) == FAIL else clean(key) or NOT_FINISHED
 
 
 def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
@@ -343,6 +347,9 @@ def _lists(case, run: Run) -> dict:
     answered = [label for label, item in tried if item["answered"]]
     if answered:
         detail = "Nothing bad on " + " or ".join(answered) + "."
+        for label, item in tried:
+            if 0 < item["answered"] < item["count"]:
+                detail += f" {label} answered {item['answered']} of {item['count']} questions."
         silent = [label for label, item in tried if not item["answered"]]
         if silent:
             detail += " No answer from " + " or ".join(silent) + "."
@@ -401,13 +408,13 @@ def _opening(case, run: Run) -> dict | None:
         return _check(name, SKIPPED, "This server can't open links.")
     if not wanted:
         return _check(name, SKIPPED, _PRIVATE_LINKS)
-    flagged = {u.url for u in case.urls if u.flags}
     missed = ""
     if not seen:
         missed = ("We couldn't see the page behind " +
                   ("the link." if len(wanted) == 1 else "any of the links."))
-    elif any(str(r.get("url", "")) in flagged and not _viewed(r) for r in wanted):
-        missed = "We couldn't see the page behind a link that looks odd."
+    elif any(_matters(r, case, run, seen) for r in wanted if not _viewed(r)):
+        missed = (f"Opened {len(seen)} of {total} links. We couldn't see the page "
+                  "behind at least one of the others.")
     if missed:
         return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else "") + personal)
     if hits:
@@ -417,6 +424,26 @@ def _opening(case, run: Run) -> dict | None:
                       "browser. Nothing bad seen." + personal)
     return _check(name, DONE, "Opened " + _many(len(seen), "link") +
                   " in a separate browser. Nothing bad seen.")
+
+
+# The row of icons at the bottom of ordinary mail. These sites turn scanners
+# away, and what they hide is a company's own profile page.
+_SOCIAL = frozenset({"facebook.com", "instagram.com", "linkedin.com", "pinterest.com",
+                     "threads.net", "tiktok.com", "twitter.com", "x.com", "youtube.com"})
+
+
+def _matters(res: dict, case, run: Run, seen: list) -> bool:
+    """Whether a link we couldn't see leaves the scan unfinished. It does unless
+    we know where it goes, and that's a social profile or a website we did see.
+    Otherwise a scam could hide its page behind one harmless link."""
+    link = next((u for u in case.urls if u.url == str(res.get("url", ""))), None)
+    if link is None or link.flags or res.get("by_request") is True:
+        return True
+    site = str(res.get("landed_on") or "") or ("" if res.get("redirects") else link.domain)
+    if site in _SOCIAL:
+        return link.domain == site and "?" in link.url    # it can send people on
+    shared = run.is_shared_site or (lambda domain: True)
+    return not site or shared(site) or site not in {r.get("landed_on") for r in seen}
 
 
 _PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
@@ -439,10 +466,11 @@ def _pictures(case, run: Run) -> dict | None:
     if not item:
         return None
     hits = _warnings(case, "image")
+    if item["answered"] < item["count"]:
+        return _check(name, FAILED, "We couldn't read every picture in this message." +
+                      (" Also: " + _titles(hits) if hits else ""))
     if hits:
         return _check(name, HIT, _titles(hits))
-    if item["answered"] < item["count"]:
-        return _check(name, FAILED, "We couldn't read every picture in this message.")
     return _check(name, DONE, "Read " + _many(item["count"], "picture") + ". Nothing unusual.")
 
 
@@ -484,9 +512,12 @@ def check_list(case, run: Run | None = None) -> list:
               _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
-        checks.append(_check(DEEPER, DONE,
+        nothing = bool(run.deep_steps) and not worked
+        # An extra nobody has to run, so its failure takes no "Pass" away. It
+        # doesn't count as an AI review either.
+        checks.append(_check(DEEPER, SKIPPED if nothing else DONE,
                              "The AI took " + _many(len(run.deep_steps), "more step") +
-                             (". Not all of them worked."
+                             (". None of them worked." if nothing else ". Not all of them worked."
                               if len(worked) < len(run.deep_steps) else ".")))
     return [c for c in checks if c]
 

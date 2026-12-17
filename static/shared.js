@@ -43,8 +43,8 @@ const CatPhish = {
      from the scan itself (threadline/outcome.py). All text escaped. */
   checksHtml(c) {
     const e = (v) => this.esc(v);
-    const marks = { done: ["✓", "Done"], hit: ["!", "Warning sign"],
-                    skipped: ["–", "Skipped"], failed: ["✕", "Didn't work"] };
+    const marks = { done: ["✓", "Done"], hit: ["✕", "Warning sign"],
+                    skipped: ["–", "Skipped"], failed: ["!", "Didn't work"] };
     const checks = Array.isArray(c.checks) ? c.checks : [];
     const sent = Array.isArray(c.left_device) ? c.left_device : [];
     return (checks.length ? `<h3>What we checked</h3><ul class="check-list">${checks.map(k => {

@@ -169,7 +169,8 @@ def test_results_follow_what_people_saw_and_old_rows_still_count(monkeypatch, tm
     db.init_db()
     user = db.upsert_google_user("results@example.com", "Someone", "sub-results")
     # (stored verdict, the result shown). The last three are from older
-    # versions, and a warning counts as a Fail whatever it was called then.
+    # versions: a warning counts as a Fail whatever it was called then, and a
+    # clean row that doesn't say how it ended is never counted as a Pass.
     for number, (verdict, key) in enumerate((
             ("LIKELY CLEAN", "cant_confirm"), ("LIKELY CLEAN", "nothing_found"),
             ("LIKELY CLEAN", ""), ("MALICIOUS", ""), ("SUSPICIOUS", "cant_confirm"))):
@@ -179,6 +180,6 @@ def test_results_follow_what_people_saw_and_old_rows_still_count(monkeypatch, tm
             "outcome": {"key": key}})
     db.record_feedback("case0", "LIKELY CLEAN", "email", "unsure", "", "signed_in", "hash")
     usage = stats.db_stats()
-    assert usage["results"] == {"likely_scam": 2, "cant_confirm": 1, "nothing_found": 2}
+    assert usage["results"] == {"likely_scam": 2, "cant_confirm": 2, "nothing_found": 1}
     assert usage["verdicts"]["LIKELY CLEAN"] == 3
     assert (usage["rated_unsure"], usage["rated_wrong"]) == (1, 0)

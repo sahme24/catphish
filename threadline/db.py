@@ -626,15 +626,15 @@ def confirmed_label(verdict: str, rating: str, correct_label: str = "",
                     result: str = "") -> str:
     """What a rating says the message really was: phish, legit, or ''.
 
-    "Yes, right" on MALICIOUS confirms a phish and on LIKELY CLEAN confirms
-    a legit message. "Right" on SUSPICIOUS, "not sure" and a bare "wrong"
-    confirm nothing: SUSPICIOUS is not an answer, and "wrong" could mean
-    either direction. "Wrong" with the person's own answer is used as given.
-    `result` is the outcome key the person saw: agreeing with "Not finished"
-    confirms nothing, whatever verdict is stored underneath."""
+    `result` is the outcome key the person saw, and agreeing is about that:
+    "Right" on a "Fail" confirms a phish, on a "Pass" a legit message, and on
+    "Not finished" nothing. Older extensions send only the verdict, and they
+    showed SUSPICIOUS as a maybe, so agreeing with it confirms nothing. "Not
+    sure" and a bare "wrong" confirm nothing, because "wrong" could mean
+    either direction. "Wrong" with the person's own answer is used as given."""
     if rating == "accurate":
-        if result == outcome.NOT_FINISHED:
-            return ""
+        if result:
+            return {outcome.FAIL: "phish", outcome.PASS: "legit"}.get(result, "")
         return {"MALICIOUS": "phish", "LIKELY CLEAN": "legit"}.get(verdict, "")
     if rating == "wrong" and correct_label in ("phish", "legit"):
         return correct_label

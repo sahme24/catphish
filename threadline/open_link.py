@@ -16,7 +16,7 @@ from collections import deque
 from threading import Lock
 from urllib.parse import urlsplit
 
-from . import outcome, sandbox
+from . import feeds, outcome, sandbox
 from .models import Case, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
@@ -116,7 +116,8 @@ def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
 def unpack(state: dict) -> tuple:
     """(case, run) from a ticket whose signature was already checked."""
     run = outcome.Run(links_allowed=True, at_least=state["ended"],
-                      is_private_link=is_sensitive_link, **state["run"])
+                      is_private_link=is_sensitive_link,
+                      is_shared_site=feeds.is_shared_site, **state["run"])
     return case_from_dict(state["case"]), run
 
 

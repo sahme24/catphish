@@ -11,10 +11,10 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as app_module  # noqa: E402
-from threadline import db, ocr, outcome, playbooks, reputation, sandbox  # noqa: E402
+from threadline import db, feeds, ocr, outcome, playbooks, reputation, sandbox  # noqa: E402
 from threadline.models import Finding  # noqa: E402
 from threadline.privacy import is_sensitive_link  # noqa: E402
-from threadline.scanner import scan  # noqa: E402
+from threadline.scanner import SUSPICIOUS_AT, scan  # noqa: E402
 from threadline.sms import scan_sms  # noqa: E402
 from threadline.wording import plain_opinion, without_em_dashes  # noqa: E402
 
@@ -34,6 +34,7 @@ def _client():
 
 def _run(**kw):
     kw.setdefault("is_private_link", is_sensitive_link)
+    kw.setdefault("is_shared_site", feeds.is_shared_site)
     return outcome.Run(**kw)
 
 
@@ -108,10 +109,11 @@ def test_a_warning_is_a_fail_even_when_nothing_else_worked():
         assert outcome.decide(verdict, verdict, checks) == outcome.FAIL
 
 
-def test_an_old_row_with_a_warning_reads_as_a_fail():
+def test_a_saved_row_is_a_pass_only_if_it_says_so():
     assert outcome.saved("SUSPICIOUS", "cant_confirm") == outcome.FAIL
     assert outcome.saved("LIKELY CLEAN", "cant_confirm") == outcome.NOT_FINISHED
-    assert outcome.saved("LIKELY CLEAN", "") == outcome.PASS
+    assert outcome.saved("LIKELY CLEAN", "nothing_found") == outcome.PASS
+    assert outcome.saved("LIKELY CLEAN", "") == outcome.NOT_FINISHED
     assert outcome.saved("LIKELY CLEAN", "likely_scam") == outcome.FAIL
 
 
@@ -296,7 +298,11 @@ def test_a_retry_settles_the_result_and_never_clears_strong_evidence(ai_on):
     assert c.get("/api/history").json()["scans"][0]["outcome"] == "nothing_found"
     # Strong evidence stays a "Fail" however often it is retried.
     flagged = {**case, "rules_verdict": "MALICIOUS"}
-    assert c.post("/api/explain", json={"case": flagged}).json()["outcome"]["key"] == "likely_scam"
+    again = c.post("/api/explain", json={"case": flagged}).json()
+    assert again["outcome"]["key"] == "likely_scam"
+    assert (again["verdict"], again["score"]) == ("SUSPICIOUS", SUSPICIOUS_AT)
+    careful = playbooks.presentation("SUSPICIOUS", again["scam_type"])
+    assert again["action_plan"] == careful["action_plan"]
 
 
 def test_a_client_cannot_write_its_own_lines_into_a_result(ai_on):
@@ -324,7 +330,8 @@ def _opening(case, results, **kw):
 
 
 def _result(url=LINK, **kw):
-    return {"url": url, "error": "", "bot_blocked": False, **kw}
+    return {"url": url, "error": "", "bot_blocked": False,
+            "landed_on": "" if kw.get("error") else "example.com", **kw}
 
 
 @pytest.mark.parametrize("bad", [{"error": "timeout"}, {"error": "skipped"},
@@ -337,9 +344,36 @@ def test_a_link_nobody_could_see_is_a_failed_check(bad):
 
 
 def test_some_links_opened_gives_the_real_numbers():
-    two = _sms(LINK, "https://example.org/b")
-    check = _opening(two, [_result(), _result("https://example.org/b", error="timeout")])
+    two = _sms(LINK, "https://example.com/b")
+    check = _opening(two, [_result(), _result("https://example.com/b", error="timeout")])
     assert check["status"] == "done" and "1 of 2 links" in check["detail"]
+
+
+@pytest.mark.parametrize("first, second, missed, status", [
+    # A harmless link can't stand in for the one that matters.
+    (LINK, "https://example.org/pay", {"error": "timeout"}, "failed"),
+    (LINK, "https://example.org/pay", {"bot_blocked": True, "landed_on": "example.org"}, "failed"),
+    # Same address, but it was sending people somewhere else when it stopped.
+    (LINK, "https://example.com/go", {"error": "timeout", "redirects": [{"to": "x"}]}, "failed"),
+    (LINK, "https://example.com/go", {"bot_blocked": True, "landed_on": "example.org"}, "failed"),
+    # Anyone can put a page on these.
+    ("https://docs.google.com/a", "https://docs.google.com/b", {"error": "timeout"}, "failed"),
+    ("https://a.github.io/", "https://b.github.io/", {"error": "timeout"}, "failed"),
+    # A social profile turns every scanner away.
+    (LINK, "https://www.facebook.com/shop", {"bot_blocked": True, "landed_on": "facebook.com"}, "done"),
+    (LINK, "https://example.org/click", {"bot_blocked": True, "landed_on": "instagram.com"}, "done"),
+    (LINK, "https://l.facebook.com/l.php?u=x", {"error": "timeout"}, "failed"),
+])
+def test_one_link_we_saw_never_hides_one_we_did_not(first, second, missed, status):
+    case = _sms(first, second)
+    for link in case.urls:
+        link.flags = []
+    landed = feeds._registered_domain(first.split("/")[2])
+    results = [_result(first, landed_on=landed), _result(second, **missed)]
+    for order in (results, results[::-1]):
+        assert _opening(case, order)["status"] == status
+    shown = outcome.present(case, _run(sandbox=results, ai=outcome.AI_DONE))["outcome"]
+    assert shown["key"] == ("cant_confirm" if status == "failed" else "nothing_found")
 
 
 def test_an_odd_looking_link_we_could_not_open_is_a_failure():
@@ -432,6 +466,22 @@ def test_a_picture_that_ran_out_of_time_is_not_finished(monkeypatch):
     assert shown["outcome"]["key"] == "cant_confirm"
 
 
+def test_a_warning_in_one_picture_does_not_hide_one_we_could_not_read():
+    case = _sms()
+    case.activity = [outcome.activity(outcome.IMAGES, 2, 1)]
+    case.findings.append(Finding("warn", "A picture asks for a password", "", category="image"))
+    check = _by_name(outcome.check_list(case, _run()))["Text in pictures"]
+    assert check["status"] == "failed" and "asks for a password" in check["detail"]
+
+
+def test_a_list_that_answered_only_some_questions_says_so():
+    case = _sms()
+    case.findings = []
+    case.activity = [outcome.activity(outcome.VIRUSTOTAL, 2, 1)]
+    check = _by_name(outcome.check_list(case, _run()))["Scam and abuse lists"]
+    assert check["detail"] == "Nothing bad on VirusTotal. VirusTotal answered 1 of 2 questions."
+
+
 def test_a_screenshot_without_a_link_says_a_button_can_hide_one():
     case = scan_sms("Your mailbox password expires today. Keep my password", offline=True)
     shown = outcome.present(case, _run(ai=outcome.AI_DONE, screenshot=True))
@@ -452,6 +502,20 @@ def test_an_investigation_adds_its_own_check_and_visits():
     sent = _sent_to(shown)
     assert "The linked websites" in sent and "Claude" in sent
     assert "The public website register (rdap.org)" not in sent
+
+
+def test_an_investigation_where_nothing_worked_is_not_a_review():
+    case = _sms()
+    steps = [{"tool": "open_link", "outcome": "timeout", "failed": True}] * 2
+    run = _run(sandbox=[_result()], deep_steps=steps)
+    shown = outcome.present(case, run)
+    assert _by_name(shown["checks"])["Deeper investigation"] == {
+        "name": "Deeper investigation", "status": "skipped",
+        "detail": "The AI took 2 more steps. None of them worked."}
+    assert shown["outcome"]["key"] == "cant_confirm"
+    # It doesn't undo the review that did work.
+    run.ai = outcome.AI_DONE
+    assert outcome.present(case, run)["outcome"]["key"] == "nothing_found"
 
 
 def test_skipped_result_reasons_still_match():
@@ -486,6 +550,17 @@ def test_agreeing_with_not_finished_confirms_nothing():
     assert _rate(c, rating="accurate", outcome="nothing_found").status_code == 200
     assert _last_feedback()["confirmed_label"] == "legit"
     assert _rate(c, rating="accurate", outcome="made up").status_code == 422
+
+
+def test_agreeing_is_about_the_result_the_person_saw():
+    c, _ = _client()
+    for verdict in ("LIKELY CLEAN", "SUSPICIOUS", "MALICIOUS"):
+        assert _rate(c, rating="accurate", outcome="likely_scam", verdict=verdict).status_code == 200
+        assert _last_feedback()["confirmed_label"] == "phish", verdict
+    # An older extension sends no result, and it showed SUSPICIOUS as a maybe.
+    for verdict, label in (("LIKELY CLEAN", "legit"), ("SUSPICIOUS", ""), ("MALICIOUS", "phish")):
+        assert _rate(c, rating="accurate", verdict=verdict).status_code == 200
+        assert _last_feedback()["confirmed_label"] == label, verdict
 
 
 # ------------------------------------------------------------- punctuation

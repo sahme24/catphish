@@ -817,7 +817,7 @@ def _shown_result(case, run: outcome.Run) -> dict:
     shown = outcome.present(case, run)
     shown["ai_sent_to"] = outcome.ai_recipients(run)
     key = shown["outcome"]["key"]
-    if key == outcome.NOT_FINISHED and case.verdict == "LIKELY CLEAN":
+    if key != outcome.PASS and case.verdict == "LIKELY CLEAN":
         case.recommendations = advice_for(case.kind, "SUSPICIOUS", case.findings)
     shown["recommendations"] = case.recommendations
     shown.update(playbooks.presentation(
@@ -839,7 +839,7 @@ def _run_so_far(sent: dict, case) -> outcome.Run:
         links_allowed=sent.get("link_check") is not False,
         sandbox=[r for r in sandbox_results if isinstance(r, dict)]
         if isinstance(sandbox_results, list) else [],
-        is_private_link=is_sensitive_link,
+        is_private_link=is_sensitive_link, is_shared_site=feeds.is_shared_site,
         screenshot=sent.get("from_screenshot") is True, saved=True)
 
 
@@ -851,6 +851,9 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
     case.score = shown["score"]
     case.verdict = shown["verdict"]
     case.confidence = shown["confidence"]
+    if case.rules_verdict == "MALICIOUS" and case.score < SUSPICIOUS_AT:
+        # One step down is the most an AI can do, over every review together.
+        case.score, case.verdict, case.confidence = SUSPICIOUS_AT, "SUSPICIOUS", "LOW"
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
     _apply_ai_scam_type(case, opinion)
     return _shown_result(case, run)
@@ -927,8 +930,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         ai_name=_ai_name(own_key), ai_flagged=_ai_flagged(opinion),
         offline=access.offline,
         links_allowed=access.full, sandbox=list(sandbox_results or []),
-        is_private_link=is_sensitive_link, screenshot=access.screenshot,
-        saved=user is not None)
+        is_private_link=is_sensitive_link, is_shared_site=feeds.is_shared_site,
+        screenshot=access.screenshot, saved=user is not None)
     access.run = run
     result = case.to_dict()
     result.update(_shown_result(case, run))
