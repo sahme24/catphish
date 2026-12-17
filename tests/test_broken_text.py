@@ -64,6 +64,25 @@ def test_a_file_name_written_in_an_odd_way_is_read(name, read):
     assert sent(case)
 
 
+@pytest.mark.parametrize("name", [
+    '(a (b) ";c) filename="bill.js" (draft)', 'filename="=?utf-8?q?=62ill.js?="; size="=?utf-8?q?=22?="',
+    "filename=bill.js x", "filename=bill.js(1)", 'filename="bill.js\t"', 'filename="bill\\.js"', "filename *0 *=''bill; filename *1=.js",
+    # Mail programs don't agree on which one counts.
+    "filename=photo.png; filename=bill.js", 'filename="bill.js"; filename*0="photo"; filename*1=".png"',
+    "filename*0=photo; filename*1=.png; filename=bill.js", "filename=photo.png\nContent-Type: x/y; name=bill.js",
+])
+def test_a_risky_file_is_noticed_however_its_named(name):
+    case = scan(with_file(name).replace("Content-Type: application/octet-stream\n", "Content-Type: x/y\n" * ("x/y" not in name)), offline=True)
+    assert [file["filename"] for file in case.attachments] == ["bill.js"]
+    assert "Executable attachment" in [finding.title for finding in case.findings]
+
+
+def test_a_file_has_the_name_the_email_gives_it():
+    for name in ('filename="photo.png"; x="; filename=bill.js"', 'x="=?utf-8?q?=22=3B_filename=3Dbill.js?="; filename=photo.png',
+                 'filename="photo.png"; filename*=utf-8\'\'ph%C3%B6to.png', "filename=photo.png (b.js)"):
+        assert [file["filename"] for file in parse_email(with_file(name)).attachments] == ["photo.png"]
+
+
 def test_a_file_name_without_the_word_attachment_is_read():
     email = parse_email(with_file("filename=bill.exe").replace("attachment; ", ""))
     assert [file["filename"] for file in email.attachments] == ["bill.exe"]
