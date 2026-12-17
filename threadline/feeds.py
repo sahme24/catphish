@@ -144,10 +144,10 @@ def never_a_whole_site(host: str) -> bool:
 _SHARED_SITES = frozenset(_registered_domain(host) for host in SHARED_HOSTS)
 
 
-def is_shared_site(domain: str) -> bool:
+def is_shared_site(host: str) -> bool:
     """True for a website where anyone can put a page or a short link, so one
     good page there says nothing about another."""
-    return domain in _SHARED_SITES
+    return _registered_domain(host) in _SHARED_SITES
 
 
 def _cert_rows(lines: Iterable[str]) -> Iterator[str]:

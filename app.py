@@ -1874,7 +1874,7 @@ def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
             "language", "sandbox", "rules_verdict", "activity", "link_check",
-            "from_screenshot", "ai_sent_to", "history_row")
+            "from_screenshot", "ai_sent_to", "history_row", "checks")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
@@ -2012,6 +2012,8 @@ async def _investigate(case_data, user, own_key, extension, send):
     opinion = plain_opinion(result["opinion"])
     run = _run_so_far(case_data, case)
     run.deep_steps = result["steps"]
+    if not outcome.review_counts(run.deep_steps, case_data.get("checks")):
+        run.ai = outcome.AI_UNFINISHED
     run.deep_proxy = proxy.load() is not None
     shown = ai.apply_opinion(case.score, opinion, case.findings)
     presented = _apply_later_opinion(case, shown, opinion, run)

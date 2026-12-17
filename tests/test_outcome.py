@@ -4,6 +4,7 @@
 import os
 import tempfile
 from itertools import count
+from urllib.parse import urlsplit
 
 os.environ.setdefault("THREADLINE_DB", os.path.join(tempfile.mkdtemp(), "test.db"))
 
@@ -330,8 +331,10 @@ def _opening(case, results, **kw):
 
 
 def _result(url=LINK, **kw):
-    return {"url": url, "error": "", "bot_blocked": False,
-            "landed_on": "" if kw.get("error") else "example.com", **kw}
+    """One opened link, as sandbox.detonate reports it."""
+    end = "" if kw.get("error") else kw.pop("end", url)
+    return {"url": url, "error": "", "bot_blocked": False, "final_url": end,
+            "landed_on": feeds._registered_domain(urlsplit(end).hostname or ""), "redirects": [], **kw}
 
 
 @pytest.mark.parametrize("bad", [{"error": "timeout"}, {"error": "skipped"},
@@ -349,31 +352,56 @@ def test_some_links_opened_gives_the_real_numbers():
     assert check["status"] == "done" and "1 of 2 links" in check["detail"]
 
 
+LATE = {"error": "timeout"}
+BLOCKED = {"bot_blocked": True}
+LOGIN = "https://www.facebook.com/login/?next=%2Fshop"
+
+
 @pytest.mark.parametrize("first, second, missed, status", [
     # A harmless link can't stand in for the one that matters.
-    (LINK, "https://example.org/pay", {"error": "timeout"}, "failed"),
-    (LINK, "https://example.org/pay", {"bot_blocked": True, "landed_on": "example.org"}, "failed"),
-    # Same address, but it was sending people somewhere else when it stopped.
-    (LINK, "https://example.com/go", {"error": "timeout", "redirects": [{"to": "x"}]}, "failed"),
-    (LINK, "https://example.com/go", {"bot_blocked": True, "landed_on": "example.org"}, "failed"),
+    (LINK, "https://example.org/pay", LATE, "failed"),
+    (LINK, "https://example.org/pay", BLOCKED, "failed"),
+    ("https://one.edu.au/a", "https://two.edu.au/b", LATE, "failed"),
+    # Same address, but it goes or was going somewhere else.
+    (LINK, "https://example.com/go", {**LATE, "redirects": [{"to": "https://example.org/"}]}, "failed"),
+    (LINK, "https://example.com/go", {**BLOCKED, "end": "https://example.org/"}, "failed"),
     # Anyone can put a page on these.
-    ("https://docs.google.com/a", "https://docs.google.com/b", {"error": "timeout"}, "failed"),
-    ("https://a.github.io/", "https://b.github.io/", {"error": "timeout"}, "failed"),
-    # A social profile turns every scanner away.
-    (LINK, "https://www.facebook.com/shop", {"bot_blocked": True, "landed_on": "facebook.com"}, "done"),
-    (LINK, "https://example.org/click", {"bot_blocked": True, "landed_on": "instagram.com"}, "done"),
-    (LINK, "https://l.facebook.com/l.php?u=x", {"error": "timeout"}, "failed"),
+    ("https://docs.google.com/a", "https://docs.google.com/b", LATE, "failed"),
+    ("https://a.github.io/", "https://b.github.io/", LATE, "failed"),
+    # A social profile turns every scanner away. A post can be the scam.
+    (LINK, "https://www.facebook.com/shop", BLOCKED, "done"),
+    (LINK, "https://www.linkedin.com/company/shop/", LATE, "done"),
+    (LINK, "https://www.youtube.com/@shop", LATE, "done"),
+    (LINK, "https://www.facebook.com/shop", {**BLOCKED, "end": LOGIN}, "done"),
+    (LINK, "https://example.org/click", {**BLOCKED, "end": LOGIN, "redirects": [
+        {"to": "https://www.facebook.com/shop"}, {"to": LOGIN}]}, "done"),
+    (LINK, "https://example.org/click", {**BLOCKED, "end": LOGIN}, "failed"),
+    (LINK, "https://x.com/alice/status/12345", LATE, "failed"),
+    (LINK, "https://www.facebook.com/groups/12345", BLOCKED, "failed"),
+    (LINK, "https://x.com/alice%2Fstatus%2F12345", LATE, "failed"),
+    (LINK, "https://www.youtube.com/shorts/abc", LATE, "failed"),
+    (LINK, "https://l.facebook.com/l.php?u=x", LATE, "failed"),
+    (LINK, "https://facebook.com.example.org/shop", LATE, "failed"),
 ])
 def test_one_link_we_saw_never_hides_one_we_did_not(first, second, missed, status):
     case = _sms(first, second)
     for link in case.urls:
         link.flags = []
-    landed = feeds._registered_domain(first.split("/")[2])
-    results = [_result(first, landed_on=landed), _result(second, **missed)]
+    results = [_result(first), _result(second, **missed)]
     for order in (results, results[::-1]):
         assert _opening(case, order)["status"] == status
     shown = outcome.present(case, _run(sandbox=results, ai=outcome.AI_DONE))["outcome"]
     assert shown["key"] == ("cant_confirm" if status == "failed" else "nothing_found")
+
+
+@pytest.mark.parametrize("odd", [[], {}, 5, None, "http://[", ["x"]])
+def test_odd_link_results_never_crash_and_never_pass(odd):
+    case = _sms(LINK, "https://example.com/b")
+    for field in ("final_url", "landed_on", "redirects", "url"):
+        for late in ({}, LATE):
+            results = [{**_result(), field: odd}, {**_result("https://example.com/b", **LATE), **late, field: odd}]
+            assert outcome.present(case, _run(sandbox=results, ai=outcome.AI_DONE))["outcome"]["key"] in (
+                "cant_confirm", "nothing_found")
 
 
 def test_an_odd_looking_link_we_could_not_open_is_a_failure():
@@ -504,9 +532,51 @@ def test_an_investigation_adds_its_own_check_and_visits():
     assert "The public website register (rdap.org)" not in sent
 
 
+def test_an_investigation_that_never_saw_the_page_is_not_finished():
+    case = _sms()
+    late = {"tool": "open_in_sandbox", "outcome": "couldn't open: timeout", "failed": True}
+    age = {"tool": "domain_age", "outcome": "registered 2001-01-01", "failed": False}
+    private = {"tool": "open_in_sandbox", "outcome": "refused: it looks personal", "failed": True}
+
+    def key(*steps, **kw):
+        run = _run(ai=outcome.AI_DONE, deep_steps=list(steps), **kw)
+        return outcome.present(case, run)["outcome"]["key"]
+
+    assert key(late, age, links_allowed=False) == "cant_confirm"
+    assert key(private, age, links_allowed=False) == "nothing_found"
+    # The scan itself had seen it.
+    assert key(late, age, sandbox=[_result()]) == "nothing_found"
+
+
+def test_an_investigation_where_nothing_worked_gives_no_pass(ai_on, monkeypatch):
+    def broken(case, **_):
+        raise ValueError("no answer")
+
+    async def investigate(case, visit, on_step, api_key=None):
+        return {"opinion": {"risk_score": 1, "confidence": "HIGH", "summary": "Fine.", "actions": []},
+                "steps": [{"tool": "domain_age", "target": "x", "outcome": "no answer", "failed": True}]}
+
+    monkeypatch.setattr(app_module.agent, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+    for analyze, before, after in ((broken, "cant_confirm", "cant_confirm"),
+                                   (_ai(2), "nothing_found", "nothing_found")):
+        ai_on.setattr(app_module.ai, "analyze_case", analyze)
+        c, _ = _client()
+        case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
+        assert case["outcome"]["key"] == before
+        with c.websocket_connect("/ws/investigate") as ws:
+            ws.send_json({"case": case})
+            while (event := ws.receive_json())["type"] != "investigation_complete":
+                assert event["type"] != "error", event
+        assert event["data"]["outcome"]["key"] == after
+        # The extension sends back a signed copy, which has to say the same.
+        ticket = app_module._investigation_ticket(1, case)
+        assert app_module.json.loads(ticket["evidence"])["checks"] == case["checks"]
+
+
 def test_an_investigation_where_nothing_worked_is_not_a_review():
     case = _sms()
-    steps = [{"tool": "open_link", "outcome": "timeout", "failed": True}] * 2
+    steps = [{"tool": "domain_age", "outcome": "no answer", "failed": True}] * 2
     run = _run(sandbox=[_result()], deep_steps=steps)
     shown = outcome.present(case, run)
     assert _by_name(shown["checks"])["Deeper investigation"] == {
