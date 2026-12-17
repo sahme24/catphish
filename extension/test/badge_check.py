@@ -248,14 +248,14 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome page sends nothing by itself", not STATE["calls"])
         first, second = hello.locator("#signIn").bounding_box(), hello.locator("#skip").bounding_box()
         check("skipping is as easy as signing in", (first["width"], first["height"]) == (second["width"], second["height"]), (first, second))
-        for scheme, ink in (("dark", "rgb(244, 238, 230)"), ("light", "rgb(26, 27, 29)")):
+        for scheme, ink in (("dark", "rgb(246, 246, 246)"), ("light", "rgb(15, 15, 15)")):
             hello.emulate_media(color_scheme=scheme)
             check(f"welcome page follows a {scheme} setting", hello.evaluate("getComputedStyle(document.body).color") == ink)
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
-            ["AI scans, per day", "10", "3"], ["Basic scans after that", "No daily limit", "–"]], rows)
+            ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
         for name, size in (("desktop", (1280, 900)), ("phone", (390, 844)), ("narrow", (320, 640))):
             hello.set_viewport_size({"width": size[0], "height": size[1]})
             check(f"welcome page fits a {name} screen", hello.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -440,7 +440,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.evaluate("document.getElementById('leak').remove(); document.documentElement.removeAttribute('dir')")
     check("our styles don't reach the page", page.evaluate("getComputedStyle(document.querySelector('h2.hP')).fontSize") == heading
           and page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ink')") == "")
-    for scheme, colours in (("dark", ["rgb(244, 238, 230)", "rgb(34, 27, 21)"]), ("light", ["rgb(26, 27, 29)", "rgb(255, 255, 255)"])):
+    for scheme, colours in (("dark", ["rgb(246, 246, 246)", "rgb(10, 10, 10)"]), ("light", ["rgb(15, 15, 15)", "rgb(255, 255, 255)"])):
         page.emulate_media(color_scheme=scheme)
         check(f"card follows a {scheme} setting", style(card())[:2] == colours, style(card()))
 
