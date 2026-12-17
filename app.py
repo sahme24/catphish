@@ -20,6 +20,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -37,8 +38,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer, ocr, openrouter,
-                        outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
+from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer, ocr, open_link,
+                        openrouter, outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
                         userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
@@ -585,6 +586,10 @@ class _ScanAccess:
     offline: bool = False
     # The message came from a picture of it.
     screenshot: bool = False
+    # How the scan ended, kept for the "open it anyway" ticket.
+    run: outcome.Run | None = None
+    # The history row this scan was saved in.
+    row: int | None = None
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -682,11 +687,12 @@ async def _scan_response(req, request, response, user, own_key, access):
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
         result["sandbox_screenshots"] = [
-            {"landed_on": r.get("landed_on", ""),
+            {"url": r.get("url", ""), "landed_on": r.get("landed_on", ""),
              "screenshot": r["screenshot"]}
             for r in sandbox_results
             if r.get("screenshot")
             and len(r["screenshot"]) <= _SANDBOX_MAX_SHOT_B64]
+    _offer_links(result, case, user, access)
     return result
 
 
@@ -923,6 +929,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         links_allowed=access.full, sandbox=list(sandbox_results or []),
         is_private_link=is_sensitive_link, screenshot=access.screenshot,
         saved=user is not None)
+    access.run = run
     result = case.to_dict()
     result.update(_shown_result(case, run))
     if access.screenshot:
@@ -967,7 +974,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["uses_left"] = 0
         result["refresh_at"] = access.limit_resets_at
 
-    db.record_scan(user["id"], result)
+    # Which saved scan this is, for an AI retry or an investigation of it.
+    access.row = result["history_row"] = db.record_scan(user["id"], result)
     return result
 
 
@@ -1029,6 +1037,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
 
             async def handle_result(index, res):
                 url_info = targets[index]
+                _mark_personal(res)
                 reported.add(index)
                 by_index[index] = res
                 results.append(res)
@@ -1087,6 +1096,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
             url_info = targets[index]
             res = sandbox.skipped_result(
                 url_info.url, url_info.domain, not_opened_because)
+            _mark_personal(res)
             results.append(res)
             if on_result and not await on_result(url_info, res):
                 aborted = True
@@ -1106,6 +1116,12 @@ async def _detonate_case(case, offline: bool, on_result=None):
         # where the link really went.
         case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
+
+
+def _mark_personal(res: dict) -> None:
+    """Say why a link wasn't opened when the reason is the link itself."""
+    if res.get("error") in ("skipped", "unavailable") and is_sensitive_link(res.get("url", "")):
+        res["personal"] = True
 
 
 def _visit_plan(kind: str) -> tuple:
@@ -1460,6 +1476,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "threat_signals": res.get("threat_signals", []),
             "observations": res.get("observations", []),
             "error": res.get("error", ""),
+            "personal": bool(res.get("personal")),
             "unread": bool(res.get("unread")),
             "screenshot": shot})
 
@@ -1486,6 +1503,8 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
 
     if extension and user and agent.is_configured() and not offline:
         result["investigation"] = _investigation_ticket(user["id"], result)
+    if not extension:
+        _offer_links(result, case, user, access)
     await send("scan_complete", data=result)
 
 
@@ -1687,6 +1706,8 @@ def api_explain(req: ExplainRequest, request: Request,
         case = case_from_dict(req.case)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
+    if _missed_a_link(user["id"], req.case):
+        raise HTTPException(status_code=409, detail=open_link.STALE)
     if own_key is None:
         _reserve_ai_retry(user["id"])
     try:
@@ -1735,8 +1756,10 @@ def api_explain(req: ExplainRequest, request: Request,
     presented = _apply_later_opinion(case, shown, opinion, run)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
                              label=presented["verdict_label"])
-    db.update_scan_result(user["id"], case.case_id, case.verdict, case.confidence,
-                          case.score, presented["outcome"]["key"])
+    db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
+                          case.confidence, case.score, presented["outcome"]["key"],
+                          req.case.get("links_opened"))
+    _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
             "summary": opinion["summary"], "actions": opinion["actions"],
@@ -1848,7 +1871,7 @@ def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
             "language", "sandbox", "rules_verdict", "activity", "link_check",
-            "from_screenshot", "ai_sent_to")
+            "from_screenshot", "ai_sent_to", "history_row")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
@@ -1897,6 +1920,9 @@ async def _investigate(case_data, user, own_key, extension, send):
         return
     if case.score < 0 or case.score > 100:
         await fail("The case's score must be between 0 and 100.")
+        return
+    if _missed_a_link(user["id"], case_data):
+        await fail(open_link.STALE)
         return
     if own_key is None and not agent.is_configured():
         await fail("The AI agent isn't set up on this server.")
@@ -1988,8 +2014,10 @@ async def _investigate(case_data, user, own_key, extension, send):
     presented = _apply_later_opinion(case, shown, opinion, run)
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
                              label=presented["verdict_label"])
-    db.update_scan_result(user["id"], case.case_id, case.verdict, case.confidence,
-                          case.score, presented["outcome"]["key"])
+    db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
+                          case.confidence, case.score, presented["outcome"]["key"],
+                          case_data.get("links_opened"))
+    _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
         "confidence": case.confidence,
@@ -2002,6 +2030,158 @@ async def _investigate(case_data, user, own_key, extension, send):
         "deep_uses_left": (None if own_key is not None
                            else max(_DEEP_DAILY_LIMIT - used - 1, 0)),
     })
+
+
+# ---- "Open it anyway": one link we skipped, because the person asked --------
+
+_OPEN_CLAIMS = open_link.Claims()
+_OPEN_EXPIRED = "This result is too old to open more links. Scan the message again first."
+
+
+def _note_review(user_id: int, case: dict) -> None:
+    """Retire the offer of the saved scan an AI review just changed. Kept with
+    the account, so nobody can mark someone else's scan."""
+    if type(case.get("history_row")) is int:
+        _OPEN_CLAIMS.note_review((str(user_id), case["history_row"]))
+
+
+def _missed_a_link(user_id: int, case: dict) -> bool:
+    return db.missed_a_link(user_id, case.get("history_row"), case.get("links_opened"))
+
+
+def _open_ticket(uid: str, state: dict, expires: int, case, run) -> dict:
+    """What the page needs to show the choices, and the signed state behind it.
+    A ticket for the next link keeps the first one's end time. `more` names the
+    skipped links that can't be opened from here."""
+    if not state["links"] or len(str(state)) > _MAX_CASE_CHARS:
+        return {"links": [], "ticket": None, "more": open_link.skipped(case, run, [])}
+    evidence = json.dumps(state, separators=(",", ":"), ensure_ascii=True)
+    return {"links": [{k: link[k] for k in ("defanged", "domain", "flagged")}
+                      | {"opened": bool(link.get("opened"))} for link in state["links"]],
+            "more": open_link.skipped(case, run, state["links"]),
+            "ticket": {"expires": expires, "evidence": evidence,
+                       "signature": _case_signature("open-link:" + uid, expires, evidence)}}
+
+
+def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
+    """Add the links this person can ask us to open. Full scans only: a basic
+    or offline scan promised not to contact any linked website."""
+    if not access.full or access.offline or access.run is None:
+        return
+    links = open_link.choices(case, _SANDBOX_MAX_URLS) if sandbox.is_available() else []
+    opinion = result.get("ai_opinion") or {}
+    offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
+        case, access.run, result["outcome"]["key"], links, secrets.token_hex(16),
+        opinion.get("summary"), row=access.row),
+        int(time.time()) + open_link.TICKET_S, case, access.run)
+    if offer["links"] or offer["more"]:
+        result["open_links"] = offer
+
+
+def _read_open_ticket(ticket: dict, user) -> tuple[str, dict]:
+    """The signed state, or a 403. A guest's ticket still works after signing in."""
+    evidence, expires, signature = (ticket.get(k) for k in ("evidence", "expires", "signature"))
+    if (isinstance(evidence, str) and len(evidence) <= 12 * _MAX_CASE_CHARS
+            and type(expires) is int and expires > time.time()
+            and isinstance(signature, str) and re.fullmatch("[0-9a-f]{64}", signature)):
+        for uid in ([str(user["id"])] if user else []) + ["guest"]:
+            if hmac.compare_digest(
+                    signature, _case_signature("open-link:" + uid, expires, evidence)):
+                return uid, json.loads(evidence)
+    raise HTTPException(403, _OPEN_EXPIRED)
+
+
+async def _open_asked_link(url: str, kind: str, expires: int) -> dict | None:
+    """Open one link the person asked for. None means we never got as far as
+    the website, so they can try again. Nothing starts after `expires`, however
+    long the queue was."""
+    if not await sandbox.acquire_within(_DETONATION_GATE, _SANDBOX_QUEUE_WAIT_S):
+        return None
+    result = None
+    try:
+        (profile, through), _second = _visit_plan(kind)
+        async with sandbox.browser_session() as browser:
+            if time.time() < expires:
+                result = await sandbox.detonate_bounded(
+                    url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser, profile=profile,
+                    proxy=through, referer=profiles.referer_for(kind), consented=True,
+                    until=expires)
+    except Exception as e:
+        logger.warning("asked-for visit stopped (%s)", type(e).__name__)
+    finally:
+        _DETONATION_GATE.release()
+    if result is None or result.get("error") == "skipped":
+        return None
+    if result.get("error") == "unavailable":
+        # The browser went quiet after we handed it the link. It may have
+        # reached the website, so this counts as a visit.
+        result["error"] = "no answer"
+    return result
+
+
+class OpenLinkRequest(BaseModel):
+    ticket: dict
+    link: int
+
+
+@app.post("/api/open-link")
+async def api_open_link(req: OpenLinkRequest, request: Request, response: Response,
+                        user: dict | None = Depends(current_user)) -> dict:
+    """Open one skipped link after the person read what that can do and said yes."""
+    origin = request.headers.get("origin", "")
+    if _CANONICAL_HOST and origin and origin != f"https://{_CANONICAL_HOST}":
+        raise HTTPException(403, "Open links from the CatPhish website.")
+    response.headers["Cache-Control"] = "no-store"
+    uid, state = _read_open_ticket(req.ticket, user)
+    if not 0 <= req.link < len(state["links"]):
+        raise HTTPException(400, "Choose one of the links in this result.")
+    link = state["links"][req.link]
+    saved = (uid, state["row"]) if state["row"] is not None else None
+    if _OPEN_CLAIMS.reviewed(saved):
+        raise HTTPException(409, open_link.STALE)
+    who = uid if uid != "guest" else _guest_ip(request)
+    problem = _OPEN_CLAIMS.take(state["nonce"], req.link, state["version"], who)
+    if problem:
+        raise HTTPException(429 if problem == open_link.DAILY else 409, problem)
+    case, run = open_link.unpack(state)
+    contacted = True    # unless we learn otherwise, even if this request dies
+    try:
+        page = await _open_asked_link(link["url"], case.kind, req.ticket["expires"])
+        contacted = page is not None
+    finally:
+        _OPEN_CLAIMS.finish(state["nonce"], req.link, contacted)
+    if page is None and req.ticket["expires"] <= time.time():
+        raise HTTPException(403, _OPEN_EXPIRED)
+    if page is None:
+        raise HTTPException(503, "The browser is busy, so we didn't open the link. "
+                                 "Please try again shortly.")
+
+    shot = page.pop("screenshot", None)
+    open_link.add_page(case, run, link, page)
+    case.recommendations = advice_for(case.kind, case.verdict, case.findings)
+    link["opened"] = True
+    shown = _shown_result(case, run)
+    updated = {"score": case.score, "verdict": case.verdict, "confidence": case.confidence,
+               "findings": [vars(f) for f in case.findings],
+               "chain": [vars(n) for n in case.chain], "sandbox": run.sandbox,
+               "rules_verdict": case.rules_verdict,
+               "scam_type": case.resolved_scam_type(),
+               "links_opened": state["version"] + 1, **shown}
+    updated["report_markdown"] = markdown_report(
+        case, reporter=user if uid != "guest" else None, ai_summary=state["ai_summary"],
+        label=shown["verdict_label"])
+    if saved:
+        await asyncio.to_thread(db.raise_scan_result, int(uid), state["row"], case.verdict,
+                                case.confidence, case.score, shown["outcome"]["key"],
+                                state["version"] + 1)
+    state = open_link.pack(case, run, shown["outcome"]["key"], state["links"], state["nonce"],
+                           state["ai_summary"], state["version"] + 1, state["row"])
+    return {"case": updated,
+            "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
+            "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
+                     "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,
+                     **{k: page.get(k) for k in ("landed_on", "title", "threat_level", "error", "unread",
+                                                 "threat_signals", "observations")}}}
 
 
 @app.get("/api/stats")

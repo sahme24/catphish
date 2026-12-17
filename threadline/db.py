@@ -166,6 +166,12 @@ def init_db() -> None:
                          " DEFAULT ''")
         except sqlite3.OperationalError:
             pass  # column already exists
+        # How many skipped links the person opened after this scan, so a page
+        # that missed one can't overwrite what it found.
+        try:
+            conn.execute("ALTER TABLE scans ADD COLUMN opened INTEGER NOT NULL DEFAULT 0")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         # migration for databases created before Google-only sign-in
         try:
             conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
@@ -317,14 +323,15 @@ def consume_oauth_state(state: str) -> bool:
 # Scans
 # --------------------------------------------------------------------------
 
-def record_scan(user_id: int | None, case: dict) -> None:
+def record_scan(user_id: int | None, case: dict) -> int:
+    """Save one line about a scan. Returns its row number."""
     # A text has no subject. Its case carries the first words of the message
     # there, for the result on screen, and history never keeps message text.
     subject = "Text message" if case.get("kind") == "sms" else case["headers"]["subject"][:200]
     top_domain = next((u["domain"] for u in case["urls"] if u["domain"]), "")
     bad = sum(1 for f in case["findings"] if f["severity"] == "bad")
     with _connect() as conn:
-        conn.execute(
+        return conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
             " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -332,25 +339,65 @@ def record_scan(user_id: int | None, case: dict) -> None:
              case["score"], case["headers"]["from_addr"],
              subject, top_domain, bad,
              case.get("kind", "email"), _now(),
-             outcome.clean((case.get("outcome") or {}).get("key"))))
+             outcome.clean((case.get("outcome") or {}).get("key")))).lastrowid
 
 
-def update_scan_result(user_id: int, case_id: str, verdict: str,
-                       confidence: str, score: int, result: str = "") -> None:
-    """Rewrite the verdict of this user's latest scan of a case.
+def update_scan_result(user_id: int, row, case_id: str, verdict: str,
+                       confidence: str, score: int, result: str = "",
+                       opened=0) -> None:
+    """Rewrite the verdict of one saved scan.
 
     Used when the AI retry changes the score, so Case History and the
-    dashboard show what the person saw, not the pre-AI number. Case ids are
-    a short hash of the message, so the same message scanned twice shares
-    one; only the newest row is the scan being retried. The user_id filter
-    means a retry can only ever touch the caller's own history.
+    dashboard show what the person saw, not the pre-AI number. `row` comes
+    from the page, so the user_id and case_id filters make sure a retry can
+    only touch the caller's own scan of that message. The same message
+    scanned twice has two rows, and a result without a row changes neither.
+    `opened` is how many opened links the page knew about: see missed_a_link().
     """
+    if not _is_row(row):
+        return
     with _connect() as conn:
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?"
-            " WHERE id = (SELECT id FROM scans WHERE user_id = ? AND case_id = ?"
-            " ORDER BY id DESC LIMIT 1)",
-            (verdict, confidence, score, outcome.clean(result), user_id, case_id))
+            " WHERE id = ? AND user_id = ? AND case_id = ? AND opened <= ?",
+            (verdict, confidence, score, outcome.clean(result), row, user_id, case_id,
+             _count(opened)))
+
+
+def _is_row(value) -> bool:
+    return type(value) is int and 0 < value < 2 ** 63
+
+
+def _count(value) -> int:
+    return value if type(value) is int and 0 <= value < 2 ** 63 else 0
+
+
+def missed_a_link(user_id: int, row, opened) -> bool:
+    """True when a link was opened for this scan and the page never heard what
+    was found, so an AI review of what the page has would undo a warning."""
+    if not _is_row(row):
+        return False
+    with _connect() as conn:
+        saved = conn.execute("SELECT opened FROM scans WHERE id = ? AND user_id = ?",
+                             (row, user_id)).fetchone()
+    return saved is not None and saved["opened"] > _count(opened)
+
+
+def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
+                      score: int, result: str, opened: int) -> None:
+    """Make one saved scan more serious, never milder, after its `opened`th link.
+    The score and the result are compared on their own, because a failed check
+    raises only the result."""
+    milder = outcome.milder_than(result)
+    with _connect() as conn:
+        conn.execute("UPDATE scans SET verdict = ?, confidence = ?, score = ?"
+                     " WHERE id = ? AND user_id = ? AND score < ?",
+                     (verdict, confidence, score, row, user_id, score))
+        conn.execute("UPDATE scans SET outcome = ? WHERE id = ? AND user_id = ?"
+                     f" AND outcome IN ({','.join('?' * len(milder))})",
+                     (result, row, user_id, *milder))
+        conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
+                     (opened, row, user_id))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
