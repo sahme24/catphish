@@ -705,6 +705,17 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     n0 = len(STATE["calls"])
     response = popup.evaluate("""chrome.runtime.sendMessage({type: "SCAN_TEXT", payload: {text: "Blocked"}})""")
     check("worker rejects unconsented scans", response.get("kind") == "consent" and len(STATE["calls"]) == n0, response)
+    check("popup hides an empty list of recent scans", popup.locator("#recent").is_hidden())
+    # The picture is chosen with the browser's own control, kept for keyboards
+    # and screen readers, and shown as a row with its name.
+    popup.get_by_label("Add a screenshot").set_input_files(
+        {"name": "parcel-text.png", "mimeType": "image/png", "buffer": b"png"})
+    check("popup names the chosen screenshot", popup.locator(".picker label").inner_text().strip() == "parcel-text.png"
+          and popup.locator("#scanButton").inner_text() == "Check a screenshot")
+    popup.get_by_role("button", name="Remove screenshot").click()
+    check("popup removes the screenshot and keeps the keyboard there",
+          popup.evaluate("document.activeElement.id + document.activeElement.files.length") == "scanImage0"
+          and popup.locator("#scanInput").is_enabled())
     popup.locator("#scanInput").fill("A private invitation")
     popup.locator("#scanButton").click()
     popup.locator("#consent").wait_for()
@@ -719,6 +730,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("popup shows the result, the checks and what left", "Can't confirm" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
     check("popup approval sends only pasted text", len(STATE["calls"]) == n0 + 1 and STATE["calls"][-1]["raw"] == "A private invitation")
     check("recent scans exclude pasted text", "private invitation" not in str(sw.evaluate("chrome.storage.session.get(null)")))
+    popup.locator("#recent summary").click()
+    check("popup folds recent scans away until asked", popup.locator("#recentList").inner_text().split("\n")[0] == "Message"
+          and "Can't confirm" in popup.locator("#recentList").inner_text())
     STATE["mode"] = "full"
     popup.locator("#scanButton").click()
     popup.get_by_text("saw no clear warning signs", exact=False).wait_for()
