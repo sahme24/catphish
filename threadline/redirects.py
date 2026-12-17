@@ -132,13 +132,20 @@ class _Cutoff:
                 self._shut(twin)
         return sock
 
+    def hang_up(self) -> None:
+        """End every connection so far. Closing a response isn't enough: the
+        server sees us hang up only once our duplicate is gone too, and some
+        serve nobody else until then."""
+        with self._lock:
+            for twin in self._sockets:
+                self._shut(twin)
+                twin.close()
+            self._sockets.clear()
+
     def stop(self) -> None:
         self._timer.cancel()
         self._timer.join()
-        with self._lock:
-            for twin in self._sockets:
-                twin.close()
-            self._sockets.clear()
+        self.hang_up()
 
     @contextlib.contextmanager
     def end_page_when(self, seen_enough: Callable[[], bool]):
@@ -247,6 +254,15 @@ class _TraceAdapter(requests.adapters.HTTPAdapter):
             "http": _watched(_ProxyHTTPPool, self._cutoff),
             "https": _watched(_ProxyHTTPSPool, self._cutoff)}
         return manager
+
+
+class _TraceSession(requests.Session):
+    """Leaves every redirect to trace_redirects. Even when told not to follow
+    one, requests prepares the next request, and for that it reads the whole
+    page first, whatever its size."""
+
+    def get_redirect_target(self, resp):
+        return None
 
 
 def same_evidence_as_sandbox(finding: Finding, domain: str) -> bool:
@@ -431,7 +447,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
     stopped = "too_many_hops"
     error = "gave up after %d redirects" % max_hops
     deadline = time.monotonic() + budget_s
-    session = requests.Session()
+    session = _TraceSession()
     session.trust_env = False  # No implicit proxies or .netrc credentials.
     cutoff = _Cutoff(budget_s)
     session.mount("http://", _TraceAdapter(cutoff))
@@ -531,6 +547,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 next_url = ""
             finally:
                 response.close()
+                cutoff.hang_up()
 
             hops.append({"url": current, "status": status, "kind": kind, "next": next_url})
 
