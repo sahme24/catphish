@@ -21,22 +21,22 @@ const CatPhish = {
      VERDICT_LABELS. Never "clean": no automated check can promise a message
      is safe. */
   verdictLabels: {
-    "MALICIOUS": "Likely scam",
-    "SUSPICIOUS": "Can't confirm",
-    "LIKELY CLEAN": "Nothing found",
+    "MALICIOUS": "Fail",
+    "SUSPICIOUS": "Fail",
+    "LIKELY CLEAN": "Pass",
   },
   verdictLabel(verdict) {
     return this.verdictLabels[String(verdict || "").toUpperCase()]
-      || this.verdictLabels["SUSPICIOUS"];
+      || "Not finished";
   },
 
   /* bad, warn or ok for a scan result or a history row. The outcome decides,
-     because "Can't confirm" can sit on top of a low score. */
+     because "Not finished" can sit on top of a low score. */
   tone(c) {
     const key = (c && c.outcome && c.outcome.key) || (c && c.outcome);
     const byOutcome = { likely_scam: "bad", cant_confirm: "warn", nothing_found: "ok" };
     if (Object.hasOwn(byOutcome, key)) return byOutcome[key];
-    return { "MALICIOUS": "bad", "LIKELY CLEAN": "ok" }[c && c.verdict] || "warn";
+    return { "MALICIOUS": "bad", "SUSPICIOUS": "bad", "LIKELY CLEAN": "ok" }[c && c.verdict] || "warn";
   },
 
   /* What ran, what didn't and who received what. The server builds both lists
