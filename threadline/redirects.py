@@ -28,6 +28,7 @@ it on its own side, where it could be anything.
 
 from __future__ import annotations
 
+import codecs
 import contextlib
 import http.client
 import ipaddress
@@ -107,9 +108,45 @@ _PLAIN_ADDRESS = re.compile(r"(?:[\w.~!$&()*+,/:=?@#-]"
 # Browsers and urljoin disagree about what these mean.
 _ODD_ADDRESS = re.compile(r"\?(?:#|$)|^(?:[,=]|url *=|(?:https?:)?//(?:[/?#]|$))"
                           r"|^https?:(?!//)|^(?!https?:|//)[^?#]*//", re.IGNORECASE)
+# Two of these headers arrive as one, with a comma in between.
+_SECOND_TYPE = re.compile(r",[^;,]*/")
+_PLAIN_TYPE = re.compile(r"[a-z0-9.+_-]+/[a-z0-9.+_-]+")
 # The only way of writing a page's type that all readers surely agree on.
 _PLAIN_HTML = re.compile(r"text/html[ \t]*(?:;[ \t]*charset=(\"?)([a-z0-9_-]+)\1[ \t]*;?)?",
                          re.IGNORECASE)
+_PAGE_CHARSET = re.compile(rb"(?:charset|\A<\?xml[^>]*encoding)\s*=\s*[\"']?\s*([^\s\"'/>;,]*)",
+                           re.IGNORECASE)
+# Every charset browsers know is in one of these groups, by the names they know
+# it under. They ignore other names. In the first group, plain English text and
+# tags are always the same bytes.
+_PLAIN_CHARSETS = {"utf-8", "utf8", "us-ascii", "ascii", "latin1", "koi8-r", "koi8-u", "tis-620",
+                   "ibm866", "cp866", "macintosh", "windows-874", "iso-8859-8-i",
+                   *("iso-8859-%d" % number for number in range(1, 17) if number != 12),
+                   *("windows-%d" % number for number in range(1250, 1259)),
+                   *("cp%d" % number for number in range(1250, 1259))}
+# In these, an English letter can be half of another one. By their names in HTML
+# and in Python, which reads the wider version that browsers use.
+_WIDE_CHARSETS = {name: codec for codec, names in {
+    "cp932": "shift_jis shift-jis x-sjis sjis windows-31j ms_kanji ms932",
+    "euc_jp": "euc-jp x-euc-jp", "iso2022_jp": "iso-2022-jp",
+    "gb18030": "gbk x-gbk gb2312 gb_2312 gb_2312-80 gb18030 chinese",
+    "big5hkscs": "big5 big5-hkscs cn-big5 x-x-big5",
+    "cp949": "euc-kr korean ksc5601 ksc_5601 ks_c_5601-1987 ks_c_5601-1989 windows-949",
+}.items() for name in names.split()}
+_UTF16_NAME = re.compile(r"utf-16|unicode|ucs-2")
+# Letters of Big5 that browsers know and Python doesn't.
+_BIG5_LETTERS = bytes.fromhex(
+    "877a877b877c877d877e8e698e6f8e7e8f578f698f6e906d907a9244944796449b769b789b7b9c429c539c62"
+    "9c689c6b9c779d579d5a9f609f66a063a077fa5ffa66fb48fc4ffc6cfe52fe6f")
+_BIG5_LETTERS = {_BIG5_LETTERS[at:at + 2] for at in range(0, len(_BIG5_LETTERS), 2)}
+_GB18030_FOUR = re.compile(rb"[\x81-\xfe][0-9][\x81-\xfe][0-9]")
+_SWITCH_LETTERS = re.compile(r"\x1b(\([BJI]|\$[@B])")
+# Browsers show nothing at all for a page in one of these.
+_BLANK_CHARSETS = {"replacement", "iso-2022-cn", "iso-2022-cn-ext", "iso-2022-kr", "csiso2022kr",
+                   "hz-gb-2312"}
+# No redirect we or a browser follow can do without one of the words. The last
+# code switches to another alphabet, which could hide them.
+_MAY_REDIRECT = re.compile(rb"refresh|location|\x1b", re.IGNORECASE)
 _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']")
 
 
@@ -425,6 +462,15 @@ def _refresh_address(value: str) -> str:
     return address
 
 
+def _shown_as_html(content_type: str) -> bool:
+    """True unless the type plainly says the page is something else. Without a
+    usable type a browser guesses from the content, so those pages are read."""
+    name = content_type.partition(";")[0].strip().lower()
+    return ("html" in content_type.lower() or _SECOND_TYPE.search(content_type) is not None
+            or _PLAIN_TYPE.fullmatch(name) is None
+            or name in ("unknown/unknown", "application/unknown"))
+
+
 def _plain_page(status: int, headers) -> bool:
     """Whether a browser would surely show this reply as a web page, and so act
     on a redirect in it. It may download others, or show them as text."""
@@ -447,6 +493,84 @@ def _can_decode(response) -> bool:
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
 
 
+def _skip_damage(error: UnicodeDecodeError) -> tuple[str, int]:
+    """Go on where browsers do after a letter nobody knows. They skip its second
+    half too, unless that is plain English. Python stops elsewhere, which could
+    hide a tag or make one up."""
+    code = error.object[error.start:error.start + 4]
+    size = 1
+    if 0x81 <= code[0] <= 0xfe and len(code) > 1:
+        if code[1] >= 0x80 or (error.encoding == "big5hkscs" and code[:2] in _BIG5_LETTERS):
+            size = 2
+        elif error.encoding == "gb18030" and _GB18030_FOUR.fullmatch(code):
+            size = 4
+    return "\ufffd", min(error.start + size, len(error.object))
+
+
+codecs.register_error("catphish-browser", _skip_damage)
+
+
+def _decode(raw: bytes, codec: str) -> str:
+    """The text a browser would see, damaged or not."""
+    if codec == "iso2022_jp":
+        return _decode_iso2022_jp(raw)
+    wide = codec in ("cp932", "cp949", "big5hkscs", "gb18030")
+    return raw.decode(codec, errors="catphish-browser" if wide else "replace")
+
+
+def _decode_iso2022_jp(raw: bytes) -> str:
+    """Here codes in the text switch between English and Japanese. No address
+    we could follow has Japanese letters, so those are only marked."""
+    pieces = _SWITCH_LETTERS.split(raw.decode("latin-1"))
+    text = pieces[0]
+    for code, piece in zip(pieces[1::2], pieces[2::2], strict=True):
+        # Browsers mark two switches in a row too.
+        text += piece if code in ("(B", "(J") and piece != "" else "\ufffd"
+    return text.replace("\x1b", "\ufffd")
+
+
+def _charsets(raw: bytes, content_type: str) -> tuple[list[str], bool]:
+    """Every charset a browser might read a page in, and whether it may show
+    nothing at all."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return ["utf-8"], False
+    if raw.startswith(b"\xff\xfe"):
+        return ["utf-16-le"], False
+    if raw.startswith(b"\xfe\xff"):
+        return ["utf-16-be"], False
+    header = _PLAIN_HTML.fullmatch(content_type)
+    name = (header.group(2) or "").lower() if header else ""
+    if name in _PLAIN_CHARSETS:
+        return ["utf-8" if name.startswith("utf") else "latin-1"], False
+    if name in _WIDE_CHARSETS:
+        return [_WIDE_CHARSETS[name]], False
+    # It may name one in the page, or leave the browser to guess. UTF-16 takes
+    # the header or zero bytes.
+    readings = ["utf-8", *dict.fromkeys(_WIDE_CHARSETS.values())]
+    if b"\0" in raw or _UTF16_NAME.search(name):
+        readings += ["utf-16-le", "utf-16-be"]
+    named = {name, *(found.decode("latin-1").lower() for found in _PAGE_CHARSET.findall(raw))}
+    return readings, (not named.isdisjoint(_BLANK_CHARSETS)
+                      or any("&#" in found for found in named))    # letters written as numbers
+
+
+def _read_page(raw: bytes, content_type: str, base_url: str) -> tuple[str, bool]:
+    """The text of a page, and whether it leads to the same place in every
+    charset a browser might read it in."""
+    charsets, maybe_none = _charsets(raw, content_type)
+    if _MAY_REDIRECT.search(raw.replace(b"\0", b"")) is None:
+        charsets = charsets[:1]    # nothing to follow in any of them
+    leads = {}
+    for text in dict.fromkeys(_decode(raw, name) for name in charsets):
+        try:
+            leads.setdefault(page_redirect(text, base_url)[1], text)
+        except ValueError:
+            leads.setdefault(None, text)    # an address nothing can open
+    found = [text for address, text in leads.items() if address != ""]
+    sure = len(leads) == 1 and not (found and maybe_none)
+    return (found or list(leads.values()))[0], sure
+
+
 def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
                         hurry: bool = False) -> tuple[str, str]:
     """Up to _PAGE_BYTES of the body, decoded leniently, and why that isn't the
@@ -457,17 +581,10 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
     and what hadn't arrived by then counts as missing."""
     chunks = []
 
-    def text() -> str:
-        raw = b"".join(chunks)[:_PAGE_BYTES]
-        encoding = response.encoding
-        if not encoding:
-            encoding = "utf-8"
-        try:
-            return raw.decode(encoding, errors="replace")
-        except (LookupError, UnicodeError):
-            # The header names a charset that is unknown or can't be used for
-            # a page; fall back rather than fail.
-            return raw.decode("utf-8", errors="replace")
+    content_type = response.headers.get("Content-Type", "")
+
+    def raw() -> bytes:
+        return b"".join(chunks)[:_PAGE_BYTES]
 
     def redirects_away() -> bool:
         nonlocal missing, seen_enough
@@ -476,7 +593,9 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
             seen_enough = True
             return True
         try:
-            seen_enough = page_redirect(text(), base_url)[1] != ""
+            page = raw()
+            text = _decode(page, _charsets(page, content_type)[0][0])
+            seen_enough = page_redirect(text, base_url)[1] != ""
         except ValueError:
             pass    # only broken addresses so far; a good one may follow
         return seen_enough
@@ -508,7 +627,8 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
                 break
             chunks.append(chunk)
             total = total + len(chunk)
-    return text(), missing
+    html, sure = _read_page(raw(), content_type, base_url)
+    return html, missing if sure else UNREADABLE
 
 
 def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
@@ -533,8 +653,8 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
       stopped       why it ended: "landed", "too_many_hops", "loop",
                     "blocked", "sensitive", "timeout", "error", "not_web",
                     or "unfinished" when it reached a page but may have
-                    missed a redirect, because a page was too long or in a
-                    form we can't read
+                    missed a redirect, because a page was too long, odd or
+                    in a form we can't read
       error         a human-readable reason when stopped isn't "landed"
       cross_domain  True if the landing page is on a different registered
                     domain from the one in the message
@@ -653,7 +773,9 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     kind, next_url = "http", urljoin(current, location)
                 else:
                     # Browsers act on these whatever the status, error pages
-                    # included.
+                    # included. A status under 200 announces another reply,
+                    # which we never see.
+                    unclear = unclear or status < 200
                     by_header = ""
                     try:
                         address = _refresh_address(response.headers.get("Refresh", ""))
@@ -662,7 +784,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     except ValueError:
                         unclear = True
                     if (status not in _NO_PAGE_CODES
-                            and "html" in response.headers.get("Content-Type", "").lower()):
+                            and _shown_as_html(response.headers.get("Content-Type", ""))):
                         html, missing = _read_start_of_page(
                             response, current, cutoff, hurry=by_header != "")
                         if time.monotonic() >= deadline:
@@ -673,8 +795,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     if by_header != "":
                         # Which of the two wins depends on the browser and on
                         # timing. The one in the page usually does.
-                        unclear = (unclear or missing != "" or next_url not in ("", by_header)
-                                   or not _plain_page(status, response.headers))
+                        unclear = unclear or missing != "" or next_url not in ("", by_header)
                         if next_url == "":
                             kind, next_url = "header", by_header
                     if missing == CUT_SHORT:
@@ -682,6 +803,10 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                         # browsers don't act on its refresh tag.
                         missing = ""
                         unclear = unclear or kind == "meta"
+                    if next_url != "" and not _plain_page(status, response.headers):
+                        unclear = True
+                # What other letters mean in an address depends on the charset.
+                unclear = unclear or not next_url.isascii()
             except (requests.RequestException, ValueError):
                 # The page broke off, or sends us to an address nothing can open.
                 missing = UNREADABLE
