@@ -30,7 +30,7 @@ from urllib.parse import urlsplit
 import requests
 
 from . import db
-from .urlscan import SHORTENERS, is_legit_brand_domain
+from .urlscan import SHORTENERS, _registered_domain, is_legit_brand_domain
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +139,15 @@ def never_a_whole_site(host: str) -> bool:
     """True for shared hosts and well-known sites, where a list entry for the
     host alone must not count."""
     return host.removeprefix("www.") in SHARED_HOSTS or is_legit_brand_domain(host)
+
+
+_SHARED_SITES = frozenset(_registered_domain(host) for host in SHARED_HOSTS)
+
+
+def is_shared_site(domain: str) -> bool:
+    """True for a website where anyone can put a page or a short link, so one
+    good page there says nothing about another."""
+    return domain in _SHARED_SITES
 
 
 def _cert_rows(lines: Iterable[str]) -> Iterator[str]:

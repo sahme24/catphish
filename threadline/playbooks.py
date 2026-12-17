@@ -620,7 +620,7 @@ def presentation(verdict: str, scam_type: str, result: str = "",
     is the outcome key when the caller has worked one out. `clean` says the
     checks saw no warning signs, so the plan isn't worded as an accusation."""
     result = result or outcome.from_verdict(verdict)
-    if result == outcome.NOT_FINISHED and not clean:
+    if not clean and result != outcome.PASS and verdict != MALICIOUS:
         verdict = SUSPICIOUS
     plan = action_plan(scam_type, verdict)
     return {
