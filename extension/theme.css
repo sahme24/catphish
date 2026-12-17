@@ -1,0 +1,53 @@
+/* The extension's own look, for the toolbar popup and the welcome page. The
+   card on an email (content/mail.js) can't load a file, so it has a copy of
+   these colours; tests/test_copy.py keeps the two equal. Orange is the cat and
+   never text: it only reads well as a fill under black. */
+@font-face { font-family: Figtree; font-weight: 400 600; src: url(fonts/figtree.woff2) format("woff2"); }
+@font-face { font-family: Gabarito; font-weight: 600 700; src: url(fonts/gabarito.woff2) format("woff2"); }
+
+:root {
+  color-scheme: light dark;
+  --bg: #0A0A0A;
+  --panel: #171717;
+  --line: #2A2A2A;
+  --line-strong: #3D3D3D;
+  --edge: #6E6E6E;
+  --ink: #F6F6F6;
+  --dim: #A8A8A8;
+  --primary: #F6F6F6;
+  --primary-hover: #D9D9D9;
+  --primary-ink: #0A0A0A;
+  --cat: #FF8B2B;
+  --cat-ink: #0A0A0A;
+  --bad: #FF6257;
+  --warn: #F6F6F6;
+  --ok: #43C774;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #FFFFFF;
+    --panel: #F4F4F4;
+    --line: #E2E2E2;
+    --line-strong: #CFCFCF;
+    --edge: #8A8A8A;
+    --ink: #0F0F0F;
+    --dim: #5A5A5A;
+    --primary: #0F0F0F;
+    --primary-hover: #333333;
+    --primary-ink: #FFFFFF;
+    --bad: #C9271B;
+    --warn: #0F0F0F;
+    --ok: #13773A;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden], .hidden { display: none !important; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Figtree, "Segoe UI", system-ui, sans-serif;
+}
+h1, h2, h3, p { margin: 0; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }

@@ -87,4 +87,4 @@ Every key is optional except Google sign-in, and lookups fail soft, so a missing
 
 ## License
 
-MIT. See [LICENSE](./LICENSE). If you run your own instance, use your own API keys and your own Google OAuth client.
+MIT. See [LICENSE](./LICENSE). The extension's two fonts, Figtree and Gabarito, are under the SIL Open Font License (in [`extension/fonts`](./extension/fonts)). If you run your own instance, use your own API keys and your own Google OAuth client.

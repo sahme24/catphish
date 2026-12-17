@@ -11,7 +11,7 @@ CatPhish AI checks suspicious emails, texts and links for signs of a scam, and t
 
 HOW IT WORKS
 • Open a message in Gmail or Outlook on the web and click the CatPhish badge. Or click CatPhish in your toolbar to paste a message or link, or choose a screenshot.
-• You get one of three results: Likely scam, Can't confirm or Nothing found.
+• You get a Pass or a Fail. If something stopped us, like a page that wouldn't open, it says Not finished and why.
 • Every result explains why, what to do next, and what to do if you already clicked.
 
 WHAT IT CHECKS
@@ -35,7 +35,7 @@ Security services may receive links, domains and IP addresses. On an AI scan, wi
 You can withdraw your consent in the toolbar at any time.
 
 GOOD TO KNOW
-"Nothing found" means our checks found no warning signs. It doesn't guarantee a message is safe. If you're unsure, contact the company through its official app or a phone number you already trust.
+A Pass means our checks and the AI review found nothing worth a warning. It doesn't guarantee a message is safe. If you're unsure, contact the company through its official app or a phone number you already trust.
 
 No ads, no subscriptions, and we never sell your data.
 
@@ -45,6 +45,12 @@ If you like CatPhish, I'd appreciate a star on GitHub.
 Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
+
+## What's new in 1.9.0
+
+- Every result is now a Pass or a Fail. If something stopped us, it says Not finished and what it was.
+- A new look for the welcome page, the toolbar and the card on your email.
+- No new permissions, and a scan sends the same things as before.
 
 ## What's new in 1.8.2
 

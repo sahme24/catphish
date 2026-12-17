@@ -1,84 +1,143 @@
-/* Colours from static/theme.css; tests/test_copy.py keeps the copies equal. */
-:root {
-  color-scheme: light dark;
-  --bg: #14100C;
-  --panel: #221B15;
-  --line: #332A21;
-  --line-strong: #45392D;
-  --ink: #F4EEE6;
-  --dim: #BDB2A5;
-  --primary: #E38A2E;
-  --primary-hover: #EE9C46;
-  --primary-ink: #1A1207;
-  --edge: #7A6048;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #F6F5F3;
-    --panel: #FFFFFF;
-    --line: #E4E1DC;
-    --line-strong: #D2CEC7;
-    --ink: #1A1B1D;
-    --dim: #63625F;
-    --primary: #A34E08;
-    --primary-hover: #8A4006;
-    --primary-ink: #FFFFFF;
-    --edge: #8B857B;
-  }
-}
+/* Colours and fonts come from ../theme.css. */
+:root { --side: max(56px, calc((100vw - 1328px) / 2)); }
+body { font-size: 17px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+h1, h2, .brand, .answer, dt, .number { font-family: Gabarito, Figtree, sans-serif; }
+h1, h2 { font-weight: 700; }
+.lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
+.small { font-size: 15px; color: var(--dim); }
 
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-}
-main {
-  max-width: 620px;
-  margin: 40px auto;
-  padding: 28px;
-  background: var(--panel);
-  border: 1px solid var(--line-strong);
-  border-radius: 16px;
-}
-.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; font-size: 18px; font-weight: 600; line-height: 1; }
-h1 { margin: 0 0 6px; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; }
-h2 { margin: 0 0 8px; font-size: 18px; }
-p { margin: 0 0 10px; }
-.lead { margin-bottom: 20px; color: var(--dim); }
-table { width: 100%; margin: 0 0 18px; border-collapse: collapse; font-size: 15px; }
-th, td { padding: 9px 4px; font-weight: 400; text-align: center; }
-tbody th { text-align: left; }
-thead th { color: var(--dim); font-size: 13px; }
-tbody tr { border-top: 1px solid var(--line); }
-th:not(:first-child), td:not(:first-child) { width: 25%; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.bar { display: flex; align-items: center; justify-content: space-between; padding: 24px var(--side); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 22px; font-weight: 600; line-height: 1; text-decoration: none; }
+.brand .lynx { width: 30px; height: 30px; color: var(--cat); }
+.bar nav { display: flex; gap: 28px; font-size: 15px; color: var(--dim); }
+.bar nav a { text-decoration: none; }
+.bar nav a:hover { color: var(--ink); text-decoration: underline; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); min-height: 772px; }
+.copy { align-self: center; padding: 56px 40px 72px var(--side); }
+h1 { font-size: clamp(60px, 5.9vw, 84px); line-height: 0.96; letter-spacing: -0.035em; }
+.lead { max-width: 30em; margin: 24px 0 32px; font-size: 20px; line-height: 1.45; color: var(--dim); }
+/* Skipping is as big a button as signing in. */
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 480px; }
 .button {
-  display: grid;
-  place-items: center;
-  min-height: 48px;
-  padding: 10px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 12px;
   border: 1px solid var(--edge);
-  border-radius: 999px;
-  color: var(--ink);
+  border-radius: 10px;
+  font-size: 16px;
   font-weight: 600;
-  text-align: center;
+  line-height: 1.2;
   text-decoration: none;
 }
-.button:hover { background: var(--line); }
-.button.main { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
-.button.main:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
-.small { color: var(--dim); font-size: 14px; }
-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-ol, ul { margin: 0 0 12px; padding-left: 22px; }
-li { margin: 5px 0; }
-a { color: var(--primary-hover); }
-:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-.note p { margin: 0; color: var(--dim); font-size: 14px; }
-.note .star { margin-top: 12px; }
-@media (max-width: 480px) {
-  main { margin: 0; padding: 22px 18px; border: 0; border-radius: 0; }
-  h1 { font-size: 24px; }
+.button:hover { background: var(--panel); }
+.button.main { border-color: var(--primary); background: var(--primary); color: var(--primary-ink); }
+.button.main:hover { border-color: var(--primary-hover); background: var(--primary-hover); }
+.button svg { flex: none; width: 20px; height: 20px; }
+.copy .small { max-width: 32em; margin-top: 20px; }
+
+/* An example of an email with the cat's answer. The email is white in both
+   looks, as most are. */
+.stage { position: relative; overflow: hidden; border-radius: 28px 0 0 28px; background: var(--cat); }
+.peek { position: absolute; top: 34px; right: 150px; width: 176px; }
+.peek svg { display: block; width: 100%; }
+.mail { position: absolute; inset: 128px -40px 52px 56px; border-radius: 14px; background: #FFFFFF; color: #0F0F0F; font-size: 16px; }
+.tools { display: flex; gap: 26px; padding: 17px 32px; border-bottom: 1px solid #E8E8E8; }
+.tools svg { width: 19px; height: 19px; fill: none; stroke: #6B6B6B; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.message { padding: 28px 32px; }
+.message p { width: 250px; margin-top: 20px; }
+.message .subject { width: auto; margin: 0 0 20px; font-size: 25px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.from { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.3; }
+.from b { font-weight: 600; }
+.from i { width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 17px/40px Figtree, sans-serif; text-align: center; }
+.from span { color: #5A5A5A; }
+.pay { display: inline-block; margin-top: 22px; padding: 12px 20px; border-radius: 6px; background: #2456C9; color: #FFFFFF; font-weight: 600; }
+.message .signature { margin-top: 28px; color: #6B6B6B; font-size: 14px; }
+
+.card {
+  position: absolute;
+  right: 36px;
+  bottom: 126px;
+  width: 348px;
+  padding: 18px 18px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: var(--dim); font-size: 13px; font-weight: 500; }
+.top .lynx { width: 17px; height: 17px; color: var(--cat); }
+.top i { margin-left: auto; font: 400 20px/1 Arial, sans-serif; }
+.answer { color: var(--bad); font-size: 46px; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
+.why { margin: 6px 0 4px; font-size: 17px; font-weight: 600; line-height: 1.3; }
+.do { margin-bottom: 14px; color: var(--dim); }
+.card ul { margin: 0; padding: 0; list-style: none; }
+.card li { display: grid; grid-template-columns: 18px 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid var(--line); }
+.card li svg { width: 15px; height: 15px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.card li b { font-weight: 600; }
+.card li span { grid-column: 2; color: var(--dim); font-size: 13px; }
+.card .x { color: var(--bad); }
+.card .y { color: var(--ok); }
+.cat { position: absolute; right: 36px; bottom: 72px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--cat); color: var(--cat-ink); box-shadow: 0 0 0 3px #FFFFFF, 0 4px 14px rgba(0, 0, 0, 0.3); }
+.cat .lynx { width: 27px; height: 27px; }
+
+.sheet { padding: 64px var(--side) 80px; }
+.sheet section { display: grid; grid-template-columns: 5fr 7fr; gap: 24px 48px; padding: 48px 0; border-top: 1px solid var(--line); }
+.sheet section:first-child { border-top: 0; }
+h2 { font-size: 34px; line-height: 1.05; letter-spacing: -0.025em; }
+.under { margin-top: 12px; color: var(--dim); }
+dl { margin: 0; }
+dl > div { display: grid; grid-template-columns: 190px 1fr; gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+dl > div:first-child { padding-top: 4px; border-top: 0; }
+dt { font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+dt.pass { color: var(--ok); }
+dt.fail { color: var(--bad); }
+dd { margin: 0; color: var(--dim); }
+.plain dt { font: inherit; font-weight: 600; letter-spacing: 0; }
+
+table { width: 100%; margin-bottom: 20px; border-collapse: collapse; }
+th, td { padding: 13px 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; }
+td { width: 29%; }
+td:last-child:not(.number) { color: var(--dim); }
+thead th, thead td { padding-top: 0; border: 0; color: var(--dim); font-size: 15px; }
+.number { font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+
+.note p { max-width: 32em; font-size: 20px; }
+.note p + p { margin-top: 14px; }
+
+@media (max-width: 1180px) {
+  .hero { grid-template-columns: 1fr; min-height: 0; }
+  .copy { padding: 40px var(--side) 48px; }
+  .stage { height: 772px; margin-left: var(--side); }
+}
+@media (max-width: 900px) {
+  :root { --side: 20px; }
+  .bar { padding: 18px var(--side); }
+  .bar nav { display: none; }
+  .copy { padding: 28px var(--side) 36px; }
+  h1 { font-size: 54px; }
+  .lead { margin: 16px 0 24px; font-size: 18px; }
+  .stage { height: 900px; margin-left: 0; border-radius: 0; }
+  .peek { top: 24px; right: 48px; width: 118px; }
+  .mail { inset: 88px -30px 24px 20px; }
+  .message { padding: 22px 20px; }
+  .message .subject { font-size: 21px; }
+  .message .signature { display: none; }
+  .card { right: 16px; bottom: 90px; width: min(318px, calc(100% - 32px)); padding: 14px 14px 4px; }
+  .cat { right: 16px; bottom: 36px; }
+  .sheet { padding: 16px var(--side) 56px; }
+  .sheet section { grid-template-columns: minmax(0, 1fr); padding: 36px 0; }
+  h2 { font-size: 28px; }
+  dl > div { grid-template-columns: 1fr; gap: 4px; }
+  .note p { font-size: 18px; }
+}
+@media (max-width: 420px) {
+  h1 { font-size: 46px; }
   .choices { grid-template-columns: 1fr; }
 }
