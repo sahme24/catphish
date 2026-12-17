@@ -16,18 +16,18 @@ LIMIT_S = 5     # each takes well under a second. Without the limits: minutes
 @pytest.mark.parametrize("piece", ["a ", '"', "(", ";", 'a*0="b";', "=?utf-8?q?a?= "])
 def test_one_huge_header_is_cut(name, piece):
     started = time.perf_counter()
-    email = parse_email(f"{name}: x {piece * (200_000 // len(piece))}\nX-Last: y\n\nhello\n")
+    email = parse_email(f"To: b@b.example\n{name}: x {piece * (200_000 // len(piece))}\nX-Last: y\n\nhello\n")
     assert time.perf_counter() - started < LIMIT_S
-    assert email.headers_cut
+    assert email.cut
 
 
 def test_many_attachments_with_slow_headers_are_cut():
-    part = '--zz\nContent-Type: text/plain; name=' + '"" ' * 19 + "x " * 1000 + "\n\nhi\n"
+    part = '--zz\nContent-Type: text/plain; name={}' + '"" ' * 19 + "x " * 1000 + "\n\nhi\n"
     started = time.perf_counter()
     email = parse_email("From: a@b.example\nContent-Type: multipart/mixed; boundary=zz\n\n"
-                        + part * 600 + "--zz--\n")
+                        + "".join(part.format(n) for n in range(600)) + "--zz--\n")
     assert time.perf_counter() - started < LIMIT_S
-    assert email.headers_cut
+    assert email.cut
 
 
 def test_a_huge_upload_header_is_cut():
@@ -40,7 +40,7 @@ def test_a_huge_upload_header_is_cut():
 def test_a_cut_header_is_a_warning():
     case = scan("From: " + '"' * 5000 + " <a@b.example>\nSubject: Hi\n\nHello.\n", offline=True)
     assert case.score >= SUSPICIOUS_AT
-    assert "Email headers far too long" in [f.title for f in case.findings]
+    assert "We couldn't read all of this email" in [f.title for f in case.findings]
 
 
 def test_ordinary_long_headers_are_left_alone():
@@ -51,6 +51,6 @@ def test_ordinary_long_headers_are_left_alone():
         "Content-Type: multipart/mixed; boundary=zz\n\n--zz\nContent-Type: text/plain\n\nHello.\n"
         f"--zz\nContent-Type: application/pdf\nContent-Disposition: attachment; filename*=UTF-8''{name}.pdf\n"
         "\nx\n--zz--\n")
-    assert not email.headers_cut
+    assert not email.cut
     assert email.from_addr == "sam@shop.example"
     assert email.attachments[0]["filename"] == "請" * 80 + ".pdf"

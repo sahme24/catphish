@@ -45,7 +45,7 @@ from urllib3.exceptions import HTTPError, NewConnectionError, ReadTimeoutError
 
 from . import profiles
 from . import proxy as proxy_settings
-from .models import INFO, WARN, Finding
+from .models import INFO, WARN, Finding, tidy
 from .privacy import is_sensitive_link
 from .public_net import public_address, public_ip
 from .urlscan import SHORTENERS, _registered_domain, analyze_url
@@ -366,7 +366,7 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff) -> tuple[str, 
         if not encoding:
             encoding = "utf-8"
         try:
-            return raw.decode(encoding, errors="replace")
+            return tidy(raw.decode(encoding, errors="replace"))
         except (LookupError, UnicodeError):
             # The header names a charset that is unknown or can't be used for
             # a page; fall back rather than fail.

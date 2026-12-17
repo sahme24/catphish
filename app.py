@@ -450,7 +450,7 @@ def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, byt
         return {}
     header = (f"Content-Type: {content_type}\r\n"
               "MIME-Version: 1.0\r\n\r\n").encode("latin-1", errors="ignore")
-    message, _ = read_message(header + body)
+    message = read_message(header + body)
     fields: dict[str, tuple[str, bytes]] = {}
     if not message.is_multipart():
         return fields

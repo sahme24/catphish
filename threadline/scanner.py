@@ -228,7 +228,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     for part in ("body_text", "body_seen", "body_hidden"):
         setattr(email, part, unwrap_safe_links(getattr(email, part)))
-    url_pairs = extract_urls(email.body_text, email.body_html)
+    url_pairs = extract_urls(email.body_text, *email.pages)
     urls = [analyze_url(u, text) for u, text in url_pairs]
 
     if on_progress:
@@ -252,8 +252,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     lang_findings += disguise_findings(disguised)
     # Text aimed at the AI analyst, hidden HTML included. Plain code, so
     # the message can't talk its way past it.
-    lang_findings += injection_findings(email.subject, email.body_text,
-                                        email.body_html)
+    lang_findings += injection_findings(email.subject, email.body_text, *email.pages)
 
     if command := message_finding(words):
         lang_findings.append(command)
@@ -266,11 +265,11 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     posing = any(f.category == "domain" and f.severity == BAD for f in findings)
     findings += email_story_findings(
         email, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls], posing)
-    if email.headers_cut:
+    if email.cut:
         findings.append(Finding(
-            WARN, "Email headers far too long",
-            "The hidden technical part of this email is much longer than in any real one, so we "
-            "didn't read all of it.", weight=20, category="auth"))
+            WARN, "We couldn't read all of this email",
+            "Part of it is far longer or more tangled than in any real email, so we stopped there. "
+            "Scammers can do that to hide something from a checker.", weight=20, category="content"))
     findings += lang_findings
     findings += image_findings
     findings += _url_findings(urls)
