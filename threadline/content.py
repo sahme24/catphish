@@ -24,6 +24,7 @@ from functools import cache
 from pathlib import Path
 
 from .models import INFO, WARN, Finding
+from .urlscan import URL_RE
 
 _PATTERN_DIR = Path(__file__).parent / "patterns"
 
@@ -224,7 +225,7 @@ def _anomaly_findings(text: str, lang: str) -> list[Finding]:
             WARN, "Excessive punctuation",
             "Repeated exclamation marks are a hallmark of scam templates, "
             "not professional correspondence.", weight=4, category="content"))
-    caps = _CAPS_WORD_RE.findall(text)
+    caps = _CAPS_WORD_RE.findall(URL_RE.sub(" ", text))     # the MTID in a Webex link isn't shouting
     if len(caps) >= 4:
         findings.append(Finding(
             WARN, "Shouting case",
