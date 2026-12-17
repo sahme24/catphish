@@ -201,6 +201,18 @@ def test_an_invitation_is_read_the_way_a_calendar_shows_it():
     assert parse_email(email).body_seen.split("\n\n") == [HI, f"Your account, suspended\nLog in here: {LINK}\nToday"]
 
 
+@pytest.mark.parametrize("event", [
+    "SUMMARY:Budget review\nLOCATION:Microsoft Teams Meeting\nDESCRIPTION:Join: https://teams.microsoft.com/l/meetup-join/1\n"
+    "X-MICROSOFT-SCHEDULINGSERVICEUPDATEURL:https://api.scheduler.teams.microsoft.com/teams/1/2/19_meeting_3@thread.v2/0\n",
+    "SUMMARY:Weekly sync\nLOCATION:https://work.webex.com/work/j.php?MTID=1\nDESCRIPTION:Join here:\\nhttps://work.webex.com/"
+    "work/j.php?MTID=1\\nTest it: https://work.webex.com/work/t.php?MTID=1\\nPhone: https://work.webex.com/work/p.php?MTID=1\n",
+])
+def test_an_ordinary_invitation_gets_no_points(event):
+    event = f"BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\n{event}END:VEVENT\nEND:VCALENDAR\n"
+    case = scan(mail(part("text/plain", HI), part("text/calendar; method=REQUEST", event)), offline=True)
+    assert case.urls and case.score == 0
+
+
 def test_the_plain_copy_of_a_page_isnt_on_screen():
     email = parse_email(mail(part("text/plain", "Only here"), part("text/html", HI), kind="alternative"))
     assert (email.body_text, email.body_seen) == ("Only here", HI)

@@ -351,8 +351,9 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
     if domain in SHORTENERS:
         flags.append("URL shortener, final destination hidden")
 
-    # Excessive subdomain nesting
-    if host.count(".") >= 4:
+    # Excessive subdomain nesting. A company's own site has them too: every Teams
+    # invitation holds a link to api.scheduler.teams.microsoft.com.
+    if host.count(".") >= 4 and not is_legit_brand_domain(host):
         flags.append("deeply nested subdomains")
 
     # Plain HTTP
