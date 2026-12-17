@@ -83,6 +83,11 @@ _LINK_OR_WRAPPED_RE = re.compile(
 # Never part of a link, so decoding one must not add them.
 _NOT_IN_LINKS = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f]""")
 
+# The row of icons at the bottom of ordinary mail.
+SOCIAL_SITES = frozenset((
+    "facebook.com", "instagram.com", "linkedin.com", "pinterest.com", "threads.com",
+    "threads.net", "tiktok.com", "twitter.com", "x.com", "youtube.com"))
+
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly",
     "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "tiny.cc",

@@ -6,6 +6,7 @@ import copy
 import random
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from unittest.mock import Mock
 
 import pytest
@@ -500,3 +501,30 @@ def test_a_browser_that_never_started_costs_nothing(site, monkeypatch):
     monkeypatch.setattr(sandbox, "browser_session", session)
     assert _open(client, _scan(client)["open_links"]).status_code == 503
     assert not app_module._OPEN_CLAIMS._visits
+
+
+def test_a_slow_page_was_tried_and_one_we_never_got_to_was_not(monkeypatch):
+    # A page can't hide by being slow: it had its turn. A link behind it only
+    # ran out of time, and so did one that got the last moments.
+    monkeypatch.setattr(app_module, "_SANDBOX_BUDGET_S", 0.6)
+    monkeypatch.setattr(app_module, "_SANDBOX_TIMEOUT_MS", 360)
+    monkeypatch.setattr(sandbox, "is_available", lambda: True)
+
+    @asynccontextmanager
+    async def browser():
+        yield object()
+
+    async def visit(url, **kwargs):
+        await asyncio.sleep(0.4 if "quick" in url else 9)
+        return page(url)
+
+    monkeypatch.setattr(sandbox, "browser_session", browser)
+    monkeypatch.setattr(sandbox, "detonate_bounded", visit)
+
+    def ended(*names):
+        case = scanner.scan(("From: a@shop.example\nSubject: Hi\n\n" + " ".join(
+            f"https://{name}.example/" for name in names)).encode(), offline=True)
+        return [r["error"] for r in asyncio.run(app_module._detonate_case(case, False))]
+
+    assert ended("slow", "next") == ["timeout", "skipped"]
+    assert ended("quick", "slow", "next") == ["", "skipped", "skipped"]
