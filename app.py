@@ -1706,7 +1706,7 @@ def api_explain(req: ExplainRequest, request: Request,
         case = case_from_dict(req.case)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
-    if _missed_a_visit(user["id"], req.case):
+    if _missed_a_link(user["id"], req.case):
         raise HTTPException(status_code=409, detail=open_link.STALE)
     if own_key is None:
         _reserve_ai_retry(user["id"])
@@ -1757,7 +1757,8 @@ def api_explain(req: ExplainRequest, request: Request,
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
-                          case.confidence, case.score, presented["outcome"]["key"])
+                          case.confidence, case.score, presented["outcome"]["key"],
+                          req.case.get("links_opened"))
     _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
@@ -1920,7 +1921,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     if case.score < 0 or case.score > 100:
         await fail("The case's score must be between 0 and 100.")
         return
-    if _missed_a_visit(user["id"], case_data):
+    if _missed_a_link(user["id"], case_data):
         await fail(open_link.STALE)
         return
     if own_key is None and not agent.is_configured():
@@ -2014,7 +2015,8 @@ async def _investigate(case_data, user, own_key, extension, send):
     report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
-                          case.confidence, case.score, presented["outcome"]["key"])
+                          case.confidence, case.score, presented["outcome"]["key"],
+                          case_data.get("links_opened"))
     _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
@@ -2036,19 +2038,15 @@ _OPEN_CLAIMS = open_link.Claims()
 _OPEN_EXPIRED = "This result is too old to open more links. Scan the message again first."
 
 
-def _saved_row(user_id: int, case: dict) -> tuple | None:
-    """The saved scan a page talks about. Together with the account, so nobody
-    can mark someone else's scan."""
-    row = case.get("history_row")
-    return (str(user_id), row) if type(row) is int else None
-
-
 def _note_review(user_id: int, case: dict) -> None:
-    _OPEN_CLAIMS.changed(_saved_row(user_id, case))
+    """Retire the offer of the saved scan an AI review just changed. Kept with
+    the account, so nobody can mark someone else's scan."""
+    if type(case.get("history_row")) is int:
+        _OPEN_CLAIMS.note_review((str(user_id), case["history_row"]))
 
 
-def _missed_a_visit(user_id: int, case: dict) -> bool:
-    return _OPEN_CLAIMS.missed_one(_saved_row(user_id, case), case.get("links_opened"))
+def _missed_a_link(user_id: int, case: dict) -> bool:
+    return db.missed_a_link(user_id, case.get("history_row"), case.get("links_opened"))
 
 
 def _open_ticket(uid: str, state: dict, expires: int, case, run) -> dict:
@@ -2173,9 +2171,9 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
         case, reporter=user if uid != "guest" else None, ai_summary=state["ai_summary"],
         label=shown["verdict_label"])
     if saved:
-        _OPEN_CLAIMS.changed(saved, opened=state["version"] + 1)
         await asyncio.to_thread(db.raise_scan_result, int(uid), state["row"], case.verdict,
-                                case.confidence, case.score, shown["outcome"]["key"])
+                                case.confidence, case.score, shown["outcome"]["key"],
+                                state["version"] + 1)
     state = open_link.pack(case, run, shown["outcome"]["key"], state["links"], state["nonce"],
                            state["ai_summary"], state["version"] + 1, state["row"])
     return {"case": updated,

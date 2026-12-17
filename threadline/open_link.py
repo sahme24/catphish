@@ -40,7 +40,7 @@ class Claims:
         self.per_person, self.everyone = per_person, everyone
         self._scans: dict = {}     # nonce -> {"at", "used", "version", "busy"}
         self._visits: deque = deque()    # (when, who, nonce, number), the last 24 hours
-        self._rows: dict = {}      # (who, history row) -> what changed that saved scan since
+        self._reviewed: dict = {}  # (who, history row) -> when an AI review changed it
         self._lock = Lock()
 
     def take(self, nonce: str, number: int, version: int, who) -> str:
@@ -79,31 +79,16 @@ class Claims:
                 # This visit and no other: someone else's may have come after it.
                 self._visits = deque(v for v in self._visits if v[2:] != (nonce, number))
 
-    def changed(self, row: tuple | None, *, opened: int | None = None) -> None:
-        """Note what changed one saved scan: an AI review, or the number of links
-        opened so far. A page that missed the change must not undo it."""
-        if row is None:
-            return
+    def note_review(self, row: tuple) -> None:
+        """An AI review changed this saved scan, so its offer no longer counts."""
         now = time.monotonic()
         with self._lock:
-            self._rows = {k: v for k, v in self._rows.items() if now - v["at"] < 86400}
-            kept = self._rows.setdefault(row, {"opened": 0, "reviewed": False})
-            kept["at"] = now
-            if opened is None:
-                kept["reviewed"] = True
-            else:
-                kept["opened"] = opened
+            self._reviewed = {k: at for k, at in self._reviewed.items() if now - at < TICKET_S + 60}
+            self._reviewed[row] = now
 
     def reviewed(self, row: tuple | None) -> bool:
-        """An AI review came after the scan, so its offer no longer counts."""
         with self._lock:
-            return self._rows.get(row, {}).get("reviewed", False)
-
-    def missed_one(self, row: tuple | None, opened) -> bool:
-        """The page asking for an AI review hasn't seen every link we opened."""
-        with self._lock:
-            return self._rows.get(row, {}).get("opened", 0) > (
-                opened if type(opened) is int else 0)
+            return row in self._reviewed
 
 
 def choices(case: Case, limit: int) -> list:

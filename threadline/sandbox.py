@@ -613,6 +613,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     host_verdicts: dict = {}
     blocked_hosts: list[str] = []
 
+    started = False     # nothing has been sent to the website before this
     asked_visits = 0    # visits made because of the yes, the same address included
 
     async def host_refused(request_url: str, main_page_get: bool = False,
@@ -733,6 +734,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 if until is not None and time.time() >= until:
                     result["error"] = "skipped"
                     return result
+                started = True
                 try:
                     goto_options = {"wait_until": "domcontentloaded",
                                     "timeout": timeout_ms}
@@ -783,7 +785,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 await _bounded(context.close(), _CLEANUP_S, "context close")
     except Exception as e:  # launch failure, missing browser binary, ...
         logger.warning("detonation failed (%s)", type(e).__name__)
-        result["error"] = type(e).__name__
+        # Someone who asked for this link gets it back if nothing was sent.
+        result["error"] = type(e).__name__ if started or not consented else "skipped"
         return result
 
     final_host = (_safe_urlparse(result["final_url"] or url).hostname or "").lower()

@@ -1722,25 +1722,44 @@ function endAction(action){   // true when its result is still on the page
   return true;
 }
 
+/* The link may have been opened, but what we saw never reached this page. The
+   result can't stay "Nothing found", and everything saved from it says so. */
+function answerLost(){
+  const note = "This result is incomplete. The link may have been opened, but we lost the answer. "
+    + "Scan the message again.";
+  const c = currentCase;
+  if (c.outcome && c.outcome.key === "nothing_found") {
+    c.outcome.key = "cant_confirm";
+    c.outcome.label = c.verdict_label = "Can't confirm";
+  }
+  if (c.outcome) c.outcome.advice = note;
+  c.report_markdown = `**${note}**\n\n${c.report_markdown || ""}`;
+  retireOffer();
+  render(c);
+  renderAsk(note);
+}
+
 async function openAnyway(number){
   const offer = askOffer, action = offer && startAction();
   if (!action) return;
   $("askStatus").textContent = "Opening the link on our server. This can take up to a minute.";
-  let data = {}, problem = "";
+  let data = null, problem = "";
   try {
     const r = await fetch("/api/open-link", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({ticket: offer.ticket, link: number}),
     });
-    data = await r.json().catch(() => ({}));
-    if (!r.ok) problem = (data.detail && data.detail.message)
-      || (typeof data.detail === "string" && data.detail) || "We couldn't open the link. Try again.";
+    const reply = await r.json();
+    if (r.ok) data = reply.case && reply.page && reply.open_links ? reply : null;
+    else problem = (reply.detail && reply.detail.message)
+      || (typeof reply.detail === "string" ? reply.detail : "");
   } catch {
-    problem = "The connection dropped. The link may have been opened.";
+    // No whole answer arrived: handled below.
   }
   if (!endAction(action)) return;
   if (problem) { $("askStatus").textContent = problem; return; }
+  if (!data) { answerLost(); return; }
 
   Object.assign(currentCase, data.case);
   askOffer = data.open_links;
