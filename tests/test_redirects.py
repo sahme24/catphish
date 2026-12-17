@@ -313,7 +313,8 @@ def test_a_page_that_never_ends_cannot_hide_where_it_leads(slow_server, head, la
     finally:
         landing.shutdown()
         landing.server_close()
-    assert (trace["stopped"], trace["final_url"]) == ("landed", target)
+    # Browsers follow the tag only once the page ends, so it isn't certain.
+    assert (trace["stopped"], trace["final_url"]) == ("unfinished", target)
     assert trace["hops"][-1]["status"] == 200
     assert threading.active_count() <= threads
 
@@ -422,8 +423,6 @@ PADDING = b"<!--" + b" " * redirects._PAGE_BYTES + b"-->"
     (b"404 Not Found" + HTML, TO_PAY, "meta"),
     (b"403 Forbidden" + HTML, b"<script>location='/pay'</script>", "script"),
     (b"503 Busy" + HTML, TO_PAY, "meta"),
-    # Browsers run the scripts of a page that was cut short.
-    (b"200 OK" + HTML + b"\r\nContent-Length: 900", b"<script>location='/pay'</script>", "script"),
     (b"302 Found" + HTML, TO_PAY, "meta"),    # with no Location, browsers show the page
     (b"200 OK" + HTML, TO_PAY + PADDING, "meta"),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta")])
@@ -451,11 +450,30 @@ def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
      b"5\r\n<p>hi\n30\r\n" + TO_PAY.ljust(48) + b"\r\n0\r\n\r\n", redirects.UNREADABLE),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
-     b"0x0\r\n\r\n" + TO_PAY, redirects.UNREADABLE)])
+     b"0x0\r\n\r\n" + TO_PAY, redirects.UNREADABLE),
+    # It stops before the empty line that ends the page.
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"5\r\n<p>hi\r\n0\r\n", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0\r\nX: y\r\n", redirects.UNREADABLE),
+    # Our libraries disagree about these lengths, and browsers ignore them.
+    (b"200 OK" + HTML + b"\r\nContent-Length: +0", TO_PAY, redirects.UNREADABLE),
+    (b"404 Not Found" + HTML + b"\r\nContent-Length: 0_0", TO_PAY, redirects.UNREADABLE)])
 def test_a_page_we_cannot_read_in_full_is_never_called_the_end(follow, head, body, reason):
     # It may lead somewhere else, so the check didn't finish.
     trace = follow(head, body)
     assert (trace["stopped"], trace["error"], trace["redirects"]) == ("unfinished", reason, 0)
+
+
+@pytest.mark.parametrize("body, stopped", [
+    (TO_PAY, "unfinished"), (TO_PAY + b"<script>location='/other'</script>", "unfinished"),
+    (b"<script>location='/pay'</script>", "landed")])
+@pytest.mark.parametrize("head", [b"", b"\r\nContent-Length: 900", b"\r\nTransfer-Encoding: chunked"])
+def test_a_refresh_tag_in_a_page_still_loading_is_not_the_whole_story(follow, head, body, stopped):
+    # Browsers run scripts at once, but wait for the whole page before they act
+    # on the tag. If the page breaks off, they never do.
+    if b"chunked" in head:
+        body = b"%x\r\n%s\r\n" % (len(body), body)
+    trace = follow(b"200 OK" + HTML + head, body, quiet=True)
+    assert trace["final_url"].endswith("/pay") and trace["stopped"] == stopped
 
 
 def test_chunks_in_an_old_reply_are_not_undone(follow):
@@ -479,6 +497,9 @@ def test_a_long_page_that_unpacks_to_nothing_is_given_up_on(follow, monkeypatch)
 @pytest.mark.parametrize("head, body", [
     (b"\r\nContent-Encoding: made-up", TO_PAY),
     (b"\r\nTransfer-Encoding: chunked", b"%x\r\n%s\r\n" % (len(TO_PAY), TO_PAY)),
+    (b"\r\nTransfer-Encoding: chunked", b"%x\r\n%s\r\n0\r\n" % (len(TO_PAY), TO_PAY)),
+    (b"\r\nContent-Length: 5, 5", b"<p>hi<script>location='/pay'</script>"),
+    (b"\r\nContent-Length: 900", b"<script>location='/pay'</script>"),
     (b"\r\nContent-Length: 900", TO_PAY)])
 def test_a_redirect_in_a_broken_page_leaves_the_check_unfinished(follow, head, body):
     # A browser may show an error instead, or the page without going there.
@@ -508,6 +529,10 @@ def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
     (b"200 OK" + HTML + b"\r\nContent-Encoding: identity", b"<p>Hello"),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0003  ;a=b\r\n<p>\r\n0\r\nX: y\r\n\r\n"),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0" * 40 + b"3\r\n<p>\r\n" + b"0" * 40 + b"\r\n\r\n"),
+    (b"200 OK" + HTML + b"\r\nContent-Length: 3\r\nContent-Length: 3", b"<p>"),
+    (b"200 OK" + HTML + b"\r\nContent-Length:  0 ", b""),
+    (b"200 OK" + HTML + b"\r\nContent-Length: 3\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
     (b"200 OK\r\nContent-Type: application/pdf\r\nContent-Encoding: br", PADDING),
     (b"404 Not Found" + HTML, b"<p>Nothing here"),
     (b"204 No Content", b""),
