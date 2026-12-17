@@ -947,7 +947,7 @@ Subject: Your package could not be delivered</span></div>
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261216"></script>
+<script src="/static/shared.js?v=20261217"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1041,12 +1041,12 @@ function guestNotice(left, available){
   limitNote("intakeLimit", left ? null : []);
 }
 
-/* The funding note, where the daily AI scans run out. `lines` come first;
+/* The maker's note, where the daily AI scans run out. `lines` come first;
    null hides it. The note names the hosted site's limit of 10, so a server
    with another limit shows only its own lines. */
 function limitNote(id, lines){
   const box = $(id);
-  const all = lines && aiLimit === 10 ? [...lines, CatPhish.fundingNote] : lines || [];
+  const all = lines && aiLimit === 10 ? [...lines, CatPhish.makerNote] : lines || [];
   box.replaceChildren(...all.map(text => {
     const p = document.createElement("p");
     p.textContent = text;
