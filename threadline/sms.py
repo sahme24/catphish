@@ -21,7 +21,9 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import story_findings
-from .urlscan import URL_RE, _safe_urlparse, analyze_url, bare_links, refang
+from .urlscan import (
+    URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
+)
 
 # Organizations smishers impersonate BY NAME in the message text, mapped to
 # the domains they actually send from. A brand mention + a link anywhere
@@ -154,7 +156,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if on_progress:
         on_progress("parse_started", {})
 
-    text = refang(text.strip())
+    text = unwrap_safe_links(refang(text.strip()))
     links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
     urls = [analyze_url(link) for link in dict.fromkeys(links)]
 
