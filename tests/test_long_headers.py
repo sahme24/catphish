@@ -15,28 +15,28 @@ LIMIT_S = 5     # each takes well under a second. With Python's own grammar: min
                                   "Received", "Authentication-Results", "Received-SPF", "Content-Type"])
 @pytest.mark.parametrize("piece", ["a ", '"', "(", ";", 'a*0="b";', "=?utf-8?q?a?= "])
 def test_one_huge_header_is_quick(name, piece):
-    started = time.perf_counter()
+    started = time.process_time()
     email = parse_email(f"To: b@b.example\n{name}: x {piece * (200_000 // len(piece))}\nX-Last: y\n\nhello\n")
-    assert time.perf_counter() - started < LIMIT_S
+    assert time.process_time() - started < LIMIT_S
     assert email.body_seen == "hello\n"
-    # What tells who sent it and how to read it is never cut.
-    assert email.cut == (name not in ("From", "Reply-To", "Return-Path", "Content-Type"))
+    # How to read it is never cut, and neither is the sender's address. A name is, and it ends before ";;;".
+    assert email.cut == (name != "Content-Type" and not (piece == ";" and name in ("From", "Reply-To", "Return-Path")))
 
 
 def test_many_attachments_with_slow_headers_are_all_listed():
     part = '--zz\nContent-Type: text/plain; name={}' + '"" ' * 19 + "x " * 1000 + "\n\nhi\n"
-    started = time.perf_counter()
+    started = time.process_time()
     email = parse_email("From: a@b.example\nContent-Type: multipart/mixed; boundary=zz\n\n"
                         + "".join(part.format(n) for n in range(600)) + "--zz--\n")
-    assert time.perf_counter() - started < LIMIT_S
+    assert time.process_time() - started < LIMIT_S
     assert (len(email.attachments), email.cut) == (600, False)
 
 
 def test_a_huge_upload_header_is_cut():
     body = b'--zz\r\nContent-Disposition: form-data; name=' + b'"' * 200_000 + b"\r\n\r\nhi\r\n--zz--\r\n"
-    started = time.perf_counter()
+    started = time.process_time()
     app._parse_multipart("multipart/form-data; boundary=zz", body)
-    assert time.perf_counter() - started < LIMIT_S
+    assert time.process_time() - started < LIMIT_S
 
 
 def test_a_cut_header_is_a_warning():

@@ -4,6 +4,7 @@ import base64
 import itertools
 import re
 import time
+import tracemalloc
 
 import pytest
 
@@ -55,7 +56,7 @@ def test_words_above_an_email_dont_hide_it(above):
 
 
 @pytest.mark.parametrize("above", ["", "From a@b Thu Dec 17 10:00:00 2026\n", ">From a@b Thu Dec 17 10:00:00 2026\n",
-                                   "X-Note: a\n", "Thread-Topic: a\n b\n"])
+                                   "X-Note: a\n", "Thread-Topic: a\n b\n", ":: a\n", ": a\nX-Note: a\n"])
 def test_a_short_email_is_found_below_the_line_of_a_mailbox_file(above):
     email = parse_email(f"{above}Received-SPF: fail (x)\nFrom: Sam <a@evil.example>\nSubject: Hi\n\nHello\n")
     assert (email.from_addr, email.spf, email.subject) == ("a@evil.example", "fail", "Hi")
@@ -72,6 +73,7 @@ def test_a_link_right_above_an_email_is_read(above):
 @pytest.mark.parametrize("first, what, read", [
     ("Resent-From: Sam <sam@home.example>\n", "forwarded", True),
     ('Content-Disposition: attachment; filename="bill.pdf.js"\n', "attachments", "bill.pdf.js"),
+    (':: a\nContent-Disposition: attachment; filename="bill.pdf.js"\n', "attachments", "bill.pdf.js"),
     ("List-Unsubscribe: <http://192.0.2.55/stop>\n", "body_text", ""),
     ("From a@b.example Thu Dec 17 10:00:00 2026\n", "body_text", ""),
 ])
@@ -164,6 +166,11 @@ CODED_PART = part("text/html", CODED, "Content-Transfer-Encoding: base64\n")
     f"--b--\n{CODED_PART}", f"Hi\n--b--\n{CODED_PART}", f"--b--\n--b--\n{CODED_PART}", f"--b--  \n{CODED_PART}",
     f"--b--\n{SCAM}\n", f"--b--\nNotice: {SCAM}\n", f"{part('text/plain', HI)}--b--\n{CODED_PART}",
     part("multipart/mixed; boundary=c", "--c--\n" + CODED_PART.replace("--b", "--c")) + part("text/plain", HI),
+    # The same line is there more than once, or the parts around these have one too.
+    part("text/plain", f"{HI}\n--c--\n{HI}") + part("multipart/mixed; boundary=c", f"--c--\n{SCAM}"),
+    part("multipart/mixed; boundary=c", f"--c--\n{HI}\n--c--\n{HI}") + part("multipart/mixed; boundary=c", f"--c--\n{SCAM}"),
+    part("multipart/mixed; boundary=c", f"--c\n\n{HI}\n--c--") + part("multipart/mixed; boundary=c", f"--c--\n{SCAM}"),
+    part("multipart/mixed; boundary=c", f"--c--\n{part('multipart/mixed; boundary=d', f'--d--{chr(10)}{SCAM}')[4:]}"),
 ])
 def test_a_scam_below_the_line_that_ends_the_parts_is_read(parts):
     # When that line comes first, Python leaves out everything below it.
@@ -284,7 +291,7 @@ def test_an_odd_way_to_say_base64_is_understood(coding):
     assert links(scan(EMAIL.replace("Encoding: base64", f"Encoding: {coding}"), offline=True)) == [LINK]
 
 
-@pytest.mark.parametrize("boundary", ["b", '"b"', '" b"', "b (x)", '"b" x', "=_b", "b; x=y", "x'b", '"b', "b\n\t; x=y", "<b>", '"b "'])
+@pytest.mark.parametrize("boundary", ["b", '"b"', '" b"', "b (x)", '"b" x', "=_b", "b; x=y", "x'b", '"b', "b\n\t; x=y", "<b>", '"b "', '""', '" "'])
 def test_the_line_between_parts_is_found(boundary):
     line = re.sub(r'^"|"( x)?$|;.*| \(x\)', "", boundary, flags=re.S).rstrip()
     for said in (f"; boundary={boundary}", f" ;\n boundary = {boundary}", f" boundary={boundary}"):
@@ -312,11 +319,22 @@ def test_the_line_between_parts_is_found(boundary):
     ("multipart/mixed", "multipart/<mixed>"),
     ("Version: 1.0", "Version : 1.0"),
     ("Content-Type: text", "Content-Type\t: text"),
+    ("--b\n", "--b\nX-Note : 1\n"),
+    ("--b\n", "--b\n\nX-Note : 1\n x\nX-Other\t: 2\n"),
 ])
 def test_a_scam_behind_an_odd_header_is_read(said, odd):
-    email = BAD.replace(said, odd, 1)
-    assert email != BAD
-    assert links(scan(email, offline=True)) == [LINK]
+    for times in (1, -1):
+        email = BAD.replace(said, odd, times)
+        assert email != BAD
+        assert links(scan(email, offline=True)) == [LINK]
+        assert [file["filename"] for file in parse_email(email).attachments] == ["bill.exe"]
+
+
+@pytest.mark.parametrize("coding", ["cp037", "cp037; charset=utf-8", "utf-16"])
+def test_a_link_in_the_wrong_letter_coding_is_found(coding):
+    link = f"{LINK}?to=a@b.example"
+    page = base64.b64encode(f'<a href="{link}">Click</a>'.encode()).decode()
+    assert links(scan(mail(part(f"text/html; charset={coding}", page, "Content-Transfer-Encoding: base64\n")), offline=True)) == [link]
 
 
 @pytest.mark.parametrize("end", ["\n", "\r\n", "\r"])
@@ -339,8 +357,8 @@ def test_the_lines_of_an_email_can_end_in_any_way(first, end):
 
 
 def test_a_coded_line_can_end_in_any_way():
-    for end in ("\n", "\r\n", "\r", " \n", "\t \r\n"):
-        email = mail(part("text/plain", f"Hi ={end}{SCAM}", "Content-Transfer-Encoding: quoted-printable\n"))
+    for end, coding in itertools.product(("\n", "\r\n", "\r", " \n", "\t \r\n"), ("quoted-printable", "Quoted-Printable", '"QUOTED-PRINTABLE"')):
+        email = mail(part("text/plain", f"Hi ={end}{SCAM}", f"Content-Transfer-Encoding: {coding}\n"))
         assert parse_email(email).body_seen.strip() == f"Hi {SCAM}"
 
 
@@ -388,11 +406,24 @@ def nested(kind: str, levels: int, end: str = "") -> str:
     TOP + "--b0\nContent-Type: text/html; name=a\n\nx\n" * 35_000,
     "A:\n" * 230_000 + TOP + "--b0\n\n" * 130_000,
     TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n--c{n}--\n" for n in range(9000)) + "x\n" * 400_000,
+    "From: a@b.example\nContent-Type: text/html\n\n" + "".join(f"--d{n}\nContent-Type: text/html\n\n" for n in range(6)) + "<div>" * 280_000,
 ])
 def test_an_email_built_to_be_slow_is_cut(email):
-    started = time.perf_counter()
-    assert parse_email(email).cut
-    assert time.perf_counter() - started < 10      # without the limits: minutes, or an error
+    started = time.process_time()
+    read = parse_email(email)
+    assert time.process_time() - started < 10      # without the limits: minutes, or an error
+    assert read.cut and sum(map(len, read.pages)) < 3_000_000
+
+
+def test_an_email_full_of_broken_lines_takes_little_memory():
+    tracemalloc.start()
+    try:
+        for email in (":\n" * 400_000, TOP + "--b0\n" + ":\n" * 400_000):
+            tracemalloc.reset_peak()
+            parse_email(email)
+            assert tracemalloc.get_traced_memory()[1] < 60_000_000      # Python's own way: 170 MB
+    finally:
+        tracemalloc.stop()
 
 
 SEMICOLONS = base64.b64encode(b"text/plain; a=" + b";" * 1700).decode()
@@ -409,12 +440,16 @@ SEMICOLONS = base64.b64encode(b"text/plain; a=" + b";" * 1700).decode()
     "Content-Type: text/plain" + ';a="\\' * 280_000 + "\n\nhello",
     TOP + "--b0\nContent-Type: message/delivery-status\n\n" + "a: b\n\n" * 230_000 + "hello",
     TOP + "--b0\nContent-Type: text/calendar\n\n" + "SUMMARY\n" * 160_000 + "\nhello",
+    TOP + "--b0\nContent-Type: multipart/mixed; boundary=c\n\n" * 9000 + "--c--\n" + "\n" * 800_000 + "hello",
+    TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n" for n in range(9000))
+    + "".join(f"--c{n}--\n" for n in range(9000)) + "x\n" * 300_000 + "hello",
 ])
 def test_an_email_with_slow_headers_is_read_in_full(email):
-    started = time.perf_counter()
+    started = time.process_time()
     read = parse_email(email)
-    assert time.perf_counter() - started < 10      # with Python's grammar: minutes
-    assert ("hello" in read.body_seen, read.cut) == (True, False)
+    assert time.process_time() - started < 10      # with Python's grammar: minutes
+    assert "hello" in read.body_seen
+    assert read.cut == (len(read.from_display) > 1000)      # only the sender's name has a limit
 
 
 @pytest.mark.parametrize("email", [
