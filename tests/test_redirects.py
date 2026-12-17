@@ -14,7 +14,7 @@ import time
 
 import pytest
 
-from threadline import redirects
+from threadline import redirects, reputation
 from threadline.models import INFO, WARN
 
 
@@ -117,6 +117,16 @@ def test_a_page_built_to_be_slow_to_read_is_not(html):
     assert time.perf_counter() - start < 1
 
 
+def test_an_address_nothing_can_open_is_skipped():
+    broken = "<script>location='http://[x'</script>"
+    good = "<script>location='https://b.example/'</script>"
+    assert redirects.page_redirect(broken + good, "https://a.example/") == (
+        "script", "https://b.example/")
+    # With nothing usable, or too many to try, the trace must not call it clean.
+    assert raises_value_error(redirects.page_redirect, broken, "https://a.example/")
+    assert raises_value_error(redirects.page_redirect, broken * 5000 + good, "https://a.example/")
+
+
 def test_page_redirect_rejects_bad_input():
     # Passing bytes or a non-web base URL is a programming mistake, and
     # urljoin would quietly produce nonsense from it rather than failing.
@@ -190,20 +200,24 @@ def test_private_server_is_never_contacted():
 
 @pytest.fixture
 def slow_server(monkeypatch):
-    """Sends `first` at once, then one byte at a time for as long as anyone listens."""
+    """Sends `first` at once, then one byte every 0.1 s for as long as anyone
+    listens, with `later` in place of the 18th byte. Silent if `later` is None."""
     listener = socket.create_server(("127.0.0.1", 0))
     stop = threading.Event()
     port = listener.getsockname()[1]
 
-    def serve(first):
+    def serve(first, later=b"a"):
         def run():
             try:
                 client, _ = listener.accept()
                 with client:
                     client.recv(4096)
                     client.sendall(first)
+                    sent = 0
                     while not stop.wait(0.1):
-                        client.sendall(b"a")
+                        sent = sent + 1
+                        if later is not None:
+                            client.sendall(later if sent == 18 else b"a")
             except OSError:
                 pass
         threading.Thread(target=run, daemon=True).start()
@@ -258,6 +272,88 @@ def test_a_redirect_counts_even_if_the_page_never_finishes(slow_server, head):
     trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=1.0)
     assert trace["hops"][0]["next"] == "https://hidden.example/reset?token=1"
     assert trace["redirects"] == 1 and trace["stopped"] != "landed"
+
+
+@pytest.mark.parametrize("head, later", [
+    ("\r\n%s", "a"),
+    ("Content-Length: 9000\r\n\r\n%s", "a"),
+    # The bytes after the redirect read as a chunk size that never ends, so no
+    # text arrives and only closing the connection stops the wait.
+    ("Transfer-Encoding: chunked\r\n\r\n50\r\n%-80s\r\n", "a"),
+    # Held back until most of the time has gone.
+    ("\r\n", "%s"),
+    # The same, after a script whose address nothing can open.
+    ("\r\n<script>try{location='http://[x'}catch(e){}</script>", "%s")])
+def test_a_page_that_never_ends_cannot_hide_where_it_leads(slow_server, head, later):
+    # The slow page has to leave time to open the next one, or the site it
+    # leads to is never checked.
+    class Landing(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    landing = http.server.HTTPServer(("127.0.0.1", 0), Landing)
+    threading.Thread(target=landing.serve_forever, daemon=True).start()
+    target = "http://hidden.example:%d/pay" % landing.server_port
+    meta = "<meta http-equiv=refresh content='0; url=%s'>" % target
+    page = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n" + head
+    port = slow_server(page.replace("%s", meta).replace("%-80s", meta.ljust(80)).encode(),
+                       later.replace("%s", meta).encode())
+    threads = threading.active_count()
+    try:
+        trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=3.0)
+    finally:
+        landing.shutdown()
+        landing.server_close()
+    assert (trace["stopped"], trace["final_url"]) == ("landed", target)
+    assert trace["hops"][-1]["status"] == 200
+    assert threading.active_count() <= threads
+
+
+def test_an_unusable_charset_does_not_stop_the_trace(slow_server):
+    port = slow_server(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=idna\r\n\r\n" + META)
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=1.0)
+    assert trace["hops"][0]["next"] == "https://hidden.example/reset?token=1"
+
+
+@pytest.mark.parametrize("ending, later, complete", [
+    (b"Content-Length: 4\r\n\r\n<p>a", b"a", True),
+    (b"\r\n<p>", b"a", False),
+    (b"\r\n<p>", None, False)])
+def test_a_page_that_never_finished_is_not_a_complete_check(slow_server, ending, later, complete):
+    # It may still be holding a redirect back, so the result can't say the
+    # link was followed to the end.
+    port = slow_server(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n" + ending, later)
+    followed = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(redirects.trace_redirects, "__defaults__",
+                      # The silent page has to run out of patience, not time.
+                      (redirects.DEFAULT_MAX_HOPS, 0.5 if later is None else 4.0, 1.5, None))
+        reputation._redirect_job("http://slow.example:%d/" % port, [], "email", followed)
+    assert (len(followed) == 1) is complete
+
+
+def test_a_page_check_never_outlives_its_page():
+    # One that did could end the connection of the page after it.
+    cutoff = redirects._Cutoff(30)
+    started = threading.Event()
+    finished = []
+
+    def slow_check():
+        started.set()
+        time.sleep(0.3)
+        finished.append(1)
+        return True
+
+    try:
+        with cutoff.end_page_when(slow_check):
+            assert started.wait(20)
+        assert finished == [1]
+    finally:
+        cutoff.stop()
 
 
 def test_dead_link_stops_with_error_not_crash():
