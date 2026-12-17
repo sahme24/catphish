@@ -69,12 +69,20 @@ DEFAULT_BUDGET_S = 8.0
 # or a script redirect. Both sit near the top of a redirect page; reading
 # a whole page would let a hostile server stream megabytes at us.
 _PAGE_BYTES = 65536
+# How much may arrive for that much. Packed pages are smaller than what they
+# unpack to, unless they were built to waste our time.
+_SENT_BYTES = 2 * _PAGE_BYTES
 # How often a page that is still arriving is checked for a redirect, so one that
 # never ends can't use up the time needed to open the page it leads to.
 _CHECK_PAGE_S = 0.5
+# The line before each chunk of a page: its size in hex, and maybe a note.
+_CHUNK_SIZE = re.compile(rb"([0-9a-f]{1,16}) *(?:;[^\r\n]*)?\r\n", re.IGNORECASE)
+_MAX_SIZE_LINE = 1024
 # How many unreadable addresses in one page are skipped to find one that works.
 _MAX_BROKEN = 20
 
+# These never come with a page.
+_NO_PAGE_CODES = (204, 205, 304)
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
 # Requests carry the same browser identity as the sandbox's visit profile
@@ -93,8 +101,11 @@ _SCRIPT_ASSIGN = re.compile(
 _REFRESH_RELOADS = re.compile(r"(?:[0-9]+(?:\.[0-9]+)?)?")
 _REFRESH_HEADER = re.compile(r"[0-9]{1,6}(?:\.[0-9]+)?(?: *[;,] *| +)(?:url *= *)?(.+)",
                              re.IGNORECASE | re.DOTALL)
+# Our library asks for exactly these. It rewrites others, such as %61 to "a".
+_PLAIN_ADDRESS = re.compile(r"(?:[\w.~!$&()*+,/:=?@#-]"
+                            r"|%(?!2[DE]|3[0-9]|[46][1-9A-F]|[57][0-9A]|5F|7E)[0-9A-F]{2})+", re.ASCII)
 # Browsers and urljoin disagree about what these mean.
-_ODD_ADDRESS = re.compile(r"['\"\\;]|\?(?:#|$)|^(?:[,=]|url *=|(?:https?:)?//(?:[/?#]|$))"
+_ODD_ADDRESS = re.compile(r"\?(?:#|$)|^(?:[,=]|url *=|(?:https?:)?//(?:[/?#]|$))"
                           r"|^https?:(?!//)|^(?!https?:|//)[^?#]*//", re.IGNORECASE)
 # The only way of writing a page's type that all readers surely agree on.
 _PLAIN_HTML = re.compile(r"text/html[ \t]*(?:;[ \t]*charset=(\"?)([a-z0-9_-]+)\1[ \t]*;?)?",
@@ -111,6 +122,7 @@ PRIVATE = "it points to a private or internal network address"
 
 # Why a trace that reached a page still can't say the chain ends there.
 STALLED = "the last page didn't finish loading"
+CUT_SHORT = "the last page broke off"
 TOO_LONG = "the last page is too long to check in full"
 UNREADABLE = "part of the last page was in a form we can't read"
 UNCLEAR = "a page on the way wasn't clear about where it leads"
@@ -202,9 +214,37 @@ class _Cutoff:
             pass    # the server had already hung up
 
 
+class _Reply(http.client.HTTPResponse):
+    """Stops at chunks that aren't written by the book, where a browser may read
+    on, and at a page that sends far more than we need. http.client takes any
+    two characters for the end of a chunk, and sizes like "0x0" or "1_0"."""
+    _sent = 0
+
+    def read1(self, n=-1):
+        data = super().read1(n)
+        self._sent += len(data)
+        if self._sent > _SENT_BYTES:
+            raise http.client.HTTPException("page too long")
+        return data
+
+    def _safe_read(self, amt):
+        data = super()._safe_read(amt)
+        if self.chunk_left == 0 and data != b"\r\n":
+            raise http.client.HTTPException("odd end of chunk")
+        return data
+
+    def _read_next_chunk_size(self):
+        line = self.fp.readline(_MAX_SIZE_LINE)
+        found = _CHUNK_SIZE.fullmatch(line)
+        if found is None:
+            raise ValueError("odd chunk size")
+        return int(found.group(1), 16)
+
+
 class _WatchedConnection:
     """Hand every new connection to the trace's cutoff."""
     cutoff: _Cutoff | None = None
+    response_class = _Reply
 
     def _new_conn(self):
         sock = super()._new_conn()
@@ -380,8 +420,7 @@ def _refresh_address(value: str) -> str:
     address = found.group(1) if found else ""
     if len(address) > 2 and address[0] in "'\"" and address[-1] == address[0]:
         address = address[1:-1]
-    if address == "" or address != address.strip() or not (address.isascii() and address.isprintable()) \
-            or _ODD_ADDRESS.search(address):
+    if _PLAIN_ADDRESS.fullmatch(address) is None or _ODD_ADDRESS.search(address):
         raise ValueError("unclear Refresh header")
     return address
 
@@ -389,7 +428,7 @@ def _refresh_address(value: str) -> str:
 def _plain_page(status: int, headers) -> bool:
     """Whether a browser would surely show this reply as a web page, and so act
     on a redirect in it. It may download others, or show them as text."""
-    return (200 <= status and status not in (204, 205, 304, 407)
+    return (200 <= status and status not in (*_NO_PAGE_CODES, 407)
             and _PLAIN_HTML.fullmatch(headers.get("Content-Type", "")) is not None
             and headers.get("Content-Disposition", "inline").lower() == "inline"
             and "sandbox" not in headers.get("Content-Security-Policy", "").lower())
@@ -398,10 +437,12 @@ def _plain_page(status: int, headers) -> bool:
 def _can_decode(response) -> bool:
     """False unless the encoding is one our libraries and a browser are sure to
     undo the same way. A stray space is enough to make them differ: urllib3 and
-    http.client can even disagree on whether the page comes in chunks."""
+    http.client can even disagree on whether the page comes in chunks. Browsers
+    undo no chunks before HTTP/1.1."""
     original = response.raw._original_response
     return (response.headers.get("Transfer-Encoding", "chunked").lower() == "chunked"
             and original is not None and response.raw.chunked == original.chunked
+            and (original.version >= 11 or "Transfer-Encoding" not in response.headers)
             and response.headers.get("Content-Encoding", "").lower()
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
 
@@ -429,16 +470,19 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
             return raw.decode("utf-8", errors="replace")
 
     def redirects_away() -> bool:
-        nonlocal missing
+        nonlocal missing, seen_enough
         if hurry:
             missing = missing or STALLED
+            seen_enough = True
             return True
         try:
-            return page_redirect(text(), base_url)[1] != ""
+            seen_enough = page_redirect(text(), base_url)[1] != ""
         except ValueError:
-            return False    # only broken addresses so far; a good one may follow
+            pass    # only broken addresses so far; a good one may follow
+        return seen_enough
 
     total = 0
+    seen_enough = False
     missing = "" if _can_decode(response) else UNREADABLE
     with cutoff.end_page_when(redirects_away):
         while True:
@@ -450,14 +494,14 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
                 chunk = response.raw.read1(min(8192, _PAGE_BYTES + 1 - total),
                                            decode_content=True)
             except (HTTPError, OSError, ValueError) as exc:
-                # A server that hung up early has sent all anyone will see.
-                # Otherwise it stalled or sent something broken. In a chunked
-                # page the two look the same, so that counts as broken.
-                if isinstance(exc, DecodeError):
+                # Browsers show what there is of a page whose server hung up
+                # early, but for a broken chunked page they show an error.
+                broken = isinstance(exc, ProtocolError) and not seen_enough
+                if isinstance(exc, DecodeError) or (broken and response.raw.chunked):
                     missing = UNREADABLE
-                elif response.raw.chunked or not (
-                        isinstance(exc, ProtocolError)
-                        and isinstance(exc.args[-1], http.client.IncompleteRead)):
+                elif broken and isinstance(exc.args[-1], http.client.IncompleteRead):
+                    missing = missing or CUT_SHORT
+                else:
                     missing = missing or STALLED
                 break
             if not chunk:
@@ -617,7 +661,8 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                             by_header = urljoin(current, address)
                     except ValueError:
                         unclear = True
-                    if "html" in response.headers.get("Content-Type", "").lower():
+                    if (status not in _NO_PAGE_CODES
+                            and "html" in response.headers.get("Content-Type", "").lower()):
                         html, missing = _read_start_of_page(
                             response, current, cutoff, hurry=by_header != "")
                         if time.monotonic() >= deadline:
@@ -632,6 +677,11 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                                    or not _plain_page(status, response.headers))
                         if next_url == "":
                             kind, next_url = "header", by_header
+                    if missing == CUT_SHORT:
+                        # Nothing more is coming, and its scripts run, but
+                        # browsers don't act on its refresh tag.
+                        missing = ""
+                        unclear = unclear or kind == "meta"
             except (requests.RequestException, ValueError):
                 # The page broke off, or sends us to an address nothing can open.
                 missing = UNREADABLE
