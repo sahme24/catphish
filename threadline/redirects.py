@@ -28,17 +28,20 @@ it on its own side, where it could be anything.
 
 from __future__ import annotations
 
+import contextlib
 import ipaddress
+import itertools
 import os
 import re
 import socket
 import threading
 import time
+from collections.abc import Callable, Iterator
 from urllib.parse import urljoin, urlparse
 
 import requests
 from urllib3 import connection, connectionpool
-from urllib3.exceptions import HTTPError, NewConnectionError
+from urllib3.exceptions import HTTPError, NewConnectionError, ReadTimeoutError
 
 from . import profiles
 from . import proxy as proxy_settings
@@ -64,6 +67,11 @@ DEFAULT_BUDGET_S = 8.0
 # or a script redirect. Both sit near the top of a redirect page; reading
 # a whole page would let a hostile server stream megabytes at us.
 _PAGE_BYTES = 65536
+# How often a page that is still arriving is checked for a redirect, so one that
+# never ends can't use up the time needed to open the page it leads to.
+_CHECK_PAGE_S = 0.5
+# How many unreadable addresses in one page are skipped to find one that works.
+_MAX_BROKEN = 20
 
 _REDIRECT_CODES = (301, 302, 303, 307, 308)
 
@@ -126,16 +134,41 @@ class _Cutoff:
 
     def stop(self) -> None:
         self._timer.cancel()
+        self._timer.join()
         with self._lock:
             for twin in self._sockets:
                 twin.close()
             self._sockets.clear()
 
+    @contextlib.contextmanager
+    def end_page_when(self, seen_enough: Callable[[], bool]):
+        """Ask `seen_enough` every _CHECK_PAGE_S while a page is being read, and
+        close the connection once it says yes. The trace itself goes on."""
+        done = threading.Event()
+
+        def check() -> None:
+            while not done.wait(_CHECK_PAGE_S):
+                if seen_enough():
+                    self._shut_open()
+                    return
+
+        checker = threading.Thread(target=check, daemon=True)
+        checker.start()
+        try:
+            yield
+        finally:
+            done.set()
+            checker.join()    # so it can't act late and end the next page
+
+    def _shut_open(self) -> None:
+        with self._lock:
+            for twin in self._sockets:
+                self._shut(twin)
+
     def _expire(self) -> None:
         with self._lock:
             self._expired = True
-            for twin in self._sockets:
-                self._shut(twin)
+        self._shut_open()
 
     @staticmethod
     def _shut(twin: socket.socket) -> None:
@@ -264,59 +297,86 @@ def _is_web_url(url: str) -> bool:
     return scheme == "http" or scheme == "https"
 
 
-def page_redirect(html: str, base_url: str) -> tuple[str, str]:
-    """Find a redirect written into a page rather than sent as a header.
-
-    Returns (kind, absolute_url) where kind is "meta" or "script", or
-    ("", "") when the page doesn't redirect. A meta refresh wins over a
-    script because it fires without JavaScript, so it is what every
-    visitor gets.
-    """
-    if type(html) is not str:
-        raise ValueError("html must be a string")
-    if type(base_url) is not str or not _is_web_url(base_url):
-        raise ValueError("base_url must be an http(s) URL")
-
+def _written_redirects(html: str) -> Iterator[tuple[str, str]]:
+    """Every (kind, address) redirect written into a page, meta refreshes first."""
     # Nothing after the last ">" can be a finished tag, and looking for one there
     # again from every "<meta" is slow on a page built for it.
     for tag in _META_TAG.findall(html[:html.rfind(">") + 1]):
         if _META_REFRESH.search(tag):
             found = _META_URL.search(tag)
             if found:
-                return "meta", urljoin(base_url, found.group(1))
+                yield "meta", found.group(1)
+    for pattern in (_SCRIPT_ASSIGN, _SCRIPT_CALL):
+        for found in pattern.finditer(html):
+            yield "script", found.group(1)
 
-    found = _SCRIPT_ASSIGN.search(html)
-    if found is None:
-        found = _SCRIPT_CALL.search(html)
-    if found:
-        return "script", urljoin(base_url, found.group(1))
+
+def page_redirect(html: str, base_url: str) -> tuple[str, str]:
+    """Find a redirect written into a page rather than sent as a header.
+
+    Returns (kind, absolute_url) where kind is "meta" or "script", or
+    ("", "") when the page doesn't redirect. A meta refresh wins over a
+    script because it fires without JavaScript, so it is what every
+    visitor gets. An address nothing can open is skipped, as a browser would;
+    ValueError if there are only such addresses.
+    """
+    if type(html) is not str:
+        raise ValueError("html must be a string")
+    if type(base_url) is not str or not _is_web_url(base_url):
+        raise ValueError("base_url must be an http(s) URL")
+
+    broken = None
+    for kind, address in itertools.islice(_written_redirects(html), _MAX_BROKEN):
+        try:
+            return kind, urljoin(base_url, address)
+        except ValueError as exc:
+            broken = exc
+    if broken is not None:
+        raise broken
     return "", ""
 
 
-def _read_start_of_page(response) -> str:
-    """Up to _PAGE_BYTES of the body, decoded leniently. A page that sends a
-    whole redirect and then goes quiet still counts for what it sent: read1
-    hands over bytes as they arrive instead of waiting for a full block."""
+def _read_start_of_page(response, base_url: str, cutoff: _Cutoff) -> tuple[str, bool]:
+    """Up to _PAGE_BYTES of the body, decoded leniently, and whether the server
+    went quiet before finishing it. A page that sends a
+    whole redirect and then goes quiet, or never ends, still counts for what it
+    sent: read1 hands over bytes as they arrive instead of waiting for a full
+    block, and reading stops soon after a redirect has arrived."""
     chunks = []
-    total = 0
-    while total < _PAGE_BYTES:
+
+    def text() -> str:
+        raw = b"".join(chunks)[:_PAGE_BYTES]
+        encoding = response.encoding
+        if not encoding:
+            encoding = "utf-8"
         try:
-            chunk = response.raw.read1(8192, decode_content=True)
-        except (HTTPError, OSError, ValueError):
-            break    # it stalled, hung up or sent something broken
-        if not chunk:
-            break
-        chunks.append(chunk)
-        total = total + len(chunk)
-    raw = b"".join(chunks)[:_PAGE_BYTES]
-    encoding = response.encoding
-    if not encoding:
-        encoding = "utf-8"
-    try:
-        return raw.decode(encoding, errors="replace")
-    except LookupError:
-        # An unknown charset name in the header; fall back rather than fail.
-        return raw.decode("utf-8", errors="replace")
+            return raw.decode(encoding, errors="replace")
+        except (LookupError, UnicodeError):
+            # The header names a charset that is unknown or can't be used for
+            # a page; fall back rather than fail.
+            return raw.decode("utf-8", errors="replace")
+
+    def redirects_away() -> bool:
+        try:
+            return page_redirect(text(), base_url)[1] != ""
+        except ValueError:
+            return False    # only broken addresses so far; a good one may follow
+
+    total = 0
+    went_quiet = False
+    with cutoff.end_page_when(redirects_away):
+        while total < _PAGE_BYTES:
+            try:
+                chunk = response.raw.read1(8192, decode_content=True)
+            except (HTTPError, OSError, ValueError) as exc:
+                # It stalled, hung up or sent something broken.
+                went_quiet = isinstance(exc, ReadTimeoutError)
+                break
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total = total + len(chunk)
+    return text(), went_quiet
 
 
 def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
@@ -340,6 +400,8 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
       stopped       why it ended: "landed", "too_many_hops", "loop",
                     "blocked", "sensitive", "timeout", "error" or "not_web"
       error         a human-readable reason when stopped isn't "landed"
+      unfinished    True if it landed on a page that hadn't finished loading,
+                    so a redirect later in it may have been missed
       cross_domain  True if the landing page is on a different registered
                     domain from the one in the message
     """
@@ -363,6 +425,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
         proxies = proxy.for_requests()
 
     hops = []
+    unfinished = False
     seen = set()
     current = url
     stopped = "too_many_hops"
@@ -449,6 +512,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
             status = response.status_code
             kind = ""
             next_url = ""
+            unfinished = False
             try:
                 location = response.headers.get("Location", "")
                 if status in _REDIRECT_CODES and location != "":
@@ -457,7 +521,8 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 elif status == 200:
                     content_type = response.headers.get("Content-Type", "").lower()
                     if "html" in content_type:
-                        html = _read_start_of_page(response)
+                        html, went_quiet = _read_start_of_page(response, current, cutoff)
+                        unfinished = went_quiet or time.monotonic() >= deadline
                         kind, next_url = page_redirect(html, current)
             except requests.RequestException:
                 # The headers arrived but the body didn't; treat this page
@@ -502,6 +567,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
         "redirects": redirects,
         "stopped": stopped,
         "error": error,
+        "unfinished": stopped == "landed" and unfinished,
         "cross_domain": start_domain != final_domain,
     }
 
