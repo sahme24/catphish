@@ -1724,16 +1724,23 @@ function endAction(action){   // true when its result is still on the page
 
 /* The link may have been opened, but what we saw never reached this page. The
    result can't stay "Nothing found", and everything saved from it says so. */
-function answerLost(){
-  const note = "This result is incomplete. The link may have been opened, but we lost the answer. "
-    + "Scan the message again.";
+function answerLost(link){
+  const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
+    + "reached this page. Scan the message again.";
   const c = currentCase;
   if (c.outcome && c.outcome.key === "nothing_found") {
     c.outcome.key = "cant_confirm";
     c.outcome.label = c.verdict_label = "Can't confirm";
   }
   if (c.outcome) c.outcome.advice = note;
+  const opening = (c.checks || []).find(k => k.name === "Opening the links");
+  if (opening) Object.assign(opening, {
+    status: "failed", detail: "We lost the answer about a link you asked us to open."});
+  if (Array.isArray(c.left_device) && !c.left_device.some(s => s.to === "The linked websites"))
+    c.left_device.push({to: "The linked websites",
+                        what: "Maybe a visit from our server to the link you asked us to open."});
   c.report_markdown = `**${note}**\n\n${c.report_markdown || ""}`;
+  link.opened = true;   // not listed as skipped any more
   retireOffer();
   render(c);
   renderAsk(note);
@@ -1759,7 +1766,7 @@ async function openAnyway(number){
   }
   if (!endAction(action)) return;
   if (problem) { $("askStatus").textContent = problem; return; }
-  if (!data) { answerLost(); return; }
+  if (!data) { answerLost(offer.links[number]); return; }
 
   Object.assign(currentCase, data.case);
   askOffer = data.open_links;
