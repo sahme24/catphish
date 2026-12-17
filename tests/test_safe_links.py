@@ -1,6 +1,6 @@
 """Outlook wraps links in a Microsoft address. We judge where they really go."""
 
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import pytest
 
@@ -59,7 +59,7 @@ def test_it_stops_after_a_few_layers():
     url = REAL
     for _ in range(12):
         url = wrapped(url)
-    assert unwrap_safe_link(url).startswith("https://nam01.safelinks")
+    assert urlsplit(unwrap_safe_link(url)).hostname == "nam01.safelinks.protection.outlook.com"
 
 
 def test_links_are_unwrapped_and_listed_once():
