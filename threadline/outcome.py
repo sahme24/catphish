@@ -32,7 +32,9 @@ import it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 # The keys are older than the words people read now. They stay as they are,
 # because saved history, API clients and released extensions use them.
@@ -110,6 +112,7 @@ AI_BASIC = "basic"              # a guest's basic scan
 AI_OFFLINE = "offline"          # the person turned outside checks off
 AI_NOT_NEEDED = "not_needed"    # every other check agreed
 AI_OFF = "off"                  # no AI on this server
+AI_UNFINISHED = "unfinished"    # a deeper review that could look at nothing
 _AI_SENT = (AI_DONE, AI_FAILED, AI_KEY_FAILED)
 
 
@@ -176,6 +179,7 @@ _STOPPED = {
     "Opening the links": "We couldn't see the page behind a link",
     "Scam and abuse lists": "The scam lists didn't answer",
     "Text in pictures": "We couldn't read a picture in it",
+    DEEPER: "We couldn't see the page behind a link",
     "Wording": "Our word checks don't cover this language",
 }
 
@@ -192,6 +196,14 @@ def _stopped(checks) -> str:
 def _ai_reviewed(checks) -> bool:
     return any(c["name"] in (AI_REVIEW, DEEPER) and c["status"] in (DONE, HIT)
                for c in checks)
+
+
+def review_counts(steps, earlier_checks) -> bool:
+    """Whether a deeper investigation leaves the message with an AI review:
+    one of its steps worked, it needed none, or there was a review before it."""
+    earlier = [c for c in earlier_checks if isinstance(c, dict) and "name" in c and "status" in c] \
+        if isinstance(earlier_checks, list) else []
+    return not steps or any(not s.get("failed") for s in steps) or _ai_reviewed(earlier)
 
 
 def looks_clean(verdict: str, rules_verdict: str = "") -> bool:
@@ -427,9 +439,26 @@ def _opening(case, run: Run) -> dict | None:
 
 
 # The row of icons at the bottom of ordinary mail. These sites turn scanners
-# away, and what they hide is a company's own profile page.
-_SOCIAL = frozenset({"facebook.com", "instagram.com", "linkedin.com", "pinterest.com",
-                     "threads.net", "tiktok.com", "twitter.com", "x.com", "youtube.com"})
+# away, and what they hide is a company's own profile. Only a profile: anyone
+# can put a scam in a post.
+_SOCIAL = ("facebook.com", "instagram.com", "linkedin.com", "pinterest.com",
+           "threads.net", "tiktok.com", "twitter.com", "x.com", "youtube.com")
+_PROFILE = re.compile(r"/(?:(?:company|in|school|showcase|channel|c|user)/)?@?[\w.-]*/?")
+
+
+def _parts(url) -> tuple:
+    """(host, path, query) of an address, or empty strings."""
+    try:
+        parts = urlsplit(url if isinstance(url, str) else "")
+        return (parts.hostname or "").removeprefix("www."), parts.path, parts.query
+    except ValueError:
+        return "", "", ""
+
+
+def _is_profile(url) -> bool:
+    host, path, query = _parts(url)
+    return (any(host == site or host.endswith("." + site) for site in _SOCIAL)
+            and not query and _PROFILE.fullmatch(path or "/") is not None)
 
 
 def _matters(res: dict, case, run: Run, seen: list) -> bool:
@@ -439,11 +468,24 @@ def _matters(res: dict, case, run: Run, seen: list) -> bool:
     link = next((u for u in case.urls if u.url == str(res.get("url", ""))), None)
     if link is None or link.flags or res.get("by_request") is True:
         return True
-    site = str(res.get("landed_on") or "") or ("" if res.get("redirects") else link.domain)
-    if site in _SOCIAL:
-        return link.domain == site and "?" in link.url    # it can send people on
-    shared = run.is_shared_site or (lambda domain: True)
-    return not site or shared(site) or site not in {r.get("landed_on") for r in seen}
+    hops = res.get("redirects")
+    hops = [h.get("to") for h in hops if isinstance(h, dict)] if isinstance(hops, list) else []
+    if not res.get("landed_on"):
+        if hops:
+            return True    # on its way somewhere else when it stopped
+        end = link.url
+    else:
+        end = res.get("final_url")
+    # A profile often sends a scanner on to its own sign-in page.
+    host = _parts(end)[0]
+    if _is_profile(next((u for u in (link.url, *hops, end) if _same_site(u, host)), end)):
+        return False
+    shared = run.is_shared_site or (lambda host: True)
+    return not host or shared(host) or host not in {_parts(r.get("final_url"))[0] for r in seen}
+
+
+def _same_site(url, host: str) -> bool:
+    return bool(host) and _parts(url)[0] == host
 
 
 _PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
@@ -493,6 +535,8 @@ def _ai(case, run: Run) -> dict:
         return _check(name, DONE, read + "saw no clear warning signs.")
     if run.ai == AI_FAILED:
         return _check(name, FAILED, run.ai_name + " didn't give an answer.")
+    if run.ai == AI_UNFINISHED:
+        return _check(name, FAILED, run.ai_name + " couldn't look at anything it asked for.")
     if run.ai == AI_KEY_FAILED:
         return _check(name, FAILED, "The AI check with your own key didn't work.")
     if run.ai == AI_BUSY:
@@ -513,9 +557,13 @@ def check_list(case, run: Run | None = None) -> list:
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
         nothing = bool(run.deep_steps) and not worked
-        # An extra nobody has to run, so its failure takes no "Pass" away. It
-        # doesn't count as an AI review either.
-        checks.append(_check(DEEPER, SKIPPED if nothing else DONE,
+        pages = [s for s in run.deep_steps if s.get("tool") == "open_in_sandbox"
+                 and not str(s.get("outcome", "")).startswith("refused")]
+        unseen = (bool(pages) and all(s.get("failed") for s in pages)
+                  and not any(_viewed(r) for r in run.sandbox if isinstance(r, dict)))
+        # An extra nobody has to run, so one that got nowhere takes no "Pass"
+        # away, unless it was the only look anyone had at the linked page.
+        checks.append(_check(DEEPER, FAILED if unseen else SKIPPED if nothing else DONE,
                              "The AI took " + _many(len(run.deep_steps), "more step") +
                              (". None of them worked." if nothing else ". Not all of them worked."
                               if len(worked) < len(run.deep_steps) else ".")))

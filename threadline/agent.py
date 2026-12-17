@@ -255,6 +255,9 @@ async def _open(url: str, allowed: list, open_page) -> tuple:
     error = str(res.get("error", "") or "")
     if error != "":
         return content, _step("open_in_sandbox", real, "couldn't open: " + error, True)
+    if res.get("bot_blocked") or res.get("unread"):
+        return content, _step("open_in_sandbox", real, "couldn't see the page at " +
+                              str(res.get("landed_on", "") or "this link"), True)
     outcome = "loaded " + str(res.get("landed_on", "") or "") + \
         ", threat level " + str(res.get("threat_level", "none"))
     title = str(res.get("title", "") or "")
