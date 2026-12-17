@@ -423,7 +423,9 @@ PADDING = b"<!--" + b" " * redirects._PAGE_BYTES + b"-->"
     (b"503 Busy" + HTML, TO_PAY, "meta"),
     (b"302 Found" + HTML, TO_PAY, "meta"),    # with no Location, browsers show the page
     (b"200 OK" + HTML, TO_PAY + PADDING, "meta"),
-    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta")])
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta"),
+    (b"200 OK" + HTML + b"\r\nRefresh: 0; url=/pay", b"<p>", "header"),
+    (b"404 Not Found" + HTML + b"\r\nRefresh: 0;/pay", b"", "header")])
 def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
     trace = follow(head, body)
     assert trace["hops"][0]["kind"] == kind
@@ -440,6 +442,7 @@ def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked ",
      b"3\r\n<me\r\n%x\r\n%s\r\n0\r\n\r\n" % (len(TO_PAY) - 3, TO_PAY[3:]), redirects.UNREADABLE),
     (b"302 Found\r\nLocation: http://[x", b"", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nRefresh: 0; url=http://[x", b"<p>", redirects.UNCLEAR),
     (b"404 Not Found" + HTML, b"<meta http-equiv=refresh content='0; url=http://[x'>", redirects.UNREADABLE),
     # A chunk that ends in a bare line feed. Browsers read on past it.
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
@@ -479,16 +482,91 @@ def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
     (b"200 OK\r\nContent-Type: application/pdf\r\nContent-Encoding: br", PADDING),
     (b"404 Not Found" + HTML, b"<p>Nothing here"),
+    (b"200 OK" + HTML + b"\r\nRefresh: 30", b"<p>a page that reloads itself"),
     (b"204 No Content", b"")])
 def test_an_ordinary_page_is_where_the_link_ends(follow, head, body):
     trace = follow(head, body)
     assert (trace["stopped"], trace["error"], trace["redirects"]) == ("landed", "", 0)
 
 
-def test_a_redirect_in_an_error_page_still_cannot_reach_a_private_address(follow):
-    trace = follow(b"404 Not Found" + HTML,
-                   b"<meta http-equiv=refresh content='0; url=http://169.254.169.254/'>")
+@pytest.mark.parametrize("head, body", [
+    (b"200 OK\r\nRefresh: 0; url=http://169.254.169.254/", b""),
+    (b"404 Not Found" + HTML, b"<meta http-equiv=refresh content='0; url=http://169.254.169.254/'>")])
+def test_these_redirects_still_cannot_reach_a_private_address(follow, head, body):
+    trace = follow(head, body)
     assert trace["stopped"] == "blocked" and trace["hops"][-1]["status"] is None
+
+
+# A browser may download these, show them as text or ignore their headers.
+@pytest.mark.parametrize("head", [
+    b"200 OK", b"204 No Content" + HTML, b"407 Proxy" + HTML,
+    b"200 OK\r\nContent-Type: text/plain", b"200 OK\r\nContent-Type: application/pdf",
+    b"200 OK" + HTML + b"\r\nContent-Type: text/plain",
+    b"200 OK" + HTML + b"\r\nContent-Disposition: attachment",
+    b"200 OK" + HTML + b"\r\nContent-Security-Policy: sandbox",
+    b"200 OK" + HTML + b"\r\nContent-Encoding: made-up"])
+def test_a_refresh_header_a_browser_may_ignore_leaves_the_check_unfinished(follow, head):
+    trace = follow(head + b"\r\nRefresh: 0; url=/pay")
+    assert trace["final_url"].endswith("/pay")
+    assert (trace["stopped"], trace["error"]) == ("unfinished", redirects.UNCLEAR)
+
+
+@pytest.mark.parametrize("value, address", [
+    ("0; url=/pay", "/pay"), ("0;URL='/pay'", "/pay"), (" 0.5 , url = \"/pay\" ", "/pay"),
+    ("0;/pay", "/pay"), ("0 /pay", "/pay"), ("3; url=/a?b=c&d", "/a?b=c&d"),
+    ("", ""), ("5", ""), ("0.5 ", "")])
+def test_a_plain_refresh_header_is_read(value, address):
+    assert redirects._refresh_address(value) == address
+
+
+# Browsers ignore some of these and follow others, to places that are easy to
+# misjudge. Each would hide the redirect in the page if we took it at its word.
+@pytest.mark.parametrize("value", [
+    "0; url=''", "0; url=''/x", "0; url='/a'/b'", "0; url='http://a.example'@b.example/'",
+    "0; url='/a", "0; url=", "0;", ".;/a", "0.0.0;/a", "99999999999;/a", "0\x0c; url=/a",
+    "0\t;/a", "-1;/a", "x;/a", "url=/a", "0;;/a", "0; url\t=/a", "0; url=/a\x0b",
+    "0; url=\\\\a.example/", "0; url=/a;", "0; url=/a?", "0; url=/\u00e9",
+    "0; url=///a.example/", "0; url=http:///a.example/", "0; url=/a//b", "0; url=HTTP:/a", "0; url=http:a",
+    "0; url='/a '", "0; url=\" /a\"", "0; url=http://?x", "0; url=//?x", "0; url=//"])
+def test_an_odd_refresh_header_is_never_guessed_at(follow, value):
+    head = b"200 OK" + HTML + b"\r\nRefresh: " + value.encode("latin-1")
+    for body in (TO_PAY, b"<p>"):
+        trace = follow(head, body)
+        assert trace["stopped"] == "unfinished"
+        assert trace["final_url"].endswith("/pay") is (body == TO_PAY)
+
+
+@pytest.mark.parametrize("body, kind, stopped", [
+    (b"<p>", "header", "landed"), (TO_PAY, "meta", "landed"),
+    (TO_PAY.replace(b"/pay", b"/other"), "meta", "unfinished"),
+    (PADDING, "header", "unfinished")])
+def test_a_header_and_a_page_that_disagree_leave_the_check_unfinished(follow, body, kind, stopped):
+    trace = follow(b"200 OK" + HTML + b"\r\nRefresh: 0; url=/pay", body)
+    assert trace["hops"][0]["kind"] == kind
+    assert (trace["stopped"], trace["error"] == "") == (stopped, stopped == "landed")
+
+
+def test_a_refresh_header_is_followed_even_if_its_page_never_ends(slow_server):
+    port = slow_server(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                       b"Refresh: 0; url=mailto:a@b.example\r\n\r\n<p>")
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=3.0)
+    assert (trace["hops"][0]["kind"], trace["stopped"]) == ("header", "not_web")
+
+
+@pytest.mark.parametrize("length", [b"", b"\r\nContent-Length: 900"])
+def test_a_page_cut_short_to_follow_its_header_leaves_the_check_unfinished(follow, length):
+    """A later part of the page could have sent us somewhere else."""
+    trace = follow(b"200 OK" + HTML + length + b"\r\nRefresh: 5; url=/pay", b"<p>", quiet=True)
+    assert (trace["redirects"], trace["stopped"]) == (1, "unfinished")
+
+
+@pytest.mark.parametrize("piece", ["0", " ", ";", "url", "url=", "'", "0; url="])
+def test_a_refresh_header_built_to_be_slow_to_read_is_not(piece):
+    start = time.perf_counter()
+    for before in ("0;", "0 ", ""):
+        with contextlib.suppress(ValueError):
+            redirects._refresh_address(before + piece * 200_000)
+    assert time.perf_counter() - start < 1
 
 
 @pytest.mark.parametrize("ending, later, complete", [
