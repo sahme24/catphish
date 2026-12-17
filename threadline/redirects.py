@@ -102,14 +102,18 @@ _PLAIN_HTML = re.compile(r"text/html[ \t]*(?:;[ \t]*charset=(\"?)([a-z0-9_-]+)\1
                          re.IGNORECASE)
 _PAGE_CHARSET = re.compile(rb"(?:charset|\A<\?xml[^>]*encoding)\s*=\s*[\"']?\s*([^\s\"'/>;,]*)",
                            re.IGNORECASE)
-# A page that surely names its charset: in the usual tag, with nothing before it
-# that could turn that tag into a comment or text.
-_NAMES_CHARSET = re.compile(
-    rb"(?:\s*<(?:title>[^<>]*</title|(?:!doctype|html|head|meta|link)\b[^<>]*)>)*\s*<meta\s+"
-    rb"(?:|http-equiv=[\"']?content-type[\"']?\s+content=[\"']text/html;\s*)charset=", re.IGNORECASE)
-# In these, plain English text and tags are the same bytes.
-_PLAIN_CHARSETS = {"utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin1", "iso-8859-2", "iso-8859-15",
+# In these, plain English text and tags are always the same bytes.
+_PLAIN_CHARSETS = {"utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin1", "iso-8859-2",
+                   "iso-8859-5", "iso-8859-7", "iso-8859-9", "iso-8859-15", "koi8-r", "koi8-u",
                    *("windows-%d" % number for number in range(1250, 1259))}
+# In these, an English letter can be half of another one. By their names in HTML
+# and in Python, which reads the wider version that browsers use.
+_WIDE_CHARSETS = {"shift_jis": "cp932", "shift-jis": "cp932", "x-sjis": "cp932", "euc-jp": "euc_jp",
+                  "iso-2022-jp": "iso2022_jp", "gbk": "gb18030", "gb2312": "gb18030",
+                  "gb18030": "gb18030", "big5": "big5hkscs", "euc-kr": "cp949"}
+# Browsers show nothing at all for a page in one of these.
+_BLANK_CHARSETS = {"replacement", "iso-2022-cn", "iso-2022-cn-ext", "iso-2022-kr", "csiso2022kr",
+                   "hz-gb-2312"}
 # No redirect we or a browser follow can do without one of the words. The last
 # code switches to another alphabet, which could hide them.
 _MAY_REDIRECT = re.compile(rb"refresh|location|\x1b", re.IGNORECASE)
@@ -163,13 +167,20 @@ class _Cutoff:
                 self._shut(twin)
         return sock
 
+    def hang_up(self) -> None:
+        """End every connection so far. Closing a response isn't enough: the
+        server sees us hang up only once our duplicate is gone too, and some
+        serve nobody else until then."""
+        with self._lock:
+            for twin in self._sockets:
+                self._shut(twin)
+                twin.close()
+            self._sockets.clear()
+
     def stop(self) -> None:
         self._timer.cancel()
         self._timer.join()
-        with self._lock:
-            for twin in self._sockets:
-                twin.close()
-            self._sockets.clear()
+        self.hang_up()
 
     @contextlib.contextmanager
     def end_page_when(self, seen_enough: Callable[[], bool]):
@@ -422,23 +433,41 @@ def _can_decode(response) -> bool:
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
 
 
-def _decode(raw: bytes, content_type: str) -> tuple[str, bool]:
-    """The text of a page, and whether a browser would surely see the same
-    redirects in it. An unusual charset can turn one into other letters, or
-    other letters into one, but only matters if there may be one."""
+def _charsets(raw: bytes, content_type: str) -> tuple[list[str], bool]:
+    """Every charset a browser might read a page in, and whether it may show
+    nothing at all."""
+    if raw.startswith(b"\xef\xbb\xbf"):
+        return ["utf-8"], False
     header = _PLAIN_HTML.fullmatch(content_type)
-    if header and header.group(2):
-        names = [header.group(2).lower()]
-        named = True
-    else:    # only then does what the page says count
-        names = [name.decode("latin-1").lower() for name in _PAGE_CHARSET.findall(raw)]
-        named = _NAMES_CHARSET.match(raw) is not None
-    plain = all(name in _PLAIN_CHARSETS for name in names)
-    # With no charset named, a browser guesses from the letters it finds.
-    sure = (plain and (header or content_type == "") and raw[:2] not in (b"\xff\xfe", b"\xfe\xff")
-            and (named or (raw.isascii() and b"\x1b" not in raw)))
-    return (raw.decode(names[0] if names and plain else "utf-8", errors="replace"),
-            sure or _MAY_REDIRECT.search(raw.replace(b"\0", b"")) is None)
+    name = (header.group(2) or "").lower() if header else ""
+    if name in _PLAIN_CHARSETS:
+        return [name], False
+    if name in _WIDE_CHARSETS:
+        return ["utf-8", _WIDE_CHARSETS[name]], False
+    # It may name one in the page, or leave the browser to guess. UTF-16 takes
+    # an odd header or zero bytes.
+    readings = ["utf-8", *dict.fromkeys(_WIDE_CHARSETS.values())]
+    if b"\0" in raw or name != "" or (header is None and content_type != ""):
+        readings += ["utf-16-le", "utf-16-be"]
+    named = {found.decode("latin-1").lower() for found in _PAGE_CHARSET.findall(raw)}
+    return readings, not named.isdisjoint(_BLANK_CHARSETS)
+
+
+def _read_page(raw: bytes, content_type: str, base_url: str) -> tuple[str, bool]:
+    """The text of a page, and whether it leads to the same place in every
+    charset a browser might read it in."""
+    charsets, maybe_none = _charsets(raw, content_type)
+    if _MAY_REDIRECT.search(raw.replace(b"\0", b"")) is None:
+        charsets = charsets[:1]    # nothing to follow in any of them
+    leads = {}
+    for text in dict.fromkeys(raw.decode(name, errors="replace") for name in charsets):
+        try:
+            leads.setdefault(page_redirect(text, base_url)[1], text)
+        except ValueError:
+            leads.setdefault(None, text)    # an address nothing can open
+    found = [text for address, text in leads.items() if address != ""]
+    sure = len(leads) == 1 and not (found and maybe_none)
+    return (found or list(leads.values()))[0], sure
 
 
 def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
@@ -451,8 +480,10 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
     and what hadn't arrived by then counts as missing."""
     chunks = []
 
-    def text() -> tuple[str, bool]:
-        return _decode(b"".join(chunks)[:_PAGE_BYTES], response.headers.get("Content-Type", ""))
+    content_type = response.headers.get("Content-Type", "")
+
+    def raw() -> bytes:
+        return b"".join(chunks)[:_PAGE_BYTES]
 
     def redirects_away() -> bool:
         nonlocal missing
@@ -460,7 +491,9 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
             missing = missing or STALLED
             return True
         try:
-            return page_redirect(text()[0], base_url)[1] != ""
+            page = raw()
+            text = page.decode(_charsets(page, content_type)[0][0], errors="replace")
+            return page_redirect(text, base_url)[1] != ""
         except ValueError:
             return False    # only broken addresses so far; a good one may follow
 
@@ -490,7 +523,7 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
                 break
             chunks.append(chunk)
             total = total + len(chunk)
-    html, sure = text()
+    html, sure = _read_page(raw(), content_type, base_url)
     return html, missing if sure else UNREADABLE
 
 
@@ -669,6 +702,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 missing = UNREADABLE
             finally:
                 response.close()
+                cutoff.hang_up()
 
             hops.append({"url": current, "status": status, "kind": kind, "next": next_url})
 
