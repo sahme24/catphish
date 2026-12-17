@@ -38,15 +38,17 @@ REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
 ADVICE = {
     "likely_scam": "Don't click or reply. Open the company's site yourself to check.",
     "cant_confirm": "Call the person or company on a number you already have before you act.",
-    "nothing_found": "That's not a guarantee. If it asks for money or a password, check another way first.",
+    "nothing_found": "A pass is not a guarantee. If it asks for money or a password, check another way first.",
 }
-LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Can't confirm", "nothing_found": "Nothing found"}
+LABELS = {"likely_scam": "Fail", "cant_confirm": "Not finished", "nothing_found": "Pass"}
+REASONS = {"likely_scam": "Looks like a scam", "cant_confirm": "The AI didn't review this one",
+           "nothing_found": "No warning signs found"}
 
 
 def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
     """The fields the server adds to every result (threadline/outcome.py)."""
     return {
-        "outcome": {"key": key, "label": LABELS[key], "advice": ADVICE[key]},
+        "outcome": {"key": key, "label": LABELS[key], "reason": REASONS[key], "advice": ADVICE[key]},
         "verdict_label": LABELS[key],
         "checks": [{"name": "Sender", "status": "hit" if key == "likely_scam" else "done", "detail": sender},
                    {"name": "Opening the links", "status": opened[0], "detail": opened[1]},
@@ -113,10 +115,10 @@ RESPONSES = {
                    "urls": [{"domain": "example.org"}], "sandbox": [{"final_url": "https://example.org"}],
                    **shown("nothing_found", AI_DONE, OPENED),
                    "ai_opinion": {"summary": "This is a routine invitation."}}),
-    # The rules flagged it and the AI lowered it: the stored verdict is low,
-    # the result isn't.
+    # Strong evidence the AI can't clear: the stored verdict is low, the
+    # result isn't.
     "lowered": (200, {"case_id": "10wered", "verdict": "LIKELY CLEAN", "score": 12, "tier": "signed_in",
-                      **shown("cant_confirm", AI_DONE, OPENED), "kind": "sms",
+                      **shown("likely_scam", AI_DONE, OPENED), "kind": "sms",
                       "ai_opinion": {"summary": "Probably ordinary."}}),
     "over_limit": (200, {"case_id": "0ver", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
                          **shown("cant_confirm", ("skipped", "You've used today's AI scans."), NOT_OPENED),
@@ -125,7 +127,7 @@ RESPONSES = {
     "old_server": (200, {"case_id": "01d", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
                          "urls": [], "ai_opinion": {"summary": "This is a routine invitation."}}),
     "skipped": (200, {"case_id": "5a19", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
-                      "verdict_label": "Nothing found",
+                      "verdict_label": "Pass",
                       "urls": [], "ai_skipped": True}),
     "declined": (200, {"verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in", "urls": [],
                        "ai_opinion": {"summary": "The AI analyst declined to review this case. Automated checks only."}}),
@@ -248,14 +250,14 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome page sends nothing by itself", not STATE["calls"])
         first, second = hello.locator("#signIn").bounding_box(), hello.locator("#skip").bounding_box()
         check("skipping is as easy as signing in", (first["width"], first["height"]) == (second["width"], second["height"]), (first, second))
-        for scheme, ink in (("dark", "rgb(244, 238, 230)"), ("light", "rgb(26, 27, 29)")):
+        for scheme, ink in (("dark", "rgb(246, 246, 246)"), ("light", "rgb(15, 15, 15)")):
             hello.emulate_media(color_scheme=scheme)
             check(f"welcome page follows a {scheme} setting", hello.evaluate("getComputedStyle(document.body).color") == ink)
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
-            ["AI scans, per day", "10", "3"], ["Basic scans after that", "No daily limit", "–"]], rows)
+            ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
         for name, size in (("desktop", (1280, 900)), ("phone", (390, 844)), ("narrow", (320, 640))):
             hello.set_viewport_size({"width": size[0], "height": size[1]})
             check(f"welcome page fits a {name} screen", hello.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -394,11 +396,11 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("hidden links not sent", "private.example" not in raw)
     check("collapsed earlier message is not what was scanned", "Earlier message" not in raw)
     check("badge takes the malicious colour", "malicious" in attrs(badge()).get("class", ""), attrs(badge()))
-    check("badge shows a mark, not a number", "!" in text_of(badge()) and "91" not in text_of(badge()), text_of(badge()))
-    check("badge label says the result in words", attrs(badge()).get("aria-label") == "CatPhish: Likely scam. Show details", attrs(badge()))
+    check("badge shows a mark, not a number", "✕" in text_of(badge()) and "91" not in text_of(badge()), text_of(badge()))
+    check("badge label says the result in words", attrs(badge()).get("aria-label") == "CatPhish: Fail. Looks like a scam. Show details", attrs(badge()))
     check("card opened", card_open())
     ctext = text_of(card())
-    for s in ["Likely scam", ADVICE["likely_scam"], "Look-alike domain", "Urgent deadline",
+    for s in ["Fail", "Looks like a scam", ADVICE["likely_scam"], "Look-alike domain", "Urgent deadline",
               "Check safely", "What this message wants you to do", "What to do in the next 5 minutes",
               "What NOT to do", "If you already clicked, replied or paid", "Who to contact",
               "What we checked", "Opened 1 link in a separate browser", "What left your device",
@@ -410,7 +412,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     ca = attrs(card())
     check("card is a labelled dialog", ca.get("role") == "dialog" and ca.get("aria-labelledby") == "cp-title")
     title = find(shadow_nodes()[1], lambda a, n: a.get("id") == "cp-title")
-    check("headline has no number", text_of(title) == "Likely scam", text_of(title))
+    check("headline has no number", text_of(title) == "Fail", text_of(title))
     score = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "DETAILS" and "91 out of 100" in text_of(n))
     check("the number sits in closed details", score and "open" not in attrs(score) and ctext.count("91") == 1, ctext)
     full = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and "View scan history" in text_of(n))
@@ -440,7 +442,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.evaluate("document.getElementById('leak').remove(); document.documentElement.removeAttribute('dir')")
     check("our styles don't reach the page", page.evaluate("getComputedStyle(document.querySelector('h2.hP')).fontSize") == heading
           and page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ink')") == "")
-    for scheme, colours in (("dark", ["rgb(244, 238, 230)", "rgb(34, 27, 21)"]), ("light", ["rgb(26, 27, 29)", "rgb(255, 255, 255)"])):
+    for scheme, colours in (("dark", ["rgb(246, 246, 246)", "rgb(10, 10, 10)"]), ("light", ["rgb(15, 15, 15)", "rgb(255, 255, 255)"])):
         page.emulate_media(color_scheme=scheme)
         check(f"card follows a {scheme} setting", style(card())[:2] == colours, style(card()))
 
@@ -469,7 +471,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("badge hidden after leaving the message", host_display() == "none", host_display())
     page.evaluate("openThread('A')")
     page.wait_for_timeout(400)
-    check("reopened message keeps its result", "Likely scam" in attrs(badge()).get("aria-label", ""))
+    check("reopened message keeps its result", "CatPhish: Fail." in attrs(badge()).get("aria-label", ""))
     check("reopened message shows cached verdict colour", "malicious" in attrs(badge()).get("class", ""))
     check("no rescan on reopen", len(STATE["calls"]) == 1)
 
@@ -516,7 +518,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("guest low score takes the clean colour", "clean" in attrs(badge()).get("class", ""), attrs(badge()))
     t = text_of(card())
     check("guest AI scan lists the AI review and the links", "saw no clear warning signs" in t and "Opened 1 link" in t and "View scan history" not in t, t)
-    check("nothing found is never a promise", "Nothing found" in t and "That's not a guarantee" in t, t)
+    check("a Pass is never a promise", "Pass" in t and "A pass is not a guarantee" in t, t)
     check("guest result says what an account adds", "Sign in for 10 AI scans a day" in t, t)
     page.screenshot(path=str(SHOTS / "7-card-clean.png"))
 
@@ -546,7 +548,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "guest_basic")
     check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t
           and "Nothing went to an AI." in t and "View scan history" not in t, t)
-    check("no AI review, no Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
+    check("no AI review, no Pass", "Not finished" in t and REASONS["cant_confirm"] in t and "Pass" not in t, t)
 
     # Tall card above a badge low in the pane: open thread C (long), scan, card above.
     sw.evaluate("chrome.storage.session.clear()")
@@ -618,10 +620,10 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("reduced-motion media emulated", sheet_ok)
 
     t = fresh_scan("B", "full")
-    check("signed-in full scan explains both checks", "Opened 1 link" in t and "saw no clear warning signs" in t and "routine invitation" in t and "Nothing found" in t and "Check safely" in t and "AI scans a day?" not in t, t)
+    check("signed-in full scan explains both checks", "Opened 1 link" in t and "saw no clear warning signs" in t and "routine invitation" in t and "Pass" in t and "Check safely" in t and "AI scans a day?" not in t, t)
     t = fresh_scan("B", "lowered")
-    check("a message the AI lowered says Can't confirm", "Can't confirm" in t and ADVICE["cant_confirm"] in t and "Nothing found" not in t, t)
-    check("a lowered message takes the amber colour", "suspicious" in attrs(badge()).get("class", ""), attrs(badge()))
+    check("a low verdict never turns a Fail into a Pass", "Fail" in t and ADVICE["likely_scam"] in t and "Pass" not in t, t)
+    check("and its badge takes the colour of a Fail", "malicious" in attrs(badge()).get("class", ""), attrs(badge()))
 
     # "Was this right?": No asks once more, and only the answer is sent.
     def answer(label):
@@ -641,7 +643,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.keyboard.press("#")
     check("after an answer, keys still stay out of the inbox's shortcuts", page.evaluate("window.__keys") == 0)
     check("the answer carries no message content", STATE["answers"] == [{
-        "case_id": "10wered", "verdict": "LIKELY CLEAN", "outcome": "cant_confirm", "kind": "sms",
+        "case_id": "10wered", "verdict": "LIKELY CLEAN", "outcome": "likely_scam", "kind": "sms",
         "rating": "wrong", "correct_label": "legit"}] and len(STATE["calls"]) == n0, STATE["answers"])
 
     # The rating question: after a week and 5 scans, never under a warning.
@@ -663,7 +665,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     usage(scans=40, since=old)
     check("no rating question under a warning", asks not in fresh_scan("B", "malicious") + fresh_scan("B", "lowered"))
     t = fresh_scan("B", "full")
-    check("then it asks, after a Nothing found result", asks in t and "Rate CatPhish" in t and "No thanks" in t, t)
+    check("then it asks, after a Pass", asks in t and "Rate CatPhish" in t and "No thanks" in t, t)
     link = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and text_of(n) == "Rate CatPhish")
     check("the rating link is the store's", "odannfdijmddamkgnfgodpklipcpimoo/reviews" in attrs(link)["href"], attrs(link))
     cdp.send("DOM.scrollIntoViewIfNeeded", {"backendNodeId": link["backendNodeId"]})
@@ -679,20 +681,20 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "over_limit")
     check("over the daily limit: a result, the reason and the maker's note",
-          "Can't confirm" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
+          "Not finished" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
           and "AI scans are back at" in t and "I build CatPhish and keep it running" in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])
     t = fresh_scan("B", "old_server")
-    check("an older server still gives a result and its coverage", "Nothing found" in t and "AI analysis: complete" in t and "undefined" not in t, t)
+    check("an older server still gives a result and its coverage", "Pass" in t and "AI analysis: complete" in t and "undefined" not in t, t)
     t = fresh_scan("B", "skipped")
     check("older server: explicit AI skip and no links", "no links found" in t and "AI analysis: skipped" in t, t)
-    check("older server: no AI review is never Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
+    check("older server: no AI review is never a Pass", "Not finished" in t and "Pass" not in t, t)
     t = fresh_scan("B", "declined")
     check("older server: AI refusal does not imply full analysis", "AI analysis: declined" in t, t)
     t = fresh_scan("B", "invalid")
-    check("invalid API result never labelled clean", "valid verdict" in t and "Nothing found" not in t and "clean" not in t.lower(), t)
+    check("invalid API result never labelled clean", "valid verdict" in t and "Pass" not in t and "clean" not in t.lower(), t)
 
     # Use the actual toolbar document and worker. Neither a direct scan message
     # nor a stale Gmail tab can skip a withdrawal.
@@ -727,12 +729,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     popup.locator("#accept").click()
     popup.locator("#resultBox").wait_for()
     t = popup.locator("#resultBox").inner_text()
-    check("popup shows the result, the checks and what left", "Can't confirm" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
+    check("popup shows the result, the checks and what left", "Not finished" in t and REASONS["cant_confirm"] in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
     check("popup approval sends only pasted text", len(STATE["calls"]) == n0 + 1 and STATE["calls"][-1]["raw"] == "A private invitation")
     check("recent scans exclude pasted text", "private invitation" not in str(sw.evaluate("chrome.storage.session.get(null)")))
     popup.locator("#recent summary").click()
     check("popup folds recent scans away until asked", popup.locator("#recentList").inner_text().split("\n")[0] == "Message"
-          and "Can't confirm" in popup.locator("#recentList").inner_text())
+          and "Not finished" in popup.locator("#recentList").inner_text())
     STATE["mode"] = "full"
     popup.locator("#scanButton").click()
     popup.get_by_text("saw no clear warning signs", exact=False).wait_for()

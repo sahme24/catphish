@@ -1,33 +1,34 @@
 // Shared by the isolated inbox panel and the toolbar. The colours come from
-// whichever one it is shown in (STYLES in mail.js, or popup.css). Only display text and
+// whichever one it is shown in (STYLES in mail.js, or theme.css). Only display text and
 // server-captured JPEGs. Never embed the destination or request its favicon.
 globalThis.CatPhishPanel = (() => {
   const css = `
     .cp-evidence { margin: 12px 0; overflow-wrap: anywhere; font-size: 13px; }
     .cp-evidence summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
-    .cp-evidence details { border-top: 1px solid var(--line-strong); }
+    .cp-evidence details { border-top: 1px solid var(--line); }
     .cp-evidence p { margin: 4px 0 8px; }
     .cp-evidence .cp-tag { margin: 12px 0 4px; font-weight: 600; }
     .cp-evidence img { display: block; width: 100%; height: auto; border-radius: 6px; margin: 5px 0; }
-    .cp-evidence button { width: 100%; min-height: 36px; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 999px;
+    .cp-evidence button { width: 100%; min-height: 36px; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 10px;
       background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
-    .cp-evidence button:hover, .cp-ask button:hover, .cp-ask a:hover { background: var(--line); }
+    .cp-evidence button:hover, .cp-ask button:hover, .cp-ask a:hover { background: var(--panel); }
     .cp-evidence button:disabled, .cp-ask button:disabled { opacity: .7; cursor: progress; }
     .cp-evidence [role=listitem] { display: grid; grid-template-columns: 16px 1fr; gap: 1px 6px; padding: 6px 0; border-top: 1px solid var(--line); }
     .cp-evidence [role=listitem] i { font-style: normal; font-weight: 700; color: var(--dim); }
     .cp-evidence [role=listitem] b { font-weight: 600; }
     .cp-evidence [role=listitem] span { grid-column: 2; color: var(--dim); }
     .cp-evidence .done i { color: var(--ok); }
-    .cp-evidence .hit i, .cp-evidence .failed i { color: var(--bad); }
+    .cp-evidence .hit i { color: var(--bad); }
+    .cp-evidence .failed i { color: var(--ink); }
     .cp-ask { margin: 14px 0 0; font-size: 13px; }
     .cp-ask p { margin: 0 0 6px; }
-    .cp-ask button, .cp-ask a { display: inline-flex; align-items: center; vertical-align: middle; box-sizing: border-box; min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0; border: 1px solid var(--edge); border-radius: 999px;
+    .cp-ask button, .cp-ask a { display: inline-flex; align-items: center; vertical-align: middle; box-sizing: border-box; min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0; border: 1px solid var(--edge); border-radius: 10px;
       background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; text-decoration: none; }
     .cp-limit { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 13px; }
     .cp-limit p { margin: 0 0 6px; }
-    .cp-limit a { color: var(--primary-hover); font-weight: 600; }
+    .cp-limit a { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
     .cp-progress { padding: 8px 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-    .cp-evidence :focus-visible, .cp-ask :focus-visible, .cp-limit :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .cp-evidence :focus-visible, .cp-ask :focus-visible, .cp-limit :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .cp-evidence p:focus, .cp-ask p:focus { outline: none; }
     .cp-evidence summary:focus-visible { outline-offset: -2px; border-radius: 6px; }
     @media (pointer: coarse) { .cp-evidence button, .cp-ask button, .cp-ask a { min-height: 44px; } }
@@ -61,8 +62,8 @@ globalThis.CatPhishPanel = (() => {
     return box;
   }
 
-  const MARKS = { done: ["✓", "Done"], hit: ["!", "Warning sign"],
-    skipped: ["–", "Skipped"], failed: ["✕", "Didn't work"] };
+  const MARKS = { done: ["✓", "Done"], hit: ["✕", "Warning sign"],
+    skipped: ["–", "Skipped"], failed: ["!", "Didn't work"] };
 
   function row(mark, name, detail, status) {
     const item = node("div", "", status);
