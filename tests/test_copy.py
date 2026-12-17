@@ -93,22 +93,21 @@ def test_extension_asks_for_no_new_permissions():
     assert len(manifest["description"]) <= 132
 
 
-@pytest.mark.parametrize("name", ["extension/popup/popup.css", "extension/welcome/welcome.css",
-                                  "extension/content/mail.js"])
-def test_extension_colours_match_the_site(name):
-    def colours(css):
-        return dict(re.findall(r"(--[a-z-]+):\s*([^;]+);", css))
+def test_the_email_card_has_the_extension_colours():
+    """The card can't load theme.css, so it carries a copy."""
+    def colours(name, start):
+        dark, light = _read(name).split(start, 1)[1].split("@media (prefers-color-scheme: light)", 1)
+        found = [dict(re.findall(r"(--[a-z-]+):\s*([^;]+);", css)) for css in (dark, light)]
+        for palette in found:
+            palette.pop("--shadow", None)    # only the card floats
+        return found
 
-    theme = _read("static/theme.css")
-    site = {"light": colours(re.search(r'\n:root\[data-theme="light"\][{](.*?)\n[}]', theme, re.S)[1]),
-            "dark": colours(re.search(r':root\[data-theme="dark"\][{](.*?)\n[}]', theme, re.S)[1])}
-    dark, light = _read(name).split("@media (prefers-color-scheme: light)", 1)
-    # The result colours and the control edge are the extension's own.
-    own = {"--bad", "--warn", "--ok", "--edge", "--field", "--shadow", "--accent"}
-    for theme_name, css in (("dark", dark), ("light", light)):
-        ours = {key: value for key, value in colours(css).items() if key not in own}
-        assert len(ours) >= 9
-        assert ours == {key: site[theme_name][key] for key in ours}, theme_name
+    theme = colours("extension/theme.css", ":root {")
+    assert len(theme[0]) >= 14 and len(theme[1]) >= 12
+    assert colours("extension/content/mail.js", "The same colours as theme.css") == theme
+    for name in ("extension/popup/popup.css", "extension/welcome/welcome.css", "extension/content/panel.js"):
+        used = set(re.findall(r"var\((--[a-z-]+)\)", _read(name))) - {"--side"}
+        assert used and used <= set(theme[0]), name
 
 
 def test_privacy_page_covers_the_phone_buttons():

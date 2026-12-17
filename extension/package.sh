@@ -47,7 +47,8 @@ if len(manifest.get("description", "")) > 132:
 files = [
     "manifest.json", "background/service-worker.js", "content/privacy.js",
     "content/panel.js", "content/mail.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
-    "welcome/welcome.html", "welcome/welcome.css",
+    "welcome/welcome.html", "welcome/welcome.css", "theme.css",
+    "fonts/figtree.woff2", "fonts/figtree-OFL.txt", "fonts/gabarito.woff2", "fonts/gabarito-OFL.txt",
     "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png",
 ]
 for name in files:
