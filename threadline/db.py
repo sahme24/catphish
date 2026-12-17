@@ -318,6 +318,9 @@ def consume_oauth_state(state: str) -> bool:
 # --------------------------------------------------------------------------
 
 def record_scan(user_id: int | None, case: dict) -> None:
+    # A text has no subject. Its case carries the first words of the message
+    # there, for the result on screen, and history never keeps message text.
+    subject = "Text message" if case.get("kind") == "sms" else case["headers"]["subject"][:200]
     top_domain = next((u["domain"] for u in case["urls"] if u["domain"]), "")
     bad = sum(1 for f in case["findings"] if f["severity"] == "bad")
     with _connect() as conn:
@@ -327,7 +330,7 @@ def record_scan(user_id: int | None, case: dict) -> None:
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, case["case_id"], case["verdict"], case["confidence"],
              case["score"], case["headers"]["from_addr"],
-             case["headers"]["subject"][:200], top_domain, bad,
+             subject, top_domain, bad,
              case.get("kind", "email"), _now(),
              outcome.clean((case.get("outcome") or {}).get("key"))))
 
