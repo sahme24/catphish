@@ -264,7 +264,7 @@ def test_a_stale_tab_and_a_late_ticket_change_nothing(site, monkeypatch):
     assert _open(client, offer, 1).status_code == 409
     high = newer["case"]["score"]
     assert client.get("/api/history").json()["scans"][0]["score"] == high
-    db.raise_scan_result(1, 1, "LIKELY CLEAN", "LOW", 0, "nothing_found")
+    db.raise_scan_result(1, 1, "LIKELY CLEAN", "LOW", 0, "nothing_found", 1)
     assert client.get("/api/history").json()["scans"][0]["score"] == high
     # The next ticket ends when the first one would have.
     assert newer["open_links"]["ticket"]["expires"] == offer["ticket"]["expires"]
@@ -311,6 +311,7 @@ def test_open_link_shares_the_scan_limits():
 
 # ---- found by the QA review of 2026-12-17 ---------------------------------
 
+REAL_VISIT = sandbox.detonate_bounded    # the site fixture replaces it
 BAD = {"threat_level": "malicious", "run_command": "likely", "threat_signals": ["x"]}
 
 
@@ -337,8 +338,8 @@ def test_history_keeps_the_more_serious_score_and_result(site):
     rng, score, rank = random.Random(3), db.user_scans(uid)[0]["score"], 0
     for _ in range(300):
         new, key = rng.randint(0, 100), rng.choice(list(ranks))
-        db.raise_scan_result(uid, row, "SUSPICIOUS", "LOW", new, key)
-        db.raise_scan_result(uid + 1, row, "MALICIOUS", "HIGH", 100, "likely_scam")
+        db.raise_scan_result(uid, row, "SUSPICIOUS", "LOW", new, key, 1)
+        db.raise_scan_result(uid + 1, row, "MALICIOUS", "HIGH", 100, "likely_scam", 1)
         score, rank = max(score, new), max(rank, ranks[key])
         saved = db.user_scans(uid)[0]
         assert (saved["score"], ranks[saved["outcome"]]) == (score, rank)
@@ -448,12 +449,13 @@ def test_a_retry_changes_only_its_own_scan(site):
     # Nobody else's row, no other message's row, and nothing that isn't a row.
     for who, row, case_id in ((uid + 1, 2, first["case_id"]), (uid, 2, "other"), (uid, None, first["case_id"]),
                               (uid, True, first["case_id"]), (uid, 2 ** 70, first["case_id"])):
-        db.update_scan_result(who, row, case_id, "LIKELY CLEAN", "LOW", 0, "nothing_found")
+        db.update_scan_result(who, row, case_id, "LIKELY CLEAN", "LOW", 0, "nothing_found", 9)
     assert db.user_scans(uid) == before
 
 
-def test_a_page_that_missed_an_opened_link_cannot_undo_it(site):
+def test_a_page_that_missed_an_opened_link_cannot_undo_it(site, monkeypatch):
     client, browser, review = site
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 100)
     uid = _sign_in(client, "a@example.org")
     review.side_effect = TimeoutError
     scan = _scan(client)
@@ -462,7 +464,12 @@ def test_a_page_that_missed_an_opened_link_cannot_undo_it(site):
     browser.answer = BAD
     opened = _open(client, offer).json()["case"]    # say this reply never arrived
     calls = review.call_count
-    assert client.post("/api/explain", json={"case": scan}).status_code == 409
+    # Kept with the saved scan, so a restart in between changes nothing.
+    monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
+    for count in (None, 0, -1, "1", True, 2 ** 70):
+        stale = client.post("/api/explain", json={"case": {**scan, "links_opened": count}})
+        assert stale.status_code == 409
+    db.update_scan_result(uid, 1, scan["case_id"], "LIKELY CLEAN", "LOW", 0, "nothing_found", 0)
     assert review.call_count == calls
     assert db.user_scans(uid)[0]["score"] == opened["score"]
     assert client.post("/api/explain", json={"case": {**scan, **opened}}).status_code == 200
@@ -474,3 +481,22 @@ def test_skipped_links_are_named_without_a_browser_too(site, monkeypatch):
     scan = _scan(client)
     assert scan["open_links"]["links"] == []
     assert set(scan["open_links"]["more"]) == {u["defanged"] for u in scan["urls"]}
+
+
+def test_a_browser_that_never_started_costs_nothing(site, monkeypatch):
+    client, _, _ = site
+
+    class Broken:
+        async def new_context(self, **kwargs):
+            raise sandbox.PlaywrightError("no context")
+
+    monkeypatch.setattr(sandbox, "detonate_bounded", REAL_VISIT)
+    for consented, error in ((True, "skipped"), (False, "Error")):
+        url = PERSONAL if consented else "https://shop.example/a"
+        result = asyncio.run(sandbox.detonate(url, browser=Broken(), consented=consented))
+        assert result["error"] == error
+    session = type("S", (), {"__aenter__": lambda self: asyncio.sleep(0, Broken()),
+                             "__aexit__": lambda self, *exc: asyncio.sleep(0, False)})
+    monkeypatch.setattr(sandbox, "browser_session", session)
+    assert _open(client, _scan(client)["open_links"]).status_code == 503
+    assert not app_module._OPEN_CLAIMS._visits
