@@ -230,9 +230,6 @@ async def _trace(url: str, allowed: list) -> tuple:
                  ". Left the original site: " + str(trace["cross_domain"]) + ".")
     if trace["error"] != "":
         lines.append("Note: " + trace["error"])
-    if trace["unfinished"]:
-        lines.append("Note: the last page never finished loading, so it may "
-                     "lead somewhere else")
 
     if trace["stopped"] == "landed":
         outcome = str(trace["redirects"]) + " redirect(s), ended on " + \

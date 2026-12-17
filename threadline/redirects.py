@@ -29,6 +29,7 @@ it on its own side, where it could be anything.
 from __future__ import annotations
 
 import contextlib
+import http.client
 import ipaddress
 import itertools
 import os
@@ -41,7 +42,8 @@ from urllib.parse import urljoin, urlparse
 
 import requests
 from urllib3 import connection, connectionpool
-from urllib3.exceptions import HTTPError, NewConnectionError, ReadTimeoutError
+from urllib3.exceptions import DecodeError, HTTPError, NewConnectionError, ProtocolError
+from urllib3.response import HTTPResponse
 
 from . import profiles
 from . import proxy as proxy_settings
@@ -88,6 +90,29 @@ _META_URL = re.compile(r"content\s*=\s*(?:[\"']\s*)?(?:\d+\s*)?(?:;\s*)?"
                        r"url\s*=\s*[\"']?([^\"'>\s]+)", re.IGNORECASE)
 _SCRIPT_ASSIGN = re.compile(
     r"(?:window\.|document\.|top\.|self\.)?location(?:\.href)?\s*=\s*[\"']([^\"']+)[\"']")
+_REFRESH_RELOADS = re.compile(r"(?:[0-9]+(?:\.[0-9]+)?)?")
+_REFRESH_HEADER = re.compile(r"[0-9]{1,6}(?:\.[0-9]+)?(?: *[;,] *| +)(?:url *= *)?(.+)",
+                             re.IGNORECASE | re.DOTALL)
+# Browsers and urljoin disagree about what these mean.
+_ODD_ADDRESS = re.compile(r"['\"\\;]|\?(?:#|$)|^(?:[,=]|url *=|(?:https?:)?//(?:[/?#]|$))"
+                          r"|^https?:(?!//)|^(?!https?:|//)[^?#]*//", re.IGNORECASE)
+_PLAIN_TYPE = re.compile(r"[a-z0-9.+_-]+/[a-z0-9.+_-]+")
+# The only way of writing a page's type that all readers surely agree on.
+_PLAIN_HTML = re.compile(r"text/html[ \t]*(?:;[ \t]*charset=(\"?)([a-z0-9_-]+)\1[ \t]*;?)?",
+                         re.IGNORECASE)
+_PAGE_CHARSET = re.compile(rb"(?:charset|\A<\?xml[^>]*encoding)\s*=\s*[\"']?\s*([^\s\"'/>;,]*)",
+                           re.IGNORECASE)
+# A page that surely names its charset: in the usual tag, with nothing before it
+# that could turn that tag into a comment or text.
+_NAMES_CHARSET = re.compile(
+    rb"(?:\s*<(?:title>[^<>]*</title|(?:!doctype|html|head|meta|link)\b[^<>]*)>)*\s*<meta\s+"
+    rb"(?:|http-equiv=[\"']?content-type[\"']?\s+content=[\"']text/html;\s*)charset=", re.IGNORECASE)
+# In these, plain English text and tags are the same bytes.
+_PLAIN_CHARSETS = {"utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin1", "iso-8859-2", "iso-8859-15",
+                   *("windows-%d" % number for number in range(1250, 1259))}
+# No redirect we or a browser follow can do without one of the words. The last
+# code switches to another alphabet, which could hide them.
+_MAY_REDIRECT = re.compile(rb"refresh|location|\x1b", re.IGNORECASE)
 _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']")
 
 
@@ -97,6 +122,12 @@ _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']
 NO_RESOLVE = "the domain does not resolve"
 MALFORMED = "the domain name is malformed"
 PRIVATE = "it points to a private or internal network address"
+
+# Why a trace that reached a page still can't say the chain ends there.
+STALLED = "the last page didn't finish loading"
+TOO_LONG = "the last page is too long to check in full"
+UNREADABLE = "part of the last page was in a form we can't read"
+UNCLEAR = "a page on the way wasn't clear about where it leads"
 
 
 # Title of the cross-domain finding. Named because app.py looks for it:
@@ -249,6 +280,15 @@ class _TraceAdapter(requests.adapters.HTTPAdapter):
         return manager
 
 
+class _TraceSession(requests.Session):
+    """Leaves every redirect to trace_redirects. Even when told not to follow
+    one, requests prepares the next request, and for that it reads the whole
+    page first, whatever its size."""
+
+    def get_redirect_target(self, resp):
+        return None
+
+
 def same_evidence_as_sandbox(finding: Finding, domain: str) -> bool:
     """True if `finding` is this module's cross-domain finding for a link
     on `domain`. Used to stop it double-counting with the sandbox."""
@@ -336,47 +376,119 @@ def page_redirect(html: str, base_url: str) -> tuple[str, str]:
     return "", ""
 
 
-def _read_start_of_page(response, base_url: str, cutoff: _Cutoff) -> tuple[str, bool]:
-    """Up to _PAGE_BYTES of the body, decoded leniently, and whether the server
-    went quiet before finishing it. A page that sends a
-    whole redirect and then goes quiet, or never ends, still counts for what it
-    sent: read1 hands over bytes as they arrive instead of waiting for a full
-    block, and reading stops soon after a redirect has arrived."""
+def _refresh_address(value: str) -> str:
+    """The address in a Refresh header ("0; url=/next"), or "" when it only
+    reloads the page. ValueError if it isn't written plainly: browsers read odd
+    ones in their own ways, so a guess could follow one they ignore."""
+    value = value.strip(" ")
+    if _REFRESH_RELOADS.fullmatch(value):
+        return ""
+    found = _REFRESH_HEADER.fullmatch(value)
+    address = found.group(1) if found else ""
+    if len(address) > 2 and address[0] in "'\"" and address[-1] == address[0]:
+        address = address[1:-1]
+    if address == "" or address != address.strip() or not (address.isascii() and address.isprintable()) \
+            or _ODD_ADDRESS.search(address):
+        raise ValueError("unclear Refresh header")
+    return address
+
+
+def _shown_as_html(content_type: str) -> bool:
+    """True unless the type plainly says the page is something else. Without a
+    usable type a browser guesses from the content, so those pages are read."""
+    name = content_type.partition(";")[0].strip().lower()
+    return ("html" in content_type.lower() or "," in content_type
+            or _PLAIN_TYPE.fullmatch(name) is None
+            or name in ("unknown/unknown", "application/unknown"))
+
+
+def _plain_page(status: int, headers) -> bool:
+    """Whether a browser would surely show this reply as a web page, and so act
+    on a redirect in it. It may download others, or show them as text."""
+    return (200 <= status and status not in (204, 205, 304, 407)
+            and _PLAIN_HTML.fullmatch(headers.get("Content-Type", "")) is not None
+            and headers.get("Content-Disposition", "inline").lower() == "inline"
+            and "sandbox" not in headers.get("Content-Security-Policy", "").lower())
+
+
+def _can_decode(response) -> bool:
+    """False unless the encoding is one our libraries and a browser are sure to
+    undo the same way. A stray space is enough to make them differ."""
+    return (response.headers.get("Transfer-Encoding", "chunked").lower() == "chunked"
+            and response.headers.get("Content-Encoding", "").lower()
+            in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
+
+
+def _decode(raw: bytes, content_type: str) -> tuple[str, bool]:
+    """The text of a page, and whether a browser would surely see the same
+    redirects in it. An unusual charset can turn one into other letters, or
+    other letters into one, but only matters if there may be one."""
+    header = _PLAIN_HTML.fullmatch(content_type)
+    if header and header.group(2):
+        names = [header.group(2).lower()]
+        named = True
+    else:    # only then does what the page says count
+        names = [name.decode("latin-1").lower() for name in _PAGE_CHARSET.findall(raw)]
+        named = _NAMES_CHARSET.match(raw) is not None
+    plain = all(name in _PLAIN_CHARSETS for name in names)
+    # With no charset named, a browser guesses from the letters it finds.
+    sure = (plain and (header or content_type == "") and raw[:2] not in (b"\xff\xfe", b"\xfe\xff")
+            and (named or (raw.isascii() and b"\x1b" not in raw)))
+    return (raw.decode(names[0] if names and plain else "utf-8", errors="replace"),
+            sure or _MAY_REDIRECT.search(raw.replace(b"\0", b"")) is None)
+
+
+def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
+                        hurry: bool = False) -> tuple[str, str]:
+    """Up to _PAGE_BYTES of the body, decoded leniently, and why that isn't the
+    whole page ("" when it is). A page that sends a whole redirect and then goes
+    quiet, or never ends, still counts for what it sent: read1 hands over bytes
+    as they arrive instead of waiting for a full block, and reading stops soon
+    after a redirect has arrived. With `hurry` it stops at the first check,
+    and what hadn't arrived by then counts as missing."""
     chunks = []
 
-    def text() -> str:
-        raw = b"".join(chunks)[:_PAGE_BYTES]
-        encoding = response.encoding
-        if not encoding:
-            encoding = "utf-8"
-        try:
-            return raw.decode(encoding, errors="replace")
-        except (LookupError, UnicodeError):
-            # The header names a charset that is unknown or can't be used for
-            # a page; fall back rather than fail.
-            return raw.decode("utf-8", errors="replace")
+    def text() -> tuple[str, bool]:
+        return _decode(b"".join(chunks)[:_PAGE_BYTES], response.headers.get("Content-Type", ""))
 
     def redirects_away() -> bool:
+        nonlocal missing
+        if hurry:
+            missing = missing or STALLED
+            return True
         try:
-            return page_redirect(text(), base_url)[1] != ""
+            return page_redirect(text()[0], base_url)[1] != ""
         except ValueError:
             return False    # only broken addresses so far; a good one may follow
 
     total = 0
-    went_quiet = False
+    missing = "" if _can_decode(response) else UNREADABLE
     with cutoff.end_page_when(redirects_away):
-        while total < _PAGE_BYTES:
+        while True:
+            if total > _PAGE_BYTES:
+                missing = missing or TOO_LONG
+                break
             try:
-                chunk = response.raw.read1(8192, decode_content=True)
+                # One byte past the limit is enough to know there is more.
+                chunk = response.raw.read1(min(8192, _PAGE_BYTES + 1 - total),
+                                           decode_content=True)
             except (HTTPError, OSError, ValueError) as exc:
-                # It stalled, hung up or sent something broken.
-                went_quiet = isinstance(exc, ReadTimeoutError)
+                # A server that hung up early has sent all anyone will see.
+                # Otherwise it stalled or sent something broken. In a chunked
+                # page the two look the same, so that counts as broken.
+                if isinstance(exc, DecodeError):
+                    missing = UNREADABLE
+                elif response.raw.chunked or not (
+                        isinstance(exc, ProtocolError)
+                        and isinstance(exc.args[-1], http.client.IncompleteRead)):
+                    missing = missing or STALLED
                 break
             if not chunk:
                 break
             chunks.append(chunk)
             total = total + len(chunk)
-    return text(), went_quiet
+    html, sure = text()
+    return html, missing if sure else UNREADABLE
 
 
 def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
@@ -395,13 +507,15 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     {"url", "status", "kind", "next"}
                     status is the HTTP code (None if the request failed);
                     kind says how this hop sent us on: "http" (3xx),
-                    "meta", "script", or "" for the landing page
+                    "header" (Refresh), "meta", "script", or "" for the
+                    landing page
       redirects     how many times we were sent somewhere else
       stopped       why it ended: "landed", "too_many_hops", "loop",
-                    "blocked", "sensitive", "timeout", "error" or "not_web"
+                    "blocked", "sensitive", "timeout", "error", "not_web",
+                    or "unfinished" when it reached a page but may have
+                    missed a redirect, because a page was too long, odd or
+                    in a form we can't read
       error         a human-readable reason when stopped isn't "landed"
-      unfinished    True if it landed on a page that hadn't finished loading,
-                    so a redirect later in it may have been missed
       cross_domain  True if the landing page is on a different registered
                     domain from the one in the message
     """
@@ -425,13 +539,13 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
         proxies = proxy.for_requests()
 
     hops = []
-    unfinished = False
+    unclear = False
     seen = set()
     current = url
     stopped = "too_many_hops"
     error = "gave up after %d redirects" % max_hops
     deadline = time.monotonic() + budget_s
-    session = requests.Session()
+    session = _TraceSession()
     session.trust_env = False  # No implicit proxies or .netrc credentials.
     cutoff = _Cutoff(budget_s)
     session.mount("http://", _TraceAdapter(cutoff))
@@ -512,31 +626,52 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
             status = response.status_code
             kind = ""
             next_url = ""
-            unfinished = False
+            missing = ""
             try:
                 location = response.headers.get("Location", "")
                 if status in _REDIRECT_CODES and location != "":
-                    kind = "http"
-                    next_url = urljoin(current, location)
-                elif status == 200:
-                    content_type = response.headers.get("Content-Type", "").lower()
-                    if "html" in content_type:
-                        html, went_quiet = _read_start_of_page(response, current, cutoff)
-                        unfinished = went_quiet or time.monotonic() >= deadline
+                    kind, next_url = "http", urljoin(current, location)
+                else:
+                    # Browsers act on these whatever the status, error pages
+                    # included. A status under 200 announces another reply,
+                    # which we never see.
+                    unclear = unclear or status < 200
+                    by_header = ""
+                    try:
+                        address = _refresh_address(response.headers.get("Refresh", ""))
+                        if address != "":
+                            by_header = urljoin(current, address)
+                    except ValueError:
+                        unclear = True
+                    if _shown_as_html(response.headers.get("Content-Type", "")):
+                        html, missing = _read_start_of_page(
+                            response, current, cutoff, hurry=by_header != "")
+                        if time.monotonic() >= deadline:
+                            missing = missing or STALLED
+                        # A redirect we found in garbled text may be a decoy.
+                        unclear = unclear or missing == UNREADABLE
                         kind, next_url = page_redirect(html, current)
-            except requests.RequestException:
-                # The headers arrived but the body didn't; treat this page
-                # as where the chain landed rather than losing the hop.
-                kind = ""
-                next_url = ""
+                    if by_header != "":
+                        # Which of the two wins depends on the browser and on
+                        # timing. The one in the page usually does.
+                        unclear = unclear or missing != "" or next_url not in ("", by_header)
+                        if next_url == "":
+                            kind, next_url = "header", by_header
+                    # The address of other letters depends on the charset.
+                    if next_url != "" and not (
+                            next_url.isascii() and _plain_page(status, response.headers)):
+                        unclear = True
+            except (requests.RequestException, ValueError):
+                # The page broke off, or sends us to an address nothing can open.
+                missing = UNREADABLE
             finally:
                 response.close()
 
             hops.append({"url": current, "status": status, "kind": kind, "next": next_url})
 
             if next_url == "":
-                stopped = "landed"
-                error = ""
+                error = missing or (UNCLEAR if unclear else "")
+                stopped = "landed" if error == "" else "unfinished"
                 break
             if not _is_web_url(next_url):
                 # mailto:, tel:, intent:, javascript: ... nothing to fetch.
@@ -567,7 +702,6 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
         "redirects": redirects,
         "stopped": stopped,
         "error": error,
-        "unfinished": stopped == "landed" and unfinished,
         "cross_domain": start_domain != final_domain,
     }
 
@@ -655,6 +789,8 @@ def redirect_findings(trace: dict) -> list[Finding]:
 
     hidden_kinds = []
     for hop in trace["hops"]:
+        if hop["kind"] == "header" and "a Refresh header" not in hidden_kinds:
+            hidden_kinds.append("a Refresh header")
         if hop["kind"] == "meta" and "a meta refresh tag" not in hidden_kinds:
             hidden_kinds.append("a meta refresh tag")
         if hop["kind"] == "script" and "a script" not in hidden_kinds:
@@ -697,7 +833,7 @@ def landing_domain(trace: dict) -> str:
             raise ValueError("trace is missing '" + key + "'")
     if trace["cross_domain"] is not True:
         return ""
-    if trace["stopped"] != "landed":
+    if trace["stopped"] not in ("landed", "unfinished"):
         return ""
     host = (urlparse(trace["final_url"]).hostname or "").lower()
     return _registered_domain(host)
