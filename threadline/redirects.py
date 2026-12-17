@@ -413,8 +413,11 @@ def _plain_page(status: int, headers) -> bool:
 
 def _can_decode(response) -> bool:
     """False unless the encoding is one our libraries and a browser are sure to
-    undo the same way. A stray space is enough to make them differ."""
+    undo the same way. A stray space is enough to make them differ: urllib3 and
+    http.client can even disagree on whether the page comes in chunks."""
+    original = response.raw._original_response
     return (response.headers.get("Transfer-Encoding", "chunked").lower() == "chunked"
+            and original is not None and response.raw.chunked == original.chunked
             and response.headers.get("Content-Encoding", "").lower()
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
 
