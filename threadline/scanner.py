@@ -302,7 +302,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         confidence=confidence,
         score=score,
         headers={
-            "from": f"{email.from_display} <{email.from_addr}>".strip(),
+            "from": f"{email.from_display} <{email.from_addr}>".removesuffix("<>").strip(),
             "from_addr": email.from_addr,
             "reply_to": email.reply_to,
             "return_path": email.return_path,

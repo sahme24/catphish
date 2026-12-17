@@ -1,6 +1,7 @@
 """An email is read to its end, however it was copied and however it's built."""
 
 import base64
+import itertools
 import re
 import time
 
@@ -48,7 +49,8 @@ def test_words_above_an_email_dont_hide_it(above):
     email = parse_email(above + EMAIL)
     assert (email.from_addr, email.reply_to, email.subject) == ("a@evil.example", "b@other.example", "Account")
     # They're read as well: the scam could stand above an email someone made up.
-    assert all(word in email.body_seen for word in re.sub("(SPF|DKIM|DMARC):.*", "", above).strip("\ufeff").split())
+    words = re.sub("(SPF|DKIM|DMARC):.*|>From a@b.*", "", above).strip("\ufeff").split()
+    assert all(word in email.body_seen for word in words)
     assert not email.cut
 
 
@@ -59,11 +61,43 @@ def test_a_short_email_is_found_below_the_line_of_a_mailbox_file(above):
     assert (email.from_addr, email.spf, email.subject) == ("a@evil.example", "fail", "Hi")
 
 
-@pytest.mark.parametrize("above", [f"{LINK}\n", f"Is it real?\n{LINK}\n", f"Hi\nUrgent: go to {LINK}\n"])
+@pytest.mark.parametrize("above", [f"{LINK}\n", f"Is it real?\n{LINK}\n", f"Hi\nUrgent: go to {LINK}\n",
+                                   f"Urgent: go to\n {LINK}\n", f"From now on your account is limited: {LINK}\n"])
 def test_a_link_right_above_an_email_is_read(above):
     case = scan(above + EMAIL.replace(CODED, base64.b64encode(b"Hello").decode()), offline=True)
     assert links(case) == [LINK]
     assert case.headers["from_addr"] == "a@evil.example"
+
+
+@pytest.mark.parametrize("first, what, read", [
+    ("Resent-From: Sam <sam@home.example>\n", "forwarded", True),
+    ('Content-Disposition: attachment; filename="bill.pdf.js"\n', "attachments", "bill.pdf.js"),
+    ("List-Unsubscribe: <http://192.0.2.55/stop>\n", "body_text", ""),
+    ("From a@b.example Thu Dec 17 10:00:00 2026\n", "body_text", ""),
+])
+def test_headers_can_come_in_any_order(first, what, read):
+    email = parse_email(f"{first}{EMAIL}")
+    found = getattr(email, what)
+    assert (found[0]["filename"] if what == "attachments" else found) == read
+    assert email.from_addr == "a@evil.example"
+    assert not scan(f"{first}From: Shop <a@shop.example>\nSubject: Hi\n\nHello\n", offline=True).urls
+
+
+def test_a_made_up_header_cant_hide_the_words():
+    # Someone pastes a message, and lines in it look like the source of an email.
+    call = SCAM.replace(LINK, "call 1-888-555-0199")
+    kinds = ["text/plain", "text/html", "text/calendar", "image/png", "image/png; name=a.png", "nonsense",
+             "application/pgp-signature", "message/rfc822", "message/delivery-status",
+             "multipart/mixed", "multipart/mixed; boundary=x", "multipart/alternative; boundary=x"]
+    places = ["{}", "{}\n--x\n\nhello\n--x--\n", "--x\n\nhello\n--x--\n{}\n", "--x\n\n{}\n--x--\n"]
+    for above, kind, coding, charset, place, words in itertools.product(
+            ("", "Look at this:\n\n"), kinds, ("7bit", "base64", "x-uuencode"), ("", "; charset=utf-16"),
+            places, (SCAM, call)):
+        text = (f"{above}From: x@y.example\nMIME-Version: 1.0\nContent-Type: {kind}{charset}\n"
+                f"Content-Transfer-Encoding: {coding}\n\n{place.format(words)}")
+        email = parse_email(text)
+        assert "suspended" in email.body_seen, text
+        assert (LINK in email.body_text + "".join(email.pages)) == (words is SCAM), text
 
 
 def test_words_that_look_like_an_email_dont_hide_what_follows():
@@ -111,6 +145,8 @@ def test_the_first_letter_stays_as_it_is():
     mail(part("text/plain", HI), part("text/html", SCAM, "Content-Disposition: attachment\n")),
     mail(part("text/plain", HI), part("message/rfc822", f"From: x@y.example\nSubject: Account\n\n{SCAM}")),
     mail(part("text/plain", HI), part("application/xhtml+xml", f"<p>{SCAM}</p>")),
+    mail(part("text/plain", HI), part("text/html; name=x.html", SCAM)),
+    mail(part("text/plain", HI), part("text/plain", SCAM, "Content-Disposition: inline; filename=x.txt\n")),
     # A line between two parts only has to start with the boundary.
     mail(part("text/plain", HI), part("text/html", SCAM)).replace("--b\n", "--b_two\n"),
 ])
@@ -124,6 +160,11 @@ def test_a_scam_in_any_part_is_read(email):
 def test_the_plain_copy_of_a_page_isnt_on_screen():
     email = parse_email(mail(part("text/plain", "Only here"), part("text/html", HI), kind="alternative"))
     assert (email.body_text, email.body_seen) == ("Only here", HI)
+
+
+def test_an_attached_page_isnt_on_screen():
+    email = parse_email(mail(part("text/plain", HI), part("text/html", SCAM, "Content-Disposition: attachment; filename=x.html\n")))
+    assert (email.body_seen, [file["filename"] for file in email.attachments]) == (HI, ["x.html"])
 
 
 def test_a_file_without_a_name_is_checked():
@@ -142,28 +183,112 @@ def test_the_words_of_a_link_that_lie_are_kept():
         assert "link text shows netflix.com" in str(scan(mail(part("text/html", page)), offline=True).urls[0].flags)
 
 
+BAD = mail(part("text/html", base64.b64encode(f"<p>{SCAM}</p>".encode()).decode(), "Content-Transfer-Encoding: base64\n"),
+           part("application/octet-stream", base64.b64encode(b"MZ\x90\x00\x03\x00\x00\x00\x04").decode(),
+                "Content-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=bill.exe\n"))
+
+
+@pytest.mark.parametrize("email", [
+    BAD.replace("--b\n", "".join(f"--b\nContent-Type: text/plain; x{n}={'a' * 2300}\n\nok\n" for n in range(60)) + "--b\n", 1),
+    "".join(f"Authentication-Results: mx; x{n}={'a' * 9400}\n" for n in range(11)) + BAD,
+    "X-A: 1\n" * 2001 + BAD,
+    "".join(f"X-A{n}: 1\n" for n in range(100_000)) + BAD,
+    BAD.replace("--b\n", "--b\nContent-Type: text/html\n\n<!--\n" + "--\n" * 10_005 + "-->\n--b\n", 1),
+    BAD.replace("--b\n", "--b\n\n" + "\n" * 500_000 + "--b\n", 1),
+    BAD.replace("--b\n", "--b\n\nx\n" * 9000 + "--b\n", 1),
+    BAD.replace("--b\n", "".join(f"--b\nContent-Type: multipart/mixed; boundary=c{n}\n\n--c{n}\n\nhi\n--c{n}--\n"
+                                for n in range(60)) + "--b\n", 1),
+])
+def test_padding_doesnt_hide_a_scam(email):
+    plain, case = scan(BAD, offline=True), scan(email, offline=True)
+    assert case.score >= plain.score >= SUSPICIOUS_AT
+    assert (links(case), case.headers["from_addr"]) == ([LINK], "sam@home.example")
+    assert "bill.exe" in [file["filename"] for file in case.attachments]
+
+
+@pytest.mark.parametrize("padding", [";" * 45, '; a="' + '"' * 45, "; a=" + "a" * 60_000, "; a=1" * 500,
+                                     "; a=1" + "(" * 45, "; a==?utf-8?q?" + "=3B=22" * 900 + "?="])
+@pytest.mark.parametrize("start", ["multipart/mixed", "text/html", "octet-stream", "attachment"])
+def test_padding_in_a_header_doesnt_hide_what_follows(start, padding):
+    email = BAD.replace(start, start + padding, 1)
+    assert email != BAD
+    assert links(scan(email, offline=True)) == [LINK]
+    assert [file["filename"] for file in parse_email(email).attachments] == ["bill.exe"]
+
+
+@pytest.mark.parametrize("kind", ["text/html charset=utf-8", "text/html ;charset=utf-8", "TEXT / HTML", "=?utf-8?q?text/html?=",
+                                  "text/html;", '"text/html"'])
+def test_a_page_with_an_odd_type_is_read(kind):
+    email = parse_email(f"From: a@b.example\nSubject: x\nContent-Type: {kind}\n\n<b>Hi</b> <i>there</i>\n")
+    assert (email.body_seen.strip(), len(email.pages)) == ("Hi there", 1)
+
+
+@pytest.mark.parametrize("coding", ["base64", "BASE64 (x)", '"base64"', "base64;", " =?utf-8?q?base64?="])
+def test_an_odd_way_to_say_base64_is_understood(coding):
+    assert links(scan(EMAIL.replace("Encoding: base64", f"Encoding: {coding}"), offline=True)) == [LINK]
+
+
+@pytest.mark.parametrize("boundary", ["b", '"b"', '" b"', "b (x)", '"b" x', "=_b", "b; x=y", "x'b", '"b', "b\n\t; x=y"])
+def test_the_line_between_parts_is_found(boundary):
+    line = re.sub(r'^"|"( x)?$|;.*| \(x\)', "", boundary, flags=re.S).rstrip()
+    for said in (f"; boundary={boundary}", f" ;\n boundary = {boundary}", f" boundary={boundary}"):
+        email = BAD.replace("; boundary=b", said).replace("--b", f"--{line}")
+        assert links(scan(email, offline=True)) == [LINK]
+
+
+def test_a_big_email_with_many_pictures_is_read_in_full():
+    photo = part("image/png", "aGVsbG8=", "Content-Transfer-Encoding: base64\n")
+    bill = part("application/pdf", ("JVBERi0x" * 9 + "JVBE\n") * 40_000,
+                "Content-Transfer-Encoding: base64\nContent-Disposition: attachment; filename=q4.pdf\n")
+    email = parse_email(mail(part("text/plain", HI), photo * 40, bill))
+    assert (email.cut, email.attachments[0]["size"]) == (False, 2_280_000)
+    assert not parse_email("From: a@b.example\nSubject: x\n\n" + "-- a comment\n" * 10_005).cut
+
+
 TOP = "From: a@b.example\nSubject: x\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b0\n\n"
 
 
-def nested(kind: str, levels: int) -> str:
-    return "".join(f"--b{n}\nContent-Type: {kind}; boundary=b{n + 1}\n\n" for n in range(levels))
+def nested(kind: str, levels: int, end: str = "") -> str:
+    return "".join(f"--b{n}{end}\nContent-Type: {kind}; boundary=b{n + 1}\n\n" for n in range(levels))
 
 
 @pytest.mark.parametrize("email", [
     TOP + nested("multipart/mixed", 2000) + "hello",
     TOP + nested("=?utf-8?q?m=75ltipart/mixed?=", 2000) + "x\n" * 100_000,
+    TOP + nested("=?utf-8?q?_multipart/mixed?=", 1500) + "x\n" * 38_000,
+    TOP + nested("multipart/mixed", 50, "_x") + ("x" * 30 + "\n") * 38_000,
+    "From: a@b.example\n" + "Content-Type: =?utf-8?q?=09message/rfc822?=\n\n" * 1200 + "hello",
     TOP + "--b0\n" + "Content-Type: message/rfc822\n\n" * 40_000 + "hello",
     TOP + nested("multipart/mixed", 200) + "--x\n" * 300_000,
     TOP + "--b0\n\nx\n" * 200_000,
     TOP + "--b0\nContent-Type: text/html; name=a\n\nx\n" * 35_000,
-    "Received: from =?utf-7?q?x+2D0-?= by b\n" * 34_000 + "\nhello",
-    "".join(f"Received: {n} {'=?utf-7?q?x+2D0-?= ' * 90}\n" for n in range(600)) + "\nhello",
-    "".join(f"Received: {n} {'=?utf-8?q?a=20b?= ' * 550}\n" for n in range(145)) + "\nhello",
+    "A:\n" * 230_000 + TOP + "--b0\n\n" * 130_000,
+    TOP + "--b0\nContent-Type: message/delivery-status\n\n" + "a: b\n\n" * 230_000,
 ])
 def test_an_email_built_to_be_slow_is_cut(email):
     started = time.perf_counter()
     assert parse_email(email).cut
-    assert time.perf_counter() - started < 10      # on live: up to 33 s, or an error
+    assert time.perf_counter() - started < 10      # without the limits: minutes, or an error
+
+
+SEMICOLONS = base64.b64encode(b"text/plain; a=" + b";" * 1700).decode()
+
+
+@pytest.mark.parametrize("email", [
+    "".join(f"Received: {n} =?utf-7?q?x+2D0-?= by b\n" for n in range(34_000)) + "\nhello",
+    "".join(f"Received: {n} {'=?utf-7?q?x+2D0-?= ' * 90}\n" for n in range(600)) + "\nhello",
+    "".join(f"Received: {n} {'=?utf-8?q?a=20b?= ' * 550}\n" for n in range(145)) + "\nhello",
+    "".join(f"From: {n} {piece * (2400 // len(piece))}\n" for n in range(60) for piece in ('"', "(", '\\"', "a, ", "<@", "=?"))
+    + "\nhello",
+    TOP + f"--b0\nContent-Type: =?utf-8?b?{SEMICOLONS}?=\n\nhello\n" * 590,
+    "From: " + '\\"' * 700_000 + "\n\nhello",
+    "Content-Type: text/plain" + ';a="\\' * 280_000 + "\n\nhello",
+])
+def test_an_email_with_slow_headers_is_read_in_full(email):
+    started = time.perf_counter()
+    read = parse_email(email)
+    assert time.perf_counter() - started < 10      # with Python's grammar: minutes
+    assert ("hello" in read.body_seen, read.cut) == (True, False)
 
 
 @pytest.mark.parametrize("email", [

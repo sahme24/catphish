@@ -13,134 +13,190 @@ from dataclasses import dataclass, field
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import EmailPolicy
-from email.utils import parseaddr
-from itertools import islice
-from urllib.parse import quote, unquote_to_bytes
+from urllib.parse import unquote_to_bytes
 
 from . import htmltext
 from .models import tidy
 
 
-# Python reads addresses and file details with a full grammar, and that takes
-# far longer as they grow: a few thousand quote marks take seconds. Real ones
-# stay well under these limits.
-_GRAMMAR = {"from", "sender", "reply-to", "return-path", "resent-from", "resent-to",
-            "resent-message-id", "message-id", "mime-version", "content-type",
-            "content-disposition", "content-transfer-encoding"}
-_MAX_GRAMMAR = 2500         # a long file name in Japanese, encoded, comes close
-_MAX_MARKS = 40             # quote marks and semicolons
-_MAX_BRACKETS = 40          # nested ones also run Python out of stack
-_MAX_OTHER = 10_000
-_MAX_READ = 100_000         # all of them together. The most in a real email is 4,274
-_MAX_HEADERS = 2000
-_MAX_BROKEN = 50            # headers read a second time
-# A part inside a part is slow too: every line is compared with each of them.
-# The most in 17,000 real emails is 5.
-_MAX_CONTAINERS = 50
-_MAX_COMPARED = 2_000_000
+# Every part takes time, and every line is compared with each part it stands in.
+# The deepest of 17,000 real emails has 5 levels.
 _MAX_PARTS = 10_000
+_MAX_DEEP = 50
+_MAX_COMPARED = 10_000_000
+_MAX_REOPENED = 5
+# Longer headers are cut, but not the ones that say who sent it or how to read it.
+_MAX_HEADER = 10_000
 
-# Words and names that say which letter coding they're in: =?coding?b?text?=
-# and filename*=coding'language'text
-_CODED_WORD_RE = re.compile(r"=\?([^?]*)\?([bq])\?([^?]*)\?=", re.I)
-_CODED_VALUE_RE = re.compile(r"""(\*\s*=\s*"?)([^\s"';]{0,60})'[^\s"';]{0,60}'([^\s";]*)""")
+# A word that says which letter coding it's in: =?coding?b?text?=
+_CODED_RE = re.compile(r"=\?([^?]*)\?([bq])\?([^?]*)\?=", re.I)
+# What a part is, such as text/html. Then one more detail about it, up to the
+# next semicolon that isn't in quotes, and the names of the details we use.
+_KIND_RE = re.compile(r"[\W_]*+([\w!#$&^.+-]++)\s*+/\s*+([\w!#$&^.+-]++)")
+_DETAIL_RE = re.compile(r''';((?:[^;"\\]++|\\"?+|"(?:[^"\\]++|\\"?+)*+"?)*+)''')
+_DETAIL_NAME_RE = re.compile(r"\s*(boundary|charset|filename|name)(?:\*(\d{1,4}))?(\*?)\s*", re.I)
 
 
-def _decoded(data: bytes, coding: str) -> bytes:
-    """The same words in UTF-8, on one line."""
+def _letters(data: bytes, coding: str) -> str:
+    """The text in these bytes. Mail programs show a message whose letter
+    coding is missing or made up, so it has to be read here too, not skipped."""
     try:
-        words = data.decode(coding.split("*")[0], "replace")
+        # These two are for web addresses, and Python needs minutes for a long text in them.
+        if coding not in ("us-ascii", "ascii") and codecs.lookup(coding).name not in ("punycode", "idna"):
+            return data.decode(coding, "replace")
     except Exception:       # a coding that doesn't exist, or can't be used here
-        words = data.decode("utf-8", "replace")
-    return re.sub(r"[\r\n]+", " ", tidy(words)).encode()
+        pass
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode("cp1252", "replace")
 
 
-def _in_utf8(header: str) -> str:
-    """The same header with every coded word and name in UTF-8."""
+def _as_written(text: str) -> str:
+    """Python keeps letters outside plain English as single bytes."""
+    return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+def _readable(header: str) -> str:
+    """A header the way mail programs show it, with its coded words in letters."""
     def word(match):
         coding, way, text = match.groups()
         try:
             data = (base64.b64decode(text + "===") if way in "bB"
                     else quopri.decodestring(text.encode("utf-8", "replace"), header=True))
         except ValueError:
-            data = b""
-        return "=?utf-8?b?" + base64.b64encode(_decoded(data, coding)).decode() + "?="
+            return text
+        return _letters(data, coding.split("*")[0].lower())
 
-    def value(match):
-        start, coding, text = match.groups()
-        return start + "utf-8''" + quote(_decoded(unquote_to_bytes(text), coding), safe="")
+    header = _CODED_RE.sub(word, re.sub(r"\?=\s+=\?", "?==?", header))
+    return re.sub(r"[\r\n]+", " ", tidy(header))
 
-    return _CODED_VALUE_RE.sub(value, _CODED_WORD_RE.sub(word, tidy(header)))
+
+def _details(header: str) -> dict[str, str]:
+    """The boundary, letter coding and file name in a header. Python's own way
+    takes far longer the more there is in it, and stops at a space in a name."""
+    found = {}
+    # Some leave out the first semicolon.
+    header = ";" + re.sub(r"^\s*+([^\s;=]++)\s++(?!=)", r"\1;", header)
+    # The second time without quotes, for what stands after one that never ends.
+    for text in (header, header.replace('"', "")):
+        names = {}
+        for detail in _DETAIL_RE.finditer(text):
+            name, _, value = detail[1].partition("=")
+            if said := _DETAIL_NAME_RE.fullmatch(name):
+                # A long name comes in numbered pieces: name*0*=coding'language'text; name*1=more
+                names.setdefault(said[1].lower(), {}).setdefault(int(said[2] or 0), (said[3], value.strip()))
+        found = {name: _detail(name, pieces) for name, pieces in names.items()} | found
+    return found
+
+
+def _detail(name: str, pieces: dict[int, tuple[str, str]]) -> str:
+    coding, data = "", []
+    for _, (coded, value) in sorted(pieces.items()):
+        if name not in ("filename", "name"):        # one word, or what's in quotes
+            value = value[1:].partition('"')[0] if value.startswith('"') else re.match(r'[^\s"]*', value)[0]
+        elif '"' in value:
+            value = re.sub(r'\\(["\\])|"', r"\1", value)
+        else:
+            value = re.sub(r"(?<=.)\([^()]*\)$", "", value)      # a note after the name
+        if coded and not data and value.count("'") > 1:
+            coding, _, value = value.split("'", 2)
+        data.append(unquote_to_bytes(value) if coded else value.encode())
+    text = _letters(b"".join(data), coding.lower())
+    return text if name == "boundary" else text.strip()
+
+
+class _TooMany(Exception):
+    """Python stops reading here."""
+
+
+class _Part(EmailMessage):
+    """An email, or one part of it. Python makes every part with this class and
+    asks it what kind it is, so no part can get past the limits."""
+
+    def __init__(self, policy):
+        super().__init__(policy)
+        self.deep, self.kind, self.details = policy.deep, "", {}
+        self.written = ""       # the text before any decoding
+        policy.parts.append(self)
+        if len(policy.parts) > _MAX_PARTS:
+            raise _TooMany
+
+    def attach(self, part):
+        super().attach(part)
+        part.deep = self.deep + 1
+
+    def set_payload(self, payload, charset=None):
+        super().set_payload(payload, charset)
+        self.written = payload if isinstance(payload, str) else ""
+
+    def get_content_type(self):
+        # Asked once for every part inside this one, so it's kept.
+        if not self.kind:
+            said = self.get("Content-Type")
+            kind = _KIND_RE.match(said or "")
+            self.kind = (self.get_default_type() if said is None
+                         else f"{kind[1]}/{kind[2]}".lower() if kind else "text/plain")
+            if self.deep >= self.policy.deepest and self.kind.startswith(("multipart/", "message/")):
+                self.policy.used["cut"] += 1
+                self.kind = "text/plain"
+        return self.kind
+
+    def get_param(self, param, failobj=None, header="content-type", unquote=True):
+        if header not in self.details:
+            self.details[header] = _details(self.get(header, ""))
+        return self.details[header].get(param, failobj)
+
+    def get_filename(self, failobj=None):
+        return self.get_param("filename", "", "content-disposition") or self.get_param("name", "") or failobj
 
 
 class _Limits(EmailPolicy):
-    """The standard email rules, with a limit on the headers this app reads.
-    `used` counts what there was so far, and what had to be cut. `seen` keeps
-    each header once it's read, because Python reads it again at every use."""
+    """The standard email rules, but Python's grammar for headers stays out: it
+    takes minutes for some, and gives up on others that mail programs show.
+    `used` counts what had to be cut. `seen` keeps each header once it's read,
+    because Python asks for it again at every use."""
 
+    message_factory = _Part
     used: Counter | None = None
     seen: dict | None = None
-
-    def header_source_parse(self, sourcelines):
-        name, value = super().header_source_parse(sourcelines)
-        self.used["headers"] += 1
-        if self.used["headers"] > _MAX_HEADERS:
-            self.used["cut"] += 1
-            return name, ""
-        if name.lower() == "content-type" and str(self.header_fetch_parse(name, value)).lower().startswith(
-                ("multipart/", "message/")):
-            self.used["containers"] += 1
-            if self.used["containers"] > _MAX_CONTAINERS:
-                self.used["cut"] += 1
-                return name, "text/plain"
-        return name, value
+    parts: list | None = None
+    deep: int = 0
+    deepest: int = _MAX_DEEP
 
     def header_fetch_parse(self, name, value):
-        key = name, value
+        key = name.lower(), value
         if key not in self.seen:
-            self.seen[key] = self._read(name, value)
+            self.seen[key] = self._read(*key)
         return self.seen[key]
 
     def _read(self, name, value):
-        if name.lower() not in _GRAMMAR:
-            short = value[:_MAX_OTHER]
-        elif (len(value) > _MAX_GRAMMAR or value.count("(") > _MAX_BRACKETS
-                or value.count('"') + value.count(";") > _MAX_MARKS):
-            short = re.sub(r'["();]', " ", value[:_MAX_GRAMMAR])
-        else:
-            short = value
-        self.used["read"] += len(short)
-        if self.used["read"] > _MAX_READ:
-            short = ""
-        self.used["cut"] += short != value
-        # Python gives up on some headers that mail programs show without
-        # trouble, such as a sender's name with a line end in it.
-        try:
-            return super().header_fetch_parse(name, short)
-        except Exception:
-            self.used["broken"] += 1
-        try:
-            if self.used["broken"] <= _MAX_BROKEN:
-                return super().header_fetch_parse(name, _in_utf8(short))
-        except Exception:
-            pass
-        self.used["cut"] += 1
-        return ""
+        value = _as_written(re.sub(r"[\r\n]+", "", value))
+        if name == "content-transfer-encoding":
+            return (re.findall(r"[\w-]+", _readable(value)) or [""])[0]
+        if name.startswith("content-"):
+            return _readable(value)
+        self.used["cut"] += len(value) > _MAX_HEADER
+        return _readable(value[:_MAX_HEADER])
 
 
-_LINE_END_RE = re.compile(rb"\r\n?|\n")
-_PART_RE = re.compile(rb"[\r\n]--")
+def _parse(raw: bytes, policy: _Limits) -> EmailMessage:
+    first = len(policy.parts)
+    try:
+        return BytesParser(policy=policy).parsebytes(raw)
+    except _TooMany:
+        policy.used["cut"] += 1
+    for part in policy.parts[first:]:
+        if not part.is_multipart():
+            part.set_payload(part.written)      # the last ones have none yet
+    return policy.parts[first]
 
 
 def read_message(raw: bytes) -> EmailMessage:
-    """The message. Its policy.used["cut"] says whether we left any of it out."""
-    policy = _Limits(used=Counter(), seen={})
-    lines = _MAX_COMPARED // min(_MAX_CONTAINERS, 1 + raw.lower().count(b"content-type:"))
-    for each, most in (_LINE_END_RE, lines), (_PART_RE, _MAX_PARTS):
-        if end := next(islice(each.finditer(raw), most, None), None):
-            raw = raw[:end.start()]
-            policy.used["cut"] += 1
-    return BytesParser(policy=policy).parsebytes(raw)
+    """The message. Its policy.used["cut"] says whether it was too much to read in full."""
+    lines = 1 + raw.count(b"\n") + raw.count(b"\r")
+    deepest = max(1, min(_MAX_DEEP, _MAX_COMPARED // lines))
+    return _parse(raw, _Limits(used=Counter(), seen={}, parts=[], deepest=deepest))
 
 
 @dataclass
@@ -281,21 +337,40 @@ def _sender_ip(msg: EmailMessage) -> str:
     return ""
 
 
+# Words in quotes, in round brackets or in coded letters are a name, not the address.
+_ASIDE_RE = re.compile(r'"[^"]*+"|\([^()]*+\)|=\?[^?]*\?[bq]\?[^?]*\?=', re.I)
+_ESCAPED_RE = re.compile(r'\\["\\()]')
+_LAST_RE = re.compile(r"<[^<>]*+>(?=[\s,;]*+$)")
+_BRACKETS_RE = re.compile(r"<[^<>]*+>?")
+_WORD_RE = re.compile(r'[^\s<>"(),;]++')
+
+
+def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
+    """The name and the address in From, Reply-To or Return-Path. Python finds
+    no address when there's a comma in the name ("Smith, John <john@...>"), and
+    the wrong one when the name looks like an address itself."""
+    said = next((value for name, value in msg.raw_items() if name.lower() == header), "")
+    said = _as_written(re.sub(r"[\r\n]+", "", said))
+    if not _LAST_RE.search(said):
+        said = said[:_MAX_HEADER]
+    shown = _readable(said)
+    plain = _ASIDE_RE.sub(lambda aside: "_" * len(aside[0]), _ESCAPED_RE.sub("__", said[:_MAX_HEADER]))
+    name, address = said, ""
+    for text, seen, pattern in ((said, said, _LAST_RE), (said, plain, _BRACKETS_RE), (said, plain, _WORD_RE),
+                                (shown, shown, _BRACKETS_RE), (shown, shown, _WORD_RE)):
+        if found := [match.span() for match in pattern.finditer(seen) if "@" in match[0]]:
+            start, end = found[-1]
+            name, address = f"{text[:start]} {text[end:]}", text[start:end].strip("<> ")
+            break
+    name = " ".join(_readable(re.sub(r'\\(["\\])|"', r"\1", name[:_MAX_HEADER])).split()).strip(" ,;")
+    return re.sub(r"^\((.*)\)$", r"\1", name), re.sub(r'^"([^"]*)"$', r"\1", address).lower()
+
+
 def _part_text(part: EmailMessage) -> str:
-    """The text of one part. Mail programs show a message whose letter coding
-    is missing or made up, so it has to be read here too, not skipped."""
-    charset = str(part.get_content_charset() or "us-ascii").lower()
-    payload = part.get_payload(decode=True) or b""
-    try:
-        # Punycode is for web addresses, and Python needs minutes for a long text in it.
-        if charset not in ("us-ascii", "ascii") and codecs.lookup(charset).name != "punycode":
-            return payload.decode(charset, "replace")
-    except Exception:       # a coding that doesn't exist, or can't be used here
-        pass
-    try:
-        return payload.decode("utf-8")
-    except UnicodeDecodeError:
-        return payload.decode("cp1252", "replace")
+    text = _letters(part.get_payload(decode=True) or b"", str(part.get_content_charset() or "us-ascii").lower())
+    if part.written.count(" ") > 2 * text.count(" "):
+        text += "\n" + _as_written(part.written)      # it said it's coded, and these are plain words
+    return text
 
 
 # What the top of an email says. Only its source has the second kind: they're
@@ -304,9 +379,17 @@ _PLAIN_HEADERS = {b"from", b"to", b"subject", b"date", b"reply-to", b"sender", b
 _SOURCE_HEADERS = {b"received", b"delivered-to", b"return-path", b"message-id", b"mime-version",
                    b"content-type", b"content-transfer-encoding", b"dkim-signature", b"received-spf",
                    b"authentication-results", b"arc-seal", b"x-received"}
+# The other names that can only be headers. A line such as "Urgent: ..." could be words.
+_OTHER_HEADER_RE = re.compile(
+    r"(?:x|arc|resent|content|dkim|domainkey|authentication-results|ironport|bimi)-.*|"
+    r"list-(?:id|unsubscribe|unsubscribe-post|subscribe|post|help|archive|owner)|"
+    r"thread-(?:topic|index)|(?:errors|in-reply|envelope|mail-followup|mail-reply|disposition-notification|"
+    r"return-receipt)-to|references|bcc|precedence|importance|priority|sensitivity|feedback-id|user-agent|"
+    r"organization|mailing-list|accept-language|auto-submitted|delivery-date|cfbl-address|msip_labels", re.I)
 _EMPTY_RE = re.compile(rb"(?:\s+|\xef\xbb\xbf)*")      # empty lines, and the mark some files start with
 _LINE_RE = re.compile(rb"^(?:([!-9;-~]+)[ \t]*:|[ \t]+)?", re.M)
-_MAILBOX_RE = re.compile(rb">?From ")                  # the line a mailbox file puts above each email
+# The line a mailbox file puts above each email: "From a@b.example Thu Dec 17 10:00:00 2026"
+_MAILBOX_RE = re.compile(rb">?From \S+ +(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),? [\w ]{0,12}\d\d?:\d\d[\w:+ -]{0,30}\r?\n")
 # Gmail's own lines, like "SPF: PASS with IP 192.0.2.1 Learn more". Nobody is shouting there.
 _GMAIL_RE = re.compile(rb"^(?:SPF|DKIM|DMARC):?\s+'?[A-Z]+'?(?: with (?:IP|domain) \S+)?(?:\s+Learn more)?\s*$", re.M)
 _MAX_ABOVE = 200_000
@@ -318,17 +401,20 @@ def _find_source(raw: bytes) -> tuple[bytes, bytes]:
     of Gmail's "Show original" page. Python would find no headers then, and
     leave the message coded. Others paste only the words."""
     text = raw[_EMPTY_RE.match(raw).end():]
+    if b"\n" not in text:
+        text = text.replace(b"\r", b"\n")
+    mailbox = _MAILBOX_RE.match(text)
+    text = text[mailbox.end():] if mailbox else text
     start, names, top = 0, set(), True      # top: only headers so far
-    for line in _LINE_RE.finditer(text, 0, _MAX_ABOVE):
-        name = (line[1] or b"").lower()
-        known = name in _PLAIN_HEADERS | _SOURCE_HEADERS
-        # A link or "Urgent: ..." right above the first header is a word.
-        if name and (names or known or name.startswith((b"x-", b"arc-"))):
+    end = len(text) if len(text) <= _MAX_ABOVE else max(0, text.rfind(b"\n", 0, _MAX_ABOVE)) or _MAX_ABOVE
+    for line in _LINE_RE.finditer(text, 0, end):
+        if name := (line[1] or b"").lower():
             start = start if names else line.start()
             names.add(name)
-            if top and known or b"from" in names and len(names & _SOURCE_HEADERS) > 1:
+            if (top and name in _PLAIN_HEADERS | _SOURCE_HEADERS
+                    or b"from" in names and len(names & _SOURCE_HEADERS) > 1):
                 return _GMAIL_RE.sub(b"", text[:start]), text[start:]
-        elif not line[0] and (line.start() or not _MAILBOX_RE.match(text)):
+        elif not line[0]:
             names, top = set(), False
     if top and len(text) > _MAX_ABOVE:
         return b"", text
@@ -337,30 +423,41 @@ def _find_source(raw: bytes) -> tuple[bytes, bytes]:
 
 
 def _lines_taken_for_headers(msg: EmailMessage) -> str:
-    """In an email copied from the screen, a line such as "Link: ..." at the top
-    is part of the message."""
-    if any(name.lower().encode() in _SOURCE_HEADERS for name in msg.keys()):
-        return ""
-    lines = [f"{name}:{'' if value.startswith('//') else ' '}{value}" for name, value in msg.raw_items()
-             if name.lower().encode() not in _PLAIN_HEADERS or "://" in value]
-    return "\n".join(lines).encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    """The lines that can be words, such as "Link: ...": above the first real
+    header, or anywhere in an email that was copied from the screen."""
+    items = [(name, name.lower().encode(), value) for name, value in msg.raw_items()]
+    source, top, lines = any(key in _SOURCE_HEADERS for _, key, _ in items), True, []
+    for name, key, value in items:
+        plain = key in _PLAIN_HEADERS
+        known = plain or key in _SOURCE_HEADERS or bool(_OTHER_HEADER_RE.fullmatch(name))
+        if plain and "://" in value and not source or not known and (top or not source):
+            lines.append(f"{name}:{'' if value.startswith('//') else ' '}{value}")
+        top = top and not known
+    return _as_written("\n".join(lines))
 
 
 def _open_parts(msg: EmailMessage) -> None:
     """A line between two parts only has to start with the boundary (RFC 2046).
     Python wants the whole line to match, and then finds no parts at all."""
+    used = msg.policy.used
     for part in msg.walk():
         boundary = part.get_boundary() if part.get_content_maintype() == "multipart" else None
-        if not boundary or part.is_multipart():
+        if not boundary or part.is_multipart() or f"--{boundary}" not in part.written:
             continue
-        body, marks = re.subn(f"^--{re.escape(boundary)}.*", "--part", part.get_payload() or "", flags=re.M)
-        if marks:
-            body = "Content-Type: multipart/mixed; boundary=part\n\n" + body
-            part.set_payload(BytesParser(policy=part.policy).parsebytes(
-                body.encode("utf-8", "surrogateescape")).get_payload())
+        used["reopened"] += 1
+        if used["reopened"] > _MAX_REOPENED:
+            used["cut"] += 1
+            continue
+        body = re.sub(f"^--{re.escape(boundary)}.*", "--part", part.written, flags=re.M)
+        body = "Content-Type: multipart/mixed; boundary=part\n\n" + body
+        again = _parse(body.encode("utf-8", "surrogateescape"), part.policy.clone(deep=part.deep))
+        if again.is_multipart():
+            part.set_payload(again.get_payload())
 
 
 _PAGES = ("text/html", "application/xhtml+xml")
+# A link, an address or a phone number.
+_CONTACT_RE = re.compile(r"://|@|\d[\d ().-]{5,}\d")
 
 
 def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list) -> tuple[bool, str]:
@@ -373,10 +470,18 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list) -> t
             # The same words more than once, best version last. The plain ones
             # before the page aren't on screen.
             shown = shown[next((n for n, (page, _) in enumerate(shown) if page), 0):]
+        for words in (part.preamble, part.epilogue):
+            # Mail programs don't show what stands around the parts. But someone
+            # may have pasted words that only look like an email.
+            if words and _CONTACT_RE.search(words):
+                texts.append(_as_written(words))
+                shown.append((False, texts[-1]))
         return any(page for page, _ in shown), "\n\n".join(words for _, words in shown if words)
     page = part.get_content_type() in _PAGES
+    # Mail programs show a part that has a name too, unless it's called an attachment.
+    file = part.get_filename() and "attachment" in (part.get_content_disposition() or "")
     # A multipart without any parts is only text.
-    if not (page or part.get_content_maintype() in ("text", "multipart")) or part.get_filename():
+    if file or not (page or part.get_content_maintype() in ("text", "multipart")):
         return False, ""
     try:
         content = _part_text(part)
@@ -409,6 +514,8 @@ def _extract_attachments(msg: EmailMessage) -> tuple[list[dict], list[dict]]:
                 continue
             filename = "file without a name"
         payload = part.get_payload(decode=True) or b""
+        if not payload and not part.get_filename():
+            continue
         digest = hashlib.sha256(payload).hexdigest()
         entry = {
             "filename": filename,
@@ -448,12 +555,15 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     msg = read_message(source)
     _open_parts(msg)
 
-    from_display, from_addr = parseaddr(str(msg.get("From", "")))
-    _, reply_to = parseaddr(str(msg.get("Reply-To", "")))
-    _, return_path = parseaddr(str(msg.get("Return-Path", "")))
+    from_display, from_addr = _person(msg, "from")
     auth = _auth_results(msg)
     texts, pages, hidden = [], [], []
     _, seen = _read_parts(msg, texts, pages, hidden)
+    if not (seen + "".join(pages)).strip():
+        # A part can say it's a picture and hold words. A real one has no spaces, or zero bytes.
+        texts += [_as_written(part.written) for part in msg.walk() if (part is msg or not part.get_filename())
+                  and " " in part.written.strip() and "\0" not in part.written]
+        seen = "\n\n".join(texts)
     if extra := f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip():
         texts.append(extra)
         seen = f"{seen}\n\n{extra}".strip()
@@ -462,11 +572,11 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
 
     return ParsedEmail(**tidy(dict(
         from_display=from_display,
-        from_addr=from_addr.lower(),
-        reply_to=reply_to.lower(),
-        return_path=return_path.lower(),
-        subject=str(msg.get("Subject", "")),
-        date=str(msg.get("Date", "")),
+        from_addr=from_addr,
+        reply_to=_person(msg, "reply-to")[1],
+        return_path=_person(msg, "return-path")[1],
+        subject=msg.get("Subject", ""),
+        date=msg.get("Date", ""),
         sender_ip=_sender_ip(msg),
         spf=auth["spf"],
         dkim=auth["dkim"],
