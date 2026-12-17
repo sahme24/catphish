@@ -33,7 +33,7 @@ def with_file(name: str) -> str:
     ("=?utf-8?q?Bank_=3Cinfo=40bank.example=3E=0A?= <a@evil.example>",
      "Bank <info@bank.example>", "a@evil.example"),
     ("=?utf-8?q?Bank=22_=3Cinfo=40bank.example=3E=2C=0A?= <a@evil.example>",
-     'Bank" <info@bank.example>,', "a@evil.example"),
+     'Bank" <info@bank.example>', "a@evil.example"),
 ])
 def test_a_senders_name_python_gives_up_on_is_read(sender, name, address):
     email = parse_email(f"From: {sender}\nSubject: Hi\n\nHello\n")
@@ -46,11 +46,27 @@ def test_a_senders_name_python_gives_up_on_is_read(sender, name, address):
     ("filename*=idna''bill..exe", "bill..exe"),
     ("filename*=cp424''%82%89%93%93.exe", "bill"),
     ('filename="=?utf-7?q?bill_+2D0-.exe?="', "bill \ufffd.exe"),
+    ("filename==?utf-8?q?bill.exe?=", "bill.exe"),
+    ("filename=my bill.exe", "my bill.exe"),
+    ("filename=my bill.exe (x)", "my bill.exe"),
+    ("filename = 'my' bill.exe ; size=5", "'my' bill.exe"),
+    ('filename="a\\"b; c.exe"', 'a"b; c.exe'),
+    ('filename="my bill.exe', "my bill.exe"),
+    ('filename="my" bill.exe', "my bill.exe"),
+    ("filename*1*=%C3%A9.exe; filename*0*=utf-8'en'caf", "caf\u00e9.exe"),
+    ("filename*0*=shift_jis''%90%BF; filename*1*=%8B%81; filename*2=\".exe\"", "\u8acb\u6c42.exe"),
+    ("filename=bill.exe; filename=photo.png", "bill.exe"),
+    ('filename=""; x="bill.exe"', "file without a name"),
 ])
-def test_a_file_name_in_an_odd_coding_is_read(name, read):
+def test_a_file_name_written_in_an_odd_way_is_read(name, read):
     case = scan(with_file(name), offline=True).to_dict()
     assert case["attachments"][0]["filename"].startswith(read)
     assert sent(case)
+
+
+def test_a_file_name_without_the_word_attachment_is_read():
+    email = parse_email(with_file("filename=bill.exe").replace("attachment; ", ""))
+    assert [file["filename"] for file in email.attachments] == ["bill.exe"]
 
 
 @pytest.mark.parametrize("coding", ["utf-7", "unicode-escape", "raw-unicode-escape", "utf-16-le", "idna",
@@ -125,3 +141,4 @@ def test_what_a_page_wrote_can_always_be_sent(monkeypatch):
     assert result["title"] == "Sale \ufffd"
     assert (result["url"], result["screenshot"]) == (url, "x" * 3000)
     assert result.keys() == page.keys()
+    assert sent(asyncio.run(sandbox.detonate_bounded(f"https://a.example/{HALF}")))

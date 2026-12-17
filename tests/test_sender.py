@@ -1,0 +1,49 @@
+"""Who sent it is found however the sender's name is written."""
+
+import pytest
+
+from threadline.parser import parse_email
+from threadline.scanner import scan
+
+
+@pytest.mark.parametrize("sender, name, address", [
+    ("john@work.example", "", "john@work.example"),
+    ("<john@work.example>", "", "john@work.example"),
+    ('"Smith, John" <John@Work.example>', "Smith, John", "john@work.example"),
+    ("john@work.example (John Smith)", "John Smith", "john@work.example"),
+    ("John <john@work.example> via Docs", "John via Docs", "john@work.example"),
+    # Python finds no address in these.
+    ("Smith, John <john@work.example>", "Smith, John", "john@work.example"),
+    ("Canada Post, <a@evil.example>", "Canada Post", "a@evil.example"),
+    ("Smith, John (Sales) <john@work.example>", "Smith, John (Sales)", "john@work.example"),
+    ("Shop <a@shop>, Shop <a@shop.example>", "Shop <a@shop>, Shop", "a@shop.example"),
+    ("bounce+1=2=sam@home.example=shop@mail.example", "", "bounce+1=2=sam@home.example=shop@mail.example"),
+    # And the wrong one in these.
+    ("Shop [EU]; Sales <a@shop.example>", "Shop [EU]; Sales", "a@shop.example"),
+    ("info@bank.example <a@evil.example>", "info@bank.example", "a@evil.example"),
+    ('"Bank Support"@bank <a@evil.example>', "Bank Support@bank", "a@evil.example"),
+    ('Shop <"a@shop.example">', "Shop", "a@shop.example"),
+    ('Shop " <a@shop.example>', "Shop", "a@shop.example"),
+    ('x" <info@bank.example> "y <a@evil.example>', "x <info@bank.example> y", "a@evil.example"),
+    ("=?utf-8?q?Shop_=3Ca=40shop.example=3E?=", "Shop", "a@shop.example"),
+    ("Shop <=?utf-8?q?a=40shop.example?=>", "Shop", "a@shop.example"),
+    ("Shop <a@shop.example", "Shop", "a@shop.example"),
+    (f"{'Shop ' * 3000}<a@shop.example>", " ".join(["Shop"] * 2000), "a@shop.example"),
+    # A name alone isn't an address.
+    ("John Smith", "John Smith", ""),
+    ("", "", ""),
+])
+def test_the_sender_is_found(sender, name, address):
+    email = parse_email(f"From: {sender}\nReply-To: {sender}\nSubject: Hi\n\nHello\n")
+    assert (email.from_display, email.from_addr, email.reply_to) == (name, address, address)
+
+
+@pytest.mark.parametrize("name", ["PayPal", "PayPal,", "PayPal, Inc.", "PayPal; Support", "service@paypal.com", '"PayPal"@x'])
+def test_a_borrowed_name_is_noticed_however_its_written(name):
+    case = scan(f"From: {name} <a@evil.example>\nSubject: Hi\n\nHello\n", offline=True)
+    assert "Sender name doesn't match the address" in [finding.title for finding in case.findings]
+
+
+def test_a_sender_without_an_address_is_shown_by_name():
+    assert scan("From: John Smith\nSubject: Hi\n\nHello\n", offline=True).headers["from"] == "John Smith"
+    assert scan("Subject: Hi\n\nHello\n", offline=True).headers["from"] == ""

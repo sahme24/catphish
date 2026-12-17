@@ -1,4 +1,4 @@
-"""Headers Python reads slowly are cut, so one message can't tie up the server."""
+"""Headers Python needs minutes for, so one message can't tie up the server."""
 
 import time
 
@@ -8,26 +8,28 @@ import app
 from threadline.parser import parse_email
 from threadline.scanner import SUSPICIOUS_AT, scan
 
-LIMIT_S = 5     # each takes well under a second. Without the limits: minutes
+LIMIT_S = 5     # each takes well under a second. With Python's own grammar: minutes
 
 
 @pytest.mark.parametrize("name", ["From", "Reply-To", "Return-Path", "Resent-From", "Subject",
                                   "Received", "Authentication-Results", "Received-SPF", "Content-Type"])
 @pytest.mark.parametrize("piece", ["a ", '"', "(", ";", 'a*0="b";', "=?utf-8?q?a?= "])
-def test_one_huge_header_is_cut(name, piece):
+def test_one_huge_header_is_quick(name, piece):
     started = time.perf_counter()
     email = parse_email(f"To: b@b.example\n{name}: x {piece * (200_000 // len(piece))}\nX-Last: y\n\nhello\n")
     assert time.perf_counter() - started < LIMIT_S
-    assert email.cut
+    assert email.body_seen == "hello\n"
+    # What tells who sent it and how to read it is never cut.
+    assert email.cut == (name not in ("From", "Reply-To", "Return-Path", "Content-Type"))
 
 
-def test_many_attachments_with_slow_headers_are_cut():
+def test_many_attachments_with_slow_headers_are_all_listed():
     part = '--zz\nContent-Type: text/plain; name={}' + '"" ' * 19 + "x " * 1000 + "\n\nhi\n"
     started = time.perf_counter()
     email = parse_email("From: a@b.example\nContent-Type: multipart/mixed; boundary=zz\n\n"
                         + "".join(part.format(n) for n in range(600)) + "--zz--\n")
     assert time.perf_counter() - started < LIMIT_S
-    assert email.cut
+    assert (len(email.attachments), email.cut) == (600, False)
 
 
 def test_a_huge_upload_header_is_cut():
@@ -38,7 +40,7 @@ def test_a_huge_upload_header_is_cut():
 
 
 def test_a_cut_header_is_a_warning():
-    case = scan("From: " + '"' * 5000 + " <a@b.example>\nSubject: Hi\n\nHello.\n", offline=True)
+    case = scan("From: a@b.example\nSubject: " + "Hi " * 5000 + "\n\nHello.\n", offline=True)
     assert case.score >= SUSPICIOUS_AT
     assert "We couldn't read all of this email" in [f.title for f in case.findings]
 

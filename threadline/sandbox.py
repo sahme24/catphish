@@ -856,7 +856,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     period, and it comes back as an ordinary result with an error. What the
     page wrote is tidied here too, so it can always be sent and saved.
     """
-    limit = timeout_ms / 1000 + _LINK_GRACE_S
+    url, limit = tidy(url), timeout_ms / 1000 + _LINK_GRACE_S
     try:
         result = await asyncio.wait_for(
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
