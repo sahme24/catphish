@@ -470,14 +470,21 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
         while first and not re.search("[,;]", plain[found[first - 1].end():found[first].start()]):
             first -= 1
         one = min(found[first:], key=lambda one: one[1] is None)
+        start, mailbox = one.start(), one[1] and one.span(1)
+        if not mailbox:
+            # All of "jane . smith@a.example" is the address, but not of "Acme Inc. jane@a.example".
+            if not re.search(r'[^\s.]\s++[^\s.]|[<>"(),:;@]', plain[:one.end(2)]):
+                start = len(plain) - len(plain.lstrip())
+            mailbox = start, one.end(2)
         rest = said[one.end():]
-        name = f"{said[:one.start()]} {rest if one[1] is None else rest.partition('>')[2]}"
-        mailbox, domain = (_without_notes(said[slice(*one.span(n))]) for n in (2 if one[1] is None else 1, 3))
+        name = f"{said[:start]} {rest if one[1] is None else rest.partition('>')[2]}"
+        mailbox, domain = (_without_notes(said[slice(*span)]) for span in (mailbox, one.span(3)))
         if not re.fullmatch(rf'\s*+{_QUOTED}"\s*+', mailbox):      # "x y"@evil.example
             mailbox = re.sub(r'[\s"]', "", mailbox).rpartition(":")[2]     # mailto:x@evil.example
         address = f"{mailbox.strip()}@{''.join(domain.split())}"[-_MAX_HEADER:].lower()
-    name = " ".join(_readable(re.sub(r'\\(["\\()])|"', r"\1", name[:_MAX_HEADER])).split()).strip(" ,;")
-    return re.sub(r"^\(([^()]*)\)?$", r"\1", name).strip(), address
+    # A note is a name too: jane@a.example (Jane)
+    name = re.sub(r"^\(([^()]*)\)?$", r"\1", " ".join(name[:_MAX_HEADER].split()).strip(" ,;"))
+    return " ".join(_readable(re.sub(r'\\(["\\()])|"', r"\1", name)).split()).strip(" ,;"), address
 
 
 def _part_text(part: EmailMessage) -> str:
@@ -490,7 +497,8 @@ def _part_text(part: EmailMessage) -> str:
         if plain.count(" ") > 2 * text.count(" "):
             text += "\n" + plain     # it said these words are in some code, and they aren't
     if part.get_param("delsp", "").lower() == "yes":
-        text = re.sub(r" \r?\n ?", "", text)          # long lines were cut in two, also in a link
+        # Long lines were cut in two, also in a link. "-- " is the line above a signature.
+        text = re.sub(r"(?m)(?<!^--) \r?\n ?", "", text)
     return text
 
 

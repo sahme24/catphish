@@ -47,8 +47,13 @@ from threadline.scanner import scan
     ('Shop <"a b"@evil.example>', "Shop", '"a b"@evil.example'),
     ('"a, b"@evil.example', "", '"a, b"@evil.example'),
     ("Shop <a@[192.0.2.1]>", "Shop", "a@[192.0.2.1]"),
+    ("shop . a @ evil . example (Shop)", "Shop", "shop.a@evil.example"),
+    ("(Shop) shop .a@evil.example", "Shop", "shop.a@evil.example"),
+    ('"(Shop)" <a@evil.example>', "(Shop)", "a@evil.example"),
+    ("=?utf-8?q?=28Shop=29?= <a@evil.example>", "(Shop)", "a@evil.example"),
     # And not.
     ("Shop <mailto:a@evil.example>", "Shop", "a@evil.example"),
+    ("Shop, Inc. a@evil.example", "Shop, Inc.", "a@evil.example"),
     ("Shop <a@evil.example.>", "Shop", "a@evil.example"),
     ("Shop <a@evil.example;b>", "Shop", "a@evil.example"),
     ("Shop <info@bank.example@evil.example>", "Shop", "info@bank.example@evil.example"),

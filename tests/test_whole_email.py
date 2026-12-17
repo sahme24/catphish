@@ -356,6 +356,8 @@ def test_a_link_cut_in_two_is_read():
     for end in (" \n", " \r\n", " \n "):
         case = scan(mail(part("text/plain; format=flowed; delsp=yes", f"Log in at {LINK[:20]}{end}{LINK[20:]}")), offline=True)
         assert links(case) == [LINK]
+    signed = "Hi Sam\n-- \nJane"
+    assert parse_email(mail(part("text/plain; format=flowed; delsp=yes", signed))).body_seen == signed
 
 
 def test_a_big_email_with_many_pictures_is_read_in_full():
