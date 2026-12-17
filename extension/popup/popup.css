@@ -41,135 +41,236 @@
 }
 
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], .hidden { display: none !important; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Chrome widens the popup a little when it has to scroll. */
 body {
-  margin: 0;
-  width: 340px;
-  padding: 14px 16px 16px;
+  margin: 0 auto;
+  width: 360px;
   background: var(--bg);
   color: var(--ink);
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
+h1, h2, h3, p { margin: 0; }
+button, textarea { font: inherit; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
 section:focus { outline: none; }
 
-.header { min-height: 36px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.brand { display: flex; align-items: center; gap: 8px; }
-.logo { width: 22px; height: 22px; border-radius: 6px; }
-.brand-name { font: 400 20px/1 "Times New Roman", Times, serif; letter-spacing: -0.02em; }
-.brand-name span { color: var(--primary); }
+.header { display: flex; align-items: center; gap: 8px; padding: 16px 16px 0; }
+.logo { width: 28px; height: 28px; }
+.brand-name { font-size: 16px; font-weight: 600; }
+.main { padding: 16px; }
 
-.quiet { min-height: 36px; padding: 0; border: 0; background: transparent; color: var(--dim); font: inherit; cursor: pointer; }
-.quiet:hover { color: var(--ink); text-decoration: underline; }
-.cta {
-  width: 100%;
+.intro { margin: 4px 0 16px; }
+.intro h1 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.intro p { margin-top: 4px; color: var(--dim); }
+
+.cta, .secondary {
   min-height: 44px;
-  margin-top: 12px;
-  padding: 8px 18px;
+  padding: 8px 16px;
   border: 0;
-  border-radius: 999px;
-  background: var(--primary);
-  color: var(--primary-ink);
-  font: inherit;
-  font-size: 15px;
+  border-radius: 8px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.15s ease;
 }
+.cta { background: var(--primary); color: var(--primary-ink); font-size: 15px; }
 .cta:hover { background: var(--primary-hover); }
-.cta:focus-visible { border-radius: 999px; }
-.cta:disabled { opacity: 0.6; cursor: wait; }
+.cta:disabled { opacity: 0.6; cursor: progress; }
+.secondary { background: var(--line); color: var(--ink); }
+.secondary:hover { background: var(--line-strong); }
+.cta:focus-visible, .secondary:focus-visible { border-radius: 8px; }
+.quiet { padding: 0; border: 0; background: none; color: var(--dim); font-size: 13px; cursor: pointer; }
+.quiet:hover { color: var(--ink); text-decoration: underline; }
+.quiet:disabled { opacity: 0.6; cursor: default; text-decoration: none; }
 
-.label { display: block; margin-bottom: 6px; font-size: 14px; }
+/* The text, the screenshot row and the button. body.compact is set from the
+   consent step on: it folds to two rows, so what comes next is in view. */
+.field { display: block; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); cursor: text; }
+.field:focus-within { border-color: var(--primary); outline: 1px solid var(--primary); }
+.field:has(:disabled) { opacity: 0.6; cursor: default; }
 textarea {
   display: block;
   width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: var(--field);
+  height: 96px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
   color: var(--ink);
-  font: inherit;
-  font-size: 14px;
-  resize: vertical;
+  resize: none;
 }
-/* Read-only while the agreement shows. Chrome cuts a popup off at 600px, so
-   the box gives its room to the two buttons. */
-textarea[readonly] { height: 52px; }
+textarea:focus-visible { outline: 0; }   /* The field around it shows the focus. */
 textarea::placeholder { color: var(--faint); opacity: 1; }
-textarea:focus { border-color: var(--primary); border-radius: 10px; outline: 2px solid var(--primary); outline-offset: -1px; }
-.picker { margin-top: 12px; }
-.picker .label { color: var(--dim); font-size: 13px; }
-.picker input { width: 100%; color: var(--dim); font: inherit; border-radius: 999px; }
-.picker input::file-selector-button {
-  min-height: 36px;
-  margin: 0 10px 0 0;
-  padding: 0 14px;
-  border: 1px solid var(--edge);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-weight: 600;
+
+.picker { display: flex; align-items: center; gap: 12px; margin: 4px -8px 8px; }
+.picker label {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
   cursor: pointer;
 }
-.picker input:disabled { opacity: 0.6; }
-.picker input:disabled::file-selector-button { cursor: default; }
+.picker svg { flex: none; color: var(--dim); }
+.picker-title { flex: none; font-weight: 500; }
+#imageName { overflow: hidden; color: var(--faint); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+#imageName { margin-left: auto; }
+.picker label:hover .picker-title { text-decoration: underline; }
+.picker input:focus-visible + label { outline: 2px solid var(--primary); outline-offset: 0; }
+.picker input:disabled + label { opacity: 0.6; cursor: default; }
+.picker input:disabled + label .picker-title { text-decoration: none; }
+.picker .quiet { flex: none; min-height: 40px; margin-right: 8px; }
+/* A chosen picture takes over the row with its own name. */
+.has-image .picker-title { display: none; }
+.has-image #imageName { margin: 0; color: var(--ink); font-size: 14px; font-weight: 500; }
+.composer > .cta { width: 100%; }
 
-#consent { margin-top: 10px; font-size: 12px; line-height: 1.4; }
-#consent h2 { margin: 0; font-size: 16px; }
-#consent p { margin: 6px 0; }
-.actions { display: flex; align-items: center; justify-content: space-between; margin-top: 6px; }
-.actions .cta { width: auto; min-height: 36px; margin: 0; font-size: 13px; }
+.compact .intro { display: none; }
+.compact .composer { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px 12px; }
+.compact .field { grid-column: 1 / -1; }
+.compact textarea { height: 42px; padding: 11px 0; overflow: hidden; white-space: nowrap; mask-image: linear-gradient(to left, transparent, #000 24px); }
+.compact.has-image .field { display: none; }
+.compact .picker { margin: 0 -8px; min-width: 0; }
+.compact:not(.has-image) #imageName { display: none; }
+.compact .composer > .cta { width: auto; min-height: 40px; font-size: 14px; }
+.asking:not(.has-image) .picker, .asking .picker .quiet { display: none; }
+.asking .picker input:disabled + label { opacity: 1; }
 
-.auth-link { display: inline-block; color: var(--primary-hover); font-weight: 500; text-decoration: none; }
+#consent { margin-top: 16px; font-size: 12px; line-height: 1.45; }
+#consent h2 { font-size: 16px; font-weight: 600; }
+#consent p { margin: 8px 0; }
+.actions { display: grid; grid-template-columns: 2fr 3fr; gap: 8px; margin-top: 12px; }
+.actions button { min-height: 40px; font-size: 14px; }
+
+.auth-link { color: var(--primary-hover); font-weight: 600; text-decoration: none; }
 .auth-link:hover { text-decoration: underline; }
 /* Signing in is an offer, so it stays quieter than the result. */
-.auth-link.sign-in { margin-top: 6px; color: var(--dim); text-decoration: underline; }
+.auth-link.sign-in { display: block; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--dim); }
 .auth-link.sign-in:hover { color: var(--ink); }
 
-.result {
-  margin-top: 14px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--panel);
-  overflow-wrap: anywhere;
+#resultBox { margin-top: 16px; overflow-wrap: anywhere; }
+.main > .cp-progress { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px; border-radius: 8px; background: var(--panel); }
+.main > .cp-progress::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: turn 0.8s linear infinite;
 }
-.result.hidden { display: none; }
+@keyframes turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .main > .cp-progress::before { animation: none; } }
+
+.notice { padding: 12px; border-radius: 8px; background: var(--panel); }
+.notice.error { border: 1px solid var(--bad); }
+.notice .sign-in {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  margin-top: 12px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--line);
+  color: var(--ink);
+}
+
+/* The result and what to do about it. The sign says it without the colour. */
+.verdict {
+  --accent: var(--warn);
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 16px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
+}
+.verdict.malicious { --accent: var(--bad); }
+.verdict.clean { --accent: var(--ok); }
+.verdict::before {
+  content: "?" / "";
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1;
+}
+.verdict.malicious::before { content: "!" / ""; }
+.verdict.clean::before { content: "\2013" / ""; }
+.verdict .badge { color: var(--ink); font-size: 20px; line-height: 1.3; }
+.advice { grid-column: 2; }
+
 .badge { font-weight: 600; }
 .badge.clean { color: var(--ok); }
 .badge.suspicious { color: var(--warn); }
 .badge.malicious { color: var(--bad); }
-#resultBox > .badge { display: block; margin: 0; font-size: 22px; line-height: 1.2; }
-.advice { margin: 6px 0 12px; font-size: 15px; line-height: 1.45; }
 
-.result h3 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; }
-.result p { margin: 0; }
-.result ol, .result ul { margin: 0; padding-left: 18px; }
-.result li { margin: 3px 0; }
+#resultBox h3 { margin: 16px 0 4px; font-size: 14px; font-weight: 600; }
+#resultBox ol, #resultBox ul { margin: 0; padding-left: 20px; }
+#resultBox li { margin: 4px 0; }
 .why { color: var(--dim); }
-.result .verify { margin-top: 12px; padding: 9px 11px; border-radius: 10px; background: var(--primary-wash); }
-.result .verify + p { margin-top: 10px; }
+.verify { margin-top: 16px; padding: 12px; border-radius: 8px; background: var(--panel); }
+.verify + p { margin-top: 12px; }
 .verify b { font-weight: 600; }
-.clicked { margin-top: 10px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 10px; }
-.clicked + .clicked { margin-top: 8px; }
-.clicked summary { padding: 8px 0; font-weight: 600; cursor: pointer; }
+.clicked { margin-top: 8px; padding: 0 12px; border-radius: 8px; background: var(--panel); }
+.plan > :not(.clicked) + .clicked { margin-top: 16px; }
+.clicked[open] { padding-bottom: 8px; }
+.clicked summary { padding: 10px 0; font-weight: 600; cursor: pointer; }
 .clicked.urgent summary { color: var(--primary-hover); }
-.clicked[open] { padding-bottom: 9px; }
-.result .fine { margin-top: 12px; color: var(--dim); }
+#resultBox .fine { margin-top: 16px; color: var(--dim); font-size: 13px; }
 
-.recent { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.recent-title { margin: 0 0 8px; font-size: 13px; font-weight: 600; }
-.recent-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.recent-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 10px;
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--dim);
+/* panel.js brings its own styles for the inbox card. Here its sections and
+   buttons follow the popup's. */
+#resultBox .cp-evidence { margin: 8px 0 0; }
+#resultBox .cp-evidence > details:first-child, #resultBox .cp-tag + details { border-top: 0; }
+#resultBox .cp-tag { margin: 12px 0 4px; font-size: 14px; }
+#resultBox .cp-evidence summary { padding: 10px 0; font-size: 14px; }
+#resultBox .cp-evidence [role=listitem] { padding: 8px 0; border-top: 0; }
+#resultBox .cp-evidence details { padding-bottom: 4px; border-color: var(--line); }
+#resultBox .cp-evidence details:not([open]) { padding-bottom: 0; }
+#resultBox .cp-evidence button, #resultBox .cp-ask button, #resultBox .cp-ask a { border-color: var(--line-strong); border-radius: 8px; }
+#resultBox .cp-ask { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+#resultBox .cp-ask button, #resultBox .cp-ask a { margin: 0 4px 4px 0; }
+#resultBox .cp-limit { border-color: var(--line); border-radius: 8px; background: var(--panel); }
+#resultBox.notice .cp-limit { margin: 4px 0 0; padding: 0; border: 0; color: var(--dim); }
+
+/* One chevron for everything that folds. */
+summary { display: flex; align-items: center; gap: 12px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+#resultBox summary { justify-content: space-between; }
+summary::after, .footer summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin: -4px 4px 0;
+  border: solid var(--dim);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
 }
-.recent-item .badge { flex: none; }
+[open] > summary::after, .footer [open] > summary::before { margin-top: 4px; transform: rotate(225deg); }
+
+/* Both children share the first row, so an open list gets the full width. */
+.footer { display: grid; grid-template-columns: 1fr auto; border-top: 1px solid var(--line); padding: 0 16px; }
+.footer:not(:has(> :not([hidden]))) { display: none; }
+#recent { grid-area: 1 / 1 / 2 / -1; }
+#recent summary { min-height: 48px; width: max-content; font-weight: 600; cursor: pointer; }
+.footer summary::after { display: none; }
+#withdraw { grid-area: 1 / 2; align-self: start; height: 48px; }
+#recent[hidden] + #withdraw { grid-area: 1 / 1; justify-self: start; }
+#recentList { margin: 0; padding: 0 0 12px; list-style: none; }
+#recentList li { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0 8px 28px; color: var(--dim); }
+#recentList .badge { flex: none; }
 .recent-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
