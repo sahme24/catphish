@@ -6,6 +6,7 @@ addresses that need no internet (localhost, the cloud metadata IP, and
 the reserved .invalid domain, which never resolves anywhere).
 """
 
+import gzip
 import http.server
 import os
 import socket
@@ -13,6 +14,7 @@ import threading
 import time
 
 import pytest
+from urllib3.response import HTTPResponse
 
 from threadline import redirects, reputation
 from threadline.models import INFO, WARN
@@ -317,6 +319,29 @@ def test_an_unusable_charset_does_not_stop_the_trace(slow_server):
     port = slow_server(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=idna\r\n\r\n" + META)
     trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=1.0)
     assert trace["hops"][0]["next"] == "https://hidden.example/reset?token=1"
+
+
+def test_the_page_behind_a_redirect_is_not_read(slow_server):
+    # Only where it sends us matters. Reading the page would let it be any size,
+    # and this one never ends.
+    port = slow_server(b"HTTP/1.1 302 Found\r\nLocation: mailto:a@b.example\r\n\r\n<p>")
+    start = time.perf_counter()
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=4.0)
+    assert (trace["stopped"], trace["hops"][0]["next"]) == ("not_web", "mailto:a@b.example")
+    assert time.perf_counter() - start < 2
+
+
+def test_a_redirect_with_a_huge_packed_page_is_never_unpacked(slow_server, monkeypatch):
+    packed = gzip.compress(b"a" * 1_000_000)
+    port = slow_server(b"HTTP/1.1 302 Found\r\nLocation: mailto:a@b.example\r\n"
+                       b"Content-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(packed) + packed)
+    unpacked = []
+    read = HTTPResponse.read
+    stream = HTTPResponse.stream
+    monkeypatch.setattr(HTTPResponse, "read", lambda *a, **k: unpacked.append(1) or read(*a, **k))
+    monkeypatch.setattr(HTTPResponse, "stream", lambda *a, **k: unpacked.append(1) or stream(*a, **k))
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port)
+    assert (trace["stopped"], unpacked) == ("not_web", [])
 
 
 @pytest.mark.parametrize("ending, later, complete", [

@@ -249,6 +249,15 @@ class _TraceAdapter(requests.adapters.HTTPAdapter):
         return manager
 
 
+class _TraceSession(requests.Session):
+    """Leaves every redirect to trace_redirects. Even when told not to follow
+    one, requests prepares the next request, and for that it reads the whole
+    page first, whatever its size."""
+
+    def get_redirect_target(self, resp):
+        return None
+
+
 def same_evidence_as_sandbox(finding: Finding, domain: str) -> bool:
     """True if `finding` is this module's cross-domain finding for a link
     on `domain`. Used to stop it double-counting with the sandbox."""
@@ -431,7 +440,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
     stopped = "too_many_hops"
     error = "gave up after %d redirects" % max_hops
     deadline = time.monotonic() + budget_s
-    session = requests.Session()
+    session = _TraceSession()
     session.trust_env = False  # No implicit proxies or .netrc credentials.
     cutoff = _Cutoff(budget_s)
     session.mount("http://", _TraceAdapter(cutoff))
