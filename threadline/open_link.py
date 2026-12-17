@@ -11,15 +11,17 @@ into something milder, because no AI has read it.
 
 from __future__ import annotations
 
+import re
 import time
 from collections import deque
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
-from . import outcome, sandbox
+from . import feeds, outcome, sandbox
 from .models import Case, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
+from .urlscan import PLAIN_HTTP, _safe_urlparse
 
 TICKET_S = 900
 
@@ -91,10 +93,83 @@ class Claims:
             return row in self._reviewed
 
 
+# The row of icons at the bottom of ordinary mail. Profile pages only: anyone
+# can put a scam in a post, and a short link can lead anywhere.
+_PROFILE = re.compile(
+    r"(?:www\.|m\.)?(?:(?:facebook|instagram|twitter|x)\.com/[\w.-]+(?<!\.php)"
+    r"|youtube\.com/(?:@|c/|channel/|user/)[\w.-]+"
+    r"|(?:tiktok\.com|threads\.(?:net|com))/@[\w.]+)/?"
+    r"|(?:www\.|[a-z]{2}\.)?(?:pinterest\.com/[\w.-]+"
+    r"|linkedin\.com/(?:company|school|showcase|in)/[\w%-]+)/?")
+
+
+def is_profile(url: str) -> bool:
+    """Whether a link goes to somebody's profile page on a social network.
+    Those sites show a scanner a sign-in page or nothing at all, so a visit
+    tells us nothing and takes the turn of a link that matters."""
+    try:
+        parts = urlsplit(url)
+        plain = (parts.scheme in ("http", "https") and parts.username is None
+                 and parts.port is None and not parts.fragment)
+        tags = all(key.startswith("utm_") for key, _ in parse_qsl(parts.query, keep_blank_values=True))
+        return plain and tags and bool(_PROFILE.fullmatch((parts.hostname or "") + parts.path))
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def _host(url: str) -> str:
+    return (_safe_urlparse(url).hostname or "").lower()
+
+
+def is_odd(info: UrlInfo) -> bool:
+    """Whether the link has a warning sign. Plain http is a weak one, and on a
+    site we know it says nothing: the footers of ordinary mail are full of it."""
+    return bool(info.flags) and not (
+        info.flags == [PLAIN_HTTP] and feeds.is_known_site(_host(info.url)))
+
+
+def targets(urls: list, limit: int) -> list:
+    """The links to open for this message. A profile page isn't worth a visit
+    unless something about the link looks odd."""
+    return [info for info in prioritize(urls) if is_odd(info) or not is_profile(info.url)][:limit]
+
+
+def prioritize(urls: list) -> list:
+    """The order to open links in.
+
+    On the live server there is time for about three, and the order in an email
+    says nothing about which one is dangerous: the logo and the social icons
+    come first, and the phishing link is often the eighth. Worse, an attacker
+    who knows only the first few are opened can simply put harmless links in
+    front of it.
+
+    Links with warning signs go first. Then one link for each website we know
+    nothing about, so a second link to a site never takes another site's turn.
+    Links that look personal go last, because nobody opens those without a yes.
+    Within each group the order stays as it was, so the result is predictable.
+    """
+    if type(urls) is not list:
+        raise ValueError("urls must be a list, got " + type(urls).__name__)
+    groups: tuple = ([], [], [], [], [])
+    sites = set()
+    for flagged in (True, False):
+        for info in urls:
+            if is_odd(info) is not flagged:
+                continue
+            host = _host(info.url)
+            if is_sensitive_link(info.url):
+                groups[3 if flagged else 4].append(info)
+                continue
+            waits = not flagged and (host in sites or feeds.is_known_site(host))
+            groups[0 if flagged else 2 if waits else 1].append(info)
+            sites.add(host)
+    return [info for group in groups for info in group]
+
+
 def choices(case: Case, limit: int) -> list:
     """The skipped links a person can ask for, the ones with warning signs first."""
     picked: list[UrlInfo] = []
-    for info in sandbox.prioritize(case.urls):
+    for info in prioritize(case.urls):
         if may_ask_to_open(info.url) and all(info.url != p.url for p in picked):
             picked.append(info)
     return [{"url": p.url, "defanged": p.defanged, "domain": p.domain,

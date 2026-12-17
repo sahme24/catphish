@@ -7,11 +7,15 @@ cancellation actually happens and not just that a function was called.
 import asyncio
 import time
 
+import pytest
+
 from threadline.models import BAD, INFO, OK, WARN, ChainNode, UrlInfo
 from threadline import ai
-from threadline.sandbox import (_bounded, acquire_within, chain_after_detonation,
-                                detect_bot_challenge, prioritize,
-                                run_with_budget, sandbox_finding, skipped_result)
+from threadline.open_link import is_profile, prioritize, targets
+from threadline.sandbox import (_bounded, _score, acquire_within, chain_after_detonation,
+                                detect_bot_challenge, run_with_budget,
+                                sandbox_finding, skipped_result)
+from threadline.urlscan import analyze_url
 
 
 def make_url(name, flags):
@@ -87,6 +91,64 @@ def test_prioritize_leaves_an_all_clean_list_alone():
     ordered = prioritize(urls)
     assert ordered[0].domain == "x.example"
     assert ordered[2].domain == "z.example"
+
+
+def test_unknown_websites_get_a_turn_before_second_links_and_known_sites():
+    # Email order: logo, social icons, three links to the shop, then the one
+    # that matters. There is time for about three.
+    links = ["https://shop.example/", "https://www.facebook.com/shop", "https://x.com/shop",
+             "https://shop.example/a", "https://www.paypal.com/ca/home", "https://docs.google.com/forms/d/e/1/viewform",
+             "https://parcel-help.example/pay"]
+    urls = [UrlInfo(url=link, domain="", defanged="", flags=[]) for link in links]
+    assert [u.url for u in prioritize(urls)] == [links[i] for i in (0, 5, 6, 1, 2, 3, 4)]
+
+
+def test_a_personal_link_never_takes_a_turn_from_one_we_can_open():
+    links = ["https://shop.example/unsubscribe?u=1", "https://shop.example/confirm?token=1",
+             "https://shop.example/sale", "https://other.example/"]
+    urls = [UrlInfo(url=link, domain="", defanged="", flags=["odd"] if "confirm" in link else [])
+            for link in links]
+    assert [u.url for u in prioritize(urls)] == [links[i] for i in (2, 3, 1, 0)]
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.facebook.com/canadapost", "http://m.facebook.com/shop", "https://x.com/canadapostcorp",
+    "https://twitter.com/Carleton_U?utm_source=mail&utm_medium=email", "https://www.instagram.com/shop/",
+    "https://ca.linkedin.com/in/jo-smith", "https://www.linkedin.com/company/canada-post/",
+    "https://www.youtube.com/@canadapost", "https://www.youtube.com/channel/UC12_ab-CD",
+    "https://www.tiktok.com/@canadapost", "https://www.pinterest.com/canadapost/", "https://www.threads.net/@shop"])
+def test_a_visit_is_never_spent_on_a_social_profile(url):
+    assert is_profile(url)
+    link, other = analyze_url(url), analyze_url("https://shop.example/")
+    assert targets([link, other], 5) == [other]
+    link.flags.append("the text names another website")
+    assert targets([link, other], 5) == [link, other]
+
+
+@pytest.mark.parametrize("url", [
+    # Posts, short links and forwarders: anyone can make one.
+    "https://facebook.com/alice/posts/123", "https://www.facebook.com/photo.php", "https://x.com/alice/status/1",
+    "https://www.instagram.com/p/Cxyz/", "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
+    "https://vm.tiktok.com/ZMabc123/", "https://pin.it/abc", "https://lnkd.in/abc",
+    "https://l.facebook.com/l.php?u=https%3A%2F%2Fevil.example", "https://www.youtube.com/redirect?q=https://evil.example",
+    "https://www.pinterest.com/offsite/?url=https://evil.example", "https://www.linkedin.com/redir/redirect?url=x",
+    # Only dressed up as one.
+    "https://facebook.com.evil.example/shop", "https://evilfacebook.com/shop", "https://x.com:8080/alice",
+    "https://user@facebook.com/shop", "https://www.facebook.com/shop?next=https://evil.example",
+    "https://www.facebook.com/shop#/alice/posts/123", "https://evil.x.com/shop", "ftp://x.com/shop",
+    "https://www.facebook.com/", "javascript:alert(1)", "https://[", "", None])
+def test_only_a_plain_profile_page_is_left_out(url):
+    assert not is_profile(url)
+
+
+def test_plain_http_is_a_warning_sign_only_on_a_website_we_do_not_know():
+    links = ["http://www.paypal.com/ca/home", "https://shop.example/", "http://parcel-help.example/pay"]
+    assert [u.url for u in prioritize([analyze_url(link) for link in links])] == [links[i] for i in (2, 1, 0)]
+
+
+def test_a_link_nobody_can_read_still_gets_a_place():
+    urls = [UrlInfo(url=link, domain="", defanged="", flags=[]) for link in ("http://[", "", "https://a.example/")]
+    assert len(prioritize(urls)) == 3 and prioritize(urls)[0].url == "https://a.example/"
 
 
 def test_prioritize_does_not_change_the_list_it_was_given():
@@ -489,6 +551,17 @@ def test_chain_shows_where_a_redirect_actually_landed():
     assert chain[3].severity == BAD
     assert chain[4].sub == "credential trap"
     assert chain[4].severity == BAD
+
+
+@pytest.mark.parametrize("site, level", [
+    ("parcel-help.example", "malicious"), ("facebook.com", "none"), ("x.com", "none"),
+    ("canadapost-postescanada.ca", "none"), ("facebook.com.example", "malicious")])
+def test_a_sign_in_box_is_a_trap_only_where_it_does_not_belong(site, level):
+    page = {**skipped_result("https://short.example/a", site), "has_password_field": True,
+            "credential_fields": ["password"], "cross_domain": True, "iframe_count": 1}
+    score, signals = _score(page)
+    assert ("malicious" if score >= 55 else "none" if score < 25 else "suspicious") == level
+    assert any("credential" in s for s in signals) is (level == "malicious")
 
 
 def test_chain_does_not_colour_a_normal_tracked_link():

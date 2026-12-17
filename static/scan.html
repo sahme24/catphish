@@ -1775,7 +1775,7 @@ async function openAnyway(number){
   sandboxCards.unshift(page);
   render(currentCase);
   const seen = page.error ? "We couldn't see the page. The website may still have counted a visit."
-    : page.unread ? "We opened the link, but couldn't read the page."
+    : page.unread ? "We opened the link, but the site didn't show us a page we could read."
     : page.threat_level === "unverified" ? "We opened the link, but the site blocked our check."
     : page.threat_level === "malicious" || page.threat_level === "suspicious"
       ? "We opened the link and found warning signs."
