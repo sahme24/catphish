@@ -286,7 +286,8 @@ def test_a_page_with_an_odd_type_is_read(kind):
     assert (email.body_seen.strip(), len(email.pages)) == ("Hi there", 1)
 
 
-@pytest.mark.parametrize("coding", ["base64", "BASE64 (x)", '"base64"', "base64;", " =?utf-8?q?base64?="])
+@pytest.mark.parametrize("coding", ["base64", "BASE64 (x)", '"base64"', "base64;", " =?utf-8?q?base64?=", "=?utf-8?b?YmFzZTY0?=",
+                                    "=?utf-8?B?QkFTRTY0?="])
 def test_an_odd_way_to_say_base64_is_understood(coding):
     assert links(scan(EMAIL.replace("Encoding: base64", f"Encoding: {coding}"), offline=True)) == [LINK]
 
@@ -335,6 +336,30 @@ def test_a_link_in_the_wrong_letter_coding_is_found(coding):
     link = f"{LINK}?to=a@b.example"
     page = base64.b64encode(f'<a href="{link}">Click</a>'.encode()).decode()
     assert links(scan(mail(part(f"text/html; charset={coding}", page, "Content-Transfer-Encoding: base64\n")), offline=True)) == [link]
+
+
+def test_a_link_cut_in_two_is_read_whatever_the_coding_is_called():
+    for coding in ("quoted-printable", "=?utf-8?q?=51uoted-=50rintable?=", "=?utf-8?b?UXVvdGVkLVByaW50YWJsZQ==?="):
+        text = f"Pay here: {LINK[:15]}= \n{LINK[15:]}"
+        assert links(scan(mail(part("text/plain", text, f"Content-Transfer-Encoding: {coding}\n")), offline=True)) == [LINK]
+
+
+@pytest.mark.parametrize("coding", ["cp037", "cp500", "cp037; charset=utf-8", "cp1140"])
+def test_a_coding_that_changes_plain_letters_cant_hide_a_link(coding):
+    # "zaa" reads as "://" in these codings, and "@" as a space.
+    page = base64.b64encode(f'<!-- bazaar @@@@@@@@@@ --><a href="{LINK}">Click</a>'.encode()).decode()
+    assert links(scan(mail(part(f"text/html; charset={coding}", page, "Content-Transfer-Encoding: base64\n")), offline=True)) == [LINK]
+
+
+def test_an_empty_detail_doesnt_hide_the_next_one():
+    text = base64.b64encode(f"Pay here: {LINK}".encode("utf-16")).decode()
+    for said in ("charset=; charset=utf-16", 'charset=""; charset=utf-16', "charset= ; charset=utf-16"):
+        assert links(scan(mail(part(f"text/plain; {said}", text, "Content-Transfer-Encoding: base64\n")), offline=True)) == [LINK]
+
+
+def test_words_after_a_signature_line_stay_as_written():
+    email = parse_email("From: a@b.example\nSubject: x\n\nHi Bob,\n-- \nNote : see below\ncontent-type is in RFC 2045.\n")
+    assert "Note : see below\ncontent-type is in RFC 2045." in email.body_seen
 
 
 @pytest.mark.parametrize("end", ["\n", "\r\n", "\r"])
@@ -406,6 +431,9 @@ def nested(kind: str, levels: int, end: str = "") -> str:
     TOP + "--b0\nContent-Type: text/html; name=a\n\nx\n" * 35_000,
     "A:\n" * 230_000 + TOP + "--b0\n\n" * 130_000,
     TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n--c{n}--\n" for n in range(9000)) + "x\n" * 400_000,
+    TOP + "".join(f"--b{n}\nContent-Type: multipart/mixed; boundary=b{n + 1}\n\n" for n in range(19)) + "--b19--\n" + "x\n" * 490_000,
+    # The page twice, and each time in two codings.
+    "From: a@b.example\nContent-Type: text/html; charset=cp037\n\n--d\nContent-Type: text/html; charset=cp037\n\n" + "<div> " * 245_000,
     "From: a@b.example\nContent-Type: text/html\n\n" + "".join(f"--d{n}\nContent-Type: text/html\n\n" for n in range(6)) + "<div>" * 280_000,
 ])
 def test_an_email_built_to_be_slow_is_cut(email):
@@ -415,10 +443,30 @@ def test_an_email_built_to_be_slow_is_cut(email):
     assert read.cut and sum(map(len, read.pages)) < 3_000_000
 
 
+def test_a_part_found_in_the_text_of_another_is_read_once():
+    for coding in ("", "; charset=3Dutf-8&quot", "\nContent-Transfer-Encoding: 8bit"):
+        email = f"From: a@b.example\nContent-Type: text/html\n\nHi\n--d\nContent-Type: text/html{coding}\n\n" + "<div>" * 280_000
+        read = parse_email(email)
+        assert not read.cut
+        assert len(email) - 200 < sum(map(len, read.pages)) < len(email) * 1.01
+
+
+def test_an_email_is_read_once_more_only_while_there_is_time():
+    parts = "".join(f"--b{n}\nContent-Type: multipart/mixed; boundary=b{n + 1}\n\n" for n in range(44))
+    ends = "".join(f"--b{n}--\nContent-Type: multipart/mixed; boundary=b{n + 1}\n\n" for n in range(44, 49)) + "--b49--\n\n"
+    took = []
+    # Read once, and with lines that end the parts first: each would be read once more, one part deeper.
+    for email in (TOP + parts + ends.replace("--\n", "\n") + "\n" * 195_000, TOP + parts + ends + "\n" * 195_000):
+        started = time.process_time()
+        read = parse_email(email)
+        took.append(time.process_time() - started)
+    assert read.cut and took[1] < 2 * took[0] + 0.5       # without the limit: six times as long
+
+
 def test_an_email_full_of_broken_lines_takes_little_memory():
     tracemalloc.start()
     try:
-        for email in (":\n" * 400_000, TOP + "--b0\n" + ":\n" * 400_000):
+        for email in (":\n" * 400_000, TOP + "--b0\n" + ":\n" * 400_000, TOP + ("--b0\n" + ":\n" * 100) * 7_350):
             tracemalloc.reset_peak()
             parse_email(email)
             assert tracemalloc.get_traced_memory()[1] < 60_000_000      # Python's own way: 170 MB

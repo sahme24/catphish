@@ -71,6 +71,9 @@ def test_a_file_name_written_in_an_odd_way_is_read(name, read):
     "filename=photo.png; filename=bill.js", 'filename="bill.js"; filename*0="photo"; filename*1=".png"',
     "filename*0=photo; filename*1=.png; filename=bill.js", "filename=photo.png\nContent-Type: x/y; name=bill.js",
     "filename*00000=bill.js", "filename=photo.png; filename*=utf-8''bill.js; filename=photo.png",
+    # An empty one says nothing, and a piece given twice can be either.
+    "filename*=; filename*=utf-8''bill.js; filename*=", "filename*=utf-8''photo.png; filename*=utf-8''bill.js; filename*=",
+    'filename*00000="photo.png"; filename*0="bill.js"', 'filename*10000="bill.js"', 'filename=""; filename=bill.js',
 ])
 def test_a_risky_file_is_noticed_however_its_named(name):
     case = scan(with_file(name).replace("Content-Type: application/octet-stream\n", "Content-Type: x/y\n" * ("x/y" not in name)), offline=True)
