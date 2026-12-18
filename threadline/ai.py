@@ -21,7 +21,7 @@ from contextvars import ContextVar
 import anthropic
 
 from . import cloaking, excerpt, injection, openrouter, playbooks, reputation
-from .models import BAD
+from .models import BAD, tidy
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
 from .urlscan import defang_text
@@ -474,8 +474,8 @@ def parse_opinion(text: str) -> dict:
     if type(text) is not str:
         raise ValueError("model output must be a string")
     try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
+        data = tidy(json.loads(text))
+    except (json.JSONDecodeError, RecursionError):
         raise ValueError("model output is not valid JSON")
     if type(data) is not dict:
         raise ValueError("model output must be a JSON object")

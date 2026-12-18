@@ -282,8 +282,19 @@ def unwrap_safe_links(text: str) -> str:
     return _LINK_OR_WRAPPED_RE.sub(real, text)
 
 
-def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
-    """Return deduped (url, anchor_text) pairs from both bodies.
+def _domain(url: str) -> str:
+    return _registered_domain((_safe_urlparse(url).hostname or "").lower())
+
+
+def _other_site(url: str, text: str) -> str:
+    """The website a link's text names, if the link goes to another one."""
+    named = URL_RE.search(text)
+    shown = named and _domain(unwrap_safe_link(refang(named.group())))
+    return shown if shown and shown != _domain(url) else ""
+
+
+def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
+    """Return deduped (url, anchor_text) pairs from the text and the HTML parts.
 
     DOCTYPE/xmlns/font-CDN boilerplate (w3.org etc.) is dropped. It appears
     in virtually every HTML email and carries no signal.
@@ -291,18 +302,21 @@ def extract_urls(body_text: str, body_html: str) -> list[tuple[str, str]]:
     seen: dict[str, str] = {}
     for match in URL_RE.findall(unwrap_safe_links(body_text or "")):
         seen.setdefault(refang(match.rstrip(".,;")), "")
-    if body_html:
-        body_html = short_codes(body_html)
+    for page in pages:
+        page = short_codes(page)
         hp = _HrefParser()
         try:
-            hp.feed(body_html)
+            hp.feed(page)
         except Exception:
             pass
         for href, text in hp.links:
             if href.lower().startswith(("http", "hxxp")):
-                seen[unwrap_safe_link(refang(href))] = text
+                url = unwrap_safe_link(refang(href))
+                # Of two texts on the same link, keep the one that lies.
+                if not _other_site(url, seen.setdefault(url, text)):
+                    seen[url] = text or seen[url]
         # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
-        for match in URL_RE.findall(unwrap_safe_links(html.unescape(body_html))):
+        for match in URL_RE.findall(unwrap_safe_links(html.unescape(page))):
             seen.setdefault(refang(match.rstrip(".,;")), "")
     return [(u, t) for u, t in seen.items() if not _is_infra(u)]
 
@@ -337,8 +351,9 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
     if domain in SHORTENERS:
         flags.append("URL shortener, final destination hidden")
 
-    # Excessive subdomain nesting
-    if host.count(".") >= 4:
+    # Excessive subdomain nesting. A company's own site has them too: every Teams
+    # invitation holds a link to api.scheduler.teams.microsoft.com.
+    if host.count(".") >= 4 and not is_legit_brand_domain(host):
         flags.append("deeply nested subdomains")
 
     # Plain HTTP
@@ -355,14 +370,8 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
             note += ", uses character substitution"
         flags.append(note)
 
-    # Anchor text says one domain, href goes to another
-    if anchor_text:
-        m = URL_RE.search(anchor_text)
-        if m:
-            shown = _registered_domain(
-                (_safe_urlparse(unwrap_safe_link(refang(m.group(0)))).hostname or "").lower())
-            if shown and shown != domain:
-                flags.append(f"link text shows {shown} but points to {domain}")
+    if shown := _other_site(url, anchor_text):
+        flags.append(f"link text shows {shown} but points to {domain}")
 
     defanged = url.replace("http", "hxxp", 1).replace(host, _defang_host(host), 1)
     return UrlInfo(url=url, domain=domain, defanged=defanged, flags=flags)
