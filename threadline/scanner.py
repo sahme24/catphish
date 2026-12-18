@@ -215,6 +215,24 @@ def _build_chain(email: ParsedEmail, urls: list[UrlInfo],
     return chain
 
 
+def _also_findings(also: str, found: list[Finding]) -> list[Finding]:
+    """What the words some mail programs show in place of the others add. They're checked on
+    their own, so they can add to what those showed but not hide it. Only the wording counts:
+    letters read the wrong way can look like shouting by chance."""
+    if not also.strip():
+        return []
+    words, disguised = reveal(also)
+    more = content_findings(words, style=False)[1] + disguise_findings(disguised)
+    if command := message_finding(words):
+        more.append(command)
+    titles, added = {f.title for f in found}, []
+    for finding in more:
+        if finding.severity != INFO and finding.title not in titles:
+            titles.add(finding.title)
+            added.append(finding)
+    return added
+
+
 def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None) -> Case:
     """Run a full investigation. `enrich(email, urls) -> list[Finding]` lets the
     caller add context the engine can't know (e.g. instance scan history).
@@ -226,7 +244,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     email = parse_email(raw)
 
-    for part in ("body_text", "body_seen", "body_hidden"):
+    for part in ("body_text", "body_seen", "body_hidden", "body_also"):
         setattr(email, part, unwrap_safe_links(getattr(email, part)))
     url_pairs = extract_urls(email.body_text, *email.pages)
     urls = [analyze_url(u, text) for u, text in url_pairs]
@@ -256,6 +274,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     if command := message_finding(words):
         lang_findings.append(command)
+    lang_findings += _also_findings(email.body_also, lang_findings)
 
     if on_progress:
         on_progress("reputation_check_started", {"url_count": len(urls)})
