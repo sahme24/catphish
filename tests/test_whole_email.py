@@ -2,6 +2,7 @@
 
 import base64
 import itertools
+import quopri
 import re
 import time
 import tracemalloc
@@ -614,6 +615,72 @@ def test_a_part_with_no_words_in_a_coding_that_switches_letters_shows_none(email
     # Read in its coding, it holds only wide spaces. Read as they are, its letters are only read for links.
     assert "~{" not in parse_email(email).body_seen
     assert scan(email, offline=True).score == 0
+
+
+CHINESE = ("\u4f60\u597d\u2014\u2014\u4eca\u5929\u7684\u201c\u6977\u6c49\u201d\u5b57\u4f53\u8bbe\u8ba1\u2026\u2022\u5468"
+           "\u4e8c\u5f00\u4f1a\u2022\u5e26\u6837\u54c1\u3002")
+LETTERS = "\u5b66\u6977\u6c49\u5220\u5b66\u6977\u6c49\u5320"
+ARABIC = ("\u206610:00\u2069 \u0627\u062c\u062a\u0645\u0627\u0639 \u2014 \u20662026\u2069 \u0645\u0644\u0627\u062d\u0638\u0629 "
+          "\u2022 \u2066A1\u2069 \u201c\u6977\u6c49\u201d " + " \u2022 ".join(f"\u2066{c}{n % 10}\u2069" for n, c in enumerate("BCDEFGHIJKLM", 2)))
+
+
+@pytest.mark.parametrize("coding, text, way", [
+    ("utf-16le", CHINESE, "quoted-printable"),
+    ("utf-16", CHINESE, "quoted-printable"),
+    ("utf-16le", LETTERS, "8bit"),
+    ("utf-16le", "\u2066" + LETTERS, "base64"),
+    ("utf-16le", ARABIC, "quoted-printable"),
+    ("utf-16le", "\uf8ff" + CHINESE, "quoted-printable"),
+    ("utf-16le", "\u2066" + LETTERS, "8bit"),
+], ids=["quoted-printable", "quoted-printable with a mark", "a line end", "a mark for which way words run", "arabic",
+        "apple's logo", "a mark and a line end"])
+def test_utf_16_with_a_line_end_or_a_program_s_letters_reads_as_it_shows(coding, text, way):
+    # Mail ends the text with a line end, which reads as a letter with no meaning yet. Programs put in marks that say which
+    # way words run, and Apple's logo is a private letter. Written in quoted-printable, the bytes are plain: "=14 wiIl".
+    letters = text.encode(coding)
+    body = {"base64": base64.b64encode(letters), "quoted-printable": quopri.encodestring(letters)}.get(way, letters)
+    head = f"From: a@b.example\nSubject: Hi\nMIME-Version: 1.0\nContent-Type: text/plain; charset={coding}\nContent-Transfer-Encoding: {way}\n\n"
+    coded = scan(head.replace("\n", "\r\n").encode() + body.replace(b"=\n", b"=\r\n") + b"\r\n", offline=True)
+    plain = scan(mail(part("text/plain; charset=utf-8", text)), offline=True)
+    assert coded.score == plain.score and wording(coded) == wording(plain)
+
+
+AMP = ("<!DOCTYPE HTML><HTML AMP4EMAIL><HEAD><STYLE>BODY { COLOR: WHITE; DISPLAY: BLOCK; }</STYLE></HEAD>"
+       "<BODY><P>Hello world!!</P></BODY></HTML>")
+
+
+@pytest.mark.parametrize("email", [
+    "From: a@b.example\nSubject: Hi\nMIME-Version: 1.0\nContent-Type: text/plain; charset=utf-16le\n"
+    "Content-Transfer-Encoding: quoted-printable\nContent-Disposition: attachment; filename=notes.txt\n\n"
+    + quopri.encodestring(CHINESE.encode("utf-16le")).decode(),
+    "From: a@b.example\nSubject: Hi\nMIME-Version: 1.0\nContent-Type: image/png; charset=iso-2022-jp\n"
+    "Content-Transfer-Encoding: quoted-printable\n\n=1B$B!!=1B(B =1B$B!!=1B(B\n",
+    mail(part("text/x-amp-html", AMP)),
+    mail(part("text/plain", "   "), part("text/x-amp-html", AMP), kind="alternative"),
+    mail(part("image/svg+xml", '<!DOCTYPE SVG PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">'
+                               '<svg xmlns="http://www.w3.org/2000/svg"><rect width="9" height="9"/></svg>')),
+    mail(part("text/plain; charset=utf-16le", base64.b64encode(("\u2028" * 10).encode("utf-16le")).decode(),
+              "Content-Transfer-Encoding: base64\n")),
+    mail(part("text/plain; charset=utf-16le", quopri.encodestring(("\u2003" * 30).encode("utf-16le")).decode(),
+              "Content-Transfer-Encoding: quoted-printable\n")),
+], ids=["a file in quoted-printable", "a picture in quoted-printable", "an amp page", "an amp page and spaces", "an svg picture",
+        "only line breaks", "only wide spaces"])
+def test_what_shows_no_words_adds_none(email):
+    # A text as sent in quoted-printable, a page Gmail shows only for senders it knows, a picture drawn in letters,
+    # and another reading of a part that's only spaces aren't words that show.
+    assert parse_email(email).body_seen == ""
+    assert scan(email, offline=True).score == 0
+
+
+@pytest.mark.parametrize("kind", ["text/plain", "text/html"])
+@pytest.mark.parametrize("coding, text", [
+    ("hz", "\u8bf7\u8bbf\u95eehttps://example.com\u4e16\u8be6\u60c5"),
+    ("iso-2022-kr", "\uc548\ub0b4: https://example.com\uc73c\ub85c \uc811\uc18d\ud558\uc138\uc694"),
+], ids=["hz", "iso-2022-kr"])
+def test_a_link_ends_where_a_coding_that_switches_starts_other_letters(coding, text, kind):
+    # Read as they are, 世 in HZ is "~{J@~}" and 으 in ISO-2022-KR is "@8". The link doesn't hide behind an "@".
+    case = scan(mail(part(f"{kind}; charset={coding}", text.encode(coding).decode())), offline=True)
+    assert case.score == 0 and not [url.flags for url in case.urls if url.flags]
 
 
 THREE_THOUSAND_PARTS = "--b\nContent-Type: x/y; name=a\n\n\n" * 3000
