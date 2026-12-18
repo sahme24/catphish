@@ -921,11 +921,12 @@ def _shown(part: EmailMessage) -> bool:
 _NOT_WORDS = ("text/x-amp-html", "image/svg+xml")
 
 
-def _held(part: EmailMessage) -> list[tuple[str, str]]:
+def _held(part: EmailMessage, alone: bool) -> list[tuple[str, str]]:
     """What a part that doesn't show may hold, and where it goes. Its own reading and its text as
     written in base64 show when they're words. Another reading that holds words is checked on its
-    own, as for a part that shows. A link with no words around it, such as a link alone, is read
-    for the link. A real picture has no spaces, or bytes no one types."""
+    own, as for a part that shows. Another one with spaces is read for its links. So is a link
+    alone, when `alone` (someone's words stand above the email): a file of data has no spaces
+    either. A real picture has no spaces, or bytes no one types."""
     readings, words = _part_texts(part)
     held = [(text, "shows") for text in (*_written(part), readings[0])]
     held += [(text, "also" if words else "links") for text in readings[1:]]
@@ -935,7 +936,7 @@ def _held(part: EmailMessage) -> list[tuple[str, str]]:
             continue
         if place != "links" and " " in text.strip():
             found.append((text, place))
-        elif "://" in text:
+        elif "://" in text and (alone or " " in text.strip()):
             found.append((text, "links"))
     return found
 
@@ -1058,7 +1059,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         into = {"shows": (texts,), "also": (also, links), "links": (links,)}
         for text, place in dict.fromkeys(held for part in parts if (part is msg or not part.get_filename())
                                          and not part.is_multipart() and not _shown(part)
-                                         and part.get_content_type() not in _NOT_WORDS for held in _held(part)):
+                                         and part.get_content_type() not in _NOT_WORDS for held in _held(part, bool(above.strip()))):
             if kept := _within(text, msg.policy, len(into[place])):
                 for found in into[place]:
                     found.append(kept)

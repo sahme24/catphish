@@ -148,6 +148,17 @@ def test_a_link_between_switching_signs_in_a_made_up_part_is_found(kind, charset
     assert [url.removesuffix("-") for url in links(case)] == [LINK] and case.score >= SUSPICIOUS_AT
 
 
+@pytest.mark.parametrize("kind", ["application/json", "application/octet-stream", "application/ics"])
+@pytest.mark.parametrize("coding", ["7bit", "base64"])
+def test_a_file_of_data_with_links_alone_gives_no_warning(coding, kind):
+    data = '{"status":"down","check":"http://10.0.0.5:8080/health","dash":"https://bit.ly/3xYzAbc"}'
+    if coding == "base64":
+        data = base64.b64encode(data.encode()).decode()
+    text = (f"From: Monitor <alerts@status.example>\nTo: me@home.example\nSubject: Status\nMIME-Version: 1.0\n"
+            f"Content-Type: {kind}\nContent-Transfer-Encoding: {coding}\n\n{data}\n")
+    assert scan(text, offline=True).score < SUSPICIOUS_AT
+
+
 def test_hz_letters_without_their_end_signs_in_a_picture_dont_show_as_words():
     line = "~{" + "I<Ef3OM8D1N$N#3^B3BT@2DONU!#ILJB5P;AO==-Dj>{0A>Q7?G_>t?i:iM:#,LgAa5'BD5]=d:s5.L{" * 2
     text = ("From: Anna <anna@example.com>\nSubject: Hello\nMIME-Version: 1.0\nContent-Type: image/png; charset=hz\n"
