@@ -688,28 +688,34 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     return name.removesuffix("<>").strip(" ,;"), address
 
 
-def _part_texts(part: EmailMessage) -> list[str]:
-    """The words of a part as its coding says, and a second reading when mail programs may
-    show them another way. Each is read on its own: a tag left open in one would hide the other."""
+def _part_texts(part: EmailMessage) -> tuple[list[str], bool]:
+    """The words of a part as its coding says (empty if it says none), and a second reading when
+    mail programs may show them another way. Each is read on its own: a tag left open in one
+    would hide the other. Also whether the second one holds words: it does when the part said its
+    words are in some code, and they aren't. Letters of a coding that switches, read as they
+    are, can look like "Ho1d" or "cvv" by chance, so only their links count."""
     try:
         data = part.get_payload(decode=True) or b""
     except Exception:
         data = b""
     coding = str(part.get_content_charset() or "us-ascii").strip().lower()
-    texts = [_letters(data, coding)]
+    texts, words = [_letters(data, coding)], False
     if _changes_letters(coding):
         plain = _letters(data, "utf-8")
         if plain != texts[0]:
             texts.append(_again(plain, part.policy))
     else:
         for plain in (_as_written(part.written), _letters(data, "utf-8")):
-            if plain.count(" ") > 2 * texts[0].count(" ") or "://" in plain and "://" not in texts[0]:
-                texts.append(_again(plain, part.policy))      # it said these words are in some code, and they aren't
+            # Words have a space every few letters, more than twice as many as the coded reading.
+            if (plain.count(" ") > max(2 * texts[0].count(" "), len(plain) // 20)
+                    or "://" in plain and "://" not in texts[0]):
+                texts.append(_again(plain, part.policy))
+                words = True
                 break
     if part.get_param("delsp", "").lower() == "yes":
         # Long lines were cut in two, also in a link. "-- " is the line above a signature.
         texts = [re.sub(r"(?m)(?<!^--) \r?\n ?", "", text) for text in texts]
-    return [text for text in texts if text] or texts[:1]
+    return texts, words
 
 
 # What the top of an email says. Only its source has the second kind: they're
@@ -876,16 +882,21 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
         return False, ""
     if part.get_content_type() == "text/x-amp-html":
         return False, ""        # the page once more, which Gmail shows only for senders it knows
-    # The words show as the part's coding says. Its other reading is read for links, and its
-    # words are kept apart: they can neither show in place of those nor hide them. They're
-    # checked on their own too, so that reading counts twice.
+    # The words show as the part's coding says. Its other reading is read for links. When it holds
+    # words, they're kept apart: they can neither show in place of those nor hide them. They're
+    # checked on their own, so that reading counts twice.
     shows, shown = False, ""
-    for n, text in enumerate(_part_texts(part)):
-        content = _within(text, part.policy, 1 + bool(n))
+    readings, more = _part_texts(part)
+    for n, text in enumerate(readings):
+        if not text:
+            continue
+        content = _within(text, part.policy, 1 + (n and more))
         if content is None:
             break
         if page:
             pages.append(content)
+            if n and not more:
+                continue
             words, unseen = htmltext.read(content)
             if not n:
                 hidden.append(unseen)
@@ -893,10 +904,10 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
         else:
             content, words = _invitation(content) if part.get_content_type() == "text/calendar" else (content, content)
             texts.append(content)
-        if n:
+        if not n:
+            shown = words if words.strip() else ""
+        elif more:
             also.append(words)
-        elif words.strip():
-            shown = words
     return shows, shown
 
 
@@ -966,7 +977,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # A part can say it's a picture and hold words. A real one has no spaces, or zero bytes.
         texts += filter(None, (_within(text, msg.policy) for text in dict.fromkeys(
             text for part in parts if part is msg or not part.get_filename()
-            for text in (_as_written(part.written), *_part_texts(part))
+            for text in (_as_written(part.written), *_part_texts(part)[0])
             if " " in text.strip() and "\0" not in text)))
         seen = "\n\n".join(texts)
     if extra := _within(f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip(), msg.policy):
