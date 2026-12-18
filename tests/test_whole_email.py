@@ -165,14 +165,30 @@ def test_a_file_of_data_with_links_gives_no_warning(coding, kind, data):
     assert scan(text, offline=True).score < SUSPICIOUS_AT
 
 
-@pytest.mark.parametrize("first", ["\n", "\r\n", "\n\n", "   \n\n"], ids=["lf", "crlf", "two", "spaces"])
+@pytest.mark.parametrize("first", [
+    "\n", "\r\n", "\n\n", "   \n\n", "\r", "\r\r", " \r\r", "\ufeff", "\ufeff\n", "\x0c\n", "\x0b\n", "\x0c",
+    "From a@b.example Thu Dec 17 04:00:00 2026\n\n"],
+    ids=["lf", "crlf", "two", "spaces", "cr", "two cr", "space cr", "bom", "bom lf", "ff", "vt", "ff alone", "mailbox"])
 @pytest.mark.parametrize("kind", ["application/json", "image/png"])
 def test_a_link_alone_after_an_empty_first_line_is_found(first, kind):
-    # Mail programs read all of it as words, link included.
+    # Python finds no headers, so mail programs read all of it as words, link included.
     text = (f"{first}From: Monitor <alerts@status.example>\nTo: me@home.example\nSubject: Status\n"
             f"MIME-Version: 1.0\nContent-Type: {kind}\nContent-Transfer-Encoding: 7bit\n\n{LINK}\n")
     case = scan(text, offline=True)
     assert links(case) == [LINK] and case.score >= SUSPICIOUS_AT
+
+
+@pytest.mark.parametrize("body", [
+    "{link}\n", '{{"next": "{link}"}}\n', "Click here: {link}\n"], ids=["alone", "data", "words"])
+@pytest.mark.parametrize("kind", ["application/octet-stream", "application/json", "image/png"])
+def test_a_link_in_quoted_printable_after_an_empty_first_line_is_found(kind, body):
+    # As pasted, the link keeps its "=3D": that's how mail programs show it.
+    link = "http://netflix-billing-update.xyz/login?next=3Daccount&id=3D7"
+    text = ("\nFrom: Netflix <info@netflix-billing-update.xyz>\nTo: me@home.example\nSubject: Billing\n"
+            f"MIME-Version: 1.0\nContent-Type: {kind}\nContent-Transfer-Encoding: quoted-printable\n\n"
+            + body.format(link=link))
+    case = scan(text, offline=True)
+    assert link in links(case) and case.score >= SUSPICIOUS_AT
 
 
 def test_hz_letters_without_their_end_signs_in_a_picture_dont_show_as_words():

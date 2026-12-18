@@ -18,8 +18,9 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from email.feedparser import FeedParser
+from email.parser import BytesHeaderParser
 from email.message import EmailMessage
-from email.policy import EmailPolicy
+from email.policy import EmailPolicy, compat32
 from urllib.parse import unquote_to_bytes
 
 from . import htmltext
@@ -793,6 +794,7 @@ _MAILBOX_RE = re.compile(rb">?From \S+ +(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),? [\w ]{
 # Gmail's own lines, like "SPF: PASS with IP 192.0.2.1 Learn more". Nobody is shouting there.
 _GMAIL_RE = re.compile(rb"^(?:SPF|DKIM|DMARC):?\s+'?[A-Z]+'?(?: with (?:IP|domain) \S+)?(?:\s+Learn more)?\s*$", re.M)
 _MAX_ABOVE = 200_000
+_HEADERS_READ = 65_536      # the top of a paste, to see if Python finds headers there
 
 
 def _find_source(raw: bytes) -> tuple[bytes, bytes]:
@@ -942,9 +944,10 @@ def _data(text: str) -> bool:
     return True
 
 
-# A paste that starts with an empty line, maybe after lines of spaces: mail programs read it all
-# as words, with no headers.
-_STARTS_EMPTY_RE = re.compile(rb"(?:[ \t]+\r?\n)*\r?\n")
+def _no_headers(raw: bytes) -> bool:
+    """Whether Python finds no headers at the top of what was pasted, such as after an empty line,
+    a lone \\r or a byte order mark. Mail programs then read it all as words."""
+    return not BytesHeaderParser(policy=compat32).parsebytes(raw[:_HEADERS_READ]).keys()
 
 
 def _held(part: EmailMessage, alone: Callable[..., bool]) -> list[tuple[str, str]]:
@@ -954,8 +957,12 @@ def _held(part: EmailMessage, alone: Callable[..., bool]) -> list[tuple[str, str
     alone, when `alone` says so: a file of data has no spaces either. A real picture has no
     spaces, or bytes no one types."""
     readings, words = _part_texts(part)
+    # Its text as written, such as quoted-printable with "=3D" in its links, is how it was pasted.
+    written = [] if part.get("Content-Transfer-Encoding") == "base64" else [_as_written(part.written)]
+    as_written = [(text, "links") for text in written if "://" in text and _few_odd(text)]
     if any(_data(text) for text in readings):
-        return [(text, "links") for text in readings if "://" in text and alone(text, data=True)]
+        return [(text, "links") for text in readings if "://" in text and alone(text, data=True)] + [
+            (text, place) for text, place in as_written if alone(text, data=True)]
     held = [(text, "shows") for text in (*_written(part), readings[0])]
     held += [(text, "also" if words else "links") for text in readings[1:]]
     found = []
@@ -966,7 +973,7 @@ def _held(part: EmailMessage, alone: Callable[..., bool]) -> list[tuple[str, str
             found.append((text, place))
         elif "://" in text and (" " in text.strip() or alone(text)):
             found.append((text, "links"))
-    return found
+    return found + [(text, place) for text, place in as_written if alone(text)]
 
 
 def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also: list,
@@ -1084,10 +1091,10 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also, links)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
         # A part can say it's a picture and hold words. A link alone counts when someone's words
-        # stand above the email, or when the paste starts with an empty line, so mail programs read
-        # it all as words, and the link is there as written. A file of data's links count only as
+        # stand above the email, or when Python finds no headers at the top of the paste, so mail
+        # programs read it all as words, and the link is there as written. A file of data's links count only as
         # written.
-        pasted = raw.decode("utf-8", "replace") if above.strip() or _STARTS_EMPTY_RE.match(raw) else ""
+        pasted = raw.decode("utf-8", "replace") if above.strip() or _no_headers(raw) else ""
 
         def alone(text: str, data: bool = False) -> bool:
             return bool(pasted) and (bool(above.strip()) and not data or text.strip() in pasted)
