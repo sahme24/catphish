@@ -36,6 +36,13 @@ _MAX_REOPENED = 5
 _MAX_READ_AGAIN = 300_000
 # The most words an email we take can hold: more means some were read twice.
 _MAX_READ = 1_500_000
+# Reading headers takes time too. Past what real emails have, they leave less room for the
+# words: twice their length counts as letters read, and at least _PART_READ for each part (a
+# tiny part takes as long as about 30 letters of a page full of tags). Of 17,014 real emails,
+# one has more than _HEADERS_FREE: a scam whose headers are too long to read in full anyway.
+# They never take more than half the room, so padded headers can't hide the words.
+_PART_READ = 200
+_HEADERS_FREE = 100_000
 # Lines Python leaves out among the headers, kept to be read.
 _MAX_LEFT_OUT = 10_000
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
@@ -678,26 +685,28 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     return name.removesuffix("<>").strip(" ,;"), address
 
 
-def _part_text(part: EmailMessage) -> str:
+def _part_texts(part: EmailMessage) -> list[str]:
+    """The words of a part, and a second reading when mail programs may show them another
+    way. Each is read on its own: a tag left open in one would hide the other."""
     try:
         data = part.get_payload(decode=True) or b""
     except Exception:
         data = b""
     coding = str(part.get_content_charset() or "us-ascii").strip().lower()
-    text = _letters(data, coding)
+    texts = [_letters(data, coding)]
     if _changes_letters(coding):
         plain = _letters(data, "utf-8")
-        if plain != text:
-            text = f"{plain}\n{_again(text, part.policy)}"
+        if plain != texts[0]:
+            texts = [plain, _again(texts[0], part.policy)]
     else:
         for plain in (_as_written(part.written), _letters(data, "utf-8")):
-            if plain.count(" ") > 2 * text.count(" ") or "://" in plain and "://" not in text:
-                text += "\n" + _again(plain, part.policy)      # it said these words are in some code, and they aren't
+            if plain.count(" ") > 2 * texts[0].count(" ") or "://" in plain and "://" not in texts[0]:
+                texts.append(_again(plain, part.policy))      # it said these words are in some code, and they aren't
                 break
     if part.get_param("delsp", "").lower() == "yes":
         # Long lines were cut in two, also in a link. "-- " is the line above a signature.
-        text = re.sub(r"(?m)(?<!^--) \r?\n ?", "", text)
-    return text
+        texts = [re.sub(r"(?m)(?<!^--) \r?\n ?", "", text) for text in texts]
+    return [text for text in texts if text] or texts[:1]
 
 
 # What the top of an email says. Only its source has the second kind: they're
@@ -862,19 +871,23 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list) -> t
     # A multipart without any parts is only text.
     if file or not (page or part.get_content_maintype() in ("text", "multipart")):
         return False, ""
-    content = _within(_part_text(part), part.policy)
-    if content is None:
-        return False, ""
-    if page:
-        pages.append(content)
-        words, unseen = htmltext.read(content)
-        hidden.append(unseen)
-        return bool(words), words
     if part.get_content_type() == "text/x-amp-html":
         return False, ""        # the page once more, which Gmail shows only for senders it knows
-    content, words = _invitation(content) if part.get_content_type() == "text/calendar" else (content, content)
-    texts.append(content)
-    return False, words if words.strip() else ""
+    shows, shown = False, []
+    for text in _part_texts(part):
+        content = _within(text, part.policy)
+        if content is None:
+            break
+        if page:
+            pages.append(content)
+            words, unseen = htmltext.read(content)
+            hidden.append(unseen)
+            shows = shows or bool(words)
+        else:
+            content, words = _invitation(content) if part.get_content_type() == "text/calendar" else (content, content)
+            texts.append(content)
+        shown.append(words if words.strip() else "")
+    return shows, "\n".join(filter(None, shown))
 
 
 _MAX_ATTACHMENT_BLOBS = 10
@@ -929,6 +942,9 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     msg = read_message(source)
     emails = _open_parts(msg)
     parts = [part for email in emails for part in email.walk()]
+    # An email can't add thousands of parts, or very long headers, to the most words we read.
+    headers = sum(max(_PART_READ, 2 * sum(len(name) + len(value) for name, value in part.raw_items())) for part in parts)
+    msg.policy.used["read"] += min(max(0, headers - _HEADERS_FREE), msg.policy.most_read // 2)
 
     from_display, from_addr = _person(msg, "from")
     auth = _auth_results(msg)
@@ -938,7 +954,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # A part can say it's a picture and hold words. A real one has no spaces, or zero bytes.
         texts += filter(None, (_within(text, msg.policy) for text in dict.fromkeys(
             text for part in parts if part is msg or not part.get_filename()
-            for text in (_as_written(part.written), _part_text(part))
+            for text in (_as_written(part.written), *_part_texts(part))
             if " " in text.strip() and "\0" not in text)))
         seen = "\n\n".join(texts)
     if extra := f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip():

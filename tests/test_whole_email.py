@@ -471,6 +471,37 @@ def test_words_read_a_second_way_share_one_limit():
         assert links(scan(email, offline=True)) == [LINK]
 
 
+PHISH = ('<p>URGENT: Your PayPal account has been suspended. Verify your password and card within 24 hours.</p>'
+         '<p><a href="https://evil-phish.example/login">https://paypal.com/verify</a></p>')
+
+
+@pytest.mark.parametrize("coding, page", [
+    ("hz", b"~{<script>~}" + PHISH.encode()),
+    ("hz", b"~{<style> ~}" + PHISH.encode()),
+    ("cp037", b"<!--" + PHISH.encode("cp037")),
+    ("utf-32-le", b"<script>" + PHISH.encode("utf-32-le")),
+    ("utf-32-be", b"<style>\0" + PHISH.encode("utf-32-be")),
+    ("iso-2022-kr", b"\x1b$)C\x0e<script>\x0f" + PHISH.encode()),
+    ("iso-2022-jp-2", b"\x1b$B<script>\x1b(B" + PHISH.encode()),
+])
+def test_a_tag_left_open_in_one_reading_doesnt_hide_the_other(coding, page):
+    # Read the plain way, the page opens a script, and the words after it don't show. Read in its coding, they do.
+    email = mail(part(f"text/html; charset={coding}", base64.b64encode(page).decode(), "Content-Transfer-Encoding: base64\n"))
+    case = scan(email, offline=True)
+    assert "URGENT: Your PayPal account" in parse_email(email).body_seen
+    assert any("link text shows paypal.com" in finding.detail for finding in case.findings)
+
+
+@pytest.mark.parametrize("top, room", [("", 1_490_000), ("--b\nContent-Type: x/y; name=a\n\n\n" * 3000, 1_000_000),
+                                       (f"X-Note: {'a' * 200_000}\n", 1_200_000)])
+def test_parts_and_headers_leave_less_room_for_words(top, room):
+    # Reading them takes time too: past what real emails have, an email can't add them to the most words we read.
+    head, parts = (top, "") if top.startswith("X-") else ("", top)
+    for words, cut in ((room - 50_000, False), (room + 50_000, bool(top))):
+        read = parse_email(head + mail(parts, part("text/plain", "x " * (words // 2))))
+        assert read.cut == cut
+
+
 def test_a_coding_that_reads_like_plain_letters_is_read_once():
     email = parse_email("From: a@b.example\nSubject: x\nContent-Type: text/html; charset=hz\n\n" + "<p>hello world </p>" * 1000)
     assert len(email.pages) == 1 and len(email.pages[0]) < 20_000
