@@ -438,6 +438,39 @@ def test_a_file_named_thousands_of_times_is_cut(monkeypatch, last, found):
     assert len(read) < 10_000      # each of 60,000 names: seconds
 
 
+def test_a_file_name_in_thousands_of_pieces_is_read_from_its_start_and_end(monkeypatch):
+    from threadline import parser
+    read, reading = [], parser._reading
+
+    def counted(pieces, rule):
+        read.append(len(pieces))
+        return reading(pieces, rule)
+    monkeypatch.setattr(parser, "_reading", counted)
+    pieces = "".join(f"; filename*{n}=a" for n in range(3000))
+    file = part("application/octet-stream", "aGVsbG8=",
+                f"Content-Transfer-Encoding: base64\nContent-Disposition: attachment{pieces}; filename*3000=.exe\n")
+    email = parse_email(mail(part("text/plain", HI), file))
+    assert email.cut and [attachment["filename"] for attachment in email.attachments] == ["a" * 99 + ".exe"]
+    assert sum(read) < 1000      # each of 3,000 pieces, at every reading of the name
+
+
+def test_names_given_twice_count_toward_what_an_email_reads_of_names():
+    twice = part("application/octet-stream", "aGVsbG8=", "Content-Disposition: attachment; filename=a.png; filename=b.png\n")
+    thrice = part("application/octet-stream", "aGVsbG8=", "Content-Disposition: attachment; filename=c.png; filename=d.png; filename=e.png\n")
+    assert not parse_email(mail(part("text/plain", HI), twice * 10, thrice)).cut
+    assert parse_email(mail(part("text/plain", HI), twice * 3000, thrice)).cut
+
+
+def test_words_read_a_second_way_share_one_limit():
+    # A page in a coding that reads like plain letters is read both ways, as far as an email may be read again.
+    page = part("text/html; charset=hz", "<p>~{ab~}</p>" + "<p>hello world </p>" * 10_000 + f'<a href="{LINK}">Pay</a>')
+    for pages, cut in ((1, False), (2, True)):
+        email = mail(page * pages)
+        read = parse_email(email)
+        assert read.cut == cut and sum(map(len, read.pages)) < pages * 200_000 + 300_000
+        assert links(scan(email, offline=True)) == [LINK]
+
+
 def test_a_coding_that_reads_like_plain_letters_is_read_once():
     email = parse_email("From: a@b.example\nSubject: x\nContent-Type: text/html; charset=hz\n\n" + "<p>hello world </p>" * 1000)
     assert len(email.pages) == 1 and len(email.pages[0]) < 20_000
@@ -531,6 +564,10 @@ def nested(kind: str, levels: int, end: str = "") -> str:
     # The page twice, and each time in two codings.
     "From: a@b.example\nContent-Type: text/html; charset=cp037\n\n--d\nContent-Type: text/html; charset=cp037\n\n" + "<div> " * 245_000,
     "From: a@b.example\nContent-Type: text/html\n\n" + "".join(f"--d{n}\nContent-Type: text/html\n\n" for n in range(6)) + "<div>" * 280_000,
+    # Read once more below the end line, but that's more than an email may read again.
+    TOP + "--b0\nContent-Type: multipart/mixed; boundary=c\n\n" * 9000 + "--c--\n" + "\n" * 800_000 + "hello",
+    TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n" for n in range(9000))
+    + "".join(f"--c{n}--\n" for n in range(9000)) + "x\n" * 300_000 + "hello",
 ])
 def test_an_email_built_to_be_slow_is_cut(email):
     started = time.process_time()
@@ -591,9 +628,9 @@ SEMICOLONS = base64.b64encode(b"text/plain; a=" + b";" * 1700).decode()
     "Content-Type: text/plain" + ';a="\\' * 280_000 + "\n\nhello",
     TOP + "--b0\nContent-Type: message/delivery-status\n\n" + "a: b\n\n" * 230_000 + "hello",
     TOP + "--b0\nContent-Type: text/calendar\n\n" + "SUMMARY\n" * 160_000 + "\nhello",
-    TOP + "--b0\nContent-Type: multipart/mixed; boundary=c\n\n" * 9000 + "--c--\n" + "\n" * 800_000 + "hello",
-    TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n" for n in range(9000))
-    + "".join(f"--c{n}--\n" for n in range(9000)) + "x\n" * 300_000 + "hello",
+    TOP + "--b0\nContent-Type: multipart/mixed; boundary=c\n\n" * 5000 + "--c--\n" + "\n" * 40_000 + "hello",
+    TOP + "".join(f"--b0\nContent-Type: multipart/mixed; boundary=c{n}\n\n" for n in range(3000))
+    + "".join(f"--c{n}--\n" for n in range(3000)) + "x\n" * 40_000 + "hello",
 ])
 def test_an_email_with_slow_headers_is_read_in_full(email):
     started = time.process_time()

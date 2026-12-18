@@ -146,6 +146,7 @@ def test_a_page_that_redirects_in_an_odd_coding_is_followed(monkeypatch):
             def read1(cls, *args, **kwargs):
                 return cls.parts.pop(0)
 
+    monkeypatch.setattr(redirects, "_can_decode", lambda response: True)       # not about how it was sent
     cutoff = redirects._Cutoff(30)
     try:
         html, _ = redirects._read_start_of_page(Page, "https://a.example/", cutoff)

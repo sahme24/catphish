@@ -30,7 +30,10 @@ _MAX_PARTS = 10_000
 _MAX_DEEP = 50
 _MAX_COMPARED = 10_000_000
 _MAX_REOPENED = 5
-_MAX_READ_AGAIN = 1_500_000
+# Letters read a second time in a whole email: parts found inside text, and words that read
+# another way too. Of 17,000 real emails, 32 have such parts, and one of those has more than
+# 231,000 letters in them.
+_MAX_READ_AGAIN = 300_000
 # The most words an email we take can hold: more means some were read twice.
 _MAX_READ = 1_500_000
 # Lines Python leaves out among the headers, kept to be read.
@@ -38,9 +41,12 @@ _MAX_LEFT_OUT = 10_000
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
 _MAX_HEADER = 10_000
 _MAX_BOUNDARY = 1000
-# Values of a detail, such as a file's name, read in a whole email besides the first and the
-# last of each. Real emails give one or two, and mail programs show the first or the last.
-_MAX_SAID = 1000
+# Pieces of values of details, such as a file's name, read in a whole email. Real emails give
+# one or two values in a part, in one piece. Past this only the first and the last value of a
+# detail are read: mail programs show one of those.
+_MAX_SAID = 5000
+# Pieces of one value (name*0=, name*1=...). A file's name needs a few.
+_MAX_PIECES = 100
 
 # A word that says which letter coding it's in: =?coding?b?text?=
 _CODED_RE = re.compile(r"=\?([^?]*)\?([bq])\?([^?]*)\?=", re.I)
@@ -287,15 +293,21 @@ class _Part(EmailMessage):
         return _as_written(re.sub(r"[\r\n]+", "", said))
 
     def _said(self, text: str, name: str) -> list[tuple]:
-        """What a header says for a name. Besides the first and the last, an email gets
-        _MAX_SAID more in all: reading each takes time."""
-        said = _details(text, name)
-        if len(said) > 2:
-            used = self.policy.used
-            if used["said"] + len(said) - 2 > _MAX_SAID:
-                used["cut"] += 1
-                return [said[0], said[-1]]
-            used["said"] += len(said) - 2
+        """What a header says for a name, in values of one or more pieces. Reading each piece
+        takes time, so an email gets _MAX_SAID in all, and then only the first and the last
+        value, which mail programs show. A value gets _MAX_PIECES: its start and its end, which
+        holds the kind of file."""
+        said, used = _details(text, name), self.policy.used
+        if any(len(pieces) > _MAX_PIECES for pieces in said):
+            used["cut"] += 1
+            half = _MAX_PIECES // 2
+            said = [pieces[:half] + pieces[-half:] if len(pieces) > _MAX_PIECES else pieces for pieces in said]
+        read = sum(map(len, said))
+        if len(said) > 2 and used["said"] + read > _MAX_SAID:
+            used["cut"] += 1
+            said = [said[0], said[-1]]
+            read = len(said[0]) + len(said[-1])
+        used["said"] += read
         return said
 
     def get_param(self, param, failobj=None, header="content-type", unquote=True):
@@ -440,6 +452,16 @@ def _parse(text: str, policy: _Limits) -> EmailMessage:
         text = again
         policy = policy.clone(deepest=min(policy.deepest, policy.deep + _room(policy, text)))
         del policy.parts[first:]
+
+
+def _again(text: str, policy: _Limits) -> str:
+    """What may still be read of these words, the second way to read them."""
+    room = max(0, _MAX_READ_AGAIN - policy.used["read again"])
+    if len(text) > room:
+        policy.used["cut"] += 1
+        text = text[:room]
+    policy.used["read again"] += len(text)
+    return text
 
 
 def _may_read_again(text: str, policy: _Limits, deep: int = 1) -> bool:
@@ -666,11 +688,11 @@ def _part_text(part: EmailMessage) -> str:
     if _changes_letters(coding):
         plain = _letters(data, "utf-8")
         if plain != text:
-            text = f"{plain}\n{text}"
+            text = f"{plain}\n{_again(text, part.policy)}"
     else:
         for plain in (_as_written(part.written), _letters(data, "utf-8")):
             if plain.count(" ") > 2 * text.count(" ") or "://" in plain and "://" not in text:
-                text += "\n" + plain     # it said these words are in some code, and they aren't
+                text += "\n" + _again(plain, part.policy)      # it said these words are in some code, and they aren't
                 break
     if part.get_param("delsp", "").lower() == "yes":
         # Long lines were cut in two, also in a link. "-- " is the line above a signature.
