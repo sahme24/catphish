@@ -307,6 +307,14 @@ def _inspect_one(att: dict, data: bytes | None) -> Finding:
     )
 
 
+def riskiest(names: list[str]) -> str:
+    """The name that counts when an email gives a file more than one."""
+    def risk(name):
+        return _inspect_one({"filename": name}, None).weight, name.lower().rstrip(" .").endswith(HTML_EXT)
+
+    return max(names, key=risk, default="")
+
+
 def analyze_attachments(attachments: list[dict], blobs: list[dict] | None = None) -> list[Finding]:
     """Run static checks on all parsed email attachments."""
     if not attachments:

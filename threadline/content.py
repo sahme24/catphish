@@ -24,6 +24,7 @@ from functools import cache
 from pathlib import Path
 
 from .models import INFO, WARN, Finding
+from .urlscan import URL_RE
 
 _PATTERN_DIR = Path(__file__).parent / "patterns"
 
@@ -224,7 +225,7 @@ def _anomaly_findings(text: str, lang: str) -> list[Finding]:
             WARN, "Excessive punctuation",
             "Repeated exclamation marks are a hallmark of scam templates, "
             "not professional correspondence.", weight=4, category="content"))
-    caps = _CAPS_WORD_RE.findall(text)
+    caps = _CAPS_WORD_RE.findall(URL_RE.sub(" ", text))     # the MTID in a Webex link isn't shouting
     if len(caps) >= 4:
         findings.append(Finding(
             WARN, "Shouting case",
@@ -251,8 +252,9 @@ def _anomaly_findings(text: str, lang: str) -> list[Finding]:
 
 
 def content_findings(text: str, lang: str | None = None,
-                     kind: str = "email") -> tuple[str, list[Finding], list[str]]:
+                     kind: str = "email", style: bool = True) -> tuple[str, list[Finding], list[str]]:
     """Score message content. Returns (language, findings, matched_phrases).
+    Without style, only the wording is checked, not how the text is written.
 
     matched_phrases are the exact substrings that triggered, for UI
     highlighting. This signature is the stable integration point: a trained
@@ -280,7 +282,7 @@ def content_findings(text: str, lang: str | None = None,
             "patterns for, so urgency and credential-request wording wasn't "
             "checked. Checks that don't read the words (sender, links, "
             "reputation) still ran.", category="content")]
-        findings += _anomaly_findings(text, lang)
+        findings += _anomaly_findings(text, lang) if style else []
         return lang, findings, []
 
     pats = _patterns(lang)
@@ -326,5 +328,5 @@ def content_findings(text: str, lang: str | None = None,
             "through this message.",
             weight=min(6 * len(hits), 12), category="content"))
 
-    findings += _anomaly_findings(text, lang)
+    findings += _anomaly_findings(text, lang) if style else []
     return lang, findings, matched

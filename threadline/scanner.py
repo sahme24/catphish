@@ -215,6 +215,24 @@ def _build_chain(email: ParsedEmail, urls: list[UrlInfo],
     return chain
 
 
+def _also_findings(also: str, found: list[Finding]) -> list[Finding]:
+    """What the words some mail programs show in place of the others add. They're checked on
+    their own, so they can add to what those showed but not hide it. Only the wording counts:
+    letters read the wrong way can look like shouting by chance."""
+    if not also.strip():
+        return []
+    words, disguised = reveal(also)
+    more = content_findings(words, style=False)[1] + disguise_findings(disguised)
+    if command := message_finding(words):
+        more.append(command)
+    titles, added = {f.title for f in found}, []
+    for finding in more:
+        if finding.severity != INFO and finding.title not in titles:
+            titles.add(finding.title)
+            added.append(finding)
+    return added
+
+
 def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None) -> Case:
     """Run a full investigation. `enrich(email, urls) -> list[Finding]` lets the
     caller add context the engine can't know (e.g. instance scan history).
@@ -226,9 +244,9 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     email = parse_email(raw)
 
-    for part in ("body_text", "body_seen", "body_hidden"):
+    for part in ("body_text", "body_seen", "body_hidden", "body_also"):
         setattr(email, part, unwrap_safe_links(getattr(email, part)))
-    url_pairs = extract_urls(email.body_text, email.body_html)
+    url_pairs = extract_urls(email.body_text, *email.pages)
     urls = [analyze_url(u, text) for u, text in url_pairs]
 
     if on_progress:
@@ -252,11 +270,11 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     lang_findings += disguise_findings(disguised)
     # Text aimed at the AI analyst, hidden HTML included. Plain code, so
     # the message can't talk its way past it.
-    lang_findings += injection_findings(email.subject, email.body_text,
-                                        email.body_html)
+    lang_findings += injection_findings(email.subject, email.body_text, *email.pages)
 
     if command := message_finding(words):
         lang_findings.append(command)
+    lang_findings += _also_findings(email.body_also, lang_findings)
 
     if on_progress:
         on_progress("reputation_check_started", {"url_count": len(urls)})
@@ -266,11 +284,11 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     posing = any(f.category == "domain" and f.severity == BAD for f in findings)
     findings += email_story_findings(
         email, [(_safe_urlparse(u.url).hostname or "").lower() for u in urls], posing)
-    if email.headers_cut:
+    if email.cut:
         findings.append(Finding(
-            WARN, "Email headers far too long",
-            "The hidden technical part of this email is much longer than in any real one, so we "
-            "didn't read all of it.", weight=20, category="auth"))
+            WARN, "We couldn't read all of this email",
+            "Part of it is far longer or more tangled than in any real email, so we stopped there. "
+            "Scammers can do that to hide something from a checker.", weight=20, category="content"))
     findings += lang_findings
     findings += image_findings
     findings += _url_findings(urls)
@@ -303,7 +321,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         confidence=confidence,
         score=score,
         headers={
-            "from": f"{email.from_display} <{email.from_addr}>".strip(),
+            "from": f"{email.from_display} <{email.from_addr}>".removesuffix("<>").strip(),
             "from_addr": email.from_addr,
             "reply_to": email.reply_to,
             "return_path": email.return_path,
