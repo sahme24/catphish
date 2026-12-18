@@ -320,6 +320,18 @@ def test_linked_websites_are_listed_only_when_contacted():
     assert "proxy" in _sent_to(shown)["The linked websites"]
 
 
+@pytest.mark.parametrize("followed, status, key", [
+    (2, "done", "nothing_found"), (1, "failed", "cant_confirm"), (0, "failed", "cant_confirm")])
+def test_one_link_we_could_not_follow_is_never_an_all_clear(followed, status, key):
+    # On a server with no browser, following the links is all we do with them.
+    case = _sms(LINK, "https://example.org/b")
+    case.activity.append(outcome.activity(outcome.REDIRECTS, 2, followed))
+    check = _opening(case, [])
+    assert check["status"] == status
+    assert ("1 of 2 links" in check["detail"]) is (followed == 1)
+    assert outcome.present(case, _run(ai=outcome.AI_DONE))["outcome"]["key"] == key
+
+
 # ------------------------------------------------------------------ lookups
 
 def _lookups(monkeypatch, vt):
