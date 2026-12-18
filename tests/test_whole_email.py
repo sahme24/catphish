@@ -110,6 +110,20 @@ def test_a_made_up_header_cant_hide_the_words():
         assert wording <= {f.title for f in scan(text, offline=True).findings}, text
 
 
+@pytest.mark.parametrize("charset", ["utf-32", "cp037", "utf-7"])
+@pytest.mark.parametrize("kind", ["text/plain", "image/png", "message/delivery-status"])
+@pytest.mark.parametrize("coding", ["7bit", "base64"])
+@pytest.mark.parametrize("above", ["", "Look at this:\n\n"], ids=["top", "below words"])
+def test_a_made_up_coding_that_changes_letters_cant_hide_the_scam(above, coding, kind, charset):
+    # Read in that coding, the words someone pasted are broken, or there's no link in them. They're
+    # read as written too.
+    text = (f"{above}From: x@y.example\nMIME-Version: 1.0\nContent-Type: {kind}; charset={charset}\n"
+            f"Content-Transfer-Encoding: {coding}\n\n{SCAM}\n")
+    case, email = scan(text, offline=True), parse_email(text)
+    assert links(case) == [LINK] and case.score >= SUSPICIOUS_AT
+    assert "suspended" in email.body_seen + email.body_also
+
+
 def test_words_that_look_like_an_email_dont_hide_what_follows():
     log = "Content-Type: application/octet-stream\nContent-Transfer-Encoding: base64\n\n"
     assert links(scan(f"Hello, this is the log:\n{log}{SCAM}", offline=True)) == [LINK]
