@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import base64
 import codecs
+import encodings
+import encodings.aliases
 import functools
 import hashlib
 import ipaddress
+import pkgutil
 import re
 import secrets
 from collections import Counter
@@ -35,8 +38,9 @@ _MAX_LEFT_OUT = 10_000
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
 _MAX_HEADER = 10_000
 _MAX_BOUNDARY = 1000
-# Letter codings a part names, tried to find one Python knows.
-_MAX_CODINGS_TRIED = 50
+# Values of a detail, such as a file's name, read in a whole email besides the first and the
+# last of each. Real emails give one or two, and mail programs show the first or the last.
+_MAX_SAID = 1000
 
 # A word that says which letter coding it's in: =?coding?b?text?=
 _CODED_RE = re.compile(r"=\?([^?]*)\?([bq])\?([^?]*)\?=", re.I)
@@ -64,17 +68,41 @@ _BOUNDARY_RE = re.compile(rf'\s*+({_QUOTED}|[^\s"]*)')
 _WHOLE_RE = re.compile(r"\s*+(.*)", re.S)
 
 
+# The names Python could know a letter coding by.
+_ALIASES = encodings.aliases.aliases
+_CODING_FILES = frozenset(m.name for m in pkgutil.iter_modules(encodings.__path__)) | frozenset(_ALIASES.values())
+# The first two are for web addresses, and Python needs minutes for a long text in them.
+# The other two are Python's own way to write letters in code: no mail program knows them.
+_NOT_FOR_MAIL = {"punycode", "idna", "unicode-escape", "raw-unicode-escape"}
+
+
+def _coding(coding: str) -> str | None:
+    """Python's name for a letter coding that a message can be read in, or None."""
+    name = "_".join(re.findall(r"[0-9A-Za-z.]+", coding)).lower()     # as Python reads one
+    # Looking up a name Python doesn't know takes long, and Python 3.12 keeps each one for good.
+    if name in _ALIASES or name.replace(".", "_") in _ALIASES or name in _CODING_FILES:
+        return _python_coding(name)
+    return None
+
+
+@functools.lru_cache(maxsize=1024)
+def _python_coding(name: str) -> str | None:
+    try:
+        name = codecs.lookup(name).name
+        b"a".decode(name, "replace")      # not one that turns bytes into other bytes, such as base64
+    except Exception:
+        return None
+    return None if name in _NOT_FOR_MAIL else name
+
+
 def _letters(data: bytes, coding: str) -> str:
     """The text in these bytes. Mail programs show a message whose letter
     coding is missing or made up, so it has to be read here too, not skipped."""
-    try:
-        # The first two are for web addresses, and Python needs minutes for a long text in them.
-        # The other two are Python's own way to write letters in code: no mail program knows them.
-        if coding not in ("us-ascii", "ascii") and codecs.lookup(coding).name not in (
-                "punycode", "idna", "unicode-escape", "raw-unicode-escape"):
-            return data.decode(coding, "replace")
-    except Exception:       # a coding that doesn't exist, or can't be used here
-        pass
+    if coding not in ("us-ascii", "ascii") and (name := _coding(coding)):
+        try:
+            return data.decode(name, "replace")
+        except Exception:       # a coding that can't be used here
+            pass
     try:
         return data.decode("utf-8")
     except UnicodeDecodeError:
@@ -91,27 +119,18 @@ _SWITCHING = {"hz", "iso2022_kr", "iso2022_jp_1", "iso2022_jp_2", "iso2022_jp_20
               "utf-7", "utf-32", "utf-32-le", "utf-32-be"}
 
 
-@functools.lru_cache(maxsize=256)
-def _known(coding: str) -> bool:
-    """Whether Python knows a letter coding by this name."""
-    try:
-        codecs.lookup(coding)
-    except Exception:
-        return False
-    return True
-
-
-@functools.lru_cache(maxsize=256)
 def _changes_letters(coding: str) -> bool:
     """Whether a coding reads plain letters as other ones, one for each byte, as EBCDIC does, or
     after a sign. Browsers and many mail programs don't know such a coding, and show the bytes
     as they are."""
-    try:
-        if codecs.lookup(coding).name in _SWITCHING:
-            return True
-        letters = _PLAIN_LETTERS.decode(coding, "replace")
-    except Exception:
-        return False
+    return bool(name := _coding(coding)) and _changes_these(name)
+
+
+@functools.lru_cache(maxsize=1024)
+def _changes_these(name: str) -> bool:
+    if name in _SWITCHING:
+        return True
+    letters = _PLAIN_LETTERS.decode(name, "replace")
     return len(letters) == len(_PLAIN_LETTERS) and letters != _PLAIN_LETTERS.decode()
 
 
@@ -267,19 +286,27 @@ class _Part(EmailMessage):
         said = next((value for name, value in self.raw_items() if name.lower() == header), "")
         return _as_written(re.sub(r"[\r\n]+", "", said))
 
+    def _said(self, text: str, name: str) -> list[tuple]:
+        """What a header says for a name. Besides the first and the last, an email gets
+        _MAX_SAID more in all: reading each takes time."""
+        said = _details(text, name)
+        if len(said) > 2:
+            used = self.policy.used
+            if used["said"] + len(said) - 2 > _MAX_SAID:
+                used["cut"] += 1
+                return [said[0], said[-1]]
+            used["said"] += len(said) - 2
+        return said
+
     def get_param(self, param, failobj=None, header="content-type", unquote=True):
         if param not in self.details:
-            said = _details(self.get(header, ""), param)
+            said = self._said(self.get(header, ""), param)
             rule = _BOUNDARY_RE if param == "boundary" else _VALUE_RE
             readings = filter(None, (_reading(pieces, rule) for pieces in said))
             if param == "charset":
                 # Python skips a coding it doesn't know, and so do mail programs: some take the first
-                # one, some the last. Looking one up takes long, so only those are tried.
-                readings = list(readings)
-                if len(readings) > 2 * _MAX_CODINGS_TRIED:
-                    self.policy.used["cut"] += 1
-                    readings = readings[:_MAX_CODINGS_TRIED] + readings[-_MAX_CODINGS_TRIED:]
-                readings.sort(key=lambda coding: not _known(coding))
+                # one, some the last.
+                readings = sorted(readings, key=lambda coding: _coding(coding) is None)
             self.details[param] = next(iter(readings), None)
         return failobj if self.details[param] is None else self.details[param]
 
@@ -294,7 +321,7 @@ class _Part(EmailMessage):
         said = []
         for header, name in ("content-disposition", "filename"), ("content-type", "name"):
             for text in (self.get(header, ""), self.sent(header)):
-                said += _details(text, name)
+                said += self._said(text, name)
         found = [_reading(pieces, rule) for pieces in dict.fromkeys(said) for rule in (_WHOLE_RE, _VALUE_RE)]
         return list(dict.fromkeys(filter(None, (_readable(name).strip(' "\t') for name in dict.fromkeys(found)))))
 
