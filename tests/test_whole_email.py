@@ -98,8 +98,15 @@ def test_a_made_up_header_cant_hide_the_words():
         text = (f"{above}From: x@y.example\nMIME-Version: 1.0\nContent-Type: {kind}{charset}\n"
                 f"Content-Transfer-Encoding: {coding}\n\n{place.format(words)}")
         email = parse_email(text)
-        assert "suspended" in email.body_seen, text
+        assert "suspended" in email.body_seen + email.body_also, text
         assert (LINK in email.body_text + "".join(email.pages)) == (words is SCAM), text
+    # Words that only show when the coding is ignored are checked too.
+    wording = {f.title for f in scan(call, offline=True).findings if f.category == "content"}
+    assert "Urgency and pressure language" in wording
+    for coding, charset in (("7bit", "; charset=utf-16"), ("base64", ""), ("x-uuencode", "; charset=utf-16")):
+        text = (f"From: x@y.example\nMIME-Version: 1.0\nContent-Type: text/plain{charset}\n"
+                f"Content-Transfer-Encoding: {coding}\n\n{call}")
+        assert wording <= {f.title for f in scan(text, offline=True).findings}, text
 
 
 def test_words_that_look_like_an_email_dont_hide_what_follows():
@@ -492,14 +499,72 @@ def test_a_tag_left_open_in_one_reading_doesnt_hide_the_other(coding, page):
     assert any("link text shows paypal.com" in finding.detail for finding in case.findings)
 
 
-@pytest.mark.parametrize("top, room", [("", 1_490_000), ("--b\nContent-Type: x/y; name=a\n\n\n" * 3000, 1_000_000),
-                                       (f"X-Note: {'a' * 200_000}\n", 1_200_000)])
-def test_parts_and_headers_leave_less_room_for_words(top, room):
-    # Reading them takes time too: past what real emails have, an email can't add them to the most words we read.
-    head, parts = (top, "") if top.startswith("X-") else ("", top)
-    for words, cut in ((room - 50_000, False), (room + 50_000, bool(top))):
-        read = parse_email(head + mail(parts, part("text/plain", "x " * (words // 2))))
-        assert read.cut == cut
+WORDS = ("URGENT: Your PayPal account has been suspended. Verify your password, social security number and "
+         "credit card within 24 hours or your account will be closed by the Security Department.")
+PICTURE = '<img src="https://example.com/logo.png">'
+
+
+def wording(case) -> set:
+    return {finding.title for finding in case.findings if finding.category == "content"}
+
+
+@pytest.mark.parametrize("page", [
+    "Content-Transfer-Encoding: base64\n\n" + re.sub("(....)", r"\1 ", base64.b64encode(PICTURE.encode()).decode()),
+    "Content-Type: text/html; charset=utf-7\n\n+ADw-img src=+ACI-https://example.com/logo.png+ACI-+AD4-",
+    "Content-Type: text/html; charset=cp037\nContent-Transfer-Encoding: base64\n\n"
+    + base64.b64encode(PICTURE.encode("cp037")).decode(),
+    "Content-Type: text/html; charset=utf-32-le\nContent-Transfer-Encoding: base64\n\n"
+    + base64.b64encode(f"{PICTURE}<!--{chr(0x2020) * 9}-->".encode("utf-32-le")).decode(),
+], ids=["base64 with spaces", "utf-7", "cp037", "utf-32"])
+def test_a_picture_read_another_way_doesnt_hide_the_words_beside_it(page):
+    # Mail programs show the picture. Read the plain way it looks like words, but the words beside it still count.
+    page = page if "Content-Type" in page else f"Content-Type: text/html\n{page}"
+    email = mail(part("text/plain", WORDS), f"--b\n{page}\n", kind="alternative")
+    assert WORDS in parse_email(email).body_seen
+    assert wording(scan(email, offline=True)) == wording(scan(mail(part("text/plain", WORDS)), offline=True))
+
+
+DISGUISED = "Your Paypa1 acc0unt is suspended, verify your passw0rd."
+
+
+@pytest.mark.parametrize("coding, note, words", [
+    ("utf-7", ("\u3042" * 300).encode(), WORDS),
+    ("utf-32-le", ("\u3042" * 300).encode(), WORDS),
+    ("utf-7", b"x " * 26_000, DISGUISED),
+], ids=["another language", "another language in utf-32", "long"])
+def test_a_note_read_another_way_doesnt_change_how_the_words_are_read(coding, note, words):
+    # Read the plain way, a note in the page shows: in another language, or long enough to push the words past what we check.
+    page = b"+ADw-!--" + note + f"--+AD4-<p>{words}</p>".encode() if coding == "utf-7" else (
+        "<!--".encode(coding) + note + f"--><p>{words}</p>".encode(coding))
+    email = mail(part(f"text/html; charset={coding}", base64.b64encode(page).decode(), "Content-Transfer-Encoding: base64\n"))
+    case, plain = scan(email, offline=True), scan(mail(part("text/html", f"<p>{words}</p>")), offline=True)
+    assert case.language == plain.language == "en" and wording(plain) and wording(case) == wording(plain)
+
+
+THREE_THOUSAND_PARTS = "--b\nContent-Type: x/y; name=a\n\n\n" * 3000
+NOTE = "Call 1-888-555-0199 " + "a " * 90_000 + "\n"
+
+
+def deep(words: str) -> str:
+    # 50 parts deep, with 180,000 lines to compare with each one's line between parts.
+    top = "".join(f"--b{n}\nContent-Type: multipart/mixed; boundary=b{n + 1}\n\n" for n in range(49))
+    return (f"From: a@b.example\nSubject: x\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b0\n\n{top}"
+            f"--b49\n\n{chr(10) * 180_000}--b49\n\n{words}\n" + "".join(f"--b{n}--\n" for n in reversed(range(50))))
+
+
+@pytest.mark.parametrize("email, room", [
+    (lambda words: mail(part("text/plain", words)), 1_490_000),
+    (lambda words: mail(THREE_THOUSAND_PARTS, part("text/plain", words)), 1_000_000),
+    (lambda words: f"X-Note: {'a' * 200_000}\n" + mail(part("text/plain", words)), 1_200_000),
+    (lambda words: mail(NOTE + THREE_THOUSAND_PARTS, part("text/plain", words)), 800_000),
+    (lambda words: mail(THREE_THOUSAND_PARTS, part("text/plain", words)) + NOTE, 800_000),
+    (lambda words: f"{NOTE}\n" + mail(THREE_THOUSAND_PARTS, part("text/plain", words)), 800_000),
+    (deep, 450_000),
+], ids=["words", "parts", "header", "before the parts", "after them", "above the email", "deep"])
+def test_what_an_email_holds_leaves_less_room_for_words(email, room):
+    # Reading it takes time too: past what real emails need, an email can't add it to the most words we read.
+    for words, cut in ((room - 50_000, False), (room + 50_000, room < 1_490_000)):
+        assert parse_email(email("x " * (words // 2))).cut == cut
 
 
 def test_a_coding_that_reads_like_plain_letters_is_read_once():

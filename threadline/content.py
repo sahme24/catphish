@@ -252,8 +252,9 @@ def _anomaly_findings(text: str, lang: str) -> list[Finding]:
 
 
 def content_findings(text: str, lang: str | None = None,
-                     kind: str = "email") -> tuple[str, list[Finding], list[str]]:
+                     kind: str = "email", style: bool = True) -> tuple[str, list[Finding], list[str]]:
     """Score message content. Returns (language, findings, matched_phrases).
+    Without style, only the wording is checked, not how the text is written.
 
     matched_phrases are the exact substrings that triggered, for UI
     highlighting. This signature is the stable integration point: a trained
@@ -281,7 +282,7 @@ def content_findings(text: str, lang: str | None = None,
             "patterns for, so urgency and credential-request wording wasn't "
             "checked. Checks that don't read the words (sender, links, "
             "reputation) still ran.", category="content")]
-        findings += _anomaly_findings(text, lang)
+        findings += _anomaly_findings(text, lang) if style else []
         return lang, findings, []
 
     pats = _patterns(lang)
@@ -327,5 +328,5 @@ def content_findings(text: str, lang: str | None = None,
             "through this message.",
             weight=min(6 * len(hits), 12), category="content"))
 
-    findings += _anomaly_findings(text, lang)
+    findings += _anomaly_findings(text, lang) if style else []
     return lang, findings, matched
