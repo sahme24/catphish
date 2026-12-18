@@ -362,10 +362,33 @@ def test_a_coding_that_switches_letters_partway_cant_hide_a_link(coding, page):
     assert LINK in links(case)
 
 
+@pytest.mark.parametrize("coding, start", [("utf-32le", b""), ("utf-32be", b""), ("utf-32", b"\xff\xfe\x00\x00")])
+def test_a_coding_of_four_bytes_a_letter_cant_hide_a_link(coding, start):
+    decoy = "http://safe.example/                        ".encode("utf-32be" if coding == "utf-32be" else "utf-32le")
+    page = start + b"<!--    " + decoy + f' --><a href="{LINK}">Verify your account</a>'.encode()
+    case = scan(mail(part(f"text/html; charset={coding}", base64.b64encode(page).decode(), "Content-Transfer-Encoding: base64\n")), offline=True)
+    assert LINK in links(case)
+
+
+@pytest.mark.parametrize("coding, sign", [("unicode_escape", "\\x3c"), ("raw_unicode_escape", "\\u003c")])
+def test_a_coding_only_python_knows_is_read_as_mail_programs_read_it(coding, sign):
+    page = f'<p>Hello friend, thank you for your message today.</p>{sign}!--<a href="https://evil.example/pay">https://paypal.com</a>'
+    case = scan(mail(part(f"text/html; charset={coding}", base64.b64encode(page.encode()).decode(), "Content-Transfer-Encoding: base64\n")), offline=True)
+    assert any("link text shows paypal.com" in finding.detail for finding in case.findings)
+
+
+def test_a_coding_that_reads_like_plain_letters_is_read_once():
+    email = parse_email("From: a@b.example\nSubject: x\nContent-Type: text/html; charset=hz\n\n" + "<p>hello world </p>" * 1000)
+    assert len(email.pages) == 1 and len(email.pages[0]) < 20_000
+
+
 def test_an_empty_detail_doesnt_hide_the_next_one():
     text = base64.b64encode(f"Pay here: {LINK}".encode("utf-16")).decode()
     for said in ("charset=; charset=utf-16", 'charset=""; charset=utf-16', "charset= ; charset=utf-16",
-                 "; ".join(f"charset*=utf-8'{n}'" for n in range(20)) + "; charset=utf-16"):
+                 "; ".join(f"charset*=utf-8'{n}'" for n in range(20)) + "; charset=utf-16",
+                 "; ".join(f"charset=/{n}" for n in range(5)) + "; charset=utf-16; " + "; ".join(f"charset=/{n}" for n in range(5, 20)),
+                 "; ".join(f"charset*=utf-8'{n}'%20" for n in range(5)) + "; charset*=utf-8''utf-16; "
+                 + "; ".join(f"charset*=utf-8'{n}'%20" for n in range(5, 20))):
         assert links(scan(mail(part(f"text/plain; {said}", text, "Content-Transfer-Encoding: base64\n")), offline=True)) == [LINK]
 
 

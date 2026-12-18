@@ -78,6 +78,9 @@ def test_a_file_name_written_in_an_odd_way_is_read(name, read):
     "; ".join(f"filename*=utf-8'{n}'" for n in range(20)) + "; filename*=utf-8''bill.js",
     "; ".join(f"filename*=utf-8''photo{n}.png" for n in range(20)) + "; filename*=utf-8''bill.js",
     "; ".join(f"filename=photo{n}.png" for n in range(20)) + "; filename*=utf-8''bill.js",
+    # Among names that are empty or can't be names.
+    "; ".join(f"filename*=utf-8'{n}'%20" for n in range(5)) + "; filename*=utf-8''bill.js; " + "; ".join(f"filename*=utf-8'{n}'%20" for n in range(5, 20)),
+    "; ".join(f"filename=/{n}" for n in range(5)) + "; filename=bill.js; " + "; ".join(f"filename=/{n}" for n in range(5, 20)),
 ])
 def test_a_risky_file_is_noticed_however_its_named(name):
     case = scan(with_file(name).replace("Content-Type: application/octet-stream\n", "Content-Type: x/y\n" * ("x/y" not in name)), offline=True)
