@@ -344,16 +344,28 @@ def test_a_link_cut_in_two_is_read_whatever_the_coding_is_called():
         assert links(scan(mail(part("text/plain", text, f"Content-Transfer-Encoding: {coding}\n")), offline=True)) == [LINK]
 
 
-@pytest.mark.parametrize("coding", ["cp037", "cp500", "cp037; charset=utf-8", "cp1140"])
+@pytest.mark.parametrize("coding", ["cp037", "cp500", "cp037; charset=utf-8", "cp1140", "cp424"])
 def test_a_coding_that_changes_plain_letters_cant_hide_a_link(coding):
     # "zaa" reads as "://" in these codings, and "@" as a space.
     page = base64.b64encode(f'<!-- bazaar @@@@@@@@@@ --><a href="{LINK}">Click</a>'.encode()).decode()
     assert links(scan(mail(part(f"text/html; charset={coding}", page, "Content-Transfer-Encoding: base64\n")), offline=True)) == [LINK]
 
 
+@pytest.mark.parametrize("coding, page", [
+    ("hz", '<!-- http://safe.example/          ~{ --><a href="{LINK}">Verify your account</a><!-- ~} -->'),
+    ("iso-2022-kr", '<!-- \x1b$)C\x0e --><a href="{LINK}">Verify your account</a>\x0f'),
+    ("utf-7", '<!-- http://safe.example/ --><a href="{LINK}">Verify your account</a> +{LINK}'),
+])
+def test_a_coding_that_switches_letters_partway_cant_hide_a_link(coding, page):
+    page = base64.b64encode(page.replace("{LINK}", LINK).encode()).decode()
+    case = scan(mail(part(f"text/html; charset={coding}", page, "Content-Transfer-Encoding: base64\n")), offline=True)
+    assert LINK in links(case)
+
+
 def test_an_empty_detail_doesnt_hide_the_next_one():
     text = base64.b64encode(f"Pay here: {LINK}".encode("utf-16")).decode()
-    for said in ("charset=; charset=utf-16", 'charset=""; charset=utf-16', "charset= ; charset=utf-16"):
+    for said in ("charset=; charset=utf-16", 'charset=""; charset=utf-16', "charset= ; charset=utf-16",
+                 "; ".join(f"charset*=utf-8'{n}'" for n in range(20)) + "; charset=utf-16"):
         assert links(scan(mail(part(f"text/plain; {said}", text, "Content-Transfer-Encoding: base64\n")), offline=True)) == [LINK]
 
 
@@ -443,12 +455,19 @@ def test_an_email_built_to_be_slow_is_cut(email):
     assert read.cut and sum(map(len, read.pages)) < 3_000_000
 
 
-def test_a_part_found_in_the_text_of_another_is_read_once():
-    for coding in ("", "; charset=3Dutf-8&quot", "\nContent-Transfer-Encoding: 8bit"):
-        email = f"From: a@b.example\nContent-Type: text/html\n\nHi\n--d\nContent-Type: text/html{coding}\n\n" + "<div>" * 280_000
-        read = parse_email(email)
-        assert not read.cut
-        assert len(email) - 200 < sum(map(len, read.pages)) < len(email) * 1.01
+def test_a_page_with_a_part_line_in_it_is_still_read_whole():
+    top = "From: a@b.example\nSubject: x\nContent-Type: text/html"
+    marker = "http://marker.example/pay"
+    # The line only stands in the coded letters: a mail program reads the page whole.
+    coded = f"{top}\nContent-Transfer-Encoding: base64\n\nPCEtLQ\n--b\nContent-Type: text/html\n\n" \
+        "ALS0+PGEgaHJlZj0iaHR0cDovL21hcmtlci5leGFtcGxlL3BheSI+VmVyaWZ5IHlvdXIgYWNjb3VudCBub3c8L2E+\n"
+    wide = f"{top}; charset=utf-16le\n\n".encode() + "<!-- ".encode("utf-16le") + b"x\n--b\nContent-Type: text/html\n\ny" \
+        + f'--><a href="{marker}">Verify</a>'.encode("utf-16le") + b"\n"
+    for email in (coded, wide):
+        assert links(scan(email, offline=True)) == [marker]
+    # And a link's words go on below the line.
+    case = scan(f'{top}\n\n<a href="https://evil.example/pay">\n--b\nContent-Type: text/html\n\nhttps://paypal.com</a>\n', offline=True)
+    assert any("link text shows paypal.com" in finding.detail for finding in case.findings)
 
 
 def test_an_email_is_read_once_more_only_while_there_is_time():

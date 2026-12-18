@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import base64
 import codecs
-import copy
 import functools
 import hashlib
 import ipaddress
@@ -84,12 +83,20 @@ def _letters(data: bytes, coding: str) -> str:
 _PLAIN_LETTERS = b'<a href="http://x.example/a?b=c&d">Go @ x_y-1, 2.</a>\n'
 
 
+# Codings that turn the letters after a sign such as "~{" (HZ) or "+" (UTF-7) into other ones.
+# Browsers don't know them either.
+_SWITCHING = {"hz", "iso2022_kr", "iso2022_jp_1", "iso2022_jp_2", "iso2022_jp_2004", "iso2022_jp_3", "iso2022_jp_ext", "utf-7"}
+
+
 @functools.lru_cache(maxsize=256)
 def _changes_letters(coding: str) -> bool:
-    """Whether a coding reads plain letters as other ones, one for each byte, as EBCDIC does.
-    Browsers and many mail programs don't know such a coding, and show the bytes as they are."""
+    """Whether a coding reads plain letters as other ones, one for each byte, as EBCDIC does, or
+    after a sign. Browsers and many mail programs don't know such a coding, and show the bytes
+    as they are."""
     try:
-        letters = _PLAIN_LETTERS.decode(coding)
+        if codecs.lookup(coding).name in _SWITCHING:
+            return True
+        letters = _PLAIN_LETTERS.decode(coding, "replace")
     except Exception:
         return False
     return len(letters) == len(_PLAIN_LETTERS) and letters != _PLAIN_LETTERS.decode()
@@ -156,11 +163,16 @@ def _details(header: str, wanted: str) -> list[tuple]:
             if number:
                 number = number.lstrip("0") or "0"
                 numbered.append(((len(number), number), (coded, value)))
-            else:
+            elif not (coded and value.count("'") > 1 and not value.split("'", 2)[2].strip(' \t"')):
                 whole.append(((coded, value),))
     if not (whole or numbered) and _OPEN_QUOTE_RE.match(header):
         return _details(header[1:].replace('"', ""), wanted)      # a quote that never ends hides what follows
-    said = list(dict.fromkeys(whole))[:_MAX_SAID]
+    said = list(dict.fromkeys(whole))
+    if len(said) > _MAX_SAID:
+        # Mail programs read the first one or the last, and some prefer name*= to name=.
+        keep = {one for coded in ("", "*") for kind in ([one for one in said if one[0][0] == coded],)
+                for one in kind[:_MAX_SAID // 4] + kind[-(_MAX_SAID // 4):]}
+        said = [one for one in said if one in keep]
     if numbered:
         # Mail programs don't agree on a piece that's given twice, or out of order.
         first, last = {}, {}
@@ -206,9 +218,6 @@ class _Part(EmailMessage):
         super().__init__(policy)
         self.deep, self.kind, self.details = policy.deep, "", {}
         self.written = ""       # the text before any decoding
-        self.origin = None      # the part whose text this one was found in
-        self.split_at = ""      # the boundary of the parts found in its text
-        self.bodies = set()     # what those parts hold, as it was read here
         self.defects = _NoNotes()
         policy.parts.append(self)
         if len(policy.parts) > _MAX_PARTS:
@@ -603,33 +612,6 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     return name.removesuffix("<>").strip(" ,;"), address
 
 
-def _read_already(part: EmailMessage, text: str) -> bool:
-    """Whether a part found in the text of another one (_open_parts) was read with it: the same
-    kind of text, and a page only as a page on its own (_pieces). Then it isn't read twice."""
-    origin = part.origin
-    kind = part.get_content_type()
-    if origin is None or not origin.bodies or kind != origin.get_content_type() or kind not in (*_PAGES, "text/plain"):
-        return False
-    text = _one_ending(text).strip()
-    return text in origin.bodies if kind in _PAGES else any(text in body for body in origin.bodies)
-
-
-def _pieces(part: EmailMessage) -> list[str]:
-    """A page with parts found in its text, in the pieces a mail program that finds those parts
-    shows apart: the words above them, then each part's lines, and its page. What those parts
-    hold goes on the page (bodies), so they aren't read twice."""
-    texts = []
-    for n, piece in enumerate(re.split(f"^(?=--{re.escape(part.split_at)})", _one_ending(part.written), flags=re.M)):
-        top, gap, body = piece.partition("\n\n") if n else ("", "", piece)
-        for written in filter(None, (top + gap, body)):
-            alone = copy.copy(part)
-            alone.set_payload(written)
-            texts.append(_part_text(alone))
-        if n and gap and body:
-            part.bodies.add(_one_ending(texts[-1]).strip())
-    return texts
-
-
 def _part_text(part: EmailMessage) -> str:
     try:
         data = part.get_payload(decode=True) or b""
@@ -753,9 +735,6 @@ def _open_parts(msg: EmailMessage) -> list[EmailMessage]:
             deepest = min(part.policy.deepest, part.deep + _room(msg.policy, body))
             again = _parse(body, part.policy.clone(deep=part.deep, deepest=deepest))
             if not empty:
-                part.split_at = boundary
-                for found in again.walk():
-                    found.origin = part
                 emails.append(again)
             elif again.is_multipart():
                 part.set_payload(again.get_payload())
@@ -815,25 +794,14 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list) -> t
     # A multipart without any parts is only text.
     if file or not (page or part.get_content_maintype() in ("text", "multipart")):
         return False, ""
-    content = _part_text(part)
-    if _read_already(part, content):
-        return False, ""
-    if page:
-        shown = []
-        for content in _pieces(part) if part.split_at else (content,):
-            if (content := _within(content, part.policy)) is None:
-                break
-            pages.append(content)
-            words, unseen = htmltext.read(content)
-            shown.append(words)
-            hidden.append(unseen)
-        words = "\n\n".join(filter(None, shown))
-        return bool(words), words
-    content = _within(content, part.policy)
+    content = _within(_part_text(part), part.policy)
     if content is None:
         return False, ""
-    if part.split_at:
-        part.bodies.add(_one_ending(content))
+    if page:
+        pages.append(content)
+        words, unseen = htmltext.read(content)
+        hidden.append(unseen)
+        return bool(words), words
     if part.get_content_type() == "text/x-amp-html":
         return False, ""        # the page once more, which Gmail shows only for senders it knows
     content, words = _invitation(content) if part.get_content_type() == "text/calendar" else (content, content)
