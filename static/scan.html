@@ -947,7 +947,7 @@ Subject: Your package could not be delivered</span></div>
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261218"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1723,14 +1723,15 @@ function endAction(action){   // true when its result is still on the page
 }
 
 /* The link may have been opened, but what we saw never reached this page. The
-   result can't stay "Nothing found", and everything saved from it says so. */
+   result can't stay a "Pass", and everything saved from it says so. */
 function answerLost(link){
   const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
     + "reached this page. Scan the message again.";
   const c = currentCase;
   if (c.outcome && c.outcome.key === "nothing_found") {
     c.outcome.key = "cant_confirm";
-    c.outcome.label = c.verdict_label = "Can't confirm";
+    c.outcome.label = c.verdict_label = "Not finished";
+    c.outcome.reason = "We lost the answer about a link";
   }
   if (c.outcome) c.outcome.advice = note;
   const opening = (c.checks || []).find(k => k.name === "Opening the links");
@@ -2134,14 +2135,10 @@ function updateVerdictBadge(c){
   const tone = CatPhish.tone(c);
   const label = c.verdict_label || CatPhish.verdictLabel(c.verdict);
   const v = $("verdict");
-  const checks = Array.isArray(c.checks) ? c.checks : [];
-  const ran = checks.filter(k => k.status === "done" || k.status === "hit").length;
-  const failed = checks.filter(k => k.status === "failed").length;
-  const sub = !checks.length ? "" : `${ran} check${ran === 1 ? "" : "s"} ran`
-    + (failed ? `, ${failed} didn't work` : "");
+  const reason = (c.outcome && c.outcome.reason) || "";
   v.className = `stamp result-stamp ${tone}`;
-  v.innerHTML = `<span class="score-txt">${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ""}</span>`;
-  v.setAttribute("aria-label", `Result: ${label}. ${sub}`);
+  v.innerHTML = `<span class="score-txt">${esc(label)}${reason ? `<small>${esc(reason)}</small>` : ""}</span>`;
+  v.setAttribute("aria-label", `Result: ${label}. ${reason}`);
   $("reportReadyBanner").style.display = tone === "ok" ? "none" : "";
   return tone;
 }

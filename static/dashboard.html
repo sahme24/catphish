@@ -45,12 +45,12 @@
       <div class="sub" id="uKinds"></div>
     </div>
     <div class="panel tile">
-      <div class="lab">Threats Caught</div>
+      <div class="lab">Failed</div>
       <div class="num" id="uThreats" style="color:var(--red);">-</div>
       <div class="sub" id="uThreatsSub"></div>
     </div>
     <div class="panel tile">
-      <div class="lab">Nothing found</div>
+      <div class="lab">Passed</div>
       <div class="num" id="uClean" style="color:var(--teal);">-</div>
     </div>
     <div class="panel tile">
@@ -101,7 +101,7 @@
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261218"></script>
 <script>
 const esc = CatPhish.esc;
 const kindIcon = k => k === "sms" ? "SMS" : "Email";
@@ -124,7 +124,7 @@ CatPhish.topbar("/dashboard").then(async user => {
   set("uScans", fmt(s.scans));
   set("uKinds", `${s.email} email, ${s.sms} SMS`);
   set("uThreats", fmt(s.likely_scam));
-  set("uThreatsSub", `${s.cant_confirm} more we couldn't confirm`);
+  set("uThreatsSub", `${s.cant_confirm} not finished`);
   set("uClean", fmt(s.nothing_found));
   if (!s.ai_enabled) {
     set("uAi", "0"); set("uAiSub", "This server has no AI set up. Other checks still run.");

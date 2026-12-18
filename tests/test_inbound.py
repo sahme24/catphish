@@ -41,7 +41,7 @@ def test_clean_sample_returns_clean_verdict(monkeypatch):
     assert data["score"] < 10
     assert data["case_id"]
     # No AI reads a forwarded email, so it never gets the reassuring result.
-    assert data["reply"].startswith("CatPhish scan result: Can't confirm")
+    assert data["reply"].startswith("CatPhish scan result: Not finished")
     assert "Clean" not in data["reply"]
     assert data["verification_step"] in data["reply"]
     assert "it can miss scams" in data["reply"]
@@ -55,7 +55,7 @@ def test_phishing_sample_returns_malicious_with_reasons(monkeypatch):
     assert data["verdict"] == "MALICIOUS"
     assert data["score"] >= 70
     assert 1 <= len(data["reasons"]) <= 5
-    assert "Likely scam" in data["reply"]
+    assert data["reply"].startswith("CatPhish scan result: Fail")
     assert "authentication failed" in data["reply"].lower()
 
 

@@ -15,7 +15,7 @@ import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as app_module  # noqa: E402
-from threadline import ai, db, playbooks  # noqa: E402
+from threadline import ai, db, outcome, playbooks  # noqa: E402
 from threadline.models import case_from_dict  # noqa: E402
 from threadline.scanner import _verdict, scan  # noqa: E402
 from threadline.sms import scan_sms  # noqa: E402
@@ -109,9 +109,9 @@ def test_label_mapping_covers_every_verdict_the_scanner_can_produce():
     for verdict in produced:
         assert playbooks.verdict_label(verdict) == playbooks.VERDICT_LABELS[verdict]
     assert playbooks.VERDICT_LABELS == {
-        "MALICIOUS": "Likely scam",
-        "SUSPICIOUS": "Can't confirm",
-        "LIKELY CLEAN": "Nothing found",
+        "MALICIOUS": "Fail",
+        "SUSPICIOUS": "Fail",
+        "LIKELY CLEAN": "Pass",
     }
 
 
@@ -132,8 +132,8 @@ def test_client_label_copies_match_the_server():
              "extension/content/mail.js", "extension/popup/popup.js"]
     for rel in files:
         text = (ROOT / rel).read_text(encoding="utf-8")
-        for label in playbooks.VERDICT_LABELS.values():
-            assert label in text, f"{rel} is missing {label!r}"
+        for label in outcome.LABELS.values():
+            assert f'"{label}"' in text, f"{rel} is missing {label!r}"
         assert "Likely clean" not in text and '"Clean"' not in text, rel
 
 
@@ -142,7 +142,7 @@ def test_client_label_copies_match_the_server():
 @pytest.mark.parametrize("key", list(playbooks.PLAYBOOKS))
 def test_lowest_band_always_includes_a_verification_step(key):
     shown = playbooks.presentation("LIKELY CLEAN", key)
-    assert shown["verdict_label"] == "Nothing found"
+    assert shown["verdict_label"] == "Pass"
     step = shown["verification_step"]
     assert step.startswith("If in doubt")
     assert "Never use the" in step
@@ -152,7 +152,7 @@ def test_clean_scan_carries_label_step_and_plan():
     raw = (app_module.SAMPLES / "clean-notification.eml").read_bytes()
     data = scan(raw, offline=True).to_dict()
     assert data["verdict"] == "LIKELY CLEAN"            # stored value unchanged
-    assert data["verdict_label"] == "Can't confirm"     # no AI read it
+    assert data["verdict_label"] == "Not finished"      # no AI read it
     assert data["verification_step"]
     assert data["action_plan"]["verify"] == data["verification_step"]
     assert data["action_plan"]["headings"]["wants"].startswith("If this were a scam")
@@ -220,7 +220,7 @@ def test_api_scan_returns_the_plan():
     assert r.status_code == 200, r.text
     case = r.json()
     assert case["verdict"] == "MALICIOUS"
-    assert case["verdict_label"] == "Likely scam"
+    assert case["verdict_label"] == "Fail"
     assert case["verification_step"]
     plan = case["action_plan"]
     assert plan["scam_type"] in playbooks.PLAYBOOKS

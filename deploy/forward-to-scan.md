@@ -6,9 +6,9 @@ basic guest web scan (parser, authentication, link heuristics, and threat intel
 when configured), with **no AI and no sandbox**. The raw message is analyzed in
 memory and is never written to the database.
 
-The reply leads with **Likely scam / Can't confirm / Nothing found**, lists the top
+The reply leads with **Fail** or **Not finished** (there is no AI review here, so never *Pass*), lists the top
 reasons, says what to do next, and always ends by saying that
-*Nothing found* is not a guarantee. URLs and email addresses in
+a basic scan can miss scams. URLs and email addresses in
 the reply are defanged.
 
 ## Enable the endpoint

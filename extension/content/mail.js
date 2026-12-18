@@ -26,9 +26,9 @@
   // present. Never "clean": no check can promise a message is safe. The mark
   // sits on the badge, so the result never depends on colour alone.
   const VERDICTS = {
-    clean: { label: "Nothing found", mark: "–", color: "#5DB36B", accent: "ok" },
-    suspicious: { label: "Can't confirm", mark: "?", color: "#E5B03A", accent: "warn" },
-    malicious: { label: "Likely scam", mark: "!", color: "#E0583E", accent: "bad" },
+    clean: { label: "Pass", mark: "✓", color: "#5DB36B", accent: "ok" },
+    suspicious: { label: "Not finished", mark: "–", color: "#E5B03A", accent: "warn" },
+    malicious: { label: "Fail", mark: "✕", color: "#E0583E", accent: "bad" },
   };
 
   // The monoline lynx from static/favicon.svg.

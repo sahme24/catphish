@@ -93,7 +93,7 @@ def test_a_page_never_makes_a_result_milder():
         assert opening["status"] != outcome.SKIPPED
 
 
-def test_nothing_found_always_mentions_links_we_skipped():
+def test_a_pass_always_mentions_links_we_skipped():
     case = scanner.scan(MESSAGE["raw"], offline=True)
     case.findings, case.score, case.verdict = [], 0, "LIKELY CLEAN"
     plain = copy.deepcopy(case.urls[0])

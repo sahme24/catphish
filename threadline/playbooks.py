@@ -37,15 +37,15 @@ LIKELY_CLEAN = "LIKELY CLEAN"
 VERDICTS = (MALICIOUS, SUSPICIOUS, LIKELY_CLEAN)
 
 # A stored verdict on its own, in the words from outcome.py. A full scan
-# result carries its own label, which can be "Can't confirm" where the
-# verdict alone would say "Nothing found" (see outcome.decide).
+# result carries its own label, which can be "Not finished" where the
+# verdict alone would say "Pass" (see outcome.decide).
 # static/shared.js, extension/background/service-worker.js and the
 # extension's panels carry the same three strings for rows that come without
 # a label (tests/test_playbooks.py checks they match).
 VERDICT_LABELS = {v: outcome.LABELS[outcome.from_verdict(v)] for v in VERDICTS}
 
 # Shown when a verdict is missing or unknown: never the reassuring label.
-UNKNOWN_LABEL = VERDICT_LABELS[SUSPICIOUS]
+UNKNOWN_LABEL = outcome.LABELS[outcome.NOT_FINISHED]
 
 # Used when no scam type matched. Every result carries a verification step,
 # the lowest band included, because "nothing found" is not "safe".
@@ -620,7 +620,7 @@ def presentation(verdict: str, scam_type: str, result: str = "",
     is the outcome key when the caller has worked one out. `clean` says the
     checks saw no warning signs, so the plan isn't worded as an accusation."""
     result = result or outcome.from_verdict(verdict)
-    if result == outcome.CANT_CONFIRM and not clean:
+    if not clean and result != outcome.PASS and verdict != MALICIOUS:
         verdict = SUSPICIOUS
     plan = action_plan(scam_type, verdict)
     return {

@@ -153,7 +153,7 @@
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261218"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => (n || 0).toLocaleString();
@@ -364,9 +364,9 @@ CatPhish.topbar("/stats").then(async user => {
   barChart($("cScans"), u.scans_per_day, "scans");
 
   rows($("verdicts"), [
-    { label: "Likely scam", value: u.results.likely_scam, color: "var(--red)" },
-    { label: "Can't confirm", value: u.results.cant_confirm, color: "var(--amber)" },
-    { label: "Nothing found", value: u.results.nothing_found, color: "var(--teal)" },
+    { label: "Fail", value: u.results.likely_scam, color: "var(--red)" },
+    { label: "Not finished", value: u.results.cant_confirm, color: "var(--amber)" },
+    { label: "Pass", value: u.results.nothing_found, color: "var(--teal)" },
   ]);
 
   const rated = u.rated_accurate + u.rated_wrong;

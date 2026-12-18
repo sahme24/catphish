@@ -7,6 +7,7 @@ import json
 import sys
 from pathlib import Path
 
+from . import outcome
 from .report import markdown_report
 from .scanner import scan
 from .sms import scan_sms
@@ -67,8 +68,8 @@ def main(argv: list[str] | None = None) -> int:
         print()
         print(_c("bold", f"  CATPHISH · CASE #{case.case_id}", color))
         shown = case.to_dict()
-        label = shown["verdict_label"]
-        print(f"  {_c(sev_color, f'● {label}', color)}")
+        result = outcome.sentence(shown["outcome"])
+        print(f"  {_c(sev_color, f'● {result}', color)}")
         print(f"  {shown['outcome']['advice']}")
         print(f"  Risk score {case.score}/100, {case.confidence.lower()} confidence")
         print()

@@ -93,8 +93,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                 "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE created_at >= ?"
                 " GROUP BY verdict, outcome", (since,)):
             verdicts[r["verdict"]] += r["c"]
-            # Scans from before results were stored only have the verdict.
-            results[r["outcome"] or outcome.from_verdict(r["verdict"])] += r["c"]
+            results[outcome.saved(r["verdict"], r["outcome"])] += r["c"]
         wrong = [dict(r) for r in conn.execute(
             "SELECT case_id, verdict, confirmed_label, tier, substr(note, 1, 140) note,"
             " substr(created_at, 1, 16) created_at FROM feedback"

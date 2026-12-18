@@ -4,20 +4,23 @@ The scanner keeps its own verdicts (MALICIOUS, SUSPICIOUS, LIKELY CLEAN) and
 0-100 score for history, stats and API clients. This module turns a finished
 scan into what a person sees:
 
-    Likely scam      the checks point to a scam
-    Can't confirm    there are warning signs, or we couldn't finish the job
-    Nothing found    the AI review and the other checks found no warning signs
+    Fail            there are warning signs worth acting on
+    Pass            the AI review and the other checks found nothing worth one
+    Not finished    something stopped us, so there is no answer yet
 
-Three rules keep "Nothing found" honest:
+Three rules keep "Pass" honest:
 
-1. If the rules flagged the message and the AI talked the score down below
-   the warning line, the result is "Can't confirm". Two reviewers disagreed,
-   and that is worth telling the person.
-2. If the AI didn't review the message, for any reason, the result is "Can't
-   confirm". The fixed rules miss most scams, so their silence isn't enough.
-3. If a check that matters was tried and failed, the result is "Can't
-   confirm". A check that was never part of this scan (a message with no
-   links, for example) is listed as skipped instead, and the advice says so.
+1. A warning from the final verdict is always "Fail", at any strength and
+   whatever else didn't work.
+2. If the AI didn't review the message, for any reason, there is no "Pass".
+   The fixed rules miss most scams, so their silence isn't enough.
+3. If a check that matters was tried and failed, there is no "Pass". A check
+   that was never part of this scan (a message with no links, for example) is
+   listed as skipped instead, and the advice says so.
+
+The fixed rules can flag a message that the AI then clears. That is a "Pass",
+with the small signs still listed: the AI can lower a result by one level at
+most, and never below strong evidence (see ai.py).
 
 The list of checks, and the list of what left the device, are built from what
 this scan recorded while it ran. Nothing here is fixed text that could claim
@@ -29,28 +32,32 @@ import it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
-LIKELY_SCAM = "likely_scam"
-CANT_CONFIRM = "cant_confirm"
-NOTHING_FOUND = "nothing_found"
+# The keys are older than the words people read now. They stay as they are,
+# because saved history, API clients and released extensions use them.
+FAIL = "likely_scam"
+NOT_FINISHED = "cant_confirm"
+PASS = "nothing_found"
 
 LABELS = {
-    LIKELY_SCAM: "Likely scam",
-    CANT_CONFIRM: "Can't confirm",
-    NOTHING_FOUND: "Nothing found",
+    FAIL: "Fail",
+    NOT_FINISHED: "Not finished",
+    PASS: "Pass",
 }
 
 ADVICE = {
-    LIKELY_SCAM: ("Don't click or reply. Open the company's site yourself to "
-                  "check."),
-    CANT_CONFIRM: ("Call the person or company on a number you already have "
+    FAIL: ("Don't click or reply. Open the company's site yourself to "
+           "check."),
+    NOT_FINISHED: ("Call the person or company on a number you already have "
                    "before you act."),
-    NOTHING_FOUND: ("That's not a guarantee. If it asks for money or a "
-                    "password, check another way first."),
+    PASS: ("A pass is not a guarantee. If it asks for money or a "
+           "password, check another way first."),
 }
 
-_RANK = {NOTHING_FOUND: 0, CANT_CONFIRM: 1, LIKELY_SCAM: 2}
+_RANK = {PASS: 0, NOT_FINISHED: 1, FAIL: 2}
 
 
 def milder_than(key: str) -> list:
@@ -60,9 +67,9 @@ def milder_than(key: str) -> list:
 
 # The stored verdict on its own, for rows and clients with nothing more.
 _FROM_VERDICT = {
-    "MALICIOUS": LIKELY_SCAM,
-    "SUSPICIOUS": CANT_CONFIRM,
-    "LIKELY CLEAN": NOTHING_FOUND,
+    "MALICIOUS": FAIL,
+    "SUSPICIOUS": FAIL,
+    "LIKELY CLEAN": PASS,
 }
 
 # The two lines in the list of checks where an AI read the message.
@@ -105,6 +112,7 @@ AI_BASIC = "basic"              # a guest's basic scan
 AI_OFFLINE = "offline"          # the person turned outside checks off
 AI_NOT_NEEDED = "not_needed"    # every other check agreed
 AI_OFF = "off"                  # no AI on this server
+AI_UNFINISHED = "unfinished"    # a deeper review that could look at nothing
 _AI_SENT = (AI_DONE, AI_FAILED, AI_KEY_FAILED)
 
 
@@ -122,6 +130,9 @@ class Run:
     sandbox: list = field(default_factory=list)
     # Links the safety rule keeps us from opening (privacy.is_sensitive_link).
     is_private_link: object = None
+    # Websites where anyone can put a page (feeds.is_shared_site). Seeing one
+    # page there says nothing about another. Without it, every site counts.
+    is_shared_site: object = None
     screenshot: bool = False        # the message came from a picture
     saved: bool = False             # a summary goes into the person's history
     deep_steps: list | None = None  # the steps of a deeper investigation
@@ -133,12 +144,20 @@ class Run:
 
 def from_verdict(verdict: str) -> str:
     """Unknown or missing is never the reassuring answer."""
-    return _FROM_VERDICT.get(str(verdict or "").upper(), CANT_CONFIRM)
+    return _FROM_VERDICT.get(str(verdict or "").upper(), NOT_FINISHED)
 
 
 def clean(key) -> str:
     """A stored or received outcome key, or "" when it isn't one of ours."""
     return key if isinstance(key, str) and key in LABELS else ""
+
+
+def saved(verdict: str, key: str = "") -> str:
+    """The result for a history row. Rows from before 2026-12-17 can hold a
+    warning under the middle key, and a warning is always a "Fail". Rows from
+    before results were stored don't say whether an AI read the message, so
+    they can't be a "Pass"."""
+    return FAIL if from_verdict(verdict) == FAIL else clean(key) or NOT_FINISHED
 
 
 def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
@@ -148,14 +167,30 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
     rules_verdict  the verdict of the fixed rules, before the AI review
     checks         check_list() for this scan
     """
+    if rules_verdict == "MALICIOUS":    # the AI can't clear this, however often it's asked
+        return FAIL
     key = from_verdict(verdict)
-    if key != NOTHING_FOUND:
-        return key
-    if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
-        return CANT_CONFIRM
-    if any(c["status"] == FAILED for c in checks) or not _ai_reviewed(checks):
-        return CANT_CONFIRM
-    return NOTHING_FOUND
+    return NOT_FINISHED if key == PASS and _stopped(checks) else key
+
+
+# What a person reads when one of these checks is why there's no answer. The
+# AI review comes first: without it there is never a "Pass".
+_STOPPED = {
+    "Opening the links": "We couldn't see the page behind a link",
+    "Scam and abuse lists": "The scam lists didn't answer",
+    "Text in pictures": "We couldn't read a picture in it",
+    DEEPER: "We couldn't see the page behind a link",
+    "Wording": "Our word checks don't cover this language",
+}
+
+
+def _stopped(checks) -> str:
+    """Why this scan can't give a "Pass", or "" when nothing stopped it."""
+    if not _ai_reviewed(checks):
+        failed = any(c["name"] == AI_REVIEW and c["status"] == FAILED for c in checks)
+        return "The AI review didn't work" if failed else "The AI didn't review this one"
+    return next((_STOPPED.get(c["name"], "One of our checks didn't work")
+                 for c in checks if c["status"] == FAILED), "")
 
 
 def _ai_reviewed(checks) -> bool:
@@ -163,27 +198,49 @@ def _ai_reviewed(checks) -> bool:
                for c in checks)
 
 
+def review_counts(steps, earlier_checks) -> bool:
+    """Whether a deeper investigation leaves the message with an AI review:
+    one of its steps worked, it needed none, or there was a review before it."""
+    earlier = [c for c in earlier_checks if isinstance(c, dict) and "name" in c and "status" in c] \
+        if isinstance(earlier_checks, list) else []
+    return not steps or any(not s.get("failed") for s in steps) or _ai_reviewed(earlier)
+
+
 def looks_clean(verdict: str, rules_verdict: str = "") -> bool:
     """True if neither the rules nor the final verdict raised a warning."""
-    return all(from_verdict(v) == NOTHING_FOUND for v in (verdict, rules_verdict or verdict))
+    return all(from_verdict(v) == PASS for v in (verdict, rules_verdict or verdict))
 
 
-def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) -> dict:
-    """The label and advice for a result, as sent to every client. `clean`
-    says the checks that ran found no warning signs."""
+def describe(key: str, checks=(), verdict: str = "", clean: bool = False) -> dict:
+    """The label, the reason and the advice for a result, as sent to every
+    client. `clean` says neither the fixed rules nor the final verdict raised a
+    warning. Released extensions show only the label and the advice, so the
+    advice has to make sense without the reason."""
     advice = ADVICE[key]
-    failed = [c["name"] for c in checks if c["status"] == FAILED]
-    skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
-    if key == CANT_CONFIRM and lowered:
-        advice = "Our checks and the AI review didn't agree. " + advice
-    elif key != LIKELY_SCAM and failed:
-        advice = "We couldn't finish every check. " + advice
-    elif key == CANT_CONFIRM and clean and not _ai_reviewed(checks):
-        advice = ("Our basic checks saw no warning signs, but they miss many scams "
-                  "and the AI didn't review this one. ") + advice
-    elif key == NOTHING_FOUND and skipped:
-        advice += " Some checks were skipped, and they're listed below."
-    return {"key": key, "label": LABELS[key], "advice": advice}
+    if key == FAIL:
+        reason = "Looks like a scam" if verdict == "MALICIOUS" else "We found warning signs"
+    elif key == PASS:
+        reason = "No warning signs found" if clean else "Nothing worth a warning"
+        if not clean:
+            advice = "We saw a few small signs, and they're listed below. " + advice
+        if any(c["status"] == SKIPPED for c in checks):
+            advice += " Some checks were skipped, and they're listed below."
+    else:
+        reason = _stopped(checks) or "We couldn't finish checking this one"
+        if not clean:
+            advice = "We saw small signs of a scam and couldn't finish every check. " + advice
+        elif any(c["status"] == FAILED for c in checks):
+            advice = "We couldn't finish every check. " + advice
+        elif not _ai_reviewed(checks):
+            advice = ("Our basic checks saw no warning signs, but they miss many scams "
+                      "without the AI review. ") + advice
+    return {"key": key, "label": LABELS[key], "reason": reason, "advice": advice}
+
+
+def sentence(shown: dict) -> str:
+    """The result in one line, for a report or an email: "Fail: looks like..."."""
+    reason = shown["reason"]
+    return f"{shown['label']}: {reason[0].lower()}{reason[1:]}"
 
 
 def activity(what: str, count: int, answered: int) -> dict:
@@ -302,6 +359,9 @@ def _lists(case, run: Run) -> dict:
     answered = [label for label, item in tried if item["answered"]]
     if answered:
         detail = "Nothing bad on " + " or ".join(answered) + "."
+        for label, item in tried:
+            if 0 < item["answered"] < item["count"]:
+                detail += f" {label} answered {item['answered']} of {item['count']} questions."
         silent = [label for label, item in tried if not item["answered"]]
         if silent:
             detail += " No answer from " + " or ".join(silent) + "."
@@ -364,13 +424,13 @@ def _opening(case, run: Run) -> dict | None:
         return _check(name, SKIPPED, "This server can't open links.")
     if not wanted:
         return _check(name, SKIPPED, _PRIVATE_LINKS)
-    flagged = {u.url for u in case.urls if u.flags}
     missed = ""
     if not seen:
         missed = ("We couldn't see the page behind " +
                   ("the link." if len(wanted) == 1 else "any of the links."))
-    elif any(str(r.get("url", "")) in flagged and not _viewed(r) for r in wanted):
-        missed = "We couldn't see the page behind a link that looks odd."
+    elif any(_matters(r, case, run, seen) for r in wanted if not _viewed(r)):
+        missed = (f"Opened {len(seen)} of {total} links. We couldn't see the page "
+                  "behind at least one of the others.")
     if missed:
         return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else "") + personal)
     if hits:
@@ -380,6 +440,56 @@ def _opening(case, run: Run) -> dict | None:
                       "browser. Nothing bad seen." + personal)
     return _check(name, DONE, "Opened " + _many(len(seen), "link") +
                   " in a separate browser. Nothing bad seen.")
+
+
+# The row of icons at the bottom of ordinary mail. These sites turn scanners
+# away, and what they hide is a company's own profile. Only a profile: anyone
+# can put a scam in a post.
+_SOCIAL = ("facebook.com", "instagram.com", "linkedin.com", "pinterest.com",
+           "threads.net", "tiktok.com", "twitter.com", "x.com", "youtube.com")
+_PROFILE = re.compile(r"/(?:(?:company|in|school|showcase|channel|c|user)/)?@?[\w.-]*/?")
+
+
+def _parts(url) -> tuple:
+    """(host, path, query) of an address, or empty strings."""
+    try:
+        parts = urlsplit(url if isinstance(url, str) else "")
+        return (parts.hostname or "").removeprefix("www."), parts.path, parts.query
+    except ValueError:
+        return "", "", ""
+
+
+def _is_profile(url) -> bool:
+    host, path, query = _parts(url)
+    return (any(host == site or host.endswith("." + site) for site in _SOCIAL)
+            and not query and _PROFILE.fullmatch(path or "/") is not None)
+
+
+def _matters(res: dict, case, run: Run, seen: list) -> bool:
+    """Whether a link we couldn't see leaves the scan unfinished. It does unless
+    we know where it goes, and that's a social profile or a website we did see.
+    Otherwise a scam could hide its page behind one harmless link."""
+    link = next((u for u in case.urls if u.url == str(res.get("url", ""))), None)
+    if link is None or link.flags or res.get("by_request") is True:
+        return True
+    hops = res.get("redirects")
+    hops = [h.get("to") for h in hops if isinstance(h, dict)] if isinstance(hops, list) else []
+    if not res.get("landed_on"):
+        if hops:
+            return True    # on its way somewhere else when it stopped
+        end = link.url
+    else:
+        end = res.get("final_url")
+    # A profile often sends a scanner on to its own sign-in page.
+    host = _parts(end)[0]
+    if _is_profile(next((u for u in (link.url, *hops, end) if _same_site(u, host)), end)):
+        return False
+    shared = run.is_shared_site or (lambda host: True)
+    return not host or shared(host) or host not in {_parts(r.get("final_url"))[0] for r in seen}
+
+
+def _same_site(url, host: str) -> bool:
+    return bool(host) and _parts(url)[0] == host
 
 
 _PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
@@ -402,10 +512,11 @@ def _pictures(case, run: Run) -> dict | None:
     if not item:
         return None
     hits = _warnings(case, "image")
+    if item["answered"] < item["count"]:
+        return _check(name, FAILED, "We couldn't read every picture in this message." +
+                      (" Also: " + _titles(hits) if hits else ""))
     if hits:
         return _check(name, HIT, _titles(hits))
-    if item["answered"] < item["count"]:
-        return _check(name, FAILED, "We couldn't read every picture in this message.")
     return _check(name, DONE, "Read " + _many(item["count"], "picture") + ". Nothing unusual.")
 
 
@@ -428,6 +539,8 @@ def _ai(case, run: Run) -> dict:
         return _check(name, DONE, read + "saw no clear warning signs.")
     if run.ai == AI_FAILED:
         return _check(name, FAILED, run.ai_name + " didn't give an answer.")
+    if run.ai == AI_UNFINISHED:
+        return _check(name, FAILED, run.ai_name + " couldn't look at anything it asked for.")
     if run.ai == AI_KEY_FAILED:
         return _check(name, FAILED, "The AI check with your own key didn't work.")
     if run.ai == AI_BUSY:
@@ -447,9 +560,16 @@ def check_list(case, run: Run | None = None) -> list:
               _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
-        checks.append(_check(DEEPER, DONE,
+        nothing = bool(run.deep_steps) and not worked
+        pages = [s for s in run.deep_steps if s.get("tool") == "open_in_sandbox"
+                 and not str(s.get("outcome", "")).startswith("refused")]
+        unseen = (bool(pages) and all(s.get("failed") for s in pages)
+                  and not any(_viewed(r) for r in run.sandbox if isinstance(r, dict)))
+        # An extra nobody has to run, so one that got nowhere takes no "Pass"
+        # away, unless it was the only look anyone had at the linked page.
+        checks.append(_check(DEEPER, FAILED if unseen else SKIPPED if nothing else DONE,
                              "The AI took " + _many(len(run.deep_steps), "more step") +
-                             (". Not all of them worked."
+                             (". None of them worked." if nothing else ". Not all of them worked."
                               if len(worked) < len(run.deep_steps) else ".")))
     return [c for c in checks if c]
 
@@ -523,9 +643,9 @@ def left_device(case, run: Run) -> list:
 
 def settle(key: str, checks: list) -> list:
     """The checks as shown under this result. Small signs that don't add up to
-    a warning are still named, but a warning mark next to "Nothing found" would
-    say two things at once."""
-    if key != NOTHING_FOUND:
+    a warning are still named, but a warning mark next to "Pass" would say two
+    things at once."""
+    if key != PASS:
         return checks
     return [{**c, "status": DONE,
              "detail": "Not enough for a warning, but worth knowing: " + c["detail"]}
@@ -539,10 +659,9 @@ def present(case, run: Run) -> dict:
     if _RANK.get(run.at_least, 0) > _RANK[key]:
         key = run.at_least
     checks = settle(key, checks)
-    clean = looks_clean(case.verdict, case.rules_verdict)
-    lowered = from_verdict(case.verdict) == NOTHING_FOUND and not clean
-    shown = describe(key, checks, lowered, clean)
-    if key == NOTHING_FOUND and run.links_allowed and not run.offline \
+    shown = describe(key, checks, case.verdict,
+                     looks_clean(case.verdict, case.rules_verdict))
+    if key == PASS and run.links_allowed and not run.offline \
             and unopened_personal(case, run):
         shown["advice"] += " We didn't open every link, because some look personal."
     return {"outcome": shown, "checks": checks,

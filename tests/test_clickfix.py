@@ -52,7 +52,7 @@ def test_fake_checks_and_fixes_are_caught(samples, likely, missed):
     assert sum(1 for level in levels.values() if level == NONE) <= missed, levels
 
 
-# Ordinary help, installers and articles never become "Likely scam".
+# Ordinary help, installers and articles never become MALICIOUS.
 @pytest.mark.parametrize("samples, doubted", [
     (ORDINARY_SEEN, 0), (ORDINARY_UNSEEN, 2)], ids=["seen", "unseen"])
 def test_ordinary_help_is_left_alone(samples, doubted):
@@ -134,9 +134,9 @@ def test_the_bands_each_level_leads_to():
     likely, maybe = clickfix.message_finding(STEPS), clickfix.message_finding(
         "To fix your VPN open PowerShell, paste the code I sent in Teams and press Enter.")
     assert likely.severity == BAD and likely.weight >= MALICIOUS_AT
-    # A doubt is "Can't confirm" by itself, and so is a doubt found twice.
+    # A doubt is SUSPICIOUS by itself, and so is a doubt found twice.
     assert SUSPICIOUS_AT <= maybe.weight and 2 * maybe.weight < MALICIOUS_AT
-    # However sure the AI is, it can't turn a likely one into "Nothing found".
+    # However sure the AI is, it can't turn a likely one into a "Pass".
     assert ai.final_score(likely.weight, 0, [likely]) >= SUSPICIOUS_AT
 
 
