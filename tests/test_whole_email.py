@@ -124,6 +124,39 @@ def test_a_made_up_coding_that_changes_letters_cant_hide_the_scam(above, coding,
     assert "suspended" in email.body_seen + email.body_also
 
 
+@pytest.mark.parametrize("charset", ["", "; charset=utf-8", "; charset=utf-16", "; charset=cp037"])
+@pytest.mark.parametrize("kind", ["image/png", "application/octet-stream"])
+@pytest.mark.parametrize("coding", ["7bit", "base64"])
+def test_a_link_alone_in_a_made_up_part_below_the_words_is_found(coding, kind, charset):
+    words, _, link = SCAM.rpartition(" ")
+    text = (f"{words}\n\nFrom: x@y.example\nMIME-Version: 1.0\nContent-Type: {kind}{charset}\n"
+            f"Content-Transfer-Encoding: {coding}\n\n{link}\n")
+    case = scan(text, offline=True)
+    assert links(case) == [LINK] and case.score >= SUSPICIOUS_AT
+
+
+@pytest.mark.parametrize("charset, before, after", [
+    ("iso-2022-jp-2", "\x1b$B", "\x1b(B"), ("iso-2022-jp-3", "\x1b$B", "\x1b(B"),
+    ("iso-2022-kr", "\x1b$)C\x0e", "\x0f"), ("utf-7", "+", "-")])
+@pytest.mark.parametrize("kind", ["image/png", "application/octet-stream"])
+def test_a_link_between_switching_signs_in_a_made_up_part_is_found(kind, charset, before, after):
+    words, _, link = SCAM.rpartition(" ")
+    text = (f"Hey check this out:\n\nFrom: x@y.example\nMIME-Version: 1.0\nContent-Type: {kind}; charset={charset}\n"
+            f"Content-Transfer-Encoding: 7bit\n\n{words} {before}{link}{after}\n")
+    case = scan(text, offline=True)
+    # UTF-7's "-" can stay on the link: it's a letter links may have.
+    assert [url.removesuffix("-") for url in links(case)] == [LINK] and case.score >= SUSPICIOUS_AT
+
+
+def test_hz_letters_without_their_end_signs_in_a_picture_dont_show_as_words():
+    line = "~{" + "I<Ef3OM8D1N$N#3^B3BT@2DONU!#ILJB5P;AO==-Dj>{0A>Q7?G_>t?i:iM:#,LgAa5'BD5]=d:s5.L{" * 2
+    text = ("From: Anna <anna@example.com>\nSubject: Hello\nMIME-Version: 1.0\nContent-Type: image/png; charset=hz\n"
+            f"Content-Transfer-Encoding: 7bit\n\n{line}: https://example.com/a\n{line}\n")
+    case, email = scan(text, offline=True), parse_email(text)
+    assert "I<Ef3OM8D1N" not in email.body_seen
+    assert not [f for f in case.findings if f.title == "Shouting case"]
+
+
 def test_words_that_look_like_an_email_dont_hide_what_follows():
     log = "Content-Type: application/octet-stream\nContent-Transfer-Encoding: base64\n\n"
     assert links(scan(f"Hello, this is the log:\n{log}{SCAM}", offline=True)) == [LINK]
