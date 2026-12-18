@@ -11,6 +11,7 @@ import hashlib
 import ipaddress
 import pkgutil
 import re
+import unicodedata
 import secrets
 from collections import Counter
 from dataclasses import dataclass, field
@@ -157,6 +158,27 @@ def _one_ending(text: str) -> str:
 def _as_written(text: str) -> str:
     """Python keeps letters outside plain English as single bytes."""
     return text.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+
+
+@functools.cache
+def _odd_letters() -> re.Pattern:
+    """Letters no one types: control signs, ones with no meaning yet, private and invisible ones,
+    and broken ones. Plain letters read two bytes at a time, as UTF-16 does, are full of them, and
+    so is UTF-16 read the plain way."""
+    usual = "\t\n\r\x0c\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff"
+    spans: list[list[int]] = []
+    for n in range(0x10000):
+        if chr(n) not in usual and unicodedata.category(chr(n)) in ("Cc", "Cf", "Cn", "Co", "Cs"):
+            if spans and spans[-1][1] == n - 1:
+                spans[-1][1] = n
+            else:
+                spans.append([n, n])
+    return re.compile("[" + "".join(f"\\u{a:04x}-\\u{b:04x}" for a, b in spans) + "\\ufffd]")
+
+
+def _few_odd(text: str) -> bool:
+    """Whether at most one letter in a hundred is one no one types."""
+    return _odd_letters().subn("", text)[1] <= len(text) // 100
 
 
 def _readable(header: str) -> str:
@@ -706,11 +728,17 @@ def _part_texts(part: EmailMessage) -> tuple[list[str], bool]:
             texts.append(_again(plain, part.policy))
     else:
         for plain in (_as_written(part.written), _letters(data, "utf-8")):
+            linked = "://" in plain and "://" not in texts[0]
             # Words have a space every few letters, more than twice as many as the coded reading.
-            if (plain.count(" ") > max(2 * texts[0].count(" "), len(plain) // 20)
-                    or "://" in plain and "://" not in texts[0]):
+            if not linked and plain.count(" ") <= max(2 * texts[0].count(" "), len(plain) // 20):
+                continue
+            # Read the plain way, they're letters someone could type, and the coded way broken ones
+            # or none. Real UTF-16 is the other way round, and can make "wiIl" by chance. A byte
+            # left over at the end, such as the line end mail adds, isn't broken letters.
+            coded = texts[0].strip().removesuffix("\ufffd")
+            words = _few_odd(plain) and not (coded and _few_odd(coded))
+            if words or linked:
                 texts.append(_again(plain, part.policy))
-                words = True
                 break
     if part.get_param("delsp", "").lower() == "yes":
         # Long lines were cut in two, also in a link. "-- " is the line above a signature.
@@ -857,12 +885,32 @@ def _within(text: str, policy: _Limits, times: int = 1) -> str | None:
     return text
 
 
-def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also: list) -> tuple[bool, str]:
-    """Read every part a mail program puts on screen into the four lists: a
+def _shown(part: EmailMessage) -> bool:
+    """Whether mail programs show a part that isn't made of parts as words or a page."""
+    if part.get_content_type() == "text/x-amp-html":
+        return False        # the page once more, which Gmail shows only for senders it knows
+    # They show a part that has a name too, unless it's called an attachment.
+    file = part.get_filename() and "attachment" in (part.get_content_disposition() or "")
+    # A multipart without any parts is only text.
+    return not file and (part.get_content_type() in _PAGES or part.get_content_maintype() in ("text", "multipart"))
+
+
+def _words_held(part: EmailMessage) -> list[str]:
+    """What a part that doesn't show may hold in words: its own reading and, unless its coding
+    switches letters, its text as written and another reading that holds words."""
+    readings, words = _part_texts(part)
+    if _changes_letters(str(part.get_content_charset() or "us-ascii").strip().lower()):
+        return readings[:1]
+    return [_as_written(part.written), *(readings if words else readings[:1])]
+
+
+def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also: list,
+                links: list) -> tuple[bool, str]:
+    """Read every part a mail program puts on screen into the five lists: a
     scam can stand in the second part, or in a message inside this one. Returns
     whether a page (HTML) shows something, and all the words that show."""
     if part.is_multipart():
-        shown = [_read_parts(p, texts, pages, hidden, also) for p in part.get_payload()]
+        shown = [_read_parts(p, texts, pages, hidden, also, links) for p in part.get_payload()]
         if part.get_content_type() == "multipart/alternative":
             # The same words more than once, best version last. The plain ones
             # before the page aren't on screen.
@@ -874,14 +922,9 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
                 texts.append(words)
                 shown.append((False, words))
         return any(page for page, _ in shown), "\n\n".join(words for _, words in shown if words)
-    page = part.get_content_type() in _PAGES
-    # Mail programs show a part that has a name too, unless it's called an attachment.
-    file = part.get_filename() and "attachment" in (part.get_content_disposition() or "")
-    # A multipart without any parts is only text.
-    if file or not (page or part.get_content_maintype() in ("text", "multipart")):
+    if not _shown(part):
         return False, ""
-    if part.get_content_type() == "text/x-amp-html":
-        return False, ""        # the page once more, which Gmail shows only for senders it knows
+    page = part.get_content_type() in _PAGES
     # The words show as the part's coding says. Its other reading is read for links. When it holds
     # words, they're kept apart: they can neither show in place of those nor hide them. They're
     # checked on their own, so that reading counts twice.
@@ -893,10 +936,12 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
         content = _within(text, part.policy, 1 + (n and more))
         if content is None:
             break
+        if n and not more:
+            # Read only for its links, apart from the words, so that it can't show.
+            (pages if page else links).append(content)
+            continue
         if page:
             pages.append(content)
-            if n and not more:
-                continue
             words, unseen = htmltext.read(content)
             if not n:
                 hidden.append(unseen)
@@ -906,7 +951,7 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
             texts.append(content)
         if not n:
             shown = words if words.strip() else ""
-        elif more:
+        else:
             also.append(words)
     return shows, shown
 
@@ -971,14 +1016,13 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
 
     from_display, from_addr = _person(msg, "from")
     auth = _auth_results(msg)
-    texts, pages, hidden, also = [], [], [], []
-    seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also)[1] for email in emails)))
+    texts, pages, hidden, also, links = [], [], [], [], []
+    seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also, links)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
-        # A part can say it's a picture and hold words. A real one has no spaces, or zero bytes.
+        # A part can say it's a picture and hold words. A real one has no spaces, or bytes no one types.
         texts += filter(None, (_within(text, msg.policy) for text in dict.fromkeys(
-            text for part in parts if part is msg or not part.get_filename()
-            for text in (_as_written(part.written), *_part_texts(part)[0])
-            if " " in text.strip() and "\0" not in text)))
+            text for part in parts if (part is msg or not part.get_filename()) and not part.is_multipart()
+            and not _shown(part) for text in _words_held(part) if " " in text.strip() and _few_odd(text))))
         seen = "\n\n".join(texts)
     if extra := _within(f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip(), msg.policy):
         texts.append(extra)
@@ -1000,7 +1044,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         spf_detail=auth["spf_detail"],
         dkim_detail=auth["dkim_detail"],
         dmarc_detail=auth["dmarc_detail"],
-        body_text="\n\n".join(texts),
+        body_text="\n\n".join(texts + links),
         pages=tuple(pages),
         body_seen=seen or unseen,
         body_hidden=unseen,
