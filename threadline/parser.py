@@ -164,8 +164,10 @@ def _as_written(text: str) -> str:
 def _odd_letters() -> re.Pattern:
     """Letters no one types: control signs, ones with no meaning yet, private and invisible ones,
     and broken ones. Plain letters read two bytes at a time, as UTF-16 does, are full of them, and
-    so is UTF-16 read the plain way."""
-    usual = "\t\n\r\x0c\u00ad\u200b\u200c\u200d\u200e\u200f\u2060\ufeff"
+    so is UTF-16 read the plain way. The marks that say which way words run are usual: programs
+    put them in Arabic and Hebrew, and around numbers."""
+    usual = {*"\t\n\r\x0c\u00ad\u061c\u2060\ufeff",
+             *map(chr, (*range(0x200b, 0x2010), *range(0x202a, 0x202f), *range(0x2066, 0x206a)))}
     spans: list[list[int]] = []
     for n in range(0x10000):
         if chr(n) not in usual and unicodedata.category(chr(n)) in ("Cc", "Cf", "Cn", "Co", "Cs"):
@@ -179,6 +181,12 @@ def _odd_letters() -> re.Pattern:
 def _few_odd(text: str) -> bool:
     """Whether at most one letter in a hundred is one no one types."""
     return _odd_letters().subn("", text)[1] <= len(text) // 100
+
+
+def _broken(text: str) -> bool:
+    """Whether more than one letter in a hundred is one no one types, and three at least: a program
+    can put in one or two."""
+    return _odd_letters().subn("", text)[1] > max(2, len(text) // 100)
 
 
 def _readable(header: str) -> str:
@@ -710,6 +718,16 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     return name.removesuffix("<>").strip(" ,;"), address
 
 
+# The signs after which a coding that switches reads other letters: HZ's, and ISO-2022's.
+_SWITCH_RE = re.compile(r"~[{}]|[\x0e\x0f\x1b]")
+
+
+def _written(part: EmailMessage) -> list[str]:
+    """A part's text as written, when it says it's in base64: that turns plain words into other
+    bytes. Python leaves them as they are in the other ways of sending."""
+    return [_as_written(part.written)] if part.get("Content-Transfer-Encoding") == "base64" else []
+
+
 def _part_texts(part: EmailMessage) -> tuple[list[str], bool]:
     """The words of a part as its coding says (empty if it says none), and a second reading when
     mail programs may show them another way. Each is read on its own: a tag left open in one
@@ -725,18 +743,20 @@ def _part_texts(part: EmailMessage) -> tuple[list[str], bool]:
     if _changes_letters(coding):
         plain = _letters(data, "utf-8")
         if plain != texts[0]:
-            texts.append(_again(plain, part.policy))
+            # After "~{" (HZ) or an escape (ISO-2022), letters are pairs of plain bytes, such as
+            # "J@" for 世. A link ends where they start.
+            texts.append(_again(_SWITCH_RE.sub(" ", plain), part.policy))
     else:
-        for plain in (_as_written(part.written), _letters(data, "utf-8")):
+        for plain in (*_written(part), _letters(data, "utf-8")):
             linked = "://" in plain and "://" not in texts[0]
             # Words have a space every few letters, more than twice as many as the coded reading.
             if not linked and plain.count(" ") <= max(2 * texts[0].count(" "), len(plain) // 20):
                 continue
-            # Read the plain way, they're letters someone could type, and the coded way broken ones
-            # or none. Real UTF-16 is the other way round, and can make "wiIl" by chance. A byte
-            # left over at the end, such as the line end mail adds, isn't broken letters.
-            coded = texts[0].strip().removesuffix("\ufffd")
-            words = _few_odd(plain) and not (coded and _few_odd(coded))
+            # Read the plain way, they're letters someone could type. Read the coded way, they're
+            # letters, and many are broken. Real UTF-16 is the other way round, and can make "wiIl"
+            # by chance. The line end mail adds after it isn't its letters.
+            coded = _letters(data.rstrip(b"\r\n"), coding).strip().removesuffix("\ufffd")
+            words = _few_odd(plain) and _broken(coded)
             if words or linked:
                 texts.append(_again(plain, part.policy))
                 break
@@ -895,13 +915,17 @@ def _shown(part: EmailMessage) -> bool:
     return not file and (part.get_content_type() in _PAGES or part.get_content_maintype() in ("text", "multipart"))
 
 
+# A page and a picture written in letters. Mail programs never show them as words.
+_NOT_WORDS = ("text/x-amp-html", "image/svg+xml")
+
+
 def _words_held(part: EmailMessage) -> list[str]:
     """What a part that doesn't show may hold in words: its own reading and, unless its coding
-    switches letters, its text as written and another reading that holds words."""
+    switches letters, its text as written in base64 and another reading that holds words."""
     readings, words = _part_texts(part)
     if _changes_letters(str(part.get_content_charset() or "us-ascii").strip().lower()):
         return readings[:1]
-    return [_as_written(part.written), *(readings if words else readings[:1])]
+    return [*_written(part), *(readings if words else readings[:1])]
 
 
 def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also: list,
@@ -925,9 +949,9 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
     if not _shown(part):
         return False, ""
     page = part.get_content_type() in _PAGES
-    # The words show as the part's coding says. Its other reading is read for links. When it holds
-    # words, they're kept apart: they can neither show in place of those nor hide them. They're
-    # checked on their own, so that reading counts twice.
+    # The words show as the part's coding says. Its other reading is read for links, apart from
+    # them: it can't show, in place of them or when nothing else does. When it holds words, they're
+    # checked on their own too, so that reading counts twice.
     shows, shown = False, ""
     readings, more = _part_texts(part)
     for n, text in enumerate(readings):
@@ -937,7 +961,6 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
         if content is None:
             break
         if n and not more:
-            # Read only for its links, apart from the words, so that it can't show.
             (pages if page else links).append(content)
             continue
         if page:
@@ -948,7 +971,7 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also
                 shows = bool(words)
         else:
             content, words = _invitation(content) if part.get_content_type() == "text/calendar" else (content, content)
-            texts.append(content)
+            (links if n else texts).append(content)
         if not n:
             shown = words if words.strip() else ""
         else:
@@ -1022,8 +1045,9 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # A part can say it's a picture and hold words. A real one has no spaces, or bytes no one types.
         texts += filter(None, (_within(text, msg.policy) for text in dict.fromkeys(
             text for part in parts if (part is msg or not part.get_filename()) and not part.is_multipart()
-            and not _shown(part) for text in _words_held(part) if " " in text.strip() and _few_odd(text))))
-        seen = "\n\n".join(texts)
+            and not _shown(part) and part.get_content_type() not in _NOT_WORDS
+            for text in _words_held(part) if " " in text.strip() and _few_odd(text))))
+        seen = "\n\n".join(text for text in texts if text.strip())
     if extra := _within(f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip(), msg.policy):
         texts.append(extra)
         seen = f"{seen}\n\n{extra}".strip()
