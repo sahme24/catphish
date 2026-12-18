@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import codecs
+import copy
+import functools
 import hashlib
 import ipaddress
 import re
@@ -27,6 +29,12 @@ _MAX_DEEP = 50
 _MAX_COMPARED = 10_000_000
 _MAX_REOPENED = 5
 _MAX_READ_AGAIN = 1_500_000
+# The most words an email we take can hold: more means some were read twice.
+_MAX_READ = 1_500_000
+# Lines Python leaves out among the headers, kept to be read.
+_MAX_LEFT_OUT = 10_000
+# Readings of a detail that is given more than once.
+_MAX_SAID = 20
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
 _MAX_HEADER = 10_000
 _MAX_BOUNDARY = 1000
@@ -45,7 +53,7 @@ _KIND_RE = re.compile(r"[\W_]*+([\w!#$&^.+-]++)(?:\s*+/[\W_]*+([\w!#$&^.+-]++))?
 _MESSAGES = ("rfc822", "global", "news", "partial")
 # The details after it: the ones we don't use, or one that we do. Each goes up to
 # the next semicolon that isn't in quotes.
-_NAME = r"\s*+(boundary|charset|delsp|filename|name)\s*+(?:\*\s*+0*(\d{1,4})\s*+)?+(\*?+)\s*+="
+_NAME = r"\s*+(boundary|charset|delsp|filename|name)\s*+(?:\*\s*+(\d++)\s*+)?+(\*?+)\s*+="
 _TEXT = rf'(?:[^;"\\]++|\\["\\]?+|{_QUOTED}"?)*+'
 _DETAIL_RE = re.compile(rf"(?:;(?!{_NAME}){_TEXT})++|;{_NAME}({_TEXT})", re.I)
 _OPEN_QUOTE_RE = re.compile(rf'(?:[^"\\]++|\\["\\]?+|{_QUOTED}")*+"')
@@ -70,6 +78,21 @@ def _letters(data: bytes, coding: str) -> str:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         return data.decode("cp1252", "replace")
+
+
+# Plain letters, as most of a web page is written.
+_PLAIN_LETTERS = b'<a href="http://x.example/a?b=c&d">Go @ x_y-1, 2.</a>\n'
+
+
+@functools.lru_cache(maxsize=256)
+def _changes_letters(coding: str) -> bool:
+    """Whether a coding reads plain letters as other ones, one for each byte, as EBCDIC does.
+    Browsers and many mail programs don't know such a coding, and show the bytes as they are."""
+    try:
+        letters = _PLAIN_LETTERS.decode(coding)
+    except Exception:
+        return False
+    return len(letters) == len(_PLAIN_LETTERS) and letters != _PLAIN_LETTERS.decode()
 
 
 def _one_ending(text: str) -> str:
@@ -121,22 +144,33 @@ def _details(header: str, wanted: str) -> list[tuple]:
     """What a header says for a name, such as "boundary", in pieces: a long one is
     sent as name*0*=coding'language'text; name*1=more. Python's own way takes far
     longer the more there is in it."""
-    said = {}
+    whole, numbered = [], []
     if wanted not in header.lower():
         return []
     # Some leave out the first semicolon.
     header = ";" + re.sub(r"^\s*+([^\s;=]++)\s++(?!=)", r"\1;", header)
     for detail in _DETAIL_RE.finditer(header):
         name, number, coded, value = detail.groups()[-4:]
-        if name and name.lower() == wanted:
+        # An empty one says nothing: mail programs read the others.
+        if name and name.lower() == wanted and value.strip(' \t"'):
             if number:
-                said.setdefault("pieces", {}).setdefault(int(number), (coded, value))
+                number = number.lstrip("0") or "0"
+                numbered.append(((len(number), number), (coded, value)))
             else:
-                said.setdefault(f"first{coded}", {0: (coded, value)})
-                said[f"last{coded}"] = {0: (coded, value)}
-    if not said and _OPEN_QUOTE_RE.match(header):
+                whole.append(((coded, value),))
+    if not (whole or numbered) and _OPEN_QUOTE_RE.match(header):
         return _details(header[1:].replace('"', ""), wanted)      # a quote that never ends hides what follows
-    return [tuple(piece for _, piece in sorted(pieces.items())) for pieces in said.values()]
+    said = list(dict.fromkeys(whole))[:_MAX_SAID]
+    if numbered:
+        # Mail programs don't agree on a piece that's given twice, or out of order.
+        first, last = {}, {}
+        for number, piece in numbered:
+            first.setdefault(number, piece)
+            last[number] = piece
+        said += dict.fromkeys((tuple(piece for _, piece in sorted(first.items())),
+                               tuple(piece for _, piece in sorted(last.items())),
+                               tuple(piece for _, piece in numbered)))
+    return said
 
 
 def _reading(pieces: tuple, rule: re.Pattern) -> str:
@@ -156,12 +190,12 @@ class _TooMany(Exception):
     """Python stops reading here."""
 
 
-class _Few(list):
-    """Python keeps a note of every broken line in a part, and 750,000 of them take 300 MB."""
+class _NoNotes(list):
+    """Python keeps a note of every broken line in a part, and 750,000 of them take 300 MB.
+    Nothing here reads them."""
 
     def append(self, item):
-        if len(self) < 100:
-            super().append(item)
+        pass
 
 
 class _Part(EmailMessage):
@@ -172,7 +206,10 @@ class _Part(EmailMessage):
         super().__init__(policy)
         self.deep, self.kind, self.details = policy.deep, "", {}
         self.written = ""       # the text before any decoding
-        self.defects = _Few()
+        self.origin = None      # the part whose text this one was found in
+        self.split_at = ""      # the boundary of the parts found in its text
+        self.bodies = set()     # what those parts hold, as it was read here
+        self.defects = _NoNotes()
         policy.parts.append(self)
         if len(policy.parts) > _MAX_PARTS:
             raise _TooMany
@@ -217,7 +254,7 @@ class _Part(EmailMessage):
         if param not in self.details:
             said = _details(self.get(header, ""), param)
             rule = _BOUNDARY_RE if param == "boundary" else _VALUE_RE
-            self.details[param] = _reading(said[0], rule) if said else None
+            self.details[param] = next(filter(None, (_reading(pieces, rule) for pieces in said)), None)
         return failobj if self.details[param] is None else self.details[param]
 
     def get_boundary(self, failobj=None):
@@ -255,6 +292,7 @@ class _Limits(EmailPolicy):
     words: list | None = None
     deep: int = 0
     deepest: int = _MAX_DEEP
+    most_read: int = _MAX_READ
 
     def header_fetch_parse(self, name, value):
         key = name.lower(), value
@@ -267,7 +305,7 @@ class _Limits(EmailPolicy):
         if name.startswith("content-"):
             value = _without_notes(value)
             if name == "content-transfer-encoding":
-                value = (re.findall(r"[\w-]+", _readable(value.lower())) or [""])[0]
+                value = (re.findall(r"[\w-]+", _readable(value).lower()) or [""])[0]
             return value
         self.used["cut"] += len(value) > _MAX_HEADER
         return _readable(value[:_MAX_HEADER])
@@ -282,9 +320,28 @@ class _Reader(FeedParser):
         for number, line in enumerate(lines, 1):
             if line[0] not in " \t":
                 left_out = line[0] == ":" or line.startswith("From ") and not 1 < number == len(lines)
-            if left_out:
-                self.policy.words.append(line)
+            if left_out and line not in self.policy.words:
+                if len(self.policy.words) < _MAX_LEFT_OUT:
+                    self.policy.words[line] = None
+                else:
+                    self.policy.used["cut"] += 1
         super()._parse_headers(lines)
+
+
+def _lines(text: str) -> int:
+    return 1 + text.count("\n") + text.count("\r")
+
+
+def _depth(parts: list, policy: _Limits) -> int:
+    """How many parts deep one reading went."""
+    return 1 + max((part.deep for part in parts), default=policy.deep) - policy.deep
+
+
+def _room(policy: _Limits, text: str) -> int:
+    """How many parts deep one more reading of this text may go: Python compares every line
+    with each part it stands in, and all readings of an email together compare at most
+    _MAX_COMPARED lines."""
+    return (_MAX_COMPARED - policy.used["compared"]) // _lines(text)
 
 
 def _parse_once(text: str, policy: _Limits) -> EmailMessage:
@@ -292,13 +349,15 @@ def _parse_once(text: str, policy: _Limits) -> EmailMessage:
     reader = _Reader(policy=policy)
     try:
         reader.feed(text)
-        return reader.close()
+        email = reader.close()
     except _TooMany:
         policy.used["cut"] += 1
-    for part in policy.parts[first:]:
-        if not part.is_multipart():
-            part.set_payload(part.written)      # the last ones have none yet
-    return policy.parts[first]
+        for part in policy.parts[first:]:
+            if not part.is_multipart():
+                part.set_payload(part.written)      # the last ones have none yet
+        email = policy.parts[first]
+    policy.used["compared"] += _lines(text) * _depth(policy.parts[first:], policy)
+    return email
 
 
 # The line above a part, and the part's headers.
@@ -322,17 +381,20 @@ def _parse(text: str, policy: _Limits) -> EmailMessage:
         empty = {part.get_boundary() for part in email.walk()
                  if not part.is_multipart() and part.get_content_maintype() == "multipart"}
         text = _one_ending(text) if empty else text
-        if not empty or (again := _END_RE.sub(between, text)) == text or not _may_read_again(text, policy):
+        deep = _depth(policy.parts[first:], policy)
+        if not empty or (again := _END_RE.sub(between, text)) == text or not _may_read_again(again, policy, deep):
             return email
         text = again
+        policy = policy.clone(deepest=min(policy.deepest, policy.deep + _room(policy, text)))
         del policy.parts[first:]
 
 
-def _may_read_again(text: str, policy: _Limits) -> bool:
+def _may_read_again(text: str, policy: _Limits, deep: int = 1) -> bool:
+    """Whether this text may be read once more, at least this many parts deep."""
     used = policy.used
     used["reopened"] += 1
     used["read again"] += len(text)
-    over = used["reopened"] > _MAX_REOPENED or used["read again"] > _MAX_READ_AGAIN
+    over = used["reopened"] > _MAX_REOPENED or used["read again"] > _MAX_READ_AGAIN or _room(policy, text) < deep
     used["cut"] += over
     return not over
 
@@ -341,7 +403,8 @@ def _may_read_again(text: str, policy: _Limits) -> bool:
 # of an email and at the top of a part.
 _TOP_RE = re.compile(rb"(?:[^\r\n]++(?:\r\n?|\n))*+")
 _PART_TOP_RE = re.compile(
-    rb"(?:^|(?<=\r))--[^\r\n]*+[\r\n]++(?:(?!--|content-)[^\r\n]++(?:\r\n?|\n))*+content-" + _TOP_RE.pattern, re.M | re.I)
+    rb"(?:^|(?<=\r))--[^\r\n]*+[\r\n]++(?:(?!--|content-)(?:[!-9;-~]++[ \t]*+:|[ \t])[^\r\n]*+(?:\r\n?|\n))*+"
+    rb"content-[\w-]*+[ \t]*+:" + _TOP_RE.pattern, re.M | re.I)
 _SPACED_RE = re.compile(rb"(?:^|(?<=\r))([!-9;-~]++)[ \t]++:", re.M)
 
 
@@ -351,7 +414,8 @@ def read_message(raw: bytes) -> EmailMessage:
     raw = _SPACED_RE.sub(rb"\1:", raw[:top]) + _PART_TOP_RE.sub(lambda lines: _SPACED_RE.sub(rb"\1:", lines[0]), raw[top:])
     lines = 1 + raw.count(b"\n") + raw.count(b"\r")
     deepest = max(1, min(_MAX_DEEP, _MAX_COMPARED // lines))
-    return _parse(raw.decode("ascii", "surrogateescape"), _Limits(used=Counter(), seen={}, parts=[], words=[], deepest=deepest))
+    limits = _Limits(used=Counter(), seen={}, parts=[], words={}, deepest=deepest, most_read=max(_MAX_READ, len(raw)))
+    return _parse(raw.decode("ascii", "surrogateescape"), limits)
 
 
 @dataclass
@@ -539,15 +603,47 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     return name.removesuffix("<>").strip(" ,;"), address
 
 
+def _read_already(part: EmailMessage, text: str) -> bool:
+    """Whether a part found in the text of another one (_open_parts) was read with it: the same
+    kind of text, and a page only as a page on its own (_pieces). Then it isn't read twice."""
+    origin = part.origin
+    kind = part.get_content_type()
+    if origin is None or not origin.bodies or kind != origin.get_content_type() or kind not in (*_PAGES, "text/plain"):
+        return False
+    text = _one_ending(text).strip()
+    return text in origin.bodies if kind in _PAGES else any(text in body for body in origin.bodies)
+
+
+def _pieces(part: EmailMessage) -> list[str]:
+    """A page with parts found in its text, in the pieces a mail program that finds those parts
+    shows apart: the words above them, then each part's lines, and its page. What those parts
+    hold goes on the page (bodies), so they aren't read twice."""
+    texts = []
+    for n, piece in enumerate(re.split(f"^(?=--{re.escape(part.split_at)})", _one_ending(part.written), flags=re.M)):
+        top, gap, body = piece.partition("\n\n") if n else ("", "", piece)
+        for written in filter(None, (top + gap, body)):
+            alone = copy.copy(part)
+            alone.set_payload(written)
+            texts.append(_part_text(alone))
+        if n and gap and body:
+            part.bodies.add(_one_ending(texts[-1]).strip())
+    return texts
+
+
 def _part_text(part: EmailMessage) -> str:
     try:
         data = part.get_payload(decode=True) or b""
     except Exception:
         data = b""
-    text = _letters(data, str(part.get_content_charset() or "us-ascii").strip().lower())
-    for plain in (_as_written(part.written), _letters(data, "utf-8")):
-        if plain.count(" ") > 2 * text.count(" ") or "://" in plain and "://" not in text:
-            text += "\n" + plain     # it said these words are in some code, and they aren't
+    coding = str(part.get_content_charset() or "us-ascii").strip().lower()
+    text = _letters(data, coding)
+    if _changes_letters(coding):
+        text = f"{_letters(data, 'utf-8')}\n{text}"
+    else:
+        for plain in (_as_written(part.written), _letters(data, "utf-8")):
+            if plain.count(" ") > 2 * text.count(" ") or "://" in plain and "://" not in text:
+                text += "\n" + plain     # it said these words are in some code, and they aren't
+                break
     if part.get_param("delsp", "").lower() == "yes":
         # Long lines were cut in two, also in a link. "-- " is the line above a signature.
         text = re.sub(r"(?m)(?<!^--) \r?\n ?", "", text)
@@ -646,16 +742,20 @@ def _open_parts(msg: EmailMessage) -> list[EmailMessage]:
             found = _PART_RE.search(written)
             if not (found or boundary and f"--{boundary}" in written):
                 continue
-            if not _may_read_again(written, msg.policy):
-                return emails
             if not empty:
                 written = written[found.start():]       # the words above it are read already
             if not boundary or f"--{boundary}" not in written:
                 boundary = found[1][:_MAX_BOUNDARY].rstrip()
             body = re.sub(f"^--{re.escape(boundary)}.*", f"--{ours}", written, flags=re.M)
             body = f"Content-Type: multipart/mixed; boundary={ours}\n\n{body}"
-            again = _parse(body, part.policy.clone(deep=part.deep))
+            if not _may_read_again(body, msg.policy):
+                return emails
+            deepest = min(part.policy.deepest, part.deep + _room(msg.policy, body))
+            again = _parse(body, part.policy.clone(deep=part.deep, deepest=deepest))
             if not empty:
+                part.split_at = boundary
+                for found in again.walk():
+                    found.origin = part
                 emails.append(again)
             elif again.is_multipart():
                 part.set_payload(again.get_payload())
@@ -676,6 +776,20 @@ def _invitation(text: str) -> tuple[str, str]:
 
     text = re.sub(r"\n[ \t]", "", _one_ending(text))
     return plain(text), plain("\n".join(_EVENT_RE.findall(text))) or plain(text)
+
+
+def _within(text: str, policy: _Limits) -> str | None:
+    """What may still be read of this text: an email holds no more letters than it's long, and
+    we take none over _MAX_READ, so more means the same words are read again. None when
+    there's no room left."""
+    room = policy.most_read - policy.used["read"]
+    if len(text) > room:
+        policy.used["cut"] += 1
+        if room <= 0:
+            return None
+        text = text[:room]
+    policy.used["read"] += len(text)
+    return text
 
 
 def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list) -> tuple[bool, str]:
@@ -702,11 +816,24 @@ def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list) -> t
     if file or not (page or part.get_content_maintype() in ("text", "multipart")):
         return False, ""
     content = _part_text(part)
+    if _read_already(part, content):
+        return False, ""
     if page:
-        pages.append(content)
-        words, unseen = htmltext.read(content)
-        hidden.append(unseen)
+        shown = []
+        for content in _pieces(part) if part.split_at else (content,):
+            if (content := _within(content, part.policy)) is None:
+                break
+            pages.append(content)
+            words, unseen = htmltext.read(content)
+            shown.append(words)
+            hidden.append(unseen)
+        words = "\n\n".join(filter(None, shown))
         return bool(words), words
+    content = _within(content, part.policy)
+    if content is None:
+        return False, ""
+    if part.split_at:
+        part.bodies.add(_one_ending(content))
     if part.get_content_type() == "text/x-amp-html":
         return False, ""        # the page once more, which Gmail shows only for senders it knows
     content, words = _invitation(content) if part.get_content_type() == "text/calendar" else (content, content)
@@ -773,9 +900,10 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
         # A part can say it's a picture and hold words. A real one has no spaces, or zero bytes.
-        texts += dict.fromkeys(text for part in parts if part is msg or not part.get_filename()
-                               for text in (_as_written(part.written), _part_text(part))
-                               if " " in text.strip() and "\0" not in text)
+        texts += filter(None, (_within(text, msg.policy) for text in dict.fromkeys(
+            text for part in parts if part is msg or not part.get_filename()
+            for text in (_as_written(part.written), _part_text(part))
+            if " " in text.strip() and "\0" not in text)))
         seen = "\n\n".join(texts)
     if extra := f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip():
         texts.append(extra)
