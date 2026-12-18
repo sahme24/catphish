@@ -541,6 +541,48 @@ def test_a_note_read_another_way_doesnt_change_how_the_words_are_read(coding, no
     assert case.language == plain.language == "en" and wording(plain) and wording(case) == wording(plain)
 
 
+@pytest.mark.parametrize("kind, text, extra", [
+    ("text/html; charset=hz", "~{~}", ""),
+    ("text/html; charset=utf-7", "+", ""),
+    ("text/html; charset=iso-2022-jp-2", "\x1b$B\x1b(B", ""),
+    ("text/html; charset=iso-2022-kr", "\x1b$)C\x0e\x0f", ""),
+    ("text/html; charset=utf-7; delsp=yes", "+ACA-\n", ""),
+    ("text/html", "==== ! ! !", "Content-Transfer-Encoding: base64\n"),
+], ids=["hz", "utf-7", "iso-2022-jp-2", "iso-2022-kr", "cut lines", "base64"])
+def test_a_page_with_no_words_in_its_coding_doesnt_hide_the_words_beside_it(kind, text, extra):
+    # Read in its coding, the page holds nothing. Read the plain way it does, but that isn't what shows.
+    email = mail(part("text/plain", WORDS), part(kind, text, extra), kind="alternative")
+    assert WORDS in parse_email(email).body_seen
+    assert wording(scan(email, offline=True)) == wording(scan(mail(part("text/plain", WORDS)), offline=True))
+
+
+@pytest.mark.parametrize("note, words", [("\u3042" * 300, WORDS), ("! " * 26_000, DISGUISED)],
+                         ids=["another language", "long"])
+def test_a_page_with_no_words_in_its_coding_doesnt_change_how_the_next_is_read(note, words):
+    email = mail(part("text/html", f"==== {note}", "Content-Transfer-Encoding: base64\n"), part("text/html", f"<p>{words}</p>"))
+    case, plain = scan(email, offline=True), scan(mail(part("text/html", f"<p>{words}</p>")), offline=True)
+    assert case.language == plain.language == "en" and wording(plain) and wording(case) == wording(plain)
+
+
+@pytest.mark.parametrize("kind, coding, text", [
+    ("text/plain", "iso-2022-kr", "\uc548\ub155\ud558\uc138\uc694 \uc624\ub298 \ud765\uae34 \ubaa8\uc784\uc785\ub2c8\ub2e4."),
+    ("text/plain", "hz", "\u60a8\u597d\uff0c\u5173\u4e8e \u5192\u6eb4 \u6837\u54c1\u7684\u62a5\u544a\u5df2\u53d1\u51fa\u3002"),
+    ("text/plain", "hz", "\u4f60\u597d\uff0c\u4f60\u79cd\u7684\u82b1\u5f00\u4e86\u5417\uff1f"),
+    ("text/plain", "hz", "\u4f60\u597d\uff0c\u95fd\u4e2d\u5730\u533a\u660e\u5929\u6709\u96e8\u3002"),
+    ("text/html", "utf-7", "<html><head><style>/* Layout for newsletters, alerts and account has been suspended notices */"
+     " .btn { color: blue; }</style></head><body><p>Hi team, Tuesday lunch is tacos at noon.</p></body></html>"),
+], ids=["korean", "chinese", "chinese cvv", "chinese CVV", "utf-7 page"])
+def test_an_ordinary_email_in_a_coding_that_switches_letters_reads_as_it_shows(kind, coding, text):
+    # Read as they are, its letters can look like "Ho1d", "C0de" or "cvv", or show the page's style rules. They aren't words.
+    # Some mail programs write < and > in UTF-7 as +ADw- and +AD4-.
+    letters = text.replace("<", "+ADw-").replace(">", "+AD4-").encode() if coding == "utf-7" else text.encode(coding)
+    assert letters.decode(coding) == text
+    coded = scan(mail(part(f"{kind}; charset={coding}", base64.b64encode(letters).decode(),
+                           "Content-Transfer-Encoding: base64\n")), offline=True)
+    plain = scan(mail(part(f"{kind}; charset=utf-8", text)), offline=True)
+    assert coded.score == plain.score and wording(coded) == wording(plain)
+
+
 THREE_THOUSAND_PARTS = "--b\nContent-Type: x/y; name=a\n\n\n" * 3000
 NOTE = "Call 1-888-555-0199 " + "a " * 90_000 + "\n"
 
