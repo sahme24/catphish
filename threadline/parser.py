@@ -921,11 +921,23 @@ def _shown(part: EmailMessage) -> bool:
 _NOT_WORDS = ("text/x-amp-html", "image/svg+xml")
 
 
-def _words_held(part: EmailMessage) -> list[str]:
-    """What a part that doesn't show may hold in words: its own reading, its text as written in
-    base64, and another reading that holds words."""
+def _held(part: EmailMessage) -> list[tuple[str, str]]:
+    """What a part that doesn't show may hold, and where it goes. Its own reading and its text as
+    written in base64 show when they're words. Another reading that holds words is checked on its
+    own, as for a part that shows. A link with no words around it, such as a link alone, is read
+    for the link. A real picture has no spaces, or bytes no one types."""
     readings, words = _part_texts(part)
-    return [*_written(part), *(readings if words else readings[:1])]
+    held = [(text, "shows") for text in (*_written(part), readings[0])]
+    held += [(text, "also" if words else "links") for text in readings[1:]]
+    found = []
+    for text, place in held:
+        if not _few_odd(text):
+            continue
+        if place != "links" and " " in text.strip():
+            found.append((text, place))
+        elif "://" in text:
+            found.append((text, "links"))
+    return found
 
 
 def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also: list,
@@ -1042,11 +1054,14 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     texts, pages, hidden, also, links = [], [], [], [], []
     seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also, links)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
-        # A part can say it's a picture and hold words. A real one has no spaces, or bytes no one types.
-        texts += filter(None, (_within(text, msg.policy) for text in dict.fromkeys(
-            text for part in parts if (part is msg or not part.get_filename()) and not part.is_multipart()
-            and not _shown(part) and part.get_content_type() not in _NOT_WORDS
-            for text in _words_held(part) if " " in text.strip() and _few_odd(text))))
+        # A part can say it's a picture and hold words.
+        into = {"shows": (texts,), "also": (also, links), "links": (links,)}
+        for text, place in dict.fromkeys(held for part in parts if (part is msg or not part.get_filename())
+                                         and not part.is_multipart() and not _shown(part)
+                                         and part.get_content_type() not in _NOT_WORDS for held in _held(part)):
+            if kept := _within(text, msg.policy, len(into[place])):
+                for found in into[place]:
+                    found.append(kept)
         seen = "\n\n".join(text for text in texts if text.strip())
     if extra := _within(f"{above.decode('utf-8', 'replace')}\n{_lines_taken_for_headers(msg)}".strip(), msg.policy):
         texts.append(extra)
