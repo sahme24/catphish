@@ -9,11 +9,13 @@ import encodings.aliases
 import functools
 import hashlib
 import ipaddress
+import json
 import pkgutil
 import re
 import unicodedata
 import secrets
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from email.feedparser import FeedParser
 from email.message import EmailMessage
@@ -921,13 +923,39 @@ def _shown(part: EmailMessage) -> bool:
 _NOT_WORDS = ("text/x-amp-html", "image/svg+xml")
 
 
-def _held(part: EmailMessage, alone: bool) -> list[tuple[str, str]]:
+def _data(text: str) -> bool:
+    """Whether text is a file of data (JSON, lines of JSON, XML, a calendar or a card): it has
+    spaces and links, but they're no one's words."""
+    text = text.strip()
+    if text.startswith(("<?xml", "BEGIN:VCALENDAR", "BEGIN:VCARD")) or (text[:1] == "<" and "xmlns" in text[:500]):
+        return True
+    if text[:1] not in ("{", "["):
+        return False
+    try:
+        json.loads(text)
+    except (ValueError, RecursionError):
+        try:
+            for line in filter(str.strip, text.splitlines()):
+                json.loads(line)
+        except (ValueError, RecursionError):
+            return False
+    return True
+
+
+# A paste that starts with an empty line, maybe after lines of spaces: mail programs read it all
+# as words, with no headers.
+_STARTS_EMPTY_RE = re.compile(rb"(?:[ \t]+\r?\n)*\r?\n")
+
+
+def _held(part: EmailMessage, alone: Callable[..., bool]) -> list[tuple[str, str]]:
     """What a part that doesn't show may hold, and where it goes. Its own reading and its text as
     written in base64 show when they're words. Another reading that holds words is checked on its
     own, as for a part that shows. Another one with spaces is read for its links. So is a link
-    alone, when `alone` (someone's words stand above the email): a file of data has no spaces
-    either. A real picture has no spaces, or bytes no one types."""
+    alone, when `alone` says so: a file of data has no spaces either. A real picture has no
+    spaces, or bytes no one types."""
     readings, words = _part_texts(part)
+    if any(_data(text) for text in readings):
+        return [(text, "links") for text in readings if "://" in text and alone(text, data=True)]
     held = [(text, "shows") for text in (*_written(part), readings[0])]
     held += [(text, "also" if words else "links") for text in readings[1:]]
     found = []
@@ -936,7 +964,7 @@ def _held(part: EmailMessage, alone: bool) -> list[tuple[str, str]]:
             continue
         if place != "links" and " " in text.strip():
             found.append((text, place))
-        elif "://" in text and (alone or " " in text.strip()):
+        elif "://" in text and (" " in text.strip() or alone(text)):
             found.append((text, "links"))
     return found
 
@@ -1055,11 +1083,19 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     texts, pages, hidden, also, links = [], [], [], [], []
     seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also, links)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
-        # A part can say it's a picture and hold words.
+        # A part can say it's a picture and hold words. A link alone counts when someone's words
+        # stand above the email, or when the paste starts with an empty line, so mail programs read
+        # it all as words, and the link is there as written. A file of data's links count only as
+        # written.
+        pasted = raw.decode("utf-8", "replace") if above.strip() or _STARTS_EMPTY_RE.match(raw) else ""
+
+        def alone(text: str, data: bool = False) -> bool:
+            return bool(pasted) and (bool(above.strip()) and not data or text.strip() in pasted)
+
         into = {"shows": (texts,), "also": (also, links), "links": (links,)}
         for text, place in dict.fromkeys(held for part in parts if (part is msg or not part.get_filename())
                                          and not part.is_multipart() and not _shown(part)
-                                         and part.get_content_type() not in _NOT_WORDS for held in _held(part, bool(above.strip()))):
+                                         and part.get_content_type() not in _NOT_WORDS for held in _held(part, alone)):
             if kept := _within(text, msg.policy, len(into[place])):
                 for found in into[place]:
                     found.append(kept)

@@ -148,15 +148,31 @@ def test_a_link_between_switching_signs_in_a_made_up_part_is_found(kind, charset
     assert [url.removesuffix("-") for url in links(case)] == [LINK] and case.score >= SUSPICIOUS_AT
 
 
+@pytest.mark.parametrize("data", [
+    '{"status":"down","check":"http://10.0.0.5:8080/health","dash":"https://bit.ly/3xYzAbc"}',
+    '{"status": "down", "check": "http://10.0.0.5:8080/health", "dash": "https://bit.ly/3xYzAbc"}',
+    '{\n  "status": "down",\n  "check": "http://10.0.0.5:8080/health",\n  "dash": "https://bit.ly/3xYzAbc"\n}',
+    '{"check": "http://10.0.0.5:8080/health"}\n{"dash": "https://bit.ly/3xYzAbc"}',
+    '<?xml version="1.0"?>\n<status check="http://10.0.0.5:8080/health" dash="https://bit.ly/3xYzAbc"/>'],
+    ids=["min", "spaced", "pretty", "lines", "xml"])
 @pytest.mark.parametrize("kind", ["application/json", "application/octet-stream", "application/ics"])
 @pytest.mark.parametrize("coding", ["7bit", "base64"])
-def test_a_file_of_data_with_links_alone_gives_no_warning(coding, kind):
-    data = '{"status":"down","check":"http://10.0.0.5:8080/health","dash":"https://bit.ly/3xYzAbc"}'
+def test_a_file_of_data_with_links_gives_no_warning(coding, kind, data):
     if coding == "base64":
         data = base64.b64encode(data.encode()).decode()
     text = (f"From: Monitor <alerts@status.example>\nTo: me@home.example\nSubject: Status\nMIME-Version: 1.0\n"
             f"Content-Type: {kind}\nContent-Transfer-Encoding: {coding}\n\n{data}\n")
     assert scan(text, offline=True).score < SUSPICIOUS_AT
+
+
+@pytest.mark.parametrize("first", ["\n", "\r\n", "\n\n", "   \n\n"], ids=["lf", "crlf", "two", "spaces"])
+@pytest.mark.parametrize("kind", ["application/json", "image/png"])
+def test_a_link_alone_after_an_empty_first_line_is_found(first, kind):
+    # Mail programs read all of it as words, link included.
+    text = (f"{first}From: Monitor <alerts@status.example>\nTo: me@home.example\nSubject: Status\n"
+            f"MIME-Version: 1.0\nContent-Type: {kind}\nContent-Transfer-Encoding: 7bit\n\n{LINK}\n")
+    case = scan(text, offline=True)
+    assert links(case) == [LINK] and case.score >= SUSPICIOUS_AT
 
 
 def test_hz_letters_without_their_end_signs_in_a_picture_dont_show_as_words():
