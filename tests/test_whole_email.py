@@ -377,6 +377,67 @@ def test_a_coding_only_python_knows_is_read_as_mail_programs_read_it(coding, sig
     assert any("link text shows paypal.com" in finding.detail for finding in case.findings)
 
 
+@pytest.mark.parametrize("other", ["base64", "rot13", "idna", "unicode_escape"])
+def test_a_coding_that_isnt_for_letters_doesnt_win(other):
+    page = f'<a href="{LINK}">Verify your account</a>'.encode("utf-16")
+    kind = f"text/html; charset={other}; charset=utf-16"
+    case = scan(mail(part(kind, base64.b64encode(page).decode(), "Content-Transfer-Encoding: base64\n")), offline=True)
+    assert LINK in links(case)
+
+
+def test_every_coding_python_knows_is_still_read():
+    import codecs
+    import encodings
+    import encodings.aliases
+    import pkgutil
+
+    from threadline import parser
+
+    def python(name):
+        try:
+            real = codecs.lookup(name).name
+            b"a".decode(real, "replace")
+        except Exception:
+            return None
+        return None if real in parser._NOT_FOR_MAIL else real
+
+    names = set(encodings.aliases.aliases) | set(encodings.aliases.aliases.values())
+    for name in names | {module.name for module in pkgutil.iter_modules(encodings.__path__)}:
+        for spelled in (name, name.upper(), name.replace("_", "-"), f" {name.replace('_', ' ')} ", name.replace("_", ".")):
+            assert parser._coding(spelled) == python(spelled), spelled
+
+
+def test_a_coding_python_doesnt_know_isnt_looked_up():
+    # Each look-up takes long, and Python 3.12 keeps every name it didn't find for good.
+    import encodings
+
+    from threadline import parser
+    words = "".join(f"=?zz{n}?q?a?= " for n in range(900))
+    names = "".join(f";name*=zz{n}''a" for n in range(3000))
+    parser._python_coding.cache_clear()
+    before = len(getattr(encodings, "_cache", {}))
+    read = parse_email(f"From: a@b.example\nSubject: {words}\nContent-Type: text/plain; charset=zz{names}\n\nhello\n")
+    assert "hello" in read.body_seen
+    assert parser._python_coding.cache_info().currsize < 10
+    assert len(getattr(encodings, "_cache", {})) - before < 10
+
+
+@pytest.mark.parametrize("last, found", [("bill.exe", "bill.exe"), ("photo.png", "photo0.png")])
+def test_a_file_named_thousands_of_times_is_cut(monkeypatch, last, found):
+    from threadline import parser
+    read, reading = [], parser._reading
+
+    def counted(*args):
+        read.append(1)
+        return reading(*args)
+    monkeypatch.setattr(parser, "_reading", counted)
+    names = "".join(f"; filename=photo{n}.png" for n in range(60_000))
+    file = part("application/octet-stream", "aGVsbG8=", f"Content-Transfer-Encoding: base64\nContent-Disposition: attachment{names}; filename={last}\n")
+    email = parse_email(mail(part("text/plain", HI), file))
+    assert email.cut and [attachment["filename"] for attachment in email.attachments] == [found]
+    assert len(read) < 10_000      # each of 60,000 names: seconds
+
+
 def test_a_coding_that_reads_like_plain_letters_is_read_once():
     email = parse_email("From: a@b.example\nSubject: x\nContent-Type: text/html; charset=hz\n\n" + "<p>hello world </p>" * 1000)
     assert len(email.pages) == 1 and len(email.pages[0]) < 20_000
