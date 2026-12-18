@@ -733,33 +733,35 @@ def _part_texts(part: EmailMessage) -> tuple[list[str], bool]:
     mail programs may show them another way. Each is read on its own: a tag left open in one
     would hide the other. Also whether the second one holds words: it does when the part said its
     words are in some code, and they aren't. Letters of a coding that switches, read as they
-    are, can look like "Ho1d" or "cvv" by chance, so only their links count."""
+    are, can look like "Ho1d" or "cvv" by chance, so only their links count, unless the coded
+    reading is broken."""
     try:
         data = part.get_payload(decode=True) or b""
     except Exception:
         data = b""
     coding = str(part.get_content_charset() or "us-ascii").strip().lower()
-    texts, words = [_letters(data, coding)], False
+    texts, words, other = [_letters(data, coding)], False, ""
+    for plain in (*_written(part), _letters(data, "utf-8")):
+        linked = "://" in plain and "://" not in texts[0]
+        # Words have a space every few letters, more than twice as many as the coded reading.
+        if not linked and plain.count(" ") <= max(2 * texts[0].count(" "), len(plain) // 20):
+            continue
+        # Read the plain way, they're letters someone could type. Read the coded way, they're
+        # letters, and many are broken. Real UTF-16 is the other way round, and can make "wiIl"
+        # by chance. The line end mail adds after it isn't its letters.
+        coded = _letters(data.rstrip(b"\r\n"), coding).strip().removesuffix("\ufffd")
+        words = _few_odd(plain) and _broken(coded)
+        if words or linked:
+            other = plain
+            break
     if _changes_letters(coding):
-        plain = _letters(data, "utf-8")
-        if plain != texts[0]:
-            # After "~{" (HZ) or an escape (ISO-2022), letters are pairs of plain bytes, such as
-            # "J@" for 世. A link ends where they start.
-            texts.append(_again(_SWITCH_RE.sub(" ", plain), part.policy))
-    else:
-        for plain in (*_written(part), _letters(data, "utf-8")):
-            linked = "://" in plain and "://" not in texts[0]
-            # Words have a space every few letters, more than twice as many as the coded reading.
-            if not linked and plain.count(" ") <= max(2 * texts[0].count(" "), len(plain) // 20):
-                continue
-            # Read the plain way, they're letters someone could type. Read the coded way, they're
-            # letters, and many are broken. Real UTF-16 is the other way round, and can make "wiIl"
-            # by chance. The line end mail adds after it isn't its letters.
-            coded = _letters(data.rstrip(b"\r\n"), coding).strip().removesuffix("\ufffd")
-            words = _few_odd(plain) and _broken(coded)
-            if words or linked:
-                texts.append(_again(plain, part.policy))
-                break
+        if not other and (plain := _letters(data, "utf-8")) != texts[0]:
+            other = plain       # read as they are, for their links
+        # After "~{" (HZ) or an escape (ISO-2022), letters are pairs of plain bytes, such as "J@"
+        # for 世. A link ends where they start.
+        other = _SWITCH_RE.sub(" ", other)
+    if other:
+        texts.append(_again(other, part.policy))
     if part.get_param("delsp", "").lower() == "yes":
         # Long lines were cut in two, also in a link. "-- " is the line above a signature.
         texts = [re.sub(r"(?m)(?<!^--) \r?\n ?", "", text) for text in texts]
@@ -920,11 +922,9 @@ _NOT_WORDS = ("text/x-amp-html", "image/svg+xml")
 
 
 def _words_held(part: EmailMessage) -> list[str]:
-    """What a part that doesn't show may hold in words: its own reading and, unless its coding
-    switches letters, its text as written in base64 and another reading that holds words."""
+    """What a part that doesn't show may hold in words: its own reading, its text as written in
+    base64, and another reading that holds words."""
     readings, words = _part_texts(part)
-    if _changes_letters(str(part.get_content_charset() or "us-ascii").strip().lower()):
-        return readings[:1]
     return [*_written(part), *(readings if words else readings[:1])]
 
 
