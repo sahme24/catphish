@@ -32,11 +32,11 @@ _MAX_READ_AGAIN = 1_500_000
 _MAX_READ = 1_500_000
 # Lines Python leaves out among the headers, kept to be read.
 _MAX_LEFT_OUT = 10_000
-# Readings of a detail that is given more than once.
-_MAX_SAID = 20
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
 _MAX_HEADER = 10_000
 _MAX_BOUNDARY = 1000
+# Letter codings a part names, tried to find one Python knows.
+_MAX_CODINGS_TRIED = 50
 
 # A word that says which letter coding it's in: =?coding?b?text?=
 _CODED_RE = re.compile(r"=\?([^?]*)\?([bq])\?([^?]*)\?=", re.I)
@@ -68,8 +68,10 @@ def _letters(data: bytes, coding: str) -> str:
     """The text in these bytes. Mail programs show a message whose letter
     coding is missing or made up, so it has to be read here too, not skipped."""
     try:
-        # These two are for web addresses, and Python needs minutes for a long text in them.
-        if coding not in ("us-ascii", "ascii") and codecs.lookup(coding).name not in ("punycode", "idna"):
+        # The first two are for web addresses, and Python needs minutes for a long text in them.
+        # The other two are Python's own way to write letters in code: no mail program knows them.
+        if coding not in ("us-ascii", "ascii") and codecs.lookup(coding).name not in (
+                "punycode", "idna", "unicode-escape", "raw-unicode-escape"):
             return data.decode(coding, "replace")
     except Exception:       # a coding that doesn't exist, or can't be used here
         pass
@@ -83,9 +85,20 @@ def _letters(data: bytes, coding: str) -> str:
 _PLAIN_LETTERS = b'<a href="http://x.example/a?b=c&d">Go @ x_y-1, 2.</a>\n'
 
 
-# Codings that turn the letters after a sign such as "~{" (HZ) or "+" (UTF-7) into other ones.
-# Browsers don't know them either.
-_SWITCHING = {"hz", "iso2022_kr", "iso2022_jp_1", "iso2022_jp_2", "iso2022_jp_2004", "iso2022_jp_3", "iso2022_jp_ext", "utf-7"}
+# Codings that turn the letters after a sign such as "~{" (HZ) or "+" (UTF-7) into other ones, and
+# UTF-32, which reads four bytes as one letter. Browsers don't know them.
+_SWITCHING = {"hz", "iso2022_kr", "iso2022_jp_1", "iso2022_jp_2", "iso2022_jp_2004", "iso2022_jp_3", "iso2022_jp_ext",
+              "utf-7", "utf-32", "utf-32-le", "utf-32-be"}
+
+
+@functools.lru_cache(maxsize=256)
+def _known(coding: str) -> bool:
+    """Whether Python knows a letter coding by this name."""
+    try:
+        codecs.lookup(coding)
+    except Exception:
+        return False
+    return True
 
 
 @functools.lru_cache(maxsize=256)
@@ -167,12 +180,7 @@ def _details(header: str, wanted: str) -> list[tuple]:
                 whole.append(((coded, value),))
     if not (whole or numbered) and _OPEN_QUOTE_RE.match(header):
         return _details(header[1:].replace('"', ""), wanted)      # a quote that never ends hides what follows
-    said = list(dict.fromkeys(whole))
-    if len(said) > _MAX_SAID:
-        # Mail programs read the first one or the last, and some prefer name*= to name=.
-        keep = {one for coded in ("", "*") for kind in ([one for one in said if one[0][0] == coded],)
-                for one in kind[:_MAX_SAID // 4] + kind[-(_MAX_SAID // 4):]}
-        said = [one for one in said if one in keep]
+    said = list(dict.fromkeys(whole))       # mail programs don't agree on which one counts
     if numbered:
         # Mail programs don't agree on a piece that's given twice, or out of order.
         first, last = {}, {}
@@ -263,7 +271,16 @@ class _Part(EmailMessage):
         if param not in self.details:
             said = _details(self.get(header, ""), param)
             rule = _BOUNDARY_RE if param == "boundary" else _VALUE_RE
-            self.details[param] = next(filter(None, (_reading(pieces, rule) for pieces in said)), None)
+            readings = filter(None, (_reading(pieces, rule) for pieces in said))
+            if param == "charset":
+                # Python skips a coding it doesn't know, and so do mail programs: some take the first
+                # one, some the last. Looking one up takes long, so only those are tried.
+                readings = list(readings)
+                if len(readings) > 2 * _MAX_CODINGS_TRIED:
+                    self.policy.used["cut"] += 1
+                    readings = readings[:_MAX_CODINGS_TRIED] + readings[-_MAX_CODINGS_TRIED:]
+                readings.sort(key=lambda coding: not _known(coding))
+            self.details[param] = next(iter(readings), None)
         return failobj if self.details[param] is None else self.details[param]
 
     def get_boundary(self, failobj=None):
@@ -620,7 +637,9 @@ def _part_text(part: EmailMessage) -> str:
     coding = str(part.get_content_charset() or "us-ascii").strip().lower()
     text = _letters(data, coding)
     if _changes_letters(coding):
-        text = f"{_letters(data, 'utf-8')}\n{text}"
+        plain = _letters(data, "utf-8")
+        if plain != text:
+            text = f"{plain}\n{text}"
     else:
         for plain in (_as_written(part.written), _letters(data, "utf-8")):
             if plain.count(" ") > 2 * text.count(" ") or "://" in plain and "://" not in text:
