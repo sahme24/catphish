@@ -583,6 +583,39 @@ def test_an_ordinary_email_in_a_coding_that_switches_letters_reads_as_it_shows(k
     assert coded.score == plain.score and wording(coded) == wording(plain)
 
 
+@pytest.mark.parametrize("kind, coding, text, way", [
+    ("text/plain", "utf-16", "\u4f60\u597d\u2014\u2014\u4eca\u5929\u7684\u201c\u6977\u6c49\u201d\u5b57\u4f53\u8bbe\u8ba1"
+     "\u2026\u2022\u5468\u4e8c\u5f00\u4f1a\u2022\u5e26\u6837\u54c1\u3002", "base64"),
+    ("text/html", "utf-16be", "\u4f60\u597d\u2014\u2014\u5173\u4e8e\u201c\u6269\u6c49\u201d\u8bcd\u5178\u9879\u76ee\u2026"
+     "\u2022\u5468\u4e8c\u4e0b\u5348\u4e24\u70b9\u5f00\u4f1a\u2022\u8bf7\u5e26\u8d44\u6599\u3002", "base64"),
+    ("text/html", "utf-16le", "<p>\u3053\u3093\u306b\u3061\u306f\u2014\u2014\u201c\u6962\u6c49\u201d\u2026\u2022\u4f1a\u8b70"
+     "\u2022\u8cc7\u6599</p>", "base64"),
+    ("text/plain", "utf-16be", "\u4f60\u597d\u2014\u2014\u5173\u4e8e\u6376\u7620\u2026\u2022\u5468\u4e8c\u5f00\u4f1a\u2022"
+     "\u5e26\u8d44\u6599\u3002", "base64"),
+    ("text/plain", "utf-16le", "\u5b66\u6977\u6c49\u591f\u5b66\u591f\u5220\u591f\u5320\u591f", "base64"),
+    ("text/plain", "utf-16le", "\u5b66\u6977\u6c49\u5220\u5b66\u6977\u6c49\u5320", "base64"),
+    ("text/plain", "utf-16le", "\u5b66\u6977\u6c49\u5220\u5b66\u6977\u6c49\u5320", "8bit"),
+], ids=["chinese", "chinese page", "japanese page", "chinese cvv", "letters only", "letters both ways", "not coded"])
+def test_an_ordinary_email_in_utf_16_reads_as_it_shows(kind, coding, text, way):
+    # Read the plain way, the bytes of UTF-16 have spaces, and letters like "wiIl" or "cvv". They aren't words.
+    letters = text.encode(coding)
+    body = base64.b64encode(letters).decode() if way == "base64" else letters.decode("latin-1")
+    email = mail(part(f"{kind}; charset={coding}", body, f"Content-Transfer-Encoding: {way}\n")).encode("latin-1")
+    coded, plain = scan(email, offline=True), scan(mail(part(f"{kind}; charset=utf-8", text)), offline=True)
+    assert coded.score == plain.score and wording(coded) == wording(plain)
+
+
+@pytest.mark.parametrize("email", [
+    "From: a@b.example\nSubject: Hi\nMIME-Version: 1.0\nContent-Type: text/plain; charset=hz\n\n~{!!~} ~{!!~}\n",
+    mail(part("text/plain; charset=hz", "~{!!~} ~{!!~}")),
+    "From: a@b.example\nSubject: Hi\nMIME-Version: 1.0\nContent-Type: image/png; charset=hz\n\n~{!!~} ~{!!~}\n",
+], ids=["alone", "in parts", "a picture"])
+def test_a_part_with_no_words_in_a_coding_that_switches_letters_shows_none(email):
+    # Read in its coding, it holds only wide spaces. Read as they are, its letters are only read for links.
+    assert "~{" not in parse_email(email).body_seen
+    assert scan(email, offline=True).score == 0
+
+
 THREE_THOUSAND_PARTS = "--b\nContent-Type: x/y; name=a\n\n\n" * 3000
 NOTE = "Call 1-888-555-0199 " + "a " * 90_000 + "\n"
 
