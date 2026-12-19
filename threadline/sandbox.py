@@ -21,7 +21,7 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, clickfix, profiles
+from . import browser_rpc, clickfix, copied_page, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
@@ -60,6 +60,20 @@ _CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
                       "cardnumber", "ssn", "sin", "socialsecurity", "iban",
                       "routing", "accountnumber", "pin", "otp", "mfa", "2fa")
 
+
+def _credential_names(attrs: list) -> set:
+    """Which of _CREDENTIAL_FIELDS one input's lowercased type, name, id,
+    placeholder and autocomplete values point to. Kits routinely use
+    type="text" with a name of "passwd" to dodge scanners."""
+    fields = {"password"} if "password" in attrs else set()
+    blob = " ".join(attrs).replace("-", "").replace("_", "")
+    return fields | {name for name in _CREDENTIAL_FIELDS if name in blob}
+
+
+def _collects_credentials(inputs: list) -> bool:
+    return any(_credential_names(attrs) for attrs in inputs)
+
+
 # Console text that indicates deliberately obfuscated payloads.
 _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
                         "document.write(")
@@ -78,6 +92,7 @@ _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
 _STEPS_S = 3           # of which: looking for "paste this command" steps
+_COPY_S = 2            # and reading forms, files and logos for copied-page signs
 _ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
 _MAX_TEXT = 2000       # any one thing we write down; a page can make its address far longer
@@ -193,6 +208,20 @@ def _blank_result() -> dict:
         # What a second visit as a different visitor saw, when there was
         # time for one (see cloaking.second_look_summary).
         "second_look": None,
+        # Copied-page checks (copied_page.py). Where each form that asks for
+        # credentials sends them: "" is the page's own site, otherwise
+        # another host or "javascript:", "about:", "data:", "mailto:".
+        "form_targets": [],
+        # How many pictures, icons, styles and scripts the page loaded, and
+        # which of them ("kind host") came from a brand's real site.
+        "asset_count": 0,
+        "brand_assets": [],
+        # Brands the tab title or a logo names ("title paypal", "logo paypal").
+        "brand_named": [],
+        # "right_click", "status_bar", "popup"
+        "inspection_tricks": [],
+        # The copied-page signs that counted, in plain words.
+        "copied_signs": [],
     }
 
 
@@ -376,15 +405,9 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
                     value = None
                 if value:
                     attrs.append(value.lower())
-            if "password" in attrs:
+            fields |= _credential_names(attrs)
+            if fields & {"password", "passwd", "pwd"}:
                 out["has_password_field"] = True
-                fields.add("password")
-            blob = " ".join(attrs).replace("-", "").replace("_", "")
-            for name in _CREDENTIAL_FIELDS:
-                if name in blob:
-                    fields.add(name)
-                    if name in ("password", "passwd", "pwd"):
-                        out["has_password_field"] = True
         out["credential_fields"] = sorted(fields)
     except Exception as e:
         logger.debug("input inspection failed: %s", e)
@@ -393,6 +416,14 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
         out["iframe_count"] = len(await page.query_selector_all("iframe"))
     except Exception:
         pass
+
+    # Copied-page facts: where sign-in forms send, which files come from a
+    # brand's real site, what the logo says. One read-only script call.
+    try:
+        raw = await asyncio.wait_for(page.evaluate(copied_page.PAGE_SCRIPT), timeout=_COPY_S)
+        out.update(copied_page.read_page(raw, out["title"], page.url, _collects_credentials))
+    except Exception as e:
+        logger.debug("copied-page check failed (%s)", type(e).__name__)
 
     # Urgency wording on the landing page itself, using the same phrase list
     # the message-content analyzer already uses.
@@ -489,6 +520,12 @@ def _score(result: dict) -> tuple[int, list[str]]:
     if obfuscated:
         score += 15
         signals.append("landing page runs obfuscated script")
+
+    # A copy of a real company's page (copied_page.py). Each sign is small
+    # enough that only a combination reaches "suspicious".
+    for words, points in copied_page.signs(result):
+        score += points
+        signals.append(words)
 
     if result["run_command"] == clickfix.MAYBE:
         # Some real install guides look like this too, so it makes a page
@@ -594,6 +631,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
             copies.append(message.text.endswith("1"))
 
     requests_seen: list[str] = []
+    popups: list[bool] = []     # windows the page opened by itself
     redirects: list[dict] = []
     console_errors: list[str] = []
 
@@ -731,6 +769,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 page.on("console", lambda m: console_errors.append(m.text)
                         if m.type in ("error", "warning") else None)
                 page.on("console", note_copy)
+                page.on("popup", lambda _page: popups.append(True))
 
                 if until is not None and time.time() >= until:
                     result["error"] = "skipped"
@@ -756,6 +795,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                         logger.warning("reading page timed out")
                     result.update(observed)
                     result["final_url"] = page.url
+                    if popups:
+                        # Nothing was clicked, so the page opened it on load.
+                        result["inspection_tricks"] = [*result["inspection_tricks"], "popup"]
 
                     try:
                         shot = await page.screenshot(
@@ -818,6 +860,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         obs.append(f"{result['iframe_count']} embedded frame(s)")
     if result["third_party_hosts"]:
         obs.append(f"{len(result['third_party_hosts'])} third-party host(s)")
+    if result["brand_assets"]:
+        obs.append(f"{len(result['brand_assets'])} file(s) from a brand's own site")
     result["observations"] = obs
 
     if result["error"] == "timeout":
@@ -829,6 +873,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         return result
 
     score, signals = _score(result)
+    result["copied_signs"] = [words for words, _ in copied_page.signs(result)]
     result["threat_signals"] = signals
     result["threat_level"] = ("malicious" if score >= 55
                               else "suspicious" if score >= 25 else "none")
@@ -1002,11 +1047,18 @@ def sandbox_finding(result: dict, url: str) -> Finding | None:
     if command and (command.severity == BAD or level != "malicious"):
         return command
     if level == "malicious":
-        return Finding(BAD, f"Landing page is a credential trap: {result['landed_on']}",
+        brand = copied_page.brand_in_signs(result) if result.get("copied_signs") else ""
+        creds = result.get("has_password_field") or result.get("credential_fields")
+        title = (f"Landing page is a fake {brand} page: {result['landed_on']}" if brand and not creds
+                 else f"Landing page is a credential trap: {result['landed_on']}")
+        return Finding(BAD, title,
                        f"Opened {url} in a sandbox: " + "; ".join(signals) + ".",
                        weight=30, category="sandbox")
     if level == "suspicious":
-        return Finding(WARN, f"Landing page behaved suspiciously: {result['landed_on']}",
+        brand = copied_page.brand_in_signs(result) if result.get("copied_signs") else ""
+        title = (f"Landing page imitates {brand}: {result['landed_on']}" if brand
+                 else f"Landing page behaved suspiciously: {result['landed_on']}")
+        return Finding(WARN, title,
                        f"Opened {url} in a sandbox: " + "; ".join(signals) + ".",
                        weight=15, category="sandbox")
     if level == "unverified":
