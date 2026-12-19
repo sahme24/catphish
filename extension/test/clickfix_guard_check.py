@@ -34,8 +34,9 @@ CATPHISH = "chrome.permissions.contains({origins: ['https://catphishai.com/*']})
 GUARD_ON = "chrome.permissions.contains({permissions: ['scripting'], origins: ['http://*/*', 'https://*/*']})"
 
 
-def page(body, script=""):
-    return f"<!doctype html><html><head><meta charset=utf-8></head><body>{body}<script>{script}</script></body></html>"
+def page(body, script="", head=""):
+    return (f"<!doctype html><html><head><meta charset=utf-8>{head}</head><body>{body}<script>{script}</script>"
+            "</body></html>")
 
 
 BUTTON = "<button id=go>I'm not a robot</button>"
@@ -72,6 +73,24 @@ KITS = {
         "document.dispatchEvent(new Event('catphish-guard-ask'));"
         f"go.onclick = () => {{ navigator.clipboard.writeText({json.dumps(COMMAND)}); {SHOW} }};"),
 }
+# From the Security Lead's bypass harness: ways a page tried to get past the guard.
+HIDDEN_FRAME = "const f = document.createElement('iframe'); f.style.display = 'none'; document.body.append(f); const w = window[0];"
+COPY = f"go.onclick = () => {{ navigator.clipboard.writeText({json.dumps(COMMAND)}); {SHOW} }};"
+KITS.update({
+    "hidden frame setData": page(STEPS + BUTTON, f"{HIDDEN_FRAME} document.addEventListener('copy', e => {{"
+                                 " e.preventDefault(); w.DataTransfer.prototype.setData.call(e.clipboardData,"
+                                 f" 'text/plain', {json.dumps(COMMAND)}); }});"
+                                 f" go.onclick = () => {{ document.execCommand('copy'); {SHOW} }};"),
+    "poisoned String": page(STEPS + BUTTON, COPY, head="<script>window.String = function () { return ''; };</script>"),
+    "poisoned slice": page(STEPS + BUTTON, COPY, head=(
+        "<script>const s = String.prototype.slice; String.prototype.slice = function (a, b) {"
+        " if (this.length > 40) throw 0; return s.call(this, a, b); };</script>")),
+    "see-through command": page(
+        STEPS + BUTTON + f"<span style='opacity:0;font-size:1px;position:absolute'>{COMMAND}</span>", COPY),
+    "command in a box": page(STEPS.replace(" hidden", "") + f"<pre>{COMMAND}</pre>" + BUTTON, COPY),
+})
+BEFOREUNLOAD = page(STEPS + BUTTON, "addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });"
+                    + COPY)
 FRAME = page(BUTTON, f"go.onclick = () => navigator.clipboard.writeText({json.dumps(COMMAND)});")
 NATIVE = {"writeText": "function writeText() { [native code] }",
           "execCommand": "function execCommand() { [native code] }",
@@ -164,6 +183,7 @@ def main():
         for name, html in KITS.items():
             ctx.route(f"https://{name.replace(' ', '-').lower()}.kit.example/**", serve(html))
         ctx.route("https://frame.example/**", serve(FRAME))
+        ctx.route("https://beforeunload.kit.example/**", serve(BEFOREUNLOAD))
         for name, (command, body) in DOCS.items():
             ctx.route(f"https://{name.replace(' ', '-')}.docs.example/**", serve(docs_page(command, body)))
 
@@ -228,6 +248,27 @@ def main():
             tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/")
             check(not warned, f"docs stay silent: {name}")
             tab.close()
+
+        # A "Leave site?" dialog holds the tab, so the warning opens next to it.
+        tab = ctx.new_page()
+        ctx.grant_permissions(["clipboard-read", "clipboard-write"], origin="https://beforeunload.kit.example")
+        # The page's "Leave site?" dialog: the first time it holds the tab. When
+        # CatPhish closes the tab it asks again, and the person says Leave.
+        dialogs = []
+        tab.on("dialog", lambda dialog: (dialogs.append(dialog.type),
+                                         dialog.dismiss() if len(dialogs) == 1 else dialog.accept()))
+        tab.goto("https://beforeunload.kit.example/")
+        with ctx.expect_page(timeout=6000) as opened:
+            tab.click("#go")
+        shown = opened.value
+        shown.wait_for_load_state()
+        check(dialogs[:1] == ["beforeunload"] and shown.url.startswith(warning),
+              f"a page that blocks leaving gets the warning in a new tab: {dialogs}")
+        closed = []
+        tab.on("close", lambda _: closed.append("page"))
+        shown.on("close", lambda _: closed.append("warning"))
+        shown.click("#leave")
+        check(settle(lambda: sorted(closed) == ["page", "warning"]), "Leave this page closes both tabs")
 
         # "I trust this site" remembers it and goes back.
         tab, warned = visit("https://execcommand.kit.example/")

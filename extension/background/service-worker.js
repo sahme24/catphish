@@ -527,7 +527,14 @@ async function guardMessage(message, sender) {
     if (Array.isArray(clickfixTrusted) && clickfixTrusted.includes(url.hostname)) return;
     const page = new URL(chrome.runtime.getURL("warning/warning.html"));
     page.searchParams.set("from", url.href);
-    await chrome.tabs.update(tab, { url: page.href });
+    await chrome.tabs.update(tab, { url: page.href }).catch(() => {});
+    // A page can hold the tab with a "Leave site?" dialog. If the tab hasn't
+    // moved within a second, show the warning in a new tab next to it.
+    await new Promise(done => setTimeout(done, 1000));
+    const now = await chrome.tabs.get(tab).catch(() => null);
+    if (!now || (now.url || "").startsWith(page.origin) || (now.pendingUrl || "").startsWith(page.origin)) return;
+    page.searchParams.set("tab", String(tab));
+    await chrome.tabs.create({ url: page.href, index: now.index + 1, windowId: now.windowId, openerTabId: tab });
   }
 }
 

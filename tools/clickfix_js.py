@@ -64,6 +64,13 @@ GUARD = {
     "fetch": rf"\b(?:curl|wget|bitsadmin|certutil|{_FETCH})\b.{{0,300}}?(?:https?:|\\\\)",
     # Runs text decoded from base64.
     "decodes": r"\bpowershell(?:\.exe)?\b.{0,200}? -e(?:c|nc\w*)?\b|\bbase64 +(?:-d|--decode)\b|frombase64string",
+    # FileFix steps that open File Explorer with Win + E and its address bar
+    # with Ctrl + L, without naming the address bar.
+    "explorerKeys": r"\bwin(?:dows)?(?: key| logo key| button)?[^a-z0-9]{0,6}(?:\+|and|plus)?[^a-z0-9]{0,6}e\b"
+                    r".{0,120}?\b(?:c[tu]rl|control|strg)\b[^a-z0-9]{0,6}(?:\+|and|plus)?[^a-z0-9]{0,6}l\b",
+    # Developer docs for a tool that has "CAPTCHA" or "human" in its name.
+    "devDocs": r"\b(?:to install|installs?|installing) (?:the |our )?(?:cli|sdk|package|library|command-line tool)\b|"
+               r"\b(?:cli|sdk|api) (?:docs|documentation|reference)\b|\btests? locally\b",
     # Why a fake check says the visitor must run it.
     "fakeFix": "|".join((
         r"\bsomething went wrong\b", r"\ban? error (?:has )?occurred\b",
