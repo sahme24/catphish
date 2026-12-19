@@ -1,5 +1,6 @@
 // CatPhish Manifest V3 Background Service Worker
 import "../content/privacy.js";
+import "../content/clickfix-settings.js";
 
 // The app server itself, not catphish.web.app: that address only redirects
 // here, and a redirect turns the scan's POST into a GET, which is a 405.
@@ -476,11 +477,86 @@ async function sendAnswer({ id, answer, rating, correctLabel }) {
 // Once, on a new install. Never on an update or a browser start.
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/welcome.html") });
+  syncGuard();
 });
+
+// --- The opt-in "paste this command" page guard ---------------------------
+// Off by default. While it is on, small scripts watch every page for the
+// page itself putting a command on the clipboard. It all runs on the device:
+// nothing here talks to the CatPhish server.
+
+let guardSync = Promise.resolve();
+function syncGuard() {
+  guardSync = guardSync.then(syncGuardNow, syncGuardNow).catch(() => {});
+  return guardSync;
+}
+
+async function syncGuardNow() {
+  const stored = await chrome.storage.local.get(CatPhishGuard.key);
+  const allowed = await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false);
+  // Without its permission the scripting API isn't there, and nothing can run.
+  if (!chrome.scripting) return;
+  const have = (await chrome.scripting.getRegisteredContentScripts({ ids: CatPhishGuard.ids }).catch(() => []))
+    .map(script => script.id);
+  if (stored[CatPhishGuard.key] !== true || !allowed) {
+    if (have.length) await chrome.scripting.unregisterContentScripts({ ids: have });
+    return;
+  }
+  if (have.length === CatPhishGuard.ids.length) return;
+  if (have.length) await chrome.scripting.unregisterContentScripts({ ids: have });
+  try {
+    await chrome.scripting.registerContentScripts(CatPhishGuard.scripts);
+  } catch {
+    // An older browser without about:blank matching still gets the rest.
+    await chrome.scripting.registerContentScripts(
+      CatPhishGuard.scripts.map(({ matchOriginAsFallback, ...script }) => script));
+  }
+}
+
+chrome.runtime.onStartup.addListener(syncGuard);
+chrome.permissions.onAdded.addListener(syncGuard);
+chrome.permissions.onRemoved.addListener(async () => {
+  // Access taken away in the browser's settings turns the setting off.
+  if (!await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false)) {
+    await chrome.storage.local.set({ [CatPhishGuard.key]: false }).catch(() => {});
+  }
+  syncGuard();
+});
+
+// Messages from the guard scripts. Only the page's own tab is ever touched.
+async function guardMessage(message, sender) {
+  const tab = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || typeof tab !== "number") return;
+  if (message.type === "CLICKFIX_COPIED" && sender.frameId !== 0 && typeof message.copied === "string") {
+    // A frame copied a command: its top frame checks for the steps.
+    await chrome.tabs.sendMessage(tab, {
+      type: "CLICKFIX_CHECK",
+      copied: message.copied.slice(0, 200001),
+      frameText: typeof message.frameText === "string" ? message.frameText.slice(0, 2400000) : "",
+    }, { frameId: 0 });
+  } else if (message.type === "CLICKFIX_WARN" && sender.frameId === 0) {
+    // The warning is CatPhish's own page, so the site can't hide or read it.
+    const url = new URL(sender.url);
+    if (!/^https?:$/.test(url.protocol)) return;
+    const { clickfixTrusted = [] } = await chrome.storage.local.get("clickfixTrusted");
+    if (Array.isArray(clickfixTrusted) && clickfixTrusted.includes(url.hostname)) return;
+    const page = new URL(chrome.runtime.getURL("warning/warning.html"));
+    page.searchParams.set("from", url.href);
+    await chrome.tabs.update(tab, { url: page.href }).catch(() => {});
+    // A page can hold the tab with a "Leave site?" dialog. If the tab hasn't
+    // moved within a second, show the warning in a new tab next to it.
+    await new Promise(done => setTimeout(done, 1000));
+    const now = await chrome.tabs.get(tab).catch(() => null);
+    if (!now || (now.url || "").startsWith(page.origin) || (now.pendingUrl || "").startsWith(page.origin)) return;
+    page.searchParams.set("tab", String(tab));
+    await chrome.tabs.create({ url: page.href, index: now.index + 1, windowId: now.windowId, openerTabId: tab });
+  }
+}
 
 const active = new Set();
 let consentEpoch = 0;
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[CatPhishGuard.key]) syncGuard();
   if (area === "local" && changes.scanConsent && changes.scanConsent.newValue !== CatPhishPrivacy.version) {
     consentEpoch++;
     for (const controller of active) controller.abort();
@@ -492,7 +568,31 @@ function cacheName(key) {
   return typeof key === "string" && key && key.length < 1024 ? `v2:${DEFAULT_API_BASE}:${key}` : null;
 }
 
+// The text of every frame in the guarded tab but the top one, for its guard to
+// judge with its own: the steps can sit in a frame. Read on this device only.
+async function frameTexts(sender) {
+  const tab = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || typeof tab !== "number" || sender.frameId !== 0 || !chrome.scripting) return [];
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab, allFrames: true },
+    func: () => {
+      const root = document.body || document.documentElement;
+      return root ? String(root.innerText ?? root.textContent ?? "").slice(0, 600000) : "";
+    },
+  });
+  return results.filter(result => result.frameId !== 0 && typeof result.result === "string")
+    .slice(0, 20).map(result => result.result);
+}
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "CLICKFIX_FRAMES") {
+    frameTexts(sender).then(reply, () => reply([]));
+    return true;
+  }
+  if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_WARN") {
+    guardMessage(message, sender).catch(() => {});
+    return;
+  }
   if (message?.type === "FEEDBACK") {
     sendAnswer(message).then(reply, () => reply({ ok: false, error: "Couldn't reach CatPhish. Try again." }));
     return true;

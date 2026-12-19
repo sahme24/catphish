@@ -1,6 +1,6 @@
 # CatPhish extension privacy policy
 
-Updated December 16, 2026
+Updated December 19, 2026
 
 CatPhish checks messages for phishing when you request a scan. Before your first
 scan, choose **Agree and scan** to allow both the message badge and the toolbar
@@ -82,6 +82,31 @@ history for signed-in users and protect the service from abuse. We do not sell
 your data or use it for advertising. CatPhish’s use of information received
 through the extension follows the Chrome Web Store User Data Policy, including
 its Limited Use restrictions.
+
+## Fake "paste this command" page warnings (optional, off by default)
+
+In the toolbar popup you can turn on **Warn me about fake "paste this command"
+pages on every website**. Turning it on asks your browser for access to all
+sites at that moment. While it is on, a small script on each page notices when
+the page itself puts text on your clipboard. It replaces the page with
+CatPhish's own warning page only when that text is a command that downloads or
+runs code from elsewhere, the page tells you to paste it into the Windows Run
+box, Terminal, PowerShell or the File Explorer address bar, and it gives a
+fake-check reason such as "verify you are human" or a fake error or update.
+
+Turning it off removes the scripts from every page and gives back the scripting
+permission, so nothing runs on websites. Your browser keeps the all-sites
+access you gave until you remove the extension or change its site access in
+the browser's extension settings, because in Chrome giving it back would also
+cut the extension's connection to CatPhish and stop scans. While the setting is
+off, CatPhish does nothing with that access.
+
+All of this runs on your device. The page's text, the copied text and the page
+address are never sent to CatPhish or anyone else, and nothing is stored except
+the sites you mark with **I trust this site**, which stay in the browser until
+you uninstall. The extension never reads back, changes or clears your
+clipboard. It warns about many fake human checks and fake fixes, not all of
+them, so it is no guarantee.
 
 ## Was this right?
 

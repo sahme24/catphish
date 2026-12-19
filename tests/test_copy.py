@@ -99,7 +99,9 @@ def test_versions_match():
 def test_extension_asks_for_no_new_permissions():
     manifest = json.loads(_read("extension/manifest.json"))
     assert manifest["permissions"] == ["storage"]
-    assert "optional_permissions" not in manifest
+    # Asked for only when someone turns on the opt-in page guard.
+    assert manifest["optional_permissions"] == ["scripting"]
+    assert manifest["optional_host_permissions"] == ["http://*/*", "https://*/*"]
     assert len(manifest["description"]) <= 132
 
 

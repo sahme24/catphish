@@ -306,3 +306,30 @@ CatPhishPrivacy.granted().then(granted => {
   if (granted) loadRecentScans();
   else noRecentScans();
 });
+
+// The opt-in "paste this command" page guard. Turning it on asks for access to
+// all sites right then. Turning it off removes the page scripts.
+const guardToggle = document.getElementById("guardToggle");
+
+async function showGuard() {
+  const stored = await chrome.storage.local.get(CatPhishGuard.key);
+  const allowed = await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false);
+  // On but without access means the browser said no or took it back.
+  if (stored[CatPhishGuard.key] === true && !allowed) await chrome.storage.local.set({ [CatPhishGuard.key]: false });
+  guardToggle.checked = stored[CatPhishGuard.key] === true && allowed;
+}
+
+guardToggle.addEventListener("change", () => {
+  if (guardToggle.checked) {
+    // Saved first and asked at once: the browser only asks during the click,
+    // and in some browsers its question closes this popup.
+    chrome.storage.local.set({ [CatPhishGuard.key]: true });
+    chrome.permissions.request(CatPhishGuard.permissions).then(granted => {
+      if (!granted) return chrome.storage.local.set({ [CatPhishGuard.key]: false }).then(showGuard);
+    }, showGuard);
+    return;
+  }
+  CatPhishGuard.turnOff().finally(showGuard);
+});
+
+showGuard().catch(() => {});
