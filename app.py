@@ -3,7 +3,8 @@
 Run:  uvicorn app:app --reload
 Then open http://127.0.0.1:8000
 
-Sign-in is Google, and Microsoft when it's set up. Create OAuth credentials at
+Sign-in is Google, a one-time email link when mail is set up (see
+threadline/email_signin.py), and Microsoft when it's set up. Create OAuth credentials at
 https://console.cloud.google.com/apis/credentials (Web application; add
 <your-url>/auth/google/callback as an authorized redirect URI) and put
 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env. For Microsoft, see
@@ -28,12 +29,12 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import anthropic
 import requests as http
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
-                     Response, WebSocket, WebSocketDisconnect)
+                     Query, Response, WebSocket, WebSocketDisconnect)
 from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
@@ -41,10 +42,10 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
-                        microsoft_signin, ocr, open_link, openrouter, outcome, playbooks,
+                        microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
                         profiles, proxy, redirects, sandbox, signatures, stats, urlscan, userkey)
 from threadline.advice import advice_for
-from threadline.models import OK, WARN, Finding, case_from_dict
+from threadline.models import OK, WARN, Finding, case_from_dict, case_score
 from threadline.parser import read_message
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
@@ -52,6 +53,7 @@ from threadline.reputation import load_dotenv
 from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
 from threadline.wording import plain_opinion
+from threadline import email_signin
 
 load_dotenv()
 
@@ -89,7 +91,10 @@ _CANONICAL_HOST = (
 
 async def _work_identity(connection):
     # An arbitrary cookie must not buy a new bucket. Resolve the session first.
-    user = await asyncio.to_thread(db.user_for_session, connection.cookies.get(_COOKIE, ""))
+    token = _extension_session(connection)
+    user = await asyncio.to_thread(
+        lambda: (token and db.user_for_session(token, "extension"))
+        or db.user_for_session(connection.cookies.get(_COOKIE, "")))
     if user and connection.url.path != "/api/inbound/email":
         return user["id"]
     return _client_ip_hash(connection.client.host if connection.client else None,
@@ -189,6 +194,17 @@ _SIGNIN_PATH = "/auth/google"
 _MS_SIGNIN_COOKIE = "__signin_ms"
 _MS_SIGNIN_PATH = "/auth/microsoft"
 _ms_keys = microsoft_signin.KeySet()
+# Signing in the browser extension. While a sign-in started from the extension
+# is open, this cookie names the server's note of the extension's challenge,
+# so the end of the sign-in can hand the extension its own session.
+_EXT_SIGNIN_COOKIE = "__signin_ext"
+_EXT_SIGNIN_PATH = "/auth"
+_EXT_CODE_SECONDS = 120
+_EXT_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+_EXT_ORIGIN = re.compile(r"(chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
+# The only requests the extension makes with its own session.
+_EXT_SESSION_PATHS = frozenset({"/api/scan", "/api/scan/image", "/api/investigate",
+                                "/api/feedback", "/api/me", "/api/logout"})
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -226,8 +242,20 @@ def _microsoft_redirect_uri(request: Request) -> str:
 # Auth plumbing
 # --------------------------------------------------------------------------
 
-def current_user(session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict | None:
-    return db.user_for_session(session_cookie)
+def _extension_session(connection) -> str:
+    """The extension's own session, sent as a bearer token on the few routes
+    it calls. Lets it stay signed in when the browser keeps the site's cookie
+    from it (private windows, strict cookie settings)."""
+    if connection.url.path not in _EXT_SESSION_PATHS:
+        return ""
+    scheme, _, token = connection.headers.get("authorization", "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
+def current_user(request: Request,
+                 session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict | None:
+    token = _extension_session(request)
+    return (token and db.user_for_session(token, "extension")) or db.user_for_session(session_cookie)
 
 
 def require_user(user: dict | None = Depends(current_user)) -> dict:
@@ -237,13 +265,16 @@ def require_user(user: dict | None = Depends(current_user)) -> dict:
 
 
 @app.get("/auth/google")
-def auth_google(request: Request) -> RedirectResponse:
+def auth_google(request: Request, next_path: str = Query("", alias="next"),
+                link: str = "") -> RedirectResponse:
     """Kick off the Google OAuth 2.0 authorization-code flow."""
     if not _google_configured():
         return RedirectResponse("/login?error=not_configured")
     # Kept on the server, where it expires and works once, and in a cookie, so
-    # only the browser that started this sign-in can finish it.
-    state = db.create_oauth_state()
+    # only the browser that started this sign-in can finish it. Where to go
+    # afterwards and the extension sign-in it belongs to stay with it.
+    bound = _extension_link(request, link)
+    state = db.create_oauth_state("google", next_path=next_page.safe_next(next_path), link=bound)
     params = urlencode({
         "client_id": os.environ["GOOGLE_CLIENT_ID"],
         "redirect_uri": _redirect_uri(request),
@@ -263,6 +294,7 @@ def auth_google(request: Request) -> RedirectResponse:
     response.set_cookie(_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
                         path=_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
+    _settle_extension_link(request, response, link, bound)
     return response
 
 
@@ -273,7 +305,8 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
     # sign this browser in to their account.
     started_here = hmac.compare_digest(
         request.cookies.get(_SIGNIN_COOKIE, "").encode(), state.encode())
-    if not code or not started_here or not db.consume_oauth_state(state):
+    started = db.consume_oauth_state(state) if code and started_here else None
+    if not started:
         return RedirectResponse("/login?error=state")
     try:
         token = http.post(_GOOGLE_TOKEN_URL, data={
@@ -297,14 +330,22 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
 
     user = db.upsert_google_user(info["email"], info.get("name", ""),
                                  info.get("sub", ""))
-    return _signed_in(request, user, _SIGNIN_COOKIE, _SIGNIN_PATH)
+    return _signed_in(request, user, _SIGNIN_COOKIE, _SIGNIN_PATH,
+                      next_page.safe_next(started["next"]), started["link"])
 
 
-def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str
-               ) -> RedirectResponse:
+def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str,
+               after: str = "", link: str = "") -> RedirectResponse:
     """The end of every sign-in: drop the one-sign-in cookie, carry this
-    browser's guest review, and start the session."""
-    response = RedirectResponse("/dashboard")
+    browser's guest review, and start the session. A sign-in the extension
+    started ends on the page the extension waits for; any other ends on
+    `after` (a page next_page.safe_next allowed) or the dashboard."""
+    started = db.consume_oauth_state(link, "extension-start") if link else None
+    challenge = started["verifier"] if started else ""
+    from_extension = bool(_EXT_CHALLENGE.fullmatch(challenge))
+    page = quote(after, safe=next_page.SAFE_URL_CHARS) if after else "/dashboard"
+    response = RedirectResponse(_extension_handoff(user["id"], challenge)
+                                if from_extension else page)
     response.delete_cookie(signin_cookie, path=signin_path, secure=_is_https(request),
                            httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
@@ -324,7 +365,8 @@ def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: st
 
 
 @app.get("/auth/microsoft")
-def auth_microsoft(request: Request) -> RedirectResponse:
+def auth_microsoft(request: Request, next_path: str = Query("", alias="next"),
+                   link: str = "") -> RedirectResponse:
     """Start Sign in with Microsoft: OpenID Connect, code flow with PKCE."""
     if not _microsoft_configured():
         return RedirectResponse("/login?error=not_configured")
@@ -332,7 +374,9 @@ def auth_microsoft(request: Request) -> RedirectResponse:
     # gets only the state, in a cookie scoped to this path, like Google's.
     verifier, challenge = microsoft_signin.new_pkce()
     nonce = secrets.token_urlsafe(24)
-    state = db.create_oauth_state("microsoft", verifier, nonce)
+    bound = _extension_link(request, link)
+    state = db.create_oauth_state("microsoft", verifier, nonce,
+                                  next_page.safe_next(next_path), bound)
     response = RedirectResponse(microsoft_signin.authorize_url(
         client_id=os.environ["MICROSOFT_CLIENT_ID"],
         redirect_uri=_microsoft_redirect_uri(request),
@@ -341,6 +385,7 @@ def auth_microsoft(request: Request) -> RedirectResponse:
     response.set_cookie(_MS_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
                         path=_MS_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
+    _settle_extension_link(request, response, link, bound)
     return response
 
 
@@ -377,12 +422,132 @@ def auth_microsoft_callback(request: Request, code: str = "", state: str = "",
     # (tid, oid) is the account. The email is for display and support only and
     # never finds, links or authorizes anything (see db.upsert_microsoft_user).
     user = db.upsert_microsoft_user(who.tid, who.oid, who.name, who.contact_email)
-    return _signed_in(request, user, _MS_SIGNIN_COOKIE, _MS_SIGNIN_PATH)
+    return _signed_in(request, user, _MS_SIGNIN_COOKIE, _MS_SIGNIN_PATH,
+                      next_page.safe_next(stored["next"]), stored["link"])
+
+
+def _extension_handoff(user_id: int, challenge: str) -> str:
+    """Where a sign-in for the extension ends: a page whose address carries a
+    one-time code after the #, which never reaches a server. Only the
+    extension that made the challenge holds the secret that redeems it."""
+    expires = int(time.time()) + _EXT_CODE_SECONDS
+    code = db.create_oauth_state("extension", challenge, f"{user_id}:{expires}")
+    return f"/auth/extension/done#{code}"
+
+
+def _extension_link(request: Request, link: str) -> str:
+    """The extension sign-in this tab belongs to, or "" for none."""
+    held = request.cookies.get(_EXT_SIGNIN_COOKIE, "")
+    return link if link and held and hmac.compare_digest(link.encode(), held.encode()) else ""
+
+
+def _settle_extension_link(request: Request, response: Response, link: str, bound: str) -> None:
+    """Close the extension sign-in this browser had open, once it is used or
+    a website sign-in starts."""
+    if bound or not link:
+        response.delete_cookie(_EXT_SIGNIN_COOKIE, path=_EXT_SIGNIN_PATH,
+                               secure=_is_https(request), httponly=True, samesite="lax")
+
+
+@app.get("/auth/extension")
+def auth_extension(request: Request, challenge: str = "", via: str = "") -> RedirectResponse:
+    """Start signing in the browser extension, in a tab it opened and watches."""
+    if not _EXT_CHALLENGE.fullmatch(challenge):
+        return RedirectResponse("/login?error=state")
+    link = db.create_oauth_state("extension-start", challenge)
+    query = urlencode({"from": "extension", "link": link})
+    if db.user_for_session(request.cookies.get(_COOKIE, "")):
+        target = f"/auth/extension/connect?link={link}"
+    elif via == "google" and _google_configured():
+        target = f"/auth/google?link={link}"
+    elif via == "microsoft" and _microsoft_configured():
+        target = f"/auth/microsoft?link={link}"
+    else:
+        target = f"/login?{query}"
+    response = RedirectResponse(target)
+    response.set_cookie(_EXT_SIGNIN_COOKIE, link, max_age=db.OAUTH_STATE_MINUTES * 60,
+                        path=_EXT_SIGNIN_PATH, httponly=True, samesite="lax",
+                        secure=_is_https(request))
+    return response
+
+
+@app.get("/auth/extension/connect")
+def auth_extension_connect_page() -> FileResponse:
+    return FileResponse(STATIC / "extension-connect.html")
+
+
+@app.post("/auth/extension/connect")
+def auth_extension_connect(request: Request, link: str = "") -> RedirectResponse:
+    """Someone already signed in on the website pressed "Connect": give the
+    extension that opened this tab its own sign-in."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Connect from the CatPhish page.")
+    bound = _extension_link(request, link)
+    user = db.user_for_session(request.cookies.get(_COOKIE, ""))
+    if not user:
+        query = urlencode({"from": "extension", "link": link})
+        return RedirectResponse(f"/login?{query}", status_code=303)
+    started = db.consume_oauth_state(bound, "extension-start") if bound else None
+    challenge = started["verifier"] if started else ""
+    if not _EXT_CHALLENGE.fullmatch(challenge):
+        return RedirectResponse("/login?error=state", status_code=303)
+    response = RedirectResponse(_extension_handoff(user["id"], challenge), status_code=303)
+    response.delete_cookie(_EXT_SIGNIN_COOKIE, path=_EXT_SIGNIN_PATH,
+                           secure=_is_https(request), httponly=True, samesite="lax")
+    return response
+
+
+@app.get("/auth/extension/done")
+def auth_extension_done() -> FileResponse:
+    return FileResponse(STATIC / "extension-done.html")
+
+
+_EXT_CODE = re.compile(r"[A-Za-z0-9_-]{20,64}")
+_EXT_VERIFIER = re.compile(r"[A-Za-z0-9_-]{43,128}")
+
+
+@app.post("/api/extension/session")
+async def api_extension_session(request: Request) -> dict:
+    """Swap the one-time code for the extension's own session."""
+    refused = HTTPException(400, detail="Sign-in expired. Try signing in again.")
+    origin = request.headers.get("origin")
+    if origin is not None and not _EXT_ORIGIN.fullmatch(origin):
+        raise HTTPException(403, detail="Sign in from the CatPhish extension.")
+    try:
+        body = json.loads(await request.body())
+    except ValueError:
+        raise refused from None
+    code = body.get("code") if isinstance(body, dict) else None
+    verifier = body.get("verifier") if isinstance(body, dict) else None
+    if not isinstance(code, str) or not isinstance(verifier, str) \
+            or not _EXT_CODE.fullmatch(code) or not _EXT_VERIFIER.fullmatch(verifier):
+        raise refused
+    token = await asyncio.to_thread(_redeem_extension_code, code, verifier)
+    if not token:
+        raise refused
+    return {"token": token}
+
+
+def _redeem_extension_code(code: str, verifier: str) -> str:
+    stored = db.consume_oauth_state(code, "extension")
+    if not stored:
+        return ""
+    digest = hashlib.sha256(verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    user_id, _, expires = stored["nonce"].partition(":")
+    if not hmac.compare_digest(challenge.encode(), stored["verifier"].encode()) \
+            or not expires.isdigit() or int(expires) < time.time():
+        return ""
+    return db.create_session(int(user_id), "extension")
 
 
 @app.post("/api/logout")
-def api_logout(response: Response,
+def api_logout(request: Request, response: Response,
                session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict:
+    # The extension signs out only its own session, never the website's.
+    if token := _extension_session(request):
+        db.delete_session(token, "extension")
+        return {"ok": True}
     db.delete_session(session_cookie)
     response.delete_cookie(_COOKIE)
     return {"ok": True}
@@ -391,6 +556,171 @@ def api_logout(response: Response,
 @app.get("/api/me")
 def api_me(user: dict | None = Depends(current_user)) -> dict:
     return {"user": user}
+
+
+# --------------------------------------------------------------------------
+# Sign in with an email link (rules in threadline/email_signin.py)
+#
+# 1. POST /auth/email/start mails a one-time link. Same reply for every address.
+# 2. The link opens GET /auth/email/verify, a page that only shows a "Sign in"
+#    button. Its code sits after the "#", so it never reaches the server here.
+# 3. The page asks POST /auth/email/check which address the code is for, which
+#    also gives it this browser's CSRF value. Nothing is used up yet, so a mail
+#    scanner opening the link ahead of the person changes nothing.
+# 4. The button posts to /auth/email/verify, which uses the code up and signs
+#    in exactly as Google does (_signed_in).
+# --------------------------------------------------------------------------
+
+_EMAIL_SIGNIN_COOKIE = "__signin_email"
+_EMAIL_SIGNIN_PATH = "/auth/email"
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# What Starlette's RedirectResponse leaves unescaped in a Location header.
+_SAFE_URL_CHARS = ":/%#?=@[]!$&'()*+,;"
+
+
+def _email_link_origin(request: Request) -> str | None:
+    """The site that links in sign-in emails point to. On a public server it is
+    never read from the request: a forged Host header would otherwise mail
+    someone a working code on another site."""
+    for name in ("REPORTIT_PUBLIC_URL", "OAUTH_REDIRECT_URL"):
+        if value := os.environ.get(name):
+            pinned = urlparse(value)
+            if pinned.scheme in ("https", "http") and pinned.netloc:
+                return f"{pinned.scheme}://{pinned.netloc}"
+    # Local development: a link to localhost is no use to anyone else.
+    if request.url.hostname in _LOCAL_HOSTS:
+        return str(request.base_url).rstrip("/")
+    return None
+
+
+def _email_signin_ready(request: Request) -> bool:
+    return mailer.configured() and _email_link_origin(request) is not None
+
+
+def _email_network(request: Request) -> str:
+    # The client's address the way _client_ip_hash finds it, but bucketed: an
+    # IPv6 network counts as one (email_signin.network_key).
+    ip = ""
+    if _trust_proxy():
+        parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",")
+                 if p.strip()]
+        ip = parts[-1] if parts else ""
+    return email_signin.network_key(ip or (request.client.host if request.client else ""))
+
+
+def _send_signin_email(address: str, link: str, send_id: int) -> None:
+    # Only when the mail server was never reached does the send not count. A
+    # refused address still counts, or refused addresses would cost nothing.
+    if mailer.send_signin_link(address, link, email_signin.LINK_MINUTES) == "failed":
+        email_signin.refund(send_id)
+
+
+def _same_origin_fetch(request: Request) -> bool:
+    # Browsers that send Sec-Fetch-Site say where a request came from. Older
+    # ones don't, and are covered by the JSON body or the CSRF cookie instead.
+    return request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+
+
+class EmailSigninRequest(BaseModel):
+    email: str = Field(max_length=320)
+    next: str = Field("", max_length=2048)
+
+
+class EmailSigninCode(BaseModel):
+    token: str = Field(max_length=64)
+
+
+@app.post("/auth/email/start")
+def auth_email_start(req: EmailSigninRequest, request: Request,
+                     background: BackgroundTasks) -> dict:
+    """Mail a sign-in link. The reply never says whether an account exists."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Start from the CatPhish sign-in page.")
+    address = email_signin.normalize(req.email)
+    if not address:
+        raise HTTPException(422, detail="Enter your full email address, like name@example.com.")
+    origin = _email_link_origin(request)
+    if not mailer.configured() or origin is None:
+        raise HTTPException(503, detail="Email sign-in isn't available right now. "
+                            "Continue with Google instead.")
+    try:
+        issued = email_signin.request_link(address, _email_network(request), req.next)
+    except email_signin.Refused as refused:
+        if refused.reason == "address":
+            raise HTTPException(429, detail="That address has had several sign-in links "
+                                "in the last hour. Check your spam or junk folder, or try "
+                                "again later.") from None
+        if refused.reason == "network":
+            raise HTTPException(429, detail="Too many sign-in emails from this network. "
+                                "Try again later, or continue with Google.") from None
+        raise HTTPException(503, detail="Email sign-in is busy today. Try again "
+                            "tomorrow, or continue with Google.") from None
+    token, send_id = issued
+        # Sent after the reply, so how long it takes says nothing either.
+    background.add_task(_send_signin_email, address,
+                        f"{origin}/auth/email/verify#token={token}", send_id)
+    return {"ok": True, "message": email_signin.SENT_REPLY}
+
+
+@app.get("/auth/email/verify")
+def page_email_verify() -> FileResponse:
+    return FileResponse(STATIC / "email-signin.html")
+
+
+@app.post("/auth/email/check")
+def auth_email_check(req: EmailSigninCode, request: Request, response: Response) -> dict:
+    """Which address a code signs in, so the page can show it. Doesn't use the
+    code up. Sets the CSRF value the "Sign in" button must send back."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Open the link from your email.")
+    address = email_signin.peek(req.token)
+    if not address:
+        raise HTTPException(410, detail="This link has expired or was already used.")
+    # Kept when this browser already has one, so a second tab doesn't break
+    # the first one's button.
+    csrf = request.cookies.get(_EMAIL_SIGNIN_COOKIE, "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf):
+        csrf = secrets.token_urlsafe(32)
+    # Strict: only this site's own page ever sends it back.
+    response.set_cookie(_EMAIL_SIGNIN_COOKIE, csrf, max_age=email_signin.LINK_MINUTES * 60,
+                        path=_EMAIL_SIGNIN_PATH, httponly=True, samesite="strict",
+                        secure=_is_https(request))
+    return {"email": address, "csrf": csrf}
+
+
+@app.post("/auth/email/verify")
+async def auth_email_verify(request: Request) -> RedirectResponse:
+    """The "Sign in" button: use the code up and start the session."""
+    refused = RedirectResponse("/login?error=state", status_code=303)
+    # The form is two short fields. Read no more than that needs.
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 4096:
+            return refused
+    try:
+        form = parse_qs(body.decode("ascii"), max_num_fields=4)
+    except ValueError:  # not ASCII, or too many fields
+        return refused
+    token = (form.get("token") or [""])[0]
+    csrf = (form.get("csrf") or [""])[0]
+    cookie = request.cookies.get(_EMAIL_SIGNIN_COOKIE, "")
+    # Checked before the code is touched, so a forged post can't use it up.
+    if not _same_origin_fetch(request) or not csrf or not cookie \
+            or not hmac.compare_digest(cookie.encode(), csrf.encode()):
+        return refused
+    found = await asyncio.to_thread(email_signin.consume, token)
+    if not found:
+        return RedirectResponse("/login?error=email_link", status_code=303)
+    user = await asyncio.to_thread(db.upsert_email_user, found["email"])
+    response = await asyncio.to_thread(_signed_in, request, user,
+                                       _EMAIL_SIGNIN_COOKIE, _EMAIL_SIGNIN_PATH)
+    response.status_code = 303  # a GET of the next page, not a second POST
+    # Back where they started (the extension sends /login?next=/scan), unless
+    # the sign-in ends somewhere more specific than the default.
+    if found["next"] and response.headers.get("location") == "/dashboard":
+        response.headers["location"] = quote(found["next"], safe=_SAFE_URL_CHARS)
+    return response
 
 
 # --------------------------------------------------------------------------
@@ -496,7 +826,7 @@ def _http_user_key(request: Request, user: dict | None):
     except (userkey.InvalidKey, userkey.InvalidModel) as e:
         raise HTTPException(status_code=400, detail=str(e))
     if key is not None and user is None:
-        # Guests can't use a key: see SECURITY.md. Checked before the guest
+        # Guests can't use their own key. Checked before the guest
         # quota, so a refused request doesn't spend a free scan.
         raise HTTPException(status_code=401, detail=userkey.GUEST_MESSAGE)
     return key
@@ -952,7 +1282,8 @@ def _run_so_far(sent: dict, case) -> outcome.Run:
     names = sent.get("ai_sent_to")
     return outcome.Run(
         ai=outcome.AI_DONE,
-        ai_earlier=[n for n in names if n in _AI_NAMES] if isinstance(names, list) else [],
+        ai_earlier=[_AI_NAMES[n] for n in names if n in _AI_NAMES]
+        if isinstance(names, list) else [],
         offline=any(f.title == "Reputation checks skipped" for f in case.findings),
         links_allowed=sent.get("link_check") is not False,
         sandbox=[r for r in sandbox_results if isinstance(r, dict)]
@@ -976,7 +1307,10 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
 
 _OPENROUTER_NAMES = {mid: "OpenRouter, running " + label
                      for mid, label in userkey.MODELS.items()}
-_AI_NAMES = ("Claude", *_OPENROUTER_NAMES.values())
+# Who a page says an earlier review went to, as a result names it. Pages
+# from before results stopped naming the AI company still send the old names.
+_AI_NAMES = {**{n: n for n in outcome.AI_RECIPIENTS}, "Claude": outcome.OUR_AI,
+             **{n: outcome.YOUR_KEY for n in _OPENROUTER_NAMES.values()}}
 
 
 def _ai_flagged(opinion) -> bool:
@@ -1045,7 +1379,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
     run = outcome.Run(
         ai=_ai_ending(user, access, asked, opinion, key_problem),
         ai_name=_ai_name(own_key), ai_flagged=_ai_flagged(opinion),
-        offline=access.offline,
+        own_key=own_key is not None, offline=access.offline,
         links_allowed=access.full, sandbox=list(sandbox_results or []),
         is_private_link=is_sensitive_link, screenshot=access.screenshot,
         saved=user is not None)
@@ -1625,6 +1959,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "threat_signals": res.get("threat_signals", []),
             "observations": res.get("observations", []),
             "error": res.get("error", ""),
+            "note": res.get("note", ""),
             "personal": bool(res.get("personal")),
             "unread": bool(res.get("unread")),
             "screenshot": shot})
@@ -1660,9 +1995,27 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
     await send("scan_complete", data=result)
 
 
+def _utc_iso(value: str | None) -> str | None:
+    """A stored time as UTC with a "Z", so every browser reads it as UTC and
+    shows it in the viewer's own zone. A time saved without a zone is UTC."""
+    if not value:
+        return value
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _scans_in_utc(scans: list[dict]) -> list[dict]:
+    return [{**scan, "created_at": _utc_iso(scan.get("created_at"))} for scan in scans]
+
+
 @app.get("/api/history")
 def api_history(user: dict = Depends(require_user)) -> dict:
-    return {"scans": db.user_scans(user["id"])}
+    return {"scans": _scans_in_utc(db.user_scans(user["id"]))}
 
 
 @app.get("/api/my/stats")
@@ -1673,11 +2026,11 @@ def api_my_stats(user: dict = Depends(require_user)) -> dict:
     stats["ai_enabled"] = ai.is_configured()
     stats["ai_uses_left"] = max(_AI_DAILY_LIMIT - used, 0)
     stats["ai_limit"] = _AI_DAILY_LIMIT
-    stats["ai_refresh_at"] = refresh_at
+    stats["ai_refresh_at"] = _utc_iso(refresh_at)
     deep_used, deep_refresh_at = db.deep_usage(user["id"])
     stats["deep_uses_left"] = max(_DEEP_DAILY_LIMIT - deep_used, 0)
-    stats["deep_refresh_at"] = deep_refresh_at
-    stats["recent"] = db.user_scans(user["id"], limit=5)
+    stats["deep_refresh_at"] = _utc_iso(deep_refresh_at)
+    stats["recent"] = _scans_in_utc(db.user_scans(user["id"], limit=5))
     stats["instance"] = db.public_stats()
     return stats
 
@@ -1760,6 +2113,7 @@ def api_config(request: Request) -> dict:
     configured = ai.is_configured()
     reviewed = request.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
     return {"google": _google_configured(), "microsoft": _microsoft_configured(),
+            "email": _email_signin_ready(request),
             "ai": configured,
             "guest_ai_used": reviewed,
             "guest_ai_available": (configured
@@ -1853,6 +2207,8 @@ def api_explain(req: ExplainRequest, request: Request,
     if type(heuristic) is not int or heuristic < 0 or heuristic > 100:
         raise HTTPException(status_code=400,
                             detail="The case is missing its 0-100 score.")
+    # The case's own score, not the one shown with its result.
+    heuristic = case_score(req.case)
     # Rebuilt before the AI call so a malformed case is a 400 about the
     # case, not a 502 blaming the AI.
     try:
@@ -1864,7 +2220,8 @@ def api_explain(req: ExplainRequest, request: Request,
     if own_key is None:
         _reserve_ai_retry(user["id"])
     try:
-        opinion = plain_opinion(ai.analyze_case(req.case, api_key=own_key))
+        opinion = plain_opinion(ai.analyze_case({**req.case, "score": heuristic},
+                                                api_key=own_key))
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
         shown = ai.apply_opinion(heuristic, opinion, case.findings)
@@ -1902,6 +2259,7 @@ def api_explain(req: ExplainRequest, request: Request,
 
     run = _run_so_far(req.case, case)
     run.ai_name = _ai_name(own_key)
+    run.own_key = own_key is not None
     # Everything downstream of the score has to follow it, as on a fresh
     # scan: the advice list, the exported report, and the history row.
     # Before this, a retry changed only the badge, so the downloaded report
@@ -2025,7 +2383,7 @@ def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
             "language", "sandbox", "rules_verdict", "activity", "link_check",
-            "from_screenshot", "ai_sent_to", "history_row")
+            "from_screenshot", "ai_sent_to", "history_row", "outcome")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
@@ -2124,7 +2482,8 @@ async def _investigate(case_data, user, own_key, extension, send):
 
     try:
         result = await asyncio.wait_for(
-            agent.investigate(case_data, visit, on_step,
+            # The case's own score, not the one shown with its result.
+            agent.investigate({**case_data, "score": case.score}, visit, on_step,
                               api_key=own_key),
             timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
@@ -2162,6 +2521,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     # comes from the score, and the advice, report and history follow it.
     opinion = plain_opinion(result["opinion"])
     run = _run_so_far(case_data, case)
+    run.own_key = own_key is not None
     run.deep_steps = result["steps"]
     run.deep_proxy = proxy.load() is not None
     shown = ai.apply_opinion(case.score, opinion, case.findings)
@@ -2335,8 +2695,10 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,
-                     **{k: page.get(k) for k in ("landed_on", "title", "threat_level", "error", "unread",
-                                                 "threat_signals", "observations")}}}
+                     # The plain note stands in for the page's own title.
+                     "title": "" if page.get("note") else page.get("title"),
+                     **{k: page.get(k) for k in ("landed_on", "threat_level", "error", "unread",
+                                                 "threat_signals", "observations", "note")}}}
 
 
 @app.get("/api/stats")

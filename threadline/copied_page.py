@@ -68,6 +68,12 @@ DISPLAY_NAMES: dict[str, tuple[str, ...]] = {
     "desjardins": ("Desjardins",),
     "tangerine": ("Tangerine Bank",),
     "simplii": ("Simplii",),
+    "1password": ("1Password",),
+    "lastpass": ("LastPass",),
+    "bitwarden": ("Bitwarden",),
+    "dashlane": ("Dashlane",),
+    "nordpass": ("NordPass",),
+    "keeper": ("Keeper Security",),
 }
 
 

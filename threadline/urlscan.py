@@ -100,6 +100,13 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "socialsecurity": ("ssa.gov",),
     "govbr": ("gov.br",),
     "gouvfr": ("gouv.fr",),
+    # Password managers.
+    "1password": ("1password.com", "1password.ca", "1password.eu", "agilebits.com"),
+    "lastpass": ("lastpass.com", "logmein.com", "goto.com"),
+    "bitwarden": ("bitwarden.com", "bitwarden.eu"),
+    "dashlane": ("dashlane.com",),
+    "nordpass": ("nordpass.com", "nordaccount.com", "nordsecurity.com"),
+    "keeper": ("keepersecurity.com", "keeper.io"),
 }
 
 # Whole government suffixes. They prove a sender, but they are not one site:

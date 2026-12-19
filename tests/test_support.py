@@ -144,7 +144,7 @@ def test_requests_from_before_tickets_are_moved_once_and_emailed(outbox, tmp_pat
     db.init_db()
     assert len(db.support_queue()) == 1
     assert mailer.deliver_pending() == 1
-    assert "2026-12-14 16:53 UTC" in outbox.sent[0].get_content()
+    assert "14 Dec 2026, 16:53 UTC" in outbox.sent[0].get_content()
 
 
 def test_only_the_owner_sees_and_resolves_tickets():
