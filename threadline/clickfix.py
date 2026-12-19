@@ -48,7 +48,8 @@ def _any(*parts: str) -> re.Pattern:
 _PLAIN = str.maketrans({
     **dict.fromkeys("\"\u201c\u201d`[](){}<>*_\u2022\u00ae\u2122", " "),
     "\u2019": "'", "\u229e": " win ", "\u2318": " command ", "\u2013": "-", "\u2212": "-"})
-_LONG_WORD = re.compile(r"(\S{60})\S+")
+# A web address is kept longer, so a cut never hides where it really points.
+_LONG_WORD = re.compile(r"((?!'?https?://)\S{60}|'?https?://\S{292})\S+")
 
 
 def _plain(text: str, limit: int) -> str:
@@ -142,8 +143,33 @@ _REMOTE = _any(
     r"\b(?:curl|wget|certutil|bitsadmin)(?:\.exe)?\b[^|&;]{0,300}(?:&&?|;) *\S",
     r"\bmsiexec(?:\.exe)?\b.{0,60}?https?:\S{0,100}")
 _LINK = re.compile(r"https?://([\w.-]{1,120})(/\S{0,120})?")
-# The official one-line installers people are most often sent. The whole name has
-# to match, and the start of the path too on sites where anyone can publish.
+# The shape of an official one-line installer, as one whole command after
+# _plain: one plain web address (no "@", "%", ".." or odd marks), fetched and
+# handed to the shell, with nothing run before or after it. "curl URL | sh",
+# "sh -c $(curl URL)", "irm URL | iex" and Chocolatey's own line.
+_INSTALL_URL = (r"'?(?=https?://[^\s']{4,240}(?:'|\s|$))https?://[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,6}"
+                r"(?:/(?!\.\.)[\w~+=.-]{0,80}){0,10}'?")
+_CURL_FLAG = r"(?!-[a-z]*k\b|--insecure\b)-{1,2}[a-z][\w.-]{0,30}(?: +'?=https'?)?"
+_SHELL_ARGS = r"(?: +(?:-{1,2}[a-z][\w.=-]{0,40}|-))*"
+_FETCH_FLAG = r"(?: +-[a-z]{1,20})*"
+_INSTALL = re.compile(
+    r"(?<![\w./-])(?:"
+    rf"(?:sudo +)?(?:curl|wget)(?:\.exe)?(?: +{_CURL_FLAG})* +{_INSTALL_URL}(?: +{_CURL_FLAG})* *\| *"
+    rf"(?:sudo +(?:-e +)?)?(?:/usr)?(?:/bin/)?(?:(?:ba|z|da)?sh|python3?){_SHELL_ARGS}"
+    rf"|(?:/usr)?(?:/bin/)?(?:ba|z)?sh +-c +\$ *(?:curl|wget)(?: +{_CURL_FLAG})* +{_INSTALL_URL}"
+    rf"(?: +{_CURL_FLAG})*{_SHELL_ARGS}"
+    r"|(?:powershell(?:\.exe)?(?: +-[a-z]{1,20}(?: +(?:bypass|unrestricted|remotesigned))?)* +-c(?:ommand)? +)?"
+    r"(?:(?:irm|iwr|invoke-restmethod|invoke-webrequest)"
+    rf"{_FETCH_FLAG} +{_INSTALL_URL}{_FETCH_FLAG} *\| *(?:iex|invoke-expression)"
+    rf"|(?:iex|invoke-expression) +&? *(?:irm|iwr|invoke-restmethod|invoke-webrequest){_FETCH_FLAG} +{_INSTALL_URL}"
+    rf"{_FETCH_FLAG})"
+    r"|(?:set-executionpolicy +bypass +-scope +process +-force; *)?"
+    r"(?:system\.net\.servicepointmanager +::securityprotocol *= *system\.net\.servicepointmanager +"
+    r"::securityprotocol +-bor +3072; *)?"
+    rf"(?:iex|invoke-expression) +new-object +(?:system\.)?net\.webclient +\.downloadstring +{_INSTALL_URL}"
+    # Then nothing more of the command: an end, a space or a full stop, but no
+    # ";", "&&", "|" or "$(" to run something else.
+    r")(?=[.,!?]?(?:\s|$))(?![.,!?]?\s*[;&|<>$`])")
 _INSTALLERS = frozenset({
     "brew.sh", "get.docker.com", "sh.rustup.rs", "get.scoop.sh", "scoop.sh", "bun.sh", "deno.land",
     "astral.sh", "chocolatey.org", "community.chocolatey.org", "install.python-poetry.org",
@@ -189,11 +215,29 @@ def stronger(one, other) -> str:
     return other if _RANK[other] > _RANK[one] else one
 
 
-def _known_installer(command: str) -> bool:
+def _trusted_link(command: str) -> bool:
+    """One link, to an official installer."""
     links = _LINK.findall(command)
-    return bool(links) and all(
+    return len(links) == 1 and all(
         host in _INSTALLERS or path.startswith(_SHARED_SITES.get(host, ()))
         for host, path in links)
+
+
+def _known_installer(command: str) -> bool:
+    """The whole command is one official installer and nothing else."""
+    return bool(_INSTALL.fullmatch(command.strip())) and _trusted_link(command)
+
+
+def _unknown_remote(text: str) -> bool:
+    """A command in `text` that fetches and runs code, other than an official
+    installer standing on its own."""
+    spans = [m.span() for m in _INSTALL.finditer(text) if _trusted_link(m.group())]
+    pos = 0
+    while (remote := _REMOTE.search(text, pos)):
+        if not any(start <= remote.start() < end for start, end in spans):
+            return True
+        pos = remote.start() + 1
+    return False
 
 
 def _judge(text: str, whole: str) -> str:
@@ -205,7 +249,7 @@ def _judge(text: str, whole: str) -> str:
     human = _HUMAN.search(text)
     check = human or _CHECK.search(text)
     remote = _REMOTE.search(text)
-    unknown = remote and not _known_installer(remote.group())
+    unknown = bool(remote) and _unknown_remote(text)
     # Nobody pastes "npm install" into the Run box, so there it proves nothing.
     in_sight = not unknown and _IN_SIGHT.search(text) and not _RUN_BOX.search(text)
     if _STEALTH.search(text) or (check and (unknown or (paste and not in_sight))):
