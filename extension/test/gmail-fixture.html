@@ -53,7 +53,11 @@
       const s = el("span", "gD", m.from);
       if (m.email) s.setAttribute("email", m.email);
       if (m.from) s.setAttribute("name", m.from);
-      head.append(s); c.append(head);
+      // Gmail's "to me" line: span.g2 marks a recipient, here the reader.
+      const to = el("span", "g2", "me");
+      to.setAttribute("email", "reader@mailbox.example");
+      to.setAttribute("name", "me");
+      head.append(s, " to ", to); c.append(head);
       if (!m.collapsed) {
         const body = el("div", "a3s aiL", m.text);
         for (const href of m.links || []) { body.append(" "); const a = el("a", "", "link"); a.href = href; body.append(a); }

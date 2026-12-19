@@ -123,7 +123,7 @@ CatPhish.topbar("/dashboard").then(async user => {
   set("uScans", fmt(s.scans));
   set("uKinds", `${s.email} email, ${s.sms} SMS`);
   set("uThreats", fmt(s.likely_scam));
-  set("uThreatsSub", `${s.cant_confirm} more we couldn't confirm`);
+  set("uThreatsSub", `${s.cant_confirm} more to be careful with`);
   set("uClean", fmt(s.nothing_found));
   if (!s.ai_enabled) {
     set("uAi", "0"); set("uAiSub", "This server has no AI set up. Other checks still run.");

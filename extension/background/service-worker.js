@@ -24,7 +24,7 @@ const BADGE_CONFIG = {
 const OUTCOMES = { likely_scam: "malicious", cant_confirm: "suspicious", nothing_found: "clean" };
 const VERDICT_LABELS = {
   malicious: "Likely scam",
-  suspicious: "Can't confirm",
+  suspicious: "Be careful",
   clean: "Nothing found",
 };
 const CHECK_STATUSES = ["done", "hit", "skipped", "failed"];
@@ -203,6 +203,9 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
     id: String(caseData?.case_id || Date.now()),
     tier,
     verdict,
+    // "Nothing found by our checks": no AI review answered, or a check
+    // couldn't finish. Shown in a neutral colour, never the green.
+    checksOnly: verdict === "clean" && caseData.outcome?.tone === "neutral",
     label: (outcome && (cleanText(caseData.outcome.label, 80) || cleanText(caseData.verdict_label, 80))) || VERDICT_LABELS[verdict],
     advice: outcome ? cleanText(caseData.outcome.advice) : "",
     // What "Was this right?" sends back: the case number and these four.
@@ -448,7 +451,7 @@ async function investigate(ticket, progress, signal) {
 // A check's detail can name a website from the message, so only its name and
 // how it ended are kept.
 function forCache(data) {
-  const keys = ["id", "tier", "verdict", "label", "advice", "score", "coverage",
+  const keys = ["id", "tier", "verdict", "checksOnly", "label", "advice", "score", "coverage",
     "verify", "plan", "loginUrl", "reportUrl", "deep"];
   return { ...Object.fromEntries(keys.map(k => [k, data[k]])),
     checks: data.checks.map(({ name, status }) => ({ name, status, detail: "" })), cached: true };
@@ -518,6 +521,10 @@ chrome.runtime.onConnect.addListener(port => {
   async function start(message) {
     port.onMessage.removeListener(start);
     const timeout = setTimeout(() => controller.abort(), 210000);
+    // Firefox suspends an idle event page after 30 s, and a message arriving
+    // on a port doesn't count as activity there. An extension API call does,
+    // in Firefox and in Chrome, so a long scan keeps its background alive.
+    const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 10000);
     const check = async () => {
       if (!await CatPhishPrivacy.granted() || epoch !== consentEpoch || signal.aborted) {
         throw scanError("consent", "Scan permission is no longer active.");
@@ -540,7 +547,7 @@ chrome.runtime.onConnect.addListener(port => {
         await saveRecentScan({
           id: data.id, label: key ? (cacheKey.startsWith("outlook:") ? "Outlook message" : "Gmail message")
             : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
-          verdict: data.verdict, scannedAt: Date.now(),
+          verdict: data.verdict, checksOnly: Boolean(data.checksOnly), scannedAt: Date.now(),
         });
         if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict,
           data.reason ? `${data.label}. ${data.reason}` : data.label);
@@ -561,6 +568,7 @@ chrome.runtime.onConnect.addListener(port => {
     } finally {
       active.delete(controller);
       clearTimeout(timeout);
+      clearInterval(keepAlive);
       controller.abort();
     }
   }
