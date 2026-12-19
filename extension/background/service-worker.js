@@ -1,5 +1,6 @@
 // CatPhish Manifest V3 Background Service Worker
 import "../content/privacy.js";
+import "../content/clickfix-settings.js";
 
 // The app server itself, not catphish.web.app: that address only redirects
 // here, and a redirect turns the scan's POST into a GET, which is a 405.
@@ -461,11 +462,72 @@ async function sendAnswer({ id, answer, rating, correctLabel }) {
 // Once, on a new install. Never on an update or a browser start.
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/welcome.html") });
+  syncGuard();
 });
+
+// --- The opt-in "paste this command" page guard ---------------------------
+// Off by default. While it is on, small scripts watch every page for the
+// page itself putting a command on the clipboard. It all runs on the device:
+// nothing here talks to the CatPhish server.
+
+let guardSync = Promise.resolve();
+function syncGuard() {
+  guardSync = guardSync.then(syncGuardNow, syncGuardNow).catch(() => {});
+  return guardSync;
+}
+
+async function syncGuardNow() {
+  const stored = await chrome.storage.local.get(CatPhishGuard.key);
+  const allowed = await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false);
+  // Without its permission the scripting API isn't there, and nothing can run.
+  if (!chrome.scripting) return;
+  const have = (await chrome.scripting.getRegisteredContentScripts({ ids: CatPhishGuard.ids }).catch(() => []))
+    .map(script => script.id);
+  if (stored[CatPhishGuard.key] !== true || !allowed) {
+    if (have.length) await chrome.scripting.unregisterContentScripts({ ids: have });
+    return;
+  }
+  if (have.length === CatPhishGuard.ids.length) return;
+  if (have.length) await chrome.scripting.unregisterContentScripts({ ids: have });
+  try {
+    await chrome.scripting.registerContentScripts(CatPhishGuard.scripts);
+  } catch {
+    // An older browser without about:blank matching still gets the rest.
+    await chrome.scripting.registerContentScripts(
+      CatPhishGuard.scripts.map(({ matchOriginAsFallback, ...script }) => script));
+  }
+}
+
+chrome.runtime.onStartup.addListener(syncGuard);
+chrome.permissions.onAdded.addListener(syncGuard);
+chrome.permissions.onRemoved.addListener(async () => {
+  // Access taken away in the browser's settings turns the setting off.
+  if (!await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false)) {
+    await chrome.storage.local.set({ [CatPhishGuard.key]: false }).catch(() => {});
+  }
+  syncGuard();
+});
+
+// Messages from the guard scripts. Only the page's own tab is ever touched.
+function guardMessage(message, sender) {
+  const tab = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || typeof tab !== "number") return;
+  if (message.type === "CLICKFIX_COPIED" && sender.frameId !== 0 && typeof message.copied === "string") {
+    // A frame copied a command: its top frame checks for the steps and warns.
+    chrome.tabs.sendMessage(tab, {
+      type: "CLICKFIX_CHECK",
+      copied: message.copied.slice(0, 4000),
+      frameText: typeof message.frameText === "string" ? message.frameText.slice(0, 300000) : "",
+    }, { frameId: 0 }).catch(() => {});
+  } else if (message.type === "CLICKFIX_LEAVE") {
+    chrome.tabs.remove(tab).catch(() => {});
+  }
+}
 
 const active = new Set();
 let consentEpoch = 0;
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[CatPhishGuard.key]) syncGuard();
   if (area === "local" && changes.scanConsent && changes.scanConsent.newValue !== CatPhishPrivacy.version) {
     consentEpoch++;
     for (const controller of active) controller.abort();
@@ -478,6 +540,10 @@ function cacheName(key) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_LEAVE") {
+    guardMessage(message, sender);
+    return;
+  }
   if (message?.type === "FEEDBACK") {
     sendAnswer(message).then(reply, () => reply({ ok: false, error: "Couldn't reach CatPhish. Try again." }));
     return true;
