@@ -37,6 +37,8 @@ jobs:
         env:
           REPORTIT_SANDBOX: "off"
         run: python -m pytest -q
+      - name: Held-out eval gate (offline, rules only)
+        run: python tools/eval_gate.py --repeat 3
       - name: Verify the extension packages against synthetic mail
         env:
           REPORTIT_SANDBOX: "off"
