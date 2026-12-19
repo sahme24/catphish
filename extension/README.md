@@ -65,7 +65,7 @@ data used, recipients, retention and account deletion instructions.
 | `storage` | Stores consent and a scan count (for the rating question) locally, and results for the current browser session. |
 | `https://mail.google.com/*`, `https://outlook.live.com/*`, `https://outlook.office.com/*`, `https://outlook.office365.com/*`, `https://outlook.office.de/*`, `https://outlook.cloud.microsoft/*` | Places the badge and reads the selected message only when a user requests a scan. |
 | `https://catphishai.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
-| Optional: `scripting`, `http://*/*`, `https://*/*` | Asked for only when you turn on **Warn me about fake "paste this command" pages on every website** in the toolbar, and given back when you turn it off. See below. |
+| Optional: `scripting`, `http://*/*`, `https://*/*` | Asked for only when you turn on **Warn me about fake "paste this command" pages on every website** in the toolbar. Turning it off removes the scripts and `scripting`, not the host access. See below. |
 
 Unless you turn on the page guard below, the extension requests no general tab,
 cookie, browsing history or all-sites access. The worker streams HTTPS responses from `/api/scan`, `/api/scan/image`
@@ -85,20 +85,31 @@ Off by default. The toolbar popup has **Warn me about fake "paste this command"
 pages on every website**. Turning it on asks for `scripting` and all-sites
 access at that moment through `optional_permissions` and
 `optional_host_permissions`, so the install-time permissions don't change.
-Turning it off unregisters the scripts and removes the permission.
+Turning it off unregisters the scripts and removes `scripting`. It never
+removes the host access: Chrome then also drops the required
+`https://catphishai.com/*` access and scans fail with "Couldn't reach
+CatPhish". The host access stays unused until the setting is on again.
 
 While it is on, the worker registers two scripts for every page and frame,
 including `about:blank` ones, at `document_start`:
 [clickfix-hook.js](content/clickfix-hook.js) in the page's own world notices
 when the page writes to the clipboard (`navigator.clipboard.writeText` and
 `write`, `document.execCommand('copy')`, and `copy` handlers that call
-`setData`), and passes every call through unchanged.
-[clickfix-guard.js](content/clickfix-guard.js) warns only when both are true:
-the copied text is a command that runs something, and the page or its top
-frame tells the visitor to paste it into the Run box, Terminal, PowerShell or
-the File Explorer address bar. Docs that show the command they copy stay
-silent. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
-are generated from `threadline/clickfix.py` by `python tools/clickfix_js.py`,
+`setData`), and passes every call through unchanged. It talks to the guard
+over a MessagePort handed over before any page code runs, leaves nothing on
+`window`, and its wrappers print like the browser's own functions.
+[clickfix-guard.js](content/clickfix-guard.js) warns only when all are true:
+the copied text downloads or runs code from elsewhere (`iwr | iex`, `mshta`
+with a URL, `curl | sh`, `certutil -urlcache`, `msiexec /i` with a URL, a
+remote `rundll32`, or base64 that decodes to one of those), the page or its
+top frame tells the visitor to paste it into the Run box, Terminal,
+PowerShell or the File Explorer address bar, and those steps come with a
+fake-check reason ("verify you are human", a CAPTCHA, a fake error or
+update). Docs that show the command they copy, local commands and known
+installers stay silent. The warning is CatPhish's own page
+([warning/](warning/warning.html)), opened in the tab with `tabs.update`, so the
+site can't hide or read it. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
+are generated from `threadline/clickfix.py` by `python -c "from tools import clickfix_js; clickfix_js.write()"`,
 and `tests/test_clickfix_guard.py` fails while the two differ.
 
 Everything runs on the device. Nothing is sent to CatPhish, and the clipboard

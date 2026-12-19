@@ -308,7 +308,7 @@ CatPhishPrivacy.granted().then(granted => {
 });
 
 // The opt-in "paste this command" page guard. Turning it on asks for access to
-// all sites right then, and turning it off gives that access back.
+// all sites right then. Turning it off removes the page scripts.
 const guardToggle = document.getElementById("guardToggle");
 
 async function showGuard() {
@@ -329,17 +329,7 @@ guardToggle.addEventListener("change", () => {
     }, showGuard);
     return;
   }
-  (async () => {
-    await chrome.storage.local.set({ [CatPhishGuard.key]: false });
-    await chrome.scripting?.unregisterContentScripts({ ids: CatPhishGuard.ids }).catch(() => {});
-    try {
-      await chrome.permissions.remove(CatPhishGuard.permissions);
-    } catch {
-      // A browser that won't take back site access on its own still loses the
-      // scripts, so nothing runs on pages.
-      await chrome.permissions.remove({ permissions: CatPhishGuard.permissions.permissions }).catch(() => {});
-    }
-  })().finally(showGuard);
+  CatPhishGuard.turnOff().finally(showGuard);
 });
 
 showGuard().catch(() => {});

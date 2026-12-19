@@ -509,18 +509,25 @@ chrome.permissions.onRemoved.addListener(async () => {
 });
 
 // Messages from the guard scripts. Only the page's own tab is ever touched.
-function guardMessage(message, sender) {
+async function guardMessage(message, sender) {
   const tab = sender.tab?.id;
   if (sender.id !== chrome.runtime.id || typeof tab !== "number") return;
   if (message.type === "CLICKFIX_COPIED" && sender.frameId !== 0 && typeof message.copied === "string") {
-    // A frame copied a command: its top frame checks for the steps and warns.
-    chrome.tabs.sendMessage(tab, {
+    // A frame copied a command: its top frame checks for the steps.
+    await chrome.tabs.sendMessage(tab, {
       type: "CLICKFIX_CHECK",
       copied: message.copied.slice(0, 4000),
       frameText: typeof message.frameText === "string" ? message.frameText.slice(0, 300000) : "",
-    }, { frameId: 0 }).catch(() => {});
-  } else if (message.type === "CLICKFIX_LEAVE") {
-    chrome.tabs.remove(tab).catch(() => {});
+    }, { frameId: 0 });
+  } else if (message.type === "CLICKFIX_WARN" && sender.frameId === 0) {
+    // The warning is CatPhish's own page, so the site can't hide or read it.
+    const url = new URL(sender.url);
+    if (!/^https?:$/.test(url.protocol)) return;
+    const { clickfixTrusted = [] } = await chrome.storage.local.get("clickfixTrusted");
+    if (Array.isArray(clickfixTrusted) && clickfixTrusted.includes(url.hostname)) return;
+    const page = new URL(chrome.runtime.getURL("warning/warning.html"));
+    page.searchParams.set("from", url.href);
+    await chrome.tabs.update(tab, { url: page.href });
   }
 }
 
@@ -540,8 +547,8 @@ function cacheName(key) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_LEAVE") {
-    guardMessage(message, sender);
+  if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_WARN") {
+    guardMessage(message, sender).catch(() => {});
     return;
   }
   if (message?.type === "FEEDBACK") {
