@@ -31,6 +31,15 @@
   <section id="pane" data-app-section="MessageReadingPane">
     <div data-app-section="MessageHeader">
       <h2 data-testid="message-subject">Your account is on hold</h2>
+      <!-- The To line comes first here on purpose: its token carries the
+           reader's own address, which must never be sent as the sender. -->
+      <div data-testid="RecipientWell">
+        <div id="MSG_A_TO" role="heading" aria-label="To: reader@mailbox.example">
+          <label>To:</label>
+          <span role="button" aria-label="reader@mailbox.example"
+                title="reader@mailbox.example">reader@mailbox.example</span>
+        </div>
+      </div>
       <div data-testid="message-sender"
            title="Acme Billing &lt;billing@acme-payments.example&gt;">Acme Billing</div>
     </div>
@@ -72,6 +81,21 @@
     document.querySelector('[data-app-section="MessageBody"] [role="document"]').innerHTML =
       '<p>Dear customer,</p><p>Your invoice is ready.</p>' +
       '<p><a href="https://contoso-billing.example/pay">Pay invoice</a></p>';
+  }
+  if (new URLSearchParams(location.search).get('m') === 'C') {
+    // The reading pane as Outlook on the web draws it in December 2026: no
+    // data-testid on the sender, a MSG_<id>_FROM heading whose text is
+    // "Name<address>" and whose button says only "From: Name", and a To
+    // token that can carry the reader's own address.
+    document.querySelector('[data-app-section="MessageHeader"]').innerHTML =
+      '<span id="MSG_C_SUBJECT" role="heading">Spring league sign-up</span>' +
+      '<div data-testid="RecipientWell"><div id="MSG_C_TO" role="heading">' +
+      '<span role="button" aria-label="reader@mailbox.example">reader@mailbox.example</span></div></div>' +
+      '<span id="MSG_C_FROM" role="heading"><span role="button" aria-label="From: Flying Squirrel Sports">' +
+      '<span>Flying Squirrel Sports&lt;info@flyingsquirrelsports.example&gt;</span></span></span>';
+    document.querySelector('[data-app-section="MessageBody"] [role="document"]').innerHTML =
+      '<p>Registration for the spring league is open.</p>' +
+      '<p><a href="https://flyingsquirrelsports.example/register">Register</a></p>';
   }
   openMessage();
 </script>

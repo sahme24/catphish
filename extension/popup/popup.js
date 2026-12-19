@@ -110,7 +110,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // Same strings as threadline/outcome.py. Never "clean".
-const LABELS = { malicious: "Likely scam", suspicious: "Can't confirm", clean: "Nothing found" };
+const LABELS = { malicious: "Likely scam", suspicious: "Be careful", clean: "Nothing found" };
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -120,7 +120,7 @@ function node(tag, text, className) {
 }
 function badge(data) {
   const verdict = Object.hasOwn(LABELS, data?.verdict) ? data.verdict : "suspicious";
-  return node("span", data.label || LABELS[verdict], "badge " + verdict);
+  return node("span", data.label || LABELS[verdict], "badge " + verdict + (data.checksOnly ? " checks-only" : ""));
 }
 function signIn() {
   const a = node("a", "Sign in to CatPhish →", "auth-link sign-in");
@@ -172,7 +172,7 @@ async function loadRecentScans() {
   recentList.replaceChildren();
   for (const item of recentScans.slice(0, 4)) {
     const row = node("li");
-    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict }));
+    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict, checksOnly: item.checksOnly }));
     recentList.append(row);
   }
   recent.hidden = !recentList.children.length;

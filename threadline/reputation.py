@@ -334,7 +334,7 @@ def _saved_list_findings(urls: list[UrlInfo], activity: list | None) -> list[Fin
             f"{names(outcome.PHISHING_DATABASE)}: this exact link is in Phishing.Database, "
             "a public list of phishing links.", weight=30, category="reputation"))
     # Volunteers name whole sites here and a few are real companies, so this
-    # alone only gets a message to "Can't confirm".
+    # alone only gets a message to "Be careful".
     if names(outcome.PHISHDESTROY):
         findings.append(Finding(
             WARN, "Website on a volunteer scam list",

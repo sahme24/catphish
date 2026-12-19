@@ -1,7 +1,7 @@
 # CatPhish AI browser extension (Chrome and Firefox)
 
 Check an open Gmail or Outlook message, or paste a message or link into the toolbar.
-CatPhish gives one of three plain results (Likely scam, Can't confirm or Nothing found), lists
+CatPhish gives one of three plain results (Likely scam, Be careful or Nothing found), lists
 which checks ran and what left your device, and gives a short plan for what to do next.
 Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee.
 
@@ -28,7 +28,7 @@ CatPhish is a free, not-for-profit, open-source project.
 scan includes the AI review and can open links in a separate browser on our
 server. After 10 AI scans, basic scans keep going with no daily limit. A basic
 scan has no AI review and opens no links, and the result says so. If the AI
-review didn't run, a message with no warning signs says Can't confirm. Limits
+review didn't run, a message with no warning signs says Nothing found by our checks. Limits
 reset at midnight UTC. Expand a domain to see its capture, when available.
 
 Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.
@@ -46,7 +46,7 @@ server's spam filter can read it. Nothing is sent until they agree, and
 appears on eligible, fresh results. Browser cookie settings can prevent the
 session from being recognized. A cached result never contains a screenshot.
 The toolbar popup, the card and the welcome page follow the browser's light or dark setting.
-The badge is red with `!` for Likely scam, amber with `?` for Can't confirm and
+The badge is red with `!` for Likely scam, amber with `?` for Be careful and
 green with `–` for Nothing found. The risk score is in the card's details.
 
 **Was this right?** sends Yes, No or Not sure with the case number and the

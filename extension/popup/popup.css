@@ -173,6 +173,7 @@ body:not(.has-image) .picker:has(input:disabled) { opacity: 0.45; border-color: 
 
 .badge { font-weight: var(--weight-strong); }
 .badge.clean { color: var(--ok); }
+.badge.clean.checks-only { color: var(--dim); }
 .badge.suspicious { color: var(--warn); }
 .badge.malicious { color: var(--bad); }
 
@@ -243,4 +244,5 @@ summary::after, .footer summary::before {
 #recentList .badge.malicious::before { content: "!" / ""; background: #FF6257; }
 #recentList .badge.suspicious::before { content: "?" / ""; background: #F2B640; }
 #recentList .badge.clean::before { content: "\2212" / ""; background: #43C774; }
+#recentList .badge.clean.checks-only::before { background: #94A3B8; }
 .recent-label { overflow: hidden; color: var(--dim); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
