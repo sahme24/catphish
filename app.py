@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import quote, urlencode, urlparse
 
 import anthropic
 import requests as http
@@ -41,7 +41,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
-                        microsoft_signin, ocr, open_link, openrouter, outcome, playbooks,
+                        microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
                         profiles, proxy, redirects, sandbox, signatures, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
@@ -203,9 +203,6 @@ _EXT_ORIGIN = re.compile(r"(chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
 # The only requests the extension makes with its own session.
 _EXT_SESSION_PATHS = frozenset({"/api/scan", "/api/scan/image", "/api/investigate",
                                 "/api/feedback", "/api/me", "/api/logout"})
-# Where a sign-in started from /login?next=... returns to. Only these pages.
-_NEXT_COOKIE = "__signin_next"
-_NEXT_PAGES = ("/scan", "/dashboard", "/history", "/stats")
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -265,23 +262,16 @@ def require_user(user: dict | None = Depends(current_user)) -> dict:
     return user
 
 
-def _remember_next(request: Request, response: RedirectResponse, next_page: str) -> None:
-    """Keep the page the person asked to return to, if it is one of ours."""
-    page = next((known for known in _NEXT_PAGES if known == next_page), "")
-    if page:
-        response.set_cookie(_NEXT_COOKIE, page, max_age=db.OAUTH_STATE_MINUTES * 60,
-                            path=_EXT_SIGNIN_PATH, httponly=True, samesite="lax",
-                            secure=_is_https(request))
-
-
 @app.get("/auth/google")
-def auth_google(request: Request, next_page: str = Query("", alias="next")) -> RedirectResponse:
+def auth_google(request: Request, next_path: str = Query("", alias="next")) -> RedirectResponse:
     """Kick off the Google OAuth 2.0 authorization-code flow."""
     if not _google_configured():
         return RedirectResponse("/login?error=not_configured")
     # Kept on the server, where it expires and works once, and in a cookie, so
     # only the browser that started this sign-in can finish it.
-    state = db.create_oauth_state()
+    # Where to go afterwards stays on the server with the state. Google's row
+    # has no nonce of its own, so that column carries it.
+    state = db.create_oauth_state("google", "", next_page.safe_next(next_path))
     params = urlencode({
         "client_id": os.environ["GOOGLE_CLIENT_ID"],
         "redirect_uri": _redirect_uri(request),
@@ -301,7 +291,6 @@ def auth_google(request: Request, next_page: str = Query("", alias="next")) -> R
     response.set_cookie(_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
                         path=_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
-    _remember_next(request, response, next_page)
     return response
 
 
@@ -312,7 +301,8 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
     # sign this browser in to their account.
     started_here = hmac.compare_digest(
         request.cookies.get(_SIGNIN_COOKIE, "").encode(), state.encode())
-    if not code or not started_here or not db.consume_oauth_state(state):
+    started = db.consume_oauth_state(state) if code and started_here else None
+    if not started:
         return RedirectResponse("/login?error=state")
     try:
         token = http.post(_GOOGLE_TOKEN_URL, data={
@@ -336,28 +326,28 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
 
     user = db.upsert_google_user(info["email"], info.get("name", ""),
                                  info.get("sub", ""))
-    return _signed_in(request, user, _SIGNIN_COOKIE, _SIGNIN_PATH)
+    return _signed_in(request, user, _SIGNIN_COOKIE, _SIGNIN_PATH,
+                      next_page.safe_next(started["nonce"]))
 
 
-def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str
-               ) -> RedirectResponse:
+def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str,
+               after: str = "") -> RedirectResponse:
     """The end of every sign-in: drop the one-sign-in cookie, carry this
     browser's guest review, and start the session. A sign-in the extension
-    started ends on the page the extension waits for."""
+    started ends on the page the extension waits for; any other ends on
+    `after` (already checked by next_page.safe_next) or the dashboard."""
     pending = request.cookies.get(_EXT_SIGNIN_COOKIE, "")
     started = db.consume_oauth_state(pending, "extension-start") if pending else None
     challenge = started["verifier"] if started else ""
     from_extension = bool(_EXT_CHALLENGE.fullmatch(challenge))
-    asked = request.cookies.get(_NEXT_COOKIE, "")
-    page = next((known for known in _NEXT_PAGES if known == asked), "/dashboard")
+    page = quote(after, safe=next_page.SAFE_URL_CHARS) if after else "/dashboard"
     response = RedirectResponse(_extension_handoff(user["id"], challenge)
                                 if from_extension else page)
     response.delete_cookie(signin_cookie, path=signin_path, secure=_is_https(request),
                            httponly=True, samesite="lax")
-    for name in (_EXT_SIGNIN_COOKIE, _NEXT_COOKIE):
-        if request.cookies.get(name):
-            response.delete_cookie(name, path=_EXT_SIGNIN_PATH,
-                                   secure=_is_https(request), httponly=True, samesite="lax")
+    if pending:
+        response.delete_cookie(_EXT_SIGNIN_COOKIE, path=_EXT_SIGNIN_PATH,
+                               secure=_is_https(request), httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
     # Clearing the cookie before login can buy one extra review. The IP
     # allowance and the global guest budget are enforced independently.
@@ -375,7 +365,7 @@ def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: st
 
 
 @app.get("/auth/microsoft")
-def auth_microsoft(request: Request, next_page: str = Query("", alias="next")) -> RedirectResponse:
+def auth_microsoft(request: Request) -> RedirectResponse:
     """Start Sign in with Microsoft: OpenID Connect, code flow with PKCE."""
     if not _microsoft_configured():
         return RedirectResponse("/login?error=not_configured")
@@ -392,7 +382,6 @@ def auth_microsoft(request: Request, next_page: str = Query("", alias="next")) -
     response.set_cookie(_MS_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
                         path=_MS_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
-    _remember_next(request, response, next_page)
     return response
 
 
