@@ -6,18 +6,18 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Stats · CatPhish AI</title>
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/theme.css?v=20261216">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
   @media (max-width:900px){.tiles{grid-template-columns:1fr 1fr;}}
   .tile{padding:18px 20px;}
   .tile .lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
-  .tile .num{font-family:var(--font-display);font-size:32px;font-weight:400;margin-top:4px;color:var(--ink);}
+  .tile .num{font-family:var(--font-display);font-size:32px;font-weight:700;margin-top:4px;color:var(--ink);}
   .tile .sub{font-size:12.5px;color:var(--faint);margin-top:2px;}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;}
   @media (max-width:900px){.grid2{grid-template-columns:1fr;}}
@@ -39,7 +39,7 @@
        border-radius:8px;padding:6px 9px;font-size:12.5px;color:var(--ink);white-space:nowrap;
        transform:translate(-50%,-100%);margin-top:-8px;opacity:0;transition:opacity .1s;}
   .tip.show{opacity:1;}
-  .tip b{font-family:var(--font-display);font-weight:400;font-size:15px;}
+  .tip b{font-family:var(--font-display);font-weight:700;font-size:15px;}
   .caption{font-size:12px;color:var(--faint);margin-top:8px;}
   .rows{display:flex;flex-direction:column;gap:10px;}
   .row{display:grid;grid-template-columns:150px 1fr 56px;align-items:center;gap:12px;font-size:13.5px;color:var(--dim);}
@@ -62,13 +62,13 @@
 
 <div class="wrap page">
   <div id="gate" class="panel"><div class="panel-body">
-    <h2 style="font-size:26px;font-weight:400;margin-bottom:6px;">Owner only</h2>
+    <h2 style="font-size:28px;margin-bottom:6px;">Owner only</h2>
     <p class="note">This page shows instance-wide usage numbers. Sign in with the owner's account to see it.</p>
   </div></div>
 
   <div id="board" style="display:none;">
     <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
-      <h2 style="font-size:34px;font-weight:400;">Stats</h2>
+      <h2 style="font-size:40px;">Stats</h2>
       <span class="note" id="generated"></span>
     </div>
 
@@ -153,7 +153,7 @@
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261219"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => (n || 0).toLocaleString();
@@ -365,7 +365,7 @@ CatPhish.topbar("/stats").then(async user => {
 
   rows($("verdicts"), [
     { label: "Likely scam", value: u.results.likely_scam, color: "var(--red)" },
-    { label: "Can't confirm", value: u.results.cant_confirm, color: "var(--amber)" },
+    { label: "Be careful", value: u.results.cant_confirm, color: "var(--amber)" },
     { label: "Nothing found", value: u.results.nothing_found, color: "var(--teal)" },
   ]);
 

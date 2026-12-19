@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CatPhish: don't paste anything from this page</title>
+  <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="../theme.css">
+  <link rel="stylesheet" href="warning.css">
+</head>
+<body>
+  <main class="card" role="alert" aria-labelledby="title">
+    <p class="brand">CatPhish</p>
+    <h1 id="title">Don't paste anything from this page</h1>
+    <p class="lead">Real sites never ask you to paste anything into Windows Run or Terminal. Close this page.</p>
+    <p id="site" class="site" hidden></p>
+    <p class="small">The page put a command on your clipboard and told you to run it. That is how many fake
+      checks install harmful software. If you already ran it, disconnect from the internet and get the device checked.</p>
+    <p class="small">Checked on this device. Nothing was sent to CatPhish.</p>
+    <div class="actions">
+      <button id="leave" class="cta" type="button" autofocus>Leave this page</button>
+      <button id="back" class="secondary" type="button" hidden>Go back to the page</button>
+    </div>
+    <button id="trust" class="quiet" type="button" hidden>I trust this site</button>
+  </main>
+  <script src="warning.js"></script>
+</body>
+</html>

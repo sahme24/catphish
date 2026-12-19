@@ -48,7 +48,7 @@ from urllib3.response import HTTPResponse
 
 from . import profiles
 from . import proxy as proxy_settings
-from .models import INFO, WARN, Finding
+from .models import INFO, WARN, Finding, tidy
 from .privacy import is_sensitive_link
 from .public_net import public_address, public_ip
 from .urlscan import SHORTENERS, _registered_domain, analyze_url
@@ -77,8 +77,11 @@ _SENT_BYTES = 2 * _PAGE_BYTES
 # never ends can't use up the time needed to open the page it leads to.
 _CHECK_PAGE_S = 0.5
 # The line before each chunk of a page: its size in hex, and maybe a note.
-_CHUNK_SIZE = re.compile(rb"([0-9a-f]{1,16}) *(?:;[^\r\n]*)?\r\n", re.IGNORECASE)
+_CHUNK_SIZE = re.compile(rb"0*([0-9a-f]{1,16}) *(?:;[^\r\n]*)?\r\n", re.IGNORECASE)
 _MAX_SIZE_LINE = 1024
+# The lines that may follow the last chunk, with the limits of http.client.
+_MAX_TRAILER = 65536
+_MAX_TRAILERS = 100
 # How many unreadable addresses in one page are skipped to find one that works.
 _MAX_BROKEN = 20
 
@@ -276,6 +279,16 @@ class _Reply(http.client.HTTPResponse):
         if found is None:
             raise ValueError("odd chunk size")
         return int(found.group(1), 16)
+
+    def _read_and_discard_trailer(self):
+        # An empty line ends the page. http.client also accepts a hang up.
+        for _ in range(_MAX_TRAILERS):
+            line = self.fp.readline(_MAX_TRAILER)
+            if line in (b"\r\n", b"\n"):
+                return
+            if not line.endswith(b"\n"):
+                break
+        raise http.client.HTTPException("odd end of page")
 
 
 class _WatchedConnection:
@@ -483,11 +496,12 @@ def _plain_page(status: int, headers) -> bool:
 def _can_decode(response) -> bool:
     """False unless the encoding is one our libraries and a browser are sure to
     undo the same way. A stray space is enough to make them differ: urllib3 and
-    http.client can even disagree on whether the page comes in chunks. Browsers
-    undo no chunks before HTTP/1.1."""
+    http.client can even disagree on whether the page comes in chunks, or how
+    long it is. Browsers undo no chunks before HTTP/1.1."""
     original = response.raw._original_response
     return (response.headers.get("Transfer-Encoding", "chunked").lower() == "chunked"
             and original is not None and response.raw.chunked == original.chunked
+            and response.raw.length_remaining == original.length
             and (original.version >= 11 or "Transfer-Encoding" not in response.headers)
             and response.headers.get("Content-Encoding", "").lower()
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
@@ -511,11 +525,12 @@ codecs.register_error("catphish-browser", _skip_damage)
 
 
 def _decode(raw: bytes, codec: str) -> str:
-    """The text a browser would see, damaged or not."""
+    """The text a browser would see, damaged or not, with no half characters
+    left in it (see models.tidy)."""
     if codec == "iso2022_jp":
-        return _decode_iso2022_jp(raw)
+        return tidy(_decode_iso2022_jp(raw))
     wide = codec in ("cp932", "cp949", "big5hkscs", "gb18030")
-    return raw.decode(codec, errors="catphish-browser" if wide else "replace")
+    return tidy(raw.decode(codec, errors="catphish-browser" if wide else "replace"))
 
 
 def _decode_iso2022_jp(raw: bytes) -> str:
@@ -627,6 +642,8 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
                 break
             chunks.append(chunk)
             total = total + len(chunk)
+    if seen_enough:
+        missing = missing or STALLED    # we hung up, which can look like its end
     html, sure = _read_page(raw(), content_type, base_url)
     return html, missing if sure else UNREADABLE
 
@@ -792,6 +809,10 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                         # A redirect we found in garbled text may be a decoy.
                         unclear = unclear or missing == UNREADABLE
                         kind, next_url = page_redirect(html, current)
+                        # Browsers act on a refresh tag only when the whole page has
+                        # arrived. Scripts run at once, unless the server hangs up.
+                        if missing == CUT_SHORT or (missing == STALLED and kind == "meta"):
+                            unclear = unclear or kind != ""
                     if by_header != "":
                         # Which of the two wins depends on the browser and on
                         # timing. The one in the page usually does.
@@ -799,10 +820,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                         if next_url == "":
                             kind, next_url = "header", by_header
                     if missing == CUT_SHORT:
-                        # Nothing more is coming, and its scripts run, but
-                        # browsers don't act on its refresh tag.
-                        missing = ""
-                        unclear = unclear or kind == "meta"
+                        missing = ""    # nothing more is coming
                     if next_url != "" and not _plain_page(status, response.headers):
                         unclear = True
                 # What other letters mean in an address depends on the charset.

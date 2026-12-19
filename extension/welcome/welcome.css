@@ -1,84 +1,180 @@
-/* Colours from static/theme.css; tests/test_copy.py keeps the copies equal. */
-:root {
-  color-scheme: light dark;
-  --bg: #14100C;
-  --panel: #221B15;
-  --line: #332A21;
-  --line-strong: #45392D;
-  --ink: #F4EEE6;
-  --dim: #BDB2A5;
-  --primary: #E38A2E;
-  --primary-hover: #EE9C46;
-  --primary-ink: #1A1207;
-  --edge: #7A6048;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #F6F5F3;
-    --panel: #FFFFFF;
-    --line: #E4E1DC;
-    --line-strong: #D2CEC7;
-    --ink: #1A1B1D;
-    --dim: #63625F;
-    --primary: #A34E08;
-    --primary-hover: #8A4006;
-    --primary-ink: #FFFFFF;
-    --edge: #8B857B;
-  }
-}
+/* The 1.9.0 look. Colours, type, spacing and radii come from ../theme.css.
+   The hero is the site's night art, dark in both looks. The example email
+   sits on the orange stage, white in both looks, as most emails are. */
+:root { --side: max(60px, calc((100vw - 1320px) / 2)); }
+body { font-size: var(--text-lg); line-height: var(--leading-body); -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+h1, h2, .brand, .answer, dt, .number { font-family: var(--font-display); }
+h1, h2 { font-weight: var(--weight-display); }
+.lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
+.small { font-size: 14px; color: var(--dim); }
 
-* { box-sizing: border-box; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+/* Header, over the night art. */
+.bar { position: absolute; z-index: 3; top: 0; left: 0; right: 0; display: flex; align-items: center; justify-content: space-between; padding: 26px var(--side); color: var(--night-ink); }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-size: 21px; font-weight: var(--weight-display); line-height: 1; text-decoration: none; }
+.brand .lynx { width: var(--logo-size); height: var(--logo-size); color: var(--cat); }
+.bar nav { display: flex; gap: 30px; font-size: var(--text-md); color: rgba(255, 255, 255, 0.82); }
+.bar nav a { text-decoration: none; }
+.bar nav a:hover { color: var(--night-ink); text-decoration: underline; }
+
+/* Hero: lit windows on the left, the words on the right. */
+.hero { position: relative; height: 720px; overflow: hidden; background: var(--night); color: var(--night-ink); }
+.hero .art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+/* Where the art's own moon sat on the site, as a share of the art. */
+.hero .moon { position: absolute; top: 7.5%; right: 13.7%; width: 4.25%; min-width: 48px; }
+.hero::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 130px; background: linear-gradient(180deg, rgba(10, 10, 10, 0.88), rgba(10, 10, 10, 0)); }
+.hero::after { content: ""; position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: 110px; background: linear-gradient(180deg, rgba(10, 10, 10, 0), var(--bg)); }
+.copy { position: absolute; z-index: 2; top: 150px; right: var(--side); width: 600px; }
+h1 { font-size: var(--text-hero); line-height: 0.96; letter-spacing: -0.035em; }
+h1 span { display: block; }
+.lead { max-width: 30em; margin: 22px 0 28px; font-size: 19px; line-height: 1.45; color: rgba(255, 255, 255, 0.8); }
+/* Skipping is as big a button as signing in. Microsoft sits under Google. */
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); max-width: 480px; }
+#signInMicrosoft { grid-column: 1; grid-row: 2; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 50px;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: var(--radius-control);
+  color: var(--night-ink);
+  font-size: 16px;
+  font-weight: var(--weight-strong);
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background var(--duration-fast) var(--ease);
 }
-main {
-  max-width: 620px;
-  margin: 40px auto;
-  padding: 28px;
-  background: var(--panel);
+.button:hover { background: rgba(255, 255, 255, 0.1); }
+.button.main { border-color: #FFFFFF; background: #FFFFFF; color: var(--night); }
+.button.main:hover { border-color: #E6E6E6; background: #E6E6E6; }
+.button svg { flex: none; width: 19px; height: 19px; }
+.copy .small { max-width: 34em; margin-top: var(--space-4); color: rgba(255, 255, 255, 0.7); }
+
+/* The example: an email on the orange stage, the cat peeking over it. */
+.wrap { padding: 0 var(--side); }
+.stage { position: relative; height: 640px; margin-top: 10px; overflow: hidden; border-radius: var(--radius-stage); background: var(--band); }
+.peek { position: absolute; z-index: 1; top: 34px; left: calc(46% - 90px); width: 180px; }
+.mail { position: absolute; z-index: 2; inset: 128px 60px 0; padding: 22px 34px; border-radius: var(--radius-panel) var(--radius-panel) 0 0; background: #FFFFFF; color: #1F1F1F; font-size: 15.5px; line-height: 1.55; }
+.tools { display: flex; gap: 26px; padding-bottom: 18px; border-bottom: 1px solid #EEEEEE; }
+.tools svg { width: 19px; height: 19px; fill: none; stroke: #6B6B6B; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.message p { width: 430px; max-width: 100%; margin-top: 18px; }
+.message .subject { width: auto; margin: 26px 0 16px; font-size: 24px; font-weight: var(--weight-medium); line-height: 1.2; }
+.from { display: flex; align-items: center; gap: var(--space-3); font-size: var(--text-md); line-height: 1.3; }
+.from b { font-weight: var(--weight-strong); }
+.from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0A0A0A; color: #FFFFFF; font: 600 var(--text-md)/40px var(--font-body); text-align: center; }
+.from span { color: #555555; font-size: 14px; }
+.pay { display: inline-block; margin: var(--space-4) 0; padding: 11px 20px; border-radius: var(--radius-sm); background: #2D5BD7; color: #FFFFFF; font-weight: var(--weight-strong); }
+.message .signature { margin-top: 0; color: #666666; font-size: 13.5px; line-height: 1.6; }
+
+/* The card, as it shows on a real email: the page's own colours. */
+.card {
+  position: absolute;
+  z-index: 3;
+  top: 170px;
+  right: 170px;
+  width: 364px;
+  padding: 14px 18px 8px;
   border: 1px solid var(--line-strong);
   border-radius: 16px;
+  background: var(--bg);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.25);
+  font-size: 14px;
+  line-height: 1.45;
 }
-.brand { display: flex; align-items: center; gap: 8px; margin: 0 0 18px; font-size: 18px; font-weight: 600; line-height: 1; }
-h1 { margin: 0 0 6px; font-size: 28px; line-height: 1.2; letter-spacing: -0.02em; }
-h2 { margin: 0 0 8px; font-size: 18px; }
-p { margin: 0 0 10px; }
-.lead { margin-bottom: 20px; color: var(--dim); }
-table { width: 100%; margin: 0 0 18px; border-collapse: collapse; font-size: 15px; }
-th, td { padding: 9px 4px; font-weight: 400; text-align: center; }
-tbody th { text-align: left; }
-thead th { color: var(--dim); font-size: 13px; }
-tbody tr { border-top: 1px solid var(--line); }
-th:not(:first-child), td:not(:first-child) { width: 25%; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-.button {
-  display: grid;
-  place-items: center;
-  min-height: 48px;
-  padding: 10px 12px;
-  border: 1px solid var(--edge);
-  border-radius: 999px;
-  color: var(--ink);
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none;
+.top { display: flex; align-items: center; gap: var(--space-2); margin-bottom: 10px; color: var(--dim); font-size: var(--text-sm); font-weight: var(--weight-strong); }
+.tile { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--radius-sm); background: var(--cat); color: var(--cat-ink); }
+.tile .lynx { width: 16px; height: 16px; stroke-width: 4.6; }
+.top i { display: grid; place-items: center; width: 30px; height: 30px; margin-left: auto; font: 400 22px/1 Arial, sans-serif; font-style: normal; }
+.answer { color: var(--bad); font-size: 46px; font-weight: var(--weight-display); line-height: 0.95; letter-spacing: -0.035em; }
+.do { margin: 6px 0 var(--space-2); color: var(--dim); }
+.card ul { margin: 0; padding: 0; list-style: none; }
+.card li { display: grid; grid-template-columns: 22px 1fr; gap: 1px var(--space-2); padding: 10px 0; border-top: 1px solid var(--line); }
+.card li:first-child { border-top: 0; }
+.card li svg { width: 15px; height: 15px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.card li b { font-weight: var(--weight-strong); }
+.card li span { grid-column: 2; color: var(--dim); }
+.card .x { color: var(--bad); }
+.card .y { color: var(--ok); }
+/* The cat on the email after a scan: red for Likely scam, with its mark.
+   The badge on mail pages uses these exact colours in both looks. */
+.cat { position: absolute; z-index: 3; right: 130px; bottom: 60px; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #FF6257; color: #0A0A0A; box-shadow: 0 0 0 2px #FFFFFF, 0 3px 10px rgba(0, 0, 0, 0.28); }
+.cat .lynx { width: 30px; height: 30px; stroke-width: 4.6; }
+.cat::after { content: "!"; position: absolute; top: -7px; left: -10px; min-width: 19px; height: 17px; padding: 0 5px; border-radius: 9px; background: #0A0A0A; color: #FFFFFF; font: 700 11px/17px var(--font-body); text-align: center; box-shadow: 0 0 0 1.5px #FFFFFF; }
+
+/* The rest of the page. */
+.sheet { padding: 40px var(--side) 70px; }
+.sheet section { display: grid; grid-template-columns: 1fr 1.3fr; gap: 24px 60px; padding: var(--space-12) 0; border-top: 1px solid var(--line); }
+.sheet section:first-child { border-top: 0; }
+h2 { font-size: 36px; line-height: var(--leading-tight); letter-spacing: -0.025em; }
+.under { margin-top: var(--space-3); color: var(--dim); font-size: 16px; }
+.under a { color: var(--ink); }
+dl { margin: 0; }
+dl > div { display: grid; grid-template-columns: 230px 1fr; gap: var(--space-6); padding: 18px 0; border-top: 1px solid var(--line); }
+dl > div:first-child { padding-top: var(--space-1); border-top: 0; }
+dt { font-size: 30px; font-weight: var(--weight-display); line-height: var(--leading-tight); letter-spacing: var(--tracking-head); }
+dt.pass { color: var(--ok); }
+dt.fail { color: var(--bad); }
+dt.warn { color: var(--warn); }
+dd { margin: 0; color: var(--dim); font-size: 16px; line-height: var(--leading-body); }
+.plain dt { font: var(--weight-strong) 16px/1.4 var(--font-body); letter-spacing: 0; }
+.under + .under { margin-top: var(--space-2); }
+.sheet section > p { line-height: 1.55; }
+
+table { width: 100%; border-collapse: collapse; font-size: 16px; }
+th, td { padding: 15px 0; border-top: 1px solid var(--line); font-weight: var(--weight-body); text-align: left; }
+td { width: 29%; }
+thead th, thead td { padding-top: 0; border: 0; color: var(--dim); font-size: 14px; }
+.number { font-size: 28px; font-weight: var(--weight-display); line-height: 1; }
+.sheet .small { margin-top: 14px; }
+.sheet .small + .small { margin-top: var(--space-1); }
+
+.note p { font-size: 18px; line-height: 1.55; }
+.note p + p { margin-top: 14px; }
+.note a { color: var(--ink); }
+
+/* Narrower: the words go over the art, the art steps back. */
+@media (max-width: 1100px) {
+  .hero::before { height: 100%; background: linear-gradient(180deg, rgba(10, 10, 10, 0.9) 0%, rgba(10, 10, 10, 0.55) 45%, rgba(10, 10, 10, 0.85) 100%); }
+  .hero .moon { display: none; }
+  .copy { left: var(--side); width: auto; max-width: 600px; }
+  .card { right: 60px; }
+  .cat { right: 30px; }
+  dl > div { grid-template-columns: 180px 1fr; }
 }
-.button:hover { background: var(--line); }
-.button.main { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
-.button.main:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
-.small { color: var(--dim); font-size: 14px; }
-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); }
-ol, ul { margin: 0 0 12px; padding-left: 22px; }
-li { margin: 5px 0; }
-a { color: var(--primary-hover); }
-:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-.note p { margin: 0; color: var(--dim); font-size: 14px; }
-.note .star { margin-top: 12px; }
-@media (max-width: 480px) {
-  main { margin: 0; padding: 22px 18px; border: 0; border-radius: 0; }
-  h1 { font-size: 24px; }
-  .choices { grid-template-columns: 1fr; }
+@media (max-width: 900px) {
+  :root { --side: 20px; }
+  .bar { padding: 20px var(--side); }
+  .bar nav { display: none; }
+  .hero { height: 760px; }
+  .hero .art { object-position: 22% center; }
+  .copy { top: 110px; right: var(--side); }
+  h1 { font-size: 50px; }
+  .lead { margin: 18px 0 24px; font-size: var(--text-lg); }
+  .choices { grid-template-columns: 1fr; max-width: none; }
+  .wrap { padding: 0 var(--space-4); }
+  .stage { height: 640px; border-radius: 22px; }
+  .peek { top: 22px; left: auto; right: 30px; width: 120px; }
+  .mail { inset: 92px -40px 0 var(--space-4); padding: var(--space-4) 18px; font-size: 14px; }
+  .message p { width: 270px; }
+  .card { top: 180px; left: 12px; right: 12px; width: auto; }
+  .cat { right: 22px; bottom: var(--space-4); }
+  .sheet { padding: 10px var(--side) 40px; }
+  .sheet section { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 34px 0; }
+  h2 { font-size: 30px; }
+  dl > div { grid-template-columns: 1fr; gap: 6px; }
+  dt { font-size: 26px; }
+  /* The answers are short: the row names get the room. */
+  table { font-size: 14px; }
+  tbody th { width: 46%; padding-right: var(--space-2); }
+  td { width: 27%; }
 }
+@media (max-width: 360px) {
+  h1 { font-size: 44px; }
+  .hero { height: 800px; }
+}
+
+/* The hero is always dark, so its focus ring is white in light mode too. */
+.bar :focus-visible, .hero :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }

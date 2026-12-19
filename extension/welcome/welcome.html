@@ -5,60 +5,136 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Welcome to CatPhish AI</title>
   <link rel="icon" href="../icons/icon-32.png">
+  <link rel="stylesheet" href="../theme.css">
   <link rel="stylesheet" href="welcome.css">
 </head>
 <body>
+  <svg hidden>
+    <symbol id="lynx" viewBox="8 4 48 56">
+      <path d="M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4"/>
+      <path d="M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4"/>
+      <path d="M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4"/>
+      <path d="M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4"/>
+      <path d="M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4"/>
+      <path d="M26.6 42.2 Q32 40.8 37.4 42.2"/>
+      <path d="M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4"/>
+    </symbol>
+  </svg>
+
+  <header class="bar">
+    <a class="brand" href="https://catphishai.com/"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg>CatPhish</a>
+    <nav aria-label="CatPhish website">
+      <a href="https://catphishai.com/#how">How it works</a>
+      <a href="https://catphishai.com/privacy">Privacy</a>
+      <a href="https://github.com/sahme24/catphish">GitHub</a>
+    </nav>
+  </header>
+
   <main>
-    <p class="brand"><img src="../icons/icon-128.png" alt="" width="28" height="28">CatPhish AI</p>
-    <h1>You're ready to check a message</h1>
-    <p class="lead">Create a free account to keep track of your scans, or start without one.</p>
-
-    <table>
-      <thead>
-        <tr><td></td><th scope="col">Account</th><th scope="col">No account</th></tr>
-      </thead>
-      <tbody>
-        <tr><th scope="row">AI scans, per day</th><td>10</td><td>3</td></tr>
-        <tr><th scope="row">Basic scans after that</th><td>No daily limit</td><td><span role="img" aria-label="No">–</span></td></tr>
-        <tr><th scope="row">Scan history</th><td><span role="img" aria-label="Yes">✓</span></td><td><span role="img" aria-label="No">–</span></td></tr>
-        <tr><th scope="row">Investigate deeper</th><td><span role="img" aria-label="Yes">✓</span></td><td><span role="img" aria-label="No">–</span></td></tr>
-      </tbody>
-    </table>
-    <p class="small">An AI scan includes the AI review and can open links in a separate browser on our server. A basic scan does neither.</p>
-
-    <div class="choices">
-      <a class="button main" id="signIn" href="https://catphishai.com/login?next=/scan">Continue with Google</a>
-      <a class="button" id="skip" href="https://catphishai.com/scan">Try it without an account</a>
+    <div class="hero">
+      <img class="art" src="../art/night-windows.svg" alt="">
+      <img class="moon" src="../art/moon.svg" alt="">
+      <div class="copy">
+        <h1><span>Open an email.</span> <span>Click the cat.</span></h1>
+        <p class="lead">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it and you get an answer, the reasons, and what to do next.</p>
+        <div class="choices">
+          <a class="button main" id="signIn" href="https://catphishai.com/login?next=/scan"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.1H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.4 4 24 4 13 4 4 13 4 24s9 20 20 20 20-9 20-20c0-1.3-.1-2.6-.4-3.9z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.9 1.2 8 3l5.7-5.7C34.3 6.1 29.4 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.1H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.6-.4-3.9z"/></svg>Continue with Google</a>
+          <a class="button main" id="signInMicrosoft" href="https://catphishai.com/auth/microsoft"><svg viewBox="0 0 21 21" aria-hidden="true"><rect x="1" y="1" width="9" height="9" fill="#F25022"/><rect x="11" y="1" width="9" height="9" fill="#7FBA00"/><rect x="1" y="11" width="9" height="9" fill="#00A4EF"/><rect x="11" y="11" width="9" height="9" fill="#FFB900"/></svg>Sign in with Microsoft</a>
+          <a class="button" id="skip" href="https://catphishai.com/scan">Try it without an account</a>
+        </div>
+        <p class="small">An account is free. It gives you 10 AI scans a day instead of 3, and keeps your results.</p>
+      </div>
     </div>
-    <p class="small">With an account we save a summary of each scan: the sender, subject and result. Ask us to delete it any time.</p>
 
-    <section>
-      <h2>How to use it</h2>
-      <ol>
-        <li>Open an email in Gmail or Outlook on the web. If it was already open, reload the tab first.</li>
-        <li>Click the round cat badge in the corner of the message.</li>
-        <li>Read the result: Likely scam, Can't confirm or Nothing found. You'll see why, and what to do next.</li>
-      </ol>
-      <p>Got a text, a link or a screenshot? Click the CatPhish button in your browser's toolbar, then paste the text or choose the picture.</p>
-      <p>Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs says Can't confirm.</p>
-    </section>
+    <div class="wrap">
+      <div class="stage" role="img" aria-label="An example. A fake parcel email asks for $1.99. CatPhish's answer next to it says Likely scam.">
+        <img class="peek" src="../art/cat-peek.svg" alt="">
+        <div class="mail" aria-hidden="true">
+          <div class="tools">
+            <svg viewBox="0 0 20 20"><path d="M12 4l-6 6 6 6"/></svg>
+            <svg viewBox="0 0 20 20"><path d="M3 4h14v4H3zM4.5 8v8h11V8M8 11h4"/></svg>
+            <svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10"/></svg>
+            <svg viewBox="0 0 20 20"><path d="M3 5h14v10H3zM3.5 5.5L10 11l6.5-5.5"/></svg>
+          </div>
+          <div class="message">
+            <p class="subject">Your parcel is on hold</p>
+            <div class="from"><i>P</i><div><b>Parcel Desk</b><br><span>notice@parcel-desk.example</span></div></div>
+            <p>We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender.</p>
+            <span class="pay">Pay $1.99</span>
+            <p class="signature">Parcel 4471 0092<br>Parcel Desk delivery team</p>
+          </div>
+        </div>
+        <div class="card" aria-hidden="true">
+          <div class="top"><span class="tile"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg></span>CatPhish<i>&times;</i></div>
+          <p class="answer">Likely scam</p>
+          <p class="do">Don't click or reply. Open the company's site yourself to check.</p>
+          <ul>
+          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Sender</b><span>The address doesn't match the company it names.</span></li>
+          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Wording</b><span>Rushes you and asks for a small payment.</span></li>
+          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Links</b><span>Goes to a website made 3 days ago.</span></li>
+          <li><svg class="y" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg><b>Scam lists</b><span>Not listed yet.</span></li>
+          </ul>
+        </div>
+        <div class="cat" aria-hidden="true"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg></div>
+      </div>
+    </div>
 
-    <section>
-      <h2>What leaves your device</h2>
-      <p>Nothing, until you ask for a scan. We'll ask you to agree before the first one.</p>
-      <ul>
-        <li><b>CatPhish's server</b> gets the message you chose: the sender, the subject, the start of the text and its links.</li>
-        <li><b>Scam and abuse lists</b>, like VirusTotal, can get the links and website names.</li>
-        <li><b>The linked websites</b> can get a visit from our server on an AI scan, never from your device.</li>
-        <li><b>Claude, an AI made by Anthropic</b>, gets a filtered excerpt on an AI scan, with or without an account.</li>
-      </ul>
-      <p>Every result lists what was sent for that scan. <a href="https://catphishai.com/privacy">Read the privacy policy</a>.</p>
-    </section>
+    <div class="sheet">
+      <section>
+        <h2>What the answer means</h2>
+        <dl>
+          <div><dt class="fail">Likely scam</dt><dd>We found warning signs. You'll see each one, and what to do next.</dd></div>
+          <div><dt class="warn">Be careful</dt><dd>We found some warning signs, or the AI plays down a warning from our own checks. Check another way before you act.</dd></div>
+          <div><dt class="pass">Nothing found</dt><dd>Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run or a check couldn't finish, it says Nothing found by our checks.</dd></div>
+        </dl>
+      </section>
 
-    <section class="note">
-      <p>Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.</p>
-      <p class="star">CatPhish is open source. If you like it, I'd appreciate a star <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener noreferrer">on GitHub</a>.</p>
-    </section>
+      <section>
+        <h2>Texts, links and screenshots</h2>
+        <p>Got a text, a link or a screenshot? Click the CatPhish button in your browser's toolbar, then paste the text or choose the picture. Was an email already open when you installed this? Reload that tab once and the cat shows up.</p>
+      </section>
+
+      <section>
+        <h2>With or without an account</h2>
+        <div>
+          <table>
+            <thead>
+              <tr><td></td><th scope="col">Account</th><th scope="col">No account</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">AI scans a day</th><td class="number">10</td><td class="number">3</td></tr>
+              <tr><th scope="row">Basic scans after that</th><td>No daily limit</td><td>None</td></tr>
+              <tr><th scope="row">Scan history</th><td>Yes</td><td>No</td></tr>
+              <tr><th scope="row">Investigate deeper</th><td>Yes</td><td>No</td></tr>
+            </tbody>
+          </table>
+          <p class="small">An AI scan includes the AI review and can open links in a separate browser on our server. A basic scan does neither.</p>
+          <p class="small">With an account we save a summary of each scan: the sender, subject and result. Ask us to delete it any time.</p>
+        </div>
+      </section>
+
+      <section>
+        <div>
+          <h2>What leaves your device</h2>
+          <p class="under">Nothing, until you ask for a scan. We'll ask you to agree before the first one.</p>
+          <p class="under">Every result lists what was sent for that scan. <a href="https://catphishai.com/privacy">Read the privacy policy</a>.</p>
+        </div>
+        <dl class="plain">
+          <div><dt>CatPhish's server</dt><dd>Gets the message you chose: the sender, the subject, the start of the text and its links.</dd></div>
+          <div><dt>Scam and abuse lists</dt><dd>Like VirusTotal, can get the links and website names.</dd></div>
+          <div><dt>The linked websites</dt><dd>Can get a visit from our server on an AI scan, never from your device.</dd></div>
+          <div><dt>Claude, an AI made by Anthropic</dt><dd>Gets a filtered excerpt on an AI scan, with or without an account.</dd></div>
+        </dl>
+      </section>
+
+      <section class="note">
+        <h2>Free and open source</h2>
+        <div>
+          <p>CatPhish is free for everyone. Did it get one wrong? Tell us at catphish.support@gmail.com and we'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.</p>
+          <p class="star">CatPhish is open source. If you like it, I'd appreciate a star <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener noreferrer">on GitHub</a>.</p>
+        </div>
+      </section>
+    </div>
   </main>
 </body>
 </html>

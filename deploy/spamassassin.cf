@@ -1,0 +1,26 @@
+# CatPhish's SpamAssassin settings (copied to /etc/spamassassin/catphish.cf).
+#
+# SpamAssassin only reads the message on this server. Every test that would
+# send something elsewhere is off: DNS block lists, Razor, Pyzor and DCC.
+# spamd also starts with --local, which turns them all off a second time.
+# Nothing is learned from what people scan: no Bayes, no auto-learning, and
+# no per-sender memory.
+skip_rbl_checks 1
+dns_available no
+use_bayes 0
+bayes_auto_learn 0
+ifplugin Mail::SpamAssassin::Plugin::Razor2
+  use_razor2 0
+endif
+ifplugin Mail::SpamAssassin::Plugin::Pyzor
+  use_pyzor 0
+endif
+ifplugin Mail::SpamAssassin::Plugin::DCC
+  use_dcc 0
+endif
+ifplugin Mail::SpamAssassin::Plugin::AWL
+  use_auto_whitelist 0
+endif
+ifplugin Mail::SpamAssassin::Plugin::TxRep
+  use_txrep 0
+endif
