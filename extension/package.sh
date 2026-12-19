@@ -49,7 +49,7 @@ if len(manifest.get("description", "")) > 132:
 
 files = [
     "manifest.json", "background/service-worker.js", "content/privacy.js",
-    "content/panel.js", "content/mail.js", "content/clickfix-settings.js", "content/clickfix-hook.js",
+    "content/panel.js", "content/original.js", "content/mail.js", "content/clickfix-settings.js", "content/clickfix-hook.js",
     "content/clickfix-patterns.js", "content/clickfix-guard.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
     "welcome/welcome.html", "welcome/welcome.css", "warning/warning.html", "warning/warning.css",
     "warning/warning.js", "theme.css",

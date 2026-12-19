@@ -1,7 +1,7 @@
 # CatPhish AI browser extension (Chrome and Firefox)
 
 Check an open Gmail or Outlook message, or paste a message or link into the toolbar.
-CatPhish gives one of three plain results (Likely scam, Can't confirm or Nothing found), lists
+CatPhish gives one of three plain results (Likely scam, Be careful or Nothing found), lists
 which checks ran and what left your device, and gives a short plan for what to do next.
 Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee.
 
@@ -28,22 +28,25 @@ CatPhish is a free, not-for-profit, open-source project.
 scan includes the AI review and can open links in a separate browser on our
 server. After 10 AI scans, basic scans keep going with no daily limit. A basic
 scan has no AI review and opens no links, and the result says so. If the AI
-review didn't run, a message with no warning signs says Can't confirm. Limits
+review didn't run, a message with no warning signs says Nothing found by our checks. Limits
 reset at midnight UTC. Expand a domain to see its capture, when available.
 
 Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.
 
 People who agreed in version 1.6 or 1.7.0 are asked again in 1.7.1, because
 every guest scan, not only the first each day, can now send a filtered excerpt
-to Anthropic (Claude) and open links. Nothing is sent until they agree, and
+to Anthropic (Claude) and open links. People who agreed in 1.8 are asked again,
+because a Gmail scan now sends every header except Bcc and the text, with the
+contents of attachments removed ([original.js](content/original.js)), so the
+server's spam filter can read it. Nothing is sent until they agree, and
 **Cancel** closes the box. The consent version and the marker sent with a scan
-(`extension-v3`) are both in [privacy.js](content/privacy.js), and change together.
+(`extension-v4`) are both in [privacy.js](content/privacy.js), and change together.
 
 **Investigate deeper** uses a separate signed-in allowance. The button
 appears on eligible, fresh results. Browser cookie settings can prevent the
 session from being recognized. A cached result never contains a screenshot.
 The toolbar popup, the card and the welcome page follow the browser's light or dark setting.
-The badge is red with `!` for Likely scam, amber with `?` for Can't confirm and
+The badge is red with `!` for Likely scam, amber with `?` for Be careful and
 green with `–` for Nothing found. The risk score is in the card's details.
 
 **Was this right?** sends Yes, No or Not sure with the case number and the

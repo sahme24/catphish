@@ -12,7 +12,7 @@ places, plus something pasted or typed into it, plus a reason to distrust it:
             command built to hide itself. Nobody honest asks for these.
     MAYBE   the same steps in a message that could still be real IT help, such
             as "paste the code to fix it", or an installer from a site we don't
-            know. Enough for "Can't confirm", never for "Likely scam" alone.
+            know. Enough for "Be careful", never for "Likely scam" alone.
     NONE    everything else. Help that shows an ordinary command, installers of
             well-known projects, and articles that warn about the trick.
 
