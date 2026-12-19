@@ -371,20 +371,6 @@
     }
   }
 
-  // "at 3:00 PM", "tomorrow at 12:00 AM" or "on Sat at 9:00 AM", so it reads
-  // on after "More guest scans" or "Your next scan unlocks".
-  function unlockText(iso) {
-    const when = new Date(iso);
-    if (!iso || Number.isNaN(when.getTime())) return "";
-    const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-    const now = new Date();
-    if (when.toDateString() === now.toDateString()) return `at ${time}`;
-    const tomorrow = new Date(now);
-    tomorrow.setDate(now.getDate() + 1);
-    if (when.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
-    return `on ${when.toLocaleDateString([], { weekday: "short" })} at ${time}`;
-  }
-
   // ---------------------------------------------------------------------------
   // Finding the open message
   // ---------------------------------------------------------------------------
@@ -957,9 +943,9 @@
     const message = el("p", { class: "message", id: "cp-desc", text: String(copy.message || error.error || copy.fallback || "") });
     nodes.push(message);
 
-    const unlock = unlockText(error.refreshAt);
+    const unlock = CatPhishPanel.when(error.refreshAt);
     if (unlock && error.kind === "rate_limit") {
-      nodes.push(el("p", { class: "message", text: `Your next scan unlocks ${unlock}.` }));
+      nodes.push(el("p", { class: "message", text: CatPhishPanel.sentence(`Your next scan unlocks ${unlock}`) }));
     }
 
     const foot = el("div", { class: "foot" });

@@ -34,3 +34,14 @@ def test_the_check_reads_the_scan_disclosure():
 
 def test_the_privacy_policy_may_name_the_processor():
     assert NAMES.search((EXTENSION / "privacy-policy.md").read_text(encoding="utf-8"))
+
+
+MAKER_NOTE = re.compile(r"free for everyone|your own AI key|Did it get one wrong", re.IGNORECASE)
+
+
+def test_no_maker_note_in_the_extension():
+    found = [f"{path.relative_to(EXTENSION)}:{number}"
+             for path in shipped_text_files()
+             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+             if MAKER_NOTE.search(line)]
+    assert not found, found
