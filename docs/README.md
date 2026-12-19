@@ -16,6 +16,6 @@
 ## Contributing
 
 - [CONTRIBUTING.md](../CONTRIBUTING.md): what's welcome and how a PR gets merged.
-- [SECURITY.md](../SECURITY.md): the trust model and how to report a vulnerability.
+- [SECURITY.md](../SECURITY.md): how to report a vulnerability privately.
 - Measuring a change: `python -m tools.benchmark CORPUS` reports how many phish a corpus catches and how many clean messages it flags. CORPUS is a folder with `phish/` and `legit/` subfolders of `.eml` or `.txt` files.
 - [Scorecard](./scorecard.md): precision, recall, F1 and false alarms per channel on the held-out set. CI shows a fresh one on every pull request's run summary, with the change since main. Refresh the committed copy with `python tools/scorecard.py --write`.
