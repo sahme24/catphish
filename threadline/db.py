@@ -2,10 +2,12 @@
 
 Single-file database. ``REPORTIT_DB_PATH`` selects where it lives (default
 ``threadline.db``); ``THREADLINE_DB`` is still honoured for older setups.
-Sign-in is through Google or Microsoft: no passwords are stored, just the
-verified identity and a session token. A Google account is the verified email
-(plus name and subject id). A Microsoft account is its tenant and object ids,
-never its email, which Microsoft does not always verify.
+Sign-in is through Google, a one-time email link, or Microsoft: no passwords
+are stored, just the verified identity and a session token. A Google account is
+the verified email (plus name and subject id). An email-link account is the
+address it proved it can read (provider 'email'); the same address signing in
+with Google lands on the same account. A Microsoft account is its tenant and
+object ids, never its email, which Microsoft does not always verify.
 """
 
 from __future__ import annotations
@@ -49,7 +51,8 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'web'
 );
 CREATE TABLE IF NOT EXISTS scans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -194,6 +197,12 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE scans ADD COLUMN " + column)
             except sqlite3.OperationalError:
                 pass  # column already exists
+        # Which client a session belongs to: the website ('web') or the
+        # browser extension ('extension'). Each works only for its own client.
+        try:
+            conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         # migration for databases created before Google-only sign-in
         try:
             conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
@@ -213,10 +222,14 @@ def init_db() -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_microsoft"
                      " ON users(ms_tid, ms_oid) WHERE ms_oid IS NOT NULL")
         # What a sign-in needs to finish: which provider it was for and, for
-        # Microsoft, the PKCE verifier and the nonce. Never sent to the browser.
+        # Microsoft, the PKCE verifier and the nonce. Where to go afterwards
+        # and the extension sign-in it belongs to, if any. Never sent to the
+        # browser.
         for column in ("provider TEXT NOT NULL DEFAULT 'google'",
                        "verifier TEXT NOT NULL DEFAULT ''",
-                       "nonce TEXT NOT NULL DEFAULT ''"):
+                       "nonce TEXT NOT NULL DEFAULT ''",
+                       "next TEXT NOT NULL DEFAULT ''",
+                       "link TEXT NOT NULL DEFAULT ''"):
             try:
                 conn.execute(f"ALTER TABLE oauth_states ADD COLUMN {column}")
             except sqlite3.OperationalError:
@@ -262,13 +275,16 @@ def purge_stale() -> None:
         # needed for the daily limit.
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
                      " AND ip_hash != ''", (anon_cutoff,))
+    # Email sign-in codes past their 15 minutes, and its day of send counts.
+    from . import email_signin
+    email_signin.purge()
 
 
 # --------------------------------------------------------------------------
 # Users & sessions
 # --------------------------------------------------------------------------
 
-def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
+def upsert_google_user(email: str, name: str, google_sub: str, _retry: bool = True) -> dict:
     """Create or link an account from a verified Google identity.
 
     Accounts that existed before the Google-only switch are linked by email,
@@ -276,27 +292,63 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
     """
     email = email.strip().lower()
     with _connect() as conn:
-        # provider = 'google' keeps this from ever landing on a Microsoft row.
-        # Their 'email' can't hold an address anyway, but say it twice.
-        row = conn.execute("SELECT * FROM users WHERE email = ? AND provider = 'google'",
-                           (email,)).fetchone()
+        # Never a Microsoft row: their 'email' can't hold an address anyway,
+        # but say it twice. An email-link account with this address is the
+        # same person (both prove the address), so it becomes a Google one.
+        row = conn.execute("SELECT * FROM users WHERE email = ?"
+                           " AND provider IN ('google', 'email')", (email,)).fetchone()
         if row:
             conn.execute(
-                "UPDATE users SET google_sub = ?, name = ? WHERE id = ?",
+                "UPDATE users SET google_sub = ?, name = ?, provider = 'google' WHERE id = ?",
                 (google_sub, name.strip() or row["name"], row["id"]))
             user_id = row["id"]
         else:
             # Never grant admin here. "First sign-up becomes admin" let
             # whoever signed in first on a fresh server own it; admins
             # come only from REPORTIT_ADMIN_EMAILS (see app._is_owner).
-            cur = conn.execute(
-                "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
-                " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
-                (email, name.strip() or email.split("@")[0],
-                 0, google_sub, _now()))
-            user_id = cur.lastrowid
+            try:
+                cur = conn.execute(
+                    "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
+                    " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
+                    (email, name.strip() or email.split("@")[0],
+                     0, google_sub, _now()))
+                user_id = cur.lastrowid
+            except sqlite3.IntegrityError:
+                if not _retry:
+                    raise
+                user_id = None  # an email-link sign-in made it a moment ago
+    if user_id is None:
+        return upsert_google_user(email, name, google_sub, _retry=False)
     # look up outside the with-block so the write is committed first
     return get_user(user_id)
+
+
+def upsert_email_user(email: str) -> dict:
+    """Find or create the account for an address proved by a one-time email
+    link (see email_signin.py). The address must already be normalized.
+
+    A Google account with the same address is the same person: Google verified
+    that address and the link proved it again, so they share one account and
+    one history. Otherwise the account is provider 'email', made on first use.
+    """
+    email = email.strip().lower()
+    if "@" not in email:
+        raise ValueError("not an address")
+    for _ in range(2):
+        with _connect() as conn:
+            row = conn.execute("SELECT id FROM users WHERE email = ?"
+                               " AND provider IN ('google', 'email')", (email,)).fetchone()
+            if row:
+                return get_user(row["id"])
+            try:
+                cur = conn.execute(
+                    "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
+                    " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
+                    (email, email.split("@")[0][:200], _now()))
+            except sqlite3.IntegrityError:
+                continue  # the same first sign-in in two tabs: use the row it made
+        return get_user(cur.lastrowid)
+    raise RuntimeError("could not create the account")
 
 
 def microsoft_placeholder(tid: str, oid: str) -> str:
@@ -354,29 +406,36 @@ def _public_user(row: sqlite3.Row) -> dict:
             "is_admin": bool(row["is_admin"]), "created_at": row["created_at"]}
 
 
-def create_session(user_id: int) -> str:
+SESSION_KINDS = ("web", "extension")
+
+
+def create_session(user_id: int, kind: str = "web") -> str:
+    if kind not in SESSION_KINDS:
+        raise ValueError(kind)
     purge_stale()
     token = secrets.token_urlsafe(32)
     expires = (datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).isoformat()
     with _connect() as conn:
-        conn.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?,?,?)",
-                     (token, user_id, expires))
+        conn.execute("INSERT INTO sessions (token, user_id, expires_at, kind) VALUES (?,?,?,?)",
+                     (token, user_id, expires, kind))
     return token
 
 
-def user_for_session(token: str) -> dict | None:
+def user_for_session(token: str, kind: str = "web") -> dict | None:
+    """The signed-in user for a session of this kind, or None."""
     if not token:
         return None
     with _connect() as conn:
         row = conn.execute(
             "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id"
-            " WHERE s.token = ? AND s.expires_at > ?", (token, _now())).fetchone()
+            " WHERE s.token = ? AND s.kind = ? AND s.expires_at > ?",
+            (token, kind, _now())).fetchone()
     return _public_user(row) if row else None
 
 
-def delete_session(token: str) -> None:
+def delete_session(token: str, kind: str = "web") -> None:
     with _connect() as conn:
-        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        conn.execute("DELETE FROM sessions WHERE token = ? AND kind = ?", (token, kind))
 
 
 # --------------------------------------------------------------------------
@@ -388,11 +447,12 @@ def delete_session(token: str) -> None:
 # --------------------------------------------------------------------------
 
 def create_oauth_state(provider: str = "google", verifier: str = "",
-                       nonce: str = "") -> str:
+                       nonce: str = "", next_path: str = "", link: str = "") -> str:
     state = secrets.token_urlsafe(24)
     with _connect() as conn:
-        conn.execute("INSERT INTO oauth_states (state, created_at, provider, verifier, nonce)"
-                     " VALUES (?,?,?,?,?)", (state, _now(), provider, verifier, nonce))
+        conn.execute("INSERT INTO oauth_states (state, created_at, provider, verifier, nonce,"
+                     " next, link) VALUES (?,?,?,?,?,?,?)",
+                     (state, _now(), provider, verifier, nonce, next_path, link))
     return state
 
 
@@ -404,13 +464,14 @@ def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
     cutoff = (datetime.now(timezone.utc) - _OAUTH_STATE_MAX_AGE).isoformat()
     with _connect() as conn:
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
-        row = conn.execute("SELECT verifier, nonce FROM oauth_states"
+        row = conn.execute("SELECT verifier, nonce, next, link FROM oauth_states"
                            " WHERE state = ? AND provider = ?",
                            (state, provider)).fetchone()
         if not row:
             return None
         conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
-    return {"verifier": row["verifier"], "nonce": row["nonce"]}
+    return {"verifier": row["verifier"], "nonce": row["nonce"], "next": row["next"],
+            "link": row["link"]}
 
 
 # --------------------------------------------------------------------------
