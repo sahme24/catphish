@@ -57,7 +57,7 @@ def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
                    {"name": "Opening the links", "status": opened[0], "detail": opened[1]},
                    {"name": "AI review", "status": ai[0], "detail": ai[1]}],
         "left_device": [{"to": "CatPhish's server", "what": "The message and who sent it. We don't keep the message."},
-                        {"to": "Claude" if ai[0] in ("done", "hit") else "AI",
+                        {"to": "Our AI" if ai[0] in ("done", "hit") else "AI",
                          "what": "A filtered excerpt." if ai[0] in ("done", "hit") else "Nothing went to an AI."}],
     }
 
@@ -480,9 +480,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     click_badge()
     page.wait_for_timeout(250)
     check("first click asks before scanning", card_open() and "Before your first scan" in text_of(card()) and not STATE["calls"])
-    check("disclosure explains recipients", "Anthropic" in text_of(card()) and "Threat services" in text_of(card()))
+    check("disclosure explains recipients", "our AI provider" in text_of(card()) and "Anthropic" not in text_of(card()) and "Claude" not in text_of(card()) and "Threat services" in text_of(card()))
     check("disclosure covers every guest scan", "Every guest scan, not only the first each day, can send a filtered excerpt" in text_of(card())
-          and "to Anthropic (Claude)" in text_of(card()) and "open links in a separate browser on our server" in text_of(card()), text_of(card()))
+          and "to our AI provider" in text_of(card()) and "open links in a separate browser on our server" in text_of(card()), text_of(card()))
     page.screenshot(path=str(SHOTS / "1b-consent.png"))
     click_button("Cancel")
     page.wait_for_timeout(200)

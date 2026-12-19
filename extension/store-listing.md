@@ -18,7 +18,7 @@ WHAT IT CHECKS
 • Look-alike web addresses and links on known scam lists
 • Where links really lead
 • Pressure, threats and common scam stories, with support for 10 languages
-• An AI review by Claude, made by Anthropic
+• An AI review of the message
 
 FREE TO USE
 • No account needed: 3 AI scans a day
@@ -30,7 +30,7 @@ CatPhish only checks messages you choose to scan, and asks for your permission b
 
 When you scan, our server gets your pasted text or screenshot, or the open email. From Gmail that is every header except Bcc (addresses, dates, the mail servers it passed through, sign-in results) and the plain text and HTML, with attachment contents, embedded files and pictures removed in your browser. From Outlook it is the sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
 
-Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, Claude may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
+Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, our AI provider may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
 
 You can withdraw your consent in the toolbar at any time.
 
@@ -98,7 +98,7 @@ Support: catphish.support@gmail.com
 
 - 3 free AI scans a day without an account. 10 a day with a free account.
 - Nothing found now needs an AI review. If it didn't run, you see Can't confirm.
-- CatPhish asks for your agreement again, because every guest scan, not only the first each day, can send a filtered excerpt to Anthropic (Claude) and open links in a separate browser on our server.
+- CatPhish asks for your agreement again, because every guest scan, not only the first each day, can send a filtered excerpt to our AI provider and open links in a separate browser on our server.
 - No new permissions.
 
 ## What's new in 1.7.0

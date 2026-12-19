@@ -35,7 +35,7 @@ Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone
 
 People who agreed in version 1.6 or 1.7.0 are asked again in 1.7.1, because
 every guest scan, not only the first each day, can now send a filtered excerpt
-to Anthropic (Claude) and open links. People who agreed in 1.8 are asked again,
+to our AI provider and open links. People who agreed in 1.8 are asked again,
 because a Gmail scan now sends every header except Bcc and the text, with the
 contents of attachments removed ([original.js](content/original.js)), so the
 server's spam filter can read it. Nothing is sent until they agree, and
