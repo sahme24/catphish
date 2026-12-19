@@ -433,3 +433,28 @@ def test_the_guard_is_opt_in_and_local():
 @pytest.mark.parametrize("index,name", list(enumerate(name for name, *_ in _DOCS_3)))
 def test_docs_stay_silent_with_the_command_out_of_view(judged, index, name):
     assert judged["judged"][len(SILENT) + len(WARN) + len(FRAMES) + len(HIDDEN) + index] == "", name
+
+
+# Round 4: an official installer only counts when it is the whole command.
+def test_the_guard_knows_installers_only_on_their_own():
+    from test_clickfix import _FAKE_INSTALLERS, _REAL_INSTALLERS
+    script = """
+      require(process.argv[1] + "/content/clickfix-patterns.js");
+      require(process.argv[1] + "/content/clickfix-guard.js");
+      const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      const G = globalThis.CatPhishClickFix;
+      const known = c => G.knownInstaller(G.plain(c, 4000));
+      const steps = "Verify you are human. Press Win + R, then Ctrl + V and press Enter.";
+      process.stdout.write(JSON.stringify({
+        real: input.real.map(known), fake: input.fake.map(known),
+        warned: input.fake.map(c => G.judge(c, steps)),
+      }));
+    """
+    out = subprocess.run(["node", "-e", script, str(EXT)], input=json.dumps(
+        {"real": _REAL_INSTALLERS, "fake": _FAKE_INSTALLERS}), capture_output=True, text=True, check=True)
+    result = json.loads(out.stdout)
+    assert all(result["real"]), [c for c, ok in zip(_REAL_INSTALLERS, result["real"]) if not ok]
+    assert not any(result["fake"]), [c for c, ok in zip(_FAKE_INSTALLERS, result["fake"]) if ok]
+    # Each dressed-up one still runs remote code, so the fake check warns.
+    missed = [c for c, why in zip(_FAKE_INSTALLERS, result["warned"]) if not why and "brew.sh.install" not in c]
+    assert not missed, missed

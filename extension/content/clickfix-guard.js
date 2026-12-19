@@ -31,6 +31,7 @@
   const STEPS = new RegExp(`${DATA.patterns.open}|${DATA.guard.explorerKeys}`, "g");
   const BASE64 = /[A-Za-z0-9+/]{16,}={0,2}/g;
   const INSTALLERS = new Set(DATA.installers);
+  const INSTALL = new RegExp(`^(?:${DATA.install})$`);
   const MAX_COPIED = 4000;
 
   // The same clean-up as clickfix._plain.
@@ -42,9 +43,12 @@
     return out.replace(LONG_WORD, "$1");
   }
 
+  // The whole command is one official installer and nothing else, as in
+  // clickfix._known_installer.
   function knownInstaller(command) {
+    command = command.trim();
     const links = [...command.matchAll(LINKS)];
-    return links.length > 0 && links.every(([, host, path = ""]) =>
+    return INSTALL.test(command) && links.length === 1 && links.every(([, host, path = ""]) =>
       INSTALLERS.has(host) || (DATA.sharedSites[host] || []).some(start => path.startsWith(start)));
   }
 
@@ -93,9 +97,13 @@
   function judge(copied, pageText, shownText = pageText) {
     if (!runsRemote(copied)) return "";
     const command = plain(copied, MAX_COPIED);
-    const page = plain(pageText, DATA.maxPage);
     if (knownInstaller(command)) return "";
-    const shown = isShown(command, plain(shownText, DATA.maxPage));
+    return verdict(plain(pageText, DATA.maxPage), isShown(command, plain(shownText, DATA.maxPage)));
+  }
+
+  // The same, for a page already cleaned up by plain(). `shown` is whether
+  // every command the page copied is in plain sight.
+  function verdict(page, shown) {
     // An article about the trick quotes the steps and the command.
     if (ABOUT.filter(kind => kind.test(page)).length >= 2) return "";
     let readTo = -DATA.around, left = DATA.maxSteps;
@@ -123,7 +131,7 @@
     return "";
   }
 
-  globalThis.CatPhishClickFix = { plain, judge, runsRemote };
+  globalThis.CatPhishClickFix = { plain, judge, runsRemote, knownInstaller };
 
   const ext = globalThis.chrome;
   if (typeof document === "undefined" || !ext?.runtime?.id) return;
@@ -133,7 +141,7 @@
   const OFFER = "catphish-guard-port", ASK = "catphish-guard-ask";
   const DELAYS = [0, 500, 1500, 4000];   // the steps often appear after the copy
   const isTop = window === window.top;
-  let reports = 0, warned = false;
+  let warned = false;
 
   function pageText() {
     const root = document.body || document.documentElement;
@@ -175,37 +183,89 @@
     return out.join(" ");
   }
 
-  function consider(copied, frameText) {
-    for (const delay of DELAYS) {
-      setTimeout(() => {
-        const frame = frameText || "";
-        if (warned || !judge(copied, `${pageText()}\n${frame}`, `${shownText()}\n${frame}`)) return;
-        warned = true;
-        // The worker shows the warning on CatPhish's own page, out of the
-        // page's reach, unless the person trusts this site.
-        ext.runtime.sendMessage({ type: "CLICKFIX_WARN" }).catch(() => {});
-      }, delay);
+  // Every remote command the page copied, by the frame text that came with it
+  // ("" for this frame). All of them are judged together, so commands copied
+  // before the real one (on load, say) can't use anything up or push it out.
+  // A page that copies more than the lists hold is judged as hiding them.
+  const groups = new Map();
+  let overflow = false;
+  function add(copied, frame) {
+    const command = plain(copied, MAX_COPIED);
+    let set = groups.get(frame);
+    if (set) {
+      groups.delete(frame);
+    } else {
+      if (groups.size >= 20) {
+        overflow = true;
+        groups.delete([...groups.keys()].find(key => key !== ""));
+      }
+      set = new Set();
     }
+    groups.set(frame, set);
+    if (set.size >= 1000) overflow = true;
+    else set.add(command);
+    schedule();
   }
 
-  // Known installers, repeats and anything that isn't a remote command never
-  // count toward the limit, so a page can't use them up before the real copy.
-  const heard = new Set();
+  function check() {
+    const page = pageText(), shown = shownText();
+    for (const [frame, set] of groups) {
+      const all = plain(`${page}\n${frame}`, DATA.maxPage);
+      const seen = plain(`${shown}\n${frame}`, DATA.maxPage);
+      const hidden = overflow || [...set].some(command => !isShown(command, seen));
+      if (verdict(all, !hidden)) return true;
+    }
+    return false;
+  }
+
+  // Checks again a few times after the latest copy (the steps often appear
+  // after it), at most once every 250 ms however often the page copies.
+  let marks = [], timer = 0, lastRun = -Infinity;
+  function schedule() {
+    const now = performance.now();
+    marks = DELAYS.map(delay => now + delay);
+    clearTimeout(timer);
+    timer = setTimeout(run, Math.max(0, lastRun + 250 - now));
+  }
+  function run() {
+    timer = 0;
+    if (warned) return;
+    const now = lastRun = performance.now();
+    marks = marks.filter(mark => mark > now);
+    if (check()) {
+      warned = true;
+      // The worker shows the warning on CatPhish's own page, out of the
+      // page's reach, unless the person trusts this site.
+      ext.runtime.sendMessage({ type: "CLICKFIX_WARN" }).catch(() => {});
+      return;
+    }
+    if (marks.length) timer = setTimeout(run, Math.max(250, marks[0] - now));
+  }
+
+  // A frame hands each new command to its top frame, and the latest one again
+  // a little later with the frame's text as it is then.
+  const sent = new Set();
+  let resend = 0, last = "";
+  const send = copied => ext.runtime.sendMessage({ type: "CLICKFIX_COPIED", copied, frameText: pageText() })
+    .catch(() => {});
+  function forward(copied) {
+    if (!sent.has(copied)) {
+      if (sent.size >= 1000) sent.clear();
+      sent.add(copied);
+      send(copied);
+    }
+    last = copied;
+    clearTimeout(resend);
+    resend = setTimeout(() => send(last), 1500);
+  }
+
+  // Known installers and anything that isn't a remote command are dropped.
   function copiedText(copied) {
     if (typeof copied !== "string" || !copied) return;
     copied = copied.slice(0, MAX_COPIED);
-    if (heard.has(copied) || !runsRemote(copied) || knownInstaller(plain(copied, MAX_COPIED))) return;
-    if (reports >= 20) return;
-    heard.add(copied);
-    reports++;
-    if (isTop) {
-      consider(copied, "");
-      return;
-    }
-    const send = () => ext.runtime.sendMessage({ type: "CLICKFIX_COPIED", copied, frameText: pageText() })
-      .catch(() => {});
-    send();
-    setTimeout(send, 1500);
+    if (!runsRemote(copied) || knownInstaller(plain(copied, MAX_COPIED))) return;
+    if (isTop) add(copied, "");
+    else forward(copied);
   }
 
   // Take the port clickfix-hook.js offers. Both scripts run before the page's
@@ -223,8 +283,11 @@
 
   if (isTop) {
     ext.runtime.onMessage.addListener(message => {
-      if (message?.type === "CLICKFIX_CHECK" && typeof message.copied === "string" && runsRemote(message.copied)) {
-        consider(message.copied.slice(0, MAX_COPIED), String(message.frameText || "").slice(0, DATA.maxPage));
+      if (message?.type === "CLICKFIX_CHECK" && typeof message.copied === "string") {
+        const copied = message.copied.slice(0, MAX_COPIED);
+        if (runsRemote(copied) && !knownInstaller(plain(copied, MAX_COPIED))) {
+          add(copied, String(message.frameText || "").slice(0, DATA.maxPage));
+        }
       }
     });
   }

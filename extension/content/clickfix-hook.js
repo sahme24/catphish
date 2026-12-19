@@ -32,6 +32,10 @@
   const getSelection = Document.prototype.getSelection;
   const selectionText = Selection.prototype.toString;
   const activeElement = getter(Document.prototype, "activeElement");
+  const clipboardData = getter(ClipboardEvent.prototype, "clipboardData");
+  // A window's own "length" (a page may replace it), and its frames by index,
+  // which a page can't.
+  const lengthOf = getter(window, "length");
   const fields = [HTMLTextAreaElement.prototype, HTMLInputElement.prototype].map(proto => ({
     proto, value: getter(proto, "value"), start: getter(proto, "selectionStart"), end: getter(proto, "selectionEnd"),
   }));
@@ -167,6 +171,7 @@
   };
 
   const installed = new WeakSet();
+  const live = new WeakSet();   // the DataTransfers of real copies, and their item lists
   function install(win) {
     try {
       if (!win || call(setHas, installed, win)) return;
@@ -215,17 +220,66 @@
       return () => report(selected(self));
     });
 
-    // Text put on a DataTransfer. Copy handlers do this; so does dragging,
-    // which the guard's own checks keep apart. Any frame's DataTransfer
-    // counts, so a hidden frame's copy of setData is no way around it.
+    // Text put on the clipboard by a copy handler. Only the DataTransfer of a
+    // real copy or cut (one the browser fired) counts, so a page can't flood
+    // the guard with made-up ones on load. This listener is added before any
+    // of the page's code, so it runs first. Any frame's setData or items.add
+    // counts, so a hidden frame's copy of them is no way around it.
+    const real = event => {
+      try {
+        if (!event.isTrusted) return;
+        const data = call(clipboardData, event);
+        if (!data) return;
+        call(setAdd, live, data);
+        // The page's copy handler may use another frame's setData; cover
+        // every same-site frame before it runs.
+        installFrames(win, 0);
+      } catch {
+        // Never get in the page's way.
+      }
+    };
+    call(listen, win, "copy", real, true);
+    call(listen, win, "cut", real, true);
+    const plainText = (self, format, copied) => {
+      const kind = call(lower, format);
+      if (call(setHas, live, self) && (kind === "text" || kind === "text/plain")) report(copied);
+    };
     wrap(win.DataTransfer?.prototype, "setData", (self, args) => {
       if (args.length < 2) return;
       const format = once(args[0]), copied = once(args[1]);
       if (format === null || copied === null) return;
       args[0] = format;
       args[1] = copied;
-      const kind = call(lower, format);
-      if (kind === "text" || kind === "text/plain") report(copied);
+      plainText(self, format, copied);
+    });
+    // Chrome hands out a new item list each time `items` is read, so mark
+    // the lists a real copy's DataTransfer hands out.
+    const items = getOwnPropertyDescriptor(win.DataTransfer?.prototype ?? {}, "items");
+    if (items?.get && items.configurable) {
+      try {
+        const get = new Box(items.get, {
+          apply(target, self, args) {
+            const list = apply(target, self, args);
+            try {
+              if (call(setHas, live, self) && list) call(setAdd, live, list);
+            } catch { /* not ours */ }
+            return list;
+          },
+        });
+        call(mapSet, sources, get, items.get);
+        defineProperty(win.DataTransfer.prototype, "items", { ...items, get });
+      } catch {
+        // Leave it alone.
+      }
+    }
+    // items.add(text, type). With one argument it takes a File, not text.
+    wrap(win.DataTransferItemList?.prototype, "add", (self, args) => {
+      if (args.length < 2) return;
+      const copied = once(args[0]), format = once(args[1]);
+      if (format === null || copied === null) return;
+      args[0] = copied;
+      args[1] = format;
+      plainText(self, format, copied);
     });
 
     // A frame made by the page can be used before the browser adds this script
@@ -248,6 +302,26 @@
         } catch {
           // Leave this one alone.
         }
+      }
+    }
+  }
+
+  // Same-site frames, and theirs, up to a few levels and a few hundred frames.
+  function installFrames(win, depth) {
+    if (depth > 4) return;
+    let count = 0;
+    try {
+      count = lengthOf ? call(lengthOf, win) : 0;
+    } catch {
+      return;
+    }
+    for (let i = 0; i < count && i < 200; i++) {
+      try {
+        const child = win[i];
+        install(child);
+        installFrames(child, depth + 1);
+      } catch {
+        // Another site's frame has its own copy of this script.
       }
     }
   }

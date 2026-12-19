@@ -56,10 +56,11 @@ globalThis.CatPhishClickFixData = {
     "\u229e": " win ",
     "\u2318": " command "
   },
-  "longWord": "(\\S{60})\\S+",
+  "longWord": "((?!'?https?://)\\S{60}|'?https?://\\S{292})\\S+",
   "around": 600,
   "maxSteps": 100,
   "maxPage": 300000,
+  "install": "(?<![\\w./-])(?:(?:sudo +)?(?:curl|wget)(?:\\.exe)?(?: +(?!-[a-z]*k\\b|--insecure\\b)-{1,2}[a-z][\\w.-]{0,30}(?: +'?=https'?)?)* +'?(?=https?://[^\\s']{4,240}(?:'|\\s|$))https?://[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){1,6}(?:/(?!\\.\\.)[\\w~+=.-]{0,80}){0,10}'?(?: +(?!-[a-z]*k\\b|--insecure\\b)-{1,2}[a-z][\\w.-]{0,30}(?: +'?=https'?)?)* *\\| *(?:sudo +(?:-e +)?)?(?:/usr)?(?:/bin/)?(?:(?:ba|z|da)?sh|python3?)(?: +(?:-{1,2}[a-z][\\w.=-]{0,40}|-))*|(?:/usr)?(?:/bin/)?(?:ba|z)?sh +-c +\\$ *(?:curl|wget)(?: +(?!-[a-z]*k\\b|--insecure\\b)-{1,2}[a-z][\\w.-]{0,30}(?: +'?=https'?)?)* +'?(?=https?://[^\\s']{4,240}(?:'|\\s|$))https?://[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){1,6}(?:/(?!\\.\\.)[\\w~+=.-]{0,80}){0,10}'?(?: +(?!-[a-z]*k\\b|--insecure\\b)-{1,2}[a-z][\\w.-]{0,30}(?: +'?=https'?)?)*(?: +(?:-{1,2}[a-z][\\w.=-]{0,40}|-))*|(?:powershell(?:\\.exe)?(?: +-[a-z]{1,20}(?: +(?:bypass|unrestricted|remotesigned))?)* +-c(?:ommand)? +)?(?:(?:irm|iwr|invoke-restmethod|invoke-webrequest)(?: +-[a-z]{1,20})* +'?(?=https?://[^\\s']{4,240}(?:'|\\s|$))https?://[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){1,6}(?:/(?!\\.\\.)[\\w~+=.-]{0,80}){0,10}'?(?: +-[a-z]{1,20})* *\\| *(?:iex|invoke-expression)|(?:iex|invoke-expression) +&? *(?:irm|iwr|invoke-restmethod|invoke-webrequest)(?: +-[a-z]{1,20})* +'?(?=https?://[^\\s']{4,240}(?:'|\\s|$))https?://[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){1,6}(?:/(?!\\.\\.)[\\w~+=.-]{0,80}){0,10}'?(?: +-[a-z]{1,20})*)|(?:set-executionpolicy +bypass +-scope +process +-force; *)?(?:system\\.net\\.servicepointmanager +::securityprotocol *= *system\\.net\\.servicepointmanager +::securityprotocol +-bor +3072; *)?(?:iex|invoke-expression) +new-object +(?:system\\.)?net\\.webclient +\\.downloadstring +'?(?=https?://[^\\s']{4,240}(?:'|\\s|$))https?://[a-z0-9-]{1,63}(?:\\.[a-z0-9-]{1,63}){1,6}(?:/(?!\\.\\.)[\\w~+=.-]{0,80}){0,10}'?)(?=[.,!?]?(?:\\s|$))(?![.,!?]?\\s*[;&|<>$`])",
   "installers": [
     "aka.ms",
     "astral.sh",

@@ -108,6 +108,7 @@ def data() -> dict:
         "around": cf._AROUND,
         "maxSteps": cf._MAX_STEPS,
         "maxPage": cf._MAX_PAGE,
+        "install": cf._INSTALL.pattern,
         "installers": sorted(cf._INSTALLERS),
         "sharedSites": {host: list(paths) for host, paths in sorted(cf._SHARED_SITES.items())},
     }
