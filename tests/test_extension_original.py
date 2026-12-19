@@ -211,3 +211,112 @@ def test_bcc_never_leaves_the_browser():
                              "Inner text.", "--b--", ""]))[0]
     assert "SECRET" not in raw
     assert "Cc: team@example.org" in raw and "To: me@example.org" in raw and "Inner text." in raw
+
+
+def test_second_review_cases_send_nothing_private():
+    import base64
+
+    pay = "SECRETATTACHMENTPAYLOAD" * 20
+    p64 = base64.b64encode(pay.encode()).decode()
+
+    def chunks(text, n):
+        return [text[i:i + n] for i in range(0, len(text), n)]
+
+    utf16 = base64.b64encode(f'<img src="data:image/png;base64,{p64}">'.encode("utf-16-le")).decode()
+    cases = {
+        "scheme split by a line break": (mail("Content-Type: text/html", "", '<img src="da',
+                                              "ta:image/png;base64,", *chunks(p64, 39), '">'), p64[40:78]),
+        "scheme letter as a reference": (mail("Content-Type: text/html", "",
+                                              f'<img src="d&#97;ta:image/png;base64,{p64}">'), p64[:60]),
+        "CSS escape": (mail("Content-Type: text/html", "",
+                            f'<div style="background:url(dat\\61:image/png;base64,{p64})">'), p64[:60]),
+        "39-character base64 lines": (mail("Content-Type: text/plain", "", *chunks(p64, 39)), p64[39:78]),
+        "base64 words of 50": (mail("Content-Type: text/plain", "", " ".join(chunks(p64, 50))), p64[50:100]),
+        "UTF-16 by another name": (mail("Content-Type: text/html; charset=ISO-10646-UCS-2",
+                                        "Content-Transfer-Encoding: base64", "", utf16), utf16[:40]),
+        "EBCDIC": (mail("Content-Type: text/plain; charset=IBM037", "", "SECRET"), "SECRET"),
+        "boundary with more after it": (mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                                             "Content-Type: text/plain", "", "hi", "--b junk",
+                                             "Content-Type: application/pdf; name=a.pdf", "", "SECRETJUNK",
+                                             "--b--"), "SECRETJUNK"),
+        "indented boundary": (mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                                   "Content-Type: text/plain", "", "hi", " --b",
+                                   "Content-Type: application/pdf; name=a.pdf", "", "SECRETINDENT", "--b--"),
+                              "SECRETINDENT"),
+        "bare CR before Bcc": (mail("Subject: hi\rBcc: SECRETBCC@example.org", "Content-Type: text/plain", "", "x"),
+                               "SECRETBCC"),
+        "X-Bcc and Original-Bcc": (mail("X-Bcc: SECRETXBCC@x", "X-Original-Bcc: SECRETXBCC2@x",
+                                        "Content-Type: text/plain", "", "x"), "SECRETXBCC"),
+        "base64 with no type": (mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                                     "Content-Transfer-Encoding: base64", "",
+                                     base64.b64encode(b"%PDF-1.7 SECRETRAWPDF \x00\x01").decode(), "--b--"),
+                                base64.b64encode(b"%PDF-1.7 SECRETRAWPDF").decode()[:16]),
+    }
+    outs = strip(*(raw for raw, _ in cases.values()))
+    for (name, (_, secret)), out in zip(cases.items(), outs):
+        assert secret not in out and "SECRET" not in decoded(out), (name, out[-400:])
+
+
+def test_links_and_words_around_files_stay():
+    link = "https://news.example.com/track/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfGhIjKlMnOpQrStUvWxYz?id=42"
+    html = (f'<p>Your data: is safe. <a href="{link}">Read</a></p>'
+            '<img src="data:image/png;base64,AAAA"> after the picture')
+    out = strip(mail("Content-Type: text/html", "", html), mail("Content-Type: text/plain", "", f"See {link} now"))
+    assert link in out[0] and "Your data: is safe." in out[0] and "after the picture" in out[0]
+    assert "AAAA" not in out[0] and f"See {link} now" in out[1]
+
+
+def test_a_hostile_original_cannot_hold_up_gmail():
+    run_timed = """
+require(process.argv[1]);
+const o = globalThis.CatPhishOriginal;
+const top = "Received: a\\r\\nMessage-ID: <a@b>\\r\\nDate: x\\r\\n";
+const n = 2000000;   // the largest original that is read
+const bodies = {
+  base64_words: "Content-Type: text/plain\\r\\n\\r\\n" + ("A".repeat(199) + " ").repeat(n / 200),
+  long_lines: "Content-Type: text/plain\\r\\n\\r\\n" + ("A".repeat(45) + "\\r\\n").repeat(3).concat("x\\r\\n").repeat(n / 142),
+  data_tokens: "Content-Type: text/html\\r\\n\\r\\n" + "data:x ".repeat(n / 7),
+  open_tags: "Content-Type: text/html\\r\\n\\r\\n" + "<a data&#x3a ".repeat(n / 13),
+  quoted_printable: "Content-Type: text/html\\r\\nContent-Transfer-Encoding: quoted-printable\\r\\n\\r\\n" + "=C3=A9".repeat(n / 6),
+  tiny_parts: 'Content-Type: multipart/mixed; boundary="b"\\r\\n\\r\\n' + "--b\\r\\nContent-Type: text/plain\\r\\n\\r\\nx\\r\\n".repeat(n / 36),
+  headers: "X-A: b\\r\\n".repeat(n / 8) + "\\r\\nhi",
+};
+const out = {};
+for (const [name, body] of Object.entries(bodies)) {
+  const start = performance.now();
+  o.stripAttachments(top + body);
+  out[name] = performance.now() - start;
+}
+console.log(JSON.stringify(out));
+"""
+    done = subprocess.run(["node", "-e", run_timed, str(SCRIPT)], capture_output=True, text=True,
+                          timeout=120, check=True)
+    times = json.loads(done.stdout)
+    # Base64 words made the old pattern backtrack: over 2 s at 1.4 MB, about
+    # 0.05 s now. The rest are linear and about 1 s at most on a laptop; the
+    # budgets leave room for a slow CI runner.
+    assert times["base64_words"] < 1000, times
+    assert all(ms < 3000 for ms in times.values()), times
+
+
+def test_an_original_over_the_limit_is_never_read():
+    run_fetch = """
+globalThis.location = {origin: "https://mail.google.com", pathname: "/mail/u/0/"};
+globalThis.document = {querySelectorAll: () => [], querySelector: () => null};
+require(process.argv[1]);
+const o = globalThis.CatPhishOriginal;
+const good = "Received: a\\r\\nMessage-ID: <a@b>\\r\\nDate: x\\r\\nContent-Type: text/plain\\r\\n\\r\\nhi\\r\\n";
+const serve = (body) => async () => ({ ok: true, headers: { get: () => "text/plain" }, text: async () => body });
+(async () => {
+  const out = [];
+  for (const body of [good, good + "a b\\r\\n".repeat(2000000 / 5)]) {
+    globalThis.fetch = serve(body);
+    out.push(await o.fetchGmail("#msg-f:1786430192374615"));
+  }
+  console.log(JSON.stringify(out));
+})();
+"""
+    done = subprocess.run(["node", "-e", run_fetch, str(SCRIPT)], capture_output=True, text=True,
+                          timeout=60, check=True)
+    small, big = json.loads(done.stdout)
+    assert small.startswith("Received: a") and big == ""

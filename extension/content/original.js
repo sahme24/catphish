@@ -5,22 +5,31 @@
 // The request goes to mail.google.com itself, with the person's own Gmail
 // session, the same page Gmail opens for "Show original". Before anything
 // leaves the browser:
-// - every header is kept except Bcc and Resent-Bcc;
-// - only text/plain and text/html bodies are kept, without embedded data: URIs
-//   or uuencoded and yEnc blocks;
+// - every header is kept except Bcc and its kin (Resent-Bcc, X-Bcc);
+// - only text/plain and text/html bodies in a known ASCII-based character set
+//   are kept, without embedded data: URIs, uuencoded or yEnc blocks or long
+//   runs of base64;
 // - every other body is emptied: attachments (any part with a file name, or
 //   marked as one), pictures, calendar and contact files, spreadsheets;
 // - anything this can't read for certain (an odd boundary, a coded embedded
 //   email, a broken header) is dropped, not sent.
+// An original over 2 MB isn't read at all: the scan sends the short form, so
+// a huge email can't hold up the Gmail tab.
 // Attachment names and types stay. If any step fails, the scan falls back to
 // the short form (sender, subject, start of the text and links).
 globalThis.CatPhishOriginal = (() => {
   // The server refuses more than 1.5 MB; keep room for the request around it.
   const MAX_CHARS = 1_400_000;
+  // Larger originals are not parsed here (this runs on Gmail's own page).
+  const MAX_SOURCE = 2_000_000;
   const MAX_DEPTH = 8;
   const KEPT_TYPES = new Set(["text/plain", "text/html"]);
   const PLAIN_CODING = new Set(["", "7bit", "8bit", "binary"]);
-  const HIDDEN = /^(?:resent-)?bcc$/i;
+  const HIDDEN = /(?:^|-)bcc$/i;
+  // Character sets where ASCII letters are ASCII bytes, so the patterns below
+  // see what a mail program shows. Any other body is dropped.
+  const CHARSETS = new RegExp("^(?:us-ascii|ascii|utf-?8|iso-8859-[0-9]{1,2}|latin-?1|(?:windows|cp)-?125[0-8]"
+    + "|koi8-[ru]|gb2312|gbk|gb18030|big5|euc-(?:kr|jp)|shift_jis|iso-2022-jp|ks_c_5601-1987|tis-620)$", "i");
   const FIELD = /^[!-9;-~]+[ \t]*:/;
   const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+/;
   // RFC 2046: up to 70 of these, not ending in a space.
@@ -150,23 +159,80 @@ globalThis.CatPhishOriginal = (() => {
   // ---- what a kept text may not carry -------------------------------------
 
   const COLON = "(?::|&colon;|&#0*58;?|&#x0*3a;?)";
-  // In HTML a data: URI runs to the end of its attribute or url(), even
-  // across line breaks; in plain text to the next space.
-  const HTML_DATA = new RegExp(`data${COLON}(?=\\S)[^"'<>()]*`, "gi");
-  const PLAIN_DATA = new RegExp(`data${COLON}\\S+`, "gi");
-  // A file written out as base64 text: one long run, or several long lines.
-  const BLOB = /[A-Za-z0-9+/]{200,}={0,2}|(?:[A-Za-z0-9+/]{40,}={0,2}[ \t]*\r?\n[ \t]*){4,}/g;
+  // Outside tags a data: URI ends at the next space or quote, so visible
+  // words after it stay.
+  const PLAIN_DATA = new RegExp(`data${COLON}[^\\s"'<>]+`, "gi");
   const UUENCODE = /^(begin(?:-base64)? [0-7]{3,4} [^\r\n]*)\r?\n[\s\S]*?(?:^(?:end|====)[ \t]*(?=\r?\n|$)|$(?![\s\S]))/gm;
   const YENC = /^(=ybegin [^\r\n]*)\r?\n[\s\S]*?(?:^=yend[^\r\n]*|$(?![\s\S]))/gm;
-  // Encodings a pattern can't read: they could hide any of the above.
-  const OPAQUE = /^(?:utf-?(?:7|16|32)|ucs-?[24]|unicode)/i;
+
+  // What a browser reads in a tag: character references and CSS escapes
+  // decoded, tabs and line breaks gone (URLs ignore them).
+  function asRead(tag) {
+    return tag.replace(/&#x([0-9a-f]{1,8});?|&#([0-9]{1,10});?|&(colon|tab|newline);|\\([0-9a-f]{1,6})[ \t]?/gi,
+      (m, hx, dec, name, css) => {
+        if (name) return name.toLowerCase() === "colon" ? ":" : "";
+        const code = parseInt(hx || css || dec, hx || css ? 16 : 10);
+        return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      }).replace(/[\t\r\n]/g, "");
+  }
+
+  // A tag that carries a data: URI, however it is written, loses its
+  // attributes. One scan: a piece runs from "<" to the next "<" or ">".
+  function scrubTags(html) {
+    return html.replace(/<[^<>]*>?/g, (tag) => {
+      if (!/data:/i.test(asRead(tag))) return tag;
+      const name = /^<\/?[A-Za-z][\w:-]*/.exec(tag);
+      return name ? name[0] + (tag.endsWith(">") ? ">" : "") : "";
+    });
+  }
+
+  // A file written out as base64 text: a word of 200 or more base64
+  // characters, or neighbouring base64 words of 8 or more that add up to
+  // 160. One pass over the words. A link is never one (it has ":" and ".").
+  const WORD = /\S+/g;
+  const BASE64_WORD = /^[A-Za-z0-9+/]+={0,2}$/;
+  function removeBlobs(text) {
+    const cuts = [];
+    let start = -1;
+    let end = -1;
+    let total = 0;
+    let count = 0;
+    const close = () => {
+      if (total >= 200 || (count > 1 && total >= 160)) cuts.push([start, end]);
+      start = -1;
+      total = 0;
+      count = 0;
+    };
+    WORD.lastIndex = 0;
+    for (let m = WORD.exec(text); m; m = WORD.exec(text)) {
+      const word = m[0];
+      if (word.length >= 8 && BASE64_WORD.test(word)) {
+        if (start < 0) start = m.index;
+        end = m.index + word.length;
+        total += word.length;
+        count++;
+      } else if (start >= 0) {
+        close();
+      }
+    }
+    if (start >= 0) close();
+    if (!cuts.length) return text;
+    const out = [];
+    let at = 0;
+    for (const [from, to] of cuts) {
+      out.push(text.slice(at, from));
+      at = to;
+    }
+    out.push(text.slice(at));
+    return out.join("");
+  }
 
   function scrub(text, type) {
-    return text
-      .replace(type === "text/html" ? HTML_DATA : PLAIN_DATA, "data:,")
+    const tagged = type === "text/html" ? scrubTags(text) : text;
+    return removeBlobs(tagged
+      .replace(PLAIN_DATA, "data:,")
       .replace(UUENCODE, "$1\r\nend")
-      .replace(YENC, "$1\r\n=yend")
-      .replace(BLOB, "");
+      .replace(YENC, "$1\r\n=yend"));
   }
 
   function cleanText(body, type, coding) {
@@ -188,18 +254,21 @@ globalThis.CatPhishOriginal = (() => {
     let current = null;
     let closed = false;
     for (const line of lines) {
-      if (line.startsWith(delimiter)) {
-        const tail = line.slice(delimiter.length);
+      const bare = line.replace(/^[ \t]+/, "");
+      if (bare.startsWith(delimiter)) {
+        const tail = bare.slice(delimiter.length);
+        // Indented, or with more after it: some mail program may still take
+        // it for a boundary, so nothing in this multipart is sent.
+        if (bare !== line) return null;
         if (/^--[ \t]*$/.test(tail)) {
           if (current) parts.push(current);
           closed = true;
           break;
         }
-        if (/^[ \t]*$/.test(tail)) {
-          if (current) parts.push(current);
-          current = [];
-          continue;
-        }
+        if (!/^[ \t]*$/.test(tail)) return null;
+        if (current) parts.push(current);
+        current = [];
+        continue;
       }
       if (current) current.push(line);   // before the first delimiter: dropped
     }
@@ -230,6 +299,8 @@ globalThis.CatPhishOriginal = (() => {
       return bare;
     }
     const lowCoding = coding.toLowerCase();
+    // Base64 with no type says nothing about what it is.
+    if (!typeValue && lowCoding === "base64") return bare;
     if (type.main.startsWith("multipart/")) {
       const mark = type.params.boundary;
       if (!PLAIN_CODING.has(lowCoding) || !mark || !BOUNDARY.test(mark)
@@ -238,25 +309,30 @@ globalThis.CatPhishOriginal = (() => {
         return bare;
       }
       const inner = type.main === "multipart/digest" ? "message/rfc822" : "text/plain";
-      return kept + gap + stripMultipart(body, mark, depth, marks.concat(mark), inner);
+      const parts = stripMultipart(body, mark, depth, marks.concat(mark), inner);
+      return parts === null ? bare : kept + gap + parts;
     }
     if (disp.main === "attachment" || named(type.params) || named(disp.params)) return bare;
     if (type.main === "message/rfc822") {
       if (!PLAIN_CODING.has(lowCoding)) return bare;
       return kept + gap + stripPart(body, depth + 1, marks, "text/plain");
     }
-    if (!KEPT_TYPES.has(type.main) || OPAQUE.test(type.params.charset || "")) return bare;
+    const charset = type.params.charset;
+    if (!KEPT_TYPES.has(type.main) || (charset !== undefined && !CHARSETS.test(charset))) return bare;
     const text = cleanText(body, type.main, lowCoding);
     return text === null ? bare : kept + gap + text;
   }
 
+  // A lone CR or LF ends a line for some mail programs, so for us too.
+  const crlf = (text) => text.replace(/\r\n|\r|\n/g, "\r\n");
+
   function stripAttachments(raw) {
-    return stripPart(raw.replace(/\r?\n/g, "\r\n"), 0, [], "text/plain");
+    return stripPart(crlf(raw), 0, [], "text/plain");
   }
 
   // Header names every delivered email has and a typed message doesn't.
   function looksDelivered(raw) {
-    const list = fields(splitHead(raw.replace(/\r?\n/g, "\r\n"))[0]);
+    const list = fields(splitHead(crlf(raw))[0]);
     return Boolean(list && ["received", "message-id", "date"].every((n) => list.some((f) => nameOf(f) === n)));
   }
 
@@ -295,8 +371,11 @@ globalThis.CatPhishOriginal = (() => {
     try {
       const res = await fetch(url, { credentials: "include", redirect: "error", signal });
       if (!res.ok) return "";
-      const raw = readPage(await res.text(), res.headers.get("content-type") || "");
-      if (!raw || !looksDelivered(raw)) return "";
+      const page = await res.text();
+      // The page escapes "<" and "&", so it is a little larger than the email.
+      if (page.length > MAX_SOURCE * 1.25) return "";
+      const raw = readPage(page, res.headers.get("content-type") || "");
+      if (!raw || raw.length > MAX_SOURCE || !looksDelivered(raw)) return "";
       const stripped = stripAttachments(raw);
       return stripped.length <= MAX_CHARS ? stripped : "";
     } catch {
@@ -304,5 +383,5 @@ globalThis.CatPhishOriginal = (() => {
     }
   }
 
-  return Object.freeze({ fetchGmail, stripAttachments, looksDelivered, originalUrl, MAX_CHARS });
+  return Object.freeze({ fetchGmail, stripAttachments, looksDelivered, originalUrl, MAX_CHARS, MAX_SOURCE });
 })();

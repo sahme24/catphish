@@ -17,13 +17,15 @@ also covers the website.
 - When you select the badge to scan in Gmail, the extension asks Gmail for that
   one email's original (what "Show original" shows). Before anything leaves your
   browser it removes:
-  - the Bcc and Resent-Bcc headers;
+  - every Bcc header (Bcc, Resent-Bcc, X-Bcc and any other name ending in
+    -Bcc);
   - the contents of every attachment and of every part that has a file name,
     including calendar, contact and spreadsheet files (their names and types
     stay);
   - pictures and files written into the text (data: links, uuencoded or yEnc
     blocks, long base64 runs);
-  - any part it can't read for certain.
+  - any part it can't read for certain, including text in a character set
+    other than the common ASCII-based ones.
 
   CatPhish then receives every other header, exactly as Gmail stores it: From,
   To, Cc, Reply-To, Subject, Date, Message-ID, the Received lines of each mail
@@ -33,7 +35,7 @@ also covers the website.
   doesn't keep it. That includes the SpamAssassin spam filter on our own
   server: if it gives the email 7 points or more, that alone adds 20 points to
   the CatPhish score, so the result can't be Nothing found. If Gmail doesn't return the
-  original, the scan sends what it sends in Outlook.
+  original, or it is larger than 2 MB, the scan sends what it sends in Outlook.
 - When you select the badge to scan in Outlook, CatPhish receives the sender
   name and address, Reply-To if present, subject, first 2,000 characters of
   visible body text and up to 25 visible HTTP or HTTPS link targets. The body
