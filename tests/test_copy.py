@@ -18,10 +18,8 @@ SKIP = ("tools/evals/", "samples/", "tests/test_copy.py")
 MAKER = ("Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it "
          "get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI "
          "scans? Add your own AI key on the website and scan as much as your key allows.")
-# The extension speaks for the project, not one person (owner decision, 1.9.0).
-EXT_MAKER = ("CatPhish is free for everyone. Did it get one wrong? Tell us at catphish.support@gmail.com "
-             "and we'll look into it. Need more AI scans? Add your own AI key on the website and scan as "
-             "much as your key allows.")
+# The extension carries no maker's note at all (owner decision, 1.9.2).
+EXT_MAKER_START = "CatPhish is free for everyone. Did it get one wrong?"
 
 
 def _tracked():
@@ -79,9 +77,10 @@ def test_maker_note_is_word_for_word(name):
 
 
 @pytest.mark.parametrize("name", ["extension/content/panel.js", "extension/welcome/welcome.html"])
-def test_extension_note_names_nobody(name):
+def test_extension_has_no_maker_note(name):
     text = _joined(html.unescape(_read(name)))
-    assert EXT_MAKER in text
+    assert EXT_MAKER_START not in text
+    assert "catphish.support@gmail.com" not in text
     assert "Salman" not in text
 
 

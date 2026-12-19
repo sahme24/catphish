@@ -49,11 +49,12 @@ Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
 
-## What's new in the next version (draft, number set at release)
+## What's new in 1.9.2
 
 - New and off by default: a warning for fake "paste this command" pages on every website. Turn it on in the toolbar. When a page with a fake check puts a command on your clipboard that downloads code and tells you to paste it into Windows Run, Terminal or PowerShell, CatPhish replaces it with one clear warning page.
 - It runs on your device and sends nothing to CatPhish. It warns about many fake human checks, not all of them.
 - Turning it on asks for access to all sites at that moment. Turning it off removes the page scripts, so nothing runs on websites. The browser keeps the site access until you remove the extension or change it in the browser's extension settings, because in Chrome giving it back would also stop scans. Nothing changes for people who leave it off.
+- Bug fixes and detection improvements.
 
 ## What's new in 1.9.1
 

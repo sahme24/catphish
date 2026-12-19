@@ -65,9 +65,6 @@ globalThis.CatPhishPanel = (() => {
   }
 
   const LIMITS = "3 free AI scans a day without an account. 10 a day with a free account.";
-  const MAKER = "CatPhish is free for everyone. " +
-    "Did it get one wrong? Tell us at catphish.support@gmail.com and we'll look into it. " +
-    "Need more AI scans? Add your own AI key on the website and scan as much as your key allows.";
 
   function clock(iso) {
     const at = new Date(iso || "");
@@ -82,7 +79,7 @@ globalThis.CatPhishPanel = (() => {
     link.href = "https://catphishai.com/scan";
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    box.append(node("p", MAKER), link);
+    box.append(link);
     return box;
   }
 
