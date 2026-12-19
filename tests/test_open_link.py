@@ -364,7 +364,7 @@ def test_history_keeps_the_more_serious_score_and_result(site):
         db.raise_scan_result(uid, row, "SUSPICIOUS", "LOW", new, key, 1)
         db.raise_scan_result(uid + 1, row, "MALICIOUS", "HIGH", 100, "likely_scam", 1)
         score, rank = max(score, new), max(rank, ranks[key])
-        # The score and the result always agree: each raises the other.
+        # The saved score and result are kept in agreement.
         rank = max(rank, ranks[outcome.for_score(score)])
         score = outcome.fit(score, next(k for k in ranks if ranks[k] == rank))
         saved = db.user_scans(uid)[0]

@@ -44,7 +44,7 @@ from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, loca
                         microsoft_signin, ocr, open_link, openrouter, outcome, playbooks,
                         profiles, proxy, redirects, sandbox, signatures, stats, urlscan, userkey)
 from threadline.advice import advice_for
-from threadline.models import OK, WARN, Finding, case_from_dict
+from threadline.models import OK, WARN, Finding, case_from_dict, case_score
 from threadline.parser import read_message
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
@@ -1845,6 +1845,8 @@ def api_explain(req: ExplainRequest, request: Request,
     if type(heuristic) is not int or heuristic < 0 or heuristic > 100:
         raise HTTPException(status_code=400,
                             detail="The case is missing its 0-100 score.")
+    # The case's own score, not the one shown with its result.
+    heuristic = case_score(req.case)
     # Rebuilt before the AI call so a malformed case is a 400 about the
     # case, not a 502 blaming the AI.
     try:
@@ -1856,7 +1858,8 @@ def api_explain(req: ExplainRequest, request: Request,
     if own_key is None:
         _reserve_ai_retry(user["id"])
     try:
-        opinion = plain_opinion(ai.analyze_case(req.case, api_key=own_key))
+        opinion = plain_opinion(ai.analyze_case({**req.case, "score": heuristic},
+                                                api_key=own_key))
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
         shown = ai.apply_opinion(heuristic, opinion, case.findings)
