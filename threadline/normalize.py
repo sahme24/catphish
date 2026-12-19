@@ -1,4 +1,7 @@
-"""Bounded derived views for local detection. Never modify the original evidence."""
+"""Bounded derived views for local detection. Never modify the original evidence.
+
+From the lab (feat/shadow-detection), unchanged in what it returns: the Bayes
+model (bayes.py) was trained on exactly these words, so they must not drift."""
 
 from __future__ import annotations
 
@@ -9,12 +12,12 @@ from html import unescape
 from html.parser import HTMLParser
 
 _LIMIT = 64_000
-_INVISIBLE = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
+_INVISIBLE = "[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]"
 # Fold a small set of visual substitutions only inside mixed Latin words.
 _LOOKALIKES = str.maketrans("аеорсхуіΑΒΕΙΚΜΝΟΡΤΧ", "aeopcxyiABEIKMNOPTX")
-_WORD = re.compile(r"\w+")
-_LATIN = re.compile("[a-zA-Z]")
-_VARIABLE = re.compile(r"https?://\S+|[\w.+-]{1,128}@[\w.-]+|\d+(?:[.,]\d+)*")
+_WORD = r"\w+"
+_LATIN = "[a-zA-Z]"
+_VARIABLE = r"https?://\S+|[\w.+-]{1,128}@[\w.-]+|\d+(?:[.,]\d+)*"
 
 
 @dataclass(frozen=True)
@@ -75,18 +78,18 @@ def normalize(text: str, markup: str = "", subject: str = "") -> MessageView:
 
     def clean(value):
         s = unicodedata.normalize("NFKC", value)
-        if _INVISIBLE.search(s):
+        if re.search(_INVISIBLE, s):
             flags.add("invisible")
-            s = _INVISIBLE.sub("", s)
+            s = re.sub(_INVISIBLE, "", s)
 
         def fold(match):
             word = match[0]
-            folded = word.translate(_LOOKALIKES) if _LATIN.search(word) else word
+            folded = word.translate(_LOOKALIKES) if re.search(_LATIN, word) else word
             if folded != word:
                 flags.add("mixed_script")
             return folded
 
-        return " ".join(_WORD.sub(fold, s).casefold().split())
+        return " ".join(re.sub(_WORD, fold, s).casefold().split())
 
     plain = clean(unescape(text[:_LIMIT]))
     html = clean("".join(parser.parts))
@@ -104,4 +107,4 @@ def tokens(text: str) -> list[str]:
         s = match[0]
         return " url " if "://" in s else " email " if "@" in s else " number "
 
-    return [w[:64] for w in _WORD.findall(_VARIABLE.sub(mask, text))][:2048]
+    return [w[:64] for w in re.findall(_WORD, re.sub(_VARIABLE, mask, text))][:2048]

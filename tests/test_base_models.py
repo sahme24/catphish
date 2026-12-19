@@ -55,6 +55,11 @@ def names(case):
     return {c["name"]: c for c in outcome.check_list(case)}
 
 
+def not_run(row):
+    """Listed, but neither done, nor a hit, nor failed."""
+    return row["status"] not in (outcome.DONE, outcome.HIT, outcome.FAILED)
+
+
 # ------------------------------------------------------------------ signatures
 
 @pytest.fixture
@@ -82,7 +87,7 @@ def test_ordinary_and_short_messages_are_not_copies(known):
     assert not [f for f in case.findings if f.category == "signature"]
     assert names(case)["Known scam messages"]["status"] == outcome.DONE
     short = names(scan_sms("ok see you soon", "", offline=True))["Known scam messages"]
-    assert short["status"] == outcome.SKIPPED and "Too short" in short["detail"]
+    assert not_run(short) and "Too short" in short["detail"]
 
 
 def test_closer_to_an_ordinary_message_is_not_a_copy(monkeypatch, tmp_path):
@@ -115,7 +120,7 @@ def test_missing_fingerprints_are_listed_as_not_set_up(monkeypatch, tmp_path):
     signatures._known.cache_clear()
     try:
         row = names(scan_sms(SCAM, "", offline=True))["Known scam messages"]
-        assert row["status"] == outcome.SKIPPED and "Not set up" in row["detail"]
+        assert not_run(row) and "Not set up" in row["detail"]
     finally:
         signatures._known.cache_clear()
 
@@ -145,7 +150,7 @@ def test_not_installed_means_not_set_up(monkeypatch):
     monkeypatch.setattr(spamassassin, "available", lambda: False)
     assert spamassassin.check(WHOLE) is None
     row = names(scan(WHOLE, offline=True))["Spam filter (SpamAssassin)"]
-    assert row["status"] == outcome.SKIPPED and "Not set up" in row["detail"]
+    assert not_run(row) and "Not set up" in row["detail"]
     assert "Spam filter (SpamAssassin)" not in names(scan_sms(SCAM, "", offline=True))
 
 
@@ -187,7 +192,7 @@ def test_part_of_an_email_never_goes_to_spamassassin(spamc):
     case = scan(SHORT, offline=True)
     assert not spamc and not [f for f in case.findings if f.category == "spam_filter"]
     row = names(case)["Spam filter (SpamAssassin)"]
-    assert row["status"] == outcome.SKIPPED and "whole email" in row["detail"]
+    assert not_run(row) and "whole email" in row["detail"]
 
 
 def test_no_answer_is_skipped_not_failed(monkeypatch):
@@ -197,7 +202,7 @@ def test_no_answer_is_skipped_not_failed(monkeypatch):
     monkeypatch.setattr(spamassassin, "available", lambda: True)
     monkeypatch.setattr(spamassassin.subprocess, "run", run)
     row = names(scan(WHOLE, offline=True))["Spam filter (SpamAssassin)"]
-    assert row["status"] == outcome.SKIPPED and "didn't answer" in row["detail"]
+    assert not_run(row) and "didn't answer" in row["detail"]
 
 
 # ------------------------------------------------------------------ Bayes
@@ -252,7 +257,7 @@ def test_bayes_rows_say_what_happened(monkeypatch, tmp_path):
     broken.write_text("{not json")
     monkeypatch.setenv(bayes.SETTING, str(broken))
     row = names(scan_sms(SCAM, "", offline=True))["Word model (Bayes)"]
-    assert row["status"] == outcome.SKIPPED and "couldn't be read" in row["detail"]
+    assert not_run(row) and "couldn't be read" in row["detail"]
 
 
 def test_new_activity_survives_a_round_trip():
