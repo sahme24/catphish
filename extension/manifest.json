@@ -48,5 +48,22 @@
       "js": ["content/privacy.js", "content/panel.js", "content/mail.js"],
       "run_at": "document_idle"
     }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "fonts/figtree.woff2",
+        "fonts/gabarito.woff2",
+        "art/cat-peek.svg"
+      ],
+      "matches": [
+        "https://mail.google.com/*",
+        "https://outlook.live.com/*",
+        "https://outlook.office.com/*",
+        "https://outlook.office365.com/*",
+        "https://outlook.office.de/*",
+        "https://outlook.cloud.microsoft/*"
+      ]
+    }
   ]
 }
