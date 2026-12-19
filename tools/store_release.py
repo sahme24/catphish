@@ -43,7 +43,7 @@ CHROME_API = "https://chromewebstore.googleapis.com"
 AMO_API = "https://addons.mozilla.org/api/v5"
 EDGE_API = "https://api.addons.microsoftedge.microsoft.com"
 
-SECRETS = {
+REQUIRED_ENV = {
     "chrome": ("CHROME_CLIENT_ID", "CHROME_CLIENT_SECRET", "CHROME_REFRESH_TOKEN", "CHROME_PUBLISHER_ID"),
     "firefox": ("AMO_JWT_ISSUER", "AMO_JWT_SECRET"),
     "edge": ("EDGE_PRODUCT_ID", "EDGE_CLIENT_ID", "EDGE_API_KEY"),
@@ -79,7 +79,7 @@ def summary(text: str) -> None:
 
 
 def missing(store: str, env: dict[str, str]) -> list[str]:
-    return [name for name in SECRETS[store] if not env.get(name, "").strip()]
+    return [name for name in REQUIRED_ENV[store] if not env.get(name, "").strip()]
 
 
 def request(method: str, url: str, *, headers: dict[str, str] | None = None,
@@ -329,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         gaps = missing(args.command, os.environ)
         if gaps:
-            notice(f"{args.command} upload skipped", f"Missing secrets: {', '.join(gaps)}. "
+            notice(f"{args.command} upload skipped", f"Not set: {', '.join(gaps)}. "
                    "See docs/releasing.md to set them up.")
             summary(f"- {args.command}: skipped, missing {', '.join(gaps)}")
             return 0
