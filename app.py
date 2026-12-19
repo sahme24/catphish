@@ -496,7 +496,7 @@ def _http_user_key(request: Request, user: dict | None):
     except (userkey.InvalidKey, userkey.InvalidModel) as e:
         raise HTTPException(status_code=400, detail=str(e))
     if key is not None and user is None:
-        # Guests can't use a key: see SECURITY.md. Checked before the guest
+        # Guests can't use their own key. Checked before the guest
         # quota, so a refused request doesn't spend a free scan.
         raise HTTPException(status_code=401, detail=userkey.GUEST_MESSAGE)
     return key
