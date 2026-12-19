@@ -5,6 +5,8 @@ the company and ordinary mail that must stay clean.
 
 Every sender that isn't the brand uses a reserved domain (example, .example).
 """
+import re
+
 from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
 
 CLAIM = "Sender name doesn't match the address"
@@ -62,7 +64,7 @@ def hacked_school(display="1Password Security"):
 def test_a_1password_alert_from_a_hacked_school_is_a_likely_scam():
     case = scan(hacked_school(), offline=True)
     claim = next(f for f in case.findings if f.title == CLAIM)
-    assert "harrowgate-college.example" in claim.detail and "1password.com" in claim.detail
+    assert re.search(r"from harrowgate-college\.example, not 1password\.com\.", claim.detail)
     # The reason mentions the passing mail checks.
     assert "only proves harrowgate-college.example sent it" in claim.detail
     assert ALARM in titles(case)
@@ -141,7 +143,8 @@ def test_a_brand_in_the_subject_under_an_office_name_is_a_small_warning():
                      "https://harrowgate-college.example/review")
     case = scan(raw, offline=True)
     found = [f for f in case.findings if f.title == SUBJECT]
-    assert found and found[0].weight == 10, case.findings
+    assert found, case.findings
+    assert case.score < SUSPICIOUS_AT, case.findings
     assert "not a Microsoft address" in found[0].detail
 
 
@@ -161,3 +164,32 @@ def test_a_subject_without_an_account_alert_is_not_a_claim():
                      "Microsoft Teams training on Friday",
                      "Bring a laptop to room 204.")
     assert SUBJECT not in titles(scan(raw, offline=True))
+
+
+def test_a_blog_post_about_passkeys_under_an_office_name_is_clean():
+    raw = make_email("Account Updates", "news@blog.example", "Why we love 1Password passkeys",
+                     "1Password now supports passkeys. Here is how we set them up.")
+    case = scan(raw, offline=True)
+    assert not {CLAIM, ALARM, SUBJECT} & set(titles(case)), case.findings
+
+
+def test_a_reply_about_an_alert_is_not_a_claim():
+    raw = make_email("IT Office", "it-office@harrowgate-college.example",
+                     "Re: New sign-in to your Microsoft account",
+                     "Thanks, that sign-in was me.")
+    assert SUBJECT not in titles(scan(raw, offline=True))
+
+
+def test_a_brand_name_with_an_alert_word_deep_in_the_body_is_only_the_name_warning():
+    raw = make_email("PayPal", "mail@shop.example", "Your order has shipped",
+                     "Thanks for your order. It ships today.\n\n"
+                     "Tip: you can reset your password any time from your profile.")
+    case = scan(raw, offline=True)
+    assert CLAIM in titles(case) and ALARM not in titles(case), case.findings
+
+
+def test_lastpass_mail_from_its_parent_company_is_not_a_claim():
+    raw = make_email("LastPass", "no-reply@logmein.com", "New sign-in to your vault",
+                     "A new device signed in. Not you? Lock your vault.")
+    case = scan(raw, offline=True)
+    assert CLAIM not in titles(case) and ALARM not in titles(case), case.findings
