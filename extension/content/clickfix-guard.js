@@ -237,36 +237,57 @@
     if (group.set.size >= 1000) overflow = true;
     else group.set.add(command);
     watchUntil = performance.now() + WATCH;
+    pokeGap = 1000;
+    framesDirty = true;
     watch();
     schedule();
   }
 
   // For a while after a remote command is copied, check again whenever the
   // page changes, a frame loads or the person comes back to the tab: the
-  // steps can appear long after the copy. At most once a second.
+  // steps can appear long after the copy. The first re-check waits a second,
+  // each one after waits twice as long (up to 16 s), and they run when the
+  // browser is idle.
   const WATCH = 120000;
-  let watchUntil = 0, poked = 0, observer = null;
+  let watchUntil = 0, poked = 0, pokeGap = 1000, observer = null, framesDirty = true;
+  const idle = globalThis.requestIdleCallback
+    ? callback => requestIdleCallback(callback, { timeout: 2000 }) : callback => setTimeout(callback, 0);
   const poke = () => {
     if (warned || performance.now() > watchUntil) {
       unwatch();
       return;
     }
     if (poked) return;
-    poked = setTimeout(() => {
+    poked = setTimeout(() => idle(() => {
       poked = 0;
-      marks = [];
-      schedule(1000, [0, 1500, 4000]);
-    }, 1000);
+      pokeGap = Math.min(pokeGap * 2, 16000);
+      schedule(0, [0]);
+    }), pokeGap);
+  };
+  const FRAMES = new Set(["IFRAME", "FRAME", "OBJECT", "EMBED"]);
+  const changed = records => {
+    for (const record of records) {
+      if (record.type === "attributes" ? FRAMES.has(record.target.nodeName)
+        : [...record.addedNodes].some(node => FRAMES.has(node.nodeName) || node.querySelector?.("iframe, frame"))) {
+        framesDirty = true;
+        break;
+      }
+    }
+    poke();
+  };
+  const loaded = event => {
+    if (FRAMES.has(event.target?.nodeName)) framesDirty = true;
+    poke();
   };
   const onVisible = () => { if (document.visibilityState === "visible") poke(); };
   function watch() {
     if (observer) return;
-    observer = new MutationObserver(poke);
+    observer = new MutationObserver(changed);
     observer.observe(document.documentElement || document, {
       childList: true, subtree: true, characterData: true, attributes: true,
       attributeFilter: ["style", "class", "hidden", "src", "srcdoc", "open"],
     });
-    document.addEventListener("load", poke, true);   // frames and pictures
+    document.addEventListener("load", loaded, true);   // frames and pictures
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("focus", poke);
   }
@@ -274,17 +295,18 @@
     if (!observer) return;
     observer.disconnect();
     observer = null;
-    document.removeEventListener("load", poke, true);
+    document.removeEventListener("load", loaded, true);
     document.removeEventListener("visibilitychange", onVisible);
     window.removeEventListener("focus", poke);
   }
 
-  // The text of the other frames in the tab, read by the worker. The steps
-  // can sit in a frame while the top page copies.
+  // The text of the other frames in the tab. The steps can sit in a frame
+  // while the top page copies. Same-site frames (srcdoc, about:blank) are
+  // read here each time; the worker can't reach those. Other sites' frames
+  // come from the worker, read again only after a frame was added or loaded.
+  let workerTexts = [];
   async function frameTexts() {
     if (!window.length) return "";
-    // Same-site frames (srcdoc, about:blank) are read here; the worker
-    // can't reach those. Other sites' frames come from the worker.
     const local = [];
     const read = (win, depth) => {
       for (let i = 0; i < win.length && i < 50 && depth < 5; i++) {
@@ -298,22 +320,34 @@
       }
     };
     read(window, 0);
-    let texts = [];
-    try {
-      texts = await ext.runtime.sendMessage({ type: "CLICKFIX_FRAMES" });
-    } catch {
-      // No worker answer: judge what we have.
+    if (framesDirty) {
+      framesDirty = false;
+      try {
+        const texts = await ext.runtime.sendMessage({ type: "CLICKFIX_FRAMES" });
+        workerTexts = Array.isArray(texts) ? texts.filter(text => typeof text === "string") : [];
+      } catch {
+        framesDirty = true;   // no worker answer: judge what we have, ask again next time
+      }
     }
-    return [...local, ...(Array.isArray(texts) ? texts.filter(text => typeof text === "string") : [])].join("\n");
+    return [...local, ...workerTexts].join("\n");
   }
 
+  // A copied command seen on screen in any check stays shown: on a docs site
+  // that changes pages in place, the next page (a help page that says "press
+  // Win + R") mustn't turn an install command copied earlier into a warning.
+  const everShown = new Set();
   async function check() {
     const page = pageText(), shown = shownText();
     const judgeAll = others => {
       for (const [frame, { set, shown: frameShown }] of groups) {
         const all = plain(`${page}\n${frame}\n${others}`, DATA.maxPage);
         const seen = plain(`${shown}\n${frameShown}`, DATA.maxPage);
-        const hidden = overflow || [...set].some(command => !isShown(command, seen));
+        let hidden = overflow;
+        for (const command of set) {
+          if (everShown.has(command)) continue;
+          if (isShown(command, seen)) everShown.add(command);
+          else hidden = true;
+        }
         if (verdict(all, !hidden, seen)) return true;
       }
       return false;
@@ -324,8 +358,10 @@
   }
 
   // Checks again a few times after the latest copy (the steps often appear
-  // after it), at most once every 250 ms however often the page copies.
-  let marks = [], timer = 0, lastRun = -Infinity;
+  // after it), at most once every 250 ms however often the page copies. One
+  // check at a time: a check asked for while one waits on frame text runs
+  // after it.
+  let marks = [], timer = 0, lastRun = -Infinity, checking = false, again = false;
   function schedule(gap = 250, delays = DELAYS) {
     const now = performance.now();
     marks = delays.map(delay => now + delay);
@@ -335,9 +371,20 @@
   async function run() {
     timer = 0;
     if (warned) return;
+    if (checking) {
+      again = true;
+      return;
+    }
+    checking = true;
     const now = lastRun = performance.now();
     marks = marks.filter(mark => mark > now);
-    if (await check() && !warned) {
+    let found = false;
+    try {
+      found = await check();
+    } finally {
+      checking = false;
+    }
+    if (found && !warned) {
       warned = true;
       unwatch();
       // The worker shows the warning on CatPhish's own page, out of the
@@ -345,7 +392,12 @@
       ext.runtime.sendMessage({ type: "CLICKFIX_WARN" }).catch(() => {});
       return;
     }
-    if (marks.length && !timer) timer = setTimeout(run, Math.max(250, marks[0] - performance.now()));
+    if (again) {
+      again = false;
+      if (!timer) timer = setTimeout(run, 250);
+    } else if (marks.length && !timer) {
+      timer = setTimeout(run, Math.max(250, marks[0] - performance.now()));
+    }
   }
 
   // A frame hands each new command to its top frame, and the latest one again
