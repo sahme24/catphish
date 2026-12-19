@@ -123,7 +123,10 @@ def test_the_email_card_has_the_extension_colours():
     assert colours("extension/content/mail.js", "The same colours as theme.css") == theme
     tokens = {name for name, _ in re.findall(declared, theme_css)}
     card = {name for name, _ in re.findall(declared, mail)}
-    used_in = lambda name: set(re.findall(r"var\((--[a-z0-9-]+)", _read(name))) - {"--side"}
+
+    def used_in(name):
+        return set(re.findall(r"var\((--[a-z0-9-]+)", _read(name))) - {"--side"}
+
     for name in ("extension/popup/popup.css", "extension/welcome/welcome.css", "extension/content/panel.js"):
         used = used_in(name)
         assert used and used <= tokens, (name, used - tokens)
