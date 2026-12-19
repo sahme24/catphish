@@ -100,8 +100,7 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "socialsecurity": ("ssa.gov",),
     "govbr": ("gov.br",),
     "gouvfr": ("gouv.fr",),
-    # Password managers. Their alerts (a new device, a new passkey) are what a
-    # thief wants you to act on, and the names are not looked for in links.
+    # Password managers.
     "1password": ("1password.com", "1password.ca", "1password.eu", "agilebits.com"),
     "lastpass": ("lastpass.com", "logmein.com", "goto.com"),
     "bitwarden": ("bitwarden.com", "bitwarden.eu"),
