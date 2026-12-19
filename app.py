@@ -38,7 +38,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer, ocr, open_link,
+from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer, ocr, open_link,
                         openrouter, outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
                         userkey)
 from threadline.advice import advice_for
@@ -678,6 +678,8 @@ async def _scan_response(req, request, response, user, own_key, access):
         else:
             case = await asyncio.to_thread(
                 scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+    # Off unless a local model is set up; capped, and fails soft (local_llm.py).
+    case = await asyncio.to_thread(local_llm.review, case)
 
     sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
@@ -1437,6 +1439,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
                 case = await asyncio.to_thread(
                     scan, raw, offline=offline, enrich=_email_enrichment,
                     on_progress=on_progress)
+            case = await asyncio.to_thread(local_llm.review, case)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
         await send("error", message=f"Scan failed: {type(e).__name__}")
