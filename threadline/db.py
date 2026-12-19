@@ -323,23 +323,40 @@ def consume_oauth_state(state: str) -> bool:
 # Scans
 # --------------------------------------------------------------------------
 
+# A scan of the same message by the same person within this time is a retry
+# (after a dropped connection, or "Scan again"), so it replaces the earlier
+# line instead of adding a second one with the same case number.
+RESCAN_MINUTES = 30
+
+
 def record_scan(user_id: int | None, case: dict) -> int:
-    """Save one line about a scan. Returns its row number."""
+    """Save one line about a scan, or replace the line of a recent scan of the
+    same message. Returns its row number."""
     # A text has no subject. Its case carries the first words of the message
     # there, for the result on screen, and history never keeps message text.
     subject = "Text message" if case.get("kind") == "sms" else case["headers"]["subject"][:200]
     top_domain = next((u["domain"] for u in case["urls"] if u["domain"]), "")
     bad = sum(1 for f in case["findings"] if f["severity"] == "bad")
+    now = datetime.now(timezone.utc)
+    fields = (case["verdict"], case["confidence"], case["score"], case["headers"]["from_addr"],
+              subject, top_domain, bad, case.get("kind", "email"), now.isoformat(),
+              outcome.clean((case.get("outcome") or {}).get("key")))
     with _connect() as conn:
+        earlier = conn.execute(
+            "SELECT id FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
+            " ORDER BY id DESC LIMIT 1",
+            (user_id, case["case_id"], (now - timedelta(minutes=RESCAN_MINUTES)).isoformat()),
+        ).fetchone() if user_id is not None else None
+        if earlier:
+            # A new line number, not an update in place: a page still showing
+            # the earlier scan holds the old number, so its AI retry or opened
+            # link can never rewrite this newer result.
+            conn.execute("DELETE FROM scans WHERE id = ?", (earlier["id"],))
         return conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
             " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome)"
             " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (user_id, case["case_id"], case["verdict"], case["confidence"],
-             case["score"], case["headers"]["from_addr"],
-             subject, top_domain, bad,
-             case.get("kind", "email"), _now(),
-             outcome.clean((case.get("outcome") or {}).get("key")))).lastrowid
+            (user_id, case["case_id"], *fields)).lastrowid
 
 
 def update_scan_result(user_id: int, row, case_id: str, verdict: str,
@@ -351,7 +368,8 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
     dashboard show what the person saw, not the pre-AI number. `row` comes
     from the page, so the user_id and case_id filters make sure a retry can
     only touch the caller's own scan of that message. The same message
-    scanned twice has two rows, and a result without a row changes neither.
+    scanned again soon after replaces the earlier row (see record_scan), and
+    a result whose row is gone, or that has none, changes nothing.
     `opened` is how many opened links the page knew about: see missed_a_link().
     """
     if not _is_row(row):
@@ -570,8 +588,9 @@ def bump_metric(key: str) -> None:
         _bump_metric(conn, key)
 
 
-def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str]:
-    """The remaining count identifies the first scan atomically across workers."""
+def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str, int | None]:
+    """The remaining count identifies the first scan atomically across workers.
+    The last value is the use's row, for refund_anon_use."""
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         now = datetime.now(timezone.utc)
@@ -580,11 +599,21 @@ def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str]:
                      ((now - timedelta(hours=48)).isoformat(),))
         used = _anon_count(conn, ip_hash, day)
         if used >= limit:
-            return False, 0, _reset_at(day)
-        conn.execute("INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
-                     (ip_hash, now.isoformat()))
+            return False, 0, _reset_at(day), None
+        row = conn.execute("INSERT INTO anon_uses (ip_hash, created_at) VALUES (?, ?)",
+                           (ip_hash, now.isoformat())).lastrowid
         _bump_metric(conn, "anon_scans")
-        return True, limit - used - 1, _reset_at(day)
+        return True, limit - used - 1, _reset_at(day), row
+
+
+def refund_anon_use(row) -> None:
+    """Give back a guest scan that didn't finish: the connection dropped or
+    the server failed. A scan that never reached the person isn't a scan."""
+    if not _is_row(row):
+        return
+    with _connect() as conn:
+        if conn.execute("DELETE FROM anon_uses WHERE id = ?", (row,)).rowcount:
+            _bump_metric(conn, "anon_scans_refunded")
 
 
 def guest_ai_available(cap: int) -> bool:
@@ -630,7 +659,7 @@ def confirmed_label(verdict: str, rating: str, correct_label: str = "",
     a legit message. "Right" on SUSPICIOUS, "not sure" and a bare "wrong"
     confirm nothing: SUSPICIOUS is not an answer, and "wrong" could mean
     either direction. "Wrong" with the person's own answer is used as given.
-    `result` is the outcome key the person saw: agreeing with "Can't confirm"
+    `result` is the outcome key the person saw: agreeing with "Be careful"
     confirms nothing, whatever verdict is stored underneath."""
     if rating == "accurate":
         if result == outcome.CANT_CONFIRM:

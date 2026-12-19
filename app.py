@@ -61,7 +61,7 @@ async def _lifespan(_app):
     stop.set()
 
 
-app = FastAPI(title="CatPhish", version="1.9.0", lifespan=_lifespan)
+app = FastAPI(title="CatPhish", version="1.9.1", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -368,7 +368,18 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
     for their account to be billed, so the scan goes on without AI.
     """
     try:
-        return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+        try:
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+        except Exception as e:
+            # On the server's key, one more try for a passing fault: a
+            # timeout, an overloaded model, a dropped connection. Never on the
+            # person's own key, which they pay for, and not when the model
+            # declined, because asking again gets the same answer.
+            declined = isinstance(e, ValueError) and "declined" in str(e)
+            if own_key is not None or declined:
+                raise
+            logger.info("AI analysis failed once (%s), trying again", type(e).__name__)
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
     except Exception as e:
         if own_key is not None and userkey.is_rejection(e):
             logger.info("AI analysis: the person's own %s key was rejected (%s)",
@@ -590,6 +601,8 @@ class _ScanAccess:
     run: outcome.Run | None = None
     # The history row this scan was saved in.
     row: int | None = None
+    # The guest scan this used, given back if the scan doesn't finish.
+    anon_use: int | None = None
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -613,7 +626,8 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
                                    limit_resets_at=refresh_at or db.next_reset())
         return _ScanAccess(enabled, used=used, full=True)
 
-    allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
+    allowed, left, refresh_at, anon_use = db.consume_anon_quota(
+        _guest_ip(connection), _ANON_DAILY_LIMIT)
     if not allowed:
         raise HTTPException(429, detail={
             "message": "This network has used today's guest scans. Sign in free to keep scanning.",
@@ -623,9 +637,9 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
     beyond = _ANON_DAILY_LIMIT - left > ai_scans or (ai_scans == 1 and used_guest_ai)
     if offline or beyond:
         return _ScanAccess(False, anon_left=left, guest_status="basic",
-                           signin_prompt=used_guest_ai)
+                           signin_prompt=used_guest_ai, anon_use=anon_use)
     # The free scan is the whole product, not a sample of it.
-    return _ScanAccess(ai.is_configured(), anon_left=left, full=True)
+    return _ScanAccess(ai.is_configured(), anon_left=left, full=True, anon_use=anon_use)
 
 
 def _set_guest_cookie(request: Request, response: Response, day: str) -> None:
@@ -670,18 +684,22 @@ async def _scan_response(req, request, response, user, own_key, access):
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
                                req.offline, user, own_key, access, True)
 
-    with guest_scan(not access.full):
-        if req.kind == "sms":
-            case = await asyncio.to_thread(
-                scan_sms, req.raw, sender=req.sender, offline=req.offline,
-                enrich=_sms_enrichment)
-        else:
-            case = await asyncio.to_thread(
-                scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+    try:
+        with guest_scan(not access.full):
+            if req.kind == "sms":
+                case = await asyncio.to_thread(
+                    scan_sms, req.raw, sender=req.sender, offline=req.offline,
+                    enrich=_sms_enrichment)
+            else:
+                case = await asyncio.to_thread(
+                    scan, req.raw, offline=req.offline, enrich=_email_enrichment)
 
-    sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
+        sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
-    result = await _finish_scan(case, user, access, sandbox_results, own_key)
+        result = await _finish_scan(case, user, access, sandbox_results, own_key)
+    except BaseException:
+        db.refund_anon_use(access.anon_use)
+        raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
@@ -823,6 +841,8 @@ def _shown_result(case, run: outcome.Run) -> dict:
     shown.update(playbooks.presentation(
         case.verdict, case.resolved_scam_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
+    # "Nothing found by our checks" when the AI review didn't answer.
+    shown["verdict_label"] = shown["outcome"]["label"]
     return shown
 
 
@@ -1405,6 +1425,19 @@ async def _events(job, args):
 
 
 async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):
+    """Stream one scan. A guest scan that never sent its result, because the
+    connection dropped or a step failed, is given back."""
+    finished = False
+    try:
+        finished = await _stream_scan_steps(raw, kind, sender, offline, user, own_key,
+                                            access, extension, send)
+    finally:
+        if not finished:
+            db.refund_anon_use(access.anon_use)
+
+
+async def _stream_scan_steps(raw, kind, sender, offline, user, own_key, access, extension,
+                             send) -> bool:
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
 
@@ -1505,7 +1538,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         result["investigation"] = _investigation_ticket(user["id"], result)
     if not extension:
         _offer_links(result, case, user, access)
-    await send("scan_complete", data=result)
+    return await send("scan_complete", data=result)
 
 
 @app.get("/api/history")

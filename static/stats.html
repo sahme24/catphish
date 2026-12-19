@@ -365,7 +365,7 @@ CatPhish.topbar("/stats").then(async user => {
 
   rows($("verdicts"), [
     { label: "Likely scam", value: u.results.likely_scam, color: "var(--red)" },
-    { label: "Can't confirm", value: u.results.cant_confirm, color: "var(--amber)" },
+    { label: "Be careful", value: u.results.cant_confirm, color: "var(--amber)" },
     { label: "Nothing found", value: u.results.nothing_found, color: "var(--teal)" },
   ]);
 

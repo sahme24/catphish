@@ -90,9 +90,15 @@ class WorkGuard:
         # Content-Length alone would leave chunked requests unbounded.
         deadline = time.monotonic() + _UPLOAD_SECONDS
         total = 0
+        uploaded = False
 
         async def bounded_receive():
-            nonlocal total
+            nonlocal total, uploaded
+            # The deadline is for the upload only. A streamed answer keeps
+            # calling receive() to watch for a disconnect, and a long scan
+            # must not be cut off when the upload deadline passes.
+            if uploaded:
+                return await receive()
             try:
                 message = await asyncio.wait_for(receive(), deadline - time.monotonic())
             except asyncio.TimeoutError:
@@ -100,6 +106,7 @@ class WorkGuard:
             total += len(message.get("body", b""))
             if total > _BODY_BYTES:
                 raise HTTPException(413, "Request body is too large.")
+            uploaded = message["type"] != "http.request" or not message.get("more_body", False)
             return message
 
         try:

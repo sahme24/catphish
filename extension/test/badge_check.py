@@ -40,7 +40,7 @@ ADVICE = {
     "cant_confirm": "Call the person or company on a number you already have before you act.",
     "nothing_found": "That's not a guarantee. If it asks for money or a password, check another way first.",
 }
-LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Can't confirm", "nothing_found": "Nothing found"}
+LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Be careful", "nothing_found": "Nothing found"}
 
 
 def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
@@ -392,6 +392,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
         "unusual activity", "https://paypa1-login.example/verify"]), raw[:300])
     check("hidden links not sent", "private.example" not in raw)
+    check("the reader's own address is never sent as the sender or Reply-To",
+          "reader@mailbox.example" not in raw and "Reply-To:" not in raw, raw[:300])
     check("collapsed earlier message is not what was scanned", "Earlier message" not in raw)
     check("badge takes the malicious colour", "malicious" in attrs(badge()).get("class", ""), attrs(badge()))
     check("badge shows a mark, not a number", "!" in text_of(badge()) and "91" not in text_of(badge()), text_of(badge()))
@@ -483,7 +485,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         return text_of(card()) if card_open() else ""
 
     t = scan_thread("B", "rate_limit")
-    check("rate limit card with unlock time", "Daily scan limit reached" in t and "Your next scan unlocks at" in t, t)
+    check("rate limit card with unlock time", "Daily scan limit reached" in t and
+          ("Your next scan unlocks at " in t or "Your next scan unlocks tomorrow at " in t)
+          and "at tomorrow" not in t, t)
     page.screenshot(path=str(SHOTS / "4-card-rate-limit.png"))
     page.keyboard.press("Escape")
 
@@ -496,6 +500,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "guest")
     check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
+    check("guest limit time reads naturally", ("More guest scans at " in t or "More guest scans tomorrow at " in t)
+          and "at tomorrow" not in t, t)
     check("guest limit card has the maker's note", "CatPhish is free for everyone. Did it get one wrong?" in t, t)
     check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
@@ -546,7 +552,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "guest_basic")
     check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t
           and "Nothing went to an AI." in t and "View scan history" not in t, t)
-    check("no AI review, no Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
+    check("no AI review, no Nothing found", "Be careful" in t and "Nothing found" not in t, t)
 
     # Tall card above a badge low in the pane: open thread C (long), scan, card above.
     sw.evaluate("chrome.storage.session.clear()")
@@ -620,7 +626,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "full")
     check("signed-in full scan explains both checks", "Opened 1 link" in t and "saw no clear warning signs" in t and "routine invitation" in t and "Nothing found" in t and "Check safely" in t and "AI scans a day?" not in t, t)
     t = fresh_scan("B", "lowered")
-    check("a message the AI lowered says Can't confirm", "Can't confirm" in t and ADVICE["cant_confirm"] in t and "Nothing found" not in t, t)
+    check("a message the AI lowered says Be careful", "Be careful" in t and ADVICE["cant_confirm"] in t and "Nothing found" not in t, t)
     check("a lowered message takes the amber colour", "suspicious" in attrs(badge()).get("class", ""), attrs(badge()))
 
     # "Was this right?": No asks once more, and only the answer is sent.
@@ -679,7 +685,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "over_limit")
     check("over the daily limit: a result, the reason and the maker's note",
-          "Can't confirm" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
+          "Be careful" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
           and "AI scans are back at" in t and "CatPhish is free for everyone. Did it get one wrong?" in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
@@ -688,7 +694,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("an older server still gives a result and its coverage", "Nothing found" in t and "AI analysis: complete" in t and "undefined" not in t, t)
     t = fresh_scan("B", "skipped")
     check("older server: explicit AI skip and no links", "no links found" in t and "AI analysis: skipped" in t, t)
-    check("older server: no AI review is never Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
+    check("older server: no AI review is never Nothing found", "Be careful" in t and "Nothing found" not in t, t)
     t = fresh_scan("B", "declined")
     check("older server: AI refusal does not imply full analysis", "AI analysis: declined" in t, t)
     t = fresh_scan("B", "invalid")
@@ -727,12 +733,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     popup.locator("#accept").click()
     popup.locator("#resultBox").wait_for()
     t = popup.locator("#resultBox").inner_text()
-    check("popup shows the result, the checks and what left", "Can't confirm" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
+    check("popup shows the result, the checks and what left", "Be careful" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
     check("popup approval sends only pasted text", len(STATE["calls"]) == n0 + 1 and STATE["calls"][-1]["raw"] == "A private invitation")
     check("recent scans exclude pasted text", "private invitation" not in str(sw.evaluate("chrome.storage.session.get(null)")))
     popup.locator("#recent summary").click()
     check("popup folds recent scans away until asked", popup.locator("#recentList").inner_text().split("\n")[0] == "Message"
-          and "Can't confirm" in popup.locator("#recentList").inner_text())
+          and "Be careful" in popup.locator("#recentList").inner_text())
     STATE["mode"] = "full"
     popup.locator("#scanButton").click()
     popup.get_by_text("saw no clear warning signs", exact=False).wait_for()
@@ -935,6 +941,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         "From: Acme Billing <billing@acme-payments.example>", "Subject: Your account is on hold",
         "unusual activity", "https://acme-payments.example/verify"]), raw[:300])
     check("Outlook: hidden links not sent", "private.example" not in raw)
+    check("Outlook: the reader's own address in the To line is never sent",
+          "reader@mailbox.example" not in raw, raw[:300])
     check("Outlook: badge takes the malicious colour", "malicious" in attrs(obadge()).get("class", ""), attrs(obadge()))
     check("Outlook: card opened", ocard() is not None and "hidden" not in attrs(ocard()))
     keys = sw.evaluate("chrome.storage.session.get(null)") or {}
@@ -981,6 +989,17 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     keys = sw.evaluate("chrome.storage.session.get(null)") or {}
     check("Outlook: second message uses its own cache id",
           any("outlook:BBQkAGI2Z" in k for k in keys), list(keys))
+
+    # The reading pane as Outlook really draws it (see the fixture's m=C).
+    opage.goto("https://outlook.live.com/mail/0/id/CCQkAGI2Z?ItemID=CCQkAGI2Z&m=C")
+    opage.wait_for_timeout(700)
+    oclick_badge()
+    opage.wait_for_timeout(1400)
+    check("Outlook (real layout): one scan sent", len(STATE["calls"]) == o0 + 3, len(STATE["calls"]))
+    raw = STATE["calls"][-1].get("raw", "") if STATE["calls"] else ""
+    check("Outlook (real layout): the sender comes from the From line, not the To line",
+          "From: Flying Squirrel Sports <info@flyingsquirrelsports.example>" in raw
+          and "reader@mailbox.example" not in raw, raw[:300])
     opage.close()
 
     check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])

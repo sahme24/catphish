@@ -24,7 +24,7 @@ const BADGE_CONFIG = {
 const OUTCOMES = { likely_scam: "malicious", cant_confirm: "suspicious", nothing_found: "clean" };
 const VERDICT_LABELS = {
   malicious: "Likely scam",
-  suspicious: "Can't confirm",
+  suspicious: "Be careful",
   clean: "Nothing found",
 };
 const CHECK_STATUSES = ["done", "hit", "skipped", "failed"];
@@ -506,6 +506,10 @@ chrome.runtime.onConnect.addListener(port => {
   async function start(message) {
     port.onMessage.removeListener(start);
     const timeout = setTimeout(() => controller.abort(), 210000);
+    // Firefox suspends an idle event page after 30 s, and a message arriving
+    // on a port doesn't count as activity there. An extension API call does,
+    // in Firefox and in Chrome, so a long scan keeps its background alive.
+    const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 10000);
     const check = async () => {
       if (!await CatPhishPrivacy.granted() || epoch !== consentEpoch || signal.aborted) {
         throw scanError("consent", "Scan permission is no longer active.");
@@ -549,6 +553,7 @@ chrome.runtime.onConnect.addListener(port => {
     } finally {
       active.delete(controller);
       clearTimeout(timeout);
+      clearInterval(keepAlive);
       controller.abort();
     }
   }
