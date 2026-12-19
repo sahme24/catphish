@@ -582,10 +582,11 @@ async function guardMessage(message, sender) {
 
 // --- Signing in from the extension -----------------------------------------
 // Sign-in opens catphishai.com in a tab next to the one it came from. When the
-// website is done, that tab lands on /auth/extension/done with a one-time code
-// after the #. The extension swaps the code, with a secret that never left
-// it, for its own session, closes the tab, returns to the email and tells the
-// card to scan again. The session is kept here, so being signed in doesn't
+// website is done, a tab lands on /auth/extension/done with a one-time code
+// after the #: the sign-in tab, or the tab an email sign-in link opened. The
+// extension swaps the code, with a secret that never left it, for its own
+// session, closes those tabs, returns to the email and tells the card to scan
+// again. The session is kept here, so being signed in doesn't
 // depend on the browser sharing the website's cookie with the extension.
 
 const SIGNIN_KEY = "signin";
@@ -673,7 +674,7 @@ async function finishSignIn(tabId, url) {
   const done = DEFAULT_API_BASE + "/auth/extension/done#";
   if (typeof url !== "string" || !url.startsWith(done)) return;
   const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY);
-  if (!open || open.tabId !== tabId) return;
+  if (!open) return;
   // One try per sign-in: the code works once.
   await chrome.storage.session.remove(SIGNIN_KEY);
   const code = url.slice(done.length);
@@ -687,7 +688,7 @@ async function finishSignIn(tabId, url) {
   if (typeof token !== "string" || !TOKEN.test(token)) return;
   await chrome.storage.local.set({ account: { token } });
   await chrome.storage.local.remove("signedOut");
-  await chrome.tabs.remove(tabId).catch(() => {});
+  for (const tab of new Set([tabId, open.tabId])) await chrome.tabs.remove(tab).catch(() => {});
   if (open.from) {
     await focusTab(open.from.tabId, open.from.windowId);
     chrome.tabs.sendMessage(open.from.tabId, { type: "CATPHISH_SIGNED_IN" }).catch(() => {});
@@ -712,10 +713,6 @@ async function signOut() {
 
 chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
   if (change.url || change.status === "complete") watchSignIn(tabId, change.url || tab?.url);
-});
-chrome.tabs.onRemoved.addListener(async tabId => {
-  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY).catch(() => ({}));
-  if (open?.tabId === tabId) await chrome.storage.session.remove(SIGNIN_KEY).catch(() => {});
 });
 
 const active = new Set();
