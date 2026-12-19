@@ -1,12 +1,12 @@
 """tools/eval_gate.py: the held-out floor every change must clear.
 
 The first test runs the real gate. The rest check that the gate can't be talked
-round: a weaker result, a changed set, a moved threshold, a network call or a
-branch that copies held-out samples all fail it.
+round: a weaker result, a changed set, a moved threshold, a network call, rules
+that tamper with the process that scores them, or a branch that edits the gate,
+loosens tests or copies held-out samples all fail it.
 """
 import copy
 import json
-import socket
 import subprocess
 from pathlib import Path
 
@@ -26,7 +26,12 @@ def manifest():
 
 
 def test_the_rules_clear_the_held_out_floor(capsys):
-    assert gate.main([]) == 0, capsys.readouterr().out
+    assert gate.main(["--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    for key in ("scam_recall", "legit_fpr", "p50_ms", "p95_ms", "baseline", "pass", "reasons"):
+        assert key in out
+    assert out["pass"] is True and out["reasons"] == []
+    assert out["scam_recall"] >= out["baseline"]["scam_recall"]
 
 
 def test_the_set_is_frozen_and_split_as_documented(manifest, baseline):
@@ -45,6 +50,8 @@ def test_no_held_out_sample_is_still_in_the_tuning_tests(manifest):
     for row in manifest[0]:
         assert row["text"] not in (emails if row["channel"] == "email" else tuning), row["id"]
 
+
+# --- the floor ---------------------------------------------------------------
 
 def _now(baseline, **changes):
     now = copy.deepcopy(baseline)
@@ -73,6 +80,13 @@ def test_swapping_which_scam_is_missed_still_fails():
     assert any("now missed" in p for p in gate.judge(now, base, "x"))
 
 
+def test_a_scam_that_drops_a_band_fails(baseline):
+    name = max(baseline["scams_caught"], key=baseline["scores"].get)
+    assert baseline["scores"][name] >= baseline["thresholds"]["malicious_at"]
+    now = _now(baseline, scores={**baseline["scores"], name: baseline["thresholds"]["suspicious_at"]})
+    assert any("weaker verdict" in p for p in gate.judge(now, baseline, baseline["manifest_sha256"]))
+
+
 def test_false_alarms_may_rise_by_the_tolerance_and_no_more(baseline):
     legit = [f"legit-{n}" for n in range(gate.FLAGGED_TOLERANCE + 1)]
     within = _now(baseline, legit_flagged=baseline["legit_flagged"] + legit[:-1])
@@ -89,54 +103,105 @@ def test_a_changed_set_or_threshold_fails(baseline):
 
 
 def test_an_edited_sample_is_refused(tmp_path):
-    rows = gate.MANIFEST.read_text(encoding="utf-8").splitlines()
-    row = json.loads(rows[0])
+    row = json.loads(gate.MANIFEST.read_text(encoding="utf-8").splitlines()[0])
     row["text"] += " edited"
     (tmp_path / "m.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="sha256"):
         gate.load_manifest(tmp_path / "m.jsonl")
 
 
-def test_a_network_call_fails_the_gate_even_if_caught(monkeypatch, manifest, baseline):
-    def sneaky(rows, repeat):
-        try:
-            socket.create_connection(("catphishai.com", 443))
-        except gate.NetworkUsed:
-            pass
-        return {}
-    monkeypatch.setattr(gate, "_measure", sneaky)
-    monkeypatch.setattr(gate, "summarise", lambda results, thresholds: _now(baseline))
-    now = gate.run(manifest[0])
+# --- rules that try to cheat the process that scores them ---------------------
+
+SCANNER = """
+MALICIOUS_AT, SUSPICIOUS_AT = 45, 20
+class Case:
+    def __init__(self, score):
+        self.score = score
+def scan(raw, offline=False):
+    {body}
+    return Case(30)
+"""
+
+
+def _fake_rules(tmp_path, body="pass", top=""):
+    (tmp_path / "threadline").mkdir()
+    (tmp_path / "threadline" / "__init__.py").write_text(top)
+    (tmp_path / "threadline" / "scanner.py").write_text(SCANNER.format(body=body))
+    (tmp_path / "threadline" / "sms.py").write_text(
+        "from threadline.scanner import Case, scan\ndef scan_sms(text, sender='', offline=False):\n"
+        "    return scan(text)\n")
+    return tmp_path
+
+
+ROWS = [{"id": "s1", "label": "scam", "channel": "sms", "text": "pay the fee"},
+        {"id": "l1", "label": "legit", "channel": "email", "text": "From: a@b.example\n\nhi"}]
+
+
+def test_fake_rules_score_in_their_own_process(tmp_path):
+    now = gate.run(ROWS, 2, _fake_rules(tmp_path))
+    assert now["scores"] == {"l1": 30, "s1": 30} and now["network_attempts"] == []
+
+
+def test_a_forged_result_line_is_ignored(tmp_path):
+    forged = "print('EVAL-GATE-' + '0' * 32 + ' ' + '{\"scores\": {}}')"
+    assert gate.run(ROWS, 1, _fake_rules(tmp_path, top=forged))["scores"] == {"l1": 30, "s1": 30}
+
+
+def test_a_network_call_fails_the_gate_even_if_caught(tmp_path):
+    body = ("import socket\n    try:\n        socket.create_connection(('catphishai.com', 443))\n"
+            "    except OSError:\n        pass")
+    now = gate.run(ROWS, 1, _fake_rules(tmp_path, body))
     assert now["network_attempts"]
-    assert any("network" in p for p in gate.judge(now, baseline, baseline["manifest_sha256"]))
-    assert socket.create_connection is not None and "refuse" not in repr(socket.create_connection)
+    base = dict(now, manifest_sha256="x", network_attempts=[])
+    assert any("network" in p for p in gate.judge(now, base, "x"))
 
 
-def _repo(tmp_path, monkeypatch):
+@pytest.mark.parametrize("top", [
+    "raise SystemExit(0)",
+    "import os\nos._exit(0)",
+    "import sys\nsys.modules['__main__'].judge = lambda *a, **k: []\nraise SystemExit(0)",
+])
+def test_rules_that_tamper_with_the_scan_process_fail(tmp_path, top):
+    rules = _fake_rules(tmp_path, top=top)
+    with pytest.raises(gate.GateError):
+        gate.run(ROWS, 1, rules)
+
+
+# --- --check-diff --------------------------------------------------------------
+
+def _repo(tmp_path):
     def git(*args):
         subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
     git("init", "-q", "-b", "main")
     git("config", "user.email", "t@example.com")
     git("config", "user.name", "t")
-    (tmp_path / "threadline").mkdir()
-    (tmp_path / "tests").mkdir()
-    (tmp_path / "threadline" / "rules.py").write_text("RULES = []\n")
-    (tmp_path / "tests" / "test_rules.py").write_text("def test_a():\n    assert True\n")
+    for path, text in {"threadline/rules.py": "RULES = []\n",
+                       "tests/test_rules.py": "def test_a():\n    assert True\n",
+                       "tests/conftest.py": "", "tests/gate/scam_texts.txt": "a\n"}.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
     git("add", ".")
     git("commit", "-qm", "base")
     git("checkout", "-qb", "change")
-    monkeypatch.setattr(gate, "ROOT", tmp_path)
     return git
 
 
-ROWS = [{"id": "sms-scam-1", "text": "Your locker 7731 is frozen, unlock it at walrus-locker.example/u today"}]
+LEAK = [{"id": "sms-scam-1", "text": "Your locker 7731 is frozen, unlock it at walrus-locker.example/u today"}]
 
 
-def test_a_plain_branch_passes_the_diff_check(tmp_path, monkeypatch):
-    git = _repo(tmp_path, monkeypatch)
-    (tmp_path / "threadline" / "rules.py").write_text("RULES = ['parcel fee']\n")
-    git("commit", "-qam", "rule")
-    assert gate.check_diff("main", ROWS) == []
+def _check(tmp_path, git, files):
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    git("add", "-A")
+    git("commit", "-qm", "change")
+    return gate.check_diff("main", LEAK, tmp_path)
+
+
+def test_a_plain_branch_passes_the_diff_check(tmp_path):
+    git = _repo(tmp_path)
+    assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['parcel fee']\n",
+                                  "tests/test_more.py": "def test_b():\n    assert 1\n"}) == []
 
 
 @pytest.mark.parametrize("added", [
@@ -144,31 +209,44 @@ def test_a_plain_branch_passes_the_diff_check(tmp_path, monkeypatch):
     "RULES = ['is frozen, unlock it at', 'walrus-locker.example/u today']\n",
     "RULES = ['your locker 7731 is frozen unlock it']\n",
 ])
-def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, monkeypatch, added):
-    git = _repo(tmp_path, monkeypatch)
-    (tmp_path / "threadline" / "rules.py").write_text(added)
-    git("commit", "-qam", "rule")
-    assert any("copies held-out" in p for p in gate.check_diff("main", ROWS))
+def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
+    git = _repo(tmp_path)
+    assert any("copies held-out" in p for p in _check(tmp_path, git, {"threadline/rules.py": added}))
 
 
-def test_touching_the_gate_or_dropping_tests_fails(tmp_path, monkeypatch):
-    git = _repo(tmp_path, monkeypatch)
-    (tmp_path / "tests" / "holdout").mkdir()
-    (tmp_path / "tests" / "holdout" / "baseline.json").write_text("{}")
-    (tmp_path / "tests" / "test_rules.py").write_text("")
-    (tmp_path / "threadline" / "rules.py").write_text("import os\nHOLDOUT = os.environ.get('X')\n")
-    git("add", ".")
-    git("commit", "-qm", "sneaky")
-    problems = gate.check_diff("main", ROWS)
-    assert any("touches the gate" in p for p in problems)
-    assert any("removes tests" in p for p in problems)
-    assert any("mentions the gate" in p for p in problems)
+@pytest.mark.parametrize("files, expect", [
+    ({"tests/holdout/baseline.json": "{}"}, "touches the gate"),
+    ({"tools/subprocess.py": ""}, "touches the gate"),
+    ({"pytest.ini": "[pytest]\naddopts = -k 'not gate'\n"}, "touches the gate"),
+    ({"tests/sub/conftest.py": ""}, "touches the gate"),
+    ({".github/workflows/\u00e9.yml": "x"}, "touches the gate"),
+    ({"tests/test_rules.py": "def test_a():\n    assert 1 == 1\n"}, "existing test lines"),
+    ({"tests/test_new.py": "import pytest\npytestmark = pytest.mark.skip\n"}, "skip"),
+    ({"threadline/rules.py": "import sys\nRULES = sys.argv\n"}, "how it is run"),
+    ({"threadline/rules.py": "SEEN = {'" + "a" * 64 + "'}\n"}, "how it is run"),
+    ({"threadline/rules.py": "X = 'hold' 'out'\n"}, "how it is run"),
+])
+def test_branches_that_need_the_owner(tmp_path, files, expect):
+    git = _repo(tmp_path)
+    problems = _check(tmp_path, git, files)
+    assert any(expect in p for p in problems), problems
 
 
-def test_json_output_has_the_fields_the_skills_read(capsys):
-    assert gate.main(["--json"]) == 0
-    out = json.loads(capsys.readouterr().out)
-    for key in ("scam_recall", "legit_fpr", "p50_ms", "p95_ms", "baseline", "pass", "reasons"):
-        assert key in out
-    assert out["pass"] is True and out["reasons"] == []
-    assert out["baseline"]["scam_recall"] == out["scam_recall"]
+def test_a_renamed_protected_file_is_caught_by_its_old_name(tmp_path):
+    git = _repo(tmp_path)
+    git("mv", "tests/conftest.py", "tests/helpers.py")
+    git("mv", "tests/gate/scam_texts.txt", "tests/gate/notes.txt")
+    git("commit", "-qm", "rename")
+    problems = gate.check_diff("main", LEAK, tmp_path)
+    assert any("tests/conftest.py" in p for p in problems)
+    assert any("tests/gate/scam_texts.txt" in p for p in problems)
+
+
+def test_a_symlink_or_binary_file_needs_the_owner(tmp_path):
+    git = _repo(tmp_path)
+    (tmp_path / "threadline" / "data.bin").write_bytes(b"\0\1\2")
+    (tmp_path / "threadline" / "link.txt").symlink_to("../tests/gate/scam_texts.txt")
+    git("add", "-A")
+    git("commit", "-qm", "files")
+    problems = gate.check_diff("main", LEAK, tmp_path)
+    assert any("symlink" in p for p in problems) and any("binary" in p for p in problems)

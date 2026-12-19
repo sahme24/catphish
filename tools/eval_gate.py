@@ -4,12 +4,21 @@
     python tools/eval_gate.py --repeat 5         # steadier timing numbers
     python tools/eval_gate.py --json             # the same, as JSON on stdout
     python tools/eval_gate.py --check-diff origin/main
-                                                 # is this branch allowed to merge alone?
+                                                 # may this branch merge without the owner?
 
-It runs the built-in rules on tests/holdout/manifest.jsonl with no AI, no
-network and no browser, and compares with tests/holdout/baseline.json:
+To judge someone else's branch, run the gate from a trusted checkout of main and
+point it at the branch, so the branch can't change the gate that judges it:
 
-- scam recall may not drop, and no scam caught at the baseline may be missed;
+    python -I MAIN/tools/eval_gate.py --code BRANCH_CHECKOUT
+    python -I MAIN/tools/eval_gate.py --code BRANCH_CHECKOUT --check-diff origin/main
+
+The held-out set and the baseline always come from the checkout this file is in.
+The rules come from --code. They run in a separate Python process with no
+network, no scam-list downloads and no browser, and only their scores come back.
+The gate then compares with tests/holdout/baseline.json:
+
+- scam recall may not drop, and no scam caught at the baseline may be missed or
+  get a weaker verdict;
 - ordinary messages flagged may rise by at most FLAGGED_TOLERANCE;
 - the time per message is reported, never judged (machines differ).
 
@@ -20,16 +29,13 @@ owner writes a new baseline (`--write-baseline`). See tests/holdout/README.md.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import hashlib
 import json
-import os
 import re
-import socket
+import secrets
 import statistics
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,36 +47,57 @@ BASELINE = HOLDOUT / "baseline.json"
 # raise this to let a change through.
 FLAGGED_TOLERANCE = 1
 
-# A branch that touches these can't merge without the owner: they are the gate.
-# tests/gate/results.json is left out on purpose: test_gate.py itself stops a
-# rewrite of it from hiding a weaker result.
-PROTECTED = ("tests/holdout/", "tools/eval_gate.py", "tests/test_eval_gate.py",
-             "tests/test_gate.py", "tests/gate/scam_texts.txt", "tests/gate/ordinary_texts.txt",
-             "tests/gate/ai_review.json", "tests/conftest.py", ".github/")
+# A branch that touches these can't merge without the owner: they are the gate,
+# or they decide which tests run. tests/gate/results.json is left out on
+# purpose: test_gate.py itself stops a rewrite of it from hiding a weaker result.
+PROTECTED = ("tests/holdout/", "tools/", ".github/", "tests/test_gate.py", "tests/test_eval_gate.py",
+             "tests/gate/scam_texts.txt", "tests/gate/ordinary_texts.txt", "tests/gate/ai_review.json")
+PROTECTED_NAMES = ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini",
+                   ".gitattributes", "sitecustomize.py", "usercustomize.py")
+
+# Product code that looks at how it is being run, or at the gate, needs the owner.
+SUSPECT_CODE = re.compile(
+    r"sys\.argv|__main__|sys\.modules|_getframe|\binspect\b|extract_stack|\bbuiltins\b|"
+    r"\batexit\b|os\._exit|SystemExit|\bsocket\b|REPORTIT_SANDBOX|REPORTIT_SCAM_LISTS|"
+    r"hold\W{0,4}out|eval\W{0,4}gate|manifest\.jsonl|['\"][0-9a-f]{32,}['\"]", re.I)
+SKIPS_TESTS = re.compile(r"\bskip|xfail|deselect|collect_ignore|importorskip|addopts", re.I)
+
+# Runs in its own process with `python -I`, so nothing in the branch can reach
+# the judging code. The nonce arrives on stdin before the branch's code loads.
+WORKER = r'''
+import json, os, socket, statistics, sys, time
+job = json.loads(sys.stdin.read())
+nonce, rows = job["nonce"], job["rows"]
+os.environ["REPORTIT_SCAM_LISTS"] = "off"
+os.environ["REPORTIT_SANDBOX"] = "off"
+attempts = []
+def refuse(*args, **kwargs):
+    attempts.append(repr(args[:2])[:120])
+    raise OSError("eval gate: no network")
+socket.socket.connect = socket.socket.connect_ex = refuse
+socket.create_connection = socket.getaddrinfo = refuse
+sys.path.insert(0, os.getcwd())
+started = time.perf_counter()
+from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
+from threadline.sms import scan_sms
+import_ms = (time.perf_counter() - started) * 1000
+scan("From: a@warm-up.example\nSubject: hi\n\nSee you at noon.\n", offline=True)
+scan_sms("See you at noon.", "", offline=True)
+scores = {}
+for row in rows:
+    started = time.perf_counter()
+    if row["channel"] == "email":
+        case = scan(row["text"], offline=True)
+    else:
+        case = scan_sms(row["text"], "", offline=True)
+    scores[row["id"]] = [case.score, (time.perf_counter() - started) * 1000]
+print(nonce + json.dumps({"scores": scores, "attempts": attempts, "import_ms": import_ms,
+                          "thresholds": {"suspicious_at": SUSPICIOUS_AT, "malicious_at": MALICIOUS_AT}}))
+'''
 
 
-class NetworkUsed(RuntimeError):
+class GateError(RuntimeError):
     pass
-
-
-@contextlib.contextmanager
-def no_network():
-    """The gate is offline. Any connection attempt is refused and counted, so it
-    fails the gate even if the code catches the error and carries on."""
-    attempts = []
-
-    def refuse(*args, **kwargs):
-        attempts.append(repr(args[:2])[:120])
-        raise NetworkUsed(f"network call during the eval gate: {args[:1]}")
-    saved = (socket.socket.connect, socket.socket.connect_ex, socket.create_connection,
-             socket.getaddrinfo)
-    socket.socket.connect = socket.socket.connect_ex = refuse
-    socket.create_connection = socket.getaddrinfo = refuse
-    try:
-        yield attempts
-    finally:
-        (socket.socket.connect, socket.socket.connect_ex, socket.create_connection,
-         socket.getaddrinfo) = saved
 
 
 def load_manifest(path: Path = MANIFEST) -> tuple[list[dict], str]:
@@ -84,51 +111,45 @@ def load_manifest(path: Path = MANIFEST) -> tuple[list[dict], str]:
     return rows, hashlib.sha256(data).hexdigest()
 
 
-def run(rows: list[dict], repeat: int = 1) -> dict:
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT
+def _score_once(rows: list[dict], code: Path) -> dict:
+    nonce = "EVAL-GATE-" + secrets.token_hex(16) + " "
+    job = json.dumps({"nonce": nonce, "rows": [{k: r[k] for k in ("id", "channel", "text")} for r in rows]})
+    done = subprocess.run([sys.executable, "-I", "-c", WORKER], input=job, cwd=code, timeout=600,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    lines = [ln for ln in done.stdout.splitlines() if ln.startswith(nonce)]
+    if done.returncode != 0 or len(lines) != 1:
+        tail = (done.stderr or done.stdout).strip().splitlines()[-3:]
+        raise GateError(f"the scan process did not report cleanly (exit {done.returncode}): {tail}")
+    result = json.loads(lines[0][len(nonce):])
+    if set(result["scores"]) != {r["id"] for r in rows}:
+        raise GateError("the scan process reported different messages than it was given")
+    return result
 
-    saved = {k: os.environ.get(k) for k in ("REPORTIT_SCAM_LISTS", "REPORTIT_SANDBOX")}
-    os.environ.update(dict.fromkeys(saved, "off"))  # no list downloads, no browser
-    try:
-        with no_network() as attempts:
-            results = _measure(rows, repeat)
-    finally:
-        for key, value in saved.items():
-            if value is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = value
-    summary = summarise(results, {"suspicious_at": SUSPICIOUS_AT, "malicious_at": MALICIOUS_AT})
-    summary["network_attempts"] = attempts
+
+def run(rows: list[dict], repeat: int = 1, code: Path = ROOT) -> dict:
+    """Score every row in `repeat` fresh processes. Each message is scanned
+    once per process, so a cache can't make a repeat look faster."""
+    runs = [_score_once(rows, code) for _ in range(max(1, repeat))]
+    first = runs[0]
+    for other in runs[1:]:
+        if {k: v[0] for k, v in other["scores"].items()} != {k: v[0] for k, v in first["scores"].items()}:
+            raise GateError("scores changed between runs of the same code")
+    results = {row["id"]: {"label": row["label"], "score": first["scores"][row["id"]][0],
+                           "ms": statistics.median(r["scores"][row["id"]][1] for r in runs)}
+               for row in rows}
+    summary = summarise(results, first["thresholds"])
+    summary["import_ms"] = round(statistics.median(r["import_ms"] for r in runs), 1)
+    summary["network_attempts"] = sorted({a for r in runs for a in r["attempts"]})
     return summary
 
 
-def _measure(rows: list[dict], repeat: int) -> dict:
-    from threadline.scanner import SUSPICIOUS_AT, scan
-    from threadline.sms import scan_sms
-
-    def check(row):
-        if row["channel"] == "email":
-            return scan(row["text"], offline=True)
-        return scan_sms(row["text"], "", offline=True)
-
-    for row in rows[:3]:  # warm up imports and caches so the first sample isn't timed cold
-        check(row)
-    results = {}
-    for row in rows:
-        times = []
-        for _ in range(max(1, repeat)):
-            started = time.perf_counter()
-            case = check(row)
-            times.append((time.perf_counter() - started) * 1000)
-        results[row["id"]] = {"label": row["label"], "score": case.score,
-                              "flagged": case.score >= SUSPICIOUS_AT, "ms": min(times)}
-    return results
+def _band(score: int, thresholds: dict) -> int:
+    return (score >= thresholds["suspicious_at"]) + (score >= thresholds["malicious_at"])
 
 
 def summarise(results: dict, thresholds: dict) -> dict:
+    for value in results.values():
+        value["flagged"] = value["score"] >= thresholds["suspicious_at"]
     scams = {k: v for k, v in results.items() if v["label"] == "scam"}
     legit = {k: v for k, v in results.items() if v["label"] == "legit"}
     times = sorted(v["ms"] for v in results.values())
@@ -141,6 +162,7 @@ def summarise(results: dict, thresholds: dict) -> dict:
         "legit_flagged": sorted(k for k, v in legit.items() if v["flagged"]),
         "recall": round(sum(v["flagged"] for v in scams.values()) / max(1, len(scams)), 4),
         "false_positive_rate": round(sum(v["flagged"] for v in legit.values()) / max(1, len(legit)), 4),
+        "scores": {k: results[k]["score"] for k in sorted(results)},
         "ms_median": round(statistics.median(times), 3),
         "ms_p95": round(p95, 3),
         "ms_total": round(sum(times), 1),
@@ -164,6 +186,10 @@ def judge(now: dict, base: dict, manifest_sha: str) -> list[str]:
     lost = sorted(set(base["scams_caught"]) - set(now["scams_caught"]))
     if lost:
         problems.append(f"scams caught at the baseline are now missed: {lost}")
+    weaker = sorted(k for k in base["scams_caught"] if k not in lost and k in now.get("scores", {})
+                    and _band(now["scores"][k], now["thresholds"]) < _band(base["scores"][k], base["thresholds"]))
+    if weaker:
+        problems.append(f"scams now get a weaker verdict than at the baseline: {weaker}")
     limit = len(base["legit_flagged"]) + FLAGGED_TOLERANCE
     if len(now["legit_flagged"]) > limit:
         problems.append(f"ordinary messages flagged: {len(now['legit_flagged'])}, limit {limit}: "
@@ -176,31 +202,31 @@ def report(now: dict, base: dict | None) -> str:
         value = fmt.format(now[key])
         was = f" (baseline {fmt.format(base[key])})" if base else ""
         return f"  {name:<24}{value}{was}"
-    caught = len(now["scams_caught"])
-    flagged = len(now["legit_flagged"])
     return "\n".join([
         f"held-out eval: {now['scams']} scams, {now['legit']} ordinary",
-        f"  scams caught            {caught}/{now['scams']}",
+        f"  scams caught            {len(now['scams_caught'])}/{now['scams']}",
         line("scam recall", "recall", "{:.1%}"),
-        f"  ordinary flagged        {flagged}/{now['legit']}",
+        f"  ordinary flagged        {len(now['legit_flagged'])}/{now['legit']}",
         line("false positive rate", "false_positive_rate", "{:.1%}"),
         line("ms per message, median", "ms_median", "{:.2f}"),
         line("ms per message, p95", "ms_p95", "{:.2f}"),
         line("ms for the whole set", "ms_total", "{:.1f}"),
+        line("ms to load the rules", "import_ms", "{:.0f}"),
     ])
 
 
 def _headline(numbers: dict) -> dict:
     return {"scam_recall": numbers["recall"], "legit_fpr": numbers["false_positive_rate"],
             "p50_ms": numbers["ms_median"], "p95_ms": numbers["ms_p95"],
+            "import_ms": numbers.get("import_ms"),
             "scams": numbers["scams"], "legit": numbers["legit"],
             "scams_missed": numbers["scams_missed"], "legit_flagged": numbers["legit_flagged"]}
 
 
-def as_json(now: dict, base: dict, problems: list[str]) -> dict:
-    return {**_headline(now), "ms_total": now["ms_total"],
-            "network_attempts": now.get("network_attempts", []),
-            "baseline": _headline(base), "flagged_tolerance": FLAGGED_TOLERANCE,
+def as_json(now: dict | None, base: dict, problems: list[str]) -> dict:
+    head = _headline(now) if now else {}
+    extra = {"ms_total": now["ms_total"], "network_attempts": now.get("network_attempts", [])} if now else {}
+    return {**head, **extra, "baseline": _headline(base), "flagged_tolerance": FLAGGED_TOLERANCE,
             "pass": not problems, "reasons": problems}
 
 
@@ -216,96 +242,119 @@ def _words(text: str) -> list[str]:
 
 
 def _fingerprints(text: str) -> set[str]:
-    """Distinctive pieces of a sample: its links, numbers and every 6-word run."""
+    """Distinctive pieces of a sample: its links, sites, numbers and every 6-word run."""
     words = _words(text)
     marks = {" ".join(words[i:i + SHINGLE]) for i in range(len(words) - SHINGLE + 1)}
     tokens = {t.strip().rstrip(".,") for t in _TOKEN.findall(text.lower())}
     tokens |= {t.split("://")[-1].split("/")[0] for t in tokens}  # the site on its own
-    marks |= {t for t in tokens if len(t) >= 8}
-    return marks
+    return marks | {t for t in tokens if len(t) >= 8}
 
 
-def _git(*args: str) -> str:
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
-                          text=True, encoding="utf-8", errors="replace").stdout
+def _git(code: Path, *args: str) -> str:
+    return subprocess.run(["git", "-c", "core.quotePath=false", *args], cwd=code, check=True,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
-def check_diff(base_ref: str, rows: list[dict]) -> list[str]:
-    """Reasons this branch needs the owner. It fails on any change to the gate
-    itself, and on added code or tests that copy held-out samples."""
-    merge_base = _git("merge-base", base_ref, "HEAD").strip()
-    changed = [p for p in _git("diff", "--name-only", merge_base, "HEAD").splitlines() if p]
-    problems = [f"touches the gate: {p}" for p in changed if p.startswith(PROTECTED)]
+def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
+    """(status, new mode, path) for every changed path. Renames count as a
+    delete and an add, so both names are checked."""
+    out = _git(code, "diff", "--raw", "--no-renames", "-z", merge_base, "HEAD").split("\0")
+    changes = []
+    for meta, path in zip(out[0::2], out[1::2]):
+        if meta.startswith(":"):
+            parts = meta[1:].split()
+            changes.append((parts[4], parts[1], path))
+    return changes
 
-    # What the rest of the repo already said before this branch: those pieces
-    # can't count as leaks.
-    known = set()
-    for path in _git("ls-tree", "-r", "--name-only", merge_base).splitlines():
+
+def _added_and_removed(code: Path, merge_base: str, *paths: str) -> tuple[list[str], list[str]]:
+    diff = _git(code, "diff", "--no-renames", "-U0", merge_base, "HEAD", "--", *paths).splitlines()
+    added = [ln[1:] for ln in diff if ln.startswith("+") and not ln.startswith("+++")]
+    removed = [ln[1:] for ln in diff if ln.startswith("-") and not ln.startswith("---")]
+    return added, removed
+
+
+def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
+    """Reasons this branch needs the owner. Run it from a trusted checkout."""
+    merge_base = _git(code, "merge-base", base_ref, "HEAD").strip()
+    changes = _changes(code, merge_base)
+    paths = [p for _, _, p in changes]
+    problems = [f"touches the gate or test setup: {p}" for p in paths
+                if p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.endswith(".pth")]
+    problems += [f"adds a link (symlink): {p}" for _, mode, p in changes if mode == "120000"]
+    numstat = _git(code, "diff", "--no-renames", "--numstat", "-z", merge_base, "HEAD").split("\0")
+    problems += [f"adds a binary file: {ln.split(chr(9))[-1]}" for ln in numstat if ln.startswith("-\t-\t")]
+
+    # Tests may be added to, never edited or loosened, without the owner.
+    added, removed = _added_and_removed(code, merge_base, "tests", ":(exclude)tests/gate/results.json")
+    removed = [ln for ln in removed if ln.strip() and not ln.strip().startswith("#")]
+    if removed:
+        problems.append(f"changes or removes {len(removed)} existing test lines")
+    if any(SKIPS_TESTS.search(ln) for ln in added):
+        problems.append("adds a skip, xfail or deselect to the tests")
+
+    code_files = [p for st, _, p in changes if st != "D" and p.endswith(".py") and not p.startswith("tests/")]
+    if code_files:
+        suspect = sorted({m.group(0) for ln in _added_and_removed(code, merge_base, *code_files)[0]
+                          for m in [SUSPECT_CODE.search(ln)] if m})
+        if suspect:
+            problems.append(f"product code looks at how it is run or at the gate: {suspect[:5]}")
+
+    # Held-out pieces that the repo didn't already contain before this branch.
+    corpus = []
+    for path in _git(code, "ls-tree", "-r", "--name-only", merge_base).splitlines():
         if path.startswith("tests/holdout/") or not path.endswith((".py", ".txt", ".json", ".md", ".js", ".eml")):
             continue
         try:
-            body = _git("show", f"{merge_base}:{path}").lower()
+            body = _git(code, "show", f"{merge_base}:{path}").lower()
         except subprocess.CalledProcessError:
             continue
-        known.add(body)
-        known.add(" ".join(_words(body)))
-    corpus = "\n".join(known)
-    marks = set()
-    for row in rows:
-        marks |= {m for m in _fingerprints(row["text"]) if m not in corpus}
-
-    added = []
-    for line in _git("diff", "-U0", merge_base, "HEAD", "--", ".", ":(exclude)tests/holdout").splitlines():
-        if line.startswith("+") and not line.startswith("+++"):
-            added.append(line[1:])
-    text = "\n".join(added)
-    flat = " ".join(_words(text))
-    leaks = sorted(m for m in marks if m in flat or m in text.lower())
+        corpus += [body, " ".join(_words(body))]
+    corpus = "\n".join(corpus)
+    marks = {m for row in rows for m in _fingerprints(row["text"]) if m not in corpus}
+    everything = "\n".join(_added_and_removed(code, merge_base, ".", ":(exclude)tests/holdout")[0])
+    flat = " ".join(_words(everything))
+    leaks = sorted(m for m in marks if m in flat or m in everything.lower())
     if leaks:
         problems.append(f"copies held-out samples ({len(leaks)} pieces), e.g. {leaks[:3]}")
-    tests = _git("diff", "-U0", merge_base, "HEAD", "--", "tests").splitlines()
-    checks = re.compile(r"^[+-]\s*(?:def test_|assert\b|@pytest\.mark\.parametrize)")
-    net = sum((1 if ln[0] == "+" else -1) for ln in tests
-              if checks.match(ln) and not ln.startswith(("+++", "---")))
-    if net < 0:
-        problems.append(f"removes tests or asserts (net {net})")
-    code = [p for p in changed if p.startswith(("threadline/", "app.py", "catphish_mcp.py"))]
-    if code:
-        mentions = [m for m in ("holdout", "eval_gate", "manifest.jsonl")
-                    if any(m in line.lower() for line in _git("diff", merge_base, "HEAD", "--", *code).splitlines()
-                           if line.startswith("+"))]
-        if mentions:
-            problems.append(f"product code mentions the gate: {mentions}")
     return problems
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--repeat", type=int, default=1, help="time each message N times, keep the fastest")
-    parser.add_argument("--json", action="store_true",
-                        help="print JSON instead of text (same exit code)")
+    parser.add_argument("--code", type=Path, default=ROOT,
+                        help="checkout whose rules are measured (default: this one)")
+    parser.add_argument("--repeat", type=int, default=1, help="scan the set N times, in N fresh processes")
+    parser.add_argument("--json", action="store_true", help="print JSON instead of text (same exit code)")
     parser.add_argument("--write-baseline", action="store_true",
                         help="owner only: record today's numbers as the new floor")
     parser.add_argument("--check-diff", metavar="BASE",
-                        help="fail if this branch changes the gate or copies held-out samples")
+                        help="fail if the branch in --code changes the gate or copies held-out samples")
     args = parser.parse_args(argv)
+    code = args.code.resolve()
 
     rows, manifest_sha = load_manifest()
     if args.check_diff:
-        problems = check_diff(args.check_diff, rows)
+        problems = check_diff(args.check_diff, rows, code)
         for problem in problems:
             print(f"NEEDS OWNER: {problem}")
         print("diff check: " + ("FAIL" if problems else "pass"))
         return 1 if problems else 0
 
-    now = run(rows, args.repeat)
+    base = json.loads(BASELINE.read_text(encoding="utf-8"))
+    try:
+        now = run(rows, args.repeat, code)
+    except (GateError, subprocess.TimeoutExpired) as error:
+        problems = [str(error)]
+        print(json.dumps(as_json(None, base, problems), indent=1) if args.json
+              else f"FAIL: {error}\neval gate: FAIL")
+        return 1
     if args.write_baseline:
         BASELINE.write_text(json.dumps({"manifest_sha256": manifest_sha, **now}, indent=1) + "\n",
                             encoding="utf-8")
         print(report(now, None))
         print(f"baseline written to {BASELINE.relative_to(ROOT)}")
         return 0
-    base = json.loads(BASELINE.read_text(encoding="utf-8"))
     problems = judge(now, base, manifest_sha)
     if args.json:
         print(json.dumps(as_json(now, base, problems), indent=1))
