@@ -724,7 +724,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     # Signing out in the popup ends the extension's session on the server,
     # and its scans then carry no website cookie until the next sign-in.
     ctx.add_cookies([{"name": "__session", "value": "test", "url": API}])
-    fresh_scan("B", "clean")
+    fresh_scan("B", "guest")  # Signed in, so the stub answers with a full result.
     sent_before = STATE["cookies"][-1]
     view = ctx.new_page()
     view.goto(popup_url)
@@ -732,7 +732,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     view.locator("#account").wait_for(state="hidden")
     check("signing out ends the extension's session on the server",
           STATE["logouts"][-1:] == ["Bearer " + SIGNIN["token"]], STATE["logouts"])
-    fresh_scan("B", "clean")
+    fresh_scan("B", "guest")
     check("after signing out, scans carry neither the session nor the website cookie",
           sent_before and STATE["cookies"][-1] is None and STATE["auth"][-1] is None,
           (sent_before, STATE["cookies"][-1], STATE["auth"][-1]))
@@ -747,7 +747,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(500)
     check("a double click on sign in opens one sign-in tab", len(STATE["challenges"]) == asked + 1,
           STATE["challenges"][asked:])
-    fresh_scan("B", "clean")
+    fresh_scan("B", "guest")
     check("signed in again, scans carry the website cookie again", STATE["cookies"][-1] is not None
           and STATE["auth"][-1] == "Bearer " + SIGNIN["token"], (STATE["cookies"][-1], STATE["auth"][-1]))
     view.close()

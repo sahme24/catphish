@@ -179,7 +179,7 @@ def exercise(directory, api, token, sample, opened, calls):
         with ctx.expect_page() as opening:
             page.get_by_role("button", name="Sign in free").click()
         signin = opening.value
-        signin.wait_for_url("**/login?from=extension")
+        signin.wait_for_url("**/login?from=extension*")
         assert "this tab closes by itself" in signin.locator(".lead").inner_text()
         signin.get_by_text("Continue with Google").click()
         try:
