@@ -149,11 +149,11 @@ def test_a_common_word_name_alone_needs_a_money_word():
 
 
 def test_lookalike_links_and_senders_for_new_brands():
-    assert match_brand("binance-verify.com")[0] == "binance"
-    assert match_brand("trezor-io.com")[0] == "trezor"
-    assert match_brand("mercadopago-seguro.com")[0] == "mercadopago"
-    assert any("impersonates" in f for f in analyze_url("https://metamask-restore.com/x").flags)
-    case = scan(make_email("Binance", "no-reply@binance-security.com", "Notice",
+    assert match_brand("binance-verify.example")[0] == "binance"
+    assert match_brand("trezor-io.example")[0] == "trezor"
+    assert match_brand("mercadopago-seguro.example")[0] == "mercadopago"
+    assert any("impersonates" in f for f in analyze_url("https://metamask-restore.example/x").flags)
+    case = scan(make_email("Binance", "no-reply@binance-security.example", "Notice",
                            "Please read this notice."), offline=True)
     assert any(f.title == "Domain impersonation" for f in case.findings)
 
