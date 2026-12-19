@@ -245,13 +245,15 @@
 
   // For a while after a remote command is copied, check again whenever the
   // page changes, a frame loads or the person comes back to the tab: the
-  // steps can appear long after the copy. The first re-check waits a second,
-  // each one after waits twice as long (up to 16 s), and they run when the
-  // browser is idle.
+  // steps can appear long after the copy. The first re-check waits a second
+  // and the rest two, so a busy page costs little and late steps are still
+  // caught within about two seconds. They run when the browser is idle, or
+  // within half a second. Leaving the window or the tab (Win + R takes the
+  // focus before the paste) checks at once.
   const WATCH = 120000;
   let watchUntil = 0, poked = 0, pokeGap = 1000, observer = null, framesDirty = true;
   const idle = globalThis.requestIdleCallback
-    ? callback => requestIdleCallback(callback, { timeout: 2000 }) : callback => setTimeout(callback, 0);
+    ? callback => requestIdleCallback(callback, { timeout: 400 }) : callback => setTimeout(callback, 0);
   const poke = () => {
     if (warned || performance.now() > watchUntil) {
       unwatch();
@@ -260,7 +262,7 @@
     if (poked) return;
     poked = setTimeout(() => idle(() => {
       poked = 0;
-      pokeGap = Math.min(pokeGap * 2, 16000);
+      pokeGap = 2000;
       schedule(0, [0]);
     }), pokeGap);
   };
@@ -279,7 +281,9 @@
     if (FRAMES.has(event.target?.nodeName)) framesDirty = true;
     poke();
   };
-  const onVisible = () => { if (document.visibilityState === "visible") poke(); };
+  const checkNow = () => {
+    if (!warned && performance.now() <= watchUntil) schedule(0, [0]);
+  };
   function watch() {
     if (observer) return;
     observer = new MutationObserver(changed);
@@ -288,23 +292,26 @@
       attributeFilter: ["style", "class", "hidden", "src", "srcdoc", "open"],
     });
     document.addEventListener("load", loaded, true);   // frames and pictures
-    document.addEventListener("visibilitychange", onVisible);
+    document.addEventListener("visibilitychange", checkNow);
     window.addEventListener("focus", poke);
+    window.addEventListener("blur", checkNow);
   }
   function unwatch() {
     if (!observer) return;
     observer.disconnect();
     observer = null;
     document.removeEventListener("load", loaded, true);
-    document.removeEventListener("visibilitychange", onVisible);
+    document.removeEventListener("visibilitychange", checkNow);
     window.removeEventListener("focus", poke);
+    window.removeEventListener("blur", checkNow);
   }
 
   // The text of the other frames in the tab. The steps can sit in a frame
   // while the top page copies. Same-site frames (srcdoc, about:blank) are
   // read here each time; the worker can't reach those. Other sites' frames
-  // come from the worker, read again only after a frame was added or loaded.
-  let workerTexts = [];
+  // come from the worker, read again after a frame was added or loaded and
+  // otherwise at most every 1.5 s, since a frame can change in place.
+  let workerTexts = [], workerRead = -Infinity;
   async function frameTexts() {
     if (!window.length) return "";
     const local = [];
@@ -320,8 +327,9 @@
       }
     };
     read(window, 0);
-    if (framesDirty) {
+    if (framesDirty || performance.now() - workerRead >= 1500) {
       framesDirty = false;
+      workerRead = performance.now();
       try {
         const texts = await ext.runtime.sendMessage({ type: "CLICKFIX_FRAMES" });
         workerTexts = Array.isArray(texts) ? texts.filter(text => typeof text === "string") : [];
@@ -362,9 +370,11 @@
   // check at a time: a check asked for while one waits on frame text runs
   // after it.
   let marks = [], timer = 0, lastRun = -Infinity, checking = false, again = false;
+  // New checks are added to those still due, so a re-check never cancels the
+  // 1.5 s and 4 s checks after a copy.
   function schedule(gap = 250, delays = DELAYS) {
     const now = performance.now();
-    marks = delays.map(delay => now + delay);
+    marks = [...marks.filter(mark => mark > now), ...delays.map(delay => now + delay)].sort((a, b) => a - b);
     clearTimeout(timer);
     timer = setTimeout(run, Math.max(0, lastRun + gap - now));
   }
@@ -397,6 +407,10 @@
       if (!timer) timer = setTimeout(run, 250);
     } else if (marks.length && !timer) {
       timer = setTimeout(run, Math.max(250, marks[0] - performance.now()));
+    } else if (!timer && window.length && performance.now() <= watchUntil) {
+      // Another site's frame can change without this page noticing: while
+      // watching, look again every 2 s when the tab has frames.
+      timer = setTimeout(() => idle(run), 2000);
     }
   }
 
