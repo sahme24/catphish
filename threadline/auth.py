@@ -84,7 +84,7 @@ _NAMES: dict[str, tuple[str, str]] = {
     # Only when Spotify is the sender: "Ticketmaster x Spotify" is a partner.
     "spotify": ("^spotify\\b.*", ""),
     "1password": ("1 ?password|agilebits", ""),
-    # A surname and an ordinary word: Zoo Keeper, Goal Keeper.
+    # Keeper Security, the password manager.
     "keeper": ("keeper security|keeper password manager|keepersecurity", ""),
 }
 _MONEY_WORDS = set(
@@ -102,8 +102,7 @@ _OFFICE_WORDS = _MONEY_WORDS | set(
     "transactions transfer transfers transfert trust update updates urgent virement visa "
     "your".split())
 
-# What a fake security alert says to make you act: a new device or passkey on
-# your account, a sign-in somewhere else, a code or a password to reset.
+# Wording found in account security alerts.
 _ACCOUNT_ALARM = re.compile(
     r"\b(?:pass ?keys?|new (?:device|sign[- ]?in|log[- ]?in|browser|location)|"
     r"(?:sign|log)[- ]?in (?:attempt|alert|activity|request|from)|"
@@ -169,13 +168,13 @@ def _claim_weight(brand: str, display: str, subject: str) -> int:
 
 
 def _heading(email: ParsedEmail) -> str:
-    """The subject and the first line of the body, where an alert says what it is."""
+    """The subject and the first line of the body."""
     first = next((line.strip() for line in email.body_seen[:2000].splitlines() if line.strip()), "")
     return f"{email.subject[:200]}\n{first[:150]}"
 
 
 def _vouched(email: ParsedEmail, domain: str) -> str:
-    """Why passing SPF, DKIM or DMARC proves nothing about a borrowed name."""
+    """Extra reason text for when the sender's mail checks pass."""
     if email.dmarc == "pass" or "pass" in (email.spf, email.dkim):
         return (f" Its mail checks (SPF, DKIM, DMARC) pass, but that only proves {domain} "
                 "sent it, not who it says it is.")
@@ -195,9 +194,8 @@ def _alarm(email: ParsedEmail, label: str) -> Finding | None:
 
 
 def _subject_claim(email: ParsedEmail, from_domain: str) -> list[Finding]:
-    """The sender's name is only office words ("Account Security") but the subject
-    or first line names a brand, in an alert about your account. Weaker than a
-    name: a school's IT desk can write about Microsoft passwords."""
+    """An account alert whose subject or first line names a company that did not
+    send it."""
     if email.forwarded or _REPLY.match(email.subject):
         return []
     if not set(_words(email.from_display).split()) <= _OFFICE_WORDS:
@@ -298,8 +296,7 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
             findings.append(Finding(BAD, "Domain impersonation", detail,
                                     weight=30, category="domain"))
         else:
-            # The name claims a brand that didn't send it. Passing mail checks
-            # don't cancel this: they prove which domain sent it, nothing more.
+            # The sender's name claims a company that did not send it.
             for brand, owners in (BRANDS | NAME_ONLY).items():
                 weight = _claim_weight(brand, email.from_display, email.subject)
                 if weight and not from_brand(email, owners):

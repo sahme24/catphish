@@ -1,9 +1,7 @@
 """A known brand in the sender's name or subject, sent from someone else's domain.
 
-The case behind this: a "new passkey" alert named 1Password, sent from a school's
-hacked mailbox. SPF, DKIM and DMARC all passed for the school, the link went to the
-school's own site, and nothing was flagged. Passing mail checks only prove which
-domain sent a message, so they must not cancel a borrowed name.
+Covers a password manager alert sent from an unrelated domain, plus real mail from
+the company and ordinary mail that must stay clean.
 
 Every sender that isn't the brand uses a reserved domain (example, .example).
 """
@@ -65,7 +63,7 @@ def test_a_1password_alert_from_a_hacked_school_is_a_likely_scam():
     case = scan(hacked_school(), offline=True)
     claim = next(f for f in case.findings if f.title == CLAIM)
     assert "harrowgate-college.example" in claim.detail and "1password.com" in claim.detail
-    # The passing checks are named, and they don't cancel the claim.
+    # The reason mentions the passing mail checks.
     assert "only proves harrowgate-college.example sent it" in claim.detail
     assert ALARM in titles(case)
     assert case.score >= MALICIOUS_AT, case.findings
@@ -88,8 +86,7 @@ def test_the_same_alert_from_1password_itself_is_clean():
 
 
 def test_the_same_alert_through_a_mailing_service_signed_by_1password_is_clean():
-    # Bounces go to the mailing service, the From is on it, and the passing
-    # DKIM signature names 1password.com: the name is true.
+    # Real mail from the company, sent through its mailing service.
     raw = make_email("1Password", "no-reply@mail.sender.example",
                      "New passkey added to your 1Password vault",
                      PASSKEY_BODY.format(link="https://my.1password.com/profile/passkeys"),
@@ -137,7 +134,7 @@ def test_other_password_managers_in_the_name_are_claims():
 
 
 def test_a_brand_in_the_subject_under_an_office_name_is_a_small_warning():
-    # Weaker than a name: a school's IT desk can write about Microsoft passwords.
+    # A company named only in the subject.
     raw = make_email("Account Security", "it-office@harrowgate-college.example",
                      "New sign-in to your Microsoft account",
                      "We noticed a new sign-in. Review it here: "
@@ -149,7 +146,7 @@ def test_a_brand_in_the_subject_under_an_office_name_is_a_small_warning():
 
 
 def test_a_brand_in_the_subject_with_a_link_elsewhere_is_suspicious():
-    # The subject claim plus a story linking off to another site lifts it.
+    # A company named in the subject, with a link to another site.
     raw = make_email("Account Security", "it-office@harrowgate-college.example",
                      "New sign-in to your Microsoft account",
                      "We noticed a new sign-in. If this wasn't you, verify your account now: "
