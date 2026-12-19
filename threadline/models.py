@@ -98,12 +98,23 @@ class Case:
         # What the checks alone say. The web app replaces this with the full
         # account of the scan, AI review and link visits included.
         checks = outcome.check_list(self)
-        key = outcome.decide(self.verdict, self.rules_verdict, checks)
+        key = outcome.decide(self.verdict, self.rules_verdict, checks, self.score)
         clean = outcome.looks_clean(self.verdict, self.rules_verdict)
         data["outcome"] = outcome.describe(key, checks, clean=clean)
         data.update(playbooks.presentation(
             self.verdict, data["scam_type"], key, clean))
         data["verdict_label"] = data["outcome"]["label"]
+        return data
+
+    def shown(self) -> dict:
+        """to_dict() as a person or another program reads it: the score and
+        verdict agree with the result shown. Later steps of a scan (the AI
+        review, a retry, a link opened later) use to_dict(), never this."""
+        data = self.to_dict()
+        key = data["outcome"]["key"]
+        data["scoring_verdict"] = data["verdict"]
+        data["score"] = outcome.fit(self.score, key)
+        data["verdict"] = outcome.VERDICTS[key]
         return data
 
 
@@ -136,6 +147,7 @@ def case_from_dict(data: dict) -> Case:
             raise ValueError("case is missing '" + key + "'")
     if type(data["score"]) is not int:
         raise ValueError("case['score'] must be an int")
+    score = case_score(data)
     if type(data["headers"]) is not dict or type(data["auth"]) is not dict:
         raise ValueError("case['headers'] and case['auth'] must be dicts")
 
@@ -164,7 +176,7 @@ def case_from_dict(data: dict) -> Case:
     return Case(case_id=str(data["case_id"]),
                 verdict=str(data["verdict"]),
                 confidence=str(data["confidence"]),
-                score=data["score"],
+                score=score,
                 headers=data["headers"],
                 auth=data["auth"],
                 urls=urls,
@@ -180,6 +192,17 @@ def case_from_dict(data: dict) -> Case:
                 rules_verdict=(data["rules_verdict"]
                                if data.get("rules_verdict") in playbooks.VERDICTS else ""),
                 activity=outcome.clean_activity(data.get("activity")))
+
+
+def case_score(data: dict) -> int:
+    """The case's own score from a result a page sent back. A page shows the
+    score that goes with its result and keeps the case's own score in the
+    outcome, which it copies back after every update."""
+    kept = (data.get("outcome") or {}).get("case_score") \
+        if isinstance(data.get("outcome"), dict) else None
+    if type(kept) is int and 0 <= kept <= 100:
+        return kept
+    return data["score"]
 
 
 def case_id_for(raw: bytes) -> str:

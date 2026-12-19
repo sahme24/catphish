@@ -59,18 +59,18 @@ def main(argv: list[str] | None = None) -> int:
         case = scan(raw, offline=args.offline)
 
     if args.as_json:
-        print(json.dumps(case.to_dict(), indent=2, ensure_ascii=False))
+        print(json.dumps(case.shown(), indent=2, ensure_ascii=False))
     else:
         color = sys.stdout.isatty()
+        shown = case.shown()
         sev_color = {"MALICIOUS": "bad", "SUSPICIOUS": "warn",
-                     "LIKELY CLEAN": "ok"}[case.verdict]
+                     "LIKELY CLEAN": "ok"}[shown["verdict"]]
         print()
         print(_c("bold", f"  CATPHISH · CASE #{case.case_id}", color))
-        shown = case.to_dict()
         label = shown["verdict_label"]
         print(f"  {_c(sev_color, f'● {label}', color)}")
         print(f"  {shown['outcome']['advice']}")
-        print(f"  Risk score {case.score}/100, {case.confidence.lower()} confidence")
+        print(f"  Risk score {shown['score']}/100, {case.confidence.lower()} confidence")
         print()
         if case.kind == "sms":
             print(f"  Sender:    {case.headers['from']}")

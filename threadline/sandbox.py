@@ -22,7 +22,7 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, clickfix, copied_page, profiles
+from . import browser_rpc, clickfix, copied_page, link_notes, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
@@ -115,6 +115,9 @@ _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
 # Set REPORTIT_SANDBOX=off to keep the server from ever opening a link.
 _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
     "off", "0", "false", "no")
+
+# Input types a person doesn't type into or pick from.
+_NOT_TYPED_IN = frozenset({"hidden", "submit", "button", "reset", "image"})
 
 # Deadlines for the steps of a browser session that have none of their own. A
 # renderer starved of memory on a small box stops answering, and calls such as
@@ -212,6 +215,8 @@ def _blank_result() -> dict:
         "insecure": False,
         "has_password_field": False,
         "credential_fields": [],
+        # Visible fields a person could type into or pick from, of any kind.
+        "input_count": 0,
         "iframe_count": 0,
         "urgent_text": "",
         "bot_blocked": False,
@@ -255,6 +260,9 @@ def _blank_result() -> dict:
         "inspection_tricks": [],
         # The copied-page signs that counted, in plain words.
         "copied_signs": [],
+        # A plain sentence shown when the link stopped at a sign-in page or
+        # didn't open (link_notes.py).
+        "note": "",
     }
 
 
@@ -413,6 +421,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
         "title": "",
         "has_password_field": False,
         "credential_fields": [],
+        "input_count": 0,
         "iframe_count": 0,
         "urgent_text": "",
         "bot_blocked": False,
@@ -441,7 +450,19 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
             fields |= _credential_names(attrs)
             if fields & {"password", "passwd", "pwd"}:
                 out["has_password_field"] = True
+            try:
+                kind = (await handle.get_attribute("type") or "text").lower()
+                if kind not in _NOT_TYPED_IN and await handle.is_visible():
+                    out["input_count"] += 1
+            except Exception:
+                pass
         out["credential_fields"] = sorted(fields)
+        for handle in await page.query_selector_all("textarea, select"):
+            try:
+                if await handle.is_visible():
+                    out["input_count"] += 1
+            except Exception:
+                pass
     except Exception as e:
         logger.debug("input inspection failed: %s", e)
 
@@ -845,8 +866,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 except PlaywrightError as e:
                     # Unreachable host, DNS failure, cert refusal, etc.
                     # Redacted: a proxy failure can echo its settings.
-                    result["error"] = ("navigation failed" if _WORKER
-                                       else redact(str(e).splitlines()[0])[:160])
+                    kind = link_notes.error_kind(str(e))
+                    result["error"] = (("navigation failed: " + kind if kind else "navigation failed")
+                                       if _WORKER else redact(str(e).splitlines()[0])[:160])
                     if "ERR_BLOCKED_BY_CLIENT" in str(e) and len(blocked_hosts) > 0:
                         # Our own guard stopped the navigation: say so
                         # plainly instead of passing on Chromium's error code.
@@ -940,7 +962,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
                      proxy=proxy, referer=referer, consented=consented, until=until),
             timeout=limit)
-        return {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
+        result = {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
@@ -948,7 +970,10 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
         result["error"] = "timeout"
         result["profile"] = (profile or profiles.DESKTOP).name
         result["via_proxy"] = proxy is not None
-        return result
+    result["note"] = link_notes.note(result)
+    if link_notes.hide_picture(result):
+        result["screenshot"] = None
+    return result
 
 
 # Back-compat alias for the original name.
