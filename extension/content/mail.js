@@ -54,32 +54,31 @@
       display: grid; place-items: center;
       background: #FF8B2B; color: #0A0A0A;
       cursor: pointer;
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.14);
-      transition: background-color 0.2s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-      opacity: 0.92;
+      box-shadow: 0 0 0 2px #FFFFFF, 0 3px 10px rgba(0, 0, 0, 0.28);
+      transition: background-color 0.2s ease, box-shadow 0.15s ease;
     }
-    .badge:hover { opacity: 1; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36), 0 0 0 1px rgba(0, 0, 0, 0.2); }
+    .badge:hover { box-shadow: 0 0 0 2px #FFFFFF, 0 5px 16px rgba(0, 0, 0, 0.34); }
     .badge:focus { outline: none; }
-    .badge:focus-visible { opacity: 1; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
-    .badge svg { width: 20px; height: 20px; display: block; pointer-events: none; }
-    .badge.clean { background: ${VERDICTS.clean.color}; opacity: 1; }
-    .badge.suspicious { background: ${VERDICTS.suspicious.color}; opacity: 1; }
-    .badge.malicious { background: ${VERDICTS.malicious.color}; opacity: 1; }
+    .badge:focus-visible { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
+    .badge svg { width: 25px; height: 25px; display: block; pointer-events: none; }
+    .badge.clean { background: ${VERDICTS.clean.color}; }
+    .badge.suspicious { background: ${VERDICTS.suspicious.color}; }
+    .badge.malicious { background: ${VERDICTS.malicious.color}; }
 
     .mark {
-      position: absolute; top: -6px; left: -9px;
-      min-width: 19px; height: 16px; padding: 0 4px;
-      border-radius: 8px; background: #0A0A0A; color: #FFFFFF;
-      font: 700 11px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      position: absolute; top: -7px; left: -10px;
+      min-width: 19px; height: 17px; padding: 0 5px;
+      border-radius: 9px; background: #0A0A0A; color: #FFFFFF;
+      font: 700 11px/17px var(--font-body);
       text-align: center;
       box-shadow: 0 0 0 1.5px #FFFFFF;
       pointer-events: none;
     }
 
-    .badge.scanning { opacity: 1; cursor: progress; }
+    .badge.scanning { cursor: progress; }
     .badge.scanning::after {
-      content: ""; position: absolute; inset: -4px; border-radius: 50%;
-      border: 2px solid rgba(255, 139, 43, 0.3); border-top-color: #FF8B2B;
+      content: ""; position: absolute; inset: -5px; border-radius: 50%;
+      border: 2.5px solid rgba(255, 139, 43, 0.28); border-top-color: #FF8B2B;
       animation: cp-spin 0.8s linear infinite;
     }
     @keyframes cp-spin { to { transform: rotate(360deg); } }
@@ -125,15 +124,26 @@
       }
     }
 
+    /* Layer 2 of theme.css: only the tokens the badge, the card and
+       panel.js use. The faces are registered by CatPhishPanel.fonts(). */
+    .badge, .card {
+      --font-display: "CatPhish Gabarito", Gabarito, "CatPhish Figtree", Figtree, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      --font-body: "CatPhish Figtree", Figtree, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      --text-xs: 12px;
+      --text-sm: 13px;
+      --radius-sm: 6px;
+      --radius-control: 10px;
+    }
+
     .card {
       position: fixed; top: 0; left: 0;
       width: 364px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
       max-height: min(calc(100vh - ${VIEW_MARGIN * 2}px), 500px); overflow: auto;
       background: var(--bg); color: var(--ink);
       border: 1px solid var(--line-strong);
-      border-radius: 14px; padding: 14px 18px;
+      border-radius: 16px; padding: 14px 18px 16px;
       box-shadow: var(--shadow);
-      font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font: 14px/1.45 var(--font-body);
       overflow-wrap: anywhere;
       -webkit-font-smoothing: antialiased;
       animation: cp-in 0.14s ease-out;
@@ -142,45 +152,54 @@
     .card:focus-visible { box-shadow: var(--shadow), 0 0 0 2px var(--ink); }
     @keyframes cp-in { from { opacity: 0; transform: translateY(4px); } }
 
-    .head { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; color: var(--dim); font-size: 13px; font-weight: 500; }
-    .head svg { width: 17px; height: 17px; color: var(--cat); flex: none; }
+    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--dim); font-size: var(--text-sm); font-weight: 600; }
+    /* The lynx sits on an orange tile, like the toolbar's logo. */
+    .head svg { width: 22px; height: 22px; padding: 1px; border-radius: var(--radius-sm); background: var(--cat); color: var(--cat-ink); flex: none; }
     .head .brand { flex: 1; }
     .close {
-      flex: none; width: 36px; height: 36px; margin: -6px -10px -6px 0; padding: 0;
-      display: grid; place-items: center; border: 0; border-radius: 10px;
-      background: transparent; color: var(--dim); font: 20px/1 Arial, sans-serif; cursor: pointer;
+      flex: none; width: 32px; height: 32px; margin: -6px -8px -6px 0; padding: 0 0 2px;
+      display: grid; place-items: center; border: 0; border-radius: 8px;
+      background: transparent; color: var(--dim); font: 300 24px/1 var(--font-body); cursor: pointer;
     }
     .close:hover { background: var(--panel); color: var(--ink); }
 
-    h2 { margin: 0; font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -0.01em; }
-    .answer { font-size: 44px; line-height: 1; letter-spacing: -0.035em; }
+    h2 { margin: 0; font: 700 22px/1.12 var(--font-display); letter-spacing: -0.02em; }
+    .answer { font-size: 46px; line-height: 0.98; letter-spacing: -0.035em; }
     .answer.clean { color: var(--ok); }
-    .answer.suspicious { color: var(--warn); font-size: 32px; }
+    .answer.suspicious { color: var(--warn); font-size: 36px; }
     .answer.malicious { color: var(--bad); }
-    .reason { margin: 6px 0 0; font-size: 17px; line-height: 1.3; font-weight: 600; }
-    .advice { margin: 4px 0 0; color: var(--dim); }
+    .reason { margin: 8px 0 0; font-size: 16.5px; line-height: 1.3; font-weight: 600; }
+    .advice { margin: 6px 0 0; color: var(--dim); }
 
     /* The same chevron as the toolbar's. */
     summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; }
     summary::-webkit-details-marker { display: none; }
     summary::after {
-      content: ""; flex: none; width: 7px; height: 7px; margin: -4px 4px 0;
+      content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0;
       border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
     }
     [open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
 
-    .label { margin: 14px 0 4px; font-weight: 600; }
-    ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-    li { display: grid; grid-template-columns: 8px 1fr; gap: 8px; align-items: start; }
-    li::before { content: ""; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--dim); }
-    li.bad::before { background: var(--bad); }
+    .label { margin: 14px 0 6px; font-weight: 600; }
+    ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    li { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; }
+    /* The same drawn marks as the checks above: a cross, a dash and a tick. */
+    li::before { content: ""; width: 10px; height: 2.2px; margin: 10px 0 0 2px; border-radius: 1px; background: var(--dim); }
     li.warn::before { background: var(--warn); }
-    li.ok::before { background: var(--ok); }
+    li.bad::before {
+      width: 11px; height: 11px; margin: 5px 0 0 2px; border-radius: 0; color: var(--bad);
+      background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%),
+        linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+    }
+    li.ok::before {
+      width: 6px; height: 11px; margin: 4px 0 0 4px; border-radius: 0; background: none;
+      border: solid var(--ok); border-width: 0 2.2px 2.2px 0; transform: rotate(40deg);
+    }
     .reason-title { font-weight: 600; }
     .reason-detail { color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .step, .verify { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--panel); }
+    .step, .verify { margin: 0; padding: 12px 14px; border-radius: var(--radius-control); background: var(--panel); }
     .verify { margin-top: 12px; }
-    .verify b { font-weight: 600; }
+    .verify b { font-weight: 700; }
     .plan-text { margin: 0; }
     ol.plan-list, ul.plan-list { display: block; margin: 0; padding-left: 18px; }
     ul.plan-list { list-style: disc; }
@@ -188,34 +207,45 @@
     .plan-list li { display: list-item; margin: 3px 0; }
     .plan-list li::before { content: none; }
     .plan-list b { font-weight: 600; }
-    details.clicked { margin-top: 12px; border-radius: 10px; padding: 0 12px; background: var(--panel); }
+    details.clicked { margin-top: 14px; border-radius: var(--radius-control); padding: 0 14px; background: var(--panel); }
+    /* "If you already clicked" is the urgent one. */
+    details.clicked:not(.contacts) { box-shadow: inset 3px 0 0 var(--bad); }
     details.clicked.contacts { margin-top: 8px; }
-    details.clicked summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
-    details.clicked summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 6px; }
-    details.clicked[open] { padding-bottom: 9px; }
+    details.clicked summary { cursor: pointer; min-height: 44px; padding: 8px 0; font-weight: 600; }
+    details.clicked summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-sm); }
+    details.clicked[open] { padding-bottom: 12px; }
     .message { margin: 8px 0 0; color: var(--dim); }
 
-    .agree p { margin: 8px 0 0; font-size: 13px; line-height: 1.4; }
-    .agree + .foot { position: sticky; bottom: -14px; margin: 0 -18px -14px; padding: 12px 18px 14px; background: var(--bg); }
-    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
-    a.link { color: var(--ink); font-weight: 600; text-decoration: none; }
+    /* Before the first scan: the disclosure in ruled lines, the buttons pinned under it. */
+    .agree { margin-top: 10px; border-top: 1px solid var(--line); }
+    .agree p { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.45; }
+    .agree p:last-child { border-bottom: 0; }
+    .agree + .foot {
+      position: sticky; bottom: -16px; margin: 4px -18px -16px; padding: 12px 18px 16px;
+      background: var(--bg); border-top: 1px solid var(--line);
+    }
+    .agree + .foot .primary { min-width: 150px; }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+    .foot > :only-child { margin-left: auto; }
+    a.link { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
     .foot a.link, .foot button { white-space: nowrap; }
-    a.link:hover { text-decoration: underline; }
+    a.link:hover { text-decoration-thickness: 2px; }
     a.link:focus-visible, .ghost:focus-visible, .primary:focus-visible, .close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .close:focus-visible { outline-offset: -2px; }
     .ghost {
       min-height: 36px; border: 0; padding: 4px 2px; background: transparent; color: var(--dim);
-      font: inherit; cursor: pointer;
+      font: inherit; font-weight: 500; cursor: pointer;
     }
-    .ghost:hover { color: var(--ink); text-decoration: underline; }
+    .ghost:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
     .primary {
-      min-height: 36px; border: 0; border-radius: 10px; padding: 6px 16px;
+      min-height: 40px; border: 0; border-radius: var(--radius-control); padding: 6px 18px;
       background: var(--primary); color: var(--primary-ink); font: inherit; font-weight: 600; cursor: pointer;
     }
     .primary:hover { background: var(--primary-hover); }
-    .fine { margin: 8px 0 0; color: var(--dim); font-size: 12px; }
+    .primary:disabled { opacity: 0.55; cursor: progress; }
+    .fine { margin: 10px 0 0; color: var(--dim); font-size: var(--text-xs); }
     /* Signing in is an offer, so it stays quieter than the result. */
-    .fine a.link { color: inherit; font-weight: 500; text-decoration: underline; }
+    .fine a.link { color: inherit; font-weight: 500; text-underline-offset: 2px; }
     .fine a.link:hover { color: var(--ink); }
     @media (pointer: coarse) {
       .close { width: 44px; height: 44px; margin: -10px -14px -10px 0; }
@@ -223,11 +253,21 @@
     }
 
     ${CatPhishPanel.css}
+    /* While a scan runs: the step it is on, in a box with a turning ring. */
+    .card > .cp-progress {
+      display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 14px;
+      border-radius: var(--radius-control); background: var(--panel);
+    }
+    .card > .cp-progress::before {
+      content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid var(--line-strong); border-top-color: var(--cat); animation: cp-spin 0.8s linear infinite;
+    }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     @media (prefers-reduced-motion: reduce) {
       .badge, .card { transition: none; animation: none; }
       .badge.scanning::after { animation: none; border-color: #FF8B2B; opacity: 0.55; }
+      .card > .cp-progress::before { animation: none; }
     }
   `;
 
@@ -571,6 +611,7 @@
       host.style.setProperty(prop, value, "important");
     }
     const shadow = host.attachShadow({ mode: "closed" });
+    CatPhishPanel.fonts();
 
     try {
       const sheet = new CSSStyleSheet();
