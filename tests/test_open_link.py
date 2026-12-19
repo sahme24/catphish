@@ -334,6 +334,25 @@ def test_an_older_scan_never_touches_a_newer_history_row(site):
     assert only["score"] >= second["score"]
 
 
+def test_a_newer_page_retry_never_undoes_what_an_older_page_opened(site):
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    first = _scan(client)
+    review.side_effect = TimeoutError
+    second = _scan(client)
+    browser.answer = BAD
+    opened = _open(client, first["open_links"]).json()["case"]
+    assert opened["outcome"]["key"] == "likely_scam"
+    # The newer page never saw that link. Its AI retry says the message is
+    # fine, and the history must still keep the scam.
+    second.pop("open_links", None)
+    review.side_effect = None
+    review.return_value["risk_score"] = 5
+    client.post("/api/explain", json={"case": second})
+    [only] = db.user_scans(uid)
+    assert only["outcome"] == "likely_scam"
+    assert only["score"] >= opened["score"]
+
 def test_history_keeps_the_more_serious_score_and_result(site):
     uid = _sign_in(site[0], "a@example.org")
     _scan(site[0])

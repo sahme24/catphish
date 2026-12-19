@@ -570,6 +570,10 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
         # A page still showing a scan a rescan replaced raises the line that
         # replaced it, so what its opened link found is never lost.
         row = _current(conn, user_id, row)
+        # The line that stands for it now learns a link was opened too, so an
+        # AI retry from a newer page that never saw the link can't undo it.
+        conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
+                     (opened, row, user_id))
         conn.execute("UPDATE scans SET verdict = ?, confidence = ?, score = ?"
                      " WHERE id = ? AND user_id = ? AND score < ?",
                      (verdict, confidence, score, row, user_id, score))
