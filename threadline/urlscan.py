@@ -143,8 +143,9 @@ SHORTENERS = {
 # Places anyone can put a page or a short link on. One bad page there says
 # nothing about the rest, so the host itself never matches. A customer's own
 # address (name.github.io) still can.
-SHARED_HOSTS = SHORTENERS | {
-    # Documents, forms and files
+SHARED_HOSTS = SHORTENERS | SOCIAL_SITES | {
+    # Documents, forms, files and bills
+    "icloud.com", "docusign.com", "docusign.net", "paypal.com",
     "docs.google.com", "drive.google.com", "sites.google.com", "forms.gle",
     "share.google", "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
     "dropbox.com", "box.com", "wetransfer.com", "we.tl", "mega.nz", "mediafire.com",
@@ -179,7 +180,7 @@ SHARED_HOSTS = SHORTENERS | {
     "web.id", "it.com",
     # Short links, QR codes and link pages
     "t.ly", "bl.ink", "short.io", "shorturl.com", "tiny.one", "s.id", "v.gd", "bit.do",
-    "bitly.com", "bitly.ws", "cutt.us", "gg.gg", "lnkd.in", "fb.me", "wa.me", "t.me",
+    "bitly.com", "bitly.ws", "cutt.us", "gg.gg", "lnkd.in", "fb.me", "fb.com", "wa.me", "t.me",
     "telegram.me", "telegram.org", "discord.gg", "discord.com", "qrco.de", "me-qr.com",
     "qrfy.io", "linkvertise.com", "linktr.ee", "bio.link", "lynk.id", "taplink.cc",
     "mez.ink", "msha.ke", "linklist.bio", "linkr.bio", "beacons.ai", "fanlink.to",
@@ -189,8 +190,7 @@ SHARED_HOSTS = SHORTENERS | {
     "hubspotlinks.com", "klaviyo.com", "mailgun.org", "rs6.net", "constantcontact.com",
     "antispamcloud.com",
     # Big sites full of other people's pages
-    "youtube.com", "twitter.com", "x.com", "reddit.com", "tiktok.com", "pinterest.com",
-    "whatsapp.com", "steamcommunity.com", "twitch.tv", "ebay.com", "etsy.com",
+    "reddit.com", "whatsapp.com", "steamcommunity.com", "twitch.tv", "ebay.com", "etsy.com",
     "yahoo.com", "bing.com", "wikipedia.org", "archive.org",
     # A real bank that PhishDestroy had on its list in December 2026
     "maya.ph",
@@ -489,10 +489,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 _SHARED_SITES = frozenset(_registered_domain(host) for host in SHARED_HOSTS)
 
 
-def is_known_site(host: str) -> bool:
-    """True for a social network, or a well-known company's own site when it
-    isn't one where anyone can put a page. These can wait when links are
-    opened (open_link.prioritize), and a sign-in box there is not a warning
-    sign on its own (sandbox._score). It never makes a link count as safe."""
-    site = _registered_domain(host)
-    return site in SOCIAL_SITES or (is_legit_brand_domain(host) and site not in _SHARED_SITES)
+def is_shared_site(host: str) -> bool:
+    """True for a website where anyone can put a page or a short link, so one
+    page there says nothing about another."""
+    return _registered_domain(host) in _SHARED_SITES

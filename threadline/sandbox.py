@@ -31,7 +31,7 @@ from .proxy import ProxyConfig, redact
 from .public_net import public_address
 from .redirects import PRIVATE, host_problem
 from .urlscan import (
-    SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse, is_known_site,
+    SOCIAL_SITES, SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse, is_legit_brand_domain,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,9 +60,25 @@ _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
 
 
 # Form fields that mean "this page is collecting credentials or payment data".
-_CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
-                      "cardnumber", "ssn", "sin", "socialsecurity", "iban",
-                      "routing", "accountnumber", "pin", "otp", "mfa", "2fa")
+# They count anywhere in a name, so "userPassword1" and "pinVerification" do.
+_CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "cccsc", "card", "cardnumber", "ccnumber", "ssn",
+                      "sin", "socialsecurity", "socialinsurance", "iban", "routing", "accountnumber", "pin", "otp",
+                      "onetimecode", "mfa", "2fa")
+# What an ordinary name can have that only looks like one of those. Taken out
+# first, while "-", "_" and capitals still show where a word starts and ends, so
+# only a whole word goes and never a piece of a real one.
+_ORDINARY = "|".join((
+    r"(?<![a-z])in(?=[a-z]{2})",    # the start of a word: "news-input"
+    r"[ps]ing(?!\p{L})",            # the end of one: "shipping", "missing"
+    r"(?<![a-z])(?:address|access|class|process|business|single|since|opinion|spinner|pinterest|magasin)(?![a-z])",
+    # A random id can have a "2fa" in it.
+    r"(?<![a-z0-9])(?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|(?!2fa)[0-9a-f]{20,})(?![a-z0-9])"))
+
+
+# The same for the copied-page check, which reads each box on its own.
+_NAMED_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
+                 "cardnumber", "ssn", "sin", "socialsecurity", "iban",
+                 "routing", "accountnumber", "pin", "otp", "mfa", "2fa")
 
 
 # A short code may also be joined to one of these words ("otpcode",
@@ -82,7 +98,7 @@ def _short_code_in(code: str, token: str) -> bool:
 
 
 def _credential_names(attrs: list) -> set:
-    """Which of _CREDENTIAL_FIELDS one input's type, name, id, placeholder
+    """For the copied-page check: which of _NAMED_FIELDS one input's type, name, id, placeholder
     and autocomplete values point to. Kits routinely use type="text" with a
     name of "passwd" to dodge scanners.
 
@@ -97,7 +113,7 @@ def _credential_names(attrs: list) -> set:
     split = " ".join(re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", str(v))
                      for v in attrs).lower()
     tokens = {t.rstrip("0123456789") or t for t in re.split(r"[^a-z0-9]+", split) if t}
-    for name in _CREDENTIAL_FIELDS:
+    for name in _NAMED_FIELDS:
         if len(name) > 4:
             if name in blob:
                 fields.add(name)
@@ -127,9 +143,10 @@ _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
 _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
-_STEPS_S = 3           # of which: looking for "paste this command" steps
+_WORDS_S = 5           # of which: waiting for its words
+_STEPS_S = 3           # and looking for "paste this command" steps
+_EMPTY_S = 3           # longer for a page that is still empty
 _COPY_S = 2            # and reading forms, files and logos for copied-page signs
-_WORDS_S = 3           # longer for a page that is still empty
 _ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
 _MAX_TEXT = 2000       # any one thing we write down; a page can make its address far longer
@@ -390,75 +407,154 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
     return finished, skipped, aborted
 
 
-# Everything we want to know about a loaded page, in one question. A busy page
-# on a small server takes seconds to answer each, and asking about every field
-# on its own left no time for the words. The page can't change the answer: this
-# runs in a world of its own, and gets each value the long way round, because a
-# field with the name "body" or "shadowRoot" takes the place of the real one.
-_READ = """((parts) => {
+# What we want to know about a loaded page, in three questions. A busy page on a
+# small server takes seconds to answer each, so there isn't one for every field.
+# The page can't change the answers: this runs in a world of its own, and gets
+# each value the long way round, because a field with the name "body" or
+# "shadowRoot" takes the place of the real one. All it can do is be huge, so
+# whatever takes longer on a bigger page has a limit.
+_READ = """((question, fields, ordinary, phrases) => {
   const reader = (type, name) => {
     const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
     return node => node && get.call(node);
   };
+  const get = (name, type = Document, node = document) => reader(type, name)(node) || "";
   const tagOf = reader(Element, "localName"), shadowOf = reader(Element, "shadowRoot");
-  // Each value of an input that holds one of `parts`, once. If a page has too
-  // many to send, the parts found stand in for them, so it can't hide one.
-  const values = new Set(), hits = new Set();
-  let cut = false;
-  let frames = 0;
-  const trees = [Document.prototype.querySelectorAll.call(document, "*")];
-  for (const tree of trees) for (const el of tree) {
-    const tag = tagOf(el), shadow = shadowOf(el);
-    if (shadow) trees.push(shadow.querySelectorAll("*"));
-    if (tag === "iframe") frames++;
-    // Only what a person types into.
-    if (tag !== "input" || /^(hidden|checkbox|radio|submit|button|reset|image|file|range|color)$/i
-        .test(el.getAttribute("type"))) continue;
+  const valueOf = (node, name) => Element.prototype.getAttribute.call(node, name) || "";
+  const walk = (root, what) => Document.prototype.createTreeWalker.call(document, root, what);
+  const start = performance.now(), late = ms => performance.now() - start > ms;
+  // The start and the end: what we look for can come after a long pile of junk.
+  const ends = text => text.length > 3e5 ? text.slice(0, 2e5) + " " + text.slice(-99999) : text;
+
+  if (question === "words") {
+    // A drawing (SVG) has no body of its own, but can have one inside.
+    const body = get("body") || Document.prototype.querySelector.call(document, "body") || get("documentElement");
+    const text = body instanceof HTMLElement ? get("innerText", HTMLElement, body) : get("textContent", Node, body);
+    const lower = text.toLowerCase();
+    return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || ""};
+  }
+
+  if (question === "source") {
+    // What outerHTML gives, put together here: that can't stop halfway, and one
+    // hidden block of text can make it run for minutes.
+    const typeOf = reader(Node, "nodeType"), parentOf = reader(Node, "parentElement");
+    const beforeOf = reader(Node, "previousSibling"), textOf = reader(CharacterData, "data");
+    const contentOf = reader(HTMLTemplateElement, "content");
+    const plain = text => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const code = /^(script|style|xmp|iframe|noembed|noframes|plaintext|noscript)$/;
+    const what = 1 + 4 + 8 + 128;    // elements, text, and comments
+    const walks = [walk(document, what)];
+    let html = "";
+    const add = piece => { html = html.length < 1e6 ? html + piece : ends(html + piece); };
+    while (walks.length && !late(2000)) {
+      const node = walks[walks.length - 1].nextNode();
+      if (!node) {
+        walks.pop();
+      } else if (typeOf(node) === 8) {
+        add(`<!--${ends(textOf(node))}-->`);
+      } else if (typeOf(node) !== 1) {
+        const before = beforeOf(node), gap = before && typeOf(before) !== 3 ? "</>" : "", text = ends(textOf(node));
+        if (gap || text) add(gap + (code.test(tagOf(parentOf(node))) ? text : plain(text)));
+      } else {
+        add("<" + tagOf(node));
+        for (const name of Element.prototype.getAttributeNames.call(node)) {
+          if (late(2000)) break;
+          add(` ${name}="${plain(ends(valueOf(node, name))).replace(/"/g, "&quot;")}"`);
+        }
+        add(">");
+        const inside = shadowOf(node) || node instanceof HTMLTemplateElement && contentOf(node);
+        if (inside) walks.push(walk(inside, what));
+      }
+    }
+    return walks.length ? {html: ends(html), cut: true} : {html: ends(html)};
+  }
+
+  const asks = new Set(), words = RegExp(ordinary, "gu"), trees = [document];
+  let frames = 0, cut = false;
+  for (const tree of trees) {
+    if (tree !== document && (cut ||= late(4000))) break;
+    const find = (tree === document ? Document : DocumentFragment).prototype.querySelectorAll.bind(tree);
+    frames += find("iframe").length;
+    if (find("input[type=password i]").length) asks.add("password");
     // The type plus the names, since kits routinely use type="text" with a
-    // name of "passwd" to dodge scanners. _credential_names reads them.
-    for (const name of ["type", "name", "id", "placeholder", "autocomplete"]) {
-      const value = el.getAttribute(name) || "";
-      const plain = value.toLowerCase().replace(/[-_]/g, "");
-      const found = parts.filter(part => plain.includes(part));
-      if (!found.length) continue;
-      found.forEach(part => hits.add(part));
-      if (value.length <= 1000 && (values.size < 2000 || values.has(value))) values.add(value);
-      else cut = true;
+    // name of "passwd" to dodge scanners. Hidden ones count too: behind a fake
+    // PIN pad made of buttons there is one.
+    for (const el of find("input")) {
+      if (cut = late(4000)) break;
+      for (const name of ["type", "name", "id", "placeholder", "autocomplete"]) {
+        const said = valueOf(el, name).slice(0, 1e4).replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+        const bare = said.replace(words, " ").replace(/[-_]+/g, ""), joined = said.replace(/[^a-z0-9]+/g, "");
+        for (const field of fields)
+          if (bare.includes(field) || field.length > 7 && joined.includes(field)) asks.add(field);
+      }
+    }
+    const all = walk(tree, 1);
+    for (let el, n = 0; !cut && (el = all.nextNode()); cut = ++n % 1000 === 0 && late(4000)) {
+      const shadow = shadowOf(el);
+      if (shadow) trees.push(shadow);
     }
   }
-  const get = (name, type = Document, node = document) => reader(type, name)(node) || "";
-  return {title: get("title"), inputs: [...values], hits: [...hits], cut, frames,
-          text: get("innerText", HTMLElement, get("body")).slice(0, 1e6),
-          html: get("outerHTML", Element, get("documentElement")).slice(0, 1e6)};
+  // It may be another page than the last time, so nothing is kept from that one.
+  return {title: get("title").slice(0, 300), asks: [...asks], frames, cut, html: null, text: null, urgent: ""};
 })"""
 
 
-async def _ask(page) -> dict:
-    """The page's answer to _READ."""
+async def _ask(page, note) -> None:
+    """Put the questions of _READ to the page and hand each answer to `note`.
+
+    They go out together, so a busy page is interrupted once, but each stands on
+    its own. The words come last, with a limit on this side: the page has to be
+    laid out for them, and nothing can stop that halfway."""
     cdp = await page.context.new_cdp_session(page)
     try:
-        tree = await cdp.send("Page.getFrameTree")
-        world = await cdp.send("Page.createIsolatedWorld",
-                               {"frameId": tree["frameTree"]["frame"]["id"]})
-        answer = await cdp.send("Runtime.evaluate", {
-            "expression": f"{_READ}({json.dumps(_CREDENTIAL_FIELDS)})",
-            "contextId": world["executionContextId"],
-            "returnByValue": True, "timeout": 5000})
-        return answer["result"]["value"]
+        await _put_questions(cdp, note)
     finally:
+        _let_go(cdp)
+
+
+def _let_go(cdp) -> None:
+    """Close a reading session without waiting for it: a busy page must not cost
+    us what we read. A page that never lets go closes it when it closes."""
+    def done(task: asyncio.Task) -> None:
+        if not task.cancelled():
+            task.exception()    # the page is gone, and its sessions with it
+    try:
+        asyncio.ensure_future(cdp.detach()).add_done_callback(done)
+    except Exception:
+        pass
+
+
+async def _put_questions(cdp, note) -> None:
+    tree = await cdp.send("Page.getFrameTree")
+    world = await cdp.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"]})
+    lists = ", ".join(map(json.dumps, (_CREDENTIAL_FIELDS, _ORDINARY, URGENCY_PHRASES)))
+
+    async def put(question: str) -> None:
         try:
-            # Never wait long: a busy page must not cost us what we read.
-            await asyncio.wait_for(cdp.detach(), 0.5)
-        except Exception:
-            pass    # the page is gone or busy; its sessions close with it
+            answer = await cdp.send("Runtime.evaluate", {
+                "expression": f'{_READ}("{question}", {lists})',
+                "contextId": world["executionContextId"],
+                "returnByValue": True, "timeout": 1000 * _WORDS_S})
+            note(answer["result"]["value"])
+        except Exception as e:    # too much for it, or on its way to another page
+            logger.debug("reading the %s failed (%s)", question, type(e).__name__)
+
+    asked = [asyncio.ensure_future(put(question)) for question in ("boxes", "source", "words")]
+    try:
+        await asyncio.gather(*asked[:2])
+        await asyncio.wait(asked[2:], timeout=_WORDS_S)
+    finally:
+        for task in asked:
+            task.cancel()
 
 
-async def _asks_to_run_command(page, shown: str, html: str, copies: list, out: dict) -> None:
-    """Put the clickfix level for the page and the first few frames in it into
-    `out`, as each one is read, so running out of time keeps what was found.
+async def _asks_to_run_command(page, shown: str, html: str, copies: list, note) -> None:
+    """Find the clickfix level for the page and the first few frames in it, and
+    `note` it after each one, so running out of time keeps what was found.
     Nothing is clicked: the page's HTML shows steps and copy code that wait for a
     click. `copies` has one entry for each time the page filled the clipboard,
     True when the text looked like a command."""
+    level = clickfix.NONE
     for number, frame in enumerate(page.frames[:5]):
         text, markup = shown, html
         if number > 0:
@@ -472,7 +568,8 @@ async def _asks_to_run_command(page, shown: str, html: str, copies: list, out: d
                 markup = ""   # the words in it still count
         found = await asyncio.to_thread(
             clickfix.assess_page, text, markup, bool(copies), any(copies))
-        out["run_command"] = clickfix.stronger(out["run_command"], found)
+        level = clickfix.stronger(level, found)
+        note({"run_command": level})
         if found == clickfix.LIKELY:
             return
 
@@ -482,42 +579,51 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
     written to `out` as it is learned, so a page that stops answering halfway
     keeps what was already seen."""
     out = {} if out is None else out
-    out.update({
-        "title": "",
-        "has_password_field": False,
-        "credential_fields": [],
-        "iframe_count": 0,
-        "urgent_text": "",
-        "bot_blocked": False,
-        "bot_challenge_reason": "",
-        "run_command": "",
-        "unread": True,
-    })
+    # None until we have the answer. A page without boxes or words is not the same
+    # as one that never told us.
+    seen: dict = {"title": "", "asks": None, "frames": 0, "cut": False, "html": None, "text": None, "urgent": "",
+                  "run_command": None}
+
+    def note(answer: dict) -> None:
+        seen.update(answer)
+        asks, text = seen["asks"] or [], seen["text"]
+        # A fake human check uses the same words as a real one. The steps give it
+        # away, and then the page was seen, not blocked.
+        challenge = "" if seen["run_command"] else detect_bot_challenge(seen["title"], text or "")
+        out.update({
+            "title": seen["title"],
+            "has_password_field": not {"password", "passwd", "pwd"}.isdisjoint(asks),
+            "credential_fields": sorted(asks),
+            "iframe_count": seen["frames"],
+            "urgent_text": seen["urgent"],
+            "text_length": None if text is None else len(text.strip()),
+            "run_command": seen["run_command"] or clickfix.NONE,
+            "bot_blocked": bool(challenge),
+            "bot_challenge_reason": challenge,
+            # Not fully read, so finding nothing on it means nothing.
+            "unread": seen["cut"] or None in (seen["asks"], seen["html"], text, seen["run_command"]),
+        })
+
     # A page that is still empty gets a little longer. Many are put together by
-    # their scripts, and some first check that the visitor runs them.
-    seen: dict = {}
-    deadline = time.monotonic() + _WORDS_S
+    # their scripts, and some first check that the visitor runs them. One that
+    # asks for a secret has shown enough, and might take it back.
+    deadline = time.monotonic() + _EMPTY_S
     while True:
+        note({"asks": None})    # it may be another page by now
         try:
-            seen = await _ask(page)
+            await _ask(page, note)
         except Exception as e:    # on its way to another page
             logger.debug("reading page failed (%s)", type(e).__name__)
-        if (len(seen.get("text", "").strip()) >= _BLANK_TEXT_CHARS
+        if (seen["asks"] or seen["asks"] is not None and (out["text_length"] or 0) >= _BLANK_TEXT_CHARS
                 or time.monotonic() >= deadline):
             break
         await asyncio.sleep(0.5)
-    if not seen:
-        return out
 
-    out["title"] = seen["title"]
-    out["iframe_count"] = seen["frames"]
-    # One input's values or every input's give the same names: no name
-    # spans two values.
-    fields = _credential_names(seen["inputs"])
-    if seen["cut"]:
-        fields |= set(seen["hits"])
-    out["credential_fields"] = sorted(fields)
-    out["has_password_field"] = not {"password", "passwd", "pwd"}.isdisjoint(fields)
+    try:
+        await asyncio.wait_for(_asks_to_run_command(
+            page, (seen["text"] or "").lower(), seen["html"] or "", list(copies), note), timeout=_STEPS_S)
+    except Exception as e:
+        logger.debug("command check failed (%s)", type(e).__name__)
 
     # Copied-page facts: where sign-in forms send, which files come from a
     # brand's real site, what the logo says. One read-only script call.
@@ -526,27 +632,6 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
         out.update(copied_page.read_page(raw, out["title"], page.url, _collects_credentials))
     except Exception as e:
         logger.debug("copied-page check failed (%s)", type(e).__name__)
-
-    # Urgency wording on the landing page itself, using the same phrase list
-    # the message-content analyzer already uses.
-    body = seen["text"].lower()
-    out["text_length"] = len(body.strip())
-    out["urgent_text"] = next((p for p in URGENCY_PHRASES if p in body), "")
-    out["unread"] = not out["text_length"] and not seen["html"]
-
-    try:
-        await asyncio.wait_for(
-            _asks_to_run_command(page, body, seen["html"], list(copies), out), timeout=_STEPS_S)
-    except Exception as e:
-        logger.debug("command check failed (%s)", type(e).__name__)
-
-    # A fake human check uses the same words as a real one. The steps give it
-    # away, and then the page was seen, not blocked.
-    challenge = "" if out["run_command"] else detect_bot_challenge(out["title"], body)
-    if challenge:
-        out["bot_blocked"] = True
-        out["bot_challenge_reason"] = challenge
-
     return out
 
 
@@ -572,11 +657,13 @@ def _score(result: dict) -> tuple[int, list[str]]:
     credential form on its own domain over HTTPS is worth nothing."""
     score = 0
     signals: list[str] = []
-    # A sign-in box on a well-known company's own site is that company's. Many
-    # have one on every page, and their short links lead there from elsewhere.
-    # Not on a site where anyone can put a page (Google Sites, Dropbox, ...).
-    final_host = (_safe_urlparse(result.get("final_url") or "").hostname or "").lower()
-    own = is_known_site(final_host or result["landed_on"])
+    # A sign-in box on a social network or on a well-known company's main address
+    # is their own. Many have one on every page, and the tracking links in
+    # ordinary mail lead there from another site. A company's other addresses
+    # don't count: anyone can put a form on docs.google.com.
+    host = (_safe_urlparse(result["final_url"]).hostname or "").removeprefix("www.")
+    own = not result["insecure"] and (result["landed_on"] in SOCIAL_SITES or (
+        host == result["landed_on"] and is_legit_brand_domain(host)))
     creds = not own and (result["has_password_field"] or bool(result["credential_fields"]))
     tld = result["landed_on"].rsplit(".", 1)[-1] if result["landed_on"] else ""
     bad_tld = tld in SUSPICIOUS_TLDS

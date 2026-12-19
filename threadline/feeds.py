@@ -30,8 +30,8 @@ from urllib.parse import urlsplit
 import requests
 
 from . import db
-from .urlscan import (  # noqa: F401  (SHARED_HOSTS and is_known_site live on here too)
-    SHARED_HOSTS, SHORTENERS, SOCIAL_SITES, _registered_domain, is_known_site, is_legit_brand_domain,
+from .urlscan import (  # noqa: F401  (SHARED_HOSTS and is_shared_site live on here too)
+    SHARED_HOSTS, SHORTENERS, SOCIAL_SITES, _registered_domain, is_legit_brand_domain, is_shared_site,
 )
 
 logger = logging.getLogger(__name__)

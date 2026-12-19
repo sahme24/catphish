@@ -446,7 +446,7 @@ def _opening(case, run: Run) -> dict | None:
             return _check(name, FAILED, "We couldn't follow the links in this message.")
         if all(private(u.url) for u in case.urls):
             return _check(name, SKIPPED, _PRIVATE_LINKS)
-        return _check(name, SKIPPED, "This server can't open links.")
+        return _check(name, SKIPPED, "We didn't open any links in this message.")
     if not wanted:
         return _check(name, SKIPPED, _PRIVATE_LINKS)
     flagged = {u.url for u in case.urls if u.flags}
