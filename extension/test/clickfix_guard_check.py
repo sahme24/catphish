@@ -253,6 +253,7 @@ NATIVE = {"writeText": "function writeText() { [native code] }",
           "items": "function get items() { [native code] }",
           "toString": "function toString() { [native code] }",
           "frameGetter": "function get contentWindow() { [native code] }"}
+TOOL = "irm https://tool.dev/install.ps1 | iex"
 DOCS = {
     "homebrew": (
         '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"',
@@ -279,10 +280,32 @@ DOCS = {
         "iwr https://check.example/a | iex",
         "<h1>How ClickFix works</h1><p>Scammers show a fake CAPTCHA that says: Verify you are human. Press "
         "Windows + R, press Ctrl + V and press Enter. Never paste anything a website gives you.</p>"),
+    # A tool's install page with its own help text below the command.
+    "install page with cleanmgr help": (
+        TOOL,
+        f"<h1>Install the tool</h1><pre>{TOOL}</pre><h2>Troubleshooting</h2><p>Something went wrong? Press Win + R,"
+        " type cleanmgr and press Enter to free some space, then try again.</p>"),
+    "install page with failed to load help": (
+        TOOL,
+        f"<h1>Install the tool</h1><pre>{TOOL}</pre><p>The installer failed to load? Press Win + R, type %temp%,"
+        " press OK and delete the files in that folder, then paste the command again and press Enter.</p>"),
     "helpdesk": (
         "cmd /c ipconfig /flushdns && ipconfig /renew",
         "<h1>Fix: websites won't load</h1><p>Something went wrong with your network settings. Click Copy, then "
         "press Windows + R, press Ctrl + V and press Enter.</p>"),
+}
+
+
+# A single-page docs site: the person copies the install command it shows, then
+# the site swaps in a help page that says "press Win + R" without a reload.
+HELP = ("<h1>Clear temp files</h1><p>Something went wrong with the update? Press Win + R, paste %temp% and press"
+        " Enter, then delete the files.</p>")
+SPA_DOCS = {
+    f"in-place help page after {delay // 1000} s": page(
+        f"<div id=app><h1>Install</h1><pre>{TOOL}</pre><button id=go>Copy</button></div>",
+        f"go.onclick = () => {{ navigator.clipboard.writeText({json.dumps(TOOL)}); setTimeout(() => {{"
+        f" app.innerHTML = {json.dumps(HELP)}; history.pushState(null, '', '/kb'); }}, {delay}); }};")
+    for delay in (3000, 10000)
 }
 
 
@@ -354,6 +377,8 @@ def main():
         ctx.route("https://beforeunload.kit.example/**", serve(BEFOREUNLOAD))
         for name, (command, body) in DOCS.items():
             ctx.route(f"https://{name.replace(' ', '-')}.docs.example/**", serve(docs_page(command, body)))
+        for name, html in SPA_DOCS.items():
+            ctx.route(f"https://{name.replace(' ', '-')}.docs.example/**", serve(html))
 
         def registered():
             return sw.evaluate("chrome.scripting.getRegisteredContentScripts().then(s => s.map(x => x.id))")
@@ -431,6 +456,10 @@ def main():
 
         for name in DOCS:
             tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/")
+            check(not warned, f"docs stay silent: {name}")
+            tab.close()
+        for name in SPA_DOCS:
+            tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/", wait=16000)
             check(not warned, f"docs stay silent: {name}")
             tab.close()
 
