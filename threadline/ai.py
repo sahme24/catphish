@@ -89,8 +89,7 @@ MAX_TOKENS = 16000
 # treat that as a red flag, but a prompt is not a guarantee, so this is
 # the hard limit: a message the heuristics scored 100 can't be talked down
 # below 50 (still MALICIOUS). A false alarm like the Uber Eats promo
-# (heuristics ~40, weak signals only) can still come all the way down to
-# clean; see score_floor for the "be careful" band.
+# (heuristics ~40) can still come all the way down to clean.
 MAX_REDUCTION = 50
 
 # Findings that are proof, not suspicion: an outside service or an official
@@ -521,9 +520,7 @@ def score_floor(heuristic_score: int, findings=()) -> int:
     - at most one verdict band down: MALICIOUS can become SUSPICIOUS but
       never LIKELY CLEAN, so injected text can't turn a scam green;
     - in the SUSPICIOUS band, LIKELY CLEAN only when the rules found no BAD
-      finding: weak signals alone can be a false alarm the AI calls off,
-      but a BAD finding is something an opinion must not talk away (a
-      scam whose AI-aimed text slipped past injection.find);
+      finding;
     - never more than MAX_REDUCTION points.
     """
     if hard_evidence(findings):
