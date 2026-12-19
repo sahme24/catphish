@@ -2,10 +2,12 @@
 
 Single-file database. ``REPORTIT_DB_PATH`` selects where it lives (default
 ``threadline.db``); ``THREADLINE_DB`` is still honoured for older setups.
-Sign-in is through Google or Microsoft: no passwords are stored, just the
-verified identity and a session token. A Google account is the verified email
-(plus name and subject id). A Microsoft account is its tenant and object ids,
-never its email, which Microsoft does not always verify.
+Sign-in is through Google, a one-time email link, or Microsoft: no passwords
+are stored, just the verified identity and a session token. A Google account is
+the verified email (plus name and subject id). An email-link account is the
+address it proved it can read (provider 'email'); the same address signing in
+with Google lands on the same account. A Microsoft account is its tenant and
+object ids, never its email, which Microsoft does not always verify.
 """
 
 from __future__ import annotations
@@ -262,13 +264,16 @@ def purge_stale() -> None:
         # needed for the daily limit.
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
                      " AND ip_hash != ''", (anon_cutoff,))
+    # Email sign-in codes past their 15 minutes, and its day of send counts.
+    from . import email_signin
+    email_signin.purge()
 
 
 # --------------------------------------------------------------------------
 # Users & sessions
 # --------------------------------------------------------------------------
 
-def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
+def upsert_google_user(email: str, name: str, google_sub: str, _retry: bool = True) -> dict:
     """Create or link an account from a verified Google identity.
 
     Accounts that existed before the Google-only switch are linked by email,
@@ -276,27 +281,63 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
     """
     email = email.strip().lower()
     with _connect() as conn:
-        # provider = 'google' keeps this from ever landing on a Microsoft row.
-        # Their 'email' can't hold an address anyway, but say it twice.
-        row = conn.execute("SELECT * FROM users WHERE email = ? AND provider = 'google'",
-                           (email,)).fetchone()
+        # Never a Microsoft row: their 'email' can't hold an address anyway,
+        # but say it twice. An email-link account with this address is the
+        # same person (both prove the address), so it becomes a Google one.
+        row = conn.execute("SELECT * FROM users WHERE email = ?"
+                           " AND provider IN ('google', 'email')", (email,)).fetchone()
         if row:
             conn.execute(
-                "UPDATE users SET google_sub = ?, name = ? WHERE id = ?",
+                "UPDATE users SET google_sub = ?, name = ?, provider = 'google' WHERE id = ?",
                 (google_sub, name.strip() or row["name"], row["id"]))
             user_id = row["id"]
         else:
             # Never grant admin here. "First sign-up becomes admin" let
             # whoever signed in first on a fresh server own it; admins
             # come only from REPORTIT_ADMIN_EMAILS (see app._is_owner).
-            cur = conn.execute(
-                "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
-                " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
-                (email, name.strip() or email.split("@")[0],
-                 0, google_sub, _now()))
-            user_id = cur.lastrowid
+            try:
+                cur = conn.execute(
+                    "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
+                    " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
+                    (email, name.strip() or email.split("@")[0],
+                     0, google_sub, _now()))
+                user_id = cur.lastrowid
+            except sqlite3.IntegrityError:
+                if not _retry:
+                    raise
+                user_id = None  # an email-link sign-in made it a moment ago
+    if user_id is None:
+        return upsert_google_user(email, name, google_sub, _retry=False)
     # look up outside the with-block so the write is committed first
     return get_user(user_id)
+
+
+def upsert_email_user(email: str) -> dict:
+    """Find or create the account for an address proved by a one-time email
+    link (see email_signin.py). The address must already be normalized.
+
+    A Google account with the same address is the same person: Google verified
+    that address and the link proved it again, so they share one account and
+    one history. Otherwise the account is provider 'email', made on first use.
+    """
+    email = email.strip().lower()
+    if "@" not in email:
+        raise ValueError("not an address")
+    for _ in range(2):
+        with _connect() as conn:
+            row = conn.execute("SELECT id FROM users WHERE email = ?"
+                               " AND provider IN ('google', 'email')", (email,)).fetchone()
+            if row:
+                return get_user(row["id"])
+            try:
+                cur = conn.execute(
+                    "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
+                    " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
+                    (email, email.split("@")[0][:200], _now()))
+            except sqlite3.IntegrityError:
+                continue  # the same first sign-in in two tabs: use the row it made
+        return get_user(cur.lastrowid)
+    raise RuntimeError("could not create the account")
 
 
 def microsoft_placeholder(tid: str, oid: str) -> str:
