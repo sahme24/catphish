@@ -1784,6 +1784,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "threat_signals": res.get("threat_signals", []),
             "observations": res.get("observations", []),
             "error": res.get("error", ""),
+            "note": res.get("note", ""),
             "personal": bool(res.get("personal")),
             "unread": bool(res.get("unread")),
             "screenshot": shot})
@@ -1819,9 +1820,27 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
     await send("scan_complete", data=result)
 
 
+def _utc_iso(value: str | None) -> str | None:
+    """A stored time as UTC with a "Z", so every browser reads it as UTC and
+    shows it in the viewer's own zone. A time saved without a zone is UTC."""
+    if not value:
+        return value
+    try:
+        when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return value
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _scans_in_utc(scans: list[dict]) -> list[dict]:
+    return [{**scan, "created_at": _utc_iso(scan.get("created_at"))} for scan in scans]
+
+
 @app.get("/api/history")
 def api_history(user: dict = Depends(require_user)) -> dict:
-    return {"scans": db.user_scans(user["id"])}
+    return {"scans": _scans_in_utc(db.user_scans(user["id"]))}
 
 
 @app.get("/api/my/stats")
@@ -1832,11 +1851,11 @@ def api_my_stats(user: dict = Depends(require_user)) -> dict:
     stats["ai_enabled"] = ai.is_configured()
     stats["ai_uses_left"] = max(_AI_DAILY_LIMIT - used, 0)
     stats["ai_limit"] = _AI_DAILY_LIMIT
-    stats["ai_refresh_at"] = refresh_at
+    stats["ai_refresh_at"] = _utc_iso(refresh_at)
     deep_used, deep_refresh_at = db.deep_usage(user["id"])
     stats["deep_uses_left"] = max(_DEEP_DAILY_LIMIT - deep_used, 0)
-    stats["deep_refresh_at"] = deep_refresh_at
-    stats["recent"] = db.user_scans(user["id"], limit=5)
+    stats["deep_refresh_at"] = _utc_iso(deep_refresh_at)
+    stats["recent"] = _scans_in_utc(db.user_scans(user["id"], limit=5))
     stats["instance"] = db.public_stats()
     return stats
 
@@ -2501,8 +2520,10 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,
-                     **{k: page.get(k) for k in ("landed_on", "title", "threat_level", "error", "unread",
-                                                 "threat_signals", "observations")}}}
+                     # The plain note stands in for the page's own title.
+                     "title": "" if page.get("note") else page.get("title"),
+                     **{k: page.get(k) for k in ("landed_on", "threat_level", "error", "unread",
+                                                 "threat_signals", "observations", "note")}}}
 
 
 @app.get("/api/stats")

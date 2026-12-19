@@ -493,7 +493,7 @@
       </div>
       <div id="intakeLimit" class="limit-note hidden" style="margin-bottom:14px;"></div>
       <textarea id="rawInput" spellcheck="false" aria-labelledby="intakeTitle" aria-describedby="scanPrivacy"></textarea>
-      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to Anthropic for AI review. Signed-in reviews use Anthropic or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
+      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to our AI provider for review. Signed-in reviews use our AI provider or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
       <div class="intake-row">
         <span class="intake-hint">Remove secrets before scanning. By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the full email?</button>
@@ -601,6 +601,7 @@
     }
     .shot-title{font-size:11.5px;color:var(--faint);margin-top:2px;
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .shot-title.shot-note{white-space:normal;overflow:visible;text-overflow:clip;}
     .shot-sig{font-size:11.5px;line-height:1.5;margin-top:6px;color:var(--dim);}
     .ask-why{margin:0;font-size:14px;line-height:1.55;color:var(--dim);}
     .ask-list{list-style:none;margin:12px 0 0;padding:0;}
@@ -955,6 +956,7 @@ Subject: Your package could not be delivered</span></div>
 </div>
 
 <script src="/static/shared.js?v=20261219"></script>
+<script src="/static/local-time.js?v=20261219"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1026,12 +1028,9 @@ function setScanError(message, needsAuth = false) {
   }
 }
 
-/* "3:45 PM" today, "3:45 PM tomorrow" if it lands on another day. */
+/* "3:45 PM" today, "3:45 PM tomorrow", in the viewer's own time zone. */
 function fmtTime(iso){
-  if (!iso) return "";
-  const d = new Date(iso);
-  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return d.toDateString() === new Date().toDateString() ? t : `${t} tomorrow`;
+  return CatPhishTime.clock(iso);
 }
 
 let aiEnabled = false, aiLimit = 10, anonLimit = 3;
@@ -1608,16 +1607,19 @@ function buildShot(d){
   card.className = "shot" + (sev ? " " + sev : "");
 
   let frame;
-  if (typeof d.screenshot === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(d.screenshot)) {
+  const shot = typeof d.screenshot === "string" && /^[A-Za-z0-9+/]+={0,2}$/.test(d.screenshot);
+  if (shot) {
     frame = `<img src="data:image/jpeg;base64,${d.screenshot}" alt="Sandbox screenshot of ${esc(d.landed_on || d.domain)}" loading="lazy">`;
   } else if (d.personal) {
     frame = "not opened: it may be personal or work only once";
   } else if (d.error === "skipped") {
     frame = "not opened: ran out of time, or the server was busy";
+  } else if (d.note) {
+    frame = esc(d.note);
   } else if (d.error === "timeout") {
     frame = "page never finished loading";
   } else if (d.error) {
-    frame = "couldn't be opened";
+    frame = "the page didn't open";
   } else {
     frame = "no screenshot";
   }
@@ -1630,8 +1632,9 @@ function buildShot(d){
     <div class="shot-frame">${frame}</div>
     <div class="shot-meta">
       <div class="shot-host">${esc(d.landed_on || d.domain || d.url)}</div>
-      ${d.title ? `<div class="shot-title">${esc(d.title)}</div>` : ""}
-      ${signals.length ? `<div class="shot-sig" style="color:${sigColor};">${esc(signals[0])}${signals.length > 1 ? ` (+${signals.length - 1} more)` : ""}</div>` : ""}
+      ${d.note ? (shot ? `<div class="shot-title shot-note">${esc(d.note)}</div>` : "")
+        : d.title ? `<div class="shot-title">${esc(d.title)}</div>` : ""}
+      ${signals.length && !d.note ? `<div class="shot-sig" style="color:${sigColor};">${esc(signals[0])}${signals.length > 1 ? ` (+${signals.length - 1} more)` : ""}</div>` : ""}
     </div>`;
   return card;
 }
@@ -1780,7 +1783,8 @@ async function openAnyway(number){
   sandboxCards = sandboxCards.filter(c => c.url !== page.url && c.url !== page.raw_url);
   sandboxCards.unshift(page);
   render(currentCase);
-  const seen = page.error ? "We couldn't see the page. The website may still have counted a visit."
+  const seen = page.note ? page.note + (page.error ? " The website may still have counted a visit." : "")
+    : page.error ? "We couldn't see the page. The website may still have counted a visit."
     : page.unread ? "We opened the link, but couldn't read the page."
     : page.threat_level === "unverified" ? "We opened the link, but the site blocked our check."
     : page.threat_level === "malicious" || page.threat_level === "suspicious"
@@ -1919,7 +1923,7 @@ function runScan(payload){
           // the same order, has the last word.
           if ((d.sandbox || []).length === sandboxCards.length)
             sandboxCards.forEach((card, i) => {
-              for (const k of ["threat_level", "threat_signals", "observations", "unread"])
+              for (const k of ["threat_level", "threat_signals", "observations", "unread", "note"])
                 card[k] = d.sandbox[i][k];
             });
           finishAiStep(d);
@@ -2000,7 +2004,7 @@ async function runScanOverHttp(payload, interrupted){
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, personal: s.personal, unread: s.unread,
+      error: s.error, personal: s.personal, unread: s.unread, note: s.note,
       screenshot: byLink.get(s.url) || null,
     }));
   } else {
@@ -2048,7 +2052,7 @@ async function runImageScan(file, sender) {
       url: s.url, domain: s.landed_on, landed_on: s.landed_on,
       title: s.title, threat_level: s.threat_level,
       threat_signals: s.threat_signals, observations: s.observations,
-      error: s.error, personal: s.personal, unread: s.unread,
+      error: s.error, personal: s.personal, unread: s.unread, note: s.note,
       screenshot: byLink.get(s.url) || null,
     }));
   } else {
@@ -2401,6 +2405,12 @@ const DEEP_TOOL_LABELS = {
   domain_age: "Checked domain age",
 };
 
+/* Links the investigation didn't get to, in plain words. */
+const DEEP_NOT_OPENED = {
+  "couldn't open: skipped": "Not opened: ran out of time, or the server was busy.",
+  "couldn't open: unavailable": "Not opened this time.",
+};
+
 function addDeepStep(step){
   const list = $("deepSteps");
   const li = document.createElement("li");
@@ -2408,7 +2418,7 @@ function addDeepStep(step){
   const label = DEEP_TOOL_LABELS[step.tool] || step.tool;
   li.innerHTML = `<span class="n">${String(list.children.length + 1).padStart(2, "0")}</span>`
     + `<span class="what">${esc(label)}<span class="target">${esc(step.target)}</span></span>`
-    + `<span class="out">${esc(step.outcome)}</span>`;
+    + `<span class="out">${esc(DEEP_NOT_OPENED[step.outcome] || step.outcome)}</span>`;
   list.appendChild(li);
 }
 

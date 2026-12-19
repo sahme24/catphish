@@ -3,6 +3,7 @@ shows can only add to the result."""
 
 import asyncio
 import copy
+import json
 import random
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -12,7 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, open_link, outcome, sandbox, scanner
+from threadline import db, link_notes, open_link, outcome, sandbox, scanner
 from threadline.models import Finding
 from threadline.privacy import is_sensitive_link, may_ask_to_open, refuse_sensitive
 
@@ -442,6 +443,20 @@ def test_a_website_that_answered_is_listed_even_if_a_later_step_was_refused(site
                       "redirects": [{"from": PERSONAL, "to": "http://127.0.0.1/", "status": 302}]}
     case = _open(client, _scan(client)["open_links"]).json()["case"]
     assert any(row["to"] == "The linked websites" for row in case["left_device"])
+
+
+def test_an_opened_sign_in_page_shows_the_plain_note_not_its_own_title(site):
+    client, browser, _ = site
+    browser.answer = {"final_url": "https://login.microsoftonline.com/common/oauth2/authorize",
+                      "landed_on": "microsoftonline.com",
+                      "title": "You can't sign in here with a personal account. "
+                               "Use your work or school account instead."}
+    reply = _open(client, _scan(client)["open_links"])
+    assert reply.status_code == 200, reply.text
+    shown = reply.json()["page"]
+    assert shown["note"] == link_notes.SIGN_IN
+    assert shown["title"] == ""
+    assert "work or school" not in json.dumps(shown)
 
 
 @pytest.mark.parametrize("error", ["unavailable", "timeout", "navigation failed"])

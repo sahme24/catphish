@@ -154,6 +154,7 @@
 </div>
 
 <script src="/static/shared.js?v=20261219"></script>
+<script src="/static/local-time.js?v=20261219"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => (n || 0).toLocaleString();
@@ -318,14 +319,14 @@ CatPhish.topbar("/stats").then(async user => {
   const s = await r.json();
   const u = s.usage, t = s.traffic;
   $("board").style.display = "block";
-  $("generated").textContent = "Updated " + new Date(s.generated_at).toLocaleString();
+  $("generated").textContent = "Updated " + CatPhishTime.dateTime(s.generated_at);
 
   const requests = s.support_requests || [];
   if (requests.length) {
     $("supportQueue").hidden = false;
     for (const request of requests) {
       const row = $("supportRows").insertRow();
-      row.insertCell().textContent = shortDay(request.requested.slice(0, 10));
+      row.insertCell().textContent = CatPhishTime.day(request.requested);
       row.insertCell().textContent = "#" + request.id;
       row.insertCell().textContent = request.topic === "deletion" ? "Deletion" : "Help";
       row.insertCell().textContent = request.email;
@@ -384,7 +385,7 @@ CatPhish.topbar("/stats").then(async user => {
   const really = { phish: "a scam", legit: "a real message", "": "not said" };
   table($("wrong"), [["When", "created_at", "mono"], ["Case", "case_id", "mono"], ["Verdict", "verdict"],
                      ["Really was", "really"], ["Who", "who"], ["Note", "note"]],
-        u.recent_wrong.map(w => ({ ...w, created_at: w.created_at.replace("T", " "),
+        u.recent_wrong.map(w => ({ ...w, created_at: CatPhishTime.dateTime(w.created_at),
                                    really: really[w.confirmed_label] ?? w.confirmed_label,
                                    who: who[w.tier] ?? w.tier })),
         "No wrong-verdict reports yet.");

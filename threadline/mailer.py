@@ -12,7 +12,9 @@ import os
 import smtplib
 import ssl
 import threading
+from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import format_datetime
 
 from . import db
 
@@ -35,6 +37,19 @@ def configured() -> bool:
     return bool(os.environ.get("REPORTIT_SMTP_USER") and os.environ.get("REPORTIT_SMTP_PASSWORD"))
 
 
+def _utc_words(stamp: str) -> str:
+    """A ticket time such as "19 Dec 2026, 14:05 UTC". The email can't know the
+    reader's time zone, so it names the zone. A time saved without one is UTC."""
+    try:
+        when = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return str(stamp)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    when = when.astimezone(timezone.utc)
+    return f"{when.day} {when:%b %Y, %H:%M} UTC"
+
+
 def build(ticket: dict) -> EmailMessage:
     # Some services sign in with a fixed name ("resend"), not an address.
     sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
@@ -48,6 +63,8 @@ def build(ticket: dict) -> EmailMessage:
     if ticket["email"]:  # a Microsoft account may come without one
         msg["Reply-To"] = ticket["email"]
     msg["Subject"] = f"[CatPhish #{ticket['id']}] {what}"
+    # Mail apps show this header in the reader's own time zone.
+    msg["Date"] = format_datetime(datetime.now(timezone.utc))
     body = (
         "They asked for their account and scan history to be deleted. "
         "Nothing has been deleted yet." if deletion
@@ -59,7 +76,7 @@ def build(ticket: dict) -> EmailMessage:
     msg.set_content(
         f"Ticket:  #{ticket['id']}\n"
         f"From:    {ticket['email']}{where}\n"
-        f"Sent:    {ticket['requested'][:16].replace('T', ' ')} UTC\n"
+        f"Sent:    {_utc_words(ticket['requested'])}\n"
         f"About:   {what}\n\n{body}\n\n--\n"
         "Reply to this email to answer them. "
         "Mark the ticket resolved on the /stats page when it's done.\n")
