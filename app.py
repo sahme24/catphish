@@ -18,6 +18,7 @@ import base64
 import binascii
 import hashlib
 import hmac
+import html
 import json
 import logging
 import os
@@ -35,7 +36,8 @@ import anthropic
 import requests as http
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
                      Query, Response, WebSocket, WebSocketDisconnect)
-from fastapi.responses import FileResponse, PlainTextResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import (FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse,
+                               StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
@@ -341,7 +343,7 @@ def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: st
     browser's guest review, and start the session. A sign-in the extension
     started ends on its one-click Connect step; any other ends on `after`
     (a page next_page.safe_next allowed) or the dashboard."""
-    if link and _EXT_LINK.fullmatch(link):
+    if link and _EXT_LINK.fullmatch(link) and _extension_link(request, link):
         page = f"/auth/extension/connect?link={link}"
     else:
         page = quote(after, safe=next_page.SAFE_URL_CHARS) if after else "/dashboard"
@@ -465,15 +467,23 @@ def auth_extension(request: Request, challenge: str = "", via: str = "") -> Redi
     else:
         target = f"/login?{query}"
     response = RedirectResponse(target)
-    response.set_cookie(_EXT_SIGNIN_COOKIE, link, max_age=db.OAUTH_STATE_MINUTES * 60,
+    response.set_cookie(_EXT_SIGNIN_COOKIE, link, max_age=db.EXTENSION_START_MINUTES * 60,
                         path=_EXT_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
     return response
 
 
 @app.get("/auth/extension/connect")
-def auth_extension_connect_page() -> FileResponse:
-    return FileResponse(STATIC / "extension-connect.html")
+def auth_extension_connect_page(request: Request) -> Response:
+    """The Connect step, naming the account the extension will be signed in to."""
+    user = db.user_for_session(request.cookies.get(_COOKIE, ""))
+    who = (user.get("email") or user.get("name") or "") if user else ""
+    page = (STATIC / "extension-connect.html").read_text()
+    if who:
+        page = page.replace(
+            "<!--account-->",
+            f'<p class="account">Signed in as <b>{html.escape(who)}</b>. Not your account? Close this tab.</p>')
+    return HTMLResponse(page)
 
 
 @app.post("/auth/extension/connect")

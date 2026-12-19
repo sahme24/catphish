@@ -14,7 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, mailer, next_page, scanner
+from datetime import datetime, timedelta, timezone
+
+from threadline import db, email_signin, mailer, next_page, scanner
 
 EXTENSION = {"Origin": "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo"}
 
@@ -85,7 +87,7 @@ def sign_in_from_extension(client, challenge):
     cookie = started.headers["set-cookie"].lower()
     assert f"__signin_ext={link.lower()};" in cookie and "path=/auth;" in cookie
     assert challenge.lower() not in cookie
-    assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age=600"))
+    assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age=900"))
     signed_in = google(client, link=link)
     assert "__session=" in signed_in.headers["set-cookie"]
     return connect(client, signed_in)
@@ -339,12 +341,13 @@ def mail(monkeypatch):
     return Sink.sent
 
 
-def email_link(client, address, **body):
-    """Ask for an email sign-in link and open it in this browser. Returns
-    where the "Sign in" button leads."""
+def email_link(client, address, opened_in=None, **body):
+    """Ask for an email sign-in link and open it, in this browser unless
+    `opened_in` names another. Returns where the "Sign in" button leads."""
     assert client.post("/auth/email/start", json={"email": address, **body}).status_code == 200
     token = re.search(r"/auth/email/verify#token=([A-Za-z0-9_-]{43})",
                       Sink.sent[-1].get_content()).group(1)
+    client = opened_in or client
     csrf = client.post("/auth/email/check", json={"token": token}).json()["csrf"]
     return client.post("/auth/email/verify", data={"token": token, "csrf": csrf},
                        follow_redirects=False)
@@ -369,6 +372,62 @@ def test_email_sign_in_needs_the_browser_that_started_it(site, mail):
     elsewhere = browser()
     assert email_link(elsewhere, "grace@example.org", link=link).headers["location"] == "/dashboard"
     assert extension_codes() == 0
+
+
+def test_an_email_link_opened_in_another_browser_returns_you_there(site, mail):
+    _, challenge = pair()
+    _, link = start(site, challenge)
+    phone = browser()
+    landed = email_link(site, "grace@example.org", opened_in=phone, next="/history", link=link)
+    assert landed.headers["location"] == "/history"
+    assert extension_codes() == 0
+
+
+def test_an_extension_sign_in_lasts_as_long_as_the_email_link(site, mail):
+    assert db.EXTENSION_START_MINUTES == email_signin.LINK_MINUTES
+    verifier, challenge = pair()
+    _, link = start(site, challenge)
+    assert site.post("/auth/email/start", json={"email": "grace@example.org", "link": link}
+                     ).status_code == 200
+    token = re.search(r"/auth/email/verify#token=([A-Za-z0-9_-]{43})",
+                      Sink.sent[-1].get_content()).group(1)
+    # 14 minutes later: both still work.
+    then = (datetime.now(timezone.utc) - timedelta(minutes=14)).isoformat()
+    with db._connect() as conn:
+        conn.execute("UPDATE oauth_states SET created_at = ? WHERE provider = 'extension-start'", (then,))
+        conn.execute("UPDATE email_signin_links SET created_at = ?", (then,))
+    csrf = site.post("/auth/email/check", json={"token": token}).json()["csrf"]
+    signed_in = site.post("/auth/email/verify", data={"token": token, "csrf": csrf},
+                          follow_redirects=False)
+    code, _ = connect(site, signed_in)
+    assert redeem(browser(), code, verifier).status_code == 200
+
+
+def test_an_extension_sign_in_ends_when_the_email_link_does(site, mail):
+    _, challenge = pair()
+    _, link = start(site, challenge)
+    then = (datetime.now(timezone.utc) - timedelta(minutes=16)).isoformat()
+    with db._connect() as conn:
+        conn.execute("UPDATE oauth_states SET created_at = ? WHERE provider = 'extension-start'", (then,))
+    google(site)
+    refused = site.post(f"/auth/extension/connect?link={link}", follow_redirects=False)
+    assert refused.headers["location"] == "/login?error=state" and extension_codes() == 0
+
+
+def test_the_connect_step_names_the_account(site, monkeypatch):
+    google(site)
+    _, challenge = pair()
+    location, _ = start(site, challenge)
+    page = site.get(location).text
+    assert "Signed in as <b>ada@example.org</b>" in page and "Not your account?" in page
+    monkeypatch.setattr(db, "user_for_session", lambda *a, **kw: {"email": "<i>x</i>@example.org"})
+    page = site.get(location).text
+    assert "&lt;i&gt;x&lt;/i&gt;@example.org" in page and "<i>x</i>" not in page
+
+
+def test_the_connect_step_names_no_account_when_signed_out(site):
+    page = browser().get("/auth/extension/connect?link=" + "x" * 32).text
+    assert "Signed in as" not in page and "Connect CatPhish to this browser" in page
 
 
 def test_a_plain_email_sign_in_still_returns_you(site, mail):
