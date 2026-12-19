@@ -212,7 +212,7 @@ def _many_sites_in_one_link(m: _Mail) -> bool:
 
 
 def _fake_slashes(m: _Mail) -> bool:
-    return bool(re.search(r"https?://[^\s⁄∕]+(?:/[^\s⁄∕]+)*[⁄∕][^\s⁄∕]+", m.plain, re.I)) or any(
+    return bool(re.search(r"https?://[^\s⁄∕]+[⁄∕][^\s⁄∕]", m.plain, re.I)) or any(
         "⁄" in h or "∕" in h for h in m.links)
 
 
