@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, scanner
+from threadline import db, next_page, scanner
 
 EXTENSION = {"Origin": "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo"}
 
@@ -163,23 +163,48 @@ def test_a_plain_website_sign_in_still_ends_on_the_dashboard(site):
     assert google(site).headers["location"] == "/dashboard"
 
 
-@pytest.mark.parametrize("page", ["/scan", "/history", "/stats", "/dashboard"])
+@pytest.mark.parametrize("page", ["/scan", "/history", "/stats", "/dashboard", "/",
+                                  "/scan?from=extension", "/guides/fake-cra-message"])
 def test_sign_in_returns_you_to_the_page_that_sent_you(site, page):
     assert google(site, next=page).headers["location"] == page
     # Used once: the next sign-in starts fresh.
     assert google(site).headers["location"] == "/dashboard"
 
 
-@pytest.mark.parametrize("page", ["https://evil.example/", "//evil.example", "/\\evil.example",
-                                  "/scan?x=1", "/api/me", "javascript:alert(1)", ""])
+BAD_NEXT = [
+    "//evil.example/", "https://evil.example/", "http:/evil.example", "/\\evil.example",
+    "\\\\evil.example", "javascript:alert(1)", "scan", " /scan", "/scan\r\nSet-Cookie: x=1",
+    "/auth/google", "/auth/extension/done", "/api/logout", "/x\x00y", "/x\ty",
+    "/%5Cevil.example", "/guides/../api/logout", "/guides/%2e%2e/auth/google",
+    "/guides/Fake-Page", "/favicon.ico", "/scan/../api/x", "/sc\u00e4n", "/" + "a" * 600,
+]
+
+
+@pytest.mark.parametrize("page", BAD_NEXT)
 def test_sign_in_never_returns_you_somewhere_else(site, page):
+    assert next_page.safe_next(page) == ""
     assert google(site, next=page).headers["location"] == "/dashboard"
+
+
+def test_where_to_return_stays_on_the_server(site):
+    started = site.get("/auth/google", params={"next": "/history"}, follow_redirects=False)
+    assert "/history" not in started.headers["set-cookie"]
+    assert "/history" not in started.headers["location"]
+    assert all("history" not in value for value in site.cookies.values())
+
+
+def test_the_extension_hand_off_wins_over_where_to_return(site):
+    verifier, challenge = pair()
+    site.get("/auth/extension", params={"challenge": challenge}, follow_redirects=False)
+    done = google(site, next="/history")
+    assert done.headers["location"].startswith("/auth/extension/done#")
+    code = done.headers["location"].split("#", 1)[1]
+    assert redeem(site, code, verifier).status_code == 200
 
 
 def test_the_login_page_carries_where_to_return():
     page = (app_module.STATIC / "auth.html").read_text()
-    assert '"?next=" + encodeURIComponent(returnTo)' in page
-    assert 'const NEXT_PAGES = ["/scan", "/dashboard", "/history", "/stats"];' in page
+    assert 'google.href = google.getAttribute("href") + "?next=" + encodeURIComponent(nextPage);' in page
 
 
 def test_scans_with_the_extension_session_and_no_cookie(site):
