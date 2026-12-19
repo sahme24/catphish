@@ -32,9 +32,9 @@ import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlparse
 
 from . import db
+from .next_page import safe_next
 
 LINK_MINUTES = 15
 # One address, asked for from one network, and from every network together,
@@ -56,11 +56,6 @@ _LABEL = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 _TLD = re.compile(r"[A-Za-z]{2,63}|xn--[A-Za-z0-9-]{1,59}")
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 _GMAIL = {"gmail.com", "googlemail.com"}
-# Pages a sign-in may end on. Nothing else, so a link someone else asked for
-# can only ever drop the person on an ordinary page.
-_NEXT_PAGES = frozenset({"/", "/scan", "/history", "/dashboard", "/privacy", "/terms",
-                         "/iphone", "/guides", "/architecture", "/stats"})
-_GUIDE = re.compile(r"/guides/[a-z0-9]+(-[a-z0-9]+)*")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS email_signin_links (
@@ -120,24 +115,6 @@ def inbox_key(address: str) -> str:
     return f"{local}@{domain}"
 
 
-def safe_next(value) -> str:
-    """A path on this site to go to after signing in, or "" for the default.
-
-    Only "/something": never another site ("//host", "https://..."), never a
-    backslash (some browsers read "/\\host" as "//host"), never control
-    characters, and never back into a sign-in route."""
-    if not isinstance(value, str) or not value or len(value) > 512 or not value.isascii():
-        return ""
-    if not value.startswith("/") or value.startswith("//") or "\\" in value:
-        return ""
-    if any(ord(ch) < 0x21 or ord(ch) == 0x7f for ch in value):
-        return ""
-    parsed = urlparse(value)
-    if parsed.scheme or parsed.netloc:
-        return ""
-    if parsed.path not in _NEXT_PAGES and not _GUIDE.fullmatch(parsed.path):
-        return ""
-    return value
 
 
 # --------------------------------------------------------------------------
