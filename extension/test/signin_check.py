@@ -2,8 +2,8 @@
 
 Runs app.py on this machine with a throwaway database, loads the unpacked
 extension in Chromium with third-party cookies blocked, and opens Gmail- and
-Outlook-like pages (Playwright routing). On a network whose guest scans are
-used up, a brand-new browser hits the limit, signs in from the card, comes
+Outlook-like pages (Playwright routing). Once guest scans are used up, a
+brand-new browser hits the limit, signs in from the card, comes
 back to the mail tab, and the scan runs again by itself. Only Google's side
 of sign-in, the AI and the link visits are faked. Nothing leaves the machine.
 
