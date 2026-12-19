@@ -273,4 +273,4 @@ def test_a_saved_copy_does_not_hide_a_service_that_gave_no_answer(lists, monkeyp
                         lambda d, k: reputation.lookup_failed("VirusTotal", 429))
     shown, check = _shown(scan_sms("See https://fine.example/a", sender="12345"))
     assert check["status"] == "failed" and "CERT Polska" in check["detail"]
-    assert shown["outcome"]["key"] == "cant_confirm"
+    assert shown["outcome"]["label"] == "Nothing found by our checks"

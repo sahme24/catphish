@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import re
 
+from . import base_models
 from .advice import advice_for
 from .clickfix import message_finding
 from .content import content_findings
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt
 from .injection import injection_findings
-from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for
+from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
@@ -156,6 +157,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if on_progress:
         on_progress("parse_started", {})
 
+    text, sender = tidy((text, sender))
     text = unwrap_safe_links(refang(text.strip()))
     links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
     urls = [analyze_url(link) for link in dict.fromkeys(links)]
@@ -190,6 +192,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
                                     activity=activity)
     if enrich:
         findings += enrich(sender, urls)
+    # The base models weigh in last, so they can see what the rules found.
+    findings += base_models.findings("sms", text, findings, activity=activity)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
 
     score = min(sum(f.weight for f in findings), 100)

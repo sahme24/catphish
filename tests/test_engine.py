@@ -116,6 +116,11 @@ Body text.
     assert parsed.auth_earlier_pass is True
 
 
+def test_a_blank_sender_check_is_no_check():
+    for blank in ("=?utf-8?q?=20?=", "=?utf-8?q?=09?="):
+        assert parse_email(f"Received-SPF: {blank}\nFrom: a@b.example\n\nHello\n").spf == "unknown"
+
+
 # ---------------------------------------------------------------- reputation
 
 def test_abuseipdb_low_confidence_is_not_flagged(monkeypatch):

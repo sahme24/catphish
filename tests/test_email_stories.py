@@ -2,7 +2,8 @@
 
 Every message is invented. Each scam has ordinary lookalikes that must stay
 under the warning line. Real domains appear only where a rule has to know a
-company's own address.
+company's own address. About a third of them moved to tests/holdout, which
+tuning never looks at.
 """
 
 import time
@@ -15,7 +16,6 @@ from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
 from threadline.stories import email_story_findings
 
 CALL = "Receipt with a number to call"
-ADDRESS = "Receipt from the wrong address"
 BANK = "New bank details and pressure to pay"
 NAME = "Sender name doesn't match the address"
 
@@ -37,26 +37,10 @@ SCAMS = {
         "Order Desk <orderdesk4471@gmail.com>", "Order confirmation #88213",
         "Dear customer,\nYour antivirus plan has been renewed and $499.99 was charged to your account.\n"
         "To cancel, call +1 (888) 555-0142.")),
-    "computer protection, unrelated company": (CALL, email(
-        "Renewals <info@garden-centre.example>", "Your renewal",
-        "Thank you for your order. 3 years of PC protection: $389.00. The amount will be debited today.\n"
-        "If you did not authorize this, contact our support team at 1-808-555-0199 to get a refund.")),
     "PayPal payment, Gmail": (CALL, email(
         "Billing <pp.invoice.2291@gmail.com>", "Invoice 2291",
         "Your PayPal payment of USD 649.00 to Coin Store was processed.\n"
         "Didn't make this? Cancel this transaction: toll-free 1 888 555 0177.")),
-    "PayPal payment, unrelated company": (CALL, email(
-        "Invoice <noreply@river-hotel.example>", "Payment receipt",
-        "Thank you for your payment. Your purchase via PayPal, USD 892.15, has been approved.\n"
-        "Didn't authorize this? Speak to us: 1-855-555-0172")),
-    "app store receipt, unrelated address": (ADDRESS, email(
-        "Receipts <no-reply@mailer-4.example>", "Your receipt from Apple",
-        "Your purchase was completed. Gems pack $79.99.\nIf you did not authorize this purchase, "
-        "visit https://refund-form.example/a to cancel.")),
-    "PayPal name, unrelated address": (ADDRESS, email(
-        "PayPal <service@notice-mail.example>", "You sent a payment",
-        "Your payment of $212.40 USD was completed.\nIf you didn't make this payment, open "
-        "https://sorted-out.example/pp right away.")),
     "fake receipt someone passed on": (CALL, email(
         "Sam Lee <sam.lee@gmail.com>", "Fwd: Invoice",
         "Is this real?\n\n---------- Forwarded message ---------\n"
@@ -80,29 +64,18 @@ SCAMS = {
         "ci-dessous aujourd'hui.")),
     "RBC Royal Bank": (NAME, email(
         "RBC Royal Bank <alerts@notice-mail.example>", "New message", "You have a new message.")),
-    "TD Canada Trust": (NAME, email(
-        "TD Canada Trust <x@notice-mail.example>", "Notice", "Please read the attached notice.")),
     "Scotiabank": (NAME, email("Scotiabank Alerts <x@notice-mail.example>", "Notice", "Hello.")),
-    "BMO": (NAME, email("BMO <x@notice-mail.example>", "Notice", "Hello.")),
-    "CIBC": (NAME, email("CIBC Online Banking <x@notice-mail.example>", "Notice", "Hello.")),
     "National Bank": (NAME, email("National Bank of Canada <x@notice-mail.example>", "Notice", "Hello.")),
     "Desjardins": (NAME, email("Alerte Desjardins <x@notice-mail.example>", "Avis", "Bonjour.")),
     "Tangerine": (NAME, email("Tangerine Bank <x@notice-mail.example>", "Notice", "Hello.")),
     "Simplii": (NAME, email("Simplii Financial <x@notice-mail.example>", "Notice", "Hello.")),
     "Interac": (NAME, email("INTERAC e-Transfer <x@notice-mail.example>", "Notice", "Hello.")),
-    "CRA": (NAME, email("CRA Refund <x@notice-mail.example>", "Notice", "Hello.")),
     "Canada Post": (NAME, email("Canada Post / Postes Canada <x@notice-mail.example>", "Notice", "Hello.")),
-    "407 ETR": (NAME, email("407 ETR <x@notice-mail.example>", "Notice", "Hello.")),
-    "Coinbase": (NAME, email("Coinbase <x@notice-mail.example>", "Notice", "Hello.")),
     "Microsoft from a free mailbox": (NAME, email("Microsoft <ms.team88@outlook.com>", "Notice", "Hello.")),
 }
 
 ORDINARY = {
     # Receipts
-    "receipt from the shop's own domain": email(
-        "Maple Shoes <orders@mapleshoes.example>", "Your receipt from Maple Shoes",
-        "Thank you for your order. Total: $84.50, paid with PayPal. Your payment was processed.\n"
-        "If you did not make this purchase or want to cancel, call Maple Shoes at 1-800-555-0110."),
     "antivirus renewal from the maker": email(
         "Norton <norton@secure.norton.com>", "Your Norton renewal",
         "Your Norton 360 subscription was renewed. $99.99 was charged to your card.\n"
@@ -115,48 +88,21 @@ ORDINARY = {
         "Apple <no_reply@email.apple.com>", "Your receipt from Apple",
         "Your purchase was completed. Gems pack $4.99.\nIf you did not authorize this purchase, visit "
         "https://reportaproblem.apple.com.", passed("email.apple.com")),
-    "baker on Gmail": email(
-        "Ana's Cakes <anascakes@gmail.com>", "Your cake order",
-        "Your order has been confirmed. Total $45. If you need to cancel or want a refund, call me at "
-        "613-555-0133."),
-    "salon on Gmail": email(
-        "Lily Nails <lilynails@gmail.com>", "Appointment reminder",
-        "See you Friday at 3. A $20 fee will be charged if you cancel late. Call 613-555-0134 to cancel."),
     "relative who renewed an antivirus": email(
         "Helen Wu <helen.wu@gmail.com>", "Re: antivirus",
         "Hi dad, your antivirus was renewed, it's $60 for the year. If you want to cancel it, call me "
         "at 613-555-0155."),
-    "friend complaining about a charge": email(
-        "Jo Park <jo.park@gmail.com>", "ugh",
-        "I was charged $60 twice for my antivirus and had to call 1-800-555-0135 to cancel. So annoying."),
     "someone forwarding a real receipt": email(
         "Jo Park <jo.park@gmail.com>", "Fwd: Your receipt from Apple",
         "For your records.\n\n---------- Forwarded message ---------\nFrom: Apple "
         "<no_reply@email.apple.com>\nSubject: Your receipt from Apple\n\nYour purchase was completed. $4.99.\n"
         "If you did not authorize this purchase, call 1-800-555-0136 or visit reportaproblem.apple.com."),
-    "spouse asking about a subscription": email(
-        "Jo Park <jo.park@gmail.com>", "Netflix subscription",
-        "Our subscription was renewed for $20. Should I cancel it?"),
-    "bank card alert from the bank": email(
-        "TD Alerts <alerts@td.com>", "Purchase alert",
-        "A purchase of $54.10 at Amazon was approved. If you did not make this purchase, call TD at "
-        "1-800-555-0137.", passed("td.com")),
     # Bank details
     "new bank, no pressure, known domain": email(
         "North Supply <accounts@north-supply.example>", "Our new bank details",
         "Effective immediately, our bank details have changed. Please use the new account below for all "
         "future payments and update your records. Call your usual contact to confirm.",
         passed("north-supply.example")),
-    "freelancer with a new bank": email(
-        "Jo Park <jo.park@gmail.com>", "Invoice 12",
-        "Hi! I switched banks last month, so please send the payment to my new account. Thanks, no rush."),
-    "ordinary invoice due today": email(
-        "Accounts <accounts@north-supply.example>", "Invoice 3310",
-        "Invoice 3310 for $1,200 is due. Please pay today by transfer to the account on the invoice."),
-    "bank telling its own customers": email(
-        "Lakeside Credit Union <news@lakesidecu.example>", "We moved to a new system",
-        "We have updated our banking system. Your account number stays the same and your payments will "
-        "keep working. Sign in today to see what's new."),
     "fraud tips for staff": email(
         "IT Security <it@company.example>", "Invoice fraud: what to look for",
         "Criminals pretend to be suppliers and say their bank details have changed. Never change payment "
@@ -171,14 +117,12 @@ ORDINARY = {
         "Desjardins <info@plomberie-desjardins.example>", "Account statement", "Your October statement."),
     "first name Craig": email("Craig Smith <craig@home.example>", "Lunch", "Noon?"),
     "Purchase Dept": email("Purchase Dept <orders@shop.example>", "Order 5", "Please ship 5 boxes."),
-    "UPS Store": email("UPS Store 114 <store114@shop.example>", "Mailbox", "Your mailbox is ready."),
     "Interactive Brokers": email("Interactive Brokers <news@broker.example>", "Statement", "Ready."),
     "Scotiabank Arena": email("Scotiabank Arena <tickets@venue.example>", "Your tickets", "Doors at 7."),
     "CIBC Run for the Cure": email("CIBC Run for the Cure <run@charity.example>", "Thanks", "See you there."),
     "RBC Canadian Open": email("RBC Canadian Open <golf@event.example>", "Tee times", "Gates at 8."),
     "another national bank": email(
         "First National Bank <info@fnb-town.example>", "Branch hours", "We close at 5 on Friday."),
-    "Tangerine the shop": email("Tangerine <hi@tangerine-shop.example>", "Order update", "It has shipped."),
     "Facebook's mail domain": email(
         "Facebook <security@facebookmail.com>", "New login", "Was this you?", passed("facebookmail.com")),
     "Amazon's UK site": email("Amazon.co.uk <order@amazon.co.uk>", "Your order", "It has shipped.",
@@ -261,3 +205,139 @@ def test_long_hostile_text_stays_fast(piece):
     auth_findings(message)
     email_story_findings(message, [], True)
     assert time.perf_counter() - started < 3
+
+
+# --- The common scam stories (parcel, fine, refund, prize, account) in emails.
+# Texts get these from the same rule. An email needs a second sign before the
+# story alone is a warning, because newsletters, banks and shops use the same
+# words every day.
+
+STORY = "Common scam story with a link"
+
+
+def failed(domain):
+    """What a mailbox writes when the sign-in checks fail for `domain`."""
+    return (f"Authentication-Results: mx.home.example; dkim=none; spf=fail smtp.mailfrom={domain};"
+            f" dmarc=fail header.from={domain}\n")
+
+
+STORY_SCAMS = {
+    "parcel on hold, failed checks": email(
+        "Delivery Service <notice@parcel-notice.example>", "Your parcel is on hold",
+        "We were unable to deliver your parcel because the address is incomplete.\n"
+        "Update your address within 48 hours: https://redeliver-now.example/a1",
+        failed("parcel-notice.example")),
+    "unpaid toll from a free mailbox": email(
+        "Toll Services Department <tollservices.notice@outlook.com>", "Toll balance",
+        "Your toll account has a balance of $6.99 that is past due.\n"
+        "Please pay the balance online: https://tollpay-center.example/p"),
+    "tax refund from a free mailbox": email(
+        "Revenue Refund Office <refund.office2291@gmail.com>", "Refund notification",
+        "You are eligible for a tax refund of $412.60.\nSubmit your claim here: "
+        "https://refund-portal.example/c"),
+    "gift card prize, failed checks": email(
+        "Customer Rewards <rewards@promo-mailer.example>", "You have been selected",
+        "Congratulations! You won a $500 gift card. Claim it before Friday: "
+        "https://claim-reward.example/g", failed("promo-mailer.example")),
+    "account on hold, failed checks": email(
+        "Account Services <alert@acct-services.example>", "About your account",
+        "Your account is on hold after a sign-in from a new device.\n"
+        "Review it here: https://secure-verify.example/login",
+        failed("acct-services.example")),
+    "French parcel fees from a free mailbox": email(
+        "Service Livraison <service.livraison77@gmail.com>", "Votre colis",
+        "Votre colis est en attente. Des frais de livraison de 1,99 EUR sont dus.\n"
+        "Payez ici : https://colis-suivi.example/f"),
+    "a buyer who already paid": email(
+        "Marketplace Support Team <market.support.desk@outlook.com>", "Your item sold",
+        "Good news, the buyer has paid for your item. Confirm your details to receive the money: "
+        "https://safe-pay-confirm.example/r"),
+    "parking fine, failed checks": email(
+        "Parking Enforcement <tickets@city-parking.example>", "Parking violation",
+        "A parking violation was issued to your vehicle. The fine is outstanding.\n"
+        "Settle it online today: https://parking-pay.example/t", failed("city-parking.example")),
+    "lost phone found, failed checks": email(
+        "Device Locator <notify@locator-mail.example>", "Your lost iPhone",
+        "Your lost iPhone was located. See where it is on the map: https://map-locate.example/m",
+        failed("locator-mail.example")),
+}
+
+STORY_ORDINARY = {
+    "shop's delivery notice with a tracking site": email(
+        "Maple Goods <orders@maplegoods.example>", "Your package is on its way",
+        "Your package has shipped. Delivery is pending and it should arrive Tuesday.\n"
+        "Track it here: https://track.parcel-tracker.example/123",
+        passed("maplegoods.example")),
+    "bank statement with an online banking site": email(
+        "Northern Credit Union <statements@ncu.example>", "Your statement is ready",
+        "Your account statement for November is ready. Review it in online banking: "
+        "https://online.ncu-banking.example/statements", passed("ncu.example")),
+    "newsletter about tax refunds": email(
+        "Money Weekly <hello@money-weekly.example>", "When will my tax refund arrive?",
+        "This week: most people who filed online get their tax refund in two weeks. If you are "
+        "eligible for the new rebate, it is added automatically.\nRead more: "
+        "https://news.money-weekly-media.example/refunds\nUnsubscribe: https://lists.example/u"),
+    "store announcing contest winners": email(
+        "Corner Books <news@cornerbooks.example>", "Our summer contest winners",
+        "Congratulations to the three winners of our reading contest! Each won a $50 gift card. "
+        "We will contact them this week.\nSee the photos: https://photos.example/contest",
+        passed("cornerbooks.example")),
+    "friend whose own parcel was held": email(
+        "Priya Nair <priya.nair@gmail.com>", "my package",
+        "Ugh, my package was held at customs and I had to pay a fee before they would deliver it. "
+        "Here is the tracking page if you are curious: https://tracker.example/abc"),
+    "bank's fraud tips": email(
+        "Northern Credit Union <security@ncu.example>", "How to spot a fake message",
+        "If a message says your account is suspended and asks you to verify your card, do not "
+        "click. Learn the signs: https://www.getcybersafe.gc.ca", passed("ncu.example")),
+    "city's parking newsletter": email(
+        "City News <news@mytown.example>", "Winter parking rules",
+        "Overnight parking tickets are issued during snow clearing. You can pay a parking fine "
+        "online or appeal it. Details: https://snow.mytown-info.example/parking",
+        passed("mytown.example")),
+    "marketplace tips newsletter": email(
+        "Sellers Digest <digest@sellers-digest.example>", "Selling tips",
+        "Never ship before the buyer has paid. Watch for anyone who says they paid for your item "
+        "and sends you a link. More tips: https://blog.example/safe-selling"),
+    "courier's own notice, mailing service": email(
+        "Purolator <notify@mail.sender-service.example>", "Delivery attempted",
+        "We attempted to deliver your package. Reschedule delivery at "
+        "https://www.purolator.com/r/1", passed("purolator.com")),
+}
+
+
+@pytest.mark.parametrize("name", STORY_SCAMS)
+def test_a_scam_story_email_with_a_second_sign_is_flagged(name):
+    case = scan(STORY_SCAMS[name], offline=True)
+    assert STORY in titles(case)
+    assert case.score >= SUSPICIOUS_AT, titles(case)
+
+
+@pytest.mark.parametrize("name", STORY_ORDINARY)
+def test_ordinary_email_with_story_words_stays_clean(name):
+    case = scan(STORY_ORDINARY[name], offline=True)
+    assert case.score < SUSPICIOUS_AT, titles(case)
+    assert STORY not in [f.title for f in case.findings if f.weight >= 20]
+
+
+def test_the_story_alone_from_an_unknown_sender_is_not_a_warning():
+    raw = email("Delivery Service <notice@parcel-notice.example>", "Your parcel is on hold",
+                "We were unable to deliver your parcel. Update your address: "
+                "https://redeliver-now.example/a1")
+    story = [f for f in scan(raw, offline=True).findings if f.title == STORY]
+    assert story and story[0].weight < SUSPICIOUS_AT
+
+
+def test_a_link_to_the_senders_own_site_is_not_the_story():
+    raw = email("Delivery Service <notice@parcel-notice.example>", "Your parcel is on hold",
+                "We were unable to deliver your parcel. Update your address: "
+                "https://track.parcel-notice.example/a1", failed("parcel-notice.example"))
+    assert STORY not in titles(scan(raw, offline=True))
+
+
+def test_story_words_far_apart_in_a_long_email_are_not_a_story():
+    raw = email("Deals <deals@freemail-deals.example>", "Weekly deals",
+                "Your account page has a new look. " + "Lots of other news here. " * 40
+                + "Orders over $50 ship free and will be delivered within a week. Verify nothing. "
+                "https://shop.example/deals", failed("freemail-deals.example"))
+    assert STORY not in titles(scan(raw, offline=True))

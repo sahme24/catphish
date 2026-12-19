@@ -37,8 +37,9 @@ LIKELY_CLEAN = "LIKELY CLEAN"
 VERDICTS = (MALICIOUS, SUSPICIOUS, LIKELY_CLEAN)
 
 # A stored verdict on its own, in the words from outcome.py. A full scan
-# result carries its own label, which can be "Can't confirm" where the
-# verdict alone would say "Nothing found" (see outcome.decide).
+# result carries its own label, which can be "Be careful" or "Nothing found
+# by our checks" where the verdict alone would say "Nothing found" (see
+# outcome.decide and outcome.describe).
 # static/shared.js, extension/background/service-worker.js and the
 # extension's panels carry the same three strings for rows that come without
 # a label (tests/test_playbooks.py checks they match).

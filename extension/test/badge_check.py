@@ -40,7 +40,7 @@ ADVICE = {
     "cant_confirm": "Call the person or company on a number you already have before you act.",
     "nothing_found": "That's not a guarantee. If it asks for money or a password, check another way first.",
 }
-LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Can't confirm", "nothing_found": "Nothing found"}
+LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Be careful", "nothing_found": "Nothing found"}
 
 
 def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
@@ -57,8 +57,8 @@ def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
     }
 
 
-AI_HIT = ("hit", "Claude read a filtered copy of the message and saw warning signs.")
-AI_DONE = ("done", "Claude read a filtered copy of the message and saw no clear warning signs.")
+AI_HIT = ("hit", "Our AI read a filtered copy of the message and saw warning signs.")
+AI_DONE = ("done", "Our AI read a filtered copy of the message and saw no clear warning signs.")
 OPENED = ("done", "Opened 1 link in a separate browser. Nothing bad seen.")
 NOT_OPENED = ("skipped", "Basic scans don't open links.")
 RESPONSES = {
@@ -106,6 +106,11 @@ RESPONSES = {
                     **shown("nothing_found", AI_DONE, OPENED),
                     "findings": [{"severity": "ok", "title": "Sender matches the signature", "detail": "", "weight": 0}],
                     "recommendations": ["No action needed."]}),
+    # "Nothing found by our checks": the server sends a neutral tone.
+    "checks_only": (200, {"case_id": "c0ec5", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
+                          **shown("nothing_found", ("failed", "The AI review didn't answer."), OPENED),
+                          "outcome": {"key": "nothing_found", "label": "Nothing found by our checks",
+                                      "advice": "The AI review didn't run on this one.", "tone": "neutral"}}),
     # A guest scan the AI didn't review, such as when the shared budget is spent.
     "guest_basic": (200, {"case_id": "ba51c", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
                           **shown("cant_confirm", ("skipped", "Basic scans don't include it."), NOT_OPENED)}),
@@ -248,14 +253,17 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome page sends nothing by itself", not STATE["calls"])
         first, second = hello.locator("#signIn").bounding_box(), hello.locator("#skip").bounding_box()
         check("skipping is as easy as signing in", (first["width"], first["height"]) == (second["width"], second["height"]), (first, second))
-        for scheme, ink in (("dark", "rgb(244, 238, 230)"), ("light", "rgb(26, 27, 29)")):
+        for scheme, ink in (("dark", "rgb(246, 246, 246)"), ("light", "rgb(15, 15, 15)")):
             hello.emulate_media(color_scheme=scheme)
             check(f"welcome page follows a {scheme} setting", hello.evaluate("getComputedStyle(document.body).color") == ink)
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
+              and hello.locator("#signInMicrosoft").get_attribute("href") == "https://catphishai.com/auth/microsoft"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
+        third = hello.locator("#signInMicrosoft").bounding_box()
+        check("Microsoft sits under Google", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
-            ["AI scans, per day", "10", "3"], ["Basic scans after that", "No daily limit", "–"]], rows)
+            ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
         for name, size in (("desktop", (1280, 900)), ("phone", (390, 844)), ("narrow", (320, 640))):
             hello.set_viewport_size({"width": size[0], "height": size[1]})
             check(f"welcome page fits a {name} screen", hello.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -386,12 +394,14 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.screenshot(path=str(SHOTS / "2-badge-scanning.png"))
     page.wait_for_timeout(1200)
     check("one scan request sent on click", len(STATE["calls"]) == 1, len(STATE["calls"]))
-    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v3"], STATE["markers"])
+    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v4"], STATE["markers"])
     raw = STATE["calls"][0].get("raw", "") if STATE["calls"] else ""
     check("request carries sender, subject, body, links", all(s in raw for s in [
         "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
         "unusual activity", "https://paypa1-login.example/verify"]), raw[:300])
     check("hidden links not sent", "private.example" not in raw)
+    check("the reader's own address is never sent as the sender or Reply-To",
+          "reader@mailbox.example" not in raw and "Reply-To:" not in raw, raw[:300])
     check("collapsed earlier message is not what was scanned", "Earlier message" not in raw)
     check("badge takes the malicious colour", "malicious" in attrs(badge()).get("class", ""), attrs(badge()))
     check("badge shows a mark, not a number", "!" in text_of(badge()) and "91" not in text_of(badge()), text_of(badge()))
@@ -440,7 +450,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.evaluate("document.getElementById('leak').remove(); document.documentElement.removeAttribute('dir')")
     check("our styles don't reach the page", page.evaluate("getComputedStyle(document.querySelector('h2.hP')).fontSize") == heading
           and page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--ink')") == "")
-    for scheme, colours in (("dark", ["rgb(244, 238, 230)", "rgb(34, 27, 21)"]), ("light", ["rgb(26, 27, 29)", "rgb(255, 255, 255)"])):
+    for scheme, colours in (("dark", ["rgb(246, 246, 246)", "rgb(10, 10, 10)"]), ("light", ["rgb(15, 15, 15)", "rgb(255, 255, 255)"])):
         page.emulate_media(color_scheme=scheme)
         check(f"card follows a {scheme} setting", style(card())[:2] == colours, style(card()))
 
@@ -483,7 +493,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         return text_of(card()) if card_open() else ""
 
     t = scan_thread("B", "rate_limit")
-    check("rate limit card with unlock time", "Daily scan limit reached" in t and "Your next scan unlocks at" in t, t)
+    check("rate limit card with unlock time", "Daily scan limit reached" in t and
+          ("Your next scan unlocks at " in t or "Your next scan unlocks tomorrow at " in t)
+          and "at tomorrow" not in t, t)
     page.screenshot(path=str(SHOTS / "4-card-rate-limit.png"))
     page.keyboard.press("Escape")
 
@@ -496,12 +508,17 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "guest")
     check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
-    check("guest limit card has the maker's note", "I build CatPhish and keep it running" in t, t)
+    check("guest limit time reads naturally", ("More guest scans at " in t or "More guest scans tomorrow at " in t)
+          and "at tomorrow" not in t, t)
+    check("guest limit card has the maker's note", "CatPhish is free for everyone. Did it get one wrong?" in t, t)
     check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
 
     t = fresh_scan("B", "busy")
     check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)
+    t = fresh_scan("B", "checks_only")
+    check("Nothing found by our checks is grey, never the green",
+          "checks-only" in attrs(badge()).get("class", "") and "Nothing found by our checks" in t, attrs(badge()))
     t = fresh_scan("B", "server")
     check("server error card with Try again", "The scan didn't finish" in t and "Try again" in t
           and "Internal Server Error" not in t, t)
@@ -513,7 +530,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.mouse.click((rb["left"] + rb["right"]) / 2, (rb["top"] + rb["bottom"]) / 2)
     page.wait_for_timeout(1300)
     check("Try again rescans", len(STATE["calls"]) == before + 1)
-    check("guest low score takes the clean colour", "clean" in attrs(badge()).get("class", ""), attrs(badge()))
+    check("guest low score takes the clean colour", "clean" in attrs(badge()).get("class", "")
+          and "checks-only" not in attrs(badge()).get("class", ""), attrs(badge()))
     t = text_of(card())
     check("guest AI scan lists the AI review and the links", "saw no clear warning signs" in t and "Opened 1 link" in t and "View scan history" not in t, t)
     check("nothing found is never a promise", "Nothing found" in t and "That's not a guarantee" in t, t)
@@ -546,7 +564,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "guest_basic")
     check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t
           and "Nothing went to an AI." in t and "View scan history" not in t, t)
-    check("no AI review, no Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
+    check("no AI review, no Nothing found", "Be careful" in t and "Nothing found" not in t, t)
 
     # Tall card above a badge low in the pane: open thread C (long), scan, card above.
     sw.evaluate("chrome.storage.session.clear()")
@@ -620,7 +638,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "full")
     check("signed-in full scan explains both checks", "Opened 1 link" in t and "saw no clear warning signs" in t and "routine invitation" in t and "Nothing found" in t and "Check safely" in t and "AI scans a day?" not in t, t)
     t = fresh_scan("B", "lowered")
-    check("a message the AI lowered says Can't confirm", "Can't confirm" in t and ADVICE["cant_confirm"] in t and "Nothing found" not in t, t)
+    check("a message the AI lowered says Be careful", "Be careful" in t and ADVICE["cant_confirm"] in t and "Nothing found" not in t, t)
     check("a lowered message takes the amber colour", "suspicious" in attrs(badge()).get("class", ""), attrs(badge()))
 
     # "Was this right?": No asks once more, and only the answer is sent.
@@ -679,8 +697,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "over_limit")
     check("over the daily limit: a result, the reason and the maker's note",
-          "Can't confirm" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
-          and "AI scans are back at" in t and "I build CatPhish and keep it running" in t, t)
+          "Be careful" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
+          and "AI scans are back at" in t and "CatPhish is free for everyone. Did it get one wrong?" in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])
@@ -688,7 +706,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("an older server still gives a result and its coverage", "Nothing found" in t and "AI analysis: complete" in t and "undefined" not in t, t)
     t = fresh_scan("B", "skipped")
     check("older server: explicit AI skip and no links", "no links found" in t and "AI analysis: skipped" in t, t)
-    check("older server: no AI review is never Nothing found", "Can't confirm" in t and "Nothing found" not in t, t)
+    check("older server: no AI review is never Nothing found", "Be careful" in t and "Nothing found" not in t, t)
     t = fresh_scan("B", "declined")
     check("older server: AI refusal does not imply full analysis", "AI analysis: declined" in t, t)
     t = fresh_scan("B", "invalid")
@@ -727,12 +745,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     popup.locator("#accept").click()
     popup.locator("#resultBox").wait_for()
     t = popup.locator("#resultBox").inner_text()
-    check("popup shows the result, the checks and what left", "Can't confirm" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
+    check("popup shows the result, the checks and what left", "Be careful" in t and "Basic scans don't open links." in t and "What left your device" in t and "4 out of 100" not in t, t)
     check("popup approval sends only pasted text", len(STATE["calls"]) == n0 + 1 and STATE["calls"][-1]["raw"] == "A private invitation")
     check("recent scans exclude pasted text", "private invitation" not in str(sw.evaluate("chrome.storage.session.get(null)")))
     popup.locator("#recent summary").click()
     check("popup folds recent scans away until asked", popup.locator("#recentList").inner_text().split("\n")[0] == "Message"
-          and "Can't confirm" in popup.locator("#recentList").inner_text())
+          and "Be careful" in popup.locator("#recentList").inner_text())
     STATE["mode"] = "full"
     popup.locator("#scanButton").click()
     popup.get_by_text("saw no clear warning signs", exact=False).wait_for()
@@ -764,14 +782,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(250)
     check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 3)
 
-    # 1.6 and 1.7.0 stored consent 2, for AI on the first guest scan only, and
-    # 1.5 stored 1. Both are asked again, and nothing is sent until they agree.
+    # 1.8 stored consent 3, before Gmail scans sent the whole email, 1.6 and
+    # 1.7.0 stored 2, for AI on the first guest scan only, and 1.5 stored 1.
+    # All are asked again, and nothing is sent until they agree.
     STATE["mode"] = "clean"
     changed = "What a scan can send has changed"
     consent = "chrome.storage.local.get('scanConsent').then(all => all.scanConsent)"
     page.keyboard.press("Escape")
     n0 = len(STATE["calls"])
-    for old in (1, 2):
+    for old in (1, 2, 3):
         sw.evaluate("old => chrome.storage.local.set({scanConsent: old})", old)
         page.reload()
         page.wait_for_timeout(500)
@@ -823,8 +842,42 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(300)
     click_button("Agree and scan")
     page.wait_for_timeout(1300)
-    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 3 and len(STATE["calls"]) == n0 + 1
-          and STATE["markers"][-1] == "extension-v3", (sw.evaluate(consent), STATE["markers"][-1]))
+    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 4 and len(STATE["calls"]) == n0 + 1
+          and STATE["markers"][-1] == "extension-v4", (sw.evaluate(consent), STATE["markers"][-1]))
+
+    # Gmail: the whole email from "Show original", with attachment contents
+    # emptied in the browser, so the server's spam filter can read it.
+    original = "\r\n".join([
+        "Received: from mx.example.net by mx.google.com; Tue, 15 Dec 2026 10:00:00 +0000",
+        "Message-ID: <whole@example.net>", "Date: Tue, 15 Dec 2026 10:00:00 +0000",
+        "From: Shop <news@example.net>", "Subject: Your order",
+        'Content-Type: multipart/mixed; boundary="b1"', "",
+        "--b1", "Content-Type: text/plain", "", "Thanks for your order.",
+        "--b1", 'Content-Type: application/pdf; name="invoice.pdf"',
+        'Content-Disposition: attachment; filename="invoice.pdf"', "", "PRIVATEPDFBYTES",
+        "--b1--", ""])
+    asked = []
+
+    def show_original(route):
+        asked.append(route.request.url)
+        route.fulfill(status=200, content_type="text/html",
+                      body="<html><body><pre id=raw_message_text>" + original.replace("<", "&lt;")
+                      + "</pre></body></html>")
+
+    ctx.route("https://mail.google.com/mail/u/0/?view=om*", show_original)
+    page.keyboard.press("Escape")
+    page.evaluate("openThread('G')")
+    page.wait_for_timeout(900)
+    n0 = len(STATE["calls"])
+    click_badge()
+    page.wait_for_timeout(1500)
+    sent = STATE["calls"][-1].get("raw", "") if len(STATE["calls"]) > n0 else ""
+    check("Gmail asks for this message's original", asked and "permmsgid=msg-f%3A1786430192374615" in asked[0], asked)
+    check("the scan sends the whole email, headers included", sent.startswith("Received: from mx.example.net")
+          and "Message-ID: <whole@example.net>" in sent and "Thanks for your order." in sent, sent[:200])
+    check("attachment contents never leave the browser", "PRIVATEPDFBYTES" not in sent
+          and 'filename="invoice.pdf"' in sent, sent[-300:])
+    ctx.unroute("https://mail.google.com/mail/u/0/?view=om*")
     sw.evaluate("chrome.storage.local.remove('scanConsent')")
 
     # Store images use the real extension against a labelled synthetic email.
@@ -935,6 +988,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         "From: Acme Billing <billing@acme-payments.example>", "Subject: Your account is on hold",
         "unusual activity", "https://acme-payments.example/verify"]), raw[:300])
     check("Outlook: hidden links not sent", "private.example" not in raw)
+    check("Outlook: the reader's own address in the To line is never sent",
+          "reader@mailbox.example" not in raw, raw[:300])
     check("Outlook: badge takes the malicious colour", "malicious" in attrs(obadge()).get("class", ""), attrs(obadge()))
     check("Outlook: card opened", ocard() is not None and "hidden" not in attrs(ocard()))
     keys = sw.evaluate("chrome.storage.session.get(null)") or {}
@@ -981,10 +1036,21 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     keys = sw.evaluate("chrome.storage.session.get(null)") or {}
     check("Outlook: second message uses its own cache id",
           any("outlook:BBQkAGI2Z" in k for k in keys), list(keys))
+
+    # The reading pane as Outlook really draws it (see the fixture's m=C).
+    opage.goto("https://outlook.live.com/mail/0/id/CCQkAGI2Z?ItemID=CCQkAGI2Z&m=C")
+    opage.wait_for_timeout(700)
+    oclick_badge()
+    opage.wait_for_timeout(1400)
+    check("Outlook (real layout): one scan sent", len(STATE["calls"]) == o0 + 3, len(STATE["calls"]))
+    raw = STATE["calls"][-1].get("raw", "") if STATE["calls"] else ""
+    check("Outlook (real layout): the sender comes from the From line, not the To line",
+          "From: Flying Squirrel Sports <info@flyingsquirrelsports.example>" in raw
+          and "reader@mailbox.example" not in raw, raw[:300])
     opage.close()
 
     check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])
-          and set(STATE["markers"]) == {"extension-v3"}, STATE["markers"])
+          and set(STATE["markers"]) == {"extension-v4"}, STATE["markers"])
     errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
     check("no page errors from the content script", not errors, errors)
     oerrors = [c for c in oconsole if "pageerror" in c or "Uncaught" in c]

@@ -33,6 +33,27 @@ jobs:
       - name: Lint (ruff)
         run: ruff check .
 
+      # Before the tests, so nothing a test writes can change what it reads.
+      - name: Held-out eval gate (offline, rules only)
+        run: python tools/eval_gate.py --repeat 3
+
+      # Reports, never judges: precision, recall, F1 and false alarms per
+      # channel on the same held-out set, shown on the run's summary page with
+      # the change since main's committed docs/scorecard.json.
+      - name: Scorecard (held-out set, per channel)
+        run: |
+          git fetch --quiet --depth=1 origin main \
+            && git show FETCH_HEAD:docs/scorecard.json > "$RUNNER_TEMP/main-scorecard.json" \
+            || echo "no scorecard on main yet"
+          python tools/scorecard.py --repeat 3 --compare "$RUNNER_TEMP/main-scorecard.json" \
+            --summary "$GITHUB_STEP_SUMMARY" --json > "$RUNNER_TEMP/scorecard.json"
+
+      - name: Upload the scorecard
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: scorecard
+          path: ${{ runner.temp }}/scorecard.json
+
       - name: Tests (pytest)
         env:
           REPORTIT_SANDBOX: "off"
@@ -44,6 +65,7 @@ jobs:
           python -m playwright install --with-deps chromium
           python extension/test/investigation_check.py
           python extension/test/badge_check.py
+          python extension/test/clickfix_guard_check.py
 
   security:
     name: Security scans

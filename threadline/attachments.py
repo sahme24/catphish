@@ -11,7 +11,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-import zlib
+from xml.parsers import expat
 
 from .models import BAD, INFO, OK, WARN, Finding
 
@@ -32,8 +32,11 @@ _BIDI_CHARS = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
 
 _MAX_INSPECT_BYTES = 2_000_000
 _MAX_ZIP_META_ENTRIES = 10_000
-_MAX_ZIP_RELS_FILES = 50
-_MAX_ZIP_READ_BYTES = 5_000_000
+_MAX_ZIP_RELS_BYTES = 2_000_000     # about 1,000 slides
+_MIN_ZIP_RELS_BYTES = 1000          # opening a small one takes time as well
+# What many files point to on the web: a link, a picture, an online video, the
+# numbers of another workbook. Anything else can bring code with it.
+_ORDINARY_RELS = ("/hyperlink", "/image", "/video", "/externallinkpath")
 
 _HTML_SMUGGLE_RE = re.compile(
     r"(?:<script\b|eval\(|atob\(|new\s{1,8}blob\(|url\.createobjecturl|"
@@ -42,11 +45,6 @@ _HTML_SMUGGLE_RE = re.compile(
 )
 _PDF_HIGH_RE = re.compile(rb"/(?:JavaScript|JS|Launch)\b")
 _PDF_WARN_RE = re.compile(rb"/(?:OpenAction|AA|EmbeddedFile)\b")
-_EXT_TMPL_RE = re.compile(
-    r'TargetMode\s*=\s*["\']External["\'][^>]*Target\s*=\s*["\']https?://|'
-    r'Target\s*=\s*["\']https?://[^"\']*["\'][^>]*TargetMode\s*=\s*["\']External["\']',
-    re.IGNORECASE,
-)
 
 
 def _short_hash(sha256: str) -> str:
@@ -83,11 +81,45 @@ def _magic_mismatch_reason(lower_name: str, data: bytes) -> str:
     return ""
 
 
+def _fetches_from_web(rels: bytes) -> bool:
+    """True if Office gets a template or an object from the web when the file is
+    opened. Those can run code."""
+    found = False
+    depth = 0
+
+    def opened(_name, rel):
+        nonlocal found, depth
+        depth += 1
+        if depth > 10:      # Office uses 2, and each one costs memory until it's closed
+            raise ValueError("too deep")
+        found = found or (rel.get("TargetMode", "").lower() == "external"
+                          and rel.get("Target", "").strip().lower().startswith(("http://", "https://"))
+                          and not rel.get("Type", "").lower().endswith(_ORDINARY_RELS))
+
+    def closed(_name):
+        nonlocal depth
+        depth -= 1
+
+    def doctype(*_):        # Office refuses one, and it can make a small file huge
+        raise ValueError("DOCTYPE")
+
+    reader = expat.ParserCreate()
+    reader.StartElementHandler = opened
+    reader.EndElementHandler = closed
+    reader.StartDoctypeDeclHandler = doctype
+    try:
+        reader.Parse(rels, True)
+    except Exception:
+        if not found:
+            raise
+    return found
+
+
 def _inspect_zip(att: dict, lower_name: str, data: bytes) -> Finding | None:
     """Bounded static inspection of ZIP and OOXML containers."""
     try:
         zf = zipfile.ZipFile(io.BytesIO(data))
-    except (zipfile.BadZipFile, zipfile.LargeZipFile, ValueError):
+    except Exception:       # a damaged file raises all kinds of errors
         return Finding(
             WARN, "Corrupt or unreadable archive",
             f"{att['filename']} looks like a ZIP/Office container that couldn't be opened cleanly ({_short_hash(att.get('sha256', ''))}).",
@@ -103,8 +135,7 @@ def _inspect_zip(att: dict, lower_name: str, data: bytes) -> Finding | None:
     external_template = False
     corrupt = False
     truncated_meta = False
-    total_read = 0
-    rels_read = 0
+    rels_left = _MAX_ZIP_RELS_BYTES
 
     with zf:
         all_infos = zf.infolist()
@@ -123,24 +154,18 @@ def _inspect_zip(att: dict, lower_name: str, data: bytes) -> Finding | None:
                 has_macro = True
             if is_zip and entry_clean.endswith(RISKY_EXT + MACRO_EXT + HTML_EXT):
                 nested_risky.append(info.filename)
-            if (is_ooxml or entry_clean.endswith(".rels")) and entry_clean.endswith(".rels"):
-                if (
-                    not entry_encrypted
-                    and rels_read < _MAX_ZIP_RELS_FILES
-                    and info.file_size <= 512_000
-                    and total_read < _MAX_ZIP_READ_BYTES
-                ):
-                    remaining = min(512_000, _MAX_ZIP_READ_BYTES - total_read)
-                    try:
-                        with zf.open(info) as member:
-                            chunk = member.read(remaining)
-                        rels_read += 1
-                        total_read += len(chunk)
-                        if _EXT_TMPL_RE.search(chunk.decode("utf-8", errors="ignore")):
-                            external_template = True
-                    except (zipfile.BadZipFile, zipfile.LargeZipFile, RuntimeError,
-                            ValueError, zlib.error, EOFError, NotImplementedError):
-                        corrupt = True
+            if entry_clean.endswith(".rels") and not entry_encrypted:
+                size = max(info.file_size, _MIN_ZIP_RELS_BYTES)
+                # Office opens no other way of packing, and those can ask for a lot of memory.
+                if size > rels_left or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    corrupt = True
+                    continue
+                rels_left -= size
+                try:
+                    with zf.open(info) as member:
+                        external_template |= _fetches_from_web(member.read(info.file_size))
+                except Exception:
+                    corrupt = True
 
     h = _short_hash(att.get("sha256", ""))
     if has_macro:
@@ -280,6 +305,14 @@ def _inspect_one(att: dict, data: bytes | None) -> Finding:
         f"{filename} ({att.get('content_type', 'unknown')}, {att.get('size', 0)} bytes).",
         category="attachment",
     )
+
+
+def riskiest(names: list[str]) -> str:
+    """The name that counts when an email gives a file more than one."""
+    def risk(name):
+        return _inspect_one({"filename": name}, None).weight, name.lower().rstrip(" .").endswith(HTML_EXT)
+
+    return max(names, key=risk, default="")
 
 
 def analyze_attachments(attachments: list[dict], blobs: list[dict] | None = None) -> list[Finding]:
