@@ -30,8 +30,8 @@ const CatPhish = {
       || this.verdictLabels["SUSPICIOUS"];
   },
 
-  /* bad, warn or ok for a scan result or a history row. The outcome decides,
-     because "Be careful" can sit on top of a low score. */
+  /* bad, warn or ok for a scan result or a history row. The outcome decides;
+     the server always sends a score inside that outcome's band. */
   tone(c) {
     // "Nothing found by our checks": no AI review, so never the green.
     if (c && (c.tone === "neutral" || (c.outcome && c.outcome.tone === "neutral"))) return "neutral";

@@ -471,6 +471,9 @@ def record_scan(user_id: int | None, case: dict) -> int:
                 checks_only = 0
             elif earlier["checks_only"] and old_key == outcome.NOTHING_FOUND:
                 checks_only = 1
+        score, key = _agreeing(score, key, verdict)
+        if key != outcome.NOTHING_FOUND:
+            checks_only = 0
         row = conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
             " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome,"
@@ -513,6 +516,7 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             score = saved["floor_score"]
             verdict, confidence = _verdict_for(score), "MEDIUM"
         kept = _serious(result or outcome.from_verdict(verdict), saved["floor_outcome"])
+        score, kept = _agreeing(score, kept, verdict)
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?"
             " WHERE id = ?",
@@ -522,9 +526,16 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
 
 def _verdict_for(score: int) -> str:
     """The stored verdict for a score, with the scanner's own lines."""
-    from .scanner import MALICIOUS_AT, SUSPICIOUS_AT
-    return ("MALICIOUS" if score >= MALICIOUS_AT else
-            "SUSPICIOUS" if score >= SUSPICIOUS_AT else "LIKELY CLEAN")
+    return outcome.verdict_for(score)
+
+
+def _agreeing(score: int, key: str, verdict: str) -> tuple[int, str]:
+    """(score, result) for a saved line, always agreeing. A saved line keeps
+    its most serious side: the result is the more serious of the one saved
+    (or its verdict's) and the one its score falls in, and the score moves
+    into that result's band."""
+    key = _serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
+    return outcome.fit(score, key), key
 
 
 def _current(conn, user_id: int, row: int) -> int:
@@ -560,8 +571,8 @@ def missed_a_link(user_id: int, row, opened) -> bool:
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                       score: int, result: str, opened: int) -> None:
     """Make one saved scan more serious, never milder, after its `opened`th link.
-    The score and the result are compared on their own, because a failed check
-    raises only the result."""
+    The score and the result are each raised, then made to agree: a failed
+    check can raise the result, and the score then moves into its band."""
     milder = outcome.milder_than(result)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -580,6 +591,14 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
         conn.execute("UPDATE scans SET outcome = ?, checks_only = 0 WHERE id = ? AND user_id = ?"
                      f" AND outcome IN ({','.join('?' * len(milder))})",
                      (result, row, user_id, *milder))
+        # The score and the result were raised on their own: make them agree.
+        now = conn.execute("SELECT score, verdict, outcome FROM scans WHERE id = ? AND user_id = ?",
+                           (row, user_id)).fetchone()
+        if now is not None:
+            score, key = _agreeing(now["score"], now["outcome"], now["verdict"])
+            conn.execute("UPDATE scans SET score = ?, outcome = ?,"
+                         " checks_only = checks_only AND ? WHERE id = ? AND user_id = ?",
+                         (score, key, key == outcome.NOTHING_FOUND, row, user_id))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
@@ -913,7 +932,8 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     scans = []
     for row in rows:
         scan = dict(row)
-        key = scan.pop("outcome") or outcome.from_verdict(scan["verdict"])
+        # Lines saved before scores and results always agreed are shown agreeing.
+        scan["score"], key = _agreeing(scan["score"], scan.pop("outcome"), scan["verdict"])
         checks_only = scan.pop("checks_only") and key == outcome.NOTHING_FOUND
         scan["outcome"] = key
         scan["verdict_label"] = outcome.CHECKS_ONLY if checks_only else outcome.LABELS[key]

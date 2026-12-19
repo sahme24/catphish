@@ -10,6 +10,9 @@ scan into what a person sees:
     Nothing found    the score is in the low band and no check flagged it
 
 The result always follows the score, so there is no "we don't know" answer.
+When a rule below raises the result, the score shown with it moves into that
+result's band too (see BANDS and fit), so a lower number never comes with a
+more serious result.
 Three rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
@@ -60,6 +63,41 @@ ADVICE = {
 }
 
 _RANK = {NOTHING_FOUND: 0, CANT_CONFIRM: 1, LIKELY_SCAM: 2}
+
+# Where each result's score band starts. The scanner, the AI limits and the
+# saved history all read these, so a score and its result can't disagree.
+MALICIOUS_AT = 45
+SUSPICIOUS_AT = 20
+
+# The 0-100 scores each result may be shown with, lowest and highest.
+BANDS = {
+    NOTHING_FOUND: (0, SUSPICIOUS_AT - 1),
+    CANT_CONFIRM: (SUSPICIOUS_AT, MALICIOUS_AT - 1),
+    LIKELY_SCAM: (MALICIOUS_AT, 100),
+}
+
+# The stored verdict whose band each result uses.
+VERDICTS = {LIKELY_SCAM: "MALICIOUS", CANT_CONFIRM: "SUSPICIOUS",
+            NOTHING_FOUND: "LIKELY CLEAN"}
+
+
+def for_score(score: int) -> str:
+    """The result a score falls in."""
+    score = min(max(score, 0), 100)
+    return next(k for k, (low, high) in BANDS.items() if low <= score <= high)
+
+
+def verdict_for(score: int) -> str:
+    """The stored verdict (MALICIOUS, SUSPICIOUS, LIKELY CLEAN) for a score."""
+    return VERDICTS[for_score(score)]
+
+
+def fit(score: int, key: str) -> int:
+    """The score to show with this result: the score itself when it already
+    falls in the result's band, otherwise the nearest score that does. The
+    one place a shown score and a shown result are made to agree."""
+    low, high = BANDS[key]
+    return min(max(score, low), high)
 
 
 def milder_than(key: str) -> list:
@@ -156,14 +194,17 @@ def clean(key) -> str:
     return key if isinstance(key, str) and key in LABELS else ""
 
 
-def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
+def decide(verdict: str, rules_verdict: str = "", checks=(), score: int | None = None) -> str:
     """The result for a scan.
 
     verdict        the final stored verdict, after any AI review
     rules_verdict  the verdict of the fixed rules, before the AI review
     checks         check_list() for this scan
+    score          the final score: the result is never milder than its band
     """
     key = from_verdict(verdict)
+    if score is not None and _RANK[for_score(score)] > _RANK[key]:
+        key = for_score(score)
     if key != NOTHING_FOUND:
         return key
     if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
@@ -178,6 +219,15 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
 
 # "Nothing found" when the AI review didn't answer or a check couldn't finish.
 CHECKS_ONLY = "Nothing found by our checks"
+
+
+
+def from_label(label: str) -> str:
+    """The result key for a label describe() gave, or "" for any other text."""
+    if label == CHECKS_ONLY:
+        return NOTHING_FOUND
+    return next((k for k, text in LABELS.items() if text == label), "")
+
 
 # The colour family each client uses. "neutral" is only for CHECKS_ONLY.
 TONES = {LIKELY_SCAM: "bad", CANT_CONFIRM: "warn", NOTHING_FOUND: "ok"}
@@ -628,7 +678,7 @@ def settle(key: str, checks: list) -> list:
 def present(case, run: Run) -> dict:
     """The fields every scan result carries on top of the older ones."""
     checks = check_list(case, run)
-    key = decide(case.verdict, case.rules_verdict, checks)
+    key = decide(case.verdict, case.rules_verdict, checks, case.score)
     if _RANK.get(run.at_least, 0) > _RANK[key]:
         key = run.at_least
     checks = settle(key, checks)
@@ -639,4 +689,5 @@ def present(case, run: Run) -> dict:
             and unopened_personal(case, run):
         shown["advice"] += " We didn't open every link, because some look personal."
     return {"outcome": shown, "checks": checks,
-            "left_device": left_device(case, run)}
+            "left_device": left_device(case, run),
+            "score": fit(case.score, key)}
