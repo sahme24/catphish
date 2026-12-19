@@ -212,6 +212,12 @@ def detect_language(text: str) -> str:
     return UNKNOWN
 
 
+def english_words(text: str) -> int:
+    """How many of the everyday English marker words appear in the text."""
+    padded = " " + _WORD_SPLIT_RE.sub(" ", text.casefold()) + " "
+    return sum(marker in padded for marker in _LATIN_MARKERS["en"])
+
+
 def _matches(text: str, phrases: list[str]) -> list[str]:
     return [p for p in phrases if p in text]
 
