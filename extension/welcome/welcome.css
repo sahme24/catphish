@@ -174,3 +174,6 @@ thead th, thead td { padding-top: 0; border: 0; color: var(--dim); font-size: 14
   h1 { font-size: 44px; }
   .hero { height: 800px; }
 }
+
+/* The hero is always dark, so its focus ring is white in light mode too. */
+.bar :focus-visible, .hero :focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
