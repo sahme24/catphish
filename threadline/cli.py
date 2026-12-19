@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         label = shown["verdict_label"]
         print(f"  {_c(sev_color, f'● {label}', color)}")
         print(f"  {shown['outcome']['advice']}")
-        print(f"  Risk score {shown['score']}/100, {case.confidence.lower()} confidence")
+        print(f"  Risk score {case.score}/100, {case.confidence.lower()} confidence")
         print()
         if case.kind == "sms":
             print(f"  Sender:    {case.headers['from']}")
