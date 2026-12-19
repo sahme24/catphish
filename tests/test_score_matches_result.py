@@ -1,4 +1,4 @@
-"""The score shown with a result always sits in that result's band: on the scan
+"""The score shown with a result always agrees with it: on the scan
 result, the downloaded report, an AI retry, case history and lines saved before
 this rule. A lower score never comes with a more serious result. A scan result
 also never names the company behind its AI or the model a person picked."""

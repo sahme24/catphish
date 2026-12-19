@@ -75,7 +75,7 @@ BANDS = {
     LIKELY_SCAM: (MALICIOUS_AT, 100),
 }
 
-# The stored verdict whose band each result uses.
+# The stored verdict that goes with each result.
 VERDICTS = {LIKELY_SCAM: "MALICIOUS", CANT_CONFIRM: "SUSPICIOUS",
             NOTHING_FOUND: "LIKELY CLEAN"}
 
