@@ -40,8 +40,8 @@ def test_clean_sample_returns_clean_verdict(monkeypatch):
     assert data["verdict"] == "LIKELY CLEAN"
     assert data["score"] < 10
     assert data["case_id"]
-    # No AI reads a forwarded email, so it never gets the reassuring result.
-    assert data["reply"].startswith("CatPhish scan result: Can't confirm")
+    # No AI reads a forwarded email, so the result says only our checks looked.
+    assert data["reply"].startswith("CatPhish scan result: Nothing found by our checks")
     assert "Clean" not in data["reply"]
     assert data["verification_step"] in data["reply"]
     assert "it can miss scams" in data["reply"]

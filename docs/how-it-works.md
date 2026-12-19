@@ -2,7 +2,7 @@
 
 [Explore the interactive architecture](https://catphishai.com/architecture) or [open its source](../static/architecture.html).
 
-The Chrome and Brave extension checks visible text locally for requests involving payments or credentials, mismatched link labels and visible form structure. Those notes give context alongside the server score. Opening an email alone does not trigger a scan. The inbox view cannot verify original authentication headers. Use the full email source for those checks.
+The Chrome and Brave extension checks visible text locally for requests involving payments or credentials, mismatched link labels and visible form structure. Those notes give context alongside the server score. Opening an email alone does not trigger a scan. In Gmail a scan sends every header except Bcc and the plain text and HTML of the email, with attachment contents, embedded files and pictures removed in the browser (`content/original.js`), so the sign-in checks and the spam filter can read it. In Outlook it sends the sender, subject, start of the text and links, which can't show the original sign-in headers; paste the full email source for those checks.
 
 ## 1. Gather the evidence
 
@@ -23,6 +23,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | History | Senders and domains that already showed up in earlier cases |
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize, found phone, paid buyer or account problem) with a link that is not on an official site, a payment or police story with a number to call, words disguised with look-alike letters ("parceI" with a capital i), links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
+| Base models | A close copy of a known scam message (fuzzy signatures), the SpamAssassin mail filter on whole emails (7 points or more adds 20 points on its own), and a Bayes word model when the server has one. They sit between the rules and the decision; see [base models](base-models.md) for weights and measurements |
 
 That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
 
@@ -35,12 +36,12 @@ That is a basic scan. An AI scan can include two more steps. All 3 daily guest s
 Each finding adds to a 0–100 risk score. What you see first is one of three plain results, and the number sits in the details:
 
 - **Likely scam.** The score is high. Don't click or reply.
-- **Can't confirm.** The score is in the middle, our own checks flagged the message and the AI lowered it, or a check that should have run couldn't finish. A message with no warning signs also lands here when the AI review didn't run.
-- **Nothing found.** The AI review and every check that ran found no warning signs.
+- **Be careful.** The score is in the middle, or our own checks flagged the message and the AI lowered it.
+- **Nothing found.** The score is low and no check flagged the message. When the AI review didn't run or a check couldn't finish, it says **Nothing found by our checks**, and the advice says what didn't run.
 
 The mapping is in `threadline/outcome.py`. CatPhish never calls a message "clean", and every result comes with a safe way to check it. On a scan with an AI review, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
 
-**Nothing found** is not a guarantee, and the result always says so. It is only shown when the AI review ran and answered. If the daily AI scans are used up, outside checks are turned off, the AI is down, or a self-hosted server has no AI, the result is **Can't confirm** instead, because the built-in checks alone miss too many scams.
+**Nothing found** is not a guarantee, and the result always says so. A plain **Nothing found** is only shown when the AI review ran and answered. If the daily AI scans are used up, outside checks are turned off, the AI is down, or a self-hosted server has no AI, a low score says **Nothing found by our checks** instead, because the built-in checks alone miss some scams. When the AI review fails, the server tries it once more before giving up.
 
 Under every result is a list of which checks ran, which were skipped or failed and why, and who received what. It's built from what happened in that scan.
 
@@ -86,7 +87,7 @@ The server downloads these lists in the background and checks links against its 
 | List | What counts as a match | What it does to the result | Refreshed |
 | --- | --- | --- | --- |
 | [CERT Polska warning list](https://cert.pl/en/warning-list/) | The website or a subdomain of it. Entries older than 6 months are dropped | Likely scam, and the AI can't lower it | Every 3 hours |
-| [PhishDestroy destroylist](https://github.com/phishdestroy/destroylist), the project's own list of live sites | The website itself | A warning sign. On its own it leads to Can't confirm | Every 3 hours |
+| [PhishDestroy destroylist](https://github.com/phishdestroy/destroylist), the project's own list of live sites | The website itself | A warning sign. On its own it leads to Be careful | Every 3 hours |
 | [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | The exact link only, never a whole website | A strong warning sign the AI still weighs | Once a day |
 
 Lists make mistakes, so a few rules limit the damage. Places anyone can publish on (Google Docs, github.io, web.app, link shorteners) and well-known brands never match as a whole website, even if a list names them. A broken or suspiciously small download never replaces a good copy. A copy that couldn't be refreshed for 3 days isn't used, and a result only names the lists that were really checked. Phishing.Database doesn't date its entries, so an old link stays until the project removes it.
@@ -125,6 +126,7 @@ threadline/     the investigation engine
   sublime_rules.py  checks rewritten from Sublime Security's open rules
   sandbox.py    the locked-down link browser
   ai.py         the AI review
+  base_models.py fuzzy signatures, SpamAssassin and the Bayes model
   scanner.py    orchestration, scoring and the attack chain
   outcome.py    the three plain results, the check list and what left the device
   db.py         SQLite: users, sessions, case history

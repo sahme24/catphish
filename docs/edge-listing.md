@@ -34,7 +34,7 @@ CatPhish AI checks suspicious emails, texts and links for signs of a scam, and t
 
 HOW IT WORKS
 • Open a message in Gmail or Outlook on the web and click the CatPhish badge. Or click CatPhish in your toolbar to paste a message or link, or choose a screenshot.
-• You get one of three results: Likely scam, Can't confirm or Nothing found.
+• You get one of three results: Likely scam, Be careful or Nothing found.
 • Every result explains why, what to do next, and what to do if you already clicked.
 
 WHAT IT CHECKS

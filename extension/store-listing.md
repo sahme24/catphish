@@ -11,7 +11,7 @@ CatPhish AI checks suspicious emails, texts and links for signs of a scam, and t
 
 HOW IT WORKS
 • Open a message in Gmail or Outlook on the web and click the CatPhish badge. Or click CatPhish in your toolbar to paste a message or link, or choose a screenshot.
-• You get one of three results: Likely scam, Can't confirm or Nothing found.
+• You get one of three results: Likely scam, Be careful or Nothing found.
 • Every result explains why, what to do next, and what to do if you already clicked.
 
 WHAT IT CHECKS
@@ -28,7 +28,7 @@ FREE TO USE
 PRIVACY
 CatPhish only checks messages you choose to scan, and asks for your permission before the first one.
 
-When you scan, our server gets your pasted text or screenshot, or the open email's sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
+When you scan, our server gets your pasted text or screenshot, or the open email. From Gmail that is every header except Bcc (addresses, dates, the mail servers it passed through, sign-in results) and the plain text and HTML, with attachment contents, embedded files and pictures removed in your browser. From Outlook it is the sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
 
 Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, Claude may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
 
@@ -54,6 +54,15 @@ Support: catphish.support@gmail.com
 - New and off by default: a warning for fake "paste this command" pages on every website. Turn it on in the toolbar. When a page with a fake check puts a command on your clipboard that downloads code and tells you to paste it into Windows Run, Terminal or PowerShell, CatPhish replaces it with one clear warning page.
 - It runs on your device and sends nothing to CatPhish. It warns about many fake human checks, not all of them.
 - Turning it on asks for access to all sites at that moment. Turning it off removes the page scripts, so nothing runs on websites. The browser keeps the site access until you remove the extension or change it in the browser's extension settings, because in Chrome giving it back would also stop scans. Nothing changes for people who leave it off.
+
+## What's new in 1.9.1
+
+- Long scans no longer stop with "Connection lost". They now finish in Firefox and Chrome.
+- In Outlook, CatPhish reads the sender from the From line. Before, it could read your own address from the To line and send it with the scan. In Gmail, it no longer sends your own address as the Reply-To.
+- If a guest scan fails on our server before it opens a link or asks the AI, you get that scan back, at most once a day.
+- Results say Likely scam, Be careful or Nothing found. If the AI review didn't run, you see Nothing found by our checks in grey, not green, and the card says so.
+- Clearer wording when guest scans come back: "More guest scans tomorrow at 12:00 AM".
+- No new permissions. CatPhish no longer reads your address from the To line. The first 2,000 characters of the message still go with a scan, as before, so remove anything private first.
 
 ## What's new in 1.9.0
 
