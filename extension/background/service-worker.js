@@ -590,7 +590,8 @@ async function guardMessage(message, sender) {
 // depend on the browser sharing the website's cookie with the extension.
 
 const SIGNIN_KEY = "signin";
-const SIGNIN_MS = 10 * 60 * 1000;
+// As long as an email sign-in link works.
+const SIGNIN_MS = 15 * 60 * 1000;
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
 
 function base64url(bytes) {
@@ -621,6 +622,17 @@ async function forgetAccount(token) {
   if (await account() === token) await chrome.storage.local.remove("account");
 }
 
+// The sign-in waiting to finish, or null. One that ran out of time is dropped.
+async function waitingSignIn() {
+  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY).catch(() => ({}));
+  if (!open) return null;
+  if (!(Date.now() - open.at < SIGNIN_MS)) {
+    await chrome.storage.session.remove(SIGNIN_KEY).catch(() => {});
+    return null;
+  }
+  return open;
+}
+
 async function focusTab(tabId, windowId) {
   await chrome.tabs.update(tabId, { active: true }).catch(() => {});
   await chrome.windows.update(windowId, { focused: true }).catch(() => {});
@@ -631,9 +643,8 @@ async function startSignIn(sender, via) {
     : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0];
   const back = from ? { tabId: from.id, windowId: from.windowId } : null;
   // A second click while the sign-in tab is still open goes back to that tab.
-  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY);
-  const openTab = open && Date.now() - open.at < SIGNIN_MS
-    ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
+  const open = await waitingSignIn();
+  const openTab = open ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
   if (openTab) {
     await chrome.storage.session.set({ [SIGNIN_KEY]: { ...open, from: back || open.from } });
     await focusTab(openTab.id, openTab.windowId);
@@ -673,12 +684,11 @@ function watchSignIn(tabId, url) {
 async function finishSignIn(tabId, url) {
   const done = DEFAULT_API_BASE + "/auth/extension/done#";
   if (typeof url !== "string" || !url.startsWith(done)) return;
-  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY);
+  const open = await waitingSignIn();
   if (!open) return;
-  // One try per sign-in: the code works once.
-  await chrome.storage.session.remove(SIGNIN_KEY);
+  // A code that isn't for this sign-in leaves it waiting.
   const code = url.slice(done.length);
-  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code) || Date.now() - open.at > SIGNIN_MS) return;
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code)) return;
   const response = await fetch(DEFAULT_API_BASE + "/api/extension/session", {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     headers: { "Content-Type": "application/json" },
@@ -686,9 +696,14 @@ async function finishSignIn(tabId, url) {
   }).catch(() => null);
   const token = response?.ok ? (await response.json().catch(() => ({}))).token : "";
   if (typeof token !== "string" || !TOKEN.test(token)) return;
+  await chrome.storage.session.remove(SIGNIN_KEY);
   await chrome.storage.local.set({ account: { token } });
   await chrome.storage.local.remove("signedOut");
-  for (const tab of new Set([tabId, open.tabId])) await chrome.tabs.remove(tab).catch(() => {});
+  // The sign-in tab is closed only while it still shows CatPhish.
+  const signinTab = open.tabId !== tabId ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
+  await chrome.tabs.remove(tabId).catch(() => {});
+  const stillOurs = signinTab?.url?.startsWith(DEFAULT_API_BASE + "/");
+  if (stillOurs) await chrome.tabs.remove(signinTab.id).catch(() => {});
   if (open.from) {
     await focusTab(open.from.tabId, open.from.windowId);
     chrome.tabs.sendMessage(open.from.tabId, { type: "CATPHISH_SIGNED_IN" }).catch(() => {});
