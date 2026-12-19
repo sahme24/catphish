@@ -174,14 +174,17 @@ def exercise(directory, api, token, sample, opened, calls):
             assert word not in offer, (word, offer)
         print("PASS a fourth guest scan offers a free sign-in, with no error and no counting rules")
 
-        # Sign in from the popup: a tab opens next to it, Google answers, the
-        # tab closes itself and the refused check runs again on its own.
+        # Sign in from the popup: a tab opens next to it, Google answers, one
+        # click on Connect, the tab closes itself and the refused check runs
+        # again on its own.
         with ctx.expect_page() as opening:
             page.get_by_role("button", name="Sign in free").click()
         signin = opening.value
         signin.wait_for_url("**/login?from=extension*")
         assert "this tab closes by itself" in signin.locator(".lead").inner_text()
         signin.get_by_text("Continue with Google").click()
+        signin.wait_for_url("**/auth/extension/connect*")
+        signin.get_by_role("button", name="Connect CatPhish to this browser").click()
         try:
             signin.wait_for_event("close", timeout=8000)
         except Exception:

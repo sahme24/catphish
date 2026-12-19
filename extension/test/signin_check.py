@@ -114,6 +114,9 @@ def guest_scan(api):
         return error.code
 
 
+MAIL = []
+
+
 def run(directory):
     os.environ.update({"REPORTIT_DB_PATH": str(directory / "throwaway.db"), "REPORTIT_SANDBOX": "off",
                        "REPORTIT_SCAM_LISTS": "off", "GOOGLE_CLIENT_ID": "sample-client",
@@ -140,6 +143,20 @@ def run(directory):
         "/auth/google/callback?code=sample&state=" + state), methods=["GET"])
     # Google's side of sign-in only. Every other request would fail loudly.
     google = {"aud": "sample-client", "email_verified": True, "email": "sam@example.org", "sub": "sam"}
+    # The mail server, faked: each sign-in email is kept here.
+    from threadline import mailer
+    class Sink:
+        def __init__(self, *args, **kwargs):
+            pass
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+        def login(self, *args):
+            pass
+        def send_message(self, message):
+            MAIL.append(message.get_content())
+    mailer.smtplib.SMTP_SSL = Sink
     app.http = SimpleNamespace(
         post=lambda url, **kw: SimpleNamespace(json=lambda: {"id_token": "sample"}) if url == app._GOOGLE_TOKEN_URL else 1 / 0,
         get=lambda url, **kw: SimpleNamespace(json=lambda: google) if url == app._GOOGLE_TOKENINFO_URL else 1 / 0)
@@ -147,6 +164,8 @@ def run(directory):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         api = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        os.environ.update({"REPORTIT_SMTP_USER": "robot@example.org", "REPORTIT_SMTP_PASSWORD": "sample",
+                           "REPORTIT_PUBLIC_URL": api})
         server = uvicorn.Server(uvicorn.Config(app.app, log_level="error"))
         thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
         thread.start()
@@ -221,6 +240,10 @@ def exercise(directory, api, db, outcome, scanner):
             signin.wait_for_url("**/login?from=extension*")
             signin.screenshot(path=str(OUT / f"{provider}-2-sign-in-tab.png"))
             signin.get_by_text("Continue with Google").click()
+            signin.wait_for_url("**/auth/extension/connect*")
+            check(f"{provider}: signed in, one click connects the extension",
+                  signin.get_by_role("button").count() == 1)
+            signin.get_by_role("button", name="Connect CatPhish to this browser").click()
             try:
                 signin.wait_for_event("close", timeout=10000)
                 closed = True
@@ -302,6 +325,52 @@ def exercise(directory, api, db, outcome, scanner):
         check("after Connect, the tab closes itself", closed, "" if closed else connect.url)
         check("after Connect, the scan runs again by itself, signed in",
               card.wait_for("Risk score", 25) and len(db_scans(db)) == saved + 1, card.text())
+
+        # Email sign-in, signed out of the extension and the website. The link
+        # in the email opens in a tab of its own, as it does from a mailbox.
+        signout = ctx.new_page()
+        signout.goto(base + "/popup/popup.html")
+        signout.locator("#signOut").click()
+        signout.locator("#account").wait_for(state="hidden")
+        signout.close()
+        ctx.clear_cookies()
+        card.click(card.button("Scan again"))
+        check("email: signed out, the card asks to sign in",
+              card.wait_for("Sign in free to keep scanning", 25), card.text())
+        saved = len(db_scans(db))
+        with ctx.expect_page() as opening:
+            card.click(card.button("Sign in free"))
+        signin = opening.value
+        signin.wait_for_url("**/login?from=extension*")
+        signin.locator("#emailInput").fill("ada@example.org")
+        signin.locator("#emailBtn").click()
+        signin.locator("#emailSent").wait_for()
+        found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", MAIL[-1] if MAIL else "")
+        check("email: a sign-in link was sent", bool(found), MAIL[-1:] or "no mail")
+        mailed = ctx.new_page()
+        mailed.goto(found.group(0))
+        mailed.locator("#signIn").click()
+        mailed.wait_for_url("**/auth/extension/connect*")
+        mailed.screenshot(path=str(OUT / "email-1-connect.png"))
+        check("email: signed in, one click connects the extension",
+              mailed.get_by_role("button").count() == 1)
+        mailed.get_by_role("button", name="Connect CatPhish to this browser").click()
+        try:
+            mailed.wait_for_event("close", timeout=10000)
+            closed = True
+        except Exception:
+            closed = False
+        check("email: the link's tab closes itself", closed, "" if closed else mailed.url)
+        if not signin.is_closed():
+            try:
+                signin.wait_for_event("close", timeout=5000)
+            except Exception:
+                pass
+        check("email: the sign-in tab closes too", signin.is_closed(), [t.url for t in ctx.pages])
+        check("email: the scan runs again by itself, signed in",
+              card.wait_for("Risk score", 25) and len(db_scans(db)) == saved + 1, card.text())
+        token = worker.evaluate("chrome.storage.local.get('account')").get("account", {}).get("token")
+        check("email: the extension keeps its own sign-in", bool(token))
 
         # The pages people see around sign-in, at three widths.
         welcome = ctx.new_page()
