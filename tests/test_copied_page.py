@@ -243,7 +243,9 @@ def test_a_weak_sign_is_shown_but_the_link_stays_clear():
 @pytest.mark.parametrize("title", [
     "Apple Federal Credit Union | Sign in", "Royal Bank of Scotland - Log in",
     "First National Bank Online Banking", "Chase your goals at Peak Gym",
-    "Desert Amazon Tours - Member login", "Economic Outlook 2027"])
+    "Desert Amazon Tours - Member login", "Economic Outlook 2027",
+    "Amazon.ca Rewards Mastercard | Sign In", "Amazon.com Store Card - Login",
+    "Amazon's Store Card - Log in"])
 def test_a_brand_inside_another_name_is_not_the_brand(title):
     copied_page.BRAND_DOMAINS.pop(BANK)
     assert copied_page.named_brand(title) == ""
@@ -252,7 +254,8 @@ def test_a_brand_inside_another_name_is_not_the_brand(title):
 @pytest.mark.parametrize("title,brand", [
     ("Scotiabank Sign In", "scotiabank"), ("PayPal Login", "paypal"),
     ("PayPal: Log in to your account", "paypal"), ("RBC Royal Bank - Sign In", "rbc"),
-    ("Chase Online - Logon", "chase"), ("Welcome to Netflix", "netflix")])
+    ("Chase Online - Logon", "chase"), ("Welcome to Netflix", "netflix"),
+    ("Amazon.ca Sign In", "amazon"), ("Amazon.com: Sign in", "amazon")])
 def test_a_brand_in_its_own_kind_of_title_is_still_found(title, brand):
     copied_page.BRAND_DOMAINS.pop(BANK)
     assert copied_page.named_brand(title) == brand
@@ -286,3 +289,43 @@ def test_one_brand_picture_on_a_small_page_is_not_a_copy():
     result = _page("https://login.harborcafe.test/", asset_count=2,
                    brand_assets=[f"image {BANK}"])
     assert copied_page.signs(result) == [] and _level(result) == "none"
+
+
+def test_a_card_issuer_named_after_a_brand_scores_as_before():
+    # The card's real sign-in page, with its robot-check frame: only the
+    # frame counts, as before the copied-page checks.
+    copied_page.BRAND_DOMAINS.pop(BANK)
+    for title in ("Amazon.ca Rewards Mastercard | Sign In", "Amazon.com Store Card - Login"):
+        read = copied_page.read_page({}, title, "https://www.cardissuer.test/",
+                                     sandbox._collects_credentials)
+        result = _page("https://www.cardissuer.test/", iframe_count=1, **read)
+        assert copied_page.signs(result) == []
+        assert sandbox._score(result)[0] == 15
+
+
+@pytest.mark.parametrize("attrs", [
+    ["text", "shipping", "", "Shipping address", "shipping street-address"],
+    ["text", "opinion", "opinion", "Your opinion", ""],
+    ["text", "business_name", "business", "Business name", "organization"],
+    ["text", "discard", "", "", ""], ["email", "email", "", "Email", "email"]])
+def test_ordinary_shop_fields_are_not_credentials(attrs):
+    assert sandbox._credential_names(attrs) == set()
+
+
+@pytest.mark.parametrize("attrs,expected", [
+    (["password", "pw", "", "", ""], {"password"}),
+    (["text", "newPassword", "", "", ""], {"password"}),
+    (["text", "passwd", "", "", ""], {"passwd"}),
+    (["tel", "userPin", "", "PIN", ""], {"pin"}),
+    (["text", "otp-code", "", "", "one-time-code"], {"otp"}),
+    (["text", "cvv2", "", "CVV", "cc-csc"], {"cvv"}),
+    (["text", "card_number", "", "Card number", "cc-number"], {"card", "cardnumber"}),
+    (["text", "ssn", "", "", ""], {"ssn"}), (["text", "sin", "", "SIN", ""], {"sin"})])
+def test_credential_fields_are_still_found(attrs, expected):
+    assert sandbox._credential_names(attrs) == expected
+
+
+def test_a_shop_with_a_brand_logo_and_shipping_fields_is_not_a_sign_in():
+    inputs = [["text", "shipping", "", "Shipping address", ""],
+              ["text", "business", "", "Business name", ""]]
+    assert not sandbox._collects_credentials(inputs)
