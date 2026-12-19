@@ -101,6 +101,7 @@
       --primary-ink: #0A0A0A;
       --cat: #FF8B2B;
       --cat-ink: #0A0A0A;
+      --cat-text: #FF8B2B;
       --bad: #FF6257;
       --warn: #F2B640;
       --ok: #43C774;
@@ -115,6 +116,7 @@
         --edge: #8A8A8A;
         --ink: #0F0F0F;
         --dim: #5A5A5A;
+        --cat-text: #A84C00;
         --primary: #0F0F0F;
         --primary-hover: #333333;
         --primary-ink: #FFFFFF;
