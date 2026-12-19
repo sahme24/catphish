@@ -68,8 +68,20 @@ function normalizeVerdict(verdict) {
   throw scanError("server", "CatPhish did not return a valid verdict. Try again.");
 }
 
+// The whole email from Gmail's "Show original" (content/original.js), with
+// attachment contents already emptied. Only something that looks like a
+// delivered email, within the server's size limit, is sent as one.
+function originalEmail(payload) {
+  const raw = payload?.original;
+  if (typeof raw !== "string" || !raw || raw.length > 1_400_000) return "";
+  const head = raw.slice(0, 65536).split(/\r?\n\r?\n/, 1)[0];
+  return /^Received[ \t]*:/im.test(head) && /^Message-ID[ \t]*:/im.test(head) ? raw : "";
+}
+
 function buildScanRequest(type, payload) {
   if (type === "SCAN_EMAIL") {
+    const original = originalEmail(payload);
+    if (original) return { raw: original, kind: "email", offline: false };
     // A display name or subject cannot create a second, forged header.
     const header = value => cleanText(value, 512).replace(/[\r\n]+/g, " ");
     const hasHeaders = Boolean(payload.sender || payload.replyTo || payload.subject);

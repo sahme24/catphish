@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import ocr, outcome
+from . import base_models, ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
@@ -304,6 +304,9 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         activity=activity)
     if enrich:
         findings += enrich(email, urls)
+    # The base models weigh in last, so they can see what the rules found.
+    findings += base_models.findings("email", email.body_seen, findings, subject=email.subject,
+                                     raw=email.raw, activity=activity)
 
     if on_progress:
         on_progress("reputation_check_completed", {

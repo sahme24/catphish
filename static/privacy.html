@@ -58,11 +58,16 @@
       Quick Check asks before sending the full text to CatPhish for a limited online
       check without external lookups, AI or link visits. The older scan-page shortcut
       waits until you tap Check it.</li>
-    <li><b>In the browser extension:</b> the Gmail or Outlook message you have open: its sender, reply-to
-      address, subject, the first 2,000 characters of visible text and up to 25 visible link
-      targets. That text can include quoted replies and additional URLs. The toolbar sends
+    <li><b>In the browser extension:</b> the Gmail or Outlook message you have open. From Gmail, the
+      whole email as Gmail stores it (what "Show original" shows): its headers, including the
+      addresses, dates and the mail servers it passed through, and all its text, with the contents
+      of attachments removed in your browser first. We read it in memory, including with the
+      SpamAssassin spam filter on our own server, and don't keep it. From Outlook, or when Gmail
+      doesn't return the original: its sender, reply-to address, subject, the first 2,000
+      characters of visible text and up to 25 visible link targets. That text can include quoted
+      replies and additional URLs. The toolbar sends
       the text or screenshot you choose. We extract text from a screenshot on our server. The extension locates the open message to position the badge.
-      Opening an email does not send it to us. The extension does not fetch attachments.</li>
+      Opening an email does not send it to us. The extension does not fetch attachment contents.</li>
   </ul>
 
   <p>Before your first extension scan, choose <b>Agree and scan</b> to allow scans from

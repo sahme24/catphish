@@ -386,7 +386,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.screenshot(path=str(SHOTS / "2-badge-scanning.png"))
     page.wait_for_timeout(1200)
     check("one scan request sent on click", len(STATE["calls"]) == 1, len(STATE["calls"]))
-    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v3"], STATE["markers"])
+    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v4"], STATE["markers"])
     raw = STATE["calls"][0].get("raw", "") if STATE["calls"] else ""
     check("request carries sender, subject, body, links", all(s in raw for s in [
         "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
@@ -764,14 +764,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(250)
     check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 3)
 
-    # 1.6 and 1.7.0 stored consent 2, for AI on the first guest scan only, and
-    # 1.5 stored 1. Both are asked again, and nothing is sent until they agree.
+    # 1.8 stored consent 3, before Gmail scans sent the whole email, 1.6 and
+    # 1.7.0 stored 2, for AI on the first guest scan only, and 1.5 stored 1.
+    # All are asked again, and nothing is sent until they agree.
     STATE["mode"] = "clean"
     changed = "What a scan can send has changed"
     consent = "chrome.storage.local.get('scanConsent').then(all => all.scanConsent)"
     page.keyboard.press("Escape")
     n0 = len(STATE["calls"])
-    for old in (1, 2):
+    for old in (1, 2, 3):
         sw.evaluate("old => chrome.storage.local.set({scanConsent: old})", old)
         page.reload()
         page.wait_for_timeout(500)
@@ -823,8 +824,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(300)
     click_button("Agree and scan")
     page.wait_for_timeout(1300)
-    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 3 and len(STATE["calls"]) == n0 + 1
-          and STATE["markers"][-1] == "extension-v3", (sw.evaluate(consent), STATE["markers"][-1]))
+    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 4 and len(STATE["calls"]) == n0 + 1
+          and STATE["markers"][-1] == "extension-v4", (sw.evaluate(consent), STATE["markers"][-1]))
     sw.evaluate("chrome.storage.local.remove('scanConsent')")
 
     # Store images use the real extension against a labelled synthetic email.
@@ -984,7 +985,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     opage.close()
 
     check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])
-          and set(STATE["markers"]) == {"extension-v3"}, STATE["markers"])
+          and set(STATE["markers"]) == {"extension-v4"}, STATE["markers"])
     errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
     check("no page errors from the content script", not errors, errors)
     oerrors = [c for c in oconsole if "pageerror" in c or "Uncaught" in c]

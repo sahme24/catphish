@@ -14,11 +14,20 @@ also covers the website.
 - In Gmail and Outlook on the web, the extension locates the open message to
   position its badge. After consent, it can use the message ID to look up a
   previous result locally. Opening a message does not send it to CatPhish.
-- When you select the badge to scan, CatPhish receives the sender name and address,
-  Reply-To if present, subject, first 2,000 characters of visible body text and
-  up to 25 visible HTTP or HTTPS link targets. The body may include visible quoted
-  text or additional written URLs. The extension does not fetch attachments,
-  search your mailbox or scan other tabs.
+- When you select the badge to scan in Gmail, the extension asks Gmail for that
+  one email's original (what "Show original" shows) and sends it to CatPhish:
+  its headers, including the addresses, dates and the mail servers it passed
+  through, and all of its text. The contents of attachments are removed in your
+  browser first; their names and types stay. Our server reads it in memory,
+  including with the SpamAssassin spam filter running on our server, and doesn't
+  keep it. If Gmail doesn't return the original, the scan sends what it sends
+  in Outlook.
+- When you select the badge to scan in Outlook, CatPhish receives the sender
+  name and address, Reply-To if present, subject, first 2,000 characters of
+  visible body text and up to 25 visible HTTP or HTTPS link targets. The body
+  may include visible quoted text or additional written URLs.
+- The extension does not fetch attachment contents, search your mailbox or
+  scan other tabs.
 - The toolbar sends the text or screenshot you choose. The server extracts
   text from screenshots. Original images are not added to your history.
   The extension cannot take screenshots of your tabs.
