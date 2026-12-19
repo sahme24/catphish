@@ -2,13 +2,16 @@
 
 Single-file database. ``REPORTIT_DB_PATH`` selects where it lives (default
 ``threadline.db``); ``THREADLINE_DB`` is still honoured for older setups.
-Sign-in is Google-only: no passwords are stored, just the verified Google
-identity (email, name, subject id) and a session token.
+Sign-in is through Google or Microsoft: no passwords are stored, just the
+verified identity and a session token. A Google account is the verified email
+(plus name and subject id). A Microsoft account is its tenant and object ids,
+never its email, which Microsoft does not always verify.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -121,6 +124,8 @@ CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
 """
 
 OAUTH_STATE_MINUTES = 10
+_ADDRESS_PART = r"[^@\s<>\"',;\x00-\x1f\x7f]+"
+_ADDRESS = re.compile(rf"{_ADDRESS_PART}@{_ADDRESS_PART}\.{_ADDRESS_PART}")
 _OAUTH_STATE_MAX_AGE = timedelta(minutes=OAUTH_STATE_MINUTES)
 
 
@@ -177,6 +182,28 @@ def init_db() -> None:
             conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
         except sqlite3.OperationalError:
             pass  # column already exists
+        # Microsoft sign-in. A Microsoft account is (tenant id, object id) and
+        # nothing else; its email is shown, never matched. 'email' holds a
+        # placeholder that can't be an address, so it can never meet a Google
+        # account's email or an owner address.
+        for column in ("provider TEXT NOT NULL DEFAULT 'google'",
+                       "ms_tid TEXT", "ms_oid TEXT",
+                       "contact_email TEXT NOT NULL DEFAULT ''"):
+            try:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # column already exists
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_microsoft"
+                     " ON users(ms_tid, ms_oid) WHERE ms_oid IS NOT NULL")
+        # What a sign-in needs to finish: which provider it was for and, for
+        # Microsoft, the PKCE verifier and the nonce. Never sent to the browser.
+        for column in ("provider TEXT NOT NULL DEFAULT 'google'",
+                       "verifier TEXT NOT NULL DEFAULT ''",
+                       "nonce TEXT NOT NULL DEFAULT ''"):
+            try:
+                conn.execute(f"ALTER TABLE oauth_states ADD COLUMN {column}")
+            except sqlite3.OperationalError:
+                pass  # column already exists
         # Feedback that can teach the scanner: which account rated the case
         # (so it can be matched to that account's scan) and what the message
         # really was. Guest feedback keeps user_id NULL and never counts.
@@ -231,7 +258,9 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
     """
     email = email.strip().lower()
     with _connect() as conn:
-        row = conn.execute("SELECT * FROM users WHERE email = ?",
+        # provider = 'google' keeps this from ever landing on a Microsoft row.
+        # Their 'email' can't hold an address anyway, but say it twice.
+        row = conn.execute("SELECT * FROM users WHERE email = ? AND provider = 'google'",
                            (email,)).fetchone()
         if row:
             conn.execute(
@@ -252,6 +281,45 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
     return get_user(user_id)
 
 
+def microsoft_placeholder(tid: str, oid: str) -> str:
+    """What a Microsoft row keeps in users.email. No '@', so it is never an
+    address: no Google email, owner address or mail server can match it."""
+    return f"microsoft:{tid}:{oid}"
+
+
+def upsert_microsoft_user(tid: str, oid: str, name: str, contact_email: str) -> dict:
+    """Create or update an account from a verified Microsoft identity.
+
+    The account is found by (tid, oid) only. Microsoft's email claim can be
+    unverified or changed by a tenant admin (the "nOAuth" flaw), so it is
+    kept for display and support replies and never used to find, link or
+    authorize an account. The same person signing in with Google and with
+    Microsoft gets two separate accounts.
+    """
+    contact_email = contact_email.strip()
+    # Only something shaped like one address reaches pages and mail headers.
+    if len(contact_email) > 254 or not _ADDRESS.fullmatch(contact_email):
+        contact_email = ""
+    name = name.strip()[:200]
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM users WHERE provider = 'microsoft'"
+                           " AND ms_tid = ? AND ms_oid = ?", (tid, oid)).fetchone()
+        if row:
+            conn.execute("UPDATE users SET name = ?, contact_email = ? WHERE id = ?",
+                         (name or row["name"], contact_email, row["id"]))
+            user_id = row["id"]
+        else:
+            cur = conn.execute(
+                "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
+                " ms_tid, ms_oid, contact_email, created_at)"
+                " VALUES (?, ?, '', '', 0, 'microsoft', ?, ?, ?, ?)",
+                (microsoft_placeholder(tid, oid),
+                 name or contact_email.split("@")[0] or "Microsoft user",
+                 tid, oid, contact_email, _now()))
+            user_id = cur.lastrowid
+    return get_user(user_id)
+
+
 def get_user(user_id: int) -> dict | None:
     with _connect() as conn:
         row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -259,7 +327,12 @@ def get_user(user_id: int) -> dict | None:
 
 
 def _public_user(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "email": row["email"], "name": row["name"],
+    # A Microsoft account shows the email Microsoft sent. It is display only:
+    # app._is_owner checks the provider before it looks at an email.
+    microsoft = row["provider"] == "microsoft"
+    return {"id": row["id"],
+            "email": row["contact_email"] if microsoft else row["email"],
+            "name": row["name"], "provider": row["provider"],
             "is_admin": bool(row["is_admin"]), "created_at": row["created_at"]}
 
 
@@ -296,27 +369,30 @@ def delete_session(token: str) -> None:
 # started a sign-in.
 # --------------------------------------------------------------------------
 
-def create_oauth_state() -> str:
+def create_oauth_state(provider: str = "google", verifier: str = "",
+                       nonce: str = "") -> str:
     state = secrets.token_urlsafe(24)
     with _connect() as conn:
-        conn.execute("INSERT INTO oauth_states (state, created_at) VALUES (?,?)",
-                     (state, _now()))
+        conn.execute("INSERT INTO oauth_states (state, created_at, provider, verifier, nonce)"
+                     " VALUES (?,?,?,?,?)", (state, _now(), provider, verifier, nonce))
     return state
 
 
-def consume_oauth_state(state: str) -> bool:
-    """Single-use: valid only once, within 10 minutes of creation."""
+def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
+    """Single-use: valid only once, within 10 minutes of creation, and only
+    for the provider it was made for. Returns what the sign-in stored."""
     if not state:
-        return False
+        return None
     cutoff = (datetime.now(timezone.utc) - _OAUTH_STATE_MAX_AGE).isoformat()
     with _connect() as conn:
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
-        row = conn.execute("SELECT 1 FROM oauth_states WHERE state = ?",
-                           (state,)).fetchone()
+        row = conn.execute("SELECT verifier, nonce FROM oauth_states"
+                           " WHERE state = ? AND provider = ?",
+                           (state, provider)).fetchone()
         if not row:
-            return False
+            return None
         conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
-    return True
+    return {"verifier": row["verifier"], "nonce": row["nonce"]}
 
 
 # --------------------------------------------------------------------------
@@ -795,7 +871,9 @@ def open_ticket(user_id: int, topic: str, category: str = "", message: str = "")
 def _tickets(where: str = "") -> list[dict]:
     with _connect() as conn:
         return [dict(row) for row in conn.execute(
-            "SELECT t.id, email, topic, category, message, emailed_at,"
+            # A Microsoft account's address is the one Microsoft sent, unverified.
+            "SELECT t.id, CASE WHEN provider = 'microsoft' THEN contact_email"
+            " ELSE email END AS email, provider, topic, category, message, emailed_at,"
             " t.created_at AS requested"
             f" FROM support_tickets t JOIN users ON users.id = t.user_id {where}"
             " ORDER BY t.id LIMIT 100")]

@@ -45,15 +45,20 @@ def build(ticket: dict) -> EmailMessage:
     msg["From"] = f"CatPhish support <{sender}>"
     msg["To"] = os.environ.get("REPORTIT_SUPPORT_EMAIL") or sender
     # Hitting Reply in the inbox answers the person, not the robot.
-    msg["Reply-To"] = ticket["email"]
+    if ticket["email"]:  # a Microsoft account may come without one
+        msg["Reply-To"] = ticket["email"]
     msg["Subject"] = f"[CatPhish #{ticket['id']}] {what}"
     body = (
         "They asked for their account and scan history to be deleted. "
         "Nothing has been deleted yet." if deletion
         else ticket["message"] or "(No message. Sent before the ticket form existed.)")
+    # Microsoft doesn't always verify the email it sends for an account, so
+    # say so before anyone replies to it.
+    where = (" (Microsoft sign-in, address not verified by CatPhish)"
+             if ticket.get("provider") == "microsoft" else "")
     msg.set_content(
         f"Ticket:  #{ticket['id']}\n"
-        f"From:    {ticket['email']}\n"
+        f"From:    {ticket['email']}{where}\n"
         f"Sent:    {ticket['requested'][:16].replace('T', ' ')} UTC\n"
         f"About:   {what}\n\n{body}\n\n--\n"
         "Reply to this email to answer them. "
