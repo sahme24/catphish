@@ -4,7 +4,10 @@ name: Extension release
 # "store-release" environment, sends them to the stores as drafts:
 #   Chrome Web Store: draft only. The owner submits it in the dashboard.
 #   Edge Add-ons: draft only. The owner presses Publish in Partner Center.
-#   Firefox AMO: a new listed version that waits for Mozilla's review.
+#   Firefox AMO: only when run by hand with "firefox" ticked (that run
+#   uploads to Firefox alone). AMO has no
+#   drafts and can approve a listed version automatically, so a version
+#   bump or tag never uploads to AMO by itself.
 # Nothing here calls a publish endpoint. See docs/releasing.md.
 on:
   push:
@@ -24,6 +27,10 @@ on:
         description: Build and check the zips only, with no upload
         type: boolean
         default: true
+      firefox:
+        description: Upload to Firefox AMO only (it can go live without another click)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -58,6 +65,10 @@ jobs:
           set -euo pipefail
           version() { python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])'; }
           now="$(version < extension/manifest.json)"
+          if [[ ! $now =~ ^[0-9]+(\.[0-9]+){0,3}$ ]]; then
+            echo "::error::Manifest version is not a plain version number"
+            exit 1
+          fi
           echo "version=$now" >> "$GITHUB_OUTPUT"
           build=true
           upload=false
@@ -174,13 +185,21 @@ jobs:
           name: catphish-extension-${{ needs.plan.outputs.version }}
           path: dist
 
-      - name: Check the zips again
+      # Rebuild from this commit with package.sh (python3 only) and compare
+      # every file in both zips, so a changed artifact never reaches a store.
+      - name: Check the zips again against a fresh build
         id: zips
         env:
           VERSION: ${{ needs.plan.outputs.version }}
-        run: python3 tools/store_release.py verify dist --version "$VERSION"
+        run: |
+          set -euo pipefail
+          python3 tools/store_release.py verify dist --version "$VERSION"
+          rm -rf extension/dist
+          extension/package.sh
+          python3 tools/store_release.py compare dist --rebuilt extension/dist
 
       - name: Chrome Web Store (draft)
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.firefox) }}
         env:
           CHROME_CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CHROME_CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
@@ -189,18 +208,23 @@ jobs:
           CHROME_EXTENSION_ID: ${{ vars.CHROME_EXTENSION_ID }}
         run: python3 tools/store_release.py chrome dist
 
-      - name: Firefox AMO (version for review)
-        # Each store is tried even when another one failed.
-        if: ${{ !cancelled() && steps.zips.outcome == 'success' }}
+      # AMO has no drafts: only a person running the workflow by hand with
+      # "firefox" ticked sends a version there.
+      - name: Firefox AMO (only when asked by hand)
+        if: ${{ !cancelled() && steps.zips.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.firefox }}
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
           AMO_ADDON_ID: ${{ vars.AMO_ADDON_ID }}
         run: python3 tools/store_release.py firefox dist
 
+      - name: Firefox AMO skipped
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.firefox) }}
+        run: echo "::notice title=Firefox not uploaded::AMO runs only from Run workflow with firefox ticked. See docs/releasing.md."
+
       - name: Microsoft Edge Add-ons (draft)
         # Each store is tried even when another one failed.
-        if: ${{ !cancelled() && steps.zips.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.zips.outcome == 'success' && !(github.event_name == 'workflow_dispatch' && inputs.firefox) }}
         env:
           EDGE_PRODUCT_ID: ${{ secrets.EDGE_PRODUCT_ID }}
           EDGE_CLIENT_ID: ${{ secrets.EDGE_CLIENT_ID }}
