@@ -109,6 +109,7 @@
   .hero-ctas [hidden] { display: none; }
   .hero-ctas.has-install #webScan { background: transparent; color: #FFFFFF; border-color: rgba(255,255,255,0.55); }
   .hero-ctas.has-install #webScan:hover { background: rgba(255,255,255,0.1); }
+  html[data-device="phone"]:not([data-os="android"]) #webScan { background: transparent; color: #FFFFFF; border-color: rgba(255,255,255,0.55); }
   .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.7); }
   .hero :focus-visible { outline-color: #FFFFFF; }
   /* The verdict chips never sit on the words or buttons: see heroChips(). */
@@ -640,6 +641,7 @@
     <p class="hero-lead for-phone">Paste a text, an email or a link, or pick a screenshot. You get an answer, the reasons, and what to do next.</p>
     <div class="hero-ctas" id="heroCtas">
       <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
+      <a href="/iphone#shortcut" class="btn light lg for-phone not-android" id="getIphone">Add CatPhish AI to iPhone</a>
       <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
       <a id="howLink" href="#how" class="btn on-dark lg">See how it works</a>
     </div>
