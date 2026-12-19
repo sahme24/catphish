@@ -1,0 +1,36 @@
+{
+ "manifest_sha256": "58ee694d322cdbf443b885fb90c0fe15f5364a3618b9a84688d21200279ffb81",
+ "thresholds": {
+  "suspicious_at": 20,
+  "malicious_at": 45
+ },
+ "scams": 17,
+ "legit": 34,
+ "scams_caught": [
+  "email-scam-10dedec161",
+  "email-scam-1a91a7b3be",
+  "email-scam-212ac5320b",
+  "email-scam-2c5f041a3b",
+  "email-scam-2ca29fb1c5",
+  "email-scam-2ef225ac50",
+  "email-scam-3f7fdf86ec",
+  "email-scam-441d61f0df",
+  "email-scam-45f051a7a1",
+  "email-scam-4bd6a36f47",
+  "sms-scam-1d4df4f905",
+  "sms-scam-2354de21cb",
+  "sms-scam-23d929660e",
+  "sms-scam-30ec3c6ddf",
+  "sms-scam-33e2442d1c",
+  "sms-scam-3cb0db5004",
+  "sms-scam-49f7d65b6a"
+ ],
+ "scams_missed": [],
+ "legit_flagged": [],
+ "recall": 1.0,
+ "false_positive_rate": 0.0,
+ "ms_median": 0.733,
+ "ms_p95": 1.683,
+ "ms_total": 43.1,
+ "network_attempts": []
+}

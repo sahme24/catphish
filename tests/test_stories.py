@@ -1,5 +1,6 @@
 """Scam-text stories and links written without http. Every message is invented,
-except the 2024 Ottawa speed camera wording, which the news quoted."""
+except the 2024 Ottawa speed camera wording, which the news quoted. About a
+third of the stories moved to tests/holdout, which tuning never looks at."""
 
 import time
 
@@ -19,12 +20,8 @@ def titles(text):
 @pytest.mark.parametrize("text", [
     "City of Ottawa: You have an unpaid speeding ticket. Pay $85 now: https://ticket-pay.example/p",
     "Your vehicle has an outstanding parking violation of $45. Pay today https://parking.example/x",
-    "You have an unpaid toll balance of $6.99. Settle it at tolls-pay.com/i",
-    "Ottawa Traffic Safety Bureau. Our speed radar has identified your vehicle exceeding the "
-    "authorized limit while going 42 km/h in a school zone. https://safety.example/fine",
     "Your parcel could not be delivered due to an incomplete address. Update: https://post.example/a",
     "A payment of $327 was made from your account. Not you? Visit bank-secure-online.com",
-    "ATO: your tax refund is ready to claim at refund-mygov.com",
     "Vous avez une contravention impayée de 75 $. Payez ici: https://amende.example/p",
     "Votre colis est en attente, des frais de douane sont dus: https://colis.example/f",
 ])
@@ -36,12 +33,9 @@ def test_a_scam_story_with_an_outside_link_is_a_warning(text):
 
 @pytest.mark.parametrize("text", [
     "I got a parking ticket downtown, $45! Can you believe it",
-    "ugh forgot to pay my speeding ticket, can i do it online?",
     "Your concert tickets are ready. Doors open at 7pm: https://venue.example/t",
     "Your parking violation payment was received. Receipt at toronto.ca/parkingtickets",
     "Purolator: We missed you. Reschedule your delivery: https://www.purolator.com/r/1",
-    "Amazon: Your package was delivered. Track: https://amzn.to/3xYz",
-    "Your phone bill is overdue. Please pay at rogers.com/pay",
     "CRA: your tax refund was sent. Sign in at canada.ca/my-cra-account",
     "hey what's the address for the party? i'm bringing the cake",
     "Your verification code is 482913. Do not share it.",
