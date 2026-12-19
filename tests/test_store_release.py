@@ -51,6 +51,43 @@ def test_verify_refuses_a_changed_file(built, tmp_path):
         sr.verify(dist, source=built)
 
 
+def _rezip(path, change):
+    with zipfile.ZipFile(path) as old:
+        files = {name: old.read(name) for name in old.namelist()}
+    change(files)
+    with zipfile.ZipFile(path, "w") as new:
+        for name, data in files.items():
+            new.writestr(name, data)
+
+
+def test_verify_refuses_a_firefox_manifest_that_drifted(built, tmp_path):
+    dist = tmp_path / "dist"
+    shutil.copytree(built / "dist", dist)
+    _, firefox, _ = sr.zips(dist)
+
+    def widen(files):
+        manifest = json.loads(files["manifest.json"])
+        manifest["host_permissions"].append("<all_urls>")
+        files["manifest.json"] = json.dumps(manifest).encode()
+    _rezip(firefox, widen)
+    with pytest.raises(sr.ReleaseError, match="Firefox manifest differs"):
+        sr.verify(dist, source=built)
+
+
+def test_compare_accepts_a_fresh_build_and_refuses_a_changed_one(built, tmp_path):
+    # A second build of the same source has different zip bytes (file
+    # times) but the same contents.
+    again = tmp_path / "extension"
+    shutil.copytree(built, again, ignore=shutil.ignore_patterns("dist"))
+    subprocess.run(["bash", str(again / "package.sh")], check=True, capture_output=True)
+    sr.compare(built / "dist", again / "dist")
+
+    _, firefox, _ = sr.zips(again / "dist")
+    _rezip(firefox, lambda files: files.update({"popup/popup.js": files["popup/popup.js"] + b"//x"}))
+    with pytest.raises(sr.ReleaseError, match="popup/popup.js"):
+        sr.compare(built / "dist", again / "dist")
+
+
 def test_release_notes_come_from_the_listing():
     version = json.loads((ROOT / "extension/manifest.json").read_text())["version"]
     notes = sr.release_notes(version)
@@ -206,3 +243,7 @@ def test_workflow_never_calls_publish_and_pins_actions():
     assert ":publish" not in workflow
     assert "environment: store-release" in workflow
     assert "contents: read" in workflow and not re.search(r":\s*write\b", workflow)
+    # AMO can approve on its own, so only a hand-run with firefox ticked uploads there.
+    firefox_step = workflow.split("- name: Firefox AMO (only when asked by hand)", 1)[1].split("- name:", 1)[0]
+    assert "github.event_name == 'workflow_dispatch' && inputs.firefox" in firefox_step
+    assert "compare dist --rebuilt extension/dist" in workflow

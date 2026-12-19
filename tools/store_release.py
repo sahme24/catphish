@@ -4,6 +4,7 @@ Used by .github/workflows/release-extension.yml. Standard library only, so the
 release job installs nothing.
 
     python tools/store_release.py verify extension/dist
+    python tools/store_release.py compare dist --rebuilt extension/dist
     python tools/store_release.py chrome extension/dist   # Chrome Web Store draft
     python tools/store_release.py firefox extension/dist  # AMO version for review
     python tools/store_release.py edge extension/dist     # Edge Add-ons draft
@@ -12,8 +13,8 @@ Every upload command reads its keys from environment variables. When any of
 them is missing it prints a GitHub notice and exits 0, so a store that isn't
 set up yet is skipped, not failed. Nothing here ever calls a store's publish
 or submit endpoint: Chrome and Edge get a draft that the owner submits by
-hand, and AMO gets a version that waits for Mozilla's review (see
-docs/releasing.md).
+hand. AMO has no drafts, so the workflow runs the Firefox upload only when
+asked by hand (see docs/releasing.md).
 """
 from __future__ import annotations
 
@@ -160,6 +161,13 @@ def verify(dist: Path, expect_version: str | None = None, source: Path = ROOT / 
         raise ReleaseError("the Firefox manifest lacks its add-on ID or background scripts")
     if "browser_specific_settings" in chrome_manifest:
         raise ReleaseError("the Chrome manifest must not carry Firefox settings")
+    # The Firefox manifest is the source manifest with only the Firefox
+    # background and browser_specific_settings changed, as package.sh does.
+    rest = {k: v for k, v in firefox_manifest.items() if k not in ("background", "browser_specific_settings")}
+    if rest != {k: v for k, v in chrome_manifest.items() if k != "background"}:
+        raise ReleaseError("the Firefox manifest differs from extension/manifest.json beyond the Firefox settings")
+    if firefox_manifest["background"]["scripts"] != [chrome_manifest["background"]["service_worker"]]:
+        raise ReleaseError("the Firefox background script differs from the Chrome service worker")
 
     lines = [f"### CatPhish extension {version}", "", "| File | Files inside | SHA-256 |", "| --- | --- | --- |"]
     for path in (chrome, firefox):
@@ -168,6 +176,26 @@ def verify(dist: Path, expect_version: str | None = None, source: Path = ROOT / 
         print(f"ok {path.name} {len(names_a)} files sha256={digest}")
     summary("\n".join(lines))
     return version
+
+
+def contents(path: Path) -> dict[str, str]:
+    """SHA-256 of every file inside a zip. Zip bytes differ between builds
+    (package.sh stores file times), so builds are compared by contents."""
+    with zipfile.ZipFile(path) as archive:
+        return {name: hashlib.sha256(archive.read(name)).hexdigest() for name in sorted(archive.namelist())}
+
+
+def compare(dist: Path, rebuilt: Path) -> None:
+    """Fail unless both zips in dist hold exactly what a fresh build holds."""
+    for got, want in zip(zips(dist)[:2], zips(rebuilt)[:2]):
+        if got.name != want.name:
+            raise ReleaseError(f"{got.name} does not match the rebuilt {want.name}")
+        ours, fresh = contents(got), contents(want)
+        if ours != fresh:
+            diff = sorted(n for n in set(ours) | set(fresh) if ours.get(n) != fresh.get(n))
+            raise ReleaseError(f"{got.name} differs from a fresh build of this commit: {diff}")
+        print(f"ok {got.name} matches a fresh build ({len(ours)} files)")
+    summary("- Both zips match a fresh build of this commit, file by file (SHA-256).")
 
 
 # --------------------------------------------------------------------------
@@ -319,13 +347,19 @@ UPLOADERS = {"chrome": chrome, "firefox": firefox, "edge": edge}
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=["verify", *UPLOADERS])
+    parser.add_argument("command", choices=["verify", "compare", *UPLOADERS])
     parser.add_argument("dist", type=Path, help="folder holding the two zips")
     parser.add_argument("--version", help="verify: the version the zips must have")
+    parser.add_argument("--rebuilt", type=Path, help="compare: folder holding a fresh build")
     args = parser.parse_args(argv)
     try:
         if args.command == "verify":
             verify(args.dist, args.version)
+            return 0
+        if args.command == "compare":
+            if not args.rebuilt:
+                parser.error("compare needs --rebuilt")
+            compare(args.dist, args.rebuilt)
             return 0
         gaps = missing(args.command, os.environ)
         if gaps:
