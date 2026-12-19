@@ -23,7 +23,7 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, clickfix, copied_page, profiles
+from . import browser_rpc, clickfix, copied_page, link_notes, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
@@ -134,6 +134,9 @@ _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
 # Set REPORTIT_SANDBOX=off to keep the server from ever opening a link.
 _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
     "off", "0", "false", "no")
+
+# Input types a person doesn't type into or pick from.
+_NOT_TYPED_IN = frozenset({"hidden", "submit", "button", "reset", "image"})
 
 # Deadlines for the steps of a browser session that have none of their own. A
 # renderer starved of memory on a small box stops answering, and calls such as
@@ -260,6 +263,8 @@ def _blank_result() -> dict:
         "insecure": False,
         "has_password_field": False,
         "credential_fields": [],
+        # Visible fields a person could type into or pick from, of any kind.
+        "input_count": 0,
         "iframe_count": 0,
         "urgent_text": "",
         "bot_blocked": False,
@@ -303,6 +308,9 @@ def _blank_result() -> dict:
         "inspection_tricks": [],
         # The copied-page signs that counted, in plain words.
         "copied_signs": [],
+        # A plain sentence shown when the link stopped at a sign-in page or
+        # didn't open (link_notes.py).
+        "note": "",
     }
 
 
@@ -413,7 +421,7 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
 # each value the long way round, because a field with the name "body" or
 # "shadowRoot" takes the place of the real one. All it can do is be huge, so
 # whatever takes longer on a bigger page has a limit.
-_READ = """((question, fields, ordinary, phrases) => {
+_READ = """((question, fields, ordinary, phrases, skip) => {
   const reader = (type, name) => {
     const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
     return node => node && get.call(node);
@@ -431,7 +439,24 @@ _READ = """((question, fields, ordinary, phrases) => {
     const body = get("body") || Document.prototype.querySelector.call(document, "body") || get("documentElement");
     const text = body instanceof HTMLElement ? get("innerText", HTMLElement, body) : get("textContent", Node, body);
     const lower = text.toLowerCase();
-    return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || ""};
+    // Boxes a person can see and type into or pick from, of any kind. The page is
+    // laid out by now, so asking which are shown costs little.
+    const counting = performance.now(), roots = [document];
+    const shown = el => {
+      const box = Element.prototype.getBoundingClientRect.call(el);
+      return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility === "visible";
+    };
+    let count = 0, over = false;
+    for (const root of roots) {
+      const all = walk(root, 1);
+      for (let el, n = 0; !over && (el = all.nextNode()); over = ++n % 1000 === 0 && performance.now() - counting > 1000) {
+        const tag = tagOf(el), shadow = shadowOf(el);
+        if (shadow) roots.push(shadow);
+        if (tag !== "textarea" && tag !== "select" && (tag !== "input" || skip.includes(valueOf(el, "type").toLowerCase() || "text"))) continue;
+        if (shown(el)) count++;
+      }
+    }
+    return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || "", fields: count};
   }
 
   if (question === "source") {
@@ -495,7 +520,7 @@ _READ = """((question, fields, ordinary, phrases) => {
     }
   }
   // It may be another page than the last time, so nothing is kept from that one.
-  return {title: get("title").slice(0, 300), asks: [...asks], frames, cut, html: null, text: null, urgent: ""};
+  return {title: get("title").slice(0, 300), asks: [...asks], frames, cut, html: null, text: null, urgent: "", fields: 0};
 })"""
 
 
@@ -527,7 +552,7 @@ def _let_go(cdp) -> None:
 async def _put_questions(cdp, note) -> None:
     tree = await cdp.send("Page.getFrameTree")
     world = await cdp.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"]})
-    lists = ", ".join(map(json.dumps, (_CREDENTIAL_FIELDS, _ORDINARY, URGENCY_PHRASES)))
+    lists = ", ".join(map(json.dumps, (_CREDENTIAL_FIELDS, _ORDINARY, URGENCY_PHRASES, sorted(_NOT_TYPED_IN))))
 
     async def put(question: str) -> None:
         try:
@@ -582,7 +607,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
     # None until we have the answer. A page without boxes or words is not the same
     # as one that never told us.
     seen: dict = {"title": "", "asks": None, "frames": 0, "cut": False, "html": None, "text": None, "urgent": "",
-                  "run_command": None}
+                  "fields": 0, "run_command": None}
 
     def note(answer: dict) -> None:
         seen.update(answer)
@@ -594,6 +619,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
             "title": seen["title"],
             "has_password_field": not {"password", "passwd", "pwd"}.isdisjoint(asks),
             "credential_fields": sorted(asks),
+            "input_count": seen["fields"],
             "iframe_count": seen["frames"],
             "urgent_text": seen["urgent"],
             "text_length": None if text is None else len(text.strip()),
@@ -1015,8 +1041,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 except PlaywrightError as e:
                     # Unreachable host, DNS failure, cert refusal, etc.
                     # Redacted: a proxy failure can echo its settings.
-                    result["error"] = ("navigation failed" if _WORKER
-                                       else redact(str(e).splitlines()[0])[:160])
+                    kind = link_notes.error_kind(str(e))
+                    result["error"] = (("navigation failed: " + kind if kind else "navigation failed")
+                                       if _WORKER else redact(str(e).splitlines()[0])[:160])
                     if "ERR_BLOCKED_BY_CLIENT" in str(e) and len(blocked_hosts) > 0:
                         # Our own guard stopped the navigation: say so
                         # plainly instead of passing on Chromium's error code.
@@ -1114,7 +1141,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
                      proxy=proxy, referer=referer, consented=consented, until=until),
             timeout=limit)
-        return {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
+        result = {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
@@ -1122,7 +1149,10 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
         result["error"] = "timeout"
         result["profile"] = (profile or profiles.DESKTOP).name
         result["via_proxy"] = proxy is not None
-        return result
+    result["note"] = link_notes.note(result)
+    if link_notes.hide_picture(result):
+        result["screenshot"] = None
+    return result
 
 
 # Back-compat alias for the original name.

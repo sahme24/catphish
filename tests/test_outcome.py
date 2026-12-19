@@ -182,7 +182,7 @@ def test_an_ai_failure_is_tried_twice_and_says_so_but_still_went_to_the_ai(ai_on
     assert case["outcome"]["key"] == "nothing_found"
     assert case["verdict_label"] == case["outcome"]["label"] == "Nothing found by our checks"
     assert _by_name(case["checks"])["AI review"]["status"] == "failed"
-    assert "Claude" in _sent_to(case)
+    assert "Our AI provider" in _sent_to(case)
 
 
 def test_a_finished_clean_scan_is_nothing_found(ai_on):
@@ -194,7 +194,7 @@ def test_a_finished_clean_scan_is_nothing_found(ai_on):
     assert review["status"] == "done" and "no clear warning signs" in review["detail"]
     sent = _sent_to(case)
     assert "history" in sent["CatPhish's server"]
-    assert "Claude" in sent and "The linked websites" not in sent
+    assert "Our AI provider" in sent and "The linked websites" not in sent
 
 
 def test_small_signs_carry_no_warning_mark_under_nothing_found():
@@ -235,14 +235,14 @@ def test_over_the_limit_lists_what_was_skipped(ai_on):
     assert "The AI review didn't run on this one" in case["outcome"]["advice"]
 
 
-def test_openrouter_is_named_with_its_model(ai_on):
+def test_an_own_key_is_named_as_your_key_never_its_model(ai_on):
     c, _ = _client()
     key = "sk-or-v1-" + "a" * 64
     case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"},
                   headers={"X-Anthropic-Key": key}).json()
     label = app_module.userkey.MODELS[app_module.userkey.DEFAULT_MODEL]
-    assert f"OpenRouter, running {label}" in _sent_to(case)
-    assert "Claude" not in _sent_to(case)
+    assert "Your AI key" in _sent_to(case)
+    assert label not in str(case) and "OpenRouter" not in str(case)
     assert key not in str(case)
 
 
@@ -426,7 +426,7 @@ def test_an_investigation_adds_its_own_check_and_visits():
     check = _by_name(shown["checks"])["Deeper investigation"]
     assert "2 more steps" in check["detail"] and "Not all" in check["detail"]
     sent = _sent_to(shown)
-    assert "The linked websites" in sent and "Claude" in sent
+    assert "The linked websites" in sent and "Our AI provider" in sent
     assert "The public website register (rdap.org)" not in sent
 
 

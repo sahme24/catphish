@@ -12,7 +12,9 @@ import os
 import smtplib
 import ssl
 import threading
+from datetime import datetime, timezone
 from email.message import EmailMessage
+from email.utils import format_datetime
 
 from . import db
 
@@ -35,6 +37,19 @@ def configured() -> bool:
     return bool(os.environ.get("REPORTIT_SMTP_USER") and os.environ.get("REPORTIT_SMTP_PASSWORD"))
 
 
+def _utc_words(stamp: str) -> str:
+    """A ticket time such as "19 Dec 2026, 14:05 UTC". The email can't know the
+    reader's time zone, so it names the zone. A time saved without one is UTC."""
+    try:
+        when = datetime.fromisoformat(str(stamp).replace("Z", "+00:00"))
+    except ValueError:
+        return str(stamp)
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    when = when.astimezone(timezone.utc)
+    return f"{when.day} {when:%b %Y, %H:%M} UTC"
+
+
 def build(ticket: dict) -> EmailMessage:
     # Some services sign in with a fixed name ("resend"), not an address.
     sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
@@ -48,6 +63,8 @@ def build(ticket: dict) -> EmailMessage:
     if ticket["email"]:  # a Microsoft account may come without one
         msg["Reply-To"] = ticket["email"]
     msg["Subject"] = f"[CatPhish #{ticket['id']}] {what}"
+    # Mail apps show this header in the reader's own time zone.
+    msg["Date"] = format_datetime(datetime.now(timezone.utc))
     body = (
         "They asked for their account and scan history to be deleted. "
         "Nothing has been deleted yet." if deletion
@@ -59,7 +76,7 @@ def build(ticket: dict) -> EmailMessage:
     msg.set_content(
         f"Ticket:  #{ticket['id']}\n"
         f"From:    {ticket['email']}{where}\n"
-        f"Sent:    {ticket['requested'][:16].replace('T', ' ')} UTC\n"
+        f"Sent:    {_utc_words(ticket['requested'])}\n"
         f"About:   {what}\n\n{body}\n\n--\n"
         "Reply to this email to answer them. "
         "Mark the ticket resolved on the /stats page when it's done.\n")
@@ -116,3 +133,66 @@ def _retry_later() -> None:
 def deliver_in_background() -> None:
     if configured():
         threading.Thread(target=deliver_pending, daemon=True).start()
+
+
+# --------------------------------------------------------------------------
+# Sign-in links (see email_signin.py)
+#
+# Plain text only: no HTML, no images, no tracking. Calm wording, because a
+# sign-in email that sounds urgent is exactly what a phishing email looks like.
+# --------------------------------------------------------------------------
+
+SIGNIN_SUBJECT = "Your CatPhish sign-in link"
+
+
+def signin_message(to: str, link: str, minutes: int) -> EmailMessage:
+    from email.utils import formatdate, make_msgid
+
+    sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
+    msg = EmailMessage()
+    msg["From"] = f"CatPhish <{sender}>"
+    msg["To"] = to
+    msg["Subject"] = SIGNIN_SUBJECT
+    msg["Date"] = formatdate(usegmt=True)
+    msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
+    # Out-of-office and other robots shouldn't answer a sign-in link.
+    msg["Auto-Submitted"] = "auto-generated"
+    msg.set_content(
+        "Hi,\n\n"
+        "Here is the link you asked for to sign in to CatPhish:\n\n"
+        f"{link}\n\n"
+        f"It works once and expires in {minutes} minutes.\n\n"
+        "If you didn't ask for this, ignore it.\n\n"
+        "CatPhish\n")
+    return msg
+
+
+def send_signin_link(to: str, link: str, minutes: int) -> str:
+    """Send one sign-in link now. Returns "sent", "rejected" (the mail server
+    refused this message or recipient) or "failed" (it couldn't be reached or
+    refused our login, so nothing about this message was tried). Logs only the
+    kind of failure: never the address or the link."""
+    if not configured():
+        return "failed"
+    try:
+        with smtplib.SMTP_SSL(os.environ.get("REPORTIT_SMTP_HOST") or "smtp.gmail.com",
+                              int(os.environ.get("REPORTIT_SMTP_PORT") or 465),
+                              timeout=TIMEOUT,
+                              context=ssl.create_default_context()) as smtp:
+            smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
+            smtp.send_message(signin_message(to, link, minutes))
+        return "sent"
+    except smtplib.SMTPAuthenticationError:
+        logger.error("Sign-in email: the mail server refused our login. "
+                     "Check REPORTIT_SMTP_PASSWORD.")
+        return "failed"
+    except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError) as exc:
+        logger.warning("Sign-in email failed (%s).", type(exc).__name__)
+        return "failed"
+    # Before OSError: every SMTPException is an OSError too.
+    except (ValueError, smtplib.SMTPException) as exc:
+        logger.warning("Sign-in email refused (%s).", type(exc).__name__)
+        return "rejected"
+    except OSError as exc:  # no connection, timeout, TLS
+        logger.warning("Sign-in email failed (%s).", type(exc).__name__)
+        return "failed"

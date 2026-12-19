@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in · CatPhish AI</title>
+<link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
+<style>
+  /* Where a sign-in email's link lands. Opening it changes nothing: the code
+     is used only when the person presses "Sign in". */
+  .link-stage{min-height:calc(100vh - 112px);display:grid;place-items:center;padding:56px 20px;}
+  /* White in both themes, like the sign-in page's card. */
+  .auth-card{
+    --ink:#0F0F0F;--dim:#5A5A5A;--line:#E2E2E2;--edge:#8A8A8A;--panel:#F4F4F4;
+    --primary:#0F0F0F;--primary-hover:#333333;--primary-ink:#FFFFFF;--red:#C9271B;
+    width:min(432px,100%);background:#FFFFFF;color:var(--ink);border-radius:18px;
+    padding:40px 40px 36px;box-shadow:0 24px 64px rgba(0,0,0,0.45);
+  }
+  :root[data-theme="light"] .auth-card{border:1px solid var(--line);box-shadow:0 24px 64px rgba(0,0,0,0.14);}
+  .auth-card h1{font-size:44px;line-height:1;letter-spacing:-0.035em;color:var(--ink);}
+  .auth-card .lead{margin:14px 0 28px;color:var(--dim);font-size:18px;line-height:1.45;overflow-wrap:anywhere;}
+  .auth-card .lead b{color:var(--ink);}
+  .auth-card .btn{width:100%;min-height:52px;font-size:16px;}
+  .auth-card :focus-visible{outline-color:#0F0F0F;}
+  .auth-card a:not(.btn){color:var(--ink);}
+  .auth-note{font-size:14px;color:var(--dim);margin:20px 0 0;line-height:1.55;}
+  .state[hidden]{display:none;}
+  @media (max-width:720px){
+    .link-stage{min-height:0;padding:28px 16px 48px;place-items:start center;}
+    .auth-card{padding:28px 22px 24px;}
+    .auth-card h1{font-size:38px;}
+  }
+</style>
+</head>
+<body>
+<div id="topbar"></div>
+
+<main class="link-stage">
+  <div class="auth-card">
+    <div class="state" id="checking">
+      <h1>Sign in</h1>
+      <p class="lead">Checking your link…</p>
+    </div>
+
+    <form class="state" id="ready" method="post" action="/auth/email/verify" hidden>
+      <h1>Sign in</h1>
+      <p class="lead">Sign in to CatPhish as <b id="address"></b>?</p>
+      <input type="hidden" name="token" id="token">
+      <input type="hidden" name="csrf" id="csrf">
+      <button class="btn primary" type="submit" id="signIn">Sign in</button>
+      <p class="auth-note">This link works once. If you didn't ask to sign in,
+        or that isn't your address, close this page and nothing changes.</p>
+    </form>
+
+    <div class="state" id="expired" hidden>
+      <h1>Link expired</h1>
+      <p class="lead">Sign-in links work once and last 15 minutes. This one has
+        expired or was already used.</p>
+      <a class="btn primary" href="/login">Get a new link</a>
+    </div>
+  </div>
+</main>
+
+<script src="/static/shared.js?v=20261219"></script>
+<script>
+CatPhish.topbar("/login");
+
+// The code is after the "#", so it never reached the server with this page.
+// It leaves the address bar at once, and stays in this tab in case of a reload.
+const SAVED = "catphish-email-link";
+let token = new URLSearchParams(location.hash.slice(1)).get("token") || "";
+try {
+  if (token) sessionStorage.setItem(SAVED, token);
+  else token = sessionStorage.getItem(SAVED) || "";
+} catch { /* storage off: the address bar copy is all there is */ }
+if (location.hash) history.replaceState(null, "", location.pathname);
+const show = (id) => {
+  for (const el of document.querySelectorAll(".state")) el.hidden = el.id !== id;
+};
+
+if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+  show("expired");
+} else {
+  // Looks the code up without using it, and gets this browser's CSRF value.
+  fetch("/auth/email/check", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({token}),
+  }).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(data => {
+    document.getElementById("address").textContent = data.email;
+    document.getElementById("token").value = token;
+    document.getElementById("csrf").value = data.csrf;
+    show("ready");
+    document.getElementById("signIn").focus();
+  }).catch(() => {
+    try { sessionStorage.removeItem(SAVED); } catch { /* nothing saved */ }
+    show("expired");
+  });
+}
+
+document.getElementById("ready").addEventListener("submit", () => {
+  document.getElementById("signIn").disabled = true;
+  try { sessionStorage.removeItem(SAVED); } catch { /* nothing saved */ }
+});
+</script>
+</body>
+</html>
