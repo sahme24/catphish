@@ -94,20 +94,31 @@ def test_extension_asks_for_no_new_permissions():
 
 
 def test_the_email_card_has_the_extension_colours():
-    """The card can't load theme.css, so it carries a copy."""
+    """The card can't load theme.css, so it carries a copy of its colours:
+    the first block after `start` and the first light block after that."""
+    declared = r"(--[a-z0-9-]+):\s*([^;]+);"
+
     def colours(name, start):
-        dark, light = _read(name).split(start, 1)[1].split("@media (prefers-color-scheme: light)", 1)
-        found = [dict(re.findall(r"(--[a-z-]+):\s*([^;]+);", css)) for css in (dark, light)]
+        text = _read(name).split(start, 1)[1]
+        dark, rest = text.split("}", 1)
+        light = rest.split("@media (prefers-color-scheme: light)", 1)[1].split("{", 2)[2].split("}", 1)[0]
+        found = [dict(re.findall(declared, css)) for css in (dark, light)]
         for palette in found:
             palette.pop("--shadow", None)    # only the card floats
         return found
 
-    theme = colours("extension/theme.css", ":root {")
+    theme_css, mail = _read("extension/theme.css"), _read("extension/content/mail.js")
+    theme = colours("extension/theme.css", "/* 1. Colours.")
     assert len(theme[0]) >= 14 and len(theme[1]) >= 12
     assert colours("extension/content/mail.js", "The same colours as theme.css") == theme
+    tokens = {name for name, _ in re.findall(declared, theme_css)}
+    card = {name for name, _ in re.findall(declared, mail)}
+    used_in = lambda name: set(re.findall(r"var\((--[a-z0-9-]+)", _read(name))) - {"--side"}
     for name in ("extension/popup/popup.css", "extension/welcome/welcome.css", "extension/content/panel.js"):
-        used = set(re.findall(r"var\((--[a-z-]+)\)", _read(name))) - {"--side"}
-        assert used and used <= set(theme[0]), name
+        used = used_in(name)
+        assert used and used <= tokens, (name, used - tokens)
+    # The panel also shows inside the card, which has only what mail.js sets.
+    assert used_in("extension/content/panel.js") <= card
 
 
 def test_privacy_page_covers_the_phone_buttons():

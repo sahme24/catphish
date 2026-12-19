@@ -1,10 +1,21 @@
-/* The extension's own look, for the toolbar popup and the welcome page. The
-   card on an email (content/mail.js) can't load a file, so it has a copy of
-   these colours; tests/test_copy.py keeps the two equal. Orange is the cat and
-   never text: it only reads well as a fill under black. */
-@font-face { font-family: Figtree; font-weight: 400 600; src: url(fonts/figtree.woff2) format("woff2"); }
-@font-face { font-family: Gabarito; font-weight: 600 700; src: url(fonts/gabarito.woff2) format("woff2"); }
+/* The extension's own look, for the toolbar popup and the welcome page.
+   Black, white and one orange, the same as the site (static/theme.css).
+   Orange is the cat and never text: it only reads well as a fill under black.
 
+   Two layers of tokens:
+   1. Colours. The card on an email (content/mail.js) can't load this file,
+      so it keeps a copy of this block and the light block under it;
+      tests/test_copy.py keeps the two equal. Change both together.
+   2. Everything else: type, spacing, radii, shadows, motion, and colours
+      worked out from layer 1. A screen may use any of them. The card copies
+      only the ones its own styles use. */
+
+/* Both faces are under the SIL Open Font License (fonts/*-OFL.txt). They
+   ship inside the extension, so no font host sees who opened what. */
+@font-face { font-family: Figtree; font-weight: 300 900; font-display: swap; src: url(fonts/figtree.woff2) format("woff2"); }
+@font-face { font-family: Gabarito; font-weight: 400 900; font-display: swap; src: url(fonts/gabarito.woff2) format("woff2"); }
+
+/* 1. Colours. Dark is the default. */
 :root {
   color-scheme: light dark;
   --bg: #0A0A0A;
@@ -40,6 +51,95 @@
     --ok: #13773A;
   }
 }
+/* End of the colours the card copies. */
+
+/* 2. Everything else. */
+:root {
+  /* Washes behind a verdict or an error, made from the colours above. */
+  --bad-wash: color-mix(in srgb, var(--bad) 14%, transparent);
+  --warn-wash: color-mix(in srgb, var(--warn) 14%, transparent);
+  --ok-wash: color-mix(in srgb, var(--ok) 14%, transparent);
+  --primary-wash: color-mix(in srgb, var(--ink) 7%, transparent);
+  /* The orange band (popup home, welcome stage): always orange with black
+     on it, in light and dark. */
+  --band: var(--cat);
+  --band-ink: var(--cat-ink);
+  --band-dim: color-mix(in srgb, var(--cat-ink) 72%, var(--cat));
+  /* The night art (welcome hero): always dark, in light and dark. */
+  --night: #0A0A0A;
+  --night-ink: #F6F6F6;
+  --night-dim: #BDB6AD;
+
+  /* Type. Gabarito for headlines, verdicts and the brand name; Figtree for
+     everything else. */
+  --font-display: Gabarito, Figtree, "Segoe UI", system-ui, sans-serif;
+  --font-body: Figtree, "Segoe UI", system-ui, sans-serif;
+  --text-xs: 12px;     /* fine print, consent detail */
+  --text-sm: 13px;     /* secondary lines, labels */
+  --text-md: 15px;     /* popup body, buttons */
+  --text-lg: 17px;     /* welcome body, card headings */
+  --text-xl: 20px;     /* welcome lead, small headings */
+  --text-2xl: 27px;    /* popup headline */
+  --text-3xl: 34px;    /* welcome section headings */
+  --text-4xl: 48px;    /* verdict word */
+  --text-hero: clamp(60px, 5.9vw, 84px);   /* welcome headline */
+  --leading-tight: 1.05;
+  --leading-snug: 1.3;
+  --leading-body: 1.5;
+  --tracking-display: -0.03em;
+  --tracking-head: -0.02em;
+  --weight-body: 400;
+  --weight-medium: 500;
+  --weight-strong: 600;
+  --weight-display: 700;
+
+  /* Spacing, on a 4px grid. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Radii. */
+  --radius-sm: 6px;         /* chips, small marks */
+  --radius-control: 10px;   /* buttons, fields, notices */
+  --radius-panel: 14px;     /* cards, the mail mock */
+  --radius-sheet: 18px;     /* the popup sheet over the orange band */
+  --radius-stage: 28px;     /* the welcome page's orange stage */
+  --radius-round: 999px;    /* pills and round buttons */
+  --r-control: var(--radius-control);   /* the site's names */
+  --r-panel: var(--radius-panel);
+
+  /* Shadows. --shadow is the card floating on an email. */
+  --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.4);
+  --shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 22px 54px rgba(0, 0, 0, 0.6);
+
+  /* Motion. */
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 0.15s;
+  --duration: 0.25s;
+
+  /* Sizes. */
+  --popup-width: 360px;
+  --control-height: 44px;
+  --logo-size: 28px;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.06);
+    --shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+    --shadow-lg: 0 18px 44px rgba(0, 0, 0, 0.14);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --duration-fast: 0s; --duration: 0s; }
+}
 
 * { box-sizing: border-box; }
 [hidden], .hidden { display: none !important; }
@@ -47,7 +147,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-family: Figtree, "Segoe UI", system-ui, sans-serif;
+  font-family: var(--font-body);
 }
 h1, h2, h3, p { margin: 0; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
