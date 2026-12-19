@@ -176,3 +176,18 @@ def test_the_scan_api_uses_it_capped(monkeypatch, tmp_path):
     bad = client.post("/api/scan", json={"raw": raw, "offline": True}).json()
     assert any(f["title"] == local_llm.TITLE and f["weight"] == local_llm.CAPPED_WEIGHT
                for f in bad["findings"])
+
+
+def test_a_proxy_set_for_the_server_never_sees_the_message(local, monkeypatch):
+    monkeypatch.setenv("HTTP_PROXY", "http://proxy.example:3128")
+    monkeypatch.setenv("http_proxy", "http://proxy.example:3128")
+    assert local_llm._SESSION.trust_env is False
+    sent = []
+
+    def fake_send(self, request, **kwargs):
+        sent.append((request.url, kwargs.get("proxies")))
+        raise requests.ConnectionError("stop here")
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
+    assert local_llm.ask("Pay the fee now please today", local_llm.settings()) is None
+    assert sent and sent[0][0].startswith("http://127.0.0.1:1234/") and not sent[0][1]
