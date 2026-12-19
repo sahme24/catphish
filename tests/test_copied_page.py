@@ -137,7 +137,8 @@ def test_a_small_business_login_on_its_own_site_shows_nothing():
 
 
 @pytest.mark.parametrize("weak", [
-    {"form_targets": ["saas-vendor.test"]},
+    {"form_targets": ["mailto:"]},
+    {"form_targets": ["data:"]},
     {"form_targets": ["javascript:"]},
     {"form_targets": ["about:"]},
     {"inspection_tricks": ["right_click"]},
@@ -148,6 +149,9 @@ def test_one_weak_sign_alone_never_makes_a_page_suspicious(weak):
     result = _page("https://login.harborcafe.test/", **weak)
     assert len(copied_page.signs(result)) == 1
     assert _level(result) == "none"
+    if weak.get("form_targets") not in (["mailto:"], ["data:"]):    # the two strong ones
+        result["iframe_count"] = 1     # a robot check's frame adds 15 on its own
+        assert _level(result) == "none"
     result["copied_signs"] = [w for w, _ in copied_page.signs(result)]
     assert sandbox.sandbox_finding(result, "hxxps://x") is None
 
@@ -156,8 +160,8 @@ def test_brand_files_or_name_without_a_form_count_for_little():
     news = _page("https://news.test/story", creds=False, brand_named=["title maplecrest"],
                  inspection_tricks=["right_click", "popup"])
     assert copied_page.signs(news) == []    # an article about the bank
-    looks = _page("https://news.test/story", creds=False, asset_count=2,
-                  brand_assets=[f"image {BANK}"])
+    looks = _page("https://news.test/story", creds=False, asset_count=3,
+                  brand_assets=[f"image {BANK}", f"icon {BANK}"])
     assert [p for _, p in copied_page.signs(looks)] == [copied_page.BRAND_ASSETS_ONLY]
     assert _level(looks) == "none"
 
@@ -232,3 +236,53 @@ def test_a_weak_sign_is_shown_but_the_link_stays_clear():
     assert check["status"] == outcome.DONE
     assert check["detail"].endswith("Small sign, not enough to warn about: turns off "
                                      "right-click, so the page is harder to look into.")
+
+
+# ------------------------------------------------- regressions from review
+
+@pytest.mark.parametrize("title", [
+    "Apple Federal Credit Union | Sign in", "Royal Bank of Scotland - Log in",
+    "First National Bank Online Banking", "Chase your goals at Peak Gym",
+    "Desert Amazon Tours - Member login", "Economic Outlook 2027"])
+def test_a_brand_inside_another_name_is_not_the_brand(title):
+    copied_page.BRAND_DOMAINS.pop(BANK)
+    assert copied_page.named_brand(title) == ""
+
+
+@pytest.mark.parametrize("title,brand", [
+    ("Scotiabank Sign In", "scotiabank"), ("PayPal Login", "paypal"),
+    ("PayPal: Log in to your account", "paypal"), ("RBC Royal Bank - Sign In", "rbc"),
+    ("Chase Online - Logon", "chase"), ("Welcome to Netflix", "netflix")])
+def test_a_brand_in_its_own_kind_of_title_is_still_found(title, brand):
+    copied_page.BRAND_DOMAINS.pop(BANK)
+    assert copied_page.named_brand(title) == brand
+
+
+def test_another_name_containing_the_test_brand_with_a_robot_check_stays_clear():
+    title = "Maplecrest Bank Community Credit Union | Online Banking"
+    read = copied_page.read_page({}, title, "https://www.mbccu.test/", sandbox._collects_credentials)
+    assert read["brand_named"] == []
+    result = _page("https://www.mbccu.test/", iframe_count=1, form_targets=["bankvendor.test"])
+    assert copied_page.signs(result) == [] and _level(result) == "none"
+
+
+def test_posting_to_another_site_counts_only_beside_a_brand_sign():
+    vendor = _page("https://login.harborcafe.test/", iframe_count=1,
+                   form_targets=["harborcafe.bankvendor.test"])
+    assert copied_page.signs(vendor) == [] and _level(vendor) == "none"
+    clone = _page(form_targets=["collector.test"], brand_named=["title maplecrest"])
+    assert any("collector.test" in w for w, _ in copied_page.signs(clone))
+
+
+@pytest.mark.parametrize("service", ["harborcafe.okta.com", "tenant.auth0.com",
+                                     "login.microsoftonline.com", "accounts.google.com",
+                                     "harborcu.q2ebanking.com"])
+def test_a_sign_in_service_is_never_another_site(service):
+    result = _page(form_targets=[service], brand_named=["title maplecrest"])
+    assert not any(service in w for w, _ in copied_page.signs(result))
+
+
+def test_one_brand_picture_on_a_small_page_is_not_a_copy():
+    result = _page("https://login.harborcafe.test/", asset_count=2,
+                   brand_assets=[f"image {BANK}"])
+    assert copied_page.signs(result) == [] and _level(result) == "none"

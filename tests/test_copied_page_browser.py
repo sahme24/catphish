@@ -59,6 +59,21 @@ def _pages(port):
             + form.format(f"https://www.harborcafe.test:{port}/login")
             + "<p>Sign in with Maplecrest Bank</p>"
             "<img src='/pixel.gif' width='1' height='1' alt=''></body></html>"),
+        # A credit union whose name contains the bank's, with a robot-check
+        # frame, a sign-in handed to its banking vendor, and the bank's
+        # trackers that never load. A real bank; nothing may fire.
+        "/credit-union": (
+            "<html><head><title>Maplecrest Bank Community Credit Union | Online Banking"
+            "</title></head><body>"
+            "<img src='/cu-logo.png' alt='Maplecrest Bank Community Credit Union logo' "
+            "width='180' height='50'>"
+            + form.format(f"https://mbccu.bankvendor.test:{port}/auth")
+            + f"<iframe src='https://robots.check.test:{port}/frame' width='300' height='80'>"
+            "</iframe>"
+            f"<img src='{bank}/t.gif?id=1' width='1' height='1' alt=''>"
+            f"<img src='{bank}/t.gif?id=2' style='display:none' alt=''>"
+            f"<img src='{bank}/badge.png' alt='We accept Maplecrest Bank' width='90' height='30'>"
+            "</body></html>"),
     }
 
 
@@ -101,7 +116,7 @@ def visits(tmp_path_factory):
     patch.setitem(copied_page.DISPLAY_NAMES, "maplecrest", ("Maplecrest Bank",))
     hosts = {"/clone-post": "maplecrest-online.test", "/clone-logo": "maplecrest-help.test",
              "/clone-tricks": "maplecrest-alerts.test", "/signin": "www." + BANK,
-             "/staff": "staff.harborcafe.test"}
+             "/staff": "staff.harborcafe.test", "/credit-union": "www.mbccu.test"}
 
     async def run():
         async with sandbox.async_playwright() as playwright:
@@ -176,4 +191,13 @@ def test_a_small_business_login_on_its_own_site_is_clear(visits):
     assert result["has_password_field"] and result["form_targets"] == [""]
     assert result["brand_assets"] == [f"script www.{BANK}"]
     assert result["brand_named"] == []
+    assert result["copied_signs"] == [] and result["threat_level"] == "none"
+
+
+def test_a_credit_union_named_like_the_bank_with_a_vendor_login_is_clear(visits):
+    result = visits[0]["/credit-union"]
+    assert result["has_password_field"] and result["iframe_count"] == 1
+    assert result["brand_named"] == []
+    assert result["form_targets"] == ["mbccu.bankvendor.test"]
+    assert result["brand_assets"] == [f"image www.{BANK}"]     # the badge, not the trackers
     assert result["copied_signs"] == [] and result["threat_level"] == "none"
