@@ -41,6 +41,8 @@ LOW_PLUS = 8  # a weak sign that another check may also count
 MOST = 40     # the most all of these rules together can add
 
 _MOST_HTML = 400_000  # characters of HTML looked at, so a huge page stays quick
+_MOST_LINKS = 300     # links looked at
+_MOST_BLOCKS = 50     # scripts or hidden blocks looked at
 
 
 @dataclass(frozen=True)
@@ -62,16 +64,18 @@ class _Mail:
         self.subject = email.subject or ""
         self.text = email.body_seen or email.body_text or ""
         self.html = "\n".join(email.pages)[:_MOST_HTML]
+        self.lower_html = self.html.lower()
+        self.lower_text = self.text.lower()
         self.plain = email.body_text or ""
         self.sender = (email.from_addr or "").lower()
         self.local, _, self.domain = self.sender.rpartition("@")
         self.root = _registered_domain(self.domain)
         self.display = email.from_display or ""
         self.headers = _headers(email.raw)
-        hrefs = [html.unescape(m.group(2)) for m in re.finditer(
-            r"""href\s*=\s*(["'])(.*?)\1""", self.html, re.I | re.S)]
+        hrefs = [html.unescape(m.group(2)) for _, m in zip(range(_MOST_LINKS), re.finditer(
+            r"""href\s*=\s*(["'])(.*?)\1""", self.html, re.I | re.S))]
         self.hrefs = [h.strip() for h in hrefs if h.strip()]
-        written = re.findall(r"https?:[^\s<>\"']+", self.plain, re.I)
+        written = re.findall(r"https?:[^\s<>\"']+", self.plain, re.I)[:_MOST_LINKS]
         self.links = [h for h in self.hrefs if re.match(r"(?:https?:|//)", h, re.I)]
         self.links += [u for u in written if u not in self.links]
         self.web = [_split(u) for u in self.links]
@@ -215,19 +219,19 @@ def _fake_slashes(m: _Mail) -> bool:
 # --- The email's HTML ----------------------------------------------------------
 
 def _atob_smuggling(m: _Mail) -> bool:
-    return len(m.plain.strip()) < 200 and bool(
+    return "atob" in m.lower_html and len(m.plain.strip()) < 200 and bool(
         re.search(r"document.{0,10}(?:write|insertAdjacentHTML).{0,10}atob", m.html, re.I))
 
 
 def _obfuscated_redirect(m: _Mail) -> bool:
-    lower = m.html.lower()
-    if "<script" not in lower or "location" not in lower:
+    lower = m.lower_html
+    if "<script" not in lower or "location" not in lower or not any(
+            sign in lower for sign in (".reverse(", "atob", "fromcharcode", "http://'", "https://'",
+                                       'http://"', 'https://"')):
         return False
-    if re.search(r"(?:document\.URL|location\.(?:href|protocol))[\s\S]{0,200}!=\s*[\"']https:", m.html, re.I):
-        return False  # a newsletter moving itself from http to https
-    for script in re.finditer(r"(?i)<script[^>]*>(?:[^<]|<[^/])*", m.html):
+    for _, script in zip(range(_MOST_BLOCKS), re.finditer(r"(?i)<script[^>]*>(?:[^<]|<[^/])*", m.html)):
         code = script.group()
-        if len(code) >= 10000:
+        if len(code) >= 10000 or "location" not in code.lower():
             continue
         if not re.search(r"""location(?:\.href)?\s*(?:=|\.(?:replace|assign)\s*\()\s*"""
                          r"""(?:[^=\s"')]|["']https?://["']\s*\+)""", code, re.I):
@@ -235,12 +239,14 @@ def _obfuscated_redirect(m: _Mail) -> bool:
         if (re.search(r"\.reverse\(\s*\)\s*\.join\(", code, re.I) or re.search(r"\batob\s*\(", code, re.I)
                 or "String.fromCharCode" in code
                 or re.search(r"""["']https?://["']\s*\+\s*[a-z_$]""", code, re.I)):
-            return True
+            # Not a newsletter moving itself from http to https.
+            return "!=" not in lower or not re.search(
+                r"(?:document\.url|location\.(?:href|protocol))[\s\S]{0,200}!=\s*[\"']https:", lower)
     return False
 
 
 def _hidden_span_link(m: _Mail) -> bool:
-    return "https:/<span" in m.html.lower() and bool(re.search(
+    return "https:/<span" in m.lower_html and bool(re.search(
         r"https:/<span[^>]{0,300}display:\s*none[^>]{0,300}>[A-Z0-9]{6,}\s*</span>/", m.html, re.I))
 
 
@@ -255,16 +261,20 @@ def _split_scheme(m: _Mail) -> bool:
 
 
 def _lrm_base(m: _Mail) -> bool:
-    return bool(re.search(r"base.{0,100}\u200e/>", m.html))
+    return "\u200e/>" in m.html and bool(re.search(r"base.{0,100}\u200e/>", m.html))
 
 
 def _bidi_override(m: _Mail) -> bool:
+    if "bidi-override" not in m.lower_html and "<bdo" not in m.lower_html:
+        return False
     count = len(re.findall(r"unicode-bidi\s*:\s*bidi-override[^>]*rtl", m.html, re.I))
     count += len(re.findall(r'<bdo dir="rtl">', m.html, re.I))
     return count >= 3 and not re.search(r"\.rating[^}]*:hover", m.html, re.I)
 
 
 def _zero_calc(m: _Mail) -> bool:
+    if "calc(" not in m.lower_html:
+        return False
     for n1, u1, n2, u2 in re.findall(
             r"calc\(\s*(\d+(?:\.\d+)?)(px|vw|vh|em|rem|%)\s*-\s*(\d+(?:\.\d+)?)(px|vw|vh|em|rem|%)\s*\)", m.html, re.I):
         if n1 == n2 and u1.lower() == u2.lower():
@@ -273,7 +283,10 @@ def _zero_calc(m: _Mail) -> bool:
 
 
 def _clip_path(m: _Mail) -> bool:
-    for found in re.finditer(r"""<div\b[^>]*style\s*=\s*["'][^"']*clip-path:\s*inset\(\s*100%[^>]*>""", m.html, re.I):
+    if "clip-path" not in m.lower_html:
+        return False
+    hidden = r"""<div\b[^>]*style\s*=\s*["'][^"']*clip-path:\s*inset\(\s*100%[^>]*>"""
+    for _, found in zip(range(_MOST_BLOCKS), re.finditer(hidden, m.html, re.I)):
         inner = m.html[found.end():found.end() + 5000].split("</div>", 1)[0]
         if len(re.sub(r"<[^>]*>", "", inner).strip()) > 150:
             return True
@@ -299,14 +312,17 @@ def _fake_safe_banner(m: _Mail) -> bool:
     return bool(re.search(r"This sender has been verified fro(?:m|rn) safe senders list", _confusables(m.text)))
 
 
-_REMOTE_TOOL = _any(r"zoho assist|anydesk|screenconnect|teamviewer|splashtop|remote (?:support|access)")
-_INSTALL_STEPS = _any(r"allow the installation", r"installation to finish", r"select .{0,3}(?:yes|allow)")
+_REMOTE_WORDS = ("zoho assist", "anydesk", "screenconnect", "teamviewer", "splashtop", "remote support",
+                 "remote access")
 
 
 def _remote_access_steps(m: _Mail) -> bool:
-    return (_REMOTE_TOOL(m.text) and _INSTALL_STEPS(m.text)
-            and ("important viewing note" in m.text.lower()
-                 or bool(re.search(r"has shared (?:a|an|the) [^.]{0,80}?(?:report|statement|document)", m.text, re.I))))
+    lower = m.lower_text
+    steps = ("allow the installation" in lower or "installation to finish" in lower
+             or ("select " in lower and bool(re.search(r"select .{0,3}(?:yes|allow)", lower))))
+    return (any(w in lower for w in _REMOTE_WORDS) and steps
+            and ("important viewing note" in lower
+                 or bool(re.search(r"has shared (?:a|an|the) [^.]{0,80}?(?:report|statement|document)", lower))))
 
 
 def _police_case(m: _Mail) -> bool:
