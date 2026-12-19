@@ -50,8 +50,10 @@ also covers the website.
 ## How scans work
 
 The extension sends the selected data over HTTPS to the CatPhish scan API.
-Chrome may include a CatPhish session cookie to identify a signed-in account.
-The extension does not request access to Chrome’s cookie store.
+When you sign in from the extension (version 1.9.2 or later), it keeps its own
+CatPhish sign-in and sends it with each scan to identify your account. Before
+that, your browser may include the website's sign-in cookie instead. The
+extension does not request access to your browser's cookie store.
 
 CatPhish checks the message and may send selected links, domains or IP addresses
 to reputation services such as URLhaus, VirusTotal, AbuseIPDB and domain
@@ -128,6 +130,10 @@ is linked to your account. The public policy explains how answers are used.
   1.9.2 it asks catphishai.com once whether Sign in with Microsoft is set up,
   so it only shows that button when it works. The request has no cookies and
   nothing about you or your mail, and our server keeps nothing from it.
+- From version 1.9.2, signing in from the extension opens catphishai.com in a
+  new tab, which closes itself when you're done. The extension then keeps its
+  own sign-in, which works only with CatPhish, until you choose **Sign out** in
+  the toolbar or uninstall. Signing out there doesn't sign you out of the website.
 - From version 1.8.1, the extension keeps a count of your scans, the date of the
   first one and whether it has asked you for a store rating. It only uses this to
   time the question. It never leaves your device and stays until you uninstall.

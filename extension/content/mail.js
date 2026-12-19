@@ -249,6 +249,12 @@
     /* Signing in is an offer, so it stays quieter than the result. */
     .fine a.link { color: inherit; font-weight: 500; text-underline-offset: 2px; }
     .fine a.link:hover { color: var(--ink); }
+    .fine button.link {
+      border: 0; padding: 0; background: none; color: inherit; font: inherit; font-weight: 500;
+      text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer;
+    }
+    .fine button.link:hover { color: var(--ink); }
+    .fine button.link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     @media (pointer: coarse) {
       .close { width: 44px; height: 44px; margin: -10px -14px -10px 0; }
       .ghost, .primary, details.clicked summary { min-height: 44px; }
@@ -295,6 +301,7 @@
   const results = new Map(); // Active message only. Drop live evidence on navigation.
   const inflight = new Set(); // message ids with a scan running
   let current = null; // { messageId, rawId, container, body, scroller, error }
+  let retryAfterSignIn = null; // the message whose scan runs again once signed in
   let ui = null; // built the first time a message is open
   let observer = null;
   let resizeObserver = null;
@@ -890,11 +897,8 @@
 
     const fine = el("p", { class: "fine", text: "A second opinion, not a guarantee." });
     if (data.tier === "anonymous") {
-      const login = safeHttpUrl(data.loginUrl);
       fine.append(" Sign in for 10 AI scans a day and deeper investigations.");
-      if (login) {
-        fine.append(" ", el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: "Sign in" }));
-      }
+      fine.append(" ", signInButton("Sign in", "link", false));
     }
     nodes.push(fine);
 
@@ -903,8 +907,13 @@
   }
 
   const ERROR_COPY = {
-    auth: { title: "Sign in to scan", action: "signin", linkText: "Sign in to CatPhish →" },
-    guest_limit: { title: "Free guest scans used up", action: "signin", linkText: "Sign in for more scans →" },
+    auth: { title: "Sign in to scan", action: "signin", fallback: "Sign in free to check this email." },
+    // Not an error: a friendly next step. It never says how scans are counted.
+    guest_limit: {
+      title: "Sign in free to keep scanning",
+      action: "signin",
+      message: "You've used the free scans you get without an account. Signing in is free and takes a few seconds.",
+    },
     busy: { title: "Scanning temporarily unavailable", action: "retry" },
     rate_limit: { title: "Daily scan limit reached", action: "none" },
     offline: { title: "Can't reach CatPhish", action: "retry" },
@@ -921,30 +930,45 @@
     },
   };
 
+  // Sign-in opens in a tab next to this one and closes itself when done. With
+  // retry, this message is scanned again as soon as the sign-in finishes.
+  function signInButton(text, className, retry, started) {
+    const button = el("button", { class: className, type: "button", text });
+    button.addEventListener("click", (event) => {
+      if (!event.isTrusted) return;
+      retryAfterSignIn = retry && current ? current.messageId : null;
+      try {
+        chrome.runtime.sendMessage({ type: "SIGN_IN" }, () => void chrome.runtime.lastError);
+      } catch {
+        showError({ kind: "server", error: `CatPhish was updated. Reload this ${PROVIDER.name} tab to keep using it.` });
+        return;
+      }
+      if (started) started();
+    });
+    return button;
+  }
+
   function renderErrorCard(error) {
     const copy = ERROR_COPY[error.kind] || ERROR_COPY.server;
     const { card } = ui;
     card.setAttribute("aria-describedby", "cp-desc");
 
     const nodes = [cardHeader(), el("h2", { id: "cp-title", text: copy.title })];
-    const message = el("p", { class: "message", id: "cp-desc", text: String(error.error || copy.fallback || "") });
+    const message = el("p", { class: "message", id: "cp-desc", text: String(copy.message || error.error || copy.fallback || "") });
     nodes.push(message);
 
     const unlock = unlockText(error.refreshAt);
-    if (unlock && (error.kind === "rate_limit" || error.kind === "guest_limit")) {
-      const prefix = error.kind === "guest_limit" ? "More guest scans " : "Your next scan unlocks ";
-      nodes.push(el("p", { class: "message", text: `${prefix}${unlock}.` }));
+    if (unlock && error.kind === "rate_limit") {
+      nodes.push(el("p", { class: "message", text: `Your next scan unlocks ${unlock}.` }));
     }
-
-    if (error.kind === "guest_limit") nodes.push(CatPhishPanel.limitNote(CatPhishPanel.LIMITS));
 
     const foot = el("div", { class: "foot" });
     if (copy.action === "signin") {
-      const login = safeHttpUrl(error.loginUrl);
-      if (login) foot.append(el("a", { class: "link", href: login, target: "_blank", rel: "noopener noreferrer", text: copy.linkText }));
-      const again = el("button", { class: "ghost", type: "button", text: "Scan again" });
-      again.addEventListener("click", () => startScan());
-      foot.append(again);
+      const waiting = el("p", { class: "message", role: "status" });
+      nodes.push(waiting);
+      foot.append(signInButton("Sign in free", "primary", true, () => {
+        waiting.textContent = "Finish signing in in the new tab. CatPhish checks this email again when you're back.";
+      }));
     } else if (copy.action === "retry") {
       const retry = el("button", { class: "primary", type: "button", text: "Try again" });
       retry.addEventListener("click", () => startScan());
@@ -1353,6 +1377,14 @@
     if (ui) ui.host.remove();
     ui = null;
   }
+
+  // Sent by the extension when a sign-in started from this card finishes.
+  chrome.runtime.onMessage.addListener((message, sender) => {
+    if (sender.id !== chrome.runtime.id || message?.type !== "CATPHISH_SIGNED_IN") return;
+    const waiting = retryAfterSignIn;
+    retryAfterSignIn = null;
+    if (waiting && current && current.messageId === waiting && ui && !inflight.has(waiting)) startScan();
+  });
 
   document.addEventListener("visibilitychange", onVisibility);
   window.addEventListener("hashchange", scheduleCheck);

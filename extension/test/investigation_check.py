@@ -17,6 +17,7 @@ import time
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 import uvicorn
 from PIL import Image
@@ -31,6 +32,9 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 def run(directory):
     os.environ["REPORTIT_DB_PATH"] = str(directory / "test.db")
     os.environ["REPORTIT_SANDBOX"] = "off"
+    os.environ["GOOGLE_CLIENT_ID"] = "sample-client"
+    os.environ["GOOGLE_CLIENT_SECRET"] = "sample-secret"
+    os.environ.pop("OAUTH_REDIRECT_URL", None)
     import app
     from threadline import scanner, sms
 
@@ -76,6 +80,10 @@ def run(directory):
     app.ai.analyze_case = lambda *args, **kwargs: opinion
     app._detonate_case = batch
     app._agent_open_page = visit
+    # Google's side of sign-in, faked: the code swap and the account check.
+    google = {"aud": "sample-client", "email_verified": True, "email": "demo@example.org", "sub": "sample"}
+    app.http.post = lambda *args, **kwargs: type("R", (), {"json": lambda self: {"id_token": "sample"}})()
+    app.http.get = lambda *args, **kwargs: type("R", (), {"json": lambda self: google})()
     user = app.db.upsert_google_user("demo@example.org", "Demo", "sample")
     token = app.db.create_session(user["id"])
     with socket.socket() as sock:
@@ -97,6 +105,11 @@ def run(directory):
             thread.join(5)
 
 
+def app_db():
+    from threadline import db
+    return db
+
+
 def exercise(directory, api, token, sample, opened, calls):
     manifest = json.loads((EXT / "manifest.json").read_text())
     build = directory / "unpacked"
@@ -106,6 +119,10 @@ def exercise(directory, api, token, sample, opened, calls):
         file = build / path
         file.write_text(file.read_text().replace("https://catphishai.com", base))
 
+    # Third-party cookies blocked, as in Brave and in strict browser settings.
+    prefs = directory / "browser" / "Default" / "Preferences"
+    prefs.parent.mkdir(parents=True, exist_ok=True)
+    prefs.write_text(json.dumps({"profile": {"cookie_controls_mode": 1, "block_third_party_cookies": True}}))
     with sync_playwright() as p:
         ctx = p.chromium.launch_persistent_context(
             directory / "browser", channel="chromium", headless=True,
@@ -140,17 +157,45 @@ def exercise(directory, api, token, sample, opened, calls):
             assert len(opened) == done
         print("PASS all three guest scans get the AI review and open the link")
         page.locator("#scanButton").click()
-        page.get_by_text("3 free AI scans a day without an account.", exact=False).wait_for()
+        page.get_by_text("Sign in free to keep scanning").wait_for()
+        offer = page.locator("#resultBox").inner_text()
         assert len(opened) == 3
         assert not page.locator(".cp-evidence").count()
-        print("PASS a fourth guest scan is refused with no stale evidence")
-        ctx.add_cookies([{"name": "__session", "value": token, "url": api, "sameSite": "Lax", "httpOnly": True}])
+        assert "error" not in page.locator("#resultBox").get_attribute("class")
+        for word in ("network", "IP", "device", "today", "a day", "tomorrow", "Wi-Fi"):
+            assert word not in offer, (word, offer)
+        print("PASS a fourth guest scan offers a free sign-in, with no error and no counting rules")
+
+        # Sign in from the popup: a tab opens next to it, Google answers, the
+        # tab closes itself and the refused check runs again on its own.
+        ctx.route("https://accounts.google.com/**", lambda route: route.fulfill(status=302, headers={
+            "Location": f"{api}/auth/google/callback?code=sample&state="
+                        + parse_qs(urlparse(route.request.url).query)["state"][0]}))
+        with ctx.expect_page() as opening:
+            page.get_by_role("button", name="Sign in free").click()
+        signin = opening.value
+        signin.wait_for_url("**/login?from=extension")
+        assert "this tab closes by itself" in signin.locator(".lead").inner_text()
+        signin.get_by_text("Continue with Google").click()
+        signin.wait_for_event("close", timeout=8000)
+        page.get_by_text("A synthetic review.", exact=True).wait_for()
+        assert len(opened) == 4
+        assert page.locator("#account").is_visible()
+        stored = worker.evaluate("chrome.storage.local.get('account')")["account"]["token"]
+        assert stored and stored != token
+        assert "verifier" not in str(worker.evaluate("chrome.storage.session.get(null)"))
+        print("PASS sign-in tab closes itself and the refused check runs again, signed in")
+
+        # The browser keeps the website's cookie from the extension: the
+        # extension is still signed in with its own session.
+        ctx.clear_cookies()
         page.locator("#scanInput").fill("")
         page.locator("#scanImage").set_input_files(
             {"name": "personal-name.jpg", "mimeType": "image/jpeg", "buffer": sample})
         page.locator("#scanButton").click()
         page.get_by_text("Investigate deeper").wait_for()
-        assert len(opened) == 4
+        assert len(opened) == 5
+        assert not ctx.cookies()
         page.get_by_text("Investigate deeper").click()
         page.get_by_text("Sample finding", exact=False).wait_for()
         page.get_by_text("A deeper review.").wait_for()
@@ -159,13 +204,13 @@ def exercise(directory, api, token, sample, opened, calls):
         assert page.locator("#resultBox .badge").inner_text() == "Likely scam"
         page.get_by_role("button", name="Yes").click()
         page.get_by_text("We saved your answer", exact=False).wait_for()
-        assert len(calls) == 1 and len(opened) == 5
+        assert len(calls) == 1 and len(opened) == 6
         assert page.locator(".cp-evidence img").count() == 2
         assert not page.locator(".cp-evidence a").count()
         session = str(worker.evaluate("chrome.storage.session.get(null)"))
         for term in ("sample.example", "personal-name", "body_preview", "screenshot", "/9j/"):
             assert term not in session
-        print("PASS screenshot upload, signed-in deep stream, both captures, no raw cache")
+        print("PASS with no cookies at all: screenshot upload, signed-in deep stream, both captures, no raw cache")
         if OUT:
             OUT.mkdir(parents=True, exist_ok=True)
             page.locator("body").screenshot(path=str(OUT / "deep.png"))
@@ -173,6 +218,11 @@ def exercise(directory, api, token, sample, opened, calls):
         page.get_by_text("Consent withdrawn", exact=False).wait_for()
         assert not worker.evaluate("chrome.storage.session.get(null)")
         assert not page.locator(".cp-evidence img").count()
+        page.locator("#signOut").click()
+        page.locator("#account").wait_for(state="hidden")
+        assert not worker.evaluate("chrome.storage.local.get('account')")
+        assert app_db().user_for_session(stored) is None and app_db().user_for_session(token)
+        print("PASS sign out ends only the extension's session")
         ctx.close()
 
 
