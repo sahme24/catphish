@@ -140,6 +140,62 @@ SHORTENERS = {
     "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "tiny.cc",
 }
 
+# Places anyone can put a page or a short link on. One bad page there says
+# nothing about the rest, so the host itself never matches. A customer's own
+# address (name.github.io) still can.
+SHARED_HOSTS = SHORTENERS | {
+    # Documents, forms and files
+    "docs.google.com", "drive.google.com", "sites.google.com", "forms.gle",
+    "share.google", "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
+    "dropbox.com", "box.com", "wetransfer.com", "we.tl", "mega.nz", "mediafire.com",
+    "sendspace.com", "limewire.com", "scribd.com", "issuu.com", "pastebin.com",
+    "docsend.com", "evernote.com", "notion.so", "notion.site", "canva.com", "canva.site",
+    "figma.com", "figma.site", "prezi.com", "genial.ly", "airtable.com", "typeform.com",
+    "jotform.com", "123formbuilder.com", "cognitoforms.com", "surveymonkey.com",
+    "surveygizmo.com", "questionpro.com", "hsforms.com", "zohopublic.com",
+    # Site builders and hosting
+    "github.io", "github.com", "githubusercontent.com", "gitlab.io", "gitlab.com",
+    "gitbook.io", "web.app", "firebaseapp.com", "appspot.com", "run.app",
+    "googleapis.com", "storage.googleapis.com", "googleusercontent.com", "vercel.app",
+    "netlify.app", "pages.dev", "workers.dev", "r2.dev", "trycloudflare.com",
+    "cloudflare-ipfs.com", "cf-ipfs.com", "ipfs.io", "dweb.link", "arweave.net",
+    "amazonaws.com", "s3.amazonaws.com", "cloudfront.net", "amplifyapp.com",
+    "awsapprunner.com", "azurewebsites.net", "azureedge.net", "azurefd.net",
+    "azurestaticapps.net", "windows.net", "web.core.windows.net", "blob.core.windows.net",
+    "herokuapp.com", "onrender.com", "fly.dev", "railway.app", "surge.sh", "glitch.me",
+    "repl.co", "replit.app", "replit.dev", "lovable.app", "base44.app", "edgeone.app",
+    "edgeone.dev", "digitaloceanspaces.com", "ondigitalocean.app", "b-cdn.net",
+    "webflow.io", "framer.app", "framer.website", "weebly.com", "weeblysite.com",
+    "wixsite.com", "wix.com", "wixstudio.com", "filesusr.com", "squarespace.com",
+    "square.site", "wordpress.com", "wpengine.com", "blogspot.com", "blogger.com",
+    "tumblr.com", "medium.com", "substack.com", "telegra.ph", "teletype.in",
+    "myshopify.com", "shopify.com", "godaddysites.com", "unbouncepages.com",
+    "carrd.co", "strikingly.com", "webnode.page", "jimdosite.com", "webwave.dev",
+    "000webhostapp.com", "pantheonsite.io", "ewp.live", "cprapid.com", "plesk.page",
+    "nxcli.io", "cpanel.site", "kasserver.com", "dattaweb.com", "webcindario.com",
+    "angelfire.com", "geocities.ws", "xsph.ru", "swtest.ru", "tmweb.ru", "myftp.biz",
+    "duckdns.org", "ddns.net", "no-ip.org", "dynv6.net", "ngrok.io", "ngrok.app",
+    "ngrok-free.app", "ngrok-free.dev", "eu.cc", "us.cc", "co.vu", "biz.id", "my.id",
+    "web.id", "it.com",
+    # Short links, QR codes and link pages
+    "t.ly", "bl.ink", "short.io", "shorturl.com", "tiny.one", "s.id", "v.gd", "bit.do",
+    "bitly.com", "bitly.ws", "cutt.us", "gg.gg", "lnkd.in", "fb.me", "wa.me", "t.me",
+    "telegram.me", "telegram.org", "discord.gg", "discord.com", "qrco.de", "me-qr.com",
+    "qrfy.io", "linkvertise.com", "linktr.ee", "bio.link", "lynk.id", "taplink.cc",
+    "mez.ink", "msha.ke", "linklist.bio", "linkr.bio", "beacons.ai", "fanlink.to",
+    "ffm.to", "onelink.me", "app.link", "page.link", "aka.ms", "youtu.be",
+    # Mail services whose addresses end up inside real email
+    "list-manage.com", "mailchimp.com", "sendgrid.net", "mandrillapp.com", "hubspot.com",
+    "hubspotlinks.com", "klaviyo.com", "mailgun.org", "rs6.net", "constantcontact.com",
+    "antispamcloud.com",
+    # Big sites full of other people's pages
+    "youtube.com", "twitter.com", "x.com", "reddit.com", "tiktok.com", "pinterest.com",
+    "whatsapp.com", "steamcommunity.com", "twitch.tv", "ebay.com", "etsy.com",
+    "yahoo.com", "bing.com", "wikipedia.org", "archive.org",
+    # A real bank that PhishDestroy had on its list in December 2026
+    "maya.ph",
+}
+
 # Common visual substitutions attackers use ("0ffice", "paypa1", "rnicrosoft").
 _HOMOGLYPHS = [("0", "o"), ("1", "l"), ("3", "e"), ("5", "s"), ("7", "t"),
                ("rn", "m"), ("vv", "w"), ("cl", "d")]
@@ -428,3 +484,15 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     defanged = url.replace("http", "hxxp", 1).replace(host, _defang_host(host), 1)
     return UrlInfo(url=url, domain=domain, defanged=defanged, flags=flags)
+
+
+_SHARED_SITES = frozenset(_registered_domain(host) for host in SHARED_HOSTS)
+
+
+def is_known_site(host: str) -> bool:
+    """True for a social network, or a well-known company's own site when it
+    isn't one where anyone can put a page. These can wait when links are
+    opened (open_link.prioritize), and a sign-in box there is not a warning
+    sign on its own (sandbox._score). It never makes a link count as safe."""
+    site = _registered_domain(host)
+    return site in SOCIAL_SITES or (is_legit_brand_domain(host) and site not in _SHARED_SITES)
