@@ -3,6 +3,7 @@ result, the downloaded report, an AI retry, case history and lines saved before
 this rule. A lower score never comes with a more serious result. A scan result
 also never names the company behind its AI or the model a person picked."""
 
+import asyncio
 import copy
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 from test_email_stories import ORDINARY, SCAMS
 
 import app as app_module
-from threadline import ai, db, inbound, open_link, outcome, scanner, userkey
+from threadline import ai, cli, db, inbound, open_link, outcome, scanner, userkey
 from threadline.models import case_from_dict
 from threadline.privacy import is_sensitive_link
 from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
@@ -302,3 +303,62 @@ def test_other_programs_get_a_verdict_that_agrees():
     reply = inbound.analyze_raw_email(NUDGE.encode())
     assert reply["verdict"] == outcome.VERDICTS[reply["outcome"]["key"]]
     _agrees(reply)
+
+
+def _deep(site, case_data, extension):
+    """Run a deeper investigation of case_data and return the score the AI got."""
+    seen = []
+
+    async def investigate(case, open_page, on_step=None, api_key=None):
+        seen.append(case["score"])
+        return {"opinion": {"risk_score": 10, "confidence": "HIGH", "summary": "Looked.",
+                            "actions": []}, "steps": []}
+    site.setattr(app_module.agent, "investigate", investigate)
+    site.setattr(app_module.agent, "is_configured", lambda: True)
+    user = db.upsert_google_user("deep@example.org", "Deep", "deep")
+
+    async def send(*args, **kwargs):
+        return True
+    asyncio.run(app_module._investigate(case_data, user, None, extension, send))
+    return seen
+
+
+def _nudged_result(site):
+    c = _client("deep")
+
+    def broken(case, **_):
+        raise ValueError("no answer")
+    site.setattr(app_module.ai, "analyze_case", broken)
+    result = c.post("/api/scan", json={"raw": NUDGE}).json()
+    assert result["score"] != scan(NUDGE, offline=True).score
+    return result
+
+
+def test_a_deeper_investigation_gets_the_case_score_on_the_website(site):
+    result = _nudged_result(site)
+    assert _deep(site, result, False) == [scan(NUDGE, offline=True).score]
+
+
+def test_a_deeper_investigation_gets_the_case_score_from_the_extension(site):
+    result = _nudged_result(site)
+    uid = db.upsert_google_user("deep@example.org", "Deep", "deep")["id"]
+    ticket = app_module._investigation_ticket(uid, result)
+    assert _deep(site, json.loads(ticket["evidence"]), True) == [scan(NUDGE, offline=True).score]
+
+
+def test_an_own_key_is_still_named_after_a_link_is_opened():
+    case = _nudged_case()
+    run = outcome.Run(ai=outcome.AI_DONE, own_key=True)
+    case2, run2 = open_link.unpack(open_link.pack(case, run, "cant_confirm", [], "n", None))
+    sent = {e["to"] for e in outcome.present(case2, run2)["left_device"]}
+    assert "Your AI key" in sent and "Our AI provider" not in sent
+
+
+def test_the_command_line_prints_the_shown_score(monkeypatch, tmp_path, capsys):
+    case = _nudged_case()
+    monkeypatch.setattr(cli, "scan", lambda raw, offline=False: case)
+    path = tmp_path / "message.eml"
+    path.write_text(NUDGE, encoding="utf-8")
+    cli.main([str(path), "--offline"])
+    text = capsys.readouterr().out
+    assert f"Risk score {case.shown()['score']}/100" in text and "Be careful" in text
