@@ -702,11 +702,10 @@ def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
                             "or it was asked for in another browser. Ask for a new one here.")
     found = result.found
     user = db.upsert_email_user(found["email"])
-    signed_in = _signed_in(request, user, _EMAIL_CODE_COOKIE, _EMAIL_SIGNIN_PATH)
-    target = signed_in.headers.get("location") or "/dashboard"
     # Back where they started, as the link does.
-    if found["next"] and target == "/dashboard":
-        target = quote(found["next"], safe=_SAFE_URL_CHARS)
+    signed_in = _signed_in(request, user, _EMAIL_CODE_COOKIE, _EMAIL_SIGNIN_PATH,
+                           after=found["next"])
+    target = signed_in.headers.get("location") or "/dashboard"
     reply = Response(json.dumps({"ok": True, "next": target}), media_type="application/json")
     reply.raw_headers.extend((k, v) for k, v in signed_in.raw_headers if k == b"set-cookie")
     return reply

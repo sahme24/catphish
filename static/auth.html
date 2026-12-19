@@ -370,7 +370,9 @@ codeForm.addEventListener("submit", async (event) => {
     if (reply.ok && typeof data.next === "string" && data.next.startsWith("/")
         && !data.next.startsWith("//")) {
       leaving = true;  // keep the button off while the next page loads
-      location.assign(data.next);
+      // Opened by the extension: finish its sign-in too, as an already
+      // signed-in visit does. Otherwise back where they started.
+      location.assign(link ? "/auth/extension/connect?link=" + link : data.next);
       return;
     }
     codeError.textContent = typeof data.detail === "string" ? data.detail
