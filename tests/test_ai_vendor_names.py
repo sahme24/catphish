@@ -7,6 +7,7 @@ the public.
 """
 
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -38,6 +39,32 @@ KEEP_STRINGS = {
 STRING = re.compile(r"""(["'`])((?:\\.|(?!\1)[^\\])*)\1""", re.S)
 
 
+class _Page(HTMLParser):
+    """Splits a page into what it shows (text and attribute values) and its scripts."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.shown, self.scripts, self._inside = [], [], None
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style"):
+            self._inside = tag
+        self.shown.extend(value for _, value in attrs if value)
+
+    def handle_startendtag(self, tag, attrs):
+        self.shown.extend(value for _, value in attrs if value)
+
+    def handle_endtag(self, tag):
+        if tag == self._inside:
+            self._inside = None
+
+    def handle_data(self, data):
+        if self._inside == "script":
+            self.scripts.append(data)
+        elif self._inside is None:
+            self.shown.append(data)
+
+
 def _without_comments(script: str) -> str:
     script = re.sub(r"/\*.*?\*/", "", script, flags=re.S)
     return re.sub(r"(?m)^\s*//.*$|\s//\s.*$", "", script)
@@ -49,12 +76,12 @@ def test_scan_pages_never_name_the_ai_vendor(name):
     for block in KEEP_BLOCKS.get(name, []):
         html, count = re.subn(block, "", html, flags=re.S)
         assert count == 1, f"keep-spot moved in {name}: {block}"
-    html = re.sub(r"<!--.*?-->", "", html, flags=re.S)
-    scripts = re.findall(r"<script[^>]*>(.*?)</script>", html, flags=re.S)
-    markup = re.sub(r"<(script|style)[^>]*>.*?</\1>", "", html, flags=re.S)
+    page = _Page()
+    page.feed(html)
+    page.close()
 
-    assert NAMES.findall(markup) == [], f"{name} names the AI vendor in its page text"
-    named = [m.group(2) for script in scripts for m in STRING.finditer(_without_comments(script))
+    assert NAMES.findall(" ".join(page.shown)) == [], f"{name} names the AI vendor in its page text"
+    named = [m.group(2) for script in page.scripts for m in STRING.finditer(_without_comments(script))
              if NAMES.search(m.group(2))]
     left = [text for text in named if text not in KEEP_STRINGS.get(name, set())]
     assert left == [], f"{name} names the AI vendor in text it shows: {left}"
