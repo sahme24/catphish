@@ -307,7 +307,8 @@ def test_a_card_issuer_named_after_a_brand_scores_as_before():
     ["text", "shipping", "", "Shipping address", "shipping street-address"],
     ["text", "opinion", "opinion", "Your opinion", ""],
     ["text", "business_name", "business", "Business name", "organization"],
-    ["text", "discard", "", "", ""], ["email", "email", "", "Email", "email"]])
+    ["text", "discard", "", "", ""], ["email", "email", "", "Email", "email"],
+    ["text", "pinterest", "spinner", "", ""]])
 def test_ordinary_shop_fields_are_not_credentials(attrs):
     assert sandbox._credential_names(attrs) == set()
 
@@ -320,7 +321,14 @@ def test_ordinary_shop_fields_are_not_credentials(attrs):
     (["text", "otp-code", "", "", "one-time-code"], {"otp"}),
     (["text", "cvv2", "", "CVV", "cc-csc"], {"cvv"}),
     (["text", "card_number", "", "Card number", "cc-number"], {"card", "cardnumber"}),
-    (["text", "ssn", "", "", ""], {"ssn"}), (["text", "sin", "", "SIN", ""], {"sin"})])
+    (["text", "ssn", "", "", ""], {"ssn"}), (["text", "sin", "", "SIN", ""], {"sin"}),
+    # Found on main too: the long names in camelCase and short codes joined to a word.
+    (["text", "accountNumber", "", "", ""], {"accountnumber"}),
+    (["text", "socialSecurityNumber", "", "", ""], {"socialsecurity"}),
+    (["text", "passWord", "", "", ""], {"password"}),
+    (["text", "PINCode", "", "", ""], {"pin"}),
+    (["text", "otpcode", "", "", ""], {"otp"}),
+    (["text", "creditcard", "", "", ""], {"card"})])
 def test_credential_fields_are_still_found(attrs, expected):
     assert sandbox._credential_names(attrs) == expected
 

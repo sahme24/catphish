@@ -62,19 +62,42 @@ _CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
                       "routing", "accountnumber", "pin", "otp", "mfa", "2fa")
 
 
+# A short code may also be joined to one of these words ("otpcode",
+# "creditcard", "userpin"). Anything else around it makes another word.
+_CODE_BEFORE = ("credit", "debit", "user", "new", "old", "confirm", "current", "my",
+                "cc", "sms", "email", "mobile", "card", "bank", "atm")
+_CODE_AFTER = ("code", "num", "number", "no", "nr", "digits", "input", "field", "value")
+
+
+def _short_code_in(code: str, token: str) -> bool:
+    if token == code:
+        return True
+    if token.startswith(code) and token[len(code):] in _CODE_AFTER:
+        return True
+    return token.endswith(code) and token[:-len(code)] in _CODE_BEFORE
+
+
 def _credential_names(attrs: list) -> set:
     """Which of _CREDENTIAL_FIELDS one input's type, name, id, placeholder
     and autocomplete values point to. Kits routinely use type="text" with a
-    name of "passwd" to dodge scanners. Short codes ("pin", "sin", "ssn")
-    must be a whole word ("userPin", "otp-code"), so "shipping", "opinion"
-    and "business" are not taken for them; longer names may sit inside
-    another word ("newpassword")."""
-    words = [re.sub(r"([a-z])([A-Z])", r"\1 \2", str(v)).lower() for v in attrs]
-    fields = {"password"} if "password" in words else set()
-    blob = " ".join(words).replace("-", "").replace("_", "")
-    tokens = {t.rstrip("0123456789") or t for t in re.split(r"[^a-z0-9]+", " ".join(words))}
+    name of "passwd" to dodge scanners.
+
+    Longer names are found anywhere in the lowercased text ("newpassword",
+    "accountNumber"). Short codes ("pin", "sin", "ssn") must be a word of
+    their own, camelCase split ("PINCode", "otp-code"), or joined to a
+    word from _CODE_BEFORE or _CODE_AFTER, so "shipping", "opinion" and
+    "business" are not taken for them."""
+    plain = [str(v).lower() for v in attrs]
+    fields = {"password"} if "password" in plain else set()
+    blob = " ".join(plain).replace("-", "").replace("_", "")
+    split = " ".join(re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", str(v))
+                     for v in attrs).lower()
+    tokens = {t.rstrip("0123456789") or t for t in re.split(r"[^a-z0-9]+", split) if t}
     for name in _CREDENTIAL_FIELDS:
-        if (name in tokens) if len(name) <= 4 else (name in blob):
+        if len(name) > 4:
+            if name in blob:
+                fields.add(name)
+        elif any(_short_code_in(name, token) for token in tokens):
             fields.add(name)
     return fields
 
