@@ -1,0 +1,136 @@
+"""A link that stops at a sign-in page or doesn't open gets one calm sentence:
+never the browser's error, never the page's own message."""
+
+import asyncio
+
+import pytest
+
+from threadline import agent, link_notes, sandbox
+
+
+def page(**fields):
+    result = sandbox._blank_result()
+    result.update({"url": "https://short.example/x", "final_url": "https://short.example/x",
+                   "landed_on": "short.example"})
+    result.update(fields)
+    return result
+
+
+@pytest.mark.parametrize("final_url, title", [
+    ("https://login.microsoftonline.com/common/oauth2/v2.0/authorize?client_id=1",
+     "Sign in to your account"),
+    # Microsoft's own "use your work or school account" message is never shown.
+    ("https://login.microsoftonline.com/abc/saml2",
+     "You can't sign in here with a personal account. Use your work or school account instead."),
+    ("https://login.live.com/login.srf", ""),
+    ("https://accounts.google.com/v3/signin/identifier?continue=x", "Sign in - Google Accounts"),
+    ("https://acme.okta.com/app/x/sso/saml", "Acme - Sign In"),
+])
+def test_known_sign_in_pages_get_the_sign_in_note(final_url, title):
+    result = page(final_url=final_url, title=title, unread=True)
+    assert link_notes.note(result) == link_notes.SIGN_IN
+
+
+def test_a_shared_file_that_needs_a_work_account_says_sign_in():
+    # A OneDrive or SharePoint link sends a visitor to the Microsoft sign-in.
+    result = page(url="https://contoso.sharepoint.com/:b:/s/x",
+                  final_url="https://login.microsoftonline.com/contoso.onmicrosoft.com/oauth2/authorize",
+                  title="Sign in to your account")
+    assert link_notes.note(result) == link_notes.SIGN_IN
+
+
+def test_a_plain_login_page_on_a_site_says_sign_in():
+    result = page(final_url="https://portal.example.org/users/sign_in", title="Portal",
+                  has_password_field=True, credential_fields=["password"])
+    assert link_notes.note(result) == link_notes.SIGN_IN
+    assert link_notes.note(page(status=401)) == link_notes.SIGN_IN
+
+
+def test_a_password_field_alone_is_not_called_a_sign_in_wall():
+    result = page(final_url="https://shop.example/checkout", title="Checkout",
+                  has_password_field=True)
+    assert link_notes.note(result) == ""
+
+
+@pytest.mark.parametrize("error, expected", [
+    ("timeout", link_notes.TIMEOUT),
+    ("net::ERR_TIMED_OUT at https://short.example/x", link_notes.TIMEOUT),
+    ("net::ERR_NAME_NOT_RESOLVED at https://short.example/x", link_notes.NO_SITE),
+    ("net::ERR_CONNECTION_REFUSED at https://short.example/x", link_notes.UNREACHABLE),
+    ("navigation failed", link_notes.UNREACHABLE),
+    ("RuntimeError", link_notes.UNREACHABLE),
+    ("blocked: the link leads to a private network address", link_notes.PRIVATE),
+])
+def test_failures_are_worded_plainly(error, expected):
+    words = link_notes.note(page(error=error))
+    assert words == expected
+    assert "net::" not in words and "ERR_" not in words and "Error" not in words
+
+
+@pytest.mark.parametrize("status, expected", [
+    (404, link_notes.NOT_FOUND), (410, link_notes.NOT_FOUND),
+    (403, link_notes.REFUSED), (502, link_notes.SITE_TROUBLE), (200, ""),
+])
+def test_page_status_is_worded_plainly(status, expected):
+    assert link_notes.note(page(status=status, title="404 Not Found")) == expected
+
+
+def test_no_note_where_the_page_already_says_enough():
+    assert link_notes.note(page(error="skipped")) == ""
+    assert link_notes.note(page(error="unavailable")) == ""
+    assert link_notes.note(page(title="Welcome")) == ""
+    # A page with warning signs keeps its warning, even on a sign-in address.
+    flagged = page(final_url="https://evil.example/login", has_password_field=True,
+                   threat_level="malicious", status=404)
+    assert link_notes.note(flagged) == ""
+    assert link_notes.note(page(threat_level="unverified", status=403)) == ""
+    assert link_notes.note(None) == ""
+
+
+def test_every_note_is_calm_and_never_blames_catphish():
+    for words in (link_notes.SIGN_IN, link_notes.TIMEOUT, link_notes.NOT_FOUND,
+                  link_notes.NO_SITE, link_notes.REFUSED, link_notes.SITE_TROUBLE,
+                  link_notes.UNREACHABLE, link_notes.PRIVATE):
+        assert words.endswith(".") and "error" not in words.lower()
+        assert "CatPhish" not in words and "\u2014" not in words
+
+
+def test_detonate_bounded_always_writes_its_own_note(monkeypatch):
+    # Whatever a visit returns, the note comes from our own wording.
+    async def fake(url, **kwargs):
+        result = page(url=url, final_url="https://login.microsoftonline.com/x",
+                      title="We can't open this. Use your work or school account.")
+        result["note"] = "anything the worker sent"
+        return result
+
+    monkeypatch.setattr(sandbox, "detonate", fake)
+    result = asyncio.run(sandbox.detonate_bounded("https://short.example/x", timeout_ms=1000))
+    assert result["note"] == link_notes.SIGN_IN
+
+
+def test_detonate_bounded_names_a_visit_that_ran_out_of_time(monkeypatch):
+    async def slow(url, **kwargs):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(sandbox, "detonate", slow)
+    monkeypatch.setattr(sandbox, "_LINK_GRACE_S", 0)
+    result = asyncio.run(sandbox.detonate_bounded("https://short.example/x", timeout_ms=10))
+    assert result["error"] == "timeout" and result["note"] == link_notes.TIMEOUT
+
+
+def test_investigation_steps_use_plain_words():
+    async def wall(url):
+        return page(url=url, final_url="https://login.microsoftonline.com/x",
+                    landed_on="microsoftonline.com",
+                    title="You can't open this. Sign in with your work or school account.")
+
+    async def broken(url):
+        return page(url=url, error="net::ERR_CONNECTION_RESET at https://click.mailer.example/abc")
+
+    for open_page, expected, failed in ((wall, link_notes.SIGN_IN, False),
+                                        (broken, link_notes.UNREACHABLE, True)):
+        _, step, _ = asyncio.run(agent.run_tool(
+            "open_in_sandbox", {"url": "https://click.mailer.example/abc"},
+            ["mailer.example"], open_page))
+        assert step["outcome"] == expected and step["failed"] is failed
+        assert "work or school" not in step["outcome"] and "ERR_" not in step["outcome"]

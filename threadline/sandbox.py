@@ -22,7 +22,7 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, clickfix, copied_page, profiles
+from . import browser_rpc, clickfix, copied_page, link_notes, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
@@ -255,6 +255,9 @@ def _blank_result() -> dict:
         "inspection_tricks": [],
         # The copied-page signs that counted, in plain words.
         "copied_signs": [],
+        # One calm sentence when the link stopped at a sign-in page or didn't
+        # open (link_notes.py). Shown in place of the page's own words.
+        "note": "",
     }
 
 
@@ -940,7 +943,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
                      proxy=proxy, referer=referer, consented=consented, until=until),
             timeout=limit)
-        return {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
+        result = {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
@@ -948,7 +951,9 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
         result["error"] = "timeout"
         result["profile"] = (profile or profiles.DESKTOP).name
         result["via_proxy"] = proxy is not None
-        return result
+    # Always worded here, never taken from the isolated worker's reply.
+    result["note"] = link_notes.note(result)
+    return result
 
 
 # Back-compat alias for the original name.
