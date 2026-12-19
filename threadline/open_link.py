@@ -108,6 +108,7 @@ def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
             "version": version, "row": row,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
+                    "own_key": run.own_key,
                     "screenshot": run.screenshot, "saved": run.saved,
                     "sandbox": [{k: v for k, v in r.items() if k != "screenshot"}
                                 for r in run.sandbox]}}

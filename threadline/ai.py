@@ -514,16 +514,20 @@ def hard_evidence(findings) -> list[str]:
 
 
 def score_floor(heuristic_score: int, findings=()) -> int:
-    """The lowest score the AI may set. Three limits, the strictest wins:
+    """The lowest score the AI may set. Four limits, the strictest wins:
 
     - hard evidence (see HARD_EVIDENCE): no lowering at all;
     - at most one verdict band down: MALICIOUS can become SUSPICIOUS but
       never LIKELY CLEAN, so injected text can't turn a scam green;
+    - a "be careful" result with a serious warning sign never shows as safe;
     - never more than MAX_REDUCTION points.
     """
     if hard_evidence(findings):
         return heuristic_score
     if heuristic_score >= MALICIOUS_AT:
+        band_floor = SUSPICIOUS_AT
+    elif heuristic_score >= SUSPICIOUS_AT and any(
+            _field(f, "severity") == BAD for f in findings or ()):
         band_floor = SUSPICIOUS_AT
     else:
         band_floor = 0

@@ -6,6 +6,7 @@ import re
 import unicodedata
 
 from .content import _patterns
+from .copied_page import display_name, named_brand
 from .models import BAD, INFO, OK, WARN, Finding
 from .parser import ParsedEmail
 from .urlscan import BRANDS, NAME_ONLY, _deglyph, _registered_domain, match_brand
@@ -82,6 +83,9 @@ _NAMES: dict[str, tuple[str, str]] = {
     "turbotax": ("(?:intuit )?turbo ?tax", ""),
     # Only when Spotify is the sender: "Ticketmaster x Spotify" is a partner.
     "spotify": ("^spotify\\b.*", ""),
+    "1password": ("1 ?password|agilebits", ""),
+    # Keeper Security, the password manager.
+    "keeper": ("keeper security|keeper password manager|keepersecurity", ""),
 }
 _MONEY_WORDS = set(
     "account accounts alert alerts alerte alertes bank banking banque bancaire billing card carte "
@@ -97,6 +101,19 @@ _OFFICE_WORDS = _MONEY_WORDS | set(
     "service services shipment shipping store support system team the to tracking transaction "
     "transactions transfer transfers transfert trust update updates urgent virement visa "
     "your".split())
+
+# Wording found in account security alerts.
+_ACCOUNT_ALARM = re.compile(
+    r"\b(?:(?:new|added|created|removed) pass ?keys?|"
+    r"pass ?keys? (?:was |were |has been |have been )?(?:added|created|removed|registered)|"
+    r"new (?:device|sign[- ]?in|log[- ]?in|browser|location)|"
+    r"(?:sign|log)[- ]?in (?:attempt|alert|activity|request|from)|"
+    r"(?:unusual|suspicious|unrecogni[sz]ed|unknown) (?:sign[- ]?in|log[- ]?in|activity|access|device)|"
+    r"verify (?:your )?(?:account|identity|email|login|sign[- ]?in)|"
+    r"(?:reset|change|update|confirm) (?:your )?password|password (?:reset|expir\w*|change)|"
+    r"two[- ]factor|2fa|security code|verification code|recovery (?:code|key)|"
+    r"not you\b|was ?n[o']?t you|account (?:locked|suspended|on hold))", re.I)
+_REPLY = re.compile(r"^\s*(?:re|fw|fwd|tr|wg|aw)\s*:", re.I)
 
 # Kept as a public name for existing callers (OCR pressure check), but the
 # single source of truth is now threadline/patterns/en.json.
@@ -150,6 +167,53 @@ def _claim_weight(brand: str, display: str, subject: str) -> int:
             if _MONEY_WORDS & set(_words(subject).split()):
                 return 10
     return 0
+
+
+def _heading(email: ParsedEmail) -> str:
+    """The subject and the first line of the body."""
+    first = next((line.strip() for line in email.body_seen[:2000].splitlines() if line.strip()), "")
+    return f"{email.subject[:200]}\n{first[:150]}"
+
+
+def _vouched(email: ParsedEmail, domain: str) -> str:
+    """Extra reason text for when the sender's mail checks pass."""
+    if email.dmarc == "pass" or "pass" in (email.spf, email.dkim):
+        return (f" Its mail checks (SPF, DKIM, DMARC) pass, but that only proves {domain} "
+                "sent it, not who it says it is.")
+    return ""
+
+
+def _alarm(email: ParsedEmail, label: str) -> Finding | None:
+    """A security alert about your account, under a name the sender has no right to."""
+    found = _ACCOUNT_ALARM.search(_heading(email))
+    if not found:
+        return None
+    return Finding(BAD, "Fake security alert",
+                   f'It is an alert about your account (it says "{found.group(0).strip()}"), but '
+                   f"{label} did not send it. Open the {label} site or app yourself instead of "
+                   "using the links in this email.",
+                   weight=20, category="content")
+
+
+def _subject_claim(email: ParsedEmail, from_domain: str) -> list[Finding]:
+    """An account alert whose subject or first line names a company that did not
+    send it."""
+    if email.forwarded or _REPLY.match(email.subject):
+        return []
+    if not set(_words(email.from_display).split()) <= _OFFICE_WORDS:
+        return []
+    heading = _heading(email)
+    if not _ACCOUNT_ALARM.search(heading):
+        return []
+    brand = named_brand(heading)
+    owners = (BRANDS | NAME_ONLY).get(brand)
+    if not owners or from_brand(email, owners):
+        return []
+    label = display_name(brand)
+    return [Finding(WARN, "Says it is about a company that didn't send it",
+                    f"The subject is about your {label} account, but the email came from "
+                    f"{from_domain}, which is not a {label} address." + _vouched(email, from_domain),
+                    weight=10, category="domain")]
 
 
 def auth_findings(email: ParsedEmail) -> list[Finding]:
@@ -234,15 +298,20 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
             findings.append(Finding(BAD, "Domain impersonation", detail,
                                     weight=30, category="domain"))
         else:
-            # The name claims a brand that didn't send it.
+            # The sender's name claims a company that did not send it.
             for brand, owners in (BRANDS | NAME_ONLY).items():
                 weight = _claim_weight(brand, email.from_display, email.subject)
                 if weight and not from_brand(email, owners):
                     findings.append(Finding(
                         BAD if weight == 25 else WARN, "Sender name doesn't match the address",
                         f'The sender is called "{email.from_display}", but the email came from '
-                        f"{from_domain}, not {owners[0]}.", weight=weight, category="domain"))
+                        f"{from_domain}, not {owners[0]}." + _vouched(email, from_domain),
+                        weight=weight, category="domain"))
+                    if weight == 25 and (alarm := _alarm(email, display_name(brand))):
+                        findings.append(alarm)
                     break
+            else:
+                findings += _subject_claim(email, from_domain)
 
         if from_domain in FREEMAIL and any(
                 w in _squeeze(email.from_display) for w in ("support", "helpdesk", "billing", "security",

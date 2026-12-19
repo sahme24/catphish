@@ -82,7 +82,7 @@ def scan_message(raw: str, kind: str = "email", sender: str = "",
         case = scan_sms(raw, sender=sender, offline=offline)
     else:
         case = scan(raw, offline=offline)
-    return case.to_dict()
+    return case.shown()
 
 
 def check_link(url: str) -> dict:

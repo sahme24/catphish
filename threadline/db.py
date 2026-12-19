@@ -2,10 +2,12 @@
 
 Single-file database. ``REPORTIT_DB_PATH`` selects where it lives (default
 ``threadline.db``); ``THREADLINE_DB`` is still honoured for older setups.
-Sign-in is through Google or Microsoft: no passwords are stored, just the
-verified identity and a session token. A Google account is the verified email
-(plus name and subject id). A Microsoft account is its tenant and object ids,
-never its email, which Microsoft does not always verify.
+Sign-in is through Google, a one-time email link, or Microsoft: no passwords
+are stored, just the verified identity and a session token. A Google account is
+the verified email (plus name and subject id). An email-link account is the
+address it proved it can read (provider 'email'); the same address signing in
+with Google lands on the same account. A Microsoft account is its tenant and
+object ids, never its email, which Microsoft does not always verify.
 """
 
 from __future__ import annotations
@@ -262,13 +264,16 @@ def purge_stale() -> None:
         # needed for the daily limit.
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
                      " AND ip_hash != ''", (anon_cutoff,))
+    # Email sign-in codes past their 15 minutes, and its day of send counts.
+    from . import email_signin
+    email_signin.purge()
 
 
 # --------------------------------------------------------------------------
 # Users & sessions
 # --------------------------------------------------------------------------
 
-def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
+def upsert_google_user(email: str, name: str, google_sub: str, _retry: bool = True) -> dict:
     """Create or link an account from a verified Google identity.
 
     Accounts that existed before the Google-only switch are linked by email,
@@ -276,27 +281,63 @@ def upsert_google_user(email: str, name: str, google_sub: str) -> dict:
     """
     email = email.strip().lower()
     with _connect() as conn:
-        # provider = 'google' keeps this from ever landing on a Microsoft row.
-        # Their 'email' can't hold an address anyway, but say it twice.
-        row = conn.execute("SELECT * FROM users WHERE email = ? AND provider = 'google'",
-                           (email,)).fetchone()
+        # Never a Microsoft row: their 'email' can't hold an address anyway,
+        # but say it twice. An email-link account with this address is the
+        # same person (both prove the address), so it becomes a Google one.
+        row = conn.execute("SELECT * FROM users WHERE email = ?"
+                           " AND provider IN ('google', 'email')", (email,)).fetchone()
         if row:
             conn.execute(
-                "UPDATE users SET google_sub = ?, name = ? WHERE id = ?",
+                "UPDATE users SET google_sub = ?, name = ?, provider = 'google' WHERE id = ?",
                 (google_sub, name.strip() or row["name"], row["id"]))
             user_id = row["id"]
         else:
             # Never grant admin here. "First sign-up becomes admin" let
             # whoever signed in first on a fresh server own it; admins
             # come only from REPORTIT_ADMIN_EMAILS (see app._is_owner).
-            cur = conn.execute(
-                "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
-                " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
-                (email, name.strip() or email.split("@")[0],
-                 0, google_sub, _now()))
-            user_id = cur.lastrowid
+            try:
+                cur = conn.execute(
+                    "INSERT INTO users (email, name, pw_hash, salt, is_admin,"
+                    " google_sub, created_at) VALUES (?, ?, '', '', ?, ?, ?)",
+                    (email, name.strip() or email.split("@")[0],
+                     0, google_sub, _now()))
+                user_id = cur.lastrowid
+            except sqlite3.IntegrityError:
+                if not _retry:
+                    raise
+                user_id = None  # an email-link sign-in made it a moment ago
+    if user_id is None:
+        return upsert_google_user(email, name, google_sub, _retry=False)
     # look up outside the with-block so the write is committed first
     return get_user(user_id)
+
+
+def upsert_email_user(email: str) -> dict:
+    """Find or create the account for an address proved by a one-time email
+    link (see email_signin.py). The address must already be normalized.
+
+    A Google account with the same address is the same person: Google verified
+    that address and the link proved it again, so they share one account and
+    one history. Otherwise the account is provider 'email', made on first use.
+    """
+    email = email.strip().lower()
+    if "@" not in email:
+        raise ValueError("not an address")
+    for _ in range(2):
+        with _connect() as conn:
+            row = conn.execute("SELECT id FROM users WHERE email = ?"
+                               " AND provider IN ('google', 'email')", (email,)).fetchone()
+            if row:
+                return get_user(row["id"])
+            try:
+                cur = conn.execute(
+                    "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
+                    " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
+                    (email, email.split("@")[0][:200], _now()))
+            except sqlite3.IntegrityError:
+                continue  # the same first sign-in in two tabs: use the row it made
+        return get_user(cur.lastrowid)
+    raise RuntimeError("could not create the account")
 
 
 def microsoft_placeholder(tid: str, oid: str) -> str:
@@ -471,6 +512,9 @@ def record_scan(user_id: int | None, case: dict) -> int:
                 checks_only = 0
             elif earlier["checks_only"] and old_key == outcome.NOTHING_FOUND:
                 checks_only = 1
+        score, key = _agreeing(score, key, verdict)
+        if key != outcome.NOTHING_FOUND:
+            checks_only = 0
         row = conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
             " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome,"
@@ -513,6 +557,7 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             score = saved["floor_score"]
             verdict, confidence = _verdict_for(score), "MEDIUM"
         kept = _serious(result or outcome.from_verdict(verdict), saved["floor_outcome"])
+        score, kept = _agreeing(score, kept, verdict)
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?"
             " WHERE id = ?",
@@ -522,9 +567,14 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
 
 def _verdict_for(score: int) -> str:
     """The stored verdict for a score, with the scanner's own lines."""
-    from .scanner import MALICIOUS_AT, SUSPICIOUS_AT
-    return ("MALICIOUS" if score >= MALICIOUS_AT else
-            "SUSPICIOUS" if score >= SUSPICIOUS_AT else "LIKELY CLEAN")
+    return outcome.verdict_for(score)
+
+
+def _agreeing(score: int, key: str, verdict: str) -> tuple[int, str]:
+    """(score, result) for a saved line, kept in agreement. A saved line
+    never loses its more serious side."""
+    key = _serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
+    return outcome.fit(score, key), key
 
 
 def _current(conn, user_id: int, row: int) -> int:
@@ -560,8 +610,7 @@ def missed_a_link(user_id: int, row, opened) -> bool:
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                       score: int, result: str, opened: int) -> None:
     """Make one saved scan more serious, never milder, after its `opened`th link.
-    The score and the result are compared on their own, because a failed check
-    raises only the result."""
+    The score and the result are each raised, then kept in agreement."""
     milder = outcome.milder_than(result)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -580,6 +629,14 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
         conn.execute("UPDATE scans SET outcome = ?, checks_only = 0 WHERE id = ? AND user_id = ?"
                      f" AND outcome IN ({','.join('?' * len(milder))})",
                      (result, row, user_id, *milder))
+        # The score and the result were raised on their own: make them agree.
+        now = conn.execute("SELECT score, verdict, outcome FROM scans WHERE id = ? AND user_id = ?",
+                           (row, user_id)).fetchone()
+        if now is not None:
+            score, key = _agreeing(now["score"], now["outcome"], now["verdict"])
+            conn.execute("UPDATE scans SET score = ?, outcome = ?,"
+                         " checks_only = checks_only AND ? WHERE id = ? AND user_id = ?",
+                         (score, key, key == outcome.NOTHING_FOUND, row, user_id))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
@@ -913,7 +970,8 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     scans = []
     for row in rows:
         scan = dict(row)
-        key = scan.pop("outcome") or outcome.from_verdict(scan["verdict"])
+        # Lines saved before scores and results always agreed are shown agreeing.
+        scan["score"], key = _agreeing(scan["score"], scan.pop("outcome"), scan["verdict"])
         checks_only = scan.pop("checks_only") and key == outcome.NOTHING_FOUND
         scan["outcome"] = key
         scan["verdict_label"] = outcome.CHECKS_ONLY if checks_only else outcome.LABELS[key]

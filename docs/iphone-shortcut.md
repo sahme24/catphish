@@ -4,8 +4,9 @@
 in Shortcuts on iPhone or iPad. Review the actions and add it. Share a
 screenshot, selected text or a URL. Running it directly uses the clipboard.
 The phone extracts text, shows a preview, and asks before sending the full
-text to the CatPhish server. The result appears in the Share Sheet with
-options for advice and copying the result.
+text to the CatPhish server. The result shows the verdict and what to do, with buttons for why, a full
+check with AI on the website, and copying the result. If today's free guest
+scans are used up, it offers to sign in.
 
 [Source](CatPhish-Quick-Check.cherri) · [Signed file](../static/shortcuts/CatPhish-Quick-Check.shortcut)
 
