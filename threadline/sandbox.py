@@ -255,8 +255,8 @@ def _blank_result() -> dict:
         "inspection_tricks": [],
         # The copied-page signs that counted, in plain words.
         "copied_signs": [],
-        # One calm sentence when the link stopped at a sign-in page or didn't
-        # open (link_notes.py). Shown in place of the page's own words.
+        # A plain sentence shown when the link stopped at a sign-in page or
+        # didn't open (link_notes.py).
         "note": "",
     }
 
@@ -848,8 +848,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 except PlaywrightError as e:
                     # Unreachable host, DNS failure, cert refusal, etc.
                     # Redacted: a proxy failure can echo its settings.
-                    result["error"] = ("navigation failed" if _WORKER
-                                       else redact(str(e).splitlines()[0])[:160])
+                    kind = link_notes.error_kind(str(e))
+                    result["error"] = (("navigation failed: " + kind if kind else "navigation failed")
+                                       if _WORKER else redact(str(e).splitlines()[0])[:160])
                     if "ERR_BLOCKED_BY_CLIENT" in str(e) and len(blocked_hosts) > 0:
                         # Our own guard stopped the navigation: say so
                         # plainly instead of passing on Chromium's error code.
@@ -951,7 +952,6 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
         result["error"] = "timeout"
         result["profile"] = (profile or profiles.DESKTOP).name
         result["via_proxy"] = proxy is not None
-    # Always worded here, never taken from the isolated worker's reply.
     result["note"] = link_notes.note(result)
     if link_notes.hide_picture(result):
         result["screenshot"] = None

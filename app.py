@@ -2342,8 +2342,10 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,
-                     **{k: page.get(k) for k in ("landed_on", "title", "threat_level", "error", "unread",
-                                                 "threat_signals", "observations")}}}
+                     # The plain note stands in for the page's own title.
+                     "title": "" if page.get("note") else page.get("title"),
+                     **{k: page.get(k) for k in ("landed_on", "threat_level", "error", "unread",
+                                                 "threat_signals", "observations", "note")}}}
 
 
 @app.get("/api/stats")

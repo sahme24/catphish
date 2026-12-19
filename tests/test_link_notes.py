@@ -57,9 +57,16 @@ def test_a_password_field_alone_is_not_called_a_sign_in_wall():
     ("net::ERR_TIMED_OUT at https://short.example/x", link_notes.TIMEOUT),
     ("net::ERR_NAME_NOT_RESOLVED at https://short.example/x", link_notes.NO_SITE),
     ("net::ERR_CONNECTION_REFUSED at https://short.example/x", link_notes.UNREACHABLE),
-    ("navigation failed", link_notes.UNREACHABLE),
-    ("RuntimeError", link_notes.UNREACHABLE),
+    # What the isolated browser sends back.
+    ("navigation failed: name not resolved", link_notes.NO_SITE),
+    ("navigation failed: timed out", link_notes.TIMEOUT),
+    ("navigation failed: connection failed", link_notes.UNREACHABLE),
+    # Our own failures don't blame the website.
+    ("navigation failed", link_notes.NOT_OPENED),
+    ("RuntimeError", link_notes.NOT_OPENED),
     ("blocked: the link leads to a private network address", link_notes.PRIVATE),
+    ("blocked: the link's address could not be checked before using the proxy",
+     link_notes.UNCHECKED),
 ])
 def test_failures_are_worded_plainly(error, expected):
     words = link_notes.note(page(error=error))
@@ -90,7 +97,8 @@ def test_no_note_where_the_page_already_says_enough():
 def test_every_note_is_calm_and_never_blames_catphish():
     for words in (link_notes.SIGN_IN, link_notes.TIMEOUT, link_notes.NOT_FOUND,
                   link_notes.NO_SITE, link_notes.REFUSED, link_notes.SITE_TROUBLE,
-                  link_notes.UNREACHABLE, link_notes.PRIVATE):
+                  link_notes.UNREACHABLE, link_notes.NOT_OPENED, link_notes.PRIVATE,
+                  link_notes.UNCHECKED):
         assert words.endswith(".") and "error" not in words.lower()
         assert "CatPhish" not in words and "\u2014" not in words
 
@@ -156,3 +164,46 @@ def test_detonate_bounded_drops_the_picture_of_a_provider_sign_in(monkeypatch):
     monkeypatch.setattr(sandbox, "detonate", fake)
     result = asyncio.run(sandbox.detonate_bounded("https://short.example/x", timeout_ms=1000))
     assert result["note"] == link_notes.SIGN_IN and result["screenshot"] is None
+
+
+@pytest.mark.parametrize("status", [403, 404, 503])
+@pytest.mark.parametrize("form", [{"has_password_field": True},
+                                  {"credential_fields": ["card", "cvv"]},
+                                  {"form_targets": ["collect.example"]}])
+def test_a_page_with_a_form_keeps_its_picture_and_title(status, form):
+    result = page(status=status, title="Verify your account", **form)
+    assert link_notes.note(result) == ""
+    assert not link_notes.hide_picture(result)
+
+
+def test_error_kind_names_only_fixed_categories():
+    assert link_notes.error_kind("net::ERR_NAME_NOT_RESOLVED at https://x.example/?q=secret") == "name not resolved"
+    assert link_notes.error_kind("net::ERR_TIMED_OUT") == "timed out"
+    assert link_notes.error_kind("net::ERR_CONNECTION_RESET") == "connection failed"
+    assert link_notes.error_kind("proxy said: user:pass@host") == ""
+
+
+def test_the_isolated_browser_still_says_a_website_was_not_found(monkeypatch):
+    if not sandbox._PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright isn't installed here")
+    monkeypatch.setattr(sandbox, "_WORKER", True)
+    monkeypatch.setattr(sandbox, "host_problem", lambda host: "")
+    monkeypatch.setattr(sandbox, "public_address", lambda host: True)
+
+    async def run():
+        async with sandbox.async_playwright() as playwright:
+            try:
+                browser = await playwright.chromium.launch()
+            except sandbox.PlaywrightError:
+                return None
+            try:
+                return await sandbox.detonate_bounded("http://no-such-site.invalid/", 8000,
+                                                      browser=browser, consented=True)
+            finally:
+                await browser.close()
+
+    result = asyncio.run(run())
+    if result is None:
+        pytest.skip("Chromium isn't installed here")
+    assert result["error"] == "navigation failed: name not resolved"
+    assert result["note"] == link_notes.NO_SITE
