@@ -16,6 +16,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Attachments | Executable and macro-capable file types, and a SHA-256 hash for every file |
 | Wording | Urgency, requests for credentials and claims of authority in 10 languages: English, French, Spanish, Portuguese, Italian, German, Arabic, Russian, Hindi and Chinese. A message in another language is marked as not covered instead of being judged as English |
 | Email stories | Receipts for something you never bought, with a number to call or from the wrong address, and bills with new bank details and pressure to pay. Each needs several signs at once, because real companies send receipts and change banks too |
+| Filter-dodging tricks | 37 checks rewritten from [Sublime Security's open detection rules](https://github.com/sublime-security/sublime-rules): links scrambled, split or broken up with hidden letters, hidden script that builds the email or redirects you, text hidden with layout tricks or invisible characters, fake "safe sender" banners, made-up mail program names, police and romance openers, remote-control install steps, and calendar files posing as documents. Only hidden code or a broken-up link can flag a message alone; the rest add to other signs. Each one that fires shows in the check list with the rule it came from. See [Scam lists and credits](#scam-lists-and-credits) |
 | Commands to paste | A fake human check, update or error that tells you to open Run, Terminal, PowerShell or the File Explorer address bar, paste something and press Enter (known as ClickFix). It takes several signs at once, so IT help, installers of well-known projects and articles about the trick are left alone. Read in messages, screenshots, pictures in an email and pages the link sandbox opens |
 | Saved scam lists | Copies of three public scam lists, kept on our server and refreshed through the day, so these lookups send the link to nobody. See [Scam lists and credits](#scam-lists-and-credits) |
 | Reputation | Domain age through RDAP (no key needed), VirusTotal, AbuseIPDB and URLhaus |
@@ -94,6 +95,7 @@ Credits:
 
 - **CERT Polska** allows use of its list ["by any user for any purpose"](https://cert.pl/en/warning-list/). CatPhish isn't connected to or endorsed by NASK-PIB or CERT Polska.
 - **PhishDestroy destroylist** is under the [MIT License](https://github.com/phishdestroy/destroylist/blob/main/LICENSE), copyright (c) 2019 PhishDestroy.
+- **Sublime Security detection rules**: the checks in `threadline/sublime_rules.py` are our own rewrite of rules from [sublime-security/sublime-rules](https://github.com/sublime-security/sublime-rules) at commit `fed3decb2f86d964e77f9843a1171d56005771e6`, under the MIT License, copyright (c) 2025 Sublime Security. The full notice is in [NOTICE](../NOTICE). CatPhish isn't connected to or endorsed by Sublime Security.
 - **Phishing.Database** is under the [MIT License](https://github.com/Phishing-Database/Phishing.Database/blob/master/LICENSE), copyright (c) 2018-2025 Mitchell Krog, Nissar Chababy and Phishing.Database Contributors.
 
 ## From the terminal
@@ -120,6 +122,7 @@ threadline/     the investigation engine
   reputation.py saved lists, RDAP, VirusTotal, AbuseIPDB, URLhaus
   sms.py        text-message (smishing) analysis
   clickfix.py   steps that tell you to paste and run a command
+  sublime_rules.py  checks rewritten from Sublime Security's open rules
   sandbox.py    the locked-down link browser
   ai.py         the AI review
   scanner.py    orchestration, scoring and the attack chain
