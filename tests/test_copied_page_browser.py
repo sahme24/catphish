@@ -1,7 +1,8 @@
 """Copied-page checks in a real browser, on invented pages served from this
 machine over HTTPS. Every host name, the bank's included, is made up and
-mapped to 127.0.0.1 inside Chromium, so nothing leaves the machine. Needs
-Chromium and openssl, as CI has."""
+mapped to 127.0.0.1 inside Chromium, so nothing leaves the machine. Skipped
+where Chromium isn't installed, like the other browser tests. Needs openssl
+for the test certificate."""
 
 import asyncio
 import shutil
@@ -80,7 +81,8 @@ def _pages(port):
 @pytest.fixture(scope="module")
 def visits(tmp_path_factory):
     """Each page's result and how long the copied-page read took, from one browser."""
-    assert sandbox._PLAYWRIGHT_AVAILABLE, "needs playwright and its Chromium"
+    if not sandbox._PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright isn't installed here")
     assert shutil.which("openssl"), "needs openssl for the test certificate"
     folder = tmp_path_factory.mktemp("tls")
     key, cert = folder / "key.pem", folder / "cert.pem"
@@ -105,6 +107,7 @@ def visits(tmp_path_factory):
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    tls.minimum_version = ssl.TLSVersion.TLSv1_2
     tls.load_cert_chain(cert, key)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     port = server.server_port
@@ -120,8 +123,11 @@ def visits(tmp_path_factory):
 
     async def run():
         async with sandbox.async_playwright() as playwright:
-            browser = await playwright.chromium.launch(
-                args=["--host-resolver-rules=MAP * 127.0.0.1"])
+            try:
+                browser = await playwright.chromium.launch(
+                    args=["--host-resolver-rules=MAP * 127.0.0.1"])
+            except sandbox.PlaywrightError:
+                return None
             results = {}
             for path, host in hosts.items():
                 results[path] = await sandbox.detonate(
@@ -135,6 +141,8 @@ def visits(tmp_path_factory):
         patch.undo()
         server.shutdown()
         server.server_close()
+    if results is None:
+        pytest.skip("Chromium isn't installed here")
     return results, asked
 
 

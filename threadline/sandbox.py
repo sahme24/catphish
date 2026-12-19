@@ -64,9 +64,10 @@ _CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
 
 # A short code may also be joined to one of these words ("otpcode",
 # "creditcard", "userpin"). Anything else around it makes another word.
-_CODE_BEFORE = ("credit", "debit", "user", "new", "old", "confirm", "current", "my",
-                "cc", "sms", "email", "mobile", "card", "bank", "atm")
-_CODE_AFTER = ("code", "num", "number", "no", "nr", "digits", "input", "field", "value")
+_CODE_BEFORE = ("credit", "debit", "gift", "user", "new", "old", "confirm", "current", "my",
+                "cc", "sms", "email", "mobile", "card", "bank", "atm", "last4", "m", "t", "i")
+_CODE_AFTER = ("code", "num", "number", "no", "nr", "digits", "input", "field", "value",
+               "holder", "holdername")
 
 
 def _short_code_in(code: str, token: str) -> bool:

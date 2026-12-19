@@ -328,7 +328,11 @@ def test_ordinary_shop_fields_are_not_credentials(attrs):
     (["text", "passWord", "", "", ""], {"password"}),
     (["text", "PINCode", "", "", ""], {"pin"}),
     (["text", "otpcode", "", "", ""], {"otp"}),
-    (["text", "creditcard", "", "", ""], {"card"})])
+    (["text", "creditcard", "", "", ""], {"card"}),
+    (["text", "mpin", "", "", ""], {"pin"}), (["text", "tpin", "", "", ""], {"pin"}),
+    (["text", "ipin", "", "", ""], {"pin"}), (["text", "last4ssn", "", "", ""], {"ssn"}),
+    (["text", "giftcard", "", "", ""], {"card"}),
+    (["text", "cardholdername", "", "", ""], {"card"})])
 def test_credential_fields_are_still_found(attrs, expected):
     assert sandbox._credential_names(attrs) == expected
 
