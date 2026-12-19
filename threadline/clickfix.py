@@ -49,7 +49,7 @@ _PLAIN = str.maketrans({
     **dict.fromkeys("\"\u201c\u201d`[](){}<>*_\u2022\u00ae\u2122", " "),
     "\u2019": "'", "\u229e": " win ", "\u2318": " command ", "\u2013": "-", "\u2212": "-"})
 # A web address is kept longer, so a cut never hides where it really points.
-_LONG_WORD = re.compile(r"((?!'?https?://)\S{60}|'?https?://\S{292})\S+")
+_LONG_WORD = _any(r"((?!'?https?://)\S{60}|'?https?://\S{292})\S+")
 
 
 def _plain(text: str, limit: int) -> str:
@@ -152,7 +152,7 @@ _INSTALL_URL = (r"'?(?=https?://[^\s']{4,240}(?:'|\s|$))https?://[a-z0-9-]{1,63}
 _CURL_FLAG = r"(?!-[a-z]*k\b|--insecure\b)-{1,2}[a-z][\w.-]{0,30}(?: +'?=https'?)?"
 _SHELL_ARGS = r"(?: +(?:-{1,2}[a-z][\w.=-]{0,40}|-))*"
 _FETCH_FLAG = r"(?: +-[a-z]{1,20})*"
-_INSTALL = re.compile(
+_INSTALL = _any(
     r"(?<![\w./-])(?:"
     rf"(?:sudo +)?(?:curl|wget)(?:\.exe)?(?: +{_CURL_FLAG})* +{_INSTALL_URL}(?: +{_CURL_FLAG})* *\| *"
     rf"(?:sudo +(?:-e +)?)?(?:/usr)?(?:/bin/)?(?:(?:ba|z|da)?sh|python3?){_SHELL_ARGS}"
