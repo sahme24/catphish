@@ -1,36 +1,61 @@
 // Shared by the isolated inbox panel and the toolbar. The colours come from
-// whichever one it is shown in (STYLES in mail.js, or popup.css). Only display text and
+// whichever one it is shown in (STYLES in mail.js, or theme.css). Only display text and
 // server-captured JPEGs. Never embed the destination or request its favicon.
 globalThis.CatPhishPanel = (() => {
   const css = `
-    .cp-evidence { margin: 12px 0; overflow-wrap: anywhere; font-size: 13px; }
-    .cp-evidence summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
-    .cp-evidence details { border-top: 1px solid var(--line-strong); }
+    .cp-evidence { margin: 12px 0 0; overflow-wrap: anywhere; }
+    .cp-evidence summary { cursor: pointer; min-height: 46px; padding: 8px 0; font-weight: 600; }
+    .cp-evidence details { border-top: 1px solid var(--line); }
+    .cp-evidence details[open] { padding-bottom: 6px; }
     .cp-evidence p { margin: 4px 0 8px; }
-    .cp-evidence .cp-tag { margin: 12px 0 4px; font-weight: 600; }
-    .cp-evidence img { display: block; width: 100%; height: auto; border-radius: 6px; margin: 5px 0; }
-    .cp-evidence button { width: 100%; min-height: 36px; padding: 7px 12px; border: 1px solid var(--edge); border-radius: 999px;
+    .cp-evidence details > p { margin: 0 0 6px; }
+    .cp-evidence .cp-tag { margin: 16px 0 4px; font-weight: 600; }
+    .cp-evidence img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--radius-sm); margin: 6px 0 4px; }
+    .cp-evidence button { width: 100%; min-height: 44px; margin: 12px 0 0; padding: 8px 16px; border: 1px solid var(--line-strong); border-radius: var(--radius-control);
       background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; }
-    .cp-evidence button:hover, .cp-ask button:hover, .cp-ask a:hover { background: var(--line); }
-    .cp-evidence button:disabled, .cp-ask button:disabled { opacity: .7; cursor: progress; }
-    .cp-evidence [role=listitem] { display: grid; grid-template-columns: 16px 1fr; gap: 1px 6px; padding: 6px 0; border-top: 1px solid var(--line); }
-    .cp-evidence [role=listitem] i { font-style: normal; font-weight: 700; color: var(--dim); }
+    .cp-evidence button + p { margin: 6px 0 0; color: var(--dim); font-size: var(--text-sm); }
+    .cp-evidence button:hover, .cp-ask button:hover, .cp-ask a:hover { background: var(--panel); }
+    .cp-evidence button:disabled, .cp-ask button:disabled { opacity: .55; cursor: progress; }
+    .cp-evidence button:disabled:hover { background: transparent; }
+    /* While Investigate deeper runs, its status line becomes the progress box. */
+    .cp-evidence button:disabled + p { display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 12px 14px;
+      border-radius: var(--radius-control); background: var(--panel); color: var(--ink); font-size: 14px; font-weight: 600; }
+    .cp-evidence button:disabled + p::before { content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid var(--line-strong); border-top-color: var(--cat); animation: cp-turn .8s linear infinite; }
+    @keyframes cp-turn { to { transform: rotate(360deg); } }
+    .cp-evidence [role=list] { display: grid; }
+    .cp-evidence [role=listitem] { display: grid; grid-template-columns: 22px 1fr; gap: 1px 8px; padding: 10px 0; border-top: 1px solid var(--line); }
+    .cp-evidence [role=listitem]:first-child { border-top: 0; padding-top: 2px; }
+    .cp-evidence [role=listitem] i { display: block; font-style: normal; font-weight: 700; line-height: 20px; color: var(--dim); }
     .cp-evidence [role=listitem] b { font-weight: 600; }
     .cp-evidence [role=listitem] span { grid-column: 2; color: var(--dim); }
+    .cp-evidence .failed i { color: var(--ink); text-align: center; width: 15px; }
+    /* Drawn marks: a cross, a tick and a dash. The text mark stays for copy and paste. */
+    .cp-evidence .done i, .cp-evidence .hit i, .cp-evidence .skipped i { position: relative; width: 15px; height: 20px; font-size: 0; }
+    .cp-evidence .done i::before, .cp-evidence .hit i::before, .cp-evidence .skipped i::before { content: ""; position: absolute; }
+    .cp-evidence .hit i { color: var(--bad); }
+    .cp-evidence .hit i::before { left: 2px; top: 5px; width: 11px; height: 11px;
+      background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%),
+        linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%); }
     .cp-evidence .done i { color: var(--ok); }
-    .cp-evidence .hit i, .cp-evidence .failed i { color: var(--bad); }
-    .cp-ask { margin: 14px 0 0; font-size: 13px; }
-    .cp-ask p { margin: 0 0 6px; }
-    .cp-ask button, .cp-ask a { display: inline-flex; align-items: center; vertical-align: middle; box-sizing: border-box; min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0; border: 1px solid var(--edge); border-radius: 999px;
-      background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-weight: 600; text-decoration: none; }
-    .cp-limit { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; font-size: 13px; }
-    .cp-limit p { margin: 0 0 6px; }
-    .cp-limit a { color: var(--primary-hover); font-weight: 600; }
+    .cp-evidence .done i::before { left: 4px; top: 4px; width: 6px; height: 11px; border: solid currentColor; border-width: 0 2.2px 2.2px 0; transform: rotate(40deg); }
+    .cp-evidence .skipped i::before { left: 2px; top: 10px; width: 10px; height: 2.2px; border-radius: 1px; background: currentColor; }
+    .cp-evidence .go i { font-weight: 400; }
+    .cp-ask { margin: 14px 0 0; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13.5px; }
+    .cp-ask p { margin: 0 0 8px; }
+    .cp-ask p:empty { margin: 0; }
+    .cp-ask button, .cp-ask a { display: inline-flex; align-items: center; vertical-align: middle; box-sizing: border-box; min-height: 36px; padding: 6px 14px; margin: 0 6px 6px 0;
+      border: 1px solid var(--line-strong); border-radius: var(--radius-control);
+      background: transparent; color: var(--ink); cursor: pointer; font: inherit; font-size: 14px; font-weight: 600; text-decoration: none; }
+    .cp-limit { margin: 12px 0; padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 12px; font-size: 13.5px; }
+    .cp-limit p { margin: 0 0 8px; }
+    .cp-limit a { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
     .cp-progress { padding: 8px 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
-    .cp-evidence :focus-visible, .cp-ask :focus-visible, .cp-limit :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    .cp-evidence :focus-visible, .cp-ask :focus-visible, .cp-limit :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .cp-evidence p:focus, .cp-ask p:focus { outline: none; }
-    .cp-evidence summary:focus-visible { outline-offset: -2px; border-radius: 6px; }
+    .cp-evidence summary:focus-visible { outline-offset: -2px; border-radius: var(--radius-sm); }
     @media (pointer: coarse) { .cp-evidence button, .cp-ask button, .cp-ask a { min-height: 44px; } }
+    @media (prefers-reduced-motion: reduce) { .cp-evidence button:disabled + p::before { animation: none; } }
   `;
   function node(tag, text, className) {
     const n = document.createElement(tag);
@@ -40,8 +65,8 @@ globalThis.CatPhishPanel = (() => {
   }
 
   const LIMITS = "3 free AI scans a day without an account. 10 a day with a free account.";
-  const MAKER = "Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. " +
-    "Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. " +
+  const MAKER = "CatPhish is free for everyone. " +
+    "Did it get one wrong? Tell us at catphish.support@gmail.com and we'll look into it. " +
     "Need more AI scans? Add your own AI key on the website and scan as much as your key allows.";
 
   function clock(iso) {
@@ -61,8 +86,8 @@ globalThis.CatPhishPanel = (() => {
     return box;
   }
 
-  const MARKS = { done: ["✓", "Done"], hit: ["!", "Warning sign"],
-    skipped: ["–", "Skipped"], failed: ["✕", "Didn't work"] };
+  const MARKS = { done: ["✓", "Done"], hit: ["✕", "Warning sign"],
+    skipped: ["–", "Skipped"], failed: ["!", "Didn't work"] };
 
   function row(mark, name, detail, status) {
     const item = node("div", "", status);
@@ -96,7 +121,7 @@ globalThis.CatPhishPanel = (() => {
         data.checks.map(c => row(MARKS[c.status] || MARKS.skipped, c.name, c.detail, c.status)), true));
     } else if (data.coverage) out.push(node("p", data.coverage));
     if (data.leftDevice?.length) {
-      out.push(list("What left your device", data.leftDevice.map(s => row(["→"], s.to, s.what)), true));
+      out.push(list("What left your device", data.leftDevice.map(s => row(["→"], s.to, s.what, "go")), true));
     }
     const score = Math.round(Number(data.score));
     if (Number.isFinite(score)) {
@@ -229,7 +254,7 @@ globalThis.CatPhishPanel = (() => {
       box.append(node("p", "Saved result. Scan again for the details and screenshots."));
       return box;
     }
-    if (data.hasAiSummary) box.append(title(data.deep ? "Claude's deeper review" : "Claude's review"), node("p", data.summary));
+    if (data.hasAiSummary) box.append(title(data.deep ? "Deeper AI review" : "AI review"), node("p", data.summary));
     if (data.local?.length) {
       const details = node("details");
       details.open = data.local.length > 1 || !data.local[0].startsWith("The inbox");
@@ -262,7 +287,7 @@ globalThis.CatPhishPanel = (() => {
     if (data.case && !data.deep) {
       const button = node("button", "Investigate deeper");
       button.type = "button";
-      const status = node("p", "Uses one deep review. Claude may check more links in isolation.");
+      const status = node("p", "Uses one deep review. The AI may check more links in isolation.");
       status.setAttribute("role", "status");
       status.tabIndex = -1;
       button.addEventListener("click", event => {
@@ -322,5 +347,21 @@ globalThis.CatPhishPanel = (() => {
     return box;
   }
 
-  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, rate, limitNote });
+  // A mail page can't read theme.css, and a shadow root can't hold
+  // @font-face. The two faces join the page's font list under names of our
+  // own, so a page font called Figtree is left alone. Nothing downloads until
+  // the card draws text with them. Without them the card uses system fonts.
+  let fontsAdded = false;
+  function fonts() {
+    if (fontsAdded) return;
+    fontsAdded = true;
+    try {
+      for (const [family, file, weight] of [["CatPhish Figtree", "figtree", "300 900"], ["CatPhish Gabarito", "gabarito", "400 900"]]) {
+        const url = chrome.runtime.getURL(`fonts/${file}.woff2`);
+        document.fonts.add(new FontFace(family, `url("${url}") format("woff2")`, { weight, display: "swap" }));
+      }
+    } catch { /* The extension was updated under this page, or fonts are off. */ }
+  }
+
+  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, rate, limitNote, fonts });
 })();

@@ -4,20 +4,29 @@ The scanner keeps its own verdicts (MALICIOUS, SUSPICIOUS, LIKELY CLEAN) and
 0-100 score for history, stats and API clients. This module turns a finished
 scan into what a person sees:
 
-    Likely scam      the checks point to a scam
-    Can't confirm    there are warning signs, or we couldn't finish the job
-    Nothing found    the AI review and the other checks found no warning signs
+    Likely scam      the score is in the top band: the checks point to a scam
+    Be careful       the score is in the middle band, or our own checks
+                     flagged the message and the AI review played it down
+    Nothing found    the score is in the low band and no check flagged it
 
+The result always follows the score, so there is no "we don't know" answer.
 Three rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
-   the warning line, the result is "Can't confirm". Two reviewers disagreed,
+   the warning line, the result is "Be careful". Two reviewers disagreed,
    and that is worth telling the person.
-2. If the AI didn't review the message, for any reason, the result is "Can't
-   confirm". The fixed rules miss most scams, so their silence isn't enough.
-3. If a check that matters was tried and failed, the result is "Can't
-   confirm". A check that was never part of this scan (a message with no
-   links, for example) is listed as skipped instead, and the advice says so.
+2. If the AI didn't review the message, for any reason, the label says
+   "Nothing found by our checks" and the advice says the AI review didn't
+   run. The fixed rules miss some scams, so their silence isn't the same.
+3. If a check that matters was tried and failed, the result is "Be careful"
+   when any other check saw even a small warning sign. Otherwise the label
+   says "Nothing found by our checks" and the advice says we couldn't finish
+   every check.
+
+"Nothing found by our checks" carries the tone "neutral", so every client
+shows it in a neutral colour, never the green of a full "Nothing found".
+   A check that was never part of this scan (a message with no links, for
+   example) is listed as skipped instead, and the advice says so.
 
 The list of checks, and the list of what left the device, are built from what
 this scan recorded while it ran. Nothing here is fixed text that could claim
@@ -37,15 +46,15 @@ NOTHING_FOUND = "nothing_found"
 
 LABELS = {
     LIKELY_SCAM: "Likely scam",
-    CANT_CONFIRM: "Can't confirm",
+    CANT_CONFIRM: "Be careful",
     NOTHING_FOUND: "Nothing found",
 }
 
 ADVICE = {
     LIKELY_SCAM: ("Don't click or reply. Open the company's site yourself to "
                   "check."),
-    CANT_CONFIRM: ("Call the person or company on a number you already have "
-                   "before you act."),
+    CANT_CONFIRM: ("There are warning signs. Check with the person or company "
+                   "on a number you already have before you act."),
     NOTHING_FOUND: ("That's not a guarantee. If it asks for money or a "
                     "password, check another way first."),
 }
@@ -88,8 +97,14 @@ IMAGES = "images"
 CERT_POLSKA = "cert_polska"
 PHISHDESTROY = "phishdestroy"
 PHISHING_DATABASE = "phishing_database"
+# The base models (base_models.py). They run on this server and send nothing.
+SIGNATURES = "signatures"                # answered: long enough to compare
+SPAMASSASSIN = "spamassassin"            # the whole email
+SPAMASSASSIN_PART = "spamassassin_part"  # only part of an email: it didn't run
+BAYES = "bayes"                          # count 0: the model file couldn't be read
 _ACTIVITY = (VIRUSTOTAL, URLHAUS, ABUSEIPDB, HYBRID, RDAP, REDIRECTS, IMAGES,
-             CERT_POLSKA, PHISHDESTROY, PHISHING_DATABASE)
+             CERT_POLSKA, PHISHDESTROY, PHISHING_DATABASE,
+             SIGNATURES, SPAMASSASSIN, SPAMASSASSIN_PART, BAYES)
 _LISTS = ((VIRUSTOTAL, "VirusTotal"), (URLHAUS, "URLhaus"),
           (ABUSEIPDB, "AbuseIPDB"), (HYBRID, "Hybrid Analysis"))
 _SAVED_LISTS = ((CERT_POLSKA, "CERT Polska"), (PHISHDESTROY, "PhishDestroy"),
@@ -153,9 +168,19 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
         return key
     if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
         return CANT_CONFIRM
-    if any(c["status"] == FAILED for c in checks) or not _ai_reviewed(checks):
+    # A check that couldn't finish (a link we couldn't open, a picture we ran
+    # out of time reading) next to any other warning sign, however small,
+    # is "Be careful", never an all-clear.
+    if any(c["status"] == FAILED for c in checks) and any(c["status"] == HIT for c in checks):
         return CANT_CONFIRM
     return NOTHING_FOUND
+
+
+# "Nothing found" when the AI review didn't answer or a check couldn't finish.
+CHECKS_ONLY = "Nothing found by our checks"
+
+# The colour family each client uses. "neutral" is only for CHECKS_ONLY.
+TONES = {LIKELY_SCAM: "bad", CANT_CONFIRM: "warn", NOTHING_FOUND: "ok"}
 
 
 def _ai_reviewed(checks) -> bool:
@@ -172,18 +197,22 @@ def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) ->
     """The label and advice for a result, as sent to every client. `clean`
     says the checks that ran found no warning signs."""
     advice = ADVICE[key]
+    label = LABELS[key]
     failed = [c["name"] for c in checks if c["status"] == FAILED]
     skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
     if key == CANT_CONFIRM and lowered:
         advice = "Our checks and the AI review didn't agree. " + advice
     elif key != LIKELY_SCAM and failed:
         advice = "We couldn't finish every check. " + advice
-    elif key == CANT_CONFIRM and clean and not _ai_reviewed(checks):
-        advice = ("Our basic checks saw no warning signs, but they miss many scams "
-                  "and the AI didn't review this one. ") + advice
+    elif key == NOTHING_FOUND and not _ai_reviewed(checks):
+        advice = ("The AI review didn't run on this one, and our checks alone "
+                  "miss some scams. ") + advice
     elif key == NOTHING_FOUND and skipped:
         advice += " Some checks were skipped, and they're listed below."
-    return {"key": key, "label": LABELS[key], "advice": advice}
+    tone = TONES[key]
+    if key == NOTHING_FOUND and (failed or not _ai_reviewed(checks)):
+        label, tone = CHECKS_ONLY, "neutral"
+    return {"key": key, "label": label, "advice": advice, "tone": tone}
 
 
 def activity(what: str, count: int, answered: int) -> dict:
@@ -317,6 +346,62 @@ def _lists(case, run: Run) -> dict:
     return _check(name, SKIPPED, "Not set up on this server.")
 
 
+def _known_scams(case) -> dict:
+    name = "Known scam messages"
+    item = _log(case).get(SIGNATURES)
+    if not item:
+        return _check(name, SKIPPED, "Not set up on this server.")
+    hits = _warnings(case, "signature")
+    if hits:
+        return _check(name, HIT, _titles(hits))
+    if not item["answered"]:
+        return _check(name, SKIPPED, "Too short to compare with the scam messages we know.")
+    return _check(name, DONE, "Not a close copy of any scam message we know.")
+
+
+def _spam_filter(case) -> dict | None:
+    name = "Spam filter (SpamAssassin)"
+    if case.kind == "sms":
+        return None
+    log = _log(case)
+    if SPAMASSASSIN in log:
+        if not log[SPAMASSASSIN]["answered"]:
+            return _check(name, SKIPPED, "SpamAssassin didn't answer in time, so it "
+                          "wasn't counted.")
+        hits = _warnings(case, "spam_filter")
+        if hits:
+            return _check(name, HIT, _titles(hits))
+        if any(f.category == "spam_filter" for f in case.findings):
+            return _check(name, DONE, "SpamAssassin read the whole email and put it just over "
+                          "its own spam line. That alone isn't enough for us, so it added "
+                          "nothing.")
+        return _check(name, DONE, "SpamAssassin read the whole email, headers included, "
+                      "and didn't call it spam.")
+    if SPAMASSASSIN_PART in log:
+        return _check(name, SKIPPED, "It needs the whole email with its headers, and we "
+                      "only had part of it. In Gmail, the extension can send the whole email.")
+    return _check(name, SKIPPED, "Not set up on this server.")
+
+
+def _word_model(case) -> dict:
+    name = "Word model (Bayes)"
+    item = _log(case).get(BAYES)
+    if not item:
+        return _check(name, SKIPPED, "Not set up on this server.")
+    if not item["count"]:
+        return _check(name, SKIPPED, "The model file on this server couldn't be read.")
+    if not item["answered"]:
+        return _check(name, SKIPPED, "Too few words it knows to judge this message.")
+    hits = _warnings(case, "model")
+    if hits:
+        return _check(name, HIT, _titles(hits) + " It only counts when our other "
+                      "checks already found enough for a warning.")
+    if any(f.category == "model" for f in case.findings):
+        return _check(name, DONE, "It leans towards scam, but our other checks didn't find "
+                      "enough for a warning, so it added nothing.")
+    return _check(name, DONE, "The words don't look like the scams it learned from.")
+
+
 def _viewed(res: dict) -> bool:
     return not (res.get("error") or res.get("bot_blocked") or res.get("unread"))
 
@@ -373,13 +458,17 @@ def _opening(case, run: Run) -> dict | None:
         missed = "We couldn't see the page behind a link that looks odd."
     if missed:
         return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else "") + personal)
+    copied = list(dict.fromkeys(w for r in seen for w in r.get("copied_signs") or []))[:4]
     if hits:
-        return _check(name, HIT, _titles(hits) + personal)
+        return _check(name, HIT, _titles(hits) + personal + (
+            " Signs of a copied page: " + "; ".join(copied) + "." if copied else ""))
+    small = (" Small sign" + "s" * (len(copied) > 1) + ", not enough to warn about: " +
+             "; ".join(copied) + ".") if copied else ""
     if len(seen) < total:
         return _check(name, DONE, f"Opened {len(seen)} of {total} links in a separate "
-                      "browser. Nothing bad seen." + personal)
+                      "browser. Nothing bad seen." + small + personal)
     return _check(name, DONE, "Opened " + _many(len(seen), "link") +
-                  " in a separate browser. Nothing bad seen.")
+                  " in a separate browser. Nothing bad seen." + small)
 
 
 _PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
@@ -421,13 +510,16 @@ def _files(case) -> dict | None:
 
 def _ai(case, run: Run) -> dict:
     name = AI_REVIEW
+    # Name the AI only when the person chose it with their own key. Our own
+    # reviewer is just "Our AI" on screen; the privacy list still names it.
+    who = "Our AI" if run.ai_name == "Claude" else run.ai_name
     if run.ai == AI_DONE:
-        read = run.ai_name + " read a filtered copy of the message and "
+        read = who + " read a filtered copy of the message and "
         if run.ai_flagged:
             return _check(name, HIT, read + "saw warning signs.")
         return _check(name, DONE, read + "saw no clear warning signs.")
     if run.ai == AI_FAILED:
-        return _check(name, FAILED, run.ai_name + " didn't give an answer.")
+        return _check(name, FAILED, who + " didn't give an answer.")
     if run.ai == AI_KEY_FAILED:
         return _check(name, FAILED, "The AI check with your own key didn't work.")
     if run.ai == AI_BUSY:
@@ -444,7 +536,8 @@ def check_list(case, run: Run | None = None) -> list:
     """Every check for this scan and how it ended, in reading order."""
     run = run or Run(offline=_has(case, "Reputation checks skipped"))
     checks = [_sender(case), _wording(case, run), _links(case, run), _opening(case, run),
-              _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
+              _lists(case, run), _known_scams(case), _spam_filter(case), _word_model(case),
+              _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
         checks.append(_check(DEEPER, DONE,

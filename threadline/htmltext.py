@@ -30,7 +30,7 @@ _BLOCK = {"address", "article", "aside", "blockquote", "body", "br", "center", "
 # A second one of these closes the first, even without a closing tag.
 _SELF_CLOSING = {"dd", "dt", "li", "option", "p", "td", "th", "tr"}
 
-_ZERO = r"\s*:\s*0*\.?0+(?![.\d])"
+_ZERO = r"\s*:\s*(?:0+(?:\.0+)?|\.0+)(?![.\d])"     # each zero can match in one way only
 _HIDDEN_STYLE = re.compile(
     r"display\s*:\s*none|visibility\s*:\s*hidden|mso-hide\s*:\s*all"
     r"|(?:max-height|opacity)" + _ZERO, re.I)
@@ -41,7 +41,15 @@ _INVISIBLE = re.compile("[­͏؜᠎​-‏‪-‮⁠-⁤﻿]")
 _SPACES = re.compile(r"[^\S\n]+")
 _LINES = re.compile(r"\s*\n\s*")
 
+# "&#0065;" shows "A", with as many zeros as you like. Python gives up at 4,300.
+_LONG_CODE = re.compile(r"&#([0-9]{9,})")
+
 SHOWN, TINY, HIDDEN = "shown", "tiny", "hidden"
+
+
+def short_codes(markup: str) -> str:
+    """The same markup, with no character code too long for Python to read."""
+    return _LONG_CODE.sub(lambda code: "&#" + (code[1].lstrip("0")[:8] or "0"), markup)
 
 
 def _state(parent: str, attrs: dict) -> str:
@@ -116,7 +124,7 @@ def read(markup: str) -> tuple[str, str]:
     """(visible, hidden) text of an HTML body. Never raises on bad markup."""
     reader = _Reader()
     try:
-        reader.feed(markup)
+        reader.feed(short_codes(markup))
         reader.close()
     except Exception:  # what was read before the parser gave up still counts
         pass
