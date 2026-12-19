@@ -103,3 +103,46 @@ def test_history_never_keeps_the_words_of_a_text(tmp_path, monkeypatch):
     db.record_scan(uid, scan_sms(text, sender="+15550100", offline=True).to_dict())
     assert db.user_scans(uid)[0]["subject"] == "Text message"
     assert b"SECRETWORD" not in (tmp_path / "words.db").read_bytes()
+
+
+def test_a_quick_rescan_replaces_its_line_and_a_later_one_adds_one(tmp_path, monkeypatch):
+    """2026-12-19: a scan cut off at 30 s and its retry saved two lines with
+    one case number. A retry now replaces the earlier line, under a new row
+    number, so a page still showing the earlier scan can't rewrite it."""
+    from datetime import datetime, timedelta, timezone
+
+    from threadline.sms import scan_sms
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "rescan.db"))
+    db.init_db()
+    uid = db.upsert_google_user("r@example.org", "R", "r")["id"]
+    other = db.upsert_google_user("o@example.org", "O", "o")["id"]
+    case = scan_sms("Your parcel is waiting https://parcel.example/p", sender="+15550100",
+                    offline=True).to_dict()
+    first = db.record_scan(uid, case)
+    second = db.record_scan(uid, {**case, "score": 77})
+    assert second != first
+    assert [(s["case_id"], s["score"]) for s in db.user_scans(uid)] == [(case["case_id"], 77)]
+    # An update aimed at the replaced line finds nothing to change.
+    db.update_scan_result(uid, first, case["case_id"], "LIKELY CLEAN", "LOW", 0, "nothing_found")
+    assert db.user_scans(uid)[0]["score"] == 77
+    # Someone else scanning the same message keeps their own line.
+    db.record_scan(other, case)
+    assert len(db.user_scans(uid)) == 1 and len(db.user_scans(other)) == 1
+    # A scan after the window is a new scan, with its own line.
+    old = (datetime.now(timezone.utc) - timedelta(minutes=db.RESCAN_MINUTES + 1)).isoformat()
+    with db._connect() as conn:
+        conn.execute("UPDATE scans SET created_at = ? WHERE id = ?", (old, second))
+    db.record_scan(uid, case)
+    assert len(db.user_scans(uid)) == 2
+
+
+def test_a_refunded_guest_scan_is_given_back(tmp_path, monkeypatch):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "refund.db"))
+    db.init_db()
+    for left in (2, 1):
+        allowed, remaining, _, row = db.consume_anon_quota("ip", 3)
+        assert allowed and remaining == left
+    db.refund_anon_use(row)
+    db.refund_anon_use(row)          # twice gives back only once
+    db.refund_anon_use(None)
+    assert db.anon_usage("ip")[0] == 1

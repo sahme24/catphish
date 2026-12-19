@@ -1,6 +1,7 @@
 """API smoke tests, run against a temp database, no network calls."""
 
 import contextlib
+import json
 import os
 import tempfile
 
@@ -321,7 +322,7 @@ def test_ai_score_replaces_heuristic_score(monkeypatch):
     assert case["ai_opinion"]["summary"] == "stub"
     # Advice matches the FINAL verdict, and the report says it too.
     assert case["recommendations"]
-    assert "Can't confirm" in case["report_markdown"]
+    assert "Be careful" in case["report_markdown"]
 
 
 def test_ai_cannot_talk_a_phish_down_to_clean(monkeypatch):
@@ -398,8 +399,10 @@ def test_basic_scans_carry_on_after_the_daily_ai_scans(monkeypatch):
     assert db.ai_usage(user_id)[0] == limit
     assert len(calls) == limit and len(visits) == limit
     assert no_visit_flags == [False] * limit + [True] * 3
-    # Each one is still in the person's history.
-    assert len(c.get("/api/history").json()["scans"]) == limit + 3
+    # The same message scanned again soon after is one line in the history,
+    # holding the latest result.
+    history = c.get("/api/history").json()["scans"]
+    assert len(history) == 1 and history[0]["verdict"] == "MALICIOUS"
 
     # Offline mode never touches the AI, so nothing about it changes.
     offline = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
@@ -1082,13 +1085,13 @@ def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
     monkeypatch.setattr(app_module.ai, "analyze_case",
                         lambda *a, **kw: (_ for _ in ()).throw(AssertionError()))
     payload = {"raw": "From: sender@example.org\n\nHello"}
-    # A scan goes on without its AI review, and doesn't claim the all-clear.
+    # A scan goes on without its AI review, and says only our checks looked.
     scan = c.post("/api/scan", json=payload).json()
     with c.websocket_connect("/ws/scan") as ws:
         ws.send_json(payload)
         streamed = _drain_ws(ws)[-1]["data"]
     for result in (scan, streamed):
-        assert "ai_opinion" not in result and result["outcome"]["key"] == "cant_confirm"
+        assert "ai_opinion" not in result and result["outcome"]["label"] == "Nothing found by our checks"
     case = c.post("/api/scan", json={**payload, "offline": True}).json()
     db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     assert c.post("/api/explain", json={"case": case}).status_code == 429
@@ -1131,3 +1134,29 @@ def test_hosted_store_and_iphone_download(monkeypatch):
     shortcut = hosted.get(path)
     assert shortcut.content.startswith(b"AEA1")
     assert "attachment" in shortcut.headers["content-disposition"]
+
+
+def test_a_guest_scan_that_does_not_finish_is_given_back(monkeypatch):
+    """A scan that failed or was cut off never reached the person, so it
+    doesn't use up one of their free guest scans."""
+    _clear_anon_state()
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    real_scan = app_module.scan
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the scanner fell over")
+    monkeypatch.setattr(app_module, "scan", broken)
+    ndjson = {"Accept": "application/x-ndjson"}
+    body = {"raw": "From: a@example.org\n\nHello", "offline": True}
+    for headers in (ndjson, {}):
+        with contextlib.suppress(RuntimeError):
+            r = client.post("/api/scan", json=body, headers=headers)
+            if headers:
+                assert '"type": "error"' in r.text and "scan_complete" not in r.text
+    monkeypatch.setattr(app_module, "scan", real_scan)
+    done = [line for line in client.post("/api/scan", json=body, headers=ndjson).text.splitlines()
+            if '"scan_complete"' in line]
+    assert len(done) == 1
+    # Two failures and one finished scan: only the finished one counts.
+    assert json.loads(done[0])["data"]["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1

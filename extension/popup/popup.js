@@ -110,7 +110,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // Same strings as threadline/outcome.py. Never "clean".
-const LABELS = { malicious: "Likely scam", suspicious: "Can't confirm", clean: "Nothing found" };
+const LABELS = { malicious: "Likely scam", suspicious: "Be careful", clean: "Nothing found" };
 
 function node(tag, text, className) {
   const el = document.createElement(tag);

@@ -27,7 +27,7 @@
   // sits on the badge, so the result never depends on colour alone.
   const VERDICTS = {
     clean: { label: "Nothing found", mark: "–", color: "#43C774" },
-    suspicious: { label: "Can't confirm", mark: "?", color: "#F2B640" },
+    suspicious: { label: "Be careful", mark: "?", color: "#F2B640" },
     malicious: { label: "Likely scam", mark: "!", color: "#FF6257" },
   };
 
@@ -362,16 +362,18 @@
     }
   }
 
+  // "at 3:00 PM", "tomorrow at 12:00 AM" or "on Sat at 9:00 AM", so it reads
+  // on after "More guest scans" or "Your next scan unlocks".
   function unlockText(iso) {
     const when = new Date(iso);
     if (!iso || Number.isNaN(when.getTime())) return "";
     const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const now = new Date();
-    if (when.toDateString() === now.toDateString()) return time;
+    if (when.toDateString() === now.toDateString()) return `at ${time}`;
     const tomorrow = new Date(now);
     tomorrow.setDate(now.getDate() + 1);
     if (when.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
-    return when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    return `on ${when.toLocaleDateString([], { weekday: "short" })} at ${time}`;
   }
 
   // ---------------------------------------------------------------------------
@@ -420,7 +422,9 @@
       const subjectEl =
         Array.from(document.querySelectorAll("h2.hP")).find(isVisible);
       const senderEl = container.querySelector("span.gD");
-      const replyToEl = container.querySelector("[data-reply-to], span[email].g2");
+      // Gmail shows Reply-To only in the header details. span.g2 marks the
+      // recipients ("to me"), so it must never be read as the Reply-To.
+      const replyToEl = container.querySelector("[data-reply-to]");
       const bodyEl = container.querySelector(".a3s");
 
       const links = Array.from(bodyEl ? bodyEl.querySelectorAll("a[href]") : [])
@@ -496,34 +500,30 @@
       }
       return "";
     },
+    // Outlook marks each message's sender line with an id ending in _FROM
+    // (MSG_<item>_FROM), in every language. Its text reads "Name<address>"
+    // and its button's label "From: Name". The To and Cc lines sit next to
+    // it, and their tokens can carry the reader's own address, so nothing
+    // inside them is ever read as the sender.
     sender(container, body) {
-      let display = "";
-      for (const selector of ['[data-testid="message-sender"]', '[data-testid="message-from"]']) {
-        const node = Array.from(container.querySelectorAll(selector))
-          .find((n) => isVisible(n) && !body.contains(n));
-        const text = (node?.textContent || "").trim();
-        if (text) {
-          display = text;
-          if (text.includes("@")) return text;
-          break;
-        }
-      }
-      // The header usually carries "Name <email>" in a title or aria-label.
-      const header = container.querySelector('[data-app-section="MessageHeader"]') || container;
-      for (const node of header.querySelectorAll("[title], [aria-label]")) {
-        if (body.contains(node) || !isVisible(node)) continue;
-        const value = node.getAttribute("title") || node.getAttribute("aria-label") || "";
-        const found = value.match(/[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+/);
+      const recipients = '[data-testid="RecipientWell"], [id$="_TO"], [id$="_CC"], [id$="_BCC"]';
+      const lines = Array.from(container.querySelectorAll(
+        '[id$="_FROM"], [data-testid="message-sender"], [data-testid="message-from"]'))
+        .filter((node) => isVisible(node) && !body.contains(node) && !node.closest(recipients) &&
+          !this.inCompose(node) &&
+          // In a conversation, the sender line just above the open message.
+          (node.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const line = lines[lines.length - 1];
+      if (!line) return "";
+      const label = line.querySelector("[aria-label]")?.getAttribute("aria-label") || "";
+      for (const value of [line.getAttribute("title"), line.textContent, label]) {
+        const found = String(value || "").match(/[^\s<>@"]+@[^\s<>@"]+\.[^\s<>@"]+/);
         if (!found) continue;
-        const email = found[0];
-        const name = value.split(email)[0]
+        const name = String(value).split(found[0])[0]
           .replace(/^From\s*:?\s*/i, "").replace(/[<"]/g, "").trim();
-        return name && name !== email ? `${name} <${email}>` : email;
+        return name && name !== found[0] ? `${name} <${found[0]}>` : found[0];
       }
-      const from = Array.from(header.querySelectorAll('[aria-label*="From" i]'))
-        .find((node) => isVisible(node) && !body.contains(node));
-      const label = (from?.getAttribute("aria-label") || "").replace(/^From\s*:?\s*/i, "").trim();
-      return label || display;
+      return (label.replace(/^[^:]{1,12}:\s*/, "") || line.textContent || "").trim().slice(0, 200);
     },
     // OWA puts the item id in the URL (ItemID= or /id/); fall back to a
     // header hash so a reopened message keeps its cached verdict.
@@ -930,7 +930,7 @@
 
     const unlock = unlockText(error.refreshAt);
     if (unlock && (error.kind === "rate_limit" || error.kind === "guest_limit")) {
-      const prefix = error.kind === "guest_limit" ? "More guest scans at " : "Your next scan unlocks at ";
+      const prefix = error.kind === "guest_limit" ? "More guest scans " : "Your next scan unlocks ";
       nodes.push(el("p", { class: "message", text: `${prefix}${unlock}.` }));
     }
 

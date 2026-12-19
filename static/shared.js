@@ -22,7 +22,7 @@ const CatPhish = {
      is safe. */
   verdictLabels: {
     "MALICIOUS": "Likely scam",
-    "SUSPICIOUS": "Can't confirm",
+    "SUSPICIOUS": "Be careful",
     "LIKELY CLEAN": "Nothing found",
   },
   verdictLabel(verdict) {
@@ -31,7 +31,7 @@ const CatPhish = {
   },
 
   /* bad, warn or ok for a scan result or a history row. The outcome decides,
-     because "Can't confirm" can sit on top of a low score. */
+     because "Be careful" can sit on top of a low score. */
   tone(c) {
     const key = (c && c.outcome && c.outcome.key) || (c && c.outcome);
     const byOutcome = { likely_scam: "bad", cant_confirm: "warn", nothing_found: "ok" };

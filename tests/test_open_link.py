@@ -322,12 +322,14 @@ def test_an_older_scan_never_touches_a_newer_history_row(site):
     review.side_effect = TimeoutError
     second = _scan(client)
     assert first["case_id"] == second["case_id"]
-    assert second["outcome"]["key"] == "cant_confirm"
+    assert second["outcome"]["label"] == "Nothing found by our checks"
     browser.answer = BAD
     opened = _open(client, first["open_links"]).json()["case"]
-    newest, oldest = db.user_scans(uid)
-    assert (newest["score"], newest["outcome"]) == (second["score"], "cant_confirm")
-    assert (oldest["score"], oldest["outcome"]) == (opened["score"], "likely_scam")
+    assert opened["outcome"]["key"] == "likely_scam"
+    # A scan again soon after replaced the first one's line, so the older
+    # page's opened link changes nothing in the history.
+    [only] = db.user_scans(uid)
+    assert (only["score"], only["outcome"]) == (second["score"], "nothing_found")
 
 
 def test_history_keeps_the_more_serious_score_and_result(site):
@@ -439,10 +441,11 @@ def test_a_retry_changes_only_its_own_scan(site):
     opened = _open(client, later["open_links"]).json()
     assert opened["case"]["score"] > 5
     del first["open_links"]
-    again = client.post("/api/explain", json={"case": first}).json()
-    newest, oldest = db.user_scans(uid)
-    assert (newest["score"], newest["outcome"]) == (opened["case"]["score"], "likely_scam")
-    assert (oldest["score"], oldest["outcome"]) == (again["score"], again["outcome"]["key"])
+    client.post("/api/explain", json={"case": first}).json()
+    # The later scan replaced the first one's line, and the first page's AI
+    # retry can't touch the later result.
+    [only] = db.user_scans(uid)
+    assert (only["score"], only["outcome"]) == (opened["case"]["score"], "likely_scam")
     # The newer scan's own offer still works.
     assert _open(client, opened["open_links"], 1).status_code == 200
     before = db.user_scans(uid)

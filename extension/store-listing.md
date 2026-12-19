@@ -11,7 +11,7 @@ CatPhish AI checks suspicious emails, texts and links for signs of a scam, and t
 
 HOW IT WORKS
 • Open a message in Gmail or Outlook on the web and click the CatPhish badge. Or click CatPhish in your toolbar to paste a message or link, or choose a screenshot.
-• You get one of three results: Likely scam, Can't confirm or Nothing found.
+• You get one of three results: Likely scam, Be careful or Nothing found.
 • Every result explains why, what to do next, and what to do if you already clicked.
 
 WHAT IT CHECKS
@@ -45,6 +45,15 @@ If you like CatPhish, I'd appreciate a star on GitHub.
 Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
+
+## What's new in 1.9.1
+
+- Long scans no longer stop with "Connection lost". They now finish in Firefox and Chrome.
+- In Outlook, CatPhish reads the sender from the From line. Before, it could read your own address from the To line and send it with the scan. In Gmail, it no longer sends your own address as the Reply-To.
+- Already live on our server: a scan that doesn't finish no longer uses up one of your 3 free guest scans.
+- Results say Likely scam, Be careful or Nothing found. If the AI review didn't run, you see Nothing found by our checks, and the card says so.
+- Clearer wording when guest scans come back: "More guest scans tomorrow at 12:00 AM".
+- No new permissions. A scan sends less than before: never your own address.
 
 ## What's new in 1.9.0
 
