@@ -8,8 +8,8 @@ globalThis.CatPhishPrivacy = Object.freeze({
   policy: "https://catphishai.com/privacy",
   disclosure: [
     "When you scan, CatPhish receives your pasted text, screenshot, or the open email: in Gmail its text and every header except Bcc, not attachment contents; otherwise its sender, Reply-To, subject, first 2,000 characters and up to 25 links. Remove sensitive information first.",
-    "Every guest scan, not only the first each day, can send a filtered excerpt, domains, findings and notes about linked pages to Anthropic (Claude) for AI review, and open links in a separate browser on our server, which may alert the sender. Signed-in scans can do the same.",
-    "Threat services may receive links, domains and IPs. Claude may get a screenshot’s text, never the image.",
+    "Every guest scan, not only the first each day, can send a filtered excerpt, domains, findings and notes about linked pages to our AI provider for AI review, and open links in a separate browser on our server, which may alert the sender. Signed-in scans can do the same.",
+    "Threat services may receive links, domains and IPs. Our AI provider may get a screenshot’s text, never the image.",
     "Signed-in history includes the sender and subject. You can request a deeper investigation separately. This choice covers the inbox and toolbar. Withdraw consent in the toolbar at any time.",
   ],
   async granted() {

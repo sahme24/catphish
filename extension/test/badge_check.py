@@ -13,7 +13,9 @@ no-auto-scan rule, the card, every error state, caching, scrolling, resizing,
 keyboard use and both providers. Screenshots go to screenshot_dir when given.
 """
 import base64
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,7 +34,10 @@ FIXTURE = (HERE / "gmail-fixture.html").read_text()
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-badge-"))
 SHOTS.mkdir(parents=True, exist_ok=True)
 
-STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": []}
+STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": [], "microsoft": False, "config": [],
+         "auth": [], "cookies": [], "challenges": [], "swaps": []}
+# The stub's side of signing in the extension: one code, one session.
+SIGNIN = {"code": "sample-one-time-code-0123", "token": "sample-extension-session-0123456789"}
 
 REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
 ADVICE = {
@@ -52,7 +57,7 @@ def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
                    {"name": "Opening the links", "status": opened[0], "detail": opened[1]},
                    {"name": "AI review", "status": ai[0], "detail": ai[1]}],
         "left_device": [{"to": "CatPhish's server", "what": "The message and who sent it. We don't keep the message."},
-                        {"to": "Claude" if ai[0] in ("done", "hit") else "AI",
+                        {"to": "Our AI" if ai[0] in ("done", "hit") else "AI",
                          "what": "A filtered excerpt." if ai[0] in ("done", "hit") else "Nothing went to an AI."}],
     }
 
@@ -129,11 +134,30 @@ RESPONSES = {
     # A server from before 1.7: no outcome, checks or left_device.
     "old_server": (200, {"case_id": "01d", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
                          "urls": [], "ai_opinion": {"summary": "This is a routine invitation."}}),
+    # An older server with no result of its own: the stored verdict is
+    # milder than the score it sends. The card must follow the score.
+    "old_server_mild": (200, {"case_id": "01dm", "verdict": "LIKELY CLEAN", "score": 60, "tier": "signed_in",
+                              "urls": [], "ai_opinion": {"summary": "Looks routine."}}),
+    "old_server_middle": (200, {"case_id": "01dn", "verdict": "LIKELY CLEAN", "score": 30, "tier": "signed_in",
+                                "urls": [], "ai_opinion": {"summary": "Looks routine."}}),
     "skipped": (200, {"case_id": "5a19", "verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in",
                       "verdict_label": "Nothing found",
                       "urls": [], "ai_skipped": True}),
     "declined": (200, {"verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in", "urls": [],
                        "ai_opinion": {"summary": "The AI analyst declined to review this case. Automated checks only."}}),
+    # Links that stopped at a sign-in page or didn't open. The server sends a
+    # plain note; the raw error and the page's own words must never show.
+    "walled": (200, {"case_id": "wa11", "verdict": "SUSPICIOUS", "score": 30, "tier": "signed_in", "kind": "email",
+                     **shown("cant_confirm", AI_DONE, OPENED),
+                     "urls": [{"domain": "login.example"}, {"domain": "gone.example"}, {"domain": "reset.example"}],
+                     "sandbox": [
+                         {"final_url": "https://login.example/signin", "landed_on": "login.example",
+                          "note": "This link asks you to sign in, so we didn't go further.",
+                          "threat_signals": ["Page says: Enter your password to continue"]},
+                         {"error": "net::ERR_NAME_NOT_RESOLVED at https://gone.example/x", "landed_on": "gone.example",
+                          "note": "We couldn't find this website. The link may be old or mistyped."},
+                         {"error": "net::ERR_CONNECTION_RESET at https://reset.example/", "landed_on": "reset.example"}],
+                     "ai_opinion": {"summary": "Probably ordinary."}}),
     "invalid": (200, {"message": "Scan interrupted"}),
     "rate_limit": (429, {"detail": {"message": "You've used your 10 free scans for today.", "refresh_at": REFRESH}}),
     "guest": (429, {"detail": {"message": "You've used your 3 free guest scans for today.", "needs_auth": True, "refresh_at": REFRESH}}),
@@ -158,9 +182,55 @@ class Stub(BaseHTTPRequestHandler):
         self.cors()
         self.end_headers()
 
+    # The welcome page asks whether Microsoft sign-in is set up. Sign-in from
+    # the extension opens /auth/extension, which here stands for someone
+    # already signed in on the website and ends on the done page at once.
+    def do_GET(self):
+        if self.path.startswith("/auth/extension"):
+            query = dict(part.split("=", 1) for part in self.path.partition("?")[2].split("&") if "=" in part)
+            if self.path.startswith("/auth/extension/done"):
+                page = b"<!doctype html><title>Signed in</title><p>You're signed in."
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
+            STATE["challenges"].append(query.get("challenge", ""))
+            self.send_response(302)
+            self.send_header("Location", "/auth/extension/done#" + SIGNIN["code"])
+            self.end_headers()
+            return
+        STATE["config"].append((self.path, self.headers.get("Cookie")))
+        if self.path != "/api/config":
+            self.send_response(404)
+            self.end_headers()
+            return
+        broken = STATE["microsoft"] == "broken"
+        data = b"<html>not json</html>" if broken else json.dumps({"microsoft": STATE["microsoft"]}).encode()
+        self.send_response(200)
+        self.cors()
+        self.send_header("Content-Type", "text/html" if broken else "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/api/extension/session":
+            digest = hashlib.sha256(str(body.get("verifier", "")).encode()).digest()
+            challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+            STATE["swaps"].append((body.get("code"), self.headers.get("Origin"), self.headers.get("Cookie")))
+            good = body.get("code") == SIGNIN["code"] and challenge in STATE["challenges"]
+            data = json.dumps({"token": SIGNIN["token"]} if good else {"detail": "Sign-in expired."}).encode()
+            self.send_response(200 if good else 400)
+            self.cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path == "/api/feedback":
             STATE["answers"].append(body)
             data = b'{"ok": true}'
@@ -173,12 +243,17 @@ class Stub(BaseHTTPRequestHandler):
             return
         STATE["calls"].append(body)
         STATE["markers"].append(self.headers.get("X-CatPhish-Guest-AI"))
+        STATE["auth"].append(self.headers.get("Authorization"))
+        STATE["cookies"].append(self.headers.get("Cookie"))
         time.sleep(0.7)
         if STATE["mode"] == "drop":
             self.close_connection = True
             self.connection.close()
             return
-        status, payload = RESPONSES[STATE["mode"]]
+        # Like a browser that keeps the website's cookie from the extension:
+        # only the extension's own session counts here, never a cookie.
+        signed_in = self.headers.get("Authorization") == "Bearer " + SIGNIN["token"]
+        status, payload = RESPONSES["full" if signed_in and STATE["mode"] == "guest" else STATE["mode"]]
         data = json.dumps(payload).encode()
         mime = "application/json"
         if STATE["mode"] == "demo":
@@ -233,8 +308,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     prod = "https://catphishai.com"
     assert prod in worker.read_text()
     worker.write_text(worker.read_text().replace(prod, API))
+    hello_js = EXT / "welcome/welcome.js"
+    assert prod + "/api/config" in hello_js.read_text()
+    hello_js.write_text(hello_js.read_text().replace(prod, API))
     manifest = EXT / "manifest.json"
     manifest.write_text(manifest.read_text().replace(prod, "http://127.0.0.1"))
+    # Third-party cookies blocked, as in Brave and in strict browser settings.
+    (Path(profile) / "Default").mkdir()
+    (Path(profile) / "Default" / "Preferences").write_text(
+        json.dumps({"profile": {"cookie_controls_mode": 1, "block_third_party_cookies": True}}))
     ctx = p.chromium.launch_persistent_context(
         profile, channel="chromium", headless=True, viewport={"width": 1280, "height": 800},
         args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
@@ -259,8 +341,45 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#signInMicrosoft").get_attribute("href") == "https://catphishai.com/auth/microsoft"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
-        third = hello.locator("#signInMicrosoft").bounding_box()
-        check("Microsoft sits under Google", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
+        def settled(count, hit=None):
+            # Waits until the welcome page's settings request has been answered.
+            for _ in range(60):
+                if len(STATE["config"]) > count or (hit and hit[0]):
+                    break
+                hello.wait_for_timeout(50)
+            hello.wait_for_timeout(100)
+
+        settled(0)
+        check("Microsoft stays hidden while the server hasn't set it up", not hello.locator("#signInMicrosoft").is_visible())
+        check("without Microsoft, Google and skipping share one row", abs(first["y"] - second["y"]) < 1, (first, second))
+        # A cookie for the test server, so the next check would see it if it were sent.
+        ctx.add_cookies([{"name": "__session", "value": "test", "url": API}])
+        before = len(STATE["config"])
+        hello.reload()
+        settled(before)
+        check("welcome page asks only for the settings, without cookies",
+              len(STATE["config"]) > before and all(c == ("/api/config", None) for c in STATE["config"]), STATE["config"])
+        ctx.clear_cookies()
+        for broken in ("broken", "down"):
+            STATE["microsoft"] = broken
+            aborted = [False]
+            if broken == "down":
+                def refuse(route):
+                    aborted[0] = True
+                    route.abort()
+                hello.route(API + "/api/config", refuse)
+            before = len(STATE["config"])
+            hello.reload()
+            settled(before, aborted)
+            check(f"Microsoft stays hidden when the settings are {broken}", not hello.locator("#signInMicrosoft").is_visible())
+        hello.unroute(API + "/api/config")
+        STATE["microsoft"] = True
+        hello.reload()
+        hello.locator("#signInMicrosoft").wait_for(state="visible", timeout=3000)
+        first, third = hello.locator("#signIn").bounding_box(), hello.locator("#signInMicrosoft").bounding_box()
+        check("Microsoft sits under Google once it is set up", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
+        named = re.findall(r"\b(Edge|Chrome|Chromium|Firefox|Brave|Safari|Opera)\b", hello.locator("body").inner_text())
+        check("welcome page names no browser, so it reads right in any of them", not named, named)
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
             ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
@@ -278,6 +397,50 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         sw.evaluate("chrome.runtime.onInstalled.dispatch({reason: 'install'})")
     again.value.close()
     popup_url = sw.url.split("/background/")[0] + "/popup/popup.html"
+    for path in ("/popup/popup.html", "/warning/warning.html?from=https%3A%2F%2Fexample.com%2F"):
+        view = ctx.new_page()
+        view.goto(base + path)
+        view.wait_for_timeout(300)
+        named = re.findall(r"\b(Edge|Chrome|Chromium|Firefox|Brave|Safari|Opera)\b", view.locator("body").inner_text())
+        check(f"{path.split('?')[0]} names no browser", not named, named)
+        view.close()
+
+    # The toolbar popup fits Chrome's 600px popup height in its start screens,
+    # with room to spare, and the warning page's brand label is readable.
+    def height(view):
+        view.wait_for_timeout(250)
+        return view.evaluate("document.fonts.ready.then(() => "
+                             "Math.ceil(document.documentElement.getBoundingClientRect().height))")
+    contrast = """() => {
+      const lum = c => { const [r, g, b] = c.match(/[\\d.]+/g).slice(0, 3).map(Number).map(v => {
+        v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const [a, b] = [lum(getComputedStyle(document.querySelector('.brand')).color),
+                      lum(getComputedStyle(document.querySelector('.card')).backgroundColor)].sort((x, y) => y - x);
+      return (a + 0.05) / (b + 0.05);
+    }"""
+    for scheme in ("dark", "light"):
+        view = ctx.new_page()
+        view.set_viewport_size({"width": 360, "height": 600})
+        view.emulate_media(color_scheme=scheme)
+        view.goto(popup_url)
+        sizes = {"start": height(view)}
+        view.evaluate("signInFree(false)")
+        sizes["guest limit"] = height(view)
+        view.evaluate("""async () => {
+          await chrome.storage.local.set({scanConsent: CatPhishPrivacy.version, account: {token: 'x'.repeat(43)}});
+          await chrome.storage.session.set({recentScans: [{id: 'a', label: 'Your parcel', verdict: 'malicious'}]}); }""")
+        view.reload()
+        sizes["signed in with recent scans"] = height(view)
+        check(f"popup start screens fit in 600px with room to spare ({scheme})",
+              max(sizes.values()) <= 590 and view.locator("#account").is_visible()
+              and view.locator("#recent").is_visible(), sizes)
+        view.evaluate("""async () => { await chrome.storage.local.remove(['scanConsent', 'account']);
+          await chrome.storage.session.remove('recentScans'); }""")
+        view.goto(base + "/warning/warning.html?from=https%3A%2F%2Fexample.com%2F")
+        ratio = view.evaluate(contrast)
+        check(f"warning page brand label meets 4.5:1 contrast ({scheme})", ratio >= 4.5, round(ratio, 2))
+        view.close()
 
     ctx.route("https://mail.google.com/**", lambda route: route.fulfill(
         status=200, content_type="text/html", body=FIXTURE))
@@ -373,9 +536,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     click_badge()
     page.wait_for_timeout(250)
     check("first click asks before scanning", card_open() and "Before your first scan" in text_of(card()) and not STATE["calls"])
-    check("disclosure explains recipients", "Anthropic" in text_of(card()) and "Threat services" in text_of(card()))
+    check("disclosure explains recipients", "our AI provider" in text_of(card()) and "Anthropic" not in text_of(card()) and "Claude" not in text_of(card()) and "Threat services" in text_of(card()))
     check("disclosure covers every guest scan", "Every guest scan, not only the first each day, can send a filtered excerpt" in text_of(card())
-          and "to Anthropic (Claude)" in text_of(card()) and "open links in a separate browser on our server" in text_of(card()), text_of(card()))
+          and "to our AI provider" in text_of(card()) and "open links in a separate browser on our server" in text_of(card()), text_of(card()))
     page.screenshot(path=str(SHOTS / "1b-consent.png"))
     click_button("Cancel")
     page.wait_for_timeout(200)
@@ -507,12 +670,47 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         return scan_thread(key, mode)
 
     t = fresh_scan("B", "guest")
-    check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
-    check("guest limit time reads naturally", ("More guest scans at " in t or "More guest scans tomorrow at " in t)
-          and "at tomorrow" not in t, t)
-    check("guest limit card has the maker's note", "CatPhish is free for everyone. Did it get one wrong?" in t, t)
-    check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
+    check("out of guest scans: 'Sign in free to keep scanning' with one button",
+          "Sign in free to keep scanning" in t and "Sign in free" in t and "didn't finish" not in t, t)
+    counted = [w for w in ("network", "IP address", "device", "today", "tomorrow", "a day", "Wi-Fi", "More guest scans")
+               if w in t]
+    check("out of guest scans: says nothing about how scans are counted", not counted, (counted, t))
+    check("guest limit card has no maker's note", "CatPhish is free for everyone" not in t
+          and "catphish.support@gmail.com" not in t, t)
+    check("out of guest scans: no error colour on the badge", "error" not in attrs(badge()).get("class", "")
+          and "malicious" not in attrs(badge()).get("class", ""), attrs(badge()))
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
+
+    # One click signs in. The sign-in tab closes itself, the mail tab comes
+    # back, and the scan that hit the limit runs again, signed in. Cookies
+    # never decide it: the stub ignores them, like Brave keeping the site's
+    # cookie from the extension.
+    before = len(STATE["calls"])
+    with ctx.expect_page() as opening:
+        click_button("Sign in free")
+    signin = opening.value
+    try:
+        signin.wait_for_event("close", timeout=8000)
+        closed = True
+    except Exception:
+        closed = False
+    check("sign-in tab closes itself once signed in", closed, signin.url if not closed else "")
+    for _ in range(40):
+        if len(STATE["calls"]) > before and card_open() and "routine invitation" in text_of(card()):
+            break
+        page.wait_for_timeout(100)
+    t = text_of(card()) if card_open() else ""
+    check("the refused scan runs again by itself, signed in", len(STATE["calls"]) == before + 1
+          and "This is a routine invitation." in t and STATE["auth"][-1] == "Bearer " + SIGNIN["token"], (t, STATE["auth"][-2:]))
+    check("the mail tab is in front again", page.evaluate("document.visibilityState") == "visible")
+    check("sign-in code swapped once, from the extension, without cookies", len(STATE["swaps"]) == 1
+          and STATE["swaps"][0][0] == SIGNIN["code"] and str(STATE["swaps"][0][1]).startswith("chrome-extension://")
+          and STATE["swaps"][0][2] is None, STATE["swaps"])
+    check("the secret never leaves the extension", all(len(c) == 43 for c in STATE["challenges"])
+          and "verifier" not in json.dumps(sw.evaluate("chrome.storage.session.get(null)")))
+    page.screenshot(path=str(SHOTS / "5b-card-signed-in-retry.png"))
+    # The rest of the run is a guest again.
+    sw.evaluate("chrome.storage.local.remove('account')")
 
     t = fresh_scan("B", "busy")
     check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)
@@ -561,6 +759,17 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("a result saved by 1.7.0 still opens", card_open() and "Can't confirm" in t and "Sender" in t
           and "Saved result" in t and "undefined" not in t and len(STATE["calls"]) == before + 1, t)
 
+    t = fresh_scan("B", "old_server_mild")
+    check("without the server's result, a score of 60 is never 'Nothing found'", "Likely scam" in t
+          and "Nothing found" not in t and "60 out of 100" in t and "malicious" in attrs(badge()).get("class", ""), t)
+    t = fresh_scan("B", "old_server_middle")
+    check("without the server's result, a score of 30 reads 'Be careful'", "Be careful" in t
+          and "30 out of 100" in t and "suspicious" in attrs(badge()).get("class", ""), t)
+    t = fresh_scan("B", "walled")
+    check("a link behind a sign-in page gets the server's plain note", "This link asks you to sign in, so we didn't go further." in t
+          and "We couldn't find this website. The link may be old or mistyped." in t, t)
+    check("never a raw error or the page's own words", "ERR_" not in t and "net::" not in t
+          and "Enter your password" not in t and "Could not inspect" in t, t)
     t = fresh_scan("B", "guest_basic")
     check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t
           and "Nothing went to an AI." in t and "View scan history" not in t, t)
@@ -696,9 +905,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     usage(scans=40, since=old)
 
     t = fresh_scan("B", "over_limit")
-    check("over the daily limit: a result, the reason and the maker's note",
+    check("over the daily limit: a result and the reason, no maker's note",
           "Be careful" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
-          and "AI scans are back at" in t and "CatPhish is free for everyone. Did it get one wrong?" in t, t)
+          and "AI scans are back at" in t and "CatPhish is free for everyone" not in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])

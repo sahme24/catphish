@@ -18,7 +18,7 @@ WHAT IT CHECKS
 • Look-alike web addresses and links on known scam lists
 • Where links really lead
 • Pressure, threats and common scam stories, with support for 10 languages
-• An AI review by Claude, made by Anthropic
+• An AI review of the message
 
 FREE TO USE
 • No account needed: 3 AI scans a day
@@ -30,7 +30,7 @@ CatPhish only checks messages you choose to scan, and asks for your permission b
 
 When you scan, our server gets your pasted text or screenshot, or the open email. From Gmail that is every header except Bcc (addresses, dates, the mail servers it passed through, sign-in results) and the plain text and HTML, with attachment contents, embedded files and pictures removed in your browser. From Outlook it is the sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
 
-Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, Claude may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
+Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, our AI provider may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
 
 You can withdraw your consent in the toolbar at any time.
 
@@ -49,11 +49,15 @@ Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
 
-## What's new in the next version (draft, number set at release)
+## What's new in 1.9.2
 
 - New and off by default: a warning for fake "paste this command" pages on every website. Turn it on in the toolbar. When a page with a fake check puts a command on your clipboard that downloads code and tells you to paste it into Windows Run, Terminal or PowerShell, CatPhish replaces it with one clear warning page.
 - It runs on your device and sends nothing to CatPhish. It warns about many fake human checks, not all of them.
 - Turning it on asks for access to all sites at that moment. Turning it off removes the page scripts, so nothing runs on websites. The browser keeps the site access until you remove the extension or change it in the browser's extension settings, because in Chrome giving it back would also stop scans. Nothing changes for people who leave it off.
+- Sign in without leaving your email: sign-in opens in a new tab that closes by itself, and CatPhish checks the email again right away.
+- The extension stays signed in even when your browser keeps the website's cookies separate, as in private windows or strict privacy settings. Sign out any time from the toolbar.
+- Out of free guest scans? The card now says so plainly, with one button to sign in free.
+- Bug fixes and detection improvements.
 
 ## What's new in 1.9.1
 
@@ -94,7 +98,7 @@ Support: catphish.support@gmail.com
 
 - 3 free AI scans a day without an account. 10 a day with a free account.
 - Nothing found now needs an AI review. If it didn't run, you see Can't confirm.
-- CatPhish asks for your agreement again, because every guest scan, not only the first each day, can send a filtered excerpt to Anthropic (Claude) and open links in a separate browser on our server.
+- CatPhish asks for your agreement again, because every guest scan, not only the first each day, can send a filtered excerpt to our AI provider and open links in a separate browser on our server.
 - No new permissions.
 
 ## What's new in 1.7.0
@@ -119,7 +123,7 @@ Support: catphish.support@gmail.com
 - **Remote code:** All executable code ships in the ZIP. The API returns data.
 - **Data use:** Review the dashboard categories against the deployed policy. Include personal communications, personally identifiable information, website content, authentication information for signed-in sessions and IP-related location data. Disclose the links and user-selected screenshots supplied for analysis. Mail message IDs stay in the browser. The "Was this right?" answer carries the case number and the result, never message content. Check any additional categories that apply to the actual deployment.
 - **Images:** Use the 128×128 icon in `icons/`, the 440×280 small promo tile in `store-assets/promo-440x280.jpg`, and the 1280×800 `store-verdict.png` and `store-consent.png` from the [browser check](README.md#build-and-test). Both screenshots use a labelled demonstration inbox with synthetic data.
-- **Reviewer instructions:** Open the toolbar, paste “Please check this message” and select **Check a message**. Choose **Agree and scan** to run a guest check without a CatPhish account. To test in Gmail or Outlook, open a sample message and click the corner badge. Choose a screenshot in the toolbar or select **Investigate deeper** after a signed-in scan. Select **Withdraw consent** in the toolbar to reset the disclosure. Signed-in features use a CatPhish session from the same Chrome profile.
+- **Reviewer instructions:** Open the toolbar, paste “Please check this message” and select **Check a message**. Choose **Agree and scan** to run a guest check without a CatPhish account. To test in Gmail or Outlook, open a sample message and click the corner badge. Choose a screenshot in the toolbar or select **Investigate deeper** after a signed-in scan. Select **Withdraw consent** in the toolbar to reset the disclosure. To sign in, select **Sign in** on a guest result or **Sign in free** when guest scans run out: a catphishai.com tab opens and closes itself after sign-in. **Sign out** is in the toolbar.
 
 Before submission, verify the contact address and live policy, confirm the privacy certifications, test the packaged build in real Gmail and Outlook and review the selected countries and visibility. The ZIP, screenshots and this document are separate uploads or dashboard fields.
 

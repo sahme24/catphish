@@ -2,7 +2,7 @@ body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding
   background: var(--bg); color: var(--ink); font: var(--text-lg)/var(--leading-body) var(--font-body); }
 .card { width: min(560px, 100%); padding: 32px; border: 1px solid var(--line); border-top: 6px solid var(--bad);
   border-radius: 16px; background: var(--panel); box-sizing: border-box; }
-.brand { margin: 0 0 12px; color: var(--cat); font-size: var(--text-sm); font-weight: var(--weight-strong, 600); }
+.brand { margin: 0 0 12px; color: var(--cat-text); font-size: var(--text-sm); font-weight: var(--weight-strong, 600); }
 h1 { margin: 0 0 16px; font: var(--weight-display, 700) 30px/var(--leading-snug) var(--font-display);
   letter-spacing: var(--tracking-head); }
 p { margin: 0 0 12px; }

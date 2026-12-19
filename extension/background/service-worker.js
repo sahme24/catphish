@@ -10,6 +10,7 @@ const DEFAULT_API_BASE = "https://catphishai.com";
 // the browser closes; the TTL only bounds a very long-running session.
 const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const SEVERITY_RANK = { bad: 0, warn: 1, info: 2, ok: 3 };
+const VERDICT_TONE = { malicious: "bad", suspicious: "warn", clean: "ok" };
 
 // The toolbar badge fits about four characters, so it carries a symbol and
 // the full label goes in the tooltip. The lowest band gets a neutral dash,
@@ -183,9 +184,14 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
   const tier = caseData.tier;
   const declined = caseData.ai_declined || summary.startsWith("The AI analyst declined to review this case");
   const hasAiSummary = !declined && !caseData.ai_skipped && Boolean(summary);
+  // The server's result is the one to trust. Without one (an older server),
+  // the result follows the score it shows: never milder than the score's
+  // band, the same bands as threadline/scanner.py.
+  const band = score >= 45 ? "malicious" : score >= 20 ? "suspicious" : "clean";
+  const worst = SEVERITY_RANK[VERDICT_TONE[band]] < SEVERITY_RANK[VERDICT_TONE[stored]] ? band : stored;
   // "Nothing found" needs an AI review that answered. The server applies that
   // rule to its own result; this covers an answer without one.
-  const verdict = OUTCOMES[outcome] || (stored === "clean" && !hasAiSummary ? "suspicious" : stored);
+  const verdict = OUTCOMES[outcome] || (worst === "clean" && !hasAiSummary ? "suspicious" : worst);
   const aiStatus = declined ? "declined"
     : hasAiSummary ? "complete"
     : caseData.ai_skipped ? "skipped"
@@ -227,10 +233,14 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
         .slice(0, 6).flatMap(hop => [hostname(hop?.from), hostname(hop?.to)]);
       const path = [hostname(item?.url), ...hosts, hostname(item?.final_url)].filter(Boolean);
       const shot = shots[index];
+      // The server's own plain sentence for a link it couldn't look behind
+      // (a sign-in page, a dead site). Never the browser's error or the
+      // page's own words. Where there is one, it stands in for the signal.
+      const note = cleanText(item?.note, 200);
       return {
-        domain, status,
+        domain, status, note,
         path: path.filter((host, i) => host !== path[i-1]).join(" → "),
-        signal: cleanText(item?.threat_signals?.[0], 180),
+        signal: note ? "" : cleanText(item?.threat_signals?.[0], 180),
         jpeg: jpeg(shot),
       };
     }),
@@ -304,6 +314,7 @@ function hostname(value) {
 async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
   const loginUrl = `${apiBase}/login?next=/scan`;
   const headers = { Accept: "application/x-ndjson", "X-CatPhish-Guest-AI": CatPhishPrivacy.marker };
+  const token = await withAccount(headers);
   let body, path = "/api/scan";
   if (type === "SCAN_IMAGE") {
     if (typeof payload.image !== "string" || payload.image.length > 7000000 ||
@@ -387,6 +398,8 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
     report = await response.json();
   }
   const result = normalizeCaseResponse(report, apiBase, shots);
+  // The server no longer knows this sign-in (signed out or expired): forget it.
+  if (token && result.tier === "anonymous") await forgetAccount(token);
   if (report.investigation && result.tier === "signed_in") result.case = report.investigation;
   return result;
 }
@@ -415,10 +428,11 @@ async function* events(response) {
 
 async function investigate(ticket, progress, signal) {
   if (!ticket?.evidence) throw scanError("server", "Scan this message again first.");
+  const headers = { "Content-Type": "application/json", "X-CatPhish-Client": "extension-v2" };
+  await withAccount(headers);
   const response = await fetch(DEFAULT_API_BASE + "/api/investigate", {
     method: "POST", credentials: "include", redirect: "error", cache: "no-store",
-    headers: { "Content-Type": "application/json", "X-CatPhish-Client": "extension-v2" },
-    body: JSON.stringify({ case: ticket }), signal,
+    headers, body: JSON.stringify({ case: ticket }), signal,
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => ({}));
@@ -462,9 +476,11 @@ function forCache(data) {
 async function sendAnswer({ id, answer, rating, correctLabel }) {
   const failed = { ok: false, error: "Could not send your answer. Try again." };
   if (!await CatPhishPrivacy.granted()) return failed;
+  const headers = { "Content-Type": "application/json" };
+  await withAccount(headers);
   const response = await fetch(DEFAULT_API_BASE + "/api/feedback", {
     method: "POST", credentials: "include", redirect: "error", cache: "no-store",
-    headers: { "Content-Type": "application/json" },
+    headers,
     body: JSON.stringify({ case_id: cleanText(id, 64), verdict: cleanText(answer?.verdict, 20),
       outcome: cleanText(answer?.outcome, 20), kind: answer?.kind === "sms" ? "sms" : "email",
       rating: cleanText(rating, 10), correct_label: cleanText(correctLabel, 10) }),
@@ -558,6 +574,129 @@ async function guardMessage(message, sender) {
   }
 }
 
+
+// --- Signing in from the extension -----------------------------------------
+// Sign-in opens catphishai.com in a tab next to the one it came from. When the
+// website is done, that tab lands on /auth/extension/done with a one-time code
+// after the #. The extension swaps the code, with a secret that never left
+// it, for its own session, closes the tab, returns to the email and tells the
+// card to scan again. The session is kept here, so being signed in doesn't
+// depend on the browser sharing the website's cookie with the extension.
+
+const SIGNIN_KEY = "signin";
+const SIGNIN_MS = 10 * 60 * 1000;
+const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function account() {
+  const { account: saved } = await chrome.storage.local.get("account");
+  return typeof saved?.token === "string" && TOKEN.test(saved.token) ? saved.token : "";
+}
+
+// Adds the extension's session to a request's headers. Returns it, or "".
+async function withAccount(headers) {
+  const token = await account().catch(() => "");
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return token;
+}
+
+async function forgetAccount(token) {
+  if (await account() === token) await chrome.storage.local.remove("account");
+}
+
+async function focusTab(tabId, windowId) {
+  await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+  await chrome.windows.update(windowId, { focused: true }).catch(() => {});
+}
+
+async function startSignIn(sender, via) {
+  const from = sender.tab?.id >= 0 ? sender.tab
+    : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0];
+  const back = from ? { tabId: from.id, windowId: from.windowId } : null;
+  // A second click while the sign-in tab is still open goes back to that tab.
+  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY);
+  const openTab = open && Date.now() - open.at < SIGNIN_MS
+    ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
+  if (openTab) {
+    await chrome.storage.session.set({ [SIGNIN_KEY]: { ...open, from: back || open.from } });
+    await focusTab(openTab.id, openTab.windowId);
+    return;
+  }
+  // A website from before this sign-in existed gets its usual sign-in page.
+  const ready = await fetch(DEFAULT_API_BASE + "/auth/extension/done", {
+    credentials: "omit", redirect: "error", cache: "no-store",
+  }).then(r => r.ok, () => false);
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  const query = new URLSearchParams({ challenge });
+  if (via === "google" || via === "microsoft") query.set("via", via);
+  const url = ready ? `${DEFAULT_API_BASE}/auth/extension?${query}` : `${DEFAULT_API_BASE}/login?next=/scan`;
+  const place = from ? { windowId: from.windowId, index: from.index + 1, openerTabId: from.id } : {};
+  const tab = await chrome.tabs.create({ url, ...place });
+  if (!ready) return;
+  await chrome.storage.session.set({ [SIGNIN_KEY]: { tabId: tab.id, verifier, from: back, at: Date.now() } });
+  // Someone already signed in on the website can be done before this line.
+  const now = await chrome.tabs.get(tab.id).catch(() => null);
+  if (now) watchSignIn(tab.id, now.url || now.pendingUrl);
+}
+
+let signinQueue = Promise.resolve();
+function watchSignIn(tabId, url) {
+  signinQueue = signinQueue.then(() => finishSignIn(tabId, url)).catch(() => {});
+  return signinQueue;
+}
+
+async function finishSignIn(tabId, url) {
+  const done = DEFAULT_API_BASE + "/auth/extension/done#";
+  if (typeof url !== "string" || !url.startsWith(done)) return;
+  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY);
+  if (!open || open.tabId !== tabId) return;
+  // One try per sign-in: the code works once.
+  await chrome.storage.session.remove(SIGNIN_KEY);
+  const code = url.slice(done.length);
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code) || Date.now() - open.at > SIGNIN_MS) return;
+  const response = await fetch(DEFAULT_API_BASE + "/api/extension/session", {
+    method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code, verifier: open.verifier }),
+  }).catch(() => null);
+  const token = response?.ok ? (await response.json().catch(() => ({}))).token : "";
+  if (typeof token !== "string" || !TOKEN.test(token)) return;
+  await chrome.storage.local.set({ account: { token } });
+  await chrome.tabs.remove(tabId).catch(() => {});
+  if (open.from) {
+    await focusTab(open.from.tabId, open.from.windowId);
+    chrome.tabs.sendMessage(open.from.tabId, { type: "CATPHISH_SIGNED_IN" }).catch(() => {});
+  }
+  // The toolbar popup and the welcome page.
+  chrome.runtime.sendMessage({ type: "CATPHISH_SIGNED_IN" }).catch(() => {});
+}
+
+async function signOut() {
+  const token = await account();
+  // The server ends the session first, so "signed out" is true when shown.
+  // Only the extension's session. The website's own sign-in is left alone.
+  if (token) {
+    await fetch(DEFAULT_API_BASE + "/api/logout", {
+      method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
+      headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000),
+    }).catch(() => {});
+  }
+  await chrome.storage.local.remove("account");
+}
+
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.url || change.status === "complete") watchSignIn(tabId, change.url || tab?.url);
+});
+chrome.tabs.onRemoved.addListener(async tabId => {
+  const { [SIGNIN_KEY]: open } = await chrome.storage.session.get(SIGNIN_KEY).catch(() => ({}));
+  if (open?.tabId === tabId) await chrome.storage.session.remove(SIGNIN_KEY).catch(() => {});
+});
+
 const active = new Set();
 let consentEpoch = 0;
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -597,6 +736,16 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
   if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_WARN") {
     guardMessage(message, sender).catch(() => {});
     return;
+  }
+  if (message?.type === "SIGN_IN" && sender.id === chrome.runtime.id) {
+    startSignIn(sender, message.via).then(() => reply({ ok: true }), () => reply({ ok: false }));
+    return true;
+  }
+  // Only the extension's own pages can sign out, never a mail page.
+  if (message?.type === "SIGN_OUT" && sender.id === chrome.runtime.id &&
+      String(sender.url || "").startsWith(chrome.runtime.getURL(""))) {
+    signOut().then(() => reply({ ok: true }), () => reply({ ok: false }));
+    return true;
   }
   if (message?.type === "FEEDBACK") {
     sendAnswer(message).then(reply, () => reply({ ok: false, error: "Couldn't reach CatPhish. Try again." }));
