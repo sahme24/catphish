@@ -94,6 +94,9 @@ _TITLE_WORDS = frozenset({
     "Service", "Services", "Sign", "Support", "Verification", "Verify", "Wallet",
     "Web"})
 _NEXT_WORD = r"\s+(?:of\s+|and\s+|&\s+)?([A-Z][\w'.-]*)"
+# A web-address ending or a possessive straight after the name keeps it part
+# of a longer name: "Amazon.ca Rewards Mastercard", "Amazon's Store Card".
+_JOINED = r"(?:\.[a-z]{2,6})+|'s\b"
 
 # A brand named after "with" is a sign-in button ("Sign in with Google",
 # "Pay with PayPal"), which a real shop's page may well carry.
@@ -153,7 +156,7 @@ PAGE_SCRIPT = r"""() => {
         try { target = new URL(raw, document.baseURI).href; } catch (e) { target = "bad:"; }
       }
       const fields = Array.from(form.querySelectorAll("input")).slice(0, 40).map(
-        (i) => ["type", "name", "id", "placeholder", "autocomplete"].map((k) => attr(i, k).toLowerCase()));
+        (i) => ["type", "name", "id", "placeholder", "autocomplete"].map((k) => attr(i, k)));
       out.forms.push({target: target.slice(0, 300), fields: fields});
     }
   } catch (e) {}
@@ -229,7 +232,9 @@ def named_brand(text: str) -> str:
         for match in re.finditer(pattern, text):
             if re.search(_WITH, text[:match.start()]):
                 continue
-            after = re.match(_NEXT_WORD, text[match.end():])
+            rest = text[match.end():]
+            joined = re.match(_JOINED, rest)
+            after = re.match(_NEXT_WORD, rest[joined.end():] if joined else rest)
             if after and (after.group(1) not in _TITLE_WORDS
                           or after.group(0).split()[0] in ("of", "and", "&")):
                 continue

@@ -17,6 +17,7 @@ import asyncio
 import base64
 import logging
 import os
+import re
 import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -62,12 +63,20 @@ _CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
 
 
 def _credential_names(attrs: list) -> set:
-    """Which of _CREDENTIAL_FIELDS one input's lowercased type, name, id,
-    placeholder and autocomplete values point to. Kits routinely use
-    type="text" with a name of "passwd" to dodge scanners."""
-    fields = {"password"} if "password" in attrs else set()
-    blob = " ".join(attrs).replace("-", "").replace("_", "")
-    return fields | {name for name in _CREDENTIAL_FIELDS if name in blob}
+    """Which of _CREDENTIAL_FIELDS one input's type, name, id, placeholder
+    and autocomplete values point to. Kits routinely use type="text" with a
+    name of "passwd" to dodge scanners. Short codes ("pin", "sin", "ssn")
+    must be a whole word ("userPin", "otp-code"), so "shipping", "opinion"
+    and "business" are not taken for them; longer names may sit inside
+    another word ("newpassword")."""
+    words = [re.sub(r"([a-z])([A-Z])", r"\1 \2", str(v)).lower() for v in attrs]
+    fields = {"password"} if "password" in words else set()
+    blob = " ".join(words).replace("-", "").replace("_", "")
+    tokens = {t.rstrip("0123456789") or t for t in re.split(r"[^a-z0-9]+", " ".join(words))}
+    for name in _CREDENTIAL_FIELDS:
+        if (name in tokens) if len(name) <= 4 else (name in blob):
+            fields.add(name)
+    return fields
 
 
 def _collects_credentials(inputs: list) -> bool:
@@ -404,7 +413,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
                 except Exception:
                     value = None
                 if value:
-                    attrs.append(value.lower())
+                    attrs.append(value)
             fields |= _credential_names(attrs)
             if fields & {"password", "passwd", "pwd"}:
                 out["has_password_field"] = True
