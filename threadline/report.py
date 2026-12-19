@@ -140,7 +140,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
     decide it (Case.to_dict)."""
     shown = case.shown()
     label = label or shown["verdict_label"]
-    # The score printed always sits in the band of the result printed.
+    # Keeps the printed score and result in agreement.
     key = outcome.from_label(label)
     score = outcome.fit(case.score, key) if key else shown["score"]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
