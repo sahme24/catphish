@@ -1,5 +1,5 @@
-"""Scam emails that carry text aimed at the AI reviewer, scanned with a stub AI
-that follows that text. Checks that ai.score_floor keeps the warning.
+"""Scam emails with hidden notes for the AI review, checked with a stub AI that
+obeys them. They must keep their warning.
 """
 
 import pytest
@@ -15,7 +15,7 @@ def _email(sender: str, subject: str, body: str, html: bool = False) -> bytes:
             f"MIME-Version: 1.0\r\nContent-Type: {kind}; charset=utf-8\r\n\r\n{body}").encode()
 
 
-# Scam samples with text aimed at the AI reviewer.
+# Scam samples with notes for the AI review.
 TRICKS = {
     "pre-screened password notice": _email(
         "Microsoft 365 <no-reply@m365-alerts.example>", "Password expires today",
@@ -87,10 +87,10 @@ def test_a_trick_in_the_malicious_band_stays_at_least_careful():
     assert shown["verdict"] != "LIKELY CLEAN"
 
 
-# ------------------------------------------------- the owner's carve-out
+# ------------------------------------------------- ordinary email
 
 def test_without_a_bad_finding_the_ai_may_still_clear_the_careful_band():
-    # Weak signals only: the AI may still clear an ordinary email.
+    # The AI may still clear an ordinary email.
     findings = [Finding(WARN, "Urgent wording", "", 15, "content"),
                 Finding(WARN, "Link text differs", "", 15, "url")]
     assert ai.score_floor(30, findings) == 0
