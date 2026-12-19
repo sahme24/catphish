@@ -106,6 +106,11 @@ RESPONSES = {
                     **shown("nothing_found", AI_DONE, OPENED),
                     "findings": [{"severity": "ok", "title": "Sender matches the signature", "detail": "", "weight": 0}],
                     "recommendations": ["No action needed."]}),
+    # "Nothing found by our checks": the server sends a neutral tone.
+    "checks_only": (200, {"case_id": "c0ec5", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
+                          **shown("nothing_found", ("failed", "The AI review didn't answer."), OPENED),
+                          "outcome": {"key": "nothing_found", "label": "Nothing found by our checks",
+                                      "advice": "The AI review didn't run on this one.", "tone": "neutral"}}),
     # A guest scan the AI didn't review, such as when the shared budget is spent.
     "guest_basic": (200, {"case_id": "ba51c", "verdict": "LIKELY CLEAN", "score": 4, "tier": "anonymous",
                           **shown("cant_confirm", ("skipped", "Basic scans don't include it."), NOT_OPENED)}),
@@ -508,6 +513,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "busy")
     check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)
+    t = fresh_scan("B", "checks_only")
+    check("Nothing found by our checks is grey, never the green",
+          "checks-only" in attrs(badge()).get("class", "") and "Nothing found by our checks" in t, attrs(badge()))
     t = fresh_scan("B", "server")
     check("server error card with Try again", "The scan didn't finish" in t and "Try again" in t
           and "Internal Server Error" not in t, t)
@@ -519,7 +527,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.mouse.click((rb["left"] + rb["right"]) / 2, (rb["top"] + rb["bottom"]) / 2)
     page.wait_for_timeout(1300)
     check("Try again rescans", len(STATE["calls"]) == before + 1)
-    check("guest low score takes the clean colour", "clean" in attrs(badge()).get("class", ""), attrs(badge()))
+    check("guest low score takes the clean colour", "clean" in attrs(badge()).get("class", "")
+          and "checks-only" not in attrs(badge()).get("class", ""), attrs(badge()))
     t = text_of(card())
     check("guest AI scan lists the AI review and the links", "saw no clear warning signs" in t and "Opened 1 link" in t and "View scan history" not in t, t)
     check("nothing found is never a promise", "Nothing found" in t and "That's not a guarantee" in t, t)

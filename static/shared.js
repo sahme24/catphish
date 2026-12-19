@@ -33,6 +33,8 @@ const CatPhish = {
   /* bad, warn or ok for a scan result or a history row. The outcome decides,
      because "Be careful" can sit on top of a low score. */
   tone(c) {
+    // "Nothing found by our checks": no AI review, so never the green.
+    if (c && c.outcome && c.outcome.tone === "neutral") return "neutral";
     const key = (c && c.outcome && c.outcome.key) || (c && c.outcome);
     const byOutcome = { likely_scam: "bad", cant_confirm: "warn", nothing_found: "ok" };
     if (Object.hasOwn(byOutcome, key)) return byOutcome[key];

@@ -191,6 +191,9 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
     id: String(caseData?.case_id || Date.now()),
     tier,
     verdict,
+    // "Nothing found by our checks": no AI review answered, or a check
+    // couldn't finish. Shown in a neutral colour, never the green.
+    checksOnly: verdict === "clean" && caseData.outcome?.tone === "neutral",
     label: (outcome && (cleanText(caseData.outcome.label, 80) || cleanText(caseData.verdict_label, 80))) || VERDICT_LABELS[verdict],
     advice: outcome ? cleanText(caseData.outcome.advice) : "",
     // What "Was this right?" sends back: the case number and these four.
@@ -436,7 +439,7 @@ async function investigate(ticket, progress, signal) {
 // A check's detail can name a website from the message, so only its name and
 // how it ended are kept.
 function forCache(data) {
-  const keys = ["id", "tier", "verdict", "label", "advice", "score", "coverage",
+  const keys = ["id", "tier", "verdict", "checksOnly", "label", "advice", "score", "coverage",
     "verify", "plan", "loginUrl", "reportUrl", "deep"];
   return { ...Object.fromEntries(keys.map(k => [k, data[k]])),
     checks: data.checks.map(({ name, status }) => ({ name, status, detail: "" })), cached: true };
@@ -532,7 +535,7 @@ chrome.runtime.onConnect.addListener(port => {
         await saveRecentScan({
           id: data.id, label: key ? (cacheKey.startsWith("outlook:") ? "Outlook message" : "Gmail message")
             : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
-          verdict: data.verdict, scannedAt: Date.now(),
+          verdict: data.verdict, checksOnly: Boolean(data.checksOnly), scannedAt: Date.now(),
         });
         if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict,
           data.reason ? `${data.label}. ${data.reason}` : data.label);

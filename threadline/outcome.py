@@ -18,8 +18,13 @@ Three rules keep "Nothing found" honest:
 2. If the AI didn't review the message, for any reason, the label says
    "Nothing found by our checks" and the advice says the AI review didn't
    run. The fixed rules miss some scams, so their silence isn't the same.
-3. If a check that matters was tried and failed, the label says "Nothing
-   found by our checks" and the advice says we couldn't finish every check.
+3. If a check that matters was tried and failed, the result is "Be careful"
+   when any other check saw even a small warning sign. Otherwise the label
+   says "Nothing found by our checks" and the advice says we couldn't finish
+   every check.
+
+"Nothing found by our checks" carries the tone "neutral", so every client
+shows it in a neutral colour, never the green of a full "Nothing found".
    A check that was never part of this scan (a message with no links, for
    example) is listed as skipped instead, and the advice says so.
 
@@ -157,11 +162,19 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
         return key
     if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
         return CANT_CONFIRM
+    # A check that couldn't finish (a link we couldn't open, a picture we ran
+    # out of time reading) next to any other warning sign, however small,
+    # is "Be careful", never an all-clear.
+    if any(c["status"] == FAILED for c in checks) and any(c["status"] == HIT for c in checks):
+        return CANT_CONFIRM
     return NOTHING_FOUND
 
 
 # "Nothing found" when the AI review didn't answer or a check couldn't finish.
 CHECKS_ONLY = "Nothing found by our checks"
+
+# The colour family each client uses. "neutral" is only for CHECKS_ONLY.
+TONES = {LIKELY_SCAM: "bad", CANT_CONFIRM: "warn", NOTHING_FOUND: "ok"}
 
 
 def _ai_reviewed(checks) -> bool:
@@ -190,9 +203,10 @@ def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) ->
                   "miss some scams. ") + advice
     elif key == NOTHING_FOUND and skipped:
         advice += " Some checks were skipped, and they're listed below."
+    tone = TONES[key]
     if key == NOTHING_FOUND and (failed or not _ai_reviewed(checks)):
-        label = CHECKS_ONLY
-    return {"key": key, "label": label, "advice": advice}
+        label, tone = CHECKS_ONLY, "neutral"
+    return {"key": key, "label": label, "advice": advice, "tone": tone}
 
 
 def activity(what: str, count: int, answered: int) -> dict:

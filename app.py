@@ -371,12 +371,10 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
         try:
             return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
         except Exception as e:
-            # On the server's key, one more try for a passing fault: a
-            # timeout, an overloaded model, a dropped connection. Never on the
-            # person's own key, which they pay for, and not when the model
-            # declined, because asking again gets the same answer.
-            declined = isinstance(e, ValueError) and "declined" in str(e)
-            if own_key is not None or declined:
+            # On the server's key, one more try: a timeout, an overloaded
+            # model, a dropped connection, or a refusal (a second asking can
+            # answer). Never on the person's own key, which they pay for.
+            if own_key is not None:
                 raise
             logger.info("AI analysis failed once (%s), trying again", type(e).__name__)
             return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
@@ -601,8 +599,12 @@ class _ScanAccess:
     run: outcome.Run | None = None
     # The history row this scan was saved in.
     row: int | None = None
-    # The guest scan this used, given back if the scan doesn't finish.
+    # The guest scan this used, given back if the server fails before any
+    # costly step (see _refund).
     anon_use: int | None = None
+    # Set once links are opened or the AI review is asked: from then on the
+    # scan counts, whatever happens to it.
+    costly: bool = False
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -694,11 +696,12 @@ async def _scan_response(req, request, response, user, own_key, access):
                 case = await asyncio.to_thread(
                     scan, req.raw, offline=req.offline, enrich=_email_enrichment)
 
+        access.costly = _opens_links(case, access, req.offline)
         sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
         result = await _finish_scan(case, user, access, sandbox_results, own_key)
-    except BaseException:
-        db.refund_anon_use(access.anon_use)
+    except Exception:
+        _refund(access)
         raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
@@ -817,6 +820,8 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
             if not access.guest_day:
                 evidence = None
 
+    if evidence is not None:
+        access.costly = True
     if send and not await send("ai_started", data={
             "enabled": evidence is not None,
             "tier": "anonymous" if user is None else "signed_in",
@@ -1001,6 +1006,12 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
 
 # Sentinel: the client hung up mid-detonation, so stop rather than finish.
 _ABORTED = object()
+
+
+def _opens_links(case, access: _ScanAccess, offline: bool) -> bool:
+    """True when _detonate_case is about to open this case's links."""
+    return access.costly or bool(access.full and not offline and case.urls
+                                 and sandbox.is_available())
 
 
 async def _detonate_case(case, offline: bool, on_result=None):
@@ -1424,20 +1435,16 @@ async def _events(job, args):
         await asyncio.gather(task, return_exceptions=True)
 
 
+def _refund(access: _ScanAccess) -> None:
+    """Give back a guest scan our server failed, before it opened a link or
+    asked the AI. A dropped connection never counts as our failure: closing
+    the tab at the right moment must not buy unlimited AI reviews and link
+    visits. db.refund_anon_use caps it at one a network a day."""
+    if not access.costly:
+        db.refund_anon_use(access.anon_use)
+
+
 async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):
-    """Stream one scan. A guest scan that never sent its result, because the
-    connection dropped or a step failed, is given back."""
-    finished = False
-    try:
-        finished = await _stream_scan_steps(raw, kind, sender, offline, user, own_key,
-                                            access, extension, send)
-    finally:
-        if not finished:
-            db.refund_anon_use(access.anon_use)
-
-
-async def _stream_scan_steps(raw, kind, sender, offline, user, own_key, access, extension,
-                             send) -> bool:
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
 
@@ -1472,6 +1479,7 @@ async def _stream_scan_steps(raw, kind, sender, offline, user, own_key, access, 
                     on_progress=on_progress)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
+        _refund(access)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         return
     finally:
@@ -1513,6 +1521,7 @@ async def _stream_scan_steps(raw, kind, sender, offline, user, own_key, access, 
             "unread": bool(res.get("unread")),
             "screenshot": shot})
 
+    access.costly = _opens_links(case, access, offline)
     sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
     if sandbox_results is _ABORTED:
         return
@@ -1522,10 +1531,12 @@ async def _stream_scan_steps(raw, kind, sender, offline, user, own_key, access, 
         if result is _ABORTED:
             return
     except HTTPException as e:
+        _refund(access)
         await send("error", message=e.detail)
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
+        _refund(access)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         return
 
@@ -1538,7 +1549,7 @@ async def _stream_scan_steps(raw, kind, sender, offline, user, own_key, access, 
         result["investigation"] = _investigation_ticket(user["id"], result)
     if not extension:
         _offer_links(result, case, user, access)
-    return await send("scan_complete", data=result)
+    await send("scan_complete", data=result)
 
 
 @app.get("/api/history")

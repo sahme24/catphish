@@ -1,7 +1,6 @@
 """API smoke tests, run against a temp database, no network calls."""
 
 import contextlib
-import json
 import os
 import tempfile
 
@@ -1136,27 +1135,68 @@ def test_hosted_store_and_iphone_download(monkeypatch):
     assert "attachment" in shortcut.headers["content-disposition"]
 
 
-def test_a_guest_scan_that_does_not_finish_is_given_back(monkeypatch):
-    """A scan that failed or was cut off never reached the person, so it
-    doesn't use up one of their free guest scans."""
+
+def _guest_access(**kw):
     _clear_anon_state()
-    monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
+    allowed, left, _, row = db.consume_anon_quota("guest-net", app_module._ANON_DAILY_LIMIT)
+    assert allowed
+    return app_module._ScanAccess(kw.pop("ai", False), anon_left=left, anon_use=row, **kw)
+
+
+def _stream(access, monkeypatch, fail_on=None, scanner=None):
+    """Run one guest scan stream. `fail_on` names the event whose send fails,
+    as when the tab closes just then."""
+    sent = []
+
+    async def send(kind, **payload):
+        sent.append(kind)
+        return kind != fail_on
+    if scanner:
+        monkeypatch.setattr(app_module, "scan", scanner)
+    import asyncio
+    asyncio.run(app_module._stream_scan("From: a@example.org\n\nHello https://x.example/a",
+                                        "email", "", True, None, None, access, True, send))
+    return sent
+
+
+def test_a_guest_scan_our_server_failed_is_given_back_once_a_day(monkeypatch):
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
-    real_scan = app_module.scan
 
     def broken(*args, **kwargs):
         raise RuntimeError("the scanner fell over")
-    monkeypatch.setattr(app_module, "scan", broken)
-    ndjson = {"Accept": "application/x-ndjson"}
-    body = {"raw": "From: a@example.org\n\nHello", "offline": True}
-    for headers in (ndjson, {}):
-        with contextlib.suppress(RuntimeError):
-            r = client.post("/api/scan", json=body, headers=headers)
-            if headers:
-                assert '"type": "error"' in r.text and "scan_complete" not in r.text
-    monkeypatch.setattr(app_module, "scan", real_scan)
-    done = [line for line in client.post("/api/scan", json=body, headers=ndjson).text.splitlines()
-            if '"scan_complete"' in line]
-    assert len(done) == 1
-    # Two failures and one finished scan: only the finished one counts.
-    assert json.loads(done[0])["data"]["anon_scans_left"] == app_module._ANON_DAILY_LIMIT - 1
+    access = _guest_access()
+    assert "error" in _stream(access, monkeypatch, scanner=broken)
+    assert db.anon_usage("guest-net")[0] == 0
+    # A second failure the same day still counts: failures are never a way
+    # around the daily limit.
+    allowed, _, _, row = db.consume_anon_quota("guest-net", app_module._ANON_DAILY_LIMIT)
+    assert not db.refund_anon_use(row)
+    assert db.anon_usage("guest-net")[0] == 1
+
+
+def test_a_closed_connection_at_the_result_still_counts(monkeypatch):
+    """Security review of #135: refunding when the result couldn't be sent
+    let one network get unlimited AI reviews by closing the tab at the end."""
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda *a, **kw: {
+        "risk_score": 5, "confidence": "low", "summary": "stub", "actions": []})
+    access = _guest_access(ai=True, full=True)
+    sent = _stream(access, monkeypatch, fail_on="scan_complete")
+    assert "ai_started" in sent and sent[-1] == "scan_complete"
+    assert access.costly
+    assert db.anon_usage("guest-net")[0] == 1
+
+
+def test_a_server_failure_after_the_ai_review_started_still_counts(monkeypatch):
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+
+    def finalize_fails(*args, **kwargs):
+        raise RuntimeError("after the AI was asked")
+    monkeypatch.setattr(app_module, "_finalize_case", finalize_fails)
+    access = _guest_access(ai=True, full=True)
+    assert "error" in _stream(access, monkeypatch)
+    assert db.anon_usage("guest-net")[0] == 1
