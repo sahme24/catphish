@@ -1,0 +1,131 @@
+{
+ "commit": "e71b817b5f9df59af4f8b6885541925b8a3711dd",
+ "manifest_sha256": "58ee694d322cdbf443b885fb90c0fe15f5364a3618b9a84688d21200279ffb81",
+ "thresholds": {
+  "suspicious_at": 20,
+  "malicious_at": 45
+ },
+ "flagged_means": "score >= 20 (SUSPICIOUS or worse)",
+ "overall": {
+  "scams": 17,
+  "legit": 34,
+  "confusion": {
+   "tp": 17,
+   "fn": 0,
+   "fp": 0,
+   "tn": 34
+  },
+  "precision": 1.0,
+  "precision_ci95": [
+   0.8157,
+   1.0
+  ],
+  "recall": 1.0,
+  "recall_ci95": [
+   0.8157,
+   1.0
+  ],
+  "f1": 1.0,
+  "false_positive_rate": 0.0,
+  "false_positive_rate_ci95": [
+   0.0,
+   0.1015
+  ],
+  "verdicts": {
+   "scam": {
+    "clean": 0,
+    "suspicious": 15,
+    "malicious": 2
+   },
+   "legit": {
+    "clean": 34,
+    "suspicious": 0,
+    "malicious": 0
+   }
+  },
+  "scams_missed": [],
+  "legit_flagged": []
+ },
+ "channels": {
+  "email": {
+   "scams": 10,
+   "legit": 11,
+   "confusion": {
+    "tp": 10,
+    "fn": 0,
+    "fp": 0,
+    "tn": 11
+   },
+   "precision": 1.0,
+   "precision_ci95": [
+    0.7225,
+    1.0
+   ],
+   "recall": 1.0,
+   "recall_ci95": [
+    0.7225,
+    1.0
+   ],
+   "f1": 1.0,
+   "false_positive_rate": 0.0,
+   "false_positive_rate_ci95": [
+    0.0,
+    0.2588
+   ],
+   "verdicts": {
+    "scam": {
+     "clean": 0,
+     "suspicious": 10,
+     "malicious": 0
+    },
+    "legit": {
+     "clean": 11,
+     "suspicious": 0,
+     "malicious": 0
+    }
+   },
+   "scams_missed": [],
+   "legit_flagged": []
+  },
+  "sms": {
+   "scams": 7,
+   "legit": 23,
+   "confusion": {
+    "tp": 7,
+    "fn": 0,
+    "fp": 0,
+    "tn": 23
+   },
+   "precision": 1.0,
+   "precision_ci95": [
+    0.6457,
+    1.0
+   ],
+   "recall": 1.0,
+   "recall_ci95": [
+    0.6457,
+    1.0
+   ],
+   "f1": 1.0,
+   "false_positive_rate": 0.0,
+   "false_positive_rate_ci95": [
+    0.0,
+    0.1431
+   ],
+   "verdicts": {
+    "scam": {
+     "clean": 0,
+     "suspicious": 5,
+     "malicious": 2
+    },
+    "legit": {
+     "clean": 23,
+     "suspicious": 0,
+     "malicious": 0
+    }
+   },
+   "scams_missed": [],
+   "legit_flagged": []
+  }
+ }
+}
