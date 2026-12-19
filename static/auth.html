@@ -169,7 +169,17 @@
 
 <script src="/static/shared.js?v=20261219"></script>
 <script>
-CatPhish.topbar("/login").then(user => { if (user) location.href = "/scan"; });
+// After signing in, go back to the page that sent you here, if it is one of ours.
+const NEXT_PAGES = ["/scan", "/dashboard", "/history", "/stats"];
+const nextPage = new URLSearchParams(location.search).get("next");
+const returnTo = NEXT_PAGES.includes(nextPage) ? nextPage : "";
+if (returnTo) {
+  for (const id of ["googleBtn", "microsoftBtn"]) {
+    const button = document.getElementById(id);
+    button.href = button.getAttribute("href") + "?next=" + encodeURIComponent(returnTo);
+  }
+}
+CatPhish.topbar("/login").then(user => { if (user) location.href = returnTo || "/scan"; });
 
 const ERRORS = {
   not_configured: "",
@@ -180,6 +190,13 @@ const ERRORS = {
 };
 const err = new URLSearchParams(location.search).get("error");
 if (err && ERRORS[err]) document.getElementById("error").textContent = ERRORS[err];
+
+// Opened by the browser extension: say what happens next. The extension
+// closes this tab and returns to the email once sign-in is done.
+if (new URLSearchParams(location.search).get("from") === "extension") {
+  document.querySelector(".auth-card .lead").textContent =
+    "Sign in free to keep scanning. When you're done, this tab closes by itself and takes you back.";
+}
 
 fetch("/api/config").then(r => r.json()).then(cfg => {
   if (!cfg.google) {
