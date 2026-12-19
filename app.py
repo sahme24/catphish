@@ -690,8 +690,13 @@ def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
         raise HTTPException(400, detail="That code isn't right. Check the newest email "
                             f"and try again ({result.left} tries left).")
     if result.status == "dead":
-        raise HTTPException(410, detail="Too many wrong codes. Use the link in the "
-                            "email, or ask for a new code.")
+        raise HTTPException(410, detail="Too many wrong tries for this code. Use the link "
+                            "in the email, or ask for a new code.")
+    if result.status == "locked":
+        # Someone may be guessing codes for this address. Codes rest for a
+        # day; the link in the email still works.
+        raise HTTPException(410, detail="Too many wrong codes for this address today. "
+                            "Open the link in the email instead.")
     if result.status != "ok":
         raise HTTPException(410, detail="That code has expired or was already used, "
                             "or it was asked for in another browser. Ask for a new one here.")

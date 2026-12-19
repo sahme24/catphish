@@ -8,6 +8,7 @@ import hashlib
 import logging
 import re
 import secrets
+import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 
@@ -743,7 +744,7 @@ def test_five_wrong_codes_and_the_code_is_dead_but_the_link_works(site):
     assert [r.status_code for r in replies] == [400, 400, 400, 400, 410]
     assert [r.json()["detail"].count(f"{n} tries left") for r, n in
             zip(replies[:4], (4, 3, 2, 1))] == [1, 1, 1, 1]
-    assert "Too many wrong codes" in replies[-1].json()["detail"]
+    assert "Too many wrong tries for this code" in replies[-1].json()["detail"]
     # Even the right code is refused now.
     assert _type(site, code).status_code == 410
     assert site.get("/api/me").json()["user"] is None
@@ -844,7 +845,9 @@ def test_an_inbox_gets_a_capped_number_of_wrong_codes_a_day(site, monkeypatch):
     # Now even the owner's right code is refused today, but their link works.
     _start(site, "victim@example.com", **_from("203.0.113.9"))
     refused = _type(site, _code())
-    assert refused.status_code == 410 and "Too many wrong codes" in refused.json()["detail"]
+    assert refused.status_code == 410
+    assert "Too many wrong codes for this address today" in refused.json()["detail"]
+    assert "link" in refused.json()["detail"]
     assert site.get("/api/me").json()["user"] is None
     assert _sign_in(site, _token()).headers["location"] == "/dashboard"
     # Plus-addressed copies of the inbox share the cap.
@@ -1012,3 +1015,36 @@ def test_sign_in_page_has_the_code_field(site):
     assert 'inputmode="numeric"' in page and 'autocomplete="one-time-code"' in page
     assert "/auth/email/code" in page and "requestSubmit" in page
     assert "clipboardData" in page
+
+
+def test_a_failed_send_keeps_the_misses_its_code_already_had(site):
+    _start(site)
+    code = _code()
+    _type(site, _wrong(code))
+    es.refund(_row()["send_id"])
+    with db._connect() as conn:
+        assert conn.execute("SELECT SUM(misses) FROM email_signin_sends").fetchone()[0] == 1
+
+
+def test_a_migration_racing_another_worker_is_harmless(site, monkeypatch):
+    # Both workers saw the column missing; the second ALTER finds it there.
+    path = str(db._db_path())
+    es._connect().close()
+    es._ready.discard(path)
+    real = sqlite3.Connection.execute
+
+    class Racing(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql.startswith("PRAGMA table_info"):
+                return real(self, "SELECT 'token_hash' AS name")
+            return real(self, sql, *args)
+
+    monkeypatch.setattr(db, "_connect", lambda: _racing_connect(Racing))
+    es._connect().close()
+    assert path in es._ready
+
+
+def _racing_connect(factory):
+    conn = sqlite3.connect(db._db_path(), timeout=15.0, factory=factory)
+    conn.row_factory = sqlite3.Row
+    return conn

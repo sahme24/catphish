@@ -212,7 +212,12 @@ def _connect() -> sqlite3.Connection:
             have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
             for name, kind in columns:
                 if name not in have:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    try:
+                        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                    except sqlite3.OperationalError as exc:
+                        # Another worker added it a moment ago.
+                        if "duplicate column" not in str(exc):
+                            raise
         conn.executescript(_AFTER_COLUMNS)
         _ready.add(path)
     return conn
@@ -303,7 +308,9 @@ def refund(send_id: int) -> None:
     conn = _connect()
     try:
         with conn:
-            conn.execute("DELETE FROM email_signin_sends WHERE id = ?", (send_id,))
+            # Kept when its code already had wrong guesses, so those still count.
+            conn.execute("DELETE FROM email_signin_sends WHERE id = ? AND misses = 0",
+                         (send_id,))
     finally:
         conn.close()
 
@@ -348,7 +355,8 @@ class CodeResult(NamedTuple):
     """What typing a code did. `status` is one of:
     "ok": signed in; `found` is {"email", "next"} as consume() gives it.
     "wrong": not the code; `left` more guesses before it stops working.
-    "dead": too many wrong guesses for this code or this inbox today.
+    "dead": too many wrong guesses for this code.
+    "locked": too many wrong guesses for this inbox today (the link still works).
     "gone": this browser has no live code (expired, used, the link was used,
             or the code was asked for in another browser)."""
     status: str
@@ -382,7 +390,7 @@ def use_code(pending: str, code: str) -> CodeResult:
             (inbox_key(row["email"]), _ago(days=1))).fetchone()[0]
         if misses >= MISSES_PER_INBOX_PER_DAY:
             conn.rollback()
-            return CodeResult("dead")
+            return CodeResult("locked")
         if hmac.compare_digest(row["code_hash"], _code_hash(pending, code)):
             # Used up, and the link with it.
             conn.execute("DELETE FROM email_signin_links WHERE token_hash = ?",
@@ -401,8 +409,10 @@ def use_code(pending: str, code: str) -> CodeResult:
             conn.execute("UPDATE email_signin_sends SET misses = misses + 1 WHERE id = ?",
                          (row["send_id"],))
         conn.commit()
-        if tries >= MAX_TRIES or misses + 1 >= MISSES_PER_INBOX_PER_DAY:
+        if tries >= MAX_TRIES:
             return CodeResult("dead")
+        if misses + 1 >= MISSES_PER_INBOX_PER_DAY:
+            return CodeResult("locked")
         return CodeResult("wrong", left=MAX_TRIES - tries)
     finally:
         conn.close()
