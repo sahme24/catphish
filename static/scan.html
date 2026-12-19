@@ -1048,12 +1048,12 @@ function guestNotice(left, available){
   limitNote("intakeLimit", left ? null : []);
 }
 
-/* The maker's note, where the daily AI scans run out. `lines` come first;
-   null hides it. The note names the hosted site's limit of 10, so a server
-   with another limit shows only its own lines. */
+/* The note where the daily AI scans run out. `lines` come first; null
+   hides it. The owner's personal note stays on the home page only, not on
+   the scanner (owner decision, 19 Dec 2026). */
 function limitNote(id, lines){
   const box = $(id);
-  const all = lines && aiLimit === 10 ? [...lines, CatPhish.makerNote] : lines || [];
+  const all = lines || [];
   box.replaceChildren(...all.map(text => {
     const p = document.createElement("p");
     p.textContent = text;
