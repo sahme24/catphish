@@ -399,9 +399,10 @@ def test_basic_scans_carry_on_after_the_daily_ai_scans(monkeypatch):
     assert len(calls) == limit and len(visits) == limit
     assert no_visit_flags == [False] * limit + [True] * 3
     # The same message scanned again soon after is one line in the history,
-    # holding the latest result.
+    # and it keeps the most serious result of all of them.
     history = c.get("/api/history").json()["scans"]
-    assert len(history) == 1 and history[0]["verdict"] == "MALICIOUS"
+    assert len(history) == 1
+    assert (history[0]["verdict"], history[0]["outcome"]) == ("MALICIOUS", "likely_scam")
 
     # Offline mode never touches the AI, so nothing about it changes.
     offline = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
@@ -1200,3 +1201,31 @@ def test_a_server_failure_after_the_ai_review_started_still_counts(monkeypatch):
     access = _guest_access(ai=True, full=True)
     assert "error" in _stream(access, monkeypatch)
     assert db.anon_usage("guest-net")[0] == 1
+
+
+def test_a_guest_ai_retry_is_charged_to_the_guest_budget(monkeypatch):
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+    tries = []
+
+    def broken(case, **_):
+        tries.append(1)
+        raise TimeoutError
+    monkeypatch.setattr(app_module.ai, "analyze_case", broken)
+
+    def spent():
+        with db._connect() as conn:
+            row = conn.execute("SELECT value FROM metrics WHERE key = ?",
+                               ("guest_ai_calls:" + db.utc_day(),)).fetchone()
+        return row[0] if row else 0
+    before = spent()
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", before + 10)
+    access = _guest_access(ai=True, full=True)
+    _stream(access, monkeypatch)
+    assert len(tries) == 2 and spent() == before + 2
+    # With the budget spent after the first try, there is no second one.
+    tries.clear()
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", spent() + 1)
+    _stream(_guest_access(ai=True, full=True), monkeypatch)
+    assert len(tries) == 1

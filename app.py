@@ -358,7 +358,7 @@ def _sms_enrichment(sender: str, urls) -> list[Finding]:
     return _sightings_finding(sender.strip().lower(), urls)
 
 
-def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
+def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
     """Independent AI read of a finished case: (opinion, key_problem).
 
     opinion is None on any failure. Fails soft: the heuristic verdict
@@ -374,7 +374,9 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
             # On the server's key, one more try: a timeout, an overloaded
             # model, a dropped connection, or a refusal (a second asking can
             # answer). Never on the person's own key, which they pay for.
-            if own_key is not None:
+            # A retry is charged like a first try (may_retry): a guest's to
+            # the shared daily guest budget.
+            if own_key is not None or not may_retry():
                 raise
             logger.info("AI analysis failed once (%s), trying again", type(e).__name__)
             return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
@@ -934,7 +936,9 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
             access.limit_resets_at = db.next_reset()
         elif exhausted is None:
             asked = True
-            opinion, key_problem = _ai_opinion(evidence, own_key)
+            opinion, key_problem = _ai_opinion(
+                evidence, own_key, may_retry=(lambda: True) if user is not None else
+                (lambda: db.reserve_guest_ai(_GUEST_AI_DAILY_CAP) is not None))
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the
@@ -1802,7 +1806,8 @@ def api_explain(req: ExplainRequest, request: Request,
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          req.case.get("links_opened"))
+                          req.case.get("links_opened"),
+                          checks_only=presented["outcome"].get("tone") == "neutral")
     _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
@@ -2060,7 +2065,8 @@ async def _investigate(case_data, user, own_key, extension, send):
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          case_data.get("links_opened"))
+                          case_data.get("links_opened"),
+                          checks_only=presented["outcome"].get("tone") == "neutral")
     _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,

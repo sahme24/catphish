@@ -50,7 +50,7 @@ Support: catphish.support@gmail.com
 
 - Long scans no longer stop with "Connection lost". They now finish in Firefox and Chrome.
 - In Outlook, CatPhish reads the sender from the From line. Before, it could read your own address from the To line and send it with the scan. In Gmail, it no longer sends your own address as the Reply-To.
-- Already live on our server: a scan that doesn't finish no longer uses up one of your 3 free guest scans.
+- If a guest scan fails on our server before it opens a link or asks the AI, you get that scan back, at most once a day.
 - Results say Likely scam, Be careful or Nothing found. If the AI review didn't run, you see Nothing found by our checks in grey, not green, and the card says so.
 - Clearer wording when guest scans come back: "More guest scans tomorrow at 12:00 AM".
 - No new permissions. CatPhish no longer reads your address from the To line. The first 2,000 characters of the message still go with a scan, as before, so remove anything private first.
