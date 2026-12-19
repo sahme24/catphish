@@ -1730,14 +1730,13 @@ function endAction(action){   // true when its result is still on the page
 }
 
 /* The link may have been opened, but what we saw never reached this page. The
-   result can't stay "Nothing found", and everything saved from it says so. */
+   result can't stay a plain "Nothing found", and everything saved from it says so. */
 function answerLost(link){
   const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
     + "reached this page. Scan the message again.";
   const c = currentCase;
   if (c.outcome && c.outcome.key === "nothing_found") {
-    c.outcome.key = "cant_confirm";
-    c.outcome.label = c.verdict_label = "Can't confirm";
+    c.outcome.label = c.verdict_label = "Nothing found by our checks";
   }
   if (c.outcome) c.outcome.advice = note;
   const opening = (c.checks || []).find(k => k.name === "Opening the links");

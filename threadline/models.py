@@ -103,6 +103,7 @@ class Case:
         data["outcome"] = outcome.describe(key, checks, clean=clean)
         data.update(playbooks.presentation(
             self.verdict, data["scam_type"], key, clean))
+        data["verdict_label"] = data["outcome"]["label"]
         return data
 
 

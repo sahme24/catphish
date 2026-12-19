@@ -4,20 +4,29 @@ The scanner keeps its own verdicts (MALICIOUS, SUSPICIOUS, LIKELY CLEAN) and
 0-100 score for history, stats and API clients. This module turns a finished
 scan into what a person sees:
 
-    Likely scam      the checks point to a scam
-    Can't confirm    there are warning signs, or we couldn't finish the job
-    Nothing found    the AI review and the other checks found no warning signs
+    Likely scam      the score is in the top band: the checks point to a scam
+    Be careful       the score is in the middle band, or our own checks
+                     flagged the message and the AI review played it down
+    Nothing found    the score is in the low band and no check flagged it
 
+The result always follows the score, so there is no "we don't know" answer.
 Three rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
-   the warning line, the result is "Can't confirm". Two reviewers disagreed,
+   the warning line, the result is "Be careful". Two reviewers disagreed,
    and that is worth telling the person.
-2. If the AI didn't review the message, for any reason, the result is "Can't
-   confirm". The fixed rules miss most scams, so their silence isn't enough.
-3. If a check that matters was tried and failed, the result is "Can't
-   confirm". A check that was never part of this scan (a message with no
-   links, for example) is listed as skipped instead, and the advice says so.
+2. If the AI didn't review the message, for any reason, the label says
+   "Nothing found by our checks" and the advice says the AI review didn't
+   run. The fixed rules miss some scams, so their silence isn't the same.
+3. If a check that matters was tried and failed, the result is "Be careful"
+   when any other check saw even a small warning sign. Otherwise the label
+   says "Nothing found by our checks" and the advice says we couldn't finish
+   every check.
+
+"Nothing found by our checks" carries the tone "neutral", so every client
+shows it in a neutral colour, never the green of a full "Nothing found".
+   A check that was never part of this scan (a message with no links, for
+   example) is listed as skipped instead, and the advice says so.
 
 The list of checks, and the list of what left the device, are built from what
 this scan recorded while it ran. Nothing here is fixed text that could claim
@@ -37,15 +46,15 @@ NOTHING_FOUND = "nothing_found"
 
 LABELS = {
     LIKELY_SCAM: "Likely scam",
-    CANT_CONFIRM: "Can't confirm",
+    CANT_CONFIRM: "Be careful",
     NOTHING_FOUND: "Nothing found",
 }
 
 ADVICE = {
     LIKELY_SCAM: ("Don't click or reply. Open the company's site yourself to "
                   "check."),
-    CANT_CONFIRM: ("Call the person or company on a number you already have "
-                   "before you act."),
+    CANT_CONFIRM: ("There are warning signs. Check with the person or company "
+                   "on a number you already have before you act."),
     NOTHING_FOUND: ("That's not a guarantee. If it asks for money or a "
                     "password, check another way first."),
 }
@@ -153,9 +162,19 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
         return key
     if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
         return CANT_CONFIRM
-    if any(c["status"] == FAILED for c in checks) or not _ai_reviewed(checks):
+    # A check that couldn't finish (a link we couldn't open, a picture we ran
+    # out of time reading) next to any other warning sign, however small,
+    # is "Be careful", never an all-clear.
+    if any(c["status"] == FAILED for c in checks) and any(c["status"] == HIT for c in checks):
         return CANT_CONFIRM
     return NOTHING_FOUND
+
+
+# "Nothing found" when the AI review didn't answer or a check couldn't finish.
+CHECKS_ONLY = "Nothing found by our checks"
+
+# The colour family each client uses. "neutral" is only for CHECKS_ONLY.
+TONES = {LIKELY_SCAM: "bad", CANT_CONFIRM: "warn", NOTHING_FOUND: "ok"}
 
 
 def _ai_reviewed(checks) -> bool:
@@ -172,18 +191,22 @@ def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) ->
     """The label and advice for a result, as sent to every client. `clean`
     says the checks that ran found no warning signs."""
     advice = ADVICE[key]
+    label = LABELS[key]
     failed = [c["name"] for c in checks if c["status"] == FAILED]
     skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
     if key == CANT_CONFIRM and lowered:
         advice = "Our checks and the AI review didn't agree. " + advice
     elif key != LIKELY_SCAM and failed:
         advice = "We couldn't finish every check. " + advice
-    elif key == CANT_CONFIRM and clean and not _ai_reviewed(checks):
-        advice = ("Our basic checks saw no warning signs, but they miss many scams "
-                  "and the AI didn't review this one. ") + advice
+    elif key == NOTHING_FOUND and not _ai_reviewed(checks):
+        advice = ("The AI review didn't run on this one, and our checks alone "
+                  "miss some scams. ") + advice
     elif key == NOTHING_FOUND and skipped:
         advice += " Some checks were skipped, and they're listed below."
-    return {"key": key, "label": LABELS[key], "advice": advice}
+    tone = TONES[key]
+    if key == NOTHING_FOUND and (failed or not _ai_reviewed(checks)):
+        label, tone = CHECKS_ONLY, "neutral"
+    return {"key": key, "label": label, "advice": advice, "tone": tone}
 
 
 def activity(what: str, count: int, answered: int) -> dict:
