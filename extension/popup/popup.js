@@ -122,13 +122,53 @@ function badge(data) {
   const verdict = Object.hasOwn(LABELS, data?.verdict) ? data.verdict : "suspicious";
   return node("span", data.label || LABELS[verdict], "badge " + verdict + (data.checksOnly ? " checks-only" : ""));
 }
-function signIn() {
-  const a = node("a", "Sign in to CatPhish →", "auth-link sign-in");
-  a.href = "https://catphishai.com/login?next=/scan";
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
-  return a;
+// Sign-in opens in a tab and closes itself when done. With retry, the check
+// that needed it runs again if this popup is still open by then.
+let retryAfterSignIn = false;
+function signIn(text = "Sign in to CatPhish →", className = "auth-link sign-in", retry = false) {
+  const button = node("button", text, className);
+  button.type = "button";
+  button.addEventListener("click", event => {
+    if (!event.isTrusted) return;
+    retryAfterSignIn = retry;
+    chrome.runtime.sendMessage({ type: "SIGN_IN" }, () => void chrome.runtime.lastError);
+  });
+  return button;
 }
+
+// A used-up guest allowance is a next step, not an error. It never says how
+// scans are counted.
+function signInFree(auth) {
+  const box = node("div", "", "signin-offer");
+  box.append(
+    node("h2", auth ? "Sign in to scan" : "Sign in free to keep scanning"),
+    node("p", auth ? "Sign in free to check this message."
+      : "You've used the free scans you get without an account. Signing in is free and takes a few seconds."),
+    signIn("Sign in free", "cta", true));
+  resultBox.replaceChildren(box);
+  resultBox.className = "notice";
+  compact(true);
+}
+
+const accountRow = document.getElementById("account");
+async function showAccount() {
+  const { account } = await chrome.storage.local.get("account");
+  accountRow.hidden = !account?.token;
+}
+document.getElementById("signOut").addEventListener("click", () => {
+  chrome.runtime.sendMessage({ type: "SIGN_OUT" }, () => { void chrome.runtime.lastError; showAccount(); });
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.account) showAccount();
+});
+chrome.runtime.onMessage.addListener((message, sender) => {
+  if (sender.id !== chrome.runtime.id || message?.type !== "CATPHISH_SIGNED_IN") return;
+  showAccount();
+  const again = retryAfterSignIn;
+  retryAfterSignIn = false;
+  if (again && !cancelJob && (scanInput.value.trim() || image.files.length)) scan();
+});
+showAccount().catch(() => {});
 
 function actions(data) {
   const box = node("div", "", "plan");
@@ -283,14 +323,8 @@ async function scan() {
         cancelJob = null;
         busy(false);
         if (!res.ok) {
+          if (res.needsAuth || res.kind === "guest_limit") return signInFree(res.kind === "auth");
           notice(res.error || "Couldn't complete this check.");
-          if (res.kind === "guest_limit") {
-            // A used-up limit is not an error, and the sign-in offer has to fit.
-            resultBox.className = "notice";
-            compact(true);
-            resultBox.append(CatPhishPanel.limitNote(CatPhishPanel.LIMITS));
-          }
-          if (res.needsAuth) resultBox.append(signIn());
           return;
         }
         render({ ...res.data, local });

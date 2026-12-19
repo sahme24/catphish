@@ -65,13 +65,31 @@ globalThis.CatPhishPanel = (() => {
   }
 
   const LIMITS = "3 free AI scans a day without an account. 10 a day with a free account.";
-  const MAKER = "CatPhish is free for everyone. " +
-    "Did it get one wrong? Tell us at catphish.support@gmail.com and we'll look into it. " +
-    "Need more AI scans? Add your own AI key on the website and scan as much as your key allows.";
 
   function clock(iso) {
     const at = new Date(iso || "");
     return Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  }
+
+  // Ends a sentence once. Some languages write times like "7:00 p.m.", which
+  // already end in a full stop.
+  function sentence(text) {
+    const words = String(text || "").trim();
+    return !words || /[.!?]$/.test(words) ? words : words + ".";
+  }
+
+  // "at 3:00 PM", "tomorrow at 12:00 AM" or "on Sat at 9:00 AM", so it reads
+  // on after "Your next scan unlocks".
+  function when(iso) {
+    const time = clock(iso);
+    if (!time) return "";
+    const at = new Date(iso);
+    const now = new Date();
+    if (at.toDateString() === now.toDateString()) return `at ${time}`;
+    const tomorrow = new Date(now);
+    tomorrow.setDate(now.getDate() + 1);
+    if (at.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
+    return `on ${at.toLocaleDateString([], { weekday: "short" })} at ${time}`;
   }
 
   // Shown where the daily AI scans, or a guest's scans, run out.
@@ -82,7 +100,7 @@ globalThis.CatPhishPanel = (() => {
     link.href = "https://catphishai.com/scan";
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    box.append(node("p", MAKER), link);
+    box.append(link);
     return box;
   }
 
@@ -247,7 +265,7 @@ globalThis.CatPhishPanel = (() => {
       const back = clock(data.refreshAt);
       box.append(limitNote("You've used today's AI scans, so this was a basic scan: no AI review, and no links opened. " +
         "Basic scans keep going with no daily limit." +
-        (back ? ` AI scans are back at ${back}.` : "")));
+        (back ? " " + sentence(`AI scans are back at ${back}`) : "")));
     }
     box.append(...account(data));
     if (data.cached) {
@@ -268,6 +286,7 @@ globalThis.CatPhishPanel = (() => {
         const details = node("details");
         details.append(node("summary", `${visit.domain} · ${visit.status}${visit.jpeg ? " · Screenshot" : ""}`));
         if (visit.path && visit.path !== visit.domain) details.append(node("p", visit.path));
+        if (visit.note) details.append(node("p", visit.note));
         if (visit.signal) details.append(node("p", visit.signal));
         if (visit.jpeg) {
           const img = node("img");
@@ -363,5 +382,5 @@ globalThis.CatPhishPanel = (() => {
     } catch { /* The extension was updated under this page, or fonts are off. */ }
   }
 
-  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, rate, limitNote, fonts });
+  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, rate, limitNote, fonts, sentence, when });
 })();
