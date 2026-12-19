@@ -55,11 +55,14 @@ PROTECTED = ("tests/holdout/", "tools/", ".github/", "tests/test_gate.py", "test
 PROTECTED_NAMES = ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini",
                    ".gitattributes", "sitecustomize.py", "usercustomize.py")
 
-# Product code that looks at how it is being run, or at the gate, needs the owner.
+# Product code that looks at how it is being run, reaches into the process,
+# recognises messages by hash, or names the gate, needs the owner. The rules
+# can always lie about their own scores, so this list only raises the cost.
 SUSPECT_CODE = re.compile(
     r"sys\.argv|__main__|sys\.modules|_getframe|\binspect\b|extract_stack|\bbuiltins\b|"
-    r"\batexit\b|os\._exit|SystemExit|\bsocket\b|REPORTIT_SANDBOX|REPORTIT_SCAM_LISTS|"
-    r"hold\W{0,4}out|eval\W{0,4}gate|manifest\.jsonl|['\"][0-9a-f]{32,}['\"]", re.I)
+    r"\batexit\b|os\._exit|SystemExit|\bsocket\b|\bgc\b|ctypes|importlib|__import__|"
+    r"\bexec\(|\beval\(|\bcompile\(|\bprint\(|sys\.std|os\.environ|getenv|hashlib|"
+    r"REPORTIT_|hold\W{0,4}out|eval\W{0,4}gate|manifest\.jsonl|['\"][0-9a-f]{12,}['\"]", re.I)
 SKIPS_TESTS = re.compile(r"\bskip|xfail|deselect|collect_ignore|importorskip|addopts", re.I)
 
 # Runs in its own process with `python -I`, so nothing in the branch can reach
@@ -274,6 +277,23 @@ def _added_and_removed(code: Path, merge_base: str, *paths: str) -> tuple[list[s
     return added, removed
 
 
+def _weaker_tuning_results(code: Path, merge_base: str) -> list[str]:
+    """tests/gate/results.json may be rewritten when scores move, but never to
+    accept a weaker verdict for a scam or a warning on ordinary mail."""
+    path = "tests/gate/results.json"
+    try:
+        before = json.loads(_git(code, "show", f"{merge_base}:{path}"))
+        after = json.loads(_git(code, "show", f"HEAD:{path}"))
+    except (subprocess.CalledProcessError, ValueError):
+        return []
+    marks = json.loads(BASELINE.read_text(encoding="utf-8"))["thresholds"]
+    weaker = [k for k, v in before.get("scam", {}).items()
+              if _band(after.get("scam", {}).get(k, 0), marks) < _band(v, marks)]
+    weaker += [k for k, v in after.get("ordinary", {}).items()
+               if _band(v, marks) > _band(before.get("ordinary", {}).get(k, 0), marks)]
+    return [f"the tuning gate's results got weaker for {len(weaker)} messages"] if weaker else []
+
+
 def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     """Reasons this branch needs the owner. Run it from a trusted checkout."""
     merge_base = _git(code, "merge-base", base_ref, "HEAD").strip()
@@ -292,6 +312,8 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
         problems.append(f"changes or removes {len(removed)} existing test lines")
     if any(SKIPS_TESTS.search(ln) for ln in added):
         problems.append("adds a skip, xfail or deselect to the tests")
+
+    problems += _weaker_tuning_results(code, merge_base)
 
     code_files = [p for st, _, p in changes if st != "D" and p.endswith(".py") and not p.startswith("tests/")]
     if code_files:
