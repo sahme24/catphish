@@ -325,7 +325,7 @@ def ask(monkeypatch):
         if not isinstance(page, FakePage):
             return await real(page)
         words = "Welcome back, please sign in to continue"
-        return {"title": "Sign in", "asks": [], "frames": 0, "text": words, "html": f"<p>{words}</p>"}
+        return {"title": "Sign in", "inputs": [], "hits": [], "cut": False, "frames": 0, "text": words, "html": f"<p>{words}</p>"}
 
     real = sandbox._ask
     monkeypatch.setattr(sandbox, "_ask", answer)

@@ -1,6 +1,6 @@
 # CatPhish extension privacy policy
 
-Updated December 16, 2026
+Updated December 19, 2026
 
 CatPhish checks messages for phishing when you request a scan. Before your first
 scan, choose **Agree and scan** to allow both the message badge and the toolbar
@@ -14,11 +14,34 @@ also covers the website.
 - In Gmail and Outlook on the web, the extension locates the open message to
   position its badge. After consent, it can use the message ID to look up a
   previous result locally. Opening a message does not send it to CatPhish.
-- When you select the badge to scan, CatPhish receives the sender name and address,
-  Reply-To if present, subject, first 2,000 characters of visible body text and
-  up to 25 visible HTTP or HTTPS link targets. The body may include visible quoted
-  text or additional written URLs. The extension does not fetch attachments,
-  search your mailbox or scan other tabs.
+- When you select the badge to scan in Gmail, the extension asks Gmail for that
+  one email's original (what "Show original" shows). Before anything leaves your
+  browser it removes:
+  - every Bcc header (Bcc, Resent-Bcc, X-Bcc and any other name ending in
+    -Bcc);
+  - the contents of every attachment and of every part that has a file name,
+    including calendar, contact and spreadsheet files (their names and types
+    stay);
+  - pictures and files written into the text (data: links, uuencoded or yEnc
+    blocks, long base64 runs);
+  - any part it can't read for certain, including text in a character set
+    other than the common ASCII-based ones.
+
+  CatPhish then receives every other header, exactly as Gmail stores it: From,
+  To, Cc, Reply-To, Subject, Date, Message-ID, the Received lines of each mail
+  server it passed through, the sign-in results (SPF, DKIM, DMARC) and the rest,
+  including Gmail's own. It also receives the plain text and HTML of the email
+  and of any email forwarded inside it. Our server reads it in memory and
+  doesn't keep it. That includes the SpamAssassin spam filter on our own
+  server: if it gives the email 7 points or more, that alone adds 20 points to
+  the CatPhish score, so the result can't be Nothing found. If Gmail doesn't return the
+  original, or it is larger than 2 MB, the scan sends what it sends in Outlook.
+- When you select the badge to scan in Outlook, CatPhish receives the sender
+  name and address, Reply-To if present, subject, first 2,000 characters of
+  visible body text and up to 25 visible HTTP or HTTPS link targets. The body
+  may include visible quoted text or additional written URLs.
+- The extension does not fetch attachment contents, search your mailbox or
+  scan other tabs.
 - The toolbar sends the text or screenshot you choose. The server extracts
   text from screenshots. Original images are not added to your history.
   The extension cannot take screenshots of your tabs.
@@ -59,6 +82,31 @@ history for signed-in users and protect the service from abuse. We do not sell
 your data or use it for advertising. CatPhish’s use of information received
 through the extension follows the Chrome Web Store User Data Policy, including
 its Limited Use restrictions.
+
+## Fake "paste this command" page warnings (optional, off by default)
+
+In the toolbar popup you can turn on **Warn me about fake "paste this command"
+pages on every website**. Turning it on asks your browser for access to all
+sites at that moment. While it is on, a small script on each page notices when
+the page itself puts text on your clipboard. It replaces the page with
+CatPhish's own warning page only when that text is a command that downloads or
+runs code from elsewhere, the page tells you to paste it into the Windows Run
+box, Terminal, PowerShell or the File Explorer address bar, and it gives a
+fake-check reason such as "verify you are human" or a fake error or update.
+
+Turning it off removes the scripts from every page and gives back the scripting
+permission, so nothing runs on websites. Your browser keeps the all-sites
+access you gave until you remove the extension or change its site access in
+the browser's extension settings, because in Chrome giving it back would also
+cut the extension's connection to CatPhish and stop scans. While the setting is
+off, CatPhish does nothing with that access.
+
+All of this runs on your device. The page's text, the copied text and the page
+address are never sent to CatPhish or anyone else, and nothing is stored except
+the sites you mark with **I trust this site**, which stay in the browser until
+you uninstall. The extension never reads back, changes or clears your
+clipboard. It warns about many fake human checks and fake fixes, not all of
+them, so it is no guarantee.
 
 ## Was this right?
 

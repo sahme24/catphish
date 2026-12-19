@@ -110,7 +110,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 
 // Same strings as threadline/outcome.py. Never "clean".
-const LABELS = { malicious: "Likely scam", suspicious: "Can't confirm", clean: "Nothing found" };
+const LABELS = { malicious: "Likely scam", suspicious: "Be careful", clean: "Nothing found" };
 
 function node(tag, text, className) {
   const el = document.createElement(tag);
@@ -120,7 +120,7 @@ function node(tag, text, className) {
 }
 function badge(data) {
   const verdict = Object.hasOwn(LABELS, data?.verdict) ? data.verdict : "suspicious";
-  return node("span", data.label || LABELS[verdict], "badge " + verdict);
+  return node("span", data.label || LABELS[verdict], "badge " + verdict + (data.checksOnly ? " checks-only" : ""));
 }
 function signIn() {
   const a = node("a", "Sign in to CatPhish →", "auth-link sign-in");
@@ -172,7 +172,7 @@ async function loadRecentScans() {
   recentList.replaceChildren();
   for (const item of recentScans.slice(0, 4)) {
     const row = node("li");
-    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict }));
+    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict, checksOnly: item.checksOnly }));
     recentList.append(row);
   }
   recent.hidden = !recentList.children.length;
@@ -225,6 +225,7 @@ function render(data) {
   const label = badge(data);
   const verdict = node("div", "", label.className.replace("badge", "verdict"));
   verdict.append(label);
+  if (data.reason) verdict.append(node("div", data.reason, "reason"));
   if (data.advice) verdict.append(node("div", data.advice, "advice"));
   resultBox.replaceChildren(verdict, panel);
   if (data.reasonItems?.length) {
@@ -305,3 +306,30 @@ CatPhishPrivacy.granted().then(granted => {
   if (granted) loadRecentScans();
   else noRecentScans();
 });
+
+// The opt-in "paste this command" page guard. Turning it on asks for access to
+// all sites right then. Turning it off removes the page scripts.
+const guardToggle = document.getElementById("guardToggle");
+
+async function showGuard() {
+  const stored = await chrome.storage.local.get(CatPhishGuard.key);
+  const allowed = await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false);
+  // On but without access means the browser said no or took it back.
+  if (stored[CatPhishGuard.key] === true && !allowed) await chrome.storage.local.set({ [CatPhishGuard.key]: false });
+  guardToggle.checked = stored[CatPhishGuard.key] === true && allowed;
+}
+
+guardToggle.addEventListener("change", () => {
+  if (guardToggle.checked) {
+    // Saved first and asked at once: the browser only asks during the click,
+    // and in some browsers its question closes this popup.
+    chrome.storage.local.set({ [CatPhishGuard.key]: true });
+    chrome.permissions.request(CatPhishGuard.permissions).then(granted => {
+      if (!granted) return chrome.storage.local.set({ [CatPhishGuard.key]: false }).then(showGuard);
+    }, showGuard);
+    return;
+  }
+  CatPhishGuard.turnOff().finally(showGuard);
+});
+
+showGuard().catch(() => {});

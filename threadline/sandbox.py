@@ -23,15 +23,15 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, clickfix, profiles
+from . import browser_rpc, clickfix, copied_page, feeds, profiles
 from .auth import URGENCY_PHRASES
-from .models import BAD, INFO, OK, WARN, ChainNode, Finding
+from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
 from .proxy import ProxyConfig, redact
 from .public_net import public_address
 from .redirects import PRIVATE, host_problem
 from .urlscan import (
-    SOCIAL_SITES, SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse, is_legit_brand_domain,
+    SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse,
 )
 
 logger = logging.getLogger(__name__)
@@ -60,11 +60,55 @@ _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
 
 
 # Form fields that mean "this page is collecting credentials or payment data".
-# Long names count anywhere, so "userPassword1" does. Short ones have to be a
-# word of their own: there's a "pin" in shipping and a "sin" in business.
-_CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "cardnumber",
-                      "socialsecurity", "socialinsurance", "accountnumber")
-_CREDENTIAL_WORDS = ("card", "ssn", "sin", "iban", "routing", "pin", "otp", "mfa", "2fa")
+_CREDENTIAL_FIELDS = ("password", "passwd", "pwd", "cvv", "cvc", "card",
+                      "cardnumber", "ssn", "sin", "socialsecurity", "iban",
+                      "routing", "accountnumber", "pin", "otp", "mfa", "2fa")
+
+
+# A short code may also be joined to one of these words ("otpcode",
+# "creditcard", "userpin"). Anything else around it makes another word.
+_CODE_BEFORE = ("credit", "debit", "gift", "user", "new", "old", "confirm", "current", "my",
+                "cc", "sms", "email", "mobile", "card", "bank", "atm", "last4", "m", "t", "i")
+_CODE_AFTER = ("code", "num", "number", "no", "nr", "digits", "input", "field", "value",
+               "holder", "holdername")
+
+
+def _short_code_in(code: str, token: str) -> bool:
+    if token == code:
+        return True
+    if token.startswith(code) and token[len(code):] in _CODE_AFTER:
+        return True
+    return token.endswith(code) and token[:-len(code)] in _CODE_BEFORE
+
+
+def _credential_names(attrs: list) -> set:
+    """Which of _CREDENTIAL_FIELDS one input's type, name, id, placeholder
+    and autocomplete values point to. Kits routinely use type="text" with a
+    name of "passwd" to dodge scanners.
+
+    Longer names are found anywhere in the lowercased text ("newpassword",
+    "accountNumber"). Short codes ("pin", "sin", "ssn") must be a word of
+    their own, camelCase split ("PINCode", "otp-code"), or joined to a
+    word from _CODE_BEFORE or _CODE_AFTER, so "shipping", "opinion" and
+    "business" are not taken for them."""
+    plain = [str(v).lower() for v in attrs]
+    fields = {"password"} if "password" in plain else set()
+    blob = " ".join(plain).replace("-", "").replace("_", "")
+    split = " ".join(re.sub(r"([a-z0-9])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", str(v))
+                     for v in attrs).lower()
+    tokens = {t.rstrip("0123456789") or t for t in re.split(r"[^a-z0-9]+", split) if t}
+    for name in _CREDENTIAL_FIELDS:
+        if len(name) > 4:
+            if name in blob:
+                fields.add(name)
+        elif any(_short_code_in(name, token) for token in tokens):
+            fields.add(name)
+    return fields
+
+
+def _collects_credentials(inputs: list) -> bool:
+    return any(_credential_names(attrs) for attrs in inputs)
+
 
 # Console text that indicates deliberately obfuscated payloads.
 _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
@@ -84,9 +128,11 @@ _START_S = 25          # starting the driver and launching the browser
 _CLEANUP_S = 5         # closing a context, the browser, or the driver
 _OBSERVE_S = 10        # reading the loaded page
 _STEPS_S = 3           # of which: looking for "paste this command" steps
+_COPY_S = 2            # and reading forms, files and logos for copied-page signs
 _WORDS_S = 3           # longer for a page that is still empty
 _ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
+_MAX_TEXT = 2000       # any one thing we write down; a page can make its address far longer
 # Files that never change what we read on a page, and weigh a small server down.
 _NOT_NEEDED = ("media", "font")
 
@@ -135,7 +181,9 @@ def is_available() -> bool:
 # Less text than this is an empty page (cloaking.py draws the same line).
 _BLANK_TEXT_CHARS = 40
 _ERROR_TITLE = re.compile(
-    r"\s*(access denied|forbidden|(page )?not found|(error |http )?[45]\d\d\b)", re.I)
+    r"\s*(access denied|forbidden|(page )?not found|(error |http )[45]\d\d\b"
+    r"|[45]\d\d(\s*$|\s*[-:|]|\s+(error|forbidden|not found|unauthorized|bad request"
+    r"|internal server error|service unavailable|bad gateway|gone|too many requests)\b))", re.I)
 
 
 def _not_shown(result: dict) -> str:
@@ -224,6 +272,20 @@ def _blank_result() -> dict:
         # What a second visit as a different visitor saw, when there was
         # time for one (see cloaking.second_look_summary).
         "second_look": None,
+        # Copied-page checks (copied_page.py). Where each form that asks for
+        # credentials sends them: "" is the page's own site, otherwise
+        # another host or "javascript:", "about:", "data:", "mailto:".
+        "form_targets": [],
+        # How many pictures, icons, styles and scripts the page loaded, and
+        # which of them ("kind host") came from a brand's real site.
+        "asset_count": 0,
+        "brand_assets": [],
+        # Brands the tab title or a logo names ("title paypal", "logo paypal").
+        "brand_named": [],
+        # "right_click", "status_bar", "popup"
+        "inspection_tricks": [],
+        # The copied-page signs that counted, in plain words.
+        "copied_signs": [],
     }
 
 
@@ -333,13 +395,16 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
 # on its own left no time for the words. The page can't change the answer: this
 # runs in a world of its own, and gets each value the long way round, because a
 # field with the name "body" or "shadowRoot" takes the place of the real one.
-_READ = """((parts, words) => {
+_READ = """((parts) => {
   const reader = (type, name) => {
     const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
     return node => node && get.call(node);
   };
   const tagOf = reader(Element, "localName"), shadowOf = reader(Element, "shadowRoot");
-  const asks = new Set();
+  // Each value of an input that holds one of `parts`, once. If a page has too
+  // many to send, the parts found stand in for them, so it can't hide one.
+  const values = new Set(), hits = new Set();
+  let cut = false;
   let frames = 0;
   const trees = [Document.prototype.querySelectorAll.call(document, "*")];
   for (const tree of trees) for (const el of tree) {
@@ -350,16 +415,19 @@ _READ = """((parts, words) => {
     if (tag !== "input" || /^(hidden|checkbox|radio|submit|button|reset|image|file|range|color)$/i
         .test(el.getAttribute("type"))) continue;
     // The type plus the names, since kits routinely use type="text" with a
-    // name of "passwd" to dodge scanners.
+    // name of "passwd" to dodge scanners. _credential_names reads them.
     for (const name of ["type", "name", "id", "placeholder", "autocomplete"]) {
-      const said = (el.getAttribute(name) || "").replace(/([a-z])([A-Z])/g, "$1 $2")
-        .replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/);
-      for (const part of parts) if (said.join("").includes(part)) asks.add(part);
-      for (const word of words) if (said.some(s => s.replace(/\\d+$/, "") === word)) asks.add(word);
+      const value = el.getAttribute(name) || "";
+      const plain = value.toLowerCase().replace(/[-_]/g, "");
+      const found = parts.filter(part => plain.includes(part));
+      if (!found.length) continue;
+      found.forEach(part => hits.add(part));
+      if (value.length <= 1000 && (values.size < 2000 || values.has(value))) values.add(value);
+      else cut = true;
     }
   }
   const get = (name, type = Document, node = document) => reader(type, name)(node) || "";
-  return {title: get("title"), asks: [...asks], frames,
+  return {title: get("title"), inputs: [...values], hits: [...hits], cut, frames,
           text: get("innerText", HTMLElement, get("body")).slice(0, 1e6),
           html: get("outerHTML", Element, get("documentElement")).slice(0, 1e6)};
 })"""
@@ -368,13 +436,20 @@ _READ = """((parts, words) => {
 async def _ask(page) -> dict:
     """The page's answer to _READ."""
     cdp = await page.context.new_cdp_session(page)
-    tree = await cdp.send("Page.getFrameTree")
-    world = await cdp.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"]})
-    answer = await cdp.send("Runtime.evaluate", {
-        "expression": f"{_READ}({json.dumps(_CREDENTIAL_FIELDS)}, {json.dumps(_CREDENTIAL_WORDS)})",
-        "contextId": world["executionContextId"],
-        "returnByValue": True, "timeout": 5000})
-    return answer["result"]["value"]
+    try:
+        tree = await cdp.send("Page.getFrameTree")
+        world = await cdp.send("Page.createIsolatedWorld",
+                               {"frameId": tree["frameTree"]["frame"]["id"]})
+        answer = await cdp.send("Runtime.evaluate", {
+            "expression": f"{_READ}({json.dumps(_CREDENTIAL_FIELDS)})",
+            "contextId": world["executionContextId"],
+            "returnByValue": True, "timeout": 5000})
+        return answer["result"]["value"]
+    finally:
+        try:
+            await cdp.detach()
+        except Exception:
+            pass    # the page is gone, and its sessions with it
 
 
 async def _asks_to_run_command(page, shown: str, html: str, copies: list, out: dict) -> None:
@@ -435,8 +510,21 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
 
     out["title"] = seen["title"]
     out["iframe_count"] = seen["frames"]
-    out["credential_fields"] = sorted(seen["asks"])
-    out["has_password_field"] = not {"password", "passwd", "pwd"}.isdisjoint(seen["asks"])
+    # One input's values or every input's give the same names: no name
+    # spans two values.
+    fields = _credential_names(seen["inputs"])
+    if seen["cut"]:
+        fields |= set(seen["hits"])
+    out["credential_fields"] = sorted(fields)
+    out["has_password_field"] = not {"password", "passwd", "pwd"}.isdisjoint(fields)
+
+    # Copied-page facts: where sign-in forms send, which files come from a
+    # brand's real site, what the logo says. One read-only script call.
+    try:
+        raw = await asyncio.wait_for(page.evaluate(copied_page.PAGE_SCRIPT), timeout=_COPY_S)
+        out.update(copied_page.read_page(raw, out["title"], page.url, _collects_credentials))
+    except Exception as e:
+        logger.debug("copied-page check failed (%s)", type(e).__name__)
 
     # Urgency wording on the landing page itself, using the same phrase list
     # the message-content analyzer already uses.
@@ -485,7 +573,9 @@ def _score(result: dict) -> tuple[int, list[str]]:
     signals: list[str] = []
     # A sign-in box on a well-known company's own site is that company's. Many
     # have one on every page, and their short links lead there from elsewhere.
-    own = result["landed_on"] in SOCIAL_SITES or is_legit_brand_domain(result["landed_on"])
+    # Not on a site where anyone can put a page (Google Sites, Dropbox, ...).
+    final_host = (_safe_urlparse(result.get("final_url") or "").hostname or "").lower()
+    own = feeds.is_known_site(final_host or result["landed_on"])
     creds = not own and (result["has_password_field"] or bool(result["credential_fields"]))
     tld = result["landed_on"].rsplit(".", 1)[-1] if result["landed_on"] else ""
     bad_tld = tld in SUSPICIOUS_TLDS
@@ -532,6 +622,12 @@ def _score(result: dict) -> tuple[int, list[str]]:
     if obfuscated:
         score += 15
         signals.append("landing page runs obfuscated script")
+
+    # A copy of a real company's page (copied_page.py). Each sign is small
+    # enough that only a combination reaches "suspicious".
+    for words, points in copied_page.signs(result):
+        score += points
+        signals.append(words)
 
     if result["run_command"] == clickfix.MAYBE:
         # Some real install guides look like this too, so it makes a page
@@ -637,6 +733,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
             copies.append(message.text.endswith("1"))
 
     requests_seen: list[str] = []
+    popups: list[bool] = []     # windows the page opened by itself
     redirects: list[dict] = []
     console_errors: list[str] = []
 
@@ -786,6 +883,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 page.on("console", lambda m: console_errors.append(m.text)
                         if m.type in ("error", "warning") else None)
                 page.on("console", note_copy)
+                page.on("popup", lambda _page: popups.append(True))
 
                 if until is not None and time.time() >= until:
                     result["error"] = "skipped"
@@ -812,6 +910,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     result.update(observed)
                     # A page can build the next one itself, at blob:https://its.site/id
                     result["final_url"] = page.url.removeprefix("blob:")
+                    if popups:
+                        # Nothing was clicked, so the page opened it on load.
+                        result["inspection_tricks"] = [*result["inspection_tricks"], "popup"]
 
                     try:
                         shot = await page.screenshot(
@@ -878,6 +979,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         obs.append(f"{result['iframe_count']} embedded frame(s)")
     if result["third_party_hosts"]:
         obs.append(f"{len(result['third_party_hosts'])} third-party host(s)")
+    if result["brand_assets"]:
+        obs.append(f"{len(result['brand_assets'])} file(s) from a brand's own site")
     result["observations"] = obs
 
     if result["error"] == "timeout":
@@ -889,6 +992,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         return result
 
     score, signals = _score(result)
+    result["copied_signs"] = [words for words, _ in copied_page.signs(result)]
     result["threat_signals"] = signals
     result["threat_level"] = ("malicious" if score >= 55
                               else "suspicious" if score >= 25 else "none")
@@ -913,14 +1017,16 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     reading the page, the screenshot, closing the context) has its own limit
     now, but this is the backstop: whatever goes wrong inside, one link
     cannot hold the batch for longer than its page timeout plus a grace
-    period, and it comes back as an ordinary result with an error.
+    period, and it comes back as an ordinary result with an error. What the
+    page wrote is tidied here too, so it can always be sent and saved.
     """
-    limit = timeout_ms / 1000 + _LINK_GRACE_S
+    url, limit = tidy(url), timeout_ms / 1000 + _LINK_GRACE_S
     try:
-        return await asyncio.wait_for(
+        result = await asyncio.wait_for(
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
                      proxy=proxy, referer=referer, consented=consented, until=until),
             timeout=limit)
+        return {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
     except asyncio.TimeoutError:
         logger.warning("browser visit exceeded %.0fs", limit)
         result = _blank_result()
@@ -1060,11 +1166,18 @@ def sandbox_finding(result: dict, url: str) -> Finding | None:
     if command and (command.severity == BAD or level != "malicious"):
         return command
     if level == "malicious":
-        return Finding(BAD, f"Landing page is a credential trap: {result['landed_on']}",
+        brand = copied_page.brand_in_signs(result) if result.get("copied_signs") else ""
+        creds = result.get("has_password_field") or result.get("credential_fields")
+        title = (f"Landing page is a fake {brand} page: {result['landed_on']}" if brand and not creds
+                 else f"Landing page is a credential trap: {result['landed_on']}")
+        return Finding(BAD, title,
                        f"Opened {url} in a sandbox: " + "; ".join(signals) + ".",
                        weight=30, category="sandbox")
     if level == "suspicious":
-        return Finding(WARN, f"Landing page behaved suspiciously: {result['landed_on']}",
+        brand = copied_page.brand_in_signs(result) if result.get("copied_signs") else ""
+        title = (f"Landing page imitates {brand}: {result['landed_on']}" if brand
+                 else f"Landing page behaved suspiciously: {result['landed_on']}")
+        return Finding(WARN, title,
                        f"Opened {url} in a sandbox: " + "; ".join(signals) + ".",
                        weight=15, category="sandbox")
     if level == "unverified":

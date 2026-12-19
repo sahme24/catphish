@@ -6,11 +6,10 @@
 <title>Privacy policy · CatPhish AI</title>
 <meta name="description" content="What CatPhish reads, sends and keeps when you scan a message.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="stylesheet" href="/static/theme.css?v=20261216">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
   .policy { max-width: 68ch; margin: 0 auto; padding: 56px 24px 96px; line-height: 1.7; }
   .policy h1 { font-size: clamp(34px, 5vw, 48px); margin: 0 0 8px; }
@@ -40,7 +39,7 @@
 <div id="topbar"></div>
 <main class="policy">
   <h1>Privacy policy</h1>
-  <p class="date">Last updated 16 December 2026. Covers the CatPhish website and the extensions for Chrome and Firefox.</p>
+  <p class="date">Last updated 19 December 2026. Covers the CatPhish website and the extensions for Chrome and Firefox.</p>
 
   <p>CatPhish reads a message when you ask it to, and doesn't save the message itself.
     We don't sell your data or use it for advertising.</p>
@@ -59,11 +58,20 @@
       Quick Check asks before sending the full text to CatPhish for a limited online
       check without external lookups, AI or link visits. The older scan-page shortcut
       waits until you tap Check it.</li>
-    <li><b>In the browser extension:</b> the Gmail or Outlook message you have open: its sender, reply-to
-      address, subject, the first 2,000 characters of visible text and up to 25 visible link
-      targets. That text can include quoted replies and additional URLs. The toolbar sends
+    <li><b>In the browser extension:</b> the Gmail or Outlook message you have open. From Gmail, the
+      email as Gmail stores it (what "Show original" shows): every header except Bcc,
+      Resent-Bcc, X-Bcc and any other name ending in -Bcc (From, To, Cc, Reply-To, Subject, Date, Message-ID, the Received lines of each
+      mail server it passed through, the sign-in results and the rest, including Gmail's own), and
+      its plain text and HTML. Your browser removes first the contents of attachments and of any
+      part with a file name (their names and types stay), pictures and files written into the
+      text, and any part it can't read for certain. We read it in memory and don't keep it. That
+      includes the SpamAssassin spam filter on our own server: 7 points or more from it adds 20
+      points to the score on its own. From Outlook, or when Gmail
+      doesn't return the original or it is larger than 2 MB: its sender, reply-to address, subject, the first 2,000
+      characters of visible text and up to 25 visible link targets. That text can include quoted
+      replies and additional URLs. The toolbar sends
       the text or screenshot you choose. We extract text from a screenshot on our server. The extension locates the open message to position the badge.
-      Opening an email does not send it to us. The extension does not fetch attachments.</li>
+      Opening an email does not send it to us. The extension does not fetch attachment contents.</li>
   </ul>
 
   <p>Before your first extension scan, choose <b>Agree and scan</b> to allow scans from
@@ -134,7 +142,7 @@
     <li><b>Without an account:</b> no scan history. We keep a scrambled form of your IP address
       to count free scans. It's cleared once it is more than 48 hours old, the next time
       someone scans or signs in.</li>
-    <li><b>With an account:</b> your name and email from Google, and for each scan the sender,
+    <li><b>With an account:</b> your name and email from Google or Microsoft, whichever you sign in with, and for each scan the sender,
       subject, main link domain, result, score and date. Never the message body.</li>
     <li><b>If you answer "Was this right?":</b> your answer, the case number, the result it was about
       and, if you say it was wrong, what the message really was. Never message content. Ratings sent
@@ -156,7 +164,7 @@
       your 10 free AI scans. We count guest reviews, basic checks, sign-in prompts,
       sign-ins after a review and daily cap hits in aggregate.</li>
     <li><b>In your browser:</b> a sign-in cookie, a second one that lasts up to 10 minutes while
-      you sign in with Google, your display preferences and, if you added one,
+      you sign in with Google or Microsoft, your display preferences and, if you added one,
       your own Claude or OpenRouter key and model choice. The extension also keeps recent results until you close the
       browser. It keeps message excerpts, AI explanations and sandbox images in the
       live view only, outside the session cache. A welcome page opens once after you install the
@@ -165,6 +173,17 @@
       it has asked you for a store rating. That is only used to time the question, never leaves your device
       and stays until you uninstall. Your consent choice stays on this device until
       withdrawal, a disclosure change or uninstall.</li>
+    <li><b>Optional fake "paste this command" page warnings:</b> off by default. If you turn on
+      <b>Warn me about fake "paste this command" pages on every website</b> in the extension's toolbar,
+      your browser asks you to give it access to all sites. Turning it off removes the checks from every page.
+      Your browser keeps the site access until you remove the extension or change it in your browser's extension
+      settings, because in Chrome giving it back would also stop scans; CatPhish does nothing with it while the
+      setting is off. While it is on, the extension notices when a page puts a command on your clipboard and warns
+      you if the command downloads or runs code from elsewhere and the page tells you, with a fake-check reason,
+      to paste it into Windows Run, Terminal or PowerShell. This runs entirely on
+      your device: page text, copied text and addresses are never sent to us, and your clipboard is never
+      changed. Sites you mark <b>I trust this site</b> are kept in the browser until you uninstall. It
+      warns about many fake checks, not all of them.</li>
   </ul>
 
   <h2 id="contact">Private support and deletion</h2>
@@ -229,7 +248,7 @@
     and the date at the top. The <a href="/terms">terms of use</a> explain what a scan result
     means and the limits of the service.</p>
 </main>
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261219"></script>
 <script>
 CatPhish.topbar("/privacy").then(user => {
   if (!user) return;

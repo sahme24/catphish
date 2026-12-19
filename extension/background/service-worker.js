@@ -1,5 +1,6 @@
 // CatPhish Manifest V3 Background Service Worker
 import "../content/privacy.js";
+import "../content/clickfix-settings.js";
 
 // The app server itself, not catphish.web.app: that address only redirects
 // here, and a redirect turns the scan's POST into a GET, which is a 405.
@@ -24,7 +25,7 @@ const BADGE_CONFIG = {
 const OUTCOMES = { likely_scam: "malicious", cant_confirm: "suspicious", nothing_found: "clean" };
 const VERDICT_LABELS = {
   malicious: "Likely scam",
-  suspicious: "Can't confirm",
+  suspicious: "Be careful",
   clean: "Nothing found",
 };
 const CHECK_STATUSES = ["done", "hit", "skipped", "failed"];
@@ -68,8 +69,20 @@ function normalizeVerdict(verdict) {
   throw scanError("server", "CatPhish did not return a valid verdict. Try again.");
 }
 
+// The whole email from Gmail's "Show original" (content/original.js), with
+// attachment contents already emptied. Only something that looks like a
+// delivered email, within the server's size limit, is sent as one.
+function originalEmail(payload) {
+  const raw = payload?.original;
+  if (typeof raw !== "string" || !raw || raw.length > 1_400_000) return "";
+  const head = raw.slice(0, 65536).split(/\r?\n\r?\n/, 1)[0];
+  return /^Received[ \t]*:/im.test(head) && /^Message-ID[ \t]*:/im.test(head) ? raw : "";
+}
+
 function buildScanRequest(type, payload) {
   if (type === "SCAN_EMAIL") {
+    const original = originalEmail(payload);
+    if (original) return { raw: original, kind: "email", offline: false };
     // A display name or subject cannot create a second, forged header.
     const header = value => cleanText(value, 512).replace(/[\r\n]+/g, " ");
     const hasHeaders = Boolean(payload.sender || payload.replyTo || payload.subject);
@@ -191,6 +204,9 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
     id: String(caseData?.case_id || Date.now()),
     tier,
     verdict,
+    // "Nothing found by our checks": no AI review answered, or a check
+    // couldn't finish. Shown in a neutral colour, never the green.
+    checksOnly: verdict === "clean" && caseData.outcome?.tone === "neutral",
     label: (outcome && (cleanText(caseData.outcome.label, 80) || cleanText(caseData.verdict_label, 80))) || VERDICT_LABELS[verdict],
     advice: outcome ? cleanText(caseData.outcome.advice) : "",
     // What "Was this right?" sends back: the case number and these four.
@@ -265,7 +281,7 @@ async function countScan() {
 
 async function updateTabBadge(tabId, verdict, label) {
   if (!tabId) return;
-  const cfg = BADGE_CONFIG[verdict] || { text: "", color: "#E07B24" };
+  const cfg = BADGE_CONFIG[verdict] || { text: "", color: "#5A5A5A" };
   await chrome.action.setBadgeText({ tabId, text: cfg.text });
   await chrome.action.setBadgeBackgroundColor({ tabId, color: cfg.color });
   await chrome.action.setTitle({
@@ -357,7 +373,7 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
         completed++;
         progress(`Link ${completed} ${data.loaded ? "opened" : "could not be opened"} in a separate browser`);
       }
-      if (step === "ai_started") progress(data.enabled ? "Claude is reviewing the evidence" : "Preparing the automated result");
+      if (step === "ai_started") progress(data.enabled ? "Reviewing the evidence" : "Preparing the automated result");
     }
     if (!report) throw scanError("server", "Scan interrupted. Try again.");
     if (/^\d{4}-\d{2}-\d{2}$/.test(report.guest_ai_day)) {
@@ -412,7 +428,7 @@ async function investigate(ticket, progress, signal) {
   const steps = [], captures = [];
   let result;
   for await (const { type, step, data } of events(response)) {
-    if (type === "investigation_started") progress("Claude is reviewing the case");
+    if (type === "investigation_started") progress("Taking a closer look");
     if (type === "investigation_capture" && captures.length < 5 && jpeg(data?.screenshot)) {
       captures.push({ domain: cleanText(data.landed_on, 255) || "Selected link",
         status: data.blocked ? "Challenge page" : "Deep review", jpeg: data.screenshot });
@@ -436,7 +452,7 @@ async function investigate(ticket, progress, signal) {
 // A check's detail can name a website from the message, so only its name and
 // how it ended are kept.
 function forCache(data) {
-  const keys = ["id", "tier", "verdict", "label", "advice", "score", "coverage",
+  const keys = ["id", "tier", "verdict", "checksOnly", "label", "advice", "score", "coverage",
     "verify", "plan", "loginUrl", "reportUrl", "deep"];
   return { ...Object.fromEntries(keys.map(k => [k, data[k]])),
     checks: data.checks.map(({ name, status }) => ({ name, status, detail: "" })), cached: true };
@@ -461,11 +477,91 @@ async function sendAnswer({ id, answer, rating, correctLabel }) {
 // Once, on a new install. Never on an update or a browser start.
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: chrome.runtime.getURL("welcome/welcome.html") });
+  syncGuard();
 });
+
+// --- The opt-in "paste this command" page guard ---------------------------
+// Off by default. While it is on, small scripts watch every page for the
+// page itself putting a command on the clipboard. It all runs on the device:
+// nothing here talks to the CatPhish server.
+
+let guardSync = Promise.resolve();
+function syncGuard() {
+  guardSync = guardSync.then(syncGuardNow, syncGuardNow).catch(() => {});
+  return guardSync;
+}
+
+async function syncGuardNow() {
+  const stored = await chrome.storage.local.get(CatPhishGuard.key);
+  const allowed = await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false);
+  // Without its permission the scripting API isn't there, and nothing can run.
+  if (!chrome.scripting) return;
+  const have = (await chrome.scripting.getRegisteredContentScripts({ ids: CatPhishGuard.ids }).catch(() => []))
+    .map(script => script.id);
+  if (stored[CatPhishGuard.key] !== true || !allowed) {
+    if (have.length) await chrome.scripting.unregisterContentScripts({ ids: have });
+    return;
+  }
+  if (have.length === CatPhishGuard.ids.length) return;
+  if (have.length) await chrome.scripting.unregisterContentScripts({ ids: have });
+  try {
+    await chrome.scripting.registerContentScripts(CatPhishGuard.scripts);
+  } catch {
+    // An older browser without about:blank matching still gets the rest.
+    await chrome.scripting.registerContentScripts(
+      CatPhishGuard.scripts.map(({ matchOriginAsFallback, ...script }) => script));
+  }
+}
+
+chrome.runtime.onStartup.addListener(syncGuard);
+chrome.permissions.onAdded.addListener(syncGuard);
+chrome.permissions.onRemoved.addListener(async () => {
+  // Access taken away in the browser's settings turns the setting off.
+  if (!await chrome.permissions.contains(CatPhishGuard.permissions).catch(() => false)) {
+    await chrome.storage.local.set({ [CatPhishGuard.key]: false }).catch(() => {});
+  }
+  syncGuard();
+});
+
+// Messages from the guard scripts. Only the page's own tab is ever touched.
+async function guardMessage(message, sender) {
+  const tab = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || typeof tab !== "number") return;
+  if (message.type === "CLICKFIX_COPIED" && typeof message.copied === "string") {
+    // A frame copied a command: its top frame checks for the steps. A tab's
+    // top frame copied one: the tab that opened it (a popup's opener) checks.
+    const to = sender.frameId !== 0 ? tab : sender.tab.openerTabId;
+    if (typeof to !== "number" || to === tab && sender.frameId === 0) return;
+    const text = value => typeof value === "string" ? value.slice(0, 2400000) : "";
+    await chrome.tabs.sendMessage(to, {
+      type: "CLICKFIX_CHECK",
+      copied: message.copied.slice(0, 200001),
+      frameText: text(message.frameText),
+      frameShown: text(message.frameShown),
+    }, { frameId: 0 });
+  } else if (message.type === "CLICKFIX_WARN" && sender.frameId === 0) {
+    // The warning is CatPhish's own page, so the site can't hide or read it.
+    const url = new URL(sender.url);
+    if (!/^https?:$/.test(url.protocol)) return;
+    const { clickfixTrusted = [] } = await chrome.storage.local.get("clickfixTrusted");
+    if (Array.isArray(clickfixTrusted) && clickfixTrusted.includes(url.hostname)) return;
+    const page = new URL(chrome.runtime.getURL("warning/warning.html"));
+    page.searchParams.set("from", url.href);
+    await chrome.tabs.update(tab, { url: page.href }).catch(() => {});
+    // A page can hold the tab with a "Leave site?" dialog. If the tab hasn't
+    // moved within a second, show the warning in a new tab next to it.
+    await new Promise(done => setTimeout(done, 1000));
+    const now = await chrome.tabs.get(tab).catch(() => null);
+    if (!now || (now.url || "").startsWith(page.origin) || (now.pendingUrl || "").startsWith(page.origin)) return;
+    page.searchParams.set("tab", String(tab));
+    await chrome.tabs.create({ url: page.href, index: now.index + 1, windowId: now.windowId, openerTabId: tab });
+  }
+}
 
 const active = new Set();
 let consentEpoch = 0;
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[CatPhishGuard.key]) syncGuard();
   if (area === "local" && changes.scanConsent && changes.scanConsent.newValue !== CatPhishPrivacy.version) {
     consentEpoch++;
     for (const controller of active) controller.abort();
@@ -477,7 +573,31 @@ function cacheName(key) {
   return typeof key === "string" && key && key.length < 1024 ? `v2:${DEFAULT_API_BASE}:${key}` : null;
 }
 
+// The text of every frame in the guarded tab but the top one, for its guard to
+// judge with its own: the steps can sit in a frame. Read on this device only.
+async function frameTexts(sender) {
+  const tab = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || typeof tab !== "number" || sender.frameId !== 0 || !chrome.scripting) return [];
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab, allFrames: true },
+    func: () => {
+      const root = document.body || document.documentElement;
+      return root ? String(root.innerText ?? root.textContent ?? "").slice(0, 600000) : "";
+    },
+  });
+  return results.filter(result => result.frameId !== 0 && typeof result.result === "string")
+    .slice(0, 20).map(result => result.result);
+}
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "CLICKFIX_FRAMES") {
+    frameTexts(sender).then(reply, () => reply([]));
+    return true;
+  }
+  if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_WARN") {
+    guardMessage(message, sender).catch(() => {});
+    return;
+  }
   if (message?.type === "FEEDBACK") {
     sendAnswer(message).then(reply, () => reply({ ok: false, error: "Couldn't reach CatPhish. Try again." }));
     return true;
@@ -506,6 +626,10 @@ chrome.runtime.onConnect.addListener(port => {
   async function start(message) {
     port.onMessage.removeListener(start);
     const timeout = setTimeout(() => controller.abort(), 210000);
+    // Firefox suspends an idle event page after 30 s, and a message arriving
+    // on a port doesn't count as activity there. An extension API call does,
+    // in Firefox and in Chrome, so a long scan keeps its background alive.
+    const keepAlive = setInterval(() => chrome.runtime.getPlatformInfo().catch(() => {}), 10000);
     const check = async () => {
       if (!await CatPhishPrivacy.granted() || epoch !== consentEpoch || signal.aborted) {
         throw scanError("consent", "Scan permission is no longer active.");
@@ -528,9 +652,10 @@ chrome.runtime.onConnect.addListener(port => {
         await saveRecentScan({
           id: data.id, label: key ? (cacheKey.startsWith("outlook:") ? "Outlook message" : "Gmail message")
             : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
-          verdict: data.verdict, scannedAt: Date.now(),
+          verdict: data.verdict, checksOnly: Boolean(data.checksOnly), scannedAt: Date.now(),
         });
-        if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict, data.label);
+        if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict,
+          data.reason ? `${data.label}. ${data.reason}` : data.label);
       } catch { /* A full session cache must not discard the live scan. */ }
       if (type !== "INVESTIGATE") await countScan().catch(() => {});
       await check();
@@ -548,6 +673,7 @@ chrome.runtime.onConnect.addListener(port => {
     } finally {
       active.delete(controller);
       clearTimeout(timeout);
+      clearInterval(keepAlive);
       controller.abort();
     }
   }

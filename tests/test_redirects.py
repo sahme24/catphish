@@ -6,13 +6,18 @@ addresses that need no internet (localhost, the cloud metadata IP, and
 the reserved .invalid domain, which never resolves anywhere).
 """
 
+import contextlib
+import gzip
+import http.client
 import http.server
 import os
 import socket
 import threading
 import time
+import zlib
 
 import pytest
+from urllib3.response import HTTPResponse
 
 from threadline import redirects, reputation
 from threadline.models import INFO, WARN
@@ -235,7 +240,7 @@ SLOW = {
     "status": (b"HTTP/1.1 2", "timeout", None),
     "headers": (b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Slow: ", "timeout", None),
     # The page was reached; only its text never finished.
-    "body": (b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<p>", "landed", 200),
+    "body": (b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<p>", "unfinished", 200),
 }
 
 
@@ -308,7 +313,8 @@ def test_a_page_that_never_ends_cannot_hide_where_it_leads(slow_server, head, la
     finally:
         landing.shutdown()
         landing.server_close()
-    assert (trace["stopped"], trace["final_url"]) == ("landed", target)
+    # Browsers follow the tag only once the page ends, so it isn't certain.
+    assert (trace["stopped"], trace["final_url"]) == ("unfinished", target)
     assert trace["hops"][-1]["status"] == 200
     assert threading.active_count() <= threads
 
@@ -317,6 +323,232 @@ def test_an_unusable_charset_does_not_stop_the_trace(slow_server):
     port = slow_server(b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=idna\r\n\r\n" + META)
     trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=1.0)
     assert trace["hops"][0]["next"] == "https://hidden.example/reset?token=1"
+
+
+def test_the_page_behind_a_redirect_is_not_read(slow_server):
+    # Only where it sends us matters. Reading the page would let it be any size,
+    # and this one never ends.
+    port = slow_server(b"HTTP/1.1 302 Found\r\nLocation: mailto:a@b.example\r\n\r\n<p>")
+    start = time.perf_counter()
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port, budget_s=4.0)
+    assert (trace["stopped"], trace["hops"][0]["next"]) == ("not_web", "mailto:a@b.example")
+    assert time.perf_counter() - start < 2
+
+
+@pytest.mark.parametrize("status, headers, body", [
+    (302, {"Location": "/end"}, b""), (302, {"Location": "/end"}, b"moved"),
+    (200, {"Content-Type": "text/html"}, b"<meta http-equiv=refresh content='0; url=/end'>")])
+def test_a_server_that_takes_one_connection_at_a_time_can_answer_every_step(
+        monkeypatch, status, headers, body):
+    """It waits for us to hang up before it answers anyone else."""
+    class Page(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"    # keeps connections open
+
+        def do_GET(self):
+            first = self.path == "/"
+            self.send_response(status if first else 200)
+            for name, value in (headers if first else {}).items():
+                self.send_header(name, value)
+            self.send_header("Content-Length", str(len(body) if first else 0))
+            self.end_headers()
+            self.wfile.write(body if first else b"")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(redirects, "host_problem", lambda host: "")
+    monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    try:
+        trace = redirects.trace_redirects("http://slow.example:%d/" % server.server_port, budget_s=3.0)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert trace["stopped"] == "landed" and trace["final_url"].endswith("/end")
+
+
+def test_a_redirect_with_a_huge_packed_page_is_never_unpacked(slow_server, monkeypatch):
+    packed = gzip.compress(b"a" * 1_000_000)
+    port = slow_server(b"HTTP/1.1 302 Found\r\nLocation: mailto:a@b.example\r\n"
+                       b"Content-Encoding: gzip\r\nContent-Length: %d\r\n\r\n" % len(packed) + packed)
+    unpacked = []
+    read = HTTPResponse.read
+    stream = HTTPResponse.stream
+    monkeypatch.setattr(HTTPResponse, "read", lambda *a, **k: unpacked.append(1) or read(*a, **k))
+    monkeypatch.setattr(HTTPResponse, "stream", lambda *a, **k: unpacked.append(1) or stream(*a, **k))
+    trace = redirects.trace_redirects("http://slow.example:%d/" % port)
+    assert (trace["stopped"], unpacked) == ("not_web", [])
+
+
+@pytest.fixture
+def follow(monkeypatch):
+    """Trace a page given as raw bytes. Every other address has an ordinary one."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    pages = []
+
+    def run():
+        while True:
+            try:
+                client, _ = listener.accept()
+            except OSError:
+                return
+            # We may stop reading before the whole page is sent.
+            with client, contextlib.suppress(OSError):
+                ok = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<p>Pay here"
+                first = b"GET / " in client.recv(4096)
+                client.sendall(pages[0] if first else ok)
+                if first and pages[1]:
+                    client.recv(1)    # go quiet until we hang up
+
+    def trace(head, body=b"", quiet=False, version=b"1.1"):
+        pages[:] = [b"HTTP/" + version + b" " + head + b"\r\nConnection: close\r\n\r\n" + body, quiet]
+        return redirects.trace_redirects("http://page.example:%d/" % listener.getsockname()[1])
+
+    threading.Thread(target=run, daemon=True).start()
+    monkeypatch.setattr(redirects, "host_problem", lambda host: (
+        redirects.PRIVATE if host == "169.254.169.254" else ""))
+    monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    yield trace
+    listener.close()
+
+
+HTML = b"\r\nContent-Type: text/html"
+TO_PAY = b"<meta http-equiv=refresh content='0; url=/pay'>"
+# Larger than the part of a page we read.
+PADDING = b"<!--" + b" " * redirects._PAGE_BYTES + b"-->"
+
+
+@pytest.mark.parametrize("head, body, kind", [
+    (b"404 Not Found" + HTML, TO_PAY, "meta"),
+    (b"403 Forbidden" + HTML, b"<script>location='/pay'</script>", "script"),
+    (b"503 Busy" + HTML, TO_PAY, "meta"),
+    (b"302 Found" + HTML, TO_PAY, "meta"),    # with no Location, browsers show the page
+    (b"200 OK" + HTML, TO_PAY + PADDING, "meta"),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta")])
+def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
+    trace = follow(head, body)
+    assert trace["hops"][0]["kind"] == kind
+    assert trace["stopped"] == "landed" and trace["final_url"].endswith("/pay")
+    assert "Redirect hidden in page code" in titles(redirects.redirect_findings(trace))
+
+
+@pytest.mark.parametrize("head, body, reason", [
+    (b"200 OK" + HTML, PADDING + TO_PAY, redirects.TOO_LONG),
+    (b"404 Not Found" + HTML, PADDING + TO_PAY, redirects.TOO_LONG),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: br", b"\x0b\x02\x80<p>\x03", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip, br", b"\x0b\x02\x80<p>\x03", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", b"not gzip", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked ",
+     b"3\r\n<me\r\n%x\r\n%s\r\n0\r\n\r\n" % (len(TO_PAY) - 3, TO_PAY[3:]), redirects.UNREADABLE),
+    (b"302 Found\r\nLocation: http://[x", b"", redirects.UNREADABLE),
+    (b"404 Not Found" + HTML, b"<meta http-equiv=refresh content='0; url=http://[x'>", redirects.UNREADABLE),
+    # A chunk that ends in a bare line feed. Browsers read on past it.
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+     b"5\r\n<p>hi\n2f\r\n" + TO_PAY + b"\r\n0\r\n\r\n", redirects.UNREADABLE),
+    # Taking two characters off there would leave a size of 0, which ends the page.
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+     b"5\r\n<p>hi\n30\r\n" + TO_PAY.ljust(48) + b"\r\n0\r\n\r\n", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+     b"0x0\r\n\r\n" + TO_PAY, redirects.UNREADABLE),
+    # It stops before the empty line that ends the page.
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"5\r\n<p>hi\r\n0\r\n", redirects.UNREADABLE),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0\r\nX: y\r\n", redirects.UNREADABLE),
+    # Our libraries disagree about these lengths, and browsers ignore them.
+    (b"200 OK" + HTML + b"\r\nContent-Length: +0", TO_PAY, redirects.UNREADABLE),
+    (b"404 Not Found" + HTML + b"\r\nContent-Length: 0_0", TO_PAY, redirects.UNREADABLE)])
+def test_a_page_we_cannot_read_in_full_is_never_called_the_end(follow, head, body, reason):
+    # It may lead somewhere else, so the check didn't finish.
+    trace = follow(head, body)
+    assert (trace["stopped"], trace["error"], trace["redirects"]) == ("unfinished", reason, 0)
+
+
+@pytest.mark.parametrize("body, stopped", [
+    (TO_PAY, "unfinished"), (TO_PAY + b"<script>location='/other'</script>", "unfinished"),
+    (b"<script>location='/pay'</script>", "landed")])
+@pytest.mark.parametrize("head", [b"", b"\r\nContent-Length: 900", b"\r\nTransfer-Encoding: chunked"])
+def test_a_refresh_tag_in_a_page_still_loading_is_not_the_whole_story(follow, head, body, stopped):
+    # Browsers run scripts at once, but wait for the whole page before they act
+    # on the tag. If the page breaks off, they never do.
+    if b"chunked" in head:
+        body = b"%x\r\n%s\r\n" % (len(body), body)
+    trace = follow(b"200 OK" + HTML + head, body, quiet=True)
+    assert trace["final_url"].endswith("/pay") and trace["stopped"] == stopped
+
+
+def test_chunks_in_an_old_reply_are_not_undone(follow):
+    # Browsers show the sizes as part of the page, so the page goes on after the 0.
+    trace = follow(b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
+                   b"0\r\n\r\n" + TO_PAY, version=b"1.0")
+    assert (trace["stopped"], trace["error"]) == ("unfinished", redirects.UNREADABLE)
+
+
+def test_a_long_page_that_unpacks_to_nothing_is_given_up_on(follow, monkeypatch):
+    got = []
+    read1 = http.client.HTTPResponse.read1
+    monkeypatch.setattr(http.client.HTTPResponse, "read1", lambda *args: (
+        got.append(read1(*args)) or got[-1]))
+    empty = b"\x78\x01" + b"\x00\x00\x00\xff\xff" * 400_000
+    trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: deflate", empty)
+    assert trace["stopped"] == "unfinished"
+    assert len(b"".join(got)) < 3 * redirects._PAGE_BYTES
+
+
+@pytest.mark.parametrize("head, body", [
+    (b"\r\nContent-Encoding: made-up", TO_PAY),
+    (b"\r\nTransfer-Encoding: chunked", b"%x\r\n%s\r\n" % (len(TO_PAY), TO_PAY)),
+    (b"\r\nTransfer-Encoding: chunked", b"%x\r\n%s\r\n0\r\n" % (len(TO_PAY), TO_PAY)),
+    (b"\r\nContent-Length: 5, 5", b"<p>hi<script>location='/pay'</script>"),
+    (b"\r\nContent-Length: 900", b"<script>location='/pay'</script>"),
+    (b"\r\nContent-Length: 900", TO_PAY)])
+def test_a_redirect_in_a_broken_page_leaves_the_check_unfinished(follow, head, body):
+    # A browser may show an error instead, or the page without going there.
+    trace = follow(b"200 OK" + HTML + head, body)
+    assert trace["final_url"].endswith("/pay")
+    assert (trace["stopped"], trace["error"]) == ("unfinished", redirects.UNCLEAR)
+
+
+def test_a_stray_space_after_an_encoding_hides_no_redirect(follow):
+    # Whether we can unpack it depends on the version of urllib3.
+    trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: gzip ", gzip.compress(TO_PAY))
+    assert trace["stopped"] == "unfinished" or trace["final_url"].endswith("/pay")
+
+
+def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
+    # Our library would unpack this one, and a browser would not.
+    body = zlib.compress(gzip.compress(TO_PAY))
+    trace = follow(b"200 OK" + HTML + b"\r\nContent-Encoding: gzip, identity", body)
+    assert trace["stopped"] == "unfinished"
+
+
+@pytest.mark.parametrize("head, body", [
+    (b"200 OK" + HTML, b"<p>Hello"),
+    (b"200 OK" + HTML, b"a" * redirects._PAGE_BYTES),
+    (b"200 OK" + HTML + b"\r\nContent-Length: 900", b"<p>closed early"),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(b"<p>Hello")),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: identity", b"<p>Hello"),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0003  ;a=b\r\n<p>\r\n0\r\nX: y\r\n\r\n"),
+    (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0" * 40 + b"3\r\n<p>\r\n" + b"0" * 40 + b"\r\n\r\n"),
+    (b"200 OK" + HTML + b"\r\nContent-Length: 3\r\nContent-Length: 3", b"<p>"),
+    (b"200 OK" + HTML + b"\r\nContent-Length:  0 ", b""),
+    (b"200 OK" + HTML + b"\r\nContent-Length: 3\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
+    (b"200 OK\r\nContent-Type: application/pdf\r\nContent-Encoding: br", PADDING),
+    (b"404 Not Found" + HTML, b"<p>Nothing here"),
+    (b"204 No Content", b""),
+    # These have no page, so there is nothing to read whatever they say.
+    (b"204 No Content" + HTML + b"\r\nContent-Encoding: br", b""),
+    (b"205 Reset Content" + HTML, TO_PAY),
+    (b"304 Not Modified" + HTML + b"\r\nContent-Encoding: br", b"")])
+def test_an_ordinary_page_is_where_the_link_ends(follow, head, body):
+    trace = follow(head, body)
+    assert (trace["stopped"], trace["error"], trace["redirects"]) == ("landed", "", 0)
+
+
+def test_a_redirect_in_an_error_page_still_cannot_reach_a_private_address(follow):
+    trace = follow(b"404 Not Found" + HTML,
+                   b"<meta http-equiv=refresh content='0; url=http://169.254.169.254/'>")
+    assert trace["stopped"] == "blocked" and trace["hops"][-1]["status"] is None
 
 
 @pytest.mark.parametrize("ending, later, complete", [

@@ -290,13 +290,13 @@ def _redirect_job(link: str, already_aged: list, kind: str = "email",
     scores on its own, so the landing domain's age is the evidence that
     separates a newsletter from a scam. Domains the message links to
     directly are already aged by the main task list, so they're skipped
-    here instead of being looked up twice. A link that led to a page
-    that finished loading is added to `landed_links`.
+    here instead of being looked up twice. A link followed to its
+    end is added to `landed_links`.
     """
     trace = redirects.trace_url(link, kind)
     if trace is None:
         return []
-    if landed_links is not None and trace["stopped"] == "landed" and not trace["unfinished"]:
+    if landed_links is not None and trace["stopped"] == "landed":
         landed_links.append(link)
     found = redirects.redirect_findings(trace)
     landed = redirects.landing_domain(trace)
@@ -334,7 +334,7 @@ def _saved_list_findings(urls: list[UrlInfo], activity: list | None) -> list[Fin
             f"{names(outcome.PHISHING_DATABASE)}: this exact link is in Phishing.Database, "
             "a public list of phishing links.", weight=30, category="reputation"))
     # Volunteers name whole sites here and a few are real companies, so this
-    # alone only gets a message to "Can't confirm".
+    # alone only gets a message to "Be careful".
     if names(outcome.PHISHDESTROY):
         findings.append(Finding(
             WARN, "Website on a volunteer scam list",

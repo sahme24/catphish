@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field, asdict
 
 from . import outcome, playbooks
@@ -13,6 +14,22 @@ BAD = "bad"      # confirmed-malicious indicator
 WARN = "warn"    # suspicious indicator
 OK = "ok"        # verified clean / passed check
 INFO = "info"    # neutral context, no score impact
+
+
+_HALF_RE = re.compile("[\ud800-\udfff]")
+
+
+def tidy(value, longest: int | None = None):
+    """The same value with every text in it safe to save and send, cut to
+    `longest` characters. Old letter codings and cut-off emojis leave half
+    characters behind, and no answer, database or hash can hold one."""
+    if isinstance(value, str):
+        return _HALF_RE.sub("\ufffd", value[:longest])
+    if type(value) in (list, tuple):
+        return type(value)(tidy(v, longest) for v in value)
+    if type(value) is dict:
+        return {tidy(k, longest): tidy(v, longest) for k, v in value.items()}
+    return value
 
 
 @dataclass
@@ -86,6 +103,7 @@ class Case:
         data["outcome"] = outcome.describe(key, checks, clean=clean)
         data.update(playbooks.presentation(
             self.verdict, data["scam_type"], key, clean))
+        data["verdict_label"] = data["outcome"]["label"]
         return data
 
 

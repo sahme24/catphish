@@ -323,13 +323,36 @@ def test_an_older_scan_never_touches_a_newer_history_row(site):
     review.side_effect = TimeoutError
     second = _scan(client)
     assert first["case_id"] == second["case_id"]
-    assert second["outcome"]["key"] == "cant_confirm"
+    assert second["outcome"]["label"] == "Nothing found by our checks"
     browser.answer = BAD
     opened = _open(client, first["open_links"]).json()["case"]
-    newest, oldest = db.user_scans(uid)
-    assert (newest["score"], newest["outcome"]) == (second["score"], "cant_confirm")
-    assert (oldest["score"], oldest["outcome"]) == (opened["score"], "likely_scam")
+    assert opened["outcome"]["key"] == "likely_scam"
+    # The second scan replaced the first one's line. What the older page's
+    # opened link found still reaches the history: a serious result is never
+    # lost, and the line never goes milder.
+    [only] = db.user_scans(uid)
+    assert (only["score"], only["outcome"]) == (opened["score"], "likely_scam")
+    assert only["score"] >= second["score"]
 
+
+def test_a_newer_page_retry_never_undoes_what_an_older_page_opened(site):
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    first = _scan(client)
+    review.side_effect = TimeoutError
+    second = _scan(client)
+    browser.answer = BAD
+    opened = _open(client, first["open_links"]).json()["case"]
+    assert opened["outcome"]["key"] == "likely_scam"
+    # The newer page never saw that link. Its AI retry says the message is
+    # fine, and the history must still keep the scam.
+    second.pop("open_links", None)
+    review.side_effect = None
+    review.return_value["risk_score"] = 5
+    client.post("/api/explain", json={"case": second})
+    [only] = db.user_scans(uid)
+    assert only["outcome"] == "likely_scam"
+    assert only["score"] >= opened["score"]
 
 def test_history_keeps_the_more_serious_score_and_result(site):
     uid = _sign_in(site[0], "a@example.org")
@@ -440,10 +463,11 @@ def test_a_retry_changes_only_its_own_scan(site):
     opened = _open(client, later["open_links"]).json()
     assert opened["case"]["score"] > 5
     del first["open_links"]
-    again = client.post("/api/explain", json={"case": first}).json()
-    newest, oldest = db.user_scans(uid)
-    assert (newest["score"], newest["outcome"]) == (opened["case"]["score"], "likely_scam")
-    assert (oldest["score"], oldest["outcome"]) == (again["score"], again["outcome"]["key"])
+    client.post("/api/explain", json={"case": first}).json()
+    # The later scan replaced the first one's line. The first page's AI retry
+    # can't touch it, and the serious result the later page found stays.
+    [only] = db.user_scans(uid)
+    assert (only["score"], only["outcome"]) == (opened["case"]["score"], "likely_scam")
     # The newer scan's own offer still works.
     assert _open(client, opened["open_links"], 1).status_code == 200
     before = db.user_scans(uid)
@@ -501,6 +525,39 @@ def test_a_browser_that_never_started_costs_nothing(site, monkeypatch):
     monkeypatch.setattr(sandbox, "browser_session", session)
     assert _open(client, _scan(client)["open_links"]).status_code == 503
     assert not app_module._OPEN_CLAIMS._visits
+
+
+
+def test_a_scam_then_a_timed_out_rescan_stays_a_scam_and_grey_is_grey(site):
+    """Security re-check of #135: the AI said Likely scam, then the rescan's
+    AI timed out. History must keep Likely scam, never a green Nothing found."""
+    client, browser, review = site
+    uid = _sign_in(client, "a@example.org")
+    review.return_value["risk_score"] = 95
+    first = _scan(client)
+    assert first["outcome"]["key"] == "likely_scam"
+    review.side_effect = TimeoutError
+    second = _scan(client)
+    assert second["outcome"]["label"] == "Nothing found by our checks"
+    [only] = db.user_scans(uid)
+    assert (only["outcome"], only["verdict_label"]) == ("likely_scam", "Likely scam")
+    assert only["score"] == first["score"] and only["tone"] == "bad"
+    # An AI retry of the rescan can't take the line below the scam either.
+    review.side_effect = None
+    review.return_value["risk_score"] = 2
+    client.post("/api/explain", json={"case": {k: v for k, v in second.items() if k != "open_links"}})
+    [only] = db.user_scans(uid)
+    assert only["outcome"] == "likely_scam" and only["score"] == first["score"]
+
+
+def test_history_shows_a_checks_only_result_grey(site):
+    client, browser, review = site
+    uid = _sign_in(client, "b@example.org")
+    review.side_effect = TimeoutError
+    _scan(client)
+    [only] = db.user_scans(uid)
+    assert (only["outcome"], only["verdict_label"], only["tone"]) == (
+        "nothing_found", "Nothing found by our checks", "neutral")
 
 
 def test_a_slow_page_was_tried_and_one_we_never_got_to_was_not(monkeypatch):
