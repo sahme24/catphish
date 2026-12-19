@@ -952,7 +952,8 @@ def _run_so_far(sent: dict, case) -> outcome.Run:
     names = sent.get("ai_sent_to")
     return outcome.Run(
         ai=outcome.AI_DONE,
-        ai_earlier=[n for n in names if n in _AI_NAMES] if isinstance(names, list) else [],
+        ai_earlier=[_AI_NAMES[n] for n in names if n in _AI_NAMES]
+        if isinstance(names, list) else [],
         offline=any(f.title == "Reputation checks skipped" for f in case.findings),
         links_allowed=sent.get("link_check") is not False,
         sandbox=[r for r in sandbox_results if isinstance(r, dict)]
@@ -976,7 +977,10 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
 
 _OPENROUTER_NAMES = {mid: "OpenRouter, running " + label
                      for mid, label in userkey.MODELS.items()}
-_AI_NAMES = ("Claude", *_OPENROUTER_NAMES.values())
+# Who a page says an earlier review went to, as a result names it. Pages
+# from before results stopped naming the AI company still send the old names.
+_AI_NAMES = {**{n: n for n in outcome.AI_RECIPIENTS}, "Claude": outcome.OUR_AI,
+             **{n: outcome.YOUR_KEY for n in _OPENROUTER_NAMES.values()}}
 
 
 def _ai_flagged(opinion) -> bool:
@@ -1045,7 +1049,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
     run = outcome.Run(
         ai=_ai_ending(user, access, asked, opinion, key_problem),
         ai_name=_ai_name(own_key), ai_flagged=_ai_flagged(opinion),
-        offline=access.offline,
+        own_key=own_key is not None, offline=access.offline,
         links_allowed=access.full, sandbox=list(sandbox_results or []),
         is_private_link=is_sensitive_link, screenshot=access.screenshot,
         saved=user is not None)
@@ -1890,6 +1894,7 @@ def api_explain(req: ExplainRequest, request: Request,
 
     run = _run_so_far(req.case, case)
     run.ai_name = _ai_name(own_key)
+    run.own_key = own_key is not None
     # Everything downstream of the score has to follow it, as on a fresh
     # scan: the advice list, the exported report, and the history row.
     # Before this, a retry changed only the badge, so the downloaded report
@@ -2150,6 +2155,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     # comes from the score, and the advice, report and history follow it.
     opinion = plain_opinion(result["opinion"])
     run = _run_so_far(case_data, case)
+    run.own_key = own_key is not None
     run.deep_steps = result["steps"]
     run.deep_proxy = proxy.load() is not None
     shown = ai.apply_opinion(case.score, opinion, case.findings)

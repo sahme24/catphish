@@ -259,11 +259,11 @@ def test_saved_lists_work_offline_and_nothing_leaves_the_server(lists):
     case = scan_sms(f"See https://{BAD_HOST}/a", offline=True)
     shown, check = _shown(case, offline=True)
     assert check["status"] == "hit"
-    assert [x["to"] for x in shown["left_device"]] == ["CatPhish's server", "Claude"]
+    assert [x["to"] for x in shown["left_device"]] == ["CatPhish's server", "Our AI provider"]
     # An online scan asks the domain register too, and still no list.
     shown, _ = _shown(scan_sms("See https://fine.example/a", sender="12345"))
     assert [x["to"] for x in shown["left_device"]] == [
-        "CatPhish's server", "The public website register (rdap.org)", "Claude"]
+        "CatPhish's server", "The public website register (rdap.org)", "Our AI provider"]
 
 
 def test_a_saved_copy_does_not_hide_a_service_that_gave_no_answer(lists, monkeypatch):

@@ -160,12 +160,19 @@ AI_NOT_NEEDED = "not_needed"    # every other check agreed
 AI_OFF = "off"                  # no AI on this server
 _AI_SENT = (AI_DONE, AI_FAILED, AI_KEY_FAILED)
 
+# Who an AI review went to, as a scan result names it. A result never names
+# the company behind the AI or the model a person picked for their own key.
+OUR_AI = "Our AI provider"
+YOUR_KEY = "Your AI key"
+AI_RECIPIENTS = (OUR_AI, YOUR_KEY)
+
 
 @dataclass
 class Run:
     """What the web app knows about a scan that the case itself doesn't."""
     ai: str = AI_OFF
-    ai_name: str = "Claude"
+    ai_name: str = "Claude"    # internal only, never shown
+    own_key: bool = False      # the AI ran on the person's own key
     ai_flagged: bool = False   # the AI's own score was above the warning line
     ai_earlier: list = field(default_factory=list)   # sent to before a retry
     offline: bool = False
@@ -560,9 +567,7 @@ def _files(case) -> dict | None:
 
 def _ai(case, run: Run) -> dict:
     name = AI_REVIEW
-    # Name the AI only when the person chose it with their own key. Our own
-    # reviewer is just "Our AI" on screen; the privacy list still names it.
-    who = "Our AI" if run.ai_name == "Claude" else run.ai_name
+    who = "The AI on your own key" if _on_own_key(run) else "Our AI"
     if run.ai == AI_DONE:
         read = who + " read a filtered copy of the message and "
         if run.ai_flagged:
@@ -597,13 +602,16 @@ def check_list(case, run: Run | None = None) -> list:
     return [c for c in checks if c]
 
 
+def _on_own_key(run: Run) -> bool:
+    return run.own_key or run.ai_name != Run.ai_name
+
+
 def ai_recipients(run: Run) -> list:
-    """Every AI service that was sent this message, answered or not."""
-    names = list(run.ai_earlier)
-    if run.ai in _AI_SENT:
-        names.append(run.ai_name)
-    if run.deep_steps is not None:
-        names.append("Claude")
+    """Every AI that was sent this message, answered or not, as the result
+    names it (AI_RECIPIENTS)."""
+    names = [n for n in run.ai_earlier if n in AI_RECIPIENTS]
+    if run.ai in _AI_SENT or run.deep_steps is not None:
+        names.append(YOUR_KEY if _on_own_key(run) else OUR_AI)
     return list(dict.fromkeys(names))
 
 
@@ -655,7 +663,7 @@ def left_device(case, run: Run) -> list:
         out.append({"to": "The linked websites", "what": how})
     names = ai_recipients(run)
     if names:
-        out.append({"to": " and ".join(names),
+        out.append({"to": " and ".join([names[0]] + [n[0].lower() + n[1:] for n in names[1:]]),
                     "what": "The start of the message and what our checks found. Links are "
                             "cut to the website name, and we hide the addresses, long "
                             "numbers and codes we can spot."})
