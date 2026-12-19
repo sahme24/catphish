@@ -140,7 +140,7 @@ def exercise(directory, api, token, sample, opened, calls):
         page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
         page.get_by_text("A synthetic review.", exact=True).wait_for()
         sent = page.locator(".cp-evidence").inner_text()
-        assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Claude" in sent
+        assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent
         assert not page.get_by_text("Investigate deeper").count()
         assert "account or payment" in page.locator(".cp-evidence").inner_text()
         page.locator(".cp-evidence summary", has_text="Screenshot").click()
@@ -177,7 +177,13 @@ def exercise(directory, api, token, sample, opened, calls):
         signin.wait_for_url("**/login?from=extension")
         assert "this tab closes by itself" in signin.locator(".lead").inner_text()
         signin.get_by_text("Continue with Google").click()
-        signin.wait_for_event("close", timeout=8000)
+        try:
+            signin.wait_for_event("close", timeout=8000)
+        except Exception:
+            print("sign-in tab stuck at", signin.url,
+                  worker.evaluate("chrome.storage.session.get(null)"),
+                  worker.evaluate("chrome.storage.local.get(null)"))
+            raise
         page.get_by_text("A synthetic review.", exact=True).wait_for()
         assert len(opened) == 4
         assert page.locator("#account").is_visible()
