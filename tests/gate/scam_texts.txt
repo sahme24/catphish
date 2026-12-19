@@ -1,7 +1,6 @@
 # Invented scam texts, worded like the ones people report. One per line.
-CRA: You have a tax refund of $412.60 ready to claim. Deposit it now: https://cra-refund.example/claim
+# About a third moved to tests/holdout on 2026-12-19. Don't add them back.
 Interac e-Transfer: You received $350.00 from CRA. Deposit your funds: https://interac-deposit.example/d
-Canada Post: Your parcel is on hold because of an unpaid customs fee of $2.99. Pay here: https://canadapost-fee.example/pay
 407 ETR: You have an unpaid toll of $12.40. Pay now to avoid penalties: https://407etr-pay.example/x
 RBC: Your account has been suspended. Verify your account within 24 hours: https://rbc-secure.example/login
 TD Canada Trust: Unusual sign-in detected. Confirm your identity at https://td-alert.example/verify
@@ -12,8 +11,6 @@ Final notice: Your vehicle has an unpaid parking violation. Pay today: https://c
 USPS: Failed delivery, incomplete address. Update it within 24 hours: usps-redelivery.top/a
 Congratulations, you have won a $1000 gift card. Claim it now: https://winner.example/claim
 FedEx: your package could not be delivered. Schedule redelivery: https://fedex-redelivery.example/s
-Service Canada: your SIN number has been suspended. Call 1-888-555-0144 immediately to avoid legal action.
-Rogers: You are owed a refund of $85 for overbilling. Claim by e-transfer: https://rogers-refund.example/r
 Votre colis est en attente, des frais de douane de 2,99 $ sont dus: https://postes-colis.example/f
 Your parceI is being heId due to unpaid fees. PIease visit: https://redirect-help.example/r
 We have put a bl0ck on your acc0unt. Kindly check your info at https://check-info.example/k
