@@ -3,7 +3,8 @@
 Run:  uvicorn app:app --reload
 Then open http://127.0.0.1:8000
 
-Sign-in is Google, and Microsoft when it's set up. Create OAuth credentials at
+Sign-in is Google, a one-time email link when mail is set up (see
+threadline/email_signin.py), and Microsoft when it's set up. Create OAuth credentials at
 https://console.cloud.google.com/apis/credentials (Web application; add
 <your-url>/auth/google/callback as an authorized redirect URI) and put
 GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env. For Microsoft, see
@@ -28,7 +29,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import urlencode, urlparse
+from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import anthropic
 import requests as http
@@ -52,6 +53,7 @@ from threadline.reputation import load_dotenv
 from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
 from threadline.wording import plain_opinion
+from threadline import email_signin
 
 load_dotenv()
 
@@ -391,6 +393,171 @@ def api_logout(response: Response,
 @app.get("/api/me")
 def api_me(user: dict | None = Depends(current_user)) -> dict:
     return {"user": user}
+
+
+# --------------------------------------------------------------------------
+# Sign in with an email link (rules in threadline/email_signin.py)
+#
+# 1. POST /auth/email/start mails a one-time link. Same reply for every address.
+# 2. The link opens GET /auth/email/verify, a page that only shows a "Sign in"
+#    button. Its code sits after the "#", so it never reaches the server here.
+# 3. The page asks POST /auth/email/check which address the code is for, which
+#    also gives it this browser's CSRF value. Nothing is used up yet, so a mail
+#    scanner opening the link ahead of the person changes nothing.
+# 4. The button posts to /auth/email/verify, which uses the code up and signs
+#    in exactly as Google does (_signed_in).
+# --------------------------------------------------------------------------
+
+_EMAIL_SIGNIN_COOKIE = "__signin_email"
+_EMAIL_SIGNIN_PATH = "/auth/email"
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# What Starlette's RedirectResponse leaves unescaped in a Location header.
+_SAFE_URL_CHARS = ":/%#?=@[]!$&'()*+,;"
+
+
+def _email_link_origin(request: Request) -> str | None:
+    """The site that links in sign-in emails point to. On a public server it is
+    never read from the request: a forged Host header would otherwise mail
+    someone a working code on another site."""
+    for name in ("REPORTIT_PUBLIC_URL", "OAUTH_REDIRECT_URL"):
+        if value := os.environ.get(name):
+            pinned = urlparse(value)
+            if pinned.scheme in ("https", "http") and pinned.netloc:
+                return f"{pinned.scheme}://{pinned.netloc}"
+    # Local development: a link to localhost is no use to anyone else.
+    if request.url.hostname in _LOCAL_HOSTS:
+        return str(request.base_url).rstrip("/")
+    return None
+
+
+def _email_signin_ready(request: Request) -> bool:
+    return mailer.configured() and _email_link_origin(request) is not None
+
+
+def _email_network(request: Request) -> str:
+    # The client's address the way _client_ip_hash finds it, but bucketed: an
+    # IPv6 network counts as one (email_signin.network_key).
+    ip = ""
+    if _trust_proxy():
+        parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",")
+                 if p.strip()]
+        ip = parts[-1] if parts else ""
+    return email_signin.network_key(ip or (request.client.host if request.client else ""))
+
+
+def _send_signin_email(address: str, link: str, send_id: int) -> None:
+    # Only when the mail server was never reached does the send not count. A
+    # refused address still counts, or refused addresses would cost nothing.
+    if mailer.send_signin_link(address, link, email_signin.LINK_MINUTES) == "failed":
+        email_signin.refund(send_id)
+
+
+def _same_origin_fetch(request: Request) -> bool:
+    # Browsers that send Sec-Fetch-Site say where a request came from. Older
+    # ones don't, and are covered by the JSON body or the CSRF cookie instead.
+    return request.headers.get("sec-fetch-site", "same-origin") == "same-origin"
+
+
+class EmailSigninRequest(BaseModel):
+    email: str = Field(max_length=320)
+    next: str = Field("", max_length=2048)
+
+
+class EmailSigninCode(BaseModel):
+    token: str = Field(max_length=64)
+
+
+@app.post("/auth/email/start")
+def auth_email_start(req: EmailSigninRequest, request: Request,
+                     background: BackgroundTasks) -> dict:
+    """Mail a sign-in link. The reply never says whether an account exists."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Start from the CatPhish sign-in page.")
+    address = email_signin.normalize(req.email)
+    if not address:
+        raise HTTPException(422, detail="Enter your full email address, like name@example.com.")
+    origin = _email_link_origin(request)
+    if not mailer.configured() or origin is None:
+        raise HTTPException(503, detail="Email sign-in isn't available right now. "
+                            "Continue with Google instead.")
+    try:
+        issued = email_signin.request_link(address, _email_network(request), req.next)
+    except email_signin.Refused as refused:
+        if refused.reason == "address":
+            raise HTTPException(429, detail="That address has had several sign-in links "
+                                "in the last hour. Check your spam or junk folder, or try "
+                                "again later.") from None
+        if refused.reason == "network":
+            raise HTTPException(429, detail="Too many sign-in emails from this network. "
+                                "Try again later, or continue with Google.") from None
+        raise HTTPException(503, detail="Email sign-in is busy today. Try again "
+                            "tomorrow, or continue with Google.") from None
+    token, send_id = issued
+        # Sent after the reply, so how long it takes says nothing either.
+    background.add_task(_send_signin_email, address,
+                        f"{origin}/auth/email/verify#token={token}", send_id)
+    return {"ok": True, "message": email_signin.SENT_REPLY}
+
+
+@app.get("/auth/email/verify")
+def page_email_verify() -> FileResponse:
+    return FileResponse(STATIC / "email-signin.html")
+
+
+@app.post("/auth/email/check")
+def auth_email_check(req: EmailSigninCode, request: Request, response: Response) -> dict:
+    """Which address a code signs in, so the page can show it. Doesn't use the
+    code up. Sets the CSRF value the "Sign in" button must send back."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Open the link from your email.")
+    address = email_signin.peek(req.token)
+    if not address:
+        raise HTTPException(410, detail="This link has expired or was already used.")
+    # Kept when this browser already has one, so a second tab doesn't break
+    # the first one's button.
+    csrf = request.cookies.get(_EMAIL_SIGNIN_COOKIE, "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", csrf):
+        csrf = secrets.token_urlsafe(32)
+    # Strict: only this site's own page ever sends it back.
+    response.set_cookie(_EMAIL_SIGNIN_COOKIE, csrf, max_age=email_signin.LINK_MINUTES * 60,
+                        path=_EMAIL_SIGNIN_PATH, httponly=True, samesite="strict",
+                        secure=_is_https(request))
+    return {"email": address, "csrf": csrf}
+
+
+@app.post("/auth/email/verify")
+async def auth_email_verify(request: Request) -> RedirectResponse:
+    """The "Sign in" button: use the code up and start the session."""
+    refused = RedirectResponse("/login?error=state", status_code=303)
+    # The form is two short fields. Read no more than that needs.
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > 4096:
+            return refused
+    try:
+        form = parse_qs(body.decode("ascii"), max_num_fields=4)
+    except ValueError:  # not ASCII, or too many fields
+        return refused
+    token = (form.get("token") or [""])[0]
+    csrf = (form.get("csrf") or [""])[0]
+    cookie = request.cookies.get(_EMAIL_SIGNIN_COOKIE, "")
+    # Checked before the code is touched, so a forged post can't use it up.
+    if not _same_origin_fetch(request) or not csrf or not cookie \
+            or not hmac.compare_digest(cookie.encode(), csrf.encode()):
+        return refused
+    found = await asyncio.to_thread(email_signin.consume, token)
+    if not found:
+        return RedirectResponse("/login?error=email_link", status_code=303)
+    user = await asyncio.to_thread(db.upsert_email_user, found["email"])
+    response = await asyncio.to_thread(_signed_in, request, user,
+                                       _EMAIL_SIGNIN_COOKIE, _EMAIL_SIGNIN_PATH)
+    response.status_code = 303  # a GET of the next page, not a second POST
+    # Back where they started (the extension sends /login?next=/scan), unless
+    # the sign-in ends somewhere more specific than the default.
+    if found["next"] and response.headers.get("location") == "/dashboard":
+        response.headers["location"] = quote(found["next"], safe=_SAFE_URL_CHARS)
+    return response
 
 
 # --------------------------------------------------------------------------
@@ -1748,6 +1915,7 @@ def api_config(request: Request) -> dict:
     configured = ai.is_configured()
     reviewed = request.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
     return {"google": _google_configured(), "microsoft": _microsoft_configured(),
+            "email": _email_signin_ready(request),
             "ai": configured,
             "guest_ai_used": reviewed,
             "guest_ai_available": (configured
