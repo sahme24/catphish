@@ -10,6 +10,7 @@ scan into what a person sees:
     Nothing found    the score is in the low band and no check flagged it
 
 The result always follows the score, so there is no "we don't know" answer.
+The score shown with a result always agrees with it (see fit).
 Three rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
@@ -38,7 +39,9 @@ import it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 LIKELY_SCAM = "likely_scam"
 CANT_CONFIRM = "cant_confirm"
@@ -60,6 +63,40 @@ ADVICE = {
 }
 
 _RANK = {NOTHING_FOUND: 0, CANT_CONFIRM: 1, LIKELY_SCAM: 2}
+
+# Shared by the scanner, the AI review and saved history, so they all agree.
+MALICIOUS_AT = 45
+SUSPICIOUS_AT = 20
+
+# The scores each result may be shown with.
+BANDS = {
+    NOTHING_FOUND: (0, SUSPICIOUS_AT - 1),
+    CANT_CONFIRM: (SUSPICIOUS_AT, MALICIOUS_AT - 1),
+    LIKELY_SCAM: (MALICIOUS_AT, 100),
+}
+
+# The stored verdict that goes with each result.
+VERDICTS = {LIKELY_SCAM: "MALICIOUS", CANT_CONFIRM: "SUSPICIOUS",
+            NOTHING_FOUND: "LIKELY CLEAN"}
+
+
+def for_score(score: int) -> str:
+    """The result a score falls in."""
+    score = min(max(score, 0), 100)
+    return next(k for k, (low, high) in BANDS.items() if low <= score <= high)
+
+
+def verdict_for(score: int) -> str:
+    """The stored verdict (MALICIOUS, SUSPICIOUS, LIKELY CLEAN) for a score."""
+    return VERDICTS[for_score(score)]
+
+
+def fit(score: int, key: str) -> int:
+    """The score to show with this result. Keeps the shown score and the
+    shown result in agreement. For display only: later steps of a scan use
+    the case's own score."""
+    low, high = BANDS[key]
+    return min(max(score, low), high)
 
 
 def milder_than(key: str) -> list:
@@ -122,12 +159,19 @@ AI_NOT_NEEDED = "not_needed"    # every other check agreed
 AI_OFF = "off"                  # no AI on this server
 _AI_SENT = (AI_DONE, AI_FAILED, AI_KEY_FAILED)
 
+# Who an AI review went to, as a scan result names it. A result never names
+# the company behind the AI or the model a person picked for their own key.
+OUR_AI = "Our AI provider"
+YOUR_KEY = "Your AI key"
+AI_RECIPIENTS = (OUR_AI, YOUR_KEY)
+
 
 @dataclass
 class Run:
     """What the web app knows about a scan that the case itself doesn't."""
     ai: str = AI_OFF
-    ai_name: str = "Claude"
+    ai_name: str = "Claude"    # internal only, never shown
+    own_key: bool = False      # the AI ran on the person's own key
     ai_flagged: bool = False   # the AI's own score was above the warning line
     ai_earlier: list = field(default_factory=list)   # sent to before a retry
     offline: bool = False
@@ -156,14 +200,17 @@ def clean(key) -> str:
     return key if isinstance(key, str) and key in LABELS else ""
 
 
-def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
+def decide(verdict: str, rules_verdict: str = "", checks=(), score: int | None = None) -> str:
     """The result for a scan.
 
     verdict        the final stored verdict, after any AI review
     rules_verdict  the verdict of the fixed rules, before the AI review
     checks         check_list() for this scan
+    score          the final score, so the result agrees with it
     """
     key = from_verdict(verdict)
+    if score is not None and _RANK[for_score(score)] > _RANK[key]:
+        key = for_score(score)
     if key != NOTHING_FOUND:
         return key
     if rules_verdict and from_verdict(rules_verdict) != NOTHING_FOUND:
@@ -178,6 +225,15 @@ def decide(verdict: str, rules_verdict: str = "", checks=()) -> str:
 
 # "Nothing found" when the AI review didn't answer or a check couldn't finish.
 CHECKS_ONLY = "Nothing found by our checks"
+
+
+
+def from_label(label: str) -> str:
+    """The result key for a label describe() gave, or "" for any other text."""
+    if label == CHECKS_ONLY:
+        return NOTHING_FOUND
+    return next((k for k, text in LABELS.items() if text == label), "")
+
 
 # The colour family each client uses. "neutral" is only for CHECKS_ONLY.
 TONES = {LIKELY_SCAM: "bad", CANT_CONFIRM: "warn", NOTHING_FOUND: "ok"}
@@ -402,6 +458,31 @@ def _word_model(case) -> dict:
     return _check(name, DONE, "The words don't look like the scams it learned from.")
 
 
+# What the check says when a link ended on a sign-in page.
+SIGN_IN = "This link asks you to sign in, so we didn't go further."
+_SIGN_IN_HOSTS = ("login.microsoftonline.com", "login.microsoft.com", "login.live.com",
+                  "login.windows.net", "account.live.com", "accounts.google.com",
+                  "login.yahoo.com", "appleid.apple.com", "idmsa.apple.com")
+_SIGN_IN_WORDS = (r"(?:\b|_)(?:log[\s_-]?in|sign[\s_-]?in|log on|sign on|sso|oauth2?|"
+                  r"saml2?|work or school account|choose an account)(?:\b|_)")
+
+
+def _asks_to_sign_in(res: dict) -> bool:
+    """True when the page a link ended on is a sign-in page."""
+    try:
+        parts = urlsplit(str(res.get("final_url") or ""))
+    except ValueError:
+        return False
+    host = (parts.hostname or str(res.get("landed_on") or "")).lower()
+    if not host:
+        return False
+    if host in _SIGN_IN_HOSTS or res.get("status") in (401, 407):
+        return True
+    asks = res.get("has_password_field") or res.get("credential_fields")
+    return bool(asks) and bool(re.search(_SIGN_IN_WORDS, parts.path or "", re.I)
+                               or re.search(_SIGN_IN_WORDS, str(res.get("title") or ""), re.I))
+
+
 def _viewed(res: dict) -> bool:
     return not (res.get("error") or res.get("bot_blocked") or res.get("unread"))
 
@@ -451,7 +532,10 @@ def _opening(case, run: Run) -> dict | None:
         return _check(name, SKIPPED, _PRIVATE_LINKS)
     flagged = {u.url for u in case.urls if u.flags}
     missed = ""
-    if not seen:
+    if not seen and all(_asks_to_sign_in(r) for r in wanted):
+        missed = (SIGN_IN if len(wanted) == 1 else
+                  "These links ask you to sign in, so we didn't go further.")
+    elif not seen:
         missed = ("We couldn't see the page behind " +
                   ("the link." if len(wanted) == 1 else "any of the links."))
     elif any(str(r.get("url", "")) in flagged and not _viewed(r) for r in wanted):
@@ -510,9 +594,7 @@ def _files(case) -> dict | None:
 
 def _ai(case, run: Run) -> dict:
     name = AI_REVIEW
-    # Name the AI only when the person chose it with their own key. Our own
-    # reviewer is just "Our AI" on screen; the privacy list still names it.
-    who = "Our AI" if run.ai_name == "Claude" else run.ai_name
+    who = "The AI on your own key" if _on_own_key(run) else "Our AI"
     if run.ai == AI_DONE:
         read = who + " read a filtered copy of the message and "
         if run.ai_flagged:
@@ -547,13 +629,16 @@ def check_list(case, run: Run | None = None) -> list:
     return [c for c in checks if c]
 
 
+def _on_own_key(run: Run) -> bool:
+    return run.own_key or run.ai_name != Run.ai_name
+
+
 def ai_recipients(run: Run) -> list:
-    """Every AI service that was sent this message, answered or not."""
-    names = list(run.ai_earlier)
-    if run.ai in _AI_SENT:
-        names.append(run.ai_name)
-    if run.deep_steps is not None:
-        names.append("Claude")
+    """Every AI that was sent this message, answered or not, as the result
+    names it (AI_RECIPIENTS)."""
+    names = [n for n in run.ai_earlier if n in AI_RECIPIENTS]
+    if run.ai in _AI_SENT or run.deep_steps is not None:
+        names.append(YOUR_KEY if _on_own_key(run) else OUR_AI)
     return list(dict.fromkeys(names))
 
 
@@ -605,7 +690,7 @@ def left_device(case, run: Run) -> list:
         out.append({"to": "The linked websites", "what": how})
     names = ai_recipients(run)
     if names:
-        out.append({"to": " and ".join(names),
+        out.append({"to": " and ".join([names[0]] + [n[0].lower() + n[1:] for n in names[1:]]),
                     "what": "The start of the message and what our checks found. Links are "
                             "cut to the website name, and we hide the addresses, long "
                             "numbers and codes we can spot."})
@@ -628,7 +713,7 @@ def settle(key: str, checks: list) -> list:
 def present(case, run: Run) -> dict:
     """The fields every scan result carries on top of the older ones."""
     checks = check_list(case, run)
-    key = decide(case.verdict, case.rules_verdict, checks)
+    key = decide(case.verdict, case.rules_verdict, checks, case.score)
     if _RANK.get(run.at_least, 0) > _RANK[key]:
         key = run.at_least
     checks = settle(key, checks)
@@ -638,5 +723,10 @@ def present(case, run: Run) -> dict:
     if key == NOTHING_FOUND and run.links_allowed and not run.offline \
             and unopened_personal(case, run):
         shown["advice"] += " We didn't open every link, because some look personal."
+    # The case's own score rides inside the outcome, which every page copies
+    # back, so a retry or a link opened later starts from it, not from the
+    # score shown.
+    shown["case_score"] = case.score
     return {"outcome": shown, "checks": checks,
-            "left_device": left_device(case, run)}
+            "left_device": left_device(case, run),
+            "score": fit(case.score, key)}

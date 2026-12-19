@@ -123,7 +123,7 @@ def exercise(directory, api, token, sample, opened, calls):
         page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
         page.get_by_text("A synthetic review.", exact=True).wait_for()
         sent = page.locator(".cp-evidence").inner_text()
-        assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Claude" in sent
+        assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Our AI provider" in sent
         assert not page.get_by_text("Investigate deeper").count()
         assert "account or payment" in page.locator(".cp-evidence").inner_text()
         page.locator(".cp-evidence summary", has_text="Screenshot").click()
