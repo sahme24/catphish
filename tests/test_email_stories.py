@@ -205,3 +205,139 @@ def test_long_hostile_text_stays_fast(piece):
     auth_findings(message)
     email_story_findings(message, [], True)
     assert time.perf_counter() - started < 3
+
+
+# --- The common scam stories (parcel, fine, refund, prize, account) in emails.
+# Texts get these from the same rule. An email needs a second sign before the
+# story alone is a warning, because newsletters, banks and shops use the same
+# words every day.
+
+STORY = "Common scam story with a link"
+
+
+def failed(domain):
+    """What a mailbox writes when the sign-in checks fail for `domain`."""
+    return (f"Authentication-Results: mx.home.example; dkim=none; spf=fail smtp.mailfrom={domain};"
+            f" dmarc=fail header.from={domain}\n")
+
+
+STORY_SCAMS = {
+    "parcel on hold, failed checks": email(
+        "Delivery Service <notice@parcel-notice.example>", "Your parcel is on hold",
+        "We were unable to deliver your parcel because the address is incomplete.\n"
+        "Update your address within 48 hours: https://redeliver-now.example/a1",
+        failed("parcel-notice.example")),
+    "unpaid toll from a free mailbox": email(
+        "Toll Services Department <tollservices.notice@outlook.com>", "Toll balance",
+        "Our records show an unpaid toll balance of $6.99 on your vehicle.\n"
+        "Please pay the balance online: https://tollpay-center.example/p"),
+    "tax refund from a free mailbox": email(
+        "Revenue Refund Office <refund.office2291@gmail.com>", "Refund notification",
+        "You are eligible for a tax refund of $412.60.\nSubmit your claim here: "
+        "https://refund-portal.example/c"),
+    "gift card prize, failed checks": email(
+        "Customer Rewards <rewards@promo-mailer.example>", "You have been selected",
+        "Congratulations! You won a $500 gift card. Claim it before Friday: "
+        "https://claim-reward.example/g", failed("promo-mailer.example")),
+    "account on hold, failed checks": email(
+        "Account Services <alert@acct-services.example>", "About your account",
+        "Your account is on hold after a sign-in from a new device.\n"
+        "Review it here: https://secure-verify.example/login",
+        failed("acct-services.example")),
+    "French parcel fees from a free mailbox": email(
+        "Service Livraison <service.livraison77@gmail.com>", "Votre colis",
+        "Votre colis est en attente. Des frais de livraison de 1,99 EUR sont dus.\n"
+        "Payez ici : https://colis-suivi.example/f"),
+    "a buyer who already paid": email(
+        "Marketplace Support Team <market.support.desk@outlook.com>", "Your item sold",
+        "Good news, the buyer has paid for your item. Confirm your details to receive the money: "
+        "https://safe-pay-confirm.example/r"),
+    "parking fine, failed checks": email(
+        "Parking Enforcement <tickets@city-parking.example>", "Parking violation",
+        "A parking violation was issued to your vehicle. The fine is outstanding.\n"
+        "Settle it online today: https://parking-pay.example/t", failed("city-parking.example")),
+    "lost phone found, failed checks": email(
+        "Device Locator <notify@locator-mail.example>", "Your lost iPhone",
+        "Your lost iPhone was located. See where it is on the map: https://map-locate.example/m",
+        failed("locator-mail.example")),
+}
+
+STORY_ORDINARY = {
+    "shop's delivery notice with a tracking site": email(
+        "Maple Goods <orders@maplegoods.example>", "Your package is on its way",
+        "Your package has shipped. Delivery is pending and it should arrive Tuesday.\n"
+        "Track it here: https://track.parcel-tracker.example/123",
+        passed("maplegoods.example")),
+    "bank statement with an online banking site": email(
+        "Northern Credit Union <statements@ncu.example>", "Your statement is ready",
+        "Your account statement for November is ready. Review it in online banking: "
+        "https://online.ncu-banking.example/statements", passed("ncu.example")),
+    "newsletter about tax refunds": email(
+        "Money Weekly <hello@money-weekly.example>", "When will my tax refund arrive?",
+        "This week: most people who filed online get their tax refund in two weeks. If you are "
+        "eligible for the new rebate, it is added automatically.\nRead more: "
+        "https://news.money-weekly-media.example/refunds\nUnsubscribe: https://lists.example/u"),
+    "store announcing contest winners": email(
+        "Corner Books <news@cornerbooks.example>", "Our summer contest winners",
+        "Congratulations to the three winners of our reading contest! Each won a $50 gift card. "
+        "We will contact them this week.\nSee the photos: https://photos.example/contest",
+        passed("cornerbooks.example")),
+    "friend whose own parcel was held": email(
+        "Priya Nair <priya.nair@gmail.com>", "my package",
+        "Ugh, my package was held at customs and I had to pay a fee before they would deliver it. "
+        "Here is the tracking page if you are curious: https://tracker.example/abc"),
+    "bank's fraud tips": email(
+        "Northern Credit Union <security@ncu.example>", "How to spot a fake message",
+        "If a message says your account is suspended and asks you to verify your card, do not "
+        "click. Learn the signs: https://www.getcybersafe.gc.ca", passed("ncu.example")),
+    "city's parking newsletter": email(
+        "City News <news@mytown.example>", "Winter parking rules",
+        "Overnight parking tickets are issued during snow clearing. You can pay a parking fine "
+        "online or appeal it. Details: https://snow.mytown-info.example/parking",
+        passed("mytown.example")),
+    "marketplace tips newsletter": email(
+        "Sellers Digest <digest@sellers-digest.example>", "Selling tips",
+        "Never ship before the buyer has paid. Watch for anyone who says they paid for your item "
+        "and sends you a link. More tips: https://blog.example/safe-selling"),
+    "courier's own notice, mailing service": email(
+        "Purolator <notify@mail.sender-service.example>", "Delivery attempted",
+        "We attempted to deliver your package. Reschedule delivery at "
+        "https://www.purolator.com/r/1", passed("purolator.com")),
+}
+
+
+@pytest.mark.parametrize("name", STORY_SCAMS)
+def test_a_scam_story_email_with_a_second_sign_is_flagged(name):
+    case = scan(STORY_SCAMS[name], offline=True)
+    assert STORY in titles(case)
+    assert case.score >= SUSPICIOUS_AT, titles(case)
+
+
+@pytest.mark.parametrize("name", STORY_ORDINARY)
+def test_ordinary_email_with_story_words_stays_clean(name):
+    case = scan(STORY_ORDINARY[name], offline=True)
+    assert case.score < SUSPICIOUS_AT, titles(case)
+    assert STORY not in [f.title for f in case.findings if f.weight >= 20]
+
+
+def test_the_story_alone_from_an_unknown_sender_is_not_a_warning():
+    raw = email("Delivery Service <notice@parcel-notice.example>", "Your parcel is on hold",
+                "We were unable to deliver your parcel. Update your address: "
+                "https://redeliver-now.example/a1")
+    story = [f for f in scan(raw, offline=True).findings if f.title == STORY]
+    assert story and story[0].weight < SUSPICIOUS_AT
+
+
+def test_a_link_to_the_senders_own_site_is_not_the_story():
+    raw = email("Delivery Service <notice@parcel-notice.example>", "Your parcel is on hold",
+                "We were unable to deliver your parcel. Update your address: "
+                "https://track.parcel-notice.example/a1", failed("parcel-notice.example"))
+    assert STORY not in titles(scan(raw, offline=True))
+
+
+def test_story_words_far_apart_in_a_long_email_are_not_a_story():
+    raw = email("Deals <deals@freemail-deals.example>", "Weekly deals",
+                "Your account page has a new look. " + "Lots of other news here. " * 40
+                + "Orders over $50 ship free and will be delivered within a week. Verify nothing. "
+                "https://shop.example/deals", failed("freemail-deals.example"))
+    assert STORY not in titles(scan(raw, offline=True))
