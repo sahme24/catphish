@@ -204,16 +204,29 @@
 
 <script src="/static/shared.js?v=20261219"></script>
 <script>
-// After signing in, go back to the page that sent you here. The server
-// checks "next" and keeps it with the sign-in, so it is passed on as is.
-const nextPage = new URLSearchParams(location.search).get("next") || "";
-if (nextPage) {
-  const google = document.getElementById("googleBtn");
-  google.href = google.getAttribute("href") + "?next=" + encodeURIComponent(nextPage);
+// After signing in, go back to the page that sent you here, and finish the
+// extension's sign-in if it opened this page. The server checks both.
+const params = new URLSearchParams(location.search);
+const nextPage = params.get("next") || "";
+const link = /^[A-Za-z0-9_-]{20,64}$/.test(params.get("link") || "") ? params.get("link") : "";
+const carry = new URLSearchParams();
+if (nextPage) carry.set("next", nextPage);
+if (link) carry.set("link", link);
+if (carry.size) {
+  for (const id of ["googleBtn", "microsoftBtn"]) {
+    const button = document.getElementById(id);
+    button.href = button.getAttribute("href") + "?" + carry;
+  }
 }
-// Already signed in: only a plain page path on this site, nothing else.
-const returnTo = /^\/(?![\/\\])[A-Za-z0-9\/-]*$/.test(nextPage) ? nextPage : "";
-CatPhish.topbar("/login").then(user => { if (user) location.href = returnTo || "/scan"; });
+// Already signed in: one of the site's own pages only.
+const PAGES = ["/", "/scan", "/history", "/dashboard", "/privacy", "/terms", "/iphone",
+               "/guides", "/architecture", "/stats"];
+const returnTo = PAGES.includes(nextPage) || /^\/guides\/[a-z0-9]+(-[a-z0-9]+)*$/.test(nextPage)
+  ? nextPage : "";
+CatPhish.topbar("/login").then(user => {
+  if (!user) return;
+  location.href = link ? "/auth/extension/connect?link=" + link : returnTo || "/scan";
+});
 
 const ERRORS = {
   not_configured: "",
