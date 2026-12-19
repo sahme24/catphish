@@ -128,6 +128,8 @@ class Registry:
             if event["action"] == "rollback":
                 if stack:
                     stack.pop()
+                if stack:   # the mode the rollback actually put live
+                    stack[-1] = (stack[-1][0], event.get("mode") or "capped")
             else:
                 stack.append((event["to"], event.get("mode") or "capped"))
         return stack
@@ -191,6 +193,10 @@ class Registry:
         if len(stack) < 2:
             raise RegistryError(f"{stack[-1][0]} is the first live {kind} version; nothing to go back to")
         previous, mode = stack[-2]
+        # Never more trust than now: a rollback can lower the weight, never
+        # raise it (no full weight back after a demotion to capped).
+        if stack[-1][1] != "full":
+            mode = "capped"
         self._publish(previous, mode)
         self._log({"kind": kind, "from": stack[-1][0], "to": previous, "mode": mode, "action": "rollback",
                    "reason": reason})

@@ -272,13 +272,17 @@ def test_rollback_undoes_an_upgrade_to_full_weight(reg):
     assert reg.load(one)[0].get("mode", "capped") == "capped"
 
 
-def test_rollback_to_a_version_brings_back_its_own_mode(reg):
+def test_rollback_to_a_version_keeps_its_lower_mode(reg):
     one = reg.save("llm", {"examples": [], "model": "m1"}, {})
     two = reg.save("llm", {"examples": [], "model": "m2"}, {})
-    reg.promote(one, "first", mode="full")
-    reg.promote(two, "better")
-    assert _live_mode(reg) == "capped"
-    assert reg.rollback("llm") == one and _live_mode(reg) == "full"
+    three = reg.save("llm", {"examples": [], "model": "m3"}, {})
+    reg.promote(one, "first")
+    reg.promote(two, "better", mode="full")
+    reg.promote(three, "better again", mode="full")
+    assert reg.rollback("llm") == two and _live_mode(reg) == "full"
+    assert reg.rollback("llm") == one and _live_mode(reg) == "capped"
+    reg.promote(two, "again", mode="capped")
+    assert reg.rollback("llm") == one and _live_mode(reg) == "capped"
 
 
 def test_set_mode_is_llm_only_and_idempotent(reg):
@@ -314,3 +318,44 @@ def test_full_weight_is_earned_and_taken_back(reg, monkeypatch):
     assert report["llm"]["mode"] == "capped" and _live_mode(reg) == "capped"
     assert reg.history()[-1]["action"] == "mode"
     assert "no longer earns" in reg.history()[-1]["reason"]
+
+
+def test_rollback_never_raises_the_mode(reg):
+    one = reg.save("llm", {"examples": []}, {})
+    two = reg.save("llm", {"examples": []}, {})
+    reg.promote(one, "first", mode="full")
+    reg.promote(two, "better", mode="full")
+    reg.set_mode("llm", "capped", "no longer earns full weight")
+    assert reg.rollback("llm") == two and _live_mode(reg) == "capped"
+    assert reg.rollback("llm") == one and _live_mode(reg) == "capped"
+
+
+def test_rollback_prints_the_mode(reg, capsys):
+    one = reg.save("llm", {"examples": []}, {})
+    two = reg.save("llm", {"examples": []}, {})
+    reg.promote(one, "first")
+    reg.promote(two, "better")
+    assert weekly.main(["--root", str(reg.root), "rollback", "llm"]) == 0
+    assert capsys.readouterr().out == f"live llm: {one}, mode capped\n"
+
+
+def test_full_weight_is_rechecked_with_no_new_reports(reg, monkeypatch):
+    live = reg.save("llm", {"examples": [], "model": "tiny"}, {})
+    reg.promote(live, "first", mode="full")
+    monkeypatch.setattr(evaluate, "load_holdout", lambda run_rules=True: _holdout())
+    monkeypatch.setattr(weekly.local_llm, "available", lambda url: ["tiny"])
+    monkeypatch.setattr(weekly, "_llm_probs", lambda conf, texts: {k: 0.9 for k in texts})
+    report = weekly.run(reg)
+    assert report["result"] == "nothing new to learn from"
+    assert report["llm"]["mode"] == "capped" and _live_mode(reg) == "capped"
+    assert "Live now" in weekly.summary(report) and "live mode: capped" in weekly.summary(report)
+
+
+def test_full_weight_goes_when_it_cannot_be_rechecked(reg, monkeypatch):
+    live = reg.save("llm", {"examples": []}, {})
+    reg.promote(live, "first", mode="full")
+    monkeypatch.setattr(evaluate, "load_holdout", lambda run_rules=True: _holdout())
+    monkeypatch.setattr(weekly.local_llm, "available", lambda url: [])
+    report = weekly.run(reg)
+    assert report["llm"]["not_run"].startswith("no local model server")
+    assert _live_mode(reg) == "capped" and "could not re-check" in reg.history()[-1]["reason"]

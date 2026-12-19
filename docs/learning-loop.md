@@ -37,11 +37,13 @@ What changes is what the model is shown, and whether it is trusted.
    run. It is earned only when the scan with the model at full weight
    passes the eval gate, and the model alone flags 2% or fewer of the private
    ordinary check messages. Until then it stays capped, and a week that no
-   longer shows it puts it back to capped.
+   longer shows it, or can't ask the model server, puts it back to capped.
+   This check runs every week, even with no new reports.
 6. **Keep everything.** Every version stays in `versions/`, with its numbers
    in `card.json`. `python -m learning.weekly rollback bayes` (or `llm`) puts
    back whatever was live before the last promotion or change of weight
-   (each is its own entry in `history.jsonl`). Each run writes `runs/<time>.md`.
+   (each is its own entry in `history.jsonl`), and prints the mode. A rollback
+   can lower the weight, never raise it. Each run writes `runs/<time>.md`.
 
 ## Setup on this machine
 

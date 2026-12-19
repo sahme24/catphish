@@ -104,8 +104,12 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
                                          "scams": holdout.rules["scams"],
                                          "false_alarms": len(holdout.rules["legit_flagged"]),
                                          "legit": holdout.rules["legit"]}
+    url = (llm_url or os.environ.get(local_llm.URL_SETTING) or DEFAULT_LLM_URL).rstrip("/")
     if not counts["added"] and not counts["relabelled"] and not force:
         report["result"] = "nothing new to learn from"
+        # Full weight is still judged every week, new reports or not.
+        check, check_texts = evaluate.check_items(pool)
+        report["llm"] = recheck_llm(reg, holdout, check, check_texts, url, dry_run)
         _finish(reg, run_name, report, dry_run, files, pool)
         return report
 
@@ -136,10 +140,9 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
                 reg.promote(name, "; ".join(section["reasons"]))
 
     # --- the local language model ------------------------------------------------------
-    url = (llm_url or os.environ.get(local_llm.URL_SETTING) or DEFAULT_LLM_URL).rstrip("/")
     loaded = local_llm.available(url)
     if not loaded:
-        report["llm"] = {"not_run": f"no local model server answered at {url}"}
+        report["llm"] = recheck_llm(reg, holdout, check, check_texts, url, dry_run)
     else:
         model_id = os.environ.get(local_llm.MODEL_SETTING) or loaded[0]
         live_name = reg.current("llm")
@@ -147,8 +150,7 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
                                                                "model": model_id}
         cand_state = {"mode": "capped", "model": model_id,
                       "examples": pick_examples(train_set, today)}
-        sample = dict(sorted(check_texts.items())[:LLM_CHECK_LIMIT])
-        small_check = [c for c in check if c[0] in sample]
+        small_check, sample = _llm_sample(check, check_texts)
 
         def score(state, texts):
             conf = local_llm.Settings(url=url, model=state.get("model") or model_id, timeout=60,
@@ -178,6 +180,42 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
     return report
 
 
+def _llm_sample(check, check_texts):
+    sample = dict(sorted(check_texts.items())[:LLM_CHECK_LIMIT])
+    return [c for c in check if c[0] in sample], sample
+
+
+def recheck_llm(reg: Registry, holdout, check, check_texts, url: str, dry_run: bool) -> dict:
+    """Judge full weight again for the live language model alone. When the
+    server can't be asked, full weight can't be shown, so it goes back to
+    capped: it is earned each week, never assumed."""
+    live = reg.current("llm")
+    loaded = local_llm.available(url)
+    section: dict = {} if loaded else {"not_run": f"no local model server answered at {url}"}
+    if live is None:
+        return section or {"not_run": "no local model version is live"}
+    if not loaded:
+        earned, why = False, ["could not re-check: " + section["not_run"]]
+    else:
+        state = reg.load(live)[0]
+        conf = local_llm.Settings(url=url, model=os.environ.get(local_llm.MODEL_SETTING)
+                                  or state.get("model") or loaded[0], timeout=60,
+                                  state=local_llm.load_state(None) | state)
+        small_check, sample = _llm_sample(check, check_texts)
+        probs = _llm_probs(conf, holdout.texts)
+        live_check = evaluate.metrics(small_check, _llm_probs(conf, sample))
+        earned, why = evaluate.earns_full_weight(holdout, probs, live_check)
+        section["live"] = {"held-out set": evaluate.metrics(holdout.examples, probs).as_dict(),
+                           "private check set": live_check.as_dict()}
+    section["full_weight"] = {"earned": earned, "why_not": why}
+    if not dry_run:
+        reg.set_mode("llm", "full" if earned else "capped",
+                     "earned full weight" if earned else
+                     ("no longer earns full weight: " + "; ".join(why))[:300])
+    section["mode"] = reg.current_mode("llm")
+    return section
+
+
 def pick_examples(train_set: list[Example], today: str) -> list[dict]:
     """Few-shot examples: the newest confirmations first, then a steady random
     pick, FEW_SHOT_PER_LABEL of each label, short ones preferred."""
@@ -195,6 +233,7 @@ def pick_examples(train_set: list[Example], today: str) -> list[dict]:
 def _finish(reg: Registry, run_name: str, report: dict, dry_run: bool, files: list[Path],
             pool: list[Example]) -> None:
     report["live"] = {k: reg.current(k) for k in ("bayes", "llm")}
+    report["llm_mode"] = reg.current_mode("llm")
     if dry_run:
         return
     save_pool(reg.pool, pool)
@@ -225,17 +264,19 @@ def summary(report: dict) -> str:
         lines += ["", f"## {kind}"]
         if "not_run" in section:
             lines.append(f"Not run: {section['not_run']}")
-            continue
         for who in ("candidate", "live"):
             for name, m in (section.get(who) or {}).items():
                 lines.append(f"- {who}, {name}: caught {m['caught']}/{m['scams']}, false alarms "
                              f"{m['false_alarms']}/{m['legit']}, Brier {m['brier']}, no opinion {m['no_opinion']}")
-        lines.append(f"- promoted: {section['promote']} ({'; '.join(section['reasons'])})")
+        if "promote" in section:
+            lines.append(f"- promoted: {section['promote']} ({'; '.join(section['reasons'])})")
         full = section.get("full_weight")
         if full:
             lines.append(f"- full weight earned: {full['earned']}"
                          + ("" if full["earned"] else f" ({'; '.join(w[:200] for w in full['why_not'])})"))
-    lines += ["", f"Live now: {report.get('live')}"]
+        if section.get("mode"):
+            lines.append(f"- live mode: {section['mode']}")
+    lines += ["", f"Live now: {report.get('live')}, language model mode {report.get('llm_mode', 'capped')}"]
     return "\n".join(lines) + "\n"
 
 
@@ -311,7 +352,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "status":
             sys.stdout.write(json.dumps(status(reg), indent=1) + "\n")
         elif args.command == "rollback":
-            sys.stdout.write(f"live {args.kind}: {reg.rollback(args.kind)}\n")
+            name = reg.rollback(args.kind)
+            sys.stdout.write(f"live {args.kind}: {name}, mode {reg.current_mode(args.kind)}\n")
         elif args.command == "adopt":
             sys.stdout.write(f"live {args.kind}: {reg.adopt(args.kind, args.file, args.note)}\n")
         elif args.command == "seed":
