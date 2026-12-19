@@ -12,7 +12,8 @@
 
 (() => {
   const OFFER = "catphish-guard-port", ASK = "catphish-guard-ask";
-  const LIMIT = 4000;
+  // Enough to see past padding; the guard treats anything longer as hiding.
+  const LIMIT = 200001;
   const { apply } = Reflect;
   const { defineProperty, getOwnPropertyDescriptor } = Object;
   const getter = (proto, name) => getOwnPropertyDescriptor(proto, name)?.get;
@@ -158,7 +159,7 @@
           try { after = before(self, args); } catch { /* the page's call still runs */ }
           const result = apply(target, self, args);
           if (typeof after === "function") {
-            try { after(); } catch { /* nothing to undo */ }
+            try { after(result); } catch { /* nothing to undo */ }
           }
           return result;
         },
@@ -208,6 +209,12 @@
         }
       });
     }
+
+    // A window the page opens (a blank popup, say) gets the hook too, and
+    // reports here, so copying from it is no way around it.
+    wrap(win, "open", () => opened => {
+      try { install(opened); } catch { /* another site */ }
+    });
 
     // Before and after: the page's own copy handler can change the selection.
     wrap(win.Document?.prototype, "execCommand", (self, args) => {

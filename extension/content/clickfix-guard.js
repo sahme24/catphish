@@ -33,10 +33,12 @@
   const INSTALLERS = new Set(DATA.installers);
   const INSTALL = new RegExp(`^(?:${DATA.install})$`);
   const MAX_COPIED = 4000;
+  const COPY_LIMIT = 200000;   // what the hook sends; anything longer is hiding something
 
   // The same clean-up as clickfix._plain.
   function plain(text, limit) {
-    let out = String(text ?? "").slice(0, limit).toLowerCase()
+    // Runs of spaces first, so padding can't push the words out of reach.
+    let out = squash(String(text ?? "").slice(0, limit * 8)).slice(0, limit).toLowerCase()
       .replaceAll("windows (r)", "windows").replaceAll("windows(r)", "windows");
     out = Array.from(out, ch => DATA.plain[ch] ?? ch).join("");
     out = out.split(/\s+/).filter(Boolean).join(" ").slice(0, limit);
@@ -72,15 +74,28 @@
     return out;
   }
 
+  function squash(text) {
+    return text.split(/\s+/).filter(Boolean).join(" ");
+  }
+
+  // Copied text with its runs of spaces squashed, and whether it is too long
+  // to be a command a person could check: then it counts as hidden.
+  function tidy(raw) {
+    const text = String(raw ?? "");
+    const out = squash(text.slice(0, COPY_LIMIT));
+    return { text: out, long: text.length > COPY_LIMIT || out.length > MAX_COPIED };
+  }
+
   // Does the copied text fetch or run code from somewhere else?
   function runsRemote(raw) {
+    const { text: squashed, long } = tidy(raw);
     // Backticks and carets are PowerShell's and cmd's escapes: i`wr, p^owershell.
-    const text = String(raw ?? "").slice(0, MAX_COPIED).replace(/[`^]/g, "");
-    const command = plain(text, MAX_COPIED);
+    const text = squashed.replace(/[`^]/g, "");
+    const command = plain(text, long ? COPY_LIMIT : MAX_COPIED);
     if (G.runsRemote.test(command)) return true;
     if (!G.decodes.test(command)) return false;
     return decoded(text).some(inner => {
-      const clean = plain(inner, MAX_COPIED);
+      const clean = plain(inner, COPY_LIMIT);
       return G.runsRemote.test(clean) || G.fetch.test(clean);
     });
   }
@@ -95,10 +110,20 @@
   // on the clipboard, `pageText` the text of the page and its top frame, and
   // `shownText` the part of it a person can actually see (all of it if left out).
   function judge(copied, pageText, shownText = pageText) {
-    if (!runsRemote(copied)) return "";
-    const command = plain(copied, MAX_COPIED);
-    if (knownInstaller(command)) return "";
+    const command = remoteCopy(copied);
+    if (command === null) return "";
     return verdict(plain(pageText, DATA.maxPage), isShown(command, plain(shownText, DATA.maxPage)));
+  }
+
+  // The copied text as a command to judge, or null when it isn't a remote
+  // command (or is an official installer on its own). Text too long to check
+  // comes back as "", which never counts as shown.
+  function remoteCopy(copied) {
+    const { text, long } = tidy(copied);
+    if (!runsRemote(copied) && String(copied ?? "").length <= COPY_LIMIT) return null;
+    if (long) return "";
+    const command = plain(text, MAX_COPIED);
+    return knownInstaller(command) ? null : command;
   }
 
   // The same, for a page already cleaned up by plain(). `shown` is whether
@@ -145,7 +170,7 @@
 
   function pageText() {
     const root = document.body || document.documentElement;
-    return root ? String(root.innerText ?? root.textContent ?? "").slice(0, DATA.maxPage) : "";
+    return root ? String(root.innerText ?? root.textContent ?? "").slice(0, DATA.maxPage * 8) : "";
   }
 
   // The text a person can see: not see-through, not tiny, not off screen.
@@ -189,8 +214,7 @@
   // A page that copies more than the lists hold is judged as hiding them.
   const groups = new Map();
   let overflow = false;
-  function add(copied, frame) {
-    const command = plain(copied, MAX_COPIED);
+  function add(command, frame) {
     let set = groups.get(frame);
     if (set) {
       groups.delete(frame);
@@ -207,15 +231,48 @@
     schedule();
   }
 
-  function check() {
-    const page = pageText(), shown = shownText();
-    for (const [frame, set] of groups) {
-      const all = plain(`${page}\n${frame}`, DATA.maxPage);
-      const seen = plain(`${shown}\n${frame}`, DATA.maxPage);
-      const hidden = overflow || [...set].some(command => !isShown(command, seen));
-      if (verdict(all, !hidden)) return true;
+  // The text of the other frames in the tab, read by the worker. The steps
+  // can sit in a frame while the top page copies.
+  async function frameTexts() {
+    if (!window.length) return "";
+    // Same-site frames (srcdoc, about:blank) are read here; the worker
+    // can't reach those. Other sites' frames come from the worker.
+    const local = [];
+    const read = (win, depth) => {
+      for (let i = 0; i < win.length && i < 50 && depth < 5; i++) {
+        try {
+          const root = win[i].document.body || win[i].document.documentElement;
+          if (root) local.push(String(root.innerText ?? root.textContent ?? "").slice(0, DATA.maxPage * 2));
+          read(win[i], depth + 1);
+        } catch {
+          // Another site's frame.
+        }
+      }
+    };
+    read(window, 0);
+    let texts = [];
+    try {
+      texts = await ext.runtime.sendMessage({ type: "CLICKFIX_FRAMES" });
+    } catch {
+      // No worker answer: judge what we have.
     }
-    return false;
+    return [...local, ...(Array.isArray(texts) ? texts.filter(text => typeof text === "string") : [])].join("\n");
+  }
+
+  async function check() {
+    const page = pageText(), shown = shownText();
+    const judgeAll = others => {
+      for (const [frame, set] of groups) {
+        const all = plain(`${page}\n${frame}\n${others}`, DATA.maxPage);
+        const seen = plain(`${shown}\n${frame}`, DATA.maxPage);
+        const hidden = overflow || [...set].some(command => !isShown(command, seen));
+        if (verdict(all, !hidden)) return true;
+      }
+      return false;
+    };
+    if (judgeAll("")) return true;
+    const others = await frameTexts();
+    return Boolean(others) && judgeAll(others);
   }
 
   // Checks again a few times after the latest copy (the steps often appear
@@ -227,19 +284,19 @@
     clearTimeout(timer);
     timer = setTimeout(run, Math.max(0, lastRun + 250 - now));
   }
-  function run() {
+  async function run() {
     timer = 0;
     if (warned) return;
     const now = lastRun = performance.now();
     marks = marks.filter(mark => mark > now);
-    if (check()) {
+    if (await check() && !warned) {
       warned = true;
       // The worker shows the warning on CatPhish's own page, out of the
       // page's reach, unless the person trusts this site.
       ext.runtime.sendMessage({ type: "CLICKFIX_WARN" }).catch(() => {});
       return;
     }
-    if (marks.length) timer = setTimeout(run, Math.max(250, marks[0] - now));
+    if (marks.length && !timer) timer = setTimeout(run, Math.max(250, marks[0] - performance.now()));
   }
 
   // A frame hands each new command to its top frame, and the latest one again
@@ -248,10 +305,10 @@
   let resend = 0, last = "";
   const send = copied => ext.runtime.sendMessage({ type: "CLICKFIX_COPIED", copied, frameText: pageText() })
     .catch(() => {});
-  function forward(copied) {
-    if (!sent.has(copied)) {
+  function forward(copied, command) {
+    if (!sent.has(command)) {
       if (sent.size >= 1000) sent.clear();
-      sent.add(copied);
+      sent.add(command);
       send(copied);
     }
     last = copied;
@@ -262,10 +319,11 @@
   // Known installers and anything that isn't a remote command are dropped.
   function copiedText(copied) {
     if (typeof copied !== "string" || !copied) return;
-    copied = copied.slice(0, MAX_COPIED);
-    if (!runsRemote(copied) || knownInstaller(plain(copied, MAX_COPIED))) return;
-    if (isTop) add(copied, "");
-    else forward(copied);
+    copied = copied.slice(0, COPY_LIMIT + 1);
+    const command = remoteCopy(copied);
+    if (command === null) return;
+    if (isTop) add(command, "");
+    else forward(copied, command);
   }
 
   // Take the port clickfix-hook.js offers. Both scripts run before the page's
@@ -284,10 +342,8 @@
   if (isTop) {
     ext.runtime.onMessage.addListener(message => {
       if (message?.type === "CLICKFIX_CHECK" && typeof message.copied === "string") {
-        const copied = message.copied.slice(0, MAX_COPIED);
-        if (runsRemote(copied) && !knownInstaller(plain(copied, MAX_COPIED))) {
-          add(copied, String(message.frameText || "").slice(0, DATA.maxPage));
-        }
+        const command = remoteCopy(message.copied.slice(0, COPY_LIMIT + 1));
+        if (command !== null) add(command, String(message.frameText || "").slice(0, DATA.maxPage * 8));
       }
     });
   }

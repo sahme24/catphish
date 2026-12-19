@@ -53,8 +53,9 @@ _LONG_WORD = _any(r"((?!'?https?://)\S{60}|'?https?://\S{292})\S+")
 
 
 def _plain(text: str, limit: int) -> str:
-    # Cut twice, because some symbols turn into words.
-    text = text[:limit].casefold().replace("windows (r)", "windows").replace("windows(r)", "windows")
+    # Cut twice, because some symbols turn into words. Runs of spaces are
+    # squashed first, so padding can't push the words out of reach.
+    text = " ".join(text[:limit * 8].split())[:limit].casefold().replace("windows (r)", "windows").replace("windows(r)", "windows")
     text = " ".join(text.translate(_PLAIN).split())[:limit]
     # An encoded command can be thousands of letters long and push the words
     # around it out of reach.
@@ -174,10 +175,12 @@ _INSTALLERS = frozenset({
     "brew.sh", "get.docker.com", "sh.rustup.rs", "get.scoop.sh", "scoop.sh", "bun.sh", "deno.land",
     "astral.sh", "chocolatey.org", "community.chocolatey.org", "install.python-poetry.org",
     "get.pnpm.io", "deb.nodesource.com", "rpm.nodesource.com", "get.sdkman.io", "starship.rs",
-    "ollama.com", "tailscale.com", "fly.io", "cli.github.com", "aka.ms", "ohmyposh.dev", "install.pi-hole.net",
+    "ollama.com", "tailscale.com", "fly.io", "cli.github.com", "ohmyposh.dev", "install.pi-hole.net",
     "christitus.com"})
 _SHARED_SITES = {"raw.githubusercontent.com": ("/homebrew/", "/nvm-sh/", "/ohmyzsh/", "/pyenv/"),
-                 "claude.ai": ("/install.",)}
+                 "claude.ai": ("/install.",),
+                 # Anyone at Microsoft can make an aka.ms link; only these install.
+                 "aka.ms": ("/install-powershell.ps1", "/installazureclideb", "/installazurecli")}
 
 # An ordinary command or a folder in plain sight, so the person isn't pasting
 # blind.
