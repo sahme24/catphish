@@ -57,8 +57,8 @@ def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
     }
 
 
-AI_HIT = ("hit", "Claude read a filtered copy of the message and saw warning signs.")
-AI_DONE = ("done", "Claude read a filtered copy of the message and saw no clear warning signs.")
+AI_HIT = ("hit", "Our AI read a filtered copy of the message and saw warning signs.")
+AI_DONE = ("done", "Our AI read a filtered copy of the message and saw no clear warning signs.")
 OPENED = ("done", "Opened 1 link in a separate browser. Nothing bad seen.")
 NOT_OPENED = ("skipped", "Basic scans don't open links.")
 RESPONSES = {
