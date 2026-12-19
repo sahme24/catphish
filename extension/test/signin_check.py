@@ -347,6 +347,16 @@ def exercise(directory, api, db, outcome, scanner):
         signin.locator("#emailSent").wait_for()
         found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", MAIL[-1] if MAIL else "")
         check("email: a sign-in link was sent", bool(found), MAIL[-1:] or "no mail")
+        # A page that opens the finished address with a code of its own leaves
+        # the sign-in waiting.
+        stray = ctx.new_page()
+        stray.goto(api + "/auth/extension/done#" + "x" * 32)
+        stray.wait_for_timeout(800)
+        waiting = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
+        check("email: a stray finished page leaves the sign-in waiting", bool(waiting))
+        stray.close()
+        # The person reads the email in the sign-in tab itself.
+        signin.goto("https://mail.google.com/mail/u/0/#inbox")
         mailed = ctx.new_page()
         mailed.goto(found.group(0))
         mailed.locator("#signIn").click()
@@ -361,16 +371,23 @@ def exercise(directory, api, db, outcome, scanner):
         except Exception:
             closed = False
         check("email: the link's tab closes itself", closed, "" if closed else mailed.url)
-        if not signin.is_closed():
-            try:
-                signin.wait_for_event("close", timeout=5000)
-            except Exception:
-                pass
-        check("email: the sign-in tab closes too", signin.is_closed(), [t.url for t in ctx.pages])
+        signin.wait_for_timeout(1500)
+        check("email: the sign-in tab, now showing the mailbox, stays open", not signin.is_closed())
+        signin.close()
         check("email: the scan runs again by itself, signed in",
               card.wait_for("Risk score", 25) and len(db_scans(db)) == saved + 1, card.text())
         token = worker.evaluate("chrome.storage.local.get('account')").get("account", {}).get("token")
         check("email: the extension keeps its own sign-in", bool(token))
+        check("email: nothing is left waiting after signing in",
+              not worker.evaluate("chrome.storage.session.get('signin')").get("signin"))
+        # A sign-in that ran out of time is dropped the next time it is looked at.
+        worker.evaluate("chrome.storage.session.set({signin: {tabId: -1, verifier: 'v', at: Date.now() - 16 * 60 * 1000}})")
+        stray = ctx.new_page()
+        stray.goto(api + "/auth/extension/done#" + "y" * 32)
+        stray.wait_for_timeout(800)
+        check("an expired sign-in is dropped when next looked at",
+              not worker.evaluate("chrome.storage.session.get('signin')").get("signin"))
+        stray.close()
 
         # The pages people see around sign-in, at three widths.
         welcome = ctx.new_page()
