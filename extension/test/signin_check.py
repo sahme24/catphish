@@ -1,0 +1,294 @@
+"""Sign in from the extension, for real, against the real app.
+
+Runs app.py on this machine with a throwaway database, loads the unpacked
+extension in Chromium with third-party cookies blocked, and opens Gmail- and
+Outlook-like pages (Playwright routing). On a network whose guest scans are
+used up, a brand-new browser hits the limit, signs in from the card, comes
+back to the mail tab, and the scan runs again by itself. Only Google's side
+of sign-in, the AI and the link visits are faked. Nothing leaves the machine.
+
+    python extension/test/signin_check.py [screenshot_dir]
+"""
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import quote
+
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+EXT = ROOT / "extension"
+sys.path.insert(0, str(ROOT))
+OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-signin-"))
+OUT.mkdir(parents=True, exist_ok=True)
+NAMES = re.compile(r"\b(Edge|Chrome|Chromium|Firefox|Brave|Safari|Opera|Claude|Anthropic)\b")
+
+results = []
+
+
+def check(name, cond, extra=""):
+    results.append((name, bool(cond)))
+    print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+
+
+def walk(node):
+    yield node
+    for child in node.get("children", []) or []:
+        yield from walk(child)
+    for root in node.get("shadowRoots", []) or []:
+        yield from walk(root)
+
+
+def attrs(node):
+    a = node.get("attributes") or []
+    return dict(zip(a[0::2], a[1::2]))
+
+
+class Card:
+    """The CatPhish card on a mail page. Its shadow root is closed, so it is
+    read through the DevTools protocol, as a person would see it."""
+
+    def __init__(self, page):
+        self.page, self.cdp = page, page.context.new_cdp_session(page)
+
+    def nodes(self):
+        root = self.cdp.send("DOM.getDocument", {"depth": -1, "pierce": True})["root"]
+        host = next((n for n in walk(root) if attrs(n).get("data-catphish") == "badge"), None)
+        shadow = (host or {}).get("shadowRoots") or [None]
+        return list(walk(shadow[0])) if shadow[0] else []
+
+    def find(self, pred):
+        return next((n for n in self.nodes() if n.get("nodeType") == 1 and pred(attrs(n), n)), None)
+
+    @staticmethod
+    def text_of(node):
+        return "".join(n.get("nodeValue", "") for n in walk(node) if n.get("nodeType") == 3)
+
+    def click(self, node):
+        q = self.cdp.send("DOM.getBoxModel", {"backendNodeId": node["backendNodeId"]})["model"]["border"]
+        self.page.mouse.click(sum(q[0::2]) / 4, sum(q[1::2]) / 4)
+
+    def badge(self):
+        return self.find(lambda a, n: "badge" in a.get("class", "").split())
+
+    def button(self, label):
+        return self.find(lambda a, n: n["nodeName"] == "BUTTON" and self.text_of(n) == label)
+
+    def text(self):
+        card = self.find(lambda a, n: a.get("role") == "dialog")
+        return self.text_of(card) if card is not None and "hidden" not in attrs(card) else ""
+
+    def wait_for(self, words, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end:
+            if words in self.text():
+                return True
+            self.page.wait_for_timeout(150)
+        return False
+
+
+def guest_scan(api):
+    request = urllib.request.Request(api + "/api/scan", method="POST",
+                                     data=json.dumps({"raw": "Hello, are we still on for Friday?"}).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status
+    except urllib.error.HTTPError as error:
+        return error.code
+
+
+def run(directory):
+    os.environ.update({"REPORTIT_DB_PATH": str(directory / "throwaway.db"), "REPORTIT_SANDBOX": "off",
+                       "REPORTIT_SCAM_LISTS": "off", "GOOGLE_CLIENT_ID": "sample-client",
+                       "GOOGLE_CLIENT_SECRET": "sample-secret"})
+    os.environ.pop("OAUTH_REDIRECT_URL", None)
+    import app
+    from threadline import db, outcome, scanner, sms
+
+    app._CANONICAL_HOST = None
+    app.ai.is_configured = app.agent.is_configured = lambda: True
+    scanner.reputation_findings = sms.reputation_findings = lambda *args, **kwargs: []
+    app.ai.analyze_case = lambda *args, **kwargs: {
+        "summary": "The sender's address imitates PayPal and the link goes to a look-alike site.",
+        "actions": ["Don't use the link. Open PayPal's app yourself."], "confidence": "HIGH", "risk_score": 88}
+
+    async def no_visits(case, offline, on_result):
+        return []
+    app._detonate_case = no_visits
+    # Google's side of sign-in only. Every other request would fail loudly.
+    google = {"aud": "sample-client", "email_verified": True, "email": "sam@example.org", "sub": "sam"}
+    app.http = SimpleNamespace(
+        post=lambda url, **kw: SimpleNamespace(json=lambda: {"id_token": "sample"}) if url == app._GOOGLE_TOKEN_URL else 1 / 0,
+        get=lambda url, **kw: SimpleNamespace(json=lambda: google) if url == app._GOOGLE_TOKENINFO_URL else 1 / 0)
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        api = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        server = uvicorn.Server(uvicorn.Config(app.app, log_level="error"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
+        thread.start()
+        for _ in range(100):
+            if server.started:
+                break
+            time.sleep(0.05)
+        try:
+            # Someone else on this network used every guest scan first.
+            used = [guest_scan(api) for _ in range(app._ANON_DAILY_LIMIT + 1)]
+            check("the network's guest scans are used up before this browser starts",
+                  used[-1] == 429 and all(code == 200 for code in used[:-1]), used)
+            exercise(directory, api, db, outcome, scanner)
+        finally:
+            server.should_exit = True
+            thread.join(5)
+
+
+def exercise(directory, api, db, outcome, scanner):
+    manifest = json.loads((EXT / "manifest.json").read_text())
+    build = directory / "unpacked"
+    with zipfile.ZipFile(EXT / "dist" / f"catphish-{manifest['version']}.zip") as package:
+        package.extractall(build)
+    for path in ("background/service-worker.js", "welcome/welcome.js", "manifest.json"):
+        file = build / path
+        file.write_text(file.read_text().replace(
+            "https://catphishai.com", "http://127.0.0.1" if path == "manifest.json" else api))
+    profile = directory / "browser"
+    (profile / "Default").mkdir(parents=True)
+    (profile / "Default" / "Preferences").write_text(
+        json.dumps({"profile": {"cookie_controls_mode": 1, "block_third_party_cookies": True}}))
+
+    with sync_playwright() as p:
+        ctx = p.chromium.launch_persistent_context(
+            profile, channel="chromium", headless=True, viewport={"width": 1280, "height": 800},
+            args=[f"--disable-extensions-except={build}", f"--load-extension={build}"])
+        worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+        base = worker.url.split("/background/")[0]
+        # Google's sign-in page, faked: it sends the browser straight back.
+        ctx.route("https://accounts.google.com/**", lambda route: route.fulfill(
+            status=200, content_type="text/html",
+            body='<meta http-equiv="refresh" content="0;url=' + api + "/auth/google/callback?code=sample&state="
+                 + quote(re.search(r"[?&]state=([^&]+)", route.request.url).group(1)) + '">'))
+        ctx.route("https://mail.google.com/**", lambda route: route.fulfill(
+            status=200, content_type="text/html", body=(HERE / "gmail-fixture.html").read_text()))
+        ctx.route("https://outlook.live.com/**", lambda route: route.fulfill(
+            status=200, content_type="text/html", body=(HERE / "outlook-fixture.html").read_text()))
+        for _ in range(30):
+            if any("welcome" in tab.url for tab in ctx.pages):
+                break
+            time.sleep(0.1)
+        for tab in [t for t in ctx.pages if "welcome" in t.url]:
+            tab.close()
+
+        def sign_in_and_retry(page, card, provider):
+            card.click(card.badge())
+            if card.wait_for("Agree and scan", 5):
+                card.click(card.button("Agree and scan"))
+            check(f"{provider}: out of guest scans, the card says 'Sign in free to keep scanning'",
+                  card.wait_for("Sign in free to keep scanning"), card.text())
+            text = card.text()
+            check(f"{provider}: nothing about how scans are counted, no error",
+                  not re.search(r"network|IP|device|today|tomorrow|a day|didn't finish", text), text)
+            page.screenshot(path=str(OUT / f"{provider}-1-guest-limit.png"))
+            scans = db_scans(db)
+            with ctx.expect_page() as opening:
+                card.click(card.button("Sign in free"))
+            signin = opening.value
+            signin.wait_for_url("**/login?from=extension*")
+            signin.screenshot(path=str(OUT / f"{provider}-2-sign-in-tab.png"))
+            signin.get_by_text("Continue with Google").click()
+            try:
+                signin.wait_for_event("close", timeout=10000)
+                closed = True
+            except Exception:
+                closed = False
+            check(f"{provider}: the sign-in tab closes itself", closed, "" if closed else signin.url)
+            check(f"{provider}: back on the mail tab", page.evaluate("document.visibilityState") == "visible"
+                  and all(t.url.startswith(("https://mail.google.com", "https://outlook.live.com", base)) for t in ctx.pages),
+                  [t.url for t in ctx.pages])
+            retried = card.wait_for("Risk score", 25)
+            check(f"{provider}: the scan runs again by itself, signed in", retried and len(db_scans(db)) == len(scans) + 1,
+                  card.text())
+            page.screenshot(path=str(OUT / f"{provider}-3-signed-in-result.png"))
+            text = card.text()
+            score = int(re.search(r"(\d+) out of 100", text).group(1)) if "out of 100" in text else None
+            verdict, saved = db_scans(db)[-1] if db_scans(db) else (None, None)
+            label = outcome.LABELS[outcome.from_verdict(verdict)] if verdict else ""
+            check(f"{provider}: the card's score and result agree with the saved scan ({score}, {label})",
+                  score == saved and label and label in text and scanner._verdict(saved)[0] == verdict,
+                  (score, saved, verdict, label, text[:200]))
+            token = worker.evaluate("chrome.storage.local.get('account')").get("account", {}).get("token")
+            check(f"{provider}: the extension keeps its own sign-in", bool(token))
+            return token
+
+        # Gmail.
+        gmail = ctx.new_page()
+        gmail.goto("https://mail.google.com/mail/u/0/#inbox")
+        gmail.wait_for_timeout(600)
+        gmail.evaluate("openThread('A')")
+        gmail.wait_for_timeout(600)
+        sign_in_and_retry(gmail, Card(gmail), "gmail")
+
+        # The browser keeps the website's cookie from the extension: still signed in.
+        ctx.clear_cookies()
+        card = Card(gmail)
+        card.click(card.button("Scan again"))
+        check("with no cookies at all, the next scan is still signed in",
+              card.wait_for("View scan history", 25), card.text())
+        check("no cookies were left in the browser", not ctx.cookies())
+
+        # Signed out of the extension, the same on Outlook.
+        worker.evaluate("chrome.storage.local.remove('account')")
+        outlook = ctx.new_page()
+        outlook.goto("https://outlook.live.com/mail/0/id/AAQkAGI2Z?ItemID=AAQkAGI2Z")
+        outlook.wait_for_timeout(800)
+        sign_in_and_retry(outlook, Card(outlook), "outlook")
+
+        # The pages people see around sign-in, at three widths.
+        welcome = ctx.new_page()
+        welcome.goto(base + "/welcome/welcome.html")
+        welcome.wait_for_timeout(400)
+        check("welcome page knows the extension is signed in", welcome.locator("#signedIn").is_visible())
+        popup = ctx.new_page()
+        popup.goto(base + "/popup/popup.html")
+        popup.wait_for_timeout(400)
+        check("popup shows it is signed in, with Sign out", popup.locator("#account").is_visible())
+        login = ctx.new_page()
+        login.goto(api + "/login?from=extension")
+        for name, view in (("welcome", welcome), ("popup", popup), ("login", login)):
+            found = NAMES.findall(view.locator("body").inner_text())
+            check(f"{name}: names no browser and no AI company", not found, found)
+            for width in (360, 768, 1440):
+                view.set_viewport_size({"width": width, "height": 900})
+                view.wait_for_timeout(150)
+                fits = view.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                check(f"{name} fits at {width}px", fits)
+                view.screenshot(path=str(OUT / f"{name}-{width}.png"), full_page=True)
+        ctx.close()
+
+
+def db_scans(db):
+    with db._connect() as conn:
+        return [(row["verdict"], row["score"]) for row in
+                conn.execute("SELECT verdict, score FROM scans WHERE user_id IS NOT NULL ORDER BY id")]
+
+
+if __name__ == "__main__":
+    subprocess.run([str(EXT / "package.sh")], check=True)
+    with tempfile.TemporaryDirectory() as temp:
+        run(Path(temp))
+    failed = [name for name, ok in results if not ok]
+    print(f"\n{len(results) - len(failed)}/{len(results)} checks passed. Screenshots: {OUT}")
+    sys.exit(1 if failed else 0)

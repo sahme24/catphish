@@ -227,10 +227,14 @@ function normalizeCaseResponse(caseData, apiBase, shots = []) {
         .slice(0, 6).flatMap(hop => [hostname(hop?.from), hostname(hop?.to)]);
       const path = [hostname(item?.url), ...hosts, hostname(item?.final_url)].filter(Boolean);
       const shot = shots[index];
+      // The server's own plain sentence for a link it couldn't look behind
+      // (a sign-in page, a dead site). Never the browser's error or the
+      // page's own words. Where there is one, it stands in for the signal.
+      const note = cleanText(item?.note, 200);
       return {
-        domain, status,
+        domain, status, note,
         path: path.filter((host, i) => host !== path[i-1]).join(" → "),
-        signal: cleanText(item?.threat_signals?.[0], 180),
+        signal: note ? "" : cleanText(item?.threat_signals?.[0], 180),
         jpeg: jpeg(shot),
       };
     }),
