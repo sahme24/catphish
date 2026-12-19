@@ -41,6 +41,47 @@ _NAMES: dict[str, tuple[str, str]] = {
     "outlook": ("^outlook", ""),
     "apple": ("apple (?:id|inc|pay|store|support|music|billing)", "apple"),
     "chase": ("jp ?morgan chase|chase bank|chase online", "chase"),
+    # Ordinary words: The Ledger is a newspaper, STEAM a school subject.
+    "ledger": ("ledger (?:live|wallet|nano|support|security|team|sas)|ledger com", "ledger"),
+    "exodus": ("exodus (?:wallet|support|security|team|movement)|exodus (?:com|io)", "exodus"),
+    "kraken": ("kraken (?:support|security|team|exchange|pro|wallet)|kraken com", "kraken"),
+    "leap": ("leap wallet", ""),
+    "steam": ("steam (?:support|community|store|team|wallet|guard|account)|steampowered|"
+              "steamcommunity|steam powered", "steam"),
+    "zoom": ("zoom (?:video communications|video|meetings?|support|team|billing|workplace|phone|us)|"
+             "zoom com", "zoom"),
+    # Fidelity Bank and Fidelity National Title are other companies.
+    "fidelity": ("fidelity investments|fidelity international|fidelity net ?benefits|netbenefits|"
+                 "fidelity com", ""),
+    # Not Intuitive Surgical.
+    "intuit": ("intuit(?: turbotax| quickbooks| mint| credit karma)?", ""),
+    # A person's name can be their iCloud address.
+    "icloud": ("(?:apple )?icloud(?: storage| drive| mail| plus)?", ""),
+    # Not Adebayo.
+    "ebay": ("ebay(?: inc| uk| ca| de)?", ""),
+    # Not Campus Psychology.
+    "usps": ("usps|united states postal service|u ?s postal service", ""),
+    # GLS Bank (gls.de) is a German bank, not the parcel company.
+    "gls": ("gls(?! bank)", ""),
+    # Surnames.
+    "mcafee": ("mcafee (?:total protection|livesafe|antivirus|security|support|team|subscription|"
+               "renewal)", "mcafee"),
+    "norton": ("norton (?:360|lifelock|antivirus|security|support|team|subscription|renewal)|"
+               "nortonlifelock|lifelock", "norton"),
+    "socialsecurity": ("(?:u ?s |united states )?social security(?: administration)?|ssa gov", ""),
+    # An office name of one or two words before the suffix: impots.gouv.fr,
+    # Receita Federal gov.br. Not a person's address on it, such as
+    # maria.souza@saude.gov.br, and no open-ended repeat for long names to choke.
+    "govbr": ("(?:[a-z0-9]+ ){0,2}gov br", ""),
+    "gouvfr": ("(?:[a-z0-9]+ ){0,2}gouv fr", ""),
+    # Brands that sit inside longer words: Easy Banking, Menu Bank, a
+    # QuickBooks consultant. Only the name itself counts.
+    "easybank": ("easybank|easy bank", ""),
+    "nubank": ("nubank|nu bank", ""),
+    "quickbooks": ("(?:intuit )?quick ?books(?: online)?", ""),
+    "turbotax": ("(?:intuit )?turbo ?tax", ""),
+    # Only when Spotify is the sender: "Ticketmaster x Spotify" is a partner.
+    "spotify": ("^spotify\\b.*", ""),
 }
 _MONEY_WORDS = set(
     "account accounts alert alerts alerte alertes bank banking banque bancaire billing card carte "

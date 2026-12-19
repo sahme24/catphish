@@ -67,12 +67,12 @@ AI_READ_IT = [{"name": "AI review", "status": outcome.DONE, "detail": ""}]
 
 @pytest.mark.parametrize("verdict, key, label", [
     ("MALICIOUS", "likely_scam", "Likely scam"),
-    ("SUSPICIOUS", "cant_confirm", "Can't confirm"),
+    ("SUSPICIOUS", "cant_confirm", "Be careful"),
     ("LIKELY CLEAN", "nothing_found", "Nothing found"),
 ])
 def test_three_results(verdict, key, label):
     assert outcome.decide(verdict, "", AI_READ_IT) == key
-    assert outcome.describe(key)["label"] == label
+    assert outcome.describe(key, AI_READ_IT)["label"] == label
 
 
 @pytest.mark.parametrize("odd", ["", None, "CLEAN?"])
@@ -90,12 +90,16 @@ def test_ai_lowering_a_flagged_message_is_cant_confirm(rules):
     [], [{"name": "AI review", "status": outcome.SKIPPED, "detail": ""}],
     [{"name": "AI review", "status": outcome.FAILED, "detail": ""}],
     [{"name": "Wording", "status": outcome.DONE, "detail": ""}]])
-def test_nothing_found_needs_an_ai_review(checks):
-    assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN", checks) == outcome.CANT_CONFIRM
+def test_without_an_ai_review_a_low_score_is_nothing_found_by_our_checks(checks):
+    # The owner's rule since 1.9.1: the result follows the score, never
+    # "we don't know". The label says only our checks looked.
+    assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN", checks) == outcome.NOTHING_FOUND
+    assert outcome.describe(outcome.NOTHING_FOUND, checks)["label"] == outcome.CHECKS_ONLY
     # A deeper investigation is an AI reading the message too.
     deeper = [c for c in checks if c["status"] != outcome.FAILED] + [
         {"name": "Deeper investigation", "status": outcome.DONE, "detail": ""}]
     assert outcome.decide("LIKELY CLEAN", "LIKELY CLEAN", deeper) == outcome.NOTHING_FOUND
+    assert outcome.describe(outcome.NOTHING_FOUND, deeper)["label"] == "Nothing found"
 
 
 @pytest.mark.parametrize("ending", [
@@ -103,14 +107,19 @@ def test_nothing_found_needs_an_ai_review(checks):
 def test_a_clean_scan_without_ai_says_why_it_is_not_an_all_clear(ending):
     case = scan_sms(CLEAN_TEXT, offline=True)
     shown = outcome.present(case, _run(ai=ending))["outcome"]
-    assert shown["key"] == "cant_confirm"
-    assert "the AI didn't review this one" in shown["advice"]
+    assert shown["key"] == "nothing_found"
+    assert shown["label"] == "Nothing found by our checks"
+    assert "The AI review didn't run on this one" in shown["advice"]
+    assert "not a guarantee" in shown["advice"]
 
 
-def test_a_failed_check_is_cant_confirm_and_a_skipped_one_is_not():
+def test_a_failed_check_says_so_and_a_skipped_one_is_listed():
     failed = AI_READ_IT + [{"name": "Opening the links", "status": outcome.FAILED, "detail": ""}]
     skipped = AI_READ_IT + [{"name": "Opening the links", "status": outcome.SKIPPED, "detail": ""}]
-    assert outcome.decide("LIKELY CLEAN", "", failed) == outcome.CANT_CONFIRM
+    assert outcome.decide("LIKELY CLEAN", "", failed) == outcome.NOTHING_FOUND
+    shown = outcome.describe(outcome.NOTHING_FOUND, failed)
+    assert shown["label"] == outcome.CHECKS_ONLY
+    assert shown["advice"].startswith("We couldn't finish every check.")
     assert outcome.decide("LIKELY CLEAN", "", skipped) == outcome.NOTHING_FOUND
     # A failed check never softens a warning.
     assert outcome.decide("MALICIOUS", "", failed) == outcome.LIKELY_SCAM
@@ -138,12 +147,12 @@ def test_ai_lowering_a_flagged_message_over_the_api(ai_on):
     assert case["rules_verdict"] == "SUSPICIOUS"
     assert case["outcome"]["key"] == "cant_confirm"
     # Older extensions show verdict_label, so it has to be honest too.
-    assert case["verdict_label"] == "Can't confirm"
-    assert "Can't confirm" in case["report_markdown"]
+    assert case["verdict_label"] == "Be careful"
+    assert "Be careful" in case["report_markdown"]
     assert "Nothing found" not in case["report_markdown"]
     # And so does the history, which outlives this result.
     row = c.get("/api/history").json()["scans"][0]
-    assert (row["outcome"], row["verdict_label"]) == ("cant_confirm", "Can't confirm")
+    assert (row["outcome"], row["verdict_label"]) == ("cant_confirm", "Be careful")
     assert c.get("/api/my/stats").json()["cant_confirm"] == 1
 
 
@@ -159,14 +168,19 @@ def test_the_ai_line_says_what_the_ai_thought_not_the_final_result(ai_on):
     assert _by_name(case["checks"])["AI review"]["status"] == "hit"
 
 
-def test_an_ai_failure_is_cant_confirm_but_still_went_to_the_ai(ai_on):
+def test_an_ai_failure_is_tried_twice_and_says_so_but_still_went_to_the_ai(ai_on):
+    tries = []
+
     def broken(case, **_):
+        tries.append(1)
         raise ValueError("no answer")
     ai_on.setattr(app_module.ai, "analyze_case", broken)
     c, _ = _client()
     case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
+    assert len(tries) == 2      # one retry on the server's key, then give up
     assert case["verdict"] == "LIKELY CLEAN"
-    assert case["outcome"]["key"] == "cant_confirm"
+    assert case["outcome"]["key"] == "nothing_found"
+    assert case["verdict_label"] == case["outcome"]["label"] == "Nothing found by our checks"
     assert _by_name(case["checks"])["AI review"]["status"] == "failed"
     assert "Claude" in _sent_to(case)
 
@@ -217,8 +231,8 @@ def test_over_the_limit_lists_what_was_skipped(ai_on):
     assert case["ai_status"] == "limit_reached"
     assert _by_name(case["checks"])["AI review"]["detail"] == "You've used today's AI scans."
     assert _sent_to(case)["AI"] == "Nothing went to an AI."
-    assert case["outcome"]["key"] == "cant_confirm"
-    assert "the AI didn't review this one" in case["outcome"]["advice"]
+    assert case["outcome"]["key"] == "nothing_found"
+    assert "The AI review didn't run on this one" in case["outcome"]["advice"]
 
 
 def test_openrouter_is_named_with_its_model(ai_on):
@@ -281,7 +295,9 @@ def test_a_link_nobody_could_see_is_a_failed_check(bad):
     case = _sms()
     assert _opening(case, [_result(**bad)])["status"] == "failed"
     run = _run(sandbox=[_result(**bad)], ai=outcome.AI_DONE)
-    assert outcome.present(case, run)["outcome"]["key"] == "cant_confirm"
+    shown = outcome.present(case, run)["outcome"]
+    assert (shown["key"], shown["label"]) == ("nothing_found", outcome.CHECKS_ONLY)
+    assert shown["advice"].startswith("We couldn't finish every check.")
 
 
 def test_some_links_opened_gives_the_real_numbers():
@@ -320,6 +336,18 @@ def test_linked_websites_are_listed_only_when_contacted():
     assert "proxy" in _sent_to(shown)["The linked websites"]
 
 
+@pytest.mark.parametrize("followed, status, key", [
+    (2, "done", "Nothing found"), (1, "failed", outcome.CHECKS_ONLY), (0, "failed", outcome.CHECKS_ONLY)])
+def test_one_link_we_could_not_follow_is_never_an_all_clear(followed, status, key):
+    # On a server with no browser, following the links is all we do with them.
+    case = _sms(LINK, "https://example.org/b")
+    case.activity.append(outcome.activity(outcome.REDIRECTS, 2, followed))
+    check = _opening(case, [])
+    assert check["status"] == status
+    assert ("1 of 2 links" in check["detail"]) is (followed == 1)
+    assert outcome.present(case, _run(ai=outcome.AI_DONE))["outcome"]["label"] == key
+
+
 # ------------------------------------------------------------------ lookups
 
 def _lookups(monkeypatch, vt):
@@ -345,7 +373,7 @@ def test_a_lookup_with_no_answer_failed_but_the_name_was_still_sent(monkeypatch)
     case = _lookups(monkeypatch, lambda d, k: reputation.lookup_failed("VirusTotal", 429))
     shown = outcome.present(case, _run(sandbox=[_result()], ai=outcome.AI_DONE))
     assert _by_name(shown["checks"])["Scam and abuse lists"]["status"] == "failed"
-    assert shown["outcome"]["key"] == "cant_confirm"
+    assert shown["outcome"]["label"] == outcome.CHECKS_ONLY
     assert "VirusTotal" in _sent_to(shown)
 
 
@@ -362,7 +390,7 @@ def test_a_picture_nobody_could_read_is_cant_confirm(monkeypatch):
     assert _by_name(outcome.check_list(case))["Text in pictures"]["status"] == "done"
 
 
-def test_a_picture_that_ran_out_of_time_is_cant_confirm(monkeypatch):
+def test_a_picture_that_ran_out_of_time_is_not_a_plain_all_clear(monkeypatch):
     import pytesseract
     from tests.test_ocr import _email_with_image, _phish_png
     limits = []
@@ -377,7 +405,7 @@ def test_a_picture_that_ran_out_of_time_is_cant_confirm(monkeypatch):
     assert limits == [10]
     shown = outcome.present(case, _run(ai=outcome.AI_DONE))
     assert _by_name(shown["checks"])["Text in pictures"]["status"] == "failed"
-    assert shown["outcome"]["key"] == "cant_confirm"
+    assert shown["outcome"]["label"] == outcome.CHECKS_ONLY
 
 
 def test_a_screenshot_without_a_link_says_a_button_can_hide_one():
@@ -474,3 +502,36 @@ def test_cant_confirm_gets_the_careful_plan():
     shown = playbooks.presentation("LIKELY CLEAN", "bank", outcome.CANT_CONFIRM)
     careful = playbooks.presentation("SUSPICIOUS", "bank")
     assert shown["action_plan"] == careful["action_plan"]
+
+
+
+def test_a_failed_check_with_any_other_warning_sign_is_be_careful():
+    """Security review of #135: a link we couldn't open, or a picture we ran
+    out of time reading, next to a small warning sign is never an all-clear."""
+    failed = {"name": "Opening the links", "status": outcome.FAILED, "detail": ""}
+    weak = {"name": "Wording", "status": outcome.HIT, "detail": "Urgent."}
+    assert outcome.decide("LIKELY CLEAN", "", AI_READ_IT + [failed, weak]) == outcome.CANT_CONFIRM
+    assert outcome.decide("LIKELY CLEAN", "", AI_READ_IT + [weak]) == outcome.NOTHING_FOUND
+    alone = outcome.describe(outcome.NOTHING_FOUND, AI_READ_IT + [failed])
+    assert (alone["label"], alone["tone"]) == (outcome.CHECKS_ONLY, "neutral")
+
+
+def test_only_a_full_nothing_found_is_green():
+    assert outcome.describe(outcome.NOTHING_FOUND, AI_READ_IT)["tone"] == "ok"
+    assert outcome.describe(outcome.NOTHING_FOUND, [])["tone"] == "neutral"
+    assert outcome.describe(outcome.CANT_CONFIRM, [])["tone"] == "warn"
+    assert outcome.describe(outcome.LIKELY_SCAM, [])["tone"] == "bad"
+
+
+def test_a_refusal_is_asked_once_more(ai_on):
+    answers = [ValueError("AI review declined by the model"), _ai(10)({})]
+
+    def review(case, **_):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    ai_on.setattr(app_module.ai, "analyze_case", review)
+    c, _ = _client()
+    case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
+    assert answers == [] and case["outcome"]["label"] == "Nothing found"

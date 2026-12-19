@@ -6,8 +6,9 @@
 <title>CatPhish AI · Scan architecture</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#2a211b,#fff2de));--sub:color-mix(in srgb,var(--ink) 78%,transparent);--line:var(--border,light-dark(#ddd7cd,#50473e));--tile:var(--card,light-dark(#fffcf6,#231f1b));--gold:var(--chart-3,light-dark(#955005,#ffb660));--sea:var(--chart-2,light-dark(#006c63,#72dfc8));--violet:var(--chart-4,light-dark(#664a9e,#cdadff));--bend:var(--radius,14px)}
-body{margin:0;color:var(--ink);font:14px/1.45 var(--font-sans,system-ui,sans-serif)}
+:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#0F0F0F,#F6F6F6));--sub:color-mix(in srgb,var(--ink) 78%,transparent);--line:var(--border,light-dark(#E2E2E2,#3D3D3D));--tile:var(--card,light-dark(#F4F4F4,#171717));--gold:var(--chart-3,light-dark(#C25E0C,#FF8B2B));--sea:var(--chart-2,light-dark(#13773A,#43C774));--violet:var(--chart-4,light-dark(#664a9e,#cdadff));--bend:var(--radius,14px)}
+@font-face{font-family:Figtree;src:url(/static/fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
+body{margin:0;color:var(--ink);background:light-dark(#FFFFFF,#0A0A0A);font:14px/1.45 var(--font-sans,Figtree,system-ui,sans-serif)}
 main{margin:18px auto;max-width:880px;width:calc(100% - 4px)}
 header,footer,.row,.tag,.wire,.key,button,nav{display:flex;align-items:center}
 header{gap:9px;font-size:14px;font-weight:750;letter-spacing:-.02em}
@@ -15,8 +16,8 @@ header small{margin-left:auto;color:var(--sub);font:11px var(--font-mono,monospa
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header svg{color:var(--gold);width:27px;height:27px}
 nav{margin:18px 0 8px;gap:5px;flex-wrap:wrap}
-button{padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:30px;font-weight:600}
-button[aria-pressed=true]{background:var(--ink);color:var(--background,light-dark(white,#15120e));border-color:transparent}
+button{padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:10px;font-weight:600}
+button[aria-pressed=true]{background:var(--ink);color:var(--background,light-dark(white,#0A0A0A));border-color:transparent}
 button:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 #context{color:var(--sub);font-size:13px;margin:9px 0 16px}
 .node{position:relative;border-radius:var(--bend);padding:14px;border:1px solid var(--line);background:var(--tile);overflow-wrap:anywhere}
@@ -136,8 +137,8 @@ function show(path) {
   set("modelText", limited ? "No model request." : deep ? "Chooses tools from the case and weighs their observations. No screenshots go to the model." :
     "Reviews filtered text, findings and landing page observations when available. Images stay out of the model.");
   set("combine", limited ? "Rules only" : "Evidence and review");
-  set("decision", limited ? "The server scores the available signals. Without an AI review, a message with no warning signs is marked Can't confirm." :
-    "The server applies risk thresholds. AI can lower the verdict by at most one level. Strong evidence can block a downgrade. Nothing found needs an answer from the AI review.");
+  set("decision", limited ? "The server scores the available signals and applies the same risk thresholds. A message with no warning signs is marked Nothing found by our checks, which says the AI review didn't run." :
+    "The server applies risk thresholds. AI can lower the verdict by at most one level. Strong evidence can block a downgrade. If the AI review doesn't answer, the result says Nothing found by our checks.");
   set("output", ios ? "Share Sheet" : "Live response");
   set("resultName", ios ? "Result and optional copy" : "Result, checks and next steps");
   set("report", ios ? "See the risk score and advice in place, or copy the result to the device clipboard." :

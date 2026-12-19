@@ -1,12 +1,13 @@
-"""CatPhish web app: landing, Google sign-in, scanner, history, dashboard.
+"""CatPhish web app: landing, Google and Microsoft sign-in, scanner, history, dashboard.
 
 Run:  uvicorn app:app --reload
 Then open http://127.0.0.1:8000
 
-Sign-in is Google-only. Create OAuth credentials at
+Sign-in is Google, and Microsoft when it's set up. Create OAuth credentials at
 https://console.cloud.google.com/apis/credentials (Web application; add
 <your-url>/auth/google/callback as an authorized redirect URI) and put
-GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env.
+GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env. For Microsoft, see
+docs/microsoft-sign-in.md (MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -38,9 +40,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer, ocr, open_link,
-                        openrouter, outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
-                        userkey)
+from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
+                        microsoft_signin, ocr, open_link, openrouter, outcome, playbooks,
+                        profiles, proxy, redirects, sandbox, signatures, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.parser import read_message
@@ -57,11 +59,14 @@ load_dotenv()
 @asynccontextmanager
 async def _lifespan(_app):
     stop = feeds.start()    # keeps the scam lists fresh in the background
+    # Load the known-scam fingerprints now (about half a second), not during
+    # someone's first scan.
+    threading.Thread(target=signatures.available, daemon=True).start()
     yield
     stop.set()
 
 
-app = FastAPI(title="CatPhish", version="1.8.2", lifespan=_lifespan)
+app = FastAPI(title="CatPhish", version="1.9.1", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -120,13 +125,13 @@ async def canonicalize_host(request: Request, call_next):
 
 
 # Everything the site needs and nothing more: same-origin by default,
-# inline scripts/styles (the pages use them), Google Fonts + one jsDelivr
-# font file, data: images
+# inline scripts/styles (the pages use them), the site's own fonts plus
+# Google Fonts, data: images
 # (favicons/SVG). No frames, no plugins, no cross-origin fetches.
 _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        # jsDelivr serves Geist Serif (theme.css); fonts only, nothing else.
-        "font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+        # Figtree and Gabarito come from /static/fonts (theme.css).
+        "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data:; "
         # ws:/wss: spelled out: 'self' is supposed to cover same-origin
         # WebSockets under CSP3, but enough shipping browsers disagree that
@@ -180,6 +185,10 @@ _GUEST_AI_COOKIE = "__guest_ai"
 # Ties a Google sign-in to the browser that started it.
 _SIGNIN_COOKIE = "__signin"
 _SIGNIN_PATH = "/auth/google"
+# The same for Microsoft. Its own name and path, so the two never mix.
+_MS_SIGNIN_COOKIE = "__signin_ms"
+_MS_SIGNIN_PATH = "/auth/microsoft"
+_ms_keys = microsoft_signin.KeySet()
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -195,6 +204,22 @@ def _redirect_uri(request: Request) -> str:
     # OAUTH_REDIRECT_URL wins (needed behind a reverse proxy / custom domain).
     return os.environ.get("OAUTH_REDIRECT_URL") or \
         str(request.base_url).rstrip("/") + "/auth/google/callback"
+
+
+def _microsoft_configured() -> bool:
+    return bool(os.environ.get("MICROSOFT_CLIENT_ID")
+                and os.environ.get("MICROSOFT_CLIENT_SECRET"))
+
+
+def _microsoft_redirect_uri(request: Request) -> str:
+    # MICROSOFT_REDIRECT_URL wins. Otherwise use the site Google's callback is
+    # pinned to (OAUTH_REDIRECT_URL), so both come back to the same origin.
+    if os.environ.get("MICROSOFT_REDIRECT_URL"):
+        return os.environ["MICROSOFT_REDIRECT_URL"]
+    if os.environ.get("OAUTH_REDIRECT_URL"):
+        pinned = urlparse(os.environ["OAUTH_REDIRECT_URL"])
+        return f"{pinned.scheme}://{pinned.netloc}/auth/microsoft/callback"
+    return str(request.base_url).rstrip("/") + "/auth/microsoft/callback"
 
 
 # --------------------------------------------------------------------------
@@ -272,8 +297,15 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
 
     user = db.upsert_google_user(info["email"], info.get("name", ""),
                                  info.get("sub", ""))
+    return _signed_in(request, user, _SIGNIN_COOKIE, _SIGNIN_PATH)
+
+
+def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str
+               ) -> RedirectResponse:
+    """The end of every sign-in: drop the one-sign-in cookie, carry this
+    browser's guest review, and start the session."""
     response = RedirectResponse("/dashboard")
-    response.delete_cookie(_SIGNIN_COOKIE, path=_SIGNIN_PATH, secure=_is_https(request),
+    response.delete_cookie(signin_cookie, path=signin_path, secure=_is_https(request),
                            httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
     # Clearing the cookie before login can buy one extra review. The IP
@@ -289,6 +321,63 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
                         httponly=True, samesite="lax",
                         secure=_is_https(request))
     return response
+
+
+@app.get("/auth/microsoft")
+def auth_microsoft(request: Request) -> RedirectResponse:
+    """Start Sign in with Microsoft: OpenID Connect, code flow with PKCE."""
+    if not _microsoft_configured():
+        return RedirectResponse("/login?error=not_configured")
+    # The verifier and nonce stay on the server with the state. The browser
+    # gets only the state, in a cookie scoped to this path, like Google's.
+    verifier, challenge = microsoft_signin.new_pkce()
+    nonce = secrets.token_urlsafe(24)
+    state = db.create_oauth_state("microsoft", verifier, nonce)
+    response = RedirectResponse(microsoft_signin.authorize_url(
+        client_id=os.environ["MICROSOFT_CLIENT_ID"],
+        redirect_uri=_microsoft_redirect_uri(request),
+        state=state, nonce=nonce, challenge=challenge))
+    # Lax, not Strict: Microsoft sends the browser back here from its own site.
+    response.set_cookie(_MS_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
+                        path=_MS_SIGNIN_PATH, httponly=True, samesite="lax",
+                        secure=_is_https(request))
+    return response
+
+
+@app.get("/auth/microsoft/callback")
+def auth_microsoft_callback(request: Request, code: str = "", state: str = "",
+                            error: str = "") -> RedirectResponse:
+    if not _microsoft_configured():
+        return RedirectResponse("/login?error=not_configured")
+    # Without the cookie check, a callback link started by someone else would
+    # sign this browser in to their account.
+    started_here = hmac.compare_digest(
+        request.cookies.get(_MS_SIGNIN_COOKIE, "").encode(), state.encode())
+    if not started_here:
+        return RedirectResponse("/login?error=state")
+    stored = db.consume_oauth_state(state, "microsoft")
+    if not stored:
+        return RedirectResponse("/login?error=state")
+    if error or not code:
+        # They cancelled, or Microsoft refused. The state is used up either way.
+        return RedirectResponse("/login?error=microsoft")
+    try:
+        id_token = microsoft_signin.redeem_code(
+            code=code, verifier=stored["verifier"],
+            client_id=os.environ["MICROSOFT_CLIENT_ID"],
+            client_secret=os.environ["MICROSOFT_CLIENT_SECRET"],
+            redirect_uri=_microsoft_redirect_uri(request), post=http.post)
+        who = microsoft_signin.verify_id_token(
+            id_token, client_id=os.environ["MICROSOFT_CLIENT_ID"],
+            nonce=stored["nonce"], keys=_ms_keys)
+    except microsoft_signin.SignInError as exc:
+        # A fixed reason only: never the code, the token or a claim.
+        logger.warning("Microsoft sign-in refused: %s", exc)
+        return RedirectResponse("/login?error=microsoft")
+    # (tid, oid) is the account. The email is for display and support only and
+    # never finds, links or authorizes anything (see db.upsert_microsoft_user).
+    user = db.upsert_microsoft_user(who.tid, who.oid, who.name, who.contact_email)
+    return _signed_in(request, user, _MS_SIGNIN_COOKIE, _MS_SIGNIN_PATH)
 
 
 @app.post("/api/logout")
@@ -358,7 +447,7 @@ def _sms_enrichment(sender: str, urls) -> list[Finding]:
     return _sightings_finding(sender.strip().lower(), urls)
 
 
-def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
+def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
     """Independent AI read of a finished case: (opinion, key_problem).
 
     opinion is None on any failure. Fails soft: the heuristic verdict
@@ -368,7 +457,18 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
     for their account to be billed, so the scan goes on without AI.
     """
     try:
-        return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+        try:
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+        except Exception as e:
+            # On the server's key, one more try: a timeout, an overloaded
+            # model, a dropped connection, or a refusal (a second asking can
+            # answer). Never on the person's own key, which they pay for.
+            # A retry is charged like a first try (may_retry): a guest's to
+            # the shared daily guest budget.
+            if own_key is not None or not may_retry():
+                raise
+            logger.info("AI analysis failed once (%s), trying again", type(e).__name__)
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
     except Exception as e:
         if own_key is not None and userkey.is_rejection(e):
             logger.info("AI analysis: the person's own %s key was rejected (%s)",
@@ -450,7 +550,7 @@ def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, byt
         return {}
     header = (f"Content-Type: {content_type}\r\n"
               "MIME-Version: 1.0\r\n\r\n").encode("latin-1", errors="ignore")
-    message, _ = read_message(header + body)
+    message = read_message(header + body)
     fields: dict[str, tuple[str, bytes]] = {}
     if not message.is_multipart():
         return fields
@@ -539,7 +639,7 @@ def _guest_ip(connection) -> str:
 # texts promised AI and link visits on the first scan of the day only, so the
 # people who read those get exactly that. The newer ones cover every scan.
 _DISCLOSED_FIRST_SCAN = ("1", "extension-v2")
-_DISCLOSED_EVERY_SCAN = ("2", "extension-v3", "shortcut-v2")
+_DISCLOSED_EVERY_SCAN = ("2", "extension-v3", "extension-v4", "shortcut-v2")
 
 
 def _guest_ai_scans(connection) -> int:
@@ -550,7 +650,7 @@ def _guest_ai_scans(connection) -> int:
     marker = (connection.query_params.get("guest_ai") if isinstance(connection, WebSocket)
               else headers.get("x-catphish-guest-ai"))
     extension = origin.startswith(("chrome-extension://", "moz-extension://"))
-    if marker in ("extension-v2", "extension-v3"):
+    if marker in ("extension-v2", "extension-v3", "extension-v4"):
         allowed = extension or not origin
     elif extension or origin.startswith("safari-web-extension:"):
         allowed = False
@@ -590,6 +690,12 @@ class _ScanAccess:
     run: outcome.Run | None = None
     # The history row this scan was saved in.
     row: int | None = None
+    # The guest scan this used, given back if the server fails before any
+    # costly step (see _refund).
+    anon_use: int | None = None
+    # Set once links are opened or the AI review is asked: from then on the
+    # scan counts, whatever happens to it.
+    costly: bool = False
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -613,19 +719,20 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
                                    limit_resets_at=refresh_at or db.next_reset())
         return _ScanAccess(enabled, used=used, full=True)
 
-    allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
+    allowed, left, refresh_at, anon_use = db.consume_anon_quota(
+        _guest_ip(connection), _ANON_DAILY_LIMIT)
     if not allowed:
         raise HTTPException(429, detail={
-            "message": "This network has used today's guest scans. Sign in free to keep scanning.",
+            "message": "You've used today's guest scans. Sign in free to keep scanning.",
             "needs_auth": True, "refresh_at": refresh_at})
     used_guest_ai = connection.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
     ai_scans = _guest_ai_scans(connection)
     beyond = _ANON_DAILY_LIMIT - left > ai_scans or (ai_scans == 1 and used_guest_ai)
     if offline or beyond:
         return _ScanAccess(False, anon_left=left, guest_status="basic",
-                           signin_prompt=used_guest_ai)
+                           signin_prompt=used_guest_ai, anon_use=anon_use)
     # The free scan is the whole product, not a sample of it.
-    return _ScanAccess(ai.is_configured(), anon_left=left, full=True)
+    return _ScanAccess(ai.is_configured(), anon_left=left, full=True, anon_use=anon_use)
 
 
 def _set_guest_cookie(request: Request, response: Response, day: str) -> None:
@@ -670,18 +777,25 @@ async def _scan_response(req, request, response, user, own_key, access):
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
                                req.offline, user, own_key, access, True)
 
-    with guest_scan(not access.full):
-        if req.kind == "sms":
-            case = await asyncio.to_thread(
-                scan_sms, req.raw, sender=req.sender, offline=req.offline,
-                enrich=_sms_enrichment)
-        else:
-            case = await asyncio.to_thread(
-                scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+    try:
+        with guest_scan(not access.full):
+            if req.kind == "sms":
+                case = await asyncio.to_thread(
+                    scan_sms, req.raw, sender=req.sender, offline=req.offline,
+                    enrich=_sms_enrichment)
+            else:
+                case = await asyncio.to_thread(
+                    scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+        # Off unless a local model is set up; capped, and fails soft (local_llm.py).
+        case = await asyncio.to_thread(local_llm.review, case)
 
-    sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
+        access.costly = _opens_links(case, access, req.offline)
+        sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
-    result = await _finish_scan(case, user, access, sandbox_results, own_key)
+        result = await _finish_scan(case, user, access, sandbox_results, own_key)
+    except Exception:
+        _refund(access)
+        raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
@@ -799,6 +913,8 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
             if not access.guest_day:
                 evidence = None
 
+    if evidence is not None:
+        access.costly = True
     if send and not await send("ai_started", data={
             "enabled": evidence is not None,
             "tier": "anonymous" if user is None else "signed_in",
@@ -823,6 +939,8 @@ def _shown_result(case, run: outcome.Run) -> dict:
     shown.update(playbooks.presentation(
         case.verdict, case.resolved_scam_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
+    # "Nothing found by our checks" when the AI review didn't answer.
+    shown["verdict_label"] = shown["outcome"]["label"]
     return shown
 
 
@@ -909,7 +1027,9 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
             access.limit_resets_at = db.next_reset()
         elif exhausted is None:
             asked = True
-            opinion, key_problem = _ai_opinion(evidence, own_key)
+            opinion, key_problem = _ai_opinion(
+                evidence, own_key, may_retry=(lambda: True) if user is not None else
+                (lambda: db.reserve_guest_ai(_GUEST_AI_DAILY_CAP) is not None))
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the
@@ -981,6 +1101,12 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
 
 # Sentinel: the client hung up mid-detonation, so stop rather than finish.
 _ABORTED = object()
+
+
+def _opens_links(case, access: _ScanAccess, offline: bool) -> bool:
+    """True when _detonate_case is about to open this case's links."""
+    return access.costly or bool(access.full and not offline and case.urls
+                                 and sandbox.is_available())
 
 
 async def _detonate_case(case, offline: bool, on_result=None):
@@ -1413,6 +1539,15 @@ async def _events(job, args):
         await asyncio.gather(task, return_exceptions=True)
 
 
+def _refund(access: _ScanAccess) -> None:
+    """Give back a guest scan our server failed, before it opened a link or
+    asked the AI. A dropped connection never counts as our failure: closing
+    the tab at the right moment must not buy unlimited AI reviews and link
+    visits. db.refund_anon_use caps it at one a network a day."""
+    if not access.costly:
+        db.refund_anon_use(access.anon_use)
+
+
 async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -1446,8 +1581,10 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
                 case = await asyncio.to_thread(
                     scan, raw, offline=offline, enrich=_email_enrichment,
                     on_progress=on_progress)
+            case = await asyncio.to_thread(local_llm.review, case)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
+        _refund(access)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         return
     finally:
@@ -1489,6 +1626,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "unread": bool(res.get("unread")),
             "screenshot": shot})
 
+    access.costly = _opens_links(case, access, offline)
     sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
     if sandbox_results is _ABORTED:
         return
@@ -1498,10 +1636,12 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         if result is _ABORTED:
             return
     except HTTPException as e:
+        _refund(access)
         await send("error", message=e.detail)
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
+        _refund(access)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         return
 
@@ -1616,7 +1756,8 @@ def api_config(request: Request) -> dict:
     guest_used, _ = db.anon_usage(_guest_ip(request))
     configured = ai.is_configured()
     reviewed = request.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
-    return {"google": _google_configured(), "ai": configured,
+    return {"google": _google_configured(), "microsoft": _microsoft_configured(),
+            "ai": configured,
             "guest_ai_used": reviewed,
             "guest_ai_available": (configured
                                    and db.guest_ai_available(_GUEST_AI_DAILY_CAP)),
@@ -1767,7 +1908,8 @@ def api_explain(req: ExplainRequest, request: Request,
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          req.case.get("links_opened"))
+                          req.case.get("links_opened"),
+                          checks_only=presented["outcome"].get("tone") == "neutral")
     _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
@@ -2025,7 +2167,8 @@ async def _investigate(case_data, user, own_key, extension, send):
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          case_data.get("links_opened"))
+                          case_data.get("links_opened"),
+                          checks_only=presented["outcome"].get("tone") == "neutral")
     _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
@@ -2342,6 +2485,10 @@ def _is_owner(user: dict | None) -> bool:
     it to whichever account signed up first, so existing databases can
     hold a stale flag for someone who isn't the owner."""
     if not user:
+        return False
+    # Only a Google account's email is verified. A Microsoft account's email
+    # can be set by its tenant admin, so it never makes anyone the owner.
+    if user.get("provider", "google") != "google":
         return False
     allowed = {e.strip().lower() for e in
                os.environ.get("REPORTIT_ADMIN_EMAILS", "").split(",") if e.strip()}

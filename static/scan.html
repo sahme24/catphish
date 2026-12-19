@@ -6,15 +6,14 @@
 <title>Scan a message · CatPhish AI</title>
 <meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. 3 free AI scans a day without an account.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta name="apple-mobile-web-app-title" content="CatPhish">
-<link rel="stylesheet" href="/static/theme.css?v=20261216">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
 <script>
 /* Phones and tablets get the two-button form (#quick). Same test as the
    landing page, and set here so the other form never flashes up first. */
@@ -204,7 +203,7 @@
     #intake textarea{min-height:200px !important;}
     .casebar{gap:16px;}
     .casebar .result-stamp{flex:1 1 100%;}
-    .score-txt{font-size:36px;}
+    .result-stamp .score-txt{font-size:52px;}
     .plan-part p,.plan-part li,.plan-clicked li,.plan-contacts li,ol.advice li{font-size:16px;}
     .plan-part h3,.plan-contacts h3,#checkPanel h3{font-size:16px;}
     .intake-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
@@ -423,6 +422,14 @@
   .demo-cursor.noanim{transition:none;}
   .demo-cursor.click svg{animation:curClick .38s ease;}
   @keyframes curClick{40%{transform:scale(0.72);}100%{transform:scale(1);}}
+
+  /* The result is one big word in its colour, the count of checks under
+     it, then the reasons. No pill behind it. */
+  .casebar{display:block;}
+  .casebar h2{font-size:clamp(30px,3vw,40px);}
+  .stamp.result-stamp{display:block;margin-top:18px;padding:0;background:none;border-radius:0;}
+  .result-stamp .score-txt{font-size:clamp(52px,6vw,84px);line-height:0.95;letter-spacing:-0.035em;gap:10px;}
+  .result-stamp .score-txt small{color:var(--dim);font-size:17px;}
 </style>
 </head>
 <body>
@@ -947,7 +954,7 @@ Subject: Your package could not be delivered</span></div>
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261219"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1012,7 +1019,7 @@ function setScanError(message, needsAuth = false) {
     errEl.appendChild(document.createTextNode(" "));
     const a = document.createElement("a");
     a.href = "/login?next=/scan";
-    a.textContent = "Sign in free with Google →";
+    a.textContent = "Sign in free →";
     a.style.color = "var(--primary)";
     a.style.fontWeight = "600";
     errEl.appendChild(a);
@@ -1032,21 +1039,21 @@ let aiEnabled = false, aiLimit = 10, anonLimit = 3;
 function guestNotice(left, available){
   $("guestNotice").classList.remove("hidden");
   $("guestLogin").textContent = `Sign in free for ${aiLimit}${left && available ? "" : " AI scans"} a day.`;
-  $("guestIntro").textContent = !left ? "This network has used today’s guest scans."
+  $("guestIntro").textContent = !left ? "You’ve used today’s guest scans."
     : available ? `${anonLimit} free AI scans a day, no account needed.`
     : "Guest AI review is not available right now. You can still run basic checks.";
   $("preQuota").textContent = `GUEST · ${left} OF ${anonLimit} SCANS LEFT TODAY`;
-  $("preQuota").title = "Guest scans are shared by network and reset at midnight UTC.";
+  $("preQuota").title = "Guest scans reset every day.";
   $("preQuota").classList.remove("hidden");
   limitNote("intakeLimit", left ? null : []);
 }
 
-/* The maker's note, where the daily AI scans run out. `lines` come first;
-   null hides it. The note names the hosted site's limit of 10, so a server
-   with another limit shows only its own lines. */
+/* The note where the daily AI scans run out. `lines` come first; null
+   hides it. The owner's personal note stays on the home page only, not on
+   the scanner (owner decision, 19 Dec 2026). */
 function limitNote(id, lines){
   const box = $(id);
-  const all = lines && aiLimit === 10 ? [...lines, CatPhish.makerNote] : lines || [];
+  const all = lines || [];
   box.replaceChildren(...all.map(text => {
     const p = document.createElement("p");
     p.textContent = text;
@@ -1723,14 +1730,13 @@ function endAction(action){   // true when its result is still on the page
 }
 
 /* The link may have been opened, but what we saw never reached this page. The
-   result can't stay "Nothing found", and everything saved from it says so. */
+   result can't stay a plain "Nothing found", and everything saved from it says so. */
 function answerLost(link){
   const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
     + "reached this page. Scan the message again.";
   const c = currentCase;
   if (c.outcome && c.outcome.key === "nothing_found") {
-    c.outcome.key = "cant_confirm";
-    c.outcome.label = c.verdict_label = "Can't confirm";
+    c.outcome.label = c.verdict_label = "Nothing found by our checks";
   }
   if (c.outcome) c.outcome.advice = note;
   const opening = (c.checks || []).find(k => k.name === "Opening the links");
@@ -2246,7 +2252,7 @@ function render(c){
     const left = c.anon_scans_left;
     $("guestUpgradeMeta").textContent = left
       ? `${left} free AI scan${left === 1 ? "" : "s"} left today without an account.`
-      : "This network has used today’s guest scans.";
+      : "You’ve used today’s guest scans.";
     $("guestSignIn").textContent = `Sign in free for ${aiLimit} AI scans a day`;
     $("scanAnother").classList.toggle("hidden", !left);
   }

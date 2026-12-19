@@ -321,7 +321,7 @@ def test_ai_score_replaces_heuristic_score(monkeypatch):
     assert case["ai_opinion"]["summary"] == "stub"
     # Advice matches the FINAL verdict, and the report says it too.
     assert case["recommendations"]
-    assert "Can't confirm" in case["report_markdown"]
+    assert "Be careful" in case["report_markdown"]
 
 
 def test_ai_cannot_talk_a_phish_down_to_clean(monkeypatch):
@@ -398,8 +398,11 @@ def test_basic_scans_carry_on_after_the_daily_ai_scans(monkeypatch):
     assert db.ai_usage(user_id)[0] == limit
     assert len(calls) == limit and len(visits) == limit
     assert no_visit_flags == [False] * limit + [True] * 3
-    # Each one is still in the person's history.
-    assert len(c.get("/api/history").json()["scans"]) == limit + 3
+    # The same message scanned again soon after is one line in the history,
+    # and it keeps the most serious result of all of them.
+    history = c.get("/api/history").json()["scans"]
+    assert len(history) == 1
+    assert (history[0]["verdict"], history[0]["outcome"]) == ("MALICIOUS", "likely_scam")
 
     # Offline mode never touches the AI, so nothing about it changes.
     offline = c.post("/api/scan", json={"raw": raw, "offline": True}).json()
@@ -1082,13 +1085,13 @@ def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
     monkeypatch.setattr(app_module.ai, "analyze_case",
                         lambda *a, **kw: (_ for _ in ()).throw(AssertionError()))
     payload = {"raw": "From: sender@example.org\n\nHello"}
-    # A scan goes on without its AI review, and doesn't claim the all-clear.
+    # A scan goes on without its AI review, and says only our checks looked.
     scan = c.post("/api/scan", json=payload).json()
     with c.websocket_connect("/ws/scan") as ws:
         ws.send_json(payload)
         streamed = _drain_ws(ws)[-1]["data"]
     for result in (scan, streamed):
-        assert "ai_opinion" not in result and result["outcome"]["key"] == "cant_confirm"
+        assert "ai_opinion" not in result and result["outcome"]["label"] == "Nothing found by our checks"
     case = c.post("/api/scan", json={**payload, "offline": True}).json()
     db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     assert c.post("/api/explain", json={"case": case}).status_code == 429
@@ -1131,3 +1134,98 @@ def test_hosted_store_and_iphone_download(monkeypatch):
     shortcut = hosted.get(path)
     assert shortcut.content.startswith(b"AEA1")
     assert "attachment" in shortcut.headers["content-disposition"]
+
+
+
+def _guest_access(**kw):
+    _clear_anon_state()
+    allowed, left, _, row = db.consume_anon_quota("guest-net", app_module._ANON_DAILY_LIMIT)
+    assert allowed
+    return app_module._ScanAccess(kw.pop("ai", False), anon_left=left, anon_use=row, **kw)
+
+
+def _stream(access, monkeypatch, fail_on=None, scanner=None):
+    """Run one guest scan stream. `fail_on` names the event whose send fails,
+    as when the tab closes just then."""
+    sent = []
+
+    async def send(kind, **payload):
+        sent.append(kind)
+        return kind != fail_on
+    if scanner:
+        monkeypatch.setattr(app_module, "scan", scanner)
+    import asyncio
+    asyncio.run(app_module._stream_scan("From: a@example.org\n\nHello https://x.example/a",
+                                        "email", "", True, None, None, access, True, send))
+    return sent
+
+
+def test_a_guest_scan_our_server_failed_is_given_back_once_a_day(monkeypatch):
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the scanner fell over")
+    access = _guest_access()
+    assert "error" in _stream(access, monkeypatch, scanner=broken)
+    assert db.anon_usage("guest-net")[0] == 0
+    # A second failure the same day still counts: failures are never a way
+    # around the daily limit.
+    allowed, _, _, row = db.consume_anon_quota("guest-net", app_module._ANON_DAILY_LIMIT)
+    assert not db.refund_anon_use(row)
+    assert db.anon_usage("guest-net")[0] == 1
+
+
+def test_a_closed_connection_at_the_result_still_counts(monkeypatch):
+    """Security review of #135: refunding when the result couldn't be sent
+    let one network get unlimited AI reviews by closing the tab at the end."""
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+    monkeypatch.setattr(app_module.ai, "analyze_case", lambda *a, **kw: {
+        "risk_score": 5, "confidence": "low", "summary": "stub", "actions": []})
+    access = _guest_access(ai=True, full=True)
+    sent = _stream(access, monkeypatch, fail_on="scan_complete")
+    assert "ai_started" in sent and sent[-1] == "scan_complete"
+    assert access.costly
+    assert db.anon_usage("guest-net")[0] == 1
+
+
+def test_a_server_failure_after_the_ai_review_started_still_counts(monkeypatch):
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+
+    def finalize_fails(*args, **kwargs):
+        raise RuntimeError("after the AI was asked")
+    monkeypatch.setattr(app_module, "_finalize_case", finalize_fails)
+    access = _guest_access(ai=True, full=True)
+    assert "error" in _stream(access, monkeypatch)
+    assert db.anon_usage("guest-net")[0] == 1
+
+
+def test_a_guest_ai_retry_is_charged_to_the_guest_budget(monkeypatch):
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda case: False)
+    tries = []
+
+    def broken(case, **_):
+        tries.append(1)
+        raise TimeoutError
+    monkeypatch.setattr(app_module.ai, "analyze_case", broken)
+
+    def spent():
+        with db._connect() as conn:
+            row = conn.execute("SELECT value FROM metrics WHERE key = ?",
+                               ("guest_ai_calls:" + db.utc_day(),)).fetchone()
+        return row[0] if row else 0
+    before = spent()
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", before + 10)
+    access = _guest_access(ai=True, full=True)
+    _stream(access, monkeypatch)
+    assert len(tries) == 2 and spent() == before + 2
+    # With the budget spent after the first try, there is no second one.
+    tries.clear()
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", spent() + 1)
+    _stream(_guest_access(ai=True, full=True), monkeypatch)
+    assert len(tries) == 1

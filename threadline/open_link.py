@@ -96,7 +96,8 @@ class Claims:
 # The row of icons at the bottom of ordinary mail. Profile pages only: anyone
 # can put a scam in a post, and a short link can lead anywhere.
 _PROFILE = re.compile(
-    r"(?:www\.|m\.)?(?:(?:facebook|instagram|twitter|x)\.com/[\w.-]+(?<!\.php)"
+    r"(?:www\.|m\.)?(?:(?:facebook|instagram|twitter|x)\.com/(?!(?:login|dialog|intent|share|sharer|home|i|search|hashtag|explore|settings|messages"
+    r"|recover|checkpoint|accounts|oauth|help|privacy|policies)\b)[\w.-]+(?<!\.php)"
     r"|youtube\.com/(?:@|c/|channel/|user/)[\w.-]+"
     r"|(?:tiktok\.com|threads\.(?:net|com))/@[\w.]+)/?"
     r"|(?:www\.|[a-z]{2}\.)?(?:pinterest\.com/[\w.-]+"

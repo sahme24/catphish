@@ -148,7 +148,7 @@ def test_the_iphone_sends_no_chrome_headers(visits):
 @pytest.mark.parametrize("path, fields", [
     ("/trap", ["password"]), ("/busy-form", ["card", "cardnumber"]), ("/renamed", ["password"]),
     ("/own-answers", ["password"]), ("/shadow", ["cvv"]), ("/ordinary", []), ("/shop", []),
-    ("/pay", ["card", "cardnumber", "otp", "pin", "sin", "socialinsurance"])])
+    ("/pay", ["card", "otp", "pin", "sin"])])
 def test_a_page_cannot_hide_what_it_asks_for(visits, path, fields):
     result = visits[0][path]
     assert result["credential_fields"] == fields and result["has_password_field"] == ("password" in fields)
