@@ -155,9 +155,9 @@ def run(directory):
                 break
             time.sleep(0.05)
         try:
-            # Someone else on this network used every guest scan first.
+            # Guest scans are used up first.
             used = [guest_scan(api) for _ in range(app._ANON_DAILY_LIMIT + 1)]
-            check("the network's guest scans are used up before this browser starts",
+            check("guest scans are used up before this browser starts",
                   used[-1] == 429 and all(code == 200 for code in used[:-1]), used)
             exercise(directory, api, db, outcome, scanner)
         finally:
@@ -267,6 +267,41 @@ def exercise(directory, api, db, outcome, scanner):
         outlook.goto("https://outlook.live.com/mail/0/id/AAQkAGI2Z?ItemID=AAQkAGI2Z")
         outlook.wait_for_timeout(800)
         sign_in_and_retry(outlook, Card(outlook), "outlook")
+
+        # Signing out of the extension in the popup, while the website stays
+        # signed in: the next scan is a guest scan, not saved to the account.
+        signout = ctx.new_page()
+        signout.goto(base + "/popup/popup.html")
+        signout.locator("#signOut").click()
+        signout.locator("#account").wait_for(state="hidden")
+        signout.close()
+        check("signed out of the extension, the website stays signed in",
+              any(c["name"] == "__session" for c in ctx.cookies()))
+        saved = len(db_scans(db))
+        card = Card(outlook)
+        card.click(card.button("Scan again"))
+        check("after signing out, the next scan is a guest scan",
+              card.wait_for("Sign in free to keep scanning", 25) and len(db_scans(db)) == saved, card.text())
+
+        # Signing in again while the website is signed in: one click on
+        # "Connect", then the tab closes and the scan runs again, signed in.
+        with ctx.expect_page() as opening:
+            card.click(card.button("Sign in free"))
+        connect = opening.value
+        connect.wait_for_url("**/auth/extension/connect*")
+        connect.screenshot(path=str(OUT / "connect-1-page.png"))
+        check("signed in on the website: the extension asks for one click to connect",
+              connect.get_by_role("button").count() == 1
+              and "Connect CatPhish to this browser" in connect.locator("body").inner_text())
+        connect.get_by_role("button", name="Connect CatPhish to this browser").click()
+        try:
+            connect.wait_for_event("close", timeout=10000)
+            closed = True
+        except Exception:
+            closed = False
+        check("after Connect, the tab closes itself", closed, "" if closed else connect.url)
+        check("after Connect, the scan runs again by itself, signed in",
+              card.wait_for("Risk score", 25) and len(db_scans(db)) == saved + 1, card.text())
 
         # The pages people see around sign-in, at three widths.
         welcome = ctx.new_page()
