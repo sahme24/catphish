@@ -1,0 +1,196 @@
+"""Signing in the browser extension: the sign-in tab ends on a page whose
+address carries a one-time code, and the extension swaps it for its own
+session. Google is faked, so nothing touches the network."""
+
+import base64
+import hashlib
+import secrets
+from unittest.mock import Mock
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app as app_module
+from threadline import db, scanner
+
+EXTENSION = {"Origin": "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo"}
+
+
+def pair():
+    verifier = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return verifier, base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def browser():
+    return TestClient(app_module.app, base_url="https://testserver")
+
+
+@pytest.fixture
+def site(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "ext.db"))
+    monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
+    monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test")
+    monkeypatch.delenv("OAUTH_REDIRECT_URL", raising=False)
+    db.init_db()
+    token, info = Mock(), Mock()
+    token.json.return_value = {"id_token": "test"}
+    info.json.return_value = {"aud": "client", "email_verified": True,
+                              "email": "ada@example.org", "sub": "ada"}
+    monkeypatch.setattr(app_module.http, "post", Mock(return_value=token))
+    monkeypatch.setattr(app_module.http, "get", Mock(return_value=info))
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
+    return browser()
+
+
+def google(client):
+    started = client.get("/auth/google", follow_redirects=False)
+    state = parse_qs(urlparse(started.headers["location"]).query)["state"][0]
+    return client.get("/auth/google/callback", params={"state": state, "code": "c"},
+                      follow_redirects=False)
+
+
+def sign_in_from_extension(client, challenge):
+    started = client.get("/auth/extension", params={"challenge": challenge},
+                         follow_redirects=False)
+    assert started.headers["location"] == "/login?from=extension"
+    cookie = started.headers["set-cookie"].lower()
+    assert "__signin_ext=" in cookie and "path=/auth;" in cookie
+    assert all(flag in cookie for flag in ("httponly", "secure", "samesite=lax", "max-age=600"))
+    done = google(client)
+    location = done.headers["location"]
+    assert location.startswith("/auth/extension/done#")
+    return location.split("#", 1)[1], done
+
+
+def redeem(client, code, verifier, headers=EXTENSION):
+    return client.post("/api/extension/session", json={"code": code, "verifier": verifier},
+                       headers=headers)
+
+
+def test_round_trip_gives_the_extension_its_own_session(site):
+    verifier, challenge = pair()
+    code, done = sign_in_from_extension(site, challenge)
+    # The website is signed in as usual, and the hand-off cookie is gone.
+    assert "__session=" in done.headers["set-cookie"]
+    assert "__signin_ext" not in site.cookies
+    assert site.get("/api/me").json()["user"]["email"] == "ada@example.org"
+    token = redeem(browser(), code, verifier).json()["token"]
+    # The extension, with no cookies at all, is signed in with its own session.
+    extension = browser()
+    me = extension.get("/api/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["user"]["email"] == "ada@example.org"
+    # The code works once.
+    assert redeem(browser(), code, verifier).status_code == 400
+
+
+def test_the_done_page_is_plain(site):
+    page = site.get("/auth/extension/done")
+    assert page.status_code == 200 and "You're signed in" in page.text
+    assert "<script" not in page.text and "http" not in page.text.split("<body>")[1]
+    assert page.headers["cache-control"] == "no-store"
+    assert page.headers["referrer-policy"] == "no-referrer"
+
+
+def test_the_code_needs_the_extensions_secret(site):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    other, _ = pair()
+    assert redeem(browser(), code, other).status_code == 400
+    # A wrong guess uses the code up.
+    assert redeem(browser(), code, verifier).status_code == 400
+
+
+def test_a_web_page_cannot_swap_the_code(site):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    refused = redeem(browser(), code, verifier, {"Origin": "https://evil.example"})
+    assert refused.status_code == 403
+    # Refused before the code is touched, so the extension still can.
+    assert redeem(browser(), code, verifier).status_code == 200
+
+
+def test_the_code_is_short_lived(site, monkeypatch):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    now = app_module.time.time()
+    monkeypatch.setattr(app_module.time, "time", lambda: now + 121)
+    assert redeem(browser(), code, verifier).status_code == 400
+
+
+def test_already_signed_in_on_the_website_is_one_step(site):
+    google(site)
+    verifier, challenge = pair()
+    started = site.get("/auth/extension", params={"challenge": challenge}, follow_redirects=False)
+    code = started.headers["location"].split("#", 1)[1]
+    assert started.headers["location"].startswith("/auth/extension/done#")
+    assert redeem(browser(), code, verifier).status_code == 200
+
+
+def test_a_code_reaches_only_the_browser_that_signed_in(site):
+    # Someone sends a sign-in link made from their own secret. The signed-in
+    # person's browser gets the code; the sender never sees it.
+    google(site)
+    _, theirs = pair()
+    started = site.get("/auth/extension", params={"challenge": theirs}, follow_redirects=False)
+    assert started.status_code == 307 and "#" in started.headers["location"]
+    assert not started.text  # Nothing about the code in the response body.
+
+
+def test_odd_links_go_to_the_sign_in_page(site):
+    for challenge in ("", "short", "x" * 44, "a" * 42 + "!"):
+        assert site.get("/auth/extension", params={"challenge": challenge},
+                        follow_redirects=False).headers["location"] == "/login?error=state"
+
+
+def test_choosing_google_on_the_welcome_page_skips_a_step(site):
+    _, challenge = pair()
+    started = site.get("/auth/extension", params={"challenge": challenge, "via": "google"},
+                       follow_redirects=False)
+    assert started.headers["location"] == "/auth/google"
+    # Microsoft isn't set up here, so it falls back to the sign-in page.
+    started = site.get("/auth/extension", params={"challenge": challenge, "via": "microsoft"},
+                       follow_redirects=False)
+    assert started.headers["location"] == "/login?from=extension"
+
+
+def test_a_plain_website_sign_in_still_ends_on_the_dashboard(site):
+    assert google(site).headers["location"] == "/dashboard"
+
+
+def test_scans_with_the_extension_session_and_no_cookie(site):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    token = redeem(browser(), code, verifier).json()["token"]
+    bearer = {"Authorization": f"Bearer {token}"}
+    extension = browser()
+    scanned = extension.post("/api/scan", json={"raw": "From: a@example.org\n\nHello"},
+                             headers=bearer)
+    assert scanned.status_code == 200 and scanned.json()["tier"] == "signed_in"
+    assert extension.post("/api/scan", json={"raw": "Hello"}).json()["tier"] == "anonymous"
+
+
+def test_the_extension_session_works_only_where_the_extension_needs_it(site):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    token = redeem(browser(), code, verifier).json()["token"]
+    bearer = {"Authorization": f"Bearer {token}"}
+    assert browser().get("/api/history", headers=bearer).status_code == 401
+    assert browser().get("/api/me", headers={"Authorization": f"Basic {token}"}).json()["user"] is None
+
+
+def test_signing_out_the_extension_leaves_the_website_signed_in(site):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    token = redeem(browser(), code, verifier).json()["token"]
+    bearer = {"Authorization": f"Bearer {token}"}
+    out = browser().post("/api/logout", headers=bearer)
+    assert out.status_code == 200 and "set-cookie" not in out.headers
+    assert browser().get("/api/me", headers=bearer).json()["user"] is None
+    assert site.get("/api/me").json()["user"]["email"] == "ada@example.org"
+    # The website's own sign-out still works as before.
+    site.post("/api/logout")
+    assert site.get("/api/me").json()["user"] is None

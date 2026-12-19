@@ -89,7 +89,10 @@ _CANONICAL_HOST = (
 
 async def _work_identity(connection):
     # An arbitrary cookie must not buy a new bucket. Resolve the session first.
-    user = await asyncio.to_thread(db.user_for_session, connection.cookies.get(_COOKIE, ""))
+    token = _extension_session(connection)
+    user = await asyncio.to_thread(
+        lambda: (token and db.user_for_session(token))
+        or db.user_for_session(connection.cookies.get(_COOKIE, "")))
     if user and connection.url.path != "/api/inbound/email":
         return user["id"]
     return _client_ip_hash(connection.client.host if connection.client else None,
@@ -189,6 +192,17 @@ _SIGNIN_PATH = "/auth/google"
 _MS_SIGNIN_COOKIE = "__signin_ms"
 _MS_SIGNIN_PATH = "/auth/microsoft"
 _ms_keys = microsoft_signin.KeySet()
+# Signing in the browser extension. While a sign-in started from the extension
+# is open, this cookie holds the extension's challenge, so the end of the
+# sign-in can hand the extension its own session.
+_EXT_SIGNIN_COOKIE = "__signin_ext"
+_EXT_SIGNIN_PATH = "/auth"
+_EXT_CODE_SECONDS = 120
+_EXT_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+_EXT_ORIGIN = re.compile(r"(chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
+# The only requests the extension makes with its own session.
+_EXT_SESSION_PATHS = frozenset({"/api/scan", "/api/scan/image", "/api/investigate",
+                                "/api/feedback", "/api/me", "/api/logout"})
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -226,8 +240,20 @@ def _microsoft_redirect_uri(request: Request) -> str:
 # Auth plumbing
 # --------------------------------------------------------------------------
 
-def current_user(session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict | None:
-    return db.user_for_session(session_cookie)
+def _extension_session(connection) -> str:
+    """The extension's own session, sent as a bearer token on the few routes
+    it calls. Lets it stay signed in when the browser keeps the site's cookie
+    from it (private windows, strict cookie settings)."""
+    if connection.url.path not in _EXT_SESSION_PATHS:
+        return ""
+    scheme, _, token = connection.headers.get("authorization", "").partition(" ")
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
+def current_user(request: Request,
+                 session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict | None:
+    token = _extension_session(request)
+    return (token and db.user_for_session(token)) or db.user_for_session(session_cookie)
 
 
 def require_user(user: dict | None = Depends(current_user)) -> dict:
@@ -303,10 +329,17 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
 def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str
                ) -> RedirectResponse:
     """The end of every sign-in: drop the one-sign-in cookie, carry this
-    browser's guest review, and start the session."""
-    response = RedirectResponse("/dashboard")
+    browser's guest review, and start the session. A sign-in the extension
+    started ends on the page the extension waits for."""
+    challenge = request.cookies.get(_EXT_SIGNIN_COOKIE, "")
+    from_extension = bool(_EXT_CHALLENGE.fullmatch(challenge))
+    response = RedirectResponse(_extension_handoff(user["id"], challenge)
+                                if from_extension else "/dashboard")
     response.delete_cookie(signin_cookie, path=signin_path, secure=_is_https(request),
                            httponly=True, samesite="lax")
+    if challenge:
+        response.delete_cookie(_EXT_SIGNIN_COOKIE, path=_EXT_SIGNIN_PATH,
+                               secure=_is_https(request), httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
     # Clearing the cookie before login can buy one extra review. The IP
     # allowance and the global guest budget are enforced independently.
@@ -380,9 +413,73 @@ def auth_microsoft_callback(request: Request, code: str = "", state: str = "",
     return _signed_in(request, user, _MS_SIGNIN_COOKIE, _MS_SIGNIN_PATH)
 
 
+def _extension_handoff(user_id: int, challenge: str) -> str:
+    """Where a sign-in for the extension ends: a page whose address carries a
+    one-time code after the #, which never reaches a server. Only the
+    extension that made the challenge holds the secret that redeems it."""
+    expires = int(time.time()) + _EXT_CODE_SECONDS
+    code = db.create_oauth_state("extension", challenge, f"{user_id}:{expires}")
+    return f"/auth/extension/done#{code}"
+
+
+@app.get("/auth/extension")
+def auth_extension(request: Request, challenge: str = "", via: str = "") -> RedirectResponse:
+    """Start signing in the browser extension, in a tab it opened and watches."""
+    if not _EXT_CHALLENGE.fullmatch(challenge):
+        return RedirectResponse("/login?error=state")
+    user = db.user_for_session(request.cookies.get(_COOKIE, ""))
+    if user:
+        return RedirectResponse(_extension_handoff(user["id"], challenge))
+    target = "/login?from=extension"
+    if via == "google" and _google_configured():
+        target = "/auth/google"
+    elif via == "microsoft" and _microsoft_configured():
+        target = "/auth/microsoft"
+    response = RedirectResponse(target)
+    response.set_cookie(_EXT_SIGNIN_COOKIE, challenge, max_age=db.OAUTH_STATE_MINUTES * 60,
+                        path=_EXT_SIGNIN_PATH, httponly=True, samesite="lax",
+                        secure=_is_https(request))
+    return response
+
+
+@app.get("/auth/extension/done")
+def auth_extension_done() -> FileResponse:
+    return FileResponse(STATIC / "extension-done.html")
+
+
+class ExtensionSessionRequest(BaseModel):
+    code: str = Field(max_length=64)
+    verifier: str = Field(max_length=128)
+
+
+@app.post("/api/extension/session")
+def api_extension_session(req: ExtensionSessionRequest, request: Request) -> dict:
+    """Swap the one-time code for the extension's own session."""
+    refused = HTTPException(400, detail="Sign-in expired. Try signing in again.")
+    # A web page always says where it is from, so only an extension (or no
+    # browser at all) gets this far.
+    origin = request.headers.get("origin")
+    if origin is not None and not _EXT_ORIGIN.fullmatch(origin):
+        raise HTTPException(403, detail="Sign in from the CatPhish extension.")
+    stored = db.consume_oauth_state(req.code, "extension")
+    if not stored or len(req.verifier) < 43:
+        raise refused
+    digest = hashlib.sha256(req.verifier.encode()).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+    user_id, _, expires = stored["nonce"].partition(":")
+    if not hmac.compare_digest(challenge.encode(), stored["verifier"].encode()) \
+            or not expires.isdigit() or int(expires) < time.time():
+        raise refused
+    return {"token": db.create_session(int(user_id))}
+
+
 @app.post("/api/logout")
-def api_logout(response: Response,
+def api_logout(request: Request, response: Response,
                session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict:
+    # The extension signs out only its own session, never the website's.
+    if token := _extension_session(request):
+        db.delete_session(token)
+        return {"ok": True}
     db.delete_session(session_cookie)
     response.delete_cookie(_COOKIE)
     return {"ok": True}

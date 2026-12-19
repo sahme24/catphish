@@ -181,6 +181,13 @@ const ERRORS = {
 const err = new URLSearchParams(location.search).get("error");
 if (err && ERRORS[err]) document.getElementById("error").textContent = ERRORS[err];
 
+// Opened by the browser extension: say what happens next. The extension
+// closes this tab and returns to the email once sign-in is done.
+if (new URLSearchParams(location.search).get("from") === "extension") {
+  document.querySelector(".auth-card .lead").textContent =
+    "Sign in free to keep scanning. When you're done, this tab closes by itself and takes you back.";
+}
+
 fetch("/api/config").then(r => r.json()).then(cfg => {
   if (!cfg.google) {
     document.getElementById("configWarn").style.display = "block";

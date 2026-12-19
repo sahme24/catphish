@@ -13,7 +13,9 @@ no-auto-scan rule, the card, every error state, caching, scrolling, resizing,
 keyboard use and both providers. Screenshots go to screenshot_dir when given.
 """
 import base64
+import hashlib
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -32,7 +34,10 @@ FIXTURE = (HERE / "gmail-fixture.html").read_text()
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-badge-"))
 SHOTS.mkdir(parents=True, exist_ok=True)
 
-STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": [], "microsoft": False, "config": []}
+STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": [], "microsoft": False, "config": [],
+         "auth": [], "cookies": [], "challenges": [], "swaps": []}
+# The stub's side of signing in the extension: one code, one session.
+SIGNIN = {"code": "sample-one-time-code-0123", "token": "sample-extension-session-0123456789"}
 
 REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
 ADVICE = {
@@ -158,8 +163,25 @@ class Stub(BaseHTTPRequestHandler):
         self.cors()
         self.end_headers()
 
-    # Only the welcome page asks for this: is Microsoft sign-in set up?
+    # The welcome page asks whether Microsoft sign-in is set up. Sign-in from
+    # the extension opens /auth/extension, which here stands for someone
+    # already signed in on the website and ends on the done page at once.
     def do_GET(self):
+        if self.path.startswith("/auth/extension"):
+            query = dict(part.split("=", 1) for part in self.path.partition("?")[2].split("&") if "=" in part)
+            if self.path.startswith("/auth/extension/done"):
+                page = b"<!doctype html><title>Signed in</title><p>You're signed in."
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html")
+                self.send_header("Content-Length", str(len(page)))
+                self.end_headers()
+                self.wfile.write(page)
+                return
+            STATE["challenges"].append(query.get("challenge", ""))
+            self.send_response(302)
+            self.send_header("Location", "/auth/extension/done#" + SIGNIN["code"])
+            self.end_headers()
+            return
         STATE["config"].append((self.path, self.headers.get("Cookie")))
         if self.path != "/api/config":
             self.send_response(404)
@@ -177,6 +199,19 @@ class Stub(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
+        if self.path == "/api/extension/session":
+            digest = hashlib.sha256(str(body.get("verifier", "")).encode()).digest()
+            challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+            STATE["swaps"].append((body.get("code"), self.headers.get("Origin"), self.headers.get("Cookie")))
+            good = body.get("code") == SIGNIN["code"] and challenge in STATE["challenges"]
+            data = json.dumps({"token": SIGNIN["token"]} if good else {"detail": "Sign-in expired."}).encode()
+            self.send_response(200 if good else 400)
+            self.cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path == "/api/feedback":
             STATE["answers"].append(body)
             data = b'{"ok": true}'
@@ -189,12 +224,17 @@ class Stub(BaseHTTPRequestHandler):
             return
         STATE["calls"].append(body)
         STATE["markers"].append(self.headers.get("X-CatPhish-Guest-AI"))
+        STATE["auth"].append(self.headers.get("Authorization"))
+        STATE["cookies"].append(self.headers.get("Cookie"))
         time.sleep(0.7)
         if STATE["mode"] == "drop":
             self.close_connection = True
             self.connection.close()
             return
-        status, payload = RESPONSES[STATE["mode"]]
+        # Like a browser that keeps the website's cookie from the extension:
+        # only the extension's own session counts here, never a cookie.
+        signed_in = self.headers.get("Authorization") == "Bearer " + SIGNIN["token"]
+        status, payload = RESPONSES["full" if signed_in and STATE["mode"] == "guest" else STATE["mode"]]
         data = json.dumps(payload).encode()
         mime = "application/json"
         if STATE["mode"] == "demo":
@@ -254,6 +294,10 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     hello_js.write_text(hello_js.read_text().replace(prod, API))
     manifest = EXT / "manifest.json"
     manifest.write_text(manifest.read_text().replace(prod, "http://127.0.0.1"))
+    # Third-party cookies blocked, as in Brave and in strict browser settings.
+    (Path(profile) / "Default").mkdir()
+    (Path(profile) / "Default" / "Preferences").write_text(
+        json.dumps({"profile": {"cookie_controls_mode": 1, "block_third_party_cookies": True}}))
     ctx = p.chromium.launch_persistent_context(
         profile, channel="chromium", headless=True, viewport={"width": 1280, "height": 800},
         args=[f"--disable-extensions-except={EXT}", f"--load-extension={EXT}"])
@@ -315,6 +359,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         hello.locator("#signInMicrosoft").wait_for(state="visible", timeout=3000)
         first, third = hello.locator("#signIn").bounding_box(), hello.locator("#signInMicrosoft").bounding_box()
         check("Microsoft sits under Google once it is set up", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
+        named = re.findall(r"\b(Edge|Chrome|Chromium|Firefox|Brave|Safari|Opera)\b", hello.locator("body").inner_text())
+        check("welcome page names no browser, so it reads right in any of them", not named, named)
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
             ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
@@ -332,6 +378,13 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         sw.evaluate("chrome.runtime.onInstalled.dispatch({reason: 'install'})")
     again.value.close()
     popup_url = sw.url.split("/background/")[0] + "/popup/popup.html"
+    for path in ("/popup/popup.html", "/warning/warning.html?from=https%3A%2F%2Fexample.com%2F"):
+        view = ctx.new_page()
+        view.goto(base + path)
+        view.wait_for_timeout(300)
+        named = re.findall(r"\b(Edge|Chrome|Chromium|Firefox|Brave|Safari|Opera)\b", view.locator("body").inner_text())
+        check(f"{path.split('?')[0]} names no browser", not named, named)
+        view.close()
 
     ctx.route("https://mail.google.com/**", lambda route: route.fulfill(
         status=200, content_type="text/html", body=FIXTURE))
@@ -561,13 +614,47 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         return scan_thread(key, mode)
 
     t = fresh_scan("B", "guest")
-    check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
-    check("guest limit time reads naturally", ("More guest scans at " in t or "More guest scans tomorrow at " in t)
-          and "at tomorrow" not in t, t)
+    check("out of guest scans: 'Sign in free to keep scanning' with one button",
+          "Sign in free to keep scanning" in t and "Sign in free" in t and "didn't finish" not in t, t)
+    counted = [w for w in ("network", "IP address", "device", "today", "tomorrow", "a day", "Wi-Fi", "More guest scans")
+               if w in t]
+    check("out of guest scans: says nothing about how scans are counted", not counted, (counted, t))
     check("guest limit card has no maker's note", "CatPhish is free for everyone" not in t
-          and "catphish.support@gmail.com" not in t and "Open the website" in t, t)
-    check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
+          and "catphish.support@gmail.com" not in t, t)
+    check("out of guest scans: no error colour on the badge", "error" not in attrs(badge()).get("class", "")
+          and "malicious" not in attrs(badge()).get("class", ""), attrs(badge()))
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
+
+    # One click signs in. The sign-in tab closes itself, the mail tab comes
+    # back, and the scan that hit the limit runs again, signed in. Cookies
+    # never decide it: the stub ignores them, like Brave keeping the site's
+    # cookie from the extension.
+    before = len(STATE["calls"])
+    with ctx.expect_page() as opening:
+        click_button("Sign in free")
+    signin = opening.value
+    try:
+        signin.wait_for_event("close", timeout=8000)
+        closed = True
+    except Exception:
+        closed = False
+    check("sign-in tab closes itself once signed in", closed, signin.url if not closed else "")
+    for _ in range(40):
+        if len(STATE["calls"]) > before and card_open() and "routine invitation" in text_of(card()):
+            break
+        page.wait_for_timeout(100)
+    t = text_of(card()) if card_open() else ""
+    check("the refused scan runs again by itself, signed in", len(STATE["calls"]) == before + 1
+          and "This is a routine invitation." in t and STATE["auth"][-1] == "Bearer " + SIGNIN["token"], (t, STATE["auth"][-2:]))
+    check("the mail tab is in front again", page.evaluate("document.visibilityState") == "visible")
+    check("sign-in code swapped once, from the extension, without cookies", len(STATE["swaps"]) == 1
+          and STATE["swaps"][0][0] == SIGNIN["code"] and str(STATE["swaps"][0][1]).startswith("chrome-extension://")
+          and STATE["swaps"][0][2] is None, STATE["swaps"])
+    check("the secret never leaves the extension", all(len(c) == 43 for c in STATE["challenges"])
+          and "verifier" not in json.dumps(sw.evaluate("chrome.storage.session.get(null)")))
+    page.screenshot(path=str(SHOTS / "5b-card-signed-in-retry.png"))
+    # The rest of the run is a guest again.
+    sw.evaluate("chrome.storage.local.remove('account')")
 
     t = fresh_scan("B", "busy")
     check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)
