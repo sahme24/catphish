@@ -48,7 +48,7 @@ CatPhish is a free, not-for-profit, open-source project. Show it a message you'r
 
 ## The daily limit
 
-Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more checks? Add your own AI key on the website and check as much as your key allows.
+Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.
 
 If you like CatPhish, I'd appreciate a star on this repository. It helps other people find it.
 
