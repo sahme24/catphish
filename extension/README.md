@@ -108,8 +108,14 @@ remote `rundll32`, or base64 that decodes to one of those), the page or any
 frame in the tab tells the visitor to paste it into the Run box, Terminal,
 PowerShell or the File Explorer address bar, and those steps come with a
 fake-check reason ("verify you are human", a CAPTCHA, a fake error or
-update). Docs that show the command they copy, local commands and known
-installers stay silent. The warning is CatPhish's own page
+update). A copy in a popup tab is judged with the tab that opened it. For
+two minutes after a remote command is copied, the guard checks again when
+the page changes, a frame loads or the person comes back to the tab, so
+steps that appear late still count. Docs that show the command they copy,
+local commands and known installers stay silent, and so does an article
+about the trick, but only words a person can see make it one. Invisible
+letters (zero-width spaces, soft hyphens and the like) are dropped before
+anything is read. The warning is CatPhish's own page
 ([warning/](warning/warning.html)), opened in the tab with `tabs.update`, so the
 site can't hide or read it. If the page holds its tab with a "Leave site?"
 dialog, the warning opens in a new tab next to it. A command shown in plain

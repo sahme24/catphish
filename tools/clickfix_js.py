@@ -104,6 +104,7 @@ def data() -> dict:
         "about": [pattern.pattern for pattern in cf._ABOUT],
         # The same clean-up as clickfix._plain: symbols to spaces or words.
         "plain": {chr(code): value for code, value in sorted(cf._PLAIN.items())},
+        "invisible": [list(pair) for pair in cf._INVISIBLE],
         "longWord": cf._LONG_WORD.pattern,
         "around": cf._AROUND,
         "maxSteps": cf._MAX_STEPS,

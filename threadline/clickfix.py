@@ -48,14 +48,22 @@ def _any(*parts: str) -> re.Pattern:
 _PLAIN = str.maketrans({
     **dict.fromkeys("\"\u201c\u201d`[](){}<>*_\u2022\u00ae\u2122", " "),
     "\u2019": "'", "\u229e": " win ", "\u2318": " command ", "\u2013": "-", "\u2212": "-"})
+# Letters that show nothing: soft hyphen, Mongolian vowel separator,
+# zero-width spaces and joiners, direction marks, word joiner, the byte-order
+# mark and tag letters. Dropped before anything is cut, so thousands of them
+# can't push a command out of reach or split "i\u200bwr" in two.
+_INVISIBLE = ((0xAD, 0xAD), (0x180E, 0x180E), (0x200B, 0x200F), (0x202A, 0x202E), (0x2060, 0x2064),
+              (0x2066, 0x2069), (0xFEFF, 0xFEFF), (0xE0000, 0xE007F))
+_DROP_INVISIBLE = dict.fromkeys(code for start, end in _INVISIBLE for code in range(start, end + 1))
 # A web address is kept longer, so a cut never hides where it really points.
 _LONG_WORD = _any(r"((?!'?https?://)\S{60}|'?https?://\S{292})\S+")
 
 
 def _plain(text: str, limit: int) -> str:
-    # Cut twice, because some symbols turn into words. Runs of spaces are
-    # squashed first, so padding can't push the words out of reach.
-    text = " ".join(text[:limit * 8].split())[:limit].casefold().replace("windows (r)", "windows").replace("windows(r)", "windows")
+    # Cut twice, because some symbols turn into words. Invisible letters go
+    # and runs of spaces are squashed first, so padding can't push the words
+    # out of reach.
+    text = " ".join(text[:limit * 64].translate(_DROP_INVISIBLE).split())[:limit].casefold().replace("windows (r)", "windows").replace("windows(r)", "windows")
     text = " ".join(text.translate(_PLAIN).split())[:limit]
     # An encoded command can be thousands of letters long and push the words
     # around it out of reach.
