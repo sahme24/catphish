@@ -23,7 +23,7 @@ import secrets
 import time
 from contextlib import AsyncExitStack, asynccontextmanager
 
-from . import browser_rpc, clickfix, copied_page, feeds, profiles
+from . import browser_rpc, clickfix, copied_page, profiles
 from .auth import URGENCY_PHRASES
 from .models import BAD, INFO, OK, WARN, ChainNode, Finding, tidy
 from .privacy import is_sensitive_link, refuse_sensitive
@@ -31,7 +31,7 @@ from .proxy import ProxyConfig, redact
 from .public_net import public_address
 from .redirects import PRIVATE, host_problem
 from .urlscan import (
-    SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse,
+    SUSPICIOUS_TLDS, _registered_domain, _safe_urlparse, is_known_site,
 )
 
 logger = logging.getLogger(__name__)
@@ -575,7 +575,7 @@ def _score(result: dict) -> tuple[int, list[str]]:
     # have one on every page, and their short links lead there from elsewhere.
     # Not on a site where anyone can put a page (Google Sites, Dropbox, ...).
     final_host = (_safe_urlparse(result.get("final_url") or "").hostname or "").lower()
-    own = feeds.is_known_site(final_host or result["landed_on"])
+    own = is_known_site(final_host or result["landed_on"])
     creds = not own and (result["has_password_field"] or bool(result["credential_fields"]))
     tld = result["landed_on"].rsplit(".", 1)[-1] if result["landed_on"] else ""
     bad_tld = tld in SUSPICIOUS_TLDS
