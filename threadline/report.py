@@ -138,7 +138,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
                     ai_summary: str | None = None, label: str = "") -> str:
     """`label` is the result the person saw. Without one, the case's checks
     decide it (Case.to_dict)."""
-    shown = case.to_dict()
+    shown = case.shown()
     label = label or shown["verdict_label"]
     # The score printed always sits in the band of the result printed.
     key = outcome.from_label(label)

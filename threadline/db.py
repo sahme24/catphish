@@ -530,10 +530,8 @@ def _verdict_for(score: int) -> str:
 
 
 def _agreeing(score: int, key: str, verdict: str) -> tuple[int, str]:
-    """(score, result) for a saved line, always agreeing. A saved line keeps
-    its most serious side: the result is the more serious of the one saved
-    (or its verdict's) and the one its score falls in, and the score moves
-    into that result's band."""
+    """(score, result) for a saved line, kept in agreement. A saved line
+    never loses its more serious side."""
     key = _serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
     return outcome.fit(score, key), key
 
@@ -571,8 +569,7 @@ def missed_a_link(user_id: int, row, opened) -> bool:
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                       score: int, result: str, opened: int) -> None:
     """Make one saved scan more serious, never milder, after its `opened`th link.
-    The score and the result are each raised, then made to agree: a failed
-    check can raise the result, and the score then moves into its band."""
+    The score and the result are each raised, then kept in agreement."""
     milder = outcome.milder_than(result)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")

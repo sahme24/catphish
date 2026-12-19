@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from test_email_stories import ORDINARY, SCAMS
 
 import app as app_module
-from threadline import ai, db, outcome, scanner, userkey
+from threadline import ai, db, inbound, open_link, outcome, scanner, userkey
+from threadline.models import case_from_dict
 from threadline.privacy import is_sensitive_link
 from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
 from threadline.sms import scan_sms
@@ -21,8 +22,7 @@ ROOT = Path(__file__).resolve().parent
 RANK = {"nothing_found": 0, "cant_confirm": 1, "likely_scam": 2}
 
 # Two everyday emails, rebuilt from a reported pair with nothing of the
-# originals kept. The rules see nothing in the first and warning signs in the
-# second; the AI review then gives them nearly the same low number.
+# originals kept.
 QUIET = ("From: Riverside Book Club <hello@bookclub.example>\nTo: you@home.example\n"
          "Subject: Next month's book\nContent-Type: text/plain; charset=utf-8\n\n"
          "Hi all, next month we are reading a mystery novel. "
@@ -240,3 +240,65 @@ def test_a_page_we_could_not_see_still_says_so():
     check = _opened({"url": "https://files.example/s/abc", "error": "timeout",
                      "final_url": "https://files.example/s/abc", "has_password_field": True})
     assert check["detail"].startswith("We couldn't see the page behind the link.")
+
+
+# ------------------------------------- later steps start from the case's own score
+
+NUDGE = ("From: Account Team <notice@account-help.example>\nTo: you@home.example\n"
+         "Subject: Action needed\nContent-Type: text/plain; charset=utf-8\n\n"
+         "We noticed unusual activity. Verify your password within 24 hours or your "
+         "account will be closed. https://account-help.example/verify\n")
+
+
+def _nudged_case():
+    """A case whose shown score differs from its own score."""
+    case = scan(NUDGE, offline=True)
+    case.activity.append(outcome.activity(outcome.IMAGES, 1, 0))
+    assert case.shown()["score"] != case.score
+    return case
+
+
+def test_the_ai_review_and_a_ticket_get_the_case_score():
+    case = _nudged_case()
+    assert case.to_dict()["score"] == case.score
+    state = open_link.pack(case, outcome.Run(ai=outcome.AI_DONE), "cant_confirm", [], "n", None)
+    assert open_link.unpack(state)[0].score == case.score
+
+
+def test_a_page_sent_back_gives_the_case_score():
+    case = _nudged_case()
+    sent = case.to_dict()
+    sent.update(outcome.present(case, outcome.Run(ai=outcome.AI_FAILED)))
+    assert sent["score"] != case.score
+    assert case_from_dict(sent).score == case.score
+
+
+def test_a_retry_reviews_the_case_score_not_the_shown_one(site):
+    c = _client()
+
+    def broken(case, **_):
+        raise ValueError("no answer")
+    site.setattr(app_module.ai, "analyze_case", broken)
+    first = c.post("/api/scan", json={"raw": NUDGE}).json()
+    rules = scan(NUDGE, offline=True).score
+    assert first["outcome"]["key"] == "cant_confirm" and first["score"] != rules
+    seen = []
+
+    def review(case, **_):
+        seen.append(case["score"])
+        return _ai(rules)(case)
+    site.setattr(app_module.ai, "analyze_case", review)
+    retried = c.post("/api/explain", json={"case": first}).json()
+    assert seen == [rules]
+    assert retried["outcome"]["case_score"] == rules
+    _agrees(retried)
+
+
+def test_other_programs_get_a_verdict_that_agrees():
+    case = _nudged_case()
+    shown = case.shown()
+    assert shown["verdict"] == "SUSPICIOUS" and shown["scoring_verdict"] == "LIKELY CLEAN"
+    _agrees(shown)
+    reply = inbound.analyze_raw_email(NUDGE.encode())
+    assert reply["verdict"] == outcome.VERDICTS[reply["outcome"]["key"]]
+    _agrees(reply)

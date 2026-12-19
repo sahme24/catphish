@@ -10,9 +10,7 @@ scan into what a person sees:
     Nothing found    the score is in the low band and no check flagged it
 
 The result always follows the score, so there is no "we don't know" answer.
-When a rule below raises the result, the score shown with it moves into that
-result's band too (see BANDS and fit), so a lower number never comes with a
-more serious result.
+The score shown with a result always agrees with it (see fit).
 Three rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
@@ -66,12 +64,11 @@ ADVICE = {
 
 _RANK = {NOTHING_FOUND: 0, CANT_CONFIRM: 1, LIKELY_SCAM: 2}
 
-# Where each result's score band starts. The scanner, the AI limits and the
-# saved history all read these, so a score and its result can't disagree.
+# Shared by the scanner, the AI review and saved history, so they all agree.
 MALICIOUS_AT = 45
 SUSPICIOUS_AT = 20
 
-# The 0-100 scores each result may be shown with, lowest and highest.
+# The scores each result may be shown with.
 BANDS = {
     NOTHING_FOUND: (0, SUSPICIOUS_AT - 1),
     CANT_CONFIRM: (SUSPICIOUS_AT, MALICIOUS_AT - 1),
@@ -95,9 +92,9 @@ def verdict_for(score: int) -> str:
 
 
 def fit(score: int, key: str) -> int:
-    """The score to show with this result: the score itself when it already
-    falls in the result's band, otherwise the nearest score that does. The
-    one place a shown score and a shown result are made to agree."""
+    """The score to show with this result. Keeps the shown score and the
+    shown result in agreement. For display only: later steps of a scan use
+    the case's own score."""
     low, high = BANDS[key]
     return min(max(score, low), high)
 
@@ -209,7 +206,7 @@ def decide(verdict: str, rules_verdict: str = "", checks=(), score: int | None =
     verdict        the final stored verdict, after any AI review
     rules_verdict  the verdict of the fixed rules, before the AI review
     checks         check_list() for this scan
-    score          the final score: the result is never milder than its band
+    score          the final score, so the result agrees with it
     """
     key = from_verdict(verdict)
     if score is not None and _RANK[for_score(score)] > _RANK[key]:
@@ -461,7 +458,7 @@ def _word_model(case) -> dict:
     return _check(name, DONE, "The words don't look like the scams it learned from.")
 
 
-# A link that ended on a sign-in page. Same words as link_notes.SIGN_IN.
+# What the check says when a link ended on a sign-in page.
 SIGN_IN = "This link asks you to sign in, so we didn't go further."
 _SIGN_IN_HOSTS = ("login.microsoftonline.com", "login.microsoft.com", "login.live.com",
                   "login.windows.net", "account.live.com", "accounts.google.com",
@@ -726,6 +723,10 @@ def present(case, run: Run) -> dict:
     if key == NOTHING_FOUND and run.links_allowed and not run.offline \
             and unopened_personal(case, run):
         shown["advice"] += " We didn't open every link, because some look personal."
+    # The case's own score rides inside the outcome, which every page copies
+    # back, so a retry or a link opened later starts from it, not from the
+    # score shown.
+    shown["case_score"] = case.score
     return {"outcome": shown, "checks": checks,
             "left_device": left_device(case, run),
             "score": fit(case.score, key)}
