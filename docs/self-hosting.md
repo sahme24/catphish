@@ -14,7 +14,7 @@ Everything in `.env` is optional except Google sign-in. [`.env.example`](../.env
 
 ## Google sign-in
 
-Sign-in is Google only, so CatPhish never stores a password.
+Sign-in is through Google, or Microsoft when it's set up, so CatPhish never stores a password.
 
 1. Open [Google Cloud credentials](https://console.cloud.google.com/apis/credentials) and choose **Create credentials → OAuth client ID → Web application**. No billing account is needed.
 2. Add these **Authorized redirect URIs**. Google treats `localhost` and `127.0.0.1` as different, so add both, plus your public URL once deployed:
@@ -28,6 +28,10 @@ GOOGLE_CLIENT_SECRET=...
 ```
 
 Behind a reverse proxy or a custom domain, also set `OAUTH_REDIRECT_URL`.
+
+## Microsoft sign-in (optional)
+
+Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` to add **Sign in with Microsoft** for personal and work or school accounts. [Microsoft sign-in](./microsoft-sign-in.md) walks through the free app registration.
 
 ## AI analyst
 

@@ -1019,7 +1019,7 @@ function setScanError(message, needsAuth = false) {
     errEl.appendChild(document.createTextNode(" "));
     const a = document.createElement("a");
     a.href = "/login?next=/scan";
-    a.textContent = "Sign in free with Google →";
+    a.textContent = "Sign in free →";
     a.style.color = "var(--primary)";
     a.style.fontWeight = "600";
     errEl.appendChild(a);

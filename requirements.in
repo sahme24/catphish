@@ -13,4 +13,7 @@ websockets>=17.4
 requests>=2.34.2
 anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
 pillow>=10.0
+# Checks the signature on Microsoft sign-in tokens against Microsoft's published
+# keys. [crypto] brings cryptography, which RS256 needs.
+pyjwt[crypto]>=2.10
 pytesseract>=0.3.13

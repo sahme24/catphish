@@ -396,13 +396,17 @@ def _opening(case, run: Run) -> dict | None:
         missed = "We couldn't see the page behind a link that looks odd."
     if missed:
         return _check(name, FAILED, missed + (" Also: " + _titles(hits) if hits else "") + personal)
+    copied = list(dict.fromkeys(w for r in seen for w in r.get("copied_signs") or []))[:4]
     if hits:
-        return _check(name, HIT, _titles(hits) + personal)
+        return _check(name, HIT, _titles(hits) + personal + (
+            " Signs of a copied page: " + "; ".join(copied) + "." if copied else ""))
+    small = (" Small sign" + "s" * (len(copied) > 1) + ", not enough to warn about: " +
+             "; ".join(copied) + ".") if copied else ""
     if len(seen) < total:
         return _check(name, DONE, f"Opened {len(seen)} of {total} links in a separate "
-                      "browser. Nothing bad seen." + personal)
+                      "browser. Nothing bad seen." + small + personal)
     return _check(name, DONE, "Opened " + _many(len(seen), "link") +
-                  " in a separate browser. Nothing bad seen.")
+                  " in a separate browser. Nothing bad seen." + small)
 
 
 _PRIVATE_LINKS = ("The links look personal, like a sign-in or unsubscribe link, "
