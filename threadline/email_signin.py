@@ -160,8 +160,10 @@ def _connect() -> sqlite3.Connection:
         # The extension sign-in a link belongs to, if any.
         try:
             conn.execute("ALTER TABLE email_signin_links ADD COLUMN link TEXT NOT NULL DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass  # column already exists
+        except sqlite3.OperationalError as exc:
+            if "duplicate column name" not in str(exc):
+                conn.close()
+                raise
         _ready.add(path)
     return conn
 

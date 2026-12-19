@@ -133,6 +133,9 @@ CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
 """
 
 OAUTH_STATE_MINUTES = 10
+# An extension sign-in can finish through an email link, so it stays open as
+# long as that link works (email_signin.LINK_MINUTES).
+EXTENSION_START_MINUTES = 15
 _ADDRESS_PART = r"[^@\s<>\"',;\x00-\x1f\x7f]+"
 _ADDRESS = re.compile(rf"{_ADDRESS_PART}@{_ADDRESS_PART}\.{_ADDRESS_PART}")
 _OAUTH_STATE_MAX_AGE = timedelta(minutes=OAUTH_STATE_MINUTES)
@@ -258,15 +261,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+def _purge_oauth_states(conn: sqlite3.Connection) -> None:
+    """Drop sign-in states past their lifetime."""
+    now = datetime.now(timezone.utc)
+    cutoff = (now - _OAUTH_STATE_MAX_AGE).isoformat()
+    extension_cutoff = (now - timedelta(minutes=EXTENSION_START_MINUTES)).isoformat()
+    conn.execute("DELETE FROM oauth_states WHERE created_at < ? AND provider != 'extension-start'",
+                 (cutoff,))
+    conn.execute("DELETE FROM oauth_states WHERE created_at < ? AND provider = 'extension-start'",
+                 (extension_cutoff,))
+
+
 def purge_stale() -> None:
     """Credential hygiene: expired sessions and dead OAuth states are
     useless the moment they lapse, so don't let them accumulate. Runs at
     startup and on every login, cheap enough to never need a scheduler."""
-    cutoff = (datetime.now(timezone.utc) - _OAUTH_STATE_MAX_AGE).isoformat()
     anon_cutoff = (datetime.now(timezone.utc) - timedelta(hours=48)).isoformat()
     with _connect() as conn:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_now(),))
-        conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
+        _purge_oauth_states(conn)
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM anon_refunds WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
@@ -457,13 +470,12 @@ def create_oauth_state(provider: str = "google", verifier: str = "",
 
 
 def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
-    """Single-use: valid only once, within 10 minutes of creation, and only
-    for the provider it was made for. Returns what the sign-in stored."""
+    """Single-use: valid only once, within 10 minutes of creation (15 for an
+    extension sign-in), and only for the provider it was made for. Returns what the sign-in stored."""
     if not state:
         return None
-    cutoff = (datetime.now(timezone.utc) - _OAUTH_STATE_MAX_AGE).isoformat()
     with _connect() as conn:
-        conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
+        _purge_oauth_states(conn)
         row = conn.execute("SELECT verifier, nonce, next, link FROM oauth_states"
                            " WHERE state = ? AND provider = ?",
                            (state, provider)).fetchone()
