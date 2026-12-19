@@ -8,17 +8,33 @@
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
-  <header class="header">
-    <img src="../icons/icon-128.png" alt="" class="logo" />
-    <span class="brand-name">CatPhish</span>
-  </header>
+  <!-- The CatPhish mark, the same lynx as the site and the welcome page. -->
+  <svg hidden>
+    <symbol id="lynx" viewBox="8 4 48 56">
+      <path d="M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4"/>
+      <path d="M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4"/>
+      <path d="M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4"/>
+      <path d="M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4"/>
+      <path d="M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4"/>
+      <path d="M26.6 42.2 Q32 40.8 37.4 42.2"/>
+      <path d="M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4"/>
+    </symbol>
+  </svg>
 
-  <main class="main">
+  <!-- The orange band, with the cat peeking over the sheet below it. -->
+  <header class="band">
+    <div class="brand">
+      <span class="logo"><svg viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg></span>
+      <span class="brand-name">CatPhish</span>
+    </div>
     <div class="intro">
       <h1>Got a message that smells off?</h1>
       <p>Paste it here to check for signs of a scam.</p>
     </div>
+    <img src="../art/cat-peek.svg" alt="" class="peek" />
+  </header>
 
+  <main class="main">
     <div class="composer">
       <label class="field">
         <span class="sr-only">Paste an email, text or link</span>
@@ -29,11 +45,18 @@
              screen readers. The label is what people see. -->
         <input id="scanImage" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp,image/gif" aria-describedby="imageName">
         <label for="scanImage">
-          <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2.5"/><circle cx="7" cy="8" r="1.25"/><path d="m3 14 3.8-3.4 2.7 2.3 3.3-3.4 4.4 4.2"/>
-          </svg>
-          <span class="picker-title">Add a screenshot</span>
-          <span id="imageName">Up to 5 MB</span>
+          <span class="picker-tile">
+            <svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.75" y="3.75" width="14.5" height="12.5" rx="2.5"/><circle cx="7" cy="8" r="1.25"/><path d="m3 14 3.8-3.4 2.7 2.3 3.3-3.4 4.4 4.2"/>
+            </svg>
+          </span>
+          <span class="picker-text">
+            <span class="picker-title">Add a screenshot</span>
+            <span id="imageName">Up to 5 MB</span>
+          </span>
+          <span class="picker-plus">
+            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M10 4v12M4 10h12"/></svg>
+          </span>
         </label>
         <button id="clearImage" type="button" class="quiet" aria-label="Remove screenshot" hidden>Remove</button>
       </div>

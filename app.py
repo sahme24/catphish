@@ -61,7 +61,7 @@ async def _lifespan(_app):
     stop.set()
 
 
-app = FastAPI(title="CatPhish", version="1.8.2", lifespan=_lifespan)
+app = FastAPI(title="CatPhish", version="1.9.0", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)

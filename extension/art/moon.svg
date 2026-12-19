@@ -1,0 +1,8 @@
+<!-- The crescent moon from the site hero. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1312 110 68 68">
+  <mask id="hero-moon-cut">
+    <rect x="1300" y="90" width="100" height="100" fill="#fff"/>
+    <circle cx="1364" cy="134" r="32" fill="#000"/>
+  </mask>
+  <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
+</svg>
