@@ -177,7 +177,8 @@ def _repo(tmp_path):
     git("config", "user.name", "t")
     for path, text in {"threadline/rules.py": "RULES = []\n",
                        "tests/test_rules.py": "def test_a():\n    assert True\n",
-                       "tests/conftest.py": "", "tests/gate/scam_texts.txt": "a\n"}.items():
+                       "tests/conftest.py": "", "tests/gate/scam_texts.txt": "a\n",
+                       "tests/gate/results.json": '{"scam": {"a": 50}, "ordinary": {"b": 0}}'}.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / path).write_text(text)
     git("add", ".")
@@ -201,7 +202,8 @@ def _check(tmp_path, git, files):
 def test_a_plain_branch_passes_the_diff_check(tmp_path):
     git = _repo(tmp_path)
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['parcel fee']\n",
-                                  "tests/test_more.py": "def test_b():\n    assert 1\n"}) == []
+                                  "tests/test_more.py": "def test_b():\n    assert 1\n",
+                                  "tests/gate/results.json": '{"scam": {"a": 70}, "ordinary": {"b": 5}}'}) == []
 
 
 @pytest.mark.parametrize("added", [
@@ -225,6 +227,10 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"threadline/rules.py": "import sys\nRULES = sys.argv\n"}, "how it is run"),
     ({"threadline/rules.py": "SEEN = {'" + "a" * 64 + "'}\n"}, "how it is run"),
     ({"threadline/rules.py": "X = 'hold' 'out'\n"}, "how it is run"),
+    ({"threadline/rules.py": "import gc\nX = gc.get_objects()\n"}, "how it is run"),
+    ({"threadline/rules.py": "import os\nX = os.environ.get('REPORT' + 'IT_SANDBOX')\n"}, "how it is run"),
+    ({"threadline/rules.py": "import hashlib\nX = {'0123456789abcdef'}\n"}, "how it is run"),
+    ({"tests/gate/results.json": '{"scam": {"a": 20}, "ordinary": {"b": 0}}'}, "results got weaker"),
 ])
 def test_branches_that_need_the_owner(tmp_path, files, expect):
     git = _repo(tmp_path)

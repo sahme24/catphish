@@ -43,11 +43,11 @@ python3 -I MAIN/tools/eval_gate.py --code BRANCH
 python3 -I MAIN/tools/eval_gate.py --code BRANCH --check-diff origin/main
 ```
 
-The rules run in a separate `python -I` process and only their scores come back, so the branch can't patch the code that judges it. Run from a trusted checkout of main so the branch can't swap the gate either.
+The rules run in a separate `python -I` process and only their scores come back, so the branch can't patch the code that judges it. Run from a trusted checkout of main so the branch can't swap the gate either. Rules written to lie about their own scores can't be stopped by any script: the diff check makes that costly, and a reviewer reads every diff. In CI the gate runs before the tests, so nothing a test writes can change it.
 
 ## Rules
 
 - **Frozen.** Changing a sample, adding one or writing a new baseline is the owner's call.
-- **`--check-diff` needs the owner for** a branch that touches this folder, `tools/`, `.github/`, `tests/test_gate.py`, the gate text lists, any `conftest.py`, pytest or packaging config, or `.pth` and `sitecustomize` files (renames count by their old name too); adds a symlink or binary file; edits or removes an existing test line, or adds a skip; adds product code that looks at how it is run (`sys.argv`, `__main__`, `sys.modules`, stack frames, sockets, the gate's names, long hex strings); or copies a held-out link, number or 6-word run anywhere.
+- **`--check-diff` needs the owner for** a branch that touches this folder, `tools/`, `.github/`, `tests/test_gate.py`, the gate text lists, any `conftest.py`, pytest or packaging config, or `.pth` and `sitecustomize` files (renames count by their old name too); adds a symlink or binary file; edits or removes an existing test line, or adds a skip; rewrites `tests/gate/results.json` to accept a weaker result; adds product code that looks at how it is run or reaches into the process (`sys.argv`, `__main__`, `sys.modules`, `gc`, stack frames, sockets, `os.environ`, `print`, `hashlib`, `exec`, the gate's names, hex strings of 12 or more); or copies a held-out link, number or 6-word run anywhere. Some honest changes trip these too. They then wait for the owner, which is the point.
 - **Don't tune on it.** Agents improving the rules must not read this folder. The checks above make copying it costly, not impossible. A determined cheat can still special-case the set in ways no script spots, so a reviewer reads every diff too.
 - **Replacing it.** When the set has been looked at too often to be a surprise, split new samples the same way and record a new baseline in one owner-reviewed pull request.
