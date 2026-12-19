@@ -2021,7 +2021,7 @@ def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
             "language", "sandbox", "rules_verdict", "activity", "link_check",
-            "from_screenshot", "ai_sent_to", "history_row")
+            "from_screenshot", "ai_sent_to", "history_row", "outcome")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
@@ -2120,7 +2120,8 @@ async def _investigate(case_data, user, own_key, extension, send):
 
     try:
         result = await asyncio.wait_for(
-            agent.investigate(case_data, visit, on_step,
+            # The case's own score, not the one shown with its result.
+            agent.investigate({**case_data, "score": case.score}, visit, on_step,
                               api_key=own_key),
             timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
