@@ -46,6 +46,12 @@ Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
 
+## What's new in 1.9.1
+
+- In Gmail, a scan now sends the whole email as Gmail stores it, headers included, with the contents of attachments removed in your browser. Our server runs the SpamAssassin spam filter on it and doesn't keep it.
+- Because of that, CatPhish asks for your agreement again before the next scan.
+- Outlook scans send the same things as before. No new permissions.
+
 ## What's new in 1.9.0
 
 - A new look that matches catphishai.com: an orange header with a peeking cat in the toolbar, and a clearer box for adding a screenshot.
