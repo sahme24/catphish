@@ -447,9 +447,10 @@ async def _ask(page) -> dict:
         return answer["result"]["value"]
     finally:
         try:
-            await cdp.detach()
+            # Never wait long: a busy page must not cost us what we read.
+            await asyncio.wait_for(cdp.detach(), 0.5)
         except Exception:
-            pass    # the page is gone, and its sessions with it
+            pass    # the page is gone or busy; its sessions close with it
 
 
 async def _asks_to_run_command(page, shown: str, html: str, copies: list, out: dict) -> None:
