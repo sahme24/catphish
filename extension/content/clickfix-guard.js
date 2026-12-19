@@ -34,11 +34,15 @@
   const INSTALL = new RegExp(`^(?:${DATA.install})$`);
   const MAX_COPIED = 4000;
   const COPY_LIMIT = 200000;   // what the hook sends; anything longer is hiding something
+  // Letters that show nothing (zero-width spaces, joiners, soft hyphens, tag
+  // letters), dropped before anything is cut, as clickfix._plain does.
+  const INVISIBLE = new RegExp(`[${DATA.invisible.map(([from, to]) =>
+    `\\u{${from.toString(16)}}-\\u{${to.toString(16)}}`).join("")}]`, "gu");
 
   // The same clean-up as clickfix._plain.
   function plain(text, limit) {
     // Runs of spaces first, so padding can't push the words out of reach.
-    let out = squash(String(text ?? "").slice(0, limit * 8)).slice(0, limit).toLowerCase()
+    let out = squash(String(text ?? "").slice(0, limit * 64).replace(INVISIBLE, "")).slice(0, limit).toLowerCase()
       .replaceAll("windows (r)", "windows").replaceAll("windows(r)", "windows");
     out = Array.from(out, ch => DATA.plain[ch] ?? ch).join("");
     out = out.split(/\s+/).filter(Boolean).join(" ").slice(0, limit);
@@ -82,7 +86,7 @@
   // to be a command a person could check: then it counts as hidden.
   function tidy(raw) {
     const text = String(raw ?? "");
-    const out = squash(text.slice(0, COPY_LIMIT));
+    const out = squash(text.slice(0, COPY_LIMIT).replace(INVISIBLE, ""));
     return { text: out, long: text.length > COPY_LIMIT || out.length > MAX_COPIED };
   }
 
@@ -112,7 +116,8 @@
   function judge(copied, pageText, shownText = pageText) {
     const command = remoteCopy(copied);
     if (command === null) return "";
-    return verdict(plain(pageText, DATA.maxPage), isShown(command, plain(shownText, DATA.maxPage)));
+    const seen = plain(shownText, DATA.maxPage);
+    return verdict(plain(pageText, DATA.maxPage), isShown(command, seen), seen);
   }
 
   // The copied text as a command to judge, or null when it isn't a remote
@@ -127,10 +132,12 @@
   }
 
   // The same, for a page already cleaned up by plain(). `shown` is whether
-  // every command the page copied is in plain sight.
-  function verdict(page, shown) {
-    // An article about the trick quotes the steps and the command.
-    if (ABOUT.filter(kind => kind.test(page)).length >= 2) return "";
+  // every command the page copied is in plain sight, and `seen` the text a
+  // person can see.
+  function verdict(page, shown, seen = page) {
+    // An article about the trick quotes the steps and the command. Only words
+    // a person can see count: a hidden "ClickFix guide" is no article.
+    if (ABOUT.filter(kind => kind.test(seen)).length >= 2) return "";
     let readTo = -DATA.around, left = DATA.maxSteps;
     const near = (index, length) => page.slice(Math.max(0, index - DATA.around), index + length + DATA.around);
     for (const step of page.matchAll(STEPS)) {
@@ -214,29 +221,99 @@
   // A page that copies more than the lists hold is judged as hiding them.
   const groups = new Map();
   let overflow = false;
-  function add(command, frame) {
-    let set = groups.get(frame);
-    if (set) {
+  function add(command, frame, frameShown = frame) {
+    let group = groups.get(frame);
+    if (group) {
       groups.delete(frame);
     } else {
       if (groups.size >= 20) {
         overflow = true;
         groups.delete([...groups.keys()].find(key => key !== ""));
       }
-      set = new Set();
+      group = { set: new Set(), shown: "" };
     }
-    groups.set(frame, set);
-    if (set.size >= 1000) overflow = true;
-    else set.add(command);
+    group.shown = frameShown;
+    groups.set(frame, group);
+    if (group.set.size >= 1000) overflow = true;
+    else group.set.add(command);
+    watchUntil = performance.now() + WATCH;
+    pokeGap = 1000;
+    framesDirty = true;
+    watch();
     schedule();
   }
 
-  // The text of the other frames in the tab, read by the worker. The steps
-  // can sit in a frame while the top page copies.
+  // For a while after a remote command is copied, check again whenever the
+  // page changes, a frame loads or the person comes back to the tab: the
+  // steps can appear long after the copy. The first re-check waits a second
+  // and the rest two, so a busy page costs little and late steps are still
+  // caught within about two seconds. They run when the browser is idle, or
+  // within half a second. Leaving the window or the tab (Win + R takes the
+  // focus before the paste) checks at once.
+  const WATCH = 120000;
+  let watchUntil = 0, poked = 0, pokeGap = 1000, observer = null, framesDirty = true;
+  const idle = globalThis.requestIdleCallback
+    ? callback => requestIdleCallback(callback, { timeout: 400 }) : callback => setTimeout(callback, 0);
+  const poke = () => {
+    if (warned || performance.now() > watchUntil) {
+      unwatch();
+      return;
+    }
+    if (poked) return;
+    poked = setTimeout(() => idle(() => {
+      poked = 0;
+      pokeGap = 2000;
+      schedule(0, [0]);
+    }), pokeGap);
+  };
+  const FRAMES = new Set(["IFRAME", "FRAME", "OBJECT", "EMBED"]);
+  const changed = records => {
+    for (const record of records) {
+      if (record.type === "attributes" ? FRAMES.has(record.target.nodeName)
+        : [...record.addedNodes].some(node => FRAMES.has(node.nodeName) || node.querySelector?.("iframe, frame"))) {
+        framesDirty = true;
+        break;
+      }
+    }
+    poke();
+  };
+  const loaded = event => {
+    if (FRAMES.has(event.target?.nodeName)) framesDirty = true;
+    poke();
+  };
+  const checkNow = () => {
+    if (!warned && performance.now() <= watchUntil) schedule(0, [0]);
+  };
+  function watch() {
+    if (observer) return;
+    observer = new MutationObserver(changed);
+    observer.observe(document.documentElement || document, {
+      childList: true, subtree: true, characterData: true, attributes: true,
+      attributeFilter: ["style", "class", "hidden", "src", "srcdoc", "open"],
+    });
+    document.addEventListener("load", loaded, true);   // frames and pictures
+    document.addEventListener("visibilitychange", checkNow);
+    window.addEventListener("focus", poke);
+    window.addEventListener("blur", checkNow);
+  }
+  function unwatch() {
+    if (!observer) return;
+    observer.disconnect();
+    observer = null;
+    document.removeEventListener("load", loaded, true);
+    document.removeEventListener("visibilitychange", checkNow);
+    window.removeEventListener("focus", poke);
+    window.removeEventListener("blur", checkNow);
+  }
+
+  // The text of the other frames in the tab. The steps can sit in a frame
+  // while the top page copies. Same-site frames (srcdoc, about:blank) are
+  // read here each time; the worker can't reach those. Other sites' frames
+  // come from the worker, read again after a frame was added or loaded and
+  // otherwise at most every 1.5 s, since a frame can change in place.
+  let workerTexts = [], workerRead = -Infinity;
   async function frameTexts() {
     if (!window.length) return "";
-    // Same-site frames (srcdoc, about:blank) are read here; the worker
-    // can't reach those. Other sites' frames come from the worker.
     const local = [];
     const read = (win, depth) => {
       for (let i = 0; i < win.length && i < 50 && depth < 5; i++) {
@@ -250,23 +327,36 @@
       }
     };
     read(window, 0);
-    let texts = [];
-    try {
-      texts = await ext.runtime.sendMessage({ type: "CLICKFIX_FRAMES" });
-    } catch {
-      // No worker answer: judge what we have.
+    if (framesDirty || performance.now() - workerRead >= 1500) {
+      framesDirty = false;
+      workerRead = performance.now();
+      try {
+        const texts = await ext.runtime.sendMessage({ type: "CLICKFIX_FRAMES" });
+        workerTexts = Array.isArray(texts) ? texts.filter(text => typeof text === "string") : [];
+      } catch {
+        framesDirty = true;   // no worker answer: judge what we have, ask again next time
+      }
     }
-    return [...local, ...(Array.isArray(texts) ? texts.filter(text => typeof text === "string") : [])].join("\n");
+    return [...local, ...workerTexts].join("\n");
   }
 
+  // A copied command seen on screen in any check stays shown: on a docs site
+  // that changes pages in place, the next page (a help page that says "press
+  // Win + R") mustn't turn an install command copied earlier into a warning.
+  const everShown = new Set();
   async function check() {
     const page = pageText(), shown = shownText();
     const judgeAll = others => {
-      for (const [frame, set] of groups) {
+      for (const [frame, { set, shown: frameShown }] of groups) {
         const all = plain(`${page}\n${frame}\n${others}`, DATA.maxPage);
-        const seen = plain(`${shown}\n${frame}`, DATA.maxPage);
-        const hidden = overflow || [...set].some(command => !isShown(command, seen));
-        if (verdict(all, !hidden)) return true;
+        const seen = plain(`${shown}\n${frameShown}`, DATA.maxPage);
+        let hidden = overflow;
+        for (const command of set) {
+          if (everShown.has(command)) continue;
+          if (isShown(command, seen)) everShown.add(command);
+          else hidden = true;
+        }
+        if (verdict(all, !hidden, seen)) return true;
       }
       return false;
     };
@@ -276,35 +366,61 @@
   }
 
   // Checks again a few times after the latest copy (the steps often appear
-  // after it), at most once every 250 ms however often the page copies.
-  let marks = [], timer = 0, lastRun = -Infinity;
-  function schedule() {
+  // after it), at most once every 250 ms however often the page copies. One
+  // check at a time: a check asked for while one waits on frame text runs
+  // after it.
+  let marks = [], timer = 0, lastRun = -Infinity, checking = false, again = false;
+  // New checks are added to those still due, so a re-check never cancels the
+  // 1.5 s and 4 s checks after a copy.
+  function schedule(gap = 250, delays = DELAYS) {
     const now = performance.now();
-    marks = DELAYS.map(delay => now + delay);
+    marks = [...marks.filter(mark => mark > now), ...delays.map(delay => now + delay)].sort((a, b) => a - b);
     clearTimeout(timer);
-    timer = setTimeout(run, Math.max(0, lastRun + 250 - now));
+    timer = setTimeout(run, Math.max(0, lastRun + gap - now));
   }
   async function run() {
     timer = 0;
     if (warned) return;
+    if (checking) {
+      again = true;
+      return;
+    }
+    checking = true;
     const now = lastRun = performance.now();
     marks = marks.filter(mark => mark > now);
-    if (await check() && !warned) {
+    let found = false;
+    try {
+      found = await check();
+    } finally {
+      checking = false;
+    }
+    if (found && !warned) {
       warned = true;
+      unwatch();
       // The worker shows the warning on CatPhish's own page, out of the
       // page's reach, unless the person trusts this site.
       ext.runtime.sendMessage({ type: "CLICKFIX_WARN" }).catch(() => {});
       return;
     }
-    if (marks.length && !timer) timer = setTimeout(run, Math.max(250, marks[0] - performance.now()));
+    if (again) {
+      again = false;
+      if (!timer) timer = setTimeout(run, 250);
+    } else if (marks.length && !timer) {
+      timer = setTimeout(run, Math.max(250, marks[0] - performance.now()));
+    } else if (!timer && window.length && performance.now() <= watchUntil) {
+      // Another site's frame can change without this page noticing: while
+      // watching, look again every 2 s when the tab has frames.
+      timer = setTimeout(() => idle(run), 2000);
+    }
   }
 
   // A frame hands each new command to its top frame, and the latest one again
   // a little later with the frame's text as it is then.
   const sent = new Set();
   let resend = 0, last = "";
-  const send = copied => ext.runtime.sendMessage({ type: "CLICKFIX_COPIED", copied, frameText: pageText() })
-    .catch(() => {});
+  const send = copied => ext.runtime.sendMessage({
+    type: "CLICKFIX_COPIED", copied, frameText: pageText(), frameShown: shownText(),
+  }).catch(() => {});
   function forward(copied, command) {
     if (!sent.has(command)) {
       if (sent.size >= 1000) sent.clear();
@@ -322,8 +438,10 @@
     copied = copied.slice(0, COPY_LIMIT + 1);
     const command = remoteCopy(copied);
     if (command === null) return;
+    // A top frame's copies also go to the tab that opened this one (a
+    // popup), whose page may show the steps.
     if (isTop) add(command, "");
-    else forward(copied, command);
+    forward(copied, command);
   }
 
   // Take the port clickfix-hook.js offers. Both scripts run before the page's
@@ -343,7 +461,9 @@
     ext.runtime.onMessage.addListener(message => {
       if (message?.type === "CLICKFIX_CHECK" && typeof message.copied === "string") {
         const command = remoteCopy(message.copied.slice(0, COPY_LIMIT + 1));
-        if (command !== null) add(command, String(message.frameText || "").slice(0, DATA.maxPage * 8));
+        const frame = String(message.frameText || "").slice(0, DATA.maxPage * 8);
+        const frameShown = String(message.frameShown || "").slice(0, DATA.maxPage * 8);
+        if (command !== null) add(command, frame, frameShown);
       }
     });
   }
