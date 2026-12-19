@@ -16,7 +16,7 @@ from collections import deque
 from threading import Lock
 from urllib.parse import urlsplit
 
-from . import outcome, sandbox
+from . import link_notes, outcome, sandbox
 from .models import Case, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
@@ -108,6 +108,7 @@ def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
             "version": version, "row": row,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
+                    "own_key": run.own_key,
                     "screenshot": run.screenshot, "saved": run.saved,
                     "sandbox": [{k: v for k, v in r.items() if k != "screenshot"}
                                 for r in run.sandbox]}}
@@ -139,6 +140,8 @@ def skipped(case: Case, run: outcome.Run, offered: list) -> list:
 def add_page(case: Case, run: outcome.Run, link: dict, result: dict) -> None:
     """Fold one opened page into the case: add its finding, never lower a score."""
     result["by_request"] = True
+    # Worded before the address is cut down to its website below.
+    result["note"] = result.get("note") or link_notes.note(result)
     # A personal page can put private details in its addresses and its console.
     # The result only needs to know which websites were involved.
     result["console_errors"] = []

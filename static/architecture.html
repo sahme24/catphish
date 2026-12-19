@@ -103,7 +103,7 @@ main{margin:10px auto}header small{font-size:10px}nav{display:grid;grid-template
 <svg viewBox="0 0 24 24"><path d="M5 3h14v18l-4-2-3 2-3-2-4 2zM9 8h6m-6 4h6m-6 4h3"/></svg>
 <div><b id="resultName"></b><p id="report"></p></div>
 </section>
-<section class="node purple" id="agent" hidden><b>Bounded investigation</b><p>Claude can request up to eight tool calls for the case. The original result stays visible if the review fails.</p></section>
+<section class="node purple" id="agent" hidden><b>Bounded investigation</b><p>Our AI can request up to eight tool calls for the case. The original result stays visible if the review fails.</p></section>
 <footer><svg viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3m-4 5v2"/></svg><span id="storage"></span></footer>
 </main>
 <script>
@@ -133,7 +133,7 @@ function show(path) {
   set("browserName", limited ? "Skipped" : deep ? "Additional visits" : "2 · Isolated Chromium");
   set("browserText", limited ? "No link visits or page captures." :
     "A separate worker opens selected links through a restricted gateway. Captures go to the user.");
-  set("modelName", limited ? "Skipped" : deep ? "Claude agent" : "3 · Claude review");
+  set("modelName", limited ? "Skipped" : deep ? "AI agent" : "3 · AI review");
   set("modelText", limited ? "No model request." : deep ? "Chooses tools from the case and weighs their observations. No screenshots go to the model." :
     "Reviews filtered text, findings and landing page observations when available. Images stay out of the model.");
   set("combine", limited ? "Rules only" : "Evidence and review");
