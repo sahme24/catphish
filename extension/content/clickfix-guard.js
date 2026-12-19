@@ -12,7 +12,10 @@
 //      box, Terminal, PowerShell or the File Explorer address bar, and
 //   3. those steps come with a fake-check reason: "verify you are human", a
 //      CAPTCHA, "I'm not a robot", or a fake error, fix or update.
-// A command the page shows, local commands and docs never warn. Patterns come
+// Local commands and docs never warn. A command the page shows in plain sight
+// excuses a fix-an-error page (real fix guides show what they copy), never a
+// "verify you are human" or CAPTCHA page: no real human check needs a command.
+// Text that is see-through, tiny or off screen doesn't count as shown. Patterns come
 // from clickfix-patterns.js, generated from threadline/clickfix.py.
 
 (() => {
@@ -25,7 +28,7 @@
   const ABOUT = DATA.about.map(regex);
   const LONG_WORD = new RegExp(DATA.longWord, "g");
   const LINKS = new RegExp(DATA.patterns.link, "g");
-  const STEPS = new RegExp(DATA.patterns.open, "g");
+  const STEPS = new RegExp(`${DATA.patterns.open}|${DATA.guard.explorerKeys}`, "g");
   const BASE64 = /[A-Za-z0-9+/]{16,}={0,2}/g;
   const INSTALLERS = new Set(DATA.installers);
   const MAX_COPIED = 4000;
@@ -84,12 +87,14 @@
   }
 
   // Why the page earns a warning, or "" for none. `copied` is what the page put
-  // on the clipboard, `pageText` the text of the page and its top frame.
-  function judge(copied, pageText) {
+  // on the clipboard, `pageText` the text of the page and its top frame, and
+  // `shownText` the part of it a person can actually see (all of it if left out).
+  function judge(copied, pageText, shownText = pageText) {
     if (!runsRemote(copied)) return "";
     const command = plain(copied, MAX_COPIED);
     const page = plain(pageText, DATA.maxPage);
-    if (isShown(command, page) || knownInstaller(command)) return "";
+    if (knownInstaller(command)) return "";
+    const shown = isShown(command, plain(shownText, DATA.maxPage));
     // An article about the trick quotes the steps and the command.
     if (ABOUT.filter(kind => kind.test(page)).length >= 2) return "";
     let readTo = -DATA.around, left = DATA.maxSteps;
@@ -99,16 +104,21 @@
       readTo = step.index;
       const around = near(step.index, step[0].length);
       const paste = P.paste.test(around), enter = P.enter.test(around);
-      const reason = P.human.test(around) || P.check.test(around) || G.fakeFix.test(around);
+      const human = P.human.test(around) || P.check.test(around);
+      // A shown command only excuses a fix-an-error page.
+      const reason = human || (!shown && G.fakeFix.test(around));
       if (reason && (paste || enter)) {
-        if (P.runBox.test(around) || P.explorer.test(around) || P.keysOnly.test(around)) return "run-box";
-        if (paste && enter) return "terminal";
+        const runBox = P.runBox.test(around) || P.explorer.test(around) || P.keysOnly.test(around)
+          || G.explorerKeys.test(around);
+        if (runBox) return "run-box";
+        // Docs for a tool with "CAPTCHA" in its name say "open Terminal" too.
+        if (paste && enter && !G.devDocs.test(around)) return "terminal";
       }
       if (!--left) break;
     }
     // A picture of the keys whose letter couldn't be read.
     const key = page.match(P.winKey);
-    if (key && P.human.test(near(key.index, key[0].length))) return "human-check";
+    if (key && !shown && P.human.test(near(key.index, key[0].length))) return "human-check";
     return "";
   }
 
@@ -129,10 +139,46 @@
     return root ? String(root.innerText ?? root.textContent ?? "").slice(0, DATA.maxPage) : "";
   }
 
+  // The text a person can see: not see-through, not tiny, not off screen.
+  // Only read after the page copied a command that runs remote code.
+  function shownText() {
+    const root = document.body || document.documentElement;
+    if (!root) return "";
+    const out = [], seen = new Map();
+    const width = Math.max(document.documentElement.scrollWidth, innerWidth);
+    const height = Math.max(document.documentElement.scrollHeight, innerHeight);
+    const visible = element => {
+      if (seen.has(element)) return seen.get(element);
+      let ok = true;
+      const style = getComputedStyle(element);
+      if (style.visibility !== "visible" || style.display === "none" || Number(style.opacity) < 0.1
+        || parseFloat(style.fontSize) < 6 || style.clipPath.includes("inset(50%")) ok = false;
+      if (ok) {
+        const box = element.getBoundingClientRect();
+        const left = box.left + scrollX, top = box.top + scrollY;
+        if (box.width < 2 || box.height < 2 || left + box.width <= 0 || top + box.height <= 0
+          || left >= width || top >= height) ok = false;
+      }
+      if (ok && element.parentElement && element !== root) ok = visible(element.parentElement);
+      seen.set(element, ok);
+      return ok;
+    };
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let size = 0, count = 0;
+    while (walker.nextNode() && size < DATA.maxPage && count++ < 20000) {
+      const node = walker.currentNode;
+      if (!node.data.trim() || !node.parentElement || !visible(node.parentElement)) continue;
+      out.push(node.data);
+      size += node.data.length;
+    }
+    return out.join(" ");
+  }
+
   function consider(copied, frameText) {
     for (const delay of DELAYS) {
       setTimeout(() => {
-        if (warned || !judge(copied, `${pageText()}\n${frameText || ""}`)) return;
+        const frame = frameText || "";
+        if (warned || !judge(copied, `${pageText()}\n${frame}`, `${shownText()}\n${frame}`)) return;
         warned = true;
         // The worker shows the warning on CatPhish's own page, out of the
         // page's reach, unless the person trusts this site.

@@ -11,6 +11,14 @@ const from = (() => {
   }
 })();
 
+// Set when the page held its own tab with a "Leave site?" dialog and this
+// warning opened in a new tab next to it.
+const held = (() => {
+  const value = new URLSearchParams(location.search).get("tab");
+  const id = /^\d+$/.test(value || "") ? Number(value) : NaN;
+  return Number.isSafeInteger(id) ? id : null;
+})();
+
 const leave = document.getElementById("leave");
 const back = document.getElementById("back");
 const trust = document.getElementById("trust");
@@ -21,17 +29,29 @@ if (from) {
   site.hidden = back.hidden = trust.hidden = false;
 }
 
+async function closeThis() {
+  const tab = await chrome.tabs.getCurrent();
+  await chrome.tabs.remove(tab.id);
+}
+
+// In a new tab, going back means showing the page's own tab again.
+async function backToPage() {
+  if (held === null) return location.replace(from.href);
+  await chrome.tabs.update(held, { active: true }).catch(() => {});
+  await closeThis();
+}
+
 leave.addEventListener("click", async () => {
   try {
-    const tab = await chrome.tabs.getCurrent();
-    await chrome.tabs.remove(tab.id);
+    if (held !== null) await chrome.tabs.remove(held).catch(() => {});
+    await closeThis();
   } catch {
     location.replace("about:blank");
   }
 });
 
 // Back to the page without trusting it: it is checked again if it copies again.
-back.addEventListener("click", () => location.replace(from.href));
+back.addEventListener("click", () => backToPage());
 
 trust.addEventListener("click", async () => {
   try {
@@ -39,6 +59,6 @@ trust.addEventListener("click", async () => {
     const list = Array.isArray(clickfixTrusted) ? clickfixTrusted.filter(host => host !== from.hostname) : [];
     await chrome.storage.local.set({ clickfixTrusted: [...list, from.hostname].slice(-500) });
   } finally {
-    location.replace(from.href);
+    await backToPage();
   }
 });

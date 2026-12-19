@@ -108,7 +108,12 @@ fake-check reason ("verify you are human", a CAPTCHA, a fake error or
 update). Docs that show the command they copy, local commands and known
 installers stay silent. The warning is CatPhish's own page
 ([warning/](warning/warning.html)), opened in the tab with `tabs.update`, so the
-site can't hide or read it. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
+site can't hide or read it. If the page holds its tab with a "Leave site?"
+dialog, the warning opens in a new tab next to it. A command shown in plain
+sight only excuses a fix-an-error page, never a "verify you are human" or
+CAPTCHA page, and see-through, tiny or off-screen text doesn't count as shown.
+The hook saves every built-in it uses at start, so a page can't switch it off
+by replacing `String` or `String.prototype.slice`. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
 are generated from `threadline/clickfix.py` by `python -c "from tools import clickfix_js; clickfix_js.write()"`,
 and `tests/test_clickfix_guard.py` fails while the two differ.
 
