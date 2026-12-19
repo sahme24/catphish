@@ -125,7 +125,7 @@ def run(directory):
         "summary": "The sender's address imitates PayPal and the link goes to a look-alike site.",
         "actions": ["Don't use the link. Open PayPal's app yourself."], "confidence": "HIGH", "risk_score": 88}
 
-    async def no_visits(case, offline, on_result):
+    async def no_visits(case, offline, on_result=None):
         return []
     app._detonate_case = no_visits
     # Google's sign-in page, faked on this server so the browser never leaves
@@ -199,9 +199,11 @@ def exercise(directory, api, db, outcome, scanner):
         def sign_in_and_retry(page, card, provider):
             card.click(card.badge())
             if card.wait_for("Agree and scan", 5):
+                page.wait_for_timeout(400)  # The card finishes opening first.
                 card.click(card.button("Agree and scan"))
             check(f"{provider}: out of guest scans, the card says 'Sign in free to keep scanning'",
                   card.wait_for("Sign in free to keep scanning"), card.text())
+            page.wait_for_timeout(300)
             text = card.text()
             check(f"{provider}: nothing about how scans are counted, no error",
                   not re.search(r"network|IP|device|today|tomorrow|a day|didn't finish", text), text)
