@@ -359,6 +359,14 @@ _OFFICE = _any(r"\b(?:support|service|services|team|department|dept|office|desk|
                r"billing|payments?|accounts?|security|alerts?|notices?|notifications?|customer|"
                r"rewards?|refunds?|claims?|delivery|shipping|parcels?|post|tax|revenue|toll|"
                r"enforcement|admin|helpdesk|livraison|client|colis)\b")
+_PICTURE = _any(r"\.(?:png|jpe?g|gif|webp|svg|bmp|ico)(?![a-z0-9])")
+
+
+def picture(path: str) -> bool:
+    """True if a link's path is a picture, such as a logo, not a page to visit."""
+    return bool(_PICTURE.search(path))
+
+
 # How close the two halves of a story must be in an email. Newsletters go on
 # for pages and can put the words together by chance.
 _STORY_NEAR = 150
