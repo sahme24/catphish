@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS email_signin_links (
     token_hash TEXT PRIMARY KEY,
     email TEXT NOT NULL,
     next TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    link TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_email_signin_links_created
     ON email_signin_links(created_at);
@@ -156,6 +157,11 @@ def _connect() -> sqlite3.Connection:
     path = str(db._db_path())
     if path not in _ready:
         conn.executescript(_SCHEMA)
+        # The extension sign-in a link belongs to, if any.
+        try:
+            conn.execute("ALTER TABLE email_signin_links ADD COLUMN link TEXT NOT NULL DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         _ready.add(path)
     return conn
 
@@ -187,7 +193,8 @@ class Refused(Exception):
         self.reason = reason
 
 
-def request_link(address: str, ip_hash: str, next_path: str = "") -> tuple[str, int]:
+def request_link(address: str, ip_hash: str, next_path: str = "",
+                 link: str = "") -> tuple[str, int]:
     """Make a sign-in code for `address` (already normalized). `ip_hash` is
     network_key() of where the request came from.
 
@@ -222,8 +229,9 @@ def request_link(address: str, ip_hash: str, next_path: str = "") -> tuple[str, 
         now = db._now()
         send_id = conn.execute("INSERT INTO email_signin_sends (inbox, ip_hash, created_at)"
                                " VALUES (?, ?, ?)", (inbox, ip_hash, now)).lastrowid
-        conn.execute("INSERT INTO email_signin_links (token_hash, email, next, created_at)"
-                     " VALUES (?, ?, ?, ?)", (_hash(token), address, safe_next(next_path), now))
+        conn.execute("INSERT INTO email_signin_links (token_hash, email, next, created_at, link)"
+                     " VALUES (?, ?, ?, ?, ?)",
+                     (_hash(token), address, safe_next(next_path), now, link))
         conn.commit()
         return token, send_id
     finally:
@@ -256,7 +264,7 @@ def peek(token: str) -> str | None:
 
 
 def consume(token: str) -> dict | None:
-    """Use a code up. Returns {"email", "next"} once; None when the code is
+    """Use a code up. Returns {"email", "next", "link"} once; None when the code is
     unknown, already used or expired."""
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         return None
@@ -264,7 +272,7 @@ def consume(token: str) -> dict | None:
     conn = _connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT email, next, created_at FROM email_signin_links"
+        row = conn.execute("SELECT email, next, link, created_at FROM email_signin_links"
                            " WHERE token_hash = ?", (digest,)).fetchone()
         # Gone either way: a used code, and an expired one, never come back.
         conn.execute("DELETE FROM email_signin_links WHERE token_hash = ?", (digest,))
@@ -273,4 +281,4 @@ def consume(token: str) -> dict | None:
         conn.close()
     if not row or row["created_at"] < _ago(minutes=LINK_MINUTES):
         return None
-    return {"email": row["email"], "next": safe_next(row["next"])}
+    return {"email": row["email"], "next": safe_next(row["next"]), "link": row["link"]}

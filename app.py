@@ -201,6 +201,7 @@ _EXT_SIGNIN_COOKIE = "__signin_ext"
 _EXT_SIGNIN_PATH = "/auth"
 _EXT_CODE_SECONDS = 120
 _EXT_CHALLENGE = re.compile(r"[A-Za-z0-9_-]{43}")
+_EXT_LINK = re.compile(r"[A-Za-z0-9_-]{20,64}")
 _EXT_ORIGIN = re.compile(r"(chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
 # The only requests the extension makes with its own session.
 _EXT_SESSION_PATHS = frozenset({"/api/scan", "/api/scan/image", "/api/investigate",
@@ -294,7 +295,7 @@ def auth_google(request: Request, next_path: str = Query("", alias="next"),
     response.set_cookie(_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
                         path=_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
-    _settle_extension_link(request, response, link, bound)
+    _settle_extension_link(request, response, link)
     return response
 
 
@@ -338,14 +339,13 @@ def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: st
                after: str = "", link: str = "") -> RedirectResponse:
     """The end of every sign-in: drop the one-sign-in cookie, carry this
     browser's guest review, and start the session. A sign-in the extension
-    started ends on the page the extension waits for; any other ends on
-    `after` (a page next_page.safe_next allowed) or the dashboard."""
-    started = db.consume_oauth_state(link, "extension-start") if link else None
-    challenge = started["verifier"] if started else ""
-    from_extension = bool(_EXT_CHALLENGE.fullmatch(challenge))
-    page = quote(after, safe=next_page.SAFE_URL_CHARS) if after else "/dashboard"
-    response = RedirectResponse(_extension_handoff(user["id"], challenge)
-                                if from_extension else page)
+    started ends on its one-click Connect step; any other ends on `after`
+    (a page next_page.safe_next allowed) or the dashboard."""
+    if link and _EXT_LINK.fullmatch(link):
+        page = f"/auth/extension/connect?link={link}"
+    else:
+        page = quote(after, safe=next_page.SAFE_URL_CHARS) if after else "/dashboard"
+    response = RedirectResponse(page)
     response.delete_cookie(signin_cookie, path=signin_path, secure=_is_https(request),
                            httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
@@ -385,7 +385,7 @@ def auth_microsoft(request: Request, next_path: str = Query("", alias="next"),
     response.set_cookie(_MS_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
                         path=_MS_SIGNIN_PATH, httponly=True, samesite="lax",
                         secure=_is_https(request))
-    _settle_extension_link(request, response, link, bound)
+    _settle_extension_link(request, response, link)
     return response
 
 
@@ -441,10 +441,10 @@ def _extension_link(request: Request, link: str) -> str:
     return link if link and held and hmac.compare_digest(link.encode(), held.encode()) else ""
 
 
-def _settle_extension_link(request: Request, response: Response, link: str, bound: str) -> None:
-    """Close the extension sign-in this browser had open, once it is used or
-    a website sign-in starts."""
-    if bound or not link:
+def _settle_extension_link(request: Request, response: Response, link: str) -> None:
+    """Close the extension sign-in this browser had open when a website
+    sign-in starts."""
+    if not link:
         response.delete_cookie(_EXT_SIGNIN_COOKIE, path=_EXT_SIGNIN_PATH,
                                secure=_is_https(request), httponly=True, samesite="lax")
 
@@ -504,6 +504,18 @@ def auth_extension_done() -> FileResponse:
 
 _EXT_CODE = re.compile(r"[A-Za-z0-9_-]{20,64}")
 _EXT_VERIFIER = re.compile(r"[A-Za-z0-9_-]{43,128}")
+# A code and a verifier fit easily in this.
+_EXT_SESSION_BODY_BYTES = 4096
+
+
+async def _small_body(request: Request, limit: int) -> bytes | None:
+    """The request body, or None when it is larger than `limit` bytes."""
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > limit:
+            return None
+    return body
 
 
 @app.post("/api/extension/session")
@@ -513,9 +525,12 @@ async def api_extension_session(request: Request) -> dict:
     origin = request.headers.get("origin")
     if origin is not None and not _EXT_ORIGIN.fullmatch(origin):
         raise HTTPException(403, detail="Sign in from the CatPhish extension.")
+    raw = await _small_body(request, _EXT_SESSION_BODY_BYTES)
+    if raw is None:
+        raise refused
     try:
-        body = json.loads(await request.body())
-    except ValueError:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
         raise refused from None
     code = body.get("code") if isinstance(body, dict) else None
     verifier = body.get("verifier") if isinstance(body, dict) else None
@@ -574,8 +589,6 @@ def api_me(user: dict | None = Depends(current_user)) -> dict:
 _EMAIL_SIGNIN_COOKIE = "__signin_email"
 _EMAIL_SIGNIN_PATH = "/auth/email"
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
-# What Starlette's RedirectResponse leaves unescaped in a Location header.
-_SAFE_URL_CHARS = ":/%#?=@[]!$&'()*+,;"
 
 
 def _email_link_origin(request: Request) -> str | None:
@@ -624,6 +637,7 @@ def _same_origin_fetch(request: Request) -> bool:
 class EmailSigninRequest(BaseModel):
     email: str = Field(max_length=320)
     next: str = Field("", max_length=2048)
+    link: str = Field("", max_length=64)
 
 
 class EmailSigninCode(BaseModel):
@@ -644,7 +658,8 @@ def auth_email_start(req: EmailSigninRequest, request: Request,
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
     try:
-        issued = email_signin.request_link(address, _email_network(request), req.next)
+        issued = email_signin.request_link(address, _email_network(request), req.next,
+                                           _extension_link(request, req.link))
     except email_signin.Refused as refused:
         if refused.reason == "address":
             raise HTTPException(429, detail="That address has had several sign-in links "
@@ -714,12 +729,9 @@ async def auth_email_verify(request: Request) -> RedirectResponse:
         return RedirectResponse("/login?error=email_link", status_code=303)
     user = await asyncio.to_thread(db.upsert_email_user, found["email"])
     response = await asyncio.to_thread(_signed_in, request, user,
-                                       _EMAIL_SIGNIN_COOKIE, _EMAIL_SIGNIN_PATH)
+                                       _EMAIL_SIGNIN_COOKIE, _EMAIL_SIGNIN_PATH,
+                                       found["next"], found["link"])
     response.status_code = 303  # a GET of the next page, not a second POST
-    # Back where they started (the extension sends /login?next=/scan), unless
-    # the sign-in ends somewhere more specific than the default.
-    if found["next"] and response.headers.get("location") == "/dashboard":
-        response.headers["location"] = quote(found["next"], safe=_SAFE_URL_CHARS)
     return response
 
 
