@@ -128,14 +128,26 @@ def _official(host: str) -> bool:
     return any(host == d or host.endswith("." + d) for d in real)
 
 
-def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = ()) -> list[Finding]:
+def _told(about: re.Pattern, act: re.Pattern, text: str, near: int) -> bool:
+    """True if the text tells the story: what it is about, and what makes it
+    need action. With `near`, the two must be at most that many characters
+    apart, so a long newsletter can't put them together by chance."""
+    if not near:
+        return bool(about.search(text) and act.search(text))
+    return any(act.search(text, max(0, hit.start() - near), hit.end() + near)
+               for hit in islice(about.finditer(text), 500))
+
+
+def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
+                   near: int = 0) -> list[Finding]:
     """At most one warning. `hosts` are the sites the message links to, and
-    `official` the extra domains the caller knows belong to real companies."""
+    `official` the extra domains the caller knows belong to real companies.
+    `near` asks for the story's two halves to be close together (see _told)."""
     text = re.sub(r"\s+", " ", text)
     outside = sorted({h for h in hosts if h and not _official(h) and not any(
         h == d or h.endswith("." + d) for d in official)})
     for key, (about, act, said) in _STORIES.items():
-        if not (about.search(text) and act.search(text)):
+        if not _told(about, act, text, near):
             continue
         if outside:
             return [Finding(
@@ -341,12 +353,56 @@ def _bank_change(text: str) -> Finding | None:
         "before you send money.", category="content")
 
 
-def email_story_findings(email: ParsedEmail, hosts: list[str], posing: bool) -> list[Finding]:
+# A free mailbox that calls itself a company, office or service. People use
+# their own names.
+_OFFICE = _any(r"\b(?:support|service|services|team|department|dept|office|desk|center|centre|"
+               r"billing|payments?|accounts?|security|alerts?|notices?|notifications?|customer|"
+               r"rewards?|refunds?|claims?|delivery|shipping|parcels?|post|tax|revenue|toll|"
+               r"enforcement|admin|helpdesk|livraison|client|colis)\b")
+# How close the two halves of a story must be in an email. Newsletters go on
+# for pages and can put the words together by chance.
+_STORY_NEAR = 150
+
+
+def _scam_story(email: ParsedEmail, hosts: list[str], posing: bool, doubted: bool) -> Finding | None:
+    """The common scam stories texts get (parcel, fine, refund, prize, account
+    problem), told next to a link to some other site. Real shops, banks and
+    newsletters write about the same things and link to trackers and partners,
+    so on its own it only adds a little. It is a warning when there is a second
+    sign: a borrowed name, failed sign-in checks or a company on a free mailbox."""
+    domain = email.from_addr.rsplit("@", 1)[-1].lower()
+    own = tuple(_registered_domain(d) for d in (domain, *email.proven_domains) if d)
+    outside = [h for h in hosts if h and not any(h == d or h.endswith("." + d) for d in own)]
+    if not outside:
+        return None
+    office = domain in FREEMAIL and bool(_OFFICE.search(email.from_display))
+    sure = posing or doubted or office
+    proven = email.dmarc == "pass" or bool(own) and any(
+        _registered_domain(d) == own[0] for d in email.proven_domains)
+    if proven and not sure:
+        return None
+    text = _flat(f"{email.subject}\n{email.body_seen}")
+    story = story_findings(text, outside, near=_STORY_NEAR)
+    if not story:
+        return None
+    detail = story[0].detail.replace("Scam texts often", "Scam emails often")
+    if not sure:
+        detail += " Real companies write about this too, so on its own it is only a small sign."
+    return Finding(WARN, story[0].title, detail, weight=20 if sure else 10, category="content")
+
+
+def email_story_findings(email: ParsedEmail, hosts: list[str], posing: bool,
+                         doubted: bool = False, sends_to: list[str] | None = None) -> list[Finding]:
     """At most one finding for each story. `hosts` are the sites the email
-    links to. `posing` says the sender's name or address imitates a brand."""
+    links to, and `sends_to` those of them that aren't pictures (all of them if
+    not given). `posing` says the sender's name or address imitates a brand,
+    and `doubted` that something else about the sender is wrong (failed
+    sign-in checks, a mismatched name)."""
     found: dict[str, Finding] = {}
     for subject, text, domain in _parts(email):
         for finding in (_receipt(email, hosts, posing, subject, text, domain), _bank_change(text)):
             if finding:
                 found.setdefault(finding.title, finding)
+    if story := _scam_story(email, hosts if sends_to is None else sends_to, posing, doubted):
+        found.setdefault(story.title, story)
     return list(found.values())
