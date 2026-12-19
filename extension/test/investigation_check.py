@@ -17,7 +17,8 @@ import time
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
-from urllib.parse import parse_qs, urlparse
+from types import SimpleNamespace
+from urllib.parse import parse_qs, quote, urlparse
 
 import uvicorn
 from PIL import Image
@@ -82,8 +83,9 @@ def run(directory):
     app._agent_open_page = visit
     # Google's side of sign-in, faked: the code swap and the account check.
     google = {"aud": "sample-client", "email_verified": True, "email": "demo@example.org", "sub": "sample"}
-    app.http.post = lambda *args, **kwargs: type("R", (), {"json": lambda self: {"id_token": "sample"}})()
-    app.http.get = lambda *args, **kwargs: type("R", (), {"json": lambda self: google})()
+    app.http = SimpleNamespace(
+        post=lambda url, **kw: SimpleNamespace(json=lambda: {"id_token": "sample"}) if url == app._GOOGLE_TOKEN_URL else 1 / 0,
+        get=lambda url, **kw: SimpleNamespace(json=lambda: google) if url == app._GOOGLE_TOKENINFO_URL else 1 / 0)
     user = app.db.upsert_google_user("demo@example.org", "Demo", "sample")
     token = app.db.create_session(user["id"])
     with socket.socket() as sock:
@@ -168,9 +170,10 @@ def exercise(directory, api, token, sample, opened, calls):
 
         # Sign in from the popup: a tab opens next to it, Google answers, the
         # tab closes itself and the refused check runs again on its own.
-        ctx.route("https://accounts.google.com/**", lambda route: route.fulfill(status=302, headers={
-            "Location": f"{api}/auth/google/callback?code=sample&state="
-                        + parse_qs(urlparse(route.request.url).query)["state"][0]}))
+        ctx.route("https://accounts.google.com/**", lambda route: route.fulfill(
+            status=200, content_type="text/html",
+            body=f'<meta http-equiv="refresh" content="0;url={api}/auth/google/callback?code=sample&state='
+                 + quote(parse_qs(urlparse(route.request.url).query)["state"][0]) + '">'))
         with ctx.expect_page() as opening:
             page.get_by_role("button", name="Sign in free").click()
         signin = opening.value

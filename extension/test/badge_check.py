@@ -139,6 +139,19 @@ RESPONSES = {
                       "urls": [], "ai_skipped": True}),
     "declined": (200, {"verdict": "LIKELY CLEAN", "score": 4, "tier": "signed_in", "urls": [],
                        "ai_opinion": {"summary": "The AI analyst declined to review this case. Automated checks only."}}),
+    # Links that stopped at a sign-in page or didn't open. The server sends a
+    # plain note; the raw error and the page's own words must never show.
+    "walled": (200, {"case_id": "wa11", "verdict": "SUSPICIOUS", "score": 30, "tier": "signed_in", "kind": "email",
+                     **shown("cant_confirm", AI_DONE, OPENED),
+                     "urls": [{"domain": "login.example"}, {"domain": "gone.example"}, {"domain": "reset.example"}],
+                     "sandbox": [
+                         {"final_url": "https://login.example/signin", "landed_on": "login.example",
+                          "note": "This link asks you to sign in, so we didn't go further.",
+                          "threat_signals": ["Page says: Enter your password to continue"]},
+                         {"error": "net::ERR_NAME_NOT_RESOLVED at https://gone.example/x", "landed_on": "gone.example",
+                          "note": "We couldn't find this website. The link may be old or mistyped."},
+                         {"error": "net::ERR_CONNECTION_RESET at https://reset.example/", "landed_on": "reset.example"}],
+                     "ai_opinion": {"summary": "Probably ordinary."}}),
     "invalid": (200, {"message": "Scan interrupted"}),
     "rate_limit": (429, {"detail": {"message": "You've used your 10 free scans for today.", "refresh_at": REFRESH}}),
     "guest": (429, {"detail": {"message": "You've used your 3 free guest scans for today.", "needs_auth": True, "refresh_at": REFRESH}}),
@@ -703,6 +716,11 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("a result saved by 1.7.0 still opens", card_open() and "Can't confirm" in t and "Sender" in t
           and "Saved result" in t and "undefined" not in t and len(STATE["calls"]) == before + 1, t)
 
+    t = fresh_scan("B", "walled")
+    check("a link behind a sign-in page gets the server's plain note", "This link asks you to sign in, so we didn't go further." in t
+          and "We couldn't find this website. The link may be old or mistyped." in t, t)
+    check("never a raw error or the page's own words", "ERR_" not in t and "net::" not in t
+          and "Enter your password" not in t and "Could not inspect" in t, t)
     t = fresh_scan("B", "guest_basic")
     check("guest result lists what was skipped", "Basic scans don't open links." in t and "Basic scans don't include it." in t
           and "Nothing went to an AI." in t and "View scan history" not in t, t)

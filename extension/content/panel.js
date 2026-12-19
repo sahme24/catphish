@@ -265,6 +265,7 @@ globalThis.CatPhishPanel = (() => {
         const details = node("details");
         details.append(node("summary", `${visit.domain} · ${visit.status}${visit.jpeg ? " · Screenshot" : ""}`));
         if (visit.path && visit.path !== visit.domain) details.append(node("p", visit.path));
+        if (visit.note) details.append(node("p", visit.note));
         if (visit.signal) details.append(node("p", visit.signal));
         if (visit.jpeg) {
           const img = node("img");
