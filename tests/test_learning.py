@@ -204,7 +204,7 @@ def test_weekly_run_learns_from_the_inbox_and_keeps_the_old_version(reg, monkeyp
     assert section["saved_as"] == "bayes-0002" and "gate_capped" in section
     assert reg.current("bayes") in (live, "bayes-0002")
     assert reg.versions("bayes") == ["bayes-0001", "bayes-0002"]      # the old one stays
-    assert report["llm"]["skipped"].startswith("no LM Studio server")
+    assert report["llm"]["not_run"].startswith("no LM Studio server")
     assert (reg.root / "runs" / (report["run"] + ".md")).exists()
 
     again = weekly.run(reg)
@@ -242,5 +242,16 @@ def test_few_shot_examples_prefer_the_newest_and_are_balanced():
 def test_the_learning_folder_is_not_in_the_repository():
     tracked = subprocess.run(["git", "ls-files"], capture_output=True, text=True,
                              cwd=registry.Path(__file__).resolve().parent.parent).stdout.split()
-    assert not [p for p in tracked if p.startswith(("catphish-data", "learning/data"))
-                or p.endswith(("pool.jsonl", "bayes-logistic.json"))]
+    assert not [p for p in tracked if p.startswith("catphish-data")
+                or (p.startswith("learning/") and not p.endswith(".py"))
+                or p.rsplit("/", 1)[-1] in ("pool.jsonl", "bayes-logistic.json", "card.json")]
+
+
+def test_summary_reads_every_kind_of_section():
+    text = weekly.summary({"run": "r", "result": "trained and judged", "inbox": {},
+                           "llm": {"not_run": "no LM Studio server answered"},
+                           "bayes": {"candidate": {"held-out set": evaluate.Metrics(1, 1).as_dict()},
+                                     "live": None, "reasons": ["x"], "promote": False,
+                                     "full_weight": {"earned": False, "why_not": ["y" * 500]}}})
+    assert "Not run: no LM Studio server answered" in text
+    assert "promoted: False" in text and "y" * 201 not in text
