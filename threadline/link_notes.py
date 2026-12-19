@@ -77,7 +77,8 @@ def _account_provider(result: dict) -> bool:
 
 def _has_form(result: dict) -> bool:
     return bool(result.get("has_password_field") or result.get("credential_fields")
-                or result.get("form_targets"))
+                or result.get("form_targets") or result.get("input_count")
+                or result.get("iframe_count"))
 
 
 def hide_picture(result: dict) -> bool:
@@ -90,8 +91,11 @@ def hide_picture(result: dict) -> bool:
 
 
 def error_kind(error: str) -> str:
-    """A short, fixed name for a browser error, safe to pass between processes."""
-    text = str(error or "").lower()
+    """A short, fixed name for a browser error, safe to pass between processes.
+    Read from the error itself, never from the link's address."""
+    text = str(error or "")
+    code = re.search(r"net::(ERR_[A-Z_]+)", text)
+    text = (code.group(1) if code else re.sub(r"\S+://\S*", "", text)).lower()
     if "timed_out" in text or "timeout" in text or "timed out" in text:
         return "timed out"
     if "name_not_resolved" in text or "name_resolution" in text or "name not resolved" in text:
@@ -128,7 +132,7 @@ def note(result: dict) -> str:
     if is_sign_in_wall(result):
         return SIGN_IN
     status = result.get("status")
-    # A page with a form keeps its own picture and title.
+    # A page with fields or frames keeps its own picture and title.
     if type(status) is int and not _has_form(result):
         if status in (404, 410):
             return NOT_FOUND

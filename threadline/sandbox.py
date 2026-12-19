@@ -116,6 +116,9 @@ _OBFUSCATION_MARKERS = ("eval(", "unescape(", "atob(", "fromcharcode",
 _ENABLED = os.environ.get("REPORTIT_SANDBOX", "on").lower() not in (
     "off", "0", "false", "no")
 
+# Input types a person doesn't type into or pick from.
+_NOT_TYPED_IN = frozenset({"hidden", "submit", "button", "reset", "image"})
+
 # Deadlines for the steps of a browser session that have none of their own. A
 # renderer starved of memory on a small box stops answering, and calls such as
 # closing its context then wait indefinitely, so one stuck link holds the whole
@@ -212,6 +215,8 @@ def _blank_result() -> dict:
         "insecure": False,
         "has_password_field": False,
         "credential_fields": [],
+        # Visible fields a person could type into or pick from, of any kind.
+        "input_count": 0,
         "iframe_count": 0,
         "urgent_text": "",
         "bot_blocked": False,
@@ -416,6 +421,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
         "title": "",
         "has_password_field": False,
         "credential_fields": [],
+        "input_count": 0,
         "iframe_count": 0,
         "urgent_text": "",
         "bot_blocked": False,
@@ -444,7 +450,19 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
             fields |= _credential_names(attrs)
             if fields & {"password", "passwd", "pwd"}:
                 out["has_password_field"] = True
+            try:
+                kind = (await handle.get_attribute("type") or "text").lower()
+                if kind not in _NOT_TYPED_IN and await handle.is_visible():
+                    out["input_count"] += 1
+            except Exception:
+                pass
         out["credential_fields"] = sorted(fields)
+        for handle in await page.query_selector_all("textarea, select"):
+            try:
+                if await handle.is_visible():
+                    out["input_count"] += 1
+            except Exception:
+                pass
     except Exception as e:
         logger.debug("input inspection failed: %s", e)
 

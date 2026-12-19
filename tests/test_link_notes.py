@@ -207,3 +207,48 @@ def test_the_isolated_browser_still_says_a_website_was_not_found(monkeypatch):
         pytest.skip("Chromium isn't installed here")
     assert result["error"] == "navigation failed: name not resolved"
     assert result["note"] == link_notes.NO_SITE
+
+
+@pytest.mark.parametrize("status", [403, 404, 503])
+@pytest.mark.parametrize("fields", [{"input_count": 1},            # an email-only form
+                                    {"input_count": 4},            # phone and address
+                                    {"iframe_count": 1}])          # a form inside a frame
+def test_a_page_with_any_fields_or_frames_keeps_its_picture_and_title(status, fields):
+    result = page(status=status, title="Confirm your delivery", **fields)
+    assert link_notes.note(result) == ""
+    assert not link_notes.hide_picture(result)
+
+
+def test_reading_a_page_counts_every_visible_field():
+    if not sandbox._PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright isn't installed here")
+    html = ("<form><input type=email name=e><input type=tel><textarea></textarea>"
+            "<select><option>ON</option></select><input type=hidden name=t>"
+            "<input type=submit><input style='display:none'></form><iframe></iframe>")
+
+    async def run():
+        async with sandbox.async_playwright() as playwright:
+            try:
+                browser = await playwright.chromium.launch()
+            except sandbox.PlaywrightError:
+                return None
+            try:
+                tab = await browser.new_page()
+                await tab.set_content(html)
+                return await sandbox._observe_page(tab)
+            finally:
+                await browser.close()
+
+    seen = asyncio.run(run())
+    if seen is None:
+        pytest.skip("Chromium isn't installed here")
+    assert seen["input_count"] == 4 and seen["iframe_count"] == 1
+
+
+@pytest.mark.parametrize("error, expected", [
+    ("net::ERR_NAME_NOT_RESOLVED at https://shop.example/session-timeout", link_notes.NO_SITE),
+    ("net::ERR_CONNECTION_REFUSED at https://name-not-resolved.example/", link_notes.UNREACHABLE),
+    ("Navigation to https://x.example/timeout was interrupted", link_notes.NOT_OPENED),
+])
+def test_the_link_address_never_decides_the_wording(error, expected):
+    assert link_notes.note(page(error=error)) == expected
