@@ -81,10 +81,18 @@
       <summary>Recent scans</summary>
       <ul id="recentList"></ul>
     </details>
+    <label class="guard" for="guardToggle">
+      <input id="guardToggle" type="checkbox" aria-describedby="guardHint">
+      <span>
+        <span class="guard-title">Warn me about fake "paste this command" pages on every website</span>
+        <span id="guardHint" class="guard-hint">Off by default. Turning it on asks to read all sites. It checks pages on this device and sends nothing. It warns about many fake checks, not all of them. Turning it off stops the checks, but the all-sites access stays until you remove it in your browser's extension settings.</span>
+      </span>
+    </label>
     <button class="quiet" id="withdraw" type="button" hidden>Withdraw consent</button>
   </footer>
 
   <script src="../content/privacy.js"></script>
+  <script src="../content/clickfix-settings.js"></script>
   <script src="../content/panel.js"></script>
   <script src="popup.js"></script>
 </body>

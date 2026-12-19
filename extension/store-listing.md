@@ -34,6 +34,9 @@ Security services may receive links, domains and IP addresses. On an AI scan, wi
 
 You can withdraw your consent in the toolbar at any time.
 
+OPTIONAL: FAKE "PASTE THIS COMMAND" PAGE WARNINGS
+Off by default. Turn it on in the toolbar to get a full-page warning when a website puts a command on your clipboard and tells you to paste it into Windows Run, Terminal or PowerShell, a common fake human check. Turning it on asks for access to all sites. Turning it off stops the checks on every page. The check runs on your device and sends nothing to CatPhish. It catches many of these fake checks, not all of them.
+
 GOOD TO KNOW
 "Nothing found" means our checks found no warning signs. It doesn't guarantee a message is safe. If you're unsure, contact the company through its official app or a phone number you already trust.
 
@@ -45,6 +48,12 @@ If you like CatPhish, I'd appreciate a star on GitHub.
 Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
+
+## What's new in the next version (draft, number set at release)
+
+- New and off by default: a warning for fake "paste this command" pages on every website. Turn it on in the toolbar. When a page with a fake check puts a command on your clipboard that downloads code and tells you to paste it into Windows Run, Terminal or PowerShell, CatPhish replaces it with one clear warning page.
+- It runs on your device and sends nothing to CatPhish. It warns about many fake human checks, not all of them.
+- Turning it on asks for access to all sites at that moment. Turning it off removes the page scripts, so nothing runs on websites. The browser keeps the site access until you remove the extension or change it in the browser's extension settings, because in Chrome giving it back would also stop scans. Nothing changes for people who leave it off.
 
 ## What's new in 1.9.1
 
@@ -106,6 +115,7 @@ Support: catphish.support@gmail.com
 - **Storage permission:** Saves the local consent version, a scan count that times the rating question, and session-only results so users can revisit a result without resending an email.
 - **Mail access:** Places a badge on an open Gmail or Outlook message, reads its fields when the user requests a scan and checks the browser’s cache by message ID after consent.
 - **CatPhish host access:** Sends the requested scan to the HTTPS API and allows the browser to include the CatPhish session for signed-in checks. Also sends the Yes, No or Not sure answer when the user chooses one.
+- **Optional `scripting` and all-sites access (`http://*/*`, `https://*/*`):** Asked for only when the user turns on the off-by-default "Warn me about fake 'paste this command' pages on every website" setting. Turning it off unregisters the page scripts and removes `scripting`. The host access is not removed by the extension, because in Chrome removing `https://*/*` also removes the required `https://catphishai.com/*` access and scans fail; it is unused while the setting is off. While it is on, the extension registers a small script on pages that notices when the page itself writes a command to the clipboard and shows CatPhish's own warning page if the command downloads or runs remote code and the page tells the user, with a fake-check reason, to paste it into Windows Run, Terminal or PowerShell. It runs entirely on the device: no page text, copied text or address is sent anywhere, and the clipboard is never read back, changed or cleared.
 - **Remote code:** All executable code ships in the ZIP. The API returns data.
 - **Data use:** Review the dashboard categories against the deployed policy. Include personal communications, personally identifiable information, website content, authentication information for signed-in sessions and IP-related location data. Disclose the links and user-selected screenshots supplied for analysis. Mail message IDs stay in the browser. The "Was this right?" answer carries the case number and the result, never message content. Check any additional categories that apply to the actual deployment.
 - **Images:** Use the 128×128 icon in `icons/`, the 440×280 small promo tile in `store-assets/promo-440x280.jpg`, and the 1280×800 `store-verdict.png` and `store-consent.png` from the [browser check](README.md#build-and-test). Both screenshots use a labelled demonstration inbox with synthetic data.

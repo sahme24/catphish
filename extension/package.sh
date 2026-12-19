@@ -38,6 +38,9 @@ hosts = [
 ]
 if (manifest["host_permissions"] != hosts + [api + "/*"]
         or manifest["permissions"] != ["storage"]
+        # Only the opt-in page guard, asked for when someone turns it on.
+        or manifest.get("optional_permissions") != ["scripting"]
+        or manifest.get("optional_host_permissions") != ["http://*/*", "https://*/*"]
         or [script["matches"] for script in manifest["content_scripts"]] != [hosts]
         or f'DEFAULT_API_BASE = "{api}"' not in Path("background/service-worker.js").read_text()):
     sys.exit("error: verify production permissions and API before packaging")
@@ -46,8 +49,10 @@ if len(manifest.get("description", "")) > 132:
 
 files = [
     "manifest.json", "background/service-worker.js", "content/privacy.js",
-    "content/panel.js", "content/original.js", "content/mail.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
-    "welcome/welcome.html", "welcome/welcome.css", "theme.css",
+    "content/panel.js", "content/original.js", "content/mail.js", "content/clickfix-settings.js", "content/clickfix-hook.js",
+    "content/clickfix-patterns.js", "content/clickfix-guard.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
+    "welcome/welcome.html", "welcome/welcome.css", "warning/warning.html", "warning/warning.css",
+    "warning/warning.js", "theme.css",
     "fonts/figtree.woff2", "fonts/figtree-OFL.txt", "fonts/gabarito.woff2", "fonts/gabarito-OFL.txt",
     "art/cat-peek.svg", "art/moon.svg", "art/night-windows.svg",
     "icons/icon-16.png", "icons/icon-32.png", "icons/icon-48.png", "icons/icon-128.png",

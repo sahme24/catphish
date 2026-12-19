@@ -48,12 +48,14 @@ def _any(*parts: str) -> re.Pattern:
 _PLAIN = str.maketrans({
     **dict.fromkeys("\"\u201c\u201d`[](){}<>*_\u2022\u00ae\u2122", " "),
     "\u2019": "'", "\u229e": " win ", "\u2318": " command ", "\u2013": "-", "\u2212": "-"})
-_LONG_WORD = re.compile(r"(\S{60})\S+")
+# A web address is kept longer, so a cut never hides where it really points.
+_LONG_WORD = _any(r"((?!'?https?://)\S{60}|'?https?://\S{292})\S+")
 
 
 def _plain(text: str, limit: int) -> str:
-    # Cut twice, because some symbols turn into words.
-    text = text[:limit].casefold().replace("windows (r)", "windows").replace("windows(r)", "windows")
+    # Cut twice, because some symbols turn into words. Runs of spaces are
+    # squashed first, so padding can't push the words out of reach.
+    text = " ".join(text[:limit * 8].split())[:limit].casefold().replace("windows (r)", "windows").replace("windows(r)", "windows")
     text = " ".join(text.translate(_PLAIN).split())[:limit]
     # An encoded command can be thousands of letters long and push the words
     # around it out of reach.
@@ -142,15 +144,43 @@ _REMOTE = _any(
     r"\b(?:curl|wget|certutil|bitsadmin)(?:\.exe)?\b[^|&;]{0,300}(?:&&?|;) *\S",
     r"\bmsiexec(?:\.exe)?\b.{0,60}?https?:\S{0,100}")
 _LINK = re.compile(r"https?://([\w.-]{1,120})(/\S{0,120})?")
-# The official one-line installers people are most often sent. The whole name has
-# to match, and the start of the path too on sites where anyone can publish.
+# The shape of an official one-line installer, as one whole command after
+# _plain: one plain web address (no "@", "%", ".." or odd marks), fetched and
+# handed to the shell, with nothing run before or after it. "curl URL | sh",
+# "sh -c $(curl URL)", "irm URL | iex" and Chocolatey's own line.
+_INSTALL_URL = (r"'?(?=https?://[^\s']{4,240}(?:'|\s|$))https?://[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63}){1,6}"
+                r"(?:/(?!\.\.)[\w~+=.-]{0,80}){0,10}'?")
+_CURL_FLAG = r"(?!-[a-z]*k\b|--insecure\b)-{1,2}[a-z][\w.-]{0,30}(?: +'?=https'?)?"
+_SHELL_ARGS = r"(?: +(?:-{1,2}[a-z][\w.=-]{0,40}|-))*"
+_FETCH_FLAG = r"(?: +-[a-z]{1,20})*"
+_INSTALL = _any(
+    r"(?<![\w./-])(?:"
+    rf"(?:sudo +)?(?:curl|wget)(?:\.exe)?(?: +{_CURL_FLAG})* +{_INSTALL_URL}(?: +{_CURL_FLAG})* *\| *"
+    rf"(?:sudo +(?:-e +)?)?(?:/usr)?(?:/bin/)?(?:(?:ba|z|da)?sh|python3?){_SHELL_ARGS}"
+    rf"|(?:/usr)?(?:/bin/)?(?:ba|z)?sh +-c +\$ *(?:curl|wget)(?: +{_CURL_FLAG})* +{_INSTALL_URL}"
+    rf"(?: +{_CURL_FLAG})*{_SHELL_ARGS}"
+    r"|(?:powershell(?:\.exe)?(?: +-[a-z]{1,20}(?: +(?:bypass|unrestricted|remotesigned))?)* +-c(?:ommand)? +)?"
+    r"(?:(?:irm|iwr|invoke-restmethod|invoke-webrequest)"
+    rf"{_FETCH_FLAG} +{_INSTALL_URL}{_FETCH_FLAG} *\| *(?:iex|invoke-expression)"
+    rf"|(?:iex|invoke-expression) +&? *(?:irm|iwr|invoke-restmethod|invoke-webrequest){_FETCH_FLAG} +{_INSTALL_URL}"
+    rf"{_FETCH_FLAG})"
+    r"|(?:set-executionpolicy +bypass +-scope +process +-force; *)?"
+    r"(?:system\.net\.servicepointmanager +::securityprotocol *= *system\.net\.servicepointmanager +"
+    r"::securityprotocol +-bor +3072; *)?"
+    rf"(?:iex|invoke-expression) +new-object +(?:system\.)?net\.webclient +\.downloadstring +{_INSTALL_URL}"
+    # Then nothing more of the command: an end, a space or a full stop, but no
+    # ";", "&&", "|" or "$(" to run something else.
+    r")(?=[.,!?]?(?:\s|$))(?![.,!?]?\s*[;&|<>$`])")
 _INSTALLERS = frozenset({
     "brew.sh", "get.docker.com", "sh.rustup.rs", "get.scoop.sh", "scoop.sh", "bun.sh", "deno.land",
     "astral.sh", "chocolatey.org", "community.chocolatey.org", "install.python-poetry.org",
     "get.pnpm.io", "deb.nodesource.com", "rpm.nodesource.com", "get.sdkman.io", "starship.rs",
-    "ollama.com", "tailscale.com", "fly.io", "cli.github.com", "aka.ms"})
+    "ollama.com", "tailscale.com", "fly.io", "cli.github.com", "ohmyposh.dev", "install.pi-hole.net",
+    "christitus.com"})
 _SHARED_SITES = {"raw.githubusercontent.com": ("/homebrew/", "/nvm-sh/", "/ohmyzsh/", "/pyenv/"),
-                 "claude.ai": ("/install.",)}
+                 "claude.ai": ("/install.",),
+                 # Anyone at Microsoft can make an aka.ms link; only these install.
+                 "aka.ms": ("/install-powershell.ps1", "/installazureclideb", "/installazurecli")}
 
 # An ordinary command or a folder in plain sight, so the person isn't pasting
 # blind.
@@ -163,18 +193,22 @@ _IN_SIGHT = _any(
 
 # Text that describes the trick instead of playing it. A scammer can write some
 # of these words too, so one kind next to the steps only takes the edge off, and
-# the whole text has to have two before the warning is dropped.
+# the whole text has to have two before the warning is dropped. Fake checks
+# often say "do not close the page" or "protects against malware and attackers",
+# so those don't count.
 _ABOUT = (
     _any(r"\b(?:click|file)fix\b"),
     _any(r"\b(?:fake|false|bogus) (?:re)?(?:captcha|cloudflare|human|error|browser|update|verification|"
          r"check|page|website)"),
-    _any(r"\b(?:never|don't|do not|should not|shouldn't|won't) (?:ever |need to )?(?:paste|run|copy|"
-         r"follow|do (?:it|this|that)|fall|ask|press win\w*)\b", r"\b(?:no|never) (?:real|genuine) \w+",
-         r"\bclose (?:it|the page|the tab)\b"),
-    _any(r"\b(?:attackers?|scammers?|criminals|crooks|victims?|threat actors?|infostealers?|malware|"
-         r"social engineering|it's a scam|scam alert|security awareness|researchers)\b"),
-    _any(r"\b(?:websites?|sites?|page|pop-?up|captcha|it|that) (?:that |which )?(?:tells?|told|asks?|asked|"
-         r"asking|says?|said|instructs?|instructed) (?:you|them|the|visitors|people|users|press|victims)\b"),
+    _any(r"\b(?:never|don't|do not|should not|shouldn't|won't) (?:ever |need to )?(?:paste|run|follow|"
+         r"do (?:it|this|that)|fall for|ask(?! for)|press win\w*)\b", r"\b(?:no|never) (?:real|genuine) \w+",
+         r"(?<!not )(?<!n't )\bclose (?:it|the page|the tab)\b(?! (?:until|before|during|while)\b)"),
+    _any(r"\b(?:scammers?|crooks|victims?|threat actors?|infostealers?|social engineering|it's a scam|"
+         r"scam alert|security awareness|researchers)\b", r"\binstalls? (?:malware|a virus)\b"),
+    _any(r"\b(?:if|when|any|a|some) (?:websites?|sites?|pages?|pop-?ups?|captchas?|robot checks?) (?:that |which )?"
+         r"(?:tells?|told|asks?|asked|says?|said|instructs?|instructed) (?:you|them|visitors|people|users|victims|press)\b",
+         r"\b(?:websites?|sites?|pages?|pop-?ups?|captchas?) (?:that|which) (?:tells?|told|asks?|asked|says?|said|"
+         r"instructs?|instructed) (?:you|them|visitors|people|users|victims)\b"),
 )
 
 
@@ -184,11 +218,29 @@ def stronger(one, other) -> str:
     return other if _RANK[other] > _RANK[one] else one
 
 
-def _known_installer(command: str) -> bool:
+def _trusted_link(command: str) -> bool:
+    """One link, to an official installer."""
     links = _LINK.findall(command)
-    return bool(links) and all(
+    return len(links) == 1 and all(
         host in _INSTALLERS or path.startswith(_SHARED_SITES.get(host, ()))
         for host, path in links)
+
+
+def _known_installer(command: str) -> bool:
+    """The whole command is one official installer and nothing else."""
+    return bool(_INSTALL.fullmatch(command.strip())) and _trusted_link(command)
+
+
+def _unknown_remote(text: str) -> bool:
+    """A command in `text` that fetches and runs code, other than an official
+    installer standing on its own."""
+    spans = [m.span() for m in _INSTALL.finditer(text) if _trusted_link(m.group())]
+    pos = 0
+    while (remote := _REMOTE.search(text, pos)):
+        if not any(start <= remote.start() < end for start, end in spans):
+            return True
+        pos = remote.start() + 1
+    return False
 
 
 def _judge(text: str, whole: str) -> str:
@@ -200,7 +252,7 @@ def _judge(text: str, whole: str) -> str:
     human = _HUMAN.search(text)
     check = human or _CHECK.search(text)
     remote = _REMOTE.search(text)
-    unknown = remote and not _known_installer(remote.group())
+    unknown = bool(remote) and _unknown_remote(text)
     # Nobody pastes "npm install" into the Run box, so there it proves nothing.
     in_sight = not unknown and _IN_SIGHT.search(text) and not _RUN_BOX.search(text)
     if _STEALTH.search(text) or (check and (unknown or (paste and not in_sight))):

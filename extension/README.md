@@ -68,9 +68,10 @@ data used, recipients, retention and account deletion instructions.
 | `storage` | Stores consent and a scan count (for the rating question) locally, and results for the current browser session. |
 | `https://mail.google.com/*`, `https://outlook.live.com/*`, `https://outlook.office.com/*`, `https://outlook.office365.com/*`, `https://outlook.office.de/*`, `https://outlook.cloud.microsoft/*` | Places the badge and reads the selected message only when a user requests a scan. |
 | `https://catphishai.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
+| Optional: `scripting`, `http://*/*`, `https://*/*` | Asked for only when you turn on **Warn me about fake "paste this command" pages on every website** in the toolbar. Turning it off removes the scripts and `scripting`, not the host access. See below. |
 
-The extension requests no general tab, cookie, browsing history or all-sites
-access. The worker streams HTTPS responses from `/api/scan`, `/api/scan/image`
+Unless you turn on the page guard below, the extension requests no general tab,
+cookie, browsing history or all-sites access. The worker streams HTTPS responses from `/api/scan`, `/api/scan/image`
 and `/api/investigate`, and posts answers to `/api/feedback`. It rejects redirects. The guest review acknowledgement
 only sends a date to `/api/guest-ai-cookie`. Server-signed evidence is valid
 for 15 minutes on the same account or until a service restart. No remote
@@ -80,6 +81,52 @@ In Gmail and Outlook on the web, the script uses a closed shadow root, a
 debounced observer and scroll and resize events. It skips compose windows and
 depends on the provider’s current markup. If a provider changes its selectors
 the badge may stop appearing.
+
+## Fake "paste this command" page guard (optional)
+
+Off by default. The toolbar popup has **Warn me about fake "paste this command"
+pages on every website**. Turning it on asks for `scripting` and all-sites
+access at that moment through `optional_permissions` and
+`optional_host_permissions`, so the install-time permissions don't change.
+Turning it off unregisters the scripts and removes `scripting`. It never
+removes the host access: Chrome then also drops the required
+`https://catphishai.com/*` access and scans fail with "Couldn't reach
+CatPhish". The host access stays unused until the setting is on again.
+
+While it is on, the worker registers two scripts for every page and frame,
+including `about:blank` ones, at `document_start`:
+[clickfix-hook.js](content/clickfix-hook.js) in the page's own world notices
+when the page writes to the clipboard (`navigator.clipboard.writeText` and
+`write`, `document.execCommand('copy')`, `copy` handlers that call `setData` or
+`items.add` on a real copy, and blank windows the page opens), and passes every call through unchanged. It talks to the guard
+over a MessagePort handed over before any page code runs, leaves nothing on
+`window`, and its wrappers print like the browser's own functions.
+[clickfix-guard.js](content/clickfix-guard.js) warns only when all are true:
+the copied text downloads or runs code from elsewhere (`iwr | iex`, `mshta`
+with a URL, `curl | sh`, `certutil -urlcache`, `msiexec /i` with a URL, a
+remote `rundll32`, or base64 that decodes to one of those), the page or any
+frame in the tab tells the visitor to paste it into the Run box, Terminal,
+PowerShell or the File Explorer address bar, and those steps come with a
+fake-check reason ("verify you are human", a CAPTCHA, a fake error or
+update). Docs that show the command they copy, local commands and known
+installers stay silent. The warning is CatPhish's own page
+([warning/](warning/warning.html)), opened in the tab with `tabs.update`, so the
+site can't hide or read it. If the page holds its tab with a "Leave site?"
+dialog, the warning opens in a new tab next to it. A command shown in plain
+sight only excuses a fix-an-error page, never a "verify you are human" or
+CAPTCHA page, and see-through, tiny or off-screen text doesn't count as shown.
+The hook saves every built-in it uses at start, so a page can't switch it off
+by replacing `String` or `String.prototype.slice`. It converts what the page
+copies once and hands the browser that same string or list, so text that
+changes on a second read never reaches the clipboard unseen. It reads a copied
+selection before and after the page's own copy handler runs. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
+are generated from `threadline/clickfix.py` by `python -c "from tools import clickfix_js; clickfix_js.write()"`,
+and `tests/test_clickfix_guard.py` fails while the two differ.
+
+Everything runs on the device. Nothing is sent to CatPhish, and the clipboard
+is never read back, changed or cleared. **I trust this site** stores the site's
+host name locally. It warns about many fake checks, not all of them.
+`python extension/test/clickfix_guard_check.py` tries it in Chromium.
 
 ## Build and test
 

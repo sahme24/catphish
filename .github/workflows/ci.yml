@@ -65,6 +65,7 @@ jobs:
           python -m playwright install --with-deps chromium
           python extension/test/investigation_check.py
           python extension/test/badge_check.py
+          python extension/test/clickfix_guard_check.py
 
   security:
     name: Security scans
