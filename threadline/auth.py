@@ -104,7 +104,9 @@ _OFFICE_WORDS = _MONEY_WORDS | set(
 
 # Wording found in account security alerts.
 _ACCOUNT_ALARM = re.compile(
-    r"\b(?:pass ?keys?|new (?:device|sign[- ]?in|log[- ]?in|browser|location)|"
+    r"\b(?:(?:new|added|created|removed) pass ?keys?|"
+    r"pass ?keys? (?:was |were |has been |have been )?(?:added|created|removed|registered)|"
+    r"new (?:device|sign[- ]?in|log[- ]?in|browser|location)|"
     r"(?:sign|log)[- ]?in (?:attempt|alert|activity|request|from)|"
     r"(?:unusual|suspicious|unrecogni[sz]ed|unknown) (?:sign[- ]?in|log[- ]?in|activity|access|device)|"
     r"verify (?:your )?(?:account|identity|email|login|sign[- ]?in)|"
@@ -183,13 +185,13 @@ def _vouched(email: ParsedEmail, domain: str) -> str:
 
 def _alarm(email: ParsedEmail, label: str) -> Finding | None:
     """A security alert about your account, under a name the sender has no right to."""
-    found = _ACCOUNT_ALARM.search(f"{email.subject[:300]}\n{email.body_seen[:3000]}")
+    found = _ACCOUNT_ALARM.search(_heading(email))
     if not found:
         return None
     return Finding(BAD, "Fake security alert",
-                   f'It is an alert about your account (it says "{found.group(0).strip()}"), sent by '
-                   f"someone pretending to be {label}. Thieves send alerts like this so you rush to "
-                   "fix it on their page.",
+                   f'It is an alert about your account (it says "{found.group(0).strip()}"), but '
+                   f"{label} did not send it. Open the {label} site or app yourself instead of "
+                   "using the links in this email.",
                    weight=20, category="content")
 
 
