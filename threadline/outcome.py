@@ -466,8 +466,8 @@ SIGN_IN = "This link asks you to sign in, so we didn't go further."
 _SIGN_IN_HOSTS = ("login.microsoftonline.com", "login.microsoft.com", "login.live.com",
                   "login.windows.net", "account.live.com", "accounts.google.com",
                   "login.yahoo.com", "appleid.apple.com", "idmsa.apple.com")
-_SIGN_IN_WORDS = re.compile(r"(?:\b|_)(?:log[\s_-]?in|sign[\s_-]?in|log on|sign on|sso|oauth2?|"
-                            r"saml2?|work or school account|choose an account)(?:\b|_)", re.I)
+_SIGN_IN_WORDS = (r"(?:\b|_)(?:log[\s_-]?in|sign[\s_-]?in|log on|sign on|sso|oauth2?|"
+                  r"saml2?|work or school account|choose an account)(?:\b|_)")
 
 
 def _asks_to_sign_in(res: dict) -> bool:
@@ -482,8 +482,8 @@ def _asks_to_sign_in(res: dict) -> bool:
     if host in _SIGN_IN_HOSTS or res.get("status") in (401, 407):
         return True
     asks = res.get("has_password_field") or res.get("credential_fields")
-    return bool(asks) and bool(_SIGN_IN_WORDS.search(parts.path or "")
-                               or _SIGN_IN_WORDS.search(str(res.get("title") or "")))
+    return bool(asks) and bool(re.search(_SIGN_IN_WORDS, parts.path or "", re.I)
+                               or re.search(_SIGN_IN_WORDS, str(res.get("title") or ""), re.I))
 
 
 def _viewed(res: dict) -> bool:
