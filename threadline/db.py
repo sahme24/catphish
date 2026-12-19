@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id),
-    expires_at TEXT NOT NULL
+    expires_at TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'web'
 );
 CREATE TABLE IF NOT EXISTS scans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,6 +197,12 @@ def init_db() -> None:
                 conn.execute("ALTER TABLE scans ADD COLUMN " + column)
             except sqlite3.OperationalError:
                 pass  # column already exists
+        # Which client a session belongs to: the website ('web') or the
+        # browser extension ('extension'). Each works only for its own client.
+        try:
+            conn.execute("ALTER TABLE sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'")
+        except sqlite3.OperationalError:
+            pass  # column already exists
         # migration for databases created before Google-only sign-in
         try:
             conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
@@ -215,10 +222,14 @@ def init_db() -> None:
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_microsoft"
                      " ON users(ms_tid, ms_oid) WHERE ms_oid IS NOT NULL")
         # What a sign-in needs to finish: which provider it was for and, for
-        # Microsoft, the PKCE verifier and the nonce. Never sent to the browser.
+        # Microsoft, the PKCE verifier and the nonce. Where to go afterwards
+        # and the extension sign-in it belongs to, if any. Never sent to the
+        # browser.
         for column in ("provider TEXT NOT NULL DEFAULT 'google'",
                        "verifier TEXT NOT NULL DEFAULT ''",
-                       "nonce TEXT NOT NULL DEFAULT ''"):
+                       "nonce TEXT NOT NULL DEFAULT ''",
+                       "next TEXT NOT NULL DEFAULT ''",
+                       "link TEXT NOT NULL DEFAULT ''"):
             try:
                 conn.execute(f"ALTER TABLE oauth_states ADD COLUMN {column}")
             except sqlite3.OperationalError:
@@ -395,29 +406,36 @@ def _public_user(row: sqlite3.Row) -> dict:
             "is_admin": bool(row["is_admin"]), "created_at": row["created_at"]}
 
 
-def create_session(user_id: int) -> str:
+SESSION_KINDS = ("web", "extension")
+
+
+def create_session(user_id: int, kind: str = "web") -> str:
+    if kind not in SESSION_KINDS:
+        raise ValueError(kind)
     purge_stale()
     token = secrets.token_urlsafe(32)
     expires = (datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)).isoformat()
     with _connect() as conn:
-        conn.execute("INSERT INTO sessions (token, user_id, expires_at) VALUES (?,?,?)",
-                     (token, user_id, expires))
+        conn.execute("INSERT INTO sessions (token, user_id, expires_at, kind) VALUES (?,?,?,?)",
+                     (token, user_id, expires, kind))
     return token
 
 
-def user_for_session(token: str) -> dict | None:
+def user_for_session(token: str, kind: str = "web") -> dict | None:
+    """The signed-in user for a session of this kind, or None."""
     if not token:
         return None
     with _connect() as conn:
         row = conn.execute(
             "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id"
-            " WHERE s.token = ? AND s.expires_at > ?", (token, _now())).fetchone()
+            " WHERE s.token = ? AND s.kind = ? AND s.expires_at > ?",
+            (token, kind, _now())).fetchone()
     return _public_user(row) if row else None
 
 
-def delete_session(token: str) -> None:
+def delete_session(token: str, kind: str = "web") -> None:
     with _connect() as conn:
-        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+        conn.execute("DELETE FROM sessions WHERE token = ? AND kind = ?", (token, kind))
 
 
 # --------------------------------------------------------------------------
@@ -429,11 +447,12 @@ def delete_session(token: str) -> None:
 # --------------------------------------------------------------------------
 
 def create_oauth_state(provider: str = "google", verifier: str = "",
-                       nonce: str = "") -> str:
+                       nonce: str = "", next_path: str = "", link: str = "") -> str:
     state = secrets.token_urlsafe(24)
     with _connect() as conn:
-        conn.execute("INSERT INTO oauth_states (state, created_at, provider, verifier, nonce)"
-                     " VALUES (?,?,?,?,?)", (state, _now(), provider, verifier, nonce))
+        conn.execute("INSERT INTO oauth_states (state, created_at, provider, verifier, nonce,"
+                     " next, link) VALUES (?,?,?,?,?,?,?)",
+                     (state, _now(), provider, verifier, nonce, next_path, link))
     return state
 
 
@@ -445,13 +464,14 @@ def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
     cutoff = (datetime.now(timezone.utc) - _OAUTH_STATE_MAX_AGE).isoformat()
     with _connect() as conn:
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
-        row = conn.execute("SELECT verifier, nonce FROM oauth_states"
+        row = conn.execute("SELECT verifier, nonce, next, link FROM oauth_states"
                            " WHERE state = ? AND provider = ?",
                            (state, provider)).fetchone()
         if not row:
             return None
         conn.execute("DELETE FROM oauth_states WHERE state = ?", (state,))
-    return {"verifier": row["verifier"], "nonce": row["nonce"]}
+    return {"verifier": row["verifier"], "nonce": row["nonce"], "next": row["next"],
+            "link": row["link"]}
 
 
 # --------------------------------------------------------------------------
