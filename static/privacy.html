@@ -166,9 +166,12 @@
       withdrawal, a disclosure change or uninstall.</li>
     <li><b>Optional fake "paste this command" page warnings:</b> off by default. If you turn on
       <b>Warn me about fake "paste this command" pages on every website</b> in the extension's toolbar,
-      your browser asks you to give it access to all sites, and turning it off gives that access back.
-      While it is on, the extension notices when a page puts a command on your clipboard and warns you if
-      the page also tells you to paste it into Windows Run, Terminal or PowerShell. This runs entirely on
+      your browser asks you to give it access to all sites. Turning it off removes the checks from every page.
+      Your browser keeps the site access until you remove the extension or change it in your browser's extension
+      settings, because in Chrome giving it back would also stop scans; CatPhish does nothing with it while the
+      setting is off. While it is on, the extension notices when a page puts a command on your clipboard and warns
+      you if the command downloads or runs code from elsewhere and the page tells you, with a fake-check reason,
+      to paste it into Windows Run, Terminal or PowerShell. This runs entirely on
       your device: page text, copied text and addresses are never sent to us, and your clipboard is never
       changed. Sites you mark <b>I trust this site</b> are kept in the browser until you uninstall. It
       warns about many fake checks, not all of them.</li>

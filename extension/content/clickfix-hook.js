@@ -1,20 +1,66 @@
 // Runs in the page's own world, only while the opt-in page guard is on. It
 // notices when the page itself puts text on the clipboard and tells
-// clickfix-guard.js in the extension's world. Every call goes through to the
+// clickfix-guard.js over a private MessagePort. Every call goes through to the
 // browser unchanged: this never blocks, changes or reads back the clipboard.
+//
+// Both scripts start before any of the page's own code, so the page never sees
+// the port being handed over and has nothing it can listen to afterwards. The
+// wrappers print like the browser's own functions, and nothing is left on
+// `window`.
 
 (() => {
-  const EVENT = "catphish-clickfix-copy";
-  const MARK = "__catphishClickFixHook";
+  const OFFER = "catphish-guard-port", ASK = "catphish-guard-ask";
   const LIMIT = 4000;
+  // Kept now, so a page that replaces them later can't reach the channel.
+  const { apply } = Reflect;
+  const { defineProperty, getOwnPropertyDescriptor } = Object;
+  const post = MessagePort.prototype.postMessage;
+  const dispatch = EventTarget.prototype.dispatchEvent;
+  const listen = EventTarget.prototype.addEventListener;
+  const unlisten = EventTarget.prototype.removeEventListener;
+  const Channel = MessageChannel, Message = MessageEvent, Box = Proxy;
   const doc = document;
+  let port = null;
+
+  // Hands a port to clickfix-guard.js. It takes it by cancelling the event, so
+  // a port it didn't take is never used.
+  const offer = () => {
+    const channel = new Channel();
+    const event = new Message(OFFER, { ports: [channel.port2], cancelable: true });
+    if (apply(dispatch, doc, [event])) return false;
+    port = channel.port1;
+    return true;
+  };
+  const asked = () => {
+    if (offer()) apply(unlisten, doc, [ASK, asked, true]);
+  };
+  // If the guard script started first, it is already waiting. If not, it asks
+  // when it starts, still before the page's code.
+  if (!offer()) apply(listen, doc, [ASK, asked, true]);
 
   const report = text => {
-    if (typeof text !== "string" || !text) return;
+    if (typeof text !== "string" || !text || !port) return;
     try {
-      doc.dispatchEvent(new CustomEvent(EVENT, { detail: text.slice(0, LIMIT) }));
+      apply(post, port, [text.slice(0, LIMIT)]);
     } catch {
       // Never get in the page's way.
+    }
+  };
+
+  // Our wrappers print as the functions they wrap.
+  const sources = new WeakMap();
+  const disguise = (win) => {
+    try {
+      const proto = win.Function.prototype;
+      const original = proto.toString;
+      if (sources.has(original)) return;
+      const toString = new Box(original, {
+        apply: (target, self, args) => apply(target, sources.has(self) ? sources.get(self) : self, args),
+      });
+      sources.set(toString, original);
+      proto.toString = toString;
+    } catch {
+      // Leave it alone.
     }
   };
 
@@ -23,24 +69,29 @@
     try {
       const original = owner?.[name];
       if (typeof original !== "function") return;
-      owner[name] = new Proxy(original, {
+      const wrapper = new Box(original, {
         apply(target, self, args) {
           try { before(self, args); } catch { /* the page's call still runs */ }
-          return Reflect.apply(target, self, args);
+          return apply(target, self, args);
         },
       });
+      sources.set(wrapper, original);
+      owner[name] = wrapper;
     } catch {
       // A frozen or odd object: leave it alone.
     }
   };
 
+  const installed = new WeakSet();
   function install(win) {
     try {
-      if (!win || Object.prototype.hasOwnProperty.call(win, MARK)) return;
-      Object.defineProperty(win, MARK, { value: true });
+      if (!win || installed.has(win)) return;
+      installed.add(win);
+      void win.document;   // throws for another site's frame, which has its own copy
     } catch {
-      return;   // Another site's frame: its own copy of this script covers it.
+      return;
     }
+    disguise(win);
 
     if (win.Clipboard) {
       wrap(win.Clipboard.prototype, "writeText", (self, [text]) => report(String(text ?? "")));
@@ -67,8 +118,8 @@
       if (event.clipboardData) clipboards.add(event.clipboardData);
     };
     try {
-      win.addEventListener("copy", remember, true);
-      win.addEventListener("cut", remember, true);
+      apply(listen, win, ["copy", remember, true]);
+      apply(listen, win, ["cut", remember, true]);
     } catch {
       // No events on this window.
     }
@@ -82,19 +133,17 @@
       const proto = win[name]?.prototype;
       for (const prop of ["contentWindow", "contentDocument"]) {
         try {
-          const desc = Object.getOwnPropertyDescriptor(proto, prop);
+          const desc = getOwnPropertyDescriptor(proto, prop);
           if (!desc?.get || !desc.configurable) continue;
-          const get = desc.get;
-          Object.defineProperty(proto, prop, {
-            ...desc,
-            get: new Proxy(get, {
-              apply(target, self, args) {
-                const value = Reflect.apply(target, self, args);
-                try { install(prop === "contentWindow" ? value : value?.defaultView); } catch { /* cross-site */ }
-                return value;
-              },
-            }),
+          const get = new Box(desc.get, {
+            apply(target, self, args) {
+              const value = apply(target, self, args);
+              try { install(prop === "contentWindow" ? value : value?.defaultView); } catch { /* cross-site */ }
+              return value;
+            },
           });
+          sources.set(get, desc.get);
+          defineProperty(proto, prop, { ...desc, get });
         } catch {
           // Leave this one alone.
         }

@@ -163,18 +163,22 @@ _IN_SIGHT = _any(
 
 # Text that describes the trick instead of playing it. A scammer can write some
 # of these words too, so one kind next to the steps only takes the edge off, and
-# the whole text has to have two before the warning is dropped.
+# the whole text has to have two before the warning is dropped. Fake checks
+# often say "do not close the page" or "protects against malware and attackers",
+# so those don't count.
 _ABOUT = (
     _any(r"\b(?:click|file)fix\b"),
     _any(r"\b(?:fake|false|bogus) (?:re)?(?:captcha|cloudflare|human|error|browser|update|verification|"
          r"check|page|website)"),
-    _any(r"\b(?:never|don't|do not|should not|shouldn't|won't) (?:ever |need to )?(?:paste|run|copy|"
-         r"follow|do (?:it|this|that)|fall|ask|press win\w*)\b", r"\b(?:no|never) (?:real|genuine) \w+",
-         r"\bclose (?:it|the page|the tab)\b"),
-    _any(r"\b(?:attackers?|scammers?|criminals|crooks|victims?|threat actors?|infostealers?|malware|"
-         r"social engineering|it's a scam|scam alert|security awareness|researchers)\b"),
-    _any(r"\b(?:websites?|sites?|page|pop-?up|captcha|it|that) (?:that |which )?(?:tells?|told|asks?|asked|"
-         r"asking|says?|said|instructs?|instructed) (?:you|them|the|visitors|people|users|press|victims)\b"),
+    _any(r"\b(?:never|don't|do not|should not|shouldn't|won't) (?:ever |need to )?(?:paste|run|follow|"
+         r"do (?:it|this|that)|fall for|ask(?! for)|press win\w*)\b", r"\b(?:no|never) (?:real|genuine) \w+",
+         r"(?<!not )(?<!n't )\bclose (?:it|the page|the tab)\b(?! (?:until|before|during|while)\b)"),
+    _any(r"\b(?:scammers?|crooks|victims?|threat actors?|infostealers?|social engineering|it's a scam|"
+         r"scam alert|security awareness|researchers)\b", r"\binstalls? (?:malware|a virus)\b"),
+    _any(r"\b(?:if|when|any|a|some) (?:websites?|sites?|pages?|pop-?ups?|captchas?|robot checks?) (?:that |which )?"
+         r"(?:tells?|told|asks?|asked|says?|said|instructs?|instructed) (?:you|them|visitors|people|users|victims|press)\b",
+         r"\b(?:websites?|sites?|pages?|pop-?ups?|captchas?) (?:that|which) (?:tells?|told|asks?|asked|says?|said|"
+         r"instructs?|instructed) (?:you|them|visitors|people|users|victims)\b"),
 )
 
 

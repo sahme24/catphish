@@ -1,0 +1,19 @@
+body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box;
+  background: var(--bg); color: var(--ink); font: var(--text-lg)/var(--leading-body) var(--font-body); }
+.card { width: min(560px, 100%); padding: 32px; border: 1px solid var(--line); border-top: 6px solid var(--bad);
+  border-radius: 16px; background: var(--panel); box-sizing: border-box; }
+.brand { margin: 0 0 12px; color: var(--cat); font-size: var(--text-sm); font-weight: var(--weight-strong, 600); }
+h1 { margin: 0 0 16px; font: var(--weight-display, 700) 30px/var(--leading-snug) var(--font-display);
+  letter-spacing: var(--tracking-head); }
+p { margin: 0 0 12px; }
+.lead { font-size: var(--text-xl); }
+.site { padding: 8px 12px; border-radius: 8px; background: var(--bad-wash); font-size: var(--text-md); word-break: break-all; }
+.small { color: var(--dim); font-size: var(--text-md); }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 24px; }
+button { min-height: 44px; padding: 8px 20px; border: 1px solid transparent; border-radius: 10px; font: inherit;
+  font-size: var(--text-md); font-weight: var(--weight-strong, 600); cursor: pointer; }
+.cta { background: var(--primary); color: var(--primary-ink); }
+.secondary { border-color: var(--line-strong); background: transparent; color: var(--ink); }
+.quiet { min-height: 32px; margin-top: 16px; padding: 4px 0; background: none; color: var(--dim);
+  font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
+button:focus-visible { outline: 3px solid var(--cat); outline-offset: 2px; }

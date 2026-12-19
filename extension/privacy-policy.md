@@ -64,11 +64,19 @@ its Limited Use restrictions.
 
 In the toolbar popup you can turn on **Warn me about fake "paste this command"
 pages on every website**. Turning it on asks your browser for access to all
-sites at that moment. Turning it off gives that access back. While it is on, a
-small script on each page notices when the page itself puts text on your
-clipboard. It shows a full-page warning only when that text is a command that
-runs something and the page also tells you to paste it into the Windows Run
-box, Terminal, PowerShell or the File Explorer address bar.
+sites at that moment. While it is on, a small script on each page notices when
+the page itself puts text on your clipboard. It replaces the page with
+CatPhish's own warning page only when that text is a command that downloads or
+runs code from elsewhere, the page tells you to paste it into the Windows Run
+box, Terminal, PowerShell or the File Explorer address bar, and it gives a
+fake-check reason such as "verify you are human" or a fake error or update.
+
+Turning it off removes the scripts from every page and gives back the scripting
+permission, so nothing runs on websites. Your browser keeps the all-sites
+access you gave until you remove the extension or change its site access in
+the browser's extension settings, because in Chrome giving it back would also
+cut the extension's connection to CatPhish and stop scans. While the setting is
+off, CatPhish does nothing with that access.
 
 All of this runs on your device. The page's text, the copied text and the page
 address are never sent to CatPhish or anyone else, and nothing is stored except
