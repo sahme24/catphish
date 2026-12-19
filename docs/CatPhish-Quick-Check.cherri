@@ -20,24 +20,38 @@ if !bodyText {
     stop()
 }
 const snippet = matchText('(?s)^.{1,120}', bodyText)
-confirm("Send the full text to catphishai.com? No link visits or AI review. Cancel if it contains private details.\n\nStarts with…\n{snippet}", "CatPhish Quick Check")
+confirm("Send the text to catphishai.com for a quick check? Cancel if it has private details.\n\nStarts with…\n{snippet}", "CatPhish Quick Check")
 const response = jsonRequest("https://catphishai.com/api/scan", "POST", {"kind":"sms","offline":true,"raw":"{bodyText}"}, {"X-CatPhish-Guest-AI":"0"})
 const result = getDictionary(response)
 const verdict = getValue(result, "verdict_label")
 if !verdict {
-    alert("No verdict was returned. You may have reached the guest limit. Verify the message independently.", "Check unavailable")
+    menu "Free guest scans used up for today. Sign in free to keep scanning." {
+        item "Sign in":
+            openURL("https://catphishai.com/login?next=/scan")
+        item "Not now":
+            stop()
+    }
     stop()
 }
-const risk = getValue(result, "score")
-const advice = getValue(result, "verification_step")
-const summary = "CatPhish · {verdict}\nRisk {risk}/100 · Limited check\nVerify before acting."
-const report = "{summary}\n\n{advice}"
+const outcomeRaw = getValue(result, "outcome")
+const outcomeInfo = getDictionary(outcomeRaw)
+const advice = getValue(outcomeInfo, "advice")
+const step = getValue(result, "verification_step")
+const findings = getValue(result, "findings")
+const firstRaw = getFirstItem(findings)
+const firstFinding = getDictionary(firstRaw)
+const reason = getValue(firstFinding, "title")
+const summary = "CatPhish · {verdict}\n{advice}\nQuick check without AI."
+const report = "{summary}\n\n{step}"
+const encoded = urlEncode(bodyText)
 menu "{summary}" {
     item "Done":
         stop()
-    item "What should I do?":
-        alert("{advice}", "{verdict}")
+    item "Why?":
+        alert("{reason}\n\nWhat to do: {step}", "{verdict}")
         stop()
+    item "Full check with AI":
+        openURL("https://catphishai.com/scan#text={encoded}")
     item "Copy result":
         setClipboard(report, true)
         stop()
