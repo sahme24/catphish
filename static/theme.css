@@ -199,6 +199,11 @@ p{text-wrap:pretty;}
   .announce-long{display:none;}
   .announce-short{display:inline;}
 }
+/* At 320 even the short sentence is cut off next to the close button.
+   Two lines there beat losing the end of it. */
+@media (max-width:359px){
+  .announce{white-space:normal;}
+}
 
 /* ---------------------------------------------------------------- navbar */
 /* Section links on the left, the wordmark dead
@@ -210,7 +215,12 @@ p{text-wrap:pretty;}
   border-bottom:1px solid var(--line);
 }
 .nav-inner{
-  max-width:1440px;margin:0 auto;padding:18px max(28px, calc((100vw - 1328px) / 2));
+  /* No max-width: the side padding alone centres a 1328px row, the same
+     --side the home page's sections use. A 1440px cap on top of it made
+     the padding keep growing past 1440 while the box did not, so on wide
+     screens the logo, links and Sign in were squeezed into a few hundred
+     pixels and stacked. */
+  margin:0 auto;padding:18px max(28px, calc((100vw - 1328px) / 2));
   display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:18px;
 }
 /* The brand sits left, the section links and the account action right. */
@@ -353,6 +363,11 @@ p{text-wrap:pretty;}
   padding:3px 9px;border-radius:6px;white-space:nowrap;
   transition:background-color 0.2s var(--ease), color 0.2s var(--ease);
 }
+/* A long count or translation in a panel header chip (the scan quota)
+   must wrap on a small phone instead of pushing the page sideways. */
+@media (max-width:420px){
+  .panel-head .chip{white-space:normal;max-width:100%;overflow-wrap:anywhere;}
+}
 .chip.meta{background:var(--bg-soft);color:var(--dim);font-size:12px;font-weight:600;}
 .chip.bad{background:var(--red-wash);color:var(--red);}
 .chip.warn{background:var(--amber-wash);color:var(--amber);}
@@ -455,11 +470,12 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   .welcome{display:none;}
 }
 
-/* Thumb-sized controls on phones. */
-@media (max-width:720px){
+/* Thumb-sized controls on phones and on any touch screen. A tablet is
+   wider than the phone breakpoint but still pressed with a finger, so
+   the 44px targets follow the pointer, not the width. */
+@media (max-width:720px), (pointer:coarse){
   .btn,.btn.pill{min-height:44px;justify-content:center;}
   .theme-toggle{width:44px;height:44px;}
-  .nav-links{margin:0 -8px;}
   .nav-links a{min-height:44px;display:inline-flex;align-items:center;}
   .nav-links a.active::after{bottom:6px;}
   .nav-right .text-link{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;}
@@ -468,5 +484,13 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
      the bar is tall enough to hold it. */
   .announce{padding-top:13px;padding-bottom:13px;}
   .announce .dismiss::after{content:"";position:absolute;inset:-13px;}
+  /* The link in the bar is the only way to the new feature: give it the
+     same full-height press area without moving the text. */
+  .announce a{position:relative;}
+  .announce a::after{content:"";position:absolute;inset:-15px -4px;}
+}
+/* Phone layout only. */
+@media (max-width:720px){
+  .nav-links{margin:0 -8px;}
   .page{padding-top:24px;padding-bottom:48px;}
 }
