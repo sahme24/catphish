@@ -1,76 +1,32 @@
-/* Colours from static/theme.css; tests/test_copy.py keeps the copies equal.
-   --bad, --warn and --ok are the result colours shared with the inbox card. */
-:root {
-  color-scheme: light dark;
-  --bg: #14100C;
-  --panel: #221B15;
-  --line: #332A21;
-  --line-strong: #45392D;
-  --ink: #F4EEE6;
-  --dim: #BDB2A5;
-  --faint: #958A7D;
-  --primary: #E38A2E;
-  --primary-hover: #EE9C46;
-  --primary-ink: #1A1207;
-  --primary-wash: rgba(227,138,46,0.16);
-  --edge: #7A6048;
-  --field: #0E0B08;
-  --bad: #E0583E;
-  --warn: #E5B03A;
-  --ok: #5DB36B;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #F6F5F3;
-    --panel: #FFFFFF;
-    --line: #E4E1DC;
-    --line-strong: #D2CEC7;
-    --ink: #1A1B1D;
-    --dim: #63625F;
-    --faint: #67655F;
-    --primary: #A34E08;
-    --primary-hover: #8A4006;
-    --primary-ink: #FFFFFF;
-    --primary-wash: #FBE9D3;
-    --edge: #8B857B;
-    --field: #FFFFFF;
-    --bad: #A32F2F;
-    --warn: #8A5A0C;
-    --ok: #276B5C;
-  }
-}
-
-* { box-sizing: border-box; }
-[hidden], .hidden { display: none !important; }
+/* Colours and fonts come from ../theme.css. */
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Chrome widens the popup a little when it has to scroll. */
 body {
   margin: 0 auto;
   width: 360px;
-  background: var(--bg);
-  color: var(--ink);
-  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  line-height: 1.45;
 }
-h1, h2, h3, p { margin: 0; }
+h1, h2, .brand-name, .verdict .badge { font-family: Gabarito, Figtree, sans-serif; }
 button, textarea { font: inherit; }
-:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline-offset: 2px; border-radius: 4px; }
 section:focus { outline: none; }
 
 .header { display: flex; align-items: center; gap: 8px; padding: 16px 16px 0; }
 .logo { width: 28px; height: 28px; }
-.brand-name { font-size: 16px; font-weight: 600; }
+.brand-name { font-size: 18px; font-weight: 600; line-height: 1; }
 .main { padding: 16px; }
 
 .intro { margin: 4px 0 16px; }
-.intro h1 { font-size: 20px; font-weight: 600; line-height: 1.3; }
-.intro p { margin-top: 4px; color: var(--dim); }
+.intro h1 { font-size: 27px; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; }
+.intro p { margin-top: 8px; color: var(--dim); }
 
 .cta, .secondary {
   min-height: 44px;
   padding: 8px 16px;
-  border: 0;
-  border-radius: 8px;
+  border: 1px solid transparent;
+  border-radius: 10px;
   font-weight: 600;
   cursor: pointer;
   transition: background-color 0.15s ease;
@@ -78,17 +34,17 @@ section:focus { outline: none; }
 .cta { background: var(--primary); color: var(--primary-ink); font-size: 15px; }
 .cta:hover { background: var(--primary-hover); }
 .cta:disabled { opacity: 0.6; cursor: progress; }
-.secondary { background: var(--line); color: var(--ink); }
-.secondary:hover { background: var(--line-strong); }
-.cta:focus-visible, .secondary:focus-visible { border-radius: 8px; }
+.secondary { border-color: var(--edge); background: transparent; color: var(--ink); }
+.secondary:hover { background: var(--panel); }
+.cta:focus-visible, .secondary:focus-visible { border-radius: 10px; }
 .quiet { padding: 0; border: 0; background: none; color: var(--dim); font-size: 13px; cursor: pointer; }
 .quiet:hover { color: var(--ink); text-decoration: underline; }
 .quiet:disabled { opacity: 0.6; cursor: default; text-decoration: none; }
 
 /* The text, the screenshot row and the button. body.compact is set from the
    consent step on: it folds to two rows, so what comes next is in view. */
-.field { display: block; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); cursor: text; }
-.field:focus-within { border-color: var(--primary); outline: 1px solid var(--primary); }
+.field { display: block; padding: 0 12px; border: 1px solid var(--edge); border-radius: 10px; background: var(--bg); cursor: text; }
+.field:focus-within { border-color: var(--ink); outline: 1px solid var(--ink); }
 .field:has(:disabled) { opacity: 0.6; cursor: default; }
 textarea {
   display: block;
@@ -101,7 +57,7 @@ textarea {
   resize: none;
 }
 textarea:focus-visible { outline: 0; }   /* The field around it shows the focus. */
-textarea::placeholder { color: var(--faint); opacity: 1; }
+textarea::placeholder { color: var(--dim); opacity: 1; }
 
 .picker { display: flex; align-items: center; gap: 12px; margin: 4px -8px 8px; }
 .picker label {
@@ -117,10 +73,10 @@ textarea::placeholder { color: var(--faint); opacity: 1; }
 }
 .picker svg { flex: none; color: var(--dim); }
 .picker-title { flex: none; font-weight: 500; }
-#imageName { overflow: hidden; color: var(--faint); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+#imageName { overflow: hidden; color: var(--dim); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 #imageName { margin-left: auto; }
 .picker label:hover .picker-title { text-decoration: underline; }
-.picker input:focus-visible + label { outline: 2px solid var(--primary); outline-offset: 0; }
+.picker input:focus-visible + label { outline: 2px solid var(--ink); outline-offset: 0; }
 .picker input:disabled + label { opacity: 0.6; cursor: default; }
 .picker input:disabled + label .picker-title { text-decoration: none; }
 .picker .quiet { flex: none; min-height: 40px; margin-right: 8px; }
@@ -140,20 +96,19 @@ textarea::placeholder { color: var(--faint); opacity: 1; }
 .asking:not(.has-image) .picker, .asking .picker .quiet { display: none; }
 .asking .picker input:disabled + label { opacity: 1; }
 
-#consent { margin-top: 16px; font-size: 12px; line-height: 1.45; }
-#consent h2 { font-size: 16px; font-weight: 600; }
+#consent { margin-top: 16px; font-size: 12.5px; line-height: 1.45; }
+#consent h2 { font-size: 20px; font-weight: 700; line-height: 1.15; letter-spacing: -0.015em; }
 #consent p { margin: 8px 0; }
 .actions { display: grid; grid-template-columns: 2fr 3fr; gap: 8px; margin-top: 12px; }
 .actions button { min-height: 40px; font-size: 14px; }
 
-.auth-link { color: var(--primary-hover); font-weight: 600; text-decoration: none; }
-.auth-link:hover { text-decoration: underline; }
+.auth-link { color: var(--ink); font-weight: 600; text-underline-offset: 3px; }
 /* Signing in is an offer, so it stays quieter than the result. */
-.auth-link.sign-in { display: block; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--dim); }
+.auth-link.sign-in { display: block; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--dim); text-decoration: none; }
 .auth-link.sign-in:hover { color: var(--ink); }
 
 #resultBox { margin-top: 16px; overflow-wrap: anywhere; }
-.main > .cp-progress { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px; border-radius: 8px; background: var(--panel); }
+.main > .cp-progress { display: flex; align-items: center; gap: 12px; margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--panel); }
 .main > .cp-progress::before {
   content: "";
   flex: none;
@@ -167,7 +122,7 @@ textarea::placeholder { color: var(--faint); opacity: 1; }
 @keyframes turn { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .main > .cp-progress::before { animation: none; } }
 
-.notice { padding: 12px; border-radius: 8px; background: var(--panel); }
+.notice { padding: 12px; border-radius: 10px; background: var(--panel); }
 .notice.error { border: 1px solid var(--bad); }
 .notice .sign-in {
   display: grid;
@@ -175,60 +130,34 @@ textarea::placeholder { color: var(--faint); opacity: 1; }
   min-height: 40px;
   margin-top: 12px;
   padding: 8px 16px;
-  border: 0;
-  border-radius: 8px;
-  background: var(--line);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
   color: var(--ink);
 }
 
-/* The result and what to do about it. The sign says it without the colour. */
-.verdict {
-  --accent: var(--warn);
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  align-items: center;
-  gap: 4px 12px;
-  padding: 16px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 12%, var(--bg));
-}
-.verdict.malicious { --accent: var(--bad); }
-.verdict.clean { --accent: var(--ok); }
-.verdict::before {
-  content: "?" / "";
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--bg);
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 1;
-}
-.verdict.malicious::before { content: "!" / ""; }
-.verdict.clean::before { content: "\2013" / ""; }
-.verdict .badge { color: var(--ink); font-size: 20px; line-height: 1.3; }
-.advice { grid-column: 2; }
+/* The result in one word, why, and what to do about it. */
+.verdict { padding: 4px 0; }
+.verdict .badge { display: block; font-size: 48px; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
+.verdict.suspicious .badge { font-size: 36px; }
+.reason { margin-top: 8px; font-size: 18px; font-weight: 600; line-height: 1.3; }
+.advice { margin-top: 4px; color: var(--dim); }
 
 .badge { font-weight: 600; }
 .badge.clean { color: var(--ok); }
 .badge.suspicious { color: var(--warn); }
 .badge.malicious { color: var(--bad); }
 
-#resultBox h3 { margin: 16px 0 4px; font-size: 14px; font-weight: 600; }
+#resultBox h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 600; }
 #resultBox ol, #resultBox ul { margin: 0; padding-left: 20px; }
 #resultBox li { margin: 4px 0; }
 .why { color: var(--dim); }
-.verify { margin-top: 16px; padding: 12px; border-radius: 8px; background: var(--panel); }
+.verify { margin-top: 16px; padding: 12px; border-radius: 10px; background: var(--panel); }
 .verify + p { margin-top: 12px; }
 .verify b { font-weight: 600; }
-.clicked { margin-top: 8px; padding: 0 12px; border-radius: 8px; background: var(--panel); }
+.clicked { margin-top: 8px; padding: 0 12px; border-radius: 10px; background: var(--panel); }
 .plan > :not(.clicked) + .clicked { margin-top: 16px; }
 .clicked[open] { padding-bottom: 8px; }
 .clicked summary { padding: 10px 0; font-weight: 600; cursor: pointer; }
-.clicked.urgent summary { color: var(--primary-hover); }
 #resultBox .fine { margin-top: 16px; color: var(--dim); font-size: 13px; }
 
 /* panel.js brings its own styles for the inbox card. Here its sections and
@@ -240,10 +169,10 @@ textarea::placeholder { color: var(--faint); opacity: 1; }
 #resultBox .cp-evidence [role=listitem] { padding: 8px 0; border-top: 0; }
 #resultBox .cp-evidence details { padding-bottom: 4px; border-color: var(--line); }
 #resultBox .cp-evidence details:not([open]) { padding-bottom: 0; }
-#resultBox .cp-evidence button, #resultBox .cp-ask button, #resultBox .cp-ask a { border-color: var(--line-strong); border-radius: 8px; }
+#resultBox .cp-evidence button, #resultBox .cp-ask button, #resultBox .cp-ask a { border-color: var(--edge); border-radius: 10px; }
 #resultBox .cp-ask { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
 #resultBox .cp-ask button, #resultBox .cp-ask a { margin: 0 4px 4px 0; }
-#resultBox .cp-limit { border-color: var(--line); border-radius: 8px; background: var(--panel); }
+#resultBox .cp-limit { border-color: var(--line); border-radius: 10px; background: var(--panel); }
 #resultBox.notice .cp-limit { margin: 4px 0 0; padding: 0; border: 0; color: var(--dim); }
 
 /* One chevron for everything that folds. */

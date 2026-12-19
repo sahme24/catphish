@@ -3,28 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#14100c">
+<meta name="theme-color" content="#0A0A0A">
 <title>CatPhish on your iPhone</title>
-<link rel="icon" href="/static/favicon.svg">
-<link rel="stylesheet" href="/static/theme.css?v=20261216">
+<link rel="icon" href="/static/favicon.svg?v=20261219">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
-body { color: #f9efdf; background: radial-gradient(ellipse at 80% 0%, #332214, #14100c 52%); min-height: 100vh; }
-main { max-width: 570px; margin: auto; padding: 36px 22px 60px; }
-.brandmark { display:inline-flex; align-items:center; gap:10px; color:inherit; font-weight:650; }
-h1 { font: 500 clamp(35px, 8vw, 56px)/1.05 var(--font-display, Georgia); margin: 36px 0 16px; letter-spacing: -0.04em; }
-p, li { line-height:1.6; color:#d4c6b6; }
+body { min-height: 100vh; font-size: 17px; }
+main { max-width: 570px; margin: auto; padding: 32px 22px 60px; }
+.brandmark { display:inline-flex; align-items:center; gap:10px; color:var(--ink); font-family:var(--font-display); font-size:22px; font-weight:600; text-decoration:none; }
+h1 { font-size: clamp(40px, 9vw, 60px); line-height: 0.98; margin: 40px 0 16px; letter-spacing: -0.035em; }
+p, li { line-height:1.55; color:var(--dim); }
 ol { padding:0 0 0 1.3em; } li { margin: 12px 0; padding-left:5px; }
-li::marker,a { color:#ffb75f; } strong { color:#fff4e6; }
-.get { display:block; background:#ffaf52; color:#251501; text-align:center; border-radius:30px; padding:15px; font-weight:700; margin:24px 0 12px; }
-aside { padding:16px; font-size:14px; border:1px solid #594129; border-radius:16px; background:#2b2015; line-height:1.6; }
-h2 { font: 500 24px/1.2 var(--font-display, Georgia); margin: 44px 0 8px; }
-summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:#ffb75f; }
-footer { margin-top:24px; display:flex; gap:20px; flex-wrap:wrap; }
+li::marker { color:var(--ink); font-weight:600; } strong { color:var(--ink); }
+a { text-decoration: underline; }
+.get { display:flex; align-items:center; justify-content:center; min-height:52px; background:var(--primary); color:var(--primary-ink); border-radius:var(--r-control); padding:13px; font-weight:600; margin:24px 0 12px; text-decoration:none; }
+.get:hover { background:var(--primary-hover); color:var(--primary-ink); text-decoration:none; }
+aside { padding:16px; font-size:15px; border:1px solid var(--line); border-radius:var(--r-panel); background:var(--panel); line-height:1.55; color:var(--dim); }
+h2 { font-size: 28px; line-height: 1.1; margin: 48px 0 8px; }
+summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--ink); font-weight:600; }
+footer { margin-top:28px; padding-top:20px; border-top:1px solid var(--line); display:flex; gap:20px; flex-wrap:wrap; }
+footer a { color: var(--dim); }
 </style>
 </head>
 <body>
 <main>
-<a class="brandmark" href="/"><img width="34" height="34" alt="" src="/static/favicon.svg">CatPhish AI</a>
+<a class="brandmark" href="/"><img width="30" height="30" alt="" src="/static/favicon.svg?v=20261219">CatPhish AI</a>
 <h1>Copy it. Paste it. Know.</h1>
 <p>Nothing to install and no account. It works for texts, emails and chats.</p>
 <a class="get" href="/scan">Check a message</a>
