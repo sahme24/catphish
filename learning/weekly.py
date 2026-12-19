@@ -118,7 +118,7 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
     try:
         candidate = bayes.train(train_set)
     except ValueError as e:
-        report["bayes"] = {"skipped": str(e)}
+        report["bayes"] = {"not_run": str(e)}
     else:
         live_name = reg.current("bayes")
         live = reg.load(live_name)[0] if live_name else None
@@ -138,7 +138,7 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
     url = (llm_url or os.environ.get(local_llm.URL_SETTING) or DEFAULT_LLM_URL).rstrip("/")
     loaded = local_llm.available(url)
     if not loaded:
-        report["llm"] = {"skipped": f"no LM Studio server answered at {url}"}
+        report["llm"] = {"not_run": f"no LM Studio server answered at {url}"}
     else:
         model_id = os.environ.get(local_llm.MODEL_SETTING) or loaded[0]
         live_name = reg.current("llm")
@@ -216,8 +216,8 @@ def summary(report: dict) -> str:
         if not section:
             continue
         lines += ["", f"## {kind}"]
-        if "skipped" in section:
-            lines.append(f"Skipped: {section['skipped']}")
+        if "not_run" in section:
+            lines.append(f"Not run: {section['not_run']}")
             continue
         for who in ("candidate", "live"):
             for name, m in (section.get(who) or {}).items():
@@ -227,7 +227,7 @@ def summary(report: dict) -> str:
         full = section.get("full_weight")
         if full:
             lines.append(f"- full weight earned: {full['earned']}"
-                         + ("" if full["earned"] else f" ({'; '.join(full['why_not'])})"))
+                         + ("" if full["earned"] else f" ({'; '.join(w[:200] for w in full['why_not'])})"))
     lines += ["", f"Live now: {report.get('live')}"]
     return "\n".join(lines) + "\n"
 
