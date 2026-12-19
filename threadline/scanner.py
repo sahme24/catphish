@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import re
-
 from . import ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
@@ -18,13 +16,12 @@ from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
 from .parser import ParsedEmail, parse_email
 from .playbooks import classify
 from .reputation import reputation_findings
-from .stories import email_story_findings
+from .stories import email_story_findings, picture
 from .urlscan import (
     PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, extract_urls, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
-_PICTURE = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|bmp|ico)(?![a-z0-9])", re.I)
 
 
 def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
@@ -289,7 +286,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
                   for f in findings)
     hosts = [(_safe_urlparse(u.url).hostname or "").lower() for u in urls]
     # A logo or tracking picture isn't a place the email sends you.
-    sends_to = [host for host, u in zip(hosts, urls) if not _PICTURE.search(_safe_urlparse(u.url).path)]
+    sends_to = [host for host, u in zip(hosts, urls) if not picture(_safe_urlparse(u.url).path)]
     findings += email_story_findings(email, hosts, posing, doubted, sends_to)
     if email.cut:
         findings.append(Finding(

@@ -229,7 +229,7 @@ STORY_SCAMS = {
         failed("parcel-notice.example")),
     "unpaid toll from a free mailbox": email(
         "Toll Services Department <tollservices.notice@outlook.com>", "Toll balance",
-        "Our records show an unpaid toll balance of $6.99 on your vehicle.\n"
+        "Your toll account has a balance of $6.99 that is past due.\n"
         "Please pay the balance online: https://tollpay-center.example/p"),
     "tax refund from a free mailbox": email(
         "Revenue Refund Office <refund.office2291@gmail.com>", "Refund notification",
