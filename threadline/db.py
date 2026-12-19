@@ -178,6 +178,17 @@ def init_db() -> None:
             conn.execute("ALTER TABLE scans ADD COLUMN opened INTEGER NOT NULL DEFAULT 0")
         except sqlite3.OperationalError:
             pass  # column already exists
+        # A quick rescan of the same message (record_scan): the line it
+        # replaced, the most serious result seen so far, and whether this
+        # "Nothing found" came from our checks alone.
+        for column in ("replaced_by INTEGER NOT NULL DEFAULT 0",
+                       "floor_score INTEGER NOT NULL DEFAULT 0",
+                       "floor_outcome TEXT NOT NULL DEFAULT ''",
+                       "checks_only INTEGER NOT NULL DEFAULT 0"):
+            try:
+                conn.execute("ALTER TABLE scans ADD COLUMN " + column)
+            except sqlite3.OperationalError:
+                pass  # column already exists
         # migration for databases created before Google-only sign-in
         try:
             conn.execute("ALTER TABLE users ADD COLUMN google_sub TEXT")
@@ -336,57 +347,119 @@ def consume_oauth_state(state: str) -> bool:
 RESCAN_MINUTES = 30
 
 
+def _serious(*keys) -> str:
+    """The most serious of these outcome keys ('' when none is known)."""
+    known = [k for k in keys if k in outcome.LABELS]
+    return max(known, key=lambda k: len(outcome.milder_than(k))) if known else ""
+
+
+def _checks_only(case: dict) -> int:
+    return int((case.get("outcome") or {}).get("tone") == "neutral")
+
+
 def record_scan(user_id: int | None, case: dict) -> int:
     """Save one line about a scan, or replace the line of a recent scan of the
-    same message. Returns its row number."""
+    same message. Returns its row number.
+
+    A replacement never loses a serious result: it keeps the higher score and
+    the more serious outcome of the two, and remembers them as a floor that a
+    later AI retry of this line can't go below. The earlier line gets a new
+    number to point at (replaced_by), so a page still showing it can only
+    ever raise this line (raise_scan_result), never rewrite it."""
     # A text has no subject. Its case carries the first words of the message
     # there, for the result on screen, and history never keeps message text.
     subject = "Text message" if case.get("kind") == "sms" else case["headers"]["subject"][:200]
     top_domain = next((u["domain"] for u in case["urls"] if u["domain"]), "")
     bad = sum(1 for f in case["findings"] if f["severity"] == "bad")
     now = datetime.now(timezone.utc)
-    fields = (case["verdict"], case["confidence"], case["score"], case["headers"]["from_addr"],
-              subject, top_domain, bad, case.get("kind", "email"), now.isoformat(),
-              outcome.clean((case.get("outcome") or {}).get("key")))
+    verdict, confidence, score = case["verdict"], case["confidence"], case["score"]
+    key = outcome.clean((case.get("outcome") or {}).get("key"))
+    checks_only = _checks_only(case)
+    floor_score, floor_outcome = 0, ""
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         earlier = conn.execute(
-            "SELECT id FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
-            " ORDER BY id DESC LIMIT 1",
+            "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
+            " AND replaced_by = 0 ORDER BY id DESC LIMIT 1",
             (user_id, case["case_id"], (now - timedelta(minutes=RESCAN_MINUTES)).isoformat()),
         ).fetchone() if user_id is not None else None
         if earlier:
-            # A new line number, not an update in place: a page still showing
-            # the earlier scan holds the old number, so its AI retry or opened
-            # link can never rewrite this newer result.
-            conn.execute("DELETE FROM scans WHERE id = ?", (earlier["id"],))
-        return conn.execute(
+            old_key = earlier["outcome"] or outcome.from_verdict(earlier["verdict"])
+            floor_score = max(earlier["score"], earlier["floor_score"])
+            floor_outcome = _serious(old_key, earlier["floor_outcome"])
+            if earlier["score"] > score:
+                verdict, confidence, score = (earlier["verdict"], earlier["confidence"],
+                                              earlier["score"])
+            key = _serious(key or outcome.from_verdict(case["verdict"]), floor_outcome)
+            if key != outcome.NOTHING_FOUND:
+                checks_only = 0
+            elif earlier["checks_only"] and old_key == outcome.NOTHING_FOUND:
+                checks_only = 1
+        row = conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
-            " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (user_id, case["case_id"], *fields)).lastrowid
+            " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome,"
+            " floor_score, floor_outcome, checks_only)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (user_id, case["case_id"], verdict, confidence, score,
+             case["headers"]["from_addr"], subject, top_domain, bad,
+             case.get("kind", "email"), now.isoformat(), key,
+             floor_score, floor_outcome, checks_only)).lastrowid
+        if earlier:
+            conn.execute("UPDATE scans SET replaced_by = ? WHERE id = ?", (row, earlier["id"]))
+        return row
 
 
 def update_scan_result(user_id: int, row, case_id: str, verdict: str,
                        confidence: str, score: int, result: str = "",
-                       opened=0) -> None:
+                       opened=0, checks_only: bool = False) -> None:
     """Rewrite the verdict of one saved scan.
 
     Used when the AI retry changes the score, so Case History and the
     dashboard show what the person saw, not the pre-AI number. `row` comes
     from the page, so the user_id and case_id filters make sure a retry can
-    only touch the caller's own scan of that message. The same message
-    scanned again soon after replaces the earlier row (see record_scan), and
-    a result whose row is gone, or that has none, changes nothing.
+    only touch the caller's own scan of that message. A line a quicker rescan
+    replaced changes nothing, and a rescan's line never goes below the most
+    serious result of the scans it replaced (see record_scan).
     `opened` is how many opened links the page knew about: see missed_a_link().
     """
     if not _is_row(row):
         return
+    result = outcome.clean(result)
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        saved = conn.execute(
+            "SELECT floor_score, floor_outcome FROM scans WHERE id = ? AND user_id = ?"
+            " AND case_id = ? AND opened <= ? AND replaced_by = 0",
+            (row, user_id, case_id, _count(opened))).fetchone()
+        if saved is None:
+            return
+        if saved["floor_score"] > score:
+            score = saved["floor_score"]
+            verdict, confidence = _verdict_for(score), "MEDIUM"
+        kept = _serious(result or outcome.from_verdict(verdict), saved["floor_outcome"])
         conn.execute(
-            "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?"
-            " WHERE id = ? AND user_id = ? AND case_id = ? AND opened <= ?",
-            (verdict, confidence, score, outcome.clean(result), row, user_id, case_id,
-             _count(opened)))
+            "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?"
+            " WHERE id = ?",
+            (verdict, confidence, score, kept,
+             int(bool(checks_only) and kept == outcome.NOTHING_FOUND), row))
+
+
+def _verdict_for(score: int) -> str:
+    """The stored verdict for a score, with the scanner's own lines."""
+    from .scanner import MALICIOUS_AT, SUSPICIOUS_AT
+    return ("MALICIOUS" if score >= MALICIOUS_AT else
+            "SUSPICIOUS" if score >= SUSPICIOUS_AT else "LIKELY CLEAN")
+
+
+def _current(conn, user_id: int, row: int) -> int:
+    """The line that now stands for `row`, after any quick rescans."""
+    for _ in range(50):
+        found = conn.execute("SELECT replaced_by FROM scans WHERE id = ? AND user_id = ?",
+                             (row, user_id)).fetchone()
+        if not found or not found["replaced_by"]:
+            return row
+        row = found["replaced_by"]
+    return row
 
 
 def _is_row(value) -> bool:
@@ -415,14 +488,18 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
     raises only the result."""
     milder = outcome.milder_than(result)
     with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
+                     (opened, row, user_id))
+        # A page still showing a scan a rescan replaced raises the line that
+        # replaced it, so what its opened link found is never lost.
+        row = _current(conn, user_id, row)
         conn.execute("UPDATE scans SET verdict = ?, confidence = ?, score = ?"
                      " WHERE id = ? AND user_id = ? AND score < ?",
                      (verdict, confidence, score, row, user_id, score))
-        conn.execute("UPDATE scans SET outcome = ? WHERE id = ? AND user_id = ?"
+        conn.execute("UPDATE scans SET outcome = ?, checks_only = 0 WHERE id = ? AND user_id = ?"
                      f" AND outcome IN ({','.join('?' * len(milder))})",
                      (result, row, user_id, *milder))
-        conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
-                     (opened, row, user_id))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
@@ -446,7 +523,7 @@ def prior_sightings(from_addr: str, domain: str) -> dict:
         with _connect() as conn:
             total = conn.execute(
                 f"SELECT COUNT(*) c FROM scans WHERE {column} = ?"
-                f" AND {column} != ''", (value,)).fetchone()["c"]
+                f" AND {column} != '' AND replaced_by = 0", (value,)).fetchone()["c"]
             bad = conn.execute(
                 "SELECT COUNT(DISTINCT f.user_id) c FROM scans s"
                 " JOIN feedback f ON f.user_id = s.user_id"
@@ -751,14 +828,16 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(
             "SELECT case_id, verdict, confidence, score, from_addr, subject,"
-            " top_domain, kind, created_at, outcome FROM scans WHERE user_id = ?"
-            " ORDER BY id DESC LIMIT ?", (user_id, limit)).fetchall()
+            " top_domain, kind, created_at, outcome, checks_only FROM scans WHERE user_id = ?"
+            " AND replaced_by = 0 ORDER BY id DESC LIMIT ?", (user_id, limit)).fetchall()
     scans = []
     for row in rows:
         scan = dict(row)
         key = scan.pop("outcome") or outcome.from_verdict(scan["verdict"])
+        checks_only = scan.pop("checks_only") and key == outcome.NOTHING_FOUND
         scan["outcome"] = key
-        scan["verdict_label"] = outcome.LABELS[key]
+        scan["verdict_label"] = outcome.CHECKS_ONLY if checks_only else outcome.LABELS[key]
+        scan["tone"] = "neutral" if checks_only else outcome.TONES[key]
         scans.append(scan)
     return scans
 
@@ -792,12 +871,12 @@ def user_stats(user_id: int) -> dict:
         results = dict.fromkeys(outcome.LABELS, 0)
         for r in conn.execute(
                 "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE user_id = ?"
-                " GROUP BY verdict, outcome", (user_id,)):
+                " AND replaced_by = 0 GROUP BY verdict, outcome", (user_id,)):
             verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + r["c"]
             results[r["outcome"] or outcome.from_verdict(r["verdict"])] += r["c"]
         kinds = {r["kind"]: r["c"] for r in conn.execute(
             "SELECT kind, COUNT(*) c FROM scans WHERE user_id = ?"
-            " GROUP BY kind", (user_id,))}
+            " AND replaced_by = 0 GROUP BY kind", (user_id,))}
         last = conn.execute(
             "SELECT created_at FROM scans WHERE user_id = ?"
             " ORDER BY id DESC LIMIT 1", (user_id,)).fetchone()
