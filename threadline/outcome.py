@@ -41,7 +41,9 @@ import it.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 LIKELY_SCAM = "likely_scam"
 CANT_CONFIRM = "cant_confirm"
@@ -459,6 +461,31 @@ def _word_model(case) -> dict:
     return _check(name, DONE, "The words don't look like the scams it learned from.")
 
 
+# A link that ended on a sign-in page. Same words as link_notes.SIGN_IN.
+SIGN_IN = "This link asks you to sign in, so we didn't go further."
+_SIGN_IN_HOSTS = ("login.microsoftonline.com", "login.microsoft.com", "login.live.com",
+                  "login.windows.net", "account.live.com", "accounts.google.com",
+                  "login.yahoo.com", "appleid.apple.com", "idmsa.apple.com")
+_SIGN_IN_WORDS = re.compile(r"(?:\b|_)(?:log[\s_-]?in|sign[\s_-]?in|log on|sign on|sso|oauth2?|"
+                            r"saml2?|work or school account|choose an account)(?:\b|_)", re.I)
+
+
+def _asks_to_sign_in(res: dict) -> bool:
+    """True when the page a link ended on is a sign-in page."""
+    try:
+        parts = urlsplit(str(res.get("final_url") or ""))
+    except ValueError:
+        return False
+    host = (parts.hostname or str(res.get("landed_on") or "")).lower()
+    if not host:
+        return False
+    if host in _SIGN_IN_HOSTS or res.get("status") in (401, 407):
+        return True
+    asks = res.get("has_password_field") or res.get("credential_fields")
+    return bool(asks) and bool(_SIGN_IN_WORDS.search(parts.path or "")
+                               or _SIGN_IN_WORDS.search(str(res.get("title") or "")))
+
+
 def _viewed(res: dict) -> bool:
     return not (res.get("error") or res.get("bot_blocked") or res.get("unread"))
 
@@ -508,7 +535,10 @@ def _opening(case, run: Run) -> dict | None:
         return _check(name, SKIPPED, _PRIVATE_LINKS)
     flagged = {u.url for u in case.urls if u.flags}
     missed = ""
-    if not seen:
+    if not seen and all(_asks_to_sign_in(r) for r in wanted):
+        missed = (SIGN_IN if len(wanted) == 1 else
+                  "These links ask you to sign in, so we didn't go further.")
+    elif not seen:
         missed = ("We couldn't see the page behind " +
                   ("the link." if len(wanted) == 1 else "any of the links."))
     elif any(str(r.get("url", "")) in flagged and not _viewed(r) for r in wanted):

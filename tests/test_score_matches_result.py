@@ -214,3 +214,29 @@ def test_a_scan_result_never_names_the_ai_company(site, key):
     _no_provider(retried, "an AI retry")
     _no_provider(c.get("/api/history").json(), "case history")
     _no_provider(c.get("/api/my/stats").json(), "the dashboard")
+
+
+# ------------------------------------------- a link that stops at a sign-in page
+
+def _opened(*pages):
+    case = scan_sms("Your file is ready: https://files.example/s/abc", "", offline=True)
+    run = outcome.Run(ai=outcome.AI_DONE, sandbox=list(pages), is_private_link=lambda url: False)
+    return {c["name"]: c for c in outcome.present(case, run)["checks"]}["Opening the links"]
+
+
+@pytest.mark.parametrize("page", [
+    {"final_url": "https://login.microsoftonline.com/common/oauth2/authorize", "unread": True},
+    {"final_url": "https://files.example/users/sign_in", "has_password_field": True,
+     "title": "Portal", "error": "timeout"},
+    {"final_url": "https://files.example/s/abc", "status": 401, "unread": True},
+])
+def test_a_link_that_stops_at_a_sign_in_page_says_so(page):
+    check = _opened({"url": "https://files.example/s/abc", **page})
+    assert check["detail"].startswith("This link asks you to sign in, so we didn't go further.")
+    assert "couldn't see the page" not in check["detail"]
+
+
+def test_a_page_we_could_not_see_still_says_so():
+    check = _opened({"url": "https://files.example/s/abc", "error": "timeout",
+                     "final_url": "https://files.example/s/abc", "has_password_field": True})
+    assert check["detail"].startswith("We couldn't see the page behind the link.")
