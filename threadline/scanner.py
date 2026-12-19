@@ -137,10 +137,10 @@ def _attachment_findings(attachments: list[dict],
     return analyze_attachments(attachments, blobs)
 
 
-# Where each verdict band starts. ai.score_floor uses these too, so the
-# "one band down" limit moves with the bands.
-MALICIOUS_AT = 45
-SUSPICIOUS_AT = 20
+# Where each verdict band starts, from outcome.BANDS. ai.score_floor uses
+# these too, so the "one band down" limit moves with the bands.
+MALICIOUS_AT = outcome.MALICIOUS_AT
+SUSPICIOUS_AT = outcome.SUSPICIOUS_AT
 
 
 def _verdict(score: int) -> tuple[str, str]:

@@ -98,12 +98,14 @@ class Case:
         # What the checks alone say. The web app replaces this with the full
         # account of the scan, AI review and link visits included.
         checks = outcome.check_list(self)
-        key = outcome.decide(self.verdict, self.rules_verdict, checks)
+        key = outcome.decide(self.verdict, self.rules_verdict, checks, self.score)
         clean = outcome.looks_clean(self.verdict, self.rules_verdict)
         data["outcome"] = outcome.describe(key, checks, clean=clean)
         data.update(playbooks.presentation(
             self.verdict, data["scam_type"], key, clean))
         data["verdict_label"] = data["outcome"]["label"]
+        # The number shown always sits in the band of the result shown.
+        data["score"] = outcome.fit(self.score, key)
         return data
 
 
