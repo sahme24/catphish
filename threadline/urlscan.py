@@ -44,6 +44,24 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "scotiabank": ("scotiabank.com", "scotiaitrade.com", "scotiafunds.com"),
     "coinbase": ("coinbase.com",),
     "407etr": ("407etr.com",),
+    "trezor": ("trezor.io",),
+    "metamask": ("metamask.io", "consensys.io", "consensys.net"),
+    "binance": ("binance.com", "binance.us"),
+    "ellipal": ("ellipal.com",),
+    "hodlhodl": ("hodlhodl.com",),
+    "itrustcapital": ("itrustcapital.com",),
+    "turbotax": ("intuit.com", "turbotax.com"),
+    "quickbooks": ("intuit.com", "quickbooks.com"),
+    "geeksquad": ("geeksquad.com", "bestbuy.com"),
+    "mercadopago": ("mercadopago.com", "mercadopago.com.br", "mercadopago.com.ar",
+                    "mercadopago.com.mx", "mercadolibre.com", "mercadolivre.com.br"),
+    "mercadolibre": ("mercadolibre.com", "mercadolibre.com.ar", "mercadolibre.com.mx",
+                     "mercadopago.com"),
+    "mercadolivre": ("mercadolivre.com.br", "mercadopago.com.br"),
+    "nubank": ("nubank.com.br", "nu.com.mx"),
+    "bradesco": ("bradesco.com.br",),
+    "easybank": ("easybank.at",),
+    "tfbank": ("tfbank.se", "tfbank.de", "tfbank.fi", "tfbank.no"),
 }
 
 # Names too short or too ordinary to look for inside a web address ("td", the
@@ -61,7 +79,35 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
                    "fiduciedesjardins.com"),
     "tangerine": ("tangerine.ca",),
     "simplii": ("simplii.com", "cibc.com"),
+    "ledger": ("ledger.com",),
+    "exodus": ("exodus.com", "exodus.io"),
+    "kraken": ("kraken.com",),
+    "leap": ("leapwallet.io",),
+    "steam": ("steampowered.com", "steamcommunity.com"),
+    "zoom": ("zoom.us", "zoom.com"),
+    "fidelity": ("fidelity.com", "fmr.com", "fidelity.ca", "fidelityinternational.com",
+                 "fidelity.co.uk"),
+    "intuit": ("intuit.com",),
+    "spotify": ("spotify.com",),
+    "icloud": ("apple.com", "icloud.com"),
+    "ebay": ("ebay.com", "ebay.ca", "ebay.co.uk", "ebay.de", "ebay.fr", "ebay.it",
+             "ebay.es", "ebay.com.au"),
+    "usps": ("usps.com", "usps.gov"),
+    "gls": ("gls-group.eu", "gls-group.com", "gls-us.com", "gls-pakete.de",
+            "gls-italy.com", "gls-spain.es"),
+    "mcafee": ("mcafee.com",),
+    "norton": ("norton.com", "nortonlifelock.com", "lifelock.com"),
+    "socialsecurity": ("ssa.gov",),
+    "govbr": ("gov.br",),
+    "gouvfr": ("gouv.fr",),
 }
+
+# Whole government suffixes. They prove a sender, but they are not one site:
+# a borrowed page on some town's gov.br site is still worth a warning.
+_SUFFIXES = {"gov.br", "gouv.fr"}
+
+# Real names one or two letters from a brand, so never a typo of it.
+_OTHER_NAMES = {"trevor", "finance", "ellipse"}
 
 SUSPICIOUS_TLDS = {
     "zip", "mov", "top", "xyz", "icu", "click", "link", "cam", "rest", "buzz",
@@ -106,7 +152,8 @@ def _brand_regex(brand: str) -> re.Pattern:
 
 
 BRAND_PATTERNS = {brand: _brand_regex(brand) for brand in BRANDS}
-_ALL_LEGIT = {d for names in (BRANDS, NAME_ONLY) for domains in names.values() for d in domains}
+_ALL_LEGIT = {d for names in (BRANDS, NAME_ONLY) for domains in names.values()
+              for d in domains} - _SUFFIXES
 
 
 def is_legit_brand_domain(domain: str) -> bool:
@@ -129,7 +176,8 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
             return brand, legit[0], m.group(0) != brand
         # One letter away from a name this short is a different name: usps.com
         # isn't a fake UPS, and dol.gov isn't a fake DHL.
-        if len(brand) > 4 and _levenshtein(label, brand) <= (1 if len(brand) <= 6 else 2):
+        if len(brand) > 4 and label not in _OTHER_NAMES \
+                and _levenshtein(label, brand) <= (1 if len(brand) <= 6 else 2):
             return brand, legit[0], False
     return None
 
