@@ -1015,6 +1015,8 @@ def test_sign_in_page_has_the_code_field(site):
     assert 'inputmode="numeric"' in page and 'autocomplete="one-time-code"' in page
     assert "/auth/email/code" in page and "requestSubmit" in page
     assert "clipboardData" in page
+    # Opened by the extension, a code sign-in goes on to finish its sign-in.
+    assert '"/auth/extension/connect?link=" + link : data.next' in page
 
 
 def test_a_failed_send_keeps_the_misses_its_code_already_had(site):
