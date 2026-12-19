@@ -18,10 +18,14 @@ anyio==4.16.0
     #   starlette
 certifi==2026.11.20
     # via requests
+cffi==2.1.1
+    # via cryptography
 charset-normalizer==3.5.3
     # via requests
 click==8.5.1
     # via uvicorn
+cryptography==51.0.1
+    # via pyjwt
 docstring-parser==0.18.0
     # via anthropic
 fastapi==0.168.1
@@ -51,12 +55,16 @@ pillow==13.0.0
     # via
     #   -r requirements.in
     #   pytesseract
+pycparser==3.12
+    # via cffi
 pydantic==2.14.4
     # via
     #   anthropic
     #   fastapi
 pydantic-core==2.50.5
     # via pydantic
+pyjwt==2.15.1
+    # via -r requirements.in
 pytesseract==0.3.13
     # via -r requirements.in
 requests==2.34.2
