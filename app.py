@@ -480,9 +480,9 @@ def auth_extension_connect_page(request: Request) -> Response:
     who = (user.get("email") or user.get("name") or "") if user else ""
     page = (STATIC / "extension-connect.html").read_text()
     if who:
-        page = page.replace(
-            "<!--account-->",
-            f'<p class="account">Signed in as <b>{html.escape(who)}</b>. Not your account? Close this tab.</p>')
+        page = page.replace("ACCOUNT_NAME", html.escape(who))
+    else:
+        page = re.sub(r'\s*<p class="account">.*?</p>', "", page, count=1)
     return HTMLResponse(page)
 
 
