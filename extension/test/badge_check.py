@@ -252,7 +252,10 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
             hello.emulate_media(color_scheme=scheme)
             check(f"welcome page follows a {scheme} setting", hello.evaluate("getComputedStyle(document.body).color") == ink)
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
+              and hello.locator("#signInMicrosoft").get_attribute("href") == "https://catphishai.com/auth/microsoft"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
+        third = hello.locator("#signInMicrosoft").bounding_box()
+        check("Microsoft sits under Google", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
             ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
