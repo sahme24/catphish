@@ -278,17 +278,36 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#signInMicrosoft").get_attribute("href") == "https://catphishai.com/auth/microsoft"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
-        hello.wait_for_timeout(300)
-        check("welcome page asks only for the settings, without cookies",
-              STATE["config"] and all(c == ("/api/config", None) for c in STATE["config"]), STATE["config"])
+        def settled(count, hit=None):
+            # Waits until the welcome page's settings request has been answered.
+            for _ in range(60):
+                if len(STATE["config"]) > count or (hit and hit[0]):
+                    break
+                hello.wait_for_timeout(50)
+            hello.wait_for_timeout(100)
+
+        settled(0)
         check("Microsoft stays hidden while the server hasn't set it up", not hello.locator("#signInMicrosoft").is_visible())
         check("without Microsoft, Google and skipping share one row", abs(first["y"] - second["y"]) < 1, (first, second))
+        # A cookie for the test server, so the next check would see it if it were sent.
+        ctx.add_cookies([{"name": "__session", "value": "test", "url": API}])
+        before = len(STATE["config"])
+        hello.reload()
+        settled(before)
+        check("welcome page asks only for the settings, without cookies",
+              len(STATE["config"]) > before and all(c == ("/api/config", None) for c in STATE["config"]), STATE["config"])
+        ctx.clear_cookies()
         for broken in ("broken", "down"):
             STATE["microsoft"] = broken
+            aborted = [False]
             if broken == "down":
-                hello.route(API + "/api/config", lambda route: route.abort())
+                def refuse(route):
+                    aborted[0] = True
+                    route.abort()
+                hello.route(API + "/api/config", refuse)
+            before = len(STATE["config"])
             hello.reload()
-            hello.wait_for_timeout(300)
+            settled(before, aborted)
             check(f"Microsoft stays hidden when the settings are {broken}", not hello.locator("#signInMicrosoft").is_visible())
         hello.unroute(API + "/api/config")
         STATE["microsoft"] = True
