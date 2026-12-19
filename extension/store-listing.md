@@ -46,6 +46,14 @@ Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
 
+## What's new in 1.9.0
+
+- A new look that matches catphishai.com: an orange header with a peeking cat in the toolbar, and a clearer box for adding a screenshot.
+- The card on Gmail and Outlook and the welcome page have the same new look.
+- Already live on our server, no update needed: CatPhish now spots common scam stories (a parcel on hold, an unpaid toll, a tax refund) in emails, not only in texts.
+- Also live: it sees through scam words hidden with accent marks, like "pássword" or "bítcoin".
+- No new permissions, and a scan sends the same things as before.
+
 ## What's new in 1.8.2
 
 - New name, because CatPhish checks texts, links and screenshots too, not only email.

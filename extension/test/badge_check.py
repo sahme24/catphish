@@ -496,7 +496,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
 
     t = fresh_scan("B", "guest")
     check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
-    check("guest limit card has the maker's note", "I build CatPhish and keep it running" in t, t)
+    check("guest limit card has the maker's note", "CatPhish is free for everyone. Did it get one wrong?" in t, t)
     check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
 
@@ -680,7 +680,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = fresh_scan("B", "over_limit")
     check("over the daily limit: a result, the reason and the maker's note",
           "Can't confirm" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
-          and "AI scans are back at" in t and "I build CatPhish and keep it running" in t, t)
+          and "AI scans are back at" in t and "CatPhish is free for everyone. Did it get one wrong?" in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])
