@@ -345,6 +345,10 @@ def exercise(directory, api, db, outcome, scanner):
         signin.locator("#emailInput").fill("ada@example.org")
         signin.locator("#emailBtn").click()
         signin.locator("#emailSent").wait_for()
+        for _ in range(50):  # The email goes out just after the reply.
+            if MAIL:
+                break
+            signin.wait_for_timeout(100)
         found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", MAIL[-1] if MAIL else "")
         check("email: a sign-in link was sent", bool(found), MAIL[-1:] or "no mail")
         # A page that opens the finished address with a code of its own leaves
