@@ -187,7 +187,7 @@ def test_a_hidden_command_settles_a_doubtful_page():
 def ask(monkeypatch):
     """These pages answer for themselves. A real one is asked in
     tests/test_visitor_browser.py."""
-    monkeypatch.setattr(sandbox, "_ask", lambda page: page.ask())
+    monkeypatch.setattr(sandbox, "_ask", lambda page, note: page.ask(note))
 
 
 class _Page:
@@ -197,8 +197,8 @@ class _Page:
         self._title, self._text, self._markup = title, text, markup or f"<p>{text}</p>"
         self.frames = [self]
 
-    async def ask(self):
-        return {"title": self._title, "inputs": [], "hits": [], "cut": False, "frames": 0, "text": self._text, "html": self._markup}
+    async def ask(self, note):
+        note({"title": self._title, "asks": [], "frames": 0, "urgent": "", "text": self._text, "html": self._markup})
 
     async def inner_text(self, selector, timeout=0):
         return self._text
@@ -313,10 +313,10 @@ class _Stuck(_Page):
         self.where = where
         self.frames = [self, *frames]
 
-    async def ask(self):
+    async def ask(self, note):
         if self.where == "everything":
             await asyncio.Event().wait()
-        return await super().ask()
+        await super().ask(note)
 
     async def inner_text(self, *args, **kwargs):
         if self.where == "words":

@@ -321,11 +321,12 @@ class FakeBrowser:
 
 @pytest.fixture(autouse=True)
 def ask(monkeypatch):
-    async def answer(page):
+    async def answer(page, note):
         if not isinstance(page, FakePage):
-            return await real(page)
+            await real(page, note)
+            return
         words = "Welcome back, please sign in to continue"
-        return {"title": "Sign in", "inputs": [], "hits": [], "cut": False, "frames": 0, "text": words, "html": f"<p>{words}</p>"}
+        note({"title": "Sign in", "asks": [], "frames": 0, "urgent": "", "text": words, "html": f"<p>{words}</p>"})
 
     real = sandbox._ask
     monkeypatch.setattr(sandbox, "_ask", answer)

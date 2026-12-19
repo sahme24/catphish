@@ -1126,6 +1126,8 @@ async def _detonate_case(case, offline: bool, on_result=None):
     # The ones worth a look first: only a few get opened, and the time
     # budget can trim that further.
     targets = open_link.targets(case.urls, _SANDBOX_MAX_URLS)
+    if not targets:
+        return []
     if on_result and not await on_result(
             None, {"_starting": len(targets), "_total": len(case.urls)}):
         return _ABORTED
@@ -1133,7 +1135,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
     results: list[dict] = []
     reported = set()       # indexes of links that produced a real result
     began: dict = {}       # target index -> when we started to open it
-    late = set()           # indexes of links that had their time and weren't done
+    stopped = 0.0          # when we stopped opening them
     by_index: dict = {}    # target index -> its first-visit result
     aborted = False
     not_opened_because = "skipped"
@@ -1144,12 +1146,14 @@ async def _detonate_case(case, offline: bool, on_result=None):
     first, second = _visit_plan(case.kind)
     referer = profiles.referer_for(case.kind)
 
+    loop = asyncio.get_running_loop()
+
     async def stage():
+        nonlocal stopped
         # One browser for the batch, a context per link: a browser per URL is
         # hundreds of MB each and OOMs the container.
         async with sandbox.browser_session() as browser:
-            loop = asyncio.get_running_loop()
-            started = loop.time()
+            time_up = loop.time() + _SANDBOX_BUDGET_S
 
             def make_job(index, url_info):
                 async def job():
@@ -1183,16 +1187,15 @@ async def _detonate_case(case, offline: bool, on_result=None):
                     return await on_result(url_info, res)
                 return True
 
-            finished, skipped, stage_aborted = await sandbox.run_with_budget(
-                jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            try:
+                finished, skipped, stage_aborted = await sandbox.run_with_budget(
+                    jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            finally:
+                stopped = min(loop.time(), time_up)
             if stage_aborted:
                 return stage_aborted
-            stopped = min(loop.time(), started + _SANDBOX_BUDGET_S)
-            late.update(index for index in skipped if index in began
-                        and stopped - began[index] >= _SANDBOX_TIMEOUT_MS / 1000)
-            remaining = _SANDBOX_BUDGET_S - (loop.time() - started)
             await _second_look(case, targets, by_index, browser, second,
-                               remaining)
+                               time_up - loop.time())
             return stage_aborted
 
     # Only one batch of links at a time, across every scan on this server.
@@ -1207,7 +1210,6 @@ async def _detonate_case(case, offline: bool, on_result=None):
                 stage(), timeout=_SANDBOX_BUDGET_S + _SANDBOX_STAGE_GRACE_S)
         except asyncio.TimeoutError:
             logger.warning("sandbox stage overran its limit; reporting what finished")
-            late.update(began)
         except Exception as e:
             # No browser on this host, or it died mid-batch. The scan still
             # has every non-sandbox finding, so finish it rather than failing.
@@ -1228,9 +1230,10 @@ async def _detonate_case(case, offline: bool, on_result=None):
             # A page that had its full time and still wasn't done is one we
             # tried, so nobody can hide a page by making it slow. The rest we
             # never got to.
+            had = stopped - began.get(index, stopped)
             res = sandbox.skipped_result(
                 url_info.url, url_info.domain,
-                "timeout" if index in late else not_opened_because)
+                "timeout" if had >= _SANDBOX_TIMEOUT_MS / 1000 else not_opened_because)
             _mark_personal(res)
             results.append(res)
             if on_result and not await on_result(url_info, res):
