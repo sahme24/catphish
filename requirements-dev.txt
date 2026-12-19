@@ -28,6 +28,10 @@ certifi==2026.11.20
     #   httpcore
     #   httpx
     #   requests
+cffi==2.1.1
+    # via
+    #   -r requirements.txt
+    #   cryptography
 charset-normalizer==3.5.3
     # via
     #   -r requirements.txt
@@ -36,6 +40,10 @@ click==8.5.1
     # via
     #   -r requirements.txt
     #   uvicorn
+cryptography==51.0.1
+    # via
+    #   -r requirements.txt
+    #   pyjwt
 docstring-parser==0.18.0
     # via
     #   -r requirements.txt
@@ -93,6 +101,10 @@ playwright==1.66.0
     # via -r requirements-dev.in
 pluggy==1.7.0
     # via pytest
+pycparser==3.12
+    # via
+    #   -r requirements.txt
+    #   cffi
 pydantic==2.14.4
     # via
     #   -r requirements.txt
@@ -104,6 +116,8 @@ pydantic-core==2.50.5
     #   pydantic
 pygments==2.21.0
     # via pytest
+pyjwt==2.15.1
+    # via -r requirements.txt
 pytesseract==0.3.13
     # via -r requirements.txt
 pytest==9.2.0
