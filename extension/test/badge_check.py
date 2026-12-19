@@ -32,7 +32,7 @@ FIXTURE = (HERE / "gmail-fixture.html").read_text()
 SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix="catphish-badge-"))
 SHOTS.mkdir(parents=True, exist_ok=True)
 
-STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": []}
+STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": [], "microsoft": False, "config": []}
 
 REFRESH = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
 ADVICE = {
@@ -158,6 +158,22 @@ class Stub(BaseHTTPRequestHandler):
         self.cors()
         self.end_headers()
 
+    # Only the welcome page asks for this: is Microsoft sign-in set up?
+    def do_GET(self):
+        STATE["config"].append((self.path, self.headers.get("Cookie")))
+        if self.path != "/api/config":
+            self.send_response(404)
+            self.end_headers()
+            return
+        broken = STATE["microsoft"] == "broken"
+        data = b"<html>not json</html>" if broken else json.dumps({"microsoft": STATE["microsoft"]}).encode()
+        self.send_response(200)
+        self.cors()
+        self.send_header("Content-Type", "text/html" if broken else "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
     def do_POST(self):
         length = int(self.headers.get("Content-Length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
@@ -233,6 +249,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     prod = "https://catphishai.com"
     assert prod in worker.read_text()
     worker.write_text(worker.read_text().replace(prod, API))
+    hello_js = EXT / "welcome/welcome.js"
+    assert prod + "/api/config" in hello_js.read_text()
+    hello_js.write_text(hello_js.read_text().replace(prod, API))
     manifest = EXT / "manifest.json"
     manifest.write_text(manifest.read_text().replace(prod, "http://127.0.0.1"))
     ctx = p.chromium.launch_persistent_context(
@@ -259,8 +278,24 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         check("welcome links", hello.locator("#signIn").get_attribute("href") == "https://catphishai.com/login?next=/scan"
               and hello.locator("#signInMicrosoft").get_attribute("href") == "https://catphishai.com/auth/microsoft"
               and hello.locator("#skip").get_attribute("href") == "https://catphishai.com/scan")
-        third = hello.locator("#signInMicrosoft").bounding_box()
-        check("Microsoft sits under Google", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
+        hello.wait_for_timeout(300)
+        check("welcome page asks only for the settings, without cookies",
+              STATE["config"] and all(c == ("/api/config", None) for c in STATE["config"]), STATE["config"])
+        check("Microsoft stays hidden while the server hasn't set it up", not hello.locator("#signInMicrosoft").is_visible())
+        check("without Microsoft, Google and skipping share one row", abs(first["y"] - second["y"]) < 1, (first, second))
+        for broken in ("broken", "down"):
+            STATE["microsoft"] = broken
+            if broken == "down":
+                hello.route(API + "/api/config", lambda route: route.abort())
+            hello.reload()
+            hello.wait_for_timeout(300)
+            check(f"Microsoft stays hidden when the settings are {broken}", not hello.locator("#signInMicrosoft").is_visible())
+        hello.unroute(API + "/api/config")
+        STATE["microsoft"] = True
+        hello.reload()
+        hello.locator("#signInMicrosoft").wait_for(state="visible", timeout=3000)
+        first, third = hello.locator("#signIn").bounding_box(), hello.locator("#signInMicrosoft").bounding_box()
+        check("Microsoft sits under Google once it is set up", third["y"] > first["y"] and abs(third["x"] - first["x"]) < 1, (first, third))
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
         check("welcome page gives the daily limits", rows[:2] == [
             ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
@@ -510,7 +545,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("guest limit card with 'Sign in for more scans'", "Free guest scans used up" in t and "Sign in for more scans" in t, t)
     check("guest limit time reads naturally", ("More guest scans at " in t or "More guest scans tomorrow at " in t)
           and "at tomorrow" not in t, t)
-    check("guest limit card has the maker's note", "CatPhish is free for everyone. Did it get one wrong?" in t, t)
+    check("guest limit card has no maker's note", "CatPhish is free for everyone" not in t
+          and "catphish.support@gmail.com" not in t and "Open the website" in t, t)
     check("guest limit card gives both limits", "3 free AI scans a day without an account. 10 a day with a free account." in t, t)
     page.screenshot(path=str(SHOTS / "5-card-guest-limit.png"))
 
@@ -696,9 +732,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     usage(scans=40, since=old)
 
     t = fresh_scan("B", "over_limit")
-    check("over the daily limit: a result, the reason and the maker's note",
+    check("over the daily limit: a result and the reason, no maker's note",
           "Be careful" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
-          and "AI scans are back at" in t and "CatPhish is free for everyone. Did it get one wrong?" in t, t)
+          and "AI scans are back at" in t and "CatPhish is free for everyone" not in t, t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])

@@ -31,6 +31,8 @@ h1 span { display: block; }
 /* Skipping is as big a button as signing in. Microsoft sits under Google. */
 .choices { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); max-width: 480px; }
 #signInMicrosoft { grid-column: 1; grid-row: 2; }
+/* Hidden until the server says Microsoft sign-in is set up (welcome.js). */
+.button[hidden] { display: none; }
 .button {
   display: inline-flex;
   align-items: center;

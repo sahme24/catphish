@@ -51,7 +51,7 @@ files = [
     "manifest.json", "background/service-worker.js", "content/privacy.js",
     "content/panel.js", "content/original.js", "content/mail.js", "content/clickfix-settings.js", "content/clickfix-hook.js",
     "content/clickfix-patterns.js", "content/clickfix-guard.js", "popup/popup.html", "popup/popup.css", "popup/popup.js",
-    "welcome/welcome.html", "welcome/welcome.css", "warning/warning.html", "warning/warning.css",
+    "welcome/welcome.html", "welcome/welcome.css", "welcome/welcome.js", "warning/warning.html", "warning/warning.css",
     "warning/warning.js", "theme.css",
     "fonts/figtree.woff2", "fonts/figtree-OFL.txt", "fonts/gabarito.woff2", "fonts/gabarito-OFL.txt",
     "art/cat-peek.svg", "art/moon.svg", "art/night-windows.svg",

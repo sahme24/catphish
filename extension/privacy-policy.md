@@ -124,7 +124,10 @@ is linked to your account. The public policy explains how answers are used.
   sandbox captures in memory. The session cache keeps the result, the risk score, the names of the checks
   and the action plan. It excludes those captures, links, AI text and the case used
   for deeper investigation. Changing messages clears the live evidence.
-- The welcome page opens once after install. It stores and sends nothing.
+- The welcome page opens once after install. It stores nothing. From version
+  1.9.2 it asks catphishai.com once whether Sign in with Microsoft is set up,
+  so it only shows that button when it works. The request has no cookies and
+  nothing about you or your mail, and our server keeps nothing from it.
 - From version 1.8.1, the extension keeps a count of your scans, the date of the
   first one and whether it has asked you for a store rating. It only uses this to
   time the question. It never leaves your device and stays until you uninstall.
