@@ -44,7 +44,12 @@
   .auth-card .lead{margin:14px 0 28px;color:var(--dim);font-size:18px;line-height:1.45;}
   .auth-card .btn{width:100%;min-height:52px;font-size:16px;}
   .auth-card .btn + .btn{margin-top:12px;}
-  .google-btn svg{flex:none;}
+  .google-btn svg,.ms-btn svg{flex:none;}
+  /* Microsoft's light button: white, a #8C8C8C edge, #5E5E5E text, their logo
+     untouched. Hidden until the server says Microsoft sign-in is set up. */
+  .auth-card .ms-btn{background:#FFFFFF;border:1px solid #8C8C8C;color:#5E5E5E;font-weight:600;}
+  .auth-card .ms-btn:hover{background:#F3F3F3;}
+  .auth-card .ms-btn[hidden]{display:none;}
   .auth-card :focus-visible{outline-color:#0F0F0F;}
   .auth-note{font-size:14px;color:var(--dim);margin:24px 0 0;line-height:1.55;}
   .auth-note b{color:var(--ink);}
@@ -139,12 +144,21 @@
       </svg>
       Continue with Google
     </a>
+    <a class="btn ms-btn" href="/auth/microsoft" id="microsoftBtn" hidden>
+      <svg width="20" height="20" viewBox="0 0 21 21" aria-hidden="true">
+        <rect x="1" y="1" width="9" height="9" fill="#F25022"/>
+        <rect x="11" y="1" width="9" height="9" fill="#7FBA00"/>
+        <rect x="1" y="11" width="9" height="9" fill="#00A4EF"/>
+        <rect x="11" y="11" width="9" height="9" fill="#FFB900"/>
+      </svg>
+      Sign in with Microsoft
+    </a>
     <a class="btn" href="/scan">Check a message without an account</a>
     <p class="auth-note">
-      <b>Why Google only?</b> No passwords for us to store means no
+      <b>Why no CatPhish password?</b> No passwords for us to store means no
       passwords to leak, and for a security tool, that matters. We receive
       only your name and email (to keep your case history yours), never
-      your Google password.
+      your Google or Microsoft password.
     </p>
     <p class="auth-agree">
       By signing in you agree to the <a href="/terms">terms of use</a> and
@@ -162,6 +176,7 @@ const ERRORS = {
   state: "Sign-in session expired, please try again.",
   google: "Google didn't complete the sign-in, please try again.",
   verify: "Couldn't verify your Google account, please try again.",
+  microsoft: "Microsoft didn't complete the sign-in, please try again.",
 };
 const err = new URLSearchParams(location.search).get("error");
 if (err && ERRORS[err]) document.getElementById("error").textContent = ERRORS[err];
@@ -171,6 +186,7 @@ fetch("/api/config").then(r => r.json()).then(cfg => {
     document.getElementById("configWarn").style.display = "block";
     document.getElementById("googleBtn").style.opacity = "0.5";
   }
+  if (cfg.microsoft) document.getElementById("microsoftBtn").hidden = false;
 });
 </script>
 </body>
