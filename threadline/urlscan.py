@@ -107,7 +107,7 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
 _SUFFIXES = {"gov.br", "gouv.fr"}
 
 # Real names one or two letters from a brand, so never a typo of it.
-_OTHER_NAMES = {"trevor", "finance", "ellipse"}
+_OTHER_NAMES = {"trevor", "tresor", "finance", "balance", "ellipse", "tdbank"}
 
 SUSPICIOUS_TLDS = {
     "zip", "mov", "top", "xyz", "icu", "click", "link", "cam", "rest", "buzz",
