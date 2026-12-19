@@ -510,13 +510,16 @@ def _files(case) -> dict | None:
 
 def _ai(case, run: Run) -> dict:
     name = AI_REVIEW
+    # Name the AI only when the person chose it with their own key. Our own
+    # reviewer is just "Our AI" on screen; the privacy list still names it.
+    who = "Our AI" if run.ai_name == "Claude" else run.ai_name
     if run.ai == AI_DONE:
-        read = run.ai_name + " read a filtered copy of the message and "
+        read = who + " read a filtered copy of the message and "
         if run.ai_flagged:
             return _check(name, HIT, read + "saw warning signs.")
         return _check(name, DONE, read + "saw no clear warning signs.")
     if run.ai == AI_FAILED:
-        return _check(name, FAILED, run.ai_name + " didn't give an answer.")
+        return _check(name, FAILED, who + " didn't give an answer.")
     if run.ai == AI_KEY_FAILED:
         return _check(name, FAILED, "The AI check with your own key didn't work.")
     if run.ai == AI_BUSY:
