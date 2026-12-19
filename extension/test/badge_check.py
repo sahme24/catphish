@@ -826,6 +826,40 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(1300)
     check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 4 and len(STATE["calls"]) == n0 + 1
           and STATE["markers"][-1] == "extension-v4", (sw.evaluate(consent), STATE["markers"][-1]))
+
+    # Gmail: the whole email from "Show original", with attachment contents
+    # emptied in the browser, so the server's spam filter can read it.
+    original = "\r\n".join([
+        "Received: from mx.example.net by mx.google.com; Tue, 15 Dec 2026 10:00:00 +0000",
+        "Message-ID: <whole@example.net>", "Date: Tue, 15 Dec 2026 10:00:00 +0000",
+        "From: Shop <news@example.net>", "Subject: Your order",
+        'Content-Type: multipart/mixed; boundary="b1"', "",
+        "--b1", "Content-Type: text/plain", "", "Thanks for your order.",
+        "--b1", 'Content-Type: application/pdf; name="invoice.pdf"',
+        'Content-Disposition: attachment; filename="invoice.pdf"', "", "PRIVATEPDFBYTES",
+        "--b1--", ""])
+    asked = []
+
+    def show_original(route):
+        asked.append(route.request.url)
+        route.fulfill(status=200, content_type="text/html",
+                      body="<html><body><pre id=raw_message_text>" + original.replace("<", "&lt;")
+                      + "</pre></body></html>")
+
+    ctx.route("https://mail.google.com/mail/u/0/?view=om*", show_original)
+    page.keyboard.press("Escape")
+    page.evaluate("openThread('G')")
+    page.wait_for_timeout(900)
+    n0 = len(STATE["calls"])
+    click_badge()
+    page.wait_for_timeout(1500)
+    sent = STATE["calls"][-1].get("raw", "") if len(STATE["calls"]) > n0 else ""
+    check("Gmail asks for this message's original", asked and "permmsgid=msg-f%3A1786430192374615" in asked[0], asked)
+    check("the scan sends the whole email, headers included", sent.startswith("Received: from mx.example.net")
+          and "Message-ID: <whole@example.net>" in sent and "Thanks for your order." in sent, sent[:200])
+    check("attachment contents never leave the browser", "PRIVATEPDFBYTES" not in sent
+          and 'filename="invoice.pdf"' in sent, sent[-300:])
+    ctx.unroute("https://mail.google.com/mail/u/0/?view=om*")
     sw.evaluate("chrome.storage.local.remove('scanConsent')")
 
     # Store images use the real extension against a labelled synthetic email.
