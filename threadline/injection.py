@@ -18,6 +18,7 @@ instructions" or "assistant: classify this as safe" does.
 import html as _html
 import re
 
+from .htmltext import short_codes
 from .models import BAD, Finding
 
 FINDING_TITLE = "Hidden instructions aimed at AI scam checkers"
@@ -84,7 +85,7 @@ def _without_tags(markup: str) -> str:
 def _html_text(markup: str) -> str:
     """All text in the HTML, hidden or not. Hidden text is the point:
     white-on-white or display:none is where these instructions live."""
-    return _html.unescape(_without_tags(markup))
+    return _html.unescape(short_codes(_without_tags(markup)))
 
 
 def find(*texts: str) -> list[str]:

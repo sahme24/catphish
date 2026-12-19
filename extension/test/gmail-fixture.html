@@ -36,6 +36,8 @@
       { id: "#msg-f:B1", from: "Sam", email: "sam@example.org", text: "Want to grab lunch on Friday?", links: [] } ] },
     C: { subject: "Monthly newsletter", messages: [
       { id: "#msg-f:C1", from: "News", email: "news@example.com", text: "Long newsletter. ".repeat(400), links: ["https://example.com/read"] } ] },
+    G: { subject: "Your order", messages: [
+      { id: "#msg-f:1786430192374615", from: "Shop", email: "news@example.net", text: "Thanks for your order.", links: [] } ] },
     E: { subject: "", messages: [ { id: "#msg-f:E1", from: "", email: "", text: "", links: [] } ] },
   };
   function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; }
@@ -51,7 +53,11 @@
       const s = el("span", "gD", m.from);
       if (m.email) s.setAttribute("email", m.email);
       if (m.from) s.setAttribute("name", m.from);
-      head.append(s); c.append(head);
+      // Gmail's "to me" line: span.g2 marks a recipient, here the reader.
+      const to = el("span", "g2", "me");
+      to.setAttribute("email", "reader@mailbox.example");
+      to.setAttribute("name", "me");
+      head.append(s, " to ", to); c.append(head);
       if (!m.collapsed) {
         const body = el("div", "a3s aiL", m.text);
         for (const href of m.links || []) { body.append(" "); const a = el("a", "", "link"); a.href = href; body.append(a); }

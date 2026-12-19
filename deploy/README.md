@@ -163,6 +163,13 @@ bash deploy/backup.sh /mnt/external   # write the snapshot elsewhere
 Run it on a daily cron, and copy the snapshots off the VM. A backup on the
 same machine only protects against a bad deploy.
 
+**SpamAssassin and the Bayes model.** The app image runs SpamAssassin's
+`spamd` next to the app (`deploy/start.sh`), with every network test off. It
+adds about 98 MB to the image and about 105 MiB of memory. The Bayes word
+model is never in git: copy it onto the data volume and set
+`REPORTIT_BAYES_MODEL` as described in [base models](../docs/base-models.md).
+Until then, the scan's list of checks says it isn't set up.
+
 **WebSockets work here.** Firebase Hosting was dropping the upgrade, which
 forced every scan onto the HTTP fallback. Caddy proxies WebSockets
 natively, so live scan progress works on this setup. That was

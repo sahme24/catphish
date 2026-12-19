@@ -26,9 +26,9 @@
   // present. Never "clean": no check can promise a message is safe. The mark
   // sits on the badge, so the result never depends on colour alone.
   const VERDICTS = {
-    clean: { label: "Nothing found", mark: "–", color: "#5DB36B", accent: "ok" },
-    suspicious: { label: "Can't confirm", mark: "?", color: "#E5B03A", accent: "warn" },
-    malicious: { label: "Likely scam", mark: "!", color: "#E0583E", accent: "bad" },
+    clean: { label: "Nothing found", mark: "–", color: "#43C774" },
+    suspicious: { label: "Be careful", mark: "?", color: "#F2B640" },
+    malicious: { label: "Likely scam", mark: "!", color: "#FF6257" },
   };
 
   // The monoline lynx from static/favicon.svg.
@@ -52,122 +52,156 @@
       width: ${BADGE_SIZE}px; height: ${BADGE_SIZE}px;
       margin: 0; padding: 0; border: 0; border-radius: 50%;
       display: grid; place-items: center;
-      background: #E38A2E; color: #1A1207;
+      background: #FF8B2B; color: #0A0A0A;
       cursor: pointer;
-      box-shadow: 0 2px 8px rgba(26, 18, 7, 0.28), 0 0 0 1px rgba(26, 18, 7, 0.14);
-      transition: background-color 0.2s ease, box-shadow 0.15s ease, opacity 0.15s ease;
-      opacity: 0.92;
+      box-shadow: 0 0 0 2px #FFFFFF, 0 3px 10px rgba(0, 0, 0, 0.28);
+      transition: background-color 0.2s ease, box-shadow 0.15s ease;
     }
-    .badge:hover { opacity: 1; box-shadow: 0 4px 14px rgba(26, 18, 7, 0.36), 0 0 0 1px rgba(26, 18, 7, 0.2); }
+    .badge:hover { box-shadow: 0 0 0 2px #FFFFFF, 0 5px 16px rgba(0, 0, 0, 0.34); }
     .badge:focus { outline: none; }
-    .badge:focus-visible { opacity: 1; box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #1A1207; }
-    .badge svg { width: 20px; height: 20px; display: block; pointer-events: none; }
-    .badge.clean { background: ${VERDICTS.clean.color}; opacity: 1; }
-    .badge.suspicious { background: ${VERDICTS.suspicious.color}; opacity: 1; }
-    .badge.malicious { background: ${VERDICTS.malicious.color}; opacity: 1; }
+    .badge:focus-visible { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
+    .badge svg { width: 25px; height: 25px; display: block; pointer-events: none; }
+    .badge.clean { background: ${VERDICTS.clean.color}; }
+    .badge.clean.checks-only { background: #94A3B8; }
+    .badge.suspicious { background: ${VERDICTS.suspicious.color}; }
+    .badge.malicious { background: ${VERDICTS.malicious.color}; }
 
     .mark {
-      position: absolute; top: -6px; left: -9px;
-      min-width: 19px; height: 16px; padding: 0 4px;
-      border-radius: 8px; background: #1A1207; color: #FFFFFF;
-      font: 700 11px/16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      position: absolute; top: -7px; left: -10px;
+      min-width: 19px; height: 17px; padding: 0 5px;
+      border-radius: 9px; background: #0A0A0A; color: #FFFFFF;
+      font: 700 11px/17px var(--font-body);
       text-align: center;
       box-shadow: 0 0 0 1.5px #FFFFFF;
       pointer-events: none;
     }
 
-    .badge.scanning { opacity: 1; cursor: progress; }
+    .badge.scanning { cursor: progress; }
     .badge.scanning::after {
-      content: ""; position: absolute; inset: -4px; border-radius: 50%;
-      border: 2px solid rgba(227, 138, 46, 0.25); border-top-color: #E38A2E;
+      content: ""; position: absolute; inset: -5px; border-radius: 50%;
+      border: 2.5px solid rgba(255, 139, 43, 0.28); border-top-color: #FF8B2B;
       animation: cp-spin 0.8s linear infinite;
     }
     @keyframes cp-spin { to { transform: rotate(360deg); } }
 
-    /* Colours from static/theme.css; tests/test_copy.py keeps the copies
-       equal. Set on the card, so a page's own variables can't reach it. */
+    /* The same colours as theme.css, which a page we don't own can't load;
+       tests/test_copy.py keeps the two equal. Set on the card, so a page's
+       own variables can't reach it. */
     .card {
       color-scheme: light dark;
-      --panel: #221B15;
-      --line: #332A21;
-      --line-strong: #45392D;
-      --ink: #F4EEE6;
-      --dim: #BDB2A5;
-      --primary: #E38A2E;
-      --primary-hover: #EE9C46;
-      --primary-ink: #1A1207;
-      --primary-wash: rgba(227,138,46,0.16);
-      --edge: #7A6048;
-      --bad: ${VERDICTS.malicious.color};
-      --warn: ${VERDICTS.suspicious.color};
-      --ok: ${VERDICTS.clean.color};
-      --shadow: 0 22px 54px rgba(0, 0, 0, 0.5);
+      --bg: #0A0A0A;
+      --panel: #171717;
+      --line: #2A2A2A;
+      --line-strong: #3D3D3D;
+      --edge: #6E6E6E;
+      --ink: #F6F6F6;
+      --dim: #A8A8A8;
+      --primary: #F6F6F6;
+      --primary-hover: #D9D9D9;
+      --primary-ink: #0A0A0A;
+      --cat: #FF8B2B;
+      --cat-ink: #0A0A0A;
+      --bad: #FF6257;
+      --warn: #F2B640;
+      --ok: #43C774;
+      --shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
     }
     @media (prefers-color-scheme: light) {
       .card {
-        --panel: #FFFFFF;
-        --line: #E4E1DC;
-        --line-strong: #D2CEC7;
-        --ink: #1A1B1D;
-        --dim: #63625F;
-        --primary: #A34E08;
-        --primary-hover: #8A4006;
+        --bg: #FFFFFF;
+        --panel: #F4F4F4;
+        --line: #E2E2E2;
+        --line-strong: #CFCFCF;
+        --edge: #8A8A8A;
+        --ink: #0F0F0F;
+        --dim: #5A5A5A;
+        --primary: #0F0F0F;
+        --primary-hover: #333333;
         --primary-ink: #FFFFFF;
-        --primary-wash: #FBE9D3;
-        --edge: #8B857B;
-        --bad: #A32F2F;
-        --warn: #8A5A0C;
-        --ok: #276B5C;
-        --shadow: 0 12px 40px rgba(36, 28, 16, 0.28);
+        --bad: #C9271B;
+        --warn: #8A5A00;
+        --ok: #13773A;
+        --shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
       }
+    }
+
+    /* Layer 2 of theme.css: only the tokens the badge, the card and
+       panel.js use. The faces are registered by CatPhishPanel.fonts(). */
+    .badge, .card {
+      --font-display: "CatPhish Gabarito", Gabarito, "CatPhish Figtree", Figtree, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      --font-body: "CatPhish Figtree", Figtree, "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      --text-xs: 12px;
+      --text-sm: 13px;
+      --radius-sm: 6px;
+      --radius-control: 10px;
     }
 
     .card {
       position: fixed; top: 0; left: 0;
       width: 364px; max-width: calc(100vw - ${VIEW_MARGIN * 2}px);
       max-height: min(calc(100vh - ${VIEW_MARGIN * 2}px), 500px); overflow: auto;
-      background: var(--panel); color: var(--ink);
-      border: 1px solid var(--line-strong); border-top: 3px solid var(--accent, var(--primary));
-      border-radius: 14px; padding: 12px 16px 14px;
+      background: var(--bg); color: var(--ink);
+      border: 1px solid var(--line-strong);
+      border-radius: 16px; padding: 14px 18px 16px;
       box-shadow: var(--shadow);
-      font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font: 14px/1.45 var(--font-body);
       overflow-wrap: anywhere;
       -webkit-font-smoothing: antialiased;
       animation: cp-in 0.14s ease-out;
     }
     .card:focus { outline: none; }
-    .card:focus-visible { box-shadow: var(--shadow), 0 0 0 2px var(--primary); }
+    .card:focus-visible { box-shadow: var(--shadow), 0 0 0 2px var(--ink); }
     @keyframes cp-in { from { opacity: 0; transform: translateY(4px); } }
 
-    .head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; color: var(--dim); font-weight: 600; }
-    .head svg { width: 16px; height: 16px; color: var(--primary); flex: none; }
+    .head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; color: var(--dim); font-size: var(--text-sm); font-weight: 600; }
+    /* The lynx sits on an orange tile, like the toolbar's logo. */
+    .head svg { width: 22px; height: 22px; padding: 1px; border-radius: var(--radius-sm); background: var(--cat); color: var(--cat-ink); flex: none; }
     .head .brand { flex: 1; }
     .close {
-      flex: none; width: 36px; height: 36px; margin: -6px -10px -6px 0; padding: 0;
-      display: grid; place-items: center; border: 0; border-radius: 10px;
-      background: transparent; color: var(--dim); font: 20px/1 Arial, sans-serif; cursor: pointer;
+      flex: none; width: 32px; height: 32px; margin: -6px -8px -6px 0; padding: 0 0 2px;
+      display: grid; place-items: center; border: 0; border-radius: 8px;
+      background: transparent; color: var(--dim); font: 300 24px/1 var(--font-body); cursor: pointer;
     }
-    .close:hover { background: var(--line); color: var(--ink); }
+    .close:hover { background: var(--panel); color: var(--ink); }
 
-    .verdict { display: flex; align-items: center; gap: 9px; }
-    .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--accent, var(--primary)); flex: none; }
-    h2 { margin: 0; font-size: 18px; line-height: 1.25; font-weight: 600; }
-    .verdict h2 { font-size: 22px; line-height: 1.2; }
-    .advice { margin: 8px 0 0; border-left: 2px solid var(--accent); padding-left: 10px; font-size: 15px; }
-    .summary { margin: 8px 0 0; }
+    h2 { margin: 0; font: 700 22px/1.12 var(--font-display); letter-spacing: -0.02em; }
+    .answer { font-size: 46px; line-height: 0.98; letter-spacing: -0.035em; }
+    .answer.clean { color: var(--ok); }
+    .answer.clean.checks-only { color: var(--dim); }
+    .answer.suspicious { color: var(--warn); font-size: 36px; }
+    .answer.malicious { color: var(--bad); }
+    .reason { margin: 8px 0 0; font-size: 16.5px; line-height: 1.3; font-weight: 600; }
+    .advice { margin: 6px 0 0; color: var(--dim); }
 
-    .label { margin: 14px 0 4px; font-weight: 600; }
-    ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
-    li { display: grid; grid-template-columns: 8px 1fr; gap: 8px; align-items: start; }
-    li::before { content: ""; width: 6px; height: 6px; margin-top: 6px; border-radius: 50%; background: var(--dim); }
-    li.bad::before { background: var(--bad); }
+    /* The same chevron as the toolbar's. */
+    summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; list-style: none; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after {
+      content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0;
+      border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+    }
+    [open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+
+    .label { margin: 14px 0 6px; font-weight: 600; }
+    ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    li { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 8px; align-items: start; }
+    /* The same drawn marks as the checks above: a cross, a dash and a tick. */
+    li::before { content: ""; width: 10px; height: 2.2px; margin: 10px 0 0 2px; border-radius: 1px; background: var(--dim); }
     li.warn::before { background: var(--warn); }
-    li.ok::before { background: var(--ok); }
+    li.bad::before {
+      width: 11px; height: 11px; margin: 5px 0 0 2px; border-radius: 0; color: var(--bad);
+      background: linear-gradient(45deg, transparent 42%, currentColor 42% 58%, transparent 58%),
+        linear-gradient(-45deg, transparent 42%, currentColor 42% 58%, transparent 58%);
+    }
+    li.ok::before {
+      width: 6px; height: 11px; margin: 4px 0 0 4px; border-radius: 0; background: none;
+      border: solid var(--ok); border-width: 0 2.2px 2.2px 0; transform: rotate(40deg);
+    }
     .reason-title { font-weight: 600; }
     .reason-detail { color: var(--dim); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .step, .verify { margin: 0; padding: 9px 11px; border-radius: 10px; background: var(--primary-wash); }
+    .step, .verify { margin: 0; padding: 12px 14px; border-radius: var(--radius-control); background: var(--panel); }
     .verify { margin-top: 12px; }
-    .verify b { font-weight: 600; }
+    .verify b { font-weight: 700; }
     .plan-text { margin: 0; }
     ol.plan-list, ul.plan-list { display: block; margin: 0; padding-left: 18px; }
     ul.plan-list { list-style: disc; }
@@ -175,33 +209,45 @@
     .plan-list li { display: list-item; margin: 3px 0; }
     .plan-list li::before { content: none; }
     .plan-list b { font-weight: 600; }
-    details.clicked { margin-top: 12px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 11px; }
+    details.clicked { margin-top: 14px; border-radius: var(--radius-control); padding: 0 14px; background: var(--panel); }
+    /* "If you already clicked" is the urgent one. */
+    details.clicked:not(.contacts) { box-shadow: inset 3px 0 0 var(--bad); }
     details.clicked.contacts { margin-top: 8px; }
-    details.clicked summary { cursor: pointer; padding: 8px 0; font-weight: 600; }
-    details.clicked:not(.contacts) summary { color: var(--primary-hover); }
-    details.clicked summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
-    details.clicked[open] { padding-bottom: 9px; }
+    details.clicked summary { cursor: pointer; min-height: 44px; padding: 8px 0; font-weight: 600; }
+    details.clicked summary:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-sm); }
+    details.clicked[open] { padding-bottom: 12px; }
     .message { margin: 8px 0 0; color: var(--dim); }
 
-    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
-    a.link { color: var(--primary-hover); font-weight: 600; text-decoration: none; }
+    /* Before the first scan: the disclosure in ruled lines, the buttons pinned under it. */
+    .agree { margin-top: 10px; border-top: 1px solid var(--line); }
+    .agree p { margin: 0; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; line-height: 1.45; }
+    .agree p:last-child { border-bottom: 0; }
+    .agree + .foot {
+      position: sticky; bottom: -16px; margin: 4px -18px -16px; padding: 12px 18px 16px;
+      background: var(--bg); border-top: 1px solid var(--line);
+    }
+    .agree + .foot .primary { min-width: 150px; }
+    .foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; }
+    .foot > :only-child { margin-left: auto; }
+    a.link { color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
     .foot a.link, .foot button { white-space: nowrap; }
-    a.link:hover { text-decoration: underline; }
-    a.link:focus-visible, .ghost:focus-visible, .primary:focus-visible, .close:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+    a.link:hover { text-decoration-thickness: 2px; }
+    a.link:focus-visible, .ghost:focus-visible, .primary:focus-visible, .close:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
     .close:focus-visible { outline-offset: -2px; }
     .ghost {
       min-height: 36px; border: 0; padding: 4px 2px; background: transparent; color: var(--dim);
-      font: inherit; cursor: pointer;
+      font: inherit; font-weight: 500; cursor: pointer;
     }
-    .ghost:hover { color: var(--ink); text-decoration: underline; }
+    .ghost:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
     .primary {
-      min-height: 36px; border: 0; border-radius: 999px; padding: 6px 16px;
+      min-height: 40px; border: 0; border-radius: var(--radius-control); padding: 6px 18px;
       background: var(--primary); color: var(--primary-ink); font: inherit; font-weight: 600; cursor: pointer;
     }
     .primary:hover { background: var(--primary-hover); }
-    .fine { margin: 8px 0 0; color: var(--dim); font-size: 12px; }
+    .primary:disabled { opacity: 0.55; cursor: progress; }
+    .fine { margin: 10px 0 0; color: var(--dim); font-size: var(--text-xs); }
     /* Signing in is an offer, so it stays quieter than the result. */
-    .fine a.link { color: inherit; font-weight: 500; text-decoration: underline; }
+    .fine a.link { color: inherit; font-weight: 500; text-underline-offset: 2px; }
     .fine a.link:hover { color: var(--ink); }
     @media (pointer: coarse) {
       .close { width: 44px; height: 44px; margin: -10px -14px -10px 0; }
@@ -209,11 +255,21 @@
     }
 
     ${CatPhishPanel.css}
+    /* While a scan runs: the step it is on, in a box with a turning ring. */
+    .card > .cp-progress {
+      display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 14px;
+      border-radius: var(--radius-control); background: var(--panel);
+    }
+    .card > .cp-progress::before {
+      content: ""; flex: none; width: 16px; height: 16px; border-radius: 50%;
+      border: 2px solid var(--line-strong); border-top-color: var(--cat); animation: cp-spin 0.8s linear infinite;
+    }
     .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
     @media (prefers-reduced-motion: reduce) {
       .badge, .card { transition: none; animation: none; }
-      .badge.scanning::after { animation: none; border-color: #E38A2E; opacity: 0.55; }
+      .badge.scanning::after { animation: none; border-color: #FF8B2B; opacity: 0.55; }
+      .card > .cp-progress::before { animation: none; }
     }
   `;
 
@@ -308,16 +364,18 @@
     }
   }
 
+  // "at 3:00 PM", "tomorrow at 12:00 AM" or "on Sat at 9:00 AM", so it reads
+  // on after "More guest scans" or "Your next scan unlocks".
   function unlockText(iso) {
     const when = new Date(iso);
     if (!iso || Number.isNaN(when.getTime())) return "";
     const time = when.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
     const now = new Date();
-    if (when.toDateString() === now.toDateString()) return time;
+    if (when.toDateString() === now.toDateString()) return `at ${time}`;
     const tomorrow = new Date(now);
     tomorrow.setDate(now.getDate() + 1);
     if (when.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
-    return when.toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+    return `on ${when.toLocaleDateString([], { weekday: "short" })} at ${time}`;
   }
 
   // ---------------------------------------------------------------------------
@@ -366,7 +424,9 @@
       const subjectEl =
         Array.from(document.querySelectorAll("h2.hP")).find(isVisible);
       const senderEl = container.querySelector("span.gD");
-      const replyToEl = container.querySelector("[data-reply-to], span[email].g2");
+      // Gmail shows Reply-To only in the header details. span.g2 marks the
+      // recipients ("to me"), so it must never be read as the Reply-To.
+      const replyToEl = container.querySelector("[data-reply-to]");
       const bodyEl = container.querySelector(".a3s");
 
       const links = Array.from(bodyEl ? bodyEl.querySelectorAll("a[href]") : [])
@@ -442,34 +502,30 @@
       }
       return "";
     },
+    // Outlook marks each message's sender line with an id ending in _FROM
+    // (MSG_<item>_FROM), in every language. Its text reads "Name<address>"
+    // and its button's label "From: Name". The To and Cc lines sit next to
+    // it, and their tokens can carry the reader's own address, so nothing
+    // inside them is ever read as the sender.
     sender(container, body) {
-      let display = "";
-      for (const selector of ['[data-testid="message-sender"]', '[data-testid="message-from"]']) {
-        const node = Array.from(container.querySelectorAll(selector))
-          .find((n) => isVisible(n) && !body.contains(n));
-        const text = (node?.textContent || "").trim();
-        if (text) {
-          display = text;
-          if (text.includes("@")) return text;
-          break;
-        }
-      }
-      // The header usually carries "Name <email>" in a title or aria-label.
-      const header = container.querySelector('[data-app-section="MessageHeader"]') || container;
-      for (const node of header.querySelectorAll("[title], [aria-label]")) {
-        if (body.contains(node) || !isVisible(node)) continue;
-        const value = node.getAttribute("title") || node.getAttribute("aria-label") || "";
-        const found = value.match(/[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+/);
+      const recipients = '[data-testid="RecipientWell"], [id$="_TO"], [id$="_CC"], [id$="_BCC"]';
+      const lines = Array.from(container.querySelectorAll(
+        '[id$="_FROM"], [data-testid="message-sender"], [data-testid="message-from"]'))
+        .filter((node) => isVisible(node) && !body.contains(node) && !node.closest(recipients) &&
+          !this.inCompose(node) &&
+          // In a conversation, the sender line just above the open message.
+          (node.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING));
+      const line = lines[lines.length - 1];
+      if (!line) return "";
+      const label = line.querySelector("[aria-label]")?.getAttribute("aria-label") || "";
+      for (const value of [line.getAttribute("title"), line.textContent, label]) {
+        const found = String(value || "").match(/[^\s<>@"]+@[^\s<>@"]+\.[^\s<>@"]+/);
         if (!found) continue;
-        const email = found[0];
-        const name = value.split(email)[0]
+        const name = String(value).split(found[0])[0]
           .replace(/^From\s*:?\s*/i, "").replace(/[<"]/g, "").trim();
-        return name && name !== email ? `${name} <${email}>` : email;
+        return name && name !== found[0] ? `${name} <${found[0]}>` : found[0];
       }
-      const from = Array.from(header.querySelectorAll('[aria-label*="From" i]'))
-        .find((node) => isVisible(node) && !body.contains(node));
-      const label = (from?.getAttribute("aria-label") || "").replace(/^From\s*:?\s*/i, "").trim();
-      return label || display;
+      return (label.replace(/^[^:]{1,12}:\s*/, "") || line.textContent || "").trim().slice(0, 200);
     },
     // OWA puts the item id in the URL (ItemID= or /id/); fall back to a
     // header hash so a reopened message keeps its cached verdict.
@@ -557,6 +613,7 @@
       host.style.setProperty(prop, value, "important");
     }
     const shadow = host.attachShadow({ mode: "closed" });
+    CatPhishPanel.fonts();
 
     try {
       const sheet = new CSSStyleSheet();
@@ -640,10 +697,10 @@
   function setBadgeResult(data) {
     const { badge, mark } = ui;
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
-    badge.className = `badge ${verdict}`;
+    badge.className = `badge ${verdict}${data.checksOnly ? " checks-only" : ""}`;
     badge.removeAttribute("aria-busy");
-    badge.setAttribute("aria-label", `CatPhish: ${resultLabel(data)}. Show details`);
-    badge.title = `CatPhish: ${resultLabel(data)}`;
+    badge.setAttribute("aria-label", `CatPhish: ${spokenResult(data)}. Show details`);
+    badge.title = `CatPhish: ${spokenResult(data)}`;
     mark.textContent = VERDICTS[verdict].mark;
     mark.hidden = false;
   }
@@ -662,6 +719,12 @@
   function resultLabel(data) {
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
     return (typeof data.label === "string" && data.label) || VERDICTS[verdict].label;
+  }
+
+  // The result and, when the server gives one, its reason, for the tooltip
+  // and for screen readers.
+  function spokenResult(data) {
+    return data.reason ? `${resultLabel(data)}. ${data.reason}` : resultLabel(data);
   }
 
   // The action plan (threadline/playbooks.py): the verification step, then
@@ -716,7 +779,6 @@
 
   function askForConsent(target, heading) {
     const { card } = ui;
-    card.style.setProperty("--accent", "var(--primary)");
     card.setAttribute("aria-describedby", "cp-desc");
     const accept = el("button", { class: "primary", type: "button", text: "Agree and scan" });
     const cancel = el("button", { class: "ghost", type: "button", text: "Cancel" });
@@ -734,8 +796,8 @@
     card.replaceChildren(
       cardHeader(),
       el("h2", { id: "cp-title", text: heading }),
-      el("div", { id: "cp-desc" }, ...CatPhishPrivacy.disclosure.map(text => el("p", { class: "summary", text }))),
-      el("p", { class: "summary" }, el("a", { class: "link", href: CatPhishPrivacy.policy, target: "_blank", rel: "noopener noreferrer", text: "Privacy policy" })),
+      el("div", { id: "cp-desc", class: "agree" }, ...CatPhishPrivacy.disclosure.map(text => el("p", { text })),
+        el("p", null, el("a", { class: "link", href: CatPhishPrivacy.policy, target: "_blank", rel: "noopener noreferrer", text: "Privacy policy" }))),
       el("div", { class: "foot" }, cancel, accept)
     );
     returnFocusOnClose = true;
@@ -758,7 +820,7 @@
         renderResultCard(next);
         positionNow();
         ui.card.focus({ preventScroll: true });
-        announce("Investigation complete. " + resultLabel(next));
+        announce("Investigation complete. " + spokenResult(next));
       });
     } catch { failed("Reload this tab to investigate."); }
   }
@@ -766,18 +828,11 @@
   function renderResultCard(data) {
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
     const { card } = ui;
-    card.style.setProperty("--accent", `var(--${VERDICTS[verdict].accent})`);
-    card.removeAttribute("aria-describedby");
+    if (data.reason) card.setAttribute("aria-describedby", "cp-desc");
+    else card.removeAttribute("aria-describedby");
 
-    const nodes = [cardHeader()];
-    nodes.push(
-      el(
-        "div",
-        { class: "verdict" },
-        el("span", { class: "dot", "aria-hidden": "true" }),
-        el("h2", { id: "cp-title", text: resultLabel(data) })
-      )
-    );
+    const nodes = [cardHeader(), el("h2", { id: "cp-title", class: `answer ${verdict}${data.checksOnly ? " checks-only" : ""}`, text: resultLabel(data) })];
+    if (data.reason) nodes.push(el("p", { class: "reason", id: "cp-desc", text: data.reason }));
 
     const guest = data.tier === "anonymous";
     if (data.advice) nodes.push(el("p", { class: "advice", text: data.advice }));
@@ -869,7 +924,6 @@
   function renderErrorCard(error) {
     const copy = ERROR_COPY[error.kind] || ERROR_COPY.server;
     const { card } = ui;
-    card.style.setProperty("--accent", "var(--primary)");
     card.setAttribute("aria-describedby", "cp-desc");
 
     const nodes = [cardHeader(), el("h2", { id: "cp-title", text: copy.title })];
@@ -878,7 +932,7 @@
 
     const unlock = unlockText(error.refreshAt);
     if (unlock && (error.kind === "rate_limit" || error.kind === "guest_limit")) {
-      const prefix = error.kind === "guest_limit" ? "More guest scans at " : "Your next scan unlocks at ";
+      const prefix = error.kind === "guest_limit" ? "More guest scans " : "Your next scan unlocks ";
       nodes.push(el("p", { class: "message", text: `${prefix}${unlock}.` }));
     }
 
@@ -1045,10 +1099,22 @@
 
     const local = CatPhishPanel.localChecks(ctx.bodySnippet, target.body);
     const status = el("div", { class: "cp-progress", role: "status", text: "Checking this message…" });
-    ui.card.style.setProperty("--accent", "var(--primary)");
     ui.card.removeAttribute("aria-describedby");
     ui.card.replaceChildren(cardHeader(), el("h2", { id: "cp-title", text: "Scan in progress" }), status);
     openCard();
+    // In Gmail, send the whole email (headers included, attachment contents
+    // emptied) so the server's spam filter can read it. Consent version 4
+    // covers this. Anything that goes wrong falls back to the short form.
+    if (PROVIDER.key === "gmail" && globalThis.CatPhishOriginal) {
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), 4000);
+      ctx.original = await CatPhishOriginal.fetchGmail(target.rawId, stop.signal);
+      clearTimeout(timer);
+      if (epoch !== consentEpoch || !ui || !stillOpen(target)) {
+        inflight.delete(id);
+        return;
+      }
+    }
     const finish = (res) => {
       cancelJob = null;
       if (epoch !== consentEpoch) return;
@@ -1062,7 +1128,7 @@
         current.error = null;
         setBadgeResult(res.data);
         renderResultCard(res.data);
-        announce(`CatPhish result: ${resultLabel(res.data)}. ${res.data.advice || ""}`);
+        announce(`CatPhish result: ${spokenResult(res.data)}. ${res.data.advice || ""}`);
         returnFocusOnClose = true;
         openCard();
       } else {

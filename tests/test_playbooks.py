@@ -110,7 +110,7 @@ def test_label_mapping_covers_every_verdict_the_scanner_can_produce():
         assert playbooks.verdict_label(verdict) == playbooks.VERDICT_LABELS[verdict]
     assert playbooks.VERDICT_LABELS == {
         "MALICIOUS": "Likely scam",
-        "SUSPICIOUS": "Can't confirm",
+        "SUSPICIOUS": "Be careful",
         "LIKELY CLEAN": "Nothing found",
     }
 
@@ -152,7 +152,7 @@ def test_clean_scan_carries_label_step_and_plan():
     raw = (app_module.SAMPLES / "clean-notification.eml").read_bytes()
     data = scan(raw, offline=True).to_dict()
     assert data["verdict"] == "LIKELY CLEAN"            # stored value unchanged
-    assert data["verdict_label"] == "Can't confirm"     # no AI read it
+    assert data["verdict_label"] == "Nothing found by our checks"     # no AI read it
     assert data["verification_step"]
     assert data["action_plan"]["verify"] == data["verification_step"]
     assert data["action_plan"]["headings"]["wants"].startswith("If this were a scam")
