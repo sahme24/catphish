@@ -232,7 +232,7 @@ def exercise(directory, api, token, sample, opened, calls):
         page.locator("#signOut").click()
         page.locator("#account").wait_for(state="hidden")
         assert not worker.evaluate("chrome.storage.local.get('account')")
-        assert app_db().user_for_session(stored) is None and app_db().user_for_session(token)
+        assert app_db().user_for_session(stored, "extension") is None and app_db().user_for_session(token)
         print("PASS sign out ends only the extension's session")
         ctx.close()
 

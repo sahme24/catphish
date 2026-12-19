@@ -35,7 +35,7 @@ SHOTS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(tempfile.mkdtemp(prefix
 SHOTS.mkdir(parents=True, exist_ok=True)
 
 STATE = {"mode": "malicious", "calls": [], "answers": [], "markers": [], "microsoft": False, "config": [],
-         "auth": [], "cookies": [], "challenges": [], "swaps": []}
+         "auth": [], "cookies": [], "challenges": [], "swaps": [], "logouts": []}
 # The stub's side of signing in the extension: one code, one session.
 SIGNIN = {"code": "sample-one-time-code-0123", "token": "sample-extension-session-0123456789"}
 
@@ -162,6 +162,7 @@ RESPONSES = {
     "rate_limit": (429, {"detail": {"message": "You've used your 10 free scans for today.", "refresh_at": REFRESH}}),
     "guest": (429, {"detail": {"message": "You've used your 3 free guest scans for today.", "needs_auth": True, "refresh_at": REFRESH}}),
     "busy": (429, {"detail": {"message": "The scanner is busy. Try again shortly."}}),
+    "auth": (401, {"detail": "Sign in to CatPhish to scan."}),
     "server": (500, {"detail": "Internal Server Error"}),
     "too_large": (413, {"detail": "That message is too large to scan (1.5 MB limit)."}),
 }
@@ -225,6 +226,16 @@ class Stub(BaseHTTPRequestHandler):
             good = body.get("code") == SIGNIN["code"] and challenge in STATE["challenges"]
             data = json.dumps({"token": SIGNIN["token"]} if good else {"detail": "Sign-in expired."}).encode()
             self.send_response(200 if good else 400)
+            self.cors()
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if self.path == "/api/logout":
+            STATE["logouts"].append(self.headers.get("Authorization"))
+            data = b'{"ok": true}'
+            self.send_response(200)
             self.cors()
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
@@ -709,8 +720,50 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("the secret never leaves the extension", all(len(c) == 43 for c in STATE["challenges"])
           and "verifier" not in json.dumps(sw.evaluate("chrome.storage.session.get(null)")))
     page.screenshot(path=str(SHOTS / "5b-card-signed-in-retry.png"))
+
+    # Signing out in the popup ends the extension's session on the server,
+    # and its scans then carry no website cookie until the next sign-in.
+    ctx.add_cookies([{"name": "__session", "value": "test", "url": API}])
+    fresh_scan("B", "clean")
+    sent_before = STATE["cookies"][-1]
+    view = ctx.new_page()
+    view.goto(popup_url)
+    view.locator("#signOut").click()
+    view.locator("#account").wait_for(state="hidden")
+    check("signing out ends the extension's session on the server",
+          STATE["logouts"][-1:] == ["Bearer " + SIGNIN["token"]], STATE["logouts"])
+    fresh_scan("B", "clean")
+    check("after signing out, scans carry neither the session nor the website cookie",
+          sent_before and STATE["cookies"][-1] is None and STATE["auth"][-1] is None,
+          (sent_before, STATE["cookies"][-1], STATE["auth"][-1]))
+    # Signing in again brings the website cookie back. A double click opens one tab.
+    asked = len(STATE["challenges"])
+    view.evaluate("""() => { chrome.runtime.sendMessage({type: "SIGN_IN"});
+                             chrome.runtime.sendMessage({type: "SIGN_IN"}); }""")
+    for _ in range(50):
+        if sw.evaluate("chrome.storage.local.get('account')").get("account"):
+            break
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(500)
+    check("a double click on sign in opens one sign-in tab", len(STATE["challenges"]) == asked + 1,
+          STATE["challenges"][asked:])
+    fresh_scan("B", "clean")
+    check("signed in again, scans carry the website cookie again", STATE["cookies"][-1] is not None
+          and STATE["auth"][-1] == "Bearer " + SIGNIN["token"], (STATE["cookies"][-1], STATE["auth"][-1]))
+    view.close()
+    ctx.clear_cookies()
+
+    # A sign-in the server no longer knows is forgotten, so the popup and the
+    # card agree. A busy server signs nobody out.
+    stale = "y" * 43
+    for mode, forgotten in (("guest", True), ("auth", True), ("busy", False)):
+        sw.evaluate("t => chrome.storage.local.set({account: {token: t}})", stale)
+        fresh_scan("B", mode)
+        kept = sw.evaluate("chrome.storage.local.get('account')").get("account")
+        check(f"an expired sign-in is {'forgotten' if forgotten else 'kept'} on a {mode} reply",
+              (kept is None) == forgotten, kept)
     # The rest of the run is a guest again.
-    sw.evaluate("chrome.storage.local.remove('account')")
+    sw.evaluate("chrome.storage.local.remove(['account', 'signedOut'])")
 
     t = fresh_scan("B", "busy")
     check("capacity limit offers retry without daily limit claim", "Try again" in t and "Daily scan limit" not in t, t)

@@ -334,7 +334,7 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
   let response;
   try {
     response = await fetch(apiBase + path, {
-      method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+      method: "POST", credentials: await cookieMode(), redirect: "error", cache: "no-store",
       headers, body, signal,
     });
   } catch {
@@ -354,6 +354,10 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
     }
     const refreshAt =
       typeof errBody?.detail?.refresh_at === "string" ? errBody.detail.refresh_at : null;
+    // These replies mean the server no longer knows the extension's sign-in.
+    if (token && (response.status === 401 || (response.status === 429 && errBody?.detail?.needs_auth))) {
+      await forgetAccount(token);
+    }
     if (response.status === 401) {
       throw scanError("auth", "Sign in to CatPhish to scan", { needsAuth: true, loginUrl });
     }
@@ -390,7 +394,7 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
     if (/^\d{4}-\d{2}-\d{2}$/.test(report.guest_ai_day)) {
       await fetch(apiBase + "/api/guest-ai-cookie", {
         method: "POST", headers: { "X-Guest-AI-Day": report.guest_ai_day },
-        credentials: "include", redirect: "error", signal,
+        credentials: await cookieMode(), redirect: "error", signal,
       }).catch(() => {}); // A failed acknowledgement must not discard a verdict.
     }
   } else {
@@ -429,12 +433,13 @@ async function* events(response) {
 async function investigate(ticket, progress, signal) {
   if (!ticket?.evidence) throw scanError("server", "Scan this message again first.");
   const headers = { "Content-Type": "application/json", "X-CatPhish-Client": "extension-v2" };
-  await withAccount(headers);
+  const token = await withAccount(headers);
   const response = await fetch(DEFAULT_API_BASE + "/api/investigate", {
-    method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+    method: "POST", credentials: await cookieMode(), redirect: "error", cache: "no-store",
     headers, body: JSON.stringify({ case: ticket }), signal,
   });
   if (!response.ok) {
+    if (token && response.status === 401) await forgetAccount(token);
     const problem = await response.json().catch(() => ({}));
     throw scanError("server", cleanText(problem.detail?.message || problem.detail) ||
       "Investigation unavailable. Check your sign-in and try again.");
@@ -479,7 +484,7 @@ async function sendAnswer({ id, answer, rating, correctLabel }) {
   const headers = { "Content-Type": "application/json" };
   await withAccount(headers);
   const response = await fetch(DEFAULT_API_BASE + "/api/feedback", {
-    method: "POST", credentials: "include", redirect: "error", cache: "no-store",
+    method: "POST", credentials: await cookieMode(), redirect: "error", cache: "no-store",
     headers,
     body: JSON.stringify({ case_id: cleanText(id, 64), verdict: cleanText(answer?.verdict, 20),
       outcome: cleanText(answer?.outcome, 20), kind: answer?.kind === "sms" ? "sms" : "email",
@@ -597,6 +602,13 @@ async function account() {
   return typeof saved?.token === "string" && TOKEN.test(saved.token) ? saved.token : "";
 }
 
+// After signing out of the extension, its requests carry no website cookie
+// until the next sign-in, so scans stop counting for the account.
+async function cookieMode() {
+  const { signedOut } = await chrome.storage.local.get("signedOut").catch(() => ({}));
+  return signedOut === true ? "omit" : "include";
+}
+
 // Adds the extension's session to a request's headers. Returns it, or "".
 async function withAccount(headers) {
   const token = await account().catch(() => "");
@@ -644,6 +656,13 @@ async function startSignIn(sender, via) {
   if (now) watchSignIn(tab.id, now.url || now.pendingUrl);
 }
 
+// A double click opens one sign-in tab, not two.
+let signingIn = null;
+function signInOnce(sender, via) {
+  signingIn ||= startSignIn(sender, via).finally(() => { signingIn = null; });
+  return signingIn;
+}
+
 let signinQueue = Promise.resolve();
 function watchSignIn(tabId, url) {
   signinQueue = signinQueue.then(() => finishSignIn(tabId, url)).catch(() => {});
@@ -667,6 +686,7 @@ async function finishSignIn(tabId, url) {
   const token = response?.ok ? (await response.json().catch(() => ({}))).token : "";
   if (typeof token !== "string" || !TOKEN.test(token)) return;
   await chrome.storage.local.set({ account: { token } });
+  await chrome.storage.local.remove("signedOut");
   await chrome.tabs.remove(tabId).catch(() => {});
   if (open.from) {
     await focusTab(open.from.tabId, open.from.windowId);
@@ -686,6 +706,7 @@ async function signOut() {
       headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000),
     }).catch(() => {});
   }
+  await chrome.storage.local.set({ signedOut: true });
   await chrome.storage.local.remove("account");
 }
 
@@ -738,7 +759,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     return;
   }
   if (message?.type === "SIGN_IN" && sender.id === chrome.runtime.id) {
-    startSignIn(sender, message.via).then(() => reply({ ok: true }), () => reply({ ok: false }));
+    signInOnce(sender, message.via).then(() => reply({ ok: true }), () => reply({ ok: false }));
     return true;
   }
   // Only the extension's own pages can sign out, never a mail page.
