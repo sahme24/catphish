@@ -723,7 +723,7 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
         _guest_ip(connection), _ANON_DAILY_LIMIT)
     if not allowed:
         raise HTTPException(429, detail={
-            "message": "This network has used today's guest scans. Sign in free to keep scanning.",
+            "message": "You've used today's guest scans. Sign in free to keep scanning.",
             "needs_auth": True, "refresh_at": refresh_at})
     used_guest_ai = connection.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
     ai_scans = _guest_ai_scans(connection)

@@ -373,7 +373,7 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
         completed++;
         progress(`Link ${completed} ${data.loaded ? "opened" : "could not be opened"} in a separate browser`);
       }
-      if (step === "ai_started") progress(data.enabled ? "Claude is reviewing the evidence" : "Preparing the automated result");
+      if (step === "ai_started") progress(data.enabled ? "Reviewing the evidence" : "Preparing the automated result");
     }
     if (!report) throw scanError("server", "Scan interrupted. Try again.");
     if (/^\d{4}-\d{2}-\d{2}$/.test(report.guest_ai_day)) {
@@ -428,7 +428,7 @@ async function investigate(ticket, progress, signal) {
   const steps = [], captures = [];
   let result;
   for await (const { type, step, data } of events(response)) {
-    if (type === "investigation_started") progress("Claude is reviewing the case");
+    if (type === "investigation_started") progress("Taking a closer look");
     if (type === "investigation_capture" && captures.length < 5 && jpeg(data?.screenshot)) {
       captures.push({ domain: cleanText(data.landed_on, 255) || "Selected link",
         status: data.blocked ? "Challenge page" : "Deep review", jpeg: data.screenshot });
