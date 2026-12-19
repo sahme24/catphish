@@ -1,0 +1,13 @@
+# The weekly learning run (docs/learning-loop.md). A user unit: copy this and
+# catphish-learn.timer to ~/.config/systemd/user/, set WorkingDirectory to a
+# checkout of CatPhish, then: systemctl --user enable --now catphish-learn.timer
+[Unit]
+Description=CatPhish weekly learning run
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/projects/reportit
+Environment=CATPHISH_LEARNING_DIR=%h/catphish-data/learning
+Environment=REPORTIT_LOCAL_LLM_URL=http://127.0.0.1:1234/v1
+Nice=10
+ExecStart=%h/projects/reportit/.venv/bin/python -B -m learning.weekly run
