@@ -32,7 +32,7 @@ import time
 
 import anthropic
 
-from . import ai, redirects, reputation
+from . import ai, link_notes, redirects, reputation
 from .privacy import is_sensitive_link, model_text
 from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
 from .userkey import UserKey
@@ -234,6 +234,8 @@ async def _trace(url: str, allowed: list) -> tuple:
     if trace["stopped"] == "landed":
         outcome = str(trace["redirects"]) + " redirect(s), ended on " + \
             _host_of(trace["final_url"])
+    elif trace["error"].startswith("request failed"):
+        outcome = "stopped: we couldn't reach the next page"
     else:
         outcome = "stopped: " + trace["error"]
     content = [{"type": "text", "text": "\n".join(lines)}]
@@ -250,8 +252,15 @@ async def _open(url: str, allowed: list, open_page) -> tuple:
     content = [{"type": "text", "text": "Opened in the sandbox:\n" + "\n".join(lines)}]
 
     error = str(res.get("error", "") or "")
-    if error != "":
+    # What the person reads: a plain sentence, never the browser's error or
+    # the page's own message.
+    note = link_notes.note(res)
+    if error in ("skipped", "unavailable"):
         return content, _step("open_in_sandbox", real, "couldn't open: " + error, True)
+    if error != "":
+        return content, _step("open_in_sandbox", real, note, True)
+    if note != "":
+        return content, _step("open_in_sandbox", real, note, False)
     outcome = "loaded " + str(res.get("landed_on", "") or "") + \
         ", threat level " + str(res.get("threat_level", "none"))
     title = str(res.get("title", "") or "")
