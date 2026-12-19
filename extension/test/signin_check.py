@@ -23,7 +23,6 @@ import urllib.request
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote
 
 import uvicorn
 from playwright.sync_api import sync_playwright
@@ -129,6 +128,12 @@ def run(directory):
     async def no_visits(case, offline, on_result):
         return []
     app._detonate_case = no_visits
+    # Google's sign-in page, faked on this server so the browser never leaves
+    # the machine: it sends the browser straight back to the callback.
+    from fastapi.responses import RedirectResponse as _Back
+    app._GOOGLE_AUTH_URL = "/fake-google"
+    app.app.add_api_route("/fake-google", lambda state: _Back(
+        "/auth/google/callback?code=sample&state=" + state), methods=["GET"])
     # Google's side of sign-in only. Every other request would fail loudly.
     google = {"aud": "sample-client", "email_verified": True, "email": "sam@example.org", "sub": "sam"}
     app.http = SimpleNamespace(
@@ -176,11 +181,10 @@ def exercise(directory, api, db, outcome, scanner):
             args=[f"--disable-extensions-except={build}", f"--load-extension={build}"])
         worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
         base = worker.url.split("/background/")[0]
-        # Google's sign-in page, faked: it sends the browser straight back.
-        ctx.route("https://accounts.google.com/**", lambda route: route.fulfill(
-            status=200, content_type="text/html",
-            body='<meta http-equiv="refresh" content="0;url=' + api + "/auth/google/callback?code=sample&state="
-                 + quote(re.search(r"[?&]state=([^&]+)", route.request.url).group(1)) + '">'))
+        # Nothing may leave the machine: any request to Google is a failure.
+        outside = []
+        ctx.on("request", lambda request: outside.append(request.url)
+               if "google.com" in request.url and "mail.google.com" not in request.url else None)
         ctx.route("https://mail.google.com/**", lambda route: route.fulfill(
             status=200, content_type="text/html", body=(HERE / "gmail-fixture.html").read_text()))
         ctx.route("https://outlook.live.com/**", lambda route: route.fulfill(
@@ -276,6 +280,7 @@ def exercise(directory, api, db, outcome, scanner):
                 fits = view.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 check(f"{name} fits at {width}px", fits)
                 view.screenshot(path=str(OUT / f"{name}-{width}.png"), full_page=True)
+        check("no request left this machine for Google", not outside, outside)
         ctx.close()
 
 

@@ -18,7 +18,6 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
-from urllib.parse import parse_qs, quote, urlparse
 
 import uvicorn
 from PIL import Image
@@ -33,6 +32,7 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 def run(directory):
     os.environ["REPORTIT_DB_PATH"] = str(directory / "test.db")
     os.environ["REPORTIT_SANDBOX"] = "off"
+    os.environ["REPORTIT_SCAM_LISTS"] = "off"
     os.environ["GOOGLE_CLIENT_ID"] = "sample-client"
     os.environ["GOOGLE_CLIENT_SECRET"] = "sample-secret"
     os.environ.pop("OAUTH_REDIRECT_URL", None)
@@ -81,6 +81,12 @@ def run(directory):
     app.ai.analyze_case = lambda *args, **kwargs: opinion
     app._detonate_case = batch
     app._agent_open_page = visit
+    # Google's sign-in page, faked on this server so the browser never leaves
+    # the machine: it sends the browser straight back to the callback.
+    from fastapi.responses import RedirectResponse as _Back
+    app._GOOGLE_AUTH_URL = "/fake-google"
+    app.app.add_api_route("/fake-google", lambda state: _Back(
+        "/auth/google/callback?code=sample&state=" + state), methods=["GET"])
     # Google's side of sign-in, faked: the code swap and the account check.
     google = {"aud": "sample-client", "email_verified": True, "email": "demo@example.org", "sub": "sample"}
     app.http = SimpleNamespace(
@@ -170,10 +176,6 @@ def exercise(directory, api, token, sample, opened, calls):
 
         # Sign in from the popup: a tab opens next to it, Google answers, the
         # tab closes itself and the refused check runs again on its own.
-        ctx.route("https://accounts.google.com/**", lambda route: route.fulfill(
-            status=200, content_type="text/html",
-            body=f'<meta http-equiv="refresh" content="0;url={api}/auth/google/callback?code=sample&state='
-                 + quote(parse_qs(urlparse(route.request.url).query)["state"][0]) + '">'))
         with ctx.expect_page() as opening:
             page.get_by_role("button", name="Sign in free").click()
         signin = opening.value
