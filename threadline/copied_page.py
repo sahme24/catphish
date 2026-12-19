@@ -31,15 +31,17 @@ from collections.abc import Callable
 from .urlscan import BRANDS, NAME_ONLY, _registered_domain, _safe_urlparse
 
 # The names people see for each brand in urlscan.BRANDS and NAME_ONLY.
-# Matched with their capital letters, as whole words, so "apple pie" or
-# "the chase" is not taken for the company.
+# Matched with their capital letters, as whole words, so "apple pie" is not
+# taken for the company. Names that are ordinary words or sit inside other
+# banks' names ("Apple Federal Credit Union", "Royal Bank of Scotland",
+# "First National Bank") are only matched in a longer, distinctive form.
 DISPLAY_NAMES: dict[str, tuple[str, ...]] = {
     "office365": ("Office 365", "Microsoft 365"),
     "microsoft": ("Microsoft",),
-    "outlook": ("Outlook",),
+    "outlook": ("Outlook Web App", "Outlook.com", "Microsoft Outlook"),
     "paypal": ("PayPal",),
     "google": ("Google", "Gmail"),
-    "apple": ("Apple ID", "iCloud", "Apple"),
+    "apple": ("Apple ID", "iCloud"),
     "amazon": ("Amazon",),
     "netflix": ("Netflix",),
     "docusign": ("DocuSign",),
@@ -53,18 +55,18 @@ DISPLAY_NAMES: dict[str, tuple[str, ...]] = {
     "ups": ("UPS",),
     "canadapost": ("Canada Post", "Postes Canada"),
     "cra": ("Canada Revenue Agency", "CRA My Account"),
-    "chase": ("Chase",),
+    "chase": ("Chase Online", "Chase Bank", "JPMorgan Chase"),
     "wellsfargo": ("Wells Fargo",),
     "scotiabank": ("Scotiabank",),
     "coinbase": ("Coinbase",),
     "407etr": ("407 ETR",),
-    "rbc": ("RBC", "Royal Bank"),
+    "rbc": ("RBC", "RBC Royal Bank"),
     "td": ("TD Bank", "TD Canada Trust", "EasyWeb"),
     "bmo": ("BMO",),
     "cibc": ("CIBC",),
-    "nationalbank": ("National Bank",),
+    "nationalbank": ("National Bank of Canada",),
     "desjardins": ("Desjardins",),
-    "tangerine": ("Tangerine",),
+    "tangerine": ("Tangerine Bank",),
     "simplii": ("Simplii",),
 }
 
@@ -82,6 +84,17 @@ def _domain_table() -> dict[str, str]:
 # brand here, so no test ever names a real company's site.
 BRAND_DOMAINS: dict[str, str] = _domain_table()
 
+# Words that may follow a brand's name in a real title of its own ("PayPal
+# Login", "Scotiabank Online Banking"). Any other capitalised word after it
+# makes it part of a different name ("Apple Federal Credit Union").
+_TITLE_WORDS = frozenset({
+    "Account", "Accounts", "Banking", "Business", "Canada", "Center", "Centre",
+    "Customer", "Help", "Home", "ID", "Inc", "Log", "Login", "Logon", "Mail",
+    "Member", "Message", "Online", "Pay", "Personal", "Secure", "Security",
+    "Service", "Services", "Sign", "Support", "Verification", "Verify", "Wallet",
+    "Web"})
+_NEXT_WORD = r"\s+(?:of\s+|and\s+|&\s+)?([A-Z][\w'.-]*)"
+
 # A brand named after "with" is a sign-in button ("Sign in with Google",
 # "Pay with PayPal"), which a real shop's page may well carry.
 _WITH = r"(?i)\b(?:with|via|using|avec)\s*$"
@@ -97,16 +110,28 @@ _MAX_BRAND_ASSETS = 30
 _MAX_HOST = 120
 
 # Points for each sign. The page is "suspicious" from 25 and "malicious"
-# from 55 (sandbox._score), so no single weak sign gets there alone.
-FORM_ELSEWHERE = 15
-FORM_EMAIL = 25      # no real site emails your password anywhere
-FORM_DATA = 25       # a data: address hides where the form goes
-FORM_BLANK = 10      # goes nowhere: a script takes what you typed
+# from 55 (sandbox._score). The only sign that gets there alone is a page
+# that asks for a password while wearing a brand's look from its real site.
+FORM_ELSEWHERE = 15  # only beside a brand sign: shops sign in on their vendor's site
+FORM_EMAIL = 20      # no real site emails your password anywhere
+FORM_DATA = 20       # a data: address hides where the form goes
+FORM_BLANK = 8       # goes nowhere: a script takes what you typed
 FORM_SCRIPT = 5      # common on real pages too
 BRAND_ASSETS = 25
 BRAND_ASSETS_ONLY = 15
 BRAND_NAMED = 20     # only with a sign-in form, or with the brand's assets
-TRICK = {"right_click": 5, "status_bar": 10, "popup": 10}
+# Weak signs stay under 10, so one of them beside a robot check's frame
+# (15 in sandbox._score) still stays under 25.
+TRICK = {"right_click": 5, "status_bar": 8, "popup": 8}
+
+# Sign-in services and online-banking platforms that real sites hand their
+# login form to. A form sending there is never counted as "another site".
+SIGN_IN_SERVICES = (
+    "okta.com", "oktapreview.com", "okta-emea.com", "auth0.com", "onelogin.com",
+    "pingidentity.com", "pingone.com", "duosecurity.com", "jumpcloud.com",
+    "microsoftonline.com", "b2clogin.com", "live.com", "accounts.google.com",
+    "appleid.apple.com", "amazoncognito.com", "q2ebanking.com", "fiservapps.com",
+    "digitalinsight.com", "alkamitech.com", "jackhenry.com", "banno.com")
 
 TRICK_WORDS = {
     "right_click": "turns off right-click, so the page is harder to look into",
@@ -139,9 +164,10 @@ PAGE_SCRIPT = r"""() => {
   try {
     for (const img of Array.from(document.images).slice(0, 150)) {
       const r = img.getBoundingClientRect();
-      const pixel = img.naturalWidth > 0 && img.naturalWidth <= 2 && img.naturalHeight <= 2
-        && r.width <= 2 && r.height <= 2;
-      if (pixel) continue;  // a tracking pixel, not part of how the page looks
+      const tiny = (name) => /^\s*[0-2](?:\.\d*)?(?:px)?\s*$/i.test(attr(img, name));
+      // A tracking pixel or a hidden image, loaded or not, is not part of how
+      // the page looks.
+      if (r.width <= 2 || r.height <= 2 || tiny("width") || tiny("height")) continue;
       const src = img.currentSrc || img.src;
       add("image", src);
       const words = [attr(img, "alt"), src, attr(img, "class"), attr(img, "id")].join(" ");
@@ -195,13 +221,19 @@ def _names() -> list[tuple[str, str]]:
 
 
 def named_brand(text: str) -> str:
-    """The first brand named in `text`, unless only as "sign in with X"."""
+    """The first brand named in `text`, unless only as "sign in with X" or
+    as part of a longer name ("Apple Federal Credit Union")."""
     if type(text) is not str:
         return ""
     for pattern, brand in _names():
         for match in re.finditer(pattern, text):
-            if not re.search(_WITH, text[:match.start()]):
-                return brand
+            if re.search(_WITH, text[:match.start()]):
+                continue
+            after = re.match(_NEXT_WORD, text[match.end():])
+            if after and (after.group(1) not in _TITLE_WORDS
+                          or after.group(0).split()[0] in ("of", "and", "&")):
+                continue
+            return brand
     return ""
 
 
@@ -298,10 +330,15 @@ def _copied_brand(result: dict, page_brand: str) -> tuple[str, list[str]]:
             looks.setdefault(brand, []).append(host)
     total = max(int(result.get("asset_count") or 0), 1)
     for brand, hosts in looks.items():
-        # Most of the page's look, or a quarter of everything it loads.
-        if len(hosts) >= 3 or every[brand] * 4 >= total:
+        # Most of the page's look, or two of its pictures, icon or styles
+        # making up a quarter of everything it loads.
+        if len(hosts) >= 3 or (len(hosts) >= 2 and every[brand] * 4 >= total):
             return brand, list(dict.fromkeys(hosts))
     return "", []
+
+
+def _sign_in_service(host: str) -> bool:
+    return any(host == d or host.endswith("." + d) for d in SIGN_IN_SERVICES)
 
 
 def signs(result: dict) -> list[tuple[str, int]]:
@@ -316,24 +353,6 @@ def signs(result: dict) -> list[tuple[str, int]]:
     creds = bool(result.get("has_password_field")) or bool(result.get("credential_fields"))
     found: list[tuple[str, int]] = []
 
-    for where in result.get("form_targets") or []:
-        if where == "mailto:":
-            found.append(("its sign-in form sends what you type by email", FORM_EMAIL))
-        elif where == "data:":
-            found.append(("its sign-in form sends what you type to a hidden data: "
-                          "address", FORM_DATA))
-        elif where == "about:":
-            found.append(("its sign-in form goes nowhere, so a script takes what you "
-                          "type", FORM_BLANK))
-        elif where == "javascript:":
-            found.append(("its sign-in form is handled by a script instead of an "
-                          "address", FORM_SCRIPT))
-        elif where and where != "bad:":
-            if page_brand and brand_of(where):
-                continue    # a brand's page signing in on its own other site
-            found.append((f"its sign-in form sends what you type to another site, {where}",
-                          FORM_ELSEWHERE))
-
     named, place = "", ""
     for item in [] if page_brand else result.get("brand_named") or []:
         where, _, brand = str(item).partition(" ")
@@ -347,6 +366,24 @@ def signs(result: dict) -> list[tuple[str, int]]:
         found.append((f"it shows {display_name(copied)}'s own logo, pictures or styles "
                       f"straight from {', '.join(hosts[:2])}, but the page is on "
                       f"{landed_on}", weight))
+
+    brand_sign = bool(copied) or bool(named and creds)
+    for where in result.get("form_targets") or []:
+        if where == "mailto:":
+            found.append(("its sign-in form sends what you type by email", FORM_EMAIL))
+        elif where == "data:":
+            found.append(("its sign-in form sends what you type to a hidden data: "
+                          "address", FORM_DATA))
+        elif where == "about:":
+            found.append(("its sign-in form goes nowhere, so a script takes what you "
+                          "type", FORM_BLANK))
+        elif where == "javascript:":
+            found.append(("its sign-in form is handled by a script instead of an "
+                          "address", FORM_SCRIPT))
+        elif where and where != "bad:" and brand_sign and not _sign_in_service(where):
+            # Alone this is a shop using its software vendor's sign-in.
+            found.append((f"its sign-in form sends what you type to another site, {where}",
+                          FORM_ELSEWHERE))
 
     if named and (creds or copied == named):
         verb = "asks for a password or card" if creds else "copies its look"
