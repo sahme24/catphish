@@ -61,16 +61,27 @@ _NAMES: dict[str, tuple[str, str]] = {
     "ebay": ("ebay(?: inc| uk| ca| de)?", ""),
     # Not Campus Psychology.
     "usps": ("usps|united states postal service|u ?s postal service", ""),
-    "gls": ("gls", ""),
+    # GLS Bank (gls.de) is a German bank, not the parcel company.
+    "gls": ("gls(?! bank)", ""),
     # Surnames.
     "mcafee": ("mcafee (?:total protection|livesafe|antivirus|security|support|team|subscription|"
                "renewal)", "mcafee"),
     "norton": ("norton (?:360|lifelock|antivirus|security|support|team|subscription|renewal)|"
                "nortonlifelock|lifelock", "norton"),
     "socialsecurity": ("(?:u ?s |united states )?social security(?: administration)?|ssa gov", ""),
-    # Any office name ending in the suffix: impots.gouv.fr, Receita Federal gov.br.
-    "govbr": ("(?:[a-z0-9]+ )*gov br", ""),
-    "gouvfr": ("(?:[a-z0-9]+ )*gouv fr", ""),
+    # An office name of one or two words before the suffix: impots.gouv.fr,
+    # Receita Federal gov.br. Not a person's address on it, such as
+    # maria.souza@saude.gov.br, and no open-ended repeat for long names to choke.
+    "govbr": ("(?:[a-z0-9]+ ){0,2}gov br", ""),
+    "gouvfr": ("(?:[a-z0-9]+ ){0,2}gouv fr", ""),
+    # Brands that sit inside longer words: Easy Banking, Menu Bank, a
+    # QuickBooks consultant. Only the name itself counts.
+    "easybank": ("easybank|easy bank", ""),
+    "nubank": ("nubank|nu bank", ""),
+    "quickbooks": ("(?:intuit )?quick ?books(?: online)?", ""),
+    "turbotax": ("(?:intuit )?turbo ?tax", ""),
+    # Only when Spotify is the sender: "Ticketmaster x Spotify" is a partner.
+    "spotify": ("^spotify\\b.*", ""),
 }
 _MONEY_WORDS = set(
     "account accounts alert alerts alerte alertes bank banking banque bancaire billing card carte "

@@ -4,6 +4,8 @@ Every message is invented. Senders that aren't the brand use reserved domains
 (example.com and friends), so nothing here names a real person or a real
 mailbox. Each scam scored under "Suspicious" before these brands were added.
 """
+import re
+
 import pytest
 
 from threadline.scanner import SUSPICIOUS_AT, scan
@@ -173,3 +175,57 @@ def test_government_suffixes_prove_a_sender_but_are_not_one_site():
     # A page on some town's gov.br site can still be borrowed by a scammer.
     assert not is_legit_brand_domain("prefeitura.example.gov.br")
     assert not is_legit_brand_domain("gouv.fr")
+
+
+# Security review of the first version (PR #122): names that are not the brand.
+NOT_THE_BRAND = {
+    "a person's address on a gov.br site": (
+        "maria.souza@saude.gov.br", "maria@example.com", "Reuniao",
+        "Segue a pauta da reuniao."),
+    "a person sent through a gouv.fr list": (
+        "Jean Dupont via ac-paris.gouv.fr", "jean@example.org", "Conseil de classe",
+        "Le conseil de classe est jeudi."),
+    "GLS Bank": ("GLS Bank", "service@example.net", "Kontoauszug",
+                 "Ihr Kontoauszug ist bereit."),
+    "BNP Paribas Fortis Easy Banking": (
+        "BNP Paribas Fortis Easy Banking", "info@example.com", "Nouvelle version",
+        "Une nouvelle version de l'app est disponible."),
+    "a bank called Menu Bank": ("Menu Bank", "hello@example.org", "Branch hours",
+                                "Our branch hours change next week."),
+    "a QuickBooks consultant": ("Acme QuickBooks Consulting", "office@example.net",
+                                "Year-end checklist", "Here is our year-end checklist."),
+    "a Spotify partner": ("Ticketmaster x Spotify", "presale@example.com", "Presale",
+                          "Fans of the band can join the presale."),
+}
+
+
+@pytest.mark.parametrize("name", sorted(NOT_THE_BRAND))
+def test_names_that_only_contain_a_brand_are_not_flagged(name):
+    display, address, subject, body = NOT_THE_BRAND[name]
+    case = scan(make_email(display, address, subject, body), offline=True)
+    assert not any(f.title == CLAIM for f in case.findings), case.findings
+
+
+@pytest.mark.parametrize("display", ["QuickBooks Payments", "Easybank", "Nubank Alerts",
+                                     "Spotify Premium", "Sp0tify"])
+def test_the_brand_names_themselves_still_count(display):
+    case = scan(make_email(display, "billing@example.com", "Your plan",
+                           "There is an update about your plan."), offline=True)
+    assert any(f.title == CLAIM for f in case.findings), case.findings
+
+
+def test_a_long_name_ending_in_a_government_suffix_is_quick():
+    import time
+
+    from threadline.auth import _NAMES
+    text = "a " * 20000 + "gov br"
+    start = time.perf_counter()
+    for pattern, _ in (_NAMES["govbr"], _NAMES["gouvfr"]):
+        re.subn(rf"\b(?:{pattern})\b", " ", text)
+    assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("domain", ["tresor.de", "balance.com", "tdbank.ca"])
+def test_real_names_one_letter_from_a_brand_are_not_lookalikes(domain):
+    assert match_brand(domain) is None
+    assert not any("impersonates" in f for f in analyze_url(f"https://{domain}/x").flags)
