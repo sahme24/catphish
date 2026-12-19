@@ -7,7 +7,7 @@ globalThis.CatPhishPrivacy = Object.freeze({
   marker: "extension-v4",
   policy: "https://catphishai.com/privacy",
   disclosure: [
-    "When you scan, CatPhish receives your pasted text, chosen screenshot, or the open email. From Gmail that is the whole email as Gmail stores it, headers included (addresses, dates and the mail servers it passed through), with the contents of attachments removed. Otherwise it is the sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don’t keep the message. Remove sensitive information first.",
+    "When you scan, CatPhish receives your pasted text, chosen screenshot, or the open email: in Gmail the whole email with headers, not attachment contents; otherwise its sender, Reply-To, subject, first 2,000 characters and up to 25 links. Remove sensitive information first.",
     "Every guest scan, not only the first each day, can send a filtered excerpt, domains, findings and notes about linked pages to Anthropic (Claude) for AI review, and open links in a separate browser on our server, which may alert the sender. Signed-in scans can do the same.",
     "Threat services may receive links, domains and IPs. Claude may get a screenshot’s text, never the image.",
     "Signed-in history includes the sender and subject. You can request a deeper investigation separately. This choice covers the inbox and toolbar. Withdraw consent in the toolbar at any time.",
