@@ -120,13 +120,13 @@ async def canonicalize_host(request: Request, call_next):
 
 
 # Everything the site needs and nothing more: same-origin by default,
-# inline scripts/styles (the pages use them), Google Fonts + one jsDelivr
-# font file, data: images
+# inline scripts/styles (the pages use them), the site's own fonts plus
+# Google Fonts, data: images
 # (favicons/SVG). No frames, no plugins, no cross-origin fetches.
 _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-        # jsDelivr serves Geist Serif (theme.css); fonts only, nothing else.
-        "font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+        # Figtree and Gabarito come from /static/fonts (theme.css).
+        "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data:; "
         # ws:/wss: spelled out: 'self' is supposed to cover same-origin
         # WebSockets under CSP3, but enough shipping browsers disagree that

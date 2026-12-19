@@ -265,7 +265,7 @@ async function countScan() {
 
 async function updateTabBadge(tabId, verdict, label) {
   if (!tabId) return;
-  const cfg = BADGE_CONFIG[verdict] || { text: "", color: "#E07B24" };
+  const cfg = BADGE_CONFIG[verdict] || { text: "", color: "#5A5A5A" };
   await chrome.action.setBadgeText({ tabId, text: cfg.text });
   await chrome.action.setBadgeBackgroundColor({ tabId, color: cfg.color });
   await chrome.action.setTitle({
@@ -530,7 +530,8 @@ chrome.runtime.onConnect.addListener(port => {
             : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
           verdict: data.verdict, scannedAt: Date.now(),
         });
-        if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict, data.label);
+        if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict,
+          data.reason ? `${data.label}. ${data.reason}` : data.label);
       } catch { /* A full session cache must not discard the live scan. */ }
       if (type !== "INVESTIGATE") await countScan().catch(() => {});
       await check();

@@ -225,6 +225,7 @@ function render(data) {
   const label = badge(data);
   const verdict = node("div", "", label.className.replace("badge", "verdict"));
   verdict.append(label);
+  if (data.reason) verdict.append(node("div", data.reason, "reason"));
   if (data.advice) verdict.append(node("div", data.advice, "advice"));
   resultBox.replaceChildren(verdict, panel);
   if (data.reasonItems?.length) {
