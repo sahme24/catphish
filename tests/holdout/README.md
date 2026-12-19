@@ -18,21 +18,36 @@ Each row: `id`, `channel` (email or sms), `label` (scam or legit), `origin` (whe
 
 ## Baseline and floor
 
-Recorded on 2026-12-19 from main at 61a5db3: 17 of 17 scams caught (recall 100%), 0 of 34 ordinary messages flagged (false positive rate 0%), about 1 ms per message.
+Recorded on 2026-12-19 from main at 17fedf7: 17 of 17 scams caught (recall 100%), 0 of 34 ordinary messages flagged (false positive rate 0%), about 0.7 ms median and 1.7 ms p95 per message on the dev machine, about 200 ms to load the rules.
 
 A message counts as flagged at a score of 20 or more (SUSPICIOUS or worse). The gate fails when:
 
-- recall drops, or any scam caught at the baseline is missed;
+- recall drops, any scam caught at the baseline is missed, or any scam gets a weaker verdict (MALICIOUS to SUSPICIOUS);
 - more than 1 extra ordinary message is flagged (`FLAGGED_TOLERANCE`);
 - the set, the verdict thresholds or the sample counts change;
-- the code tries to use the network while scanning.
+- the code tries to use the network while scanning, or the scan process exits early or reports oddly.
 
-Time is reported, never judged, because machines differ. Compare speed on one machine: run `python tools/eval_gate.py --repeat 5` on main and on the branch.
+Time is reported, never judged, because machines differ. Each message is scanned once per fresh process, so a cache can't fake a speed win. Compare speed on one machine: `--repeat 5` on main and on the branch.
 
 The baseline is 100% because these samples passed the tuning tests until today. The set measures whether later tuning keeps working on messages it never saw, not how good the rules were before.
 
+## Commands
+
+```bash
+python3 tools/eval_gate.py                 # exit 0 pass, 1 fail
+python3 tools/eval_gate.py --json          # scam_recall, legit_fpr, p50_ms, p95_ms, baseline, pass, reasons
+python3 tools/eval_gate.py --repeat 5      # steadier timing
+
+# Judging another branch: run main's copy of the gate on the branch's code.
+python3 -I MAIN/tools/eval_gate.py --code BRANCH
+python3 -I MAIN/tools/eval_gate.py --code BRANCH --check-diff origin/main
+```
+
+The rules run in a separate `python -I` process and only their scores come back, so the branch can't patch the code that judges it. Run from a trusted checkout of main so the branch can't swap the gate either.
+
 ## Rules
 
-- **Frozen.** Changing a sample, adding one or writing a new baseline is the owner's call. `python tools/eval_gate.py --check-diff origin/main` fails any branch that touches this folder, the gate, `tests/test_gate.py`, its text lists, `tests/conftest.py` or `.github/`.
-- **Don't tune on it.** Agents improving the rules must not read this folder. The diff check also fails a branch that copies a held-out link, phone number or 6-word run into code or tests, that drops tests or asserts, or whose product code mentions the gate.
+- **Frozen.** Changing a sample, adding one or writing a new baseline is the owner's call.
+- **`--check-diff` needs the owner for** a branch that touches this folder, `tools/`, `.github/`, `tests/test_gate.py`, the gate text lists, any `conftest.py`, pytest or packaging config, or `.pth` and `sitecustomize` files (renames count by their old name too); adds a symlink or binary file; edits or removes an existing test line, or adds a skip; adds product code that looks at how it is run (`sys.argv`, `__main__`, `sys.modules`, stack frames, sockets, the gate's names, long hex strings); or copies a held-out link, number or 6-word run anywhere.
+- **Don't tune on it.** Agents improving the rules must not read this folder. The checks above make copying it costly, not impossible. A determined cheat can still special-case the set in ways no script spots, so a reviewer reads every diff too.
 - **Replacing it.** When the set has been looked at too often to be a surprise, split new samples the same way and record a new baseline in one owner-reviewed pull request.
