@@ -334,6 +334,7 @@ p{text-wrap:pretty;}
 .stamp.bad{background:var(--red-wash);color:var(--red);}
 .stamp.warn{background:var(--amber-wash);color:var(--amber);}
 .stamp.ok{background:var(--teal-wash);color:var(--teal);}
+.stamp.neutral{background:var(--bg-soft);color:var(--dim);}
 
 /* The result in words. The 0-100 score is a detail, shown with the findings. */
 .stamp.result-stamp{padding:12px 24px 14px;border-radius:var(--r-panel);white-space:normal;letter-spacing:0;}
@@ -344,6 +345,7 @@ p{text-wrap:pretty;}
 .dot.bad{background:var(--red);}
 .dot.warn{background:var(--amber);}
 .dot.ok{background:var(--teal);}
+.dot.neutral{background:var(--dim);}
 .dot.info{background:var(--faint);}
 
 .chip{
@@ -355,6 +357,7 @@ p{text-wrap:pretty;}
 .chip.bad{background:var(--red-wash);color:var(--red);}
 .chip.warn{background:var(--amber-wash);color:var(--amber);}
 .chip.ok{background:var(--teal-wash);color:var(--teal);}
+.chip.neutral{background:var(--bg-soft);color:var(--dim);}
 .badge-new{
   background:var(--mint-bg);color:var(--mint-ink);
   font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;

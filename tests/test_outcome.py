@@ -121,7 +121,6 @@ def test_a_failed_check_says_so_and_a_skipped_one_is_listed():
     assert shown["label"] == outcome.CHECKS_ONLY
     assert shown["advice"].startswith("We couldn't finish every check.")
     assert outcome.decide("LIKELY CLEAN", "", skipped) == outcome.NOTHING_FOUND
-    assert outcome.describe(outcome.NOTHING_FOUND, skipped)["label"] == "Nothing found"
     # A failed check never softens a warning.
     assert outcome.decide("MALICIOUS", "", failed) == outcome.LIKELY_SCAM
 
@@ -503,3 +502,36 @@ def test_cant_confirm_gets_the_careful_plan():
     shown = playbooks.presentation("LIKELY CLEAN", "bank", outcome.CANT_CONFIRM)
     careful = playbooks.presentation("SUSPICIOUS", "bank")
     assert shown["action_plan"] == careful["action_plan"]
+
+
+
+def test_a_failed_check_with_any_other_warning_sign_is_be_careful():
+    """Security review of #135: a link we couldn't open, or a picture we ran
+    out of time reading, next to a small warning sign is never an all-clear."""
+    failed = {"name": "Opening the links", "status": outcome.FAILED, "detail": ""}
+    weak = {"name": "Wording", "status": outcome.HIT, "detail": "Urgent."}
+    assert outcome.decide("LIKELY CLEAN", "", AI_READ_IT + [failed, weak]) == outcome.CANT_CONFIRM
+    assert outcome.decide("LIKELY CLEAN", "", AI_READ_IT + [weak]) == outcome.NOTHING_FOUND
+    alone = outcome.describe(outcome.NOTHING_FOUND, AI_READ_IT + [failed])
+    assert (alone["label"], alone["tone"]) == (outcome.CHECKS_ONLY, "neutral")
+
+
+def test_only_a_full_nothing_found_is_green():
+    assert outcome.describe(outcome.NOTHING_FOUND, AI_READ_IT)["tone"] == "ok"
+    assert outcome.describe(outcome.NOTHING_FOUND, [])["tone"] == "neutral"
+    assert outcome.describe(outcome.CANT_CONFIRM, [])["tone"] == "warn"
+    assert outcome.describe(outcome.LIKELY_SCAM, [])["tone"] == "bad"
+
+
+def test_a_refusal_is_asked_once_more(ai_on):
+    answers = [ValueError("AI review declined by the model"), _ai(10)({})]
+
+    def review(case, **_):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    ai_on.setattr(app_module.ai, "analyze_case", review)
+    c, _ = _client()
+    case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
+    assert answers == [] and case["outcome"]["label"] == "Nothing found"

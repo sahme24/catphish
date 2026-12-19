@@ -102,6 +102,12 @@ CREATE TABLE IF NOT EXISTS anon_uses (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_anon_uses_ip ON anon_uses(ip_hash, created_at);
+CREATE TABLE IF NOT EXISTS anon_refunds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ip_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_anon_refunds_ip ON anon_refunds(ip_hash, created_at);
 CREATE TABLE IF NOT EXISTS metrics (
     key TEXT PRIMARY KEY,
     value INTEGER NOT NULL DEFAULT 0
@@ -211,6 +217,7 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (_now(),))
         conn.execute("DELETE FROM oauth_states WHERE created_at < ?", (cutoff,))
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
+        conn.execute("DELETE FROM anon_refunds WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
         conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
@@ -597,6 +604,8 @@ def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str, int | 
         day = now.date().isoformat()
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?",
                      ((now - timedelta(hours=48)).isoformat(),))
+        conn.execute("DELETE FROM anon_refunds WHERE created_at < ?",
+                     ((now - timedelta(hours=48)).isoformat(),))
         used = _anon_count(conn, ip_hash, day)
         if used >= limit:
             return False, 0, _reset_at(day), None
@@ -606,14 +615,26 @@ def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str, int | 
         return True, limit - used - 1, _reset_at(day), row
 
 
-def refund_anon_use(row) -> None:
-    """Give back a guest scan that didn't finish: the connection dropped or
-    the server failed. A scan that never reached the person isn't a scan."""
+def refund_anon_use(row) -> bool:
+    """Give back a guest scan our server failed. At most one a network a day,
+    so failures can never become a way around the daily limit. True when the
+    scan was given back."""
     if not _is_row(row):
-        return
+        return False
     with _connect() as conn:
-        if conn.execute("DELETE FROM anon_uses WHERE id = ?", (row,)).rowcount:
-            _bump_metric(conn, "anon_scans_refunded")
+        conn.execute("BEGIN IMMEDIATE")
+        use = conn.execute("SELECT ip_hash FROM anon_uses WHERE id = ?", (row,)).fetchone()
+        if use is None:
+            return False
+        now = datetime.now(timezone.utc)
+        if conn.execute("SELECT count(*) FROM anon_refunds WHERE ip_hash = ? AND created_at >= ?",
+                        (use[0], now.date().isoformat())).fetchone()[0]:
+            return False
+        conn.execute("DELETE FROM anon_uses WHERE id = ?", (row,))
+        conn.execute("INSERT INTO anon_refunds (ip_hash, created_at) VALUES (?, ?)",
+                     (use[0], now.isoformat()))
+        _bump_metric(conn, "anon_scans_refunded")
+        return True
 
 
 def guest_ai_available(cap: int) -> bool:

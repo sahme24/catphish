@@ -62,6 +62,7 @@
     .badge:focus-visible { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
     .badge svg { width: 25px; height: 25px; display: block; pointer-events: none; }
     .badge.clean { background: ${VERDICTS.clean.color}; }
+    .badge.clean.checks-only { background: #94A3B8; }
     .badge.suspicious { background: ${VERDICTS.suspicious.color}; }
     .badge.malicious { background: ${VERDICTS.malicious.color}; }
 
@@ -166,6 +167,7 @@
     h2 { margin: 0; font: 700 22px/1.12 var(--font-display); letter-spacing: -0.02em; }
     .answer { font-size: 46px; line-height: 0.98; letter-spacing: -0.035em; }
     .answer.clean { color: var(--ok); }
+    .answer.clean.checks-only { color: var(--dim); }
     .answer.suspicious { color: var(--warn); font-size: 36px; }
     .answer.malicious { color: var(--bad); }
     .reason { margin: 8px 0 0; font-size: 16.5px; line-height: 1.3; font-weight: 600; }
@@ -695,7 +697,7 @@
   function setBadgeResult(data) {
     const { badge, mark } = ui;
     const verdict = VERDICTS[data.verdict] ? data.verdict : "suspicious";
-    badge.className = `badge ${verdict}`;
+    badge.className = `badge ${verdict}${data.checksOnly ? " checks-only" : ""}`;
     badge.removeAttribute("aria-busy");
     badge.setAttribute("aria-label", `CatPhish: ${spokenResult(data)}. Show details`);
     badge.title = `CatPhish: ${spokenResult(data)}`;
@@ -829,7 +831,7 @@
     if (data.reason) card.setAttribute("aria-describedby", "cp-desc");
     else card.removeAttribute("aria-describedby");
 
-    const nodes = [cardHeader(), el("h2", { id: "cp-title", class: `answer ${verdict}`, text: resultLabel(data) })];
+    const nodes = [cardHeader(), el("h2", { id: "cp-title", class: `answer ${verdict}${data.checksOnly ? " checks-only" : ""}`, text: resultLabel(data) })];
     if (data.reason) nodes.push(el("p", { class: "reason", id: "cp-desc", text: data.reason }));
 
     const guest = data.tier === "anonymous";
