@@ -169,16 +169,15 @@
 
 <script src="/static/shared.js?v=20261219"></script>
 <script>
-// After signing in, go back to the page that sent you here, if it is one of ours.
-const NEXT_PAGES = ["/scan", "/dashboard", "/history", "/stats"];
-const nextPage = new URLSearchParams(location.search).get("next");
-const returnTo = NEXT_PAGES.includes(nextPage) ? nextPage : "";
-if (returnTo) {
-  for (const id of ["googleBtn", "microsoftBtn"]) {
-    const button = document.getElementById(id);
-    button.href = button.getAttribute("href") + "?next=" + encodeURIComponent(returnTo);
-  }
+// After signing in, go back to the page that sent you here. The server
+// checks "next" and keeps it with the sign-in, so it is passed on as is.
+const nextPage = new URLSearchParams(location.search).get("next") || "";
+if (nextPage) {
+  const google = document.getElementById("googleBtn");
+  google.href = google.getAttribute("href") + "?next=" + encodeURIComponent(nextPage);
 }
+// Already signed in: only a plain page path on this site, nothing else.
+const returnTo = /^\/(?![\/\\])[A-Za-z0-9\/-]*$/.test(nextPage) ? nextPage : "";
 CatPhish.topbar("/login").then(user => { if (user) location.href = returnTo || "/scan"; });
 
 const ERRORS = {
