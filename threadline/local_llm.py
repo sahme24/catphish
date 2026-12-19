@@ -1,11 +1,16 @@
-"""A second opinion from a model running in LM Studio on this machine, capped.
+"""A second opinion from a language model running on this machine, capped.
 
-LM Studio serves models through an OpenAI-style API on this computer (by
-default http://127.0.0.1:1234/v1). This module asks that model one question,
-"how likely is this message a scam, 0 to 100", and turns the answer into at
-most one finding. It is off unless REPORTIT_LOCAL_LLM_URL is set, and it only
-talks to this machine: any other address is refused, so message text never
-leaves the computer through it.
+Any local server with an OpenAI-style chat API works: llama.cpp's
+llama-server, LM Studio, Ollama's /v1 and the like. By default they listen on
+http://127.0.0.1:1234/v1 (llama-server: --host 127.0.0.1 --port 1234). This
+module asks that model one question, "how likely is this message a scam, 0 to
+100", and turns the answer into at most one finding. It is off unless
+REPORTIT_LOCAL_LLM_URL is set, and it only talks to this machine: any other
+address is refused, so message text never leaves the computer through it.
+
+A scan waits at most REPORTIT_LOCAL_LLM_TIMEOUT seconds (default 2.5, at most
+5) and asks one question at a time: when the model is busy, the scan goes on
+without it.
 
 What the model may do depends on its "mode", set by the weekly learning loop
 (learning/weekly.py) in the state file named by REPORTIT_LOCAL_LLM_STATE:
@@ -29,8 +34,10 @@ as it was.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -45,6 +52,8 @@ URL_SETTING = "REPORTIT_LOCAL_LLM_URL"
 MODEL_SETTING = "REPORTIT_LOCAL_LLM_MODEL"
 STATE_SETTING = "REPORTIT_LOCAL_LLM_STATE"
 TIMEOUT_SETTING = "REPORTIT_LOCAL_LLM_TIMEOUT"
+DEFAULT_TIMEOUT = 2.5            # seconds a scan waits for the model, at most
+MAX_TIMEOUT = 5.0
 
 FLAG_AT = 0.5
 CAPPED_WEIGHT = 10              # never enough to flag on its own
@@ -54,6 +63,7 @@ EXAMPLE_CHARS = 600             # of each few-shot example
 MAX_STATE_BYTES = 1024 * 1024
 MODES = ("capped", "full")
 _LOOPBACK = {"127.0.0.1", "localhost", "::1"}
+logger = logging.getLogger(__name__)
 TITLE = "Our local model says scam"
 
 SYSTEM = (
@@ -111,7 +121,7 @@ def load_state(path: Path | None) -> dict:
     try:
         stat = path.stat()
         raw = _read_state(str(path), (stat.st_mtime_ns, stat.st_size, stat.st_ino))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return state
     if not isinstance(raw, dict):
         return state
@@ -133,13 +143,13 @@ def settings() -> Settings | None:
     if not url or not _loopback(url):
         return None
     try:
-        timeout = float(os.environ.get(TIMEOUT_SETTING, "") or 8)
+        timeout = float(os.environ.get(TIMEOUT_SETTING, "") or DEFAULT_TIMEOUT)
     except ValueError:
-        timeout = 8.0
+        timeout = DEFAULT_TIMEOUT
     state_path = os.environ.get(STATE_SETTING, "").strip()
     state = load_state(Path(state_path) if state_path else None)
     model = os.environ.get(MODEL_SETTING, "").strip() or state["model"]
-    return Settings(url=url, model=model, timeout=max(0.5, min(timeout, 60.0)), state=state)
+    return Settings(url=url, model=model, timeout=max(0.5, min(timeout, MAX_TIMEOUT)), state=state)
 
 
 def build_messages(text: str, examples: list[dict]) -> list[dict]:
@@ -254,12 +264,34 @@ def apply(case: Case, p: float | None, mode: str) -> Case:
     return case
 
 
+# One question at a time: a scan that finds the model busy goes on without it
+# instead of queueing behind other scans and tying up a worker.
+_BUSY = threading.Lock()
+
+
 def review(case: Case, session=None) -> Case:
-    """Run the local model on a finished case when it is switched on."""
-    conf = settings()
-    if conf is None:
+    """Run the local model on a finished case when it is switched on. Any
+    failure at all, including a busy model, leaves the case as it was."""
+    if not os.environ.get(URL_SETTING, "").strip():
         return case
-    text = case_text(case)
-    if len(text.split()) < 4:
+    if not _BUSY.acquire(blocking=False):
         return case
-    return apply(case, ask(text, conf, session), conf.state["mode"])
+    try:
+        conf = settings()
+        if conf is None:
+            return case
+        text = case_text(case)
+        if len(text.split()) < 4:
+            return case
+        p = ask(text, conf, session)
+        before = (case.score, case.verdict, case.confidence, case.rules_verdict, list(case.findings))
+        try:
+            return apply(case, p, conf.state["mode"])
+        except Exception:
+            case.score, case.verdict, case.confidence, case.rules_verdict, case.findings = before
+            raise
+    except Exception:  # noqa: BLE001 - a second opinion must never break a scan
+        logger.warning("local model skipped after an error", exc_info=False)
+        return case
+    finally:
+        _BUSY.release()

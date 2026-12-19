@@ -10,7 +10,7 @@
       history.jsonl              every promotion and rollback
       runs/<run>.json and .md    what each weekly run did
 
-Kinds: "bayes" (the word model) and "llm" (LM Studio few-shot state).
+Kinds: "bayes" (the word model) and "llm" (local model server few-shot state).
 Every version stays on disk, so any earlier one can go live again. The root
 may not be inside a git checkout: the models come from private mail and must
 never land in the public repository.
@@ -27,6 +27,7 @@ from pathlib import Path
 
 KINDS = ("bayes", "llm")
 _FILE = {"bayes": "model.json", "llm": "state.json"}
+MODES = ("capped", "full")
 
 
 class RegistryError(RuntimeError):
@@ -116,9 +117,11 @@ class Registry:
             return []
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
 
-    def _stack(self, kind: str) -> list[str]:
-        """Versions that were live, oldest first; a rollback takes the top off."""
-        stack: list[str] = []
+    def _stack(self, kind: str) -> list[tuple[str, str]]:
+        """(version, mode) pairs that were live, oldest first. A promotion and a
+        change of weight each push one entry, and a rollback takes the top
+        one off, so a rollback also undoes an upgrade to full weight."""
+        stack: list[tuple[str, str]] = []
         for event in self.history():
             if event["kind"] != kind:
                 continue
@@ -126,12 +129,16 @@ class Registry:
                 if stack:
                     stack.pop()
             else:
-                stack.append(event["to"])
+                stack.append((event["to"], event.get("mode") or "capped"))
         return stack
 
     def current(self, kind: str) -> str | None:
         stack = self._stack(kind)
-        return stack[-1] if stack else None
+        return stack[-1][0] if stack else None
+
+    def current_mode(self, kind: str) -> str:
+        stack = self._stack(kind)
+        return stack[-1][1] if stack else "capped"
 
     def _log(self, event: dict) -> None:
         event = {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), **event}
@@ -139,34 +146,53 @@ class Registry:
             f.write(json.dumps(event) + "\n")
         (self.root / "history.jsonl").chmod(0o600)
 
-    def promote(self, name: str, reason: str, mode: str | None = None) -> None:
-        """Make `name` live. Copies (never moves) it to current/, atomically, so
-        a scan reading the file sees the old or the new one, never half."""
+    def _publish(self, name: str, mode: str) -> None:
+        """Copy (never move) a version to current/, atomically, so a scan
+        reading the file sees the old or the new one, never half. The mode
+        lives only in history and in this copy; version files never change."""
+        kind = name.split("-", 1)[0]
+        payload, _ = self.load(name)
+        if kind == "llm":
+            payload["mode"] = mode if mode in MODES else "capped"
+        _write(self.live_path(kind), json.dumps(payload, ensure_ascii=False))
+
+    def promote(self, name: str, reason: str, mode: str = "capped") -> None:
+        """Make `name` live, in `mode` (llm only; the word model is always capped)."""
         kind = name.split("-", 1)[0]
         payload, _ = self.load(name)
         if kind == "bayes" and payload.get("tokenizer") not in (None, "threadline.normalize"):
             raise RegistryError(f"{name} was trained with the {payload.get('tokenizer')} words, not the "
                                 "live scan's; it can be measured but not served")
-        if kind == "llm" and mode:
-            payload["mode"] = mode
-            self.update_card(name, mode=mode)
+        mode = mode if kind == "llm" and mode in MODES else "capped"
         before = self.current(kind)
-        _write(self.live_path(kind), json.dumps(payload, ensure_ascii=False))
-        self._log({"kind": kind, "from": before, "to": name, "action": "promote", "reason": reason})
+        self._publish(name, mode)
+        self._log({"kind": kind, "from": before, "to": name, "mode": mode, "action": "promote",
+                   "reason": reason})
+
+    def set_mode(self, kind: str, mode: str, reason: str) -> None:
+        """Change the live version's weight. Its own history entry, so a
+        rollback undoes it like any promotion."""
+        if kind != "llm" or mode not in MODES:
+            raise RegistryError(f"{kind} can't be set to {mode}")
+        name = self.current(kind)
+        if name is None:
+            raise RegistryError(f"no {kind} version is live")
+        if self.current_mode(kind) == mode:
+            return
+        self._publish(name, mode)
+        self._log({"kind": kind, "from": name, "to": name, "mode": mode, "action": "mode",
+                   "reason": reason})
 
     def rollback(self, kind: str, reason: str = "rollback") -> str:
-        """Put the version that was live before the current one back."""
+        """Put back what was live before the last promotion or change of weight."""
         stack = self._stack(kind)
         if not stack:
             raise RegistryError(f"no {kind} version has been live yet")
         if len(stack) < 2:
-            raise RegistryError(f"{stack[-1]} is the first live {kind} version; nothing to go back to")
-        previous = stack[-2]
-        payload, card = self.load(previous)
-        if kind == "llm" and card.get("mode"):
-            payload["mode"] = card["mode"]
-        _write(self.live_path(kind), json.dumps(payload, ensure_ascii=False))
-        self._log({"kind": kind, "from": stack[-1], "to": previous, "action": "rollback",
+            raise RegistryError(f"{stack[-1][0]} is the first live {kind} version; nothing to go back to")
+        previous, mode = stack[-2]
+        self._publish(previous, mode)
+        self._log({"kind": kind, "from": stack[-1][0], "to": previous, "mode": mode, "action": "rollback",
                    "reason": reason})
         return previous
 

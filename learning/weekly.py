@@ -11,7 +11,8 @@ A run:
 1. reads new confirmed reports from the inbox and adds them to the pool,
    dropping copies and anything in the repository's held-out set;
 2. retrains the word model (Bayes) on the pool, minus the private check set;
-3. if LM Studio's server answers, picks new few-shot examples from the
+3. if the local model server (llama-server, LM Studio, ...) answers, picks
+   new few-shot examples from the
    newest confirmations and measures them with the loaded model;
 4. measures each candidate against the live version on the held-out set and
    the private check set (evaluate.py), and promotes only a clear winner;
@@ -134,11 +135,11 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
             if promote:
                 reg.promote(name, "; ".join(section["reasons"]))
 
-    # --- the LM Studio model ------------------------------------------------------
+    # --- the local language model ------------------------------------------------------
     url = (llm_url or os.environ.get(local_llm.URL_SETTING) or DEFAULT_LLM_URL).rstrip("/")
     loaded = local_llm.available(url)
     if not loaded:
-        report["llm"] = {"not_run": f"no LM Studio server answered at {url}"}
+        report["llm"] = {"not_run": f"no local model server answered at {url}"}
     else:
         model_id = os.environ.get(local_llm.MODEL_SETTING) or loaded[0]
         live_name = reg.current("llm")
@@ -160,11 +161,17 @@ def run(reg: Registry, force: bool = False, llm_url: str | None = None, dry_run:
         if not dry_run:
             name = reg.save("llm", cand_state, {"run": run_name, **section})
             section["saved_as"] = name
+            # Full weight is judged afresh every run, for whatever is live
+            # after it: earned this week or it goes back to capped.
+            earned = bool(section.get("full_weight", {}).get("earned"))
+            mode = "full" if earned else "capped"
             if promote:
-                reg.promote(name, "; ".join(section["reasons"]),
-                            mode="full" if section.get("full_weight", {}).get("earned") else "capped")
-            elif live_name and section.get("full_weight", {}).get("earned"):
-                reg.promote(live_name, "earned full weight", mode="full")
+                reg.promote(name, "; ".join(section["reasons"]), mode=mode)
+            elif live_name:
+                why = "earned full weight" if earned else \
+                    "no longer earns full weight: " + "; ".join(section.get("full_weight", {}).get("why_not", []))[:300]
+                reg.set_mode("llm", mode, why)
+            section["mode"] = reg.current_mode("llm")
 
     report["result"] = "trained and judged"
     _finish(reg, run_name, report, dry_run, files, pool)

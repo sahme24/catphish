@@ -1,4 +1,4 @@
-"""The LM Studio signal: off unless set up, local only, capped, fails soft."""
+"""The local model signal: off unless set up, local only, capped, fails soft."""
 
 import json
 
@@ -191,3 +191,41 @@ def test_a_proxy_set_for_the_server_never_sees_the_message(local, monkeypatch):
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake_send)
     assert local_llm.ask("Pay the fee now please today", local_llm.settings()) is None
     assert sent and sent[0][0].startswith("http://127.0.0.1:1234/") and not sent[0][1]
+
+
+def test_any_error_leaves_the_scan_unchanged(local, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RecursionError("deep")
+
+    monkeypatch.setattr(local_llm, "ask", boom)
+    case = local_llm.review(_case(30, "SUSPICIOUS"), _Session())
+    assert case.score == 30 and case.findings == [] and case.verdict == "SUSPICIOUS"
+
+    monkeypatch.setattr(local_llm, "ask", lambda *a, **k: 0.9)
+    monkeypatch.setattr(local_llm, "_verdict", boom)
+    case = local_llm.review(_case(30, "SUSPICIOUS"), _Session())
+    assert (case.score, case.verdict, case.rules_verdict, case.findings) == (30, "SUSPICIOUS", "", [])
+    assert not local_llm._BUSY.locked()
+
+
+def test_deeply_nested_state_file_means_capped(local, monkeypatch):
+    state = local / "llm.json"
+    state.write_text("[" * 100_000 + "]" * 100_000)
+    monkeypatch.setenv(local_llm.STATE_SETTING, str(state))
+    assert local_llm.settings().state["mode"] == "capped"
+    case = local_llm.review(_case(30, "SUSPICIOUS"), _Session())
+    assert case.score == 30 + local_llm.CAPPED_WEIGHT
+
+
+def test_a_busy_model_is_skipped_not_waited_for(local):
+    session = _Session()
+    with local_llm._BUSY:
+        case = local_llm.review(_case(30, "SUSPICIOUS"), session)
+    assert session.calls == [] and case.score == 30
+
+
+def test_the_wait_is_short(local, monkeypatch):
+    monkeypatch.delenv(local_llm.TIMEOUT_SETTING, raising=False)
+    assert local_llm.settings().timeout <= 3
+    monkeypatch.setenv(local_llm.TIMEOUT_SETTING, "60")
+    assert local_llm.settings().timeout <= local_llm.MAX_TIMEOUT

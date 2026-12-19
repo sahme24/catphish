@@ -204,7 +204,7 @@ def test_weekly_run_learns_from_the_inbox_and_keeps_the_old_version(reg, monkeyp
     assert section["saved_as"] == "bayes-0002" and "gate_capped" in section
     assert reg.current("bayes") in (live, "bayes-0002")
     assert reg.versions("bayes") == ["bayes-0001", "bayes-0002"]      # the old one stays
-    assert report["llm"]["not_run"].startswith("no LM Studio server")
+    assert report["llm"]["not_run"].startswith("no local model server")
     assert (reg.root / "runs" / (report["run"] + ".md")).exists()
 
     again = weekly.run(reg)
@@ -249,9 +249,68 @@ def test_the_learning_folder_is_not_in_the_repository():
 
 def test_summary_reads_every_kind_of_section():
     text = weekly.summary({"run": "r", "result": "trained and judged", "inbox": {},
-                           "llm": {"not_run": "no LM Studio server answered"},
+                           "llm": {"not_run": "no local model server answered"},
                            "bayes": {"candidate": {"held-out set": evaluate.Metrics(1, 1).as_dict()},
                                      "live": None, "reasons": ["x"], "promote": False,
                                      "full_weight": {"earned": False, "why_not": ["y" * 500]}}})
-    assert "Not run: no LM Studio server answered" in text
+    assert "Not run: no local model server answered" in text
     assert "promoted: False" in text and "y" * 201 not in text
+
+
+def _live_mode(reg):
+    return json.loads(reg.live_path("llm").read_text())["mode"]
+
+
+def test_rollback_undoes_an_upgrade_to_full_weight(reg):
+    one = reg.save("llm", {"examples": [], "model": "m1"}, {})
+    reg.promote(one, "first")
+    reg.set_mode("llm", "full", "earned")
+    assert _live_mode(reg) == "full" and reg.current_mode("llm") == "full"
+    assert reg.rollback("llm") == one
+    assert _live_mode(reg) == "capped" and reg.current_mode("llm") == "capped"
+    # the version file itself never changed
+    assert reg.load(one)[0].get("mode", "capped") == "capped"
+
+
+def test_rollback_to_a_version_brings_back_its_own_mode(reg):
+    one = reg.save("llm", {"examples": [], "model": "m1"}, {})
+    two = reg.save("llm", {"examples": [], "model": "m2"}, {})
+    reg.promote(one, "first", mode="full")
+    reg.promote(two, "better")
+    assert _live_mode(reg) == "capped"
+    assert reg.rollback("llm") == one and _live_mode(reg) == "full"
+
+
+def test_set_mode_is_llm_only_and_idempotent(reg):
+    one = reg.save("llm", {"examples": []}, {})
+    with pytest.raises(registry.RegistryError):
+        reg.set_mode("llm", "full", "nothing live")
+    reg.promote(one, "first")
+    reg.set_mode("llm", "capped", "same")
+    assert len(reg.history()) == 1
+    with pytest.raises(registry.RegistryError):
+        reg.set_mode("bayes", "full", "never")
+
+
+def _llm_week(reg, monkeypatch, earned):
+    monkeypatch.setattr(evaluate, "load_holdout", lambda run_rules=True: _holdout())
+    monkeypatch.setattr(weekly.local_llm, "available", lambda url: ["tiny"])
+    monkeypatch.setattr(weekly, "_llm_probs", lambda conf, texts: {k: 0.2 for k in texts})
+    monkeypatch.setattr(evaluate, "decide", lambda new, old: (False, ["no better"]))
+    monkeypatch.setattr(evaluate, "earns_full_weight",
+                        lambda h, p, c: (earned, [] if earned else ["flags too much"]))
+    return weekly.run(reg, force=True)
+
+
+def test_full_weight_is_earned_and_taken_back(reg, monkeypatch):
+    for i, e in enumerate(_examples(2)):
+        (reg.inbox / e.label / f"{i}.txt").write_text(e.text)
+    live = reg.save("llm", {"examples": [], "model": "tiny"}, {})
+    reg.promote(live, "first")
+    report = _llm_week(reg, monkeypatch, earned=True)
+    assert report["llm"]["mode"] == "full" and _live_mode(reg) == "full"
+    assert reg.current("llm") == live
+    report = _llm_week(reg, monkeypatch, earned=False)
+    assert report["llm"]["mode"] == "capped" and _live_mode(reg) == "capped"
+    assert reg.history()[-1]["action"] == "mode"
+    assert "no longer earns" in reg.history()[-1]["reason"]
