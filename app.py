@@ -22,6 +22,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
@@ -41,7 +42,7 @@ from pydantic import BaseModel, Field
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
                         microsoft_signin, ocr, open_link, openrouter, outcome, playbooks,
-                        profiles, proxy, redirects, sandbox, stats, urlscan, userkey)
+                        profiles, proxy, redirects, sandbox, signatures, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.parser import read_message
@@ -58,6 +59,9 @@ load_dotenv()
 @asynccontextmanager
 async def _lifespan(_app):
     stop = feeds.start()    # keeps the scam lists fresh in the background
+    # Load the known-scam fingerprints now (about half a second), not during
+    # someone's first scan.
+    threading.Thread(target=signatures.available, daemon=True).start()
     yield
     stop.set()
 
@@ -635,7 +639,7 @@ def _guest_ip(connection) -> str:
 # texts promised AI and link visits on the first scan of the day only, so the
 # people who read those get exactly that. The newer ones cover every scan.
 _DISCLOSED_FIRST_SCAN = ("1", "extension-v2")
-_DISCLOSED_EVERY_SCAN = ("2", "extension-v3", "shortcut-v2")
+_DISCLOSED_EVERY_SCAN = ("2", "extension-v3", "extension-v4", "shortcut-v2")
 
 
 def _guest_ai_scans(connection) -> int:
@@ -646,7 +650,7 @@ def _guest_ai_scans(connection) -> int:
     marker = (connection.query_params.get("guest_ai") if isinstance(connection, WebSocket)
               else headers.get("x-catphish-guest-ai"))
     extension = origin.startswith(("chrome-extension://", "moz-extension://"))
-    if marker in ("extension-v2", "extension-v3"):
+    if marker in ("extension-v2", "extension-v3", "extension-v4"):
         allowed = extension or not origin
     elif extension or origin.startswith("safari-web-extension:"):
         allowed = False

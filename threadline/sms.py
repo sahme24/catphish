@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import re
 
+from . import base_models
 from .advice import advice_for
 from .clickfix import message_finding
 from .content import content_findings
@@ -191,6 +192,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
                                     activity=activity)
     if enrich:
         findings += enrich(sender, urls)
+    # The base models weigh in last, so they can see what the rules found.
+    findings += base_models.findings("sms", text, findings, activity=activity)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
 
     score = min(sum(f.weight for f in findings), 100)

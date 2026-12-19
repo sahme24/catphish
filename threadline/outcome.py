@@ -97,8 +97,14 @@ IMAGES = "images"
 CERT_POLSKA = "cert_polska"
 PHISHDESTROY = "phishdestroy"
 PHISHING_DATABASE = "phishing_database"
+# The base models (base_models.py). They run on this server and send nothing.
+SIGNATURES = "signatures"                # answered: long enough to compare
+SPAMASSASSIN = "spamassassin"            # the whole email
+SPAMASSASSIN_PART = "spamassassin_part"  # only part of an email: it didn't run
+BAYES = "bayes"                          # count 0: the model file couldn't be read
 _ACTIVITY = (VIRUSTOTAL, URLHAUS, ABUSEIPDB, HYBRID, RDAP, REDIRECTS, IMAGES,
-             CERT_POLSKA, PHISHDESTROY, PHISHING_DATABASE)
+             CERT_POLSKA, PHISHDESTROY, PHISHING_DATABASE,
+             SIGNATURES, SPAMASSASSIN, SPAMASSASSIN_PART, BAYES)
 _LISTS = ((VIRUSTOTAL, "VirusTotal"), (URLHAUS, "URLhaus"),
           (ABUSEIPDB, "AbuseIPDB"), (HYBRID, "Hybrid Analysis"))
 _SAVED_LISTS = ((CERT_POLSKA, "CERT Polska"), (PHISHDESTROY, "PhishDestroy"),
@@ -340,6 +346,62 @@ def _lists(case, run: Run) -> dict:
     return _check(name, SKIPPED, "Not set up on this server.")
 
 
+def _known_scams(case) -> dict:
+    name = "Known scam messages"
+    item = _log(case).get(SIGNATURES)
+    if not item:
+        return _check(name, SKIPPED, "Not set up on this server.")
+    hits = _warnings(case, "signature")
+    if hits:
+        return _check(name, HIT, _titles(hits))
+    if not item["answered"]:
+        return _check(name, SKIPPED, "Too short to compare with the scam messages we know.")
+    return _check(name, DONE, "Not a close copy of any scam message we know.")
+
+
+def _spam_filter(case) -> dict | None:
+    name = "Spam filter (SpamAssassin)"
+    if case.kind == "sms":
+        return None
+    log = _log(case)
+    if SPAMASSASSIN in log:
+        if not log[SPAMASSASSIN]["answered"]:
+            return _check(name, SKIPPED, "SpamAssassin didn't answer in time, so it "
+                          "wasn't counted.")
+        hits = _warnings(case, "spam_filter")
+        if hits:
+            return _check(name, HIT, _titles(hits))
+        if any(f.category == "spam_filter" for f in case.findings):
+            return _check(name, DONE, "SpamAssassin read the whole email and put it just over "
+                          "its own spam line. That alone isn't enough for us, so it added "
+                          "nothing.")
+        return _check(name, DONE, "SpamAssassin read the whole email, headers included, "
+                      "and didn't call it spam.")
+    if SPAMASSASSIN_PART in log:
+        return _check(name, SKIPPED, "It needs the whole email with its headers, and we "
+                      "only had part of it. In Gmail, the extension can send the whole email.")
+    return _check(name, SKIPPED, "Not set up on this server.")
+
+
+def _word_model(case) -> dict:
+    name = "Word model (Bayes)"
+    item = _log(case).get(BAYES)
+    if not item:
+        return _check(name, SKIPPED, "Not set up on this server.")
+    if not item["count"]:
+        return _check(name, SKIPPED, "The model file on this server couldn't be read.")
+    if not item["answered"]:
+        return _check(name, SKIPPED, "Too few words it knows to judge this message.")
+    hits = _warnings(case, "model")
+    if hits:
+        return _check(name, HIT, _titles(hits) + " It only counts when our other "
+                      "checks already found enough for a warning.")
+    if any(f.category == "model" for f in case.findings):
+        return _check(name, DONE, "It leans towards scam, but our other checks didn't find "
+                      "enough for a warning, so it added nothing.")
+    return _check(name, DONE, "The words don't look like the scams it learned from.")
+
+
 def _viewed(res: dict) -> bool:
     return not (res.get("error") or res.get("bot_blocked") or res.get("unread"))
 
@@ -471,7 +533,8 @@ def check_list(case, run: Run | None = None) -> list:
     """Every check for this scan and how it ended, in reading order."""
     run = run or Run(offline=_has(case, "Reputation checks skipped"))
     checks = [_sender(case), _wording(case, run), _links(case, run), _opening(case, run),
-              _lists(case, run), _pictures(case, run), _files(case), _ai(case, run)]
+              _lists(case, run), _known_scams(case), _spam_filter(case), _word_model(case),
+              _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:
         worked = [s for s in run.deep_steps if not s.get("failed")]
         checks.append(_check(DEEPER, DONE,

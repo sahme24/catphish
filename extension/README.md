@@ -35,9 +35,12 @@ Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone
 
 People who agreed in version 1.6 or 1.7.0 are asked again in 1.7.1, because
 every guest scan, not only the first each day, can now send a filtered excerpt
-to Anthropic (Claude) and open links. Nothing is sent until they agree, and
+to Anthropic (Claude) and open links. People who agreed in 1.8 are asked again,
+because a Gmail scan now sends every header except Bcc and the text, with the
+contents of attachments removed ([original.js](content/original.js)), so the
+server's spam filter can read it. Nothing is sent until they agree, and
 **Cancel** closes the box. The consent version and the marker sent with a scan
-(`extension-v3`) are both in [privacy.js](content/privacy.js), and change together.
+(`extension-v4`) are both in [privacy.js](content/privacy.js), and change together.
 
 **Investigate deeper** uses a separate signed-in allowance. The button
 appears on eligible, fresh results. Browser cookie settings can prevent the

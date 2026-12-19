@@ -1102,6 +1102,19 @@
     ui.card.removeAttribute("aria-describedby");
     ui.card.replaceChildren(cardHeader(), el("h2", { id: "cp-title", text: "Scan in progress" }), status);
     openCard();
+    // In Gmail, send the whole email (headers included, attachment contents
+    // emptied) so the server's spam filter can read it. Consent version 4
+    // covers this. Anything that goes wrong falls back to the short form.
+    if (PROVIDER.key === "gmail" && globalThis.CatPhishOriginal) {
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), 4000);
+      ctx.original = await CatPhishOriginal.fetchGmail(target.rawId, stop.signal);
+      clearTimeout(timer);
+      if (epoch !== consentEpoch || !ui || !stillOpen(target)) {
+        inflight.delete(id);
+        return;
+      }
+    }
     const finish = (res) => {
       cancelJob = null;
       if (epoch !== consentEpoch) return;

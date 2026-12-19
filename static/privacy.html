@@ -58,11 +58,20 @@
       Quick Check asks before sending the full text to CatPhish for a limited online
       check without external lookups, AI or link visits. The older scan-page shortcut
       waits until you tap Check it.</li>
-    <li><b>In the browser extension:</b> the Gmail or Outlook message you have open: its sender, reply-to
-      address, subject, the first 2,000 characters of visible text and up to 25 visible link
-      targets. That text can include quoted replies and additional URLs. The toolbar sends
+    <li><b>In the browser extension:</b> the Gmail or Outlook message you have open. From Gmail, the
+      email as Gmail stores it (what "Show original" shows): every header except Bcc,
+      Resent-Bcc, X-Bcc and any other name ending in -Bcc (From, To, Cc, Reply-To, Subject, Date, Message-ID, the Received lines of each
+      mail server it passed through, the sign-in results and the rest, including Gmail's own), and
+      its plain text and HTML. Your browser removes first the contents of attachments and of any
+      part with a file name (their names and types stay), pictures and files written into the
+      text, and any part it can't read for certain. We read it in memory and don't keep it. That
+      includes the SpamAssassin spam filter on our own server: 7 points or more from it adds 20
+      points to the score on its own. From Outlook, or when Gmail
+      doesn't return the original or it is larger than 2 MB: its sender, reply-to address, subject, the first 2,000
+      characters of visible text and up to 25 visible link targets. That text can include quoted
+      replies and additional URLs. The toolbar sends
       the text or screenshot you choose. We extract text from a screenshot on our server. The extension locates the open message to position the badge.
-      Opening an email does not send it to us. The extension does not fetch attachments.</li>
+      Opening an email does not send it to us. The extension does not fetch attachment contents.</li>
   </ul>
 
   <p>Before your first extension scan, choose <b>Agree and scan</b> to allow scans from
