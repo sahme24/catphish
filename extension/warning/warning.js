@@ -43,7 +43,9 @@ async function backToPage() {
 
 leave.addEventListener("click", async () => {
   try {
-    if (held !== null) await chrome.tabs.remove(held).catch(() => {});
+    // Not awaited: if the page asks "Leave site?" and the person picks Stay,
+    // that answer never comes back, and this warning should still close.
+    if (held !== null) chrome.tabs.remove(held).catch(() => {});
     await closeThis();
   } catch {
     location.replace("about:blank");

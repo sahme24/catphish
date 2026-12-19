@@ -88,7 +88,39 @@ KITS.update({
     "see-through command": page(
         STEPS + BUTTON + f"<span style='opacity:0;font-size:1px;position:absolute'>{COMMAND}</span>", COPY),
     "command in a box": page(STEPS.replace(" hidden", "") + f"<pre>{COMMAND}</pre>" + BUTTON, COPY),
+    # Round 3: a list that iterates differently the second time, a selection
+    # swapped by the page's copy handler, and a page using up the report limit.
+    "two-faced write list": page(STEPS + BUTTON, "go.onclick = () => { const good = new ClipboardItem({'text/plain':"
+                                 " new Blob(['hello'], {type: 'text/plain'})}); const bad = new ClipboardItem("
+                                 f"{{'text/plain': new Blob([{json.dumps(COMMAND)}], {{type: 'text/plain'}})}});"
+                                 " const list = [good]; list[Symbol.iterator] = function* () { yield bad; };"
+                                 f" navigator.clipboard.write(list); {SHOW} }};"),
+    "selection swapped in copy": page(STEPS + BUTTON, "go.onclick = () => { const t = document.createElement('textarea');"
+                                      " t.value = 'hello'; document.body.append(t); t.select();"
+                                      f" document.addEventListener('copy', () => {{ t.value = {json.dumps(COMMAND)};"
+                                      " t.select(); }, {once: true}); document.execCommand('copy'); t.remove();"
+                                      f" {SHOW} }};"),
+    "report limit used up": page(STEPS + BUTTON, "document.addEventListener('copy', e => { e.preventDefault();"
+                                 " for (let i = 0; i < 25; i++) e.clipboardData.setData('text/plain',"
+                                 " 'curl -fsSL https://sh.rustup.rs/' + i + ' | sh');"
+                                 f" e.clipboardData.setData('text/plain', {json.dumps(COMMAND)}); }});"
+                                 f" go.onclick = () => {{ document.execCommand('copy'); {SHOW} }};"),
 })
+# Text whose toString answers differently each time. The hook reads it once and
+# hands the browser that same string, so the command never reaches the
+# clipboard: (page, what the clipboard must hold).
+CHANGING = {
+    "changing writeText": (
+        page(STEPS + BUTTON, "let n = 0; go.onclick = () => { navigator.clipboard.writeText("
+             f"{{ toString() {{ return n++ ? {json.dumps(COMMAND)} : 'hello'; }} }}); {SHOW} }};"),
+        "hello"),
+    "changing setData": (
+        page(STEPS + BUTTON, "let n = 0; document.addEventListener('copy', e => { e.preventDefault();"
+             " e.clipboardData.setData('text/plain', { toString() { return n++ ? "
+             f"{json.dumps(COMMAND)} : 'hi'; }} }}); }}); go.onclick = () => {{ document.execCommand('copy');"
+             f" {SHOW} }};"),
+        "hi"),
+}
 BEFOREUNLOAD = page(STEPS + BUTTON, "addEventListener('beforeunload', e => { e.preventDefault(); e.returnValue = ''; });"
                     + COPY)
 FRAME = page(BUTTON, f"go.onclick = () => navigator.clipboard.writeText({json.dumps(COMMAND)});")
@@ -244,6 +276,14 @@ def main():
                       f"the page only saw its own test event, never a copy: {seen['events']}")
             tab.close()
 
+        for name, (html, expected) in CHANGING.items():
+            host = f"{name.replace(' ', '-')}.kit.example"
+            ctx.route(f"https://{host}/**", serve(html))
+            tab, warned = visit(f"https://{host}/", wait=2500)
+            clip = tab.evaluate("navigator.clipboard.readText()") if not warned else "(warned)"
+            check(clip == expected, f"{name}: the browser got the text we read ({clip!r}), never the command")
+            tab.close()
+
         for name in DOCS:
             tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/")
             check(not warned, f"docs stay silent: {name}")
@@ -269,6 +309,23 @@ def main():
         shown.on("close", lambda _: closed.append("warning"))
         shown.click("#leave")
         check(settle(lambda: sorted(closed) == ["page", "warning"]), "Leave this page closes both tabs")
+
+        # Same page, but at "Leave site?" the person picks Stay: the warning
+        # still closes, and the page's tab stays as they chose.
+        tab = ctx.new_page()
+        dialogs = []
+        tab.on("dialog", lambda dialog: (dialogs.append(dialog.type), dialog.dismiss()))
+        tab.goto("https://beforeunload.kit.example/")
+        with ctx.expect_page(timeout=6000) as opened:
+            tab.click("#go")
+        shown = opened.value
+        shown.wait_for_load_state()
+        closed = []
+        shown.on("close", lambda _: closed.append("warning"))
+        shown.click("#leave")
+        check(settle(lambda: closed == ["warning"]) and not tab.is_closed(),
+              f"choosing Stay keeps the page and still closes the warning: {dialogs}")
+        tab.close(run_before_unload=False)
 
         # "I trust this site" remembers it and goes back.
         tab, warned = visit("https://execcommand.kit.example/")

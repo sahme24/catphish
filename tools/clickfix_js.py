@@ -42,8 +42,10 @@ PATTERNS = {
 # It warns only when the copied command fetches or runs code from somewhere
 # else, and the steps come with a fake-check reason.
 _FETCH = r"(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\S*download(?:string|file))"
-_RUNS = (r"(?:start\b|\.[\\/]|[\w.-]+\.(?:exe|bat|cmd|ps1|vbs|js|hta|msi|scr)\b|python3?\b|node\b|(?:ba|z)?sh\b|"
+_RUNS = (r"(?:start\b|\.[\\/]|[\w.-]+\.(?:exe|bat|cmd|ps1|vbs|js|hta|msi|scr)\b|"
+         r"(?:%\w+%|\$env:\w+)\\\S*\.(?:exe|bat|cmd|ps1|vbs|js|hta|msi|scr)\b|python3?\b|node\b|(?:ba|z)?sh\b|"
          r"powershell\b|cmd\b|msiexec\b|rundll32\b|regsvr32\b)")
+_IP = r"\b\d{1,3}(?:\.\d{1,3}){3}\b"
 GUARD = {
     # Fetches code and runs it, or runs it straight from another computer.
     "runsRemote": "|".join((
@@ -52,7 +54,15 @@ GUARD = {
         r"\b(?:ba|z)?sh +-c +\$ *(?:curl|wget)\b",
         rf"\b{_FETCH}\b[^|]{{0,300}}\| *(?:iex|invoke-expression)\b",
         rf"\b(?:iex|invoke-expression)\b.{{0,80}}?\b{_FETCH}\b",
+        # Fetched into a variable and run later: $c = irm URL; iex $c
+        rf"\b{_FETCH}\b.{{0,300}}?(?:https?:|\\\\|{_IP}).{{0,300}}?\b(?:iex|invoke-expression)\b",
+        # [scriptblock]::Create((irm URL)) and | &(gal ?e?)
+        rf"\bscriptblock ?::create\b.{{0,80}}?\b{_FETCH}\b",
+        rf"\b{_FETCH}\b[^|]{{0,300}}\| *[&.] *(?:\$|gal\b|gcm\b|get-alias\b|get-command\b)",
+        # finger user@host | cmd
+        r"\bfinger(?:\.exe)? +\S+@\S+.{0,60}?\| *(?:cmd|powershell|pwsh|(?:ba|z)?sh)\b",
         r"\bmshta(?:\.exe)? +\S*(?:https?:|\\\\)",
+        r"\bmshta(?:\.exe)? +(?:[\w-]+\.)+[a-z]{2,}(?::\d+)?/",
         r"\bcertutil(?:\.exe)?\b.{0,80}?-urlcache\b",
         r"\bmsiexec(?:\.exe)?\b.{0,60}?(?:https?:|\\\\)",
         r"\b(?:rundll32|regsvr32)(?:\.exe)?\b.{0,80}?(?:https?:|\\\\)",
@@ -70,7 +80,10 @@ GUARD = {
                     r".{0,120}?\b(?:c[tu]rl|control|strg)\b[^a-z0-9]{0,6}(?:\+|and|plus)?[^a-z0-9]{0,6}l\b",
     # Developer docs for a tool that has "CAPTCHA" or "human" in its name.
     "devDocs": r"\b(?:to install|installs?|installing) (?:the |our )?(?:cli|sdk|package|library|command-line tool)\b|"
-               r"\b(?:cli|sdk|api) (?:docs|documentation|reference)\b|\btests? locally\b",
+               r"\b(?:cli|sdk|api) (?:docs|documentation|reference)\b|\btests? locally\b|"
+               r"\bto your (?:site|website|app|project|form|login page)\b|\bin your project\b|\b(?:site|secret) ?key\b|"
+               r"\b(?:turnstile|altcha|hcaptcha|recaptcha|friendly ?captcha|captcha) (?:widget|integration|api|sdk|"
+               r"plugin|library|setup|server)\b",
     # Why a fake check says the visitor must run it.
     "fakeFix": "|".join((
         r"\bsomething went wrong\b", r"\ban? error (?:has )?occurred\b",

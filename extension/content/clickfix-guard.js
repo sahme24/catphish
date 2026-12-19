@@ -70,7 +70,8 @@
 
   // Does the copied text fetch or run code from somewhere else?
   function runsRemote(raw) {
-    const text = String(raw ?? "").slice(0, MAX_COPIED);
+    // Backticks and carets are PowerShell's and cmd's escapes: i`wr, p^owershell.
+    const text = String(raw ?? "").slice(0, MAX_COPIED).replace(/[`^]/g, "");
     const command = plain(text, MAX_COPIED);
     if (G.runsRemote.test(command)) return true;
     if (!G.decodes.test(command)) return false;
@@ -187,10 +188,16 @@
     }
   }
 
+  // Known installers, repeats and anything that isn't a remote command never
+  // count toward the limit, so a page can't use them up before the real copy.
+  const heard = new Set();
   function copiedText(copied) {
-    if (typeof copied !== "string" || !copied || reports >= 5 || !runsRemote(copied)) return;
-    reports++;
+    if (typeof copied !== "string" || !copied) return;
     copied = copied.slice(0, MAX_COPIED);
+    if (heard.has(copied) || !runsRemote(copied) || knownInstaller(plain(copied, MAX_COPIED))) return;
+    if (reports >= 20) return;
+    heard.add(copied);
+    reports++;
     if (isTop) {
       consider(copied, "");
       return;

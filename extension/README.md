@@ -113,7 +113,10 @@ dialog, the warning opens in a new tab next to it. A command shown in plain
 sight only excuses a fix-an-error page, never a "verify you are human" or
 CAPTCHA page, and see-through, tiny or off-screen text doesn't count as shown.
 The hook saves every built-in it uses at start, so a page can't switch it off
-by replacing `String` or `String.prototype.slice`. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
+by replacing `String` or `String.prototype.slice`. It converts what the page
+copies once and hands the browser that same string or list, so text that
+changes on a second read never reaches the clipboard unseen. It reads a copied
+selection before and after the page's own copy handler runs. The patterns in [clickfix-patterns.js](content/clickfix-patterns.js)
 are generated from `threadline/clickfix.py` by `python -c "from tools import clickfix_js; clickfix_js.write()"`,
 and `tests/test_clickfix_guard.py` fails while the two differ.
 

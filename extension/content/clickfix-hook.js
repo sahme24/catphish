@@ -18,6 +18,7 @@
   const getter = (proto, name) => getOwnPropertyDescriptor(proto, name)?.get;
   const call = (fn, self, ...args) => apply(fn, self, args);
   const Str = String, Box = Proxy, Channel = MessageChannel, Message = MessageEvent;
+  const ITERATOR = Symbol.iterator;
   const slice = String.prototype.slice, lower = String.prototype.toLowerCase;
   const post = MessagePort.prototype.postMessage;
   const dispatch = EventTarget.prototype.dispatchEvent;
@@ -63,6 +64,36 @@
       return "";
     }
   };
+  // The browser's own string conversion, done once. null when it throws, so
+  // the original call throws as it would have.
+  const once = value => {
+    if (typeof value === "string") return value;
+    try {
+      return Str(value);
+    } catch {
+      return null;
+    }
+  };
+
+  // A list read once through the page's iterator, handed on with an iterator
+  // of our own so the browser can't be shown a different list.
+  const listOnce = value => {
+    const out = [];
+    try {
+      for (const item of value) {
+        if (out.length >= 100) break;
+        defineProperty(out, out.length, { value: item, writable: true, enumerable: true, configurable: true });
+      }
+    } catch {
+      return null;   // the original then fails as it would have
+    }
+    defineProperty(out, ITERATOR, { value: () => {
+      let i = 0;
+      return { next: () => (i < out.length ? { value: out[i++], done: false } : { value: undefined, done: true }) };
+    } });
+    return out;
+  };
+
   const report = value => {
     const copied = text(value);
     if (!copied || !port) return;
@@ -110,14 +141,22 @@
   };
 
   // Calls `before` with the call's target and arguments, then the original.
+  // `before` may change the arguments (to pass on what it read, so the page
+  // can't hand the browser something else) and may return a function to call
+  // after the original.
   const wrap = (owner, name, before) => {
     try {
       const original = owner?.[name];
       if (typeof original !== "function") return;
       const wrapper = new Box(original, {
         apply(target, self, args) {
-          try { before(self, args); } catch { /* the page's call still runs */ }
-          return apply(target, self, args);
+          let after;
+          try { after = before(self, args); } catch { /* the page's call still runs */ }
+          const result = apply(target, self, args);
+          if (typeof after === "function") {
+            try { after(); } catch { /* nothing to undo */ }
+          }
+          return result;
         },
       });
       call(mapSet, sources, wrapper, original);
@@ -139,25 +178,54 @@
     disguise(win);
 
     if (win.Clipboard) {
-      wrap(win.Clipboard.prototype, "writeText", (self, args) => report(args[0]));
+      // Read once and hand the browser that same string: an object whose
+      // toString answers differently the second time gets nowhere.
+      wrap(win.Clipboard.prototype, "writeText", (self, args) => {
+        if (args.length < 1) return;
+        const copied = once(args[0]);
+        if (copied === null) return;
+        args[0] = copied;
+        report(copied);
+      });
       wrap(win.Clipboard.prototype, "write", (self, args) => {
-        const item = args[0]?.[0];
-        if (!item || !getType || !call(includes, call(itemTypes, item), "text/plain")) return;
-        const blob = call(then, call(resolve, Prom, call(getType, item, "text/plain")), b => call(blobText, b));
-        call(then, blob, report, () => {});
+        if (args.length < 1) return;
+        const items = listOnce(args[0]);
+        args[0] = items;   // the browser reads this list, not the page's
+        for (let i = 0; items && i < items.length; i++) {
+          const item = items[i];
+          try {
+            if (!getType || !call(includes, call(itemTypes, item), "text/plain")) continue;
+          } catch {
+            continue;
+          }
+          const blob = call(then, call(resolve, Prom, call(getType, item, "text/plain")), b => call(blobText, b));
+          call(then, blob, report, () => {});
+        }
       });
     }
 
+    // Before and after: the page's own copy handler can change the selection.
     wrap(win.Document?.prototype, "execCommand", (self, args) => {
-      if (call(lower, text(args[0])) === "copy") report(selected(self));
+      if (args.length < 1) return;
+      const command = once(args[0]);
+      if (command === null) return;
+      args[0] = command;
+      if (call(lower, command) !== "copy") return;
+      report(selected(self));
+      return () => report(selected(self));
     });
 
     // Text put on a DataTransfer. Copy handlers do this; so does dragging,
     // which the guard's own checks keep apart. Any frame's DataTransfer
     // counts, so a hidden frame's copy of setData is no way around it.
     wrap(win.DataTransfer?.prototype, "setData", (self, args) => {
-      const format = call(lower, text(args[0]));
-      if (format === "text" || format === "text/plain") report(args[1]);
+      if (args.length < 2) return;
+      const format = once(args[0]), copied = once(args[1]);
+      if (format === null || copied === null) return;
+      args[0] = format;
+      args[1] = copied;
+      const kind = call(lower, format);
+      if (kind === "text" || kind === "text/plain") report(copied);
     });
 
     // A frame made by the page can be used before the browser adds this script

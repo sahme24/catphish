@@ -18,11 +18,11 @@ globalThis.CatPhishClickFixData = {
     "link": "https?://([\\w.-]{1,120})(/\\S{0,120})?"
   },
   "guard": {
-    "runsRemote": "\\b(?:curl|wget)(?:\\.exe)?\\b[^|]{0,300}?(?:https?:|\\\\\\\\)[^|]{0,300}\\| *(?:sudo +)?(?:(?:ba|z|da)?sh|python3?|cmd|iex|invoke-expression|node|perl|ruby)\\b|\\b(?:ba|z)?sh +-c +\\$ *(?:curl|wget)\\b|\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b[^|]{0,300}\\| *(?:iex|invoke-expression)\\b|\\b(?:iex|invoke-expression)\\b.{0,80}?\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b|\\bmshta(?:\\.exe)? +\\S*(?:https?:|\\\\\\\\)|\\bcertutil(?:\\.exe)?\\b.{0,80}?-urlcache\\b|\\bmsiexec(?:\\.exe)?\\b.{0,60}?(?:https?:|\\\\\\\\)|\\b(?:rundll32|regsvr32)(?:\\.exe)?\\b.{0,80}?(?:https?:|\\\\\\\\)|\\b(?:curl|wget|bitsadmin|certutil|(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file)))(?:\\.exe)?\\b[^;&|]{0,300}https?:[^;&|]{0,300}(?:&&?|;|\\|\\|) *(?:start\\b|\\.[\\\\/]|[\\w.-]+\\.(?:exe|bat|cmd|ps1|vbs|js|hta|msi|scr)\\b|python3?\\b|node\\b|(?:ba|z)?sh\\b|powershell\\b|cmd\\b|msiexec\\b|rundll32\\b|regsvr32\\b)|(?:^|[\\s&;|])\\\\\\\\[\\w.-]+\\\\\\S*\\.(?:exe|bat|cmd|hta|scr|ps1|vbs|js|msi|lnk)\\b",
+    "runsRemote": "\\b(?:curl|wget)(?:\\.exe)?\\b[^|]{0,300}?(?:https?:|\\\\\\\\)[^|]{0,300}\\| *(?:sudo +)?(?:(?:ba|z|da)?sh|python3?|cmd|iex|invoke-expression|node|perl|ruby)\\b|\\b(?:ba|z)?sh +-c +\\$ *(?:curl|wget)\\b|\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b[^|]{0,300}\\| *(?:iex|invoke-expression)\\b|\\b(?:iex|invoke-expression)\\b.{0,80}?\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b|\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b.{0,300}?(?:https?:|\\\\\\\\|\\b\\d{1,3}(?:\\.\\d{1,3}){3}\\b).{0,300}?\\b(?:iex|invoke-expression)\\b|\\bscriptblock ?::create\\b.{0,80}?\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b|\\b(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file))\\b[^|]{0,300}\\| *[&.] *(?:\\$|gal\\b|gcm\\b|get-alias\\b|get-command\\b)|\\bfinger(?:\\.exe)? +\\S+@\\S+.{0,60}?\\| *(?:cmd|powershell|pwsh|(?:ba|z)?sh)\\b|\\bmshta(?:\\.exe)? +\\S*(?:https?:|\\\\\\\\)|\\bmshta(?:\\.exe)? +(?:[\\w-]+\\.)+[a-z]{2,}(?::\\d+)?/|\\bcertutil(?:\\.exe)?\\b.{0,80}?-urlcache\\b|\\bmsiexec(?:\\.exe)?\\b.{0,60}?(?:https?:|\\\\\\\\)|\\b(?:rundll32|regsvr32)(?:\\.exe)?\\b.{0,80}?(?:https?:|\\\\\\\\)|\\b(?:curl|wget|bitsadmin|certutil|(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file)))(?:\\.exe)?\\b[^;&|]{0,300}https?:[^;&|]{0,300}(?:&&?|;|\\|\\|) *(?:start\\b|\\.[\\\\/]|[\\w.-]+\\.(?:exe|bat|cmd|ps1|vbs|js|hta|msi|scr)\\b|(?:%\\w+%|\\$env:\\w+)\\\\\\S*\\.(?:exe|bat|cmd|ps1|vbs|js|hta|msi|scr)\\b|python3?\\b|node\\b|(?:ba|z)?sh\\b|powershell\\b|cmd\\b|msiexec\\b|rundll32\\b|regsvr32\\b)|(?:^|[\\s&;|])\\\\\\\\[\\w.-]+\\\\\\S*\\.(?:exe|bat|cmd|hta|scr|ps1|vbs|js|msi|lnk)\\b",
     "fetch": "\\b(?:curl|wget|bitsadmin|certutil|(?:iwr|irm|invoke-webrequest|invoke-restmethod|start-bitstransfer|\\S*download(?:string|file)))\\b.{0,300}?(?:https?:|\\\\\\\\)",
     "decodes": "\\bpowershell(?:\\.exe)?\\b.{0,200}? -e(?:c|nc\\w*)?\\b|\\bbase64 +(?:-d|--decode)\\b|frombase64string",
     "explorerKeys": "\\bwin(?:dows)?(?: key| logo key| button)?[^a-z0-9]{0,6}(?:\\+|and|plus)?[^a-z0-9]{0,6}e\\b.{0,120}?\\b(?:c[tu]rl|control|strg)\\b[^a-z0-9]{0,6}(?:\\+|and|plus)?[^a-z0-9]{0,6}l\\b",
-    "devDocs": "\\b(?:to install|installs?|installing) (?:the |our )?(?:cli|sdk|package|library|command-line tool)\\b|\\b(?:cli|sdk|api) (?:docs|documentation|reference)\\b|\\btests? locally\\b",
+    "devDocs": "\\b(?:to install|installs?|installing) (?:the |our )?(?:cli|sdk|package|library|command-line tool)\\b|\\b(?:cli|sdk|api) (?:docs|documentation|reference)\\b|\\btests? locally\\b|\\bto your (?:site|website|app|project|form|login page)\\b|\\bin your project\\b|\\b(?:site|secret) ?key\\b|\\b(?:turnstile|altcha|hcaptcha|recaptcha|friendly ?captcha|captcha) (?:widget|integration|api|sdk|plugin|library|setup|server)\\b",
     "fakeFix": "\\bsomething went wrong\\b|\\ban? error (?:has )?occurred\\b|\\bfailed to (?:load|display|render|connect)\\b|\\b(?:browser|chrome|edge|firefox|driver|font|plugin|extension|player|software|system|windows) (?:is |was )?(?:out of date|outdated|not installed|missing|not responding|blocked)\\b|\\b(?:update|fix|repair) (?:is )?required\\b|\\brequires? an? (?:update|fix)\\b|\\b(?:can't|cannot|couldn't|unable to) (?:join|view|open|display|load|play)\\b|\\bto (?:view|open|access|read) (?:this|the) (?:document|file|page|content|video)\\b"
   },
   "about": [
@@ -66,6 +66,7 @@ globalThis.CatPhishClickFixData = {
     "brew.sh",
     "bun.sh",
     "chocolatey.org",
+    "christitus.com",
     "cli.github.com",
     "community.chocolatey.org",
     "deb.nodesource.com",
@@ -75,7 +76,9 @@ globalThis.CatPhishClickFixData = {
     "get.pnpm.io",
     "get.scoop.sh",
     "get.sdkman.io",
+    "install.pi-hole.net",
     "install.python-poetry.org",
+    "ohmyposh.dev",
     "ollama.com",
     "rpm.nodesource.com",
     "scoop.sh",
