@@ -134,3 +134,25 @@ def test_investigation_steps_use_plain_words():
             ["mailer.example"], open_page))
         assert step["outcome"] == expected and step["failed"] is failed
         assert "work or school" not in step["outcome"] and "ERR_" not in step["outcome"]
+
+
+def test_pictures_that_only_repeat_the_page_message_are_dropped():
+    wall = page(final_url="https://login.microsoftonline.com/x", title="Sign in to your account")
+    assert link_notes.hide_picture(wall)
+    assert link_notes.hide_picture(page(status=404))
+    assert link_notes.hide_picture(page(status=503))
+    # An ordinary site's login page keeps its picture: it helps spot a copy.
+    own_login = page(final_url="https://portal.example.org/login", has_password_field=True)
+    assert link_notes.note(own_login) == link_notes.SIGN_IN and not link_notes.hide_picture(own_login)
+    assert not link_notes.hide_picture(page(title="Welcome"))
+    assert not link_notes.hide_picture(page(final_url="https://login.microsoftonline.com/x",
+                                            threat_level="suspicious"))
+
+
+def test_detonate_bounded_drops_the_picture_of_a_provider_sign_in(monkeypatch):
+    async def fake(url, **kwargs):
+        return page(url=url, final_url="https://accounts.google.com/v3/signin", screenshot="/9j/AAAA")
+
+    monkeypatch.setattr(sandbox, "detonate", fake)
+    result = asyncio.run(sandbox.detonate_bounded("https://short.example/x", timeout_ms=1000))
+    assert result["note"] == link_notes.SIGN_IN and result["screenshot"] is None
