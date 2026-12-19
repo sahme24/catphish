@@ -100,7 +100,7 @@ def analyze_raw_email(raw: bytes, *, source_hint: str | None = None) -> dict:
         raw = raw.encode("utf-8", errors="replace")
 
     case = scan(raw, offline=True)
-    result = case.to_dict()
+    result = case.shown()
     result["report_markdown"] = markdown_report(case)
     result["source_hint"] = source_hint or ""
     result["reasons"] = _reasons(result)

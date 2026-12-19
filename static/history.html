@@ -45,8 +45,10 @@
 </div>
 
 <script src="/static/shared.js?v=20261219"></script>
+<script src="/static/local-time.js?v=20261219"></script>
 <script>
 const esc = CatPhish.esc;
+const zoneNote = CatPhishTime.zone() ? `Your time zone: ${CatPhishTime.zone()}` : "Your time zone";
 
 CatPhish.topbar("/history").then(async user => {
   if (!user) { location.href = "/login?next=/history"; return; }
@@ -66,7 +68,7 @@ CatPhish.topbar("/history").then(async user => {
       <td class="mono">${s.score}/100</td>
       <td class="mono">${esc(s.from_addr || "unknown")}</td>
       <td>${esc(s.subject || "(no subject)")}</td>
-      <td class="mono">${esc((s.created_at || "").slice(0, 16).replace("T", " "))}</td>
+      <td class="mono"><time datetime="${esc(s.created_at || "")}" title="${esc(zoneNote)}">${esc(CatPhishTime.dateTime(s.created_at))}</time></td>
     </tr>`).join("");
 });
 </script>

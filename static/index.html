@@ -111,6 +111,8 @@
   .hero-ctas.has-install #webScan:hover { background: rgba(255,255,255,0.1); }
   .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.7); }
   .hero :focus-visible { outline-color: #FFFFFF; }
+  /* The verdict chips never sit on the words or buttons: see heroChips(). */
+  .hero.chips-off .catch-chip { display: none; }
 
   @media (max-width: 820px) {
     /* On a phone there is no empty sky beside the art, so the words move
@@ -118,6 +120,8 @@
     .hero { min-height: 860px; }
     .hero-moon { display: none; }
     .hero-art { top: auto; bottom: 0; height: 340px; }
+    /* Too small to read here, and cut off at the edge. */
+    .hero-art .catch-chip { display: none; }
     .hero::before {
       content: ''; position: absolute; inset: 0; z-index: 1;
       background: linear-gradient(180deg, rgba(10,10,10,0.96) 0%, rgba(10,10,10,0.86) 58%, rgba(10,10,10,0) 76%);
@@ -589,9 +593,9 @@
       <g class="catch-chip" opacity="0">
         <animate attributeName="opacity" class="chip-op" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0;0;0.92;0.92;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
-        <rect x="1170" y="680" width="132" height="24" rx="12" fill="#14100C" stroke="#F2B640" stroke-opacity="0.6" stroke-width="1"/>
-        <circle cx="1184" cy="692" r="3.5" fill="#F2B640"/>
-        <text x="1194" y="696" fill="#FFFBEB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">CAN'T CONFIRM</text>
+        <rect x="1181" y="680" width="110" height="24" rx="12" fill="#14100C" stroke="#F2B640" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="1195" cy="692" r="3.5" fill="#F2B640"/>
+        <text x="1205" y="696" fill="#FFFBEB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">BE CAREFUL</text>
       </g>
     </g>
 
@@ -660,7 +664,7 @@
   <section id="how">
     <div class="copy for-desktop">
       <h2>Check an email without leaving your inbox</h2>
-      <p class="under">Add CatPhish to Chrome or Brave. Open a suspicious email in Gmail
+      <p class="under">Add CatPhish to <span id="extWhere">your browser</span>. Open a suspicious email in Gmail
         or Outlook, select the cat badge, and the result appears right
         beside the message. Nothing is sent until you select it.</p>
     </div>
@@ -678,7 +682,7 @@
     </div>
     <div class="copy for-desktop">
       <dl class="plain">
-        <div><dt>1. Add the extension</dt><dd>Also works in Edge. It reads only the message you choose to check.</dd></div>
+        <div><dt>1. Add the extension</dt><dd>It reads only the message you choose to check.</dd></div>
         <div><dt>2. Open an email</dt><dd>In Gmail or Outlook on the web. Was it already open? Reload the tab once and the cat shows up.</dd></div>
         <div><dt>3. Click the cat</dt><dd>You get the answer, each warning sign, and what to do next.</dd></div>
       </dl>
@@ -930,6 +934,42 @@ if (reduceMotion) {
   if (art && art.pauseAnimations) { art.pauseAnimations(); art.setCurrentTime(3.4); }
 }
 
+/* The verdict chips float in the empty sky beside the catch. In a short or
+   narrow window the hero's words and buttons reach down into that sky, so
+   whenever a chip would touch them the chips are hidden. */
+(function heroChips() {
+  const hero = document.querySelector(".hero");
+  const chips = [...document.querySelectorAll(".hero-art .catch-chip rect")];
+  if (!hero || !chips.length) return;
+  const GAP = 12;   // room for the chip's small drift and its glow
+  const hits = (a, b) => a.left - GAP < b.right && b.left < a.right + GAP
+    && a.top - GAP < b.bottom && b.top < a.bottom + GAP;
+  function place() {
+    hero.classList.remove("chips-off");
+    const words = [...document.querySelectorAll(
+      ".hero-copy h1 span, .hero-copy p, .hero-copy a, #topbar a, #topbar button")]
+      .filter(el => el.offsetParent !== null)
+      .map(el => el.getBoundingClientRect())
+      .filter(r => r.width && r.height);
+    const clash = chips.some(chip => {
+      const r = chip.getBoundingClientRect();
+      return r.width && words.some(w => hits(r, w));
+    });
+    hero.classList.toggle("chips-off", clash);
+  }
+  let queued = false;
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; place(); }); } };
+  place();
+  addEventListener("resize", soon);
+  addEventListener("load", soon);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+  if ("ResizeObserver" in window) {
+    const watch = new ResizeObserver(soon);
+    watch.observe(hero);
+    watch.observe(document.querySelector(".hero-copy"));
+  }
+})();
+
 /* Floating button: visible once the hero buttons are off screen, hidden
    while the plan buttons or closing call to action are on screen. */
 (function floatingPill() {
@@ -1009,14 +1049,20 @@ if (reduceMotion) {
       "Paste a message or pick a screenshot. 3 free AI scans a day without an account.";
     return;
   }
-  const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
-  const links = cfg?.extension_links || {};
   const firefox = /Firefox\//.test(ua);
   const chromium = /Chrome\//.test(ua) && !/OPR\//.test(ua);
+  const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
   let name = /Edg\//.test(ua) ? "Edge" : "Chrome";
   if (navigator.brave?.isBrave) {
     try { if (await navigator.brave.isBrave()) name = "Brave"; } catch { /* Chrome store fallback */ }
   }
+  // Name only the browser in front of the visitor. Safari has no CatPhish
+  // extension, so it names the two that do; any other browser stays neutral.
+  document.getElementById("extWhere").textContent = firefox ? "Firefox"
+    : chromium && !/OPR\/|Vivaldi\//.test(ua) ? name
+    : safari ? "Chrome or Firefox" : "your browser";
+  const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
+  const links = cfg?.extension_links || {};
   const current = firefox ? links.firefox : chromium ? links.chrome : "";
   if (current) {
     promote("Add to " + (firefox ? "Firefox" : name), current,
