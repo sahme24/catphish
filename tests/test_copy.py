@@ -18,6 +18,10 @@ SKIP = ("tools/evals/", "samples/", "tests/test_copy.py")
 MAKER = ("Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it "
          "get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI "
          "scans? Add your own AI key on the website and scan as much as your key allows.")
+# The extension speaks for the project, not one person (owner decision, 1.9.0).
+EXT_MAKER = ("CatPhish is free for everyone. Did it get one wrong? Tell us at catphish.support@gmail.com "
+             "and we'll look into it. Need more AI scans? Add your own AI key on the website and scan as "
+             "much as your key allows.")
 
 
 def _tracked():
@@ -69,10 +73,16 @@ def _joined(source: str) -> str:
     return re.sub(r'"\s*\+\s*"', "", source)
 
 
-@pytest.mark.parametrize("name", ["README.md", "static/shared.js", "extension/content/panel.js",
-                                  "extension/welcome/welcome.html"])
+@pytest.mark.parametrize("name", ["README.md", "static/shared.js"])
 def test_maker_note_is_word_for_word(name):
     assert MAKER in _joined(html.unescape(_read(name)))
+
+
+@pytest.mark.parametrize("name", ["extension/content/panel.js", "extension/welcome/welcome.html"])
+def test_extension_note_names_nobody(name):
+    text = _joined(html.unescape(_read(name)))
+    assert EXT_MAKER in text
+    assert "Salman" not in text
 
 
 @pytest.mark.parametrize("name", ["README.md", "static/index.html", "extension/store-listing.md"])
