@@ -3,9 +3,15 @@ FROM python:3.13-slim
 WORKDIR /app
 
 # Tesseract enables OCR of image-based phishing (threadline/ocr.py).
+# SpamAssassin (spamd and its small client spamc) is a second opinion on
+# emails (threadline/spamassassin.py). It runs on local rules only: see
+# deploy/spamassassin.cf. sa-update fetches signed rule updates (gpg checks
+# them) at build time only; if it can't, the package's own rules are used.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends tesseract-ocr \
+    && apt-get install -y --no-install-recommends tesseract-ocr spamd spamc gpg gpg-agent \
+    && (sa-update || true) \
     && rm -rf /var/lib/apt/lists/*
+COPY deploy/spamassassin.cf /etc/spamassassin/catphish.cf
 
 # Layer-cache the dependencies separately from the app code.
 COPY requirements.txt .
@@ -26,17 +32,5 @@ VOLUME /data
 
 USER appuser
 EXPOSE 8080
-# $PORT is honoured if the platform sets one (some PaaS hosts do); the shell
-# form lets it expand at start time. On Hugging Face Spaces nothing is
-# injected and routing comes from `app_port` in README.md's frontmatter,
-# which must match the 8080 default below.
-#
-# Every host this runs on terminates TLS at a proxy and forwards plain HTTP
-# with X-Forwarded-Proto: https. Without --proxy-headers, uvicorn ignores
-# that and app.py's request.base_url comes back as http://, which breaks the
-# Google OAuth redirect_uri (it'll never match a registered https:// URI).
-# --forwarded-allow-ips='*' is acceptable because the container is never
-# reachable except through that proxy.
-CMD uvicorn app:app --host 0.0.0.0 --port ${PORT:-8080} \
-    --proxy-headers --forwarded-allow-ips='*' --no-access-log \
-    --ws-max-size 6291456 --ws-max-queue 1 --ws-per-message-deflate false
+# deploy/start.sh starts SpamAssassin's daemon, then the web app.
+CMD ["sh", "deploy/start.sh"]

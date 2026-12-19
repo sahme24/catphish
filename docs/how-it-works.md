@@ -2,7 +2,7 @@
 
 [Explore the interactive architecture](https://catphishai.com/architecture) or [open its source](../static/architecture.html).
 
-The Chrome and Brave extension checks visible text locally for requests involving payments or credentials, mismatched link labels and visible form structure. Those notes give context alongside the server score. Opening an email alone does not trigger a scan. The inbox view cannot verify original authentication headers. Use the full email source for those checks.
+The Chrome and Brave extension checks visible text locally for requests involving payments or credentials, mismatched link labels and visible form structure. Those notes give context alongside the server score. Opening an email alone does not trigger a scan. In Gmail a scan sends the whole email as Gmail stores it, headers included and attachment contents removed, so the sign-in checks and the spam filter can read it. In Outlook it sends the sender, subject, start of the text and links, which can't show the original sign-in headers; paste the full email source for those checks.
 
 ## 1. Gather the evidence
 
@@ -23,6 +23,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | History | Senders and domains that already showed up in earlier cases |
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders, pressure language, common scam stories (a parcel, fine, refund, prize, found phone, paid buyer or account problem) with a link that is not on an official site, a payment or police story with a number to call, words disguised with look-alike letters ("parceI" with a capital i), links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
+| Base models | A close copy of a known scam message (fuzzy signatures), the SpamAssassin mail filter on whole emails, and a Bayes word model when the server has one. They sit between the rules and the decision; see [base models](base-models.md) for weights and measurements |
 
 That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
 
@@ -125,6 +126,7 @@ threadline/     the investigation engine
   sublime_rules.py  checks rewritten from Sublime Security's open rules
   sandbox.py    the locked-down link browser
   ai.py         the AI review
+  base_models.py fuzzy signatures, SpamAssassin and the Bayes model
   scanner.py    orchestration, scoring and the attack chain
   outcome.py    the three plain results, the check list and what left the device
   db.py         SQLite: users, sessions, case history

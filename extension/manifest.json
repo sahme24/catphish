@@ -45,7 +45,7 @@
         "https://outlook.office.de/*",
         "https://outlook.cloud.microsoft/*"
       ],
-      "js": ["content/privacy.js", "content/panel.js", "content/mail.js"],
+      "js": ["content/privacy.js", "content/panel.js", "content/original.js", "content/mail.js"],
       "run_at": "document_idle"
     }
   ],
