@@ -148,7 +148,8 @@ _INSTALLERS = frozenset({
     "brew.sh", "get.docker.com", "sh.rustup.rs", "get.scoop.sh", "scoop.sh", "bun.sh", "deno.land",
     "astral.sh", "chocolatey.org", "community.chocolatey.org", "install.python-poetry.org",
     "get.pnpm.io", "deb.nodesource.com", "rpm.nodesource.com", "get.sdkman.io", "starship.rs",
-    "ollama.com", "tailscale.com", "fly.io", "cli.github.com", "aka.ms"})
+    "ollama.com", "tailscale.com", "fly.io", "cli.github.com", "aka.ms", "ohmyposh.dev", "install.pi-hole.net",
+    "christitus.com"})
 _SHARED_SITES = {"raw.githubusercontent.com": ("/homebrew/", "/nvm-sh/", "/ohmyzsh/", "/pyenv/"),
                  "claude.ai": ("/install.",)}
 
