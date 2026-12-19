@@ -126,7 +126,7 @@ async def canonicalize_host(request: Request, call_next):
 _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         # jsDelivr serves Geist Serif (theme.css); fonts only, nothing else.
-        "font-src https://fonts.gstatic.com https://cdn.jsdelivr.net; "
+        "font-src 'self' https://fonts.gstatic.com; "
         "img-src 'self' data:; "
         # ws:/wss: spelled out: 'self' is supposed to cover same-origin
         # WebSockets under CSP3, but enough shipping browsers disagree that

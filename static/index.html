@@ -34,28 +34,29 @@
 <meta name="twitter:title" content="CatPhish AI: check emails and texts for scams">
 <meta name="twitter:description" content="A free AI-assisted scam and phishing checker for ordinary people. Paste a suspicious email or text and see every reason behind the verdict.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
-<meta name="theme-color" content="#14100C">
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<meta name="theme-color" content="#0A0A0A">
 <!-- ?v= is a cache buster. Before Cache-Control was set, browsers kept
      theme.css, shared.js and favicon.svg for days on a guessed lifetime, so
      after the redesign they showed the new page with the old header and
      styles. A new query string is a new URL, which no browser has cached.
      Change it on every page whenever one of those three files changes. -->
-<link rel="stylesheet" href="/static/theme.css?v=20261216">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
-  /* Layout: a full-bleed illustrated hero with the
-     nav laid over it, then alternating text-and-phone sections, a row of
-     three cropped phones, a trust band, a plans band, a FAQ accordion, a
-     closing call to action and a column footer, with one floating pill
-     button that follows you down the page. Colours and words are
-     CatPhish's own. */
+  /* Layout: the night illustration as a full-bleed hero with the nav laid
+     over it, fading into the page black. Under it, one sheet of sections:
+     a heading on the left, rules and tables on the right. No boxes, no
+     animation below the hero. */
 
-  body { background: var(--bg); }
-  .shell { max-width: 1120px; margin: 0 auto; padding: 0 28px; }
-  @media (max-width: 420px) { .shell { padding: 0 16px; } }
+  :root { --side: max(28px, calc((100vw - 1328px) / 2)); }
+  body { background: var(--bg); font-size: 17px; line-height: 1.5; }
+  html:not([data-device="desktop"]) .for-desktop,
+  html[data-device="desktop"] .for-phone { display: none !important; }
+  html:not([data-os="android"]) .for-android,
+  html[data-os="android"] .not-android { display: none !important; }
+  .lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ------------------------------------------------------------ hero */
   .hero {
@@ -67,555 +68,229 @@
     min-height: calc(100svh - var(--bar));
     max-height: 980px;
     overflow: hidden;
-    /* The art is dark in both themes, so the hero's text is fixed light
-       rather than following --ink, which flips to near-black in light. */
+    /* The art is dark in both themes, so the hero's text is fixed light. */
     color: #FFFFFF;
-    background: #0F0B08;
+    background: #0A0A0A;
   }
   body:has(.announce) .hero { --bar: 39px; }
-  /* The art is anchored to its bottom edge, so a wide screen crops roof
-     rather than the canal, where the fish is caught. The moon is its own
-     element because that crop would otherwise take it. */
   .hero-moon { position: absolute; z-index: 1; top: 7%; right: 13%; width: 76px; height: 76px; pointer-events: none; }
   /* Keeps the nav readable when a lit window ends up behind it. */
   .hero::after {
     content: ''; position: absolute; inset: 0 0 auto; height: 130px;
-    background: linear-gradient(180deg, rgba(15,11,8,0.88), rgba(15,11,8,0));
+    background: linear-gradient(180deg, rgba(10,10,10,0.88), rgba(10,10,10,0));
     pointer-events: none;
   }
-  .hero-art {
-    position: absolute; inset: 0;
-    width: 100%; height: 100%;
-    display: block;
+  /* The bottom edge melts into the page, so the art and the sheet below
+     read as one surface. Short enough to leave the caught fish clear. */
+  .hero-fade {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: 96px;
+    background: linear-gradient(180deg, rgba(10,10,10,0), var(--bg));
     pointer-events: none;
   }
+  .hero-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
   .hero-copy {
-    position: absolute;
-    z-index: 2;
-    right: 7%;
-    top: 24%;
-    width: min(560px, 46%);
-    text-align: center;
+    position: absolute; z-index: 2;
+    right: var(--side); top: 22%;
+    width: min(600px, 46%);
   }
   .hero h1 {
     color: #FFFFFF;
-    font-size: clamp(38px, 4.6vw, 64px);
-    line-height: 1.04;
-    letter-spacing: -0.032em;
-    margin: 0 0 26px;
-    text-wrap: balance;
+    font-size: clamp(48px, 5.6vw, 84px);
+    line-height: 0.96;
+    letter-spacing: -0.035em;
+    margin: 0;
   }
-  .hero-ctas { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .hero-note {
-    margin: 22px auto 0;
-    max-width: 34ch;
-    font-size: 14.5px;
-    line-height: 1.55;
-    color: rgba(255,255,255,0.78);
+  .hero h1 span { display: block; }
+  .hero-lead {
+    margin: 22px 0 28px; max-width: 30em;
+    font-size: 19px; line-height: 1.45; color: rgba(255,255,255,0.78);
   }
-  .btn-icon { width: 22px; height: 22px; object-fit: contain; display: block; }
+  .hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+  .hero-ctas [hidden] { display: none; }
+  .hero-ctas.has-install #webScan { background: transparent; color: #FFFFFF; border-color: rgba(255,255,255,0.55); }
+  .hero-ctas.has-install #webScan:hover { background: rgba(255,255,255,0.1); }
+  .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.7); }
+  .hero :focus-visible { outline-color: #FFFFFF; }
 
   @media (max-width: 820px) {
-    /* On a phone there is no empty sky beside the art to put the words
-       in, so they move to the top over a scrim, and the art shows below
-       them with both the cat window and the canal catch framed. */
-    .hero { min-height: 760px; }
+    /* On a phone there is no empty sky beside the art, so the words move
+       to the top over a scrim and the art shows below them. */
+    .hero { min-height: 860px; }
     .hero-moon { display: none; }
     .hero-art { top: auto; bottom: 0; height: 340px; }
     .hero::before {
       content: ''; position: absolute; inset: 0; z-index: 1;
-      background: linear-gradient(180deg, rgba(15,11,8,0.96) 0%, rgba(15,11,8,0.84) 56%, rgba(15,11,8,0) 76%);
+      background: linear-gradient(180deg, rgba(10,10,10,0.96) 0%, rgba(10,10,10,0.86) 58%, rgba(10,10,10,0) 76%);
     }
-    /* The header overlays the hero, and on a phone it is two or three
-       rows tall: brand and account controls, then the section links, plus
-       the announcement bar above it. Signed in, the greeting and sign-out
-       button wrap too, which brings it to about 185px. The copy starts
-       below that worst case so it can never slide under the links. */
-    .hero-copy {
-      z-index: 2; left: 16px; right: 16px; width: auto;
-      top: 200px;
-    }
+    /* The header overlays the hero and on a phone it is two or three rows
+       tall, so the copy starts below its worst case. */
+    .hero-copy { left: 20px; right: 20px; width: auto; top: 168px; }
+    .hero-lead { font-size: 17px; margin: 16px 0 22px; }
+    .hero-fade { height: 64px; }
+  }
+  @media (max-width: 420px) {
+    .hero h1 { font-size: 44px; }
+    .hero-ctas .btn { flex: 1 1 100%; }
   }
 
-  /* ----------------------------------------------------- catch strip */
-  /* A slow ticker of real scam types, right under the hero, so the page
-     says what it hunts before it says how. Each item is marked with a
-     small amber hook. */
-  .catch {
-    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-    background: var(--bg-soft); overflow: hidden; padding: 18px 0;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
-            mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  /* ----------------------------------------------------------- sheet */
+  .sheet { padding: 40px var(--side) 40px; }
+  .sheet > section {
+    display: grid; grid-template-columns: 5fr 7fr; gap: 24px 48px;
+    padding: 56px 0; border-top: 1px solid var(--line);
+    scroll-margin-top: 16px;
   }
-  .catch-track { display: flex; width: max-content; animation: catchScroll 60s linear infinite; }
-  .catch:hover .catch-track { animation-play-state: paused; }
-  .catch-list { display: flex; list-style: none; margin: 0; padding: 0; }
-  .catch-list li {
-    display: flex; align-items: center; gap: 12px; padding: 0 22px;
-    font-family: var(--font-display); font-size: 19px; color: var(--dim); white-space: nowrap;
-  }
-  .catch-list li::before {
-    content: ''; width: 14px; height: 18px; flex-shrink: 0;
-    background: var(--primary);
-    -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'><circle cx='9' cy='2.6' r='1.7' fill='none' stroke='black' stroke-width='1.5'/><path d='M9 4.4V12a3.5 3.5 0 0 1-7 0V8.2l3 3' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
-            mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 18'><circle cx='9' cy='2.6' r='1.7' fill='none' stroke='black' stroke-width='1.5'/><path d='M9 4.4V12a3.5 3.5 0 0 1-7 0V8.2l3 3' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/></svg>") center / contain no-repeat;
-  }
-  @keyframes catchScroll { to { transform: translateX(-50%); } }
-  @media (prefers-reduced-motion: reduce) {
-    /* No ticker: the first list wraps onto as many lines as it needs. */
-    .catch { -webkit-mask-image: none; mask-image: none; padding: 18px 16px; }
-    .catch-track { animation: none; width: auto; }
-    .catch-list { flex-wrap: wrap; justify-content: center; row-gap: 10px; }
-    .catch-list[aria-hidden="true"] { display: none; }
-  }
+  .sheet > section:first-child { border-top: 0; }
+  .sheet h2 { font-size: clamp(28px, 2.6vw, 36px); line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
+  .under { margin: 12px 0 0; color: var(--dim); max-width: 30em; }
+  .sheet p { margin: 0; }
+  .sheet .copy > p + p { margin-top: 14px; }
+  .small { font-size: 15px; color: var(--dim); }
+  .acts { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
 
-  /* --------------------------------------------------------- reveals */
-  /* Fade-up on scroll. Content is visible by default and only
-     hidden once the script confirms it can bring it back, so a blocked
-     script can never leave a blank page. */
-  .js-reveal .reveal { opacity: 0; transform: translateY(18px);
-    transition: opacity 0.7s var(--ease), transform 0.7s var(--ease); }
-  .js-reveal .reveal.in { opacity: 1; transform: none; }
+  dl { margin: 0; }
+  dl > div { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
+  dl > div:first-child { padding-top: 4px; border-top: 0; }
+  dt { font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+  dt.bad { color: var(--red); }
+  dt.warn { color: var(--amber); }
+  dt.ok { color: var(--teal); }
+  dd { margin: 0; color: var(--dim); }
+  dl.plain dt { font-family: var(--font-body); font-size: inherit; font-weight: 600; line-height: inherit; letter-spacing: 0; }
 
-  /* -------------------------------------------------- feature rows */
-  .feature {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    align-items: center;
-    gap: 64px;
-    padding: 120px 0;
+  /* How it works: an email with the cat's answer next to it. The email is
+     white in both themes, as most are. */
+  .stage {
+    grid-column: 1 / -1; position: relative; overflow: hidden;
+    height: 600px; border-radius: 28px; background: var(--cat);
+    margin-top: 8px;
   }
-  .feature.flip .feature-text { order: 2; }
-  .feature-text { max-width: 440px; }
-  .feature.flip .feature-text { justify-self: start; }
-  .feature-phone { display: flex; justify-content: center; }
-  .feature h2 {
-    font-size: clamp(32px, 3.6vw, 46px);
-    line-height: 1.08;
-    margin: 0 0 18px;
+  .peek { position: absolute; top: 34px; right: 22%; width: 176px; }
+  .peek svg { display: block; width: 100%; }
+  .mail { position: absolute; inset: 128px 56px 0 56px; border-radius: 14px 14px 0 0; background: #FFFFFF; color: #0F0F0F; font-size: 16px; line-height: 1.5; }
+  .tools { display: flex; gap: 26px; padding: 17px 32px; border-bottom: 1px solid #E8E8E8; }
+  .tools svg { width: 19px; height: 19px; fill: none; stroke: #6B6B6B; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .message { padding: 28px 32px; max-width: 520px; }
+  .message p { margin: 20px 0 0; }
+  .message .subject { margin: 0 0 20px; font-size: 25px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+  .from { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.3; }
+  .from b { font-weight: 600; }
+  .from i { width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 17px/40px var(--font-body); font-style: normal; text-align: center; }
+  .from span { color: #5A5A5A; }
+  .pay { display: inline-block; margin-top: 22px; padding: 12px 20px; border-radius: 6px; background: #2456C9; color: #FFFFFF; font-weight: 600; }
+  .result-card {
+    position: absolute; right: 40px; bottom: 96px; width: 360px;
+    padding: 18px 18px 8px; border: 1px solid #3D3D3D; border-radius: 14px;
+    background: #0A0A0A; color: #F6F6F6;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28); font-size: 14px; line-height: 1.45;
   }
-  .feature p {
-    font-size: 16.5px; line-height: 1.6; color: var(--dim); margin: 0 0 22px;
-  }
-  .more-link {
-    font-family: var(--font-display); font-size: 15px; color: var(--ink);
-  }
-  .more-link:hover { color: var(--primary); text-decoration: none; }
-  @media (max-width: 820px) {
-    .feature { grid-template-columns: 1fr; gap: 40px; padding: 72px 0; }
-    .feature.flip .feature-text { order: 0; }
-  }
+  .result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 13px; font-weight: 500; }
+  .result-card .top .lynx { width: 17px; height: 17px; color: var(--cat); }
+  .result-card .top i { margin-left: auto; font: 400 20px/1 Arial, sans-serif; font-style: normal; }
+  .result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 44px; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
+  .result-card .do { margin: 8px 0 14px; color: #A8A8A8; }
+  .result-card ul { margin: 0; padding: 0; list-style: none; }
+  .result-card li { display: grid; grid-template-columns: 18px 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid #2A2A2A; }
+  .result-card li svg { width: 15px; height: 15px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .result-card li b { font-weight: 600; }
+  .result-card li span { grid-column: 2; color: #A8A8A8; font-size: 13px; }
+  .result-card .x { color: #FF6257; }
+  .result-card .y { color: #43C774; }
+  .cat-badge { position: absolute; right: 40px; bottom: 36px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--cat); color: var(--cat-ink); box-shadow: 0 0 0 3px #FFFFFF, 0 4px 14px rgba(0, 0, 0, 0.3); }
+  .cat-badge .lynx { width: 27px; height: 27px; }
 
-  /* ---------------------------------------------------------- phones */
-  /* A phone drawn in CSS rather than a product photo: it scales without
-     an image request and the screen content stays real, selectable text. */
-  .phone {
-    width: 300px; max-width: 100%;
-    aspect-ratio: 300 / 620;
-    border-radius: 52px;
-    background: #0A0908;
-    padding: 11px;
-    position: relative;
-    box-shadow: 0 0 0 1.5px #3E3832, 0 0 0 5px #17130F,
-                0 40px 80px -24px rgba(0,0,0,0.75);
-  }
-  .screen {
-    height: 100%;
-    border-radius: 42px;
-    overflow: hidden;
-    position: relative;
-    display: flex; flex-direction: column;
-    font-family: var(--font-body);
-    font-size: 13px;
-    line-height: 1.35;
-  }
-  .island {
-    position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
-    width: 94px; height: 27px; border-radius: 20px; background: #000; z-index: 3;
-  }
-  .status {
-    height: 48px; flex-shrink: 0;
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 4px 28px 0; font-size: 13.5px; font-weight: 600;
-  }
-  .status .bars { letter-spacing: 1px; font-size: 11px; }
+  /* Tables: hairlines, no boxes. */
+  .grid-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+  .grid-table th, .grid-table td { padding: 13px 12px 13px 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: top; }
+  .grid-table thead th { padding-top: 0; border: 0; color: var(--dim); font-size: 15px; }
+  .grid-table tbody th { color: var(--ink); }
+  .grid-table td { color: var(--dim); width: 24%; }
+  .grid-table .number { color: var(--ink); font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+  .grid-table tfoot td { border-top: 0; padding-top: 8px; }
+  .grid-table tfoot .btn { width: 100%; }
+  .plan-help { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--dim); }
 
-  /* Messages app, in its own light look whatever the site theme is. */
-  .screen.msgs { background: #FFFFFF; color: #000000; }
-  .msgs-head {
-    text-align: center; padding: 2px 0 10px;
-    border-bottom: 0.5px solid #D8D8DC; flex-shrink: 0;
+  /* Questions */
+  .faq-list { border-top: 1px solid var(--line); }
+  .faq-list details { border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
+  .faq-list summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 16px 0; cursor: pointer; list-style: none; font-weight: 600;
   }
-  .msgs-avatar {
-    width: 44px; height: 44px; border-radius: 50%; margin: 0 auto 4px;
-    background: linear-gradient(#A5A5AB, #85858B);
-    display: flex; align-items: center; justify-content: center;
+  .faq-list summary::-webkit-details-marker { display: none; }
+  .faq-list summary::after {
+    content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0;
+    border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
   }
-  .msgs-name { font-size: 11.5px; color: #1C1C1E; }
-  .msgs-body { flex: 1; padding: 10px 10px 0; overflow: hidden; }
-  .msgs-time { text-align: center; font-size: 10.5px; color: #8E8E93; margin: 4px 0 10px; }
-  .bubble {
-    max-width: 82%; padding: 8px 12px; border-radius: 18px;
-    font-size: 13.5px; line-height: 1.32; margin-bottom: 4px;
-    overflow-wrap: anywhere;
-  }
-  .bubble.in { background: #E9E9EB; color: #000; border-bottom-left-radius: 6px; }
-  .bubble .lnk { color: #0A60FF; text-decoration: underline; }
-  .msgs-menu {
-    display: inline-flex; margin: 8px 0 0 6px;
-    background: rgba(30,30,32,0.92); color: #FFFFFF;
-    border-radius: 12px; font-size: 12.5px; overflow: hidden;
-    box-shadow: 0 8px 20px rgba(0,0,0,0.25);
-  }
-  .msgs-menu span { padding: 8px 12px; border-right: 0.5px solid rgba(255,255,255,0.2); }
-  .msgs-menu span:last-child { border-right: 0; }
-  .msgs-menu .on { background: rgba(255,255,255,0.16); }
-  .msgs-input {
-    margin: 8px 10px 22px; border: 1px solid #D1D1D6; border-radius: 18px;
-    padding: 7px 12px; font-size: 12.5px; color: #A1A1A6; flex-shrink: 0;
-  }
-  .msgs-warn { font-size: 10.5px; color: #8E8E93; text-align: center; margin: 10px 8px 0; }
+  .faq-list details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+  .faq-list summary:focus-visible { outline-offset: 2px; }
+  .acc-body { padding: 0 0 18px; color: var(--dim); max-width: 44em; }
+  .acc-body p { margin: 0 0 8px; }
 
-  /* CatPhish's own screens: always the dark brand look, like the art. */
-  .screen.cp { background: #14100C; color: #F4EEE6; }
-  .cp-bar {
-    display: flex; align-items: center; gap: 8px; padding: 0 18px 12px;
-    border-bottom: 1px solid #2C241C; flex-shrink: 0;
-  }
-  .cp-bar img { width: 24px; height: 24px; object-fit: contain; }
-  .cp-bar b { font-family: var(--font-display); font-weight: 400; font-size: 17px; }
-  .cp-bar b span { color: #E38A2E; }
-  .cp-bar .url { margin-left: auto; font-size: 10.5px; color: #958A7D; }
-  .cp-body { padding: 14px 16px; flex: 1; overflow: hidden; display: flex; flex-direction: column; gap: 10px; }
-  .cp-label { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: #958A7D; }
-  .cp-card { background: #221B15; border: 1px solid #332A21; border-radius: 16px; padding: 12px 13px; }
-  .cp-verdict { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .cp-stamp { background: rgba(217,112,90,0.16); color: #E8826B; font-weight: 700;
-    font-size: 20px; padding: 6px 14px; border-radius: 999px; }
-  .cp-find { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; line-height: 1.35; color: #E9E1D6; }
-  .cp-find + .cp-find { margin-top: 8px; }
-  .cp-dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; background: #D9705A; }
-  .cp-dot.warn { background: #D9A94E; }
-  .cp-hop { display: flex; gap: 10px; align-items: flex-start; font-size: 12px; line-height: 1.3; }
-  .cp-hop + .cp-hop { margin-top: 9px; }
-  .cp-hop .n { width: 20px; height: 20px; border-radius: 50%; flex-shrink: 0;
-    background: #2E251D; color: #E38A2E; font-size: 10.5px; font-weight: 700;
-    display: flex; align-items: center; justify-content: center; }
-  .cp-hop .u { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11px; overflow-wrap: anywhere; color: #F4EEE6; }
-  .cp-hop .c { font-size: 10.5px; color: #958A7D; }
-  .cp-hop.last .n { background: #E38A2E; color: #1A1207; }
-  /* The "screenshot" is a fictional parcel company's payment page, drawn
-     small. Deliberately not a real brand. */
-  .shot { border-radius: 10px; overflow: hidden; background: #F5F3EE; color: #222; border: 1px solid #332A21; }
-  .shot-top { background: #3D4F7A; color: #fff; font-size: 10.5px; font-weight: 700; padding: 6px 9px; letter-spacing: 0.02em; }
-  .shot-body { padding: 8px 9px 10px; font-size: 9.5px; }
-  .shot-field { background: #fff; border: 1px solid #D5D2CB; border-radius: 4px; padding: 4px 6px; margin-top: 5px; color: #9A968E; }
-  .shot-btn { margin-top: 7px; background: #3D4F7A; color: #fff; border-radius: 4px; text-align: center; padding: 5px; font-weight: 700; }
-  .cp-next { font-size: 12px; color: #BDB2A5; line-height: 1.45; }
-  .cp-next b { color: #F4EEE6; font-weight: 600; }
-  .cp-live { text-transform: none; letter-spacing: 0; color: #E38A2E; margin-left: 4px; }
-  .typing { display: inline-flex; gap: 4px; background: #E9E9EB; border-radius: 18px;
-    border-bottom-left-radius: 6px; padding: 11px 13px; margin-bottom: 4px; }
-  .typing i { width: 7px; height: 7px; border-radius: 50%; background: #8E8E93;
-    animation: typingDot 1.2s infinite ease-in-out; }
-  .typing i:nth-child(2) { animation-delay: .15s; }
-  .typing i:nth-child(3) { animation-delay: .3s; }
-  @keyframes typingDot { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-2px); } }
-  .touch { position: absolute; top: 198px; left: 92px; width: 46px; height: 46px; border-radius: 50%;
-    background: rgba(10,96,255,0.16); border: 2px solid rgba(10,96,255,0.45); z-index: 4; pointer-events: none; }
-  .toast { position: absolute; left: 0; right: 0; bottom: 74px; margin: 0 auto; width: max-content; max-width: 86%;
-    background: rgba(30,30,32,0.92); color: #FFFFFF; font-size: 11.5px; padding: 8px 14px;
-    border-radius: 999px; z-index: 4; box-shadow: 0 8px 20px rgba(0,0,0,0.25); }
-  .shot { position: relative; }
+  .note p { font-size: 20px; max-width: 32em; }
+  .closing { align-items: end; }
+  .closing .acts { margin-top: 0; justify-self: start; }
 
-  /* ------------------------------------------- computer vs phone rows */
-  html:not([data-device="desktop"]) .for-desktop,
-  html[data-device="desktop"] .for-phone { display: none !important; }
-
-  /* Android can share straight to CatPhish; other phones copy and paste. */
-  html:not([data-os="android"]) .for-android,
-  html[data-os="android"] .not-android { display: none !important; }
-  .install { margin: 0 0 18px; }
-  .feature .install-how { font-size: 15px; margin: 0; color: var(--ink); }
-  .feature .install-how[hidden], .install .btn[hidden] { display: none; }
-
-  /* The Android version of .phone: squarer, with a small round camera. */
-  .phone.droid { border-radius: 38px; }
-  .phone.droid .screen { border-radius: 29px; }
-  .phone.droid .island { width: 13px; height: 13px; top: 15px; }
-  .droid-shot { position: absolute; left: 14px; bottom: 20px; z-index: 4; width: 112px; padding: 5px; border-radius: 14px;
-    background: #FFFFFF; box-shadow: 0 8px 24px rgba(0,0,0,0.3); }
-  .droid-shot .mini { background: #F1F1F3; border-radius: 9px; padding: 10px 8px; font-size: 6.5px; line-height: 1.35; color: #333333; }
-  .droid-shot .act { display: block; margin-top: 5px; padding: 5px 0; border-radius: 999px; background: #E4E2EC; color: #1C1B1F;
-    text-align: center; font-size: 11.5px; font-weight: 600; transition: background .25s; }
-  .droid-shot .act.lit { background: #C9C4DA; }
-  .droid-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; padding: 14px 16px 26px; background: #F3F1F7; color: #1C1B1F;
-    border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px rgba(0,0,0,0.22); }
-  .droid-sheet b { display: block; text-align: center; font-size: 13px; margin-bottom: 14px; }
-  .droid-apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; font-size: 10px; text-align: center; }
-  .droid-apps i { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin: 0 auto 5px; border-radius: 50%; background: #D3D0DC; }
-  .droid-apps img { width: 44px; height: 44px; border-radius: 50%; }
-  .droid-apps .pick.lit i { box-shadow: 0 0 0 5px rgba(227,138,46,0.35); }
-  .droid-open { position: absolute; inset: 0; z-index: 6; display: flex; flex-direction: column; }
-  .droid-open .mini { background: #F1F1F3; color: #222222; border-radius: 12px; padding: 12px; font-size: 11.5px; line-height: 1.4; }
-  .droid-open .go { background: #E38A2E; color: #1A1207; border-radius: 999px; padding: 10px; text-align: center; font-weight: 600; }
-  .droid-open .say { font-size: 12.5px; line-height: 1.45; color: #E9E1D6; }
-
-  /* A browser window drawn in CSS, the computer counterpart of .phone. */
-  .desk {
-    width: 580px; max-width: 100%; border-radius: 14px; overflow: hidden; position: relative;
-    background: #14100C; color: #F4EEE6; font-family: var(--font-body); font-size: 12.5px; line-height: 1.5;
-    box-shadow: 0 0 0 1.5px #3E3832, 0 40px 80px -24px rgba(0,0,0,0.75);
-  }
-  .desk-chrome { display: flex; align-items: center; gap: 10px; padding: 9px 12px; background: #221B15; }
-  .desk-dots { display: flex; gap: 6px; }
-  .desk-dots i { width: 10px; height: 10px; border-radius: 50%; background: #45392D; display: block; }
-  .desk-url { flex: 1; border-radius: 7px; padding: 4px 10px; font-size: 11.5px; background: #14100C; color: #958A7D; }
-  .desk-ext { width: 22px; height: 22px; border-radius: 6px; display: flex; align-items: center; justify-content: center; background: #14100C; }
-  .desk-ext img { width: 15px; height: 15px; }
-
-  /* Webmail: light, so the CatPhish card stands out on top of it. */
-  .desk.mail { background: #FFFFFF; color: #1F1F1F; }
-  .desk.mail .desk-chrome { background: #EDEBE8; }
-  .desk.mail .desk-dots i { background: #D4D0CB; }
-  .desk.mail .desk-url { background: #FFFFFF; color: #6B6B6B; }
-  .desk.mail .desk-ext { background: #FFFFFF; }
-  .mail-grid { display: grid; grid-template-columns: 112px 1fr; min-height: 320px; }
-  .mail-side { background: #F6F5F3; padding: 12px 10px; color: #6B6B6B; font-size: 11.5px; display: flex; flex-direction: column; gap: 7px; }
-  .mail-side b { color: #1F1F1F; font-weight: 600; }
-  .mail-msg { padding: 16px 18px; position: relative; }
-  .mail-subj { font-size: 15px; font-weight: 600; margin-bottom: 10px; }
-  .mail-from { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
-  .mail-av { width: 28px; height: 28px; border-radius: 50%; background: #C9C3BB; color: #FFFFFF; display: flex;
-    align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
-  .mail-from small { display: block; color: #6B6B6B; font-size: 11px; }
-  .mail-btn { display: inline-block; background: #D9302B; color: #FFFFFF; border-radius: 6px; padding: 6px 14px; font-weight: 600; margin: 8px 0 4px; }
-  .mail-sig { color: #6B6B6B; font-size: 11.5px; }
-  .cp-badge { position: absolute; right: 16px; bottom: 16px; width: 42px; height: 42px; border-radius: 50%; background: #14100C;
-    display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(0,0,0,0.3); }
-  .cp-badge img { width: 24px; height: 24px; }
-  .anim .cp-badge.on { opacity: 1; transform: none; animation: badgePulse 1.1s ease-out infinite; }
-  @keyframes badgePulse { 0% { box-shadow: 0 0 0 0 rgba(227,138,46,0.55); } 100% { box-shadow: 0 0 0 16px rgba(227,138,46,0); } }
-  .click { position: absolute; right: 25px; bottom: 25px; width: 24px; height: 24px; border-radius: 50%;
-    background: rgba(227,138,46,0.25); border: 2px solid rgba(227,138,46,0.7); z-index: 3; pointer-events: none; }
-  .ext-card { position: absolute; right: 14px; bottom: 68px; width: 252px; background: #14100C; color: #F4EEE6; border-radius: 12px;
-    padding: 12px 13px; box-shadow: 0 12px 30px rgba(0,0,0,0.35); font-size: 11.5px; }
-  .ext-score { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; }
-  .ext-score b { font-size: 20px; color: #D9705A; font-weight: 700; letter-spacing: -0.02em; }
-  .ext-card ul { margin: 0 0 8px; padding: 0; list-style: none; }
-  .ext-card li { padding: 3px 0 3px 14px; position: relative; color: #BDB2A5; }
-  .ext-card li::before { content: ''; position: absolute; left: 0; top: 9px; width: 6px; height: 6px; border-radius: 50%; background: #D9705A; }
-  .ext-card .todo { border-top: 1px solid #332A21; padding-top: 7px; }
-
-  /* The CatPhish site in a browser window (rows 2 and 3). */
-  .site-bar { display: flex; align-items: center; gap: 8px; padding: 9px 14px; border-bottom: 1px solid #332A21; }
-  .site-bar img { width: 18px; height: 18px; }
-  .site-bar b { font-family: var(--font-display); font-weight: 400; font-size: 15px; }
-  .site-bar b span { color: #E38A2E; }
-  .site-bar .case { margin-left: auto; color: #958A7D; font-family: 'IBM Plex Mono', monospace; font-size: 11px; }
-  .site-body { padding: 14px; display: grid; gap: 12px; }
-  .site-body.two { grid-template-columns: 1fr 1fr; }
-  .site-lbl { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #958A7D; margin-bottom: 6px; }
-  .site-box { background: #221B15; border: 1px solid #332A21; border-radius: 10px; padding: 10px; }
-  .site-hop { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px solid #332A21; }
-  .site-hop:last-child { border-bottom: 0; }
-  .site-hop .n { width: 18px; height: 18px; border-radius: 50%; background: #332A21; color: #BDB2A5; font-size: 10px;
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .site-hop.last .n { background: #E38A2E; color: #1A1207; }
-  .site-hop .u { font-family: 'IBM Plex Mono', monospace; font-size: 10.5px; overflow-wrap: anywhere; }
-  .site-hop .c { font-size: 10.5px; color: #958A7D; }
-  .site-find { display: flex; gap: 7px; align-items: center; padding: 4px 0; }
-  .site-find i { width: 7px; height: 7px; border-radius: 50%; background: #D9705A; flex-shrink: 0; }
-  .site-find i.warn { background: #D9A94E; }
-  .site-verdict { display: flex; align-items: center; gap: 14px; }
-  .site-verdict .big { font-size: 28px; font-weight: 700; color: #D9705A; letter-spacing: -0.03em; line-height: 1; }
-  .site-verdict .stamp { color: #D9705A; font-weight: 700; font-size: 13px; }
-  .site-plan { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  .site-plan b { display: block; font-size: 11px; margin-bottom: 3px; }
-  .site-plan div { color: #BDB2A5; font-size: 10.5px; }
-  .desk .shot { font-size: 10.5px; }
-  .ext-ctas { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
-  .ext-soon { font-size: 14px; color: var(--dim); }
-  .feature .fine { font-size: 14px; color: var(--faint); margin: 0 0 18px; }
-  @media (max-width: 560px) { .site-body.two, .site-plan { grid-template-columns: 1fr; } }
-
-  /* ------------------------------------------------- phone animations */
-  /* Each phone plays its story as a loop once it scrolls into view; the
-     script adds .anim and sets .on per step (see data-play). Without the
-     script, or with reduced motion, .anim is never added and the phone
-     shows its finished screen, so the content is never hidden. Elements
-     that exist only mid-story (typing dots, the finger, the toast) are
-     hidden in that finished screen. */
-  [data-play]:not(.anim) [data-until] { display: none; }
-  .anim [data-step], .anim [data-until] {
-    opacity: 0; transform: translateY(10px) scale(0.98);
-    transition: opacity .45s var(--ease), transform .45s var(--ease);
-  }
-  .anim .on { opacity: 1; transform: none; }
-  /* The typing dots make room for the text that replaces them. */
-  .anim .typing:not(.on) { display: none; }
-  /* Long-press: the bubble dips under the finger, the finger ripples. */
-  .anim .bubble { transition: opacity .45s var(--ease), transform .3s var(--ease), box-shadow .3s; }
-  .anim .bubble.lit { transform: scale(0.97); box-shadow: 0 6px 18px rgba(0,0,0,0.18); }
-  .anim .touch { transform: scale(0.4); }
-  .anim .touch.on { transform: scale(1); animation: touchRing 1s ease-out .2s infinite; }
-  @keyframes touchRing { 0% { box-shadow: 0 0 0 0 rgba(10,96,255,0.35); } 100% { box-shadow: 0 0 0 16px rgba(10,96,255,0); } }
-  .anim .msgs-menu .on { background: transparent; transition: background .25s; }
-  .anim .msgs-menu .on.lit { background: rgba(255,255,255,0.16); }
-  /* Each hop's number pulses as the tracer reaches it. */
-  .anim .cp-hop.on .n { animation: hopPulse .9s ease-out; }
-  @keyframes hopPulse { 0% { box-shadow: 0 0 0 0 rgba(227,138,46,0.6); } 100% { box-shadow: 0 0 0 10px rgba(227,138,46,0); } }
-  .anim .cp-live.on { animation: livePulse 1s ease-in-out infinite; }
-  @keyframes livePulse { 50% { opacity: .45; } }
-  /* The sandbox screenshot gets one amber scan line passing over it. */
-  .shot::after { content: ''; position: absolute; left: 0; right: 0; top: -40%; height: 40%;
-    background: linear-gradient(180deg, transparent, rgba(227,138,46,0.38), transparent); opacity: 0; }
-  .anim .shot.on::after { animation: shotScan 1.3s ease-in-out .25s both; }
-  @keyframes shotScan { 0% { top: -40%; opacity: 1; } 100% { top: 100%; opacity: 1; } }
-  /* The result stamps in. */
-  .anim .cp-stamp.on { animation: stampPop .4s var(--ease); }
-  @keyframes stampPop { 0% { transform: scale(1.5); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-
-  /* ------------------------------------------------------------ trio */
-  .center-head { text-align: center; max-width: 760px; margin: 0 auto 56px; }
-  .center-head h2 { font-size: clamp(32px, 3.6vw, 46px); line-height: 1.1; }
-  .center-head p { color: var(--dim); font-size: 16px; line-height: 1.6; margin: 18px auto 0; max-width: 62ch; }
-  .trio { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
-  @media (max-width: 900px) { .trio { grid-template-columns: 1fr; max-width: 420px; margin: 0 auto; } }
-  .trio-item h3 { font-family: var(--font-display); font-size: 19px; margin: 0 0 8px; letter-spacing: -0.01em; }
-  .trio-item > p { color: var(--dim); font-size: 14.5px; line-height: 1.55; margin: 0 0 18px; min-height: 4.6em; }
-  /* Three phones cropped to just their top halves: the top of a CatPhish
-     screen, cut off by the card. */
-  .crop {
-    height: 230px; overflow: hidden; border-radius: 30px 30px 18px 18px;
-    background: #14100C; color: #F4EEE6; border: 1px solid #332A21;
-    padding: 16px 14px; font-family: var(--font-body); font-size: 12.5px;
-    box-shadow: var(--shadow);
-  }
-  .crop-top { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 14px; }
-  .crop-top img { width: 30px; height: 30px; object-fit: contain; }
-  .crop-top span { font-size: 11px; color: #958A7D; }
-  .kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; border-bottom: 1px solid #2C241C; }
-  .kv:last-child { border-bottom: 0; }
-  .kv .k { color: #958A7D; }
-  .kv .v { font-family: 'IBM Plex Mono', ui-monospace, monospace; font-size: 11.5px; text-align: right; overflow-wrap: anywhere; }
-  .v.bad { color: #E8826B; } .v.ok { color: #6FBFA9; } .v.warn { color: #D9A94E; }
-  .trio-item .more-link { display: inline-block; margin-top: 16px; }
-
-  /* ----------------------------------------------------------- moments */
-  .moments { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
-  @media (max-width: 900px) { .moments { grid-template-columns: 1fr; } }
-  .moment { border-top: 1px solid var(--line-strong); padding-top: 22px; }
-  .moment q { display: block; font-family: var(--font-display); font-size: 22px; line-height: 1.25; quotes: none; margin-bottom: 12px; }
-  .moment p { color: var(--dim); font-size: 14.5px; line-height: 1.6; margin: 0; }
-
-  /* ------------------------------------------------------------- trust */
-  .trust-sub { color: var(--dim); text-align: center; font-size: 16px; margin: 14px 0 0; }
-  .stats {
-    display: grid; grid-template-columns: repeat(4, 1fr);
-    border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
-    margin-top: 48px;
-  }
-  .stat { text-align: center; padding: 34px 16px; border-left: 1px solid var(--line); }
-  .stat:first-child { border-left: 0; }
-  .stat b { display: block; font-family: var(--font-display); font-weight: 400; font-size: clamp(34px, 3.4vw, 46px); line-height: 1.05; letter-spacing: -0.02em; color: var(--ink); }
-  .stat span { display: block; margin-top: 8px; font-size: 13px; color: var(--faint); line-height: 1.4; }
-  @media (max-width: 760px) {
-    .stats { grid-template-columns: 1fr 1fr; }
-    .stat:nth-child(3) { border-left: 0; }
-    .stat:nth-child(n+3) { border-top: 1px solid var(--line); }
-  }
-  .accordions { display: grid; grid-template-columns: 1fr 1fr; column-gap: 48px; margin-top: 28px; }
-  @media (max-width: 760px) { .accordions { grid-template-columns: 1fr; } }
-
-  /* One accordion style for the trust band and the FAQ: a native
-     <details>, so it opens with the keyboard and works with no script. */
-  details.acc { border-bottom: 1px solid var(--line); }
-  details.acc summary {
-    list-style: none; cursor: pointer;
-    display: flex; justify-content: space-between; align-items: center; gap: 16px;
-    padding: 18px 0; font-family: var(--font-display); font-size: 18px; color: var(--ink);
-  }
-  details.acc summary::-webkit-details-marker { display: none; }
-  details.acc summary::after {
-    content: '+'; font-family: var(--font-body); font-size: 20px; color: var(--faint);
-    transition: transform 0.2s var(--ease);
-  }
-  details.acc[open] summary::after { transform: rotate(45deg); }
-  details.acc .acc-body { color: var(--dim); font-size: 15px; line-height: 1.65; padding: 0 0 20px; max-width: 70ch; }
-
-  /* ----------------------------------------------------- plans / thesis */
-  /* "Catch the phish first" is the biggest line on the page: it is the
-     product's thesis, and this slot is where the eye lands after the
-     trust band. */
-  .thesis h2 { font-size: clamp(44px, 6.4vw, 84px); line-height: 1; letter-spacing: -0.035em; }
-  .thesis h2 em { font-style: normal; color: var(--primary); }
-  .plans { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 18px; margin: 0 auto; }
-  @media (max-width: 940px) { .plans { grid-template-columns: 1fr; max-width: 490px; } }
-  .plan {
-    border: 1px solid var(--line-strong); border-radius: 28px; padding: 28px 28px 26px;
-    background: linear-gradient(180deg, var(--panel), var(--bg));
-    display: flex; flex-direction: column;
-  }
-  .plan.account { border-color: var(--primary); background:var(--primary-wash); }
-  .plan h3 { font-family: var(--font-display); font-size: 28px; margin: 4px 0 6px; }
-  .plan .plan-lead { color: var(--dim); font-size: 14.5px; margin: 0 0 18px; }
-  .plan .price { font-family: var(--font-display); font-size: 36px; line-height: 1.15; letter-spacing: -0.03em; }
-  .plan .price small { font-size: 18px; letter-spacing: 0; }
-  .plan ul { list-style: none; padding: 0; margin: 20px 0 26px; font-size: 14px; color: var(--dim); }
-  .plan li { padding: 7px 0; border-top: 1px solid var(--line); }
-  .plan .btn { margin-top: auto; justify-content: center; }
-
-  /* -------------------------------------------------------------- faq */
-  .faq { max-width: 780px; margin: 0 auto; }
-  .faq details.acc:first-of-type { border-top: 1px solid var(--line); }
-
-  /* ------------------------------------------------------- closing cta */
-  .closing { text-align: center; }
-  .closing h2 { font-size: clamp(34px, 4vw, 52px); }
-  .closing p { color: var(--dim); font-size: 17px; margin: 16px auto 30px; max-width: 40ch; }
-  /* margin auto, not 0: it inherits the 40ch max-width above, so a zero
-     side margin parked the whole block against the left edge. */
-  .closing .fine { font-size: 13px; color: var(--faint); margin: 18px auto 0; }
-
-  .section { padding: 110px 0; }
-  .section.tight { padding: 80px 0; }
-
-  /* ----------------------------------------------------------- footer */
-  .site-foot { border-top: 1px solid var(--line); padding: 56px 0 36px; margin-top: 40px; font-size: 14px; }
-  .foot-grid { display: grid; grid-template-columns: 1.4fr repeat(3, 1fr); gap: 32px; }
-  @media (max-width: 760px) { .foot-grid { grid-template-columns: 1fr 1fr; } .foot-brand { grid-column: 1 / -1; } }
-  .foot-brand p { color: var(--dim); margin: 12px 0 0; max-width: 28ch; line-height: 1.5; }
-  .foot-brand .foot-motto { color: var(--ink); font-family: var(--font-display); font-size: 19px; line-height: 1.3; }
+  /* --------------------------------------------------------- footer */
+  .site-foot { padding: 48px var(--side) 36px; border-top: 1px solid var(--line); font-size: 15px; }
+  .foot-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 32px 48px; }
+  .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
   .foot-brand .brand { justify-self: start; }
-  .foot-col h4 { font-family: var(--font-body); font-size: 13px; font-weight: 500; color: var(--faint); margin: 0 0 12px; }
-  .foot-col a { display: block; color: var(--ink); font-family: var(--font-display); font-size: 15px; padding: 4px 0; }
-  .foot-col a:hover { color: var(--primary); text-decoration: none; }
-  .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--faint); font-size: 13px; }
+  .foot-brand p { color: var(--dim); margin: 12px 0 0; max-width: 28ch; }
+  .foot-col h4 { font-family: var(--font-body); font-size: 14px; font-weight: 400; color: var(--dim); margin: 0 0 10px; }
+  .foot-col a { display: block; color: var(--ink); padding: 4px 0; }
+  .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--dim); font-size: 14px; }
+  .foot-base a { color: var(--dim); }
 
-  /* ---------------------------------------------------- floating pill */
-  /* The floating call-to-action pill: fixed at the bottom centre once the hero's
-     own buttons have scrolled away, hidden again at the closing call to
-     action so there are never two of the same button on screen. */
+  /* The floating button: shown once the hero's own buttons have scrolled
+     away, hidden at the plans and the closing call to action so there are
+     never two of the same button on screen. */
   .float-cta {
     position: fixed; left: 50%; bottom: 22px; z-index: 30;
     transform: translate(-50%, 200%);
-    /* Centred with left:50% it only gets half the viewport to size into,
-       so on a phone the label wrapped onto two lines. */
     white-space: nowrap;
     transition: transform 0.45s var(--ease);
     box-shadow: 0 12px 30px -8px rgba(0,0,0,0.6);
   }
   .float-cta.show { transform: translate(-50%, 0); }
-.plan-help{margin:12px 0 0;font-size:13px;line-height:1.55;color:var(--dim, inherit)}
-.plan-help a{color:inherit;text-decoration:underline}
-  .hero-ctas [hidden] { display: none; }
-  .hero-ctas .btn.install-main { background: #ffac4f; color: #20140b; border-color: #ffac4f; }
-  .hero-ctas .btn.install-main:hover { background: #ffc27c; }
-  .hero-ctas.has-install #webScan { background: #19140fc9; color: white; border: 1px solid #ffffff66; }
-  @media(max-width: 490px) {
-    .hero-ctas .btn.lg { padding: 12px 16px; font-size: 15px; }
-    .hero-ctas { gap: 8px; }
+  :root[data-theme="light"] .float-cta { background: #0F0F0F; color: #FFFFFF; border-color: #0F0F0F; }
+  .btn-icon { width: 22px; height: 22px; object-fit: contain; display: block; }
+
+  @media (max-width: 1100px) {
+    .stage { height: 640px; }
+    .result-card { right: 24px; }
+  }
+  @media (max-width: 900px) {
+    :root { --side: 20px; }
+    .sheet { padding: 8px var(--side) 24px; }
+    .sheet > section { grid-template-columns: minmax(0, 1fr); padding: 40px 0; }
+    dl > div { grid-template-columns: 1fr; gap: 4px; }
+    .note p { font-size: 18px; }
+    .stage { height: 760px; border-radius: 20px; }
+    .peek { top: 24px; right: 48px; width: 118px; }
+    .mail { inset: 88px 20px 0 20px; }
+    .message { padding: 22px 20px; }
+    .message .subject { font-size: 21px; }
+    .result-card { right: 16px; left: 16px; width: auto; bottom: 84px; padding: 14px 14px 4px; }
+    .cat-badge { right: 16px; bottom: 24px; }
+    .foot-grid { grid-template-columns: 1fr; }
+    .foot-cols { grid-template-columns: 1fr 1fr; }
+    /* The plans table turns into one block per row on a phone. */
+    .grid-table thead { display: none; }
+    .grid-table, .grid-table tbody, .grid-table tfoot, .grid-table tr { display: block; }
+    .grid-table tr { padding: 12px 0; border-top: 1px solid var(--line); }
+    .grid-table tbody th { display: block; padding: 0 0 6px; border: 0; font-weight: 600; }
+    .grid-table td { display: flex; justify-content: space-between; gap: 16px; width: auto; padding: 4px 0; border: 0; }
+    .grid-table td::before { content: attr(data-label); flex: none; white-space: nowrap; color: var(--dim); font-size: 15px; font-family: var(--font-body); font-weight: 400; letter-spacing: 0; }
+    .grid-table td { color: var(--ink); text-align: right; }
+    .grid-table .number { font-size: 24px; }
+    .grid-table tfoot tr { border-top: 0; display: grid; gap: 10px; }
+    .grid-table tfoot td { display: block; padding: 0; }
+    .grid-table tfoot td::before { content: none; }
+    .grid-table tfoot td:empty { display: none; }
+  }
+  @media (max-width: 420px) {
+    .foot-cols { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -688,7 +363,7 @@
       </linearGradient>
       <linearGradient id="hero-glass-lit" x1="0" y1="0" x2="0" y2="1">
         <stop offset="0" stop-color="#F8BF69"/>
-        <stop offset="1" stop-color="#DC791B"/>
+        <stop offset="1" stop-color="#EE7E22"/>
       </linearGradient>
       <radialGradient id="hero-glass-hot" cx="46%" cy="42%" r="60%">
         <stop offset="0" stop-color="#FFE5B4" stop-opacity="0.78"/>
@@ -699,12 +374,12 @@
         <stop offset="1" stop-color="#110D0A"/>
       </linearGradient>
       <radialGradient id="hero-spill" cx="50%" cy="35%" r="50%">
-        <stop offset="0" stop-color="#E07B24" stop-opacity="0.16"/>
-        <stop offset="1" stop-color="#E07B24" stop-opacity="0"/>
+        <stop offset="0" stop-color="#FF8B2B" stop-opacity="0.16"/>
+        <stop offset="1" stop-color="#FF8B2B" stop-opacity="0"/>
       </radialGradient>
       <radialGradient id="hero-water-spill" cx="50%" cy="30%" r="55%">
-        <stop offset="0" stop-color="#F5A642" stop-opacity="0.18"/>
-        <stop offset="1" stop-color="#F5A642" stop-opacity="0"/>
+        <stop offset="0" stop-color="#FF9F4D" stop-opacity="0.18"/>
+        <stop offset="1" stop-color="#FF9F4D" stop-opacity="0"/>
       </radialGradient>
       <radialGradient id="hero-vignette" cx="55%" cy="45%" r="76%">
         <stop offset="0.58" stop-color="#000" stop-opacity="0"/>
@@ -850,7 +525,7 @@
     <line x1="0" y1="746" x2="1600" y2="746" stroke="#3B2C1E" stroke-width="1.5" opacity="0.45"/>
 
     <ellipse cx="402" cy="824" rx="140" ry="52" fill="url(#hero-water-spill)"/>
-    <g fill="none" stroke="#F5A642" stroke-linecap="round" opacity="0.22">
+    <g fill="none" stroke="#FF9F4D" stroke-linecap="round" opacity="0.22">
       <path class="hero-shimmer" d="M342 784 Q402 778 462 784" stroke-width="2.5"/>
       <path class="hero-shimmer-b" d="M356 812 Q404 818 450 812" stroke-width="2"/>
       <path class="hero-shimmer" d="M368 842 Q402 837 438 842" stroke-width="1.6"/>
@@ -865,14 +540,14 @@
 
     <g class="hero-line">
       <path class="line-glow" d="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"
-            fill="none" stroke="#F5A642" stroke-width="5.5" stroke-linecap="round" opacity="0.22" filter="url(#hero-glow)"><animate attributeName="d" dur="6s" repeatCount="indefinite" keyTimes="0;0.0067;0.0133;0.02;0.0267;0.0333;0.04;0.0467;0.0533;0.06;0.0667;0.0733;0.08;0.0867;0.0933;0.1;0.1067;0.1133;0.12;0.1267;0.1333;0.14;0.1467;0.1533;0.16;0.1667;0.1733;0.18;0.1867;0.1933;0.2;0.2067;0.2133;0.22;0.2267;0.2333;0.24;0.2467;0.2533;0.26;0.2667;0.2733;0.28;0.2867;0.2933;0.3;0.3067;0.3133;0.32;0.3267;0.3333;0.34;0.3467;0.3533;0.36;0.3667;0.3733;0.38;0.3867;0.3933;0.4;0.4067;0.4133;0.42;0.4267;0.4333;0.44;0.4467;0.4533;0.46;0.4667;0.4733;0.48;0.4867;0.4933;0.5;0.5067;0.5133;0.52;0.5267;0.5333;0.54;0.5467;0.5533;0.56;0.5667;0.5733;0.58;0.5867;0.5933;0.6;0.6067;0.6133;0.62;0.6267;0.6333;0.64;0.6467;0.6533;0.66;0.6667;0.6733;0.68;0.6867;0.6933;0.7;0.7067;0.7133;0.72;0.7267;0.7333;0.74;0.7467;0.7533;0.76;0.7667;0.7733;0.78;0.7867;0.7933;0.8;0.8067;0.8133;0.82;0.8267;0.8333;0.84;0.8467;0.8533;0.86;0.8667;0.8733;0.88;0.8867;0.8933;0.9;0.9067;0.9133;0.92;0.9267;0.9333;0.94;0.9467;0.9533;0.96;0.9667;0.9733;0.98;0.9867;0.9933;1" values="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824;M512.1 598.1 C625.1 760.2 740 822.2 900 788.2 C1050 756.2 1165 750.2 1235 824.3;M512.1 598.3 C625.1 760.3 740.1 822.3 900.1 788.4 C1050 756.4 1165 750.5 1235 824.5;M512.2 598.4 C625.2 760.4 740.1 822.5 900.1 788.6 C1050.1 756.6 1165 750.7 1235 824.7;M512.3 598.5 C625.2 760.6 740.2 822.7 900.1 788.7 C1050.1 756.8 1165 750.9 1235 824.9;M512.3 598.6 C625.3 760.7 740.2 822.8 900.2 788.9 C1050.1 757 1165 751.1 1235 825.1;M512.4 598.8 C625.3 760.8 740.3 822.9 900.2 789 C1050.1 757.1 1165 751.2 1235 825.3;M512.4 598.9 C625.4 761 740.3 823 900.2 789.2 C1050.1 757.3 1165 751.3 1235 825.4;M512.5 599 C625.4 761.1 740.3 823.1 900.2 789.2 C1050.1 757.3 1165 751.4 1235 825.5;M512.5 599.1 C625.5 761.2 740.4 823.2 900.3 789.3 C1050.1 757.4 1165.1 751.5 1235 825.5;M512.6 599.2 C625.5 761.2 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.5 1235 825.5;M512.6 599.3 C625.5 761.3 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.3 C625.6 761.3 740.5 823.4 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.4 C625.6 761.4 740.5 823.4 900.3 789.3 C1050.2 757.3 1165.1 751.2 1235 825.2;M512.7 599.5 C625.6 761.4 740.5 823.3 900.3 789.3 C1050.2 757.2 1165.1 751.1 1235 825.1;M512.8 599.5 C625.6 761.4 740.5 823.3 900.4 789.2 C1050.2 757 1165.1 750.9 1235 824.9;M513.4 600.8 C626 762.7 740.6 824.6 900.1 790.5 C1049.5 758.3 1164.2 752.2 1233.9 826.1;M515.1 604.6 C627 766.6 740.9 828.6 899.3 794.5 C1047.8 762.4 1161.7 756.4 1231 830.4;M513.4 600.8 C624.9 762.7 738.4 824.5 896.3 790.2 C1044.3 757.9 1157.8 751.8 1226.8 825.6;M512.8 599.6 C623.6 761.3 736.4 823.1 893.4 788.7 C1040.5 756.4 1153.3 750.1 1221.9 824;M512.8 599.6 C622.8 761.3 734.8 823 890.6 788.7 C1036.7 756.3 1148.6 750 1216.8 823.9;M514.6 603.4 C623.6 765.2 734.5 827 888.9 792.8 C1033.6 760.6 1144.5 754.5 1212 828.4;M514.6 603.3 C623 765.2 733.3 827 886.8 792.8 C1030.7 760.7 1141 754.5 1208.1 828.4;M512.7 599.5 C621 761.3 731.2 823 884.6 788.7 C1028.3 756.4 1138.5 750.1 1205.6 824;M512.8 599.5 C621.2 758.4 731.4 819.7 883.6 787.4 C1026.4 757 1136.6 751.7 1205 824;M516.5 605.5 C627.7 713.7 739.8 767.2 873.4 767.6 C1002.2 769 1114.3 778.8 1205 824;M523 617 C636.5 673.5 750 717.9 864.7 750.3 C979.2 782.9 1092.7 806.9 1205 824;M524.6 617.6 C638 671 751.4 714.9 864.8 749.2 C978.1 783.6 1091.5 808.5 1204.9 824;M522 609.9 C635.8 664.6 749.6 709.7 863.4 745.3 C977.2 780.9 1091 807 1204.8 823.5;M521.6 608.7 C635.5 663.2 749.4 708.1 863.4 743.4 C977.3 778.8 1091.2 804.6 1205.1 820.8;M522 609.7 C636 663.4 750.1 707.5 864.1 742.2 C978.1 776.8 1092.2 801.9 1206.2 817.4;M523 612.1 C637.2 665.2 751.3 708.9 865.5 743 C979.7 777.1 1093.9 801.6 1208 816.7;M524.3 615.4 C638.6 667.9 752.9 711 867.3 744.5 C981.6 778 1095.9 802 1210.2 816.4;M525.5 618.4 C639.9 670.2 754.3 712.5 868.7 745.3 C983.1 778.1 1097.5 801.4 1211.9 815.1;M526 619.6 C640.4 670.9 754.8 712.7 869.2 744.9 C983.6 777.2 1098 800 1212.4 813.2;M525.4 617.7 C639.6 669.1 753.9 711 868.2 743.5 C982.4 775.9 1096.7 798.8 1211 812.2;M523.4 612.5 C637.5 665 751.5 707.9 865.5 741.4 C979.5 774.9 1093.6 798.8 1207.6 813.3;M520.2 605.1 C634 659.3 747.7 704 861.5 739.2 C975.3 774.3 1089 800 1202.8 816.1;M516.2 597.5 C629.8 653.5 743.4 699.9 856.9 736.7 C970.5 773.6 1084.1 800.9 1197.7 818.6;M512.8 591.9 C626.2 649 739.7 696.4 853.1 734.4 C966.6 772.3 1080 800.6 1193.5 819.4;M511.2 589.7 C624.6 646.9 737.9 694.5 851.2 732.6 C964.6 770.6 1077.9 799.1 1191.3 818;M512.3 591.4 C625.5 647.8 738.7 694.6 851.9 731.8 C965.2 769.1 1078.4 796.8 1191.6 815;M515.3 596.5 C628.5 651.5 741.6 696.9 854.8 732.8 C968 768.8 1081.2 795.2 1194.3 812.1;M519 603.5 C632.3 657.1 745.6 701.3 858.8 735.9 C972.1 770.6 1085.4 795.8 1198.6 811.5;M522.2 610.3 C635.8 663.1 749.3 706.4 862.8 740.2 C976.3 774 1089.8 798.4 1203.4 813.3;M524.2 615 C638.1 667.5 751.9 710.4 865.8 743.9 C979.6 777.3 1093.5 801.3 1207.3 815.8;M524.9 616.6 C639 669.1 753.2 712.1 867.3 745.5 C981.5 779 1095.6 802.9 1209.7 817.3;M524.5 615.4 C638.8 668.1 753.1 711.3 867.4 745 C981.8 778.6 1096.1 802.8 1210.4 817.4;M523.4 612.5 C637.7 665.5 752.1 709.1 866.5 743.1 C980.8 777.1 1095.2 801.5 1209.6 816.4;M522.1 609.4 C636.4 662.8 750.7 706.7 865.1 741 C979.4 775.4 1093.7 800.2 1208 815.4;M521.1 607.2 C635.3 660.9 749.6 705.1 863.8 739.8 C978 774.4 1092.2 799.5 1206.5 815;M520.7 606.3 C634.8 660.2 748.9 704.6 863 739.4 C977.2 774.2 1091.3 799.5 1205.4 815.2;M520.6 606.3 C634.7 660.2 748.7 704.6 862.8 739.5 C976.9 774.3 1090.9 799.6 1205 815.4;M520.7 606.4 C634.7 660.1 748.6 704.2 862.6 738.9 C976.5 773.5 1090.5 798.6 1204.4 814.2;M520.6 606.1 C634.3 659.2 748 702.8 861.7 736.9 C975.5 771 1089.2 795.6 1202.9 810.8;M520.3 605.6 C633.6 657.5 746.9 700 860.1 733.1 C973.4 766.1 1086.7 789.7 1199.9 803.9;M520 604.8 C632.5 654.9 745 695.7 857.5 727.1 C970 758.5 1082.5 780.6 1195 793.3;M519.5 603.7 C630.9 651.3 742.2 689.8 853.6 719 C965 748.2 1076.3 768.2 1187.7 779;M518.8 602.3 C628.6 646.9 738.4 682.5 848.2 709 C957.9 735.5 1067.7 753 1177.5 761.5;M518 600.7 C625.6 641.8 733.3 674.1 840.9 697.6 C948.5 721.1 1056.1 735.7 1163.8 741.6;M517 598.8 C621.9 636.1 726.7 664.9 831.6 685.2 C936.4 705.5 1041.2 717.2 1146.1 720.4;M515.9 596.6 C617.2 630.2 718.6 655.5 819.9 672.6 C921.2 689.6 1022.5 698.5 1123.9 699.2;M514.6 594.3 C611.7 624.1 708.7 646.1 805.7 660.3 C902.8 674.4 999.8 680.7 1096.9 679.2;M513.2 591.9 C605.1 618.3 697.1 637.4 789.1 649 C881 660.6 973 664.8 1064.9 661.6;M511.6 589.4 C597.7 612.9 683.8 629.5 769.9 639.2 C856 648.9 942.1 651.6 1028.2 647.5;M510 586.8 C589.5 608.1 669 622.9 748.6 631.3 C828.1 639.8 907.6 641.8 987.1 637.5;M508.3 584.4 C580.7 603.9 653 617.7 725.4 625.6 C797.7 633.5 870.1 635.7 942.4 631.9;M506.6 582 C571.4 600.6 636.1 614 700.9 622.1 C765.6 630.3 830.4 633.2 895.1 630.9;M505 579.8 C561.9 598 618.8 611.7 675.8 620.7 C732.7 629.7 789.7 634.1 846.6 633.9;M503.4 577.7 C552.5 596.2 601.7 610.7 650.9 621.1 C700 631.5 749.2 637.9 798.3 640.3;M501.9 575.9 C543.6 595.1 585.2 610.7 626.9 622.9 C668.6 635.2 710.3 643.9 751.9 649.1;M500.6 574.4 C535.3 594.5 570 611.7 604.7 625.9 C639.5 640 674.2 651.2 708.9 659.3;M499.5 573.1 C528 594.4 556.5 613.2 585.1 629.3 C613.6 645.5 642.2 659 670.7 669.9;M498.5 572 C521.9 594.7 545.2 615 568.5 632.9 C591.8 650.9 615.1 666.4 638.4 679.7;M497.9 571.3 C517 595.1 536.2 616.7 555.4 636.2 C574.5 655.7 593.7 672.9 612.9 688;M497.5 570.8 C513.6 595.6 529.7 618.3 545.8 638.9 C562 659.5 578.1 678 594.2 694.4;M497.4 570.8 C511.5 596.2 525.7 619.5 539.8 640.9 C553.9 662.2 568.1 681.5 582.2 698.7;M497.6 571 C510.7 596.7 523.7 620.4 536.7 642 C549.8 663.7 562.8 683.3 575.9 701;M498 571.5 C510.6 597.2 523.3 620.9 535.9 642.6 C548.5 664.3 561.1 684.1 573.7 701.8;M498.6 572.1 C511 597.8 523.3 621.5 535.7 643.2 C548.1 665 560.5 684.7 572.8 702.4;M499.1 572.6 C510.6 598.8 522 623 533.5 645.2 C545 667.4 556.5 687.6 568 705.8;M499.4 572.9 C509.4 599.8 519.4 624.7 529.5 647.6 C539.5 670.5 549.5 691.4 559.5 710.3;M499.4 573 C507.5 600.7 515.6 626.3 523.7 650 C531.8 673.6 539.9 695.3 548 714.9;M499.2 572.8 C505 601.1 510.8 627.4 516.6 651.7 C522.4 676.1 528.2 698.4 534 718.7;M498.7 572.2 C502 601 505.3 627.8 508.6 652.6 C511.9 677.4 515.2 700.1 518.5 720.9;M497.9 571.4 C498.7 600.4 499.5 627.4 500.2 652.4 C501 677.4 501.8 700.4 502.6 721.3;M497 570.4 C495.4 599.4 493.7 626.3 492.1 651.3 C490.5 676.2 488.9 699.2 487.2 720.1;M496 569.4 C492.2 598.1 488.5 624.8 484.7 649.5 C481 674.3 477.2 697 473.5 717.7;M495 568.4 C489.5 596.8 484 623.2 478.5 647.6 C473.1 672 467.6 694.4 462.1 714.8;M494.2 567.6 C487.4 595.7 480.7 621.8 473.9 645.8 C467.1 669.9 460.4 692 453.6 712;M493.6 567.1 C486.1 594.9 478.5 620.7 470.9 644.6 C463.4 668.4 455.8 690.2 448.2 710;M493.4 566.9 C485.5 594.6 477.6 620.3 469.7 644 C461.8 667.8 453.9 689.5 446 709.2;M493.5 567 C485.7 594.7 478 620.5 470.2 644.3 C462.4 668 454.6 689.8 446.9 709.5;M493.9 567.4 C486.7 595.3 479.5 621.3 472.2 645.2 C465 669.1 457.8 691 450.5 711;M494.6 568 C488.3 596.2 481.9 622.4 475.6 646.6 C469.2 670.8 462.9 692.9 456.6 713.1;M495.4 568.8 C490.2 597.3 485.1 623.7 480 648.2 C474.8 672.7 469.7 695.1 464.5 715.6;M496.2 569.6 C492.5 598.4 488.7 625.1 485 649.8 C481.3 674.5 477.6 697.3 473.8 718;M497 570.4 C494.8 599.3 492.6 626.2 490.4 651.2 C488.2 676.1 486 699 483.8 719.9;M497.6 571.1 C497 600.1 496.3 627.1 495.6 652.1 C495 677.1 494.3 700.1 493.7 721.1;M498.1 571.6 C498.9 600.6 499.7 627.6 500.5 652.6 C501.3 677.5 502.2 700.5 503 721.5;M498.4 571.9 C500.5 600.8 502.6 627.7 504.7 652.6 C506.9 677.5 509 700.4 511.1 721.3;M498.4 572 C501.7 600.8 504.9 627.6 508.1 652.4 C511.4 677.1 514.6 699.9 517.8 720.7;M498.4 571.9 C501.8 600.6 505.2 627.3 508.7 652 C512.1 676.7 515.5 699.5 519 720.2;M498.2 571.8 C501.2 599.8 504.3 625.9 507.4 650.1 C510.5 674.2 513.5 696.4 516.6 716.6;M497.9 571.8 C500 598.1 502.1 622.6 504.2 645.2 C506.3 667.9 508.5 688.7 510.6 707.7;M497.7 572.1 C498.2 595.7 498.8 617.6 499.4 638 C499.9 658.3 500.5 677 501 694.1;M497.6 572.7 C496.2 593.1 494.9 612.1 493.5 629.7 C492.1 647.3 490.8 663.5 489.4 678.3;M497.8 573.7 C494.4 591.1 491.1 607.4 487.7 622.4 C484.4 637.4 481.1 651.2 477.7 663.8;M498.2 575 C493.2 590.3 488.1 604.5 483 617.5 C477.9 630.5 472.8 642.4 467.7 653.2;M499.1 576.7 C492.6 590.7 486.2 603.6 479.7 615.5 C473.2 627.3 466.8 638.1 460.3 647.8;M500.1 578.6 C492.7 592.1 485.3 604.5 477.9 615.8 C470.5 627.2 463.1 637.4 455.8 646.6;M501.3 580.4 C493.3 593.9 485.3 606.2 477.3 617.4 C469.3 628.6 461.3 638.7 453.4 647.7;M502.3 581.9 C493.9 597.3 485.6 610 477.3 620 C468.9 630 460.6 639.4 452.3 649.2;M502.7 582.6 C494.3 605.5 485.9 619.7 477.2 624.8 C468.6 630.2 460.2 637.1 452 649.9;M502.8 582.6 C494.5 616.4 486.1 632.8 477.2 630.8 C468.5 629.5 460.1 632.8 452.3 650;M503 582.3 C495.6 627.7 488.3 646.2 480.1 636.6 C472.2 628 464.8 627.3 458.1 649.2;M498.7 575.6 C493.7 631.7 488.7 652.8 483 637.1 C477.5 622.8 472.5 619.3 468.2 645.8;M487.7 563.3 C485.7 626 483.6 648.7 481.3 629.4 C479 611.7 476.9 606.5 475.2 635.8;M473.7 551.9 C473.8 614.9 473.9 637.2 474.1 616.6 C474.2 597.8 474.4 591.7 474.5 621.1;M464.1 546.2 C465.2 608.1 466.3 629.4 467.5 607.6 C468.7 587.6 469.8 580.6 470.7 609.2;M460.4 544.5 C461.7 605.8 463 626.6 464.5 604.3 C465.9 583.7 467.2 576.3 468.4 604.5;M460.4 545 C479.2 594.1 498.2 602.1 520 564.5 C541.3 529.1 560.2 508 576.3 524.1;M466 549 C500 592.3 534.3 593.6 573.8 547.5 C612.1 503.7 646.4 474.3 675.4 482.4;M478.1 558.2 C524.9 599.5 571.9 598.1 626.2 548.1 C678.8 500.6 725.9 467.2 765.8 471.2;M493.8 573.4 C551.3 615.2 609.2 613.8 675.8 563.2 C740.6 515.1 798.4 480.6 847.5 483.1;M507.7 592.1 C574.8 636.4 642.4 637 720.3 588.2 C795.9 541.9 863.5 508.6 920.8 511.5;M516.2 608.3 C592.5 657.2 669.4 662 757.9 617.5 C843.8 575.5 920.7 545.5 985.8 550.8;M519.7 616.7 C604.7 672.4 690.3 683.6 788.9 646.1 C884.6 610.8 970.1 586.4 1042.7 596;M520.6 618.9 C613.4 682.6 706.8 701.6 814.5 672.6 C919 645.4 1012.4 628 1091.6 643.1;M521.2 620.3 C620.6 691.9 720.7 718.4 836 697.7 C947.9 678.6 1048 668.1 1132.9 688.5;M521.2 620.4 C626.1 699.3 731.7 732.9 853.4 719.8 C971.5 708.3 1077.1 704.1 1166.6 729.7;M520.6 618.6 C629.9 704 740 743.8 866.8 737.7 C989.8 732.9 1099.9 734.5 1193.1 764.5;M519.5 615.4 C632.1 706.8 745.5 751.9 876.4 751.1 C1003.5 751.4 1116.9 757.5 1212.8 791.7;M518.1 611.9 C632.9 710 748.5 759.2 883.2 760.8 C1013.6 763.3 1129.3 772.1 1225.9 810.6;M517 609.1 C632.8 713.9 749.6 766.1 887.5 767.1 C1020.7 769.1 1137.4 778.5 1233 821.1;M516 606.6 C631.9 718.1 748.8 772 889.4 770 C1024.8 769.2 1141.8 777.6 1235 824;M514.9 604.1 C630.5 722.8 747.2 778 890.6 771.9 C1028.1 767 1144.9 773.7 1235 824;M513.9 601.8 C629.1 728.2 745.6 784.8 892 774.1 C1031.7 764.7 1148.3 769.4 1235 823.9;M513 599.9 C627.8 734.1 744.1 792 893.5 776.4 C1035.5 762.4 1151.8 764.9 1235 823.8;M512.2 598.5 C626.7 740.1 742.7 799.2 895 778.9 C1039.2 760.2 1155.2 760.6 1235 823.5;M511.8 597.5 C625.8 746 741.5 806.1 896.5 781.3 C1042.7 758.3 1158.4 756.6 1235 823.3;M511.5 597.1 C625.2 751.3 740.6 812.3 897.8 783.6 C1045.7 756.7 1161.2 753.2 1235 823;M511.5 597 C624.8 755.7 740.1 817.2 898.9 785.4 C1048.1 755.6 1163.3 750.6 1235 822.8;M511.5 597.1 C624.7 758.4 739.8 820.3 899.6 786.6 C1049.5 754.9 1164.6 749.1 1235 822.7;M511.6 597.2 C624.7 759.2 739.7 821.1 899.8 787 C1049.9 754.9 1165 748.8 1235 822.7;M511.7 597.4 C624.7 759.3 739.8 821.2 899.8 787.1 C1049.9 755 1165 748.9 1235 822.9;M511.7 597.5 C624.8 759.4 739.8 821.3 899.9 787.3 C1049.9 755.2 1165 749.1 1235 823.1;M511.8 597.6 C624.8 759.6 739.9 821.5 899.9 787.4 C1049.9 755.4 1165 749.3 1235 823.3;M511.9 597.7 C624.9 759.7 739.9 821.7 899.9 787.6 C1050 755.6 1165 749.5 1235 823.5;M511.9 597.9 C624.9 759.8 740 821.8 900 787.8 C1050 755.8 1165 749.8 1235 823.7;M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"/></path>
+            fill="none" stroke="#FF9F4D" stroke-width="5.5" stroke-linecap="round" opacity="0.22" filter="url(#hero-glow)"><animate attributeName="d" dur="6s" repeatCount="indefinite" keyTimes="0;0.0067;0.0133;0.02;0.0267;0.0333;0.04;0.0467;0.0533;0.06;0.0667;0.0733;0.08;0.0867;0.0933;0.1;0.1067;0.1133;0.12;0.1267;0.1333;0.14;0.1467;0.1533;0.16;0.1667;0.1733;0.18;0.1867;0.1933;0.2;0.2067;0.2133;0.22;0.2267;0.2333;0.24;0.2467;0.2533;0.26;0.2667;0.2733;0.28;0.2867;0.2933;0.3;0.3067;0.3133;0.32;0.3267;0.3333;0.34;0.3467;0.3533;0.36;0.3667;0.3733;0.38;0.3867;0.3933;0.4;0.4067;0.4133;0.42;0.4267;0.4333;0.44;0.4467;0.4533;0.46;0.4667;0.4733;0.48;0.4867;0.4933;0.5;0.5067;0.5133;0.52;0.5267;0.5333;0.54;0.5467;0.5533;0.56;0.5667;0.5733;0.58;0.5867;0.5933;0.6;0.6067;0.6133;0.62;0.6267;0.6333;0.64;0.6467;0.6533;0.66;0.6667;0.6733;0.68;0.6867;0.6933;0.7;0.7067;0.7133;0.72;0.7267;0.7333;0.74;0.7467;0.7533;0.76;0.7667;0.7733;0.78;0.7867;0.7933;0.8;0.8067;0.8133;0.82;0.8267;0.8333;0.84;0.8467;0.8533;0.86;0.8667;0.8733;0.88;0.8867;0.8933;0.9;0.9067;0.9133;0.92;0.9267;0.9333;0.94;0.9467;0.9533;0.96;0.9667;0.9733;0.98;0.9867;0.9933;1" values="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824;M512.1 598.1 C625.1 760.2 740 822.2 900 788.2 C1050 756.2 1165 750.2 1235 824.3;M512.1 598.3 C625.1 760.3 740.1 822.3 900.1 788.4 C1050 756.4 1165 750.5 1235 824.5;M512.2 598.4 C625.2 760.4 740.1 822.5 900.1 788.6 C1050.1 756.6 1165 750.7 1235 824.7;M512.3 598.5 C625.2 760.6 740.2 822.7 900.1 788.7 C1050.1 756.8 1165 750.9 1235 824.9;M512.3 598.6 C625.3 760.7 740.2 822.8 900.2 788.9 C1050.1 757 1165 751.1 1235 825.1;M512.4 598.8 C625.3 760.8 740.3 822.9 900.2 789 C1050.1 757.1 1165 751.2 1235 825.3;M512.4 598.9 C625.4 761 740.3 823 900.2 789.2 C1050.1 757.3 1165 751.3 1235 825.4;M512.5 599 C625.4 761.1 740.3 823.1 900.2 789.2 C1050.1 757.3 1165 751.4 1235 825.5;M512.5 599.1 C625.5 761.2 740.4 823.2 900.3 789.3 C1050.1 757.4 1165.1 751.5 1235 825.5;M512.6 599.2 C625.5 761.2 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.5 1235 825.5;M512.6 599.3 C625.5 761.3 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.3 C625.6 761.3 740.5 823.4 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.4 C625.6 761.4 740.5 823.4 900.3 789.3 C1050.2 757.3 1165.1 751.2 1235 825.2;M512.7 599.5 C625.6 761.4 740.5 823.3 900.3 789.3 C1050.2 757.2 1165.1 751.1 1235 825.1;M512.8 599.5 C625.6 761.4 740.5 823.3 900.4 789.2 C1050.2 757 1165.1 750.9 1235 824.9;M513.4 600.8 C626 762.7 740.6 824.6 900.1 790.5 C1049.5 758.3 1164.2 752.2 1233.9 826.1;M515.1 604.6 C627 766.6 740.9 828.6 899.3 794.5 C1047.8 762.4 1161.7 756.4 1231 830.4;M513.4 600.8 C624.9 762.7 738.4 824.5 896.3 790.2 C1044.3 757.9 1157.8 751.8 1226.8 825.6;M512.8 599.6 C623.6 761.3 736.4 823.1 893.4 788.7 C1040.5 756.4 1153.3 750.1 1221.9 824;M512.8 599.6 C622.8 761.3 734.8 823 890.6 788.7 C1036.7 756.3 1148.6 750 1216.8 823.9;M514.6 603.4 C623.6 765.2 734.5 827 888.9 792.8 C1033.6 760.6 1144.5 754.5 1212 828.4;M514.6 603.3 C623 765.2 733.3 827 886.8 792.8 C1030.7 760.7 1141 754.5 1208.1 828.4;M512.7 599.5 C621 761.3 731.2 823 884.6 788.7 C1028.3 756.4 1138.5 750.1 1205.6 824;M512.8 599.5 C621.2 758.4 731.4 819.7 883.6 787.4 C1026.4 757 1136.6 751.7 1205 824;M516.5 605.5 C627.7 713.7 739.8 767.2 873.4 767.6 C1002.2 769 1114.3 778.8 1205 824;M523 617 C636.5 673.5 750 717.9 864.7 750.3 C979.2 782.9 1092.7 806.9 1205 824;M524.6 617.6 C638 671 751.4 714.9 864.8 749.2 C978.1 783.6 1091.5 808.5 1204.9 824;M522 609.9 C635.8 664.6 749.6 709.7 863.4 745.3 C977.2 780.9 1091 807 1204.8 823.5;M521.6 608.7 C635.5 663.2 749.4 708.1 863.4 743.4 C977.3 778.8 1091.2 804.6 1205.1 820.8;M522 609.7 C636 663.4 750.1 707.5 864.1 742.2 C978.1 776.8 1092.2 801.9 1206.2 817.4;M523 612.1 C637.2 665.2 751.3 708.9 865.5 743 C979.7 777.1 1093.9 801.6 1208 816.7;M524.3 615.4 C638.6 667.9 752.9 711 867.3 744.5 C981.6 778 1095.9 802 1210.2 816.4;M525.5 618.4 C639.9 670.2 754.3 712.5 868.7 745.3 C983.1 778.1 1097.5 801.4 1211.9 815.1;M526 619.6 C640.4 670.9 754.8 712.7 869.2 744.9 C983.6 777.2 1098 800 1212.4 813.2;M525.4 617.7 C639.6 669.1 753.9 711 868.2 743.5 C982.4 775.9 1096.7 798.8 1211 812.2;M523.4 612.5 C637.5 665 751.5 707.9 865.5 741.4 C979.5 774.9 1093.6 798.8 1207.6 813.3;M520.2 605.1 C634 659.3 747.7 704 861.5 739.2 C975.3 774.3 1089 800 1202.8 816.1;M516.2 597.5 C629.8 653.5 743.4 699.9 856.9 736.7 C970.5 773.6 1084.1 800.9 1197.7 818.6;M512.8 591.9 C626.2 649 739.7 696.4 853.1 734.4 C966.6 772.3 1080 800.6 1193.5 819.4;M511.2 589.7 C624.6 646.9 737.9 694.5 851.2 732.6 C964.6 770.6 1077.9 799.1 1191.3 818;M512.3 591.4 C625.5 647.8 738.7 694.6 851.9 731.8 C965.2 769.1 1078.4 796.8 1191.6 815;M515.3 596.5 C628.5 651.5 741.6 696.9 854.8 732.8 C968 768.8 1081.2 795.2 1194.3 812.1;M519 603.5 C632.3 657.1 745.6 701.3 858.8 735.9 C972.1 770.6 1085.4 795.8 1198.6 811.5;M522.2 610.3 C635.8 663.1 749.3 706.4 862.8 740.2 C976.3 774 1089.8 798.4 1203.4 813.3;M524.2 615 C638.1 667.5 751.9 710.4 865.8 743.9 C979.6 777.3 1093.5 801.3 1207.3 815.8;M524.9 616.6 C639 669.1 753.2 712.1 867.3 745.5 C981.5 779 1095.6 802.9 1209.7 817.3;M524.5 615.4 C638.8 668.1 753.1 711.3 867.4 745 C981.8 778.6 1096.1 802.8 1210.4 817.4;M523.4 612.5 C637.7 665.5 752.1 709.1 866.5 743.1 C980.8 777.1 1095.2 801.5 1209.6 816.4;M522.1 609.4 C636.4 662.8 750.7 706.7 865.1 741 C979.4 775.4 1093.7 800.2 1208 815.4;M521.1 607.2 C635.3 660.9 749.6 705.1 863.8 739.8 C978 774.4 1092.2 799.5 1206.5 815;M520.7 606.3 C634.8 660.2 748.9 704.6 863 739.4 C977.2 774.2 1091.3 799.5 1205.4 815.2;M520.6 606.3 C634.7 660.2 748.7 704.6 862.8 739.5 C976.9 774.3 1090.9 799.6 1205 815.4;M520.7 606.4 C634.7 660.1 748.6 704.2 862.6 738.9 C976.5 773.5 1090.5 798.6 1204.4 814.2;M520.6 606.1 C634.3 659.2 748 702.8 861.7 736.9 C975.5 771 1089.2 795.6 1202.9 810.8;M520.3 605.6 C633.6 657.5 746.9 700 860.1 733.1 C973.4 766.1 1086.7 789.7 1199.9 803.9;M520 604.8 C632.5 654.9 745 695.7 857.5 727.1 C970 758.5 1082.5 780.6 1195 793.3;M519.5 603.7 C630.9 651.3 742.2 689.8 853.6 719 C965 748.2 1076.3 768.2 1187.7 779;M518.8 602.3 C628.6 646.9 738.4 682.5 848.2 709 C957.9 735.5 1067.7 753 1177.5 761.5;M518 600.7 C625.6 641.8 733.3 674.1 840.9 697.6 C948.5 721.1 1056.1 735.7 1163.8 741.6;M517 598.8 C621.9 636.1 726.7 664.9 831.6 685.2 C936.4 705.5 1041.2 717.2 1146.1 720.4;M515.9 596.6 C617.2 630.2 718.6 655.5 819.9 672.6 C921.2 689.6 1022.5 698.5 1123.9 699.2;M514.6 594.3 C611.7 624.1 708.7 646.1 805.7 660.3 C902.8 674.4 999.8 680.7 1096.9 679.2;M513.2 591.9 C605.1 618.3 697.1 637.4 789.1 649 C881 660.6 973 664.8 1064.9 661.6;M511.6 589.4 C597.7 612.9 683.8 629.5 769.9 639.2 C856 648.9 942.1 651.6 1028.2 647.5;M510 586.8 C589.5 608.1 669 622.9 748.6 631.3 C828.1 639.8 907.6 641.8 987.1 637.5;M508.3 584.4 C580.7 603.9 653 617.7 725.4 625.6 C797.7 633.5 870.1 635.7 942.4 631.9;M506.6 582 C571.4 600.6 636.1 614 700.9 622.1 C765.6 630.3 830.4 633.2 895.1 630.9;M505 579.8 C561.9 598 618.8 611.7 675.8 620.7 C732.7 629.7 789.7 634.1 846.6 633.9;M503.4 577.7 C552.5 596.2 601.7 610.7 650.9 621.1 C700 631.5 749.2 637.9 798.3 640.3;M501.9 575.9 C543.6 595.1 585.2 610.7 626.9 622.9 C668.6 635.2 710.3 643.9 751.9 649.1;M500.6 574.4 C535.3 594.5 570 611.7 604.7 625.9 C639.5 640 674.2 651.2 708.9 659.3;M499.5 573.1 C528 594.4 556.5 613.2 585.1 629.3 C613.6 645.5 642.2 659 670.7 669.9;M498.5 572 C521.9 594.7 545.2 615 568.5 632.9 C591.8 650.9 615.1 666.4 638.4 679.7;M497.9 571.3 C517 595.1 536.2 616.7 555.4 636.2 C574.5 655.7 593.7 672.9 612.9 688;M497.5 570.8 C513.6 595.6 529.7 618.3 545.8 638.9 C562 659.5 578.1 678 594.2 694.4;M497.4 570.8 C511.5 596.2 525.7 619.5 539.8 640.9 C553.9 662.2 568.1 681.5 582.2 698.7;M497.6 571 C510.7 596.7 523.7 620.4 536.7 642 C549.8 663.7 562.8 683.3 575.9 701;M498 571.5 C510.6 597.2 523.3 620.9 535.9 642.6 C548.5 664.3 561.1 684.1 573.7 701.8;M498.6 572.1 C511 597.8 523.3 621.5 535.7 643.2 C548.1 665 560.5 684.7 572.8 702.4;M499.1 572.6 C510.6 598.8 522 623 533.5 645.2 C545 667.4 556.5 687.6 568 705.8;M499.4 572.9 C509.4 599.8 519.4 624.7 529.5 647.6 C539.5 670.5 549.5 691.4 559.5 710.3;M499.4 573 C507.5 600.7 515.6 626.3 523.7 650 C531.8 673.6 539.9 695.3 548 714.9;M499.2 572.8 C505 601.1 510.8 627.4 516.6 651.7 C522.4 676.1 528.2 698.4 534 718.7;M498.7 572.2 C502 601 505.3 627.8 508.6 652.6 C511.9 677.4 515.2 700.1 518.5 720.9;M497.9 571.4 C498.7 600.4 499.5 627.4 500.2 652.4 C501 677.4 501.8 700.4 502.6 721.3;M497 570.4 C495.4 599.4 493.7 626.3 492.1 651.3 C490.5 676.2 488.9 699.2 487.2 720.1;M496 569.4 C492.2 598.1 488.5 624.8 484.7 649.5 C481 674.3 477.2 697 473.5 717.7;M495 568.4 C489.5 596.8 484 623.2 478.5 647.6 C473.1 672 467.6 694.4 462.1 714.8;M494.2 567.6 C487.4 595.7 480.7 621.8 473.9 645.8 C467.1 669.9 460.4 692 453.6 712;M493.6 567.1 C486.1 594.9 478.5 620.7 470.9 644.6 C463.4 668.4 455.8 690.2 448.2 710;M493.4 566.9 C485.5 594.6 477.6 620.3 469.7 644 C461.8 667.8 453.9 689.5 446 709.2;M493.5 567 C485.7 594.7 478 620.5 470.2 644.3 C462.4 668 454.6 689.8 446.9 709.5;M493.9 567.4 C486.7 595.3 479.5 621.3 472.2 645.2 C465 669.1 457.8 691 450.5 711;M494.6 568 C488.3 596.2 481.9 622.4 475.6 646.6 C469.2 670.8 462.9 692.9 456.6 713.1;M495.4 568.8 C490.2 597.3 485.1 623.7 480 648.2 C474.8 672.7 469.7 695.1 464.5 715.6;M496.2 569.6 C492.5 598.4 488.7 625.1 485 649.8 C481.3 674.5 477.6 697.3 473.8 718;M497 570.4 C494.8 599.3 492.6 626.2 490.4 651.2 C488.2 676.1 486 699 483.8 719.9;M497.6 571.1 C497 600.1 496.3 627.1 495.6 652.1 C495 677.1 494.3 700.1 493.7 721.1;M498.1 571.6 C498.9 600.6 499.7 627.6 500.5 652.6 C501.3 677.5 502.2 700.5 503 721.5;M498.4 571.9 C500.5 600.8 502.6 627.7 504.7 652.6 C506.9 677.5 509 700.4 511.1 721.3;M498.4 572 C501.7 600.8 504.9 627.6 508.1 652.4 C511.4 677.1 514.6 699.9 517.8 720.7;M498.4 571.9 C501.8 600.6 505.2 627.3 508.7 652 C512.1 676.7 515.5 699.5 519 720.2;M498.2 571.8 C501.2 599.8 504.3 625.9 507.4 650.1 C510.5 674.2 513.5 696.4 516.6 716.6;M497.9 571.8 C500 598.1 502.1 622.6 504.2 645.2 C506.3 667.9 508.5 688.7 510.6 707.7;M497.7 572.1 C498.2 595.7 498.8 617.6 499.4 638 C499.9 658.3 500.5 677 501 694.1;M497.6 572.7 C496.2 593.1 494.9 612.1 493.5 629.7 C492.1 647.3 490.8 663.5 489.4 678.3;M497.8 573.7 C494.4 591.1 491.1 607.4 487.7 622.4 C484.4 637.4 481.1 651.2 477.7 663.8;M498.2 575 C493.2 590.3 488.1 604.5 483 617.5 C477.9 630.5 472.8 642.4 467.7 653.2;M499.1 576.7 C492.6 590.7 486.2 603.6 479.7 615.5 C473.2 627.3 466.8 638.1 460.3 647.8;M500.1 578.6 C492.7 592.1 485.3 604.5 477.9 615.8 C470.5 627.2 463.1 637.4 455.8 646.6;M501.3 580.4 C493.3 593.9 485.3 606.2 477.3 617.4 C469.3 628.6 461.3 638.7 453.4 647.7;M502.3 581.9 C493.9 597.3 485.6 610 477.3 620 C468.9 630 460.6 639.4 452.3 649.2;M502.7 582.6 C494.3 605.5 485.9 619.7 477.2 624.8 C468.6 630.2 460.2 637.1 452 649.9;M502.8 582.6 C494.5 616.4 486.1 632.8 477.2 630.8 C468.5 629.5 460.1 632.8 452.3 650;M503 582.3 C495.6 627.7 488.3 646.2 480.1 636.6 C472.2 628 464.8 627.3 458.1 649.2;M498.7 575.6 C493.7 631.7 488.7 652.8 483 637.1 C477.5 622.8 472.5 619.3 468.2 645.8;M487.7 563.3 C485.7 626 483.6 648.7 481.3 629.4 C479 611.7 476.9 606.5 475.2 635.8;M473.7 551.9 C473.8 614.9 473.9 637.2 474.1 616.6 C474.2 597.8 474.4 591.7 474.5 621.1;M464.1 546.2 C465.2 608.1 466.3 629.4 467.5 607.6 C468.7 587.6 469.8 580.6 470.7 609.2;M460.4 544.5 C461.7 605.8 463 626.6 464.5 604.3 C465.9 583.7 467.2 576.3 468.4 604.5;M460.4 545 C479.2 594.1 498.2 602.1 520 564.5 C541.3 529.1 560.2 508 576.3 524.1;M466 549 C500 592.3 534.3 593.6 573.8 547.5 C612.1 503.7 646.4 474.3 675.4 482.4;M478.1 558.2 C524.9 599.5 571.9 598.1 626.2 548.1 C678.8 500.6 725.9 467.2 765.8 471.2;M493.8 573.4 C551.3 615.2 609.2 613.8 675.8 563.2 C740.6 515.1 798.4 480.6 847.5 483.1;M507.7 592.1 C574.8 636.4 642.4 637 720.3 588.2 C795.9 541.9 863.5 508.6 920.8 511.5;M516.2 608.3 C592.5 657.2 669.4 662 757.9 617.5 C843.8 575.5 920.7 545.5 985.8 550.8;M519.7 616.7 C604.7 672.4 690.3 683.6 788.9 646.1 C884.6 610.8 970.1 586.4 1042.7 596;M520.6 618.9 C613.4 682.6 706.8 701.6 814.5 672.6 C919 645.4 1012.4 628 1091.6 643.1;M521.2 620.3 C620.6 691.9 720.7 718.4 836 697.7 C947.9 678.6 1048 668.1 1132.9 688.5;M521.2 620.4 C626.1 699.3 731.7 732.9 853.4 719.8 C971.5 708.3 1077.1 704.1 1166.6 729.7;M520.6 618.6 C629.9 704 740 743.8 866.8 737.7 C989.8 732.9 1099.9 734.5 1193.1 764.5;M519.5 615.4 C632.1 706.8 745.5 751.9 876.4 751.1 C1003.5 751.4 1116.9 757.5 1212.8 791.7;M518.1 611.9 C632.9 710 748.5 759.2 883.2 760.8 C1013.6 763.3 1129.3 772.1 1225.9 810.6;M517 609.1 C632.8 713.9 749.6 766.1 887.5 767.1 C1020.7 769.1 1137.4 778.5 1233 821.1;M516 606.6 C631.9 718.1 748.8 772 889.4 770 C1024.8 769.2 1141.8 777.6 1235 824;M514.9 604.1 C630.5 722.8 747.2 778 890.6 771.9 C1028.1 767 1144.9 773.7 1235 824;M513.9 601.8 C629.1 728.2 745.6 784.8 892 774.1 C1031.7 764.7 1148.3 769.4 1235 823.9;M513 599.9 C627.8 734.1 744.1 792 893.5 776.4 C1035.5 762.4 1151.8 764.9 1235 823.8;M512.2 598.5 C626.7 740.1 742.7 799.2 895 778.9 C1039.2 760.2 1155.2 760.6 1235 823.5;M511.8 597.5 C625.8 746 741.5 806.1 896.5 781.3 C1042.7 758.3 1158.4 756.6 1235 823.3;M511.5 597.1 C625.2 751.3 740.6 812.3 897.8 783.6 C1045.7 756.7 1161.2 753.2 1235 823;M511.5 597 C624.8 755.7 740.1 817.2 898.9 785.4 C1048.1 755.6 1163.3 750.6 1235 822.8;M511.5 597.1 C624.7 758.4 739.8 820.3 899.6 786.6 C1049.5 754.9 1164.6 749.1 1235 822.7;M511.6 597.2 C624.7 759.2 739.7 821.1 899.8 787 C1049.9 754.9 1165 748.8 1235 822.7;M511.7 597.4 C624.7 759.3 739.8 821.2 899.8 787.1 C1049.9 755 1165 748.9 1235 822.9;M511.7 597.5 C624.8 759.4 739.8 821.3 899.9 787.3 C1049.9 755.2 1165 749.1 1235 823.1;M511.8 597.6 C624.8 759.6 739.9 821.5 899.9 787.4 C1049.9 755.4 1165 749.3 1235 823.3;M511.9 597.7 C624.9 759.7 739.9 821.7 899.9 787.6 C1050 755.6 1165 749.5 1235 823.5;M511.9 597.9 C624.9 759.8 740 821.8 900 787.8 C1050 755.8 1165 749.8 1235 823.7;M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"/></path>
       <path class="line-main" d="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"
-            fill="none" stroke="#E07B24" stroke-width="2.4" stroke-linecap="round" opacity="0.96"><animate attributeName="d" dur="6s" repeatCount="indefinite" keyTimes="0;0.0067;0.0133;0.02;0.0267;0.0333;0.04;0.0467;0.0533;0.06;0.0667;0.0733;0.08;0.0867;0.0933;0.1;0.1067;0.1133;0.12;0.1267;0.1333;0.14;0.1467;0.1533;0.16;0.1667;0.1733;0.18;0.1867;0.1933;0.2;0.2067;0.2133;0.22;0.2267;0.2333;0.24;0.2467;0.2533;0.26;0.2667;0.2733;0.28;0.2867;0.2933;0.3;0.3067;0.3133;0.32;0.3267;0.3333;0.34;0.3467;0.3533;0.36;0.3667;0.3733;0.38;0.3867;0.3933;0.4;0.4067;0.4133;0.42;0.4267;0.4333;0.44;0.4467;0.4533;0.46;0.4667;0.4733;0.48;0.4867;0.4933;0.5;0.5067;0.5133;0.52;0.5267;0.5333;0.54;0.5467;0.5533;0.56;0.5667;0.5733;0.58;0.5867;0.5933;0.6;0.6067;0.6133;0.62;0.6267;0.6333;0.64;0.6467;0.6533;0.66;0.6667;0.6733;0.68;0.6867;0.6933;0.7;0.7067;0.7133;0.72;0.7267;0.7333;0.74;0.7467;0.7533;0.76;0.7667;0.7733;0.78;0.7867;0.7933;0.8;0.8067;0.8133;0.82;0.8267;0.8333;0.84;0.8467;0.8533;0.86;0.8667;0.8733;0.88;0.8867;0.8933;0.9;0.9067;0.9133;0.92;0.9267;0.9333;0.94;0.9467;0.9533;0.96;0.9667;0.9733;0.98;0.9867;0.9933;1" values="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824;M512.1 598.1 C625.1 760.2 740 822.2 900 788.2 C1050 756.2 1165 750.2 1235 824.3;M512.1 598.3 C625.1 760.3 740.1 822.3 900.1 788.4 C1050 756.4 1165 750.5 1235 824.5;M512.2 598.4 C625.2 760.4 740.1 822.5 900.1 788.6 C1050.1 756.6 1165 750.7 1235 824.7;M512.3 598.5 C625.2 760.6 740.2 822.7 900.1 788.7 C1050.1 756.8 1165 750.9 1235 824.9;M512.3 598.6 C625.3 760.7 740.2 822.8 900.2 788.9 C1050.1 757 1165 751.1 1235 825.1;M512.4 598.8 C625.3 760.8 740.3 822.9 900.2 789 C1050.1 757.1 1165 751.2 1235 825.3;M512.4 598.9 C625.4 761 740.3 823 900.2 789.2 C1050.1 757.3 1165 751.3 1235 825.4;M512.5 599 C625.4 761.1 740.3 823.1 900.2 789.2 C1050.1 757.3 1165 751.4 1235 825.5;M512.5 599.1 C625.5 761.2 740.4 823.2 900.3 789.3 C1050.1 757.4 1165.1 751.5 1235 825.5;M512.6 599.2 C625.5 761.2 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.5 1235 825.5;M512.6 599.3 C625.5 761.3 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.3 C625.6 761.3 740.5 823.4 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.4 C625.6 761.4 740.5 823.4 900.3 789.3 C1050.2 757.3 1165.1 751.2 1235 825.2;M512.7 599.5 C625.6 761.4 740.5 823.3 900.3 789.3 C1050.2 757.2 1165.1 751.1 1235 825.1;M512.8 599.5 C625.6 761.4 740.5 823.3 900.4 789.2 C1050.2 757 1165.1 750.9 1235 824.9;M513.4 600.8 C626 762.7 740.6 824.6 900.1 790.5 C1049.5 758.3 1164.2 752.2 1233.9 826.1;M515.1 604.6 C627 766.6 740.9 828.6 899.3 794.5 C1047.8 762.4 1161.7 756.4 1231 830.4;M513.4 600.8 C624.9 762.7 738.4 824.5 896.3 790.2 C1044.3 757.9 1157.8 751.8 1226.8 825.6;M512.8 599.6 C623.6 761.3 736.4 823.1 893.4 788.7 C1040.5 756.4 1153.3 750.1 1221.9 824;M512.8 599.6 C622.8 761.3 734.8 823 890.6 788.7 C1036.7 756.3 1148.6 750 1216.8 823.9;M514.6 603.4 C623.6 765.2 734.5 827 888.9 792.8 C1033.6 760.6 1144.5 754.5 1212 828.4;M514.6 603.3 C623 765.2 733.3 827 886.8 792.8 C1030.7 760.7 1141 754.5 1208.1 828.4;M512.7 599.5 C621 761.3 731.2 823 884.6 788.7 C1028.3 756.4 1138.5 750.1 1205.6 824;M512.8 599.5 C621.2 758.4 731.4 819.7 883.6 787.4 C1026.4 757 1136.6 751.7 1205 824;M516.5 605.5 C627.7 713.7 739.8 767.2 873.4 767.6 C1002.2 769 1114.3 778.8 1205 824;M523 617 C636.5 673.5 750 717.9 864.7 750.3 C979.2 782.9 1092.7 806.9 1205 824;M524.6 617.6 C638 671 751.4 714.9 864.8 749.2 C978.1 783.6 1091.5 808.5 1204.9 824;M522 609.9 C635.8 664.6 749.6 709.7 863.4 745.3 C977.2 780.9 1091 807 1204.8 823.5;M521.6 608.7 C635.5 663.2 749.4 708.1 863.4 743.4 C977.3 778.8 1091.2 804.6 1205.1 820.8;M522 609.7 C636 663.4 750.1 707.5 864.1 742.2 C978.1 776.8 1092.2 801.9 1206.2 817.4;M523 612.1 C637.2 665.2 751.3 708.9 865.5 743 C979.7 777.1 1093.9 801.6 1208 816.7;M524.3 615.4 C638.6 667.9 752.9 711 867.3 744.5 C981.6 778 1095.9 802 1210.2 816.4;M525.5 618.4 C639.9 670.2 754.3 712.5 868.7 745.3 C983.1 778.1 1097.5 801.4 1211.9 815.1;M526 619.6 C640.4 670.9 754.8 712.7 869.2 744.9 C983.6 777.2 1098 800 1212.4 813.2;M525.4 617.7 C639.6 669.1 753.9 711 868.2 743.5 C982.4 775.9 1096.7 798.8 1211 812.2;M523.4 612.5 C637.5 665 751.5 707.9 865.5 741.4 C979.5 774.9 1093.6 798.8 1207.6 813.3;M520.2 605.1 C634 659.3 747.7 704 861.5 739.2 C975.3 774.3 1089 800 1202.8 816.1;M516.2 597.5 C629.8 653.5 743.4 699.9 856.9 736.7 C970.5 773.6 1084.1 800.9 1197.7 818.6;M512.8 591.9 C626.2 649 739.7 696.4 853.1 734.4 C966.6 772.3 1080 800.6 1193.5 819.4;M511.2 589.7 C624.6 646.9 737.9 694.5 851.2 732.6 C964.6 770.6 1077.9 799.1 1191.3 818;M512.3 591.4 C625.5 647.8 738.7 694.6 851.9 731.8 C965.2 769.1 1078.4 796.8 1191.6 815;M515.3 596.5 C628.5 651.5 741.6 696.9 854.8 732.8 C968 768.8 1081.2 795.2 1194.3 812.1;M519 603.5 C632.3 657.1 745.6 701.3 858.8 735.9 C972.1 770.6 1085.4 795.8 1198.6 811.5;M522.2 610.3 C635.8 663.1 749.3 706.4 862.8 740.2 C976.3 774 1089.8 798.4 1203.4 813.3;M524.2 615 C638.1 667.5 751.9 710.4 865.8 743.9 C979.6 777.3 1093.5 801.3 1207.3 815.8;M524.9 616.6 C639 669.1 753.2 712.1 867.3 745.5 C981.5 779 1095.6 802.9 1209.7 817.3;M524.5 615.4 C638.8 668.1 753.1 711.3 867.4 745 C981.8 778.6 1096.1 802.8 1210.4 817.4;M523.4 612.5 C637.7 665.5 752.1 709.1 866.5 743.1 C980.8 777.1 1095.2 801.5 1209.6 816.4;M522.1 609.4 C636.4 662.8 750.7 706.7 865.1 741 C979.4 775.4 1093.7 800.2 1208 815.4;M521.1 607.2 C635.3 660.9 749.6 705.1 863.8 739.8 C978 774.4 1092.2 799.5 1206.5 815;M520.7 606.3 C634.8 660.2 748.9 704.6 863 739.4 C977.2 774.2 1091.3 799.5 1205.4 815.2;M520.6 606.3 C634.7 660.2 748.7 704.6 862.8 739.5 C976.9 774.3 1090.9 799.6 1205 815.4;M520.7 606.4 C634.7 660.1 748.6 704.2 862.6 738.9 C976.5 773.5 1090.5 798.6 1204.4 814.2;M520.6 606.1 C634.3 659.2 748 702.8 861.7 736.9 C975.5 771 1089.2 795.6 1202.9 810.8;M520.3 605.6 C633.6 657.5 746.9 700 860.1 733.1 C973.4 766.1 1086.7 789.7 1199.9 803.9;M520 604.8 C632.5 654.9 745 695.7 857.5 727.1 C970 758.5 1082.5 780.6 1195 793.3;M519.5 603.7 C630.9 651.3 742.2 689.8 853.6 719 C965 748.2 1076.3 768.2 1187.7 779;M518.8 602.3 C628.6 646.9 738.4 682.5 848.2 709 C957.9 735.5 1067.7 753 1177.5 761.5;M518 600.7 C625.6 641.8 733.3 674.1 840.9 697.6 C948.5 721.1 1056.1 735.7 1163.8 741.6;M517 598.8 C621.9 636.1 726.7 664.9 831.6 685.2 C936.4 705.5 1041.2 717.2 1146.1 720.4;M515.9 596.6 C617.2 630.2 718.6 655.5 819.9 672.6 C921.2 689.6 1022.5 698.5 1123.9 699.2;M514.6 594.3 C611.7 624.1 708.7 646.1 805.7 660.3 C902.8 674.4 999.8 680.7 1096.9 679.2;M513.2 591.9 C605.1 618.3 697.1 637.4 789.1 649 C881 660.6 973 664.8 1064.9 661.6;M511.6 589.4 C597.7 612.9 683.8 629.5 769.9 639.2 C856 648.9 942.1 651.6 1028.2 647.5;M510 586.8 C589.5 608.1 669 622.9 748.6 631.3 C828.1 639.8 907.6 641.8 987.1 637.5;M508.3 584.4 C580.7 603.9 653 617.7 725.4 625.6 C797.7 633.5 870.1 635.7 942.4 631.9;M506.6 582 C571.4 600.6 636.1 614 700.9 622.1 C765.6 630.3 830.4 633.2 895.1 630.9;M505 579.8 C561.9 598 618.8 611.7 675.8 620.7 C732.7 629.7 789.7 634.1 846.6 633.9;M503.4 577.7 C552.5 596.2 601.7 610.7 650.9 621.1 C700 631.5 749.2 637.9 798.3 640.3;M501.9 575.9 C543.6 595.1 585.2 610.7 626.9 622.9 C668.6 635.2 710.3 643.9 751.9 649.1;M500.6 574.4 C535.3 594.5 570 611.7 604.7 625.9 C639.5 640 674.2 651.2 708.9 659.3;M499.5 573.1 C528 594.4 556.5 613.2 585.1 629.3 C613.6 645.5 642.2 659 670.7 669.9;M498.5 572 C521.9 594.7 545.2 615 568.5 632.9 C591.8 650.9 615.1 666.4 638.4 679.7;M497.9 571.3 C517 595.1 536.2 616.7 555.4 636.2 C574.5 655.7 593.7 672.9 612.9 688;M497.5 570.8 C513.6 595.6 529.7 618.3 545.8 638.9 C562 659.5 578.1 678 594.2 694.4;M497.4 570.8 C511.5 596.2 525.7 619.5 539.8 640.9 C553.9 662.2 568.1 681.5 582.2 698.7;M497.6 571 C510.7 596.7 523.7 620.4 536.7 642 C549.8 663.7 562.8 683.3 575.9 701;M498 571.5 C510.6 597.2 523.3 620.9 535.9 642.6 C548.5 664.3 561.1 684.1 573.7 701.8;M498.6 572.1 C511 597.8 523.3 621.5 535.7 643.2 C548.1 665 560.5 684.7 572.8 702.4;M499.1 572.6 C510.6 598.8 522 623 533.5 645.2 C545 667.4 556.5 687.6 568 705.8;M499.4 572.9 C509.4 599.8 519.4 624.7 529.5 647.6 C539.5 670.5 549.5 691.4 559.5 710.3;M499.4 573 C507.5 600.7 515.6 626.3 523.7 650 C531.8 673.6 539.9 695.3 548 714.9;M499.2 572.8 C505 601.1 510.8 627.4 516.6 651.7 C522.4 676.1 528.2 698.4 534 718.7;M498.7 572.2 C502 601 505.3 627.8 508.6 652.6 C511.9 677.4 515.2 700.1 518.5 720.9;M497.9 571.4 C498.7 600.4 499.5 627.4 500.2 652.4 C501 677.4 501.8 700.4 502.6 721.3;M497 570.4 C495.4 599.4 493.7 626.3 492.1 651.3 C490.5 676.2 488.9 699.2 487.2 720.1;M496 569.4 C492.2 598.1 488.5 624.8 484.7 649.5 C481 674.3 477.2 697 473.5 717.7;M495 568.4 C489.5 596.8 484 623.2 478.5 647.6 C473.1 672 467.6 694.4 462.1 714.8;M494.2 567.6 C487.4 595.7 480.7 621.8 473.9 645.8 C467.1 669.9 460.4 692 453.6 712;M493.6 567.1 C486.1 594.9 478.5 620.7 470.9 644.6 C463.4 668.4 455.8 690.2 448.2 710;M493.4 566.9 C485.5 594.6 477.6 620.3 469.7 644 C461.8 667.8 453.9 689.5 446 709.2;M493.5 567 C485.7 594.7 478 620.5 470.2 644.3 C462.4 668 454.6 689.8 446.9 709.5;M493.9 567.4 C486.7 595.3 479.5 621.3 472.2 645.2 C465 669.1 457.8 691 450.5 711;M494.6 568 C488.3 596.2 481.9 622.4 475.6 646.6 C469.2 670.8 462.9 692.9 456.6 713.1;M495.4 568.8 C490.2 597.3 485.1 623.7 480 648.2 C474.8 672.7 469.7 695.1 464.5 715.6;M496.2 569.6 C492.5 598.4 488.7 625.1 485 649.8 C481.3 674.5 477.6 697.3 473.8 718;M497 570.4 C494.8 599.3 492.6 626.2 490.4 651.2 C488.2 676.1 486 699 483.8 719.9;M497.6 571.1 C497 600.1 496.3 627.1 495.6 652.1 C495 677.1 494.3 700.1 493.7 721.1;M498.1 571.6 C498.9 600.6 499.7 627.6 500.5 652.6 C501.3 677.5 502.2 700.5 503 721.5;M498.4 571.9 C500.5 600.8 502.6 627.7 504.7 652.6 C506.9 677.5 509 700.4 511.1 721.3;M498.4 572 C501.7 600.8 504.9 627.6 508.1 652.4 C511.4 677.1 514.6 699.9 517.8 720.7;M498.4 571.9 C501.8 600.6 505.2 627.3 508.7 652 C512.1 676.7 515.5 699.5 519 720.2;M498.2 571.8 C501.2 599.8 504.3 625.9 507.4 650.1 C510.5 674.2 513.5 696.4 516.6 716.6;M497.9 571.8 C500 598.1 502.1 622.6 504.2 645.2 C506.3 667.9 508.5 688.7 510.6 707.7;M497.7 572.1 C498.2 595.7 498.8 617.6 499.4 638 C499.9 658.3 500.5 677 501 694.1;M497.6 572.7 C496.2 593.1 494.9 612.1 493.5 629.7 C492.1 647.3 490.8 663.5 489.4 678.3;M497.8 573.7 C494.4 591.1 491.1 607.4 487.7 622.4 C484.4 637.4 481.1 651.2 477.7 663.8;M498.2 575 C493.2 590.3 488.1 604.5 483 617.5 C477.9 630.5 472.8 642.4 467.7 653.2;M499.1 576.7 C492.6 590.7 486.2 603.6 479.7 615.5 C473.2 627.3 466.8 638.1 460.3 647.8;M500.1 578.6 C492.7 592.1 485.3 604.5 477.9 615.8 C470.5 627.2 463.1 637.4 455.8 646.6;M501.3 580.4 C493.3 593.9 485.3 606.2 477.3 617.4 C469.3 628.6 461.3 638.7 453.4 647.7;M502.3 581.9 C493.9 597.3 485.6 610 477.3 620 C468.9 630 460.6 639.4 452.3 649.2;M502.7 582.6 C494.3 605.5 485.9 619.7 477.2 624.8 C468.6 630.2 460.2 637.1 452 649.9;M502.8 582.6 C494.5 616.4 486.1 632.8 477.2 630.8 C468.5 629.5 460.1 632.8 452.3 650;M503 582.3 C495.6 627.7 488.3 646.2 480.1 636.6 C472.2 628 464.8 627.3 458.1 649.2;M498.7 575.6 C493.7 631.7 488.7 652.8 483 637.1 C477.5 622.8 472.5 619.3 468.2 645.8;M487.7 563.3 C485.7 626 483.6 648.7 481.3 629.4 C479 611.7 476.9 606.5 475.2 635.8;M473.7 551.9 C473.8 614.9 473.9 637.2 474.1 616.6 C474.2 597.8 474.4 591.7 474.5 621.1;M464.1 546.2 C465.2 608.1 466.3 629.4 467.5 607.6 C468.7 587.6 469.8 580.6 470.7 609.2;M460.4 544.5 C461.7 605.8 463 626.6 464.5 604.3 C465.9 583.7 467.2 576.3 468.4 604.5;M460.4 545 C479.2 594.1 498.2 602.1 520 564.5 C541.3 529.1 560.2 508 576.3 524.1;M466 549 C500 592.3 534.3 593.6 573.8 547.5 C612.1 503.7 646.4 474.3 675.4 482.4;M478.1 558.2 C524.9 599.5 571.9 598.1 626.2 548.1 C678.8 500.6 725.9 467.2 765.8 471.2;M493.8 573.4 C551.3 615.2 609.2 613.8 675.8 563.2 C740.6 515.1 798.4 480.6 847.5 483.1;M507.7 592.1 C574.8 636.4 642.4 637 720.3 588.2 C795.9 541.9 863.5 508.6 920.8 511.5;M516.2 608.3 C592.5 657.2 669.4 662 757.9 617.5 C843.8 575.5 920.7 545.5 985.8 550.8;M519.7 616.7 C604.7 672.4 690.3 683.6 788.9 646.1 C884.6 610.8 970.1 586.4 1042.7 596;M520.6 618.9 C613.4 682.6 706.8 701.6 814.5 672.6 C919 645.4 1012.4 628 1091.6 643.1;M521.2 620.3 C620.6 691.9 720.7 718.4 836 697.7 C947.9 678.6 1048 668.1 1132.9 688.5;M521.2 620.4 C626.1 699.3 731.7 732.9 853.4 719.8 C971.5 708.3 1077.1 704.1 1166.6 729.7;M520.6 618.6 C629.9 704 740 743.8 866.8 737.7 C989.8 732.9 1099.9 734.5 1193.1 764.5;M519.5 615.4 C632.1 706.8 745.5 751.9 876.4 751.1 C1003.5 751.4 1116.9 757.5 1212.8 791.7;M518.1 611.9 C632.9 710 748.5 759.2 883.2 760.8 C1013.6 763.3 1129.3 772.1 1225.9 810.6;M517 609.1 C632.8 713.9 749.6 766.1 887.5 767.1 C1020.7 769.1 1137.4 778.5 1233 821.1;M516 606.6 C631.9 718.1 748.8 772 889.4 770 C1024.8 769.2 1141.8 777.6 1235 824;M514.9 604.1 C630.5 722.8 747.2 778 890.6 771.9 C1028.1 767 1144.9 773.7 1235 824;M513.9 601.8 C629.1 728.2 745.6 784.8 892 774.1 C1031.7 764.7 1148.3 769.4 1235 823.9;M513 599.9 C627.8 734.1 744.1 792 893.5 776.4 C1035.5 762.4 1151.8 764.9 1235 823.8;M512.2 598.5 C626.7 740.1 742.7 799.2 895 778.9 C1039.2 760.2 1155.2 760.6 1235 823.5;M511.8 597.5 C625.8 746 741.5 806.1 896.5 781.3 C1042.7 758.3 1158.4 756.6 1235 823.3;M511.5 597.1 C625.2 751.3 740.6 812.3 897.8 783.6 C1045.7 756.7 1161.2 753.2 1235 823;M511.5 597 C624.8 755.7 740.1 817.2 898.9 785.4 C1048.1 755.6 1163.3 750.6 1235 822.8;M511.5 597.1 C624.7 758.4 739.8 820.3 899.6 786.6 C1049.5 754.9 1164.6 749.1 1235 822.7;M511.6 597.2 C624.7 759.2 739.7 821.1 899.8 787 C1049.9 754.9 1165 748.8 1235 822.7;M511.7 597.4 C624.7 759.3 739.8 821.2 899.8 787.1 C1049.9 755 1165 748.9 1235 822.9;M511.7 597.5 C624.8 759.4 739.8 821.3 899.9 787.3 C1049.9 755.2 1165 749.1 1235 823.1;M511.8 597.6 C624.8 759.6 739.9 821.5 899.9 787.4 C1049.9 755.4 1165 749.3 1235 823.3;M511.9 597.7 C624.9 759.7 739.9 821.7 899.9 787.6 C1050 755.6 1165 749.5 1235 823.5;M511.9 597.9 C624.9 759.8 740 821.8 900 787.8 C1050 755.8 1165 749.8 1235 823.7;M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"/></path>
+            fill="none" stroke="#FF8B2B" stroke-width="2.4" stroke-linecap="round" opacity="0.96"><animate attributeName="d" dur="6s" repeatCount="indefinite" keyTimes="0;0.0067;0.0133;0.02;0.0267;0.0333;0.04;0.0467;0.0533;0.06;0.0667;0.0733;0.08;0.0867;0.0933;0.1;0.1067;0.1133;0.12;0.1267;0.1333;0.14;0.1467;0.1533;0.16;0.1667;0.1733;0.18;0.1867;0.1933;0.2;0.2067;0.2133;0.22;0.2267;0.2333;0.24;0.2467;0.2533;0.26;0.2667;0.2733;0.28;0.2867;0.2933;0.3;0.3067;0.3133;0.32;0.3267;0.3333;0.34;0.3467;0.3533;0.36;0.3667;0.3733;0.38;0.3867;0.3933;0.4;0.4067;0.4133;0.42;0.4267;0.4333;0.44;0.4467;0.4533;0.46;0.4667;0.4733;0.48;0.4867;0.4933;0.5;0.5067;0.5133;0.52;0.5267;0.5333;0.54;0.5467;0.5533;0.56;0.5667;0.5733;0.58;0.5867;0.5933;0.6;0.6067;0.6133;0.62;0.6267;0.6333;0.64;0.6467;0.6533;0.66;0.6667;0.6733;0.68;0.6867;0.6933;0.7;0.7067;0.7133;0.72;0.7267;0.7333;0.74;0.7467;0.7533;0.76;0.7667;0.7733;0.78;0.7867;0.7933;0.8;0.8067;0.8133;0.82;0.8267;0.8333;0.84;0.8467;0.8533;0.86;0.8667;0.8733;0.88;0.8867;0.8933;0.9;0.9067;0.9133;0.92;0.9267;0.9333;0.94;0.9467;0.9533;0.96;0.9667;0.9733;0.98;0.9867;0.9933;1" values="M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824;M512.1 598.1 C625.1 760.2 740 822.2 900 788.2 C1050 756.2 1165 750.2 1235 824.3;M512.1 598.3 C625.1 760.3 740.1 822.3 900.1 788.4 C1050 756.4 1165 750.5 1235 824.5;M512.2 598.4 C625.2 760.4 740.1 822.5 900.1 788.6 C1050.1 756.6 1165 750.7 1235 824.7;M512.3 598.5 C625.2 760.6 740.2 822.7 900.1 788.7 C1050.1 756.8 1165 750.9 1235 824.9;M512.3 598.6 C625.3 760.7 740.2 822.8 900.2 788.9 C1050.1 757 1165 751.1 1235 825.1;M512.4 598.8 C625.3 760.8 740.3 822.9 900.2 789 C1050.1 757.1 1165 751.2 1235 825.3;M512.4 598.9 C625.4 761 740.3 823 900.2 789.2 C1050.1 757.3 1165 751.3 1235 825.4;M512.5 599 C625.4 761.1 740.3 823.1 900.2 789.2 C1050.1 757.3 1165 751.4 1235 825.5;M512.5 599.1 C625.5 761.2 740.4 823.2 900.3 789.3 C1050.1 757.4 1165.1 751.5 1235 825.5;M512.6 599.2 C625.5 761.2 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.5 1235 825.5;M512.6 599.3 C625.5 761.3 740.4 823.3 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.3 C625.6 761.3 740.5 823.4 900.3 789.4 C1050.2 757.4 1165.1 751.4 1235 825.4;M512.7 599.4 C625.6 761.4 740.5 823.4 900.3 789.3 C1050.2 757.3 1165.1 751.2 1235 825.2;M512.7 599.5 C625.6 761.4 740.5 823.3 900.3 789.3 C1050.2 757.2 1165.1 751.1 1235 825.1;M512.8 599.5 C625.6 761.4 740.5 823.3 900.4 789.2 C1050.2 757 1165.1 750.9 1235 824.9;M513.4 600.8 C626 762.7 740.6 824.6 900.1 790.5 C1049.5 758.3 1164.2 752.2 1233.9 826.1;M515.1 604.6 C627 766.6 740.9 828.6 899.3 794.5 C1047.8 762.4 1161.7 756.4 1231 830.4;M513.4 600.8 C624.9 762.7 738.4 824.5 896.3 790.2 C1044.3 757.9 1157.8 751.8 1226.8 825.6;M512.8 599.6 C623.6 761.3 736.4 823.1 893.4 788.7 C1040.5 756.4 1153.3 750.1 1221.9 824;M512.8 599.6 C622.8 761.3 734.8 823 890.6 788.7 C1036.7 756.3 1148.6 750 1216.8 823.9;M514.6 603.4 C623.6 765.2 734.5 827 888.9 792.8 C1033.6 760.6 1144.5 754.5 1212 828.4;M514.6 603.3 C623 765.2 733.3 827 886.8 792.8 C1030.7 760.7 1141 754.5 1208.1 828.4;M512.7 599.5 C621 761.3 731.2 823 884.6 788.7 C1028.3 756.4 1138.5 750.1 1205.6 824;M512.8 599.5 C621.2 758.4 731.4 819.7 883.6 787.4 C1026.4 757 1136.6 751.7 1205 824;M516.5 605.5 C627.7 713.7 739.8 767.2 873.4 767.6 C1002.2 769 1114.3 778.8 1205 824;M523 617 C636.5 673.5 750 717.9 864.7 750.3 C979.2 782.9 1092.7 806.9 1205 824;M524.6 617.6 C638 671 751.4 714.9 864.8 749.2 C978.1 783.6 1091.5 808.5 1204.9 824;M522 609.9 C635.8 664.6 749.6 709.7 863.4 745.3 C977.2 780.9 1091 807 1204.8 823.5;M521.6 608.7 C635.5 663.2 749.4 708.1 863.4 743.4 C977.3 778.8 1091.2 804.6 1205.1 820.8;M522 609.7 C636 663.4 750.1 707.5 864.1 742.2 C978.1 776.8 1092.2 801.9 1206.2 817.4;M523 612.1 C637.2 665.2 751.3 708.9 865.5 743 C979.7 777.1 1093.9 801.6 1208 816.7;M524.3 615.4 C638.6 667.9 752.9 711 867.3 744.5 C981.6 778 1095.9 802 1210.2 816.4;M525.5 618.4 C639.9 670.2 754.3 712.5 868.7 745.3 C983.1 778.1 1097.5 801.4 1211.9 815.1;M526 619.6 C640.4 670.9 754.8 712.7 869.2 744.9 C983.6 777.2 1098 800 1212.4 813.2;M525.4 617.7 C639.6 669.1 753.9 711 868.2 743.5 C982.4 775.9 1096.7 798.8 1211 812.2;M523.4 612.5 C637.5 665 751.5 707.9 865.5 741.4 C979.5 774.9 1093.6 798.8 1207.6 813.3;M520.2 605.1 C634 659.3 747.7 704 861.5 739.2 C975.3 774.3 1089 800 1202.8 816.1;M516.2 597.5 C629.8 653.5 743.4 699.9 856.9 736.7 C970.5 773.6 1084.1 800.9 1197.7 818.6;M512.8 591.9 C626.2 649 739.7 696.4 853.1 734.4 C966.6 772.3 1080 800.6 1193.5 819.4;M511.2 589.7 C624.6 646.9 737.9 694.5 851.2 732.6 C964.6 770.6 1077.9 799.1 1191.3 818;M512.3 591.4 C625.5 647.8 738.7 694.6 851.9 731.8 C965.2 769.1 1078.4 796.8 1191.6 815;M515.3 596.5 C628.5 651.5 741.6 696.9 854.8 732.8 C968 768.8 1081.2 795.2 1194.3 812.1;M519 603.5 C632.3 657.1 745.6 701.3 858.8 735.9 C972.1 770.6 1085.4 795.8 1198.6 811.5;M522.2 610.3 C635.8 663.1 749.3 706.4 862.8 740.2 C976.3 774 1089.8 798.4 1203.4 813.3;M524.2 615 C638.1 667.5 751.9 710.4 865.8 743.9 C979.6 777.3 1093.5 801.3 1207.3 815.8;M524.9 616.6 C639 669.1 753.2 712.1 867.3 745.5 C981.5 779 1095.6 802.9 1209.7 817.3;M524.5 615.4 C638.8 668.1 753.1 711.3 867.4 745 C981.8 778.6 1096.1 802.8 1210.4 817.4;M523.4 612.5 C637.7 665.5 752.1 709.1 866.5 743.1 C980.8 777.1 1095.2 801.5 1209.6 816.4;M522.1 609.4 C636.4 662.8 750.7 706.7 865.1 741 C979.4 775.4 1093.7 800.2 1208 815.4;M521.1 607.2 C635.3 660.9 749.6 705.1 863.8 739.8 C978 774.4 1092.2 799.5 1206.5 815;M520.7 606.3 C634.8 660.2 748.9 704.6 863 739.4 C977.2 774.2 1091.3 799.5 1205.4 815.2;M520.6 606.3 C634.7 660.2 748.7 704.6 862.8 739.5 C976.9 774.3 1090.9 799.6 1205 815.4;M520.7 606.4 C634.7 660.1 748.6 704.2 862.6 738.9 C976.5 773.5 1090.5 798.6 1204.4 814.2;M520.6 606.1 C634.3 659.2 748 702.8 861.7 736.9 C975.5 771 1089.2 795.6 1202.9 810.8;M520.3 605.6 C633.6 657.5 746.9 700 860.1 733.1 C973.4 766.1 1086.7 789.7 1199.9 803.9;M520 604.8 C632.5 654.9 745 695.7 857.5 727.1 C970 758.5 1082.5 780.6 1195 793.3;M519.5 603.7 C630.9 651.3 742.2 689.8 853.6 719 C965 748.2 1076.3 768.2 1187.7 779;M518.8 602.3 C628.6 646.9 738.4 682.5 848.2 709 C957.9 735.5 1067.7 753 1177.5 761.5;M518 600.7 C625.6 641.8 733.3 674.1 840.9 697.6 C948.5 721.1 1056.1 735.7 1163.8 741.6;M517 598.8 C621.9 636.1 726.7 664.9 831.6 685.2 C936.4 705.5 1041.2 717.2 1146.1 720.4;M515.9 596.6 C617.2 630.2 718.6 655.5 819.9 672.6 C921.2 689.6 1022.5 698.5 1123.9 699.2;M514.6 594.3 C611.7 624.1 708.7 646.1 805.7 660.3 C902.8 674.4 999.8 680.7 1096.9 679.2;M513.2 591.9 C605.1 618.3 697.1 637.4 789.1 649 C881 660.6 973 664.8 1064.9 661.6;M511.6 589.4 C597.7 612.9 683.8 629.5 769.9 639.2 C856 648.9 942.1 651.6 1028.2 647.5;M510 586.8 C589.5 608.1 669 622.9 748.6 631.3 C828.1 639.8 907.6 641.8 987.1 637.5;M508.3 584.4 C580.7 603.9 653 617.7 725.4 625.6 C797.7 633.5 870.1 635.7 942.4 631.9;M506.6 582 C571.4 600.6 636.1 614 700.9 622.1 C765.6 630.3 830.4 633.2 895.1 630.9;M505 579.8 C561.9 598 618.8 611.7 675.8 620.7 C732.7 629.7 789.7 634.1 846.6 633.9;M503.4 577.7 C552.5 596.2 601.7 610.7 650.9 621.1 C700 631.5 749.2 637.9 798.3 640.3;M501.9 575.9 C543.6 595.1 585.2 610.7 626.9 622.9 C668.6 635.2 710.3 643.9 751.9 649.1;M500.6 574.4 C535.3 594.5 570 611.7 604.7 625.9 C639.5 640 674.2 651.2 708.9 659.3;M499.5 573.1 C528 594.4 556.5 613.2 585.1 629.3 C613.6 645.5 642.2 659 670.7 669.9;M498.5 572 C521.9 594.7 545.2 615 568.5 632.9 C591.8 650.9 615.1 666.4 638.4 679.7;M497.9 571.3 C517 595.1 536.2 616.7 555.4 636.2 C574.5 655.7 593.7 672.9 612.9 688;M497.5 570.8 C513.6 595.6 529.7 618.3 545.8 638.9 C562 659.5 578.1 678 594.2 694.4;M497.4 570.8 C511.5 596.2 525.7 619.5 539.8 640.9 C553.9 662.2 568.1 681.5 582.2 698.7;M497.6 571 C510.7 596.7 523.7 620.4 536.7 642 C549.8 663.7 562.8 683.3 575.9 701;M498 571.5 C510.6 597.2 523.3 620.9 535.9 642.6 C548.5 664.3 561.1 684.1 573.7 701.8;M498.6 572.1 C511 597.8 523.3 621.5 535.7 643.2 C548.1 665 560.5 684.7 572.8 702.4;M499.1 572.6 C510.6 598.8 522 623 533.5 645.2 C545 667.4 556.5 687.6 568 705.8;M499.4 572.9 C509.4 599.8 519.4 624.7 529.5 647.6 C539.5 670.5 549.5 691.4 559.5 710.3;M499.4 573 C507.5 600.7 515.6 626.3 523.7 650 C531.8 673.6 539.9 695.3 548 714.9;M499.2 572.8 C505 601.1 510.8 627.4 516.6 651.7 C522.4 676.1 528.2 698.4 534 718.7;M498.7 572.2 C502 601 505.3 627.8 508.6 652.6 C511.9 677.4 515.2 700.1 518.5 720.9;M497.9 571.4 C498.7 600.4 499.5 627.4 500.2 652.4 C501 677.4 501.8 700.4 502.6 721.3;M497 570.4 C495.4 599.4 493.7 626.3 492.1 651.3 C490.5 676.2 488.9 699.2 487.2 720.1;M496 569.4 C492.2 598.1 488.5 624.8 484.7 649.5 C481 674.3 477.2 697 473.5 717.7;M495 568.4 C489.5 596.8 484 623.2 478.5 647.6 C473.1 672 467.6 694.4 462.1 714.8;M494.2 567.6 C487.4 595.7 480.7 621.8 473.9 645.8 C467.1 669.9 460.4 692 453.6 712;M493.6 567.1 C486.1 594.9 478.5 620.7 470.9 644.6 C463.4 668.4 455.8 690.2 448.2 710;M493.4 566.9 C485.5 594.6 477.6 620.3 469.7 644 C461.8 667.8 453.9 689.5 446 709.2;M493.5 567 C485.7 594.7 478 620.5 470.2 644.3 C462.4 668 454.6 689.8 446.9 709.5;M493.9 567.4 C486.7 595.3 479.5 621.3 472.2 645.2 C465 669.1 457.8 691 450.5 711;M494.6 568 C488.3 596.2 481.9 622.4 475.6 646.6 C469.2 670.8 462.9 692.9 456.6 713.1;M495.4 568.8 C490.2 597.3 485.1 623.7 480 648.2 C474.8 672.7 469.7 695.1 464.5 715.6;M496.2 569.6 C492.5 598.4 488.7 625.1 485 649.8 C481.3 674.5 477.6 697.3 473.8 718;M497 570.4 C494.8 599.3 492.6 626.2 490.4 651.2 C488.2 676.1 486 699 483.8 719.9;M497.6 571.1 C497 600.1 496.3 627.1 495.6 652.1 C495 677.1 494.3 700.1 493.7 721.1;M498.1 571.6 C498.9 600.6 499.7 627.6 500.5 652.6 C501.3 677.5 502.2 700.5 503 721.5;M498.4 571.9 C500.5 600.8 502.6 627.7 504.7 652.6 C506.9 677.5 509 700.4 511.1 721.3;M498.4 572 C501.7 600.8 504.9 627.6 508.1 652.4 C511.4 677.1 514.6 699.9 517.8 720.7;M498.4 571.9 C501.8 600.6 505.2 627.3 508.7 652 C512.1 676.7 515.5 699.5 519 720.2;M498.2 571.8 C501.2 599.8 504.3 625.9 507.4 650.1 C510.5 674.2 513.5 696.4 516.6 716.6;M497.9 571.8 C500 598.1 502.1 622.6 504.2 645.2 C506.3 667.9 508.5 688.7 510.6 707.7;M497.7 572.1 C498.2 595.7 498.8 617.6 499.4 638 C499.9 658.3 500.5 677 501 694.1;M497.6 572.7 C496.2 593.1 494.9 612.1 493.5 629.7 C492.1 647.3 490.8 663.5 489.4 678.3;M497.8 573.7 C494.4 591.1 491.1 607.4 487.7 622.4 C484.4 637.4 481.1 651.2 477.7 663.8;M498.2 575 C493.2 590.3 488.1 604.5 483 617.5 C477.9 630.5 472.8 642.4 467.7 653.2;M499.1 576.7 C492.6 590.7 486.2 603.6 479.7 615.5 C473.2 627.3 466.8 638.1 460.3 647.8;M500.1 578.6 C492.7 592.1 485.3 604.5 477.9 615.8 C470.5 627.2 463.1 637.4 455.8 646.6;M501.3 580.4 C493.3 593.9 485.3 606.2 477.3 617.4 C469.3 628.6 461.3 638.7 453.4 647.7;M502.3 581.9 C493.9 597.3 485.6 610 477.3 620 C468.9 630 460.6 639.4 452.3 649.2;M502.7 582.6 C494.3 605.5 485.9 619.7 477.2 624.8 C468.6 630.2 460.2 637.1 452 649.9;M502.8 582.6 C494.5 616.4 486.1 632.8 477.2 630.8 C468.5 629.5 460.1 632.8 452.3 650;M503 582.3 C495.6 627.7 488.3 646.2 480.1 636.6 C472.2 628 464.8 627.3 458.1 649.2;M498.7 575.6 C493.7 631.7 488.7 652.8 483 637.1 C477.5 622.8 472.5 619.3 468.2 645.8;M487.7 563.3 C485.7 626 483.6 648.7 481.3 629.4 C479 611.7 476.9 606.5 475.2 635.8;M473.7 551.9 C473.8 614.9 473.9 637.2 474.1 616.6 C474.2 597.8 474.4 591.7 474.5 621.1;M464.1 546.2 C465.2 608.1 466.3 629.4 467.5 607.6 C468.7 587.6 469.8 580.6 470.7 609.2;M460.4 544.5 C461.7 605.8 463 626.6 464.5 604.3 C465.9 583.7 467.2 576.3 468.4 604.5;M460.4 545 C479.2 594.1 498.2 602.1 520 564.5 C541.3 529.1 560.2 508 576.3 524.1;M466 549 C500 592.3 534.3 593.6 573.8 547.5 C612.1 503.7 646.4 474.3 675.4 482.4;M478.1 558.2 C524.9 599.5 571.9 598.1 626.2 548.1 C678.8 500.6 725.9 467.2 765.8 471.2;M493.8 573.4 C551.3 615.2 609.2 613.8 675.8 563.2 C740.6 515.1 798.4 480.6 847.5 483.1;M507.7 592.1 C574.8 636.4 642.4 637 720.3 588.2 C795.9 541.9 863.5 508.6 920.8 511.5;M516.2 608.3 C592.5 657.2 669.4 662 757.9 617.5 C843.8 575.5 920.7 545.5 985.8 550.8;M519.7 616.7 C604.7 672.4 690.3 683.6 788.9 646.1 C884.6 610.8 970.1 586.4 1042.7 596;M520.6 618.9 C613.4 682.6 706.8 701.6 814.5 672.6 C919 645.4 1012.4 628 1091.6 643.1;M521.2 620.3 C620.6 691.9 720.7 718.4 836 697.7 C947.9 678.6 1048 668.1 1132.9 688.5;M521.2 620.4 C626.1 699.3 731.7 732.9 853.4 719.8 C971.5 708.3 1077.1 704.1 1166.6 729.7;M520.6 618.6 C629.9 704 740 743.8 866.8 737.7 C989.8 732.9 1099.9 734.5 1193.1 764.5;M519.5 615.4 C632.1 706.8 745.5 751.9 876.4 751.1 C1003.5 751.4 1116.9 757.5 1212.8 791.7;M518.1 611.9 C632.9 710 748.5 759.2 883.2 760.8 C1013.6 763.3 1129.3 772.1 1225.9 810.6;M517 609.1 C632.8 713.9 749.6 766.1 887.5 767.1 C1020.7 769.1 1137.4 778.5 1233 821.1;M516 606.6 C631.9 718.1 748.8 772 889.4 770 C1024.8 769.2 1141.8 777.6 1235 824;M514.9 604.1 C630.5 722.8 747.2 778 890.6 771.9 C1028.1 767 1144.9 773.7 1235 824;M513.9 601.8 C629.1 728.2 745.6 784.8 892 774.1 C1031.7 764.7 1148.3 769.4 1235 823.9;M513 599.9 C627.8 734.1 744.1 792 893.5 776.4 C1035.5 762.4 1151.8 764.9 1235 823.8;M512.2 598.5 C626.7 740.1 742.7 799.2 895 778.9 C1039.2 760.2 1155.2 760.6 1235 823.5;M511.8 597.5 C625.8 746 741.5 806.1 896.5 781.3 C1042.7 758.3 1158.4 756.6 1235 823.3;M511.5 597.1 C625.2 751.3 740.6 812.3 897.8 783.6 C1045.7 756.7 1161.2 753.2 1235 823;M511.5 597 C624.8 755.7 740.1 817.2 898.9 785.4 C1048.1 755.6 1163.3 750.6 1235 822.8;M511.5 597.1 C624.7 758.4 739.8 820.3 899.6 786.6 C1049.5 754.9 1164.6 749.1 1235 822.7;M511.6 597.2 C624.7 759.2 739.7 821.1 899.8 787 C1049.9 754.9 1165 748.8 1235 822.7;M511.7 597.4 C624.7 759.3 739.8 821.2 899.8 787.1 C1049.9 755 1165 748.9 1235 822.9;M511.7 597.5 C624.8 759.4 739.8 821.3 899.9 787.3 C1049.9 755.2 1165 749.1 1235 823.1;M511.8 597.6 C624.8 759.6 739.9 821.5 899.9 787.4 C1049.9 755.4 1165 749.3 1235 823.3;M511.9 597.7 C624.9 759.7 739.9 821.7 899.9 787.6 C1050 755.6 1165 749.5 1235 823.5;M511.9 597.9 C624.9 759.8 740 821.8 900 787.8 C1050 755.8 1165 749.8 1235 823.7;M512 598 C625 760 740 822 900 788 C1050 756 1165 750 1235 824"/></path>
     </g>
 
     <g class="s1">
-      <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#10B981" stroke-width="2" opacity="0"><animate attributeName="rx" class="catch-ring-a-rx" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="22;22;49.9;84.1;84.1" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-a-ry" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="4.6;4.6;10.3;17.4;17.4" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-a-op" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="0;0;0.8;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
-      <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#10B981" stroke-width="1.3" opacity="0"><animate attributeName="rx" class="catch-ring-b-rx" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="25;25;58.5;136.5;136.5" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-b-ry" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="5.1;5.1;12;28;28" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-b-op" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="0;0;0.55;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
+      <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#43C774" stroke-width="2" opacity="0"><animate attributeName="rx" class="catch-ring-a-rx" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="22;22;49.9;84.1;84.1" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-a-ry" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="4.6;4.6;10.3;17.4;17.4" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-a-op" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="0;0;0.8;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
+      <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#43C774" stroke-width="1.3" opacity="0"><animate attributeName="rx" class="catch-ring-b-rx" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="25;25;58.5;136.5;136.5" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-b-ry" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="5.1;5.1;12;28;28" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-b-op" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="0;0;0.55;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
       <g clip-path="url(#hero-water-above)">
         <g class="catch-fish" filter="url(#hero-glow)" opacity="0">
           <animateTransform attributeName="transform" type="translate" class="fish-move" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.0022;0.0044;0.0067;0.0089;0.0111;0.0133;0.0156;0.0178;0.02;0.0222;0.0244;0.0267;0.0289;0.0311;0.0333;0.0356;0.0378;0.04;0.0422;0.0444;0.0467;0.0489;0.0511;0.0533;0.0556;0.0578;0.06;0.0622;0.0644;0.0667;0.0689;0.0711;0.0733;0.0756;0.0778;0.08;0.0822;0.0844;0.0867;0.0889;0.0911;0.0933;0.0956;0.0978;0.1;0.1022;0.1044;0.1067;0.1089;0.1111;0.1133;0.1156;0.1178;0.12;0.1222;0.1244;0.1267;0.1289;0.1311;0.1333;0.1356;0.1378;0.14;0.1422;0.1444;0.1467;0.1489;0.1511;0.1533;0.1556;0.1578;0.16;0.1622;0.1644;0.1667;0.1689;0.1711;0.1733;0.1756;0.1778;0.18;0.1822;0.1844;0.1867;0.1889;0.1911;0.1933;0.1956;0.1978;0.2;0.2022;0.2044;0.2067;0.2089;0.2111;0.2133;0.2156;0.2178;0.22;0.2222;0.2244;0.2267;0.2289;0.2311;0.2333;0.2356;0.2378;0.24;0.2422;0.2444;0.2467;0.2489;0.2511;0.2533;0.2556;0.2578;0.26;0.2622;0.2633;1" values="0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 56.4;0 50.8;-0.1 41.4;-0.2 30.5;0.1 21.3;1.2 16.3;3 15.4;5.2 15.1;6.9 13.6;7.4 11.5;6 10.4;2.6 11.6;-2.2 14.6;-7.3 17.8;-11.5 18.9;-13.7 17.1;-13.4 13.4;-10.7 10.4;-6.4 9.7;-1.6 11.5;2.3 14.3;4.7 16.1;5.4 16.2;4.6 15.1;3 13.9;1.5 13.5;0.4 13.7;0 13.9;-0.6 12.6;-2.1 8.9;-5.1 1.9;-10 -8.7;-17.3 -23;-27.5 -40.5;-41.2 -60.4;-58.9 -81.6;-81.1 -102.8;-108.1 -122.8;-140.1 -140.4;-176.8 -154.5;-217.9 -164.5;-262.6 -170.1;-309.9 -171.1;-358.4 -168.1;-406.7 -161.7;-453.1 -152.9;-496.1 -142.7;-534.3 -132.1;-566.6 -122.3;-592.1 -114;-610.8 -107.6;-622.8 -103.3;-629.1 -101;-631.3 -100.2;-632.2 -99.6;-637 -96.2;-645.5 -91.7;-657 -87.1;-671 -83.3;-686.5 -81.1;-702.4 -80.7;-717.8 -81.9;-731.5 -84.3;-742.9 -87.2;-751.4 -90;-756.8 -92;-759 -92.8;-758.1 -92.5;-754.5 -91;-748.4 -88.9;-740.5 -86.4;-731.2 -84;-721.2 -82.1;-711.3 -80.9;-702 -80.5;-693.9 -80.7;-687.2 -81.3;-686 -81.8;-688.4 -85.4;-694.4 -94.3;-704 -107.9;-715.6 -123.7;-727.3 -138.2;-737.3 -148.8;-744.7 -154.2;-749.2 -155.4;-751.6 -154.3;-752.7 -152.8;-753 -152.1;-753 -152;-753 -152;-753 -152;-753 -152;-753 -152;0 58;0 58" />
@@ -880,8 +555,8 @@
           <animate attributeName="opacity" class="fish-fade" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.0022;0.0044;0.0067;0.0089;0.0111;0.0133;0.0156;0.0178;0.02;0.0222;0.0244;0.0267;0.0289;0.0311;0.0333;0.0356;0.0378;0.04;0.0422;0.0444;0.0467;0.0489;0.0511;0.0533;0.0556;0.0578;0.06;0.0622;0.0644;0.0667;0.0689;0.0711;0.0733;0.0756;0.0778;0.08;0.0822;0.0844;0.0867;0.0889;0.0911;0.0933;0.0956;0.0978;0.1;0.1022;0.1044;0.1067;0.1089;0.1111;0.1133;0.1156;0.1178;0.12;0.1222;0.1244;0.1267;0.1289;0.1311;0.1333;0.1356;0.1378;0.14;0.1422;0.1444;0.1467;0.1489;0.1511;0.1533;0.1556;0.1578;0.16;0.1622;0.1644;0.1667;0.1689;0.1711;0.1733;0.1756;0.1778;0.18;0.1822;0.1844;0.1867;0.1889;0.1911;0.1933;0.1956;0.1978;0.2;0.2022;0.2044;0.2067;0.2089;0.2111;0.2133;0.2156;0.2178;0.22;0.2222;0.2244;0.2267;0.2289;0.2311;0.2333;0.2356;0.2378;0.24;0.2422;0.2444;0.2467;0.2489;0.2511;0.2533;0.2556;0.2578;0.26;0.2622;0.2633;1" values="0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0.01;0.26;0.65;0.95;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;0.99;0.69;0.3;0.07;0.01;0;0;0;0;0;0;0;0" />
           <g class="fish-flap">
             <path d="M1205 802 C1216 783 1241 781 1257 795 L1274 785 L1269 802 L1274 818 L1257 808 C1241 820 1216 818 1205 802 Z"
-                  fill="#10B981"/>
-            <path d="M1231 786 L1242 775 L1245 788 Z" fill="#10B981"/>
+                  fill="#43C774"/>
+            <path d="M1231 786 L1242 775 L1245 788 Z" fill="#43C774"/>
             <circle cx="1216" cy="798" r="2.2" fill="#0A0806"/>
           </g>
         </g>
@@ -889,15 +564,15 @@
       <g class="catch-chip" opacity="0">
         <animate attributeName="opacity" class="chip-op" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0;0;0.92;0.92;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="0s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
-        <rect x="1171" y="680" width="130" height="24" rx="12" fill="#14100C" stroke="#10B981" stroke-opacity="0.55" stroke-width="1"/>
-        <circle cx="1185" cy="692" r="3.5" fill="#10B981"/>
+        <rect x="1171" y="680" width="130" height="24" rx="12" fill="#14100C" stroke="#43C774" stroke-opacity="0.55" stroke-width="1"/>
+        <circle cx="1185" cy="692" r="3.5" fill="#43C774"/>
         <text x="1195" y="696" fill="#ECFDF5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">NOTHING FOUND</text>
       </g>
     </g>
 
     <g class="s2">
-      <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#F59E0B" stroke-width="2" opacity="0"><animate attributeName="rx" class="catch-ring-a-rx" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="22;22;49.9;84.1;84.1" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-a-ry" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="4.6;4.6;10.3;17.4;17.4" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-a-op" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="0;0;0.8;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
-      <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#F59E0B" stroke-width="1.3" opacity="0"><animate attributeName="rx" class="catch-ring-b-rx" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="25;25;58.5;136.5;136.5" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-b-ry" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="5.1;5.1;12;28;28" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-b-op" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="0;0;0.55;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
+      <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#F2B640" stroke-width="2" opacity="0"><animate attributeName="rx" class="catch-ring-a-rx" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="22;22;49.9;84.1;84.1" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-a-ry" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="4.6;4.6;10.3;17.4;17.4" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-a-op" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="0;0;0.8;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
+      <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#F2B640" stroke-width="1.3" opacity="0"><animate attributeName="rx" class="catch-ring-b-rx" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="25;25;58.5;136.5;136.5" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-b-ry" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="5.1;5.1;12;28;28" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-b-op" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="0;0;0.55;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
       <g clip-path="url(#hero-water-above)">
         <g class="catch-fish" filter="url(#hero-glow)" opacity="0">
           <animateTransform attributeName="transform" type="translate" class="fish-move" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.0022;0.0044;0.0067;0.0089;0.0111;0.0133;0.0156;0.0178;0.02;0.0222;0.0244;0.0267;0.0289;0.0311;0.0333;0.0356;0.0378;0.04;0.0422;0.0444;0.0467;0.0489;0.0511;0.0533;0.0556;0.0578;0.06;0.0622;0.0644;0.0667;0.0689;0.0711;0.0733;0.0756;0.0778;0.08;0.0822;0.0844;0.0867;0.0889;0.0911;0.0933;0.0956;0.0978;0.1;0.1022;0.1044;0.1067;0.1089;0.1111;0.1133;0.1156;0.1178;0.12;0.1222;0.1244;0.1267;0.1289;0.1311;0.1333;0.1356;0.1378;0.14;0.1422;0.1444;0.1467;0.1489;0.1511;0.1533;0.1556;0.1578;0.16;0.1622;0.1644;0.1667;0.1689;0.1711;0.1733;0.1756;0.1778;0.18;0.1822;0.1844;0.1867;0.1889;0.1911;0.1933;0.1956;0.1978;0.2;0.2022;0.2044;0.2067;0.2089;0.2111;0.2133;0.2156;0.2178;0.22;0.2222;0.2244;0.2267;0.2289;0.2311;0.2333;0.2356;0.2378;0.24;0.2422;0.2444;0.2467;0.2489;0.2511;0.2533;0.2556;0.2578;0.26;0.2622;0.2633;1" values="0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 56.4;0 50.8;-0.1 41.4;-0.2 30.5;0.1 21.3;1.2 16.3;3 15.4;5.2 15.1;6.9 13.6;7.4 11.5;6 10.4;2.6 11.6;-2.2 14.6;-7.3 17.8;-11.5 18.9;-13.7 17.1;-13.4 13.4;-10.7 10.4;-6.4 9.7;-1.6 11.5;2.3 14.3;4.7 16.1;5.4 16.2;4.6 15.1;3 13.9;1.5 13.5;0.4 13.7;0 13.9;-0.6 12.6;-2.1 8.9;-5.1 1.9;-10 -8.7;-17.3 -23;-27.5 -40.5;-41.2 -60.4;-58.9 -81.6;-81.1 -102.8;-108.1 -122.8;-140.1 -140.4;-176.8 -154.5;-217.9 -164.5;-262.6 -170.1;-309.9 -171.1;-358.4 -168.1;-406.7 -161.7;-453.1 -152.9;-496.1 -142.7;-534.3 -132.1;-566.6 -122.3;-592.1 -114;-610.8 -107.6;-622.8 -103.3;-629.1 -101;-631.3 -100.2;-632.2 -99.6;-637 -96.2;-645.5 -91.7;-657 -87.1;-671 -83.3;-686.5 -81.1;-702.4 -80.7;-717.8 -81.9;-731.5 -84.3;-742.9 -87.2;-751.4 -90;-756.8 -92;-759 -92.8;-758.1 -92.5;-754.5 -91;-748.4 -88.9;-740.5 -86.4;-731.2 -84;-721.2 -82.1;-711.3 -80.9;-702 -80.5;-693.9 -80.7;-687.2 -81.3;-686 -81.8;-688.4 -85.4;-694.4 -94.3;-704 -107.9;-715.6 -123.7;-727.3 -138.2;-737.3 -148.8;-744.7 -154.2;-749.2 -155.4;-751.6 -154.3;-752.7 -152.8;-753 -152.1;-753 -152;-753 -152;-753 -152;-753 -152;-753 -152;0 58;0 58" />
@@ -905,8 +580,8 @@
           <animate attributeName="opacity" class="fish-fade" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.0022;0.0044;0.0067;0.0089;0.0111;0.0133;0.0156;0.0178;0.02;0.0222;0.0244;0.0267;0.0289;0.0311;0.0333;0.0356;0.0378;0.04;0.0422;0.0444;0.0467;0.0489;0.0511;0.0533;0.0556;0.0578;0.06;0.0622;0.0644;0.0667;0.0689;0.0711;0.0733;0.0756;0.0778;0.08;0.0822;0.0844;0.0867;0.0889;0.0911;0.0933;0.0956;0.0978;0.1;0.1022;0.1044;0.1067;0.1089;0.1111;0.1133;0.1156;0.1178;0.12;0.1222;0.1244;0.1267;0.1289;0.1311;0.1333;0.1356;0.1378;0.14;0.1422;0.1444;0.1467;0.1489;0.1511;0.1533;0.1556;0.1578;0.16;0.1622;0.1644;0.1667;0.1689;0.1711;0.1733;0.1756;0.1778;0.18;0.1822;0.1844;0.1867;0.1889;0.1911;0.1933;0.1956;0.1978;0.2;0.2022;0.2044;0.2067;0.2089;0.2111;0.2133;0.2156;0.2178;0.22;0.2222;0.2244;0.2267;0.2289;0.2311;0.2333;0.2356;0.2378;0.24;0.2422;0.2444;0.2467;0.2489;0.2511;0.2533;0.2556;0.2578;0.26;0.2622;0.2633;1" values="0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0.01;0.26;0.65;0.95;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;0.99;0.69;0.3;0.07;0.01;0;0;0;0;0;0;0;0" />
           <g class="fish-flap">
             <path d="M1205 802 C1216 783 1241 781 1257 795 L1274 785 L1269 802 L1274 818 L1257 808 C1241 820 1216 818 1205 802 Z"
-                  fill="#F59E0B"/>
-            <path d="M1231 786 L1242 775 L1245 788 Z" fill="#F59E0B"/>
+                  fill="#F2B640"/>
+            <path d="M1231 786 L1242 775 L1245 788 Z" fill="#F2B640"/>
             <circle cx="1216" cy="798" r="2.2" fill="#0A0806"/>
           </g>
         </g>
@@ -914,15 +589,15 @@
       <g class="catch-chip" opacity="0">
         <animate attributeName="opacity" class="chip-op" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0;0;0.92;0.92;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="-12s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
-        <rect x="1170" y="680" width="132" height="24" rx="12" fill="#14100C" stroke="#F59E0B" stroke-opacity="0.6" stroke-width="1"/>
-        <circle cx="1184" cy="692" r="3.5" fill="#F59E0B"/>
+        <rect x="1170" y="680" width="132" height="24" rx="12" fill="#14100C" stroke="#F2B640" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="1184" cy="692" r="3.5" fill="#F2B640"/>
         <text x="1194" y="696" fill="#FFFBEB" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">CAN'T CONFIRM</text>
       </g>
     </g>
 
     <g class="s3">
-      <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#EF4444" stroke-width="2" opacity="0"><animate attributeName="rx" class="catch-ring-a-rx" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="22;22;49.9;84.1;84.1" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-a-ry" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="4.6;4.6;10.3;17.4;17.4" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-a-op" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="0;0;0.8;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
-      <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#EF4444" stroke-width="1.3" opacity="0"><animate attributeName="rx" class="catch-ring-b-rx" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="25;25;58.5;136.5;136.5" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-b-ry" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="5.1;5.1;12;28;28" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-b-op" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="0;0;0.55;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
+      <ellipse class="catch-ring-a" cx="1235" cy="824" rx="58" ry="12" fill="none" stroke="#FF6257" stroke-width="2" opacity="0"><animate attributeName="rx" class="catch-ring-a-rx" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="22;22;49.9;84.1;84.1" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-a-ry" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="4.6;4.6;10.3;17.4;17.4" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-a-op" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.05;0.1;0.24;1" values="0;0;0.8;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
+      <ellipse class="catch-ring-b" cx="1235" cy="824" rx="78" ry="16" fill="none" stroke="#FF6257" stroke-width="1.3" opacity="0"><animate attributeName="rx" class="catch-ring-b-rx" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="25;25;58.5;136.5;136.5" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="ry" class="catch-ring-b-ry" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="5.1;5.1;12;28;28" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /><animate attributeName="opacity" class="catch-ring-b-op" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.08;0.13;0.27;1" values="0;0;0.55;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" /></ellipse>
       <g clip-path="url(#hero-water-above)">
         <g class="catch-fish" filter="url(#hero-glow)" opacity="0">
           <animateTransform attributeName="transform" type="translate" class="fish-move" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.0022;0.0044;0.0067;0.0089;0.0111;0.0133;0.0156;0.0178;0.02;0.0222;0.0244;0.0267;0.0289;0.0311;0.0333;0.0356;0.0378;0.04;0.0422;0.0444;0.0467;0.0489;0.0511;0.0533;0.0556;0.0578;0.06;0.0622;0.0644;0.0667;0.0689;0.0711;0.0733;0.0756;0.0778;0.08;0.0822;0.0844;0.0867;0.0889;0.0911;0.0933;0.0956;0.0978;0.1;0.1022;0.1044;0.1067;0.1089;0.1111;0.1133;0.1156;0.1178;0.12;0.1222;0.1244;0.1267;0.1289;0.1311;0.1333;0.1356;0.1378;0.14;0.1422;0.1444;0.1467;0.1489;0.1511;0.1533;0.1556;0.1578;0.16;0.1622;0.1644;0.1667;0.1689;0.1711;0.1733;0.1756;0.1778;0.18;0.1822;0.1844;0.1867;0.1889;0.1911;0.1933;0.1956;0.1978;0.2;0.2022;0.2044;0.2067;0.2089;0.2111;0.2133;0.2156;0.2178;0.22;0.2222;0.2244;0.2267;0.2289;0.2311;0.2333;0.2356;0.2378;0.24;0.2422;0.2444;0.2467;0.2489;0.2511;0.2533;0.2556;0.2578;0.26;0.2622;0.2633;1" values="0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 58;0 56.4;0 50.8;-0.1 41.4;-0.2 30.5;0.1 21.3;1.2 16.3;3 15.4;5.2 15.1;6.9 13.6;7.4 11.5;6 10.4;2.6 11.6;-2.2 14.6;-7.3 17.8;-11.5 18.9;-13.7 17.1;-13.4 13.4;-10.7 10.4;-6.4 9.7;-1.6 11.5;2.3 14.3;4.7 16.1;5.4 16.2;4.6 15.1;3 13.9;1.5 13.5;0.4 13.7;0 13.9;-0.6 12.6;-2.1 8.9;-5.1 1.9;-10 -8.7;-17.3 -23;-27.5 -40.5;-41.2 -60.4;-58.9 -81.6;-81.1 -102.8;-108.1 -122.8;-140.1 -140.4;-176.8 -154.5;-217.9 -164.5;-262.6 -170.1;-309.9 -171.1;-358.4 -168.1;-406.7 -161.7;-453.1 -152.9;-496.1 -142.7;-534.3 -132.1;-566.6 -122.3;-592.1 -114;-610.8 -107.6;-622.8 -103.3;-629.1 -101;-631.3 -100.2;-632.2 -99.6;-637 -96.2;-645.5 -91.7;-657 -87.1;-671 -83.3;-686.5 -81.1;-702.4 -80.7;-717.8 -81.9;-731.5 -84.3;-742.9 -87.2;-751.4 -90;-756.8 -92;-759 -92.8;-758.1 -92.5;-754.5 -91;-748.4 -88.9;-740.5 -86.4;-731.2 -84;-721.2 -82.1;-711.3 -80.9;-702 -80.5;-693.9 -80.7;-687.2 -81.3;-686 -81.8;-688.4 -85.4;-694.4 -94.3;-704 -107.9;-715.6 -123.7;-727.3 -138.2;-737.3 -148.8;-744.7 -154.2;-749.2 -155.4;-751.6 -154.3;-752.7 -152.8;-753 -152.1;-753 -152;-753 -152;-753 -152;-753 -152;-753 -152;0 58;0 58" />
@@ -930,8 +605,8 @@
           <animate attributeName="opacity" class="fish-fade" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.0022;0.0044;0.0067;0.0089;0.0111;0.0133;0.0156;0.0178;0.02;0.0222;0.0244;0.0267;0.0289;0.0311;0.0333;0.0356;0.0378;0.04;0.0422;0.0444;0.0467;0.0489;0.0511;0.0533;0.0556;0.0578;0.06;0.0622;0.0644;0.0667;0.0689;0.0711;0.0733;0.0756;0.0778;0.08;0.0822;0.0844;0.0867;0.0889;0.0911;0.0933;0.0956;0.0978;0.1;0.1022;0.1044;0.1067;0.1089;0.1111;0.1133;0.1156;0.1178;0.12;0.1222;0.1244;0.1267;0.1289;0.1311;0.1333;0.1356;0.1378;0.14;0.1422;0.1444;0.1467;0.1489;0.1511;0.1533;0.1556;0.1578;0.16;0.1622;0.1644;0.1667;0.1689;0.1711;0.1733;0.1756;0.1778;0.18;0.1822;0.1844;0.1867;0.1889;0.1911;0.1933;0.1956;0.1978;0.2;0.2022;0.2044;0.2067;0.2089;0.2111;0.2133;0.2156;0.2178;0.22;0.2222;0.2244;0.2267;0.2289;0.2311;0.2333;0.2356;0.2378;0.24;0.2422;0.2444;0.2467;0.2489;0.2511;0.2533;0.2556;0.2578;0.26;0.2622;0.2633;1" values="0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0;0.01;0.26;0.65;0.95;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;0.99;0.69;0.3;0.07;0.01;0;0;0;0;0;0;0;0" />
           <g class="fish-flap">
             <path d="M1205 802 C1216 783 1241 781 1257 795 L1274 785 L1269 802 L1274 818 L1257 808 C1241 820 1216 818 1205 802 Z"
-                  fill="#EF4444"/>
-            <path d="M1231 786 L1242 775 L1245 788 Z" fill="#EF4444"/>
+                  fill="#FF6257"/>
+            <path d="M1231 786 L1242 775 L1245 788 Z" fill="#FF6257"/>
             <circle cx="1216" cy="798" r="2.2" fill="#0A0806"/>
           </g>
         </g>
@@ -939,8 +614,8 @@
       <g class="catch-chip" opacity="0">
         <animate attributeName="opacity" class="chip-op" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0;0;0.92;0.92;0;0" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
         <animateTransform attributeName="transform" type="translate" class="chip-move" dur="18s" begin="-6s" repeatCount="indefinite" keyTimes="0;0.07;0.12;0.21;0.26;1" values="0 6;0 6;0 0;0 0;0 -3;0 -3" calcMode="spline" keySplines="0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1;0 0 0.58 1" />
-        <rect x="1177" y="680" width="118" height="24" rx="12" fill="#14100C" stroke="#EF4444" stroke-opacity="0.6" stroke-width="1"/>
-        <circle cx="1191" cy="692" r="3.5" fill="#EF4444"/>
+        <rect x="1177" y="680" width="118" height="24" rx="12" fill="#14100C" stroke="#FF6257" stroke-opacity="0.6" stroke-width="1"/>
+        <circle cx="1191" cy="692" r="3.5" fill="#FF6257"/>
         <text x="1201" y="696" fill="#FEF2F2" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600" letter-spacing="0.06em">LIKELY SCAM</text>
       </g>
     </g>
@@ -954,556 +629,289 @@
     </mask>
     <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
   </svg>
+  <div class="hero-fade" aria-hidden="true"></div>
   <div class="hero-copy">
-    <h1 aria-label="Smells phishy? Ask the cat.">Smells phishy?<br>Ask the cat.</h1>
+    <h1><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
+    <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it for an answer, the reasons, and what to do next.</p>
+    <p class="hero-lead for-phone">Paste a text, an email or a link, or pick a screenshot. You get an answer, the reasons, and what to do next.</p>
     <div class="hero-ctas" id="heroCtas">
-      <a class="btn lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
+      <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
       <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
-      <a id="howLink" href="#how" class="btn light lg">See how it works</a>
+      <a id="howLink" href="#how" class="btn on-dark lg">See how it works</a>
     </div>
     <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. 3 free AI scans a day without an account.</p>
   </div>
 </header>
 
-<!-- ======================================================= catch strip -->
-<!-- The scams people actually get, scrolling past like a ticker. Written
-     once for screen readers as a plain list; the duplicate copy that makes
-     the loop seamless is hidden from them. -->
-<section class="catch" aria-label="Scams CatPhish checks for">
-  <div class="catch-track">
-    <ul class="catch-list">
-      <li>Parcel redelivery fees</li><li>Fake bank fraud alerts</li>
-      <li>Supplier bank details changed</li><li>Account suspended</li>
-      <li>Tax refund texts</li><li>Toll and parking fines</li>
-      <li>&ldquo;Hi Mum, new number&rdquo;</li><li>Password reset lures</li>
-      <li>Crypto giveaways</li><li>Fake job offers</li>
-      <li>Prize and survey scams</li><li>Fake invoices</li>
-    </ul>
-    <ul class="catch-list" aria-hidden="true">
-      <li>Parcel redelivery fees</li><li>Fake bank fraud alerts</li>
-      <li>Supplier bank details changed</li><li>Account suspended</li>
-      <li>Tax refund texts</li><li>Toll and parking fines</li>
-      <li>&ldquo;Hi Mum, new number&rdquo;</li><li>Password reset lures</li>
-      <li>Crypto giveaways</li><li>Fake job offers</li>
-      <li>Prize and survey scams</li><li>Fake invoices</li>
-    </ul>
-  </div>
-</section>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="lynx" viewBox="8 4 48 56">
+    <path d="M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4"/>
+    <path d="M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4"/>
+    <path d="M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4"/>
+    <path d="M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4"/>
+    <path d="M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4"/>
+    <path d="M26.6 42.2 Q32 40.8 37.4 42.2"/>
+    <path d="M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4"/>
+  </symbol>
+</svg>
 
-<main>
-<!-- ======================================================= feature: paste -->
-<div class="shell">
-  <section class="feature reveal" id="how">
-    <div class="feature-text for-desktop">
+<main class="sheet">
+  <!-- ================================================= how it works -->
+  <section id="how">
+    <div class="copy for-desktop">
       <h2>Check an email without leaving your inbox</h2>
-      <p>Add CatPhish to Chrome or Brave. Open a suspicious email in Gmail
+      <p class="under">Add CatPhish to Chrome or Brave. Open a suspicious email in Gmail
         or Outlook, select the cat badge, and the result appears right
         beside the message. Nothing is sent until you select it.</p>
-      <!-- Filled from /api/config once a store listing is live. -->
-      <div class="ext-ctas" id="extCtas">
-        <a class="btn primary lg" href="/scan">Scan a message</a>
-      </div>
-      <p class="fine">Also works in Edge. It reads only the message you choose to check.
-        Got it as a text? Copy it on your phone and paste it into the scanner.</p>
-      <a class="more-link" href="/scan">Rather paste it? Open the scanner &rarr;</a>
     </div>
-    <div class="feature-text for-phone for-android">
+    <div class="copy for-phone for-android">
       <h2>Got a text that feels off?</h2>
-      <p>Share it to CatPhish. Take a screenshot of the text, tap Share and
+      <p class="under">Share it to CatPhish. Take a screenshot of the text, tap Share and
         choose CatPhish. Some message apps let you share the text itself too.
         Nothing is sent to us until you tap Check it.</p>
+    </div>
+    <div class="copy for-phone not-android">
+      <h2>Got a message that feels off?</h2>
+      <p class="under">Copy it, open CatPhish and tap <b>Paste and check</b>. Or take a
+        screenshot and tap <b>Check a screenshot</b>. It works for texts,
+        emails and chats.</p>
+    </div>
+    <div class="copy for-desktop">
+      <dl class="plain">
+        <div><dt>1. Add the extension</dt><dd>Also works in Edge. It reads only the message you choose to check.</dd></div>
+        <div><dt>2. Open an email</dt><dd>In Gmail or Outlook on the web. Was it already open? Reload the tab once and the cat shows up.</dd></div>
+        <div><dt>3. Click the cat</dt><dd>You get the answer, each warning sign, and what to do next.</dd></div>
+      </dl>
+      <!-- Filled from /api/config once a store listing is live. -->
+      <div class="acts" id="extCtas">
+        <a class="btn primary lg" href="/scan">Scan a message</a>
+      </div>
+      <p class="small" style="margin-top:16px">Got it as a text? Copy it on your phone and paste it into the scanner.</p>
+    </div>
+    <div class="copy for-phone for-android">
       <div class="install" id="install">
         <button type="button" class="btn primary lg" id="installBtn" hidden>Add CatPhish to your phone</button>
         <p class="install-how" id="installHow">To set it up once: in Chrome, open the &#8942; menu and choose <b>Add to Home screen</b>.</p>
       </div>
-      <p class="fine">Free, and there's no app to download. CatPhish can't read your
+      <p class="small" style="margin-top:16px">Free, and there's no app to download. CatPhish can't read your
         messages. It only sees what you share.</p>
-      <a class="more-link" href="/scan">Or copy it, then tap Paste and check &rarr;</a>
+      <div class="acts"><a class="btn lg" href="/scan">Or copy it, then tap Paste and check</a></div>
     </div>
-    <div class="feature-text for-phone not-android">
-      <h2>Got a message that feels off?</h2>
-      <p>Copy it, open CatPhish and tap <b>Paste and check</b>. Or take a
-        screenshot and tap <b>Check a screenshot</b>. It works for texts,
-        emails and chats.</p>
-      <div class="install"><a class="btn primary lg" href="/scan">Check a message</a></div>
-      <p class="fine">Free, and there's nothing to install. To keep it one tap away, tap
+    <div class="copy for-phone not-android">
+      <div class="acts" style="margin-top:0"><a class="btn primary lg" href="/scan">Check a message</a></div>
+      <p class="small" style="margin-top:16px">Free, and there's nothing to install. To keep it one tap away, tap
         your browser's Share button, then <b>Add to Home Screen</b>.</p>
     </div>
-    <div class="feature-phone for-desktop">
-      <!-- Steps: 1 the badge pulses, 2 it is selected, 3 the verdict card. -->
-      <div class="desk mail" aria-label="The CatPhish extension checking an email" data-play="900,1400,500">
-        <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span>
-          <span class="desk-url">Your webmail: Gmail or Outlook</span>
-          <span class="desk-ext" title="CatPhish extension"><img src="/static/favicon.svg?v=20261212" alt=""></span></div>
-        <div class="mail-grid">
-          <div class="mail-side"><b>Inbox</b><span>Starred</span><span>Sent</span><span>Drafts</span></div>
-          <div class="mail-msg">
-            <div class="mail-subj">Your package is on hold: $1.99 redelivery fee</div>
-            <div class="mail-from"><span class="mail-av">P</span><div>ParcelPost Delivery
-              <small>notice@parcelpost-redeliver.top</small></div></div>
-            <div>We tried to deliver your parcel today but there is an unpaid $1.99
-              redelivery fee. Pay within 24 hours or your parcel will be returned to the sender.</div>
-            <span class="mail-btn">Pay $1.99 now</span>
-            <div class="mail-sig">ParcelPost Customer Care</div>
-            <div class="ext-card" data-step="3">
-              <div class="ext-score"><b>Likely scam</b></div>
-              <ul><li>Sender domain registered 2 days ago</li><li>Pay button goes to a different site</li><li>Sender checks (SPF/DMARC) fail</li></ul>
-              <div class="todo"><b>What to do:</b> don't pay. Open the courier's app yourself.</div>
-            </div>
-            <div class="cp-badge" data-step="1" title="Check with CatPhish"><img src="/static/favicon.svg?v=20261212" alt=""></div>
-            <div class="click" data-step="2" data-until="3" aria-hidden="true"></div>
-          </div>
+
+    <div class="stage for-desktop" role="img" aria-label="An example. A fake parcel email asks for $1.99. CatPhish's answer next to it says Likely scam.">
+      <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
+      <div class="mail" aria-hidden="true">
+        <div class="tools">
+          <svg viewBox="0 0 20 20"><path d="M12 4l-6 6 6 6"/></svg>
+          <svg viewBox="0 0 20 20"><path d="M3 4h14v4H3zM4.5 8v8h11V8M8 11h4"/></svg>
+          <svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10"/></svg>
+          <svg viewBox="0 0 20 20"><path d="M3 5h14v10H3zM3.5 5.5L10 11l6.5-5.5"/></svg>
+        </div>
+        <div class="message">
+          <p class="subject">Your parcel is on hold</p>
+          <div class="from"><i>P</i><div><b>Parcel Desk</b><br><span>notice@parcel-desk.example</span></div></div>
+          <p>We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender.</p>
+          <span class="pay">Pay $1.99</span>
         </div>
       </div>
-    </div>
-    <div class="feature-phone for-phone for-android">
-      <!-- Steps: 1 the text, 2 screenshot taken, 3 Share pressed, 4 the Share
-           menu, 5 CatPhish picked, 6 CatPhish opens with it, ready to scan. -->
-      <div class="phone droid" aria-label="Sharing a screenshot of a scam text to CatPhish on Android"
-           data-play="600,1500,1000,600,1300,700">
-        <div class="screen msgs">
-          <div class="island"></div>
-          <div class="status"><span>9:41</span><span class="bars">&#9679;&#9679;&#9679;</span></div>
-          <div class="msgs-head"><div class="msgs-name">+1 (604) 555-0199</div></div>
-          <div class="msgs-body">
-            <div class="msgs-time">Today 9:12 AM</div>
-            <div class="bubble in" data-step="1">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: <span class="lnk">parcelpost-redeliver.top/p/8KQ2</span></div>
-          </div>
-          <div class="msgs-input">Text message</div>
-          <div class="droid-shot" data-step="2" data-until="4" aria-hidden="true">
-            <div class="mini">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee&hellip;</div>
-            <span class="act" data-lit="3">Share</span>
-          </div>
-          <div class="droid-sheet" data-step="4" data-until="6" aria-hidden="true">
-            <b>Share image</b>
-            <div class="droid-apps">
-              <span class="pick" data-lit="5"><i><img src="/static/icons/icon-192.png?v=20261216" alt=""></i>CatPhish</span>
-              <span><i></i>Photos</span><span><i></i>Email</span><span><i></i>Drive</span>
-            </div>
-          </div>
-          <div class="droid-open screen cp" data-step="6">
-            <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;</span></div>
-            <div class="cp-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b></div>
-            <div class="cp-body">
-              <div class="cp-label">The screenshot you shared</div>
-              <div class="mini">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: parcelpost-redeliver[.]top/p/8KQ2</div>
-              <div class="go">Check it</div>
-              <div class="say">Nothing is sent until you tap Check it.</div>
-            </div>
-          </div>
-        </div>
+      <div class="result-card" aria-hidden="true">
+        <div class="top"><svg class="lynx" viewBox="8 4 48 56"><use href="#lynx"/></svg>CatPhish<i>&times;</i></div>
+        <p class="answer">Likely scam</p>
+        <p class="do">Don't click or reply. Open the company's site yourself to check.</p>
+        <ul>
+          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Sender</b><span>The address doesn't match the company it names.</span></li>
+          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Wording</b><span>Rushes you and asks for a small payment.</span></li>
+          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Links</b><span>Goes to a website made 3 days ago.</span></li>
+          <li><svg class="y" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg><b>Scam lists</b><span>Not listed yet.</span></li>
+        </ul>
       </div>
-    </div>
-    <div class="feature-phone for-phone not-android">
-      <!-- data-play: milliseconds before each step of the loop. Steps:
-           1 typing, 2 first text, 3 second text, 4 finger presses the
-           first text, 5 menu opens, 6 Copy chosen, 7 toast gone. -->
-      <div class="phone" aria-label="A scam text message on a phone"
-           data-play="700,1300,1000,900,700,700,1200">
-        <div class="screen msgs">
-          <div class="island"></div>
-          <div class="status"><span>9:41</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
-          <div class="msgs-head">
-            <div class="msgs-avatar">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><circle cx="12" cy="8.5" r="4.5"/><path d="M3.5 21c1-4.6 4.4-7 8.5-7s7.5 2.4 8.5 7z"/></svg>
-            </div>
-            <div class="msgs-name">+1 (604) 555-0199 &rsaquo;</div>
-          </div>
-          <div class="msgs-body">
-            <div class="msgs-time">Text Message<br>Today 9:12 AM</div>
-            <div class="typing" data-step="1" data-until="2" aria-hidden="true"><i></i><i></i><i></i></div>
-            <div class="bubble in" data-step="2" data-lit="4" data-lit-until="6">ParcelPost: your package is on hold for an unpaid $1.99 redelivery fee. Pay within 24h to avoid return: <span class="lnk">parcelpost-redeliver.top/p/8KQ2</span></div>
-            <div class="bubble in" data-step="3">Reply Y, then reopen this message to activate the link.</div>
-            <div class="msgs-menu" data-step="5"><span class="on" data-lit="6">Copy</span><span>Reply</span><span>More&hellip;</span></div>
-            <div class="msgs-warn" data-step="3">The sender is not in your contact list.</div>
-          </div>
-          <div class="msgs-input">Text Message</div>
-          <div class="touch" data-step="4" data-until="6" aria-hidden="true"></div>
-          <div class="toast" data-step="6" data-until="7" aria-hidden="true">Copied. Now paste it into CatPhish</div>
-        </div>
-      </div>
+      <div class="cat-badge" aria-hidden="true"><svg class="lynx" viewBox="8 4 48 56"><use href="#lynx"/></svg></div>
     </div>
   </section>
 
-  <!-- ===================================================== feature: links -->
-  <section class="feature flip reveal">
-    <div class="feature-text">
-      <h2>See where the link really goes</h2>
-      <p>On AI scans, CatPhish can follow redirects and open selected
-        links in an isolated browser on our server. See where the page leads,
-        a screenshot and whether it asks for a password or a card.</p>
-      <a class="more-link" href="#faq-links">What the sandbox looks at &rarr;</a>
+  <!-- ============================================ what the answer means -->
+  <section id="answers">
+    <div>
+      <h2>What the answer means</h2>
+      <p class="under">Every result also comes with a short plan for the kind of scam it looks like: what it wants, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact.</p>
     </div>
-    <div class="feature-phone for-desktop">
-      <!-- Steps: 1-3 each hop, 4 the sandbox screenshot, 5 the finding. -->
-      <div class="desk" aria-label="CatPhish showing where a link redirects" data-play="600,700,700,900,900">
-        <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span><span class="desk-url">catphishai.com/scan</span></div>
-        <div class="site-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="case">Case #A1F3</span></div>
-        <div class="site-body two">
-          <div><div class="site-lbl">Where the link went</div>
-            <div class="site-box">
-              <div class="site-hop" data-step="1"><span class="n">1</span><div><div class="u">parcelpost-redeliver[.]top/p/8KQ2</div><div class="c">302, sent on</div></div></div>
-              <div class="site-hop" data-step="2"><span class="n">2</span><div><div class="u">trk-gate[.]xyz/r?id=8KQ2</div><div class="c">301, sent on</div></div></div>
-              <div class="site-hop last" data-step="3"><span class="n">3</span><div><div class="u">pay-parcelpost[.]top/checkout</div><div class="c">Landed. A different site from the one in the message</div></div></div>
-            </div>
-            <div class="site-find" data-step="5" style="margin-top:8px"><i></i>Asks for a payment card</div>
-          </div>
-          <div data-step="4"><div class="site-lbl">Screenshot from our sandbox</div>
-            <div class="shot" aria-hidden="true">
-              <div class="shot-top">ParcelPost &middot; Redelivery</div>
-              <div class="shot-body">Pay the $1.99 fee to reschedule.
-                <div class="shot-field">Card number</div>
-                <div class="shot-field">MM / YY &nbsp;&nbsp; CVV</div>
-                <div class="shot-btn">Pay $1.99</div></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="feature-phone for-phone">
-      <!-- Steps: 1-3 each hop is followed, 4 the landing page is opened
-           and scanned, 5 the finding. -->
-      <div class="phone" aria-label="CatPhish showing where a link redirects"
-           data-play="600,900,900,1000,1500">
-        <div class="screen cp">
-          <div class="island"></div>
-          <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
-          <div class="cp-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
-          <div class="cp-body">
-            <div class="cp-label">Where the link went <span class="cp-live" data-until="4">following&hellip;</span></div>
-            <div class="cp-card">
-              <div class="cp-hop" data-step="1"><span class="n">1</span><div><div class="u">parcelpost-redeliver[.]top/p/8KQ2</div><div class="c">302, sent on</div></div></div>
-              <div class="cp-hop" data-step="2"><span class="n">2</span><div><div class="u">trk-gate[.]xyz/r?id=8KQ2</div><div class="c">301, sent on</div></div></div>
-              <div class="cp-hop last" data-step="3"><span class="n">3</span><div><div class="u">pay-parcelpost[.]top/checkout</div><div class="c">Landed. Different site from the one in the text</div></div></div>
-            </div>
-            <div class="cp-label" data-step="4">Screenshot from our sandbox</div>
-            <div class="shot" data-step="4" aria-hidden="true">
-              <div class="shot-top">ParcelPost &middot; Redelivery</div>
-              <div class="shot-body">
-                Pay the $1.99 fee to reschedule.
-                <div class="shot-field">Card number</div>
-                <div class="shot-field">MM / YY &nbsp;&nbsp; CVV</div>
-                <div class="shot-btn">Pay $1.99</div>
-              </div>
-            </div>
-            <div class="cp-find" data-step="5"><span class="cp-dot"></span>Asks for a payment card</div>
-          </div>
-        </div>
-      </div>
+    <dl>
+      <div><dt class="bad">Likely scam</dt><dd>We found warning signs. You'll see each one, and what to do next.</dd></div>
+      <div><dt class="warn">Can't confirm</dt><dd>The AI review didn't run, a check couldn't finish, or the AI plays down a warning from our own checks. Check another way before you act.</dd></div>
+      <div><dt class="ok">Nothing found</dt><dd>The AI review and every check that ran found no warning signs. It is not a guarantee. Every result still tells you how to check another way.</dd></div>
+    </dl>
+  </section>
+
+  <!-- ===================================== texts, links and screenshots -->
+  <section>
+    <h2>Texts, links and screenshots</h2>
+    <div class="copy">
+      <p>Paste a full email, paste a text message or a link, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks. On a phone it's two buttons, <b>Paste and check</b> and <b>Check a screenshot</b>, with nothing to install.</p>
+      <div class="acts"><a class="btn lg" href="/scan">Open the scanner</a></div>
     </div>
   </section>
 
-  <!-- =================================================== feature: verdict -->
-  <section class="feature reveal">
-    <div class="feature-text">
-      <h2>Get a result you can explain</h2>
-      <p>Likely scam, can't confirm or nothing found, with every finding spelled
-        out, plain next steps, and a report you can export for your bank's fraud team or your
-        IT department. Links stay defanged everywhere, so nobody clicks one by
-        accident.</p>
-      <a class="more-link" href="/scan">Open the scanner &rarr;</a>
-    </div>
-    <div class="feature-phone for-desktop">
-      <!-- Steps: 1 the result, 2-5 the findings, 6 the action plan. -->
-      <div class="desk" aria-label="CatPhish verdict for the scam message" data-play="600,700,450,450,450,700">
-        <div class="desk-chrome"><span class="desk-dots"><i></i><i></i><i></i></span><span class="desk-url">catphishai.com/scan</span></div>
-        <div class="site-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="case">Case #A1F3</span></div>
-        <div class="site-body">
-          <div class="site-box" data-step="1"><div class="site-verdict"><div class="big">Likely scam</div>
-            <div class="stamp">Don't click or reply.</div></div></div>
-          <div class="site-box">
-            <div class="site-lbl">Why</div>
-            <div class="site-find" data-step="2"><i></i>Link domain was registered 2 days ago</div>
-            <div class="site-find" data-step="3"><i></i>Lands on a different site after 3 redirects</div>
-            <div class="site-find" data-step="4"><i></i>Final page asks for card details</div>
-            <div class="site-find" data-step="5"><i class="warn"></i>Pressure wording to pay fast</div>
-          </div>
-          <div class="site-box" data-step="6"><div class="site-lbl">Your action plan</div><div class="site-plan">
-            <div><b>What it wants</b>Your card number on a fake payment page.</div>
-            <div><b>Do now</b>Don't pay or reply. Check the courier's own app.</div>
-            <div><b>Report it</b>Forward it to your provider's spam reporting, or export the report.</div></div></div>
-        </div>
-      </div>
-    </div>
-    <div class="feature-phone for-phone">
-      <!-- Steps: 1 the result card, 2 the result stamps, 3-7 the
-           findings behind it, 8 what to do. -->
-      <div class="phone" aria-label="CatPhish verdict for the scam text"
-           data-play="600,1100,500,450,450,450,450,700">
-        <div class="screen cp">
-          <div class="island"></div>
-          <div class="status"><span>9:42</span><span class="bars">&#9679;&#9679;&#9679;&#9679;</span></div>
-          <div class="cp-bar"><img src="/static/favicon.svg?v=20261212" alt=""><b>Cat<span>Phish</span></b><span class="url">Case #A1F3</span></div>
-          <div class="cp-body">
-            <div class="cp-card cp-verdict" data-step="1">
-              <span class="cp-stamp" data-step="2">Likely scam</span>
-            </div>
-            <div class="cp-card">
-              <div class="cp-find" data-step="3"><span class="cp-dot"></span>Link domain was registered 2 days ago</div>
-              <div class="cp-find" data-step="4"><span class="cp-dot"></span>Lands on a different site after 3 redirects</div>
-              <div class="cp-find" data-step="5"><span class="cp-dot"></span>Final page asks for card details</div>
-              <!-- Only findings the scanner really produces for this text:
-                   run the sample through scan_sms and these all appear. -->
-              <div class="cp-find" data-step="6"><span class="cp-dot warn"></span>Pressure wording to pay fast</div>
-              <div class="cp-find" data-step="7"><span class="cp-dot warn"></span>Sent from a regular number, not a shortcode</div>
-            </div>
-            <div class="cp-card cp-next" data-step="8">
-              <b>What to do:</b> don't pay or reply. Delete it, and report it
-              by forwarding to 7726 (SPAM).
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-</div>
-
-<!-- ================================================================ trio -->
-<section class="section" id="checks">
-  <div class="shell">
-    <div class="center-head reveal">
-      <h2>Three more things<br>CatPhish checks</h2>
-      <p>Out of 40+ detection checks in all. Now supports Arabic, Chinese,
+  <!-- ========================================================== checks -->
+  <section id="checks">
+    <div>
+      <h2>What CatPhish checks</h2>
+      <p class="under">Out of 40+ detection checks in all. Now supports Arabic, Chinese,
         English, French, German, Hindi, Italian, Portuguese, Russian and
         Spanish.</p>
     </div>
-    <div class="trio">
-      <div class="trio-item reveal">
-        <h3>Who really sent it</h3>
-        <p>SPF, DKIM and DMARC tell you whether the sender's domain approved
-          this email. A fake &ldquo;bank&rdquo; usually fails all three.</p>
-        <div class="crop">
-          <div class="crop-top"><img src="/static/favicon.svg?v=20261212" alt=""><span>Sender check</span></div>
-          <div class="kv"><span class="k">From</span><span class="v">alerts@northbank-secure[.]co</span></div>
-          <div class="kv"><span class="k">SPF</span><span class="v bad">fail</span></div>
-          <div class="kv"><span class="k">DKIM</span><span class="v bad">none</span></div>
-          <div class="kv"><span class="k">DMARC</span><span class="v bad">fail</span></div>
-          <div class="kv"><span class="k">Sent from</span><span class="v warn">not the bank's network</span></div>
-        </div>
-        <a class="more-link" href="/scan">Check an email &rarr;</a>
-      </div>
-      <div class="trio-item reveal">
-        <h3>Lookalike domains</h3>
-        <p>A 1 for an l, an rn for an m, letters from another alphabet that
-          look identical. CatPhish compares every link against the brands
-          scammers copy most.</p>
-        <div class="crop">
-          <div class="crop-top"><img src="/static/favicon.svg?v=20261212" alt=""><span>Link check</span></div>
-          <div class="kv"><span class="k">Link</span><span class="v bad">paypa1[.]com</span></div>
-          <div class="kv"><span class="k">Looks like</span><span class="v">paypal.com</span></div>
-          <div class="kv"><span class="k">Trick</span><span class="v warn">1 in place of l</span></div>
-          <div class="kv"><span class="k">Link</span><span class="v bad">rnicrosoft[.]help</span></div>
-          <div class="kv"><span class="k">Trick</span><span class="v warn">rn in place of m</span></div>
-        </div>
-        <a class="more-link" href="/scan">Check a link &rarr;</a>
-      </div>
-      <div class="trio-item reveal">
-        <h3>How old the domain is</h3>
-        <p>Scam sites are usually days old. CatPhish looks up when each link's
-          domain was registered, straight from the registry.</p>
-        <div class="crop">
-          <div class="crop-top"><img src="/static/favicon.svg?v=20261212" alt=""><span>Domain age</span></div>
-          <div class="kv"><span class="k">Domain</span><span class="v">parcelpost-redeliver[.]top</span></div>
-          <div class="kv"><span class="k">Registered</span><span class="v bad">2 days ago</span></div>
-          <div class="kv"><span class="k">Domain</span><span class="v">paypal.com</span></div>
-          <div class="kv"><span class="k">Registered</span><span class="v ok">1999</span></div>
-        </div>
-        <a class="more-link" href="/scan">Check a domain &rarr;</a>
-      </div>
-    </div>
-  </div>
-</section>
+    <dl class="plain">
+      <div><dt>Who really sent it</dt><dd>SPF, DKIM and DMARC tell you whether the sender's domain approved
+        this email. A fake &ldquo;bank&rdquo; usually fails all three.</dd></div>
+      <div><dt>Look-alike domains</dt><dd>A 1 for an l, an rn for an m, letters from another alphabet that
+        look identical. CatPhish compares every link against the brands
+        scammers copy most.</dd></div>
+      <div><dt>How old the domain is</dt><dd>Scam sites are usually days old. CatPhish looks up when each link's
+        domain was registered, straight from the registry.</dd></div>
+      <div><dt>Where the link really goes</dt><dd>On AI scans, CatPhish can follow redirects and open selected
+        links in an isolated browser on our server. See where the page leads,
+        a screenshot and whether it asks for a password or a card. <a href="#faq-links">What the sandbox looks at</a></dd></div>
+      <div><dt>Scam and abuse lists</dt><dd>VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</dd></div>
+    </dl>
+  </section>
 
-<!-- ============================================================= moments -->
-<section class="section tight">
-  <div class="shell">
-    <div class="center-head reveal"><h2>Built for the moment you're not sure</h2></div>
-    <div class="moments">
-      <div class="moment reveal">
-        <q>&ldquo;Is this really my bank?&rdquo;</q>
-        <p>The logo is right, the wording is close, the link looks almost
-          correct. Paste it in and find out which of those three is lying.</p>
-      </div>
-      <div class="moment reveal">
-        <q>&ldquo;My mum forwarded me this.&rdquo;</q>
-        <p>You're the family's tech support. Run it, export the report, and
-          send back something more convincing than &ldquo;looks fake to me.&rdquo;</p>
-      </div>
-      <div class="moment reveal">
-        <q>&ldquo;An invoice arrived from a supplier.&rdquo;</q>
-        <p>Same sender name, new bank details. Header checks and domain age
-          answer that faster than a phone call does.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- =============================================================== trust -->
-<section class="section" id="trust">
-  <div class="shell">
-    <div class="center-head reveal" style="margin-bottom:0">
-      <h2>Your email isn't our data</h2>
-      <p class="trust-sub">CatPhish can't read your inbox, and it never keeps the message you paste.</p>
-    </div>
-    <!-- Every figure here is a property of the code, not a usage number. -->
-    <div class="stats reveal">
-      <div class="stat"><b>0</b><span>message bodies stored</span></div>
-      <div class="stat"><b>Server-side</b><span>links open on our machine, never on yours</span></div>
-      <div class="stat"><b>Google</b><span>sign-in, so we never see a password</span></div>
-      <div class="stat"><b>Your key</b><span>optional, and it never leaves your browser except with your scan</span></div>
-    </div>
-    <div class="accordions reveal">
-      <div>
-        <details class="acc"><summary>Message bodies</summary>
-          <div class="acc-body">Analysed, then discarded. The body of what you paste is never written to our database.</div></details>
-        <details class="acc"><summary>Case history</summary>
-          <div class="acc-body">Signed-in history includes the result, sender, subject, main domain, score and date.</div></details>
-      </div>
-      <div>
-        <details class="acc"><summary>Links</summary>
-          <div class="acc-body">Opened only on our server, in a throwaway browser, never in yours. URLs stay defanged everywhere they're shown.</div></details>
-        <details class="acc"><summary>Passwords</summary>
-          <div class="acc-body">We don't handle them. Sign-in is through Google only.</div></details>
-      </div>
-    </div>
-  </div>
-</section>
-
-<!-- ======================================================= thesis + plans -->
-<section class="section thesis">
-  <div class="shell">
-    <div class="center-head reveal">
-      <h2>Catch the phish <em>first</em>.</h2>
-      <p>Check who sent the message and where selected links lead. See which checks ran and what you can do next.</p>
+  <!-- ================================================ account and plans -->
+  <section id="plans">
+    <div>
+      <h2>With or without an account</h2>
+      <p class="under">CatPhish is a free, not-for-profit, open-source project.</p>
     </div>
     <div class="plans">
-      <div class="plan reveal">
-        <h3>Guest</h3>
-        <p class="plan-lead">No account needed</p>
-        <div class="price">3 <small>free AI scans a day</small></div>
-        <ul>
-          <li>AI review and safe link check, with screenshots</li>
-          <li>Then sign in, or come back tomorrow</li>
-          <li>A result and action plan every time</li>
-        </ul>
-        <a href="/scan" class="btn lg">Try a free scan</a>
-      </div>
-      <div class="plan account reveal">
-        <h3>Free account</h3>
-        <p class="plan-lead">Sign in with Google</p>
-        <div class="price">10 <small>free AI scans a day</small></div>
-        <ul>
-          <li>AI review on all 10</li>
-          <li>Safe link check in an isolated browser, with screenshots</li>
-          <li>Then basic scans with no daily limit</li>
-          <li>Saved case history</li>
-        </ul>
-        <a href="/login?next=/scan" class="btn primary lg">Sign in free</a>
-      </div>
-      <div class="plan reveal">
-        <h3>Your own key</h3>
-        <p class="plan-lead">Claude or OpenRouter</p>
-        <div class="price">No daily cap</div>
-        <ul>
-          <li>All free account features</li>
-          <li>AI reviews billed to your provider account</li>
-          <li>Your key stays out of server storage</li>
-        </ul>
-        <a href="/scan" class="btn lg">Add your key</a>
-      </div>
+      <table class="grid-table">
+        <thead>
+          <tr><td></td><th scope="col">No account</th><th scope="col">Free account</th><th scope="col">Your own key</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">AI scans a day</th><td class="number" data-label="No account">3</td><td class="number" data-label="Free account">10</td><td data-label="Your own key">No daily cap</td></tr>
+          <tr><th scope="row">After that</th><td data-label="No account">Sign in, or come back tomorrow</td><td data-label="Free account">Basic scans with no daily limit</td><td data-label="Your own key">AI reviews billed to your provider account</td></tr>
+          <tr><th scope="row">Safe link check, with screenshots</th><td data-label="No account">Yes</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
+          <tr><th scope="row">Saved case history</th><td data-label="No account">No</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
+          <tr><th scope="row">Sign in</th><td data-label="No account">Not needed</td><td data-label="Free account">With Google</td><td data-label="Your own key">With Google, then add a Claude or OpenRouter key</td></tr>
+        </tbody>
+        <tfoot>
+          <tr><td></td><td><a href="/scan" class="btn lg">Try a free scan</a></td><td><a href="/login?next=/scan" class="btn primary lg">Sign in free</a></td><td><a href="/scan" class="btn lg">Add your key</a></td></tr>
+        </tfoot>
+      </table>
+      <p class="plan-help">A result and action plan every time. Your key stays out of server storage.</p>
+      <p class="plan-help">Guest scans are shared by network. If the day's shared AI budget is used up, scans still run without the AI review and say so. In browser extension 1.6 and 1.7.0, guests get AI on the first scan of the day only. Limits reset at midnight UTC.</p>
     </div>
-    <p class="plan-help" style="text-align:center;margin-top:20px;">Guest scans are shared by network. If the day's shared AI budget is used up, scans still run without the AI review and say so. In browser extension 1.6 and 1.7.0, guests get AI on the first scan of the day only. Limits reset at midnight UTC.</p>
-    <p class="plan-help" style="text-align:center;">CatPhish is a free, not-for-profit, open-source project.</p>
-  </div>
-</section>
+  </section>
 
-<!-- ================================================================= faq -->
-<section class="section" id="faq">
-  <div class="shell faq">
-    <div class="center-head reveal"><h2>Questions</h2></div>
-    <div class="reveal">
-      <details class="acc" id="faq-source"><summary>How do I get the full email?</summary>
-        <div class="acc-body"><b>Gmail:</b> open the email, then &#8942; (menu), then &ldquo;Show original&rdquo;, and copy everything.<br>
-          <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
-          Paste it into the scanner. That's it.</div></details>
-      <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-        <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. That covers all 3 daily guest scans on the website and in extension 1.7.1 or later, and your 10 daily AI scans with an account. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
-      <details class="acc"><summary>Do I need an account?</summary>
-        <div class="acc-body">No. 3 free AI scans a day without an account. 10 a day with a free account, plus saved case history. After 10 AI scans, basic scans keep going with no daily limit. If you sign in on the same day as a guest AI scan, it counts as one of your 10.</div></details>
-      <details class="acc"><summary>Do you check against threat intel?</summary>
-        <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
-      <details class="acc"><summary>Can I use my own Claude or OpenRouter key?</summary>
-        <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Claude or OpenRouter key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic or OpenRouter account, subject to server capacity and usage limits. With an OpenRouter key you can pick from a short list of tested AI models, and every model gets the same safety checks. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
-      <details class="acc"><summary>Where do I get an AI key?</summary>
-        <div class="acc-body">
-        <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
-        <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
-        </div></details>
-      <details class="acc"><summary>What doesn't it do?</summary>
-        <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs shows "Can't confirm" instead. Every result still tells you how to check another way.</div></details>
-      <details class="acc"><summary>How is this different from my spam filter?</summary>
-        <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
+  <!-- ================================================ what leaves your device -->
+  <section id="trust">
+    <div>
+      <h2>Your email isn't our data</h2>
+      <p class="under">CatPhish can't read your inbox, and it never keeps the message you paste. <a href="/privacy">Privacy policy</a></p>
     </div>
-  </div>
-</section>
+    <dl class="plain">
+      <div><dt>Message bodies</dt><dd>Analysed, then discarded. The body of what you paste is never written to our database.</dd></div>
+      <div><dt>Case history</dt><dd>Signed-in history includes the result, sender, subject, main domain, score and date.</dd></div>
+      <div><dt>Links</dt><dd>Opened only on our server, in a throwaway browser, never in yours. URLs stay defanged everywhere they're shown.</dd></div>
+      <div><dt>Passwords</dt><dd>We don't handle them. Sign-in is through Google only.</dd></div>
+      <div><dt>Your key</dt><dd>Optional, and it never leaves your browser except with your scan.</dd></div>
+    </dl>
+  </section>
 
-<!-- ============================================================= closing -->
-<section class="section closing" id="start">
-  <div class="shell reveal">
-    <h2>Try it on your next<br>suspicious message</h2>
-    <p>Paste it in and get an answer before you click anything.</p>
-    <a href="/scan" class="btn light lg"><img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">Scan a message</a>
-    <p class="fine">3 free AI scans a day. No account or card needed.</p>
-  </div>
-</section>
+  <!-- ======================================================= questions -->
+  <section id="faq">
+    <h2>Questions</h2>
+    <div class="faq-list">
+        <details class="acc" id="faq-source"><summary>How do I get the full email?</summary>
+          <div class="acc-body"><b>Gmail:</b> open the email, then &#8942; (menu), then &ldquo;Show original&rdquo;, and copy everything.<br>
+            <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
+            Paste it into the scanner. That's it.</div></details>
+        <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
+          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. That covers all 3 daily guest scans on the website and in extension 1.7.1 or later, and your 10 daily AI scans with an account. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions. Check the result to see which pages loaded.</div></details>
+        <details class="acc"><summary>Do I need an account?</summary>
+          <div class="acc-body">No. 3 free AI scans a day without an account. 10 a day with a free account, plus saved case history. After 10 AI scans, basic scans keep going with no daily limit. If you sign in on the same day as a guest AI scan, it counts as one of your 10.</div></details>
+        <details class="acc"><summary>Do you check against threat intel?</summary>
+          <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
+        <details class="acc"><summary>Can I use my own Claude or OpenRouter key?</summary>
+          <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Claude or OpenRouter key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic or OpenRouter account, subject to server capacity and usage limits. With an OpenRouter key you can pick from a short list of tested AI models, and every model gets the same safety checks. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
+        <details class="acc"><summary>Where do I get an AI key?</summary>
+          <div class="acc-body">
+          <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
+          <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
+          </div></details>
+        <details class="acc"><summary>What doesn't it do?</summary>
+          <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs shows "Can't confirm" instead. Every result still tells you how to check another way.</div></details>
+        <details class="acc"><summary>How is this different from my spam filter?</summary>
+          <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
+    </div>
+  </section>
+
+  <!-- =================================================== who makes this -->
+  <section class="note">
+    <h2>Who makes this</h2>
+    <div class="copy">
+      <p>Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.</p>
+      <p>CatPhish is open source. If it saves you from a bad click, a <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener noreferrer">star on GitHub</a> makes my day.</p>
+    </div>
+  </section>
+
+  <!-- ========================================================= closing -->
+  <section class="closing" id="start">
+    <div>
+      <h2>Try it on your next suspicious message</h2>
+      <p class="under">Paste it in and get an answer before you click anything. 3 free AI scans a day. No account or card needed.</p>
+    </div>
+    <div class="acts"><a href="/scan" class="btn primary lg">Scan a message</a></div>
+  </section>
 </main>
 
 <footer class="site-foot">
-  <div class="shell">
-    <div class="foot-grid">
-      <div class="foot-brand">
-        <a class="brand" href="/" aria-label="CatPhish home">
-          <img class="brand-mark" src="/static/favicon.svg?v=20261212" alt="" width="34" height="34">
-          <span class="brand-name">Cat<span class="tld">Phish</span></span>
-        </a>
-        <p class="foot-motto">Smells phishy? Ask the cat.</p>
-        <p>Phishing and smishing investigation for everyone.</p>
-      </div>
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="/" aria-label="CatPhish home">
+        <img class="brand-mark" src="/static/favicon.svg?v=20261219" alt="" width="30" height="30">
+        <span class="brand-name">CatPhish</span>
+      </a>
+      <p>Smells phishy? Ask the cat. Phishing and smishing investigation for everyone.</p>
+    </div>
+    <div class="foot-cols">
       <div class="foot-col">
         <h4>Product</h4>
         <a href="/scan">Scanner</a>
         <a href="/dashboard">Dashboard</a>
         <a href="/history">Case history</a>
+        <a href="/iphone">On your iPhone</a>
       </div>
       <div class="foot-col">
-        <h4>Checks</h4>
-        <a href="#checks">Sender checks</a>
-        <a href="#faq-links">Links and redirects</a>
-        <a href="#checks">Domain age</a>
+        <h4>Learn</h4>
+        <a href="#checks">What it checks</a>
+        <a href="/guides">Scam guides</a>
+        <a href="/architecture">How scans work</a>
+        <a href="#faq">Questions</a>
       </div>
       <div class="foot-col">
         <h4>About</h4>
-        <a href="/iphone">On your iPhone</a>
-        <a href="/guides">Scam guides</a>
-        <a href="/architecture">How scans work</a>
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms of use</a>
-        <a href="#faq">Questions</a>
+        <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener">GitHub</a>
         <a href="https://www.linkedin.com/in/salmanahmed18" target="_blank" rel="noopener">Built by Salman Ahmed</a>
       </div>
     </div>
-    <div class="foot-base">
-      <span>&copy; <span id="footerYear"></span> CatPhish.</span>
-      <a href="/login" style="color:var(--faint)">Sign in</a>
-    </div>
+  </div>
+  <div class="foot-base">
+    <span>&copy; <span id="footerYear"></span> CatPhish.</span>
+    <a href="/login">Sign in</a>
   </div>
 </footer>
 
 <a href="/scan" class="btn light lg float-cta" id="floatCta" tabindex="-1" aria-hidden="true">
-  <img class="btn-icon" src="/static/favicon.svg?v=20261212" alt="">Scan a message
+  <img class="btn-icon" src="/static/favicon.svg?v=20261219" alt="">Scan a message
 </a>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261219"></script>
 <script>
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you
@@ -1521,76 +929,7 @@ if (reduceMotion) {
   if (art && art.pauseAnimations) { art.pauseAnimations(); art.setCurrentTime(3.4); }
 }
 
-/* Scroll reveals. Only switched on when IntersectionObserver exists, so
-   older browsers simply see everything. */
-if ("IntersectionObserver" in window && !reduceMotion) {
-  document.documentElement.classList.add("js-reveal");
-  const io = new IntersectionObserver(entries => {
-    for (const e of entries) {
-      if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
-    }
-  }, { rootMargin: "0px 0px -8% 0px" });
-  document.querySelectorAll(".reveal").forEach(el => io.observe(el));
-}
-
-/* Phone stories. Each .phone[data-play] loops through numbered steps while
-   it is on screen and stops when it leaves, so three phones never animate
-   out of sight. data-play lists the pause before each step.
-     data-step="n"   shown from step n
-     data-until="m"  hidden again from step m
-     data-lit="n"    gets .lit from step n (until data-lit-until)
-   With reduced motion nothing runs and the finished screen stays put. */
-(function phoneStories() {
-  if (reduceMotion || !("IntersectionObserver" in window)) return;
-  const HOLD_MS = 2800;   // how long the finished screen stays before replaying
-
-  function setup(phone) {
-    const delays = phone.dataset.play.split(",").map(Number);
-    const parts = phone.querySelectorAll("[data-step], [data-until], [data-lit]");
-    let at = 0;
-    let timer = null;
-    let running = false;
-
-    function paint() {
-      parts.forEach(el => {
-        if (el.dataset.step !== undefined || el.dataset.until !== undefined) {
-          const from = Number(el.dataset.step || 0);
-          const until = el.dataset.until === undefined ? Infinity : Number(el.dataset.until);
-          el.classList.toggle("on", at >= from && at < until);
-        }
-        if (el.dataset.lit !== undefined) {
-          const litUntil = el.dataset.litUntil === undefined ? Infinity : Number(el.dataset.litUntil);
-          el.classList.toggle("lit", at >= Number(el.dataset.lit) && at < litUntil);
-        }
-      });
-    }
-
-    function next() {
-      if (!running) return;
-      if (at < delays.length) {
-        timer = setTimeout(() => { at = at + 1; paint(); next(); }, delays[at]);
-      } else {
-        timer = setTimeout(() => { at = 0; paint(); next(); }, HOLD_MS);
-      }
-    }
-
-    phone.classList.add("anim");
-    paint();
-    new IntersectionObserver(entries => {
-      const visible = entries[0].isIntersecting;
-      if (visible && !running) {
-        // Start each viewing from the top so the story makes sense.
-        running = true; at = 0; paint(); next();
-      } else if (!visible && running) {
-        running = false; clearTimeout(timer);
-      }
-    }, { threshold: 0.35 }).observe(phone);
-  }
-
-  document.querySelectorAll("[data-play]").forEach(setup);
-})();
-
-/* Floating pill: visible once the hero buttons are off screen, hidden
+/* Floating button: visible once the hero buttons are off screen, hidden
    while the plan buttons or closing call to action are on screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");

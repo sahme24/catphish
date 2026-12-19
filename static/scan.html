@@ -6,15 +6,14 @@
 <title>Scan a message · CatPhish AI</title>
 <meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. 3 free AI scans a day without an account.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261212">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <meta name="apple-mobile-web-app-title" content="CatPhish">
-<link rel="stylesheet" href="/static/theme.css?v=20261216">
+<link rel="stylesheet" href="/static/theme.css?v=20261219">
 <script>
 /* Phones and tablets get the two-button form (#quick). Same test as the
    landing page, and set here so the other form never flashes up first. */
@@ -204,7 +203,7 @@
     #intake textarea{min-height:200px !important;}
     .casebar{gap:16px;}
     .casebar .result-stamp{flex:1 1 100%;}
-    .score-txt{font-size:36px;}
+    .result-stamp .score-txt{font-size:52px;}
     .plan-part p,.plan-part li,.plan-clicked li,.plan-contacts li,ol.advice li{font-size:16px;}
     .plan-part h3,.plan-contacts h3,#checkPanel h3{font-size:16px;}
     .intake-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
@@ -423,6 +422,14 @@
   .demo-cursor.noanim{transition:none;}
   .demo-cursor.click svg{animation:curClick .38s ease;}
   @keyframes curClick{40%{transform:scale(0.72);}100%{transform:scale(1);}}
+
+  /* The result is one big word in its colour, the count of checks under
+     it, then the reasons. No pill behind it. */
+  .casebar{display:block;}
+  .casebar h2{font-size:clamp(30px,3vw,40px);}
+  .stamp.result-stamp{display:block;margin-top:18px;padding:0;background:none;border-radius:0;}
+  .result-stamp .score-txt{font-size:clamp(52px,6vw,84px);line-height:0.95;letter-spacing:-0.035em;gap:10px;}
+  .result-stamp .score-txt small{color:var(--dim);font-size:17px;}
 </style>
 </head>
 <body>
@@ -947,7 +954,7 @@ Subject: Your package could not be delivered</span></div>
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261217"></script>
+<script src="/static/shared.js?v=20261219"></script>
 <script>
 let currentCase = null;
 let kind = "email";
