@@ -97,15 +97,15 @@ While it is on, the worker registers two scripts for every page and frame,
 including `about:blank` ones, at `document_start`:
 [clickfix-hook.js](content/clickfix-hook.js) in the page's own world notices
 when the page writes to the clipboard (`navigator.clipboard.writeText` and
-`write`, `document.execCommand('copy')`, and `copy` handlers that call
-`setData`), and passes every call through unchanged. It talks to the guard
+`write`, `document.execCommand('copy')`, `copy` handlers that call `setData` or
+`items.add` on a real copy, and blank windows the page opens), and passes every call through unchanged. It talks to the guard
 over a MessagePort handed over before any page code runs, leaves nothing on
 `window`, and its wrappers print like the browser's own functions.
 [clickfix-guard.js](content/clickfix-guard.js) warns only when all are true:
 the copied text downloads or runs code from elsewhere (`iwr | iex`, `mshta`
 with a URL, `curl | sh`, `certutil -urlcache`, `msiexec /i` with a URL, a
-remote `rundll32`, or base64 that decodes to one of those), the page or its
-top frame tells the visitor to paste it into the Run box, Terminal,
+remote `rundll32`, or base64 that decodes to one of those), the page or any
+frame in the tab tells the visitor to paste it into the Run box, Terminal,
 PowerShell or the File Explorer address bar, and those steps come with a
 fake-check reason ("verify you are human", a CAPTCHA, a fake error or
 update). Docs that show the command they copy, local commands and known

@@ -531,8 +531,8 @@ async function guardMessage(message, sender) {
     // A frame copied a command: its top frame checks for the steps.
     await chrome.tabs.sendMessage(tab, {
       type: "CLICKFIX_CHECK",
-      copied: message.copied.slice(0, 4000),
-      frameText: typeof message.frameText === "string" ? message.frameText.slice(0, 300000) : "",
+      copied: message.copied.slice(0, 200001),
+      frameText: typeof message.frameText === "string" ? message.frameText.slice(0, 2400000) : "",
     }, { frameId: 0 });
   } else if (message.type === "CLICKFIX_WARN" && sender.frameId === 0) {
     // The warning is CatPhish's own page, so the site can't hide or read it.
@@ -568,7 +568,27 @@ function cacheName(key) {
   return typeof key === "string" && key && key.length < 1024 ? `v2:${DEFAULT_API_BASE}:${key}` : null;
 }
 
+// The text of every frame in the guarded tab but the top one, for its guard to
+// judge with its own: the steps can sit in a frame. Read on this device only.
+async function frameTexts(sender) {
+  const tab = sender.tab?.id;
+  if (sender.id !== chrome.runtime.id || typeof tab !== "number" || sender.frameId !== 0 || !chrome.scripting) return [];
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab, allFrames: true },
+    func: () => {
+      const root = document.body || document.documentElement;
+      return root ? String(root.innerText ?? root.textContent ?? "").slice(0, 600000) : "";
+    },
+  });
+  return results.filter(result => result.frameId !== 0 && typeof result.result === "string")
+    .slice(0, 20).map(result => result.result);
+}
+
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (message?.type === "CLICKFIX_FRAMES") {
+    frameTexts(sender).then(reply, () => reply([]));
+    return true;
+  }
   if (message?.type === "CLICKFIX_COPIED" || message?.type === "CLICKFIX_WARN") {
     guardMessage(message, sender).catch(() => {});
     return;
