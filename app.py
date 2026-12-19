@@ -1,12 +1,13 @@
-"""CatPhish web app: landing, Google sign-in, scanner, history, dashboard.
+"""CatPhish web app: landing, Google and Microsoft sign-in, scanner, history, dashboard.
 
 Run:  uvicorn app:app --reload
 Then open http://127.0.0.1:8000
 
-Sign-in is Google-only. Create OAuth credentials at
+Sign-in is Google, and Microsoft when it's set up. Create OAuth credentials at
 https://console.cloud.google.com/apis/credentials (Web application; add
 <your-url>/auth/google/callback as an authorized redirect URI) and put
-GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env.
+GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in .env. For Microsoft, see
+docs/microsoft-sign-in.md (MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET).
 """
 
 from __future__ import annotations
@@ -38,9 +39,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer, ocr, open_link,
-                        openrouter, outcome, playbooks, profiles, proxy, redirects, sandbox, stats, urlscan,
-                        userkey)
+from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, mailer,
+                        microsoft_signin, ocr, open_link, openrouter, outcome, playbooks,
+                        profiles, proxy, redirects, sandbox, stats, urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict
 from threadline.parser import read_message
@@ -180,6 +181,10 @@ _GUEST_AI_COOKIE = "__guest_ai"
 # Ties a Google sign-in to the browser that started it.
 _SIGNIN_COOKIE = "__signin"
 _SIGNIN_PATH = "/auth/google"
+# The same for Microsoft. Its own name and path, so the two never mix.
+_MS_SIGNIN_COOKIE = "__signin_ms"
+_MS_SIGNIN_PATH = "/auth/microsoft"
+_ms_keys = microsoft_signin.KeySet()
 
 _GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 _GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -195,6 +200,22 @@ def _redirect_uri(request: Request) -> str:
     # OAUTH_REDIRECT_URL wins (needed behind a reverse proxy / custom domain).
     return os.environ.get("OAUTH_REDIRECT_URL") or \
         str(request.base_url).rstrip("/") + "/auth/google/callback"
+
+
+def _microsoft_configured() -> bool:
+    return bool(os.environ.get("MICROSOFT_CLIENT_ID")
+                and os.environ.get("MICROSOFT_CLIENT_SECRET"))
+
+
+def _microsoft_redirect_uri(request: Request) -> str:
+    # MICROSOFT_REDIRECT_URL wins. Otherwise use the site Google's callback is
+    # pinned to (OAUTH_REDIRECT_URL), so both come back to the same origin.
+    if os.environ.get("MICROSOFT_REDIRECT_URL"):
+        return os.environ["MICROSOFT_REDIRECT_URL"]
+    if os.environ.get("OAUTH_REDIRECT_URL"):
+        pinned = urlparse(os.environ["OAUTH_REDIRECT_URL"])
+        return f"{pinned.scheme}://{pinned.netloc}/auth/microsoft/callback"
+    return str(request.base_url).rstrip("/") + "/auth/microsoft/callback"
 
 
 # --------------------------------------------------------------------------
@@ -272,8 +293,15 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
 
     user = db.upsert_google_user(info["email"], info.get("name", ""),
                                  info.get("sub", ""))
+    return _signed_in(request, user, _SIGNIN_COOKIE, _SIGNIN_PATH)
+
+
+def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str
+               ) -> RedirectResponse:
+    """The end of every sign-in: drop the one-sign-in cookie, carry this
+    browser's guest review, and start the session."""
     response = RedirectResponse("/dashboard")
-    response.delete_cookie(_SIGNIN_COOKIE, path=_SIGNIN_PATH, secure=_is_https(request),
+    response.delete_cookie(signin_cookie, path=signin_path, secure=_is_https(request),
                            httponly=True, samesite="lax")
     # Carry only this browser's review, never someone else's on a shared IP.
     # Clearing the cookie before login can buy one extra review. The IP
@@ -289,6 +317,63 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
                         httponly=True, samesite="lax",
                         secure=_is_https(request))
     return response
+
+
+@app.get("/auth/microsoft")
+def auth_microsoft(request: Request) -> RedirectResponse:
+    """Start Sign in with Microsoft: OpenID Connect, code flow with PKCE."""
+    if not _microsoft_configured():
+        return RedirectResponse("/login?error=not_configured")
+    # The verifier and nonce stay on the server with the state. The browser
+    # gets only the state, in a cookie scoped to this path, like Google's.
+    verifier, challenge = microsoft_signin.new_pkce()
+    nonce = secrets.token_urlsafe(24)
+    state = db.create_oauth_state("microsoft", verifier, nonce)
+    response = RedirectResponse(microsoft_signin.authorize_url(
+        client_id=os.environ["MICROSOFT_CLIENT_ID"],
+        redirect_uri=_microsoft_redirect_uri(request),
+        state=state, nonce=nonce, challenge=challenge))
+    # Lax, not Strict: Microsoft sends the browser back here from its own site.
+    response.set_cookie(_MS_SIGNIN_COOKIE, state, max_age=db.OAUTH_STATE_MINUTES * 60,
+                        path=_MS_SIGNIN_PATH, httponly=True, samesite="lax",
+                        secure=_is_https(request))
+    return response
+
+
+@app.get("/auth/microsoft/callback")
+def auth_microsoft_callback(request: Request, code: str = "", state: str = "",
+                            error: str = "") -> RedirectResponse:
+    if not _microsoft_configured():
+        return RedirectResponse("/login?error=not_configured")
+    # Without the cookie check, a callback link started by someone else would
+    # sign this browser in to their account.
+    started_here = hmac.compare_digest(
+        request.cookies.get(_MS_SIGNIN_COOKIE, "").encode(), state.encode())
+    if not started_here:
+        return RedirectResponse("/login?error=state")
+    stored = db.consume_oauth_state(state, "microsoft")
+    if not stored:
+        return RedirectResponse("/login?error=state")
+    if error or not code:
+        # They cancelled, or Microsoft refused. The state is used up either way.
+        return RedirectResponse("/login?error=microsoft")
+    try:
+        id_token = microsoft_signin.redeem_code(
+            code=code, verifier=stored["verifier"],
+            client_id=os.environ["MICROSOFT_CLIENT_ID"],
+            client_secret=os.environ["MICROSOFT_CLIENT_SECRET"],
+            redirect_uri=_microsoft_redirect_uri(request), post=http.post)
+        who = microsoft_signin.verify_id_token(
+            id_token, client_id=os.environ["MICROSOFT_CLIENT_ID"],
+            nonce=stored["nonce"], keys=_ms_keys)
+    except microsoft_signin.SignInError as exc:
+        # A fixed reason only: never the code, the token or a claim.
+        logger.warning("Microsoft sign-in refused: %s", exc)
+        return RedirectResponse("/login?error=microsoft")
+    # (tid, oid) is the account. The email is for display and support only and
+    # never finds, links or authorizes anything (see db.upsert_microsoft_user).
+    user = db.upsert_microsoft_user(who.tid, who.oid, who.name, who.contact_email)
+    return _signed_in(request, user, _MS_SIGNIN_COOKIE, _MS_SIGNIN_PATH)
 
 
 @app.post("/api/logout")
@@ -1607,7 +1692,8 @@ def api_config(request: Request) -> dict:
     guest_used, _ = db.anon_usage(_guest_ip(request))
     configured = ai.is_configured()
     reviewed = request.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
-    return {"google": _google_configured(), "ai": configured,
+    return {"google": _google_configured(), "microsoft": _microsoft_configured(),
+            "ai": configured,
             "guest_ai_used": reviewed,
             "guest_ai_available": (configured
                                    and db.guest_ai_available(_GUEST_AI_DAILY_CAP)),
@@ -2333,6 +2419,10 @@ def _is_owner(user: dict | None) -> bool:
     it to whichever account signed up first, so existing databases can
     hold a stale flag for someone who isn't the owner."""
     if not user:
+        return False
+    # Only a Google account's email is verified. A Microsoft account's email
+    # can be set by its tenant admin, so it never makes anyone the owner.
+    if user.get("provider", "google") != "google":
         return False
     allowed = {e.strip().lower() for e in
                os.environ.get("REPORTIT_ADMIN_EMAILS", "").split(",") if e.strip()}
