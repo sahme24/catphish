@@ -493,7 +493,7 @@
       </div>
       <div id="intakeLimit" class="limit-note hidden" style="margin-bottom:14px;"></div>
       <textarea id="rawInput" spellcheck="false" aria-labelledby="intakeTitle" aria-describedby="scanPrivacy"></textarea>
-      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to Anthropic for AI review. Signed-in reviews use Anthropic or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
+      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to our AI provider for review. Signed-in reviews use our AI provider or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
       <div class="intake-row">
         <span class="intake-hint">Remove secrets before scanning. By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the full email?</button>
@@ -601,6 +601,7 @@
     }
     .shot-title{font-size:11.5px;color:var(--faint);margin-top:2px;
       overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .shot-title.shot-note{white-space:normal;overflow:visible;text-overflow:clip;}
     .shot-sig{font-size:11.5px;line-height:1.5;margin-top:6px;color:var(--dim);}
     .ask-why{margin:0;font-size:14px;line-height:1.55;color:var(--dim);}
     .ask-list{list-style:none;margin:12px 0 0;padding:0;}
@@ -1631,7 +1632,7 @@ function buildShot(d){
     <div class="shot-frame">${frame}</div>
     <div class="shot-meta">
       <div class="shot-host">${esc(d.landed_on || d.domain || d.url)}</div>
-      ${d.note ? (shot ? `<div class="shot-title">${esc(d.note)}</div>` : "")
+      ${d.note ? (shot ? `<div class="shot-title shot-note">${esc(d.note)}</div>` : "")
         : d.title ? `<div class="shot-title">${esc(d.title)}</div>` : ""}
       ${signals.length && !d.note ? `<div class="shot-sig" style="color:${sigColor};">${esc(signals[0])}${signals.length > 1 ? ` (+${signals.length - 1} more)` : ""}</div>` : ""}
     </div>`;

@@ -59,9 +59,7 @@ def is_sign_in_wall(result: dict) -> bool:
     host, path = _host_and_path(result)
     if not host:
         return False
-    if host in _SIGN_IN_HOSTS or (host + path.lower()).startswith(_SIGN_IN_PAGES):
-        return True
-    if host.endswith(_SIGN_IN_SUFFIXES):
+    if _account_provider(result):
         return True
     status = result.get("status")
     if status in (401, 407):
@@ -69,6 +67,23 @@ def is_sign_in_wall(result: dict) -> bool:
     asks = bool(result.get("has_password_field") or result.get("credential_fields"))
     named = bool(_SIGN_IN_PATH.search(path) or _SIGN_IN_TITLE.search(str(result.get("title") or "")))
     return asks and named
+
+
+def _account_provider(result: dict) -> bool:
+    host, path = _host_and_path(result)
+    return bool(host) and (host in _SIGN_IN_HOSTS or host.endswith(_SIGN_IN_SUFFIXES)
+                           or (host + path.lower()).startswith(_SIGN_IN_PAGES))
+
+
+def hide_picture(result: dict) -> bool:
+    """True when the page's picture would only repeat its own message: an
+    account provider's sign-in page, or a site's "not found" or error page.
+    The note says it plainly instead. A login page on an ordinary site keeps
+    its picture, which helps a person spot a copy."""
+    note_text = note(result)
+    if note_text == SIGN_IN:
+        return _account_provider(result)
+    return note_text in (NOT_FOUND, REFUSED, SITE_TROUBLE)
 
 
 def _from_error(error: str) -> str:

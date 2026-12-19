@@ -953,6 +953,8 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
         result["via_proxy"] = proxy is not None
     # Always worded here, never taken from the isolated worker's reply.
     result["note"] = link_notes.note(result)
+    if link_notes.hide_picture(result):
+        result["screenshot"] = None
     return result
 
 
