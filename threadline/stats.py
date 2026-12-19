@@ -90,7 +90,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
             " WHERE created_at >= ? GROUP BY d", (since,))}
         verdicts, results = Counter(), Counter()
         for r in conn.execute(
-                "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE created_at >= ?"
+                "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE created_at >= ? AND replaced_by = 0"
                 " GROUP BY verdict, outcome", (since,)):
             verdicts[r["verdict"]] += r["c"]
             # Scans from before results were stored only have the verdict.

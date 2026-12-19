@@ -62,7 +62,7 @@ async def _lifespan(_app):
     stop.set()
 
 
-app = FastAPI(title="CatPhish", version="1.9.0", lifespan=_lifespan)
+app = FastAPI(title="CatPhish", version="1.9.1", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -443,7 +443,7 @@ def _sms_enrichment(sender: str, urls) -> list[Finding]:
     return _sightings_finding(sender.strip().lower(), urls)
 
 
-def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
+def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
     """Independent AI read of a finished case: (opinion, key_problem).
 
     opinion is None on any failure. Fails soft: the heuristic verdict
@@ -453,7 +453,18 @@ def _ai_opinion(case_dict: dict, own_key=None) -> tuple:
     for their account to be billed, so the scan goes on without AI.
     """
     try:
-        return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+        try:
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
+        except Exception as e:
+            # On the server's key, one more try: a timeout, an overloaded
+            # model, a dropped connection, or a refusal (a second asking can
+            # answer). Never on the person's own key, which they pay for.
+            # A retry is charged like a first try (may_retry): a guest's to
+            # the shared daily guest budget.
+            if own_key is not None or not may_retry():
+                raise
+            logger.info("AI analysis failed once (%s), trying again", type(e).__name__)
+            return plain_opinion(ai.analyze_case(case_dict, api_key=own_key)), None
     except Exception as e:
         if own_key is not None and userkey.is_rejection(e):
             logger.info("AI analysis: the person's own %s key was rejected (%s)",
@@ -675,6 +686,12 @@ class _ScanAccess:
     run: outcome.Run | None = None
     # The history row this scan was saved in.
     row: int | None = None
+    # The guest scan this used, given back if the server fails before any
+    # costly step (see _refund).
+    anon_use: int | None = None
+    # Set once links are opened or the AI review is asked: from then on the
+    # scan counts, whatever happens to it.
+    costly: bool = False
 
 
 def _scan_access(connection, user, own_key, offline: bool) -> _ScanAccess:
@@ -698,7 +715,8 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
                                    limit_resets_at=refresh_at or db.next_reset())
         return _ScanAccess(enabled, used=used, full=True)
 
-    allowed, left, refresh_at = db.consume_anon_quota(_guest_ip(connection), _ANON_DAILY_LIMIT)
+    allowed, left, refresh_at, anon_use = db.consume_anon_quota(
+        _guest_ip(connection), _ANON_DAILY_LIMIT)
     if not allowed:
         raise HTTPException(429, detail={
             "message": "This network has used today's guest scans. Sign in free to keep scanning.",
@@ -708,9 +726,9 @@ def _admit_scan(connection, user, own_key, offline: bool) -> _ScanAccess:
     beyond = _ANON_DAILY_LIMIT - left > ai_scans or (ai_scans == 1 and used_guest_ai)
     if offline or beyond:
         return _ScanAccess(False, anon_left=left, guest_status="basic",
-                           signin_prompt=used_guest_ai)
+                           signin_prompt=used_guest_ai, anon_use=anon_use)
     # The free scan is the whole product, not a sample of it.
-    return _ScanAccess(ai.is_configured(), anon_left=left, full=True)
+    return _ScanAccess(ai.is_configured(), anon_left=left, full=True, anon_use=anon_use)
 
 
 def _set_guest_cookie(request: Request, response: Response, day: str) -> None:
@@ -755,20 +773,25 @@ async def _scan_response(req, request, response, user, own_key, access):
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
                                req.offline, user, own_key, access, True)
 
-    with guest_scan(not access.full):
-        if req.kind == "sms":
-            case = await asyncio.to_thread(
-                scan_sms, req.raw, sender=req.sender, offline=req.offline,
-                enrich=_sms_enrichment)
-        else:
-            case = await asyncio.to_thread(
-                scan, req.raw, offline=req.offline, enrich=_email_enrichment)
-    # Off unless a local model is set up; capped, and fails soft (local_llm.py).
-    case = await asyncio.to_thread(local_llm.review, case)
+    try:
+        with guest_scan(not access.full):
+            if req.kind == "sms":
+                case = await asyncio.to_thread(
+                    scan_sms, req.raw, sender=req.sender, offline=req.offline,
+                    enrich=_sms_enrichment)
+            else:
+                case = await asyncio.to_thread(
+                    scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+        # Off unless a local model is set up; capped, and fails soft (local_llm.py).
+        case = await asyncio.to_thread(local_llm.review, case)
 
-    sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
+        access.costly = _opens_links(case, access, req.offline)
+        sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
-    result = await _finish_scan(case, user, access, sandbox_results, own_key)
+        result = await _finish_scan(case, user, access, sandbox_results, own_key)
+    except Exception:
+        _refund(access)
+        raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
@@ -886,6 +909,8 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
             if not access.guest_day:
                 evidence = None
 
+    if evidence is not None:
+        access.costly = True
     if send and not await send("ai_started", data={
             "enabled": evidence is not None,
             "tier": "anonymous" if user is None else "signed_in",
@@ -910,6 +935,8 @@ def _shown_result(case, run: outcome.Run) -> dict:
     shown.update(playbooks.presentation(
         case.verdict, case.resolved_scam_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
+    # "Nothing found by our checks" when the AI review didn't answer.
+    shown["verdict_label"] = shown["outcome"]["label"]
     return shown
 
 
@@ -996,7 +1023,9 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
             access.limit_resets_at = db.next_reset()
         elif exhausted is None:
             asked = True
-            opinion, key_problem = _ai_opinion(evidence, own_key)
+            opinion, key_problem = _ai_opinion(
+                evidence, own_key, may_retry=(lambda: True) if user is not None else
+                (lambda: db.reserve_guest_ai(_GUEST_AI_DAILY_CAP) is not None))
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the
@@ -1068,6 +1097,12 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
 
 # Sentinel: the client hung up mid-detonation, so stop rather than finish.
 _ABORTED = object()
+
+
+def _opens_links(case, access: _ScanAccess, offline: bool) -> bool:
+    """True when _detonate_case is about to open this case's links."""
+    return access.costly or bool(access.full and not offline and case.urls
+                                 and sandbox.is_available())
 
 
 async def _detonate_case(case, offline: bool, on_result=None):
@@ -1491,6 +1526,15 @@ async def _events(job, args):
         await asyncio.gather(task, return_exceptions=True)
 
 
+def _refund(access: _ScanAccess) -> None:
+    """Give back a guest scan our server failed, before it opened a link or
+    asked the AI. A dropped connection never counts as our failure: closing
+    the tab at the right moment must not buy unlimited AI reviews and link
+    visits. db.refund_anon_use caps it at one a network a day."""
+    if not access.costly:
+        db.refund_anon_use(access.anon_use)
+
+
 async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
@@ -1527,6 +1571,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             case = await asyncio.to_thread(local_llm.review, case)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
+        _refund(access)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         return
     finally:
@@ -1568,6 +1613,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "unread": bool(res.get("unread")),
             "screenshot": shot})
 
+    access.costly = _opens_links(case, access, offline)
     sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
     if sandbox_results is _ABORTED:
         return
@@ -1577,10 +1623,12 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         if result is _ABORTED:
             return
     except HTTPException as e:
+        _refund(access)
         await send("error", message=e.detail)
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
+        _refund(access)
         await send("error", message=f"Scan failed: {type(e).__name__}")
         return
 
@@ -1847,7 +1895,8 @@ def api_explain(req: ExplainRequest, request: Request,
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          req.case.get("links_opened"))
+                          req.case.get("links_opened"),
+                          checks_only=presented["outcome"].get("tone") == "neutral")
     _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
@@ -2105,7 +2154,8 @@ async def _investigate(case_data, user, own_key, extension, send):
                              label=presented["verdict_label"])
     db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          case_data.get("links_opened"))
+                          case_data.get("links_opened"),
+                          checks_only=presented["outcome"].get("tone") == "neutral")
     _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
