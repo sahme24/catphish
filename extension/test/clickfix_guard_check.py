@@ -20,6 +20,7 @@ import json
 import shutil
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -309,6 +310,47 @@ SPA_DOCS = {
 }
 
 
+# Steps that appear while the page keeps changing (a spinner every 200 ms), and
+# a frame from another site that changes in place: each must warn within
+# about 3 s of the steps showing. (name: page, seconds from click to steps)
+FIX_STEPS = ("<h1>Something went wrong</h1><p>The page failed to display. To fix it: press Win + R, press Ctrl + V,"
+             " press Enter.</p>")
+SPINNER = "let n = 0; setInterval(() => { spin.textContent = 'Verifying' + '.'.repeat(n++ % 4); }, 200);"
+
+
+def late_steps(ms, spin=True):
+    return page("<p id=spin>Verifying</p><div id=late></div>" + BUTTON,
+                (SPINNER if spin else "") + f"go.onclick = () => {{ navigator.clipboard.writeText({json.dumps(COMMAND)});"
+                f" setTimeout(() => {{ late.innerHTML = {json.dumps(SHOWN_STEPS)}; }}, {ms}); }};")
+
+
+def flash(then):
+    return page("<pre id=c></pre><div id=late></div>" + BUTTON,
+                f"go.onclick = () => {{ navigator.clipboard.writeText({json.dumps(COMMAND)}); c.textContent ="
+                f" {json.dumps(COMMAND)}; setTimeout(() => {{ c.textContent = ''; late.innerHTML = {json.dumps(then)};"
+                " }, 700); };")
+
+
+LATE_KITS = {
+    "steps at 3 s, no spinner": (late_steps(3000, spin=False), 3),
+    "spinner, steps at 3.5 s": (late_steps(3500), 3.5),
+    "spinner, steps at 7.8 s": (late_steps(7800), 7.8),
+    "spinner, steps at 16 s": (late_steps(16000), 16),
+    "spinner, steps at 32.5 s": (late_steps(32500), 32.5),
+    "no spinner, steps at 15.5 s": (late_steps(15500, spin=False), 15.5),
+    "another site's frame changes in place": (
+        page("<iframe src='https://inplace.other.example/' style='width:600px;height:300px;border:0'></iframe>"
+             + BUTTON, TOP_COPY), 4.5),
+    "command flashed, then a human check": (flash(SHOWN_STEPS), 0.7),
+    "hidden command, then a fix-an-error page": (
+        page("<div id=late></div>" + BUTTON, f"go.onclick = () => {{ navigator.clipboard.writeText("
+             f"{json.dumps(COMMAND)}); setTimeout(() => {{ late.innerHTML = {json.dumps(FIX_STEPS)}; }}, 700); }};"),
+        0.7),
+}
+IN_PLACE_FRAME = page("<p>Loading check...</p>", f"setTimeout(() => {{ document.body.innerHTML ="
+                      f" {json.dumps(SHOWN_STEPS)}; }}, 4500);")
+
+
 def docs_page(command, body):
     return page(body + "<button id=go>Copy</button>",
                 f"go.onclick = () => navigator.clipboard.writeText({json.dumps(command)});")
@@ -379,6 +421,10 @@ def main():
             ctx.route(f"https://{name.replace(' ', '-')}.docs.example/**", serve(docs_page(command, body)))
         for name, html in SPA_DOCS.items():
             ctx.route(f"https://{name.replace(' ', '-')}.docs.example/**", serve(html))
+        for name, (html, _) in LATE_KITS.items():
+            ctx.route(f"https://{name.replace(' ', '-').replace(',', '').replace('.', '-').lower()}.late.example/**",
+                      serve(html))
+        ctx.route("https://inplace.other.example/**", serve(IN_PLACE_FRAME))
 
         def registered():
             return sw.evaluate("chrome.scripting.getRegisteredContentScripts().then(s => s.map(x => x.id))")
@@ -461,6 +507,12 @@ def main():
         for name in SPA_DOCS:
             tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/", wait=16000)
             check(not warned, f"docs stay silent: {name}")
+            tab.close()
+        for name, (_, delay) in LATE_KITS.items():
+            host = f"{name.replace(' ', '-').replace(',', '').replace('.', '-').lower()}.late.example"
+            started = time.monotonic()
+            tab, warned = visit(f"https://{host}/", wait=int((delay + 3) * 1000))
+            check(warned, f"late steps warn within 3 s of showing ({time.monotonic() - started - delay:.1f} s): {name}")
             tab.close()
 
         # A "Leave site?" dialog holds the tab, so the warning opens next to it.
