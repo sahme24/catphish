@@ -66,6 +66,17 @@ SYSTEM = (
 )
 
 
+def _local_session() -> requests.Session:
+    """A session that ignores HTTP(S)_PROXY and .netrc: a proxy set for the
+    rest of the server must never see message text meant for this machine."""
+    session = requests.Session()
+    session.trust_env = False
+    return session
+
+
+_SESSION = _local_session()
+
+
 @dataclass
 class Settings:
     url: str
@@ -169,8 +180,9 @@ def parse_reply(content: str) -> float | None:
     return value / 100
 
 
-def ask(text: str, conf: Settings, session=requests) -> float | None:
+def ask(text: str, conf: Settings, session=None) -> float | None:
     """Ask the local model. None on any failure."""
+    session = session or _SESSION
     body = {"messages": build_messages(text, conf.state["examples"]),
             "temperature": 0, "max_tokens": 16, "stream": False}
     if conf.model:
@@ -186,10 +198,11 @@ def ask(text: str, conf: Settings, session=requests) -> float | None:
     return parse_reply(content)
 
 
-def available(url: str, session=requests, timeout: float = 2.0) -> list[str]:
+def available(url: str, session=None, timeout: float = 2.0) -> list[str]:
     """The models the local server has loaded, or [] when it isn't running."""
     if not _loopback(url):
         return []
+    session = session or _SESSION
     try:
         reply = session.get(url.rstrip("/") + "/models", timeout=timeout, allow_redirects=False)
         if reply.status_code != 200:
@@ -241,7 +254,7 @@ def apply(case: Case, p: float | None, mode: str) -> Case:
     return case
 
 
-def review(case: Case, session=requests) -> Case:
+def review(case: Case, session=None) -> Case:
     """Run the local model on a finished case when it is switched on."""
     conf = settings()
     if conf is None:
