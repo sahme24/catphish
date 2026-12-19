@@ -254,7 +254,7 @@ globalThis.CatPhishPanel = (() => {
       box.append(node("p", "Saved result. Scan again for the details and screenshots."));
       return box;
     }
-    if (data.hasAiSummary) box.append(title(data.deep ? "Claude's deeper review" : "Claude's review"), node("p", data.summary));
+    if (data.hasAiSummary) box.append(title(data.deep ? "Deeper AI review" : "AI review"), node("p", data.summary));
     if (data.local?.length) {
       const details = node("details");
       details.open = data.local.length > 1 || !data.local[0].startsWith("The inbox");
@@ -287,7 +287,7 @@ globalThis.CatPhishPanel = (() => {
     if (data.case && !data.deep) {
       const button = node("button", "Investigate deeper");
       button.type = "button";
-      const status = node("p", "Uses one deep review. Claude may check more links in isolation.");
+      const status = node("p", "Uses one deep review. The AI may check more links in isolation.");
       status.setAttribute("role", "status");
       status.tabIndex = -1;
       button.addEventListener("click", event => {

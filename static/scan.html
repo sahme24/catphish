@@ -1039,21 +1039,21 @@ let aiEnabled = false, aiLimit = 10, anonLimit = 3;
 function guestNotice(left, available){
   $("guestNotice").classList.remove("hidden");
   $("guestLogin").textContent = `Sign in free for ${aiLimit}${left && available ? "" : " AI scans"} a day.`;
-  $("guestIntro").textContent = !left ? "This network has used today’s guest scans."
+  $("guestIntro").textContent = !left ? "You’ve used today’s guest scans."
     : available ? `${anonLimit} free AI scans a day, no account needed.`
     : "Guest AI review is not available right now. You can still run basic checks.";
   $("preQuota").textContent = `GUEST · ${left} OF ${anonLimit} SCANS LEFT TODAY`;
-  $("preQuota").title = "Guest scans are shared by network and reset at midnight UTC.";
+  $("preQuota").title = "Guest scans reset every day.";
   $("preQuota").classList.remove("hidden");
   limitNote("intakeLimit", left ? null : []);
 }
 
-/* The maker's note, where the daily AI scans run out. `lines` come first;
-   null hides it. The note names the hosted site's limit of 10, so a server
-   with another limit shows only its own lines. */
+/* The note where the daily AI scans run out. `lines` come first; null
+   hides it. The owner's personal note stays on the home page only, not on
+   the scanner (owner decision, 19 Dec 2026). */
 function limitNote(id, lines){
   const box = $(id);
-  const all = lines && aiLimit === 10 ? [...lines, CatPhish.makerNote] : lines || [];
+  const all = lines || [];
   box.replaceChildren(...all.map(text => {
     const p = document.createElement("p");
     p.textContent = text;
@@ -2252,7 +2252,7 @@ function render(c){
     const left = c.anon_scans_left;
     $("guestUpgradeMeta").textContent = left
       ? `${left} free AI scan${left === 1 ? "" : "s"} left today without an account.`
-      : "This network has used today’s guest scans.";
+      : "You’ve used today’s guest scans.";
     $("guestSignIn").textContent = `Sign in free for ${aiLimit} AI scans a day`;
     $("scanAnother").classList.toggle("hidden", !left);
   }
