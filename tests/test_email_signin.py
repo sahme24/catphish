@@ -11,6 +11,7 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 import smtplib
+import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -89,6 +90,38 @@ def _age_links(minutes):
     then = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
     with db._connect() as conn:
         conn.execute("UPDATE email_signin_links SET created_at = ?", (then,))
+
+
+# ------------------------------------------------------------------ schema
+
+def test_a_failed_schema_update_is_not_taken_as_done(site, monkeypatch):
+    real = db._connect
+
+    class Locked:
+        """A connection whose schema update meets a locked database."""
+
+        def __init__(self):
+            self.conn = real()
+
+        def __getattr__(self, name):
+            return getattr(self.conn, name)
+
+        def execute(self, sql, *args):
+            if sql.startswith("ALTER TABLE"):
+                raise sqlite3.OperationalError("database is locked")
+            return self.conn.execute(sql, *args)
+
+    es._ready.clear()
+    monkeypatch.setattr(db, "_connect", Locked)
+    with pytest.raises(sqlite3.OperationalError):
+        es._connect()
+    assert not es._ready
+    monkeypatch.setattr(db, "_connect", real)
+    es._connect().close()
+    # Run twice: the column now exists, and that is fine.
+    es._ready.clear()
+    es._connect().close()
+    assert es._ready
 
 
 # ---------------------------------------------------------------- happy path
