@@ -519,8 +519,7 @@ def score_floor(heuristic_score: int, findings=()) -> int:
     - hard evidence (see HARD_EVIDENCE): no lowering at all;
     - at most one verdict band down: MALICIOUS can become SUSPICIOUS but
       never LIKELY CLEAN, so injected text can't turn a scam green;
-    - in the SUSPICIOUS band, LIKELY CLEAN only when the rules found no BAD
-      finding;
+    - a "be careful" result with a serious warning sign never shows as safe;
     - never more than MAX_REDUCTION points.
     """
     if hard_evidence(findings):
