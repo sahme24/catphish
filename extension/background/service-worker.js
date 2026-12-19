@@ -527,12 +527,17 @@ chrome.permissions.onRemoved.addListener(async () => {
 async function guardMessage(message, sender) {
   const tab = sender.tab?.id;
   if (sender.id !== chrome.runtime.id || typeof tab !== "number") return;
-  if (message.type === "CLICKFIX_COPIED" && sender.frameId !== 0 && typeof message.copied === "string") {
-    // A frame copied a command: its top frame checks for the steps.
-    await chrome.tabs.sendMessage(tab, {
+  if (message.type === "CLICKFIX_COPIED" && typeof message.copied === "string") {
+    // A frame copied a command: its top frame checks for the steps. A tab's
+    // top frame copied one: the tab that opened it (a popup's opener) checks.
+    const to = sender.frameId !== 0 ? tab : sender.tab.openerTabId;
+    if (typeof to !== "number" || to === tab && sender.frameId === 0) return;
+    const text = value => typeof value === "string" ? value.slice(0, 2400000) : "";
+    await chrome.tabs.sendMessage(to, {
       type: "CLICKFIX_CHECK",
       copied: message.copied.slice(0, 200001),
-      frameText: typeof message.frameText === "string" ? message.frameText.slice(0, 2400000) : "",
+      frameText: text(message.frameText),
+      frameShown: text(message.frameShown),
     }, { frameId: 0 });
   } else if (message.type === "CLICKFIX_WARN" && sender.frameId === 0) {
     // The warning is CatPhish's own page, so the site can't hide or read it.
