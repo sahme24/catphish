@@ -59,10 +59,14 @@
       check without external lookups, AI or link visits. The older scan-page shortcut
       waits until you tap Check it.</li>
     <li><b>In the browser extension:</b> the Gmail or Outlook message you have open. From Gmail, the
-      whole email as Gmail stores it (what "Show original" shows): its headers, including the
-      addresses, dates and the mail servers it passed through, and all its text, with the contents
-      of attachments removed in your browser first. We read it in memory, including with the
-      SpamAssassin spam filter on our own server, and don't keep it. From Outlook, or when Gmail
+      email as Gmail stores it (what "Show original" shows): every header except Bcc and
+      Resent-Bcc (From, To, Cc, Reply-To, Subject, Date, Message-ID, the Received lines of each
+      mail server it passed through, the sign-in results and the rest, including Gmail's own), and
+      its plain text and HTML. Your browser removes first the contents of attachments and of any
+      part with a file name (their names and types stay), pictures and files written into the
+      text, and any part it can't read for certain. We read it in memory and don't keep it. That
+      includes the SpamAssassin spam filter on our own server: 7 points or more from it adds 20
+      points to the score on its own. From Outlook, or when Gmail
       doesn't return the original: its sender, reply-to address, subject, the first 2,000
       characters of visible text and up to 25 visible link targets. That text can include quoted
       replies and additional URLs. The toolbar sends

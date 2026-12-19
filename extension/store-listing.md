@@ -28,7 +28,7 @@ FREE TO USE
 PRIVACY
 CatPhish only checks messages you choose to scan, and asks for your permission before the first one.
 
-When you scan, our server gets your pasted text or screenshot, or the open email. From Gmail that is the whole email as Gmail stores it, headers included (addresses, dates and the mail servers it passed through), with the contents of attachments removed. From Outlook it is the sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
+When you scan, our server gets your pasted text or screenshot, or the open email. From Gmail that is every header except Bcc (addresses, dates, the mail servers it passed through, sign-in results) and the plain text and HTML, with attachment contents, embedded files and pictures removed in your browser. From Outlook it is the sender, Reply-To, subject, first 2,000 visible characters and up to 25 links. We don't keep the message body. If you're signed in, we save a summary with the sender, subject and result.
 
 Security services may receive links, domains and IP addresses. On an AI scan, with or without an account, Claude may receive a filtered part of the message, and our server may open links in a separate browser, never in yours. Opening a link can alert the sender. Filtering can miss private details, so remove anything sensitive first.
 

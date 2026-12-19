@@ -15,13 +15,25 @@ also covers the website.
   position its badge. After consent, it can use the message ID to look up a
   previous result locally. Opening a message does not send it to CatPhish.
 - When you select the badge to scan in Gmail, the extension asks Gmail for that
-  one email's original (what "Show original" shows) and sends it to CatPhish:
-  its headers, including the addresses, dates and the mail servers it passed
-  through, and all of its text. The contents of attachments are removed in your
-  browser first; their names and types stay. Our server reads it in memory,
-  including with the SpamAssassin spam filter running on our server, and doesn't
-  keep it. If Gmail doesn't return the original, the scan sends what it sends
-  in Outlook.
+  one email's original (what "Show original" shows). Before anything leaves your
+  browser it removes:
+  - the Bcc and Resent-Bcc headers;
+  - the contents of every attachment and of every part that has a file name,
+    including calendar, contact and spreadsheet files (their names and types
+    stay);
+  - pictures and files written into the text (data: links, uuencoded or yEnc
+    blocks, long base64 runs);
+  - any part it can't read for certain.
+
+  CatPhish then receives every other header, exactly as Gmail stores it: From,
+  To, Cc, Reply-To, Subject, Date, Message-ID, the Received lines of each mail
+  server it passed through, the sign-in results (SPF, DKIM, DMARC) and the rest,
+  including Gmail's own. It also receives the plain text and HTML of the email
+  and of any email forwarded inside it. Our server reads it in memory and
+  doesn't keep it. That includes the SpamAssassin spam filter on our own
+  server: if it gives the email 7 points or more, that alone adds 20 points to
+  the CatPhish score, so the result can't be Nothing found. If Gmail doesn't return the
+  original, the scan sends what it sends in Outlook.
 - When you select the badge to scan in Outlook, CatPhish receives the sender
   name and address, Reply-To if present, subject, first 2,000 characters of
   visible body text and up to 25 visible HTTP or HTTPS link targets. The body

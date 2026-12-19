@@ -15,7 +15,7 @@ Every base model is listed under the result in "What we checked", with what it d
 | Model | Runs on | Weight | Why that weight |
 | --- | --- | --- | --- |
 | Fuzzy signatures (`signatures.py`) | Texts and emails with at least 6 three-word runs | A close copy of a known scam adds 20 on its own | Matched none of about 4,300 ordinary messages we tried |
-| SpamAssassin (`spamassassin.py`) | Whole emails only, headers included | 7 points or more adds 20 on its own; 5 to 7 is shown but adds nothing | Full weight where it has the data it needs |
+| SpamAssassin (`spamassassin.py`) | Whole emails only, headers included | 7 points or more adds 20 on its own, which reaches the warning line (`scanner.SUSPICIOUS_AT`) by itself; 5 to 7 is shown but adds nothing | Full weight where it has the data it needs |
 | Bayes word model (`bayes.py`) | When a server has the model file | Adds 10, only when the rules already reached the warning line | Never flags a message itself |
 
 ### Fuzzy signatures
@@ -37,7 +37,7 @@ Measured on 19 December 2026:
 
 SpamAssassin 4.0 from Debian runs as `spamd` in the app container (`deploy/start.sh`), reached through `spamc` on a private path in `/tmp`. Rules are updated by `sa-update` (signed) when the image is built. `deploy/spamassassin.cf` and `spamd --local` turn off every network test (DNS block lists, Razor, Pyzor, DCC) and every kind of learning (Bayes, auto-learn, per-sender memory). Its log goes nowhere, because it would name each message. The copy it reads has attachment contents emptied and is never stored.
 
-It only runs on a whole email: one with `Received`, `Message-ID` and `Date` headers (forwarded mail, an .eml file, a pasted "Show original", or a Gmail scan from the extension, which now sends the original). On part of an email it doesn't run, and the check says why.
+It only runs on a whole email: one with `Received`, `Message-ID` and `Date` headers (forwarded mail, an .eml file, a pasted "Show original", or a Gmail scan from the extension, which now sends the original without Bcc, attachment contents or embedded files). On part of an email it doesn't run, and the check says why.
 
 Measured inside the image with the network off, 19 December 2026:
 

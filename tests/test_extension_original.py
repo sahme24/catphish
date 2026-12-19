@@ -63,3 +63,151 @@ def test_the_original_is_asked_of_gmail_for_this_message_only():
     assert out["url"] == ("https://mail.google.com/mail/u/1/?view=om"
                           "&permmsgid=msg-f%3A1786430192374615&ik=0123abcd89")
     assert out["bad"] == ""
+
+
+# ---- crafted emails: nothing but readable text and headers may leave -------
+
+STRIP = """
+require(process.argv[1]);
+const emails = JSON.parse(require("fs").readFileSync(0, "utf8"));
+console.log(JSON.stringify(emails.map((e) => globalThis.CatPhishOriginal.stripAttachments(e))));
+"""
+
+TOP = ["Received: from mx.example.net by mail.example.org; Tue, 15 Dec 2026 10:00:00 +0000",
+       "Message-ID: <x@example.net>", "Date: Tue, 15 Dec 2026 10:00:00 +0000",
+       "From: Shop <news@example.net>", "To: me@example.org", "Subject: Hello"]
+
+
+def mail(*lines):
+    return "\r\n".join([*TOP, *lines, ""])
+
+
+def strip(*emails):
+    done = subprocess.run(["node", "-e", STRIP, str(SCRIPT)], input=json.dumps(list(emails)),
+                          capture_output=True, text=True, timeout=30, check=True)
+    return json.loads(done.stdout)
+
+
+def decoded(raw):
+    """Every body as a mail program would read it, after the stripping."""
+    import email
+    from email import policy
+
+    msg = email.message_from_string(raw, policy=policy.compat32)
+    out = []
+    for part in msg.walk():
+        payload = part.get_payload(decode=True)
+        if payload:
+            out.append(payload.decode("latin-1"))
+    return "\n".join(out)
+
+
+def leaks(raw, secret="SECRET"):
+    return secret in raw or secret in decoded(raw)
+
+
+def test_text_attachments_and_named_parts_are_emptied():
+    cases = [
+        ("Content-Type: text/csv", "", "name,card\r\nSECRET,4111"),
+        ("Content-Type: text/calendar; method=REQUEST", "", "BEGIN:VCALENDAR\r\nSUMMARY:SECRET"),
+        ("Content-Type: text/vcard", "", "BEGIN:VCARD\r\nFN:SECRET"),
+        # Apple Mail: inline, but with a file name.
+        ("Content-Type: text/plain", 'Content-Disposition: inline; filename="notes.txt"', "SECRET notes"),
+        ('Content-Type: text/plain; name="notes.txt"', "", "SECRET notes"),
+        ("Content-Type: text/plain", "Content-Disposition: inline; filename*=UTF-8''notes.txt", "SECRET"),
+        ("Content-Type: text/plain", "Content-Disposition: attachment", "SECRET"),
+        ("Content-Type: application/octet-stream", "", "SECRET"),
+    ]
+    for ctype, disp, body in cases:
+        part = [ctype] + ([disp] if disp else [])
+        raw = strip(mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                         "Content-Type: text/plain", "", "Hi there.", "--b", *part, "", body, "--b--"))[0]
+        assert not leaks(raw), (ctype, disp, raw)
+        assert "Hi there." in raw and ctype in raw
+
+
+def test_plain_and_html_bodies_stay_readable():
+    raw = strip(mail('Content-Type: multipart/alternative; boundary="b"', "", "--b",
+                     "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: quoted-printable", "",
+                     "Caf=C3=A9 =3D good, and a long line " + "word " * 30 + "end",
+                     "--b", "Content-Type: text/html", "Content-Transfer-Encoding: base64", "",
+                     "PHA+UGxlYXNlIHZlcmlmeSB5b3VyIGFjY291bnQ8L3A+", "--b--"))[0]
+    text = decoded(raw)
+    assert "Café = good".encode().decode("latin-1") in text and "word " * 30 + "end" in text
+    assert "<p>Please verify your account</p>" in text
+
+
+def test_data_uris_are_removed_from_html():
+    html = ('<p>Pay now</p><img src="data:image/png;base64,SECRETPNG\r\n  SECRETMORE">'
+            '<div style="background:url(data:image/gif;base64,SECRETGIF)"></div>'
+            '<img src="data&colon;image/png;base64,SECRETENT">'
+            '<img src=\'data&#58;image/png;base64&#44;SECRETNUM\'>')
+    import base64
+    import quopri
+
+    plain = mail("Content-Type: text/html", "", html)
+    qp = mail("Content-Type: text/html", "Content-Transfer-Encoding: quoted-printable", "",
+              quopri.encodestring(html.encode()).decode())
+    b64 = mail("Content-Type: text/html", "Content-Transfer-Encoding: base64", "",
+               base64.encodebytes(html.encode()).decode())
+    for raw in strip(plain, qp, b64):
+        assert not leaks(raw), raw
+        assert "<p>Pay now</p>" in decoded(raw)
+
+
+def test_uuencoded_and_written_out_files_are_removed_from_text():
+    uu = ["Before the file.", "begin 644 SECRET.exe", "M4V5C<F5T(&9I;&4@8V]N=&5N=',@SECRET", "`", "end", "After the file."]
+    open_ended = ["Before.", "begin 600 x.bin", "MSECRETSECRET"]
+    blob = ["Here it is:", *(["QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVphYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5ejAx"] * 6),
+            "U0VDUkVU", "Thanks."]
+    one, two, three = strip(mail("", *uu), mail("", *open_ended), mail("", *blob))
+    assert "Before the file." in one and "After the file." in one and "M4V5C" not in one
+    assert "begin 644 SECRET.exe" in one          # the name stays, like an attachment's
+    assert "MSECRET" not in two and "Before." in two
+    assert "QUJDREVG" not in three and "Thanks." in three
+
+
+def test_what_cannot_be_read_for_certain_is_dropped():
+    secret_part = ["Content-Type: text/plain", "", "SECRET in a part"]
+    cases = {
+        # The inner boundary starts with the outer one.
+        "nested prefix": mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                              'Content-Type: multipart/mixed; boundary="b1"', "", "--b1", *secret_part,
+                              "--b1--", "--b--"),
+        # A boundary written inside another parameter's quotes.
+        "hidden boundary": mail('Content-Type: multipart/mixed; x="a; boundary=fake"; boundary="real"', "",
+                                "--real", "Content-Type: text/plain", "", "Visible.",
+                                "--fake", "Content-Type: application/pdf", "", "SECRETPDF", "--real--"),
+        # An embedded email in base64.
+        "coded rfc822": mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                             "Content-Type: message/rfc822", "Content-Transfer-Encoding: base64", "",
+                             "U0VDUkVUIG1lc3NhZ2U=", "--b--"),
+        "two content types": mail("Content-Type: application/pdf", "Content-Type: text/plain", "", "SECRET"),
+        "comment in type": mail("Content-Type: text/plain (SECRET is text)", "", "SECRET"),
+        "open quote": mail('Content-Type: multipart/mixed; boundary="b', "", "--b", *secret_part, "--b--"),
+        "no boundary": mail("Content-Type: multipart/mixed", "", "--b", *secret_part, "--b--"),
+        "2231 boundary": mail("Content-Type: multipart/mixed; boundary*=''b", "", "--b", *secret_part, "--b--"),
+        "unknown coding": mail("Content-Type: text/plain", "Content-Transfer-Encoding: x-uuencode", "", "SECRET"),
+        "bad base64": mail("Content-Type: text/plain", "Content-Transfer-Encoding: base64", "", "SECRET!!"),
+        "utf-7": mail("Content-Type: text/html; charset=utf-7", "", "+ADw-img src+AD0-SECRET"),
+        "preamble": mail('Content-Type: multipart/mixed; boundary="b"', "", "SECRET preamble", "--b",
+                         "Content-Type: text/plain", "", "Visible.", "--b--", "SECRET epilogue"),
+        "broken part header": mail('Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                                   "this is not a header", "Content-Type: text/plain", "", "SECRET", "--b--"),
+    }
+    names = list(cases)
+    for name, raw in zip(names, strip(*cases.values())):
+        assert not leaks(raw.replace("SECRET is text", "")), (name, raw)
+        assert raw.startswith("Received: from mx.example.net"), name
+    # Read either way, the PDF could be an attachment: the whole part goes.
+    assert "SECRETPDF" not in strip(cases["hidden boundary"])[0]
+
+
+def test_bcc_never_leaves_the_browser():
+    raw = strip("\r\n".join([*TOP, "Cc: team@example.org", "Bcc: SECRET@example.org,", " SECRET2@example.org",
+                             "Resent-Bcc: SECRET3@example.org", "BCC : SECRET4@example.org",
+                             'Content-Type: multipart/mixed; boundary="b"', "", "--b",
+                             "Content-Type: message/rfc822", "", "Bcc: SECRET5@example.org", "Subject: inner", "",
+                             "Inner text.", "--b--", ""]))[0]
+    assert "SECRET" not in raw
+    assert "Cc: team@example.org" in raw and "To: me@example.org" in raw and "Inner text." in raw
