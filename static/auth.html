@@ -51,6 +51,26 @@
   .auth-card .ms-btn:hover{background:#F3F3F3;}
   .auth-card .ms-btn[hidden]{display:none;}
   .auth-card :focus-visible{outline-color:#0F0F0F;}
+  /* Email sign-in: hidden until the server says it can send mail. */
+  .email-signin[hidden],.email-sent[hidden]{display:none;}
+  .or-line{display:flex;align-items:center;gap:12px;margin:20px 0 16px;
+    color:var(--dim);font-size:14px;}
+  .or-line::before,.or-line::after{content:"";flex:1;border-top:1px solid var(--line);}
+  .email-signin label{display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:var(--ink);}
+  .auth-card input[type=email]{background:#FFFFFF;color:var(--ink);border-color:var(--edge);
+    min-height:52px;font-size:16px;}
+  .auth-card input[type=email]::placeholder{color:#767676;}
+  .auth-card input[type=email]:focus{border-color:#0F0F0F;box-shadow:0 0 0 3px rgba(15,15,15,0.12);}
+  .email-signin .btn{margin-top:12px;}
+  .email-signin .form-error{margin-top:8px;min-height:0;}
+  .email-sent{margin:20px 0 0;padding:20px;border-radius:12px;background:var(--panel);
+    border:1px solid var(--line);}
+  .email-sent h2{font-size:24px;line-height:1.15;letter-spacing:-0.02em;color:var(--ink);margin:0 0 8px;}
+  .email-sent p{margin:0 0 10px;font-size:15px;line-height:1.5;color:var(--dim);overflow-wrap:anywhere;}
+  .email-sent p b{color:var(--ink);}
+  .email-sent .link-btn{background:none;border:0;padding:0;font:inherit;font-weight:600;
+    color:var(--ink);text-decoration:underline;cursor:pointer;}
+  .after-email{margin-top:12px;}
   .auth-note{font-size:14px;color:var(--dim);margin:24px 0 0;line-height:1.55;}
   .auth-note b{color:var(--ink);}
   .auth-agree{margin:12px 0 0;font-size:14px;color:var(--dim);line-height:1.55;}
@@ -153,12 +173,27 @@
       </svg>
       Sign in with Microsoft
     </a>
-    <a class="btn" href="/scan">Check a message without an account</a>
+    <form class="email-signin" id="emailForm" hidden>
+      <div class="or-line" aria-hidden="true">or</div>
+      <label for="emailInput">Email address</label>
+      <input type="email" id="emailInput" name="email" autocomplete="email" inputmode="email"
+             placeholder="name@example.com" maxlength="254" required>
+      <div class="form-error" id="emailError" role="alert"></div>
+      <button class="btn" type="submit" id="emailBtn">Continue with email</button>
+    </form>
+    <div class="email-sent" id="emailSent" hidden role="status" tabindex="-1">
+      <h2>Check your inbox</h2>
+      <p id="emailSentText"></p>
+      <p>The link works once and expires in 15 minutes. Not there in a minute?
+        Look in your spam or junk folder.</p>
+      <p><button type="button" class="link-btn" id="emailAgain">Use a different email</button></p>
+    </div>
+    <a class="btn after-email" href="/scan">Check a message without an account</a>
     <p class="auth-note">
       <b>Why no CatPhish password?</b> No passwords for us to store means no
-      passwords to leak, and for a security tool, that matters. We receive
-      only your name and email (to keep your case history yours), never
-      your Google or Microsoft password.
+      passwords to leak, and for a security tool, that matters. With Google
+      we get only your name and email (to keep your case history yours).
+      With email, you get a link that works once.
     </p>
     <p class="auth-agree">
       By signing in you agree to the <a href="/terms">terms of use</a> and
@@ -186,6 +221,7 @@ const ERRORS = {
   google: "Google didn't complete the sign-in, please try again.",
   verify: "Couldn't verify your Google account, please try again.",
   microsoft: "Microsoft didn't complete the sign-in, please try again.",
+  email_link: "That sign-in link has expired or was already used. Ask for a new one below.",
 };
 const err = new URLSearchParams(location.search).get("error");
 if (err && ERRORS[err]) document.getElementById("error").textContent = ERRORS[err];
@@ -203,6 +239,54 @@ fetch("/api/config").then(r => r.json()).then(cfg => {
     document.getElementById("googleBtn").style.opacity = "0.5";
   }
   if (cfg.microsoft) document.getElementById("microsoftBtn").hidden = false;
+  if (cfg.email) document.getElementById("emailForm").hidden = false;
+});
+
+// Email sign-in. "next" (the extension sends /login?next=/scan) rides along
+// and is kept by the server with the link, so the person lands back there.
+const emailForm = document.getElementById("emailForm");
+const emailInput = document.getElementById("emailInput");
+const emailError = document.getElementById("emailError");
+const emailBtn = document.getElementById("emailBtn");
+const emailSent = document.getElementById("emailSent");
+emailForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  emailError.textContent = "";
+  const address = emailInput.value.trim();
+  emailBtn.disabled = true;
+  try {
+    const reply = await fetch("/auth/email/start", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({email: address,
+                            next: new URLSearchParams(location.search).get("next") || ""}),
+    });
+    const data = await reply.json().catch(() => ({}));
+    if (!reply.ok) {
+      emailError.textContent = typeof data.detail === "string" ? data.detail
+        : "Enter your full email address, like name@example.com.";
+      return;
+    }
+    const text = document.getElementById("emailSentText");
+    text.textContent = "";
+    text.append("If ");
+    const who = document.createElement("b");
+    who.textContent = address;
+    text.append(who, " can sign in, a link is on its way.");
+    emailForm.hidden = true;
+    emailSent.hidden = false;
+    emailSent.focus();
+  } catch {
+    emailError.textContent = "Couldn't reach CatPhish. Check your connection and try again.";
+  } finally {
+    emailBtn.disabled = false;
+  }
+});
+document.getElementById("emailAgain").addEventListener("click", () => {
+  emailSent.hidden = true;
+  emailForm.hidden = false;
+  emailInput.focus();
+  emailInput.select();
 });
 </script>
 </body>
