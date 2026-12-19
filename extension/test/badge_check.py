@@ -394,7 +394,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.screenshot(path=str(SHOTS / "2-badge-scanning.png"))
     page.wait_for_timeout(1200)
     check("one scan request sent on click", len(STATE["calls"]) == 1, len(STATE["calls"]))
-    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v3"], STATE["markers"])
+    check("agreeing to the new text sends its marker", STATE["markers"] == ["extension-v4"], STATE["markers"])
     raw = STATE["calls"][0].get("raw", "") if STATE["calls"] else ""
     check("request carries sender, subject, body, links", all(s in raw for s in [
         "From: PayPal Security <security@paypa1-alerts.example>", "Subject: Your account is on hold",
@@ -782,14 +782,15 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(250)
     check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 3)
 
-    # 1.6 and 1.7.0 stored consent 2, for AI on the first guest scan only, and
-    # 1.5 stored 1. Both are asked again, and nothing is sent until they agree.
+    # 1.8 stored consent 3, before Gmail scans sent the whole email, 1.6 and
+    # 1.7.0 stored 2, for AI on the first guest scan only, and 1.5 stored 1.
+    # All are asked again, and nothing is sent until they agree.
     STATE["mode"] = "clean"
     changed = "What a scan can send has changed"
     consent = "chrome.storage.local.get('scanConsent').then(all => all.scanConsent)"
     page.keyboard.press("Escape")
     n0 = len(STATE["calls"])
-    for old in (1, 2):
+    for old in (1, 2, 3):
         sw.evaluate("old => chrome.storage.local.set({scanConsent: old})", old)
         page.reload()
         page.wait_for_timeout(500)
@@ -841,8 +842,42 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(300)
     click_button("Agree and scan")
     page.wait_for_timeout(1300)
-    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 3 and len(STATE["calls"]) == n0 + 1
-          and STATE["markers"][-1] == "extension-v3", (sw.evaluate(consent), STATE["markers"][-1]))
+    check("agreeing again saves the new consent and scans once", sw.evaluate(consent) == 4 and len(STATE["calls"]) == n0 + 1
+          and STATE["markers"][-1] == "extension-v4", (sw.evaluate(consent), STATE["markers"][-1]))
+
+    # Gmail: the whole email from "Show original", with attachment contents
+    # emptied in the browser, so the server's spam filter can read it.
+    original = "\r\n".join([
+        "Received: from mx.example.net by mx.google.com; Tue, 15 Dec 2026 10:00:00 +0000",
+        "Message-ID: <whole@example.net>", "Date: Tue, 15 Dec 2026 10:00:00 +0000",
+        "From: Shop <news@example.net>", "Subject: Your order",
+        'Content-Type: multipart/mixed; boundary="b1"', "",
+        "--b1", "Content-Type: text/plain", "", "Thanks for your order.",
+        "--b1", 'Content-Type: application/pdf; name="invoice.pdf"',
+        'Content-Disposition: attachment; filename="invoice.pdf"', "", "PRIVATEPDFBYTES",
+        "--b1--", ""])
+    asked = []
+
+    def show_original(route):
+        asked.append(route.request.url)
+        route.fulfill(status=200, content_type="text/html",
+                      body="<html><body><pre id=raw_message_text>" + original.replace("<", "&lt;")
+                      + "</pre></body></html>")
+
+    ctx.route("https://mail.google.com/mail/u/0/?view=om*", show_original)
+    page.keyboard.press("Escape")
+    page.evaluate("openThread('G')")
+    page.wait_for_timeout(900)
+    n0 = len(STATE["calls"])
+    click_badge()
+    page.wait_for_timeout(1500)
+    sent = STATE["calls"][-1].get("raw", "") if len(STATE["calls"]) > n0 else ""
+    check("Gmail asks for this message's original", asked and "permmsgid=msg-f%3A1786430192374615" in asked[0], asked)
+    check("the scan sends the whole email, headers included", sent.startswith("Received: from mx.example.net")
+          and "Message-ID: <whole@example.net>" in sent and "Thanks for your order." in sent, sent[:200])
+    check("attachment contents never leave the browser", "PRIVATEPDFBYTES" not in sent
+          and 'filename="invoice.pdf"' in sent, sent[-300:])
+    ctx.unroute("https://mail.google.com/mail/u/0/?view=om*")
     sw.evaluate("chrome.storage.local.remove('scanConsent')")
 
     # Store images use the real extension against a labelled synthetic email.
@@ -1015,7 +1050,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     opage.close()
 
     check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])
-          and set(STATE["markers"]) == {"extension-v3"}, STATE["markers"])
+          and set(STATE["markers"]) == {"extension-v4"}, STATE["markers"])
     errors = [c for c in console if "pageerror" in c or "Uncaught" in c]
     check("no page errors from the content script", not errors, errors)
     oerrors = [c for c in oconsole if "pageerror" in c or "Uncaught" in c]
