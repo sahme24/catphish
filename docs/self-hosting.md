@@ -29,6 +29,12 @@ GOOGLE_CLIENT_SECRET=...
 
 Behind a reverse proxy or a custom domain, also set `OAUTH_REDIRECT_URL`.
 
+## Email sign-in (optional)
+
+With the `REPORTIT_SMTP_*` settings filled in (the same ones support tickets use), the sign-in page also offers **Continue with email**: people type their address and get a link that signs them in once, within 15 minutes. It suits Outlook, Hotmail, Yahoo and other addresses without a Google account. There is no password, and the account is made the first time a link is used. Someone who later signs in with Google using the same address lands on the same account, with the same history.
+
+Links point to `REPORTIT_PUBLIC_URL`, or to the site in `OAUTH_REDIRECT_URL`. On a public server with neither, email sign-in stays off, so a link is never built from a request's own Host header. Each address gets at most 3 links an hour from one network and 6 from everywhere, each network 10 an hour and 30 a day, and the whole site `REPORTIT_EMAIL_SIGNIN_DAILY_CAP` a day (default 300, under Gmail's daily sending limit). Behind a reverse proxy, set `REPORTIT_TRUST_PROXY=on` so these limits see each visitor's own network rather than the proxy's.
+
 ## Microsoft sign-in (optional)
 
 Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` to add **Sign in with Microsoft** for personal and work or school accounts. [Microsoft sign-in](./microsoft-sign-in.md) walks through the free app registration.

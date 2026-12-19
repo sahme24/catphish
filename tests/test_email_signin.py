@@ -1,0 +1,667 @@
+"""Sign in with a one-time email link: threadline/email_signin.py and its routes.
+
+No real mail leaves: smtplib.SMTP_SSL is replaced by a sink that keeps each
+message in a list.
+"""
+
+import logging
+import re
+import secrets
+import threading
+from datetime import datetime, timedelta, timezone
+
+import smtplib
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app as app_module
+from threadline import db, mailer
+from threadline import email_signin as es
+
+LINK = re.compile(r"https://testserver/auth/email/verify#token=([A-Za-z0-9_-]{43})")
+
+
+class Sink:
+    """Stands in for smtplib.SMTP_SSL."""
+
+    sent: list = []
+    fail = False
+
+    def __init__(self, host, port, timeout=None, context=None):
+        self.host, self.port = host, port
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def login(self, user, password):
+        pass
+
+    def send_message(self, msg):
+        if Sink.fail:
+            raise Sink.fail if isinstance(Sink.fail, Exception) else OSError("connection reset")
+        Sink.sent.append(msg)
+
+
+@pytest.fixture
+def site(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "email.db"))
+    monkeypatch.setenv("REPORTIT_SMTP_USER", "robot@example.org")
+    monkeypatch.setenv("REPORTIT_SMTP_PASSWORD", "app-password")
+    monkeypatch.delenv("REPORTIT_SMTP_FROM", raising=False)
+    monkeypatch.setenv("REPORTIT_PUBLIC_URL", "https://testserver")
+    monkeypatch.delenv("OAUTH_REDIRECT_URL", raising=False)
+    monkeypatch.delenv("REPORTIT_EMAIL_SIGNIN_DAILY_CAP", raising=False)
+    monkeypatch.delenv("REPORTIT_ADMIN_EMAILS", raising=False)
+    monkeypatch.delenv("REPORTIT_TRUST_PROXY", raising=False)
+    monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", Sink)
+    Sink.sent = []
+    Sink.fail = False
+    db.init_db()
+    return TestClient(app_module.app, base_url="https://testserver")
+
+
+def _start(client, email="Person@Outlook.com", next_path="", **kw):
+    return client.post("/auth/email/start", json={"email": email, "next": next_path}, **kw)
+
+
+def _token(index=-1):
+    return LINK.search(Sink.sent[index].get_content()).group(1)
+
+
+def _check(client, token):
+    return client.post("/auth/email/check", json={"token": token})
+
+
+def _sign_in(client, token, csrf=None):
+    if csrf is None:
+        checked = _check(client, token)
+        assert checked.status_code == 200
+        csrf = checked.json()["csrf"]
+    return client.post("/auth/email/verify", data={"token": token, "csrf": csrf},
+                       follow_redirects=False)
+
+
+def _age_links(minutes):
+    then = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    with db._connect() as conn:
+        conn.execute("UPDATE email_signin_links SET created_at = ?", (then,))
+
+
+# ---------------------------------------------------------------- happy path
+
+def test_link_signs_in_once_and_lands_on_the_dashboard(site):
+    started = _start(site)
+    assert started.status_code == 200
+    assert started.json()["message"] == es.SENT_REPLY
+    assert len(Sink.sent) == 1
+    # No account exists until the link is used.
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+
+    token = _token()
+    page = site.get("/auth/email/verify")
+    assert page.status_code == 200 and 'action="/auth/email/verify"' in page.text
+
+    checked = _check(site, token)
+    assert checked.status_code == 200
+    assert checked.json()["email"] == "person@outlook.com"
+    csrf_cookie = [c for c in checked.headers.get_list("set-cookie") if c.startswith("__signin_email=")]
+    assert csrf_cookie and "HttpOnly" in csrf_cookie[0] and "SameSite=strict" in csrf_cookie[0]
+    assert "Path=/auth/email" in csrf_cookie[0] and "Secure" in csrf_cookie[0]
+
+    done = _sign_in(site, token, checked.json()["csrf"])
+    assert done.status_code == 303
+    assert done.headers["location"] == "/dashboard"
+    session = [c for c in done.headers.get_list("set-cookie") if c.startswith("__session=")]
+    assert session, "no session cookie"
+    # The same flags Google sign-in uses.
+    assert "HttpOnly" in session[0] and "SameSite=lax" in session[0] and "Secure" in session[0]
+    assert "Max-Age=%d" % (db.SESSION_DAYS * 86400) in session[0]
+
+    me = site.get("/api/me").json()["user"]
+    assert me["email"] == "person@outlook.com"
+    assert me["provider"] == "email"
+    assert me["is_admin"] is False
+
+
+def test_the_email_is_plain_calm_and_has_no_tracking(site):
+    _start(site, "someone@yahoo.com")
+    msg = Sink.sent[0]
+    assert msg["Subject"] == "Your CatPhish sign-in link"
+    assert msg["From"] == "CatPhish <robot@example.org>"
+    assert msg["To"] == "someone@yahoo.com"
+    assert msg.get_content_type() == "text/plain" and not msg.is_multipart()
+    body = msg.get_content()
+    assert LINK.search(body)
+    assert "expires in 15 minutes" in body
+    assert "If you didn't ask for this, ignore it." in body
+    assert "<img" not in body.lower() and "<html" not in body.lower()
+    for scary in ("urgent", "immediately", "suspended", "verify your account",
+                  "act now", "locked", "within 24 hours", "!"):
+        assert scary not in body.lower(), scary
+    # The code rides after the "#", so it never reaches a server log.
+    assert "?token=" not in body
+
+
+def test_next_survives_the_email_round_trip(site):
+    _start(site, next_path="/scan")
+    done = _sign_in(site, _token())
+    assert done.status_code == 303
+    assert done.headers["location"] == "/scan"
+
+
+def test_next_with_a_query_is_kept(site):
+    _start(site, next_path="/scan?from=extension")
+    assert _sign_in(site, _token()).headers["location"] == "/scan?from=extension"
+
+
+def test_signed_in_on_scan_after_following_the_redirect(site):
+    _start(site, next_path="/scan")
+    landed = site.post("/auth/email/verify",
+                       data={"token": _token(), "csrf": _check(site, _token()).json()["csrf"]})
+    assert landed.status_code == 200
+    assert landed.url.path == "/scan"
+    assert site.get("/api/me").json()["user"]["provider"] == "email"
+
+
+def test_plus_address_signs_in_as_typed(site):
+    _start(site, "Name+CatPhish@Hotmail.com")
+    assert Sink.sent[0]["To"] == "name+catphish@hotmail.com"
+    _sign_in(site, _token())
+    assert site.get("/api/me").json()["user"]["email"] == "name+catphish@hotmail.com"
+
+
+def test_second_sign_in_uses_the_same_account(site):
+    _start(site)
+    _sign_in(site, _token())
+    first = site.get("/api/me").json()["user"]["id"]
+    other = TestClient(app_module.app, base_url="https://testserver")
+    _start(other)
+    _sign_in(other, _token())
+    assert other.get("/api/me").json()["user"]["id"] == first
+
+
+# ----------------------------------------------------- expiry, reuse, wrong
+
+def test_expired_link_is_refused(site):
+    _start(site)
+    token = _token()
+    checked = _check(site, token)
+    _age_links(es.LINK_MINUTES + 1)
+    assert _check(site, token).status_code == 410
+    done = _sign_in(site, token, checked.json()["csrf"])
+    assert done.status_code == 303
+    assert done.headers["location"] == "/login?error=email_link"
+    assert site.get("/api/me").json()["user"] is None
+
+
+def test_link_just_inside_the_window_still_works(site):
+    _start(site)
+    _age_links(es.LINK_MINUTES - 1)
+    assert _sign_in(site, _token()).headers["location"] == "/dashboard"
+
+
+def test_link_works_only_once(site):
+    _start(site)
+    token = _token()
+    assert _sign_in(site, token).headers["location"] == "/dashboard"
+    # A second browser with a valid CSRF cookie of its own (from another link)
+    # still can't use the code again.
+    again = TestClient(app_module.app, base_url="https://testserver")
+    assert _check(again, token).status_code == 410
+    _start(again, "other@example.com")
+    csrf = _check(again, _token()).json()["csrf"]
+    reused = _sign_in(again, token, csrf)
+    assert reused.headers["location"] == "/login?error=email_link"
+    assert again.get("/api/me").json()["user"] is None
+
+
+@pytest.mark.parametrize("token", [
+    secrets.token_urlsafe(32),          # right shape, never issued
+    "short",
+    "A" * 44,
+    "' OR 1=1 --" + "A" * 32,
+    "",
+])
+def test_wrong_token_is_refused(site, token):
+    _start(site)
+    assert _check(site, token).status_code in (410, 422)
+    csrf = _check(site, _token()).json()["csrf"]
+    done = _sign_in(site, token, csrf)
+    assert done.headers["location"] == "/login?error=email_link"
+    assert site.get("/api/me").json()["user"] is None
+    # The real code is untouched.
+    assert _sign_in(site, _token()).headers["location"] == "/dashboard"
+
+
+def test_only_a_hash_of_the_code_is_stored(site):
+    _start(site)
+    token = _token()
+    with db._connect() as conn:
+        rows = [tuple(r) for r in conn.execute("SELECT * FROM email_signin_links")]
+    assert rows and all(token not in str(v) for row in rows for v in row)
+    assert rows[0][0] == es._hash(token)
+
+
+# ----------------------------------------------------------- pre-fetch, CSRF
+
+def test_opening_the_link_does_not_use_it_up(site):
+    _start(site)
+    token = _token()
+    scanner = TestClient(app_module.app, base_url="https://testserver")
+    for _ in range(5):  # a mail scanner opening and rendering the page
+        assert scanner.get("/auth/email/verify").status_code == 200
+        assert _check(scanner, token).status_code == 200
+    assert scanner.get("/api/me").json()["user"] is None
+    assert _sign_in(site, token).headers["location"] == "/dashboard"
+
+
+def test_post_without_the_csrf_cookie_is_refused_and_keeps_the_code(site):
+    _start(site)
+    token = _token()
+    csrf = _check(site, token).json()["csrf"]
+    stranger = TestClient(app_module.app, base_url="https://testserver")
+    forged = stranger.post("/auth/email/verify", data={"token": token, "csrf": csrf},
+                           follow_redirects=False)
+    assert forged.headers["location"] == "/login?error=state"
+    assert stranger.get("/api/me").json()["user"] is None
+    assert es.peek(token) == "person@outlook.com"
+
+
+def test_post_with_a_wrong_csrf_value_is_refused(site):
+    _start(site)
+    token = _token()
+    _check(site, token)
+    done = _sign_in(site, token, csrf="x" * 43)
+    assert done.headers["location"] == "/login?error=state"
+    assert es.peek(token)
+
+
+def test_cross_site_post_is_refused(site):
+    _start(site)
+    token = _token()
+    csrf = _check(site, token).json()["csrf"]
+    forged = site.post("/auth/email/verify", data={"token": token, "csrf": csrf},
+                       headers={"Sec-Fetch-Site": "cross-site"}, follow_redirects=False)
+    assert forged.headers["location"] == "/login?error=state"
+    assert es.peek(token)
+
+
+def test_start_needs_json_so_other_sites_cannot_send_mail(site):
+    sent = site.post("/auth/email/start", content='{"email": "a@example.com"}',
+                     headers={"Content-Type": "text/plain"})
+    assert sent.status_code == 422
+    form = site.post("/auth/email/start", data={"email": "a@example.com"})
+    assert form.status_code == 422
+    cross = _start(site, headers={"Sec-Fetch-Site": "cross-site"})
+    assert cross.status_code == 403
+    assert Sink.sent == []
+
+
+# ------------------------------------------------------------------- limits
+
+def _from(ip):
+    return {"headers": {"X-Forwarded-For": ip}}
+
+
+def test_three_links_per_address_per_hour(site):
+    replies = [_start(site, "a@example.com") for _ in range(3)]
+    assert {r.status_code for r in replies} == {200}
+    assert {r.json()["message"] for r in replies} == {es.SENT_REPLY}
+    fourth = _start(site, "a@example.com")
+    assert fourth.status_code == 429
+    assert "spam or junk" in fourth.json()["detail"]
+    assert len(Sink.sent) == es.PER_ADDRESS_PER_HOUR == 3
+
+
+def test_plus_addresses_and_gmail_dots_share_one_limit(site):
+    for address in ("x.y@gmail.com", "xy+1@gmail.com", "X.Y+2@googlemail.com"):
+        assert _start(site, address).status_code == 200
+    assert _start(site, "xy@gmail.com").status_code == 429
+    assert len(Sink.sent) == 3
+    for address in ("pat@outlook.com", "pat+a@outlook.com", "pat+b@outlook.com"):
+        _start(site, address)
+    assert _start(site, "pat+c@outlook.com").status_code == 429
+    assert len(Sink.sent) == 6
+
+
+def test_others_cannot_lock_your_network_out_or_flood_an_inbox(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    for _ in range(3):  # someone else asks for your address three times
+        _start(site, "victim@example.com", **_from("198.51.100.7"))
+    mine = _start(site, "victim@example.com", **_from("203.0.113.9"))
+    assert mine.status_code == 200 and len(Sink.sent) == 4
+    # From every network together an inbox gets at most PER_INBOX_PER_HOUR,
+    # and past that the person asking is told, never left waiting.
+    replies = [_start(site, "victim@example.com", **_from(f"192.0.2.{n}")) for n in range(10)]
+    assert [r.status_code for r in replies] == [200, 200] + [429] * 8
+    assert len(Sink.sent) == es.PER_INBOX_PER_HOUR
+    late = _start(site, "victim@example.com", **_from("203.0.113.9"))
+    assert late.status_code == 429 and "spam or junk" in late.json()["detail"]
+
+
+def test_refused_recipient_still_counts(site):
+    Sink.fail = smtplib.SMTPRecipientsRefused({"a@example.com": (550, b"no such user")})
+    for _ in range(3):
+        assert _start(site, "a@example.com").status_code == 200
+    assert _start(site, "a@example.com").status_code == 429
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0] == 3
+
+
+def test_failed_send_gives_its_place_back(site):
+    Sink.fail = True
+    for _ in range(5):
+        assert _start(site, "a@example.com").status_code == 200
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0] == 0
+    Sink.fail = False
+    assert _start(site, "a@example.com").status_code == 200
+    assert len(Sink.sent) == 1
+
+
+def test_limit_frees_up_after_an_hour(site):
+    for _ in range(3):
+        _start(site, "a@example.com")
+    then = (datetime.now(timezone.utc) - timedelta(minutes=61)).isoformat()
+    with db._connect() as conn:
+        conn.execute("UPDATE email_signin_sends SET created_at = ?", (then,))
+    _start(site, "a@example.com")
+    assert len(Sink.sent) == 4
+
+
+def test_ten_links_per_network_per_hour(site):
+    for n in range(es.PER_NETWORK_PER_HOUR):
+        assert _start(site, f"user{n}@example.com").status_code == 200
+    blocked = _start(site, "one.more@example.com")
+    assert blocked.status_code == 429
+    assert "network" in blocked.json()["detail"]
+    assert len(Sink.sent) == 10
+
+
+def test_an_ipv6_network_counts_once(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    for n in range(es.PER_NETWORK_PER_HOUR):
+        assert _start(site, f"u{n}@example.com", **_from(f"2001:db8:1:{n:x}::1")).status_code == 200
+    rotated = _start(site, "next@example.com", **_from("2001:db8:1:ff:ffff:ffff:ffff:fffe"))
+    assert rotated.status_code == 429
+    other = _start(site, "next@example.com", **_from("2001:db8:1:100::1"))
+    assert other.status_code == 200
+
+
+def test_network_key():
+    assert es.network_key("2001:db8::1") == es.network_key("2001:db8::ffff:1")
+    assert es.network_key("2001:db8::1") == es.network_key("2001:db8:0:ff::1")
+    assert es.network_key("2001:db8::1") != es.network_key("2001:db8:0:100::1")
+    assert es.network_key("::ffff:198.51.100.7") == es.network_key("198.51.100.7")
+    assert es.network_key("198.51.100.7") != es.network_key("198.51.100.8")
+
+
+def test_daily_cap_per_network(site, monkeypatch):
+    then = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
+    key = es.network_key("testclient")
+    with db._connect() as conn:
+        es._connect().close()
+        for n in range(es.PER_NETWORK_PER_DAY):
+            conn.execute("INSERT INTO email_signin_sends (inbox, ip_hash, created_at)"
+                         " VALUES (?, ?, ?)", (f"old{n}@example.com", key, then))
+    assert _start(site, "fresh@example.com").status_code == 429
+
+
+def test_daily_cap(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_EMAIL_SIGNIN_DAILY_CAP", "2")
+    assert _start(site, "a@example.com").status_code == 200
+    assert _start(site, "b@example.com").status_code == 200
+    busy = _start(site, "c@example.com")
+    assert busy.status_code == 503
+    assert len(Sink.sent) == 2
+
+
+@pytest.mark.parametrize("address", [
+    "", "plain", "a@b", "@example.com", "a@@example.com", "a b@example.com",
+    "a@exa mple.com", "Name <a@example.com>", "a@example.com\r\nBcc: x@evil.com",
+    "a..b@example.com", ".a@example.com", "a@-example.com", "a@example.c",
+    "\u00e9@example.com", "a@[127.0.0.1]", "a@example.com,b@example.com",
+    "x" * 65 + "@example.com",
+])
+def test_invalid_addresses_are_refused(site, address):
+    reply = _start(site, address)
+    assert reply.status_code == 422
+    assert Sink.sent == []
+
+
+def test_normalize():
+    assert es.normalize("  Pat.Lee+news@Outlook.COM ") == "pat.lee+news@outlook.com"
+    assert es.normalize("o'brien@example.co.uk") == "o'brien@example.co.uk"
+    assert es.normalize("a@xn--bcher-kva.example") == "a@xn--bcher-kva.example"
+    assert es.inbox_key("Pat.Lee+news@Outlook.com") == "pat.lee@outlook.com"
+    assert es.inbox_key("p.a.t+x@googlemail.com") == "pat@gmail.com"
+
+
+# -------------------------------------------------------------- enumeration
+
+def test_same_reply_for_every_address(site, monkeypatch):
+    db.upsert_google_user("google.user@example.com", "G", "sub-1")
+    _start(site, "email.user@example.com")
+    _sign_in(site, _token())
+    fresh = TestClient(app_module.app, base_url="https://testserver")
+    replies = [_start(fresh, address) for address in
+               ("nobody@example.com", "google.user@example.com", "email.user@example.com")]
+    assert len({(r.status_code, r.text) for r in replies}) == 1
+    assert replies[0].status_code == 200
+    # Past the hourly limit, an address with an account and one without also
+    # get the same answer.
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    for address in ("google.user@example.com", "nobody@example.com"):
+        for n in range(es.PER_INBOX_PER_HOUR):
+            _start(site, address, **_from(f"192.0.2.{n}"))
+    limited = [_start(fresh, address, **_from("203.0.113.50"))
+               for address in ("google.user@example.com", "nobody@example.com")]
+    assert limited[0].status_code == 429
+    assert limited[0].text == limited[1].text
+
+
+# ------------------------------------------------------------- bad "next"
+
+@pytest.mark.parametrize("bad", [
+    "//evil.example/", "https://evil.example/", "http:/evil.example", "/\\evil.example",
+    "\\\\evil.example", "javascript:alert(1)", "scan", " /scan", "/scan\r\nSet-Cookie: x=1",
+    "/auth/email/verify", "/auth/google", "/api/logout", "/x\x00y", "/x\ty",
+    "/%5Cevil.example", "/guides/../api/logout", "/guides/%2e%2e/auth/google",
+    "/guides/Fake-Page", "/guides/a/b", "/favicon.ico", "/iphone/CatPhish-Quick-Check.shortcut", "/scan/../api/x",
+    "/sc\u00e4n", "/" + "a" * 600,
+])
+def test_bad_next_is_dropped(site, bad):
+    assert es.safe_next(bad) == ""
+    _start(site, next_path=bad)
+    done = _sign_in(site, _token())
+    assert done.headers["location"] == "/dashboard"
+
+
+@pytest.mark.parametrize("good", ["/", "/scan", "/history", "/scan?x=1#top",
+                                  "/guides/fake-cra-message", "/dashboard"])
+def test_good_next_is_kept(good):
+    assert es.safe_next(good) == good
+
+
+# ------------------------------------------------------------- one account
+
+def test_email_link_signs_a_google_user_into_their_account(site):
+    google = db.upsert_google_user("Pat@Example.com", "Pat", "sub-9")
+    _start(site, "pat@example.com")
+    _sign_in(site, _token())
+    me = site.get("/api/me").json()["user"]
+    assert me["id"] == google["id"]
+    assert me["provider"] == "google"
+
+
+def test_google_sign_in_later_keeps_the_email_account(site):
+    _start(site, "sam@example.com")
+    _sign_in(site, _token())
+    first = site.get("/api/me").json()["user"]
+    linked = db.upsert_google_user("sam@example.com", "Sam", "sub-3")
+    assert linked["id"] == first["id"]
+    assert linked["provider"] == "google"
+    # And the email link still finds it afterwards.
+    other = TestClient(app_module.app, base_url="https://testserver")
+    _start(other, "sam@example.com")
+    _sign_in(other, _token())
+    assert other.get("/api/me").json()["user"]["id"] == first["id"]
+
+
+def test_email_link_never_reaches_a_microsoft_account(site):
+    ms = db.upsert_microsoft_user("9188040d-6c67-4c5b-b112-36a304b66dad",
+                                  "00000000-0000-0000-0000-000000000001", "M", "m@example.com")
+    _start(site, "m@example.com")
+    _sign_in(site, _token())
+    me = site.get("/api/me").json()["user"]
+    assert me["id"] != ms["id"] and me["provider"] == "email"
+
+
+def test_email_account_is_never_the_owner(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "owner@example.org")
+    _start(site, "owner@example.org")
+    _sign_in(site, _token())
+    assert site.get("/api/admin/stats").status_code == 404
+    # Control: once the owner signs in with Google, the same account is theirs.
+    db.upsert_google_user("owner@example.org", "Owner", "sub-owner")
+    assert site.get("/api/admin/stats").status_code == 200
+
+
+# ------------------------------------------------------------ odd requests
+
+@pytest.mark.parametrize("body", [
+    "token=" + "A" * 5000 + "&csrf=x",
+    "a=1&b=2&c=3&d=4&e=5&token=x&csrf=y",
+    "token=\u00e9&csrf=x".encode("utf-8").decode("latin-1"),
+])
+def test_odd_verify_bodies_are_refused_without_using_the_code(site, body):
+    _start(site)
+    token = _token()
+    _check(site, token)
+    done = site.post("/auth/email/verify", content=body.encode("latin-1"),
+                     headers={"Content-Type": "application/x-www-form-urlencoded"},
+                     follow_redirects=False)
+    assert done.status_code == 303 and done.headers["location"] == "/login?error=state"
+    assert es.peek(token)
+
+
+def test_code_is_used_once_even_when_two_tabs_race(site):
+    _start(site)
+    token = _token()
+    results = []
+    gate = threading.Barrier(8)
+
+    def use():
+        gate.wait()
+        results.append(es.consume(token))
+
+    threads = [threading.Thread(target=use) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(r is not None for r in results) == 1
+
+
+def test_a_second_tab_keeps_the_first_tabs_button_working(site):
+    _start(site)
+    first = _token()
+    csrf = _check(site, first).json()["csrf"]
+    _start(site, "second@example.com")
+    assert _check(site, _token()).json()["csrf"] == csrf
+    assert _sign_in(site, first, csrf).headers["location"] == "/dashboard"
+
+
+def test_google_and_email_first_sign_ins_racing_share_one_account(site):
+    results = []
+    gate = threading.Barrier(2)
+
+    def google():
+        gate.wait()
+        results.append(db.upsert_google_user("race@example.com", "R", "sub-r")["id"])
+
+    def by_email():
+        gate.wait()
+        results.append(db.upsert_email_user("race@example.com")["id"])
+
+    threads = [threading.Thread(target=google), threading.Thread(target=by_email)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(results) == 2 and results[0] == results[1]
+
+
+# ------------------------------------------------------ setup and secrets
+
+def test_no_links_built_from_an_untrusted_host(site, monkeypatch):
+    monkeypatch.delenv("REPORTIT_PUBLIC_URL")
+    evil = TestClient(app_module.app, base_url="https://evil.example")
+    assert _start(evil).status_code == 503
+    assert evil.get("/api/config").json()["email"] is False
+    assert Sink.sent == []
+
+
+def test_oauth_redirect_url_pins_the_link_origin(site, monkeypatch):
+    monkeypatch.delenv("REPORTIT_PUBLIC_URL")
+    monkeypatch.setenv("OAUTH_REDIRECT_URL", "https://catphishai.example/auth/google/callback")
+    evil = TestClient(app_module.app, base_url="https://testserver",
+                      headers={"Host": "evil.example"})
+    assert _start(evil).status_code == 200
+    assert "https://catphishai.example/auth/email/verify#token=" in Sink.sent[0].get_content()
+
+
+def test_local_dev_links_point_at_localhost(site, monkeypatch):
+    monkeypatch.delenv("REPORTIT_PUBLIC_URL")
+    local = TestClient(app_module.app, base_url="http://localhost:8000")
+    assert _start(local).status_code == 200
+    assert "http://localhost:8000/auth/email/verify#token=" in Sink.sent[0].get_content()
+
+
+def test_hidden_without_mail_settings(site, monkeypatch):
+    monkeypatch.delenv("REPORTIT_SMTP_PASSWORD")
+    assert site.get("/api/config").json()["email"] is False
+    assert _start(site).status_code == 503
+
+
+def test_config_offers_email_when_ready(site):
+    assert site.get("/api/config").json()["email"] is True
+
+
+def test_nothing_secret_reaches_the_logs(site, caplog):
+    caplog.set_level(logging.DEBUG)
+    Sink.fail = True
+    _start(site, "quiet@example.com")
+    Sink.fail = False
+    _start(site, "quiet@example.com")
+    token = _token()
+    _sign_in(site, token)
+    text = caplog.text
+    assert "Sign-in email failed (OSError)" in text
+    assert token not in text
+    assert "quiet@example.com" not in text
+
+
+def test_sign_in_page_has_the_email_form_and_keeps_microsoft_hidden(site):
+    page = site.get("/login").text
+    assert 'id="emailForm"' in page and "Continue with email" in page
+    assert "Check your inbox" in page
+    assert re.search(r'id="microsoftBtn"[^>]*hidden', page)
+    assert "/auth/email/start" in page and 'get("next")' in page
+
+
+def test_old_rows_are_cleared_by_the_regular_cleanup(site):
+    _start(site)
+    _age_links(es.LINK_MINUTES + 1)
+    then = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat()
+    with db._connect() as conn:
+        conn.execute("UPDATE email_signin_sends SET created_at = ?", (then,))
+    db.purge_stale()
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM email_signin_links").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0] == 0

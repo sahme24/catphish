@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
+from . import outcome
 from .models import BAD, WARN, Case
 from .playbooks import action_plan
 from .urlscan import defang_text
@@ -137,13 +138,17 @@ def markdown_report(case: Case, reporter: dict | None = None,
                     ai_summary: str | None = None, label: str = "") -> str:
     """`label` is the result the person saw. Without one, the case's checks
     decide it (Case.to_dict)."""
-    label = label or case.to_dict()["verdict_label"]
+    shown = case.shown()
+    label = label or shown["verdict_label"]
+    # Keeps the printed score and result in agreement.
+    key = outcome.from_label(label)
+    score = outcome.fit(case.score, key) if key else shown["score"]
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     lines = [
         f"# Phishing/Smishing Report: Case #{case.case_id}",
         "",
         f"**Automated result:** {label}  ",
-        f"**Risk score:** {case.score}/100 "
+        f"**Risk score:** {score}/100 "
         f"({case.confidence.lower()} confidence)  ",
         f"**Generated:** {now} by CatPhish",
         "",

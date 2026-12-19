@@ -38,7 +38,7 @@ Fix one thing, including everything that fix needs: engine, app, UI, tests and d
 - **No credentials**, even expired ones.
 
 ### Keep the guarantees
-Read [SECURITY.md](SECURITY.md) before touching scanning code. In short:
+Before touching scanning code, keep these in mind:
 - **Message bodies are never stored.** Only the verdict, sender, subject and defanged indicators.
 - **Links never open in the user's browser.** Only the server-side sandbox visits them, and it never reaches private addresses.
 - **Checks are deterministic and tested.** The AI explains and weighs the evidence; the checks themselves are plain code with unit tests.
@@ -69,7 +69,7 @@ Use plain-language conventional commits:
 
 - **Wrong verdicts:** the [Wrong verdict](.github/ISSUE_TEMPLATE/wrong_verdict.yml) form.
 - **Bugs:** the [Bug report](.github/ISSUE_TEMPLATE/bug_report.yml) form. Search open issues first.
-- **Security problems:** never in a public issue. Follow [.github/SECURITY.md](.github/SECURITY.md).
+- **Security problems:** never in a public issue. Follow [SECURITY.md](SECURITY.md).
 
 ## Development setup
 
