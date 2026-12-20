@@ -11,15 +11,17 @@ into something milder, because no AI has read it.
 
 from __future__ import annotations
 
+import re
 import time
 from collections import deque
 from threading import Lock
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
-from . import link_notes, outcome, sandbox
+from . import feeds, link_notes, outcome, sandbox
 from .models import Case, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
+from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, is_legit_brand_domain
 
 TICKET_S = 900
 
@@ -91,10 +93,113 @@ class Claims:
             return row in self._reviewed
 
 
+# The row of icons at the bottom of ordinary mail. Profile pages only: anyone
+# can put a scam in a post, and a short link can lead anywhere.
+_PROFILE = re.compile(
+    r"(?ai)(?:www\.|m\.)?(?:(?:facebook|instagram|twitter|x)\.com/(?!(?:login|dialog|intent|share|sharer|home|i|search|hashtag|explore|settings|messages"
+    r"|recover|checkpoint|accounts|oauth|help|privacy|policies)\b)[\w.-]+(?<!\.php)"
+    r"|youtube\.com/(?:@|c/|channel/|user/)[\w.-]+"
+    r"|(?:tiktok\.com|threads\.(?:net|com))/@[\w.]+)/?"
+    r"|(?:www\.|[a-z]{2}\.)?(?:pinterest\.com/[\w.-]+"
+    r"|linkedin\.com/(?:company|school|showcase|in)/[\w%-]+)/?")
+
+
+# Words only. A dot or an escaped sign further up can hold another address.
+_OWN_PAGE = re.compile(r"(?:/[\w~+,-]+)*(?:\.(?:html?|aspx?|jsp|page|pdf))?/?")
+
+
+def _plain(url) -> tuple:
+    """(host, path) of a link that is nothing more than that, or two empty
+    strings. Campaign tags are fine: they never change where a link goes. A dot
+    at the end of the host isn't: it slips past every list of names."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        extra = (parts.scheme not in ("http", "https") or parts.username is not None
+                 or parts.port is not None or parts.fragment or host.endswith(".")
+                 or any(not key.startswith("utm_")
+                        for key, _ in parse_qsl(parts.query, keep_blank_values=True)))
+        return ("", "") if extra else (host, parts.path)
+    except (TypeError, ValueError, AttributeError):
+        return "", ""
+
+
+def is_profile(url: str) -> bool:
+    """Whether a link goes to somebody's profile page on a social network.
+    Those sites show a scanner a sign-in page or nothing at all, so a visit
+    tells us nothing and takes the turn of a link that matters."""
+    return bool(_PROFILE.fullmatch("".join(_plain(url))))
+
+
+def is_known_page(url: str) -> bool:
+    """Whether the address alone says what is behind a link: a profile, or a
+    page on a well-known company's main website, which only the company can
+    change."""
+    host, path = _plain(url)
+    site = host.removeprefix("www.")
+    return is_profile(url) or (site == _registered_domain(host) and is_legit_brand_domain(site)
+                               and not feeds.is_shared_site(site) and bool(_OWN_PAGE.fullmatch(path)))
+
+
+def _turn(url: str) -> str:
+    """What gets one turn when links are opened: a website, or only this link
+    when anyone can put a page there."""
+    host = (_safe_urlparse(url).hostname or "").lower().rstrip(".")
+    anyones = feeds.is_shared_site(host) or is_legit_brand_domain(host)
+    return url if anyones else host.removeprefix("www.")
+
+
+def is_odd(info: UrlInfo) -> bool:
+    """Whether the link has a warning sign. Plain http is a weak one, and on a
+    page we know it says nothing: the footers of ordinary mail are full of it."""
+    return bool(info.flags) and not (info.flags == [PLAIN_HTTP] and is_known_page(info.url))
+
+
+def targets(urls: list, limit: int) -> list:
+    """The links to open for this message. A profile page isn't worth a visit
+    unless something about the link looks odd."""
+    return [info for info in prioritize(urls) if is_odd(info) or not is_profile(info.url)][:limit]
+
+
+def prioritize(urls: list) -> list:
+    """The order to open links in.
+
+    On the live server there is time for about three, and the order in an email
+    says nothing about which one is dangerous: the logo and the social icons
+    come first, and the phishing link is often the eighth. Worse, an attacker
+    who knows only the first few are opened can simply put harmless links in
+    front of it.
+
+    Links with warning signs go first. Then one link for each website, so a
+    second link to a site never takes another site's turn, unless anyone can put
+    a page there. After those the rest, with the pages we know by their address.
+    Links that look personal go last, because nobody opens those without a yes.
+    Within each group the order stays as it was, so the result is predictable.
+    """
+    if type(urls) is not list:
+        raise ValueError("urls must be a list, got " + type(urls).__name__)
+    groups: tuple = ([], [], [], [], [])
+    sites = set()
+    for flagged in (True, False):
+        for info in urls:
+            if is_odd(info) is not flagged:
+                continue
+            if is_sensitive_link(info.url):
+                groups[3 if flagged else 4].append(info)
+                continue
+            if not flagged and is_known_page(info.url):
+                groups[2].append(info)
+                continue
+            site = _turn(info.url)
+            groups[0 if flagged else 2 if site in sites else 1].append(info)
+            sites.add(site)
+    return [info for group in groups for info in group]
+
+
 def choices(case: Case, limit: int) -> list:
     """The skipped links a person can ask for, the ones with warning signs first."""
     picked: list[UrlInfo] = []
-    for info in sandbox.prioritize(case.urls):
+    for info in prioritize(case.urls):
         if may_ask_to_open(info.url) and all(info.url != p.url for p in picked):
             picked.append(info)
     return [{"url": p.url, "defanged": p.defanged, "domain": p.domain,

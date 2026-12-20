@@ -6,12 +6,17 @@ cancellation actually happens and not just that a function was called.
 
 import asyncio
 import time
+from types import SimpleNamespace
+
+import pytest
 
 from threadline.models import BAD, INFO, OK, WARN, ChainNode, UrlInfo
-from threadline import ai
-from threadline.sandbox import (_bounded, acquire_within, chain_after_detonation,
-                                detect_bot_challenge, prioritize,
-                                run_with_budget, sandbox_finding, skipped_result)
+from threadline import ai, clickfix, sandbox
+from threadline.open_link import is_known_page, is_profile, prioritize, targets
+from threadline.sandbox import (_bounded, _observe_page, _score, acquire_within, chain_after_detonation,
+                                detect_bot_challenge, run_with_budget,
+                                sandbox_finding, skipped_result)
+from threadline.urlscan import _registered_domain, analyze_url
 
 
 def make_url(name, flags):
@@ -87,6 +92,110 @@ def test_prioritize_leaves_an_all_clean_list_alone():
     ordered = prioritize(urls)
     assert ordered[0].domain == "x.example"
     assert ordered[2].domain == "z.example"
+
+
+def test_unknown_websites_get_a_turn_before_second_links_and_known_sites():
+    # Email order: logo, social icons, three links to the shop, then the one
+    # that matters. There is time for about three.
+    links = ["https://shop.example/", "https://www.facebook.com/shop", "https://x.com/shop",
+             "https://shop.example/a", "https://www.td.com/ca/en", "https://docs.google.com/forms/d/e/1/viewform",
+             "https://parcel-help.example/pay"]
+    urls = [UrlInfo(url=link, domain="", defanged="", flags=[]) for link in links]
+    assert [u.url for u in prioritize(urls)] == [links[i] for i in (0, 5, 6, 1, 2, 3, 4)]
+
+
+SAFE = [f"https://safe{n}.example/" for n in range(5)]
+
+
+def _opened(*links):
+    return [u.url for u in targets([analyze_url(link) for link in links], 5)]
+
+
+@pytest.mark.parametrize("link", [
+    "https://customervoice.microsoft.com/Pages/ResponsePage.aspx?f=1", "http://customervoice.microsoft.com/Pages/ResponsePage.aspx?f=1",
+    "https://na4.docusign.net/Member/PowerFormSigning.aspx?f=1", "https://www.paypal.com/invoice/p/INV2-ABC",
+    "https://l.facebook.com/l.php?u=https%3A%2F%2Fevil.example", "https://www.youtube.com/redirect?q=https://evil.example",
+    "https://www.linkedin.com/redir/redirect?url=https://evil.example", "https://www.pinterest.com/offsite/?url=https://evil.example",
+    "https://www.facebook.com/alice/posts/123456", "https://x.com/alice/status/123456", "https://www.facebook.com/l.PHP"])
+def test_pages_anyone_can_make_on_a_big_site_keep_their_turn(link):
+    assert link in _opened(link, *SAFE)
+
+
+def test_a_second_link_waits_only_where_one_author_made_both():
+    docs = ["https://docs.google.com/document/d/a", "https://docs.google.com/forms/d/e/b/viewform"]
+    forms = ["https://www.microsoft.com/en-ca", "https://customervoice.microsoft.com/a", "https://customervoice.microsoft.com/b"]
+    assert _opened(*docs, *SAFE) == docs + SAFE[:3]
+    assert _opened(*forms, *SAFE) == forms[1:] + SAFE[:3]
+    # Two websites, though their names end the same.
+    for end in ("ca.", "edu.au", "free-host.example"):
+        both = [f"https://one.{end}/a", f"https://two.{end}/b"]
+        assert _opened(*both, *SAFE) == both + SAFE[:3]
+    assert _opened("https://shop.example/a", "https://www.shop.example/b", *SAFE) == ["https://shop.example/a"] + SAFE[:4]
+
+
+@pytest.mark.parametrize("url, known", [
+    ("https://www.td.com/ca/en/personal-banking", True), ("http://td.com", True), ("https://www.facebook.com/shop", True),
+    ("https://td.com/ca/en/?utm_source=mail", True), ("https://www.canadapost-postescanada.ca/cpc/en/home.page", True),
+    # Anything that can name another address, or lead to somebody else's page.
+    ("https://www.bmo.com/redirect?u=https%3A%2F%2Fevil.example", False), ("https://www.td.com/go/evil.example", False),
+    ("https://www.td.com//evil.example/a", False), ("https://www.td.com/a%2Fb", False), ("https://www.td.com/a#b", False),
+    ("https://www.td.com:8443/a", False), ("https://me@www.td.com/a", False), ("https://click.td.com/x", False),
+    ("https://www.td.com.evil.example/a", False), ("https://www.paypal.com/invoice/p/INV2-ABC", False),
+    ("https://www.paypal.com./invoice/p/INV2-ABC", False), ("https://www.facebook.com./alice/posts/123", False),
+    ("https://www.facebook.com/alice/posts/123", False), ("https://fb.com/alice/posts/123", False),
+    ("https://www.icloud.com/shortcuts/abc", False), ("https://www.dropbox.com/scl/fi/abc", False),
+    ("https://shop.example/", False), ("", False), (None, False), ("https://[", False)])
+def test_only_an_address_that_says_it_all_is_a_known_page(url, known):
+    assert is_known_page(url) is known
+
+
+def test_a_personal_link_never_takes_a_turn_from_one_we_can_open():
+    links = ["https://shop.example/unsubscribe?u=1", "https://shop.example/confirm?token=1",
+             "https://shop.example/sale", "https://other.example/"]
+    urls = [UrlInfo(url=link, domain="", defanged="", flags=["odd"] if "confirm" in link else [])
+            for link in links]
+    assert [u.url for u in prioritize(urls)] == [links[i] for i in (2, 3, 1, 0)]
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.facebook.com/canadapost", "http://m.facebook.com/shop", "https://x.com/canadapostcorp",
+    "https://twitter.com/Carleton_U?utm_source=mail&utm_medium=email", "https://www.instagram.com/shop/",
+    "https://ca.linkedin.com/in/jo-smith", "https://www.linkedin.com/company/canada-post/",
+    "https://www.youtube.com/@canadapost", "https://www.youtube.com/channel/UC12_ab-CD",
+    "https://www.tiktok.com/@canadapost", "https://www.pinterest.com/canadapost/", "https://www.threads.net/@shop"])
+def test_a_visit_is_never_spent_on_a_social_profile(url):
+    assert is_profile(url)
+    link, other = analyze_url(url), analyze_url("https://shop.example/")
+    assert targets([link, other], 5) == [other]
+    link.flags.append("the text names another website")
+    assert targets([link, other], 5) == [link, other]
+
+
+@pytest.mark.parametrize("url", [
+    # Posts, short links and forwarders: anyone can make one.
+    "https://facebook.com/alice/posts/123", "https://www.facebook.com/photo.php", "https://x.com/alice/status/1",
+    "https://www.instagram.com/p/Cxyz/", "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
+    "https://vm.tiktok.com/ZMabc123/", "https://pin.it/abc", "https://lnkd.in/abc",
+    "https://l.facebook.com/l.php?u=https%3A%2F%2Fevil.example", "https://www.youtube.com/redirect?q=https://evil.example",
+    "https://www.pinterest.com/offsite/?url=https://evil.example", "https://www.linkedin.com/redir/redirect?url=x",
+    # Only dressed up as one. The last letters here aren't the ones they look like.
+    "https://tw\u0131tter.com/shop", "https://p\u0131nterest.com/shop", "https://t\u0131ktok.com/@shop",
+    "https://in\u017ftagram.com/shop", "https://facebook.com.evil.example/shop", "https://evilfacebook.com/shop", "https://x.com:8080/alice",
+    "https://user@facebook.com/shop", "https://www.facebook.com/shop?next=https://evil.example",
+    "https://www.facebook.com/shop#/alice/posts/123", "https://evil.x.com/shop", "ftp://x.com/shop",
+    "https://www.facebook.com/", "javascript:alert(1)", "https://[", "", None])
+def test_only_a_plain_profile_page_is_left_out(url):
+    assert not is_profile(url)
+
+
+def test_plain_http_is_a_warning_sign_only_on_a_page_we_do_not_know():
+    links = ["http://www.td.com/ca/en", "https://shop.example/", "http://parcel-help.example/pay"]
+    assert [u.url for u in prioritize([analyze_url(link) for link in links])] == [links[i] for i in (2, 1, 0)]
+
+
+def test_a_link_nobody_can_read_still_gets_a_place():
+    urls = [UrlInfo(url=link, domain="", defanged="", flags=[]) for link in ("http://[", "", "https://a.example/")]
+    assert len(prioritize(urls)) == 3 and prioritize(urls)[0].url == "https://a.example/"
 
 
 def test_prioritize_does_not_change_the_list_it_was_given():
@@ -491,6 +600,21 @@ def test_chain_shows_where_a_redirect_actually_landed():
     assert chain[4].severity == BAD
 
 
+@pytest.mark.parametrize("host, level", [
+    ("parcel-help.example", "malicious"), ("www.facebook.com", "none"), ("ca.linkedin.com", "none"), ("x.com", "none"),
+    ("www.canadapost-postescanada.ca", "none"), ("netflix.com", "none"), ("facebook.com.example", "malicious"),
+    # Anyone can put a form on these, whatever company runs them.
+    ("docs.google.com", "malicious"), ("customervoice.microsoft.com", "malicious"), ("forms.office.com", "malicious")])
+def test_a_sign_in_box_is_a_trap_only_where_it_does_not_belong(host, level):
+    page = {**skipped_result("https://short.example/a", _registered_domain(host)), "final_url": f"https://{host}/a",
+            "has_password_field": True, "credential_fields": ["password"], "cross_domain": True, "iframe_count": 1}
+    score, signals = _score(page)
+    assert ("malicious" if score >= 55 else "none" if score < 25 else "suspicious") == level
+    assert any("credential" in s for s in signals) is (level == "malicious")
+    # Nobody's own sign-in page comes over plain http.
+    assert _score({**page, "insecure": True})[0] >= 55
+
+
 def test_chain_does_not_colour_a_normal_tracked_link():
     # Newsletter links bounce through a click tracker to the real site. That
     # hop is normal, so it must not paint the chain amber on a clean email.
@@ -579,3 +703,104 @@ def test_detect_bot_challenge_and_unverified_chain():
     assert finding is not None
     assert finding.severity == INFO
     assert "blocked inspection" in finding.title.lower()
+
+
+class _Devtools:
+    """A page that answers every question about it but one."""
+    answers = {"boxes": {"title": "Sign in", "asks": ["password"], "frames": 1, "cut": False, "html": None, "text": None},
+               "words": {"text": "Verify your account to keep using our services", "urgent": "verify your account"},
+               "source": {"html": "<p>Verify your account to keep using our services</p>"}}
+
+    def __init__(self, missing, silent):
+        self.missing, self.silent = missing, silent
+
+    async def send(self, method, params=None):
+        if method != "Runtime.evaluate":
+            return {"frameTree": {"frame": {"id": "1"}}, "executionContextId": 1}
+        question = next(q for q in self.answers if f'("{q}", ' in params["expression"])
+        if question != self.missing:
+            return {"result": {"value": self.answers[question]}}
+        if self.silent:
+            await asyncio.Event().wait()
+        return {"result": {"subtype": "error"}}    # what a script that failed sends
+
+
+@pytest.mark.parametrize("silent", [False, True])
+@pytest.mark.parametrize("missing", ["boxes", "words", "source", "nothing"])
+def test_one_answer_that_never_comes_does_not_cost_the_others(missing, silent):
+    async def session(page):
+        return _Devtools(missing, silent)
+
+    page, out = SimpleNamespace(context=SimpleNamespace(new_cdp_session=session), frames=[None]), {}
+
+    async def read():
+        try:
+            await asyncio.wait_for(_observe_page(page, (), out), 0.3)
+        except asyncio.TimeoutError:
+            assert silent or missing == "boxes"    # asked again for a few seconds
+
+    asyncio.run(read())
+    assert out["credential_fields"] == ([] if missing == "boxes" else ["password"])
+    assert out["urgent_text"] == ("" if missing == "words" else "verify your account")
+    assert out["text_length"] == (None if missing == "words" else 46)
+    # Without all of them, "no password box" or "no steps hidden in it" would be a guess.
+    assert out["unread"] == (missing != "nothing")
+
+
+def _observe_answers(monkeypatch, *tries):
+    """Read a page that gives these answers, one list of them for each time it is asked."""
+    left = list(tries)
+
+    async def ask(page, note):
+        for answer in left.pop(0) if left else []:
+            if isinstance(answer, Exception):
+                raise answer
+            note(answer)
+
+    monkeypatch.setattr(sandbox, "_ask", ask)
+    monkeypatch.setattr(sandbox, "_EMPTY_S", 0.8)
+    return asyncio.run(_observe_page(SimpleNamespace(frames=[None])))
+
+
+_EMPTY = {"title": "", "asks": [], "frames": 0, "cut": False, "html": None, "text": None, "urgent": ""}
+_SOURCE = {"html": "<p>Welcome to our library, open every day from nine to five.</p>"}
+_LONG = {"text": "Welcome to our library, open every day from nine to five.", "urgent": ""}
+
+
+def test_an_answer_from_an_earlier_try_does_not_count_for_the_next_page(monkeypatch):
+    moved = RuntimeError("on its way to another page")
+    # Nothing on it yet, and then it left. What came after it was never read.
+    assert _observe_answers(monkeypatch, [_EMPTY, _SOURCE, {"text": ""}], [moved], [moved])["unread"]
+    assert _observe_answers(monkeypatch, [_EMPTY, _SOURCE, {"text": ""}], [_EMPTY])["unread"]
+    assert _observe_answers(monkeypatch, [_EMPTY, _SOURCE, {"text": ""}], [_EMPTY, _LONG])["unread"]
+    # Its words came, but not what it asks for: that takes another try.
+    out = _observe_answers(monkeypatch, [_SOURCE, _LONG], [{**_EMPTY, "asks": ["password"]}, _SOURCE, _LONG])
+    assert out["has_password_field"] and not out["unread"]
+    out = _observe_answers(monkeypatch, [_EMPTY, _SOURCE, {"text": ""}], [_EMPTY, _SOURCE, _LONG])
+    assert not out["unread"] and out["text_length"] > 40
+
+
+def test_a_page_too_big_to_look_through_is_not_called_seen(monkeypatch):
+    assert not _observe_answers(monkeypatch, [_EMPTY, _SOURCE, _LONG])["unread"]
+    assert _observe_answers(monkeypatch, [{**_EMPTY, "cut": True}, _SOURCE, _LONG])["unread"]
+    assert _observe_answers(monkeypatch, [_EMPTY, {**_SOURCE, "cut": True}, _LONG])["unread"]
+    # Nor is one that we ran out of time for while looking for steps.
+    monkeypatch.setattr(sandbox, "_STEPS_S", 0.05)
+    monkeypatch.setattr(clickfix, "assess_page", lambda *a: time.sleep(0.3) or clickfix.NONE)
+    assert _observe_answers(monkeypatch, [_EMPTY, _SOURCE, _LONG])["unread"]
+
+
+def test_a_challenge_is_known_as_soon_as_its_title_is(monkeypatch):
+    out: dict = {}
+
+    async def ask(page, note):
+        note({**_EMPTY, "title": "Just a moment..."})
+        await asyncio.Event().wait()
+
+    async def read():
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(_observe_page(SimpleNamespace(frames=[None]), (), out), 0.3)
+
+    monkeypatch.setattr(sandbox, "_ask", ask)
+    asyncio.run(read())
+    assert out["bot_blocked"] and out["bot_challenge_reason"] == "Cloudflare browser check"

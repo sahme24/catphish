@@ -7,7 +7,9 @@ import json
 import random
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from unittest.mock import Mock
+from urllib.parse import urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -575,3 +577,55 @@ def test_history_shows_a_checks_only_result_grey(site):
     [only] = db.user_scans(uid)
     assert (only["outcome"], only["verdict_label"], only["tone"]) == (
         "nothing_found", "Nothing found by our checks", "neutral")
+
+
+def _mail(*links):
+    return scanner.scan(("From: a@shop.example\nSubject: Hi\n\n" + " ".join(links)).encode(), offline=True)
+
+
+@pytest.mark.parametrize("starting, links, ended", [
+    # A page can't hide by being slow: it had its turn.
+    (0, {"slow": 9, "next": 9}, ["timeout", "skipped"]),
+    # A link that only got the last moments ran out of time.
+    (0, {"quick": 0.4, "slow": 9, "next": 9}, ["", "skipped", "skipped"]),
+    (0.45, {"quick": 0.1, "slow": 9}, ["", "skipped"])])
+@pytest.mark.parametrize("closing", [0, 0.25])
+def test_a_slow_page_was_tried_and_one_we_never_got_to_was_not(monkeypatch, starting, links, ended, closing):
+    monkeypatch.setattr(app_module, "_SANDBOX_BUDGET_S", 0.6)
+    monkeypatch.setattr(app_module, "_SANDBOX_TIMEOUT_MS", 360)
+    monkeypatch.setattr(app_module, "_SANDBOX_STAGE_GRACE_S", 0.1)
+    monkeypatch.setattr(sandbox, "is_available", lambda: True)
+
+    @asynccontextmanager
+    async def browser():
+        # Time a slow browser takes to start or to close isn't the page's.
+        await asyncio.sleep(starting)
+        try:
+            yield object()
+        finally:
+            await asyncio.sleep(closing)
+
+    async def visit(url, **kwargs):
+        await asyncio.sleep(links[urlsplit(url).hostname.split(".")[0]])
+        return page(url)
+
+    monkeypatch.setattr(sandbox, "browser_session", browser)
+    monkeypatch.setattr(sandbox, "detonate_bounded", visit)
+    case = _mail(*(f"https://{name}.example/" for name in links))
+    assert [r["error"] for r in asyncio.run(app_module._detonate_case(case, False))] == ended
+
+
+def test_mail_with_only_profile_links_starts_no_browser(monkeypatch):
+    started, told = [], []
+
+    async def tell(*args):
+        told.append(args)
+
+    monkeypatch.setattr(sandbox, "is_available", lambda: True)
+    monkeypatch.setattr(sandbox, "browser_session", lambda: started.append(1))
+    case = _mail("https://www.facebook.com/shop", "https://x.com/shop")
+    assert asyncio.run(app_module._detonate_case(case, False, tell)) == []
+    assert not started and not told
+    case.findings = []
+    check = next(c for c in outcome.check_list(case, outcome.Run()) if c["name"] == "Opening the links")
+    assert "server" not in check["detail"]

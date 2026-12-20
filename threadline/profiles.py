@@ -3,10 +3,10 @@
 Phishing kits "cloak": they show the real credential page only to visitors
 who look like victims, and a harmless page, a 404 or a redirect to a big
 search engine to anything that looks like a scanner. The cheap tells they
-check are the User-Agent (desktop or phone, and "HeadlessChrome"),
-navigator.webdriver, the screen size and touch support, the language and
-time zone, and the Referer. A visit profile sets all of those to one
-consistent, ordinary-looking person.
+check are the User-Agent and the sec-ch-ua headers (desktop or phone, and
+"HeadlessChrome"), navigator.webdriver, the screen size and touch support, the
+language and time zone, and the Referer. A visit profile sets all of those to
+one consistent, ordinary-looking person.
 
 Deliberately modest: no stealth plugin, no canvas or WebGL spoofing, no
 fingerprint randomisation. Those are an arms race this project can't win
@@ -37,13 +37,17 @@ class VisitProfile:
     client_hints: bool        # False for Safari, which has no userAgentData
 
 
+# The version of the Chromium we run, so every place that names it agrees.
+# tests/test_visitor_browser.py says so when a Playwright update changes it.
+CHROME = "159"
+
 # An ordinary Windows Chrome. No "HeadlessChrome": headless Chromium puts that
 # word in its default UA, and it's the first thing a kit looks for.
 DESKTOP = VisitProfile(
     name="desktop",
     description="a desktop browser",
     user_agent=("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
+                "(KHTML, like Gecko) Chrome/" + CHROME + ".0.0.0 Safari/537.36"),
     width=1366, height=768, device_scale_factor=1.0,
     is_mobile=False, has_touch=False,
     platform="Win32", vendor="Google Inc.", client_hints=True,
@@ -138,6 +142,32 @@ def context_options(profile: VisitProfile) -> dict:
         "locale": loc,
         "timezone_id": timezone_id(),
     }
+
+
+def user_agent_override(profile: VisitProfile) -> dict:
+    """Parameters for Chromium's Emulation.setUserAgentOverride.
+
+    A browser gives its name twice. Chrome also sends sec-ch-ua headers with
+    every request, and there headless Chromium says "HeadlessChrome" whatever
+    its User-Agent is set to. Big sites refuse that visitor, and a scam page
+    can hide from it. Safari sends no such headers, so leaving the metadata
+    out is what makes the phone look right.
+    """
+    if type(profile) is not VisitProfile:
+        raise ValueError("profile must be a VisitProfile")
+    loc = locale()
+    override = {"userAgent": profile.user_agent, "platform": profile.platform,
+                "acceptLanguage": ",".join(dict.fromkeys((loc, loc.split("-")[0])))}
+    if profile.client_hints:
+        brands = [{"brand": "Google Chrome", "version": CHROME},
+                  {"brand": "Not/A)Brand", "version": "8"},
+                  {"brand": "Chromium", "version": CHROME}]
+        override["userAgentMetadata"] = {
+            "brands": brands,
+            "fullVersionList": [{**b, "version": b["version"] + ".0.0.0"} for b in brands],
+            "platform": "Windows", "platformVersion": "15.0.0", "architecture": "x86",
+            "bitness": "64", "model": "", "mobile": False, "wow64": False}
+    return override
 
 
 def init_script(profile: VisitProfile) -> str:
