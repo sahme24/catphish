@@ -252,3 +252,68 @@ def test_reading_a_page_counts_every_visible_field():
 ])
 def test_the_link_address_never_decides_the_wording(error, expected):
     assert link_notes.note(page(error=error)) == expected
+
+
+@pytest.mark.parametrize("fields", [{"input_count": 1, "search_field_count": 1},
+                                    {"iframe_count": 2, "shown_iframe_count": 0},
+                                    {"input_count": 1, "search_field_count": 1,
+                                     "iframe_count": 1, "shown_iframe_count": 0}])
+def test_a_page_that_isnt_there_keeps_its_note_with_a_search_box_or_hidden_frame(fields):
+    result = page(status=404, title="Page not found", **fields)
+    assert link_notes.note(result) == link_notes.NOT_FOUND
+    assert link_notes.hide_picture(result)
+
+
+@pytest.mark.parametrize("fields", [{"input_count": 2, "search_field_count": 1},
+                                    {"iframe_count": 1, "shown_iframe_count": 1},
+                                    {"iframe_count": 1},                       # not read that far
+                                    {"iframe_count": 1, "shown_iframe_count": None}])
+def test_other_fields_or_a_frame_in_view_still_keep_the_picture(fields):
+    result = page(status=404, title="Page not found", **fields)
+    assert link_notes.note(result) == ""
+    assert not link_notes.hide_picture(result)
+
+
+def _observe(html):
+    if not sandbox._PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright isn't installed here")
+
+    async def run():
+        async with sandbox.async_playwright() as playwright:
+            try:
+                browser = await playwright.chromium.launch()
+            except sandbox.PlaywrightError:
+                return None
+            try:
+                tab = await browser.new_page()
+                await tab.set_content(html)
+                return await sandbox._observe_page(tab)
+            finally:
+                await browser.close()
+
+    seen = asyncio.run(run())
+    if seen is None:
+        pytest.skip("Chromium isn't installed here")
+    return seen
+
+
+def test_reading_a_page_tells_search_boxes_and_hidden_frames_apart():
+    seen = _observe("<h1>Page not found</h1><form role=search><input name=q></form>"
+                    "<search><input name=s></search><input type=search>"
+                    "<iframe style='display:none'></iframe><iframe width=0 height=0></iframe>")
+    assert seen["input_count"] == 3 and seen["search_field_count"] == 3
+    assert seen["iframe_count"] == 2 and seen["shown_iframe_count"] == 0
+    assert link_notes.note(page(status=404, **seen)) == link_notes.NOT_FOUND
+
+
+def test_reading_a_page_counts_a_frame_in_view_and_other_fields():
+    seen = _observe("<input type=search><input type=email><iframe></iframe>")
+    assert seen["input_count"] == 2 and seen["search_field_count"] == 1
+    assert seen["iframe_count"] == 1 and seen["shown_iframe_count"] == 1
+    assert link_notes.note(page(status=404, **seen)) == ""
+
+
+def test_reading_a_page_counts_old_style_frames():
+    seen = _observe("<frameset cols='50%,50%'><frame src='about:blank'><frame src='about:blank'></frameset>")
+    assert seen["iframe_count"] == 2 and seen["shown_iframe_count"] == 2
+    assert link_notes.note(page(status=404, **seen)) == ""
