@@ -87,9 +87,11 @@ const code = text => URL.createObjectURL(new Blob([source + text]));
 eval(source);
 window.open('/from-a-window');
 const blank = window.open('about:blank');
+new blank.WebSocket('ws://' + location.host + '/socket-from-a-window');
+setTimeout(() => new blank.WebSocket('ws://' + location.host + '/socket-from-a-window'), 300);
 const answers = [look(),
   new Promise(done => setTimeout(() => {{ blank.eval(source); blank.look().then(done); }}, 300)),
-  new Promise(done => {{ new Worker(code('look().then(postMessage)')).onmessage = e => done(e.data); }}),
+  new Promise(done => {{ new Worker(code("new Worker('http://" + location.host + "/inner-worker'); look().then(postMessage)")).onmessage = e => done(e.data); }}),
   self.SharedWorker ? new Promise(done => {{
     const shared = new SharedWorker(code('onconnect = e => look().then(v => e.ports[0].postMessage(v))'));
     shared.port.onmessage = e => done(e.data);
@@ -449,17 +451,20 @@ def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
             _Server.seen = []
             await sandbox.detonate(f"http://localhost:{server.server_port}/windows", 8000, browser=browser)
             await browser.close()
-            return {hit[0] for hit in _Server.seen}
+            return _Server.seen
 
     try:
-        asked = asyncio.run(run())
+        seen = asyncio.run(run())
     finally:
         patch.undo()
         server.shutdown()
         server.server_close()
-    if asked is None:
+    if seen is None:
         pytest.skip("Chromium isn't installed here")
-    assert "/from-a-window" not in asked
+    asked = {path for path, _ in seen}
+    assert "/inner-worker" in asked
+    assert "headless" not in str(seen).lower()
+    assert "/from-a-window" not in asked and "/socket-from-a-window" not in asked
     [report] = [path for path in asked if path.startswith("/report?")]
     page, window, worker, shared = json.loads(unquote(report.split("?", 1)[1]))
     assert page["brands"] == profiles.BRANDS and page["more"]["platformVersion"] == "15.0.0"

@@ -56,7 +56,8 @@ except ImportError:  # pragma: no cover - depends on the deployment image
 _WORKER_SOCKET = os.environ.get("REPORTIT_BROWSER_SOCKET", "")
 _WORKER = os.environ.get("REPORTIT_BROWSER_ROLE") == "worker"
 _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
-                "--disable-blink-features=AutomationControlled", "--disable-features=SharedWorker"]
+                "--disable-blink-features=AutomationControlled", "--disable-features=SharedWorker",
+                f"--user-agent={profiles.DESKTOP.user_agent}"]
 
 
 # Form fields that mean "this page is collecting credentials or payment data".
@@ -969,6 +970,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
             return
         await route.continue_()
 
+    async def close_websocket(ws):
+        await ws.close()
+
     async def refuse_private_websockets(ws):
         # context.route never sees WebSockets, so without this a page could
         # open ws://169.254.169.254/ (or one through the proxy) unchecked.
@@ -998,10 +1002,12 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 await context.add_init_script(clickfix.watch_script(copy_mark))
                 await context.route("**/*", refuse_private_hosts)
                 if hasattr(context, "route_web_socket"):
-                    await context.route_web_socket(
-                        lambda _url: True, refuse_private_websockets)
+                    # Any other window's, as with its requests. The page's own are below.
+                    await context.route_web_socket(lambda _url: True, close_websocket)
                 page = await context.new_page()
                 pages.append(page)
+                if hasattr(page, "route_web_socket"):
+                    await page.route_web_socket(lambda _url: True, refuse_private_websockets)
 
                 if _WORKER:
                     # Playwright route() can skip subsequent requests in a
