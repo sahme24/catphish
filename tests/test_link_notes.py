@@ -254,7 +254,6 @@ def test_the_link_address_never_decides_the_wording(error, expected):
     assert link_notes.note(page(error=error)) == expected
 
 
-
 @pytest.mark.parametrize("fields", [{"input_count": 1, "search_field_count": 1},
                                     {"input_count": 2, "search_field_count": 2},
                                     {"iframe_count": 2, "sized_iframe_count": 0},
@@ -301,7 +300,7 @@ def _observe(html):
 
 def test_reading_a_page_tells_search_boxes_and_empty_frames_apart():
     seen = _observe("<h1>Page not found</h1><form role=search><input name=q></form>"
-                    "<search><input name=s type=text></search>"
+                    "<input type=search name=s>"
                     "<iframe width=0 height=0 style='display:none'></iframe>"
                     "<iframe style='width:0;height:0;border:0'></iframe>")
     assert seen["input_count"] == 2 and seen["search_field_count"] == 2
@@ -318,8 +317,26 @@ def test_only_search_boxes_count_as_search_boxes():
 
 def test_a_search_area_full_of_fields_still_keeps_the_picture():
     seen = _observe("<body role=search><input name=a><input name=b><input name=c></body>")
-    assert seen["input_count"] == 3 and seen["search_field_count"] == 3
+    assert seen["input_count"] == 3 and seen["search_field_count"] == 1
     assert link_notes.note(page(status=404, **seen)) == ""
+
+
+def test_two_text_boxes_in_a_search_area_keep_the_picture():
+    seen = _observe("<form role=search><input name=full_name><input name=phone_number></form>")
+    assert seen["input_count"] == 2 and seen["search_field_count"] == 1
+    assert link_notes.note(page(status=404, **seen)) == ""
+
+
+def test_a_frame_sized_by_its_style_counts():
+    seen = _observe("<iframe width=0 height=0 style='width:100vw;height:100vh'></iframe>"
+                    "<iframe width=0 style='width:300px'></iframe>")
+    assert seen["iframe_count"] == 2 and seen["sized_iframe_count"] == 2
+    assert link_notes.note(page(status=404, **seen)) == ""
+
+
+def test_a_type_with_spaces_is_not_a_search_box():
+    seen = _observe("<input type=' search ' name=q>")
+    assert seen["input_count"] == 1 and seen["search_field_count"] == 0
 
 
 def test_reading_a_page_counts_frames_with_room_and_other_fields():
