@@ -39,7 +39,7 @@ class VisitProfile:
 
 # The version of the Chromium we run, so every place that names it agrees.
 # tests/test_visitor_browser.py says so when a Playwright update changes it.
-CHROME = "159"
+CHROME = "160"
 
 # An ordinary Windows Chrome. No "HeadlessChrome": headless Chromium puts that
 # word in its default UA, and it's the first thing a kit looks for.
