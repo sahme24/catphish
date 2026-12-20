@@ -357,3 +357,9 @@ def test_a_search_box_by_type_counts_outside_a_search_area():
     seen = _observe("<input type=search name=q>")
     assert seen["input_count"] == 1 and seen["search_field_count"] == 1
     assert link_notes.note(page(status=404, **seen)) == link_notes.NOT_FOUND
+
+
+def test_a_text_box_in_a_search_element_is_a_search_box():
+    seen = _observe("<search><input name=q></search>")
+    assert seen["input_count"] == 1 and seen["search_field_count"] == 1
+    assert link_notes.note(page(status=404, **seen)) == link_notes.NOT_FOUND
