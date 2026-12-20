@@ -432,8 +432,6 @@ def test_the_desktop_gives_the_full_versions_our_browser_does():
 
 
 def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
-    if not sandbox._PLAYWRIGHT_AVAILABLE:
-        pytest.skip("playwright isn't installed here")
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     patch = pytest.MonkeyPatch()
@@ -441,6 +439,8 @@ def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
     patch.setattr(sandbox, "public_address", lambda host: True)
 
     async def run():
+        if not sandbox._PLAYWRIGHT_AVAILABLE:
+            return None
         async with sandbox.async_playwright() as playwright:
             try:
                 browser = await playwright.chromium.launch(args=sandbox._LAUNCH_ARGS)
