@@ -167,7 +167,7 @@ def user_agent_override(profile: VisitProfile) -> dict:
     if profile.client_hints:
         brands = BRANDS
         override["userAgentMetadata"] = {
-            "brands": brands,
+            "brands": brands, "fullVersion": CHROME_FULL,
             "fullVersionList": [{**b, "version": CHROME_FULL if b["version"] == CHROME else b["version"] + ".0.0.0"}
                                 for b in brands],
             "platform": "Windows", "platformVersion": "15.0.0", "architecture": "x86",
