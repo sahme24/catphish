@@ -642,6 +642,7 @@ async function startSignIn(sender, via) {
   const from = sender.tab?.id >= 0 ? sender.tab
     : (await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0];
   const back = from ? { tabId: from.id, windowId: from.windowId } : null;
+  const before = await account().catch(() => "");
   // A second click while the sign-in tab is still open goes back to that tab.
   const open = await waitingSignIn();
   const openTab = open ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
@@ -657,8 +658,14 @@ async function startSignIn(sender, via) {
       await focusTab(openTab.id, openTab.windowId);
       return;
     }
-    // It finished while this click was handled.
-    if (await account().catch(() => "")) return;
+  }
+  // It finished while this click was handled: the card clicked scans again.
+  if (open) {
+    const now = await account().catch(() => "");
+    if (now && now !== before) {
+      if (back) chrome.tabs.sendMessage(back.tabId, { type: "CATPHISH_SIGNED_IN" }).catch(() => {});
+      return;
+    }
   }
   // A website from before this sign-in existed gets its usual sign-in page.
   const ready = await fetch(DEFAULT_API_BASE + "/auth/extension/done", {
@@ -707,6 +714,7 @@ async function finishSignIn(tabId, url) {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(code)) return;
   const response = await fetch(DEFAULT_API_BASE + "/api/extension/session", {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
+    signal: AbortSignal.timeout(10000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code, verifier: open.verifier }),
   }).catch(() => null);
