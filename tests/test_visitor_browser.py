@@ -189,7 +189,7 @@ def visits():
     async def run():
         async with sandbox.async_playwright() as playwright:
             try:
-                browser = await playwright.chromium.launch(args=sandbox._LAUNCH_ARGS)
+                browser = await playwright.chromium.launch()
             except sandbox.PlaywrightError:
                 return None
             version, headers, results = browser.version, {}, {}
@@ -431,8 +431,34 @@ def test_the_desktop_gives_the_full_versions_our_browser_does():
     assert ours["uaFullVersion"] == version == profiles.CHROME_FULL
 
 
-def test_the_windows_and_workers_a_page_starts_say_what_the_page_says(visits):
-    asked = visits[0]["/windows"]["asked_for"]
+def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
+    if not sandbox._PLAYWRIGHT_AVAILABLE:
+        pytest.skip("playwright isn't installed here")
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Server)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    patch = pytest.MonkeyPatch()
+    patch.setattr(sandbox, "_WORKER", True)    # as on the live site
+    patch.setattr(sandbox, "public_address", lambda host: True)
+
+    async def run():
+        async with sandbox.async_playwright() as playwright:
+            try:
+                browser = await playwright.chromium.launch(args=sandbox._LAUNCH_ARGS)
+            except sandbox.PlaywrightError:
+                return None
+            _Server.seen = []
+            await sandbox.detonate(f"http://localhost:{server.server_port}/windows", 8000, browser=browser)
+            await browser.close()
+            return {hit[0] for hit in _Server.seen}
+
+    try:
+        asked = asyncio.run(run())
+    finally:
+        patch.undo()
+        server.shutdown()
+        server.server_close()
+    if asked is None:
+        pytest.skip("Chromium isn't installed here")
     assert "/from-a-window" not in asked
     [report] = [path for path in asked if path.startswith("/report?")]
     page, window, worker, shared = json.loads(unquote(report.split("?", 1)[1]))
