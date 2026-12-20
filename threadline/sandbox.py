@@ -56,7 +56,7 @@ except ImportError:  # pragma: no cover - depends on the deployment image
 _WORKER_SOCKET = os.environ.get("REPORTIT_BROWSER_SOCKET", "")
 _WORKER = os.environ.get("REPORTIT_BROWSER_ROLE") == "worker"
 _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
-                "--disable-blink-features=AutomationControlled"]
+                "--disable-blink-features=AutomationControlled,SharedWorker"]
 
 
 # Form fields that mean "this page is collecting credentials or payment data".
@@ -950,9 +950,16 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         except Exception:
             return False    # no frame to show for it: not covered
 
+    def from_another_window(request) -> bool:
+        try:
+            return request.frame.page != pages[0]
+        except Exception:
+            return request.is_navigation_request()    # a new window's first page
+
     async def refuse_private_hosts(route):
         # In the worker the guard below sees the same request, and counts it.
-        if route.request.resource_type in _NOT_NEEDED or await host_refused(
+        # A window the page opens by itself is noted, not visited.
+        if route.request.resource_type in _NOT_NEEDED or from_another_window(route.request) or await host_refused(
                 route.request.url, is_main_page_get(route.request), count=not _WORKER):
             await route.abort("blockedbyclient")
             return
@@ -977,6 +984,9 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 # Per context, so a direct visit and a proxied one can share
                 # the same browser one after the other.
                 options["proxy"] = proxy.for_playwright()
+            if _WORKER:
+                # Set below, for the page and for everything it starts.
+                del options["user_agent"]
             context = await browser.new_context(
                 ignore_https_errors=True, service_workers="block", accept_downloads=False, **options)
             try:
@@ -993,8 +1003,18 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                     # Playwright route() can skip subsequent requests in a
                     # redirect chain. Chromium Fetch pauses each navigation.
                     cdp = await context.new_cdp_session(page)
-                    await cdp.send("Emulation.setUserAgentOverride",
-                                   profiles.user_agent_override(profile))
+                    visitor = profiles.user_agent_override(profile)
+                    await cdp.send("Emulation.setUserAgentOverride", visitor)
+
+                    async def same_visitor(window):
+                        # A window the page opens is the same person's.
+                        try:
+                            session = await context.new_cdp_session(window)
+                            await session.send("Emulation.setUserAgentOverride", visitor)
+                        except PlaywrightError:
+                            pass  # closed already
+
+                    context.on("page", same_visitor)
                     tree = await cdp.send("Page.getFrameTree")
                     main_frame = tree["frameTree"]["frame"]["id"]
 
