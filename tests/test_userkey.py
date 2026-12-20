@@ -25,6 +25,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 import app as app_module  # noqa: E402
 from threadline import agent, ai, db, userkey  # noqa: E402
 
+# This file's own database, even when another test file imported the app first.
+db.init_db()
+
 USER_KEY = "sk-ant-api03-" + "UserOwnedKeyAbc123_-" * 4 + "WXYZ"
 SERVER_KEY = "sk-ant-api03-" + "ServerKeyDoNotUse999" * 4 + "SRVR"
 
