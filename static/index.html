@@ -1046,6 +1046,11 @@ if (reduceMotion) {
   // A phone needs nothing installed, so checking a message stays the main
   // button. The scan page offers the home screen icon after a first result.
   if (!desktop) {
+    // On an iPhone or iPad, "See how it works" plays the Quick Check
+    // example next to the steps for adding it.
+    if (document.documentElement.dataset.os !== "android") {
+      document.getElementById("howLink").href = "/iphone#demo";
+    }
     document.getElementById("webScan").textContent = "Check a message";
     document.getElementById("heroNote").textContent =
       "Paste a message or pick a screenshot. 3 free AI scans a day without an account.";
