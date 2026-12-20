@@ -54,6 +54,10 @@ jobs:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.json
 
+      # Before the tests, so the ones that need a real browser run here too.
+      - name: Install Chromium for the browser tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Tests (pytest)
         env:
           REPORTIT_SANDBOX: "off"
@@ -62,7 +66,6 @@ jobs:
         env:
           REPORTIT_SANDBOX: "off"
         run: |
-          python -m playwright install --with-deps chromium
           python extension/test/investigation_check.py
           python extension/test/badge_check.py
           python extension/test/clickfix_guard_check.py
