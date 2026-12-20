@@ -375,8 +375,7 @@ def test_every_page_result_passes_the_check_on_worker_replies(visits):
 
 
 def test_the_desktop_gives_the_full_versions_our_browser_does():
-    # The detailed version list, with its headless name made Chrome's, is what
-    # the desktop visitor gives, and agrees with the browser's own version.
+    # Checks the desktop visitor's full versions against the browser we run.
     async def run():
         if not sandbox._PLAYWRIGHT_AVAILABLE:
             return None
