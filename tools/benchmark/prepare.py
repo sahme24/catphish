@@ -194,24 +194,26 @@ def prepare(data: Path, known: list[Path], built_from: list[Path] | None = None,
 
     tests = _test_texts()
     references = tests + _known_texts(known)
+    # Any exact match counts, however short: a short text seen in tuning is
+    # still not unseen.
     exact = {}
     for where, text in references:
         w = words(text)
-        if len(w) >= 20:
+        if w:
             exact.setdefault(hashlib.sha256(w.encode()).hexdigest(), where)
     # Only the repository's own texts are looked for inside messages: the
     # --known lists are far longer, so they count when the words are the same.
     sources_of = {}
     for where, text in _known_texts(built_from or []):
         w = words(text)
-        if len(w) >= 20:
+        if w:
             sources_of.setdefault(hashlib.sha256(w.encode()).hexdigest(), where.removeprefix("known: "))
     tuned_on = {}
     for where, text in _known_texts(tuned_pools or []):
         where = where.removeprefix("known: ")
         if text.startswith("name:"):
             tuned_on.setdefault(text, where)
-        elif len(words(text)) >= 20:
+        elif words(text):
             tuned_on.setdefault(hashlib.sha256(words(text).encode()).hexdigest(), where)
     long_texts = [(where, w) for where, w in ((where, words(t)) for where, t in tests)
                   if len(w) >= SUBSTRING_AT]
@@ -245,7 +247,7 @@ def prepare(data: Path, known: list[Path], built_from: list[Path] | None = None,
             dropped["duplicate " + key] += 1
             continue
         seen.add((collection, label, digest))
-        where = exact.get(digest) if len(w) >= 20 else None
+        where = exact.get(digest) if w else None
         if where is None and len(w) >= SUBSTRING_AT:
             where = next((name for name, t in long_texts if t in w), None)
         if where is not None:

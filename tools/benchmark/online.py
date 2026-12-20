@@ -101,35 +101,83 @@ def _remember_addresses() -> None:
 
 
 class _Limiter:
-    """Caps the calls each lookup makes in this run, and spaces them out."""
+    """Caps the calls each lookup makes in this run, spaces them out, and
+    counts how each one ended.
+
+    Outcomes, per service:
+      skipped        the cap was reached, so no call was made
+      failed         the call raised, or the service gave no usable answer
+                     (an HTTP error, a timeout, a rejected key)
+      nothing_known  the service answered that it has no record (keyed
+                     services only; for RDAP no record means no answer, so
+                     it counts as failed)
+      answered       the service answered with something about the item
+    The scanner's own activity list can't tell these apart, so only these
+    counts are reported."""
+
+    OUTCOMES = ("answered", "nothing_known", "failed", "skipped")
 
     def __init__(self, caps: dict):
         self.caps = caps
         self.used: Counter = Counter()
-        self.skipped: Counter = Counter()
-        self.answered: Counter = Counter()
+        self.outcomes: dict = {}
         self.last: dict = {}
         self.lock = threading.Lock()
+
+    def _count(self, service: str, outcome: str) -> None:
+        with self.lock:
+            per = self.outcomes.setdefault(service, Counter())
+            per[outcome] += 1
 
     def wrap(self, service: str, function):
         cap, gap = self.caps[service]
 
+        from threadline.models import Finding
+        from threadline.reputation import _is_lookup_failure
+
         def limited(*args, **kwargs):
             with self.lock:
-                if self.used[service] >= cap:
-                    self.skipped[service] += 1
-                    return None
-                self.used[service] += 1
-                wait = self.last.get(service, 0.0) + gap - time.monotonic()
-                self.last[service] = time.monotonic() + max(0.0, wait)
+                over = self.used[service] >= cap
+                if not over:
+                    self.used[service] += 1
+                    wait = self.last.get(service, 0.0) + gap - time.monotonic()
+                    self.last[service] = time.monotonic() + max(0.0, wait)
+            if over:
+                self._count(service, "skipped")
+                return None
             if wait > 0:
                 time.sleep(wait)
-            result = function(*args, **kwargs)
-            if result is not None:
-                with self.lock:
-                    self.answered[service] += 1
+            try:
+                result = function(*args, **kwargs)
+            except Exception:
+                self._count(service, "failed")
+                raise
+            if result is None:
+                self._count(service, "failed" if service == "rdap" else "nothing_known")
+            elif isinstance(result, Finding) and _is_lookup_failure(result):
+                self._count(service, "failed")
+            else:
+                self._count(service, "answered")
             return result
         return limited
+
+    def summary(self) -> dict:
+        return {s: {o: self.outcomes.get(s, Counter())[o] for o in self.OUTCOMES}
+                for s in sorted(set(self.used) | set(self.outcomes))}
+
+
+def _only_public(rows: list[dict]) -> None:
+    """Online lookups send links and addresses to outside services, so they
+    run on the public collections only, never on a private mailbox."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from .sources import COLLECTIONS
+    except ImportError:
+        from sources import COLLECTIONS
+    private = {r.get("collection") for r in rows} - set(COLLECTIONS)
+    if private:
+        raise SystemExit("online lookups only run on the public collections; "
+                         f"found {len(private)} other collection(s), stopping")
 
 
 def sample(rows: list[dict], limit: int) -> list[dict]:
@@ -179,6 +227,7 @@ def main(argv: list[str] | None = None) -> None:
     have["rdap"] = True
     ai_on = not args.no_ai and bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
     rows = [json.loads(line) for line in (args.data / "prepared" / "messages.jsonl").open(encoding="utf-8")]
+    _only_public(rows)
     picked = sample(rows, args.limit)
     plan = {"messages": len(picked), "lookups": {s: ("on, at most %d calls" % getattr(args, f"max_{s}"))
                                                  if have[s] else "not run: no key" for s in SERVICES},
@@ -217,7 +266,9 @@ def main(argv: list[str] | None = None) -> None:
                 _Guard.on = False
             result = {"id": row["id"], "label": row["label"], "channel": row["channel"],
                       "offline": offline_case.score, "online": online_case.score,
-                      "asked": {a["what"]: [a["count"], a.get("answered", 0)] for a in online_case.activity
+                      # How many items each check tried. Whether they got an answer is
+                      # only known from the limiter's counts in the summary line.
+                      "tried": {a["what"]: a["count"] for a in online_case.activity
                                 if isinstance(a, dict) and a.get("count")}}
             if target and not stopped:
                 evidence = online_case.to_dict()
@@ -246,7 +297,7 @@ def main(argv: list[str] | None = None) -> None:
 
     summary = {"thresholds": {"suspicious_at": SUSPICIOUS_AT, "malicious_at": MALICIOUS_AT},
                "plan": plan, "lookups_used": dict(limiter.used),
-               "lookups_with_an_answer": dict(limiter.answered), "lookups_skipped_by_cap": dict(limiter.skipped),
+               "lookups": limiter.summary(),
                "refused_connections": _Guard.refused, "ai_usd": round(spent, 4), "stopped": stopped}
     path = args.data / "results" / "online.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
