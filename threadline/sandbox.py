@@ -444,7 +444,8 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
     const counting = performance.now(), roots = [document];
     const shown = el => {
       const box = Element.prototype.getBoundingClientRect.call(el);
-      return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility === "visible";
+      return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility === "visible"
+        && Element.prototype.checkVisibility.call(el, {visibilityProperty: true});
     };
     let count = 0, over = false;
     for (const root of roots) {
@@ -544,9 +545,14 @@ def _let_go(cdp) -> None:
         if not task.cancelled():
             task.exception()    # the page is gone, and its sessions with it
     try:
-        asyncio.ensure_future(cdp.detach()).add_done_callback(done)
+        closing = cdp.detach()
     except Exception:
-        pass
+        return
+    try:
+        asyncio.ensure_future(closing).add_done_callback(done)
+    except Exception:
+        if asyncio.iscoroutine(closing):
+            closing.close()
 
 
 async def _put_questions(cdp, note) -> None:
@@ -645,19 +651,24 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
             break
         await asyncio.sleep(0.5)
 
-    try:
-        await asyncio.wait_for(_asks_to_run_command(
-            page, (seen["text"] or "").lower(), seen["html"] or "", list(copies), note), timeout=_STEPS_S)
-    except Exception as e:
-        logger.debug("command check failed (%s)", type(e).__name__)
+    async def steps() -> None:
+        try:
+            await asyncio.wait_for(_asks_to_run_command(
+                page, (seen["text"] or "").lower(), seen["html"] or "", list(copies), note), timeout=_STEPS_S)
+        except Exception as e:
+            logger.debug("command check failed (%s)", type(e).__name__)
 
-    # Copied-page facts: where sign-in forms send, which files come from a
-    # brand's real site, what the logo says. One read-only script call.
-    try:
-        raw = await asyncio.wait_for(page.evaluate(copied_page.PAGE_SCRIPT), timeout=_COPY_S)
-        out.update(copied_page.read_page(raw, out["title"], page.url, _collects_credentials))
-    except Exception as e:
-        logger.debug("copied-page check failed (%s)", type(e).__name__)
+    async def copied() -> None:
+        # Copied-page facts: where sign-in forms send, which files come from a
+        # brand's real site, what the logo says. One read-only script call.
+        try:
+            raw = await asyncio.wait_for(page.evaluate(copied_page.PAGE_SCRIPT), timeout=_COPY_S)
+            out.update(copied_page.read_page(raw, out["title"], page.url, _collects_credentials))
+        except Exception as e:
+            logger.debug("copied-page check failed (%s)", type(e).__name__)
+
+    # Side by side, so a slow page can't leave one of them no time.
+    await asyncio.gather(steps(), copied())
     return out
 
 
