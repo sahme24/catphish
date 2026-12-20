@@ -155,7 +155,7 @@ def run(directory):
         def login(self, *args):
             pass
         def send_message(self, message):
-            MAIL.append(message.get_content())
+            MAIL.append(message)
     mailer.smtplib.SMTP_SSL = Sink
     app.http = SimpleNamespace(
         post=lambda url, **kw: SimpleNamespace(json=lambda: {"id_token": "sample"}) if url == app._GOOGLE_TOKEN_URL else 1 / 0,
@@ -349,8 +349,8 @@ def exercise(directory, api, db, outcome, scanner):
             if MAIL:
                 break
             signin.wait_for_timeout(100)
-        found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", MAIL[-1] if MAIL else "")
-        check("email: a sign-in link was sent", bool(found), MAIL[-1:] or "no mail")
+        found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", mail_text(MAIL[-1]) if MAIL else "")
+        check("email: a sign-in link was sent", bool(found), "mail" if MAIL else "no mail")
         # A page that opens the finished address with a code of its own leaves
         # the sign-in waiting.
         stray = ctx.new_page()
@@ -393,6 +393,46 @@ def exercise(directory, api, db, outcome, scanner):
               not worker.evaluate("chrome.storage.session.get('signin')").get("signin"))
         stray.close()
 
+        # Email sign-in finished by typing the code on the sign-in page.
+        signout = ctx.new_page()
+        signout.goto(base + "/popup/popup.html")
+        signout.locator("#signOut").click()
+        signout.locator("#account").wait_for(state="hidden")
+        signout.close()
+        ctx.clear_cookies()
+        card.click(card.button("Scan again"))
+        check("email code: signed out, the card asks to sign in",
+              card.wait_for("Sign in free to keep scanning", 25), card.text())
+        saved = len(db_scans(db))
+        sent = len(MAIL)
+        with ctx.expect_page() as opening:
+            card.click(card.button("Sign in free"))
+        signin = opening.value
+        signin.wait_for_url("**/login?from=extension*")
+        signin.locator("#emailInput").fill("ada@example.org")
+        signin.locator("#emailBtn").click()
+        signin.locator("#codeInput").wait_for()
+        for _ in range(50):  # The email goes out just after the reply.
+            if len(MAIL) > sent:
+                break
+            signin.wait_for_timeout(100)
+        digits = re.match(r"^Your CatPhish sign-in code: ([0-9]{6})$", MAIL[-1]["Subject"] if len(MAIL) > sent else "")
+        check("email code: a code was sent", bool(digits))
+        signin.locator("#codeInput").fill(digits.group(1))  # Six digits send it.
+        signin.wait_for_url("**/auth/extension/connect*")
+        signin.screenshot(path=str(OUT / "email-code-1-connect.png"))
+        check("email code: signed in, one click connects the extension",
+              signin.get_by_role("button").count() == 1)
+        signin.get_by_role("button", name="Connect CatPhish to this browser").click()
+        try:
+            signin.wait_for_event("close", timeout=10000)
+            closed = True
+        except Exception:
+            closed = False
+        check("email code: the sign-in tab closes itself", closed, "" if closed else signin.url)
+        check("email code: the scan runs again by itself, signed in",
+              card.wait_for("Risk score", 25) and len(db_scans(db)) == saved + 1, card.text())
+
         # The pages people see around sign-in, at three widths.
         welcome = ctx.new_page()
         welcome.goto(base + "/welcome/welcome.html")
@@ -420,6 +460,12 @@ def exercise(directory, api, db, outcome, scanner):
                 view.screenshot(path=str(OUT / f"{name}-{width}.png"), full_page=True)
         check("no request left this machine for Google", not outside, outside)
         ctx.close()
+
+
+def mail_text(message):
+    """The plain text of a sign-in email."""
+    body = message.get_body(("plain",)) if message.is_multipart() else message
+    return body.get_content()
 
 
 def db_scans(db):
