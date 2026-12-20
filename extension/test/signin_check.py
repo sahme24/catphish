@@ -351,13 +351,15 @@ def exercise(directory, api, db, outcome, scanner):
             signin.wait_for_timeout(100)
         found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", mail_text(MAIL[-1]) if MAIL else "")
         check("email: a sign-in link was sent", bool(found), "mail" if MAIL else "no mail")
-        # A page that opens the finished address with a code of its own leaves
-        # the sign-in waiting.
+        # Pages that open the finished address with codes of their own leave
+        # the sign-in waiting, and the real code still works after four.
         stray = ctx.new_page()
-        stray.goto(api + "/auth/extension/done#" + "x" * 32)
-        stray.wait_for_timeout(800)
+        for letter in "wxyz":
+            stray.goto(api + "/auth/extension/done#" + letter * 32)
+            stray.wait_for_timeout(800)
         waiting = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
-        check("email: a stray finished page leaves the sign-in waiting", bool(waiting))
+        check("email: four stray finished pages leave the sign-in waiting",
+              bool(waiting) and len(waiting.get("refused", [])) == 4, waiting)
         stray.close()
         # The person reads the email in the sign-in tab itself.
         signin.goto("https://mail.google.com/mail/u/0/#inbox")
@@ -399,9 +401,10 @@ def exercise(directory, api, db, outcome, scanner):
         for letter in "aabcde":
             stray.goto(api + "/auth/extension/done#" + letter * 32)
             stray.wait_for_timeout(800)
-            left.append(bool(worker.evaluate("chrome.storage.session.get('signin')").get("signin")))
+            waiting = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
+            left.append(len(waiting.get("refused", [])) if waiting else None)
         check("turned-down codes: the sign-in waits through four and stops at the fifth",
-              left == [True, True, True, True, True, False], left)
+              left == [1, 1, 2, 3, 4, None], left)
         stray.close()
 
         # Email sign-in finished by typing the code on the sign-in page.
