@@ -8,7 +8,8 @@ from urllib.parse import urlparse
 from fastapi.testclient import TestClient
 
 from threadline import db
-from tools import benchmark, traction
+from tools.benchmark import labelled as benchmark
+from tools import traction
 
 ROOT = Path(__file__).resolve().parent.parent
 
