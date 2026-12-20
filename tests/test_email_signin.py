@@ -61,6 +61,9 @@ def site(monkeypatch, tmp_path):
     monkeypatch.delenv("REPORTIT_ADMIN_EMAILS", raising=False)
     monkeypatch.delenv("REPORTIT_TRUST_PROXY", raising=False)
     monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", Sink)
+    # Most tests ask for several codes in a row. The wait between them has
+    # its own tests in tests/test_email_signin_resend.py.
+    monkeypatch.setattr(es, "RESEND_SECONDS", 0)
     Sink.sent = []
     Sink.fail = False
     db.init_db()
@@ -1088,3 +1091,274 @@ def _racing_connect(factory):
     conn = sqlite3.connect(db._db_path(), timeout=15.0, factory=factory)
     conn.row_factory = sqlite3.Row
     return conn
+
+
+# ------------------------------------------------------------ "Resend code"
+#
+# The button on the "Check your inbox" screen, the wait between codes, and
+# which account a code signs in to.
+
+
+@pytest.fixture
+def waits(site, monkeypatch):
+    """The real wait between codes."""
+    monkeypatch.setattr(es, "RESEND_SECONDS", 60)
+    return site
+
+
+def _resend(client, **kw):
+    return client.post("/auth/email/resend", json={}, **kw)
+
+
+def _age_sends(seconds):
+    """Make every send so far `seconds` older."""
+    with db._connect() as conn:
+        for row in conn.execute("SELECT id, created_at FROM email_signin_sends").fetchall():
+            then = datetime.fromisoformat(row["created_at"]) - timedelta(seconds=seconds)
+            conn.execute("UPDATE email_signin_sends SET created_at = ? WHERE id = ?",
+                         (then.isoformat(), row["id"]))
+
+
+def _sends():
+    with db._connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0]
+
+
+# ------------------------------------------------------------ resend
+
+def test_resend_mails_a_new_code_to_the_same_address(site):
+    _start(site, "Person@Outlook.com")
+    replied = _resend(site)
+    assert replied.status_code == 200
+    assert replied.json()["message"] == es.SENT_REPLY
+    assert len(Sink.sent) == 2
+    assert Sink.sent[1]["To"] == "person@outlook.com"
+
+
+def test_only_the_newest_code_and_link_work_after_a_resend(site):
+    _start(site)
+    old_code, old_token = _code(), _token()
+    _resend(site)
+    new_code = _code()
+    if old_code != new_code:
+        assert _type(site, old_code).status_code == 400
+    # The old email's link is gone too.
+    assert _check(site, old_token).status_code == 410
+    assert _type(site, new_code).status_code == 200
+    assert site.get("/api/me").json()["user"]["email"] == "person@outlook.com"
+
+
+def test_resend_keeps_where_to_go_next(site):
+    _start(site, next_path="/scan")
+    _resend(site)
+    assert _type(site, _code()).json()["next"] == "/scan"
+
+
+def test_resend_needs_a_live_code_in_this_browser(site):
+    assert _resend(site).status_code == 410  # never asked
+    _start(site)
+    stranger = TestClient(app_module.app, base_url="https://testserver")
+    assert _resend(stranger).status_code == 410
+    with db._connect() as conn:
+        conn.execute("UPDATE email_signin_links SET created_at = ?",
+                     ((datetime.now(timezone.utc) - timedelta(minutes=es.LINK_MINUTES + 1))
+                      .isoformat(),))
+    gone = _resend(site)
+    assert gone.status_code == 410
+    assert "Enter your email again" in gone.json()["detail"]
+    assert len(Sink.sent) == 1
+
+
+def test_resend_after_signing_in_sends_nothing(site):
+    _start(site)
+    assert _type(site, _code()).status_code == 200
+    assert _resend(site).status_code == 410
+    assert len(Sink.sent) == 1
+
+
+def test_resend_must_be_same_site_json(site):
+    _start(site)
+    cross = _resend(site, headers={"Sec-Fetch-Site": "cross-site"})
+    assert cross.status_code == 403
+    form = site.post("/auth/email/resend", data={"x": "1"})
+    assert form.status_code == 422
+    assert len(Sink.sent) == 1
+
+
+def test_resend_reply_is_the_same_for_every_address(site):
+    db.upsert_google_user("known@example.com", "Known", "sub-1")
+    replies = []
+    for address in ("known@example.com", "nobody@example.com"):
+        client = TestClient(app_module.app, base_url="https://testserver")
+        _start(client, address)
+        replies.append(_resend(client))
+    assert [r.status_code for r in replies] == [200, 200]
+    assert replies[0].json() == replies[1].json()
+    assert [sorted(r.cookies.keys()) for r in replies][0] == \
+        [sorted(r.cookies.keys()) for r in replies][1]
+
+
+# ------------------------------------------------------------ the wait
+
+def test_start_says_how_long_until_a_resend(waits):
+    assert _start(waits).json()["resend_in"] == 60
+
+
+def test_resend_waits_on_the_server_and_the_wait_grows(waits):
+    _start(waits)
+    early = _resend(waits)
+    assert early.status_code == 429
+    assert 0 < int(early.headers["retry-after"]) <= 60
+    assert "seconds" in early.json()["detail"]
+    assert len(Sink.sent) == 1
+    _age_sends(61)
+    second = _resend(waits)
+    assert second.status_code == 200 and second.json()["resend_in"] == 120
+    _age_sends(61)
+    assert _resend(waits).status_code == 429  # 120 s this time
+    _age_sends(60)
+    third = _resend(waits)
+    assert third.status_code == 200 and third.json()["resend_in"] == 240
+    assert len(Sink.sent) == 3
+
+
+def test_asking_again_from_the_form_waits_too(waits):
+    _start(waits, "a@example.com")
+    again = _start(waits, "A@Example.com")
+    assert again.status_code == 429 and "seconds" in again.json()["detail"]
+    # Plus-addressed copies of the inbox share the wait.
+    assert _start(waits, "a+x@example.com").status_code == 429
+    assert len(Sink.sent) == 1
+    # Another inbox doesn't wait.
+    assert _start(waits, "b@example.com").status_code == 200
+
+
+def test_a_waiting_resend_keeps_the_current_code(waits):
+    _start(waits)
+    code = _code()
+    assert _resend(waits).status_code == 429
+    assert _type(waits, code).status_code == 200
+
+
+def test_the_wait_is_per_network_so_others_cannot_hold_you_up(waits, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    other = TestClient(app_module.app, base_url="https://testserver")
+    _start(other, "victim@example.com", **_from("198.51.100.7"))
+    mine = _start(waits, "victim@example.com", **_from("203.0.113.9"))
+    assert mine.status_code == 200
+
+
+def test_a_failed_send_frees_the_wait(waits):
+    Sink.fail = True
+    _start(waits)
+    Sink.fail = False
+    assert _resend(waits).status_code == 200
+
+
+# ------------------------------------------------------------ limits still hold
+
+def test_resends_count_toward_the_hourly_address_limit(site):
+    _start(site, "a@example.com")
+    for _ in range(es.PER_ADDRESS_PER_HOUR - 1):
+        assert _resend(site).status_code == 200
+    refused = _resend(site)
+    assert refused.status_code == 429
+    assert "spam or junk" in refused.json()["detail"]
+    assert _sends() == len(Sink.sent) == es.PER_ADDRESS_PER_HOUR
+
+
+def test_resends_count_toward_the_network_limit(site, monkeypatch):
+    monkeypatch.setattr(es, "PER_ADDRESS_PER_HOUR", 100)
+    monkeypatch.setattr(es, "PER_INBOX_PER_HOUR", 100)
+    _start(site)
+    for _ in range(es.PER_NETWORK_PER_HOUR - 1):
+        assert _resend(site).status_code == 200
+    refused = _resend(site)
+    assert refused.status_code == 429
+    assert "this network" in refused.json()["detail"]
+
+
+def test_resends_count_toward_the_daily_total(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_EMAIL_SIGNIN_DAILY_CAP", "2")
+    _start(site)
+    assert _resend(site).status_code == 200
+    assert _resend(site).status_code == 503
+
+
+def test_a_resend_never_wipes_wrong_guesses(site, monkeypatch):
+    # Two codes' worth of wrong guesses locks the inbox for the day. Asking
+    # for a fresh code in between doesn't reset the count.
+    monkeypatch.setattr(es, "MISSES_PER_INBOX_PER_DAY", 2 * es.MAX_TRIES)
+    _start(site)
+    code = _code()
+    for _ in range(es.MAX_TRIES):
+        _type(site, _wrong(code))
+    assert _type(site, code).status_code == 410  # this code is dead
+    _resend(site)
+    code = _code()
+    assert _row()["tries"] == 0
+    for _ in range(es.MAX_TRIES):
+        _type(site, _wrong(code))
+    _resend(site)
+    refused = _type(site, _code())
+    assert refused.status_code == 410
+    assert "Too many wrong codes for this address today" in refused.json()["detail"]
+    assert site.get("/api/me").json()["user"] is None
+    with db._connect() as conn:
+        assert conn.execute("SELECT SUM(misses) FROM email_signin_sends").fetchone()[0] \
+            == 2 * es.MAX_TRIES
+
+
+def test_wrong_guesses_on_the_old_code_still_count_after_a_resend(site):
+    _start(site)
+    _type(site, _wrong(_code()))
+    _type(site, _wrong(_code()))
+    assert _resend(site).status_code == 200
+    with db._connect() as conn:
+        assert conn.execute("SELECT SUM(misses) FROM email_signin_sends").fetchone()[0] == 2
+        assert conn.execute("SELECT COUNT(*) FROM email_signin_links").fetchone()[0] == 1
+
+
+# ------------------------------------------------------------ which account
+
+@pytest.mark.parametrize("typed", ["pat@example.com", "Pat@Example.com", "  PAT@EXAMPLE.COM  "])
+def test_code_signs_a_google_user_into_their_own_account(site, typed):
+    google = db.upsert_google_user("Pat@Example.com", "Pat", "sub-9")
+    _start(site, typed)
+    assert _type(site, _code()).status_code == 200
+    me = site.get("/api/me").json()["user"]
+    assert me["id"] == google["id"]
+    assert me["provider"] == "google"
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+
+
+def test_code_finds_an_email_account_whatever_the_case(site):
+    first = db.upsert_email_user("sam@example.com")
+    _start(site, "SAM@example.COM")
+    assert _type(site, _code()).status_code == 200
+    assert site.get("/api/me").json()["user"]["id"] == first["id"]
+    with db._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+
+
+def test_gmail_dots_and_plus_tags_are_not_merged_into_one_account(site):
+    google = db.upsert_google_user("jo.ann@gmail.com", "Jo", "sub-5")
+    ids = set()
+    for address in ("joann@gmail.com", "jo.ann+x@gmail.com"):
+        client = TestClient(app_module.app, base_url="https://testserver")
+        _start(client, address)
+        assert _type(client, _code()).status_code == 200
+        me = client.get("/api/me").json()["user"]
+        assert me["email"] == address and me["id"] != google["id"]
+        ids.add(me["id"])
+    assert len(ids) == 2
+
+
+# ------------------------------------------------------------ the page
+
+def test_sign_in_page_has_a_resend_button_with_a_countdown(site):
+    page = site.get("/login").text
+    assert 'id="resendBtn"' in page
+    assert "/auth/email/resend" in page
+    assert "resend_in" in page and "Retry-After" in page

@@ -589,6 +589,8 @@ def api_me(user: dict | None = Depends(current_user)) -> dict:
 # 1. POST /auth/email/start mails a 6-digit code and a one-time link. Same
 #    reply for every address. The browser gets an HttpOnly cookie that ties
 #    the code to it.
+# 1b. "Resend code" posts /auth/email/resend: a new email to the same address,
+#    after a wait that grows with each one. The new code replaces the old.
 # 1a. The code: the sign-in page posts it to /auth/email/code with that
 #    cookie, and is signed in there and then. Steps 2 to 4 are the link.
 # 2. The link opens GET /auth/email/verify, a page that only shows a "Sign in"
@@ -677,14 +679,28 @@ def auth_email_start(req: EmailSigninRequest, request: Request, response: Respon
     if not mailer.configured() or origin is None:
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
+    return _issue_signin_email(request, response, background, origin, address,
+                               req.next, _extension_link(request, req.link))
+
+
+def _issue_signin_email(request: Request, response: Response, background: BackgroundTasks,
+                        origin: str, address: str, next_path: str, link: str,
+                        replaces: str = "") -> dict:
+    """Make a code for `address`, tie it to this browser and mail it. Every
+    address gets the same reply and the same wait. `replaces` is the pending
+    value whose code and link stop working (a resend)."""
     try:
-        issued = email_signin.request_link(address, _email_network(request), req.next,
-                                           _extension_link(request, req.link))
+        issued = email_signin.request_link(address, _email_network(request), next_path, link,
+                                           replaces=replaces)
     except email_signin.Refused as refused:
         if refused.reason == "address":
             raise HTTPException(429, detail="That address has had several sign-in links "
                                 "in the last hour. Check your spam or junk folder, or try "
                                 "again later.") from None
+        if refused.reason == "wait":
+            raise HTTPException(429, detail="A code was sent moments ago. You can ask for "
+                                f"another in {refused.wait} seconds.",
+                                headers={"Retry-After": str(refused.wait)}) from None
         if refused.reason == "network":
             raise HTTPException(429, detail="Too many sign-in emails from this network. "
                                 "Try again later, or continue with Google.") from None
@@ -698,7 +714,31 @@ def auth_email_start(req: EmailSigninRequest, request: Request, response: Respon
     # Sent after the reply, so how long it takes says nothing either.
     background.add_task(_send_signin_email, address, issued.code,
                         f"{origin}/auth/email/verify#token={issued.token}", issued.send_id)
-    return {"ok": True, "message": email_signin.SENT_REPLY}
+    return {"ok": True, "message": email_signin.SENT_REPLY, "resend_in": issued.wait}
+
+
+class EmailSigninResend(BaseModel):
+    pass
+
+
+@app.post("/auth/email/resend")
+def auth_email_resend(req: EmailSigninResend, request: Request, response: Response,
+                      background: BackgroundTasks) -> dict:
+    """The "Resend code" button: a new email to the address this browser asked for, with
+    the same limits and wait as asking again. The old code stops working."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Ask from the CatPhish sign-in page.")
+    origin = _email_link_origin(request)
+    if not mailer.configured() or origin is None:
+        raise HTTPException(503, detail="Email sign-in isn't available right now. "
+                            "Continue with Google instead.")
+    pending = request.cookies.get(_EMAIL_CODE_COOKIE, "")
+    asked = email_signin.pending_request(pending)
+    if not asked:
+        raise HTTPException(410, detail="That code has expired or was already used. "
+                            "Enter your email again to get a new one.")
+    return _issue_signin_email(request, response, background, origin, asked["email"],
+                               asked["next"], asked["link"], replaces=pending)
 
 
 @app.post("/auth/email/code")
