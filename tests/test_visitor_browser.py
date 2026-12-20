@@ -336,6 +336,8 @@ def test_the_desktop_names_the_brands_our_browser_does():
     # What the browser we run says on its own, with its headless name made
     # Chrome's, is the list the desktop visitor gives, in the same order.
     async def run():
+        if not sandbox._PLAYWRIGHT_AVAILABLE:
+            return None
         async with sandbox.async_playwright() as playwright:
             try:
                 browser = await playwright.chromium.launch()
