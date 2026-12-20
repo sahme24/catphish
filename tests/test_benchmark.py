@@ -78,13 +78,14 @@ def test_the_online_summary_compares_with_and_without_lookups():
 def test_the_report_splits_out_messages_never_used_in_tuning(tmp_path):
     (tmp_path / "prepared").mkdir()
     (tmp_path / "results").mkdir()
-    marked = [{"id": "a", "tuned_on": "pool"}, {"id": "b"}, {"id": "c"}]
+    marked = [{"id": "a", "tuned_on": "pool", "words_sha256": "ha"}, {"id": "b", "words_sha256": "hb"},
+              {"id": "c", "words_sha256": "hc"}]
     (tmp_path / "prepared" / "messages.jsonl").write_text("".join(json.dumps(m) + "\n" for m in marked))
     scores = {"full": 0, "fuzzy signatures": 0}
     rows = [{"id": i, "channel": "email", "label": "ordinary", "part": "easy_ham", "scores": dict(scores),
-             "fired": [], "seconds": 0.1} for i in "ab"]
+             "fired": [], "seconds": 0.1, "words_sha256": "h" + i} for i in "ab"]
     rows.append({"id": "c", "channel": "email", "label": "scam", "part": "2025",
-                 "scores": dict(scores), "fired": [], "seconds": 0.1})
+                 "scores": dict(scores), "fired": [], "seconds": 0.1, "words_sha256": "hc"})
     rows[0]["scores"]["full"] = 30
     meta = {"thresholds": {"suspicious_at": 20, "malicious_at": 45}}
     (tmp_path / "results" / "offline.jsonl").write_text(
@@ -222,9 +223,9 @@ def test_online_lookups_refuse_anything_but_the_public_collections():
 def test_texts_are_only_called_clean_when_every_list_was_checked(tmp_path):
     (tmp_path / "prepared").mkdir()
     (tmp_path / "results").mkdir()
-    (tmp_path / "prepared" / "messages.jsonl").write_text(json.dumps({"id": "t"}) + "\n")
+    (tmp_path / "prepared" / "messages.jsonl").write_text(json.dumps({"id": "t", "words_sha256": "ht"}) + "\n")
     row = {"id": "t", "channel": "sms", "label": "spam", "part": "sms", "fired": [], "seconds": 0.1,
-           "scores": {"full": 30, "fuzzy signatures": 30}}
+           "scores": {"full": 30, "fuzzy signatures": 30}, "words_sha256": "ht"}
     meta = {"thresholds": {"suspicious_at": 20, "malicious_at": 45}}
     (tmp_path / "results" / "offline.jsonl").write_text(json.dumps(meta) + "\n" + json.dumps(row) + "\n")
     lists = {"tuned_on_files": ["pool"], "built_from_files": ["source"], "known_files": ["set"]}
@@ -253,3 +254,28 @@ def test_pictures_count_as_not_run_when_no_text_could_be_read(monkeypatch):
     meta_rows = [{**result, "label": "ordinary"}]
     table = {r["part"]: r for r in report.ablation(meta_rows, warn=20, likely=45)}
     assert table["pictures (OCR)"]["did_not_run"]
+
+
+def test_results_from_before_a_new_prepare_are_not_called_unseen(tmp_path):
+    # Two texts are scored. Then prepare is rerun with a tuning list that
+    # holds the first one: it is left out, and the second one takes its id.
+    # The old results must not be read against the new marks.
+    (tmp_path / "prepared").mkdir()
+    (tmp_path / "results").mkdir()
+    lists = {"tuned_on_files": ["pool"], "built_from_files": ["source"], "known_files": ["set"]}
+    (tmp_path / "prepared" / "summary.json").write_text(json.dumps(lists))
+    texts = {"uci_sms-spam-00000": "words-of-first", "uci_sms-spam-00001": "words-of-second"}
+    meta = {"thresholds": {"suspicious_at": 20, "malicious_at": 45}}
+    results = [{"id": i, "channel": "sms", "label": "spam", "part": "sms", "fired": [], "seconds": 0.1,
+                "scores": {"full": 30, "fuzzy signatures": 30}, "words_sha256": h} for i, h in texts.items()]
+    (tmp_path / "results" / "offline.jsonl").write_text("".join(json.dumps(r) + "\n" for r in [meta, *results]))
+
+    def prepared(rows):
+        (tmp_path / "prepared" / "messages.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    prepared([{"id": i, "words_sha256": h} for i, h in texts.items()])
+    assert report.summarise(tmp_path)["sms"]["clean"]["caught"]["total"] == 2
+    prepared([{"id": "uci_sms-spam-00000", "words_sha256": "words-of-second"}])
+    summary = report.summarise(tmp_path)
+    assert summary["sms"]["clean"] is None
+    assert summary["leakage_checked"]["results_match_prepared"] is False
+    assert "not checked" in report.markdown(summary)

@@ -85,14 +85,15 @@ def ablation(rows: list[dict], warn: int, likely: int, base: str = "full") -> li
 
 
 def _marks(data: Path) -> dict:
-    """Which messages were in a tuning pool or a fingerprint source (from prepare)."""
+    """Per prepared message id: (in a tuning pool, in a fingerprint source,
+    the hash of its words), from prepare."""
     marks = {}
     prepared = data / "prepared" / "messages.jsonl"
     if prepared.exists():
         with prepared.open(encoding="utf-8") as fh:
             for line in fh:
                 r = json.loads(line)
-                marks[r["id"]] = (bool(r.get("tuned_on")), bool(r.get("built_from")))
+                marks[r["id"]] = (bool(r.get("tuned_on")), bool(r.get("built_from")), r.get("words_sha256", ""))
     return marks
 
 
@@ -141,8 +142,16 @@ def summarise(data: Path, mailbox_scams: Path | None = None) -> dict:
     meta, rows = load(data / "results" / "offline.jsonl")
     marks = _marks(data)
     checked = _checked(data)
+    # Marks only apply when every result is the same message prepare marked:
+    # same id and same words. Otherwise (prepare was rerun and renumbered, or
+    # an older results file has no hashes) nothing can be called unseen.
+    matched = bool(rows) and all(
+        r.get("words_sha256") and marks.get(r["id"], (None, None, None))[2] == r["words_sha256"] for r in rows)
+    if not matched:
+        checked = {k: False for k in checked}
+    checked["results_match_prepared"] = matched
     for r in rows:
-        tuned, built = marks.get(r["id"], (False, bool(r.get("built_from"))))
+        tuned, built, _ = marks.get(r["id"], (False, False, ""))
         r["tuned_on"], r["built_from"] = tuned, built
     warn, likely = meta["thresholds"]["suspicious_at"], meta["thresholds"]["malicious_at"]
     email = [r for r in rows if r["channel"] == "email"]
@@ -210,7 +219,8 @@ def _online(rows: list[dict], warn: int, likely: int) -> dict:
     return out
 
 
-NOT_CHECKED = "not checked: some of the tuning lists were not given"
+NOT_CHECKED = ("not checked: some of the tuning lists were not given, or the results "
+               "don't match the prepared messages")
 
 
 def _part_row(row: dict, cells: str) -> str:

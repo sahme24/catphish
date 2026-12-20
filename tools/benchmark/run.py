@@ -169,6 +169,9 @@ def _score(row: dict, parts_from: int | None = None) -> dict:
     return {"id": row["id"], "collection": row["collection"], "part": row["part"],
             "label": row["label"], "channel": row["channel"],
             "built_from": row.get("built_from", ""), "scores": scores,
+            # Ties this result to the exact prepared message, so a later prepare
+            # that renumbers messages can't be matched to the wrong one.
+            "words_sha256": row.get("words_sha256", ""),
             "fired": fired, "ran": ran, "tried": tried, "seconds": round(took, 3),
             "network_blocked": guard.blocked_count() - blocked}
 
