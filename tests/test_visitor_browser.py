@@ -6,6 +6,7 @@ import asyncio
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import unquote
 
 import pytest
 
@@ -77,6 +78,24 @@ PAGES = {
                       " document.body; document.documentElement.append(...old.children); old.remove()</script>"),
     # A check for a real browser: an error first, then the page.
     "/check": (403, "<title>One moment</title><script>document.cookie='ok=1'; location.reload()</script>"),
+    # A page that asks its windows and workers who is visiting, and sends back what they say.
+    "/windows": (200, WORDS + """<script>
+const source = "self.look = async () => {{ const d = navigator.userAgentData; return {{ua: navigator.userAgent,"
+  + " brands: d && d.brands, more: d && await d.getHighEntropyValues(['fullVersionList', 'platformVersion',"
+  + " 'uaFullVersion', 'platform', 'architecture', 'bitness', 'model', 'wow64'])}}; }};";
+const code = text => URL.createObjectURL(new Blob([source + text]));
+eval(source);
+window.open('/from-a-window');
+const blank = window.open('about:blank');
+const answers = [look(),
+  new Promise(done => setTimeout(() => {{ blank.eval(source); blank.look().then(done); }}, 300)),
+  new Promise(done => {{ new Worker(code('look().then(postMessage)')).onmessage = e => done(e.data); }}),
+  self.SharedWorker ? new Promise(done => {{
+    const shared = new SharedWorker(code('onconnect = e => look().then(v => e.ports[0].postMessage(v))'));
+    shared.port.onmessage = e => done(e.data);
+  }}) : null];
+Promise.all(answers).then(all => fetch('/report?' + encodeURIComponent(JSON.stringify(all))));
+</script>"""),
 }
 
 
@@ -170,7 +189,7 @@ def visits():
     async def run():
         async with sandbox.async_playwright() as playwright:
             try:
-                browser = await playwright.chromium.launch()
+                browser = await playwright.chromium.launch(args=sandbox._LAUNCH_ARGS)
             except sandbox.PlaywrightError:
                 return None
             version, headers, results = browser.version, {}, {}
@@ -410,3 +429,15 @@ def test_the_desktop_gives_the_full_versions_our_browser_does():
               "version": b["version"]} for b in own["fullVersionList"]]
     assert ours["fullVersionList"] == named, "update CHROME_FULL in threadline/profiles.py"
     assert ours["uaFullVersion"] == version == profiles.CHROME_FULL
+
+
+def test_the_windows_and_workers_a_page_starts_say_what_the_page_says(visits):
+    asked = visits[0]["/windows"]["asked_for"]
+    assert "/from-a-window" not in asked
+    [report] = [path for path in asked if path.startswith("/report?")]
+    page, window, worker, shared = json.loads(unquote(report.split("?", 1)[1]))
+    assert page["brands"] == profiles.BRANDS and page["more"]["platformVersion"] == "15.0.0"
+    assert "Headless" not in json.dumps(page)
+    assert window == page
+    assert worker == page
+    assert shared in (None, page)
