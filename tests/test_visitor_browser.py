@@ -3,6 +3,7 @@ seen the page. In a real browser, on pages served from this machine. Skipped
 where Chromium isn't installed."""
 
 import asyncio
+import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -359,3 +360,15 @@ def test_the_desktop_names_the_brands_our_browser_does():
     named = [{"brand": "Google Chrome" if b["brand"] == "HeadlessChrome" else b["brand"],
               "version": b["version"]} for b in own]
     assert named == profiles.BRANDS, "update BRANDS in threadline/profiles.py"
+
+
+def test_every_page_result_passes_the_check_on_worker_replies(visits):
+    # On the live site these results come back from the browser worker, and
+    # the app refuses any reply whose fields it doesn't expect.
+    from threadline import browser_rpc
+    for path in PAGES:
+        result = {k: v for k, v in visits[0][path].items() if k != "asked_for"}
+        template = {**sandbox._blank_result(), "url": result["url"],
+                    "profile": result["profile"], "via_proxy": result["via_proxy"]}
+        reply = json.loads(json.dumps(result))
+        assert browser_rpc._check_result(reply, result["url"], template) == reply, path

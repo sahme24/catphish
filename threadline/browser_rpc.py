@@ -23,7 +23,7 @@ def _check_result(result, url, template):
                 raise ValueError("invalid screenshot")
             if v is not None and not base64.b64decode(v, validate=True).startswith(b"\xff\xd8\xff"):
                 raise ValueError("invalid JPEG")
-        elif key in ("status", "text_length"):
+        elif key in ("status", "text_length", "sized_iframe_count"):
             if v is not None and type(v) is not int:
                 raise ValueError("invalid number")
         elif type(v) is not type(default):
