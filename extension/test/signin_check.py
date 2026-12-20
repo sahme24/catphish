@@ -115,6 +115,8 @@ def guest_scan(api):
 
 
 MAIL = []
+# Each code the website was asked to swap for the extension's session.
+REDEEMED = []
 
 
 def run(directory):
@@ -126,6 +128,8 @@ def run(directory):
     from threadline import db, outcome, scanner, sms
 
     app._CANONICAL_HOST = None
+    redeem = app._redeem_extension_code
+    app._redeem_extension_code = lambda code, verifier: (REDEEMED.append(code), redeem(code, verifier))[1]
     app.ai.is_configured = app.agent.is_configured = lambda: True
     scanner.reputation_findings = sms.reputation_findings = lambda *args, **kwargs: []
     app.ai.analyze_case = lambda *args, **kwargs: {
@@ -351,13 +355,25 @@ def exercise(directory, api, db, outcome, scanner):
             signin.wait_for_timeout(100)
         found = re.search(r"\S+/auth/email/verify#token=[A-Za-z0-9_-]+", mail_text(MAIL[-1]) if MAIL else "")
         check("email: a sign-in link was sent", bool(found), "mail" if MAIL else "no mail")
-        # A page that opens the finished address with a code of its own leaves
-        # the sign-in waiting.
+        # Pages that open the finished address with codes of their own leave
+        # the sign-in waiting, and the real code still works after them.
         stray = ctx.new_page()
-        stray.goto(api + "/auth/extension/done#" + "x" * 32)
-        stray.wait_for_timeout(800)
+        asked = len(REDEEMED)
+        for letter in "wxyz":
+            stray.goto(api + "/auth/extension/done#" + letter * 32)
+            stray.wait_for_timeout(800)
         waiting = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
-        check("email: a stray finished page leaves the sign-in waiting", bool(waiting))
+        check("email: four stray finished pages leave the sign-in waiting",
+              bool(waiting) and {c[0] for c in REDEEMED[asked:]} == set("wxyz"), (waiting, REDEEMED[asked:]))
+        # A second click while the sign-in tab is open goes back to it.
+        tabs = len(ctx.pages)
+        card.click(card.button("Sign in free"))
+        signin.wait_for_timeout(800)
+        again = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
+        active = worker.evaluate("id => chrome.tabs.get(id).then(t => t.active)", waiting["tabId"])
+        check("email: a second click goes back to the sign-in tab, opens no other and keeps the sign-in",
+              len(ctx.pages) == tabs and active and again and again.get("verifier") == waiting.get("verifier"),
+              (len(ctx.pages), tabs, active))
         stray.close()
         # The person reads the email in the sign-in tab itself.
         signin.goto("https://mail.google.com/mail/u/0/#inbox")
@@ -391,6 +407,17 @@ def exercise(directory, api, db, outcome, scanner):
         stray.wait_for_timeout(800)
         check("an expired sign-in is dropped when next looked at",
               not worker.evaluate("chrome.storage.session.get('signin')").get("signin"))
+        # However many codes the website turns down, a page can't end a
+        # sign-in that is waiting.
+        worker.evaluate("chrome.storage.session.set({signin: {tabId: -1, verifier: 'v'.repeat(43), at: Date.now()}})")
+        left, asked = [], len(REDEEMED)
+        for letter in "abcdefg":
+            stray.goto(api + "/auth/extension/done#" + letter * 32)
+            stray.wait_for_timeout(800)
+            left.append(bool(worker.evaluate("chrome.storage.session.get('signin')").get("signin")))
+        check("turned-down codes never end a waiting sign-in",
+              all(left) and {c[0] for c in REDEEMED[asked:]} == set("abcdefg"), (left, REDEEMED[asked:]))
+        worker.evaluate("chrome.storage.session.remove('signin')")
         stray.close()
 
         # Email sign-in finished by typing the code on the sign-in page.
