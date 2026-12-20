@@ -256,7 +256,8 @@ class Refused(Exception):
     """No link is sent, and the person is told why. `reason` is "address" (the
     address has had its links this hour, from this network or from all),
     "wait" (a code went to it from this network moments ago; `wait` says how
-    many seconds are left), "network" (too many from one network) or "busy"
+    many seconds are left), "locked" (a resend to an inbox that has had its
+    wrong codes for the day), "network" (too many from one network) or "busy"
     (the daily total is reached). None of them says whether the address has
     an account."""
 
@@ -304,6 +305,15 @@ def request_link(address: str, ip_hash: str, next_path: str = "", link: str = ""
         if sent_today >= daily_cap():
             conn.rollback()
             raise Refused("busy")
+        if replaces:
+            # A resend to an inbox that has had its wrong codes for the day
+            # would mail a code that can't work. The link already sent still does.
+            misses = conn.execute(
+                "SELECT COALESCE(SUM(misses), 0) FROM email_signin_sends"
+                " WHERE inbox = ? AND created_at >= ?", (inbox, day_ago)).fetchone()[0]
+            if misses >= MISSES_PER_INBOX_PER_DAY:
+                conn.rollback()
+                raise Refused("locked")
         network_day, network_hour = conn.execute(
             "SELECT COUNT(*), COALESCE(SUM(created_at >= ?), 0) FROM email_signin_sends"
             " WHERE ip_hash = ?", (hour_ago, ip_hash)).fetchone()
@@ -324,9 +334,12 @@ def request_link(address: str, ip_hash: str, next_path: str = "", link: str = ""
                 conn.rollback()
                 raise Refused("wait", wait=int(left) + (left % 1 > 0))
         if replaces and _TOKEN.fullmatch(replaces):
-            # Only the newest email works. Its send row stays, wrong guesses and all.
-            conn.execute("DELETE FROM email_signin_links WHERE pending_hash = ?",
-                         (_hash(replaces),))
+            # Only the newest email works: the browser's own code and link, and
+            # any older ones it asked for this address from this network. Their
+            # send rows stay, wrong guesses and all.
+            conn.execute("DELETE FROM email_signin_links WHERE pending_hash = ?"
+                         " OR (email = ? AND send_id IN (SELECT id FROM email_signin_sends"
+                         " WHERE ip_hash = ?))", (_hash(replaces), address, ip_hash))
         token = secrets.token_urlsafe(32)  # 43 characters
         pending = secrets.token_urlsafe(32)
         code = new_code()
