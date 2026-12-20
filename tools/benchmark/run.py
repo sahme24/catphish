@@ -14,6 +14,15 @@ REPORTIT_BAYES_MODEL points at one).
 For each message it records the score with everything on ("full") and with
 each part switched off on its own. Results go to DATA/results/offline.jsonl,
 with ids and scores only, never message text.
+
+    python -m tools.benchmark run --mailbox DIR [--years 2022-2026] [--known FILE ...]
+
+scores a private folder of .eml files (someone's own inbox, assumed ordinary)
+the same way. The files are read in memory and never copied. What is written,
+to DATA/results/mailbox.jsonl, is a number, the year and the scores: no file
+name, address, subject, link or text, and the reasons are cut to their title.
+Copies are counted once, and messages that match a --known tuning text are
+counted and left out.
 """
 
 from __future__ import annotations
@@ -123,7 +132,9 @@ def _setup() -> None:
     spamassassin.check = check_once
 
 
-def _score(row: dict) -> dict:
+def _score(row: dict, parts_from: int | None = None) -> dict:
+    """Scores with everything on and with each part off. With `parts_from`,
+    the parts are only switched off when the full score reaches it."""
     from threadline.scanner import scan
     from threadline.sms import scan_sms
     parts = EMAIL_PARTS if row["channel"] == "email" else SMS_PARTS
@@ -138,7 +149,7 @@ def _score(row: dict) -> dict:
     case = run()
     took = time.perf_counter() - started
     scores = {"full": case.score}
-    for part, targets in parts.items():
+    for part, targets in (parts.items() if parts_from is None or case.score >= parts_from else ()):
         with _Off(targets):
             scores[part] = run().score
     fired = sorted({f.title for f in case.findings if f.weight > 0})
@@ -148,6 +159,96 @@ def _score(row: dict) -> dict:
             "built_from": row.get("built_from", ""), "scores": scores,
             "fired": fired, "ran": ran, "seconds": round(took, 3),
             "network_blocked": guard.blocked_count() - blocked}
+
+
+def _score_file(job: tuple[int, str, int, int]) -> dict:
+    """Score one private .eml file, keeping nothing that could name it."""
+    import email.utils
+    import re
+    number, path, first, last = job
+    raw = Path(path).read_bytes()
+    head = raw.split(b"\n\n", 1)[0].split(b"\r\n\r\n", 1)[0]
+    found = re.search(rb"^Date:[ \t]*(.+)$", head, re.M | re.I)
+    try:
+        year = email.utils.parsedate_to_datetime(found.group(1).decode("ascii", "replace").strip()).year
+    except Exception:
+        year = None
+    if year is None or not first <= year <= last:
+        return {"number": number, "skipped": "no date" if year is None else "other year"}
+    if len(raw) > 5_000_000:
+        return {"number": number, "skipped": "too big"}
+    from tools.benchmark.prepare import email_text, fingerprint, strip_filter_headers
+    raw = strip_filter_headers(raw)
+    row = {"id": f"mailbox-ordinary-{number:05d}", "collection": "owner_inbox", "part": str(year),
+           "label": "ordinary", "channel": "email", "raw_b64": base64.b64encode(raw).decode()}
+    # An ordinary inbox is mostly not flagged, and switching a part off can't
+    # change "not flagged" for parts that only add points, so the slow
+    # part-by-part rescans run on flagged mail only.
+    from threadline.scanner import SUSPICIOUS_AT
+    result = _score(row, parts_from=SUSPICIOUS_AT)
+    result["fired"] = sorted({title.split(":", 1)[0] for title in result["fired"]})
+    result["number"] = number
+    # Kept in memory by the caller to drop copies and tuning texts, never written.
+    result["_print"] = fingerprint(email_text(raw))
+    return result
+
+
+def _trained_names(paths: list[Path]) -> set[str]:
+    """File names listed in JSON lines with a "file" field: mail a model learnt from."""
+    names = set()
+    for path in paths:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                names.add(Path(json.loads(line).get("file", "")).name)
+    return names - {""}
+
+
+def run_mailbox(data: Path, folder: Path, workers: int, years: tuple[int, int],
+                known: list[Path], limit: int | None, trained_on: list[Path] | None = None) -> Path:
+    sys.path.insert(0, str(ROOT))
+    from tools.benchmark.prepare import _known_texts, fingerprint
+    known_prints = {fingerprint(text) for _, text in _known_texts(known)}
+    files = sorted(str(p) for p in folder.glob("*.eml"))
+    if limit:
+        files = files[:limit]
+    jobs = [(n, path, years[0], years[1]) for n, path in enumerate(files)]
+    trained = _trained_names(trained_on or [])
+    was_trained = {n for n, path in enumerate(files) if Path(path).name in trained}
+    out = data / "results"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "mailbox.jsonl"
+    sys.path.insert(0, str(ROOT))
+    from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT
+    counts = {"files": len(files), "skipped": {}, "copies": 0, "in_tuning_sets": 0, "kept": 0}
+    seen: set = set()
+    kept = []
+    started = time.time()
+    with get_context("spawn").Pool(workers, initializer=_setup, maxtasksperchild=500) as pool:
+        for done, result in enumerate(pool.imap(_score_file, jobs, chunksize=4), 1):
+            if "skipped" in result:
+                counts["skipped"][result["skipped"]] = counts["skipped"].get(result["skipped"], 0) + 1
+            else:
+                mark = result.pop("_print")
+                if mark in known_prints:
+                    counts["in_tuning_sets"] += 1
+                elif mark in seen:
+                    counts["copies"] += 1
+                else:
+                    seen.add(mark)
+                    result["trained_on"] = result["number"] in was_trained
+                    kept.append(result)
+            if done % 500 == 0:
+                print(f"{done}/{len(jobs)} in {time.time() - started:.0f}s", file=sys.stderr, flush=True)
+    counts["kept"] = len(kept)
+    counts["kept_and_trained_on"] = sum(r["trained_on"] for r in kept)
+    with path.open("w", encoding="utf-8") as f:
+        f.write(json.dumps({"thresholds": {"suspicious_at": SUSPICIOUS_AT, "malicious_at": MALICIOUS_AT},
+                            "bayes_model": bool(os.environ.get("REPORTIT_BAYES_MODEL")),
+                            "scam_lists": os.environ.get("REPORTIT_SCAM_LISTS", "on"),
+                            "years": list(years), "counts": counts}) + "\n")
+        for result in sorted(kept, key=lambda r: r["number"]):
+            f.write(json.dumps(result) + "\n")
+    return path
 
 
 def run(data: Path, workers: int, limit: int | None, channel: str | None) -> Path:
@@ -180,7 +281,18 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--workers", type=int, default=3)
     parser.add_argument("--limit", type=int, default=None, help="only the first N messages, for a try")
     parser.add_argument("--channel", choices=("email", "sms"), default=None)
+    parser.add_argument("--mailbox", type=Path, default=None, help="a private folder of .eml files")
+    parser.add_argument("--years", default="2022-2026", help="with --mailbox: first-last year to keep")
+    parser.add_argument("--known", type=Path, action="append", default=[],
+                        help="with --mailbox: tuning texts to leave out (as for prepare)")
+    parser.add_argument("--trained-on", type=Path, action="append", default=[],
+                        help="with --mailbox: JSON lines whose \"file\" names mail a model learnt from")
     args = parser.parse_args(argv)
+    if args.mailbox:
+        first, last = (int(y) for y in args.years.split("-"))
+        print(run_mailbox(args.data, args.mailbox, args.workers, (first, last), args.known, args.limit,
+                          args.trained_on))
+        return
     print(run(args.data, args.workers, args.limit, args.channel))
 
 

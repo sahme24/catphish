@@ -7,7 +7,8 @@ Measured on 20 December 2026, on main at `edf622c`.
 ## In short
 
 - **Phishing email:** CatPhish flagged **49.4%** of 1,436 real phishing emails from 2022 to 2025 (95%: 46.8% to 52.0%), and called 25.8% of them "Likely scam". That is the scan alone, without the outside lookups, the safe link sandbox or the AI review that the live site adds.
-- **Ordinary email:** it flagged **7.8%** of 4,069 ordinary emails (95%: 7.0% to 8.7%), and called only 0.3% "Likely scam". On the 1,512 of them that were never used while tuning, it was **6.9%** (95%: 5.8% to 8.3%). Almost all of these false alarms (298 of 318) were mailing-list or newsletter mail. This ordinary mail is from 2002, so the false alarm rate on today's mail is **not tested** here.
+- **Today's ordinary email (owner's inbox, not shareable):** on 8,300 ordinary emails from 2022 to 2026 in the project owner's own inbox, it flagged **17.6%** (1,461; 95%: 16.8% to 18.4%) and called 3.3% "Likely scam". That is far too many. Most of them are shop, sports, streaming and community newsletters: six regular senders account for 78% of the false alarms. This is the number that best matches what a person would see today, and it is the main thing to fix.
+- **Old ordinary email (public, from 2002):** it flagged **7.8%** of 4,069 ordinary emails (95%: 7.0% to 8.7%), and called only 0.3% "Likely scam". On the 1,512 of them that were never used while tuning, it was **6.9%** (95%: 5.8% to 8.3%). Almost all of these false alarms (298 of 318) were mailing-list or newsletter mail. This set is public, so anyone can check this number, but it is from 2002 and says little about today's mail.
 - **Spam texts:** it flagged **24.5%** of the 53 spam texts that were never used in tuning (95%: 14.9% to 37.6%). Across all 628 spam texts it was 40.1%, but most of those texts were also in the material CatPhish's fingerprints were made from, so that figure flatters it. This set is marketing spam, not scams.
 - **Ordinary texts:** **no false alarms** on 4,467 ordinary texts (95%: 0.0% to 0.1%), or on the 307 never used in tuning (95%: 0.0% to 1.2%).
 - **What earns its place:** for email, the sign-in checks, the scam story checks, the link checks, SpamAssassin, the attachment checks and the hidden text checks each catch scams nothing else catches. For texts, the fuzzy signatures do almost all the work. Several parts caught nothing on their own here; see [What each part adds](#what-each-part-adds).
@@ -18,11 +19,14 @@ Measured on 20 December 2026, on main at `edf622c`.
 | --- | --- | --- | --- |
 | [Nazario phishing corpus](https://monkey.org/~jose/phishing/), 2022 to 2025 | Real phishing emails sent to one person's mailbox | 1,436 | CC BY 4.0, Jose Nazario |
 | [SpamAssassin public corpus](https://spamassassin.apache.org/old/publiccorpus/), easy_ham, easy_ham_2 and hard_ham | Real ordinary email from 2002, mostly mailing lists and newsletters | 4,069 | No formal licence; offered by the Apache SpamAssassin project for testing filters |
+| Owner's inbox, assumed normal (not shareable) | The project owner's own inbox, 2022 to 2026, with full headers | 8,313 (8,300 after the hand check) | Private: read on one machine, never copied, shared or sent anywhere |
 | [UCI SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) | Real text messages from around 2010 to 2012, marked spam or ordinary | 628 spam, 4,467 ordinary | CC BY 4.0, Almeida and Gomez Hidalgo |
 
 The UCI texts are marked **spam**, not scam. Most of that spam is prize, ringtone and chat-line marketing. CatPhish is built to warn about scams, so its catch rate on this set is not a scam catch rate.
 
-None of these files are in this repository. `python -m tools.benchmark fetch` downloads them from the addresses above into a folder that git ignores, and checks each file against a pinned SHA-256 before using it.
+**The owner's inbox** was scanned offline on the owner's own machine, with the folder opened read-only and the network switched off. Nothing about any email in it is published here: only totals. It is not guaranteed clean, so every email CatPhish flagged was checked by hand. 13 of the 1,474 flagged turned out to be real scams (prize, fake sign-in, call-this-number, shared-document and loan scams). They are taken out of the ordinary count, and the rates below are after that correction.
+
+None of the public files are in this repository. `python -m tools.benchmark fetch` downloads them from the addresses above into a folder that git ignores, and checks each file against a pinned SHA-256 before using it.
 
 **How we counted.**
 
@@ -59,6 +63,22 @@ By year and by mailbox:
 | Ordinary, hard_ham (picked by the collection to look like spam) | 22.6% false alarms (53 of 235; 95%: 17.7% to 28.3%) |
 
 The catch rate falls a little with each newer year. In a sample we read, the missed phishing was mostly short "your mailbox is full", "shared document" and "payment notice" emails with one link; 281 of the 727 misses showed nothing at all.
+
+### Today's ordinary email: owner's inbox (not shareable)
+
+| | Result |
+| --- | --- |
+| False alarms, as labelled | 17.7% (1,474 of 8,313; 95%: 16.9% to 18.6%) |
+| Flags that a hand check found to be real scams | 13 of 1,474 |
+| **False alarms, real scams taken out** | **17.6% (1,461 of 8,300; 95%: 16.8% to 18.4%)** |
+| Ordinary mail shown as "Likely scam" | 3.3% (278 of 8,300; 95%: 3.0% to 3.8%) |
+| 2022 | 19.3% (314 of 1,630; 95%: 17.4% to 21.2%) |
+| 2023 | 24.0% (474 of 1,971; 95%: 22.2% to 26.0%) |
+| 2024 | 13.7% (213 of 1,557; 95%: 12.1% to 15.5%) |
+| 2025 | 14.6% (201 of 1,381; 95%: 12.8% to 16.5%) |
+| 2026 | 14.7% (259 of 1,761; 95%: 13.1% to 16.4%) |
+
+One inbox is one person's mix of senders, so another person's rate could be quite different. Here, six regular newsletter senders account for 78% of the false alarms.
 
 ### Text messages
 
@@ -97,12 +117,24 @@ We ran the scan again with one part switched off at a time. A part's **only catc
 | Fuzzy signatures | 49.4% | 7.8% | 0 | 0 |
 | Word model (Bayes) | 49.4% | 7.8% | 0 | 0 |
 
+**Owner's inbox** (8,300 ordinary emails from 2022 to 2026, not shareable; only false alarms can be measured):
+
+| Part switched off | False alarms without it | False alarms it adds |
+| --- | --- | --- |
+| None (the full scan) | 17.6% | |
+| Link checks | 4.8% | 1,065 |
+| Sign-in checks | 7.4% | 844 |
+| Wording checks | 14.0% | 301 |
+| Scam story checks | 17.0% | 50 |
+| Hidden or disguised text | 17.6% | 1 |
+| Every other part | 17.6% | 0 |
+
 **Texts** (628 spam, 4,467 ordinary): the fuzzy signatures make 144 catches nothing else makes (8 of them among the 53 texts never used in tuning), and the text story checks make 9. No other part caught a spam text on its own, and no part added a false alarm.
 
 What this says, part by part:
 
 - **Earn their place on email:** SpamAssassin (91 catches for 7 false alarms), the attachment checks (55 for 3), hidden or disguised text (41 for 0), the scam story checks (123 for 39) and the Sublime rules (10 for 0).
-- **Catch a lot, and also cause most false alarms:** the sign-in checks (281 catches, 284 false alarms), the link checks (92 and 138) and the wording checks (23 and 111). Almost all of their false alarms are on mailing-list mail from 2002, which handles senders differently from today's mail, so this needs a test on modern ordinary mail before anything is changed.
+- **Catch a lot, and also cause most false alarms:** the link checks (92 catches, 138 false alarms on the 2002 mail, and 1,065 of the 1,461 in the owner's inbox), the sign-in checks (281 catches; 284 and 844 false alarms) and the wording checks (23 catches; 111 and 301 false alarms). The inbox shows this is a problem with today's newsletters too, not only with old mailing lists. These three are where false alarms have to come down.
 - **Caught nothing on their own here:**
   - the fuzzy signatures on email (they were built mostly from texts),
   - the word model (by design it never flags a message on its own; it moved 169 phishing emails and 5 ordinary emails up to "Likely scam"),
@@ -114,7 +146,17 @@ What this says, part by part:
 
 ## Lookups and the AI review
 
-LOOKUPS
+The live site can also ask outside services about a message's links and attachments (VirusTotal, AbuseIPDB, URLhaus, Hybrid Analysis, and the domain registration records, RDAP), and has an AI review read the whole case. On this benchmark:
+
+| Step | Status |
+| --- | --- |
+| VirusTotal, AbuseIPDB, URLhaus, Hybrid Analysis | **Not run.** They need keys, and the run that uses them is waiting for an OK on its cost and quota use. |
+| AI review | **Not run**, for the same reason. |
+| Domain registration records (RDAP) | Run on a fixed sample of 200 messages (50 phishing emails, 50 ordinary emails, 50 spam texts, 50 ordinary texts). |
+
+On the RDAP sample, 44 of 170 domain questions got an answer; most domains in mail this old are gone. It changed the score of 1 message in 200 (a spam text that was already shown as "Likely scam") and changed no result from "Nothing found" to flagged or back. That is not a fair test of the check: it is built to spot websites set up days before a scam, and these messages are months to years old.
+
+While setting this up we found that the registration lookup had been getting no answer at all on the live site, and fixed it (December 2026).
 
 ## Overlap with what CatPhish was tuned on
 
@@ -124,6 +166,9 @@ A test only counts if the messages were not used to build or tune what is being 
 | --- | --- |
 | Messages that match a test, sample or held-out message in this repository | 0 |
 | Messages that match a private tuning set message, left out | 76 (41 ordinary emails, 34 ordinary texts, 1 spam text) |
+| Owner's inbox emails that match a private tuning set message | 0 |
+| Owner's inbox copies, counted once | 201 |
+| Owner's inbox emails the word model learnt from, kept | 4,173 of 8,313 (it can't change whether a message is flagged, only "Likely scam") |
 | Exact copies within a collection, counted once | 598 (114 phishing, 40 ordinary emails, 326 ordinary texts, 118 spam texts) |
 | Ordinary emails used as a false alarm check while tuning, kept and reported apart | 2,557 of 4,069 |
 | Texts in the material the fuzzy signatures were built from, kept and reported apart | 4,160 of 4,467 ordinary, 575 of 628 spam |
@@ -132,7 +177,8 @@ The Nazario phishing emails were never used in tuning or in building the fingerp
 
 ## Limits
 
-- **The ordinary email is from 2002, the phishing from 2022 to 2025.** Mail from 2002 has none of today's sender checks, and most of it is mailing lists. So the false alarm rate on modern ordinary mail is **untested** here, and could be higher or lower. The 7.8% should not be read as what a person would see in their inbox today.
+- **The public ordinary email is from 2002, the phishing from 2022 to 2025.** Mail from 2002 has none of today's sender checks, and most of it is mailing lists, so its 7.8% says little about today's mail. The owner's inbox covers today's mail, but it is one person's inbox and can't be shared, so nobody else can check it.
+- **The inbox hand check** was done by us, not by an outside reviewer. It grouped every flagged email by sender, checked each group's sign-in results and subjects, and read each email from an unknown sender or one that failed its sign-in checks. All but 13 came from real shops, services and groups sending their own mail. Scams in the inbox that CatPhish did not flag were not looked for, so this gives no catch rate.
 - **Some ordinary mail was used in tuning.** 2,557 of the ordinary emails were used to check for false alarms while tuning, and to set the SpamAssassin and word model lines. Their rate is likely a little better than it would be on new mail; the 1,512 never used came out at 6.9%.
 - **The texts are spam, not scams, and mostly from 2011.** Most were also in the fingerprint material. Only 53 spam texts are clean, so that rate has a wide range.
 - **One mailbox.** All the phishing went to one person's address, so it leans to the scams aimed at that kind of address (mailbox, webmail and document lures).
@@ -149,7 +195,7 @@ python -m tools.benchmark run --workers 3 # every message, then once per part sw
 python -m tools.benchmark report          # the tables on this page, with --json for raw numbers
 ```
 
-`run` blocks every network connection while it scans. SpamAssassin needs `spamd`, which is in the app's Docker image, and the word model needs `REPORTIT_BAYES_MODEL`; without them those rows show that the part did not run. Add `--known FILE` to `prepare` (one text or JSON line per message) to leave out messages from your own tuning sets.
+`run` blocks every network connection while it scans. SpamAssassin needs `spamd`, which is in the app's Docker image, and the word model needs `REPORTIT_BAYES_MODEL`; without them those rows show that the part did not run. To measure your own inbox the same way, `run --mailbox FOLDER --years 2022-2026` reads a folder of `.eml` files in memory and writes only numbers and scores; `report --mailbox-scams FILE` then takes out the flagged ones you found to be real scams (one message number per line). Add `--known FILE` to `prepare` (one text or JSON line per message) to leave out messages from your own tuning sets.
 
 The older `python -m tools.benchmark CORPUS` still measures a folder of your own `phish/` and `legit/` messages.
 

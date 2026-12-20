@@ -88,7 +88,35 @@ def _marks(data: Path) -> dict:
     return marks
 
 
-def summarise(data: Path) -> dict:
+def _mailbox(path: Path, scams: Path | None, warn: int, likely: int) -> dict:
+    """The owner's inbox, assumed ordinary. Only totals: no message is named.
+
+    `scams` lists, one number per line, the flagged messages that a hand check
+    found to be real scams; they are taken out of the ordinary count."""
+    meta, rows = load(path)
+    # Parts were only switched off on flagged mail; elsewhere they can't change it.
+    names = {k for r in rows for k in r["scores"]}
+    for r in rows:
+        for name in names:
+            r["scores"].setdefault(name, r["scores"]["full"])
+    real = set()
+    if scams and scams.exists():
+        real = {int(x) for x in scams.read_text().split() if x.strip().isdigit()}
+    flagged = [r for r in rows if r["scores"]["full"] >= warn]
+    ordinary = [r for r in rows if r["number"] not in real]
+    out = {"counts": meta.get("counts", {}), "years": meta.get("years"),
+           "as_labelled": headline(rows, "full", warn, likely),
+           "hand_checked": bool(scams and scams.exists()),
+           "flagged": len(flagged), "flagged_real_scams": sum(r["number"] in real for r in flagged),
+           "corrected": headline(ordinary, "full", warn, likely),
+           "not_trained_on": headline([r for r in ordinary if not r.get("trained_on")], "full", warn, likely),
+           "by_year": {y: headline([r for r in ordinary if r["part"] == y], "full", warn, likely)
+                       for y in sorted({r["part"] for r in rows})},
+           "ablation": ablation(ordinary, warn, likely)}
+    return out
+
+
+def summarise(data: Path, mailbox_scams: Path | None = None) -> dict:
     meta, rows = load(data / "results" / "offline.jsonl")
     marks = _marks(data)
     for r in rows:
@@ -122,6 +150,9 @@ def summarise(data: Path) -> dict:
             fired[key] = fired.get(key, 0) + 1
     out["email"]["top_reasons_on_ordinary"] = sorted(
         ((t, n) for (label, t), n in fired.items() if label == "ordinary"), key=lambda x: -x[1])[:8]
+    mailbox = data / "results" / "mailbox.jsonl"
+    if mailbox.exists():
+        out["mailbox"] = _mailbox(mailbox, mailbox_scams, warn, likely)
     online = data / "results" / "online.jsonl"
     if online.exists():
         lines = online.read_text(encoding="utf-8").splitlines()
@@ -187,6 +218,23 @@ def markdown(s: dict) -> str:
     for part, h in by.items():
         r = h["caught"] if h["caught"]["total"] else h["false_alarms"]
         lines.append(f"| {part} | {fmt(r)} |")
+    box = s.get("mailbox")
+    if box:
+        c = box["corrected"]
+        lines += ["", "### Owner's inbox, assumed normal (not shareable)", "",
+                  "| | Result |", "|---|---|",
+                  f"| Emails scanned | {box['counts'].get('kept', 0):,} |",
+                  f"| Flagged | {box['flagged']:,}, of which {box['flagged_real_scams']} were real scams "
+                  f"on a hand check |",
+                  f"| False alarms, as labelled | {fmt(box['as_labelled']['false_alarms'])} |",
+                  f"| False alarms, real scams taken out | {fmt(c['false_alarms'])} |",
+                  f"| Ordinary shown as Likely scam | {fmt(c['false_likely_scam'])} |",
+                  f"| False alarms, mail no model learnt from | {fmt(box['not_trained_on']['false_alarms'])} |"]
+        for year, h in box["by_year"].items():
+            lines.append(f"| False alarms, {year} | {fmt(h['false_alarms'])} |")
+        lines += ["", "| Part switched off | False alarms without it | False alarms it adds |", "|---|---|---|"]
+        for row in box["ablation"]:
+            lines.append(f"| {row['part']} | {row['false_alarms_without']['rate']:.1%} | {row['false_alarms_added']} |")
     online = s.get("online", {}).get("results")
     if online:
         lines += ["", "### Online sample", "", f"Plan: `{json.dumps(s['online']['plan'])}`", "",
@@ -205,8 +253,10 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Summarise benchmark results.")
     parser.add_argument("--data", type=Path, default=ROOT / ".benchmark-data")
     parser.add_argument("--json", type=Path, default=None)
+    parser.add_argument("--mailbox-scams", type=Path, default=None,
+                        help="private file: numbers of inbox messages a hand check found to be scams")
     args = parser.parse_args(argv)
-    summary = summarise(args.data)
+    summary = summarise(args.data, args.mailbox_scams)
     if args.json:
         args.json.write_text(json.dumps(summary, indent=1) + "\n", encoding="utf-8")
     print(markdown(summary))
