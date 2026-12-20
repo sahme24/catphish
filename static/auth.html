@@ -280,8 +280,9 @@ fetch("/api/config").then(r => r.json()).then(cfg => {
   if (cfg.email) document.getElementById("emailForm").hidden = false;
 });
 
-// Email sign-in. "next" (the extension sends /login?next=/scan) rides along
-// and is kept by the server with the link, so the person lands back there.
+// Email sign-in. "next" (the extension sends /login?next=/scan) and the
+// extension's sign-in ride along and are kept by the server with the link, so
+// the person lands back there, or on the extension's Connect step.
 const emailForm = document.getElementById("emailForm");
 const emailInput = document.getElementById("emailInput");
 const emailError = document.getElementById("emailError");
@@ -296,7 +297,7 @@ emailForm.addEventListener("submit", async (event) => {
     const reply = await fetch("/auth/email/start", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({email: address,
+      body: JSON.stringify({email: address, link,
                             next: new URLSearchParams(location.search).get("next") || ""}),
     });
     const data = await reply.json().catch(() => ({}));
@@ -370,9 +371,9 @@ codeForm.addEventListener("submit", async (event) => {
     if (reply.ok && typeof data.next === "string" && data.next.startsWith("/")
         && !data.next.startsWith("//")) {
       leaving = true;  // keep the button off while the next page loads
-      // Opened by the extension: finish its sign-in too, as an already
-      // signed-in visit does. Otherwise back where they started.
-      location.assign(link ? "/auth/extension/connect?link=" + link : data.next);
+      // The server says where: the extension's Connect step when the
+      // extension started this sign-in, otherwise back where they started.
+      location.assign(data.next);
       return;
     }
     codeError.textContent = typeof data.detail === "string" ? data.detail

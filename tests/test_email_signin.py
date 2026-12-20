@@ -94,6 +94,41 @@ def _age_links(minutes):
         conn.execute("UPDATE email_signin_links SET created_at = ?", (then,))
 
 
+# ------------------------------------------------------------------ schema
+
+def test_a_failed_schema_update_is_not_taken_as_done(site, monkeypatch):
+    real = db._connect
+
+    class Locked:
+        """A connection whose schema update meets a locked database."""
+
+        def __init__(self):
+            self.conn = real()
+
+        def __getattr__(self, name):
+            return getattr(self.conn, name)
+
+        def execute(self, sql, *args):
+            if sql.startswith("ALTER TABLE"):
+                raise sqlite3.OperationalError("database is locked")
+            return self.conn.execute(sql, *args)
+
+    # A database from before the extension sign-in column.
+    es._connect().close()
+    with real() as conn:
+        conn.execute("ALTER TABLE email_signin_links DROP COLUMN link")
+    es._ready.clear()
+    monkeypatch.setattr(db, "_connect", Locked)
+    with pytest.raises(sqlite3.OperationalError):
+        es._connect()
+    assert not es._ready
+    monkeypatch.setattr(db, "_connect", real)
+    es._connect().close()
+    with real() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(email_signin_links)")}
+    assert "link" in columns and es._ready
+
+
 # ---------------------------------------------------------------- happy path
 
 def test_link_signs_in_once_and_lands_on_the_dashboard(site):
@@ -1015,8 +1050,9 @@ def test_sign_in_page_has_the_code_field(site):
     assert 'inputmode="numeric"' in page and 'autocomplete="one-time-code"' in page
     assert "/auth/email/code" in page and "requestSubmit" in page
     assert "clipboardData" in page
-    # Opened by the extension, a code sign-in goes on to finish its sign-in.
-    assert '"/auth/extension/connect?link=" + link : data.next' in page
+    # The server says where a code sign-in goes next, the extension's Connect
+    # step included (tests/test_extension_signin.py).
+    assert "location.assign(data.next);" in page
 
 
 def test_a_failed_send_keeps_the_misses_its_code_already_had(site):
