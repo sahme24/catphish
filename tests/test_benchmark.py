@@ -6,11 +6,15 @@ from __future__ import annotations
 import json
 import socket
 import sys
+from pathlib import Path
 
 import pytest
 
 from tools.benchmark import online, prepare, report
+
 from tools.benchmark import __main__ as cli
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_filter_headers_from_the_collection_go_before_scanning():
@@ -68,7 +72,7 @@ def test_the_online_summary_compares_with_and_without_lookups():
     assert sms["scores_changed"] == 1
     assert (sms["offline"]["caught"]["hits"], sms["online"]["caught"]["hits"]) == (1, 2)
     assert sms["with_ai"]["caught"]["total"] == 1
-    assert sms["asked"] == {"rdap": [3, 2]}
+    assert sms["asked"] == {"rdap": 3}
 
 
 def test_the_report_splits_out_messages_never_used_in_tuning(tmp_path):
@@ -85,9 +89,42 @@ def test_the_report_splits_out_messages_never_used_in_tuning(tmp_path):
     meta = {"thresholds": {"suspicious_at": 20, "malicious_at": 45}}
     (tmp_path / "results" / "offline.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in [meta, *rows]))
+    # Without the tuning lists, "never used in tuning" can't be claimed.
+    assert report.summarise(tmp_path)["email"]["never_tuned_on"] is None
+    (tmp_path / "prepared" / "summary.json").write_text(json.dumps({"tuned_on_files": ["pool.txt"]}))
     email = report.summarise(tmp_path)["email"]
     assert email["full"]["false_alarms"]["hits"] == 1
     assert (email["never_tuned_on"]["false_alarms"]["hits"], email["never_tuned_on"]["false_alarms"]["total"]) == (0, 1)
+    assert "not checked" not in report.markdown(report.summarise(tmp_path)).split("### Text")[0]
+
+
+def test_a_part_that_never_ran_says_so_instead_of_showing_no_effect():
+    rows = [_row("scam", {"full": 30, "SpamAssassin": 30, "links": 10}),
+            _row("ordinary", {"full": 0, "SpamAssassin": 0, "links": 0})]
+    table = {row["part"]: row for row in report.ablation(rows, warn=20, likely=45)}
+    assert table["SpamAssassin"]["did_not_run"] and table["SpamAssassin"]["ran_on"] == 0
+    assert not table["links"]["did_not_run"] and table["links"]["ran_on"] is None
+    assert "did not run" in report._part_row(table["SpamAssassin"], "x")
+    rows[0]["ran"] = ["spamassassin"]
+    table = {row["part"]: row for row in report.ablation(rows, warn=20, likely=45)}
+    assert table["SpamAssassin"]["ran_on"] == 1 and not table["SpamAssassin"]["did_not_run"]
+
+
+def test_the_benchmark_workers_keep_the_network_blocked():
+    # The guard must outlive garbage collection inside a worker.
+    import subprocess
+    probe = (
+        "import gc, socket\n"
+        "from tools.benchmark import run\n"
+        "run._setup()\n"
+        "gc.collect()\n"
+        "try:\n"
+        "    socket.create_connection(('127.0.0.1', 9), timeout=1)\n"
+        "    print('open')\n"
+        "except Exception as e:\n"
+        "    print(type(e).__name__)\n")
+    out = subprocess.run([sys.executable, "-c", probe], cwd=str(ROOT), capture_output=True, text=True, timeout=120)
+    assert out.stdout.strip().splitlines()[-1] == "NetworkBlocked", out.stderr[-500:]
 
 
 def test_the_online_sample_is_fixed_capped_and_balanced():
@@ -104,7 +141,29 @@ def test_lookup_caps_stop_calls_past_the_limit():
     calls = []
     lookup = limiter.wrap("virustotal", lambda domain: calls.append(domain) or "answer")
     assert [lookup("a"), lookup("b"), lookup("c")] == ["answer", "answer", None]
-    assert calls == ["a", "b"] and limiter.skipped["virustotal"] == 1
+    assert calls == ["a", "b"] and limiter.summary()["virustotal"]["skipped"] == 1
+
+
+def test_lookup_outcomes_tell_answers_from_failures_and_skips():
+    from threadline import reputation
+    from threadline.models import OK
+    limiter = online._Limiter({"virustotal": (4, 0.0), "rdap": (2, 0.0)})
+    replies = iter([reputation.Finding(OK, "VirusTotal clean", "", category="reputation"),
+                    reputation.lookup_failed("VirusTotal", 429), None])
+
+    def boom(domain):
+        raise TimeoutError
+    vt = limiter.wrap("virustotal", lambda domain: next(replies))
+    assert vt("a").title == "VirusTotal clean"
+    vt("b")
+    assert vt("c") is None
+    with pytest.raises(TimeoutError):
+        limiter.wrap("virustotal", boom)("d")
+    rdap = limiter.wrap("rdap", lambda domain: None)
+    rdap("e"), rdap("f"), rdap("g")
+    counts = limiter.summary()
+    assert counts["virustotal"] == {"answered": 1, "nothing_known": 1, "failed": 2, "skipped": 0}
+    assert counts["rdap"] == {"answered": 0, "nothing_known": 0, "failed": 2, "skipped": 1}
 
 
 @pytest.fixture
@@ -148,3 +207,9 @@ def test_the_labelled_folder_benchmark_still_runs(tmp_path, monkeypatch, capsys)
     assert (result["phish"], result["legit"]) == (1, 1)
     assert "Phish caught" in capsys.readouterr().out
     assert sys.argv[1:] != [str(tmp_path), "--json", str(out)]     # put back afterwards
+
+
+def test_online_lookups_refuse_anything_but_the_public_collections():
+    online._only_public([{"collection": "nazario"}, {"collection": "uci_sms"}])
+    with pytest.raises(SystemExit):
+        online._only_public([{"collection": "nazario"}, {"collection": "owner_inbox"}])

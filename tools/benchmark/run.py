@@ -112,12 +112,20 @@ class _Off:
         self.saved.clear()
 
 
+_NETWORK_OFF = None
+
+
 def _setup() -> None:
     """Load the engine once per worker, with the slow parts remembered per
     message so a part switched off doesn't make the others run again."""
     sys.path.insert(0, str(ROOT))
     from tools.evals import guard
-    guard.no_network().__enter__()      # stays on for the life of this worker
+    # Kept in a global for the life of this worker: an unreferenced context
+    # manager is closed when it is garbage collected, which would let the
+    # network back in.
+    global _NETWORK_OFF
+    _NETWORK_OFF = guard.no_network()
+    _NETWORK_OFF.__enter__()
     from threadline import ocr, spamassassin
     ocr.try_text = lru_cache(maxsize=64)(ocr.try_text)
     check = spamassassin.check
@@ -245,7 +253,11 @@ def run_mailbox(data: Path, folder: Path, workers: int, years: tuple[int, int],
         f.write(json.dumps({"thresholds": {"suspicious_at": SUSPICIOUS_AT, "malicious_at": MALICIOUS_AT},
                             "bayes_model": bool(os.environ.get("REPORTIT_BAYES_MODEL")),
                             "scam_lists": os.environ.get("REPORTIT_SCAM_LISTS", "on"),
-                            "years": list(years), "counts": counts}) + "\n")
+                            "years": list(years), "counts": counts,
+                            # Which overlap checks were possible: without the lists,
+                            # the report says "not checked" rather than "clean".
+                            "checked": {"private_tuning_sets": bool(known),
+                                        "trained_on_lists": bool(trained_on)}}) + "\n")
         for result in sorted(kept, key=lambda r: r["number"]):
             f.write(json.dumps(result) + "\n")
     return path

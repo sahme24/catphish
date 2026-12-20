@@ -50,6 +50,12 @@ def headline(rows: list[dict], config: str, warn: int, likely: int) -> dict:
     }
 
 
+# Parts that only work when something is there: the check names the scan
+# records for them. A part that ran on no message is "did not run", not 0.
+RAN_AS = {"SpamAssassin": ("spamassassin",), "Bayes": ("bayes",), "fuzzy signatures": ("signatures",),
+          "scam lists": ("cert_polska", "phishdestroy", "phishing_database"), "pictures (OCR)": ("images",)}
+
+
 def ablation(rows: list[dict], warn: int, likely: int, base: str = "full") -> list[dict]:
     bad = [r for r in rows if r["label"] in ("scam", "spam")]
     good = [r for r in rows if r["label"] == "ordinary"]
@@ -64,8 +70,10 @@ def ablation(rows: list[dict], warn: int, likely: int, base: str = "full") -> li
         lost_likely = sum(r["scores"][base] >= likely > r["scores"][part] for r in bad)
         gained = sum(r["scores"][part] >= warn > r["scores"][base] for r in bad)
         added = sum(r["scores"][base] >= warn > r["scores"][part] for r in good)
+        needs = RAN_AS.get(part)
+        ran_on = (sum(any(n in r.get("ran", ()) for n in needs) for r in rows) if needs else None)
         table.append({
-            "part": part,
+            "part": part, "ran_on": ran_on, "did_not_run": ran_on == 0,
             "caught_without": rate(sum(r["scores"][part] >= warn for r in bad), len(bad)),
             "false_alarms_without": rate(sum(r["scores"][part] >= warn for r in good), len(good)),
             "unique_catches": unique, "lifts_to_likely_scam": lost_likely,
@@ -104,40 +112,56 @@ def _mailbox(path: Path, scams: Path | None, warn: int, likely: int) -> dict:
         real = {int(x) for x in scams.read_text().split() if x.strip().isdigit()}
     flagged = [r for r in rows if r["scores"]["full"] >= warn]
     ordinary = [r for r in rows if r["number"] not in real]
-    out = {"counts": meta.get("counts", {}), "years": meta.get("years"),
+    checked = meta.get("checked", {})
+    out = {"counts": meta.get("counts", {}), "years": meta.get("years"), "checked": checked,
            "as_labelled": headline(rows, "full", warn, likely),
            "hand_checked": bool(scams and scams.exists()),
            "flagged": len(flagged), "flagged_real_scams": sum(r["number"] in real for r in flagged),
            "corrected": headline(ordinary, "full", warn, likely),
-           "not_trained_on": headline([r for r in ordinary if not r.get("trained_on")], "full", warn, likely),
+           "not_trained_on": headline([r for r in ordinary if not r.get("trained_on")], "full", warn, likely)
+           if checked.get("trained_on_lists") else None,
            "by_year": {y: headline([r for r in ordinary if r["part"] == y], "full", warn, likely)
                        for y in sorted({r["part"] for r in rows})},
            "ablation": ablation(ordinary, warn, likely)}
     return out
 
 
+def _checked(data: Path) -> dict:
+    """Which leakage checks prepare was able to make. A subset can only be
+    called "never used in tuning" when the tuning lists were given."""
+    path = data / "prepared" / "summary.json"
+    summary = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return {"repository_tests": bool(summary),
+            "private_tuning_sets": bool(summary.get("known_files")),
+            "tuning_pools": bool(summary.get("tuned_on_files")),
+            "fingerprint_sources": bool(summary.get("built_from_files"))}
+
+
 def summarise(data: Path, mailbox_scams: Path | None = None) -> dict:
     meta, rows = load(data / "results" / "offline.jsonl")
     marks = _marks(data)
+    checked = _checked(data)
     for r in rows:
         tuned, built = marks.get(r["id"], (False, bool(r.get("built_from"))))
         r["tuned_on"], r["built_from"] = tuned, built
     warn, likely = meta["thresholds"]["suspicious_at"], meta["thresholds"]["malicious_at"]
     email = [r for r in rows if r["channel"] == "email"]
     sms = [r for r in rows if r["channel"] == "sms"]
-    out = {"meta": meta, "messages": len(rows),
+    out = {"meta": meta, "messages": len(rows), "leakage_checked": checked,
            "network_blocked": sum(r.get("network_blocked", 0) for r in rows),
            "email": {"full": headline(email, "full", warn, likely),
                      "by_part": {}, "ablation": ablation(email, warn, likely),
                      # Ordinary mail that was never used while tuning the rules.
-                     "never_tuned_on": headline([r for r in email if not r["tuned_on"]], "full", warn, likely)},
+                     "never_tuned_on": headline([r for r in email if not r["tuned_on"]], "full", warn, likely)
+                     if checked["tuning_pools"] else None},
            "sms": {"full": headline(sms, "full", warn, likely),
                    # The fingerprints were made from a collection that holds most of
                    # these texts, so this is the fair number for texts.
                    "without_signatures": headline(sms, "fuzzy signatures", warn, likely) if sms else None,
                    # Texts that were in neither a tuning pool nor a fingerprint source.
                    "clean": headline([r for r in sms if not r["built_from"] and not r["tuned_on"]],
-                                     "full", warn, likely),
+                                     "full", warn, likely)
+                   if checked["tuning_pools"] and checked["fingerprint_sources"] else None,
                    "ablation": ablation(sms, warn, likely)}}
     for part in sorted({r["part"] for r in email}):
         out["email"]["by_part"][part] = headline([r for r in email if r["part"] == part], "full", warn, likely)
@@ -177,14 +201,27 @@ def _online(rows: list[dict], warn: int, likely: int) -> dict:
                 entry[config] = headline(have, config, warn, likely)
         asked: dict = {}
         for r in group:
-            for what, value in r.get("asked", {}).items():
-                count, answered = value if isinstance(value, list) else (value, 0)
-                a = asked.setdefault(what, [0, 0])
-                a[0] += count
-                a[1] += answered
+            # "tried" is how many items each check tried; older files had
+            # [tried, answered] under "asked", and only the first is kept.
+            for what, value in (r.get("tried") or r.get("asked") or {}).items():
+                asked[what] = asked.get(what, 0) + (value[0] if isinstance(value, list) else value)
         entry["asked"] = asked
         out[channel] = entry
     return out
+
+
+NOT_CHECKED = "not checked: prepare was not given the tuning lists"
+
+
+def _part_row(row: dict, cells: str) -> str:
+    if row.get("did_not_run"):
+        return f"| {row['part']} | did not run on any message, so it shows no effect here |"
+    return f"| {row['part']} | {cells} |"
+
+
+def _part_cells(row: dict) -> str:
+    return (f"{row['caught_without']['rate']:.1%} | {row['false_alarms_without']['rate']:.1%} | "
+            f"{row['unique_catches']} | {row['false_alarms_added']} | {row['lifts_to_likely_scam']}")
 
 
 def markdown(s: dict) -> str:
@@ -197,21 +234,22 @@ def markdown(s: dict) -> str:
         lines.append(f"| False alarms | {fmt(c['full']['false_alarms'])} |")
         lines.append(f"| Ordinary shown as Likely scam | {fmt(c['full']['false_likely_scam'])} |")
         if channel == "email":
-            lines.append(f"| False alarms, mail never used in tuning | {fmt(c['never_tuned_on']['false_alarms'])} |")
+            never = c["never_tuned_on"]
+            lines.append("| False alarms, mail never used in tuning | "
+                         f"{fmt(never['false_alarms']) if never else NOT_CHECKED} |")
         if channel == "sms" and c["without_signatures"]:
             w, clean = c["without_signatures"], c["clean"]
             lines.append(f"| Caught, fingerprints off | {fmt(w['caught'])} |")
             lines.append(f"| False alarms, fingerprints off | {fmt(w['false_alarms'])} |")
-            lines.append(f"| Caught, texts never used in tuning | {fmt(clean['caught'])} |")
-            lines.append(f"| False alarms, texts never used in tuning | {fmt(clean['false_alarms'])} |")
+            lines.append(f"| Caught, texts never used in tuning | {fmt(clean['caught']) if clean else NOT_CHECKED} |")
+            lines.append("| False alarms, texts never used in tuning | "
+                         f"{fmt(clean['false_alarms']) if clean else NOT_CHECKED} |")
         lines.append("")
         lines += ["| Part switched off | Caught without it | False alarms without it | "
                   "Catches only it makes | False alarms it adds | Lifts to Likely scam |",
                   "|---|---|---|---|---|---|"]
         for row in c["ablation"]:
-            lines.append(f"| {row['part']} | {row['caught_without']['rate']:.1%} | "
-                         f"{row['false_alarms_without']['rate']:.1%} | {row['unique_catches']} | "
-                         f"{row['false_alarms_added']} | {row['lifts_to_likely_scam']} |")
+            lines.append(_part_row(row, _part_cells(row)))
         lines.append("")
     by = s["email"]["by_part"]
     lines += ["### Email by mailbox", "", "| Mailbox | Caught or false alarms |", "|---|---|"]
@@ -229,23 +267,33 @@ def markdown(s: dict) -> str:
                   f"| False alarms, as labelled | {fmt(box['as_labelled']['false_alarms'])} |",
                   f"| False alarms, real scams taken out | {fmt(c['false_alarms'])} |",
                   f"| Ordinary shown as Likely scam | {fmt(c['false_likely_scam'])} |",
-                  f"| False alarms, mail no model learnt from | {fmt(box['not_trained_on']['false_alarms'])} |"]
+                  "| False alarms, mail no model learnt from | "
+                  f"{fmt(box['not_trained_on']['false_alarms']) if box['not_trained_on'] else NOT_CHECKED} |",
+                  f"| Matches with the private tuning sets | {box['counts'].get('in_tuning_sets', 0) if box['checked'].get('private_tuning_sets') else NOT_CHECKED} |"]
+        if not box["hand_checked"]:
+            lines.append("| Hand check | not done: every flagged email still counts as a false alarm |")
         for year, h in box["by_year"].items():
             lines.append(f"| False alarms, {year} | {fmt(h['false_alarms'])} |")
         lines += ["", "| Part switched off | False alarms without it | False alarms it adds |", "|---|---|---|"]
         for row in box["ablation"]:
-            lines.append(f"| {row['part']} | {row['false_alarms_without']['rate']:.1%} | {row['false_alarms_added']} |")
+            lines.append(_part_row(row, f"{row['false_alarms_without']['rate']:.1%} | {row['false_alarms_added']}"))
     online = s.get("online", {}).get("results")
     if online:
         lines += ["", "### Online sample", "", f"Plan: `{json.dumps(s['online']['plan'])}`", "",
                   "| Channel | Messages | Scores changed | Caught offline | Caught online | "
-                  "False alarms offline | False alarms online | Lookups asked (answered) |",
+                  "False alarms offline | False alarms online | Items each check tried |",
                   "|---|---|---|---|---|---|---|---|"]
         for channel, e in online.items():
-            asked = ", ".join(f"{k} {a} ({b})" for k, (a, b) in sorted(e["asked"].items())) or "none"
+            asked = ", ".join(f"{k} {n}" for k, n in sorted(e["asked"].items())) or "none"
             lines.append(f"| {channel} | {e['messages']} | {e['scores_changed']} | "
                          f"{fmt(e['offline']['caught'])} | {fmt(e['online']['caught'])} | "
                          f"{fmt(e['offline']['false_alarms'])} | {fmt(e['online']['false_alarms'])} | {asked} |")
+        outcomes = s["online"].get("lookups")
+        if outcomes:
+            lines += ["", "| Lookup | Answered | No record | Failed or no answer | Skipped by the cap |",
+                      "|---|---|---|---|---|"]
+            for service, o in outcomes.items():
+                lines.append(f"| {service} | {o['answered']} | {o['nothing_known']} | {o['failed']} | {o['skipped']} |")
     return "\n".join(lines) + "\n"
 
 
