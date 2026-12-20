@@ -92,6 +92,10 @@ def test_the_report_splits_out_messages_never_used_in_tuning(tmp_path):
     # Without the tuning lists, "never used in tuning" can't be claimed.
     assert report.summarise(tmp_path)["email"]["never_tuned_on"] is None
     (tmp_path / "prepared" / "summary.json").write_text(json.dumps({"tuned_on_files": ["pool.txt"]}))
+    # The tuning pools alone aren't enough: the private tuning set was not checked.
+    assert report.summarise(tmp_path)["email"]["never_tuned_on"] is None
+    (tmp_path / "prepared" / "summary.json").write_text(json.dumps(
+        {"tuned_on_files": ["pool.txt"], "known_files": ["set.jsonl"]}))
     email = report.summarise(tmp_path)["email"]
     assert email["full"]["false_alarms"]["hits"] == 1
     assert (email["never_tuned_on"]["false_alarms"]["hits"], email["never_tuned_on"]["false_alarms"]["total"]) == (0, 1)
@@ -213,3 +217,39 @@ def test_online_lookups_refuse_anything_but_the_public_collections():
     online._only_public([{"collection": "nazario"}, {"collection": "uci_sms"}])
     with pytest.raises(SystemExit):
         online._only_public([{"collection": "nazario"}, {"collection": "owner_inbox"}])
+
+
+def test_texts_are_only_called_clean_when_every_list_was_checked(tmp_path):
+    (tmp_path / "prepared").mkdir()
+    (tmp_path / "results").mkdir()
+    (tmp_path / "prepared" / "messages.jsonl").write_text(json.dumps({"id": "t"}) + "\n")
+    row = {"id": "t", "channel": "sms", "label": "spam", "part": "sms", "fired": [], "seconds": 0.1,
+           "scores": {"full": 30, "fuzzy signatures": 30}}
+    meta = {"thresholds": {"suspicious_at": 20, "malicious_at": 45}}
+    (tmp_path / "results" / "offline.jsonl").write_text(json.dumps(meta) + "\n" + json.dumps(row) + "\n")
+    lists = {"tuned_on_files": ["pool"], "built_from_files": ["source"], "known_files": ["set"]}
+    for missing in lists:
+        given = {k: v for k, v in lists.items() if k != missing}
+        (tmp_path / "prepared" / "summary.json").write_text(json.dumps(given))
+        assert report.summarise(tmp_path)["sms"]["clean"] is None, missing
+    (tmp_path / "prepared" / "summary.json").write_text(json.dumps(lists))
+    assert report.summarise(tmp_path)["sms"]["clean"]["caught"]["hits"] == 1
+
+
+def test_pictures_count_as_not_run_when_no_text_could_be_read(monkeypatch):
+    from email.message import EmailMessage
+
+    from threadline import ocr
+    from tools.benchmark import run
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = "a@example.com", "b@example.com", "Picture"
+    msg.set_content("See the picture.")
+    msg.add_attachment(b"\x89PNG\r\n\x1a\n" + b"0" * 64, maintype="image", subtype="png", filename="p.png")
+    row = {"id": "x", "collection": "c", "part": "p", "label": "ordinary", "channel": "email",
+           "raw_b64": __import__("base64").b64encode(msg.as_bytes()).decode()}
+    monkeypatch.setattr(ocr, "is_available", lambda: False)
+    result = run._score(row)
+    assert "images" in result["tried"] and "images" not in result["ran"]
+    meta_rows = [{**result, "label": "ordinary"}]
+    table = {r["part"]: r for r in report.ablation(meta_rows, warn=20, likely=45)}
+    assert table["pictures (OCR)"]["did_not_run"]

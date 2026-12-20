@@ -119,7 +119,7 @@ def _mailbox(path: Path, scams: Path | None, warn: int, likely: int) -> dict:
            "flagged": len(flagged), "flagged_real_scams": sum(r["number"] in real for r in flagged),
            "corrected": headline(ordinary, "full", warn, likely),
            "not_trained_on": headline([r for r in ordinary if not r.get("trained_on")], "full", warn, likely)
-           if checked.get("trained_on_lists") else None,
+           if checked.get("trained_on_lists") and checked.get("private_tuning_sets") else None,
            "by_year": {y: headline([r for r in ordinary if r["part"] == y], "full", warn, likely)
                        for y in sorted({r["part"] for r in rows})},
            "ablation": ablation(ordinary, warn, likely)}
@@ -153,7 +153,7 @@ def summarise(data: Path, mailbox_scams: Path | None = None) -> dict:
                      "by_part": {}, "ablation": ablation(email, warn, likely),
                      # Ordinary mail that was never used while tuning the rules.
                      "never_tuned_on": headline([r for r in email if not r["tuned_on"]], "full", warn, likely)
-                     if checked["tuning_pools"] else None},
+                     if checked["tuning_pools"] and checked["private_tuning_sets"] else None},
            "sms": {"full": headline(sms, "full", warn, likely),
                    # The fingerprints were made from a collection that holds most of
                    # these texts, so this is the fair number for texts.
@@ -161,7 +161,7 @@ def summarise(data: Path, mailbox_scams: Path | None = None) -> dict:
                    # Texts that were in neither a tuning pool nor a fingerprint source.
                    "clean": headline([r for r in sms if not r["built_from"] and not r["tuned_on"]],
                                      "full", warn, likely)
-                   if checked["tuning_pools"] and checked["fingerprint_sources"] else None,
+                   if all(checked.values()) else None,
                    "ablation": ablation(sms, warn, likely)}}
     for part in sorted({r["part"] for r in email}):
         out["email"]["by_part"][part] = headline([r for r in email if r["part"] == part], "full", warn, likely)
@@ -210,7 +210,7 @@ def _online(rows: list[dict], warn: int, likely: int) -> dict:
     return out
 
 
-NOT_CHECKED = "not checked: prepare was not given the tuning lists"
+NOT_CHECKED = "not checked: some of the tuning lists were not given"
 
 
 def _part_row(row: dict, cells: str) -> str:
