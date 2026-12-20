@@ -1053,6 +1053,8 @@ def test_sign_in_page_has_the_code_field(site):
     # The server says where a code sign-in goes next, the extension's Connect
     # step included (tests/test_extension_signin.py).
     assert "location.assign(data.next);" in page
+    # The extension's sign-in goes with the email, so the code or link connects it.
+    assert "JSON.stringify({email: address, link," in page
 
 
 def test_a_failed_send_keeps_the_misses_its_code_already_had(site):

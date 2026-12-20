@@ -593,6 +593,9 @@ const SIGNIN_KEY = "signin";
 // As long as an email sign-in link works.
 const SIGNIN_MS = 15 * 60 * 1000;
 const TOKEN = /^[A-Za-z0-9_-]{20,128}$/;
+// Codes the website turns down before this sign-in stops waiting. The same
+// number of tries as an email sign-in code. Clicking Sign in starts afresh.
+const SIGNIN_TRIES = 5;
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...new Uint8Array(bytes)))
@@ -688,12 +691,18 @@ async function finishSignIn(tabId, url) {
   if (!open) return;
   // A code that isn't for this sign-in leaves it waiting.
   const code = url.slice(done.length);
-  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code)) return;
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code) || code === open.refused) return;
   const response = await fetch(DEFAULT_API_BASE + "/api/extension/session", {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code, verifier: open.verifier }),
   }).catch(() => null);
+  if (response?.status === 400) {
+    const tries = (Number(open.tries) || 0) + 1;
+    if (tries >= SIGNIN_TRIES) await chrome.storage.session.remove(SIGNIN_KEY).catch(() => {});
+    else await chrome.storage.session.set({ [SIGNIN_KEY]: { ...open, tries, refused: code } }).catch(() => {});
+    return;
+  }
   const token = response?.ok ? (await response.json().catch(() => ({}))).token : "";
   if (typeof token !== "string" || !TOKEN.test(token)) return;
   await chrome.storage.session.remove(SIGNIN_KEY);
