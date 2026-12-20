@@ -370,9 +370,10 @@ def exercise(directory, api, db, outcome, scanner):
         card.click(card.button("Sign in free"))
         signin.wait_for_timeout(800)
         again = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
-        check("email: a second click opens no second sign-in tab and keeps the sign-in",
-              len(ctx.pages) == tabs and again and again.get("verifier") == waiting.get("verifier"),
-              (len(ctx.pages), tabs))
+        active = worker.evaluate("id => chrome.tabs.get(id).then(t => t.active)", waiting["tabId"])
+        check("email: a second click goes back to the sign-in tab, opens no other and keeps the sign-in",
+              len(ctx.pages) == tabs and active and again and again.get("verifier") == waiting.get("verifier"),
+              (len(ctx.pages), tabs, active))
         stray.close()
         # The person reads the email in the sign-in tab itself.
         signin.goto("https://mail.google.com/mail/u/0/#inbox")
