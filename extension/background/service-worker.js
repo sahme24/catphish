@@ -645,12 +645,20 @@ async function startSignIn(sender, via) {
   // A second click while the sign-in tab is still open goes back to that tab.
   const open = await waitingSignIn();
   const openTab = open ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
-  // Read again: the sign-in may have changed while the tab was looked up.
-  const still = openTab ? await waitingSignIn() : null;
-  if (openTab && still?.verifier === open.verifier) {
-    await chrome.storage.session.set({ [SIGNIN_KEY]: { ...still, from: back || still.from } });
-    await focusTab(openTab.id, openTab.windowId);
-    return;
+  if (openTab) {
+    // In turn with finishing a sign-in, so a finished one isn't written back.
+    const kept = await inSignInQueue(async () => {
+      const still = await waitingSignIn();
+      if (still?.verifier !== open.verifier) return false;
+      await chrome.storage.session.set({ [SIGNIN_KEY]: { ...still, from: back || still.from } });
+      return true;
+    }).catch(() => false);
+    if (kept) {
+      await focusTab(openTab.id, openTab.windowId);
+      return;
+    }
+    // It finished while this click was handled.
+    if (await account().catch(() => "")) return;
   }
   // A website from before this sign-in existed gets its usual sign-in page.
   const ready = await fetch(DEFAULT_API_BASE + "/auth/extension/done", {
@@ -677,10 +685,16 @@ function signInOnce(sender, via) {
   return signingIn;
 }
 
+// Sign-in steps run one at a time.
 let signinQueue = Promise.resolve();
+function inSignInQueue(job) {
+  const run = signinQueue.then(job);
+  signinQueue = run.catch(() => {});
+  return run;
+}
+
 function watchSignIn(tabId, url) {
-  signinQueue = signinQueue.then(() => finishSignIn(tabId, url)).catch(() => {});
-  return signinQueue;
+  return inSignInQueue(() => finishSignIn(tabId, url)).catch(() => {});
 }
 
 async function finishSignIn(tabId, url) {
