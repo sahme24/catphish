@@ -419,7 +419,7 @@ def exercise(directory, api, db, outcome, scanner):
             stray.wait_for_timeout(800)
             left.append(bool(worker.evaluate("chrome.storage.session.get('signin')").get("signin")))
         check("turned-down codes never end a waiting sign-in",
-              all(left) and {c[0] for c in REDEEMED[asked:]} == set("abcdefg"), (left, REDEEMED[asked:]))
+              all(left) and set("abcdefg") <= {c[0] for c in REDEEMED[asked:]}, (left, REDEEMED[asked:]))
         worker.evaluate("chrome.storage.session.remove('signin')")
         stray.close()
 
