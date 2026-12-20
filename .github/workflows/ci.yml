@@ -13,6 +13,7 @@ jobs:
   test:
     name: Lint & test
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -54,6 +55,10 @@ jobs:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.json
 
+      # Before the tests, so the ones that need a real browser run here too.
+      - name: Install Chromium for the browser tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Tests (pytest)
         env:
           REPORTIT_SANDBOX: "off"
@@ -62,9 +67,9 @@ jobs:
         env:
           REPORTIT_SANDBOX: "off"
         run: |
-          python -m playwright install --with-deps chromium
           python extension/test/investigation_check.py
           python extension/test/badge_check.py
+          python extension/test/signin_check.py
           python extension/test/clickfix_guard_check.py
 
   security:
