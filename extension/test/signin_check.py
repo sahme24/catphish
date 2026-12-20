@@ -391,6 +391,17 @@ def exercise(directory, api, db, outcome, scanner):
         stray.wait_for_timeout(800)
         check("an expired sign-in is dropped when next looked at",
               not worker.evaluate("chrome.storage.session.get('signin')").get("signin"))
+        # Codes the website turns down: the sign-in waits through four, and
+        # stops waiting at the fifth, as an email code does. The same code
+        # twice counts once.
+        worker.evaluate("chrome.storage.session.set({signin: {tabId: -1, verifier: 'v'.repeat(43), at: Date.now()}})")
+        left = []
+        for letter in "aabcde":
+            stray.goto(api + "/auth/extension/done#" + letter * 32)
+            stray.wait_for_timeout(800)
+            left.append(bool(worker.evaluate("chrome.storage.session.get('signin')").get("signin")))
+        check("turned-down codes: the sign-in waits through four and stops at the fifth",
+              left == [True, True, True, True, True, False], left)
         stray.close()
 
         # Email sign-in finished by typing the code on the sign-in page.
