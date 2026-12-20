@@ -101,6 +101,18 @@ _META_URL = re.compile(r"content\s*=\s*(?:[\"']\s*)?(?:\d+\s*)?(?:;\s*)?"
                        r"url\s*=\s*[\"']?([^\"'>\s]+)", re.IGNORECASE)
 _SCRIPT_ASSIGN = re.compile(
     r"(?:window\.|document\.|top\.|self\.)?location(?:\.href)?\s*=\s*[\"']([^\"']+)[\"']")
+_REFRESH_RELOADS = re.compile(r"(?:[0-9]+(?:\.[0-9]+)?)?")
+_REFRESH_HEADER = re.compile(r"[0-9]{1,6}(?:\.[0-9]+)?(?: *[;,] *| +)(?:url *= *)?(.+)",
+                             re.IGNORECASE | re.DOTALL)
+# Our library asks for exactly these. It rewrites others, such as %61 to "a".
+_PLAIN_ADDRESS = re.compile(r"(?:[\w.~!$&()*+,/:=?@#-]"
+                            r"|%(?!2[DE]|3[0-9]|[46][1-9A-F]|[57][0-9A]|5F|7E)[0-9A-F]{2})+", re.ASCII)
+# Browsers and urljoin disagree about what these mean.
+_ODD_ADDRESS = re.compile(r"\?(?:#|$)|^(?:[,=]|url *=|(?:https?:)?//(?:[/?#]|$))"
+                          r"|^https?:(?!//)|^(?!https?:|//)[^?#]*//", re.IGNORECASE)
+# The only way of writing a page's type that all readers surely agree on.
+_PLAIN_HTML = re.compile(r"text/html[ \t]*(?:;[ \t]*charset=(\"?)([a-z0-9_-]+)\1[ \t]*;?)?",
+                         re.IGNORECASE)
 _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']")
 
 
@@ -410,6 +422,31 @@ def page_redirect(html: str, base_url: str) -> tuple[str, str]:
     return "", ""
 
 
+def _refresh_address(value: str) -> str:
+    """The address in a Refresh header ("0; url=/next"), or "" when it only
+    reloads the page. ValueError if it isn't written plainly: browsers read odd
+    ones in their own ways, so a guess could follow one they ignore."""
+    value = value.strip(" ")
+    if _REFRESH_RELOADS.fullmatch(value):
+        return ""
+    found = _REFRESH_HEADER.fullmatch(value)
+    address = found.group(1) if found else ""
+    if len(address) > 2 and address[0] in "'\"" and address[-1] == address[0]:
+        address = address[1:-1]
+    if _PLAIN_ADDRESS.fullmatch(address) is None or _ODD_ADDRESS.search(address):
+        raise ValueError("unclear Refresh header")
+    return address
+
+
+def _plain_page(status: int, headers) -> bool:
+    """Whether a browser would surely show this reply as a web page, and so act
+    on a redirect in it. It may download others, or show them as text."""
+    return (200 <= status and status not in (*_NO_PAGE_CODES, 407)
+            and _PLAIN_HTML.fullmatch(headers.get("Content-Type", "")) is not None
+            and headers.get("Content-Disposition", "inline").lower() == "inline"
+            and "sandbox" not in headers.get("Content-Security-Policy", "").lower())
+
+
 def _can_decode(response) -> bool:
     """False unless the encoding is one our libraries and a browser are sure to
     undo the same way. A stray space is enough to make them differ: urllib3 and
@@ -424,12 +461,14 @@ def _can_decode(response) -> bool:
             in ("", "identity", *HTTPResponse.CONTENT_DECODERS))
 
 
-def _read_start_of_page(response, base_url: str, cutoff: _Cutoff) -> tuple[str, str]:
+def _read_start_of_page(response, base_url: str, cutoff: _Cutoff,
+                        hurry: bool = False) -> tuple[str, str]:
     """Up to _PAGE_BYTES of the body, decoded leniently, and why that isn't the
     whole page ("" when it is). A page that sends a whole redirect and then goes
     quiet, or never ends, still counts for what it sent: read1 hands over bytes
     as they arrive instead of waiting for a full block, and reading stops soon
-    after a redirect has arrived."""
+    after a redirect has arrived. With `hurry` it stops at the first check,
+    and what hadn't arrived by then counts as missing."""
     chunks = []
 
     def text() -> str:
@@ -445,7 +484,11 @@ def _read_start_of_page(response, base_url: str, cutoff: _Cutoff) -> tuple[str, 
             return raw.decode("utf-8", errors="replace")
 
     def redirects_away() -> bool:
-        nonlocal seen_enough
+        nonlocal missing, seen_enough
+        if hurry:
+            missing = missing or STALLED
+            seen_enough = True
+            return True
         try:
             seen_enough = page_redirect(text(), base_url)[1] != ""
         except ValueError:
@@ -500,7 +543,8 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     {"url", "status", "kind", "next"}
                     status is the HTTP code (None if the request failed);
                     kind says how this hop sent us on: "http" (3xx),
-                    "meta", "script", or "" for the landing page
+                    "header" (Refresh), "meta", "script", or "" for the
+                    landing page
       redirects     how many times we were sent somewhere else
       stopped       why it ended: "landed", "too_many_hops", "loop",
                     "blocked", "sensitive", "timeout", "error", "not_web",
@@ -623,20 +667,36 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 location = response.headers.get("Location", "")
                 if status in _REDIRECT_CODES and location != "":
                     kind, next_url = "http", urljoin(current, location)
-                elif (status not in _NO_PAGE_CODES
-                        and "html" in response.headers.get("Content-Type", "").lower()):
-                    # Browsers follow these whatever the status, error pages
+                else:
+                    # Browsers act on these whatever the status, error pages
                     # included.
-                    html, missing = _read_start_of_page(response, current, cutoff)
-                    if time.monotonic() >= deadline:
-                        missing = missing or STALLED
-                    # A redirect we found in garbled text may be a decoy.
-                    unclear = unclear or missing == UNREADABLE
-                    kind, next_url = page_redirect(html, current)
-                    # Browsers act on a refresh tag only when the whole page has
-                    # arrived. Scripts run at once, unless the server hangs up.
-                    if missing == CUT_SHORT or (missing == STALLED and kind == "meta"):
-                        unclear = unclear or kind != ""
+                    by_header = ""
+                    try:
+                        address = _refresh_address(response.headers.get("Refresh", ""))
+                        if address != "":
+                            by_header = urljoin(current, address)
+                    except ValueError:
+                        unclear = True
+                    if (status not in _NO_PAGE_CODES
+                            and "html" in response.headers.get("Content-Type", "").lower()):
+                        html, missing = _read_start_of_page(
+                            response, current, cutoff, hurry=by_header != "")
+                        if time.monotonic() >= deadline:
+                            missing = missing or STALLED
+                        # A redirect we found in garbled text may be a decoy.
+                        unclear = unclear or missing == UNREADABLE
+                        kind, next_url = page_redirect(html, current)
+                        # Browsers act on a refresh tag only when the whole page has
+                        # arrived. Scripts run at once, unless the server hangs up.
+                        if missing == CUT_SHORT or (missing == STALLED and kind == "meta"):
+                            unclear = unclear or kind != ""
+                    if by_header != "":
+                        # Which of the two wins depends on the browser and on
+                        # timing. The one in the page usually does.
+                        unclear = (unclear or missing != "" or next_url not in ("", by_header)
+                                   or not _plain_page(status, response.headers))
+                        if next_url == "":
+                            kind, next_url = "header", by_header
                     if missing == CUT_SHORT:
                         missing = ""    # nothing more is coming
             except (requests.RequestException, ValueError):
@@ -768,6 +828,8 @@ def redirect_findings(trace: dict) -> list[Finding]:
 
     hidden_kinds = []
     for hop in trace["hops"]:
+        if hop["kind"] == "header" and "a Refresh header" not in hidden_kinds:
+            hidden_kinds.append("a Refresh header")
         if hop["kind"] == "meta" and "a meta refresh tag" not in hidden_kinds:
             hidden_kinds.append("a meta refresh tag")
         if hop["kind"] == "script" and "a script" not in hidden_kinds:
