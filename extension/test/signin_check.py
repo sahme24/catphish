@@ -125,7 +125,7 @@ def run(directory):
                        "GOOGLE_CLIENT_SECRET": "sample-secret"})
     os.environ.pop("OAUTH_REDIRECT_URL", None)
     import app
-    from threadline import db, outcome, scanner, sms
+    from threadline import db, email_signin, outcome, scanner, sms
 
     app._CANONICAL_HOST = None
     redeem = app._redeem_extension_code
@@ -161,6 +161,9 @@ def run(directory):
         def send_message(self, message):
             MAIL.append(message)
     mailer.smtplib.SMTP_SSL = Sink
+    # The walk signs the same address in by email twice within a minute. The
+    # wait between codes has its own tests in tests/test_email_signin.py.
+    email_signin.RESEND_SECONDS = 0
     app.http = SimpleNamespace(
         post=lambda url, **kw: SimpleNamespace(json=lambda: {"id_token": "sample"}) if url == app._GOOGLE_TOKEN_URL else 1 / 0,
         get=lambda url, **kw: SimpleNamespace(json=lambda: google) if url == app._GOOGLE_TOKENINFO_URL else 1 / 0)
