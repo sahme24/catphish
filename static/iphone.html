@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#0A0A0A">
 <title>CatPhish on your iPhone</title>
+<script>
+/* This page has no navbar, so it applies the saved theme itself. */
+try { var t = localStorage.getItem("catphish-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) { /* private mode */ }
+</script>
 <link rel="icon" href="/static/favicon.svg?v=20261219">
 <link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
@@ -23,6 +27,214 @@ h2 { font-size: 28px; line-height: 1.1; margin: 48px 0 8px; }
 summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--ink); font-weight:600; }
 footer { margin-top:28px; padding-top:20px; border-top:1px solid var(--line); display:flex; gap:20px; flex-wrap:wrap; }
 footer a { color: var(--dim); }
+
+/* ------------------------------------------------ how Quick Check works
+   A drawn phone that plays each step. Without JS, or with reduced motion,
+   the same frames sit side by side as numbered stills with their captions.
+   Everything inside the screen is sized in em off the phone's width, so
+   the big player and the small stills are the same drawing. */
+.demo { margin: 36px 0 32px; scroll-margin-top: 16px; }
+.demo h3 { font-size: 22px; line-height: 1.15; margin: 0 0 6px; }
+.demo .lead { margin: 0 0 16px; font-size: 15px; }
+.demo h4 { font-size: 17px; margin: 24px 0 12px; color: var(--ink); }
+.demo.is-ready h4 { display: none; }
+.demo-tabs { display: none; gap: 4px; padding: 4px; margin: 0 0 24px; border: 1px solid var(--line); border-radius: var(--r-control); background: var(--bg-soft); }
+.demo.is-ready .demo-tabs { display: flex; }
+.demo-tabs button {
+  flex: 1 1 auto; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--dim); font: inherit; font-size: 15px; font-weight: 500; line-height: 1.2;
+  cursor: pointer; transition: background-color .2s var(--ease), color .2s var(--ease), border-color .2s var(--ease);
+}
+.demo-tabs button:hover { color: var(--ink); }
+.demo-tabs button[aria-selected="true"] { background: var(--panel); color: var(--ink); border-color: var(--line-strong); }
+:root[data-theme="light"] .demo-tabs button[aria-selected="true"] { box-shadow: var(--shadow-sm); }
+
+.frames { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 24px 16px; }
+.frames > li { margin: 0; padding: 0; min-width: 0; }
+.cap { margin: 10px 0 0; font-size: 14px; line-height: 1.45; color: var(--dim); }
+.cap b { color: var(--ink); font-weight: 600; }
+.cap .n {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: 1px;
+  border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink); font-size: 12px; font-weight: 600;
+  font-variant-numeric: tabular-nums; line-height: 1;
+}
+
+/* The player: one phone, one frame at a time. */
+.demo.is-playing .frames { grid-template-columns: minmax(0, 1fr); }
+.demo.is-playing .frame { grid-area: 1 / 1; visibility: hidden; }
+.demo.is-playing .frame.is-on { visibility: visible; z-index: 2; }
+.demo.is-playing .frame.was-on { visibility: visible; z-index: 1; }
+.demo.is-playing .frame.was-on .cap { visibility: hidden; }
+.demo.is-playing .frame.is-on .device { animation: demo-in .42s var(--ease) both; }
+.demo.is-playing .phone { width: min(232px, 70vw); margin: 0 auto; }
+.demo.is-playing .cap { max-width: 24em; min-height: 4.35em; margin: 16px auto 0; font-size: 16px; text-align: center; background: var(--bg); }
+@keyframes demo-in { from { opacity: 0; } to { opacity: 1; } }
+
+.demo-ctrl { display: none; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 0; }
+.demo.is-playing .demo-ctrl { display: flex; }
+.dots { display: flex; }
+.dots button { width: 28px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.dots button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--line-strong); transition: width .3s var(--ease), background-color .3s var(--ease); }
+.dots button[aria-current="step"]::before { width: 20px; background: var(--ink); }
+.demo-pause {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: transparent; color: var(--dim); font: inherit; font-size: 14px; cursor: pointer; transition: color .2s var(--ease), border-color .2s var(--ease);
+}
+.demo-pause:hover { color: var(--ink); border-color: var(--line-strong); }
+.demo-pause svg { width: 12px; height: 12px; fill: currentColor; }
+
+/* ---- the phone */
+.phone { container-type: inline-size; width: 100%; }
+.device {
+  position: relative; aspect-ratio: 9 / 19; padding: 2.6cqw; border-radius: 14cqw;
+  background: #161616; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.09), 0 0 0 1px var(--line);
+}
+:root[data-theme="light"] .device { box-shadow: inset 0 0 0 1px rgba(255,255,255,0.09), var(--shadow); }
+.device::before, .device::after { content: ""; position: absolute; width: 1.3cqw; background: #2a2a2a; transition: background-color .2s var(--ease); }
+.device::before { right: -1.1cqw; top: 25%; height: 11%; border-radius: 0 1cqw 1cqw 0; }
+.device::after { left: -1.1cqw; top: 21%; height: 7%; border-radius: 1cqw 0 0 1cqw; }
+.press .device::before, .press .device::after { background: var(--cat); }
+
+.screen {
+  --s-bg: #000; --s-card: #1C1C1E; --s-card2: #2C2C2E; --s-ink: #F5F5F5; --s-dim: #9A9A9F; --s-line: rgba(255,255,255,0.12);
+  --s-blue: #3C8DFF; --s-dimmer: rgba(0,0,0,0.55); --s-bubble: #2C2C2E;
+  position: relative; height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  border-radius: 11.4cqw; background: var(--s-bg); color: var(--s-ink);
+  font-family: var(--font-body); font-size: 4.6cqw; line-height: 1.3; text-align: left;
+}
+:root[data-theme="light"] .screen {
+  --s-bg: #F2F2F7; --s-card: #FFFFFF; --s-card2: #E5E5EA; --s-ink: #111111; --s-dim: #6C6C70; --s-line: rgba(0,0,0,0.1);
+  --s-blue: #0A66E8; --s-dimmer: rgba(0,0,0,0.28); --s-bubble: #E5E5EA;
+}
+:where(.screen) p { margin: 0; color: inherit; line-height: 1.3; }
+.screen b { font-weight: 600; }
+.screen small { font-size: .82em; color: var(--s-dim); }
+.sb { display: flex; align-items: center; justify-content: space-between; padding: .9em 1.7em .5em 2em; font-size: .92em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.sb .isl { width: 6.6em; height: 1.9em; border-radius: 1em; background: #000; }
+.sb .bat { position: relative; width: 1.9em; height: .95em; border: .1em solid currentColor; border-radius: .32em; opacity: .9; }
+.sb .bat::after { content: ""; position: absolute; inset: .12em .45em .12em .12em; border-radius: .12em; background: currentColor; }
+.ui { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; padding: .4em 1.2em 0; }
+.home { flex: none; width: 36%; height: .34em; margin: .6em auto .6em; border-radius: 1em; background: currentColor; opacity: .85; }
+.t-big { font-size: 2.2em; font-weight: 700; line-height: 1.1; letter-spacing: -0.01em; margin: .2em 0 .35em; }
+.back { color: var(--s-blue); font-size: 1.05em; }
+.grp { margin: .9em 0 .35em .2em; color: var(--s-dim); font-size: .9em; font-weight: 600; }
+.list { display: flex; flex-direction: column; border-radius: .9em; background: var(--s-card); }
+.row { position: relative; display: flex; align-items: center; gap: .7em; min-height: 3.1em; padding: 0 .9em; }
+.row + .row { box-shadow: inset 0 1px 0 var(--s-line); }
+.row .chev { margin-left: auto; width: .5em; height: .5em; border: solid var(--s-dim); border-width: .14em .14em 0 0; transform: rotate(45deg); }
+.fold { flex: none; width: 1.6em; height: 1.2em; border-radius: .2em; background: var(--s-blue); position: relative; opacity: .9; }
+.fold::before { content: ""; position: absolute; left: 0; top: -.25em; width: .7em; height: .4em; border-radius: .2em .2em 0 0; background: inherit; }
+
+/* The Shortcut's own tile: orange with a shield, as the Shortcut file sets it. */
+.sc { flex: none; display: grid; place-items: center; width: 2.2em; height: 2.2em; border-radius: .55em; background: var(--cat); color: #FFFFFF; }
+.sc svg { width: 58%; height: 58%; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; stroke-linecap: round; }
+.sc.big { width: 3.4em; height: 3.4em; border-radius: .85em; }
+.sc.sm { width: 1.8em; height: 1.8em; border-radius: .45em; }
+
+/* Where the finger goes: an orange ring, still in the stills, pressed in the player. */
+.tap { position: relative; }
+.tap::after {
+  content: ""; position: absolute; left: var(--tx, 50%); top: 50%; z-index: 3; width: 2.6em; height: 2.6em; margin: -1.3em 0 0 -1.3em;
+  border: .18em solid var(--cat); border-radius: 50%; background: rgba(255,139,43,0.2); pointer-events: none;
+}
+.demo.is-playing .tap::after { opacity: 0; }
+.demo.is-playing .is-on .tap::after { animation: demo-tap 1.9s var(--ease) .75s both; }
+.demo.is-playing .is-on .tap { animation: demo-press 1.9s var(--ease) .75s both; }
+@keyframes demo-tap {
+  0% { opacity: 0; transform: scale(1.7); }
+  32% { opacity: 1; transform: scale(1); }
+  46% { opacity: 1; transform: scale(.78); }
+  62%, 100% { opacity: 1; transform: scale(1); }
+}
+@keyframes demo-press { 0%, 38% { opacity: 1; } 46% { opacity: .62; } 62%, 100% { opacity: 1; } }
+
+/* 1. the CatPhish page in the browser */
+.web { padding-top: .8em; }
+.web .w-brand { display: flex; align-items: center; gap: .45em; font-weight: 700; font-size: 1.05em; }
+.web .w-brand img { width: 1.5em; height: 1.5em; }
+.web .w-h { margin: 1.1em 0 .4em; font-size: 1.55em; font-weight: 700; line-height: 1.1; }
+.web .w-p { color: var(--s-dim); font-size: .95em; }
+.web .w-btn { display: grid; place-items: center; min-height: 2.9em; margin: 1.1em 0 .9em; border-radius: .55em; background: var(--s-ink); color: var(--s-bg); font-weight: 600; }
+.web .w-line { display: block; height: .55em; margin: .45em 0; border-radius: .3em; background: var(--s-card2); }
+.web .w-line.short { width: 62%; }
+.url { flex: none; margin: 0 1em; padding: .7em; border-radius: 1.4em; background: var(--s-card); text-align: center; font-size: .92em; box-shadow: 0 0 0 1px var(--s-line); }
+
+/* 3. the Downloads folder */
+.files { display: grid; grid-template-columns: 1fr 1fr; gap: 1em .6em; margin-top: .4em; }
+.file { display: flex; flex-direction: column; align-items: center; gap: .3em; text-align: center; font-size: .88em; line-height: 1.2; }
+.file .sc, .file .doc { width: 4.2em; height: 4.2em; border-radius: .9em; }
+.file .doc { background: var(--s-card); box-shadow: inset 0 0 0 1px var(--s-line); }
+.file b { overflow-wrap: anywhere; }
+.file.faded { opacity: .55; }
+
+/* 4. adding the Shortcut, 3. the Share menu: sheets from the bottom */
+.under { position: absolute; inset: 0; opacity: .35; }
+.sheet { position: relative; margin-top: auto; padding: 1.1em .9em .4em; border-radius: 1.4em 1.4em 0 0; background: var(--s-card); box-shadow: 0 -1px 0 var(--s-line); }
+.ui.on-sheet { padding: 0; }
+.sheet .grabber { width: 3em; height: .32em; margin: -.5em auto .8em; border-radius: 1em; background: var(--s-card2); }
+.sh-head { display: flex; flex-direction: column; align-items: center; gap: .5em; margin-bottom: .9em; font-size: 1.08em; text-align: center; }
+.act { display: flex; align-items: center; gap: .6em; padding: .6em .7em; margin: .35em 0; border-radius: .7em; background: var(--s-card2); font-size: .86em; line-height: 1.25; }
+.act i { flex: none; width: 1.2em; height: 1.2em; border-radius: .3em; background: var(--s-blue); opacity: .8; }
+.cta { display: grid; place-items: center; min-height: 2.9em; margin: .9em 0 .3em; border-radius: .8em; background: var(--s-blue); color: #FFFFFF; font-weight: 600; }
+.sh-file { display: flex; align-items: center; gap: .7em; padding-bottom: .8em; box-shadow: inset 0 -1px 0 var(--s-line); }
+.sh-file .thumb { flex: none; width: 2.4em; height: 3.6em; border-radius: .35em; background: var(--s-bg); box-shadow: inset 0 0 0 1px var(--s-line); }
+.sh-file span { display: flex; flex-direction: column; }
+.people { display: flex; justify-content: space-between; padding: .9em .2em; }
+.people i { width: 3em; height: 3em; border-radius: 50%; background: var(--s-card2); }
+.sheet .list { background: var(--s-card2); margin-bottom: .6em; }
+
+/* 1. the text message */
+.m-head { display: flex; flex-direction: column; align-items: center; gap: .3em; padding: .2em 0 .7em; box-shadow: inset 0 -1px 0 var(--s-line); margin: 0 -1.2em; }
+.m-head i { width: 2.8em; height: 2.8em; border-radius: 50%; background: var(--s-card2); }
+.m-time { margin: .9em 0 .5em; text-align: center; color: var(--s-dim); font-size: .78em; }
+.bubble { max-width: 84%; padding: .6em .85em; border-radius: 1.1em 1.1em 1.1em .35em; background: var(--s-bubble); font-size: .95em; line-height: 1.3; overflow-wrap: anywhere; }
+.bubble u { text-decoration-thickness: .08em; text-underline-offset: .15em; }
+.m-input { flex: none; margin: 0 1em; padding: .55em .9em; border-radius: 1.4em; box-shadow: inset 0 0 0 1px var(--s-line); color: var(--s-dim); font-size: .9em; }
+.flash { position: absolute; inset: 0; z-index: 4; background: #FFFFFF; opacity: 0; pointer-events: none; }
+.demo.is-playing .is-on .flash { animation: demo-flash 2.2s linear 1.4s both; }
+@keyframes demo-flash { 0% { opacity: 0; } 6% { opacity: .85; } 24%, 100% { opacity: 0; } }
+.demo.is-playing .press .device::before, .demo.is-playing .press .device::after { background: #2a2a2a; }
+.demo.is-playing .press.is-on .device::before, .demo.is-playing .press.is-on .device::after { animation: demo-side 2.2s linear .6s both; }
+@keyframes demo-side { 0% { background: #2a2a2a; } 20%, 100% { background: var(--cat); } }
+
+/* 2. the screenshot, ready to share */
+.shot-bar { display: flex; align-items: center; justify-content: space-between; padding: .2em .1em .8em; color: var(--s-blue); font-weight: 600; }
+.share-ico { display: grid; place-items: center; width: 2.2em; height: 2.2em; }
+.share-ico svg { width: 1.5em; height: 1.5em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.shot { flex: 1; margin: 0 .8em 1em; padding: 1em .7em; border-radius: .8em; background: var(--s-bg); box-shadow: 0 0 0 .3em var(--s-card), 0 0 0 calc(.3em + 1px) var(--s-line); font-size: .82em; }
+.shot .bubble { max-width: 92%; }
+
+/* 4 and 5. what Quick Check asks and answers, over a dimmed screen */
+.dim { position: absolute; inset: 0; z-index: 1; background: var(--s-dimmer); }
+.alert { position: relative; z-index: 2; margin: auto .4em; border-radius: 1.2em; background: var(--s-card); text-align: center; overflow: hidden; }
+.alert .al-body { padding: 1em 1em .9em; }
+.alert .al-body b { display: block; margin-bottom: .35em; font-size: 1.05em; }
+.alert .al-body p { font-size: .86em; }
+.alert .al-body p + p { margin-top: .6em; color: var(--s-dim); }
+.al-btns { display: grid; grid-template-columns: 1fr 1fr; box-shadow: inset 0 1px 0 var(--s-line); }
+.al-btns span { padding: .75em 0; color: var(--s-blue); }
+.al-btns span + span { box-shadow: inset 1px 0 0 var(--s-line); font-weight: 600; }
+.menu { position: relative; z-index: 2; margin: auto 0 .2em; display: flex; flex-direction: column; gap: .5em; }
+.menu .m-card { border-radius: 1.1em; background: var(--s-card); text-align: center; overflow: hidden; }
+.menu .m-msg { padding: .9em 1em .8em; font-size: .84em; color: var(--s-dim); }
+.menu .m-msg b { display: block; margin-bottom: .2em; color: var(--s-ink); font-size: 1.22em; }
+.menu .opt { display: block; padding: .72em 0; box-shadow: inset 0 1px 0 var(--s-line); color: var(--s-blue); }
+.menu .m-cancel { display: block; padding: .72em 0; border-radius: 1.1em; background: var(--s-card); color: var(--s-blue); font-weight: 600; text-align: center; }
+
+/* 5 of adding: the new tile */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; margin-top: .2em; }
+.tile { display: flex; flex-direction: column; justify-content: space-between; aspect-ratio: 1.05; padding: .7em; border-radius: .9em; background: var(--cat); color: #FFFFFF; font-size: .92em; line-height: 1.2; }
+.tile svg { width: 1.6em; height: 1.6em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tile.ghost { background: var(--s-card); box-shadow: inset 0 0 0 1px var(--s-line); }
+.tile b { font-weight: 600; }
+.added { display: flex; align-items: center; justify-content: center; gap: .4em; margin-top: auto; margin-bottom: .6em; color: var(--s-dim); font-size: .9em; }
+.added svg { width: 1.1em; height: 1.1em; fill: none; stroke: var(--teal); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.demo.is-playing .is-on .tile.new { animation: demo-pop .6s var(--ease) .5s both; }
+@keyframes demo-pop { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
+
+@media (min-width: 560px) {
+  .frames { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; }
+}
 </style>
 </head>
 <body>
@@ -42,6 +254,200 @@ footer a { color: var(--dim); }
 <summary>Check from the Share menu (Apple Shortcut)</summary>
 <p>Quick Check is a free Apple Shortcut for iPhone and iPad. It takes a few more steps to set up, and then shows the result in the Share Sheet.</p>
 <a class="get" href="/iphone/CatPhish-Quick-Check.shortcut" download>Download Quick Check</a>
+
+<section class="demo" id="demo" aria-labelledby="demo-title">
+<h3 id="demo-title">See how it works</h3>
+<p class="lead">An example on iPhone. The screens are drawn, so yours may look a little different.</p>
+<div class="demo-tabs" role="tablist" aria-label="Quick Check example">
+  <button type="button" role="tab" id="demo-tab-add" aria-controls="demo-add" aria-selected="true">Add it</button>
+  <button type="button" role="tab" id="demo-tab-use" aria-controls="demo-use" aria-selected="false" tabindex="-1">Already have it? Use it</button>
+</div>
+
+<div class="demo-panel" id="demo-add" role="tabpanel" aria-labelledby="demo-tab-add">
+<h4>Add it (once)</h4>
+<ol class="frames">
+  <li class="frame" data-ms="3400">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:24</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui web">
+        <p class="w-brand"><img src="/static/favicon.svg?v=20261219" alt="">CatPhish AI</p>
+        <p class="w-h">Check from the Share menu</p>
+        <p class="w-p">Quick Check is a free Apple Shortcut for iPhone and iPad.</p>
+        <span class="w-btn tap">Download Quick Check</span>
+        <span class="w-line"></span><span class="w-line"></span><span class="w-line short"></span>
+      </div>
+      <p class="url">catphishai.com</p>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">1</span>Tap <b>Download Quick Check</b> on this page. If Safari asks, tap <b>Download</b>.</p>
+  </li>
+  <li class="frame" data-ms="3200">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:24</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <p class="t-big">Browse</p>
+        <p class="grp">Favorites</p>
+        <div class="list"><span class="row tap" style="--tx:34%"><i class="fold"></i>Downloads<i class="chev"></i></span></div>
+        <p class="grp">Locations</p>
+        <div class="list"><span class="row"><i class="fold"></i>iCloud Drive<i class="chev"></i></span><span class="row"><i class="fold"></i>On My iPhone<i class="chev"></i></span></div>
+      </div>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">2</span>Open the <b>Files</b> app and tap <b>Downloads</b>.</p>
+  </li>
+  <li class="frame" data-ms="3200">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:24</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <p class="back">‹ Browse</p>
+        <p class="t-big">Downloads</p>
+        <div class="files">
+          <span class="file"><i class="sc tap"><svg viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.1c0 4.4-2.9 7.8-7 9.7-4.1-1.9-7-5.3-7-9.7V6z"/></svg></i><b>CatPhish-Quick-Check</b><small>Just now</small></span>
+          <span class="file faded"><i class="doc"></i><b>Notes</b><small>Yesterday</small></span>
+        </div>
+      </div>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">3</span>Tap <b>CatPhish-Quick-Check</b>. It opens in Shortcuts.</p>
+  </li>
+  <li class="frame" data-ms="3600">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:25</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui on-sheet">
+        <div class="sheet">
+          <i class="grabber" style="display:block"></i>
+          <div class="sh-head"><i class="sc big"><svg viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.1c0 4.4-2.9 7.8-7 9.7-4.1-1.9-7-5.3-7-9.7V6z"/></svg></i><b>CatPhish Quick Check</b></div>
+          <p class="act"><i></i>Get text from the screenshot or text you share</p>
+          <p class="act"><i></i>Ask before sending it to catphishai.com</p>
+          <p class="act"><i></i>Show the result and what to do</p>
+          <span class="cta tap">Add Shortcut</span>
+        </div>
+      </div>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">4</span>Review the actions, then tap <b>Add Shortcut</b>.</p>
+  </li>
+  <li class="frame" data-ms="3800">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:25</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <p class="t-big">Shortcuts</p>
+        <div class="tiles">
+          <span class="tile new"><svg viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.1c0 4.4-2.9 7.8-7 9.7-4.1-1.9-7-5.3-7-9.7V6z"/></svg><b>CatPhish Quick Check</b></span>
+          <span class="tile ghost"></span>
+        </div>
+        <p class="added"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Added to your Share menu</p>
+      </div>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">5</span>Done. <b>CatPhish Quick Check</b> is now in your Share menu.</p>
+  </li>
+</ol>
+</div>
+
+<div class="demo-panel" id="demo-use" role="tabpanel" aria-labelledby="demo-tab-use">
+<h4>Use it</h4>
+<ol class="frames">
+  <li class="frame press" data-ms="3600">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <div class="m-head"><i></i><small>+1 (416) 555-0142</small></div>
+        <p class="m-time">Text Message · Today 10:21</p>
+        <p class="bubble">Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender: <u>parcel-desk.example/pay</u></p>
+      </div>
+      <p class="m-input">Text Message</p>
+      <i class="home"></i>
+      <i class="flash"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">1</span>Got a text that feels off? Take a screenshot: press the side button and volume up together.</p>
+  </li>
+  <li class="frame" data-ms="3200">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <div class="shot-bar"><span>Done</span><span class="share-ico tap"><svg viewBox="0 0 24 24"><path d="M12 15V3.5M8 7.5l4-4 4 4M7 10.5H5.5v10h13v-10H17"/></svg></span></div>
+        <div class="shot">
+          <p class="m-time">Text Message · Today 10:21</p>
+          <p class="bubble">Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender: <u>parcel-desk.example/pay</u></p>
+        </div>
+      </div>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">2</span>Tap the screenshot preview, then tap <b>Share</b>.</p>
+  </li>
+  <li class="frame" data-ms="3400">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui on-sheet">
+        <div class="sheet">
+          <i class="grabber" style="display:block"></i>
+          <div class="sh-file"><i class="thumb"></i><span><b>Screenshot</b><small>PNG image</small></span></div>
+          <div class="people"><i></i><i></i><i></i><i></i></div>
+          <div class="list">
+            <span class="row">Copy</span>
+            <span class="row">Save to Files</span>
+            <span class="row tap" style="--tx:24%"><i class="sc sm"><svg viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.1c0 4.4-2.9 7.8-7 9.7-4.1-1.9-7-5.3-7-9.7V6z"/></svg></i>CatPhish Quick Check</span>
+          </div>
+        </div>
+      </div>
+      <i class="home"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">3</span>Tap <b>CatPhish Quick Check</b>. You may need to scroll down to find it.</p>
+  </li>
+  <li class="frame" data-ms="4200">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:22</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <div class="shot under">
+          <p class="bubble">Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender.</p>
+        </div>
+        <div class="alert">
+          <div class="al-body">
+            <b>CatPhish Quick Check</b>
+            <p>Send the text to catphishai.com for a quick check? Cancel if it has private details.</p>
+            <p>Starts with…<br>Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender…</p>
+          </div>
+          <div class="al-btns"><span>Cancel</span><span class="tap">OK</span></div>
+        </div>
+      </div>
+      <i class="home"></i>
+      <i class="dim"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">4</span>Check the preview and tap <b>OK</b>. Tap <b>Cancel</b> if it has private details.</p>
+  </li>
+  <li class="frame" data-ms="5600">
+    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
+      <div class="sb"><span>10:22</span><i class="isl"></i><i class="bat"></i></div>
+      <div class="ui">
+        <div class="shot under">
+          <p class="bubble">Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender.</p>
+        </div>
+        <div class="menu">
+          <div class="m-card">
+            <p class="m-msg"><b>CatPhish · Likely scam</b>Don't click or reply. Open the company's site yourself to check.<br>Quick check without AI.</p>
+            <span class="opt">Done</span>
+            <span class="opt">Why?</span>
+            <span class="opt">Full check with AI</span>
+            <span class="opt">Copy result</span>
+          </div>
+          <span class="m-cancel">Cancel</span>
+        </div>
+      </div>
+      <i class="home"></i>
+      <i class="dim"></i>
+    </div></div></div>
+    <p class="cap"><span class="n">5</span>Read the result and what to do. Tap <b>Why?</b> for the reason, <b>Full check with AI</b> for a closer look, or <b>Copy result</b>.</p>
+  </li>
+</ol>
+</div>
+
+<div class="demo-ctrl">
+  <div class="dots" id="demo-dots"></div>
+  <button type="button" class="demo-pause" id="demo-pause" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg><span>Pause</span></button>
+</div>
+</section>
+
 <ol>
 <li>Open the downloaded file in <strong>Files → Downloads</strong>. Review the actions in Shortcuts and tap <strong>Add Shortcut</strong>.</li>
 <li>Tap <strong>Share → CatPhish Quick Check</strong> on a screenshot or selected text. You can also run the shortcut on copied text.</li>
@@ -52,5 +458,112 @@ footer a { color: var(--dim); }
 </details>
 <footer><a href="/privacy">Privacy</a><a href="https://github.com/sahme24/catphish/blob/main/docs/CatPhish-Quick-Check.cherri" rel="noopener noreferrer">Shortcut source</a></footer>
 </main>
+<script>
+/* The Quick Check example: two tabs, each a loop of steps. It plays only
+   while it is on screen, can be paused, and shows numbered stills instead
+   when the visitor asks for less motion. */
+(function () {
+  const demo = document.getElementById("demo");
+  if (!demo) return;
+  const tabs = [...demo.querySelectorAll('[role="tab"]')];
+  const panels = tabs.map(tab => document.getElementById(tab.getAttribute("aria-controls")));
+  const dots = document.getElementById("demo-dots");
+  const pause = document.getElementById("demo-pause");
+  const still = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let current = 0, step = 0, timer = 0, paused = false, inView = false;
+
+  const frames = () => [...panels[current].querySelectorAll(".frame")];
+  const playing = () => !still.matches;
+
+  function render(prev) {
+    frames().forEach((frame, k) => {
+      frame.classList.toggle("is-on", k === step);
+      frame.classList.toggle("was-on", k === prev && prev !== step);
+    });
+    [...dots.children].forEach((dot, k) => {
+      if (k === step) dot.setAttribute("aria-current", "step"); else dot.removeAttribute("aria-current");
+    });
+    setTimeout(() => frames().forEach(f => f.classList.remove("was-on")), 450);
+  }
+  // Starts the current step's taps again, for when it scrolls into view.
+  function replay() {
+    const frame = frames()[step];
+    frame.classList.remove("is-on");
+    void frame.offsetWidth;
+    frame.classList.add("is-on");
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!playing() || paused || !inView) return;
+    const ms = Number(frames()[step].dataset.ms) || 3200;
+    timer = setTimeout(() => go((step + 1) % frames().length), ms);
+  }
+  function go(n) {
+    const prev = step;
+    step = n;
+    render(prev);
+    schedule();
+  }
+  function buildDots() {
+    dots.replaceChildren(...frames().map((_, k) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.setAttribute("aria-label", "Step " + (k + 1));
+      dot.onclick = () => go(k);
+      return dot;
+    }));
+  }
+  function select(i, focus) {
+    current = i;
+    tabs.forEach((tab, k) => {
+      const on = k === i;
+      tab.setAttribute("aria-selected", String(on));
+      tab.tabIndex = on ? 0 : -1;
+      panels[k].hidden = !on;
+    });
+    if (focus) tabs[i].focus();
+    buildDots();
+    go(0);
+  }
+  function mode() {
+    demo.classList.toggle("is-playing", playing());
+    go(step);
+  }
+
+  tabs.forEach((tab, i) => {
+    tab.onclick = () => select(i);
+    tab.onkeydown = (e) => {
+      const keys = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 };
+      if (!(e.key in keys)) return;
+      e.preventDefault();
+      select((keys[e.key] + tabs.length) % tabs.length, true);
+    };
+  });
+  pause.onclick = () => {
+    paused = !paused;
+    pause.setAttribute("aria-pressed", String(paused));
+    pause.querySelector("span").textContent = paused ? "Play" : "Pause";
+    pause.querySelector("svg").innerHTML = paused
+      ? '<path d="M3 1.5v9l7.5-4.5z"/>'
+      : '<rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/>';
+    schedule();
+  };
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(([entry]) => {
+      const arrived = entry.isIntersecting && !inView;
+      inView = entry.isIntersecting;
+      if (arrived && playing()) replay();
+      schedule();
+    }, { threshold: 0.3 }).observe(demo);
+  } else {
+    inView = true;
+  }
+  still.addEventListener?.("change", mode);
+  demo.classList.add("is-ready");
+  select(location.hash === "#demo-use" ? 1 : 0);
+  mode();
+  if (location.hash === "#demo-use") demo.scrollIntoView();
+})();
+</script>
 </body>
 </html>
