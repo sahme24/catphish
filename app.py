@@ -701,6 +701,9 @@ def _issue_signin_email(request: Request, response: Response, background: Backgr
             raise HTTPException(429, detail="A code was sent moments ago. You can ask for "
                                 f"another in {refused.wait} seconds.",
                                 headers={"Retry-After": str(refused.wait)}) from None
+        if refused.reason == "locked":
+            raise HTTPException(410, detail="Too many wrong codes for this address today. "
+                                "Open the link in the email instead.") from None
         if refused.reason == "network":
             raise HTTPException(429, detail="Too many sign-in emails from this network. "
                                 "Try again later, or continue with Google.") from None

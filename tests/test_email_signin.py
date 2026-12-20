@@ -62,7 +62,7 @@ def site(monkeypatch, tmp_path):
     monkeypatch.delenv("REPORTIT_TRUST_PROXY", raising=False)
     monkeypatch.setattr(mailer.smtplib, "SMTP_SSL", Sink)
     # Most tests ask for several codes in a row. The wait between them has
-    # its own tests in tests/test_email_signin_resend.py.
+    # its own tests below, under "Resend code" (the `waits` fixture).
     monkeypatch.setattr(es, "RESEND_SECONDS", 0)
     Sink.sent = []
     Sink.fail = False
@@ -1148,6 +1148,44 @@ def test_only_the_newest_code_and_link_work_after_a_resend(site):
     assert site.get("/api/me").json()["user"]["email"] == "person@outlook.com"
 
 
+def test_resend_kills_every_older_link_this_browser_had_for_the_address(site):
+    _start(site)
+    first = _token()
+    _start(site)
+    second = _token()
+    assert _resend(site).status_code == 200
+    assert _check(site, first).status_code == 410
+    assert _check(site, second).status_code == 410
+    assert _type(site, _code()).status_code == 200
+
+
+def test_resend_leaves_another_network_and_another_address_alone(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    phone = TestClient(app_module.app, base_url="https://testserver")
+    _start(phone, "person@outlook.com", **_from("198.51.100.7"))
+    elsewhere = _token()
+    _start(site, "other@example.com", **_from("203.0.113.9"))
+    other = _token()
+    _start(site, "person@outlook.com", **_from("203.0.113.9"))
+    assert _resend(site, **_from("203.0.113.9")).status_code == 200
+    assert _check(phone, elsewhere).status_code == 200
+    assert _check(site, other).status_code == 200
+
+
+def test_resend_to_a_locked_inbox_sends_nothing_and_points_to_the_link(site, monkeypatch):
+    monkeypatch.setattr(es, "MISSES_PER_INBOX_PER_DAY", es.MAX_TRIES)
+    _start(site)
+    code = _code()
+    for _ in range(es.MAX_TRIES):
+        _type(site, _wrong(code))
+    refused = _resend(site)
+    assert refused.status_code == 410
+    assert "Open the link in the email instead" in refused.json()["detail"]
+    assert len(Sink.sent) == 1 and _sends() == 1
+    # The link already in the inbox still signs in.
+    assert _sign_in(site, _token()).headers["location"] == "/dashboard"
+
+
 def test_resend_keeps_where_to_go_next(site):
     _start(site, next_path="/scan")
     _resend(site)
@@ -1299,10 +1337,12 @@ def test_a_resend_never_wipes_wrong_guesses(site, monkeypatch):
     assert _row()["tries"] == 0
     for _ in range(es.MAX_TRIES):
         _type(site, _wrong(code))
-    _resend(site)
-    refused = _type(site, _code())
+    # Locked for the day: no third code, and the second one is dead.
+    refused = _resend(site)
     assert refused.status_code == 410
     assert "Too many wrong codes for this address today" in refused.json()["detail"]
+    assert _type(site, code).status_code == 410
+    assert len(Sink.sent) == 2
     assert site.get("/api/me").json()["user"] is None
     with db._connect() as conn:
         assert conn.execute("SELECT SUM(misses) FROM email_signin_sends").fetchone()[0] \
