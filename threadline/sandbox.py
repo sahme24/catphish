@@ -56,7 +56,7 @@ except ImportError:  # pragma: no cover - depends on the deployment image
 _WORKER_SOCKET = os.environ.get("REPORTIT_BROWSER_SOCKET", "")
 _WORKER = os.environ.get("REPORTIT_BROWSER_ROLE") == "worker"
 _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
-                "--disable-blink-features=AutomationControlled", "--disable-features=SharedWorker",
+                "--disable-blink-features=AutomationControlled", "--disable-blink-features=SharedWorker",
                 f"--user-agent={profiles.DESKTOP.user_agent}"]
 
 
@@ -992,7 +992,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 # Per context, so a direct visit and a proxied one can share
                 # the same browser one after the other.
                 options["proxy"] = proxy.for_playwright()
-            if _WORKER:
+            if _WORKER and profile.client_hints:
                 # Set below, for the page and for everything it starts.
                 del options["user_agent"]
             context = await browser.new_context(

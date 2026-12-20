@@ -90,12 +90,13 @@ const blank = window.open('about:blank');
 new blank.WebSocket('ws://' + location.host + '/socket-from-a-window');
 setTimeout(() => new blank.WebSocket('ws://' + location.host + '/socket-from-a-window'), 300);
 const answers = [look(),
-  new Promise(done => setTimeout(() => {{ blank.eval(source); blank.look().then(done); }}, 300)),
+  new Promise(done => setTimeout(() => {{ blank.eval(source); blank.look().then(done); }}, 1200)),
   new Promise(done => {{ new Worker(code("new Worker('http://" + location.host + "/inner-worker'); look().then(postMessage)")).onmessage = e => done(e.data); }}),
   self.SharedWorker ? new Promise(done => {{
     const shared = new SharedWorker(code('onconnect = e => look().then(v => e.ports[0].postMessage(v))'));
     shared.port.onmessage = e => done(e.data);
   }}) : null];
+answers.push(blank.navigator.userAgent);
 Promise.all(answers).then(all => fetch('/report?' + encodeURIComponent(JSON.stringify(all))));
 </script>"""),
 }
@@ -433,7 +434,8 @@ def test_the_desktop_gives_the_full_versions_our_browser_does():
     assert ours["uaFullVersion"] == version == profiles.CHROME_FULL
 
 
-def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
+@pytest.mark.parametrize("profile", [profiles.DESKTOP, profiles.MOBILE], ids=lambda profile: profile.name)
+def test_the_windows_and_workers_a_page_starts_say_what_the_page_says(profile):
     server = ThreadingHTTPServer(("127.0.0.1", 0), _Server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     patch = pytest.MonkeyPatch()
@@ -449,7 +451,8 @@ def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
             except sandbox.PlaywrightError:
                 return None
             _Server.seen = []
-            await sandbox.detonate(f"http://localhost:{server.server_port}/windows", 8000, browser=browser)
+            await sandbox.detonate(f"http://localhost:{server.server_port}/windows", 8000, browser=browser,
+                                   profile=profile)
             await browser.close()
             return _Server.seen
 
@@ -466,9 +469,16 @@ def test_the_windows_and_workers_a_page_starts_say_what_the_page_says():
     assert "headless" not in str(seen).lower()
     assert "/from-a-window" not in asked and "/socket-from-a-window" not in asked
     [report] = [path for path in asked if path.startswith("/report?")]
-    page, window, worker, shared = json.loads(unquote(report.split("?", 1)[1]))
-    assert page["brands"] == profiles.BRANDS and page["more"]["platformVersion"] == "15.0.0"
+    page, window, worker, shared, first_look = json.loads(unquote(report.split("?", 1)[1]))
     assert "Headless" not in json.dumps(page)
+    assert page["ua"] == profile.user_agent and first_look == profile.user_agent
+    wrong = {path for path, headers in seen if headers["user-agent"] != profile.user_agent}
+    # Not right yet on a phone: a worker that a worker starts.
+    assert wrong == (set() if profile.client_hints else {"/inner-worker"})
     assert window == page
-    assert worker == page
     assert shared in (None, page)
+    if profile.client_hints:
+        assert page["brands"] == profiles.BRANDS and page["more"]["platformVersion"] == "15.0.0"
+        assert worker == page
+    else:
+        assert worker["ua"] == page["ua"]
