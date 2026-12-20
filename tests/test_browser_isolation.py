@@ -133,3 +133,18 @@ def test_untrusted_worker_replies_rejected(field, value):
     template = sandbox._blank_result()
     with pytest.raises(ValueError):
         browser_rpc._check_result({**template, field: value}, "", template)
+
+
+@pytest.mark.parametrize("value", [None, 0, 3])
+def test_a_worker_reply_with_the_frame_count_is_accepted(value):
+    template = sandbox._blank_result()
+    reply = {**template, "search_field_count": 2, "sized_iframe_count": value}
+    assert browser_rpc._check_result(reply, "", template) is reply
+
+
+@pytest.mark.parametrize("field, value", [("sized_iframe_count", True), ("sized_iframe_count", "1"),
+                                          ("search_field_count", None), ("search_field_count", "2")])
+def test_a_worker_reply_with_a_wrong_count_is_refused(field, value):
+    template = sandbox._blank_result()
+    with pytest.raises(ValueError):
+        browser_rpc._check_result({**template, field: value}, "", template)
