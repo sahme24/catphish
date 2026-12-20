@@ -138,6 +138,7 @@ def test_the_ais_answer_is_tidied():
 def test_a_page_that_redirects_in_an_odd_coding_is_followed(monkeypatch):
     class Page:
         encoding = "utf-7"
+        headers = {"Content-Type": "text/html; charset=utf-7"}
 
         class raw:
             parts = [b"<meta http-equiv=refresh content='0;url=https://x.example/+2D0-'>", b""]
