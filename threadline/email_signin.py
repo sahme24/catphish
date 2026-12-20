@@ -105,7 +105,9 @@ CREATE INDEX IF NOT EXISTS idx_email_signin_sends_created
 # still works and nothing else changes.
 _NEW_COLUMNS = {
     "email_signin_links": (("pending_hash", "TEXT"), ("code_hash", "TEXT"),
-                           ("tries", "INTEGER NOT NULL DEFAULT 0"), ("send_id", "INTEGER")),
+                           ("tries", "INTEGER NOT NULL DEFAULT 0"), ("send_id", "INTEGER"),
+                           # The extension sign-in this one finishes, if any.
+                           ("link", "TEXT NOT NULL DEFAULT ''")),
     "email_signin_sends": (("misses", "INTEGER NOT NULL DEFAULT 0"),),
 }
 _AFTER_COLUMNS = """
@@ -217,6 +219,7 @@ def _connect() -> sqlite3.Connection:
                     except sqlite3.OperationalError as exc:
                         # Another worker added it a moment ago.
                         if "duplicate column" not in str(exc):
+                            conn.close()
                             raise
         conn.executescript(_AFTER_COLUMNS)
         _ready.add(path)
@@ -257,7 +260,7 @@ class Issued(NamedTuple):
     send_id: int  # for refund()
 
 
-def request_link(address: str, ip_hash: str, next_path: str = "") -> Issued:
+def request_link(address: str, ip_hash: str, next_path: str = "", link: str = "") -> Issued:
     """Make a sign-in link and code for `address` (already normalized).
     `ip_hash` is network_key() of where the request came from.
 
@@ -294,9 +297,9 @@ def request_link(address: str, ip_hash: str, next_path: str = "") -> Issued:
         send_id = conn.execute("INSERT INTO email_signin_sends (inbox, ip_hash, created_at)"
                                " VALUES (?, ?, ?)", (inbox, ip_hash, now)).lastrowid
         conn.execute("INSERT INTO email_signin_links (token_hash, email, next, created_at,"
-                     " pending_hash, code_hash, send_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                     " pending_hash, code_hash, send_id, link) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                      (_hash(token), address, safe_next(next_path), now,
-                      _hash(pending), _code_hash(pending, code), send_id))
+                      _hash(pending), _code_hash(pending, code), send_id, link))
         conn.commit()
         return Issued(token, code, pending, send_id)
     finally:
@@ -331,7 +334,7 @@ def peek(token: str) -> str | None:
 
 
 def consume(token: str) -> dict | None:
-    """Use a code up. Returns {"email", "next"} once; None when the code is
+    """Use a code up. Returns {"email", "next", "link"} once; None when the code is
     unknown, already used or expired."""
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         return None
@@ -339,7 +342,7 @@ def consume(token: str) -> dict | None:
     conn = _connect()
     try:
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT email, next, created_at FROM email_signin_links"
+        row = conn.execute("SELECT email, next, link, created_at FROM email_signin_links"
                            " WHERE token_hash = ?", (digest,)).fetchone()
         # Gone either way: a used code, and an expired one, never come back.
         conn.execute("DELETE FROM email_signin_links WHERE token_hash = ?", (digest,))
@@ -348,12 +351,12 @@ def consume(token: str) -> dict | None:
         conn.close()
     if not row or row["created_at"] < _ago(minutes=LINK_MINUTES):
         return None
-    return {"email": row["email"], "next": safe_next(row["next"])}
+    return {"email": row["email"], "next": safe_next(row["next"]), "link": row["link"]}
 
 
 class CodeResult(NamedTuple):
     """What typing a code did. `status` is one of:
-    "ok": signed in; `found` is {"email", "next"} as consume() gives it.
+    "ok": signed in; `found` is {"email", "next", "link"} as consume() gives it.
     "wrong": not the code; `left` more guesses before it stops working.
     "dead": too many wrong guesses for this code.
     "locked": too many wrong guesses for this inbox today (the link still works).
@@ -375,7 +378,7 @@ def use_code(pending: str, code: str) -> CodeResult:
     try:
         # One guess at a time, so racing requests can't take extra guesses.
         conn.execute("BEGIN IMMEDIATE")
-        row = conn.execute("SELECT token_hash, email, next, created_at, code_hash, tries,"
+        row = conn.execute("SELECT token_hash, email, next, link, created_at, code_hash, tries,"
                            " send_id FROM email_signin_links WHERE pending_hash = ?",
                            (pending_hash,)).fetchone()
         if not row or row["created_at"] < _ago(minutes=LINK_MINUTES):
@@ -396,7 +399,8 @@ def use_code(pending: str, code: str) -> CodeResult:
             conn.execute("DELETE FROM email_signin_links WHERE token_hash = ?",
                          (row["token_hash"],))
             conn.commit()
-            return CodeResult("ok", {"email": row["email"], "next": safe_next(row["next"])})
+            return CodeResult("ok", {"email": row["email"], "next": safe_next(row["next"]),
+                                     "link": row["link"]})
         tries = row["tries"] + 1
         if tries >= MAX_TRIES:
             # The code stops working. The link in the same email still works.
