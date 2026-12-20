@@ -82,9 +82,9 @@ def _count(result: dict, key: str) -> int:
 
 def _has_form(result: dict) -> bool:
     """True when the page has something to fill in: fields other than a search
-    box, or a frame a person can see."""
-    fields = _count(result, "input_count") - _count(result, "search_field_count")
-    shown = result.get("shown_iframe_count")
+    box or two, or a frame with room to show something."""
+    fields = _count(result, "input_count") - min(_count(result, "search_field_count"), 2)
+    shown = result.get("sized_iframe_count")
     frames = shown if type(shown) is int else _count(result, "iframe_count")
     return bool(result.get("has_password_field") or result.get("credential_fields")
                 or result.get("form_targets") or fields > 0 or frames > 0)
