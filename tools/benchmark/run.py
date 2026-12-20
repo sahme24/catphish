@@ -161,11 +161,15 @@ def _score(row: dict, parts_from: int | None = None) -> dict:
         with _Off(targets):
             scores[part] = run().score
     fired = sorted({f.title for f in case.findings if f.weight > 0})
-    ran = sorted({a.get("what", "") for a in case.activity if isinstance(a, dict) and a.get("count")} - {""})
+    # "ran" needs an answer, not just an attempt: OCR with no engine still
+    # records the pictures it was given, but read none of them.
+    checks = [a for a in case.activity if isinstance(a, dict)]
+    ran = sorted({a.get("what", "") for a in checks if a.get("count") and a.get("answered")} - {""})
+    tried = sorted({a.get("what", "") for a in checks if a.get("count")} - {""})
     return {"id": row["id"], "collection": row["collection"], "part": row["part"],
             "label": row["label"], "channel": row["channel"],
             "built_from": row.get("built_from", ""), "scores": scores,
-            "fired": fired, "ran": ran, "seconds": round(took, 3),
+            "fired": fired, "ran": ran, "tried": tried, "seconds": round(took, 3),
             "network_blocked": guard.blocked_count() - blocked}
 
 
