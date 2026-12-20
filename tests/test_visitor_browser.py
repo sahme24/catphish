@@ -372,3 +372,41 @@ def test_every_page_result_passes_the_check_on_worker_replies(visits):
                     "profile": result["profile"], "via_proxy": result["via_proxy"]}
         reply = json.loads(json.dumps(result))
         assert browser_rpc._check_result(reply, result["url"], template) == reply, path
+
+
+def test_the_desktop_gives_the_full_versions_our_browser_does():
+    # Checks the desktop visitor's full versions against the browser we run.
+    async def run():
+        if not sandbox._PLAYWRIGHT_AVAILABLE:
+            return None
+        async with sandbox.async_playwright() as playwright:
+            try:
+                browser = await playwright.chromium.launch()
+            except sandbox.PlaywrightError:
+                return None
+            try:
+                ask = "navigator.userAgentData.getHighEntropyValues(['fullVersionList', 'uaFullVersion'])"
+                route = ("http://localhost/", lambda route: route.fulfill(
+                    status=200, content_type="text/html", body="<p>versions</p>"))
+                own_page = await browser.new_page()
+                await own_page.route(*route)
+                await own_page.goto("http://localhost/")
+                own = await own_page.evaluate(ask)
+                context = await browser.new_context(**profiles.context_options(profiles.DESKTOP))
+                page = await context.new_page()
+                cdp = await context.new_cdp_session(page)
+                await cdp.send("Emulation.setUserAgentOverride", profiles.user_agent_override(profiles.DESKTOP))
+                await page.route(*route)
+                await page.goto("http://localhost/")
+                return own, await page.evaluate(ask), browser.version
+            finally:
+                await browser.close()
+
+    found = asyncio.run(run())
+    if found is None:
+        pytest.skip("Chromium isn't installed here")
+    own, ours, version = found
+    named = [{"brand": "Google Chrome" if b["brand"] == "HeadlessChrome" else b["brand"],
+              "version": b["version"]} for b in own["fullVersionList"]]
+    assert ours["fullVersionList"] == named, "update CHROME_FULL in threadline/profiles.py"
+    assert ours["uaFullVersion"] == version == profiles.CHROME_FULL
