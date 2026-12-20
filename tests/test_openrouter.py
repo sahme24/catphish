@@ -24,6 +24,10 @@ from threadline import ai, db, injection, openrouter, playbooks, userkey  # noqa
 from threadline.models import BAD, Finding  # noqa: E402
 from threadline.scanner import SUSPICIOUS_AT  # noqa: E402
 
+# Create the tables in the database these tests use, even when another test
+# file imported the app first.
+db.init_db()
+
 OR_KEY = "sk-or-v1-" + "0123456789abcdef" * 4
 CLAUDE_KEY = "sk-ant-api03-" + "UserOwnedKeyAbc123_-" * 4 + "WXYZ"
 SERVER_KEY = "sk-ant-api03-" + "ServerKeyDoNotUse999" * 4 + "SRVR"
