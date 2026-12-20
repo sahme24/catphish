@@ -266,10 +266,10 @@ def _blank_result() -> dict:
         # Visible fields a person could type into or pick from, of any kind.
         "input_count": 0,
         "iframe_count": 0,
-        # Of those fields, the search boxes. Frames a person can see, or None
-        # when the page wasn't read that far.
+        # Of those fields, the search boxes. Frames with room to show
+        # something, or None when the page wasn't read that far.
         "search_field_count": 0,
-        "shown_iframe_count": None,
+        "sized_iframe_count": None,
         "urgent_text": "",
         "bot_blocked": False,
         "bot_challenge_reason": "",
@@ -451,12 +451,16 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
       return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility === "visible"
         && Element.prototype.checkVisibility.call(el, {visibilityProperty: true});
     };
-    // Search boxes and frames a person can see are counted too, for the note
-    // on a page that isn't there (link_notes.py).
-    const searching = el => valueOf(el, "type").toLowerCase() === "search"
-      || Element.prototype.closest.call(el, "search, [role=search i]");
-    const widthOf = reader(Element, "clientWidth"), heightOf = reader(Element, "clientHeight");
-    const roomy = el => widthOf(el) > 0 && heightOf(el) > 0 && shown(el);
+    // Search boxes and frames with room to show something are counted too,
+    // for the note on a page that isn't there (link_notes.py).
+    const searching = el => {
+      if (tagOf(el) !== "input") return false;
+      const type = valueOf(el, "type").trim().toLowerCase();
+      return type === "search" || (type === "" || type === "text")
+        && Boolean(Element.prototype.closest.call(el, "search, [role=search i]"));
+    };
+    const roomy = el => ["width", "height"].every(side =>
+      valueOf(el, side).trim() !== "0" && getComputedStyle(el)[side] !== "0px");
     let count = 0, searches = 0, frames = 0, over = false;
     for (const root of roots) {
       const all = walk(root, 1);
@@ -475,7 +479,7 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
       }
     }
     return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || "", fields: count,
-            searches, shown_frames: over ? null : frames};
+            searches, sized_frames: over ? null : frames};
   }
 
   if (question === "source") {
@@ -540,7 +544,7 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
   }
   // It may be another page than the last time, so nothing is kept from that one.
   return {title: get("title").slice(0, 300), asks: [...asks], frames, cut, html: null, text: null, urgent: "", fields: 0,
-          searches: 0, shown_frames: null};
+          searches: 0, sized_frames: null};
 })"""
 
 
@@ -632,7 +636,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
     # None until we have the answer. A page without boxes or words is not the same
     # as one that never told us.
     seen: dict = {"title": "", "asks": None, "frames": 0, "cut": False, "html": None, "text": None, "urgent": "",
-                  "fields": 0, "searches": 0, "shown_frames": None, "run_command": None}
+                  "fields": 0, "searches": 0, "sized_frames": None, "run_command": None}
 
     def note(answer: dict) -> None:
         seen.update(answer)
@@ -647,7 +651,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
             "input_count": seen["fields"],
             "iframe_count": seen["frames"],
             "search_field_count": seen["searches"],
-            "shown_iframe_count": seen["shown_frames"],
+            "sized_iframe_count": seen["sized_frames"],
             "urgent_text": seen["urgent"],
             "text_length": None if text is None else len(text.strip()),
             "run_command": seen["run_command"] or clickfix.NONE,
