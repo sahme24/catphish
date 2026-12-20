@@ -39,7 +39,8 @@ class VisitProfile:
 
 # The version of the Chromium we run, so every place that names it agrees.
 # tests/test_visitor_browser.py says so when a Playwright update changes it.
-CHROME = "160"
+CHROME_FULL = "160.0.8195.19"
+CHROME = CHROME_FULL.split(".")[0]
 # The names Chrome gives itself in that version, in its order. The test in
 # tests/test_visitor_browser.py compares them with the browser we run.
 BRANDS = [{"brand": "Chromium", "version": CHROME},
@@ -167,7 +168,8 @@ def user_agent_override(profile: VisitProfile) -> dict:
         brands = BRANDS
         override["userAgentMetadata"] = {
             "brands": brands,
-            "fullVersionList": [{**b, "version": b["version"] + ".0.0.0"} for b in brands],
+            "fullVersionList": [{**b, "version": CHROME_FULL if b["version"] == CHROME else b["version"] + ".0.0.0"}
+                                for b in brands],
             "platform": "Windows", "platformVersion": "15.0.0", "architecture": "x86",
             "bitness": "64", "model": "", "mobile": False, "wow64": False}
     return override
