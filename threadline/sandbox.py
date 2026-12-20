@@ -453,15 +453,16 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
     };
     // Search boxes and frames with room to show something are counted too,
     // for the note on a page that isn't there (link_notes.py).
+    // "typed" for a search field, "wrapped" for a text box in a search area.
     const searching = el => {
-      if (tagOf(el) !== "input") return false;
-      const type = valueOf(el, "type").trim().toLowerCase();
-      return type === "search" || (type === "" || type === "text")
-        && Boolean(Element.prototype.closest.call(el, "search, [role=search i]"));
+      if (tagOf(el) !== "input") return "";
+      const type = valueOf(el, "type").toLowerCase();
+      if (type === "search") return "typed";
+      return (type === "" || type === "text")
+        && Element.prototype.closest.call(el, "search, [role=search i]") ? "wrapped" : "";
     };
-    const roomy = el => ["width", "height"].every(side =>
-      valueOf(el, side).trim() !== "0" && getComputedStyle(el)[side] !== "0px");
-    let count = 0, searches = 0, frames = 0, over = false;
+    const roomy = el => ["width", "height"].every(side => getComputedStyle(el)[side] !== "0px");
+    let count = 0, typed = 0, wrapped = 0, frames = 0, over = false;
     for (const root of roots) {
       const all = walk(root, 1);
       for (let el, n = 0; !over && (el = all.nextNode()); over = ++n % 1000 === 0 && performance.now() - counting > 1000) {
@@ -474,12 +475,14 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
         if (tag !== "textarea" && tag !== "select" && (tag !== "input" || skip.includes(valueOf(el, "type").toLowerCase() || "text"))) continue;
         if (shown(el)) {
           count++;
-          if (searching(el)) searches++;
+          const kind = searching(el);
+          if (kind === "typed") typed++;
+          else if (kind === "wrapped") wrapped++;
         }
       }
     }
     return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || "", fields: count,
-            searches, sized_frames: over ? null : frames};
+            searches: typed + Math.min(wrapped, 1), sized_frames: over ? null : frames};
   }
 
   if (question === "source") {
