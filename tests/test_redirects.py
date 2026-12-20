@@ -425,6 +425,9 @@ PADDING = b"<!--" + b" " * redirects._PAGE_BYTES + b"-->"
     (b"503 Busy" + HTML, TO_PAY, "meta"),
     (b"302 Found" + HTML, TO_PAY, "meta"),    # with no Location, browsers show the page
     (b"200 OK" + HTML, TO_PAY + PADDING, "meta"),
+    (b"200 OK" + HTML + b"; charset=windows-1252", b"caf\xe9" + TO_PAY, "meta"),
+    (b"200 OK" + HTML + b"; charset=UTF-8", b"<script charset=gbk></script>" + TO_PAY, "meta"),
+    (b"200 OK" + HTML + b"; charset=utf-8", "caf\u00e9".encode() + TO_PAY, "meta"),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta"),
     (b"200 OK" + HTML + b"\r\nRefresh: 0; url=/pay", b"<p>", "header"),
     (b"404 Not Found" + HTML + b"\r\nRefresh: 0;/pay", b"", "header")])
@@ -446,6 +449,8 @@ def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
     (b"302 Found\r\nLocation: http://[x", b"", redirects.UNREADABLE),
     (b"200 OK" + HTML + b"\r\nRefresh: 0; url=http://[x", b"<p>", redirects.UNCLEAR),
     (b"404 Not Found" + HTML, b"<meta http-equiv=refresh content='0; url=http://[x'>", redirects.UNREADABLE),
+    # Browsers wait for the real reply after one of these.
+    (b"103 Early Hints", b"HTTP/1.1 302 Found\r\nLocation: /pay\r\n\r\n", redirects.UNCLEAR),
     # A chunk that ends in a bare line feed. Browsers read on past it.
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked",
      b"5\r\n<p>hi\n2f\r\n" + TO_PAY + b"\r\n0\r\n\r\n", redirects.UNREADABLE),
@@ -537,8 +542,19 @@ def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
     (b"200 OK" + HTML + b"\r\nContent-Length:  0 ", b""),
     (b"200 OK" + HTML + b"\r\nContent-Length: 3\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
     (b"200 OK\r\nContent-Type: application/pdf\r\nContent-Encoding: br", PADDING),
+    (b"200 OK\r\nContent-Type: application/pdf; name=\"Invoice, March.pdf\"", PADDING),
     (b"404 Not Found" + HTML, b"<p>Nothing here"),
     (b"200 OK" + HTML + b"\r\nRefresh: 30", b"<p>a page that reloads itself"),
+    (b"200 OK", b"<p>no type"),
+    (b"200 OK" + HTML + b';charset="UTF-8"', "<p>\u00a9 Our location".encode()),
+    (b"200 OK" + HTML + b" ; charset=latin1;", b"<p>\xa9 Our location"),
+    (b"200 OK" + HTML, "<meta charset=utf-8><p>\u00a9 Our location<script>const encoding = 'base64'"
+     "</script><img src='data:image/svg+xml;charset=utf-8,%3Csvg'>".encode()),
+    (b"200 OK" + HTML, "<!DOCTYPE html>\n<html lang='en'>\n<head>\n<title>\u00a9</title>\n"
+     "<meta http-equiv='Content-Type' content='text/html; charset=utf-8'/><p>Location".encode()),
+    (b"200 OK" + HTML, "<p>caf\u00e9".encode()),
+    (b"200 OK" + HTML + b"; charset=shift_jis", "<p>\u3053\u3093".encode("shift_jis")),
+    (b"200 OK" + HTML, "<meta charset=gbk><p>\u4f60\u597d".encode("gbk")),
     (b"204 No Content", b""),
     # These have no page, so there is nothing to read whatever they say.
     (b"204 No Content" + HTML + b"\r\nContent-Encoding: br", b""),
@@ -557,18 +573,125 @@ def test_these_redirects_still_cannot_reach_a_private_address(follow, head, body
     assert trace["stopped"] == "blocked" and trace["hops"][-1]["status"] is None
 
 
-# A browser may download these, show them as text or ignore their headers.
-@pytest.mark.parametrize("head", [
-    b"200 OK", b"204 No Content" + HTML, b"407 Proxy" + HTML,
-    b"200 OK\r\nContent-Type: text/plain", b"200 OK\r\nContent-Type: application/pdf",
-    b"200 OK" + HTML + b"\r\nContent-Type: text/plain",
-    b"200 OK" + HTML + b"\r\nContent-Disposition: attachment",
-    b"200 OK" + HTML + b"\r\nContent-Security-Policy: sandbox",
-    b"200 OK" + HTML + b"\r\nContent-Encoding: made-up"])
-def test_a_refresh_header_a_browser_may_ignore_leaves_the_check_unfinished(follow, head):
-    trace = follow(head + b"\r\nRefresh: 0; url=/pay")
+NOT_PLAIN = [
+    b"200 OK", b"200 OK\r\nContent-Type: nonsense",
+    b"200 OK\r\nContent-Type: text/plain\r\nContent-Type: unknown/unknown",
+    b"200 OK\r\nContent-Type: unknown/unknown\r\nContent-Type: text/plain",
+    b"200 OK\r\nContent-Type: unknown/unknown", b"200 OK\r\nContent-Type: application/unknown",
+    b"200 OK\r\nContent-Type: text/plain; a=b\r\nContent-Type: unknown/unknown",
+    b"200 OK\r\nX-Content-Type-Options: nosniff", b"204 No Content" + HTML,
+    *(b"200 OK" + HTML + more for more in (
+        b"\r\nContent-Type: text/plain", b"\r\nContent-Disposition: attachment",
+        b"\r\nContent-Security-Policy: sandbox", b"\r\nContent-Encoding: made-up",
+        b"\r\nTransfer-Encoding: chunked\t",
+        b"; charset=unicode", b"; charset=utf-16le", b"; charset=replacement", b"; charset=iso-2022-kr",
+        b"; charset=iso-2022-jp; charset=utf-8", b"; charset=utf-16; x=\"; charset=utf-8\"",
+        b"; xcharset=utf-8", b"; x=\"charset=utf-8\"", b"; charset='utf-8'", b"; charset = utf-8",
+        b"; charset=utf-8 x=y", b"; charset=\"utf-8;x\"", b"; charset=utf-8\x0b", b"\x0c", b"\xa0")),
+    b"200 OK\r\nContent-Type: \x0btext/html"]
+
+
+# A browser may not act on these, or may read something else there.
+@pytest.mark.parametrize("head", NOT_PLAIN)
+@pytest.mark.parametrize("padding", [b"", PADDING])
+def test_a_redirect_a_browser_may_not_follow_leaves_the_check_unfinished(follow, head, padding):
+    trace = follow(head, TO_PAY + padding)
+    if b" 204 " not in b" " + head:    # that one has no body to read
+        assert trace["final_url"].endswith("/pay")
+        assert trace["stopped"] == "unfinished" and trace["error"] != ""
+    if b"charset" not in head:
+        trace = follow(head + b"\r\nRefresh: 0; url=/pay")
+        assert trace["final_url"].endswith("/pay") and trace["stopped"] == "unfinished"
+
+
+# Half of this tag's name belongs to another letter in some charsets.
+SPLIT = TO_PAY.replace(b"http-", b"\x81http-")
+
+
+@pytest.mark.parametrize("body", [
+    SPLIT, b"<meta charset=shift_jis>" + SPLIT, b"<!-- <meta charset=utf-8> -->" + SPLIT,
+    b"<meta name='charset=utf-8'>" + SPLIT, b"<html x='><meta charset=utf-8>'>" + SPLIT,
+    b"<title>charset=utf-8</title>\x1b$B" + TO_PAY, b"\x1b$B" + TO_PAY,
+    b"<meta charset=iso-2022-cn>" + TO_PAY, b"<?xml encoding='iso-2022-kr'?>" + TO_PAY,
+    b"<meta charset='iso-2022-k&#114;'>" + TO_PAY, TO_PAY.decode().encode("utf-16-le"),
+    b"<meta charset=iso-2022-jp><meta http-equiv=ref\x1b(Bresh content='0; url=/pay'>"])
+def test_a_redirect_in_text_we_may_misread_leaves_the_check_unfinished(follow, body):
+    for extra in (b"", b"; x=\"charset=utf-8\""):
+        assert follow(b"200 OK" + HTML + extra, body)["stopped"] == "unfinished"
+
+
+@pytest.mark.parametrize("charset", [b"utf-8", b"us-ascii", b"iso-8859-1", b"windows-1252"])
+@pytest.mark.parametrize("start", [b"", b"\xef\xbb\xbf"])
+def test_an_address_that_depends_on_the_charset_leaves_the_check_unfinished(follow, charset, start):
+    trace = follow(b"200 OK" + HTML + b"; charset=" + charset,
+                   start + b"<meta http-equiv=refresh content='0; url=/p\xc3\xa9'>")
+    assert (trace["redirects"], trace["stopped"]) == (1, "unfinished")
+
+
+# How browsers read text that is damaged, or meant to look it.
+@pytest.mark.parametrize("charset, body, followed", [
+    (b"iso-2022-jp", b"\x1b(<" + TO_PAY.replace(b"ref", b"ref\x1b(B"), True),
+    (b"iso-2022-jp", b"\x1b$B!\x1b(B" + TO_PAY.replace(b"ref", b"ref\x1b(B"), True),
+    (b"iso-2022-jp", b"\x1b$B" + TO_PAY, False),
+    (b"iso-2022-jp", TO_PAY.replace(b"ref", b"ref\x1b(B\x1b(B"), False),
+    (b"shift_jis", b"\xec\xe2" + TO_PAY, True), (b"shift_jis", b"\x81" + TO_PAY, True),
+    (b"shift_jis", TO_PAY.replace(b"http-", b"\x81http-"), False),
+    (b"big5", b"\x81" + TO_PAY, True),
+    (b"euc-kr", b"<p \x87\x7c>" + TO_PAY, True), (b"big5", b"<p>\x87\x7c" + TO_PAY, True),
+    (b"euc-kr", b"\xc8\x95\xc2" + TO_PAY, True), (b"euc-jp", b"\x8f\xa1" + TO_PAY, True),
+    (b"gbk", b"\xfe0\xf00" + TO_PAY, True), (b"gbk", b"\xfe0\xf0" + TO_PAY, True)])
+def test_damaged_text_is_read_as_a_browser_would(follow, charset, body, followed):
+    trace = follow(b"200 OK" + HTML + b"; charset=" + charset, body)
+    assert (trace["stopped"], trace["redirects"]) == ("landed", int(followed))
+
+
+# Names browsers know, and two they don't and so ignore.
+@pytest.mark.parametrize("charset", [
+    "tis-620", "windows-874", "iso-8859-6", "iso-8859-8-i", "cp1251", "ibm866", "macintosh", "sjis",
+    "windows-31j", "x-euc-jp", "ks_c_5601-1987", "windows-949", "x-gbk", "big5-hkscs", "cp037", "utf-7"])
+def test_an_ordinary_redirect_page_in_any_charset_is_followed(follow, charset):
+    trace = follow(b"200 OK" + HTML + b"; charset=" + charset.encode(), b"<p>Moved" + TO_PAY)
+    assert (trace["stopped"], trace["redirects"]) == ("landed", 1)
+
+
+def test_a_redirect_header_with_other_letters_leaves_the_check_unfinished(follow):
+    trace = follow(b"302 Found\r\nLocation: /p\xc3\xa9")
+    assert (trace["stopped"], trace["redirects"]) == ("unfinished", 1)
+
+
+# A mark at the start of a page outranks every charset named for it.
+@pytest.mark.parametrize("charset", [
+    b"", b"; charset=utf-8", b"; charset=iso-8859-1", b"; charset=windows-1252", b"; charset=shift_jis",
+    b"; charset=utf-16", b"; charset=nonsense"])
+@pytest.mark.parametrize("wide", ["utf-16-le", "utf-16-be"])
+def test_a_page_that_starts_with_a_utf16_mark_is_read_as_utf16(follow, charset, wide):
+    def page(html):
+        return follow(b"200 OK" + HTML + charset, ("\ufeff" + html).encode(wide))
+
+    trace = page(TO_PAY.decode())
+    assert (trace["stopped"], trace["redirects"]) == ("landed", 1)
     assert trace["final_url"].endswith("/pay")
-    assert (trace["stopped"], trace["error"]) == ("unfinished", redirects.UNCLEAR)
+    trace = page("<p>Our location")
+    assert (trace["stopped"], trace["redirects"]) == ("landed", 0)
+
+
+@pytest.mark.parametrize("charset", [
+    "utf-8", "windows-1252", "windows-1251", "koi8-r", "shift_jis", "euc-jp", "iso-2022-jp",
+    "gbk", "big5", "euc-kr"])
+@pytest.mark.parametrize("start", [
+    "<meta charset=%s>", "<!-- a tool --><html><head><meta data-x='1' charset='%s'/>",
+    "<script>var charset = document.characterSet</script><meta charset=\"%s\">",
+    "<meta content='text/html; charset=%s' http-equiv=Content-Type>", "<title>%s</title>"])
+def test_a_page_in_a_common_charset_is_read_like_any_other(follow, charset, start):
+    """Wherever it names the charset, or if it never does."""
+    words = {"utf-8": "caf\u00e9", "windows-1252": "caf\u00e9", "big5": "\u6211\u5011", "gbk": "\u6211\u4eec",
+             "euc-kr": "\uc6b0\ub9ac", "windows-1251": "\u041d\u0430\u0448", "koi8-r": "\u041d\u0430\u0448"}
+    page = (start % charset + words.get(charset, "\u3053\u3093") + " Our location").encode(charset)
+    for head in (HTML, HTML + b"; charset=" + charset.encode()):
+        trace = follow(b"200 OK" + head, page)
+        assert (trace["stopped"], trace["redirects"]) == ("landed", 0)
+        trace = follow(b"200 OK" + head, page + TO_PAY)
+        assert trace["stopped"] == "landed" and trace["final_url"].endswith("/pay")
 
 
 @pytest.mark.parametrize("value, address", [
