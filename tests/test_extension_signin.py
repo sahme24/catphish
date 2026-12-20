@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 import app as app_module
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from threadline import db, email_signin, mailer, next_page, scanner
 
@@ -428,6 +429,48 @@ def test_the_connect_step_names_the_account(site, monkeypatch):
 def test_the_connect_step_names_no_account_when_signed_out(site):
     page = browser().get("/auth/extension/connect?link=" + "x" * 32).text
     assert "Signed in as" not in page and "Connect CatPhish to this browser" in page
+
+
+def typed_code():
+    return re.match(r"^Your CatPhish sign-in code: ([0-9]{6})$", Sink.sent[-1]["Subject"]).group(1)
+
+
+def test_typing_the_email_code_from_the_extension_connects_it(site, mail):
+    verifier, challenge = pair()
+    _, link = start(site, challenge)
+    assert site.post("/auth/email/start", json={"email": "grace@example.org", "next": "/scan",
+                                                "link": link}).status_code == 200
+    typed = site.post("/auth/email/code", json={"code": typed_code()})
+    assert typed.status_code == 200 and "__session=" in typed.headers["set-cookie"]
+    went = typed.json()["next"]
+    assert went == f"/auth/extension/connect?link={link}"
+    code, _ = connect(site, SimpleNamespace(headers={"location": went}))
+    token = redeem(browser(), code, verifier).json()["token"]
+    me = browser().get("/api/me", headers={"Authorization": f"Bearer {token}"}).json()
+    assert me["user"]["email"] == "grace@example.org"
+
+
+def test_a_typed_code_without_the_extensions_sign_in_returns_you(site, mail):
+    _, challenge = pair()
+    _, link = start(site, challenge)
+    assert site.post("/auth/email/start", json={"email": "grace@example.org", "next": "/history",
+                                                "link": link}).status_code == 200
+    # This browser no longer holds the extension's sign-in.
+    site.cookies.delete("__signin_ext", domain="testserver.local", path="/auth")
+    site.cookies.delete("__signin_ext")
+    assert "__signin_ext" not in site.cookies
+    typed = site.post("/auth/email/code", json={"code": typed_code()})
+    assert typed.status_code == 200 and typed.json()["next"] == "/history"
+    assert extension_codes() == 0
+
+
+def test_a_typed_code_in_another_browser_does_nothing(site, mail):
+    _, challenge = pair()
+    _, link = start(site, challenge)
+    assert site.post("/auth/email/start", json={"email": "grace@example.org", "link": link}
+                     ).status_code == 200
+    refused = browser().post("/auth/email/code", json={"code": typed_code()})
+    assert refused.status_code == 410 and extension_codes() == 0
 
 
 def test_a_plain_email_sign_in_still_returns_you(site, mail):
