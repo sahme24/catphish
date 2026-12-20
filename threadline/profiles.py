@@ -40,6 +40,11 @@ class VisitProfile:
 # The version of the Chromium we run, so every place that names it agrees.
 # tests/test_visitor_browser.py says so when a Playwright update changes it.
 CHROME = "160"
+# The names Chrome gives itself in that version, in its order. The test in
+# tests/test_visitor_browser.py compares them with the browser we run.
+BRANDS = [{"brand": "Chromium", "version": CHROME},
+          {"brand": "Google Chrome", "version": CHROME},
+          {"brand": "Not)A;Brand", "version": "99"}]
 
 # An ordinary Windows Chrome. No "HeadlessChrome": headless Chromium puts that
 # word in its default UA, and it's the first thing a kit looks for.
@@ -159,9 +164,7 @@ def user_agent_override(profile: VisitProfile) -> dict:
     override = {"userAgent": profile.user_agent, "platform": profile.platform,
                 "acceptLanguage": ",".join(dict.fromkeys((loc, loc.split("-")[0])))}
     if profile.client_hints:
-        brands = [{"brand": "Google Chrome", "version": CHROME},
-                  {"brand": "Not/A)Brand", "version": "8"},
-                  {"brand": "Chromium", "version": CHROME}]
+        brands = BRANDS
         override["userAgentMetadata"] = {
             "brands": brands,
             "fullVersionList": [{**b, "version": b["version"] + ".0.0.0"} for b in brands],

@@ -404,7 +404,10 @@ def exercise(directory, api, db, outcome, scanner):
         worker.evaluate("chrome.storage.session.set({signin: {tabId: -1, verifier: 'v', at: Date.now() - 16 * 60 * 1000}})")
         stray = ctx.new_page()
         stray.goto(api + "/auth/extension/done#" + "y" * 32)
-        stray.wait_for_timeout(800)
+        for _ in range(50):
+            if not worker.evaluate("chrome.storage.session.get('signin')").get("signin"):
+                break
+            stray.wait_for_timeout(100)
         check("an expired sign-in is dropped when next looked at",
               not worker.evaluate("chrome.storage.session.get('signin')").get("signin"))
         # However many codes the website turns down, a page can't end a
