@@ -56,7 +56,7 @@ except ImportError:  # pragma: no cover - depends on the deployment image
 _WORKER_SOCKET = os.environ.get("REPORTIT_BROWSER_SOCKET", "")
 _WORKER = os.environ.get("REPORTIT_BROWSER_ROLE") == "worker"
 _LAUNCH_ARGS = ["--disable-dev-shm-usage", "--disable-gpu", "--mute-audio",
-                "--disable-blink-features=AutomationControlled,SharedWorker"]
+                "--disable-blink-features=AutomationControlled", "--disable-features=SharedWorker"]
 
 
 # Form fields that mean "this page is collecting credentials or payment data".
@@ -954,7 +954,11 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         try:
             return request.frame.page != pages[0]
         except Exception:
+            pass
+        try:
             return request.is_navigation_request()    # a new window's first page
+        except Exception:
+            return False
 
     async def refuse_private_hosts(route):
         # In the worker the guard below sees the same request, and counts it.
