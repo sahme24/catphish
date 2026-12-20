@@ -648,8 +648,10 @@ async function startSignIn(sender, via) {
   // A second click while the sign-in tab is still open goes back to that tab.
   const open = await waitingSignIn();
   const openTab = open ? await chrome.tabs.get(open.tabId).catch(() => null) : null;
-  if (openTab) {
-    await chrome.storage.session.set({ [SIGNIN_KEY]: { ...open, from: back || open.from } });
+  // Read again: the sign-in may have changed while the tab was looked up.
+  const still = openTab ? await waitingSignIn() : null;
+  if (openTab && still?.verifier === open.verifier) {
+    await chrome.storage.session.set({ [SIGNIN_KEY]: { ...still, from: back || still.from } });
     await focusTab(openTab.id, openTab.windowId);
     return;
   }
@@ -691,16 +693,20 @@ async function finishSignIn(tabId, url) {
   if (!open) return;
   // A code that isn't for this sign-in leaves it waiting.
   const code = url.slice(done.length);
-  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code) || code === open.refused) return;
+  const refused = Array.isArray(open.refused) ? open.refused : [];
+  if (!/^[A-Za-z0-9_-]{20,64}$/.test(code) || refused.includes(code)) return;
   const response = await fetch(DEFAULT_API_BASE + "/api/extension/session", {
     method: "POST", credentials: "omit", redirect: "error", cache: "no-store",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code, verifier: open.verifier }),
   }).catch(() => null);
   if (response?.status === 400) {
-    const tries = (Number(open.tries) || 0) + 1;
-    if (tries >= SIGNIN_TRIES) await chrome.storage.session.remove(SIGNIN_KEY).catch(() => {});
-    else await chrome.storage.session.set({ [SIGNIN_KEY]: { ...open, tries, refused: code } }).catch(() => {});
+    // Read again: Sign in may have been pressed while the website answered.
+    const now = await waitingSignIn();
+    if (now?.verifier !== open.verifier) return;
+    const turnedDown = [...(Array.isArray(now.refused) ? now.refused : []), code];
+    if (turnedDown.length >= SIGNIN_TRIES) await chrome.storage.session.remove(SIGNIN_KEY).catch(() => {});
+    else await chrome.storage.session.set({ [SIGNIN_KEY]: { ...now, refused: turnedDown } }).catch(() => {});
     return;
   }
   const token = response?.ok ? (await response.json().catch(() => ({}))).token : "";
