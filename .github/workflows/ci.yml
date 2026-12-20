@@ -68,6 +68,7 @@ jobs:
         run: |
           python extension/test/investigation_check.py
           python extension/test/badge_check.py
+          python extension/test/signin_check.py
           python extension/test/clickfix_guard_check.py
 
   security:
