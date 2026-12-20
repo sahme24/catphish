@@ -584,9 +584,13 @@ def api_me(user: dict | None = Depends(current_user)) -> dict:
 
 
 # --------------------------------------------------------------------------
-# Sign in with an email link (rules in threadline/email_signin.py)
+# Sign in with an email code or link (rules in threadline/email_signin.py)
 #
-# 1. POST /auth/email/start mails a one-time link. Same reply for every address.
+# 1. POST /auth/email/start mails a 6-digit code and a one-time link. Same
+#    reply for every address. The browser gets an HttpOnly cookie that ties
+#    the code to it.
+# 1a. The code: the sign-in page posts it to /auth/email/code with that
+#    cookie, and is signed in there and then. Steps 2 to 4 are the link.
 # 2. The link opens GET /auth/email/verify, a page that only shows a "Sign in"
 #    button. Its code sits after the "#", so it never reaches the server here.
 # 3. The page asks POST /auth/email/check which address the code is for, which
@@ -597,6 +601,8 @@ def api_me(user: dict | None = Depends(current_user)) -> dict:
 # --------------------------------------------------------------------------
 
 _EMAIL_SIGNIN_COOKIE = "__signin_email"
+# Holds the pending value that ties a code to the browser that asked for it.
+_EMAIL_CODE_COOKIE = "__signin_email_code"
 _EMAIL_SIGNIN_PATH = "/auth/email"
 _LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
@@ -631,10 +637,10 @@ def _email_network(request: Request) -> str:
     return email_signin.network_key(ip or (request.client.host if request.client else ""))
 
 
-def _send_signin_email(address: str, link: str, send_id: int) -> None:
+def _send_signin_email(address: str, code: str, link: str, send_id: int) -> None:
     # Only when the mail server was never reached does the send not count. A
     # refused address still counts, or refused addresses would cost nothing.
-    if mailer.send_signin_link(address, link, email_signin.LINK_MINUTES) == "failed":
+    if mailer.send_signin_link(address, code, link, email_signin.LINK_MINUTES) == "failed":
         email_signin.refund(send_id)
 
 
@@ -654,8 +660,12 @@ class EmailSigninCode(BaseModel):
     token: str = Field(max_length=64)
 
 
+class EmailSigninTyped(BaseModel):
+    code: str = Field(max_length=32)
+
+
 @app.post("/auth/email/start")
-def auth_email_start(req: EmailSigninRequest, request: Request,
+def auth_email_start(req: EmailSigninRequest, request: Request, response: Response,
                      background: BackgroundTasks) -> dict:
     """Mail a sign-in link. The reply never says whether an account exists."""
     if not _same_origin_fetch(request):
@@ -680,11 +690,50 @@ def auth_email_start(req: EmailSigninRequest, request: Request,
                                 "Try again later, or continue with Google.") from None
         raise HTTPException(503, detail="Email sign-in is busy today. Try again "
                             "tomorrow, or continue with Google.") from None
-    token, send_id = issued
-        # Sent after the reply, so how long it takes says nothing either.
-    background.add_task(_send_signin_email, address,
-                        f"{origin}/auth/email/verify#token={token}", send_id)
+    # Ties the code to this browser. Strict, so only this site's own page
+    # ever sends it back. A newer request replaces it: the newest code wins.
+    response.set_cookie(_EMAIL_CODE_COOKIE, issued.pending,
+                        max_age=email_signin.LINK_MINUTES * 60, path=_EMAIL_SIGNIN_PATH,
+                        httponly=True, samesite="strict", secure=_is_https(request))
+    # Sent after the reply, so how long it takes says nothing either.
+    background.add_task(_send_signin_email, address, issued.code,
+                        f"{origin}/auth/email/verify#token={issued.token}", issued.send_id)
     return {"ok": True, "message": email_signin.SENT_REPLY}
+
+
+@app.post("/auth/email/code")
+def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
+    """The code typed on the sign-in page. Works only in the browser that
+    asked for it. Signs in and says where to go next."""
+    if not _same_origin_fetch(request):
+        raise HTTPException(403, detail="Type the code on the CatPhish sign-in page.")
+    code = email_signin.clean_code(req.code)
+    if not code:
+        raise HTTPException(422, detail="Enter the 6-digit code from the email.")
+    result = email_signin.use_code(request.cookies.get(_EMAIL_CODE_COOKIE, ""), code)
+    if result.status == "wrong":
+        raise HTTPException(400, detail="That code isn't right. Check the newest email "
+                            f"and try again ({result.left} tries left).")
+    if result.status == "dead":
+        raise HTTPException(410, detail="Too many wrong tries for this code. Use the link "
+                            "in the email, or ask for a new code.")
+    if result.status == "locked":
+        # Someone may be guessing codes for this address. Codes rest for a
+        # day; the link in the email still works.
+        raise HTTPException(410, detail="Too many wrong codes for this address today. "
+                            "Open the link in the email instead.")
+    if result.status != "ok":
+        raise HTTPException(410, detail="That code has expired or was already used, "
+                            "or it was asked for in another browser. Ask for a new one here.")
+    found = result.found
+    user = db.upsert_email_user(found["email"])
+    # Back where they started, or on the extension's Connect step, as the link does.
+    signed_in = _signed_in(request, user, _EMAIL_CODE_COOKIE, _EMAIL_SIGNIN_PATH,
+                           after=found["next"], link=found["link"])
+    target = signed_in.headers.get("location") or "/dashboard"
+    reply = Response(json.dumps({"ok": True, "next": target}), media_type="application/json")
+    reply.raw_headers.extend((k, v) for k, v in signed_in.raw_headers if k == b"set-cookie")
+    return reply
 
 
 @app.get("/auth/email/verify")

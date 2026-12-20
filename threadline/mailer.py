@@ -136,42 +136,49 @@ def deliver_in_background() -> None:
 
 
 # --------------------------------------------------------------------------
-# Sign-in links (see email_signin.py)
+# Sign-in codes and links (see email_signin.py)
 #
 # Plain text only: no HTML, no images, no tracking. Calm wording, because a
 # sign-in email that sounds urgent is exactly what a phishing email looks like.
+# The code is in the subject too, so a phone's notification shows it.
 # --------------------------------------------------------------------------
 
-SIGNIN_SUBJECT = "Your CatPhish sign-in link"
+SIGNIN_SUBJECT = "Your CatPhish sign-in code: {code}"
 
 
-def signin_message(to: str, link: str, minutes: int) -> EmailMessage:
+def signin_message(to: str, code: str, link: str, minutes: int) -> EmailMessage:
     from email.utils import formatdate, make_msgid
 
     sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
     msg = EmailMessage()
     msg["From"] = f"CatPhish <{sender}>"
     msg["To"] = to
-    msg["Subject"] = SIGNIN_SUBJECT
+    msg["Subject"] = SIGNIN_SUBJECT.format(code=code)
     msg["Date"] = formatdate(usegmt=True)
     msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
     # Out-of-office and other robots shouldn't answer a sign-in link.
     msg["Auto-Submitted"] = "auto-generated"
     msg.set_content(
         "Hi,\n\n"
-        "Here is the link you asked for to sign in to CatPhish:\n\n"
+        "Here is the code you asked for to sign in to CatPhish:\n\n"
+        f"    {code}\n\n"
+        "Type it on the CatPhish sign-in page, in the same browser where you\n"
+        "asked for it.\n\n"
+        "Or, to sign in on the device you are reading this on, open this link:\n\n"
         f"{link}\n\n"
-        f"It works once and expires in {minutes} minutes.\n\n"
-        "If you didn't ask for this, ignore it.\n\n"
+        f"The code and the link work once, and using one cancels the other.\n"
+        f"Both expire in {minutes} minutes.\n\n"
+        "CatPhish never asks for this code by phone, text or email, so don't\n"
+        "share it. If you didn't ask for this, ignore it.\n\n"
         "CatPhish\n")
     return msg
 
 
-def send_signin_link(to: str, link: str, minutes: int) -> str:
-    """Send one sign-in link now. Returns "sent", "rejected" (the mail server
+def send_signin_link(to: str, code: str, link: str, minutes: int) -> str:
+    """Send one sign-in code and link now. Returns "sent", "rejected" (the mail server
     refused this message or recipient) or "failed" (it couldn't be reached or
     refused our login, so nothing about this message was tried). Logs only the
-    kind of failure: never the address or the link."""
+    kind of failure: never the address, the code or the link."""
     if not configured():
         return "failed"
     try:
@@ -180,7 +187,7 @@ def send_signin_link(to: str, link: str, minutes: int) -> str:
                               timeout=TIMEOUT,
                               context=ssl.create_default_context()) as smtp:
             smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
-            smtp.send_message(signin_message(to, link, minutes))
+            smtp.send_message(signin_message(to, code, link, minutes))
         return "sent"
     except smtplib.SMTPAuthenticationError:
         logger.error("Sign-in email: the mail server refused our login. "

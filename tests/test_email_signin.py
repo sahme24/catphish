@@ -1,17 +1,18 @@
-"""Sign in with a one-time email link: threadline/email_signin.py and its routes.
+"""Sign in with a one-time email code or link: threadline/email_signin.py and its routes.
 
 No real mail leaves: smtplib.SMTP_SSL is replaced by a sink that keeps each
 message in a list.
 """
 
+import hashlib
 import logging
 import re
 import secrets
+import sqlite3
 import threading
 from datetime import datetime, timedelta, timezone
 
 import smtplib
-import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +22,7 @@ from threadline import db, mailer
 from threadline import email_signin as es
 
 LINK = re.compile(r"https://testserver/auth/email/verify#token=([A-Za-z0-9_-]{43})")
+SUBJECT_CODE = re.compile(r"^Your CatPhish sign-in code: ([0-9]{6})$")
 
 
 class Sink:
@@ -111,6 +113,10 @@ def test_a_failed_schema_update_is_not_taken_as_done(site, monkeypatch):
                 raise sqlite3.OperationalError("database is locked")
             return self.conn.execute(sql, *args)
 
+    # A database from before the extension sign-in column.
+    es._connect().close()
+    with real() as conn:
+        conn.execute("ALTER TABLE email_signin_links DROP COLUMN link")
     es._ready.clear()
     monkeypatch.setattr(db, "_connect", Locked)
     with pytest.raises(sqlite3.OperationalError):
@@ -118,10 +124,9 @@ def test_a_failed_schema_update_is_not_taken_as_done(site, monkeypatch):
     assert not es._ready
     monkeypatch.setattr(db, "_connect", real)
     es._connect().close()
-    # Run twice: the column now exists, and that is fine.
-    es._ready.clear()
-    es._connect().close()
-    assert es._ready
+    with real() as conn:
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(email_signin_links)")}
+    assert "link" in columns and es._ready
 
 
 # ---------------------------------------------------------------- happy path
@@ -164,13 +169,18 @@ def test_link_signs_in_once_and_lands_on_the_dashboard(site):
 def test_the_email_is_plain_calm_and_has_no_tracking(site):
     _start(site, "someone@yahoo.com")
     msg = Sink.sent[0]
-    assert msg["Subject"] == "Your CatPhish sign-in link"
+    code = SUBJECT_CODE.match(msg["Subject"]).group(1)
     assert msg["From"] == "CatPhish <robot@example.org>"
     assert msg["To"] == "someone@yahoo.com"
     assert msg.get_content_type() == "text/plain" and not msg.is_multipart()
     body = msg.get_content()
     assert LINK.search(body)
-    assert "expires in 15 minutes" in body
+    # The code stands on its own line, so it is easy to read and copy.
+    assert f"\n    {code}\n" in body
+    assert "expire in 15 minutes" in body
+    assert "using one cancels the other" in body
+    assert "same browser where you" in body
+    assert "never asks for this code" in body
     assert "If you didn't ask for this, ignore it." in body
     assert "<img" not in body.lower() and "<html" not in body.lower()
     for scary in ("urgent", "immediately", "suspended", "verify your account",
@@ -698,3 +708,381 @@ def test_old_rows_are_cleared_by_the_regular_cleanup(site):
     with db._connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM email_signin_links").fetchone()[0] == 0
         assert conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0] == 0
+
+
+# ------------------------------------------------------------ typed codes
+#
+# The code is the main way in: it signs in the browser that asked for it,
+# even when the email is read on a phone.
+
+def _code(index=-1):
+    msg = Sink.sent[index]
+    code = SUBJECT_CODE.match(msg["Subject"]).group(1)
+    assert f"\n    {code}\n" in msg.get_content()
+    return code
+
+
+def _type(client, code, **kw):
+    return client.post("/auth/email/code", json={"code": code}, **kw)
+
+
+def _wrong(code):
+    return f"{(int(code) + 1) % 1000000:06d}"
+
+
+def _row():
+    with db._connect() as conn:
+        return dict(conn.execute("SELECT * FROM email_signin_links").fetchone())
+
+
+def test_right_code_signs_in_and_lands_on_the_dashboard(site):
+    _start(site)
+    typed = _type(site, _code())
+    assert typed.status_code == 200
+    assert typed.json() == {"ok": True, "next": "/dashboard"}
+    assert "__session" in typed.headers.get("set-cookie", "") or site.cookies
+    me = site.get("/api/me").json()["user"]
+    assert me["email"] == "person@outlook.com"
+    assert me["provider"] == "email"
+    # The cookie that tied the code to this browser is cleared.
+    assert not any(c.name == "__signin_email_code" for c in site.cookies.jar)
+
+
+def test_code_keeps_next_and_lands_signed_in_on_scan(site):
+    _start(site, next_path="/scan")
+    typed = _type(site, _code())
+    assert typed.json()["next"] == "/scan"
+    landed = site.get(typed.json()["next"])
+    assert landed.status_code == 200 and landed.url.path == "/scan"
+    assert site.get("/api/me").json()["user"]["provider"] == "email"
+
+
+def test_code_keeps_next_with_a_query(site):
+    _start(site, next_path="/scan?from=extension")
+    assert _type(site, _code()).json()["next"] == "/scan?from=extension"
+
+
+def test_wrong_code_is_refused_and_the_right_one_still_works(site):
+    _start(site)
+    code = _code()
+    wrong = _type(site, _wrong(code))
+    assert wrong.status_code == 400
+    assert "4 tries left" in wrong.json()["detail"]
+    assert site.get("/api/me").json()["user"] is None
+    assert _type(site, code).status_code == 200
+
+
+def test_five_wrong_codes_and_the_code_is_dead_but_the_link_works(site):
+    _start(site)
+    code = _code()
+    replies = [_type(site, _wrong(code)) for _ in range(es.MAX_TRIES)]
+    assert [r.status_code for r in replies] == [400, 400, 400, 400, 410]
+    assert [r.json()["detail"].count(f"{n} tries left") for r, n in
+            zip(replies[:4], (4, 3, 2, 1))] == [1, 1, 1, 1]
+    assert "Too many wrong tries for this code" in replies[-1].json()["detail"]
+    # Even the right code is refused now.
+    assert _type(site, code).status_code == 410
+    assert site.get("/api/me").json()["user"] is None
+    assert _row()["code_hash"] is None
+    # The link in the same email is still good.
+    assert _sign_in(site, _token()).headers["location"] == "/dashboard"
+
+
+def test_expired_code_is_refused(site):
+    _start(site)
+    _age_links(es.LINK_MINUTES + 1)
+    refused = _type(site, _code())
+    assert refused.status_code == 410
+    assert "expired" in refused.json()["detail"]
+    assert site.get("/api/me").json()["user"] is None
+
+
+def test_code_just_inside_the_window_still_works(site):
+    _start(site)
+    _age_links(es.LINK_MINUTES - 1)
+    assert _type(site, _code()).status_code == 200
+
+
+def test_code_works_only_once(site):
+    _start(site)
+    code = _code()
+    assert _type(site, code).status_code == 200
+    site.post("/api/logout")
+    assert _type(site, code).status_code == 410
+    assert site.get("/api/me").json()["user"] is None
+
+
+def test_another_browser_cannot_use_the_code(site):
+    _start(site)
+    code = _code()
+    # No cookie at all: the code alone is worth nothing.
+    stranger = TestClient(app_module.app, base_url="https://testserver")
+    refused = _type(stranger, code)
+    assert refused.status_code == 410
+    assert "another browser" in refused.json()["detail"]
+    # A browser with a live code of its own can't use this one either.
+    _start(stranger, "person@outlook.com")
+    assert _type(stranger, code).status_code == 400
+    assert stranger.get("/api/me").json()["user"] is None
+    # Neither try touched the code in the browser that asked for it.
+    assert _type(site, code).status_code == 200
+
+
+def test_a_stolen_cookie_value_is_not_enough_without_the_code(site):
+    _start(site)
+    pending = site.cookies.get("__signin_email_code")
+    thief = TestClient(app_module.app, base_url="https://testserver",
+                       headers={"Cookie": f"__signin_email_code={pending}"})
+    code = _code()
+    assert _type(thief, _wrong(code)).status_code == 400
+    assert thief.get("/api/me").json()["user"] is None
+
+
+def test_code_burns_the_link(site):
+    _start(site)
+    token = _token()
+    assert _type(site, _code()).status_code == 200
+    assert _check(site, token).status_code == 410
+    other = TestClient(app_module.app, base_url="https://testserver")
+    _start(other, "other@example.com")
+    csrf = _check(other, _token()).json()["csrf"]
+    assert _sign_in(other, token, csrf).headers["location"] == "/login?error=email_link"
+
+
+def test_link_burns_the_code(site):
+    _start(site)
+    code = _code()
+    phone = TestClient(app_module.app, base_url="https://testserver")
+    assert _sign_in(phone, _token()).headers["location"] == "/dashboard"
+    assert _type(site, code).status_code == 410
+    assert site.get("/api/me").json()["user"] is None
+
+
+def test_the_newest_code_wins_in_one_browser(site):
+    _start(site)
+    first = _code()
+    _start(site)
+    second = _code()
+    if first != second:
+        assert _type(site, first).status_code == 400
+    assert _type(site, second).status_code == 200
+
+
+def test_an_inbox_gets_a_capped_number_of_wrong_codes_a_day(site, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    rounds = es.MISSES_PER_INBOX_PER_DAY // es.MAX_TRIES
+    for n in range(rounds):
+        attacker = TestClient(app_module.app, base_url="https://testserver")
+        _start(attacker, "victim@example.com", **_from(f"198.51.100.{n}"))
+        code = _code()
+        for _ in range(es.MAX_TRIES):
+            _type(attacker, _wrong(code))
+    # Now even the owner's right code is refused today, but their link works.
+    _start(site, "victim@example.com", **_from("203.0.113.9"))
+    refused = _type(site, _code())
+    assert refused.status_code == 410
+    assert "Too many wrong codes for this address today" in refused.json()["detail"]
+    assert "link" in refused.json()["detail"]
+    assert site.get("/api/me").json()["user"] is None
+    assert _sign_in(site, _token()).headers["location"] == "/dashboard"
+    # Plus-addressed copies of the inbox share the cap.
+    _start(site, "victim+x@example.com", **_from("203.0.113.10"))
+    assert _type(site, _code()).status_code == 410
+
+
+@pytest.mark.parametrize("typed", ["12345", "1234567", "abcdef", "12 34 5", "", "１２３４５６",
+                                   "1" * 40])
+def test_malformed_codes_cost_no_tries(site, typed):
+    _start(site)
+    assert _type(site, typed).status_code == 422
+    assert _row()["tries"] == 0
+    assert _type(site, _code()).status_code == 200
+
+
+def test_pasted_codes_with_a_space_or_dash_work(site):
+    _start(site)
+    code = _code()
+    assert _type(site, f"{code[:3]} {code[3:]}").status_code == 200
+    _start(site, "second@example.com")
+    code = _code()
+    site.post("/api/logout")
+    assert _type(site, f"{code[:3]}-{code[3:]}").status_code == 200
+
+
+def test_code_post_must_be_same_site_json(site):
+    _start(site)
+    code = _code()
+    cross = _type(site, code, headers={"Sec-Fetch-Site": "cross-site"})
+    assert cross.status_code == 403
+    form = site.post("/auth/email/code", data={"code": code})
+    assert form.status_code == 422
+    plain = site.post("/auth/email/code", content=f'{{"code": "{code}"}}',
+                      headers={"Content-Type": "text/plain"})
+    assert plain.status_code == 422
+    assert _row()["tries"] == 0
+    assert _type(site, code).status_code == 200
+
+
+def test_code_cookie_is_httponly_strict_secure_and_short_lived(site):
+    started = _start(site)
+    cookie = [c for c in started.headers.get_list("set-cookie")
+              if c.startswith("__signin_email_code=")]
+    assert len(cookie) == 1
+    flags = cookie[0].lower()
+    assert "httponly" in flags and "secure" in flags and "samesite=strict" in flags
+    assert "path=/auth/email" in flags and f"max-age={es.LINK_MINUTES * 60}" in flags
+
+
+def test_refused_start_sets_no_code_cookie(site):
+    for _ in range(es.PER_ADDRESS_PER_HOUR):
+        _start(site, "a@example.com")
+    fresh = TestClient(app_module.app, base_url="https://testserver")
+    refused = _start(fresh, "a@example.com")
+    assert refused.status_code == 429
+    assert "__signin_email_code" not in refused.headers.get("set-cookie", "")
+
+
+def test_code_and_pending_value_are_stored_only_as_hashes(site):
+    _start(site)
+    code = _code()
+    pending = site.cookies.get("__signin_email_code")
+    row = _row()
+    assert all(code not in str(v) and pending not in str(v) for v in row.values())
+    assert row["pending_hash"] == es._hash(pending)
+    assert row["code_hash"] == es._code_hash(pending, code)
+    # Without the pending value, the stored hash can't be matched by trying codes.
+    assert row["code_hash"] not in {es._hash(code), hashlib.sha256(code.encode()).hexdigest()}
+
+
+def test_racing_guesses_get_no_extra_tries(site):
+    _start(site)
+    code = _code()
+    pending = site.cookies.get("__signin_email_code")
+    results = []
+    gate = threading.Barrier(12)
+
+    def guess(n):
+        gate.wait()
+        results.append(es.use_code(pending, f"{(int(code) + n) % 1000000:06d}").status)
+
+    threads = [threading.Thread(target=guess, args=(n,)) for n in range(1, 13)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count("wrong") == es.MAX_TRIES - 1
+    assert _row()["tries"] == es.MAX_TRIES
+
+
+def test_right_code_racing_signs_in_once(site):
+    _start(site)
+    code = _code()
+    pending = site.cookies.get("__signin_email_code")
+    results = []
+    gate = threading.Barrier(8)
+
+    def use():
+        gate.wait()
+        results.append(es.use_code(pending, code).status)
+
+    threads = [threading.Thread(target=use) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert results.count("ok") == 1
+
+
+def test_codes_are_six_digits_and_vary():
+    codes = {es.new_code() for _ in range(200)}
+    assert all(re.fullmatch(r"[0-9]{6}", c) for c in codes)
+    assert len(codes) > 190
+
+
+def test_same_reply_and_cookie_shape_for_every_address(site):
+    db.upsert_google_user("google.user@example.com", "G", "sub-1")
+    replies = [_start(TestClient(app_module.app, base_url="https://testserver"), address)
+               for address in ("nobody@example.com", "google.user@example.com")]
+    assert replies[0].text == replies[1].text
+    shapes = [re.sub(r"__signin_email_code=[^;]+", "X", r.headers["set-cookie"])
+              for r in replies]
+    assert shapes[0] == shapes[1]
+
+
+def test_the_code_never_reaches_the_logs(site, caplog):
+    caplog.set_level(logging.DEBUG)
+    _start(site, "quiet@example.com")
+    code = _code()
+    _type(site, _wrong(code))
+    _type(site, code)
+    assert code not in caplog.text
+    assert "quiet@example.com" not in caplog.text
+
+
+def test_a_database_from_before_codes_gets_the_new_columns(site, tmp_path, monkeypatch):
+    old = tmp_path / "old.db"
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(old))
+    db.init_db()
+    with db._connect() as conn:
+        conn.executescript("""
+            DROP TABLE IF EXISTS email_signin_links;
+            DROP TABLE IF EXISTS email_signin_sends;
+            CREATE TABLE email_signin_links (token_hash TEXT PRIMARY KEY, email TEXT NOT NULL,
+                next TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL);
+            CREATE TABLE email_signin_sends (id INTEGER PRIMARY KEY AUTOINCREMENT,
+                inbox TEXT NOT NULL, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+        """)
+        token = secrets.token_urlsafe(32)
+        conn.execute("INSERT INTO email_signin_links VALUES (?, ?, '', ?)",
+                     (es._hash(token), "old@example.com", db._now()))
+    es._ready.discard(str(old))
+    # A link mailed before the upgrade still signs in.
+    assert _sign_in(site, token).headers["location"] == "/dashboard"
+    # And new sign-ins get codes.
+    _start(site, "new@example.com")
+    site.post("/api/logout")
+    assert _type(site, _code()).status_code == 200
+
+
+def test_sign_in_page_has_the_code_field(site):
+    page = site.get("/login").text
+    assert 'id="codeInput"' in page
+    assert 'inputmode="numeric"' in page and 'autocomplete="one-time-code"' in page
+    assert "/auth/email/code" in page and "requestSubmit" in page
+    assert "clipboardData" in page
+    # The server says where a code sign-in goes next, the extension's Connect
+    # step included (tests/test_extension_signin.py).
+    assert "location.assign(data.next);" in page
+
+
+def test_a_failed_send_keeps_the_misses_its_code_already_had(site):
+    _start(site)
+    code = _code()
+    _type(site, _wrong(code))
+    es.refund(_row()["send_id"])
+    with db._connect() as conn:
+        assert conn.execute("SELECT SUM(misses) FROM email_signin_sends").fetchone()[0] == 1
+
+
+def test_a_migration_racing_another_worker_is_harmless(site, monkeypatch):
+    # Both workers saw the column missing; the second ALTER finds it there.
+    path = str(db._db_path())
+    es._connect().close()
+    es._ready.discard(path)
+    real = sqlite3.Connection.execute
+
+    class Racing(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql.startswith("PRAGMA table_info"):
+                return real(self, "SELECT 'token_hash' AS name")
+            return real(self, sql, *args)
+
+    monkeypatch.setattr(db, "_connect", lambda: _racing_connect(Racing))
+    es._connect().close()
+    assert path in es._ready
+
+
+def _racing_connect(factory):
+    conn = sqlite3.connect(db._db_path(), timeout=15.0, factory=factory)
+    conn.row_factory = sqlite3.Row
+    return conn
