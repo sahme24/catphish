@@ -26,6 +26,7 @@
     <div class="brand">
       <span class="logo"><svg viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg></span>
       <span class="brand-name">CatPhish</span>
+      <span id="account" class="account" hidden>Signed in · <button id="signOut" type="button">Sign out</button></span>
     </div>
     <div class="intro">
       <h1>Got a message that smells off?</h1>
@@ -85,7 +86,7 @@
       <input id="guardToggle" type="checkbox" aria-describedby="guardHint">
       <span>
         <span class="guard-title">Warn me about fake "paste this command" pages on every website</span>
-        <span id="guardHint" class="guard-hint">Off by default. Turning it on asks to read all sites. It checks pages on this device and sends nothing. It warns about many fake checks, not all of them. Turning it off stops the checks, but the all-sites access stays until you remove it in your browser's extension settings.</span>
+        <span id="guardHint" class="guard-hint">Off by default. Needs access to all sites. Checks run on this device, send nothing and catch many fake checks, not all. Site access stays until you remove it in extension settings.</span>
       </span>
     </label>
     <button class="quiet" id="withdraw" type="button" hidden>Withdraw consent</button>
