@@ -6,14 +6,13 @@
 
 <h1 align="center">CatPhish AI</h1>
 
-<p align="center"><strong>Smells phishy? Ask the cat.</strong><br />AI-assisted scam detection for email and text, with every reason shown.</p>
+<p align="center"><strong>Smells phishy? Ask the cat.</strong><br />A free scam and phishing checker for email and texts, with every reason shown.</p>
 
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"><strong>Chrome and Brave</strong></a> ·
   <a href="https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/"><strong>Firefox</strong></a> ·
-  <a href="https://catphishai.com/iphone">On your phone</a> ·
-  <a href="https://catphishai.com/scan">Web scanner</a> ·
-  <a href="https://catphishai.com/architecture">Architecture</a> ·
+  <a href="https://catphishai.com/iphone">iPhone Quick Check</a> ·
+  <a href="https://catphishai.com/scan">Website</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="./docs/self-hosting.md">Run your own</a> ·
   <a href="./.github/ISSUE_TEMPLATE/wrong_verdict.yml">Report a wrong verdict</a>
@@ -25,29 +24,27 @@
 </p>
 
 <p align="center">
-  <img src="./.github/readme/hero.png" width="100%" alt="The CatPhish landing page at night: a cat in a lit apartment window casts a glowing fishing line toward the water, beside the headline 'Know if that text is real.'" />
+  <img src="./.github/readme/hero.png" width="100%" alt="The CatPhish home page at night: a cat in a lit apartment window casts a glowing fishing line toward the water, beside the headline 'Open an email. Click the cat.', a line explaining that the cat sits in the corner of every email in Gmail and Outlook on the web, and two buttons, 'Scan a message' and 'See how it works'." />
 </p>
 
 Everyone gets phishing emails and scam texts. Companies have a security team to look at them. Everyone else has a spam folder and a gut feeling.
 
-CatPhish is a free, not-for-profit, open-source project. It reads a suspicious message the way an analyst would. It checks who really sent it, whether the sender's domain vouches for it, where selected links lead, and what the wording is trying to make you do. Then it gives you one plain result with every reason written out, so you learn the tells instead of just trusting a score.
+CatPhish is a free, not-for-profit, open-source project. Show it a message you're not sure about and it gives you one plain answer, the reasons behind it, and what to do next.
 
 <p align="center">
-  <img src="./.github/readme/case.png" width="100%" alt="A CatPhish AI result for a fake Office 365 password email: a warning not to interact with the message, the reasons, a safe way to check and an action plan for a password scam" />
+  <img src="./.github/readme/case.png" width="100%" alt="CatPhish in Gmail on a fake bank email titled 'Action required to keep your account open'. The CatPhish panel beside the message says 'Likely scam: Don't click or reply. Open the company's site yourself to check.' and lists what it checked: sender, wording and links." />
 </p>
 
 ## What you get
 
-- **Emails, texts and screenshots.** Paste a full email, paste a text message, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks. On a phone it's two buttons, **Paste and check** and **Check a screenshot**, with nothing to install.
-- **Every reason shown.** Each scan becomes a numbered case file with the findings in plain language, a risk score in the details, and the suspicious phrases highlighted right in the message.
-- **Analyst-grade checks.** Over 40 checks across sender authentication (SPF, DKIM, DMARC), look-alike domains like `0ffice365` and `paypa1`, hidden link tricks, risky attachments, pressure language in 10 languages, and reputation lookups.
-- **Isolated link previews.** On AI scans, CatPhish can follow a link in a locked-down browser on the server and show you a screenshot of where it lands. Basic scans never open links.
-- **A second opinion from AI.** All 3 daily guest scans, and 10 scans a day with an account, get an AI review that weighs all the evidence and explains the verdict in plain English. The checks gather the facts; the AI never visits anything.
-- **A plan, not just a score.** Results say *Likely scam*, *Be careful* or *Nothing found*, from the risk score. They never say "clean". *Nothing found* means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run or a check couldn't finish, it says *Nothing found by our checks* and tells you the AI review didn't run. If the AI plays down a warning from our own checks, the result is *Be careful*. Under that is a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what it wants, what to do in the next five minutes, what not to do, what to do if you already clicked, and who to contact.
-- **An honest account of every scan.** Each result lists which checks ran, which were skipped and why, and exactly what left your device.
-- **Works where you read mail.** The browser extension puts a small badge in the corner of the message you have open in Gmail or Outlook: one click checks it and shows the result and plan beside the message. Its popup checks pasted text or a link.
-- **No account needed to start.** 3 free AI scans a day without an account. 10 a day with a free account. After 10 AI scans, basic scans keep going with no daily limit. An account also keeps your case history. Or add your own Claude or OpenRouter key on the website for as many AI scans as your key allows. Two exceptions: guests on extension 1.6 or 1.7.0 get AI on their first scan of the day only, and the iPhone shortcut doesn't use AI.
-- **Private by design.** Message bodies are analysed and then discarded. CatPhish keeps the result and the defanged indicators, never the message. See the [privacy policy](https://catphishai.com/privacy).
+- **A clear answer.** Every check ends in one of three results: **Likely scam**, **Be careful** or **Nothing found**. CatPhish never calls a message safe. *Nothing found* means our checks found no warning signs, not that the message is guaranteed to be real.
+- **Every reason shown.** Under the answer, *What we checked* explains in plain words what looked wrong and what looked fine, so you learn to spot the next one yourself.
+- **What to do next.** Results come with a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what not to do, how to check safely, and what to do if you already clicked.
+- **In Gmail and Outlook.** The browser extension for Chrome, Brave and Firefox puts a small CatPhish button on the email you have open. One click checks it and shows the result right beside the message. The toolbar button checks a pasted email, text, link or screenshot.
+- **On your iPhone.** The free Quick Check shortcut checks a screenshot or selected text straight from the Share menu. For a deeper look, it hands off to the website in one tap.
+- **On the website.** Paste an email or a text, or upload a screenshot, at [catphishai.com](https://catphishai.com). On a phone it's two buttons, **Paste and check** and **Check a screenshot**, with nothing to install.
+- **Free to start.** No account needed. A free account gives you more checks each day and keeps your history. You can also add your own Claude or OpenRouter key on the website and check as much as your key allows.
+- **Private by design.** Your message is checked and then thrown away. CatPhish keeps the result, never the message. See the [privacy policy](https://catphishai.com/privacy).
 
 ## The daily limit
 
@@ -57,7 +54,7 @@ If you like CatPhish, I'd appreciate a star on this repository. It helps other p
 
 ## Try it
 
-Open **[CatPhish](https://catphishai.com)**, paste the message, and click **Scan**. To check an email properly, paste its full original source: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how.
+Open **[CatPhish](https://catphishai.com)**, paste the message, and click **Scan**. For the most complete check of an email, paste its full original: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how. Or install the extension and check emails right where you read them.
 
 You can also try it on the built-in samples, or from the terminal:
 
@@ -77,11 +74,11 @@ cp .env.example .env    # add a Google OAuth client to enable sign-in
 uvicorn app:app         # then open http://127.0.0.1:8000
 ```
 
-Every key is optional except Google sign-in, and lookups fail soft, so a missing or dead API never breaks a scan. [Self-hosting](./docs/self-hosting.md) covers the AI analyst, threat-intel keys, OCR and deploying with Docker.
+Every key is optional except Google sign-in. [Self-hosting](./docs/self-hosting.md) covers configuration and deploying with Docker.
 
 ## Documentation
 
-- **Using it:** [How it works](./docs/how-it-works.md) · [Browser extension](./extension/README.md) · [Privacy policy](https://catphishai.com/privacy)
+- **Using it:** [Browser extension](./extension/README.md) · [iPhone Quick Check](./docs/iphone-shortcut.md) · [How it works](./docs/how-it-works.md) · [Privacy policy](https://catphishai.com/privacy)
 - **Running it:** [Self-hosting](./docs/self-hosting.md) · [VM deploy with Docker and Caddy](./deploy/README.md) · [Forward-to-scan email](./deploy/forward-to-scan.md)
 - **Project:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 
