@@ -266,6 +266,10 @@ def _blank_result() -> dict:
         # Visible fields a person could type into or pick from, of any kind.
         "input_count": 0,
         "iframe_count": 0,
+        # Of those fields, the search boxes. Frames a person can see, or None
+        # when the page wasn't read that far.
+        "search_field_count": 0,
+        "shown_iframe_count": None,
         "urgent_text": "",
         "bot_blocked": False,
         "bot_challenge_reason": "",
@@ -447,17 +451,31 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
       return box.width > 0 && box.height > 0 && getComputedStyle(el).visibility === "visible"
         && Element.prototype.checkVisibility.call(el, {visibilityProperty: true});
     };
-    let count = 0, over = false;
+    // Search boxes and frames a person can see are counted too, for the note
+    // on a page that isn't there (link_notes.py).
+    const searching = el => valueOf(el, "type").toLowerCase() === "search"
+      || Element.prototype.closest.call(el, "search, [role=search i]");
+    const widthOf = reader(Element, "clientWidth"), heightOf = reader(Element, "clientHeight");
+    const roomy = el => widthOf(el) > 0 && heightOf(el) > 0 && shown(el);
+    let count = 0, searches = 0, frames = 0, over = false;
     for (const root of roots) {
       const all = walk(root, 1);
       for (let el, n = 0; !over && (el = all.nextNode()); over = ++n % 1000 === 0 && performance.now() - counting > 1000) {
         const tag = tagOf(el), shadow = shadowOf(el);
         if (shadow) roots.push(shadow);
+        if (tag === "iframe" || tag === "frame") {
+          if (roomy(el)) frames++;
+          continue;
+        }
         if (tag !== "textarea" && tag !== "select" && (tag !== "input" || skip.includes(valueOf(el, "type").toLowerCase() || "text"))) continue;
-        if (shown(el)) count++;
+        if (shown(el)) {
+          count++;
+          if (searching(el)) searches++;
+        }
       }
     }
-    return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || "", fields: count};
+    return {text: ends(text), urgent: phrases.find(phrase => lower.includes(phrase)) || "", fields: count,
+            searches, shown_frames: over ? null : frames};
   }
 
   if (question === "source") {
@@ -500,7 +518,7 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
   for (const tree of trees) {
     if (tree !== document && (cut ||= late(4000))) break;
     const find = (tree === document ? Document : DocumentFragment).prototype.querySelectorAll.bind(tree);
-    frames += find("iframe").length;
+    frames += find("iframe, frame").length;
     if (find("input[type=password i]").length) asks.add("password");
     // The type plus the names, since kits routinely use type="text" with a
     // name of "passwd" to dodge scanners. Hidden ones count too: behind a fake
@@ -521,7 +539,8 @@ _READ = """((question, fields, ordinary, phrases, skip) => {
     }
   }
   // It may be another page than the last time, so nothing is kept from that one.
-  return {title: get("title").slice(0, 300), asks: [...asks], frames, cut, html: null, text: null, urgent: "", fields: 0};
+  return {title: get("title").slice(0, 300), asks: [...asks], frames, cut, html: null, text: null, urgent: "", fields: 0,
+          searches: 0, shown_frames: null};
 })"""
 
 
@@ -613,7 +632,7 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
     # None until we have the answer. A page without boxes or words is not the same
     # as one that never told us.
     seen: dict = {"title": "", "asks": None, "frames": 0, "cut": False, "html": None, "text": None, "urgent": "",
-                  "fields": 0, "run_command": None}
+                  "fields": 0, "searches": 0, "shown_frames": None, "run_command": None}
 
     def note(answer: dict) -> None:
         seen.update(answer)
@@ -627,6 +646,8 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
             "credential_fields": sorted(asks),
             "input_count": seen["fields"],
             "iframe_count": seen["frames"],
+            "search_field_count": seen["searches"],
+            "shown_iframe_count": seen["shown_frames"],
             "urgent_text": seen["urgent"],
             "text_length": None if text is None else len(text.strip()),
             "run_command": seen["run_command"] or clickfix.NONE,
