@@ -183,6 +183,13 @@ def test_a_hidden_command_settles_a_doubtful_page():
     assert assess_page(shown, "", copied=True, copied_command=True) == LIKELY
 
 
+@pytest.fixture(autouse=True)
+def ask(monkeypatch):
+    """These pages answer for themselves. A real one is asked in
+    tests/test_visitor_browser.py."""
+    monkeypatch.setattr(sandbox, "_ask", lambda page, note: page.ask(note))
+
+
 class _Page:
     """The few parts of a Playwright page that _observe_page reads."""
 
@@ -190,11 +197,8 @@ class _Page:
         self._title, self._text, self._markup = title, text, markup or f"<p>{text}</p>"
         self.frames = [self]
 
-    async def title(self):
-        return self._title
-
-    async def query_selector_all(self, selector):
-        return []
+    async def ask(self, note):
+        note({"title": self._title, "asks": [], "frames": 0, "urgent": "", "text": self._text, "html": self._markup})
 
     async def inner_text(self, selector, timeout=0):
         return self._text
@@ -302,16 +306,20 @@ def test_a_stronger_second_look_replaces_the_weaker_finding(monkeypatch):
 
 
 class _Stuck(_Page):
-    """A page that stops answering at one step."""
+    """A page, or a frame in one, that stops answering at one step."""
 
-    def __init__(self, where, text=STEPS):
+    def __init__(self, where, text=STEPS, frames=()):
         super().__init__("Library", text)
         self.where = where
-        if where == "frame":
-            self.frames = [self, _Stuck("content")]
+        self.frames = [self, *frames]
+
+    async def ask(self, note):
+        if self.where == "everything":
+            await asyncio.Event().wait()
+        await super().ask(note)
 
     async def inner_text(self, *args, **kwargs):
-        if self.where == "text":
+        if self.where == "words":
             await asyncio.Event().wait()
         return await super().inner_text(*args, **kwargs)
 
@@ -323,22 +331,28 @@ class _Stuck(_Page):
         return await super().content()
 
 
-@pytest.mark.parametrize("where", ["frame", "gone", "content"])
-def test_what_was_read_before_a_page_got_stuck_still_counts(where, monkeypatch):
+@pytest.mark.parametrize("where", ["words", "content", "gone"])
+def test_what_was_read_before_a_frame_got_stuck_still_counts(where, monkeypatch):
     monkeypatch.setattr(sandbox, "_STEPS_S", 1.5)
-    out = asyncio.run(sandbox._observe_page(_Stuck(where)))
-    assert out["run_command"] == LIKELY and not out["unread"]
+    doubtful = "Press Windows Button + R. Press CTRL + V. Press Enter. Thank you for your patience."
+    for text, level in ((STEPS, LIKELY), (doubtful, assess_page(doubtful, ""))):
+        out = asyncio.run(sandbox._observe_page(_Stuck("", text, [_Stuck(where, "An advert")])))
+        assert out["run_command"] == level != NONE and not out["unread"]
+    # The words in a frame count without its HTML.
+    if where != "words":
+        page = _Stuck("", "Welcome to our library. Please wait a moment.", [_Stuck(where)])
+        assert asyncio.run(sandbox._observe_page(page))["run_command"] == LIKELY
 
 
 def test_a_page_we_could_not_read_is_never_called_clean():
     async def read():
         out = {}
         with pytest.raises(asyncio.TimeoutError):
-            await asyncio.wait_for(sandbox._observe_page(_Stuck("text"), (), out), 0.3)
+            await asyncio.wait_for(sandbox._observe_page(_Stuck("everything"), (), out), 0.3)
         return out
 
     out = asyncio.run(read())
-    assert out["unread"] and out["title"] == "Library"
+    assert out["unread"]
     page = {**sandbox._blank_result(), **out, "url": "https://check.example/a", "landed_on": "check.example"}
     case = scan_sms("look https://check.example/a", "", offline=True)
     assert outcome._opening(case, outcome.Run(sandbox=[page]))["status"] == outcome.FAILED

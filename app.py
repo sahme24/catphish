@@ -1528,15 +1528,19 @@ async def _detonate_case(case, offline: bool, on_result=None):
     if offline or not (sandbox.is_available() and case.urls):
         return []
 
-    # Links with warning signs first: only a few get opened, and the time
-    # budget can trim that further (see sandbox.prioritize).
-    targets = sandbox.prioritize(case.urls)[:_SANDBOX_MAX_URLS]
+    # The ones worth a look first: only a few get opened, and the time
+    # budget can trim that further.
+    targets = open_link.targets(case.urls, _SANDBOX_MAX_URLS)
+    if not targets:
+        return []
     if on_result and not await on_result(
             None, {"_starting": len(targets), "_total": len(case.urls)}):
         return _ABORTED
 
     results: list[dict] = []
     reported = set()       # indexes of links that produced a real result
+    began: dict = {}       # target index -> when we started to open it
+    stopped = 0.0          # when we stopped opening them
     by_index: dict = {}    # target index -> its first-visit result
     aborted = False
     not_opened_because = "skipped"
@@ -1547,24 +1551,25 @@ async def _detonate_case(case, offline: bool, on_result=None):
     first, second = _visit_plan(case.kind)
     referer = profiles.referer_for(case.kind)
 
+    loop = asyncio.get_running_loop()
+
     async def stage():
+        nonlocal stopped
         # One browser for the batch, a context per link: a browser per URL is
         # hundreds of MB each and OOMs the container.
         async with sandbox.browser_session() as browser:
-            loop = asyncio.get_running_loop()
-            started = loop.time()
+            time_up = loop.time() + _SANDBOX_BUDGET_S
 
-            def make_job(url_info):
+            def make_job(index, url_info):
                 async def job():
+                    began[index] = loop.time()
                     return await sandbox.detonate_bounded(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
                         browser=browser, profile=first[0], proxy=first[1],
                         referer=referer)
                 return job
 
-            jobs = []
-            for url_info in targets:
-                jobs.append(make_job(url_info))
+            jobs = [make_job(index, url_info) for index, url_info in enumerate(targets)]
 
             async def handle_result(index, res):
                 url_info = targets[index]
@@ -1587,13 +1592,15 @@ async def _detonate_case(case, offline: bool, on_result=None):
                     return await on_result(url_info, res)
                 return True
 
-            finished, skipped, stage_aborted = await sandbox.run_with_budget(
-                jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            try:
+                finished, skipped, stage_aborted = await sandbox.run_with_budget(
+                    jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            finally:
+                stopped = min(loop.time(), time_up)
             if stage_aborted:
                 return stage_aborted
-            remaining = _SANDBOX_BUDGET_S - (loop.time() - started)
             await _second_look(case, targets, by_index, browser, second,
-                               remaining)
+                               time_up - loop.time())
             return stage_aborted
 
     # Only one batch of links at a time, across every scan on this server.
@@ -1625,8 +1632,13 @@ async def _detonate_case(case, offline: bool, on_result=None):
             if index in reported:
                 continue
             url_info = targets[index]
+            # A page that had its full time and still wasn't done is one we
+            # tried, so nobody can hide a page by making it slow. The rest we
+            # never got to.
+            had = stopped - began.get(index, stopped)
             res = sandbox.skipped_result(
-                url_info.url, url_info.domain, not_opened_because)
+                url_info.url, url_info.domain,
+                "timeout" if had >= _SANDBOX_TIMEOUT_MS / 1000 else not_opened_because)
             _mark_personal(res)
             results.append(res)
             if on_result and not await on_result(url_info, res):

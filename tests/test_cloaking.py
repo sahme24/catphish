@@ -237,7 +237,7 @@ def test_unresolvable_hosts_are_never_handed_to_the_proxy():
 
 class FakeRoute:
     def __init__(self, url):
-        self.request = type("Request", (), {"url": url})()
+        self.request = type("Request", (), {"url": url, "resource_type": "document"})()
         self.outcome = ""
 
     async def continue_(self):
@@ -275,14 +275,7 @@ class FakePage:
         self.url = url
         return FakeResponse()
 
-    async def title(self):
-        return "Sign in"
-
-    async def query_selector_all(self, selector):
-        return []
-
-    async def inner_text(self, selector, timeout=0):
-        return "welcome back, please sign in to continue"
+    frames = ()
 
     async def screenshot(self, **kwargs):
         return b"jpeg"
@@ -324,6 +317,19 @@ class FakeBrowser:
         context = FakeContext(self, options)
         self.contexts.append(context)
         return context
+
+
+@pytest.fixture(autouse=True)
+def ask(monkeypatch):
+    async def answer(page, note):
+        if not isinstance(page, FakePage):
+            await real(page, note)
+            return
+        words = "Welcome back, please sign in to continue"
+        note({"title": "Sign in", "asks": [], "frames": 0, "urgent": "", "text": words, "html": f"<p>{words}</p>"})
+
+    real = sandbox._ask
+    monkeypatch.setattr(sandbox, "_ask", answer)
 
 
 def needs_playwright():
