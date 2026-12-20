@@ -29,6 +29,13 @@ sessions; mailer.py sends the email. This module holds the rules:
   it doesn't help), and a daily total so the mail account behind
   REPORTIT_SMTP_* stays under its sending limit. A send that fails gives its
   place back.
+- After each send the same browser (or anyone on its network) waits before
+  the next code for that inbox: RESEND_SECONDS after the first, twice that
+  after the second, and so on. A resend replaces the browser's old code and
+  link, so only the newest email works. (Asking again from the form keeps
+  the old link, so a second address tried in the same browser doesn't break
+  the first one's email.) Wrong guesses stay counted against the inbox, so
+  a new code never buys extra guesses for the day.
 - Where to go after signing in ("next") is kept on the server with the code,
   and only a same-site path is ever accepted.
 
@@ -65,6 +72,9 @@ PER_ADDRESS_PER_HOUR = 3
 PER_INBOX_PER_HOUR = 6
 PER_NETWORK_PER_HOUR = 10
 PER_NETWORK_PER_DAY = 30
+# Wait after a send before the next one to the same inbox from the same
+# network. Doubles with each send in the hour: 60 s, 120 s, 240 s.
+RESEND_SECONDS = 60
 # Gmail lets a personal account send about 500 a day, and support tickets use
 # the same account. Self-hosters on a bigger mail service can raise it.
 DEFAULT_DAILY_CAP = 300
@@ -245,12 +255,15 @@ def purge() -> None:
 class Refused(Exception):
     """No link is sent, and the person is told why. `reason` is "address" (the
     address has had its links this hour, from this network or from all),
-    "network" (too many from one network) or "busy" (the daily total is
-    reached). None of them says whether the address has an account."""
+    "wait" (a code went to it from this network moments ago; `wait` says how
+    many seconds are left), "network" (too many from one network) or "busy"
+    (the daily total is reached). None of them says whether the address has
+    an account."""
 
-    def __init__(self, reason: str):
+    def __init__(self, reason: str, wait: int = 0):
         super().__init__(reason)
         self.reason = reason
+        self.wait = wait
 
 
 class Issued(NamedTuple):
@@ -258,11 +271,24 @@ class Issued(NamedTuple):
     code: str     # the 6 digits in the email
     pending: str  # goes in the asking browser's cookie, never in the email
     send_id: int  # for refund()
+    wait: int = 0  # seconds before another code can be asked for
 
 
-def request_link(address: str, ip_hash: str, next_path: str = "", link: str = "") -> Issued:
+def cooldown(sends: int) -> int:
+    """Seconds to wait after the `sends`-th send of the hour (1, 2, ...)."""
+    return RESEND_SECONDS * 2 ** max(0, sends - 1) if sends > 0 else 0
+
+
+def _seconds_since(stamp: str) -> float:
+    return (datetime.now(timezone.utc) - datetime.fromisoformat(stamp)).total_seconds()
+
+
+def request_link(address: str, ip_hash: str, next_path: str = "", link: str = "",
+                 replaces: str = "") -> Issued:
     """Make a sign-in link and code for `address` (already normalized).
-    `ip_hash` is network_key() of where the request came from.
+    `ip_hash` is network_key() of where the request came from. `replaces` is
+    the asking browser's old pending value, if any: its code and link stop
+    working once the new one is made.
 
     Raises Refused when a limit is reached."""
     inbox = inbox_key(address)
@@ -290,6 +316,17 @@ def request_link(address: str, ip_hash: str, next_path: str = "", link: str = ""
         if inbox_here >= PER_ADDRESS_PER_HOUR or inbox_all >= PER_INBOX_PER_HOUR:
             conn.rollback()
             raise Refused("address")
+        if inbox_here:
+            last = conn.execute("SELECT MAX(created_at) FROM email_signin_sends"
+                                " WHERE inbox = ? AND ip_hash = ?", (inbox, ip_hash)).fetchone()[0]
+            left = cooldown(inbox_here) - _seconds_since(last)
+            if left > 0:
+                conn.rollback()
+                raise Refused("wait", wait=int(left) + (left % 1 > 0))
+        if replaces and _TOKEN.fullmatch(replaces):
+            # Only the newest email works. Its send row stays, wrong guesses and all.
+            conn.execute("DELETE FROM email_signin_links WHERE pending_hash = ?",
+                         (_hash(replaces),))
         token = secrets.token_urlsafe(32)  # 43 characters
         pending = secrets.token_urlsafe(32)
         code = new_code()
@@ -301,9 +338,24 @@ def request_link(address: str, ip_hash: str, next_path: str = "", link: str = ""
                      (_hash(token), address, safe_next(next_path), now,
                       _hash(pending), _code_hash(pending, code), send_id, link))
         conn.commit()
-        return Issued(token, code, pending, send_id)
+        return Issued(token, code, pending, send_id, cooldown(inbox_here + 1))
     finally:
         conn.close()
+
+
+def pending_request(pending: str) -> dict | None:
+    """What the browser holding `pending` last asked for: {"email", "next",
+    "link"}, or None when it has no live code (expired, used, or never)."""
+    if not isinstance(pending, str) or not _TOKEN.fullmatch(pending):
+        return None
+    conn = _connect()
+    try:
+        row = conn.execute("SELECT email, next, link FROM email_signin_links"
+                           " WHERE pending_hash = ? AND created_at >= ?",
+                           (_hash(pending), _ago(minutes=LINK_MINUTES))).fetchone()
+    finally:
+        conn.close()
+    return dict(row) if row else None
 
 
 def refund(send_id: int) -> None:
