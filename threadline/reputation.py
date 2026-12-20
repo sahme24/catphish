@@ -32,6 +32,10 @@ _UA = {
     "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"),
 }
+# rdap.org refuses requests that claim to be a browser, so the domain age
+# check names itself instead.
+_RDAP_HEADERS = {"User-Agent": "CatPhish/1.0 (+https://catphishai.com)",
+                 "Accept": "application/rdap+json, application/json"}
 
 
 def load_dotenv(path: str | Path = ".env") -> None:
@@ -53,7 +57,7 @@ def load_dotenv(path: str | Path = ".env") -> None:
 def domain_age_days(domain: str) -> int | None:
     try:
         r = requests.get(f"https://rdap.org/domain/{domain}",
-                         headers=_UA, timeout=TIMEOUT)
+                         headers=_RDAP_HEADERS, timeout=TIMEOUT)
         if r.status_code != 200:
             return None
         for event in r.json().get("events", []):
