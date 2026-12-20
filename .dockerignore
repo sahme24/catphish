@@ -19,3 +19,4 @@ venv
 .pytest_cache
 .ruff_cache
 extension/dist
+.benchmark-data

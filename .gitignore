@@ -41,3 +41,6 @@ deploy_catphish.bat
 setup-cicd.sh
 *.db-shm
 *.db-wal
+
+# Public corpora for tools/benchmark (downloaded, never committed)
+.benchmark-data/
