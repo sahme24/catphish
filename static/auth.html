@@ -85,6 +85,9 @@
   .auth-card .code-input[aria-invalid="true"]{border-color:var(--red);}
   .code-form .btn{margin-top:12px;}
   .code-form .form-error{margin-top:8px;min-height:0;}
+  .resend-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;}
+  .email-sent .link-btn:disabled{color:var(--dim);text-decoration:none;cursor:default;
+    font-variant-numeric:tabular-nums;}
   .after-email{margin-top:12px;}
   .auth-note{font-size:14px;color:var(--dim);margin:24px 0 0;line-height:1.55;}
   .auth-note b{color:var(--ink);}
@@ -211,6 +214,9 @@
       <p id="codeHelp">The email also has a link, for signing in on the device you
         read it on. The code works once and expires in 15 minutes. Not there in
         a minute? Look in your spam or junk folder.</p>
+      <p class="resend-row"><span>Didn't get it?</span>
+        <button type="button" class="link-btn" id="resendBtn" disabled>Resend code</button></p>
+      <p id="resendStatus" role="status"></p>
       <p><button type="button" class="link-btn" id="emailAgain">Use a different email</button></p>
     </div>
     <a class="btn after-email" href="/scan">Check a message without an account</a>
@@ -317,6 +323,8 @@ emailForm.addEventListener("submit", async (event) => {
     codeInput.value = "";
     codeInput.removeAttribute("aria-invalid");
     codeError.textContent = "";
+    resendStatus.textContent = "";
+    startResendWait(data.resend_in);
     // The whole box in view (on a phone it sits below the fold), then type.
     codeInput.focus({preventScroll: true});
     emailSent.scrollIntoView({block: "nearest"});
@@ -389,7 +397,73 @@ codeForm.addEventListener("submit", async (event) => {
     }
   }
 });
+// "Resend code": off for a while after each email (the server keeps the same
+// wait and says how long), then a new email to the same address. Only the
+// newest code works.
+const resendBtn = document.getElementById("resendBtn");
+const resendStatus = document.getElementById("resendStatus");
+let resendTimer = 0;
+let resendSending = false;
+function startResendWait(seconds) {
+  clearInterval(resendTimer);
+  const wait = Number.isFinite(Number(seconds)) && Number(seconds) > 0 ? Number(seconds) : 60;
+  const until = Date.now() + wait * 1000;
+  const tick = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(resendTimer);
+      resendBtn.disabled = resendSending;
+      resendBtn.textContent = "Resend code";
+      return;
+    }
+    resendBtn.disabled = true;
+    resendBtn.textContent = `Resend code in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+  };
+  tick();
+  resendTimer = setInterval(tick, 500);
+}
+resendBtn.addEventListener("click", async () => {
+  if (resendSending || resendBtn.disabled) return;
+  resendSending = true;
+  resendBtn.disabled = true;
+  resendStatus.textContent = "";
+  try {
+    const reply = await fetch("/auth/email/resend", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: "{}",
+    });
+    const data = await reply.json().catch(() => ({}));
+    if (reply.ok) {
+      codeInput.value = "";
+      codeInput.removeAttribute("aria-invalid");
+      codeError.textContent = "";
+      resendStatus.textContent = "New code sent. Use the code from the newest email.";
+      startResendWait(data.resend_in);
+      codeInput.focus({preventScroll: true});
+      return;
+    }
+    resendStatus.textContent = typeof data.detail === "string" ? data.detail
+      : "Couldn't send a new code. Try again in a moment.";
+    // Asked too soon: the server's Retry-After says how long is left.
+    if (reply.status === 429 && reply.headers.get("Retry-After")) {
+      startResendWait(reply.headers.get("Retry-After"));
+    } else if (reply.status === 410) {
+      // No code to resend in this browser any more: start over with the email.
+      resendBtn.disabled = true;
+    } else {
+      startResendWait(30);
+    }
+  } catch {
+    resendStatus.textContent = "Couldn't reach CatPhish. Check your connection and try again.";
+    resendBtn.disabled = false;
+  } finally {
+    resendSending = false;
+  }
+});
 document.getElementById("emailAgain").addEventListener("click", () => {
+  clearInterval(resendTimer);
+  resendStatus.textContent = "";
   emailSent.hidden = true;
   emailForm.hidden = false;
   emailInput.focus();
