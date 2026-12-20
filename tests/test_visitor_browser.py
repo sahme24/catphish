@@ -333,6 +333,35 @@ def test_a_check_for_real_browsers_ends_with_the_page_status(visits):
     assert visits[0]["/check"]["status"] == 200
 
 
+def test_the_desktop_names_the_brands_our_browser_does():
+    # What the browser we run says on its own, with its headless name made
+    # Chrome's, is the list the desktop visitor gives, in the same order.
+    async def run():
+        if not sandbox._PLAYWRIGHT_AVAILABLE:
+            return None
+        async with sandbox.async_playwright() as playwright:
+            try:
+                browser = await playwright.chromium.launch()
+            except sandbox.PlaywrightError:
+                return None
+            try:
+                page = await browser.new_page()
+                # A page on localhost, where the browser shares these names.
+                await page.route("http://localhost/", lambda route: route.fulfill(
+                    status=200, content_type="text/html", body="<p>brands</p>"))
+                await page.goto("http://localhost/")
+                return await page.evaluate("navigator.userAgentData.brands")
+            finally:
+                await browser.close()
+
+    own = asyncio.run(run())
+    if own is None:
+        pytest.skip("Chromium isn't installed here")
+    named = [{"brand": "Google Chrome" if b["brand"] == "HeadlessChrome" else b["brand"],
+              "version": b["version"]} for b in own]
+    assert named == profiles.BRANDS, "update BRANDS in threadline/profiles.py"
+
+
 def test_every_page_result_passes_the_check_on_worker_replies(visits):
     # On the live site these results come back from the browser worker, and
     # the app refuses any reply whose fields it doesn't expect.
