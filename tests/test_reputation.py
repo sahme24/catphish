@@ -168,3 +168,17 @@ def test_skipped_providers_mentions_hybrid_analysis_only_with_attachments(monkey
         "", [], offline=False, attachment_hashes=["f" * 64])
     skipped_att = [f.detail for f in with_att if f.title == "Some providers skipped"][0]
     assert "Hybrid Analysis" in skipped_att
+
+
+def test_domain_age_names_itself_so_rdap_answers(monkeypatch):
+    # rdap.org turned away every request that claimed to be a browser, so
+    # the age check silently found nothing on every scan.
+    seen = {}
+
+    def get(url, headers=None, **kw):
+        seen["agent"] = (headers or {}).get("User-Agent", "")
+        return _FakeResp(200, {"events": [
+            {"eventAction": "registration", "eventDate": "2000-01-01T00:00:00Z"}]})
+    monkeypatch.setattr(reputation.requests, "get", get)
+    assert reputation.domain_age_days("example.com") > 365 * 20
+    assert "Mozilla" not in seen["agent"] and "CatPhish" in seen["agent"]
