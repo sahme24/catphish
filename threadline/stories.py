@@ -173,6 +173,138 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     return []
 
 
+# --- Texts -----------------------------------------------------------------
+
+# Scams told in a text with no link we can judge: the link was cut off, left out
+# of the copy, or replaced by a number to call or a person to write to. Each
+# needs a threat or an offer and, close by, the thing the scammer wants done.
+_SERVICE = (r"(?:a/?c(?:count)?s?|ac+ounts?|cards?|sim(?: ?card)?|(?:mobile )?number|(?:net ?|internet |online |mobile )?banking|"
+            r"wallet|kyc|documents?|profile|services?|membership|access|line|apple ?id|(?:[a-z]+ )?id)")
+_CUT = (r"(?:block(?:ed)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled|restricted|limited|locked|"
+        r"frozen|expired?|closed?|on hold|dis-?connected|stop(?:ped)?|red flagged|compromised)")
+_CUT_OFF = _any(
+    rf"\b{_SERVICE}\b.{{0,45}}\b(?:has|have|had|is|are|was|were|been|will|would|to|get|be)\b.{{0,30}}\b{_CUT}\b",
+    rf"\b{_CUT}\b.{{0,20}}\byour .{{0,25}}\b{_SERVICE}\b",
+    r"\byour (?:\w+ ){0,2}(?:electricity|power|gas|water|hydro|energy)\b.{0,60}\b(?:dis-?connect\w*|cut ?off|shut ?off|terminated?)\b")
+_DO_IT = _any(
+    r"\b(?:click|tap|press)\b.{0,25}\b(?:here|link|below|her)\b", r"\bvisit\b", r"\blog ?in\b", r"\bsign in\b",
+    r"\b(?:call|contact|phone|dial|ring|reach|whats ?app)\b.{0,60}(?:\d{5}|\b(?:immediately|now|customer|officer|us|office)\b)",
+    r"\b(?:update|verify|validate|confirm|complete|submit|renew|re-?activate|restore|recover|unlock)\w*\b.{0,35}\b(?:your|account|"
+    r"a/?c|details?|information|identity|kyc|pan|card|documents?|now|immediately)\b",
+    r"\b(?:make|complete) (?:the )?verification\b", r"\bverify now\b")
+# How a real alert reads: it sends you to its own app or the number on your card.
+_OWN_WAY = _any(r"\b(?:number|phone) on (?:the )?(?:back|your card)", r"\bback of your card\b",
+                r"\b(?:in|from|through|using|open) (?:the|your|our) (?:[\w&]+ ){0,3}app\b",
+                r"\bvisit (?:any|our|your nearest|the) (?:\w+ )?(?:branch|warehouse|store|front desk|desk|office)\b",
+                r"\bin (?:person|store|branch)\b",
+                r"\breply (?:yes|no|y|n|1|2|stop|help)\b", r"\bno action (?:is )?(?:needed|required)\b")
+_ID_UPDATE = _any(
+    r"\b(?:kyc|pan ?card|e-?kyc|aadh?aar)\b.{0,60}\b(?:updat\w*|expir\w*|pending|suspen\w*|block\w*|verif\w*|complete\w*|"
+    r"incomplete|link)\b",
+    r"\b(?:updat\w*|verif\w*|complete|submit|link)\b.{0,40}\b(?:kyc|pan ?card|e-?kyc|aadh?aar)\b")
+_FAMILY = _any(
+    r"\b(?:mum|mom|mam|mommy|mummy|dad|daddy|papa|maman)\b.{0,160}\b(?:new|temporary|different|friend'?s|this) "
+    r"(?:phone|number|cell|mobile)\b",
+    r"\b(?:mum|mom|mam|mommy|mummy|dad|daddy|papa)\b.{0,120}\b(?:(?:lost|broke\w*|dropped|smashed|damaged) (?:my )?(?:phone|cell|mobile)|"
+    r"(?:phone|cell|mobile)(?:'s| is| has| got| was)?(?: been)? (?:lost|broken?|smashed|damaged|stolen))\b")
+_SWITCH = _any(r"\bwhats ?app\b", r"\bwa\.me\b", r"\b(?:text|message|msg|save|add|reply|contact|write)\b.{0,40}"
+               r"\b(?:me|number|here|this)\b", r"\b(?:pay|money|transfer|bill|invoice)\b")
+_JOB = _any(
+    r"\b(?:part[- ]?time|online|remote|work(?:ing)? (?:from|at) home|flexible|freelance|side|simple|easy)\b.{0,50}"
+    r"\b(?:jobs?|work|position|opportunity|tasks?|income)\b",
+    r"\b(?:resume|cv|profile|application)\b.{0,50}\b(?:reviewed|approved|passed|recommended|selected|shortlisted|noticed)\b",
+    r"\b(?:complet\w*|do) (?:\w+ ){0,3}tasks?\b", r"\b(?:like|liked|subscribe)\b.{0,30}\b(?:youtube|videos?|channels?)\b",
+    r"\b(?:recruit\w*|hiring|hr (?:manager|department|team))\b")
+_DAY_PAY = _any(
+    r"(?:[$£€₹]|\b(?:rs\.?|inr|usd|cad|aud|gbp|eur|rm|sgd)\b) ?\d[\d,.]*.{0,25}\b(?:(?:a|per|every|each) (?:day|hour|task)|daily|hourly|day)\b",
+    r"\b\d[\d,.]* ?/ ?-? ?day\b",
+    r"\b\d[\d,.]* ?(?:[$£€₹]|(?:rs|inr|usd|cad|aud|gbp|eur|dollars|pounds|rupees)\b).{0,25}\b(?:(?:a|per|every|each) (?:day|hour|task)|daily|/ ?day)\b",
+    r"\b(?:daily|per day|a day|day'?s?)\b.{0,30}\b(?:salary|wage|income|pay|earn\w*|profit)\b.{0,30}\d",
+    r"\b(?:earn|salary|wage|income|paid|get)\b.{0,30}\d[\d,.]*.{0,25}\b(?:daily|(?:a|per|every|each) day)\b")
+_JOB_ASK = _any(r"\bwhats ?app\b", r"\btelegram\b", r"\bwa\.me\b", r"\bt\.me\b",
+                r"\b(?:contact|reply|add|text|message|click|join|apply)\b")
+_BEQUEST = _any(
+    r"\b(?:next of kin|inheritance|beneficiary|late (?:client|husband|father)|charity work|donat\w+|compensation fund|"
+    r"business proposal|(?:lottery|promo) (?:draw|winner))\b.{0,160}\b(?:millions?|\d{1,3}(?:,\d{3}){2,}|\d+(?:\.\d+)?m)\b",
+    r"\b(?:millions?|\d{1,3}(?:,\d{3}){2,}|\d+(?:\.\d+)?m)\b.{0,160}\b(?:next of kin|inheritance|beneficiary|"
+    r"charity work|donat\w+|compensation fund|business proposal)\b")
+_TAX_BACK = _any(
+    r"\b(?:hmrc|irs|cra|ato|income ?tax|tax)\b.{0,80}\b(?:refund|rebate|owed?|overpaid)\b.{0,120}"
+    r"\b(?:click|link|form|claim|visit|submit|follow)\b",
+    r"\b(?:refund|rebate)\b.{0,60}\b(?:hmrc|irs|cra|ato|income ?tax)\b.{0,120}\b(?:click|link|form|claim|visit|submit|follow)\b")
+_POINTS = _any(r"\b(?:reward|redeem|credit card|bonus)\b.{0,40}\bpoints?\b.{0,80}\b(?:expir\w*|redeem)\b",
+               r"\bpoints? (?:are |is )?worth\b.{0,60}\b(?:expir\w*|redeem)\b")
+_CLICK = _any(r"\b(?:click|tap|follow)\b.{0,30}\b(?:here|link|below|her)\b", r"\bredeem\b.{0,60}\bclick\b",
+              r"\bvia (?:the )?link\b")
+_CHANGED = _any(r"\b(?:recipient|payee|beneficiary|device|bank details|payment|transfer|login|log-in|sign-?in)\b")
+_NOT_ME = _any(r"\bif (?:this|it|you)\b.{0,12}(?:n't|\bnot\b).{0,20}\b(?:you|do this|make this|authori[sz]\w*|request\w*)\b",
+               r"\bnot you\b ?\?", r"\b(?:un|not )authori[sz]ed\b")
+_BAD_ADDRESS = _any(
+    r"\b(?:parcel|package|shipment|shipping|delivery|courier|post)\b.{0,120}\baddress\b.{0,60}\b(?:invalid|incomplete|incorrect|"
+    r"wrong|missing|unclear|damaged)\b",
+    r"\b(?:invalid|incomplete|incorrect|wrong|missing|unclear)\b.{0,30}\baddress\b.{0,120}\b(?:parcel|package|shipment|delivery)\b")
+_REFUND_LINK = _any(r"\b(?:eligible|entitled|owed|due|pending|confirm|claim|receive|unclaimed)\b.{0,50}\b(?:refund|rebate)\b")
+# "ac2count", "BLo0ck", "K.Y.C" and "Pay'TM": marks dropped inside a word to
+# get past filters.
+_SPLIT_WORD = re.compile(r"(?<=[a-z])[0-9'\"`*_.]{1,2}(?=[a-z])", re.I)
+
+
+def _near(first: re.Pattern, second: re.Pattern, text: str, reach: int = 170) -> bool:
+    return any(second.search(text, max(0, hit.start() - reach), hit.end() + reach)
+               for hit in islice(first.finditer(text), 50))
+
+
+def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = ()) -> list[Finding]:
+    """At most one warning for a text message whose words tell a known scam, even
+    if it has no link. A text that only links to official sites gets none."""
+    if hosts and all(_official(h) or any(h == d or h.endswith("." + d) for d in official) for h in hosts):
+        return []
+    # Long enough for any real text, short enough to stay quick.
+    text = re.sub(r"\s+", " ", text.replace("\u2019", "'"))[:2000]
+
+    def warn(title: str, detail: str, weight: int = 20) -> list[Finding]:
+        return [Finding(WARN, title, detail, weight=weight, category="content")]
+
+    for seen in dict.fromkeys((text, _SPLIT_WORD.sub("", text))):
+        if not _OWN_WAY.search(seen) and (_near(_CUT_OFF, _DO_IT, seen) or _near(_ID_UPDATE, _DO_IT, seen)):
+            return warn("Threat to cut you off",
+                        "It says an account, card or service is blocked or about to be, and tells you to act on it "
+                        "from this message. Don't use its link or number. Open the company's own app or call the "
+                        "number on your card or bill.")
+        if _near(_POINTS, _CLICK, seen):
+            return warn("Points about to expire",
+                        "It says your points are about to expire and gives a link to cash them in. Check your points "
+                        "in the company's own app instead.")
+        if _near(_BAD_ADDRESS, _DO_IT, seen):
+            return warn("Parcel with a wrong address",
+                        "It says a parcel can't reach you until you fix your address from this message. Track the "
+                        "parcel on the courier's own site instead.")
+        if hosts and _CHANGED.search(seen) and _NOT_ME.search(seen):
+            return warn("\"Wasn't you?\" with an unknown link",
+                        "It reports a change or payment you may not know about, and its link isn't a site we know to "
+                        "be official. Open the company's own app to check.")
+        if hosts and _REFUND_LINK.search(seen):
+            return warn("Refund with an unknown link",
+                        "It offers you a refund, and its link isn't a site we know to be official.")
+        if _near(_FAMILY, _SWITCH, seen):
+            return warn("Family member with a new number",
+                        "It says it's your child or relative on a new or broken phone. Scammers send this to "
+                        "strangers and ask for money next. Call the number you already have for them.", 25)
+        if _near(_JOB, _DAY_PAY, seen) and _JOB_ASK.search(seen):
+            return warn("Job offer with easy daily pay",
+                        "It offers easy work with daily pay from someone you didn't contact. These jobs often end "
+                        "with you being asked to pay in money.", 25)
+        if _BEQUEST.search(seen):
+            return warn("Large sum of money from a stranger",
+                        "It offers you a share of a very large sum. Nobody gives money away by text, and the next "
+                        "step is a fee.", 25)
+        if _TAX_BACK.search(seen):
+            return warn("Tax refund to claim",
+                        "It says you have a tax refund and asks you to claim it from this message. Tax offices "
+                        "don't do that. Sign in to the government's own site to check.")
+    return []
+
+
 # --- Emails ----------------------------------------------------------------
 
 # Who a fake receipt says it is from, and the domains they really use.
