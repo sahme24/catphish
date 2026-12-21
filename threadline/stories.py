@@ -16,8 +16,9 @@ from __future__ import annotations
 import re
 from itertools import islice
 
-from .auth import FREEMAIL, belongs, from_brand
-from .models import INFO, WARN, Finding
+from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
+from .disguise import _OTHER_ALPHABETS
+from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
 from .urlscan import BRANDS, _registered_domain
 
@@ -367,6 +368,81 @@ def picture(path: str) -> bool:
     return bool(_PICTURE.search(path))
 
 
+# Trouble with your own mailbox. The first list is only ever about a mailbox or
+# its password; the second is also in ordinary mail ("confirm your email
+# address"), so it only counts when the sender poses as your email provider.
+_BOX = (r"(?:mail ?box(?:es)?|web ?mail|inbox|e-?mail (?:account|server|service|storage|box|"
+        r"licen[cs]e|hosting|system|quota)|mail (?:server|account|storage|quota)|c-?panel|roundcube)")
+_BOX_ENDS = (r"(?:expir\w*|de-?activat\w*|suspen\w*|terminat\w*|clos(?:ed|ure|ing)|shut ?down|block\w*|"
+             r"disabled|delet\w*|re-?activat\w*|re-?validat\w*|re-?authenticat\w*|"
+             r"out of date|(?:almost |nearly )?full|exceeded|low storage|quota)")
+_BOX_TROUBLE = _any(
+    rf"\b{_BOX}\b.{{0,70}}\b{_BOX_ENDS}\b", rf"\b{_BOX_ENDS}\b.{{0,40}}\b{_BOX}\b",
+    r"\bkeep (?:using )?(?:my |your |the )?(?:same|current|existing) password\b",
+    r"\b(?:incoming|undelivered|pending|e-?mail|mail) (?:e-?mails?|messages?|mails?)?\b.{0,40}"
+    r"\b(?:on hold|held|quarantined?|queued|rejected|(?:could|can)(?: ?not|n't) be delivered|stuck)\b")
+_BOX_NOTICE = _any(
+    r"\bpass ?word\b.{0,80}\bexpir\w*", r"\bexpir\w*.{0,60}\bpass ?word\b",
+    r"\b(?:verify|verification|validate|confirm|update|upgrade|re-?activate|release|retrieve|review)\b",
+    r"\b(?:de-?activat\w*|suspen\w*|terminat\w*|clos(?:ed|ure)|block\w*|restrict\w*|delet\w*)\b",
+    r"\b(?:voice ?mail|fax|scan(?:ned)?|payroll|salary|sign(?:ed|ature)?|invoices?|shared|on hold|pending)\b")
+
+
+def _poses_as_yours(email: ParsedEmail) -> str:
+    """Your own email domain, if the sender's name uses it but it isn't theirs:
+    "shop.example Admin" writing to jo@shop.example from anywhere else."""
+    own = _registered_domain(email.to_addr.rsplit("@", 1)[-1].lower()) if "@" in email.to_addr else ""
+    if not own or from_brand(email, (own,)):
+        return ""
+    sender = email.from_addr.rsplit("@", 1)[-1].lower()
+    if sender == own or sender.endswith("." + own):
+        return ""
+    name = email.from_display[:300].lower()
+    if email.to_addr.lower() in name:       # some mail programs show your address there
+        return ""
+    if re.search(rf"(?<![\w@-]){re.escape(own)}(?![\w-])", name):
+        return own
+    # The name without its ending, when everything else is office words.
+    label = own.split(".")[0]
+    words = re.findall(r"[a-z0-9]+", name)
+    if len(label) >= 4 and label in words and len(words) > 1 and set(words) - {label} <= _OFFICE_WORDS | {
+            "server", "administrator", "it", "hr", "webmail", "portal", "hosting", "human", "resources", "payroll",
+            "benefit", "benefits", "scheme", "via", "delivery", "hosts", "e", "org", "net"}:
+        return own
+    return ""
+
+
+def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
+    """A warning that your mailbox or its password is about to stop working,
+    from someone who doesn't run it, with a link to somewhere else."""
+    if email.forwarded or _PASSED_ON.search(email.body_seen[:20_000]):
+        return None
+    if any(from_brand(email, BRANDS[b]) for b in ("microsoft", "google", "apple")):
+        return None
+    local, _, sender = email.from_addr.lower().rpartition("@")
+    if local == "postmaster" and sender in FREEMAIL:      # Outlook's own "undeliverable" notes
+        return None
+    sender = _registered_domain(sender)
+    own = _poses_as_yours(email)
+    outside = [h for h in hosts if h and _registered_domain(h) != sender]
+    if not (hosts if own else outside) and not (own and email.attachments):
+        return None
+    text = _flat(f"{email.subject}\n{email.body_seen[:6000]}").translate(_OTHER_ALPHABETS)
+    if own and (_BOX_TROUBLE.search(text) or _BOX_NOTICE.search(text)):
+        return Finding(
+            BAD, "Pretends to be your own email provider",
+            f"The sender's name says {own}, which is where your own address is, but it came from "
+            f"{sender}. Real notices about your mailbox come from {own} itself. Don't use the link.",
+            weight=30, category="content")
+    if email.to_addr and email.to_addr.lower() in text.lower() and _BOX_TROUBLE.search(text):
+        return Finding(
+            WARN, "Says your mailbox is about to stop working",
+            f"It warns about your mailbox or its password, but {sender} doesn't run your email, and it "
+            f"wants you to use a link to {outside[0]}. This is how scammers steal email passwords.",
+            weight=25, category="content")
+    return None
+
+
 # How close the two halves of a story must be in an email. Newsletters go on
 # for pages and can put the words together by chance.
 _STORY_NEAR = 150
@@ -413,4 +489,8 @@ def email_story_findings(email: ParsedEmail, hosts: list[str], posing: bool,
                 found.setdefault(finding.title, finding)
     if story := _scam_story(email, hosts if sends_to is None else sends_to, posing, doubted):
         found.setdefault(story.title, story)
+    if mailbox := _mailbox_story(email, hosts if sends_to is None else sends_to):
+        # One story, one warning: this is the closer description.
+        found.pop("Common scam story with a link", None)
+        found[mailbox.title] = mailbox
     return list(found.values())

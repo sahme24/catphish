@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, quote, urlparse
 from .htmltext import short_codes
 from .models import UrlInfo
 
-URL_RE = re.compile(r"""(?:hxxps?|https?)://[^\s<>"'\)\]]+""", re.I)
+URL_RE = re.compile(r"""(?:hxxps?|https?)://[^\s<>"'\)\]\u201c\u201d]+""", re.I)
 
 # Brands most commonly impersonated, mapped to their legitimate apex domains.
 # Each name is also looked for inside web addresses, so it has to be a
@@ -26,7 +26,8 @@ BRANDS: dict[str, tuple[str, ...]] = {
                "amazon.it", "amazon.es", "amazon.nl", "amazon.se", "amazon.pl",
                "amazon.com.be", "amazon.com.au", "amazon.co.jp", "amazon.in",
                "amazon.com.mx", "amazon.com.br", "amazon.com.tr", "amazon.ae",
-               "amazon.sa", "amazon.eg", "amazon.sg", "amazon.ie", "amazon.co.za"),
+               "amazon.sa", "amazon.eg", "amazon.sg", "amazon.ie", "amazon.co.za",
+               "amazonmusic.com", "primevideo.com"),
     "netflix": ("netflix.com",),
     "docusign": ("docusign.com", "docusign.net"),
     "dropbox": ("dropbox.com", "dropboxmail.com"),
@@ -35,7 +36,7 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "instagram": ("instagram.com",),
     "interac": ("interac.ca",),
     "fedex": ("fedex.com",),
-    "dhl": ("dhl.com",),
+    "dhl": ("dhl.com", "dhl.ca"),
     "ups": ("ups.com",),
     "canadapost": ("canadapost.ca", "canadapost-postescanada.ca"),
     "cra": ("canada.ca", "cra-arc.gc.ca"),
@@ -107,6 +108,20 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "dashlane": ("dashlane.com",),
     "nordpass": ("nordpass.com", "nordaccount.com", "nordsecurity.com"),
     "keeper": ("keepersecurity.com", "keeper.io"),
+    "wetransfer": ("wetransfer.com",),
+    "sharepoint": ("sharepointonline.com", "sharepoint.com", "microsoft.com"),
+    "capitalone": ("capitalone.com", "capitalone.ca"),
+    "schwab": ("schwab.com",),
+    "vanguard": ("vanguard.com", "vanguard.ca", "vanguard.co.uk", "vanguard.com.au"),
+}
+
+# Addresses a brand uses for its own pictures, fonts and statistics. Real mail
+# from it is full of them, and nobody else can register or use one. `dhl` is the
+# company's own ending. They only stop a link being called an imitation: they
+# never prove who sent a message.
+_BRAND_ASSETS = {
+    "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
+    "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl",
 }
 
 # Whole government suffixes. They prove a sender, but they are not one site:
@@ -126,6 +141,16 @@ SUSPICIOUS_TLDS = {
 INFRA_DOMAINS = {"w3.org", "schema.org", "googleapis.com", "gstatic.com"}
 
 PLAIN_HTTP = "unencrypted http link"
+
+# Names in a page's code, such as xmlns:m="http://schemas-microsoft.com/office/".
+# They look like web addresses but nothing can open them. Only the declaration is
+# left out: the same address in a link is still checked.
+_NAMESPACE_RE = re.compile(r"""\bxmlns(?::[\w-]{1,40})?\s{0,5}=\s{0,5}(?:"[^"<>]{0,300}"|'[^'<>]{0,300}')""", re.I)
+_PICTURE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|bmp|ico|css|woff2?|ttf|eot)$", re.I)
+
+# Letters and digits drawn small, wide or fancy (\u2097, \uff41, \U0001d41a). A
+# browser reads them as plain ones, so they only serve to hide an address.
+_FANCY_RE = re.compile("[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\U0001d400-\U0001d7ff]")
 
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
@@ -235,7 +260,7 @@ def is_legit_brand_domain(domain: str) -> bool:
 def match_brand(domain: str) -> tuple[str, str, bool] | None:
     """If `domain` imitates a known brand without being the real thing,
     return (brand, legit_domain, used_character_substitution)."""
-    if any(domain == d or domain.endswith("." + d) for d in _ALL_LEGIT):
+    if any(domain == d or domain.endswith("." + d) for d in _ALL_LEGIT | _BRAND_ASSETS):
         return None
     label = domain.rsplit(".", 1)[0]
     for brand, legit in BRANDS.items():
@@ -432,7 +457,7 @@ def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
                 if not _other_site(url, seen.setdefault(url, text)):
                     seen[url] = text or seen[url]
         # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
-        for match in URL_RE.findall(unwrap_safe_links(html.unescape(page))):
+        for match in URL_RE.findall(unwrap_safe_links(html.unescape(_NAMESPACE_RE.sub(" ", page)))):
             seen.setdefault(refang(match.rstrip(".,;")), "")
     return [(u, t) for u, t in seen.items() if not _is_infra(u)]
 
@@ -460,7 +485,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Suspicious TLD
     tld = host.rsplit(".", 1)[-1]
-    if tld in SUSPICIOUS_TLDS:
+    if tld in SUSPICIOUS_TLDS and domain != "app.link":     # app.link opens a phone app; many shops use it
         flags.append(f"high-abuse TLD .{tld}")
 
     # Shortener
@@ -472,9 +497,12 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
     if host.count(".") >= 4 and not is_legit_brand_domain(host):
         flags.append("deeply nested subdomains")
 
-    # Plain HTTP
-    if parsed.scheme == "http":
+    # Plain HTTP. A logo or a font isn't somewhere the message sends you.
+    if parsed.scheme == "http" and "." in host and not _PICTURE_RE.search(parsed.path):
         flags.append(PLAIN_HTTP)
+
+    if _FANCY_RE.search(url):
+        flags.append("address disguised with look-alike characters")
 
     # Brand impersonation: brand string appears in the domain (possibly
     # homoglyphed) but the registered domain isn't the brand's real one.

@@ -56,3 +56,4 @@ def test_ordinary_long_headers_are_left_alone():
     assert not email.cut
     assert email.from_addr == "sam@shop.example"
     assert email.attachments[0]["filename"] == "請" * 80 + ".pdf"
+    assert email.to_addr == "person899@home.example"

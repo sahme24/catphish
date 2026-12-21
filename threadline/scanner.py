@@ -40,7 +40,7 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     remaining_weight = 40  # cap the url category's total score contribution
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
-        severity = BAD if any("impersonates" in f or "@" in f for f in flags) else WARN
+        severity = BAD if any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
         weight = min(20 if severity == BAD else 10, remaining_weight)
         remaining_weight -= weight
         count = f" ({len(flagged)} links to this domain)" if len(flagged) > 1 else ""
