@@ -33,7 +33,7 @@ _BARE = {
     "norton": _any(r"\banti-?virus\b", r"\bnorton (?:360|lifelock|security)\b", r"\bdevice protection\b"),
     "mcafee": _any(r"\banti-?virus\b", r"\bmcafee (?:total|livesafe|security)\b", r"\bdevice protection\b"),
 }
-_DOTTED = re.compile(r"(?<![\w.])(?:[A-Za-z]\.){3,20}[A-Za-z](?![\w.])")     # P.a.y.m.e.n.t
+_DOTTED = r"(?<![\w.])(?:[A-Za-z]\.){3,20}[A-Za-z](?![\w.])"     # P.a.y.m.e.n.t
 _SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "abcdefghijklmnoprstuvwyz")
 _FROM_TEAM = re.compile(r"^(?:[a-z]+ (?:from|at) |the )?(\w+)(?: (?:team|app|com|io|official|inc|news|updates?|alerts?))?$")
 
@@ -129,7 +129,7 @@ _SIGN_LAYOUT = (
 def _plain(text: str) -> str:
     """Letters from other alphabets and small capitals, as ordinary ones."""
     text = unicodedata.normalize("NFKC", text).translate(_OTHER_ALPHABETS).translate(_SMALL_CAPS)
-    return _DOTTED.sub(lambda m: m.group().replace(".", ""), text)
+    return re.sub(_DOTTED, lambda m: m.group().replace(".", ""), text)
 
 
 def _unnamed(email: ParsedEmail, text: str, sender: str) -> bool:
