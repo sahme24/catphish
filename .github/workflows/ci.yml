@@ -10,8 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Lint & test
+  checks:
+    name: Lint & accuracy gate
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -55,22 +55,87 @@ jobs:
           name: scorecard
           path: ${{ runner.temp }}/scorecard.json
 
-      # Before the tests, so the ones that need a real browser run here too.
+  # The test files are dealt out in turn, so each one runs in exactly one part.
+  pytest:
+    name: Tests (part ${{ matrix.part }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Tesseract (OCR for image-based phishing)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
       - name: Install Chromium for the browser tests
         run: python -m playwright install --with-deps chromium
 
       - name: Tests (pytest)
         env:
           REPORTIT_SANDBOX: "off"
-        run: python -m pytest -q
+          PART: ${{ matrix.part }}
+        run: |
+          mapfile -t files < <(find tests -name 'test_*.py' | LC_ALL=C sort | awk -v p="$PART" 'NR % 3 == p - 1')
+          test "${#files[@]}" -gt 0
+          python -m pytest -q "${files[@]}"
+
+  extension:
+    name: Extension (${{ matrix.check }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [investigation, badge, signin, clickfix_guard]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Tesseract (OCR for image-based phishing)
+        run: sudo apt-get update && sudo apt-get install -y tesseract-ocr
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Install Chromium for the browser tests
+        run: python -m playwright install --with-deps chromium
+
       - name: Verify the extension packages against synthetic mail
         env:
           REPORTIT_SANDBOX: "off"
+          CHECK: ${{ matrix.check }}
+        run: python "extension/test/${CHECK}_check.py"
+
+  # The merge rule on main requires this name. It passes only when every part
+  # above passed: a failed, cancelled or skipped part fails it.
+  test:
+    name: Lint & test
+    needs: [checks, pytest, extension]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
-          python extension/test/investigation_check.py
-          python extension/test/badge_check.py
-          python extension/test/signin_check.py
-          python extension/test/clickfix_guard_check.py
+          echo "$RESULTS"
+          test "$RESULTS" = "success success success"
 
   security:
     name: Security scans
