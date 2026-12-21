@@ -558,6 +558,7 @@ class ParsedEmail:
     forwarded: bool = False          # Resent-*/X-Forwarded-* headers present
     auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
     proven_domains: tuple[str, ...] = ()  # domains a passing sign-in check names
+    to_addr: str = ""                # who it was sent to, "" if not shown
     cut: bool = False                # too long or too tangled to read in full
     attachments: list[dict] = field(default_factory=list)
     attachment_blobs: list[dict] = field(default_factory=list)
@@ -719,6 +720,15 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     name = re.sub(r"^\(([^()]*)\)?$", r"\1", name[:_MAX_HEADER])
     name = " ".join(_readable(re.sub(r'\\(["\\()])|"', r"\1", name)).split())
     return name.removesuffix("<>").strip(" ,;"), address
+
+
+def _recipient(msg: EmailMessage) -> str:
+    """The address in To. Hundreds of people there is ordinary, so a long list
+    doesn't count as an email we couldn't read in full."""
+    cut = msg.policy.used["cut"]
+    address = _person(msg, "to")[1]
+    msg.policy.used["cut"] = cut
+    return address
 
 
 # The signs after which a coding that switches reads other letters: HZ's, and ISO-2022's.
@@ -1116,6 +1126,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     return ParsedEmail(**tidy(dict(
         from_display=from_display,
         from_addr=from_addr,
+        to_addr=_recipient(msg),
         reply_to=_person(msg, "reply-to")[1],
         return_path=_person(msg, "return-path")[1],
         subject=msg.get("Subject", ""),
