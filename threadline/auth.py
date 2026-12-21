@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from functools import lru_cache
 
 from .content import _patterns
 from .copied_page import display_name, named_brand
 from .models import BAD, INFO, OK, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, NAME_ONLY, _deglyph, _registered_domain, match_brand
+from .urlscan import BRANDS, NAME_ONLY, _deglyph, _levenshtein, _registered_domain, is_shared_site, match_brand
 
 FREEMAIL = {
     "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.ca",
@@ -84,6 +85,14 @@ _NAMES: dict[str, tuple[str, str]] = {
     # Only when Spotify is the sender: "Ticketmaster x Spotify" is a partner.
     "spotify": ("^spotify\\b.*", ""),
     "1password": ("1 ?password|agilebits", ""),
+    "wetransfer": ("we ?transfer(?: files?)?", ""),
+    "sharepoint": ("(?:e ?sign(?:ature)? )?(?:via )?share ?point(?: online)?", ""),
+    # Not Capital One Shopping, which has its own address.
+    "capitalone": ("capital ?one(?: bank)?", ""),
+    # A surname.
+    "schwab": ("charles schwab(?: co| corporation| bank)?", "schwab"),
+    # Plenty of other companies are called Vanguard.
+    "vanguard": ("vanguard (?:group|investments?|brokerage)", "vanguard"),
     # Keeper Security, the password manager.
     "keeper": ("keeper security|keeper password manager|keepersecurity", ""),
 }
@@ -138,8 +147,37 @@ def from_brand(email: ParsedEmail, owners: tuple[str, ...]) -> bool:
                for d in (email.from_addr.rsplit("@", 1)[-1], *email.proven_domains))
 
 
+# Names scammers misspell on purpose, long and odd enough that a word this close
+# to one is not another name: Nettlix, Docu_Sign, or NeftIix with two letters swapped.
+_MISSPELT = ("netflix", "paypal", "docusign", "coinbase", "wetransfer")
+# Real names that close: a company and a first name.
+_NOT_MISSPELT = {"paypay", "payal"}
+_UNSEEN = re.compile("[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
+
+
+@lru_cache(maxsize=256)
+def _seen(name: str) -> str:
+    """The name without characters that don't show."""
+    return _UNSEEN.sub("", name)
+
+
+@lru_cache(maxsize=256)
+def _misspelt(display: str) -> str:
+    """The brand a sender's whole name is a misspelling of, or ""."""
+    name = re.sub(r"[^a-z]", "", _seen(display)[:60].lower())
+    if name in _NOT_MISSPELT:
+        return ""
+    name = name.replace("i", "l")
+    for brand in _MISSPELT:
+        real = brand.replace("i", "l")
+        swapped = {real[:n] + real[n + 1] + real[n] + real[n + 2:] for n in range(1, len(real) - 1)}
+        if name[:1] == real[0] and (name in swapped or _levenshtein(name, real) <= 1):
+            return brand
+    return ""
+
+
 def _squeeze(name: str) -> str:
-    return _deglyph(name.lower()).replace(" ", "").replace("-", "")
+    return _deglyph(_seen(name).lower()).replace(" ", "").replace("-", "")
 
 
 def _words(text: str) -> str:
@@ -149,6 +187,9 @@ def _words(text: str) -> str:
 
 def _claim_weight(brand: str, display: str, subject: str) -> int:
     """How strongly a sender's name says it is `brand`. 0 if it doesn't."""
+    if _misspelt(display) == brand:
+        return 25
+    display = _seen(display)
     if brand not in _NAMES:
         return 25 if brand in _squeeze(display) else 0
     sure, shared = _NAMES[brand]
@@ -216,6 +257,17 @@ def _subject_claim(email: ParsedEmail, from_domain: str) -> list[Finding]:
                     weight=10, category="domain")]
 
 
+def _same_owner(one: str, other: str) -> bool:
+    """True for two addresses of one site, such as news.shop.com and shop.com.
+    DMARC compares them the same way. Not on hosts where anyone gets a name."""
+    one, other = one.lower(), other.lower()
+    site = _registered_domain(one)
+    if one == other or site != _registered_domain(other) or is_shared_site(one):
+        return one == other
+    # Something as short as or.jp or on.ca may be an ending many people share.
+    return len(site) > 6 or site in (one, other)
+
+
 def auth_findings(email: ParsedEmail) -> list[Finding]:
     findings: list[Finding] = []
 
@@ -260,13 +312,13 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     reply_domain = email.reply_to.split("@")[-1] if "@" in email.reply_to else ""
 
     # --- Reply-To / Return-Path mismatch -----------------------------------
-    if reply_domain and from_domain and reply_domain != from_domain:
+    if reply_domain and from_domain and not _same_owner(reply_domain, from_domain):
         findings.append(Finding(WARN, "Reply-To mismatch",
                                 f"From is @{from_domain} but replies are routed to "
                                 f"@{reply_domain}.", weight=14, category="auth"))
     return_domain = email.return_path.split("@")[-1] if "@" in email.return_path else ""
     if return_domain and from_domain and return_domain != from_domain \
-            and return_domain != reply_domain:
+            and not _same_owner(return_domain, reply_domain):
         if email.dmarc == "pass":
             # Every company that sends through a mailing service (Uber,
             # Amazon, banks' newsletters) has a bounce address on that
