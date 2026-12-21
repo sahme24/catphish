@@ -13,6 +13,7 @@ the claim, the demand and the wrong sender together.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from .auth import _REPLY, FREEMAIL, _seen, _words, from_brand
 from .copied_page import display_name
@@ -25,15 +26,16 @@ from .urlscan import BRANDS, NAME_ONLY, _registered_domain
 # Names that are ordinary words on their own. The sender being called only that
 # counts when the email also talks about what the company sells.
 _BARE = {
-    "ledger": _any(r"\bledger (?:live|wallet|device|nano|flex|stax|wallets|devices|customers?|users?)\b",
+    "ledger": _any(r"\byour ledger\b", r"\bledger (?:live|wallet|device|nano|flex|stax|wallets|devices|customers?|users?)\b",
                    r"\b(?:hardware|crypto\w*) wallets?\b", r"\btrezor\b", r"\b(?:recovery|seed|secret) phrase\b"),
     "exodus": _any(r"\bexodus wallet\b", r"\bcrypto\w*\b", r"\b(?:recovery|seed|secret) phrase\b"),
     "kraken": _any(r"\bcrypto\w*\b", r"\b(?:bitcoin|ethereum|btc|eth)\b"),
     "norton": _any(r"\banti-?virus\b", r"\bnorton (?:360|lifelock|security)\b", r"\bdevice protection\b"),
     "mcafee": _any(r"\banti-?virus\b", r"\bmcafee (?:total|livesafe|security)\b", r"\bdevice protection\b"),
 }
+_DOTTED = re.compile(r"(?<![\w.])(?:[A-Za-z]\.){3,20}[A-Za-z](?![\w.])")     # P.a.y.m.e.n.t
 _SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "abcdefghijklmnoprstuvwyz")
-_FROM_TEAM = re.compile(r"^(?:[a-z]+ (?:from|at) |the )?(\w+)(?: (?:team|app|com|io|official|inc))?$")
+_FROM_TEAM = re.compile(r"^(?:[a-z]+ (?:from|at) |the )?(\w+)(?: (?:team|app|com|io|official|inc|news|updates?|alerts?))?$")
 
 # Whoever really sells these names itself in its own emails, so a sender the
 # email never mentions is the sign. These may write about each other's.
@@ -50,7 +52,7 @@ _LOST = (r"(?:expir\w*|suspend\w*|suspension|terminat\w*|de-?activat\w*|inactive
 _ANTIVIRUS = r"(?:anti-?virus|norton|mcafee|(?:device|computer|pc|virus|total) (?:protection|security))"
 _ANTIVIRUS_LOST = _any(rf"\byour\b[^.!?]{{0,40}}\b{_ANTIVIRUS}\b[^.!?]{{0,60}}\b{_LOST}\b",
                        r"\byour (?:pc|computer|device|devices)\b[^.!?]{0,40}\b(?:unprotected|at risk|vulnerable)\b")
-_CLOUD = r"(?:i?cloud(?: storage| account| drive| id)?|photos? storage|photos(?: and| &) videos)"
+_CLOUD = r"(?:i?cloud(?: storage| account| drive| id)?|photos? storage|photos(?: and| &) videos|photos will be)"
 _CLOUD_LOST = _any(rf"\byour\b[^.!?]{{0,40}}\b{_CLOUD}\b[^.!?]{{0,60}}\b{_LOST}\b",
                    rf"\b{_LOST}\b[^.!?]{{0,60}}\byour\b[^.!?]{{0,30}}\b{_CLOUD}\b")
 _FIX_IT = _any(r"\btake action\b", r"\b(?:final|last) (?:notice|warning|reminder)\b", r"\bpayment (?:has )?(?:failed|declined)\b",
@@ -65,12 +67,16 @@ _WALLET = _any(r"\b(?:crypto|hardware|bitcoin|desktop|trust|electrum|seedless|se
 _ANY_WALLET = _any(r"\bwallets?\b")
 _CRYPTO = _any(r"\b(?:nfts?|airdrops?|blockchain|ethereum|bitcoin|btc|eth|usdc|usdt|solana|stablecoin|tokens?|crypto\w*|"
                r"web3|on-?chain|digital assets?|seed phrase)\b", r"\bavailable assets\b")
+# Offers that are about crypto whether or not they say "wallet".
+_GIVEAWAY = _any(r"\bair ?drops?\b", r"\bstaking rewards\b", r"\btoken (?:redistribution|allocation|distribution)\b",
+                 r"\b(?:ftx|blockfi|celsius)\b[^.!?]{0,80}\b(?:bankruptcy|refund|withdraw\w*|distribution|creditors?)\b")
 _WALLET_STEP = _any(
+    r"\bclaim\b[^!?]{0,60}\bair ?drop\b", r"\b(?:initiate|begin|complete)\b[^.!?]{0,30}\bwithdrawal\b[^.!?]{0,30}\bassets\b",
     r"\b(?:claim|reclaim|unclaimed|eligible|redeem|qualif\w+)\b[^.!?]{0,80}\b(?:airdrops?|tokens?|nfts?|usdc|usdt|eth|btc|rewards?|fees?|payout)\b",
     r"\b(?:airdrops?|tokens?|nfts?|usdc|usdt|rewards?)\b[^.!?]{0,60}\b(?:claim|reclaim|unclaimed|eligible|redeem|never claimed)\b",
     r"\bverify\w*\b[^.!?]{0,30}\bsecur\w+\b[^.!?]{0,30}\bwallet\b",
     r"\b(?:verify|validate|synchroni[sz]e|sync|migrate|re-?activate|restore|secure|re-?connect)\b[^.!?]{0,40}\b(?:wallets?|assets|account)\b",
-    r"\bwallet\b[^.!?]{0,60}\b(?:not been verified|disabled|suspended|restricted|deactivated|must be|unverified)\b",
+    r"\bwallet\b[^.!?]{0,60}\b(?:not (?:yet )?been verified|disabled|suspended|restricted|deactivated|must be|unverified)\b",
     r"\b(?:introduc\w+|announc\w+|release of|launch of|download|install|updated?|upgrade)\b[^.!?]{0,70}"
     r"\b(?:desktop|wallet|browser extension|bitcoin core|app(?:lication)?|firmware|version)\b",
     r"\bcompliance (?:notice|review|update)\b")
@@ -95,6 +101,20 @@ _RENEWS = _any(r"\b(?:auto(?:matic(?:ally)?)?[- ]?)?renew(?:s|ed|al|ing)?\b", r"
 _NUMBERED = _any(r"\b(?:receipt|invoice|order|bill|transaction|ref(?:erence)?|billing reference|customer|client|account)\s*"
                  r"(?:no|id|number|reference)?\s*[.:#(]{1,3}\s*[#{(]?[a-z0-9_-]{5,}", r"\b(?:bill|receipt|invoice|order) [a-z]*\d[a-z0-9]{6,}\b")
 
+# The letter from a stranger with millions to give away or move.
+_FORTUNE = (
+    _any(r"(?:[$£€]|\busd?\b|\beuros?\b) ?\$? ?\d{1,3}(?:[,.]\d{3}){2,}", r"\b\d+(?:\.\d+)? ?(?:million|billion)\b",
+         r"\b(?:large|huge) (?:sum|amount)\b"),
+    _any(r"\b(?:beneficiary|next of kin|inheritance|bequest|fund manager|charity|charitable|humanitarian|donat\w+)\b",
+         r"\b(?:transfer|transferring|move|invest)\b[^.!?]{0,40}\b(?:his|her|the|this|my) (?:fund|funds|money|sum)\b"),
+    _any(r"\b(?:my name is|i am) (?:mr|mrs|ms|miss|dr|barr\w*|engr|sgt|rev|[a-z]+ [a-z]+, (?:a|an|the))\b", r"\bon behalf of (?:mr|mrs|my client)\b",
+         r"\b(?:childless|widow|cancer|terminal\w*|god bless|in the name of god|peace of god)\b"),
+    _any(r"\b(?:your full names?|contact me|get back to (?:me|us)|reply (?:me|back|urgently)|kindly (?:contact|reply|respond|get))\b",
+         r"\b(?:for more|further) (?:details|information)\b", r"\bexpecting your (?:response|reply)\b"),
+    _any(r"\bdear (?:friend|beneficiary|sir|beloved|sir/madam)\b", r"\bhello (?:my )?(?:dear )?friend\b", r"\battention please\b",
+         r"\bemail address (?:has been|was) selected\b", r"\b(?:surprise|confidential\w*)\b"),
+)
+
 _SIGNING = ("docusign.com", "docusign.net")
 # The fixed wording of DocuSign's own emails.
 _SIGN_LAYOUT = (
@@ -108,7 +128,8 @@ _SIGN_LAYOUT = (
 
 def _plain(text: str) -> str:
     """Letters from other alphabets and small capitals, as ordinary ones."""
-    return text.translate(_OTHER_ALPHABETS).translate(_SMALL_CAPS)
+    text = unicodedata.normalize("NFKC", text).translate(_OTHER_ALPHABETS).translate(_SMALL_CAPS)
+    return _DOTTED.sub(lambda m: m.group().replace(".", ""), text)
 
 
 def _unnamed(email: ParsedEmail, text: str, sender: str) -> bool:
@@ -118,6 +139,17 @@ def _unnamed(email: ParsedEmail, text: str, sender: str) -> bool:
         return True
     name = re.sub(r"[^a-z0-9]", "", _registered_domain(sender).split(".")[0])
     return name not in re.sub(r"[^a-z0-9]", "", f"{email.from_display} {text}".lower())
+
+
+def _fortune(text: str) -> Finding | None:
+    """Money from a stranger. Charities and investors use some of these words,
+    so it takes four of the five signs."""
+    if sum(bool(p.search(text)) for p in _FORTUNE) < 4:
+        return None
+    return Finding(
+        WARN, "A stranger offering a fortune",
+        "Somebody you don't know says there is a large sum for you to receive, share or look after. It is one of the "
+        "oldest scams: next come fees to pay, and the money never arrives.", weight=30, category="content")
 
 
 def _claimed(email: ParsedEmail, text: str) -> Finding | None:
@@ -158,12 +190,13 @@ def _lost_service(email: ParsedEmail, text: str, sender: str, hosts: list[str]) 
     """Your antivirus or cloud storage is ending, says somebody it never names."""
     if not hosts or not _unnamed(email, text, sender):
         return None
-    crypto = _WALLET.search(text) or _ANY_WALLET.search(text) and _CRYPTO.search(text)
+    crypto = _WALLET.search(text) or _ANY_WALLET.search(text) and _CRYPTO.search(text) \
+        or _GIVEAWAY.search(text)
     if crypto and _WALLET_STEP.search(text) and not from_brand(email, _CRYPTO_SELLERS):
         return Finding(
             WARN, "Crypto wallet message from an unknown sender",
-            f"It wants you to update, install or verify a crypto wallet, but it came from {sender}, a name it never "
-            "mentions. Fake wallet apps empty real wallets. Get updates only inside the app you already have.",
+            f"It wants you to claim crypto, or to update or verify a wallet, but it came from {sender}, a name it never "
+            "mentions. Links like this empty real wallets. Use only the app you already have.",
             weight=30, category="content")
     if _STATEMENT.search(text) and not from_brand(email, _GOVERNMENT):
         return Finding(
@@ -223,5 +256,5 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     # message nobody forwarded, so these two don't stop for it.
     found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)
     if not found and not email.forwarded and not _REPLY.match(email.subject):
-        found = _claimed(email, text) or _lost_service(email, text, sender, hosts)
+        found = _claimed(email, text) or _fortune(text) or _lost_service(email, text, sender, hosts)
     return [found] if found else []

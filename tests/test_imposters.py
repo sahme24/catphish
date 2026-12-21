@@ -57,6 +57,12 @@ SCAMS = {
               "United States District Court summons. A complaint has been filed against you: https://go.example/1"),
     "small capitals": ("ᴘᴀʏᴍᴇɴᴛ ᴅᴇᴄʟɪɴᴇᴅ <news@wine.example>", "Update",
                        "Your photos and videos will be deleted on Monday. Take action: https://go.example/1"),
+    "dotted": ("P.A.Y.M.E.N.T <news@wine.example>", "Blocked",
+               "Final warning: all your 𝐩𝐡𝐨𝐭𝐨𝐬 will be removed on Sunday. https://go.example/1"),
+    "airdrop only": ("Tokens <a@shoes.example>", "Claim your airdrop", "Claim your share now: https://go.example/1"),
+    "fortune": ("Rick Hale <rick@ong.example>", "Dear beneficiary",
+                "Dear beneficiary, I am Mr Rick Hale. You will receive a donation of $20,000,000. "
+                "Kindly reply with your full names."),
 }
 ORDINARY = {
     "ledger itself": ("Ledger <news@ledger.com>", "Update", "Update your Ledger device: https://www.ledger.com/x"),
@@ -87,6 +93,11 @@ ORDINARY = {
                     "Your Coinly wallet has unclaimed tokens. Claim your rewards: https://coinly.example/r"),
     "icloud itself": ("Apple <noreply@email.apple.com>", "Your account",
                       "Verify your iCloud account immediately: https://icloud.com/x"),
+    "charity": ("Food Bank <hi@foodbank.example>", "Thank you",
+                "Dear friend, donors gave $2.4 million to our charity this year. https://foodbank.example/a"),
+    "investor news": ("Fund Desk <hi@funddesk.example>", "Update",
+                      "The fund manager moved 30 million this quarter. For more information visit https://funddesk.example"),
+    "initials": ("U.S.A.F. Museum <hi@museum.example>", "Open day", "The U.S.A.F. museum opens. https://museum.example"),
     "cloud course": ("Data School <hi@dataschool.example>", "Course",
                      "Data School: learn cloud storage billing, update your skills today. https://dataschool.example/c"),
 }
@@ -149,10 +160,14 @@ def test_one_warning_for_a_borrowed_name():
 
 
 @pytest.mark.parametrize("piece", ["your cloud ", "your antivirus ", "renew ", "order #", "install wallet ",
-                                   "your social security ", "expired your ", "icloud ", "court ", "wallet claim ", "tokens ", "a" * 50])
+                                   "your social security ", "expired your ", "a" * 50])
 def test_long_text_stays_quick(piece):
     email = parse_email(mail("Ledger <a@b.example>", "Hi", (piece * 4000)[:60_000]))
     start = time.perf_counter()
     imposter_findings(email, ["b.example"])
     assert time.perf_counter() - start < 2
 
+
+@pytest.mark.parametrize("piece", ["icloud ", "court ", "wallet claim ", "tokens ", "a.b.c.d.", "dear friend ", "claim airdrop ", "transfer "])
+def test_long_text_stays_quick_for_the_newer_rules(piece):
+    test_long_text_stays_quick(piece)
