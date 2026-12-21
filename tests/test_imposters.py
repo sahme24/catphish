@@ -1,0 +1,128 @@
+"""Polished emails that pass every mail check and speak as somebody else.
+
+All of these are invented. Each scam has an ordinary email beside it that uses
+the same words, and must not be flagged."""
+
+import time
+from email.message import EmailMessage
+
+import pytest
+
+from threadline.imposters import imposter_findings
+from threadline.parser import parse_email
+from threadline.scanner import scan
+
+
+def mail(sender, subject, body, to="sam@home.example"):
+    domain = sender.rsplit("@", 1)[-1].strip(">")
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"] = sender, to, subject
+    m["Authentication-Results"] = (f"mx.home.example; spf=pass smtp.mailfrom={domain}; "
+                                   f"dkim=pass header.d={domain}; dmarc=pass header.from={domain}")
+    m.set_content(body)
+    return m.as_bytes()
+
+
+GEEK = ("Geek Squad\nYour plan is set to renew automatically.\nReceipt No: 88213377\nRenewal total: $241.36\n"
+        "To review your plan contact our support desk at (555) 010-4477.")
+SIGN = ("You have a document to review and sign\nREVIEW DOCUMENT https://files.lamp-studio.example/a\n"
+        "All parties have completed the DocuSign documents.\nDo Not Share This Email")
+SCAMS = {
+    "ledger": ("Ledger <noreply@survey-tool.example>", "Update required",
+               "A new update is available for your Ledger device. Install it: https://survey-tool.example/x"),
+    "first name": ("Katie from Ledger <hi@gym-tools.example>", "Security disclosure",
+                   "Some Ledger customers were affected. Take action: https://gym-tools.example/x"),
+    "greek letters": ("[ L\u0395DG\u0395R ] <support@rule.example>", "Final notice",
+                      "Your Ledger device needs an update https://rule.example/x"),
+    "geek squad": ("Paid Customer <kaew5521@gmail.com>", "Purchase record", GEEK),
+    "calendar": ("Ann Arra <sof99@brk.example>", "Payment confirmation", GEEK),
+    "signing": ("eSign <eric@ericdesign.example>", "eSign", SIGN),
+    "fake forward": ("Document <alerts@plugs.example>", "FW: Complete: contract", SIGN),
+    "signing with help links": ("eSign <eric@ericdesign.example>", "eSign",
+                                SIGN + "\nHelp: https://www.docusign.com https://na3.docusign.net/x"),
+    "antivirus": ("Billing Alert <x@pier.example>", "Card details",
+                  "Your antivirus subscription for Windows expired on January 5. Renew subscription now: "
+                  "https://go.example/1"),
+    "cloud": ("Payment System <a@gymnics.example>", "Renewal attempt failed",
+              "Your cloud storage account is suspended. Update your payment information: https://go.example/1"),
+    "wallet app": ("Wallet News <i6@isp-mail.example>", "Desktop",
+                   "Dear Bitcoin Core user, download the updated Bitcoin Core app now: https://go.example/1"),
+    "benefits": ("Benefits <survey@qp.example>", "Statement ready",
+                 "Your official Social Security monthly statement is ready: https://go.example/1"),
+}
+ORDINARY = {
+    "ledger itself": ("Ledger <news@ledger.com>", "Update", "Update your Ledger device: https://www.ledger.com/x"),
+    "newspaper": ("The Ledger <news@theledger.example>", "Morning news",
+                  "City council votes on the new bridge. https://theledger.example/a"),
+    "crypto news": ("Coin Weekly <hi@coinweekly.example>", "This week",
+                    "Coin Weekly: Ledger announced a new hardware wallet app version. https://coinweekly.example/a"),
+    "friend about geek squad": ("Jo Park <jo@gmail.com>", "laptop",
+                                "I renewed Geek Squad for $200, call them at (555) 010-4477 if yours breaks too."),
+    "antivirus seller": ("Bitsafe <hi@bitsafe.example>", "Renew",
+                         "Your Bitsafe antivirus subscription expired. Renew now: https://bitsafe.example/r"),
+    "docusign itself": ("Ana via DocuSign <dse@docusign.net>", "Complete: lease",
+                        SIGN.replace("files.lamp-studio.example", "na4.docusign.net")),
+    "colleague signing": ("Ana Ruiz <ana@lampstudio.example>", "Lease",
+                          "Please review and sign the lease in DocuSign when you can. "
+                          "https://na4.docusign.net/x"),
+    "cloud provider": ("Boxly <hi@boxly.example>", "Storage",
+                       "Your Boxly cloud storage is almost full. Upgrade your plan: https://boxly.example/u"),
+    "leather wallet": ("Hide & Co <shop@hideco.example>", "New in",
+                       "Introducing our new leather wallet, now in brown. https://hideco.example/w"),
+    "accountant": ("Lee Accounting <lee@leeaccounting.example>", "Taxes",
+                   "Your tax statement is ready. Lee Accounting. https://leeaccounting.example/s"),
+    "cloud course": ("Data School <hi@dataschool.example>", "Course",
+                     "Data School: learn cloud storage billing, update your skills today. https://dataschool.example/c"),
+}
+
+
+def new(raw):
+    email = parse_email(raw)
+    hosts = [w.split("/")[2] for w in email.body_text.split() if w.startswith("https://")]
+    return imposter_findings(email, hosts)
+
+
+@pytest.mark.parametrize("name", SCAMS)
+def test_polished_scam_gets_a_warning(name):
+    assert len(new(mail(*SCAMS[name]))) == 1
+    assert scan(mail(*SCAMS[name]), offline=True).score >= 20
+
+
+@pytest.mark.parametrize("name", ORDINARY)
+def test_ordinary_email_with_the_same_words_does_not(name):
+    assert new(mail(*ORDINARY[name])) == []
+
+
+def test_real_reply_and_passed_on_message_are_left_alone():
+    sender, _, body = SCAMS["ledger"]
+    assert new(mail(sender, "Re: Update required", body)) == []
+    passed_on = "Is this real?\n\n---------- Forwarded message ----------\nFrom: Ledger <a@b.example>\n" + body
+    assert new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on)) == []
+
+
+@pytest.mark.parametrize("name,address,owner", [
+    ("Trust Wallet", "no-reply@bridge.example", "no-reply@trustwallet.com"),
+    ("Crypto.com", "support@surveys.example", "hello@crypto.com")])
+def test_new_wallet_names(name, address, owner):
+    def titles(sender):
+        return {f.title for f in scan(mail(f'"{name}" <{sender}>', "Hello", "Hello there"), offline=True).findings}
+    assert "Sender name doesn't match the address" in titles(address)
+    assert "Sender name doesn't match the address" not in titles(owner)
+
+
+def test_one_warning_for_a_borrowed_name():
+    raw = mail("Trust Wallet <a@bridge.example>", "Verify",
+               "Your trust wallet has not been verified. Verify your wallet https://bridge.example/x")
+    titles = [f.title for f in scan(raw, offline=True).findings if f.weight]
+    assert titles.count("Sender name doesn't match the address") == 1
+    assert "Crypto wallet message from an unknown sender" not in titles
+
+
+@pytest.mark.parametrize("piece", ["your cloud ", "your antivirus ", "renew ", "order #", "install wallet ",
+                                   "your social security ", "expired your ", "a" * 50])
+def test_long_text_stays_quick(piece):
+    email = parse_email(mail("Ledger <a@b.example>", "Hi", (piece * 4000)[:60_000]))
+    start = time.perf_counter()
+    imposter_findings(email, ["b.example"])
+    assert time.perf_counter() - start < 2
+

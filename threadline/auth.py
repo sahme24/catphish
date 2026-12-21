@@ -48,6 +48,8 @@ _NAMES: dict[str, tuple[str, str]] = {
     "exodus": ("exodus (?:wallet|support|security|team|movement)|exodus (?:com|io)", "exodus"),
     "kraken": ("kraken (?:support|security|team|exchange|pro|wallet)|kraken com", "kraken"),
     "leap": ("leap wallet", ""),
+    "trustwallet": ("trust ?wallet(?: app)?", ""),
+    "cryptocom": ("crypto com(?: app| exchange| onchain| defi wallet)?", ""),
     "steam": ("steam (?:support|community|store|team|wallet|guard|account)|steampowered|"
               "steamcommunity|steam powered", "steam"),
     "zoom": ("zoom (?:video communications|video|meetings?|support|team|billing|workplace|phone|us)|"
