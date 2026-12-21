@@ -110,7 +110,7 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "keeper": ("keepersecurity.com", "keeper.io"),
     "wetransfer": ("wetransfer.com",),
     "sharepoint": ("sharepointonline.com", "sharepoint.com", "microsoft.com"),
-    "capitalone": ("capitalone.com", "capitalone.ca"),
+    "capitalone": ("capitalone.com", "capitalone.ca", "capitalone.co.uk"),
     "schwab": ("schwab.com",),
     "vanguard": ("vanguard.com", "vanguard.ca", "vanguard.co.uk", "vanguard.com.au"),
 }
@@ -149,8 +149,10 @@ _NAMESPACE_RE = re.compile(r"""\bxmlns(?::[\w-]{1,40})?\s{0,5}=\s{0,5}(?:"[^"<>]
 _PICTURE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|bmp|ico|css|woff2?|ttf|eot)$", re.I)
 
 # Letters and digits drawn small, wide or fancy (\u2097, \uff41, \U0001d41a). A
-# browser reads them as plain ones, so they only serve to hide an address.
-_FANCY_RE = re.compile("[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\U0001d400-\U0001d7ff]")
+# browser reads them as plain ones in a site's name, so there they only serve to
+# hide it, also in one a link passes on to (site.com//other.com). Elsewhere they
+# can be real: wikipedia.org/wiki/CO\u2082.
+_FANCY_RE = re.compile("//[^/?#]*[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\U0001d400-\U0001d7ff]")
 
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
