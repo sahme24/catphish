@@ -38,6 +38,8 @@ SCAMS = {
     "calendar": ("Ann Arra <sof99@brk.example>", "Payment confirmation", GEEK),
     "signing": ("eSign <eric@ericdesign.example>", "eSign", SIGN),
     "fake forward": ("Document <alerts@plugs.example>", "FW: Complete: contract", SIGN),
+    "signing with help links": ("eSign <eric@ericdesign.example>", "eSign",
+                                SIGN + "\nHelp: https://www.docusign.com https://na3.docusign.net/x"),
     "antivirus": ("Billing Alert <x@pier.example>", "Card details",
                   "Your antivirus subscription for Windows expired on January 5. Renew subscription now: "
                   "https://go.example/1"),

@@ -165,13 +165,15 @@ def _signing(email: ParsedEmail, text: str, sender: str, hosts: list[str]) -> Fi
     """DocuSign's own layout, sent by someone else and leading somewhere else."""
     if not re.search(r"docu ?sign|e-?sign", text, re.I) or from_brand(email, _SIGNING):
         return None
-    if not hosts or any(h == d or h.endswith("." + d) for h in hosts for d in _SIGNING):
-        return None
-    if sum(bool(p.search(text)) for p in _SIGN_LAYOUT) < 2:
+    marks = sum(bool(p.search(text)) for p in _SIGN_LAYOUT)
+    # A thorough copy loads DocuSign's own pictures and help pages, so a link
+    # there only clears an email that shares a little of the wording.
+    known = any(h == d or h.endswith("." + d) for h in hosts for d in _SIGNING)
+    if not hosts or marks < (3 if known else 2):
         return None
     return Finding(
         WARN, "Copies a DocuSign email",
-        f"It is laid out like a DocuSign request, but it came from {sender} and its link doesn't go to DocuSign. "
+        f"It is laid out like a DocuSign request, but it came from {sender}, not DocuSign. "
         "Ask the person who is meant to have sent it before you open anything.",
         weight=30, category="content")
 
