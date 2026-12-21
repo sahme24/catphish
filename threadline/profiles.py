@@ -39,13 +39,13 @@ class VisitProfile:
 
 # The version of the Chromium we run, so every place that names it agrees.
 # tests/test_visitor_browser.py says so when a Playwright update changes it.
-CHROME_FULL = "160.0.8195.19"
+CHROME_FULL = "161.0.8219.4"
 CHROME = CHROME_FULL.split(".")[0]
 # The names Chrome gives itself in that version, in its order. The test in
 # tests/test_visitor_browser.py compares them with the browser we run.
-BRANDS = [{"brand": "Chromium", "version": CHROME},
-          {"brand": "Google Chrome", "version": CHROME},
-          {"brand": "Not)A;Brand", "version": "99"}]
+BRANDS = [{"brand": "Google Chrome", "version": CHROME},
+          {"brand": "Chromium", "version": CHROME},
+          {"brand": "Not;A=Brand", "version": "24"}]
 
 # An ordinary Windows Chrome. No "HeadlessChrome": headless Chromium puts that
 # word in its default UA, and it's the first thing a kit looks for.
