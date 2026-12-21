@@ -32,6 +32,7 @@ _BARE = {
     "norton": _any(r"\banti-?virus\b", r"\bnorton (?:360|lifelock|security)\b", r"\bdevice protection\b"),
     "mcafee": _any(r"\banti-?virus\b", r"\bmcafee (?:total|livesafe|security)\b", r"\bdevice protection\b"),
 }
+_SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "abcdefghijklmnoprstuvwyz")
 _FROM_TEAM = re.compile(r"^(?:[a-z]+ (?:from|at) |the )?(\w+)(?: (?:team|app|com|io|official|inc))?$")
 
 # Whoever really sells these names itself in its own emails, so a sender the
@@ -46,20 +47,28 @@ _STORAGE_SELLERS = ("apple.com", "icloud.com", "google.com", "microsoft.com", "o
                     "samsung.com", "verizon.com", "att.com", "adobe.com")
 _LOST = (r"(?:expir\w*|suspend\w*|suspension|terminat\w*|de-?activat\w*|inactive|cancel+ed|unprotected|delet\w*|removed|"
          r"(?:renewal|payment) (?:attempt )?(?:has )?(?:failed|declined)|(?:is|almost|nearly) full|blocked|locked)")
-_ANTIVIRUS = r"(?:anti-?virus|(?:device|computer|pc|virus|total) (?:protection|security))"
+_ANTIVIRUS = r"(?:anti-?virus|norton|mcafee|(?:device|computer|pc|virus|total) (?:protection|security))"
 _ANTIVIRUS_LOST = _any(rf"\byour\b[^.!?]{{0,40}}\b{_ANTIVIRUS}\b[^.!?]{{0,60}}\b{_LOST}\b",
                        r"\byour (?:pc|computer|device|devices)\b[^.!?]{0,40}\b(?:unprotected|at risk|vulnerable)\b")
 _CLOUD = r"(?:i?cloud(?: storage| account| drive| id)?|photos? storage|photos(?: and| &) videos)"
 _CLOUD_LOST = _any(rf"\byour\b[^.!?]{{0,40}}\b{_CLOUD}\b[^.!?]{{0,60}}\b{_LOST}\b",
                    rf"\b{_LOST}\b[^.!?]{{0,60}}\byour\b[^.!?]{{0,30}}\b{_CLOUD}\b")
-_FIX_IT = _any(r"\b(?:renew|re-?activate|restore|upgrade|update|verify|confirm)\b[^.!?]{0,50}"
+_FIX_IT = _any(r"\btake action\b", r"\b(?:final|last) (?:notice|warning|reminder)\b", r"\bpayment (?:has )?(?:failed|declined)\b",
+               r"\b(?:renew|re-?activate|restore|upgrade|update|verify|confirm)\b[^.!?]{0,50}"
                r"\b(?:now|today|subscription|protection|plan|payment|billing|information|details|account|storage|access)\b")
 
 # Your "wallet" is a leather one in ordinary mail, so the email has to be about crypto.
 _WALLET = _any(r"\b(?:crypto|hardware|bitcoin|desktop|trust|electrum|seedless|self-custody|browser|cache|web3|defi) ?wallets?\b",
                r"\bwallet (?:app|desktop|extension|address|connect)\b", r"\bbitcoin core\b",
                r"\b(?:recovery|seed|secret) phrase\b", r"\bmetamask\b", r"\bcrypto (?:holders|users)\b")
+# Any other "wallet" needs a word only crypto uses.
+_ANY_WALLET = _any(r"\bwallets?\b")
+_CRYPTO = _any(r"\b(?:nfts?|airdrops?|blockchain|ethereum|bitcoin|btc|eth|usdc|usdt|solana|stablecoin|tokens?|crypto\w*|"
+               r"web3|on-?chain|digital assets?|seed phrase)\b", r"\bavailable assets\b")
 _WALLET_STEP = _any(
+    r"\b(?:claim|reclaim|unclaimed|eligible|redeem|qualif\w+)\b[^.!?]{0,80}\b(?:airdrops?|tokens?|nfts?|usdc|usdt|eth|btc|rewards?|fees?|payout)\b",
+    r"\b(?:airdrops?|tokens?|nfts?|usdc|usdt|rewards?)\b[^.!?]{0,60}\b(?:claim|reclaim|unclaimed|eligible|redeem|never claimed)\b",
+    r"\bverify\w*\b[^.!?]{0,30}\bsecur\w+\b[^.!?]{0,30}\bwallet\b",
     r"\b(?:verify|validate|synchroni[sz]e|sync|migrate|re-?activate|restore|secure|re-?connect)\b[^.!?]{0,40}\b(?:wallets?|assets|account)\b",
     r"\bwallet\b[^.!?]{0,60}\b(?:not been verified|disabled|suspended|restricted|deactivated|must be|unverified)\b",
     r"\b(?:introduc\w+|announc\w+|release of|launch of|download|install|updated?|upgrade)\b[^.!?]{0,70}"
@@ -71,6 +80,14 @@ _CRYPTO_SELLERS = tuple(d for b in ("ledger", "trezor", "metamask", "coinbase", 
 _STATEMENT = _any(r"\byour\b[^.!?]{0,40}\bsocial security\b[^.!?]{0,30}\bstatement\b",
                   r"\b(?:irs|internal revenue service|canada revenue agency)\b[^.!?]{0,40}\b(?:tax )?statement\b",
                   r"\btax statement is (?:now )?(?:available|ready)\b")
+_COURT = _any(r"\b(?:district|federal|supreme|county|circuit) court\b", r"\bcourt (?:system|case|notification|notice|summons)\b")
+_COURT_STEP = _any(r"\bcomplaint has been filed against you\b", r"\byou\b[^.!?]{0,60}\b(?:summons|summoned)\b",
+                   r"\byou (?:are|have been)\b[^.!?]{0,40}\b(?:party|named|served|required to appear)\b",
+                   r"\byour case (?:file|documents?)\b")
+# Apple's own account notices only ever come from Apple.
+_ICLOUD = _any(r"\bicloud\b[^.!?]{0,60}\bverif\w+", r"\bverif\w+\b[^.!?]{0,60}\bicloud\b")
+_ICLOUD_STEP = _any(r"\b(?:loss of|lose) (?:access|contacts?|data|photos|mail)\b", r"\bclosure\b", r"\bimmediately\b", r"\bpending\b",
+                    r"\bfinal reminder\b", r"\b(?:complete|yet to complete)\b[^.!?]{0,30}\bverif\w+")
 _GOVERNMENT = ("gov", "gc.ca", "canada.ca", "gov.uk", "gov.au")
 
 _PLAN = _any(r"\bgeek ?squad\b", r"\b(?:norton|mcafee|lifelock)\b", r"\banti-?virus\b")
@@ -89,6 +106,11 @@ _SIGN_LAYOUT = (
 )
 
 
+def _plain(text: str) -> str:
+    """Letters from other alphabets and small capitals, as ordinary ones."""
+    return text.translate(_OTHER_ALPHABETS).translate(_SMALL_CAPS)
+
+
 def _unnamed(email: ParsedEmail, text: str, sender: str) -> bool:
     """True if the email never mentions the site it came from. A real company
     says who it is; a hacked site or a throwaway address isn't mentioned."""
@@ -100,7 +122,7 @@ def _unnamed(email: ParsedEmail, text: str, sender: str) -> bool:
 
 def _claimed(email: ParsedEmail, text: str) -> Finding | None:
     """A sender called just "Ledger" writing about Ledger devices from elsewhere."""
-    match = _FROM_TEAM.match(_words(_seen(email.from_display).translate(_OTHER_ALPHABETS)))
+    match = _FROM_TEAM.match(_words(_plain(_seen(email.from_display))))
     brand = match.group(1) if match else ""
     if brand not in _BARE or not _BARE[brand].search(text):
         return None
@@ -136,7 +158,8 @@ def _lost_service(email: ParsedEmail, text: str, sender: str, hosts: list[str]) 
     """Your antivirus or cloud storage is ending, says somebody it never names."""
     if not hosts or not _unnamed(email, text, sender):
         return None
-    if _WALLET.search(text) and _WALLET_STEP.search(text) and not from_brand(email, _CRYPTO_SELLERS):
+    crypto = _WALLET.search(text) or _ANY_WALLET.search(text) and _CRYPTO.search(text)
+    if crypto and _WALLET_STEP.search(text) and not from_brand(email, _CRYPTO_SELLERS):
         return Finding(
             WARN, "Crypto wallet message from an unknown sender",
             f"It wants you to update, install or verify a crypto wallet, but it came from {sender}, a name it never "
@@ -148,6 +171,17 @@ def _lost_service(email: ParsedEmail, text: str, sender: str, hosts: list[str]) 
             f"It says a tax or benefit statement is ready, but it came from {sender}, which it never mentions. "
             "Type the government's address yourself instead of using this link.",
             weight=30, category="content")
+    if _COURT.search(text) and _COURT_STEP.search(text) and not from_brand(email, _GOVERNMENT):
+        return Finding(
+            WARN, "Court notice from an unknown sender",
+            f"It says you are part of a court case, but it came from {sender}, which it never mentions. Courts don't "
+            "send case files this way. Look up the court's number yourself.",
+            weight=30, category="content")
+    if _ICLOUD.search(text) and _ICLOUD_STEP.search(text) and not from_brand(email, ("apple.com", "icloud.com")):
+        return Finding(
+            WARN, "iCloud warning that Apple didn't send",
+            f"It says your iCloud account needs checking, but it came from {sender}. Look in your device's own "
+            "settings instead of using this email.", weight=30, category="content")
     if not _FIX_IT.search(text):
         return None
     for lost, sellers, what in ((_ANTIVIRUS_LOST, _SECURITY_SELLERS, "antivirus"),
@@ -184,7 +218,7 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     sender = email.from_addr.rsplit("@", 1)[-1].lower()
     if named or not sender or _PASSED_ON.search(email.body_seen[:20_000]):
         return []
-    text = _flat(f"{email.subject}\n{email.body_seen[:12_000]}").translate(_OTHER_ALPHABETS)
+    text = _plain(_flat(f"{email.subject}\n{email.body_seen[:12_000]}"))
     # A calendar invitation counts as forwarded, and scammers put "FW:" on a
     # message nobody forwarded, so these two don't stop for it.
     found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)

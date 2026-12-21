@@ -49,6 +49,14 @@ SCAMS = {
                    "Dear Bitcoin Core user, download the updated Bitcoin Core app now: https://go.example/1"),
     "benefits": ("Benefits <survey@qp.example>", "Statement ready",
                  "Your official Social Security monthly statement is ready: https://go.example/1"),
+    "icloud check": ("Noreply <care@clinic.example>", "Reminder",
+                     "Your iCloud account is pending verification. Complete it immediately: https://go.example/1"),
+    "airdrop": ("Rewards <note@coats.example>", "Unclaimed",
+                "Your wallet has unclaimed tokens and NFTs. Claim your rewards: https://go.example/1"),
+    "court": ("Judicial Notification <survey@qp.example>", "Legal notice",
+              "United States District Court summons. A complaint has been filed against you: https://go.example/1"),
+    "small capitals": ("ᴘᴀʏᴍᴇɴᴛ ᴅᴇᴄʟɪɴᴇᴅ <news@wine.example>", "Update",
+                       "Your photos and videos will be deleted on Monday. Take action: https://go.example/1"),
 }
 ORDINARY = {
     "ledger itself": ("Ledger <news@ledger.com>", "Update", "Update your Ledger device: https://www.ledger.com/x"),
@@ -71,6 +79,14 @@ ORDINARY = {
                        "Introducing our new leather wallet, now in brown. https://hideco.example/w"),
     "accountant": ("Lee Accounting <lee@leeaccounting.example>", "Taxes",
                    "Your tax statement is ready. Lee Accounting. https://leeaccounting.example/s"),
+    "court news": ("The Herald <news@herald.example>", "Today",
+                   "The Herald: a federal court ruled that you are party to the class action. https://herald.example/a"),
+    "court article": ("R. A. Hart <rah@ship.example>", "Verdict",
+                      "The district court found for the defendant. Read it: https://news.example/a"),
+    "crypto shop": ("Coinly <hi@coinly.example>", "Rewards",
+                    "Your Coinly wallet has unclaimed tokens. Claim your rewards: https://coinly.example/r"),
+    "icloud itself": ("Apple <noreply@email.apple.com>", "Your account",
+                      "Verify your iCloud account immediately: https://icloud.com/x"),
     "cloud course": ("Data School <hi@dataschool.example>", "Course",
                      "Data School: learn cloud storage billing, update your skills today. https://dataschool.example/c"),
 }
@@ -110,6 +126,20 @@ def test_new_wallet_names(name, address, owner):
     assert "Sender name doesn't match the address" not in titles(owner)
 
 
+@pytest.mark.parametrize("name", ["lCIoud_Support", "lCloud", "iCloud Support Team"])
+def test_icloud_spelled_with_swapped_letters(name):
+    raw = mail(f'"{name}" <admission@school.example>', "Reminder", "Hello there")
+    assert "Sender name doesn't match the address" in {f.title for f in scan(raw, offline=True).findings}
+
+
+@pytest.mark.parametrize("sender,flagged", [("jo-club.example@shared1.ccsend.com", False),
+                                            ("jo-other.example@shared1.ccsend.com", True),
+                                            ("jo-club.example@somewhere.example", True)])
+def test_a_newsletter_service_that_spells_out_the_real_address(sender, flagged):
+    raw = mail(f"Club <{sender}>", "News", "Hello all").replace(b"Subject:", b"Reply-To: jo@club.example\nSubject:", 1)
+    assert ("Reply-To mismatch" in {f.title for f in scan(raw, offline=True).findings}) is flagged
+
+
 def test_one_warning_for_a_borrowed_name():
     raw = mail("Trust Wallet <a@bridge.example>", "Verify",
                "Your trust wallet has not been verified. Verify your wallet https://bridge.example/x")
@@ -119,7 +149,7 @@ def test_one_warning_for_a_borrowed_name():
 
 
 @pytest.mark.parametrize("piece", ["your cloud ", "your antivirus ", "renew ", "order #", "install wallet ",
-                                   "your social security ", "expired your ", "a" * 50])
+                                   "your social security ", "expired your ", "icloud ", "court ", "wallet claim ", "tokens ", "a" * 50])
 def test_long_text_stays_quick(piece):
     email = parse_email(mail("Ledger <a@b.example>", "Hi", (piece * 4000)[:60_000]))
     start = time.perf_counter()
