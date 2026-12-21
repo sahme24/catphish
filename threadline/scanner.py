@@ -10,6 +10,7 @@ from .clickfix import message_finding
 from .content import content_findings
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt
+from .imposters import imposter_findings
 from .injection import injection_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
@@ -288,6 +289,9 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     # A logo or tracking picture isn't a place the email sends you.
     sends_to = [host for host, u in zip(hosts, urls) if not picture(_safe_urlparse(u.url).path)]
     findings += email_story_findings(email, hosts, posing, doubted, sends_to)
+    if not any(f.title == "Receipt with a number to call" for f in findings):
+        findings += imposter_findings(email, sends_to, named=any(
+            f.title == "Sender name doesn't match the address" and f.weight == 25 for f in findings))
     if email.cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this email",
