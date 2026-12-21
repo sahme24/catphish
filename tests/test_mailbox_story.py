@@ -44,6 +44,7 @@ def test_your_real_provider_and_other_names_are_fine(sender, body):
 @pytest.mark.parametrize("text", [
     "The mailbox jo@birchwood.example is almost full and will be closed.",
     "Your email account jo@birchwood.example has been suspended.",
+    "Inbox almost full: jo@birchwood.example", "jo@birchwood.example: mailbox is 98% full",
     "jo@birchwood.example: keep my current password",
     "Several incoming messages for jo@birchwood.example were quarantined."])
 def test_a_mailbox_about_to_stop(text):
@@ -55,6 +56,9 @@ def test_a_mailbox_about_to_stop(text):
     "Please verify your email address jo@birchwood.example to finish signing up.",
     "Sale! Our mailbox range is closing out. Sent to jo@birchwood.example.",
     "Registration is closed. Check your inbox for details. Sent to jo@birchwood.example.",
+    "Check your inbox for full details. Sent to jo@birchwood.example.",
+    "Check your mailbox for full details. Sent to jo@birchwood.example.",
+    "Look in your inbox before the offer expires. Sent to jo@birchwood.example.",
     "Your order for jo@birchwood.example has shipped."])
 @pytest.mark.parametrize("link", ["https://shop.example/x", "https://events.example/x"])
 def test_ordinary_mail_about_your_address(text, link):
