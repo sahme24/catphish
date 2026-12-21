@@ -84,6 +84,8 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "exodus": ("exodus.com", "exodus.io"),
     "kraken": ("kraken.com",),
     "leap": ("leapwallet.io",),
+    "trustwallet": ("trustwallet.com",),
+    "cryptocom": ("crypto.com",),
     "steam": ("steampowered.com", "steamcommunity.com"),
     "zoom": ("zoom.us", "zoom.com"),
     "fidelity": ("fidelity.com", "fmr.com", "fidelity.ca", "fidelityinternational.com",
