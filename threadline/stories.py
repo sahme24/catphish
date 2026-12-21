@@ -371,15 +371,17 @@ def picture(path: str) -> bool:
 # Trouble with your own mailbox. The first list is only ever about a mailbox or
 # its password; the second is also in ordinary mail ("confirm your email
 # address"), so it only counts when the sender poses as your email provider.
-_BOX = (r"(?:mail ?box(?:es)?|web ?mail|inbox|e-?mail (?:account|server|service|storage|box|"
+_BOX = (r"(?:mail ?box(?:es)?|web ?mail|e-?mail (?:account|server|service|storage|box|"
         r"licen[cs]e|hosting|system|quota)|mail (?:server|account|storage|quota)|c-?panel|roundcube)")
 _BOX_ENDS = (r"(?:expir\w*|de-?activat\w*|suspen\w*|terminat\w*|clos(?:ed|ure|ing (?:soon|on|in|today))|shut ?down|block\w*|"
              r"disabled|delet\w*|re-?activat\w*|re-?validat\w*|re-?authenticat\w*|"
-             r"out of date|(?:almost |nearly )?full|exceeded|low storage|quota)")
+             r"out of date|(?:is|are|now|already|almost|nearly|[0-9]{1,3}%) full(?! of)|exceeded|low storage|quota)")
 # Within one sentence. The dot in an address doesn't end it.
 _SAME = r"(?:[^.!?]|[.!?](?=\S))"
 _BOX_TROUBLE = _any(
     rf"\b{_BOX}\b{_SAME}{{0,70}}\b{_BOX_ENDS}\b", rf"\b{_BOX_ENDS}\b{_SAME}{{0,40}}\b{_BOX}\b",
+    # "Check your inbox before the offer expires" is ordinary, so an inbox has to be the full one.
+    r"\b(?:inbox|mail ?box)(?: storage)?(?: (?:is|are|now|already|almost|nearly|[0-9]{1,3}%)){0,3} (?:full(?! of)|over quota)\b",
     r"\bkeep (?:using )?(?:my |your |the )?(?:same|current|existing) password\b",
     r"\b(?:incoming|undelivered|pending|e-?mail|mail) (?:e-?mails?|messages?|mails?)?\b" + _SAME + r"{0,40}"
     r"\b(?:on hold|held|quarantined?|queued|rejected|(?:could|can)(?: ?not|n't) be delivered|stuck)\b")
