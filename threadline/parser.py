@@ -722,13 +722,18 @@ def _person(msg: EmailMessage, header: str) -> tuple[str, str]:
     return name.removesuffix("<>").strip(" ,;"), address
 
 
+_ANY_ADDRESS_RE = re.compile(r"""(?<![^\s<>"'(),;:])[^\s<>"'(),;:@]{1,64}@[^\s<>"'(),;:@]{1,255}""")
+
+
 def _recipient(msg: EmailMessage) -> str:
-    """The address in To. Hundreds of people there is ordinary, so a long list
+    """The address in To, or "" when it names several people: then it doesn't
+    say which one is you. Hundreds of people there is ordinary, so a long list
     doesn't count as an email we couldn't read in full."""
     cut = msg.policy.used["cut"]
     address = _person(msg, "to")[1]
+    said = msg.sent("to")[:_MAX_HEADER].lower()
     msg.policy.used["cut"] = cut
-    return address
+    return address if len(set(_ANY_ADDRESS_RE.findall(said))) < 2 else ""
 
 
 # The signs after which a coding that switches reads other letters: HZ's, and ISO-2022's.

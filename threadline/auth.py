@@ -148,8 +148,10 @@ def from_brand(email: ParsedEmail, owners: tuple[str, ...]) -> bool:
 
 
 # Names scammers misspell on purpose, long and odd enough that a word this close
-# to one is not another name: NeftIix, Nettlix, Docu_Sign. PayPay is a real company.
-_MISSPELT = {"netflix": 2, "paypal": 1, "docusign": 1, "coinbase": 1, "wetransfer": 1}
+# to one is not another name: Nettlix, Docu_Sign, or NeftIix with two letters swapped.
+_MISSPELT = ("netflix", "paypal", "docusign", "coinbase", "wetransfer")
+# Real names that close: a company and a first name.
+_NOT_MISSPELT = {"paypay", "payal"}
 _UNSEEN = re.compile("[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]")
 
 
@@ -163,8 +165,13 @@ def _seen(name: str) -> str:
 def _misspelt(display: str) -> str:
     """The brand a sender's whole name is a misspelling of, or ""."""
     name = re.sub(r"[^a-z]", "", _seen(display)[:60].lower())
-    for brand, near in _MISSPELT.items():
-        if name[:1] == brand[0] and name != "paypay" and _levenshtein(name.replace("i", "l"), brand.replace("i", "l")) <= near:
+    if name in _NOT_MISSPELT:
+        return ""
+    name = name.replace("i", "l")
+    for brand in _MISSPELT:
+        real = brand.replace("i", "l")
+        swapped = {real[:n] + real[n + 1] + real[n] + real[n + 2:] for n in range(1, len(real) - 1)}
+        if name[:1] == real[0] and (name in swapped or _levenshtein(name, real) <= 1):
             return brand
     return ""
 
@@ -254,8 +261,11 @@ def _same_owner(one: str, other: str) -> bool:
     """True for two addresses of one site, such as news.shop.com and shop.com.
     DMARC compares them the same way. Not on hosts where anyone gets a name."""
     one, other = one.lower(), other.lower()
-    return one == other or (
-        _registered_domain(one) == _registered_domain(other) and not is_shared_site(one))
+    site = _registered_domain(one)
+    if one == other or site != _registered_domain(other) or is_shared_site(one):
+        return one == other
+    # Something as short as or.jp or on.ca may be an ending many people share.
+    return len(site) > 6 or site in (one, other)
 
 
 def auth_findings(email: ParsedEmail) -> list[Finding]:

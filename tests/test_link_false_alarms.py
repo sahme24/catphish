@@ -53,6 +53,7 @@ def test_replies_to_the_same_site_are_not_a_mismatch():
 def test_an_address_hidden_with_odd_letters_is_a_warning():
     case = scan(mail("Loans <a@loans.example>", "See https://www.food.example//de\u2097t\u2090.example?x"), offline=True)
     assert case.score >= 20 and "Suspicious link" in titles(case)
+    assert analyze_url("https://en.wikipedia.org/wiki/CO\u2082").flags == []
     assert analyze_url("https://example.org/caf\u00e9/\u6771\u4eac").flags == []
 
 
@@ -71,3 +72,12 @@ def test_one_outside_company_counts_once():
     case = scan(mail("Shop <a@shop.example>", "Sale", extra="Reply-To: a@e.mailer.example\n"
                      "Return-Path: <b@bounce.e.mailer.example>\n"), offline=True)
     assert [t for t in titles(case) if "mismatch" in t] == ["Reply-To mismatch"]
+
+
+@pytest.mark.parametrize("sender,reply,same", [
+    ("news.shop.example", "shop.example", True), ("news.shop.example", "help.shop.example", True),
+    ("news.ibm.ca", "ibm.ca", True), ("one.or.jp", "two.or.jp", False), ("one.on.ca", "two.on.ca", False),
+    ("one.co.uk", "two.co.uk", False), ("one.github.io", "two.github.io", False)])
+def test_replies_to_another_address_of_the_same_site(sender, reply, same):
+    case = scan(mail(f"Shop <a@{sender}>", "Hi.", extra=f"Reply-To: b@{reply}\n"), offline=True)
+    assert ("Reply-To mismatch" not in titles(case)) == same

@@ -24,6 +24,13 @@ def test_a_stranger_using_your_own_domains_name(sender):
     assert OWN in found and score >= 20
 
 
+@pytest.mark.parametrize("text", [
+    "Several messages failed to deliver to your inbox.", "You have 9 undelivered messages.",
+    "Some emails for you are pending delivery.", "Your email account requires verification."])
+def test_a_stranger_with_news_only_your_provider_has(text):
+    assert OWN in titles('"Birchwood Support" <a@shop.example>', "Notice", text + LINK)[0]
+
+
 @pytest.mark.parametrize("sender,body", [
     ('"Birchwood IT Support" <it@birchwood.example>', "Your password expires today." + LINK),
     ('"Birchwood IT Support" <it@mail.birchwood.example>', "Your password expires today." + LINK),
@@ -47,9 +54,35 @@ def test_a_mailbox_about_to_stop(text):
 @pytest.mark.parametrize("text", [
     "Please verify your email address jo@birchwood.example to finish signing up.",
     "Sale! Our mailbox range is closing out. Sent to jo@birchwood.example.",
+    "Registration is closed. Check your inbox for details. Sent to jo@birchwood.example.",
     "Your order for jo@birchwood.example has shipped."])
-def test_ordinary_mail_about_your_address(text):
-    assert not titles("Shop <a@shop.example>", "Hello", text + "\n\nhttps://shop.example/x")[0] & {BOX, OWN}
+@pytest.mark.parametrize("link", ["https://shop.example/x", "https://events.example/x"])
+def test_ordinary_mail_about_your_address(text, link):
+    assert not titles("Shop <a@shop.example>", "Hello", f"{text}\n\n{link}")[0] & {BOX, OWN}
+
+
+def test_your_own_it_department():
+    text = "Your mailbox jo@birchwood.example is almost full.\n\n"
+    passed = "Authentication-Results: mx.birchwood.example; dmarc=pass header.from=birchwood.example\n"
+    it = "IT <it@birchwood.example>"
+    assert titles(it, "Storage", text + "https://support.microsoft.com/") == (set(), 0)
+    assert BOX not in titles(it, "Storage", text + LINK, extra=passed)[0]
+    assert BOX in titles(it, "Storage", text + LINK)[0]     # anyone can write that address
+    assert BOX in titles(it, "Storage", text + "https://forms.gle/x")[0]
+
+
+def test_a_company_your_employer_pays():
+    benefits = "Please review your benefits." + LINK
+    assert titles("Birchwood HR <hr@benefits.example>", "Hello", benefits) == (set(), 0)
+    assert OWN in titles("birchwood.example HR <hr@benefits.example>", "Hello", benefits)[0]
+
+
+def test_the_order_of_a_list_of_people_does_not_matter():
+    people = ["jo@birchwood.example", "Sam <sam@elm.example>"]
+    text = "Your password expires today." + LINK
+    first, second = (titles("birchwood.example HR <a@shop.example>", "Hello", text, to=", ".join(to))
+                     for to in (people, people[::-1]))
+    assert first == second
 
 
 def test_a_real_provider_can_warn_about_a_mailbox():
@@ -66,7 +99,8 @@ def test_company_names_used_by_a_stranger(name):
 
 
 @pytest.mark.parametrize("sender", [
-    "PayPay <a@paypay.example>", "Netlify <a@netlify.example>", "Capital One Shopping <a@shopping.example>",
+    "PayPay <a@paypay.example>", "Payal <payal@gmail.com>", "NetFlow <info@netflow.example>",
+    "Capital One <info@capitalone.co.uk>", "Netlify <a@netlify.example>", "Capital One Shopping <a@shopping.example>",
     "Eric Schwab <eric@home.example>", "Vanguard Cleaning <a@vanguardcleaning.example>",
     "WeTransfer <noreply@wetransfer.com>", "Netflix <info@account.netflix.com>"])
 def test_other_companies_and_the_real_ones(sender):
