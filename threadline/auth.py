@@ -60,7 +60,7 @@ _NAMES: dict[str, tuple[str, str]] = {
     # Not Intuitive Surgical.
     "intuit": ("intuit(?: turbotax| quickbooks| mint| credit karma)?", ""),
     # A person's name can be their iCloud address.
-    "icloud": ("(?:apple )?icloud(?: storage| drive| mail| plus)?", ""),
+    "icloud": ("(?:apple )?(?:icloud|lcloud|lcioud|icioud)(?: storage| drive| mail| plus)?", ""),
     # Not Adebayo.
     "ebay": ("ebay(?: inc| uk| ca| de)?", ""),
     # Not Campus Psychology.
@@ -314,7 +314,11 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     reply_domain = email.reply_to.split("@")[-1] if "@" in email.reply_to else ""
 
     # --- Reply-To / Return-Path mismatch -----------------------------------
-    if reply_domain and from_domain and not _same_owner(reply_domain, from_domain):
+    # Constant Contact sends a small group's newsletter from an address that
+    # spells out the group's own: jo-club.example@shared1.ccsend.com.
+    lent = from_domain.lower().endswith(".ccsend.com") and email.from_addr.lower().split("@")[0].endswith(
+        "-" + reply_domain.lower())
+    if reply_domain and from_domain and not lent and not _same_owner(reply_domain, from_domain):
         findings.append(Finding(WARN, "Reply-To mismatch",
                                 f"From is @{from_domain} but replies are routed to "
                                 f"@{reply_domain}.", weight=14, category="auth"))
