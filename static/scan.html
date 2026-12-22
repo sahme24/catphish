@@ -661,6 +661,32 @@
       </div>
     </div>
 
+    <!-- Signed in only. The rules are in threadline/senders.py: trusting
+         someone never hides a serious warning. -->
+    <div class="panel hidden" id="senderPanel" style="margin-bottom:20px;">
+      <div class="panel-head">
+        <span class="panel-title">This sender</span>
+        <a href="/history#senders" style="font-size:14px;text-decoration:underline;">Your senders</a>
+      </div>
+      <div class="panel-body">
+        <p class="sender-who" id="senderWho"></p>
+        <p class="sender-help" id="senderNote"></p>
+        <div class="sender-buttons" id="senderButtons">
+          <button type="button" class="btn" id="senderTrust" aria-describedby="senderTrustHelp">Trust this sender</button>
+          <button type="button" class="btn" id="senderBlock" aria-describedby="senderBlockHelp">Block this sender</button>
+          <button type="button" class="btn" id="senderOff"></button>
+        </div>
+        <p class="sender-help" id="senderTrustHelp"><b>Trust:</b> small signs alone won't show "Be careful" when
+          an email is proven to be from this exact address. Serious warnings always show.</p>
+        <p class="sender-help" id="senderBlockHelp"><b>Block:</b> every message from this sender shows at least
+          "Be careful". It doesn't stop their messages from reaching you.</p>
+        <div class="sender-status idle" id="senderStatus">
+          <p id="senderSaid" role="status" tabindex="-1"></p>
+          <button type="button" class="btn hidden" id="senderUndo">Undo</button>
+        </div>
+      </div>
+    </div>
+
     <div class="panel" id="feedbackBar" style="margin-bottom:20px;">
       <div class="panel-body" style="padding:14px 18px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -2242,6 +2268,63 @@ document.querySelectorAll("#fbLabel button").forEach(b => {
   b.onclick = () => submitFeedback("wrong", b.dataset.label);
 });
 
+/* What this account's own lists say about the sender. A change counts from the
+   next scan: the result on the page stays as it was scanned. */
+function renderSender(c, said = "", undo = null){
+  const s = c && c.sender_list;
+  $("senderPanel").classList.toggle("hidden", !(s && s.sender));
+  if (!s || !s.sender) return;
+  const scam = Boolean(c.outcome && c.outcome.key === "likely_scam");
+  const canTrust = s.can_trust === true && !scam && s.list !== "trusted";
+  const canBlock = s.list !== "blocked";
+  $("senderWho").textContent = s.sender;
+  $("senderNote").textContent = s.changed ? "" : s.note || "";
+  $("senderTrust").classList.toggle("hidden", Boolean(undo) || !canTrust);
+  $("senderBlock").classList.toggle("hidden", Boolean(undo) || !canBlock);
+  $("senderOff").classList.toggle("hidden", Boolean(undo) || !s.list || scam);
+  $("senderOff").textContent = s.list === "blocked" ? "Unblock" : "Stop trusting";
+  $("senderTrustHelp").classList.toggle("hidden", Boolean(undo) || !canTrust);
+  $("senderBlockHelp").classList.toggle("hidden", Boolean(undo) || !canBlock);
+  $("senderButtons").querySelectorAll("button").forEach(b => { b.disabled = false; });
+  $("senderSaid").textContent = said;
+  $("senderSaid").style.color = "";
+  $("senderStatus").classList.toggle("idle", !said);
+  $("senderUndo").classList.toggle("hidden", !undo);
+  $("senderUndo").disabled = false;
+  $("senderUndo").onclick = () => undo && changeSender(undo.list, true);
+}
+
+async function changeSender(list, undoing = false){
+  const c = currentCase, s = c && c.sender_list;
+  if (!s) return;
+  const buttons = [...$("senderButtons").querySelectorAll("button"), $("senderUndo")];
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    const done = await CatPhish.markSender(s.sender, c.kind || "email", list);
+    if (currentCase !== c) return;
+    // An AI review may have brought a newer answer in the meantime.
+    Object.assign(c.sender_list, {list: done.list, changed: true});
+    const said = undoing ? "Undone."
+      : (done.list === "trusted" ? "You trust this sender now."
+        : done.list === "blocked" ? "You blocked this sender."
+        : done.was === "blocked" ? "You unblocked this sender." : "You stopped trusting this sender.")
+        + " This counts from your next scan.";
+    renderSender(c, said, undoing ? null : {list: done.was});
+    // The button that was pressed is gone, so the focus moves to the answer.
+    $("senderSaid").focus({preventScroll: true});
+  } catch (e) {
+    if (currentCase !== c) return;
+    buttons.forEach(b => { b.disabled = false; });
+    $("senderStatus").classList.remove("idle");
+    $("senderSaid").style.color = "var(--red)";
+    $("senderSaid").textContent = e.message;
+  }
+}
+
+$("senderTrust").onclick = () => changeSender("trusted");
+$("senderBlock").onclick = () => changeSender("blocked");
+$("senderOff").onclick = () => changeSender("");
+
 function render(c){
   $("intake").classList.add("hidden");
   $("results").classList.remove("hidden");
@@ -2360,6 +2443,7 @@ function render(c){
     return node + connector;
   }).join("");
 
+  renderSender(c);
   renderSandboxPanel();
   renderAsk();
 }
@@ -2368,7 +2452,8 @@ function render(c){
    (first render, AI retry, deep investigation). */
 function copyPlanFields(target, src){
   for (const k of ["scam_type", "verdict_label", "verification_step", "action_plan",
-                   "outcome", "checks", "left_device", "rules_verdict", "ai_sent_to"]) {
+                   "outcome", "checks", "left_device", "rules_verdict", "ai_sent_to",
+                   "sender_list"]) {
     if (src && src[k] !== undefined) target[k] = src[k];
   }
 }
@@ -2605,6 +2690,7 @@ $("exportJson").onclick = () => {
   const exported = Object.assign({}, currentCase);
   delete exported.sandbox_screenshots;
   delete exported.history_row;
+  delete exported.sender_list;
   download(JSON.stringify(exported, null, 2), `catphish-case-${currentCase.case_id}.json`, "application/json");
 };
 

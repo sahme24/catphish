@@ -13,6 +13,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
+  .hidden{display:none !important;}
   .empty{text-align:center;padding:56px 20px;color:var(--faint);font-size:14px;}
 </style>
 </head>
@@ -42,6 +43,22 @@
       </div>
     </div>
   </div>
+
+  <div class="panel" id="senders" style="margin-top:20px;">
+    <div class="panel-head">
+      <h3 class="panel-title" id="sendersTitle">Your senders</h3>
+      <span class="chip meta" id="sendersCount"></span>
+    </div>
+    <div class="panel-body">
+      <p class="sender-help" style="margin:0 0 8px;">Only you see this list, and it only changes your own scans.
+        Trusting someone never hides a serious warning. Blocking doesn't stop messages from reaching you.</p>
+      <ul class="sender-list" id="sendersList" aria-labelledby="sendersTitle"></ul>
+      <div class="sender-status idle" id="sendersStatus">
+        <p id="sendersSaid" role="status" tabindex="-1"></p>
+        <button type="button" class="btn hidden" id="sendersUndo">Undo</button>
+      </div>
+    </div>
+  </div>
 </div>
 
 <script src="/static/shared.js?v=20261219"></script>
@@ -50,8 +67,72 @@
 const esc = CatPhish.esc;
 const zoneNote = CatPhishTime.zone() ? `Your time zone: ${CatPhishTime.zone()}` : "Your time zone";
 
+const $ = id => document.getElementById(id);
+
+function sayAboutSenders(words, undo = null, bad = false) {
+  $("sendersStatus").classList.toggle("idle", !words);
+  $("sendersSaid").textContent = words;
+  $("sendersSaid").style.color = bad ? "var(--red)" : "";
+  $("sendersUndo").classList.toggle("hidden", !undo);
+  $("sendersUndo").disabled = false;
+  $("sendersUndo").onclick = undo;
+}
+
+async function showSenders() {
+  let senders;
+  try {
+    const r = await fetch("/api/senders");
+    if (!r.ok) throw new Error();
+    ({ senders } = await r.json());
+  } catch {
+    sayAboutSenders("We couldn't load your senders. Please reload the page.", null, true);
+    return;
+  }
+  const none = document.createElement("li");
+  none.className = "sender-help";
+  none.textContent = "Nobody yet. After a scan, you can trust or block who sent the message.";
+  $("sendersCount").textContent = senders.length ? `${senders.length} saved` : "";
+  $("sendersList").replaceChildren(...(senders.length ? senders.map(s => {
+    const item = document.createElement("li"), name = document.createElement("b"),
+      chip = document.createElement("span"), button = document.createElement("button");
+    name.textContent = s.sender;
+    chip.className = "chip meta";
+    chip.textContent = s.list === "blocked" ? "Blocked" : "Trusted";
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = "Remove";
+    button.setAttribute("aria-label", `Remove ${s.sender} from your ${s.list} senders`);
+    button.onclick = () => changeListed(s, "", `Removed ${s.sender}.`, button);
+    item.append(name, chip, button);
+    return item;
+  }) : [none]));
+}
+
+async function changeListed(s, list, words, button) {
+  button.disabled = true;
+  try {
+    await CatPhish.markSender(s.sender, s.sender.includes("@") ? "email" : "sms", list);
+  } catch (e) {
+    button.disabled = false;
+    sayAboutSenders(e.message, null, true);
+    return;
+  }
+  await showSenders();
+  sayAboutSenders(words, list ? null
+    : () => changeListed(s, s.list, `${s.sender} is back on your list.`, $("sendersUndo")));
+  $("sendersSaid").focus({ preventScroll: true });   // the pressed button is gone
+}
+
 CatPhish.topbar("/history").then(async user => {
   if (!user) { location.href = "/login?next=/history"; return; }
+  // Its place on the page depends on the cases above it.
+  const listed = showSenders();
+  await showCases();
+  await listed;
+  if (location.hash === "#senders") $("senders").scrollIntoView();
+});
+
+async function showCases() {
   const r = await fetch("/api/history");
   const { scans } = await r.json();
   document.getElementById("count").textContent = `${scans.length} ON FILE`;
@@ -70,7 +151,7 @@ CatPhish.topbar("/history").then(async user => {
       <td>${esc(s.subject || "(no subject)")}</td>
       <td class="mono"><time datetime="${esc(s.created_at || "")}" title="${esc(zoneNote)}">${esc(CatPhishTime.dateTime(s.created_at))}</time></td>
     </tr>`).join("");
-});
+}
 </script>
 </body>
 </html>
