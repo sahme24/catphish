@@ -21,7 +21,7 @@ from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, 
 from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
-from .stories import story_findings, text_story_findings
+from .stories import TEXT_SITES, story_findings, text_story_findings
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
@@ -37,7 +37,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "postes canada": ("canadapost.ca", "canadapost-postescanada.ca"),
     "interac": ("interac.ca",),
     "td": ("td.com",),
-    "rbc": ("rbc.com", "royalbank.com"),
+    "rbc": ("rbcroyalbank.com", "rbc.com", "royalbank.com"),
     "bmo": ("bmo.com",),
     "cibc": ("cibc.com",),
     "scotiabank": ("scotiabank.com",),
@@ -184,7 +184,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
         hosts = [(_safe_urlparse(u.url).hostname or "").lower() for u in urls]
-        official = tuple(d for domains in LURE_BRANDS.values() for d in domains)
+        official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains)
         findings += story_findings(words, hosts, official) or \
             text_story_findings(words, hosts, official)
     findings += _url_findings(urls)
