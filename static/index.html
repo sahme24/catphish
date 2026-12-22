@@ -237,6 +237,30 @@
   .cat-badge:hover { background: #FF9C49; }
   .cat-badge:disabled { cursor: default; }
   .cat-badge .lynx { width: 28px; height: 28px; }
+  /* "Click here": pulses on the next thing to click, until the first answer. */
+  .inbox button, .back { position: relative; }
+  .tap { position: absolute; z-index: 1; pointer-events: none; }
+  .tap span { position: relative; display: block; padding: 8px 12px; border-radius: 16px; background: #0F0F0F; color: #FFFFFF; font: 600 13px/16px var(--font-body); white-space: nowrap; }
+  .tap::before, .cat-badge:has(.tap)::before {
+    content: ""; position: absolute; inset: 0; border-radius: 16px; background: var(--cat);
+    animation: tapPulse 1.4s ease-out infinite;
+  }
+  .cat-badge:has(.tap) { z-index: 1; }
+  .cat-badge:has(.tap)::before { z-index: -1; border-radius: 24px; animation-name: catPulse; }
+  .inbox .tap { right: 20px; bottom: 14px; }
+  .back .tap { left: calc(100% + 12px); top: 1px; }
+  .cat-badge .tap { right: 0; bottom: calc(100% + 16px); }
+  @keyframes tapPulse {
+    from { transform: scale(1); opacity: 1; }
+    to { transform: scale(1.35, 2); opacity: 0; }
+  }
+  @keyframes catPulse {
+    from { transform: scale(1); opacity: 1; }
+    to { transform: scale(1.15, 1.6); opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tap::before, .cat-badge:has(.tap)::before { animation: none; opacity: 0; }
+  }
 
   /* Tables: hairlines, no boxes. */
   .grid-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
@@ -1071,7 +1095,8 @@ if (reduceMotion) {
   const $ = id => document.getElementById(id);
   const mail = $("demoMail"), message = $("demoMessage"), card = $("demoCard"), cat = $("demoCat");
   const catWords = cat.querySelector("span");
-  let open = 0, timer;
+  const onePane = window.matchMedia("(max-width: 1240px)");
+  let open = 0, timer, tried = false;
 
   const make = (tag, text, cls) => {
     const el = document.createElement(tag);
@@ -1090,6 +1115,18 @@ if (reduceMotion) {
     svg.append(path);
     return svg;
   }
+  const tap = make("span", "", "tap");
+  tap.setAttribute("aria-hidden", "true");
+  tap.append(make("span", "Click here"));
+  // Puts "Click here" on the next step: an email, the way back to the list
+  // when only one pane fits, then the cat. Gone after the first answer.
+  function guide() {
+    if (tried) return tap.remove();
+    const reading = mail.classList.contains("reading");
+    if (reading && !cat.hidden) cat.append(tap);
+    else if (reading && onePane.matches) $("demoBack").append(tap);
+    else $("demoList").querySelectorAll("button")[2].append(tap);
+  }
   // Shows the cat's button, or the answer it gave.
   function show(state) {
     clearTimeout(timer);
@@ -1097,6 +1134,7 @@ if (reduceMotion) {
     cat.hidden = state === "answer";
     cat.disabled = state === "checking";
     catWords.textContent = state === "checking" ? "Checking this message\u2026" : "Check this email";
+    guide();
   }
   function read(index) {
     open = index;
@@ -1134,14 +1172,17 @@ if (reduceMotion) {
     return li;
   }));
   cat.addEventListener("click", () => {
+    tried = true;
     show("checking");
     timer = setTimeout(() => { answer(); $("demoClose").focus({ preventScroll: true }); }, reduceMotion ? 0 : 700);
   });
   $("demoClose").addEventListener("click", () => { show("unread"); cat.focus({ preventScroll: true }); });
   $("demoBack").addEventListener("click", () => {
     mail.classList.remove("reading");
+    guide();
     $("demoList").querySelectorAll("button")[open].focus({ preventScroll: true });
   });
+  onePane.addEventListener("change", guide);
   show("answer");   // the first email starts with its answer showing
 })();
 
