@@ -60,6 +60,29 @@ def _rezip(path, change):
             new.writestr(name, data)
 
 
+def test_the_chrome_build_leaves_out_the_optional_access(built):
+    chrome, firefox, _ = sr.zips(built / "dist")
+    with zipfile.ZipFile(chrome) as a, zipfile.ZipFile(firefox) as b:
+        store, fox = json.loads(a.read("manifest.json")), json.loads(b.read("manifest.json"))
+    assert not [key for key in store if key.startswith("optional")]
+    assert store["permissions"] == ["storage"]
+    assert fox["optional_permissions"] == ["scripting"]
+
+
+def test_verify_refuses_a_chrome_manifest_that_drifted(built, tmp_path):
+    dist = tmp_path / "dist"
+    shutil.copytree(built / "dist", dist)
+    chrome, _, _ = sr.zips(dist)
+
+    def widen(files):
+        manifest = json.loads(files["manifest.json"])
+        manifest["optional_permissions"] = ["tabs"]
+        files["manifest.json"] = json.dumps(manifest).encode()
+    _rezip(chrome, widen)
+    with pytest.raises(sr.ReleaseError, match="Chrome zip's manifest differs"):
+        sr.verify(dist, source=built)
+
+
 def test_verify_refuses_a_firefox_manifest_that_drifted(built, tmp_path):
     dist = tmp_path / "dist"
     shutil.copytree(built / "dist", dist)
