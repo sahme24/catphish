@@ -33,7 +33,7 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "dropbox": ("dropbox.com", "dropboxmail.com"),
     "linkedin": ("linkedin.com",),
     "facebook": ("facebook.com", "facebookmail.com", "fb.com", "meta.com", "metamail.com"),
-    "instagram": ("instagram.com",),
+    "instagram": ("instagram.com", "instagr.am"),
     "interac": ("interac.ca",),
     "fedex": ("fedex.com",),
     "dhl": ("dhl.com", "dhl.ca"),
@@ -131,7 +131,9 @@ _BRAND_ASSETS = {
 _SUFFIXES = {"gov.br", "gouv.fr"}
 
 # Real names one or two letters from a brand, so never a typo of it.
-_OTHER_NAMES = {"trevor", "tresor", "finance", "balance", "ellipse", "tdbank"}
+_OTHER_NAMES = {"trevor", "tresor", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
+                "banesco", "behance", "case", "ficbook", "getflex", "inera", "inter", "interfax",
+                "interia", "internic", "linkin", "metabase", "onelook", "yousign"}
 
 SUSPICIOUS_TLDS = {
     "zip", "mov", "top", "xyz", "icu", "click", "link", "cam", "rest", "buzz",
