@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
+
 from . import base_models, ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
 from .clickfix import message_finding
-from .content import content_findings
+from .content import UNKNOWN, _patterns, content_findings, detect_language
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt
 from .imposters import imposter_findings
@@ -71,6 +73,32 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     return findings
 
 
+# Ordinary adverts and delivery notices say these too, so in a picture they
+# don't count as pressure.
+_ALSO_IN_ADVERTS = {
+    "dans les 24 heures", "sous 24 heures", "sous 24h", "dernier rappel", "dernier avis",
+    "avis final", "immédiatement", "dès maintenant", "action immédiate", "sous peine de",
+    "en las próximas 24 horas", "dentro de 24 horas", "último aviso", "ultimo aviso", "aviso final",
+    "acción inmediata", "nas próximas 24 horas", "em até 24 horas",
+    "entro 24 ore", "ultimo avviso", "avviso finale",
+    "innerhalb von 24 stunden", "handlungsbedarf", "sofortiges handeln",
+}
+
+
+def _pressure_in_picture(text: str) -> list[str]:
+    """The pressure phrases in text read from a picture, in its own language."""
+    words = " ".join(text.casefold().split())   # a phrase can run over two lines
+    hits = [p for p in URGENCY_PHRASES if p in words]
+    language = detect_language(text)
+    if hits or language in ("en", UNKNOWN):
+        return hits
+    # Tesseract only has English here, so an accented letter goes missing or
+    # comes out as odd characters. The rest of the phrase has to be there.
+    return [p for p in _patterns(language).get("urgency", [])
+            if p not in _ALSO_IN_ADVERTS
+            and re.search(r"(?<!\w)" + re.sub(r"[À-ɏ]", r"\\S{0,2}", p), words)]
+
+
 def _image_findings(email: ParsedEmail,
                     activity: list | None = None) -> tuple[list[Finding], list[UrlInfo]]:
     """OCR attached/inline images and analyze whatever text hides in them.
@@ -115,7 +143,7 @@ def _image_findings(email: ParsedEmail,
                 "filters: " + "; ".join(u.defanged for u in found[:3]) + ".",
                 weight=25 if severity == BAD else 15, category="image"))
         else:
-            hits = [p for p in URGENCY_PHRASES if p in text.lower()]
+            hits = _pressure_in_picture(text)
             if hits:
                 findings.append(Finding(
                     WARN, "Pressure language inside an image",
