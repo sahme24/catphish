@@ -97,7 +97,7 @@ pillow==13.0.0
     # via
     #   -r requirements.txt
     #   pytesseract
-playwright==1.66.0
+playwright==1.66.1
     # via -r requirements-dev.in
 pluggy==1.7.0
     # via pytest
