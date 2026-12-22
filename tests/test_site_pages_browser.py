@@ -180,3 +180,37 @@ def test_landing_page_names_only_the_visitors_browser(site, browser_name, expect
     if browser_name != "edge":
         assert "Edge" not in how
     context.close()
+
+
+@pytest.mark.parametrize("width", [700, 780, 1000, 1101, 1241, 1280, 1440])
+def test_the_example_inbox_answers_every_email(site, width):
+    """Open each example, select the cat, read the answer. Nothing is sent."""
+    browser, base = site
+    page = browser.new_page(viewport={"width": width, "height": 900}, user_agent=UA["chrome"])
+    errors, scans = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(base + "/", wait_until="networkidle")
+    page.on("request", lambda request: scans.append(request.url))
+    card, cat, rows = page.locator("#demoCard"), page.locator("#demoCat"), page.locator("#demoList button")
+    assert card.is_visible(), "the first email starts with its answer showing"
+    answers = []
+    for index in range(rows.count()):
+        if page.locator("#demoBack").is_visible():
+            page.locator("#demoBack").click()
+        rows.nth(index).click()
+        assert cat.is_visible() and not card.is_visible()
+        cat.click()
+        card.wait_for(state="visible")
+        answers.append(card.locator(".answer").inner_text())
+        # The answer stays inside the mail window and off the email's words.
+        box, frame = card.bounding_box(), page.locator("#demoMail").bounding_box()
+        assert box["y"] >= frame["y"] and box["x"] >= frame["x"]
+        for text in page.locator("#demoMessage p, #demoMessage .from span").all():
+            t = text.bounding_box()
+            assert (t["x"] + t["width"] <= box["x"] or t["y"] + t["height"] <= box["y"]), (width, index)
+    assert answers == ["Likely scam", "Nothing found", "Likely scam", "Likely scam", "Nothing found"]
+    page.locator("#demoClose").click()
+    assert cat.is_visible() and not card.is_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    assert errors == [] and scans == []
+    page.close()
