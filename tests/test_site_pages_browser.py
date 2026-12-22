@@ -193,6 +193,19 @@ def test_the_example_inbox_answers_every_email(site, width):
     page.on("request", lambda request: scans.append(request.url))
     card, cat, rows = page.locator("#demoCard"), page.locator("#demoCat"), page.locator("#demoList button")
     assert card.is_visible(), "the first email starts with its answer showing"
+    # "Click here" leads to an email, then the cat, then goes away.
+    tap = page.locator("#demo .tap")
+    if page.locator("#demoBack").is_visible():
+        assert page.locator("#demoBack .tap").is_visible()
+        page.locator("#demoBack").click()
+    assert page.locator("#demoList .tap").is_visible() and tap.count() == 1
+    rows.nth(2).click()
+    assert page.locator("#demoCat .tap").is_visible() and tap.count() == 1
+    label, text = tap.bounding_box(), page.locator("#demoMessage .pay").bounding_box()
+    assert text["y"] + text["height"] <= label["y"] or text["x"] + text["width"] <= label["x"]
+    cat.click()
+    card.wait_for(state="visible")
+    assert tap.count() == 0
     answers = []
     for index in range(rows.count()):
         if page.locator("#demoBack").is_visible():
