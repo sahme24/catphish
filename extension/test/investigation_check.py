@@ -49,6 +49,8 @@ def run(directory):
     url = "https://sample.example/offer"
     opened = []
     calls = []
+    seen = threading.Event()  # cleared while the check waits for "Opening 1 of 1 link"
+    seen.set()
 
     async def visit(link, kind):
         opened.append(link)
@@ -59,7 +61,9 @@ def run(directory):
     async def batch(case, offline, on_result):
         assert not offline
         await on_result(None, {"_starting": 1, "_total": len(case.urls)})
-        await asyncio.sleep(0.3)
+        # Hold the link open until the page has shown it: a fixed pause is
+        # missed on a slow machine.
+        await asyncio.to_thread(seen.wait, 10)
         result = await visit(case.urls[0].url, case.kind)
         await on_result(case.urls[0], result)
         return [result]
@@ -107,7 +111,7 @@ def run(directory):
                 time.sleep(0.05)
             assert server.started
             with patch("requests.sessions.Session.send", side_effect=AssertionError("external request")):
-                exercise(directory, api, token, sample.getvalue(), opened, calls)
+                exercise(directory, api, token, sample.getvalue(), opened, calls, seen)
         finally:
             server.should_exit = True
             thread.join(5)
@@ -118,7 +122,7 @@ def app_db():
     return db
 
 
-def exercise(directory, api, token, sample, opened, calls):
+def exercise(directory, api, token, sample, opened, calls, seen):
     manifest = json.loads((EXT / "manifest.json").read_text())
     build = directory / "unpacked"
     with zipfile.ZipFile(EXT / "dist" / f"catphish-{manifest['version']}.zip") as z:
@@ -144,8 +148,10 @@ def exercise(directory, api, token, sample, opened, calls):
         page.locator("#scanButton").click()
         page.locator("#consent").wait_for()
         assert not opened
+        seen.clear()
         page.locator("#accept").click()
         page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
+        seen.set()
         page.get_by_text("A synthetic review.", exact=True).wait_for()
         sent = page.locator(".cp-evidence").inner_text()
         assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Our AI provider" in sent
@@ -159,8 +165,10 @@ def exercise(directory, api, token, sample, opened, calls):
         assert any(c["name"] == "__guest_ai" for c in ctx.cookies())
         print("PASS renewed consent, guest stream, local checks, capture and cookie")
         for done in (2, 3):
+            seen.clear()
             page.locator("#scanButton").click()
             page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
+            seen.set()
             page.get_by_text("A synthetic review.", exact=True).wait_for()
             assert len(opened) == done
         print("PASS all three guest scans get the AI review and open the link")
