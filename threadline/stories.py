@@ -225,8 +225,8 @@ _JOB_ASK = _any(r"\bwhats ?app\b", r"\btelegram\b", r"\bwa\.me\b", r"\bt\.me\b",
                 r"\b(?:contact|reply|add|text|message|click|join|apply)\b")
 _BEQUEST = _any(
     r"\b(?:next of kin|inheritance|beneficiary|late (?:client|husband|father)|charity work|donat\w+|compensation fund|"
-    r"business proposal|(?:lottery|promo) (?:draw|winner))\b.{0,160}\b(?:millions?|\d{1,3}(?:,\d{3}){2,}|\d+(?:\.\d+)?m)\b",
-    r"\b(?:millions?|\d{1,3}(?:,\d{3}){2,}|\d+(?:\.\d+)?m)\b.{0,160}\b(?:next of kin|inheritance|beneficiary|"
+    r"business proposal|(?:lottery|promo) (?:draw|winner))\b.{0,160}\b(?:millions?|\d{1,3}(?:,\d{3}){2}|\d+(?:\.\d+)?m)\b",
+    r"\b(?:millions?|\d{1,3}(?:,\d{3}){2}|\d+(?:\.\d+)?m)\b.{0,160}\b(?:next of kin|inheritance|beneficiary|"
     r"charity work|donat\w+|compensation fund|business proposal)\b")
 _TAX_BACK = _any(
     r"\b(?:hmrc|irs|cra|ato|income ?tax|tax)\b.{0,80}\b(?:refund|rebate|owed?|overpaid)\b.{0,120}"
