@@ -235,6 +235,7 @@
   .note p { font-size: 20px; max-width: 32em; }
   .closing { align-items: end; }
   .closing .acts { margin-top: 0; justify-self: start; }
+  .closing .promise { flex-basis: 100%; margin: 0; font-size: 14px; color: var(--dim); }
 
   /* --------------------------------------------------------- footer */
   .site-foot { padding: 48px var(--side) 36px; border-top: 1px solid var(--line); font-size: 15px; }
@@ -869,9 +870,12 @@
   <section class="closing" id="start">
     <div>
       <h2>Try it on your next suspicious message</h2>
-      <p class="under">Paste it in and get an answer before you click anything. 3 free AI scans a day. No account or card needed.</p>
+      <p class="under">Paste it in and get an answer before you click anything. 3 free AI scans a day.</p>
     </div>
-    <div class="acts"><a href="/scan" class="btn primary lg">Scan a message</a></div>
+    <div class="acts">
+      <a href="/scan" class="btn primary lg">Scan a message</a>
+      <p class="promise">No account required. We don't save your message. We don't sell your data.</p>
+    </div>
   </section>
 </main>
 
