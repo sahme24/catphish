@@ -7,6 +7,7 @@ must be refused before any connection is made.
 """
 
 import asyncio
+import json
 
 import pytest
 
@@ -110,3 +111,21 @@ def test_open_in_sandbox_rejects_empty():
     def call_empty():
         return asyncio.run(catphish_mcp.open_in_sandbox(""))
     assert raises_value_error(call_empty)
+
+
+def test_an_agent_on_the_other_end_gets_answers_and_reasons():
+    # The whole way round with the official client. A refused call has to say
+    # what was wrong, or the agent can't correct it.
+    from mcp import Client
+
+    async def talk():
+        async with Client(catphish_mcp.build_server()) as client:
+            good = await client.call_tool("check_link", {"url": "https://paypa1.com/login"})
+            bad = await client.call_tool("scan_message", {"raw": "hello", "kind": "whatsapp"})
+            return good, bad
+
+    good, bad = asyncio.run(talk())
+    assert not good.is_error
+    assert json.loads(good.content[0].text)["domain"] == "paypa1.com"
+    assert bad.is_error
+    assert 'kind must be "email" or "sms"' in bad.content[0].text
