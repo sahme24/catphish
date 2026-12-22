@@ -51,7 +51,7 @@ Every result carries an action plan for the kind of scam the message looks like 
 
 ## Limits
 
-| | Guest | Signed in (Google or Microsoft) |
+| | Guest | Signed in (Google or an emailed code) |
 | --- | --- | --- |
 | Scans | 3 a day per network | 10 AI scans a day, then basic scans with no daily limit |
 | AI review | On all 3 scans | On the 10 daily AI scans |
@@ -75,7 +75,7 @@ Under a result you can answer Yes, No or Not sure. CatPhish records the answer, 
 
 - **Message bodies are analysed, then discarded.** The database keeps the verdict, sender, subject and defanged indicators, never the message itself.
 - **Links in your message are never opened in your browser.** Reports defang them (`hxxps://example[.]com`).
-- **No passwords.** Sign-in is through Google or Microsoft, so there is no password to leak.
+- **No passwords.** Sign-in is through Google or an emailed code, so there is no password to leak.
 - **Guest limits use a hashed IP**, cleared after 48 hours.
 
 The [privacy policy](https://catphishai.com/privacy) lists every third party a scan can reach.
