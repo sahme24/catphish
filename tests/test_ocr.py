@@ -11,7 +11,7 @@ from email.message import EmailMessage
 import pytest
 
 from threadline import ocr
-from threadline.scanner import scan
+from threadline.scanner import _pressure_in_picture, scan
 
 
 def _email_with_image(png: bytes) -> bytes:
@@ -25,18 +25,22 @@ def _email_with_image(png: bytes) -> bytes:
     return bytes(msg)
 
 
-def _phish_png() -> bytes:
+def _png(*lines: str) -> bytes:
     from PIL import Image, ImageDraw, ImageFont
     # Tesseract misreads Pillow's default 10px font, so render at 32px.
     font = ImageFont.load_default(size=32)
-    img = Image.new("RGB", (1100, 260), "white")
+    img = Image.new("RGB", (1100, 50 + 70 * len(lines)), "white")
     draw = ImageDraw.Draw(img)
-    draw.text((20, 20), "Your password expires today.", fill="black", font=font)
-    draw.text((20, 90), "Verify your account now:", fill="black", font=font)
-    draw.text((20, 160), "https://0ffice365-secure.com/reset", fill="black", font=font)
+    for row, line in enumerate(lines):
+        draw.text((20, 20 + 70 * row), line, fill="black", font=font)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+
+def _phish_png() -> bytes:
+    return _png("Your password expires today.", "Verify your account now:",
+                "https://0ffice365-secure.com/reset")
 
 
 def test_ocr_never_raises_without_tesseract():
@@ -111,3 +115,47 @@ def test_joining_links_is_quick_on_odd_text():
     for piece in ("a-", "-\n", "https://a\n", "www." * 3 + "-\n", "a" * 50 + "-\n"):
         ocr.join_wrapped_links(piece * 20_000)
     assert time.perf_counter() - start < 5
+
+
+def _pressure(png: bytes) -> list:
+    case = scan(_email_with_image(png), offline=True)
+    return [f for f in case.findings if f.title == "Pressure language inside an image"]
+
+
+@pytest.mark.skipif(not ocr.is_available(), reason="Tesseract not installed")
+@pytest.mark.parametrize("lines", [
+    ("We noticed a problem. Please verify your", "account to keep using our services."),
+    ("Votre compte a été bloqué.", "Vérifiez votre compte pour éviter des frais."),
+    ("Su cuenta ha sido suspendida.", "Verifique su cuenta ahora."),
+    ("Sua conta foi bloqueada.", "Confirme sua identidade agora."),
+    ("Il tuo conto è stato bloccato.", "Conferma la tua identità subito."),
+    ("Ihr Konto wurde gesperrt.", "Bestätigen Sie Ihre Identität sofort."),
+], ids=["two lines", "French", "Spanish", "Portuguese", "Italian", "German"])
+def test_pressure_wording_in_a_picture_is_noticed(lines):
+    found = _pressure(_png(*lines))
+    assert len(found) == 1 and found[0].weight == 10
+
+
+@pytest.mark.skipif(not ocr.is_available(), reason="Tesseract not installed")
+@pytest.mark.parametrize("lines", [
+    ("Your order has shipped and will arrive", "on Monday. Thanks for shopping with us."),
+    ("Soldes d'hiver: achetez dès maintenant", "et recevez votre colis sous 24h."),
+    ("Gracias por su compra. Su paquete llega", "dentro de 24 horas."),
+    ("Obrigado! Sua encomenda chega", "em até 24 horas."),
+    ("Grazie! Il tuo pacco arriva entro 24 ore.", "Questo è il tuo ordine."),
+    ("Vielen Dank! Ihre Sendung kommt", "innerhalb von 24 Stunden."),
+], ids=["English", "French", "Spanish", "Portuguese", "Italian", "German"])
+def test_an_ordinary_picture_stays_quiet(lines):
+    assert _pressure(_png(*lines)) == []
+
+
+def test_pressure_wording_survives_badly_read_accents():
+    # What Tesseract makes of these without a French or Italian word list.
+    assert _pressure_in_picture("Votre compte a Xt bloquX.\nVeuillez cliquer.")
+    assert _pressure_in_picture("IL tuo conto & stato bloccato.\n\nSubito.")
+    # Only the accents may differ.
+    assert not _pressure_in_picture("Votre compte a bien bloqué ce colis.")
+    assert not _pressure_in_picture("Спасибо за заказ. Мы скоро отправим вашу посылку.")
+    # A language without a word list still gets the English phrases, as before.
+    assert _pressure_in_picture("Action required: uw rekening is tijdelijk geblokkeerd wegens "
+                                "verdachte activiteit. Bevestig direct uw gegevens.") == ["action required"]
