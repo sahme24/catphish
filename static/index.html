@@ -163,36 +163,63 @@
   dd { margin: 0; color: var(--dim); }
   dl.plain dt { font-family: var(--font-body); font-size: inherit; font-weight: 600; line-height: inherit; letter-spacing: 0; }
 
-  /* How it works: an email with the cat's answer next to it. The email is
-     white in both themes, as most are. */
+  /* How it works: a small inbox to click through, with the cat's answer next
+     to the open email. The mail is white in both themes, as most is. The
+     first email and its answer are plain HTML, so it reads without JS. */
   .stage {
     grid-column: 1 / -1; position: relative; overflow: hidden;
-    height: 600px; border-radius: 28px; background: var(--cat);
+    height: 640px; border-radius: 28px; background: var(--cat); color: var(--cat-ink);
     margin-top: 8px;
   }
+  .stage :focus-visible { outline-color: #0F0F0F; outline-offset: -3px; }
+  .stage-try { position: absolute; top: 36px; left: 56px; right: calc(22% + 200px); }
+  .stage-try h3 { color: inherit; font-size: 28px; }
+  .stage-try p { margin-top: 6px; font-weight: 500; }
   .peek { position: absolute; top: 34px; right: 22%; width: 176px; }
   .peek svg { display: block; width: 100%; }
-  .mail { position: absolute; inset: 128px 56px 0 56px; border-radius: 14px 14px 0 0; background: #FFFFFF; color: #0F0F0F; font-size: 16px; line-height: 1.5; }
-  .tools { display: flex; gap: 26px; padding: 17px 32px; border-bottom: 1px solid #E8E8E8; }
-  .tools svg { width: 19px; height: 19px; fill: none; stroke: #6B6B6B; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .message { padding: 28px 32px; max-width: 520px; }
+  .mail {
+    position: absolute; inset: 128px 56px 0 56px; border-radius: 14px 14px 0 0; overflow: hidden;
+    display: grid; grid-template-columns: 320px minmax(0, 1fr);
+    background: #FFFFFF; color: #0F0F0F; font-size: 16px; line-height: 1.5;
+  }
+  .inbox { margin: 0; padding: 0; list-style: none; border-right: 1px solid #E8E8E8; background: #FAFAFA; }
+  .inbox button {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; padding: 16px 20px;
+    border: 0; border-bottom: 1px solid #E8E8E8; background: none; color: #5A5A5A;
+    font: 400 14px/1.45 var(--font-body); text-align: left; cursor: pointer;
+    transition: background-color 0.15s var(--ease);
+  }
+  .inbox button:hover { background: #F0F0F0; }
+  .inbox button[aria-current="true"] { background: #FFFFFF; box-shadow: inset 3px 0 0 #0F0F0F; }
+  .inbox b { color: #0F0F0F; font-size: 15px; font-weight: 600; }
+  .inbox time { font-variant-numeric: tabular-nums; }
+  .inbox .line { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .inbox .line.first { color: #0F0F0F; }
+  .reader { position: relative; min-width: 0; }
+  .back { display: none; }
+  /* Narrow enough that the answer card never covers the words. */
+  .message { padding: 32px; max-width: min(480px, 100% - 392px); }
   .message p { margin: 20px 0 0; }
-  .message .subject { margin: 0 0 20px; font-size: 25px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+  .message .subject { margin: 0 0 20px; color: #0F0F0F; font-family: var(--font-body); font-size: 25px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
   .from { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.3; }
   .from b { font-weight: 600; }
-  .from i { width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 17px/40px var(--font-body); font-style: normal; text-align: center; }
-  .from span { color: #5A5A5A; }
+  .from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 17px/40px var(--font-body); font-style: normal; text-align: center; }
+  .from span { color: #5A5A5A; overflow-wrap: anywhere; }
   .pay { display: inline-block; margin-top: 22px; padding: 12px 20px; border-radius: 6px; background: #2456C9; color: #FFFFFF; font-weight: 600; }
+  .stage [hidden] { display: none; }
   .result-card {
-    position: absolute; right: 40px; bottom: 96px; width: 360px;
+    position: absolute; right: 24px; bottom: 40px; width: 360px;
     padding: 18px 18px 8px; border: 1px solid #3D3D3D; border-radius: 14px;
     background: #0A0A0A; color: #F6F6F6;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28); font-size: 14px; line-height: 1.45;
   }
   .result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 13px; font-weight: 500; }
   .result-card .top .lynx { width: 17px; height: 17px; color: var(--cat); }
-  .result-card .top i { margin-left: auto; font: 400 20px/1 Arial, sans-serif; font-style: normal; }
+  .result-card .top button { margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 20px/1 Arial, sans-serif; cursor: pointer; }
+  .result-card .top button:hover { color: #FFFFFF; }
+  .result-card :focus-visible { outline-color: #FFFFFF; }
   .result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 44px; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
+  .result-card.ok .answer { color: #43C774; }
   .result-card .do { margin: 8px 0 14px; color: #A8A8A8; }
   .result-card ul { margin: 0; padding: 0; list-style: none; }
   .result-card li { display: grid; grid-template-columns: 18px 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid #2A2A2A; }
@@ -201,8 +228,15 @@
   .result-card li span { grid-column: 2; color: #A8A8A8; font-size: 13px; }
   .result-card .x { color: #FF6257; }
   .result-card .y { color: #43C774; }
-  .cat-badge { position: absolute; right: 40px; bottom: 36px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--cat); color: var(--cat-ink); box-shadow: 0 0 0 3px #FFFFFF, 0 4px 14px rgba(0, 0, 0, 0.3); }
-  .cat-badge .lynx { width: 27px; height: 27px; }
+  .cat-badge {
+    position: absolute; right: 24px; bottom: 28px; display: flex; align-items: center; gap: 10px;
+    height: 48px; padding: 0 18px 0 10px; border: 0; border-radius: 24px;
+    background: var(--cat); color: var(--cat-ink); font: 600 15px/1 var(--font-body); cursor: pointer;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); transition: background-color 0.15s var(--ease);
+  }
+  .cat-badge:hover { background: #FF9C49; }
+  .cat-badge:disabled { cursor: default; }
+  .cat-badge .lynx { width: 28px; height: 28px; }
 
   /* Tables: hairlines, no boxes. */
   .grid-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
@@ -262,9 +296,16 @@
   :root[data-theme="light"] .float-cta { background: #0F0F0F; color: #FFFFFF; border-color: #0F0F0F; }
   .btn-icon { width: 22px; height: 22px; object-fit: contain; display: block; }
 
+  @media (max-width: 1240px) {
+    /* One pane at a time: the list, or the open email with a way back. */
+    .mail { grid-template-columns: minmax(0, 1fr); }
+    .mail.reading .inbox, .mail:not(.reading) .reader { display: none; }
+    .inbox { border-right: 0; }
+    .back { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 -12px 24px; padding: 8px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
+    .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  }
   @media (max-width: 1100px) {
-    .stage { height: 640px; }
-    .result-card { right: 24px; }
+    .stage-try { top: 26px; }
   }
   @media (max-width: 900px) {
     :root { --side: 20px; }
@@ -272,13 +313,16 @@
     .sheet > section { grid-template-columns: minmax(0, 1fr); padding: 40px 0; }
     dl > div { grid-template-columns: 1fr; gap: 4px; }
     .note p { font-size: 18px; }
-    .stage { height: 760px; border-radius: 20px; }
-    .peek { top: 24px; right: 48px; width: 118px; }
-    .mail { inset: 88px 20px 0 20px; }
-    .message { padding: 22px 20px; }
+    .stage { height: 860px; border-radius: 20px; }
+    .stage-try { left: 20px; right: 20px; top: 24px; }
+    .stage-try h3 { font-size: 24px; }
+    .peek { display: none; }
+    .mail { inset: 128px 20px 0 20px; }
+    .back { margin-left: 12px; }
+    .message { max-width: 480px; padding: 22px 20px; }
     .message .subject { font-size: 21px; }
-    .result-card { right: 16px; left: 16px; width: auto; bottom: 84px; padding: 14px 14px 4px; }
-    .cat-badge { right: 16px; bottom: 24px; }
+    .result-card { right: 16px; left: 16px; width: auto; bottom: 24px; padding: 14px 14px 4px; }
+    .cat-badge { right: 16px; bottom: 20px; }
     .foot-grid { grid-template-columns: 1fr; }
     .foot-cols { grid-template-columns: 1fr 1fr; }
     /* The plans table turns into one block per row on a phone. */
@@ -711,34 +755,36 @@
         <b>CatPhish Quick Check</b> and get the answer right there.</p>
     </div>
 
-    <div class="stage for-desktop" role="img" aria-label="An example. A fake parcel email asks for $1.99. CatPhish's answer next to it says Likely scam.">
+    <div class="stage for-desktop" id="demo" role="group" aria-labelledby="demoTitle">
+      <div class="stage-try">
+        <h3 id="demoTitle">Try it here</h3>
+        <p>Open an email, then select the cat. These are made-up examples, so nothing is sent.</p>
+      </div>
       <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
-      <div class="mail" aria-hidden="true">
-        <div class="tools">
-          <svg viewBox="0 0 20 20"><path d="M12 4l-6 6 6 6"/></svg>
-          <svg viewBox="0 0 20 20"><path d="M3 4h14v4H3zM4.5 8v8h11V8M8 11h4"/></svg>
-          <svg viewBox="0 0 20 20"><path d="M4 6h12M8 6V4h4v2M5.5 6l.8 10h7.4l.8-10"/></svg>
-          <svg viewBox="0 0 20 20"><path d="M3 5h14v10H3zM3.5 5.5L10 11l6.5-5.5"/></svg>
-        </div>
-        <div class="message">
-          <p class="subject">Your parcel is on hold</p>
-          <div class="from"><i>P</i><div><b>Parcel Desk</b><br><span>notice@parcel-desk.example</span></div></div>
-          <p>We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender.</p>
-          <span class="pay">Pay $1.99</span>
+      <div class="mail reading" id="demoMail">
+        <ul class="inbox" id="demoList" aria-label="Example inbox"></ul>
+        <div class="reader">
+          <button type="button" class="back" id="demoBack"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>Inbox</button>
+          <div class="message" id="demoMessage">
+            <h4 class="subject">Your parcel is on hold</h4>
+            <div class="from"><i aria-hidden="true">P</i><div><b>Parcel Desk</b><br><span>notice@parcel-desk.example</span></div></div>
+            <p>We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender.</p>
+            <span class="pay">Pay $1.99</span>
+          </div>
+          <div class="result-card" id="demoCard" role="status">
+            <div class="top"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg>CatPhish<button type="button" id="demoClose" aria-label="Close the answer">&times;</button></div>
+            <p class="answer">Likely scam</p>
+            <p class="do">Don't click or reply. Open the company's site yourself to check.</p>
+            <ul>
+              <li><svg class="x" viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Sender</b><span>The address doesn't match the company it names.</span></li>
+              <li><svg class="x" viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Wording</b><span>Rushes you and asks for a small payment.</span></li>
+              <li><svg class="x" viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Links</b><span>Goes to a website made 3 days ago.</span></li>
+              <li><svg class="y" viewBox="0 0 16 16" role="img" aria-label="OK"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg><b>Scam lists</b><span>Not listed yet.</span></li>
+            </ul>
+          </div>
+          <button type="button" class="cat-badge" id="demoCat"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg><span>Check this email</span></button>
         </div>
       </div>
-      <div class="result-card" aria-hidden="true">
-        <div class="top"><svg class="lynx" viewBox="8 4 48 56"><use href="#lynx"/></svg>CatPhish<i>&times;</i></div>
-        <p class="answer">Likely scam</p>
-        <p class="do">Don't click or reply. Open the company's site yourself to check.</p>
-        <ul>
-          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Sender</b><span>The address doesn't match the company it names.</span></li>
-          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Wording</b><span>Rushes you and asks for a small payment.</span></li>
-          <li><svg class="x" viewBox="0 0 16 16"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Links</b><span>Goes to a website made 3 days ago.</span></li>
-          <li><svg class="y" viewBox="0 0 16 16"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg><b>Scam lists</b><span>Not listed yet.</span></li>
-        </ul>
-      </div>
-      <div class="cat-badge" aria-hidden="true"><svg class="lynx" viewBox="8 4 48 56"><use href="#lynx"/></svg></div>
     </div>
   </section>
 
@@ -975,6 +1021,128 @@ if (reduceMotion) {
     watch.observe(hero);
     watch.observe(document.querySelector(".hero-copy"));
   }
+})();
+
+/* The example inbox. The emails and answers are written here: nothing is
+   scanned and nothing leaves the page. Rows are [mark, check, what it found],
+   with x for a warning and y for fine. The three scams got the same answer
+   from the real scanner on 22 December 2026. */
+(function exampleInbox() {
+  const MAIL = [
+    { from: "Parcel Desk", address: "notice@parcel-desk.example", time: "10:32", subject: "Your parcel is on hold",
+      body: ["We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender."],
+      button: "Pay $1.99", tone: "bad", answer: "Likely scam",
+      advice: "Don't click or reply. Open the company's site yourself to check.",
+      rows: [["x", "Sender", "The address doesn't match the company it names."],
+        ["x", "Wording", "Rushes you and asks for a small payment."],
+        ["x", "Links", "Goes to a website made 3 days ago."],
+        ["y", "Scam lists", "Not listed yet."]] },
+    { from: "Maya Chen", address: "maya@fernhillstudio.example", time: "9:47", subject: "Notes from today's meeting",
+      body: ["Here are the notes from this morning. We moved the launch to the second week of January, and Leo is updating the plan.", "Tell me if I missed anything."],
+      tone: "ok", answer: "Nothing found",
+      advice: "No warning signs. That's not a guarantee, so check another way if something feels off.",
+      rows: [["y", "Sender", "The mail records confirm the sender's domain."],
+        ["y", "Wording", "No pressure and no requests for private details."],
+        ["y", "Links", "None in this message."]] },
+    { from: "Northfield Bank", address: "alerts@northfie1d-bank.example", time: "8:15", subject: "Your account is locked",
+      body: ["We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed."],
+      button: "Confirm password", tone: "bad", answer: "Likely scam",
+      advice: "Don't click or sign in. Call the number on the back of your card.",
+      rows: [["x", "Sender", "The mail records don't back this address."],
+        ["x", "Wording", "Asks for your password and sets a deadline."],
+        ["x", "AI review", "The address has a 1 where the l in Northfield should be."],
+        ["y", "Scam lists", "Not listed yet."]] },
+    { from: "Dana Wells", address: "dana.wells.office@mailbox.example", time: "7:58", subject: "Quick favour",
+      body: ["Are you at your desk? I'm in a meeting and can't talk.", "Please pick up four $100 gift cards for a client today and send me the codes. I'll pay you back."],
+      tone: "bad", answer: "Likely scam",
+      advice: "Don't reply or buy anything. Call Dana on a number you already have.",
+      rows: [["x", "Sender", "Replies go to a different address."],
+        ["x", "AI review", "Wants gift card codes, and says a call is not possible."],
+        ["y", "Links", "None in this message."]] },
+    { from: "Juniper Books", address: "orders@juniperbooks.example", time: "Mon", subject: "Your order has shipped",
+      body: ["The Winter Garden is on its way and should arrive on Thursday.", "You don't need to do anything. Your order is in your account on our site."],
+      tone: "ok", answer: "Nothing found",
+      advice: "No warning signs. That's not a guarantee, so check another way if something feels off.",
+      rows: [["y", "Sender", "The mail records confirm the sender's domain."],
+        ["y", "Wording", "No pressure and no requests for private details."],
+        ["y", "Links", "None in this message."]] },
+  ];
+  const MARK = { x: ["Warning", "M3.5 3.5l9 9M12.5 3.5l-9 9"], y: ["OK", "M2.5 8.5l3.5 3.5 7.5-8"] };
+  const $ = id => document.getElementById(id);
+  const mail = $("demoMail"), message = $("demoMessage"), card = $("demoCard"), cat = $("demoCat");
+  const catWords = cat.querySelector("span");
+  let open = 0, timer;
+
+  const make = (tag, text, cls) => {
+    const el = document.createElement(tag);
+    if (text) el.textContent = text;
+    if (cls) el.className = cls;
+    return el;
+  };
+  function mark(kind) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
+    svg.setAttribute("class", kind);
+    svg.setAttribute("viewBox", "0 0 16 16");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", MARK[kind][0]);
+    path.setAttribute("d", MARK[kind][1]);
+    svg.append(path);
+    return svg;
+  }
+  // Shows the cat's button, or the answer it gave.
+  function show(state) {
+    clearTimeout(timer);
+    card.hidden = state !== "answer";
+    cat.hidden = state === "answer";
+    cat.disabled = state === "checking";
+    catWords.textContent = state === "checking" ? "Checking this message\u2026" : "Check this email";
+  }
+  function read(index) {
+    open = index;
+    const m = MAIL[index];
+    [...$("demoList").querySelectorAll("button")].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
+    const from = make("div", "", "from"), who = make("div"), face = make("i", m.from[0]);
+    face.setAttribute("aria-hidden", "true");
+    who.append(make("b", m.from), make("br"), make("span", m.address));
+    from.append(face, who);
+    message.replaceChildren(make("h4", m.subject, "subject"), from, ...m.body.map(line => make("p", line)));
+    if (m.button) message.append(make("span", m.button, "pay"));
+    mail.classList.add("reading");
+    show("unread");
+  }
+  function answer() {
+    const m = MAIL[open];
+    card.className = "result-card " + m.tone;
+    card.querySelector(".answer").textContent = m.answer;
+    card.querySelector(".do").textContent = m.advice;
+    card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
+      const li = make("li");
+      li.append(mark(kind), make("b", name), make("span", found));
+      return li;
+    }));
+    show("answer");
+  }
+
+  $("demoList").append(...MAIL.map((m, i) => {
+    const li = make("li"), button = make("button");
+    button.type = "button";
+    button.setAttribute("aria-current", String(i === 0));
+    button.append(make("b", m.from), make("time", m.time), make("span", m.subject, "line first"), make("span", m.body[0], "line"));
+    button.addEventListener("click", () => read(i));
+    li.append(button);
+    return li;
+  }));
+  cat.addEventListener("click", () => {
+    show("checking");
+    timer = setTimeout(() => { answer(); $("demoClose").focus({ preventScroll: true }); }, reduceMotion ? 0 : 700);
+  });
+  $("demoClose").addEventListener("click", () => { show("unread"); cat.focus({ preventScroll: true }); });
+  $("demoBack").addEventListener("click", () => {
+    mail.classList.remove("reading");
+    $("demoList").querySelectorAll("button")[open].focus({ preventScroll: true });
+  });
+  show("answer");   // the first email starts with its answer showing
 })();
 
 /* Floating button: visible once the hero buttons are off screen, hidden
