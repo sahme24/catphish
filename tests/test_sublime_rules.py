@@ -12,6 +12,8 @@ from threadline.parser import parse_email
 from threadline.scanner import SUSPICIOUS_AT, scan
 from threadline.sublime_rules import MOST, RULES, STRONG, SOURCE_COMMIT, _Mail, sublime_findings
 
+from growth import growth
+
 
 def mail(text="Hello, see you soon.", subject="Hello", frm="Pat Lee <pat@lakeview-dental.example>",
          html=None, reply_to=None, headers=(), files=()):
@@ -231,3 +233,56 @@ def test_a_fired_rule_shows_in_what_we_checked_in_plain_words():
 def test_broken_input_never_raises():
     for raw in (b"", b"\xff\xfe", b"From: \n\n<a href='http://[::1'>x</a>", mail(html="<a href=")):
         sublime_findings(parse_email(raw))
+
+
+_LINKS = "https://a.example/1 https://b.example/2"
+# (the rule it is for, the plain text, the HTML); {} is where the repeated part goes
+LONG_MAIL = {
+    "slashes": ("{}", None, "http://a"),
+    "slashes in one word": ("{}", None, "https://a.example/x?u=//b"),
+    "pdf": ("https://a.example/{}", None, ".pdf"),
+    "script": ("Hi", "<script>location atob</script{}", "<script"),
+    "links": (_LINKS, "{}", "<a "),
+    "links with an address": (_LINKS, "{}", "<a href=https:x>"),
+    "links with no end": (_LINKS, "{}", "<a href=https:x"),
+    "link with tags inside": (_LINKS, "<a href=https:x>{}</a>", "<"),
+    "backwards": ("Hi", "{}", "unicode-bidi:bidi-override "),
+    "rating": ("Hi", '<bdo dir="rtl"><bdo dir="rtl"><bdo dir="rtl">{}', ".rating"),
+    "clipped": ("Hi", "clip-path {}", "<div "),
+    "clipped with no end": ("Hi", "{}", '<div style="clip-path:inset(100%'),
+    "romance": ("a@gmail.com\n{}", None, "I am "),
+    "romance, two parts": ("a@gmail.com\n{}", None, "I am x from "),
+    "romance, short word": ("a@gmail.com\n{}", None, "cm"),
+    "romance, address": ("{}", None, "a"),
+    "reply, dashes": ("{}", None, "-"),
+    "reply, empty lines": ("{}", None, "\n"),
+}
+
+
+@pytest.mark.parametrize("name", LONG_MAIL)
+def test_time_grows_with_the_length_of_the_message(name):
+    text, markup, part = LONG_MAIL[name]
+
+    def message(size):
+        many = part * (size // len(part))
+        email = parse_email(mail("x", frm="Mr Lee <lee@gmail.com>", headers=[("In-Reply-To", "<a@b.example>")]))
+        email.body_text = email.body_seen = text.replace("{}", many)
+        email.pages = [markup.replace("{}", many)] if markup else []
+        return email
+
+    assert growth(sublime_findings, message(4_000), message(32_000)) < 3
+
+
+@pytest.mark.parametrize("text, fires", [
+    ("Go to https://bank.example\u2044login now", True),
+    ("Go to HTTP://bank.example\u2215login now", True),
+    ("Half \u2044 of it: https://bank.example/login", False),
+    ("Add 1\u20442 cup, see https://cafe.example/menu", False),
+    ("See https://cafe.example \u2044 menu", False),
+    ("See https://cafe.example\u2044 now", True),
+])
+def test_fake_slashes_count_only_in_a_link(text, fires):
+    email = parse_email(mail())
+    email.body_text = email.body_seen = text
+    rule = next(r for r in RULES if r.name.startswith("URL with Unicode U+2044"))
+    assert rule.check(_Mail(email)) is fires

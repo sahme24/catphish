@@ -5,6 +5,7 @@ import asyncio
 
 import pytest
 
+from growth import growth
 from threadline import agent, link_notes, sandbox
 
 
@@ -181,6 +182,12 @@ def test_error_kind_names_only_fixed_categories():
     assert link_notes.error_kind("net::ERR_TIMED_OUT") == "timed out"
     assert link_notes.error_kind("net::ERR_CONNECTION_RESET") == "connection failed"
     assert link_notes.error_kind("proxy said: user:pass@host") == ""
+    assert link_notes.error_kind("page said (https://x.example/timeout timed out") == "timed out"
+    assert link_notes.error_kind("page said (https://x.example/timeout") == ""
+
+
+def test_time_grows_with_the_length_of_a_browser_error():
+    assert growth(link_notes.error_kind, "a" * 4_000, "a" * 32_000) < 3
 
 
 def test_the_isolated_browser_still_says_a_website_was_not_found(monkeypatch):

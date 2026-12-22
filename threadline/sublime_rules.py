@@ -125,6 +125,36 @@ def _any(*patterns: str, flags: int = re.I) -> Callable[[str], bool]:
     return test
 
 
+# These give the same answers as one long pattern would, and read the text once.
+
+def _in_order(text: str, first: str, *parts: str) -> bool:
+    """True if one line holds every part, each after the one before."""
+    for line in re.finditer(rf"(?:{first})(.*)", text, re.I):
+        rest = line[1]
+        for part in parts:
+            found = re.search(part, rest, re.I)
+            if not found:
+                break
+            rest = rest[found.end():]
+        else:
+            return True
+    return False
+
+
+def _stretches(text: str, stop: str, first: str, second: str) -> int:
+    """How many stretches between `stop` characters hold `first` and later `second`."""
+    count = 0
+    for part in text.split(stop):
+        found = re.search(first, part, re.I)
+        count += bool(found and re.search(second, part[found.end():], re.I))
+    return count
+
+
+def _without_tags(markup: str) -> str:
+    end = markup.rfind(">") + 1     # a "<" after the last ">" opens no tag
+    return re.sub(r"<[^>]*>", "", markup[:end]) + markup[end:]
+
+
 def _confusables(text: str) -> str:
     return unicodedata.normalize("NFKC", text).translate(_OTHER_ALPHABETS)
 
@@ -185,7 +215,8 @@ def _telegraph(m: _Mail) -> bool:
 
 
 def _pdf_as_html(m: _Mail) -> bool:
-    return any(re.search(r"\.pdf[^/]*\.html$", p.path, re.I) for p in m.web)
+    names = [p.path.lower().rpartition("/")[2] for p in m.web]
+    return any(name.endswith(".html") and ".pdf" in name[:-len(".html")] for name in names)
 
 
 def _binary_path(m: _Mail) -> bool:
@@ -212,7 +243,9 @@ def _many_sites_in_one_link(m: _Mail) -> bool:
 
 
 def _fake_slashes(m: _Mail) -> bool:
-    return bool(re.search(r"https?://[^\s⁄∕]+[⁄∕][^\s⁄∕]", m.plain, re.I)) or any(
+    # Each word that ends in a fake slash is read once, from its first letter.
+    words = re.findall(r"(?<![^\s⁄∕])[^\s⁄∕]++[⁄∕](?=[^\s⁄∕])", m.plain)
+    return any(re.search(r"https?://[^⁄∕]", w, re.I) for w in words) or any(
         "⁄" in h or "∕" in h for h in m.links)
 
 
@@ -229,8 +262,8 @@ def _obfuscated_redirect(m: _Mail) -> bool:
             sign in lower for sign in (".reverse(", "atob", "fromcharcode", "http://'", "https://'",
                                        'http://"', 'https://"')):
         return False
-    for _, script in zip(range(_MOST_BLOCKS), re.finditer(r"(?i)<script[^>]*>(?:[^<]|<[^/])*", m.html)):
-        code = script.group()
+    scripts = re.finditer(r"<script[^>]*+(?:(>)(?:[^<]|<[^/])*|\Z)", m.html, re.I)
+    for _, code in zip(range(_MOST_BLOCKS), (s.group() for s in scripts if s[1])):
         if len(code) >= 10000 or "location" not in code.lower():
             continue
         if not re.search(r"""location(?:\.href)?\s*(?:=|\.(?:replace|assign)\s*\()\s*"""
@@ -250,11 +283,17 @@ def _hidden_span_link(m: _Mail) -> bool:
         r"https:/<span[^>]{0,300}display:\s*none[^>]{0,300}>[A-Z0-9]{6,}\s*</span>/", m.html, re.I))
 
 
+def _anchors(markup: str) -> list[tuple[str, str]]:
+    """The web address and the inside of each link. A tag with no address is passed over whole."""
+    found = re.findall(r"""<a\b(?:(?>[^>]*?href\s*=\s*["']?(https?:[^"'\s>]*))[^>]*+>(.*?)(</a>|\Z)|[^>]*+)""",
+                       markup, re.I | re.S)
+    return [(href, inner) for href, inner, end in found if end]
+
+
 def _split_scheme(m: _Mail) -> bool:
     if len(m.links) != 2:
         return False
-    anchors = [(href, re.sub(r"<[^>]*>", "", inner).strip()) for href, inner in re.findall(
-        r"""<a\b[^>]*?href\s*=\s*["']?(https?:[^"'\s>]*)[^>]*>(.*?)</a>""", m.html, re.I | re.S)]
+    anchors = [(href, _without_tags(inner).strip()) for href, inner in _anchors(m.html)]
     lone_h = sum(text == "h" for _, text in anchors)
     rest = sum(text.startswith(("ttp://", "ttps://")) for _, text in anchors)
     return lone_h == 1 and rest == 1
@@ -267,9 +306,9 @@ def _lrm_base(m: _Mail) -> bool:
 def _bidi_override(m: _Mail) -> bool:
     if "bidi-override" not in m.lower_html and "<bdo" not in m.lower_html:
         return False
-    count = len(re.findall(r"unicode-bidi\s*:\s*bidi-override[^>]*rtl", m.html, re.I))
+    count = _stretches(m.html, ">", r"unicode-bidi\s*:\s*bidi-override", "rtl")
     count += len(re.findall(r'<bdo dir="rtl">', m.html, re.I))
-    return count >= 3 and not re.search(r"\.rating[^}]*:hover", m.html, re.I)
+    return count >= 3 and not _stretches(m.html, "}", r"\.rating", ":hover")
 
 
 def _zero_calc(m: _Mail) -> bool:
@@ -282,13 +321,21 @@ def _zero_calc(m: _Mail) -> bool:
     return False
 
 
+def _clipped(markup: str):
+    """Where the inside of each div that is cut out of view starts. Other divs are passed over whole."""
+    closed = markup[:markup.rfind(">") + 1]
+    for div in re.finditer(r"""<div\b(?:[^>]*style\s*=\s*["'][^"']*clip-path:\s*inset\(\s*100%[^>]*(>)|[^>]*+)""",
+                           closed, re.I):
+        if div[1]:
+            yield div.end()
+
+
 def _clip_path(m: _Mail) -> bool:
     if "clip-path" not in m.lower_html:
         return False
-    hidden = r"""<div\b[^>]*style\s*=\s*["'][^"']*clip-path:\s*inset\(\s*100%[^>]*>"""
-    for _, found in zip(range(_MOST_BLOCKS), re.finditer(hidden, m.html, re.I)):
-        inner = m.html[found.end():found.end() + 5000].split("</div>", 1)[0]
-        if len(re.sub(r"<[^>]*>", "", inner).strip()) > 150:
+    for _, start in zip(range(_MOST_BLOCKS), _clipped(m.html)):
+        inner = m.html[start:start + 5000].split("</div>", 1)[0]
+        if len(_without_tags(inner).strip()) > 150:
             return True
     return False
 
@@ -343,10 +390,12 @@ def _romance(m: _Mail) -> bool:
         return False
     text = m.text
     first = (re.search(r"(?:Mr|Mrs|Ms|Miss|Dr|Prof|Sir|Lady|Rev)\.?[ \t]+", m.display, re.I)
-             and re.search(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
+             and re.search(r"[A-Za-z0-9._%+-]@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", text)
              and any(d in text.lower() for d in FREEMAIL)
-             and _any(r"(?:I am|My name is) .* (?:from|staying in) .+\.", r"(?:years old|cm|kg).*\.",
-                      r"(?:photo|pictures|sexy).*\.", r"(?:email|contact me|write to me|reply to me) at .*@.*\.")(text))
+             and (_in_order(text, r"(?:I am|My name is) ", r" (?:from|staying in) ", r".\.")
+                  or _in_order(text, r"years old|cm|kg", r"\.")
+                  or _in_order(text, r"photo|pictures|sexy", r"\.")
+                  or _in_order(text, r"(?:email|contact me|write to me|reply to me) at ", r"@", r"\.")))
     second = (_freemail(m.domain) and re.fullmatch(r"[A-Z][a-z]+ [A-Z][a-z]+", m.display.strip())
               and len(text.strip()) < 200
               and re.search(r"(?:I am|My name is) [^.!?]{1,30} from [^.!?]{1,50}[.!?,]", text, re.I)
@@ -371,7 +420,7 @@ def _anonymousfox(m: _Mail) -> bool:
     return any(re.search(r"(?:anonymous|smtp)fox-", v, re.I) for v in values + [m.sender])
 
 
-_QUOTED = _any(r"^\s*>", r"\bwrote:\s*$", r"-{3,}\s*original message", r"^\s*from:.*\n.*(?:sent|date):",
+_QUOTED = _any(r"^[^\S\n]*>", r"\bwrote:\s*$", r"---\s*original message", r"^[^\S\n]*from:.*\n.*(?:sent|date):",
                flags=re.I | re.M)
 
 

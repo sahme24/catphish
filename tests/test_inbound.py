@@ -9,7 +9,8 @@ os.environ.setdefault("THREADLINE_DB", os.path.join(tempfile.mkdtemp(), "test.db
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as app_module  # noqa: E402
-from threadline.inbound import render_reply  # noqa: E402
+from growth import growth  # noqa: E402
+from threadline.inbound import defang_contacts, render_reply  # noqa: E402
 
 client = TestClient(app_module.app)
 
@@ -105,3 +106,12 @@ def test_render_reply_defangs_urls_and_emails():
     assert "hxxps://evil[.]example/login" in reply
     assert "scam@evil.example" not in reply
     assert "scam[at]evil[.]example" in reply
+
+
+def test_addresses_in_a_reply_cannot_be_tapped():
+    assert defang_contacts("Pat pat.lee@mail.lake.example, a@b.com.x@c.org and @home a@b") == (
+        "Pat pat.lee[at]mail[.]lake[.]example, a[at]b[.]com.x[at]c[.]org and @home a@b")
+
+
+def test_time_grows_with_the_length_of_a_long_word_in_a_reply():
+    assert growth(defang_contacts, "a" * 4_000, "a" * 32_000) < 3
