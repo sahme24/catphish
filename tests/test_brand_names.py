@@ -166,8 +166,19 @@ def test_real_words_near_a_brand_are_not_lookalikes(domain):
     assert match_brand(domain) is None
 
 
+def test_mail_from_a_provider_named_almost_like_a_brand_gets_no_warning():
+    case = scan(make_email("Anna Nowak", "anna.nowak@interia.pl", "Friday", "See you at noon."), offline=True)
+    assert case.verdict == "LIKELY CLEAN"
+    assert not any(f.title == "Domain impersonation" for f in case.findings)
+
+
+@pytest.mark.parametrize("domain", ["lnterac.com", "interacc.com", "binnance.com", "bihance.com"])
+def test_misspelled_brands_are_still_lookalikes(domain):
+    assert match_brand(domain)
+
+
 def test_real_brand_sites_are_not_lookalikes():
-    for domain in ("trezor.io", "nubank.com.br", "mercadopago.com.br", "binance.us"):
+    for domain in ("trezor.io", "nubank.com.br", "mercadopago.com.br", "binance.us", "instagr.am"):
         assert match_brand(domain) is None
 
 
@@ -225,7 +236,9 @@ def test_a_long_name_ending_in_a_government_suffix_is_quick():
     assert time.perf_counter() - start < 1
 
 
-@pytest.mark.parametrize("domain", ["tresor.de", "balance.com", "tdbank.ca"])
+@pytest.mark.parametrize("domain", ["tresor.de", "balance.com", "tdbank.ca", "interia.pl", "interfax.ru",
+                                    "inter.it", "behance.net", "case.edu", "metabase.com", "onelook.com",
+                                    "yousign.com", "linkin.bio", "banesco.com"])
 def test_real_names_one_letter_from_a_brand_are_not_lookalikes(domain):
     assert match_brand(domain) is None
     assert not any("impersonates" in f for f in analyze_url(f"https://{domain}/x").flags)
