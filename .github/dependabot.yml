@@ -20,7 +20,7 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
-    # catphish_mcp.py needs mcp 1.x.
+    # A new major version of mcp needs catphish_mcp.py changed by hand.
     ignore:
       - dependency-name: "mcp"
         update-types: ["version-update:semver-major"]
