@@ -39,8 +39,8 @@
 			roll_keep 3
 		}
 		# Caddy logs request headers, and only masks the standard credential
-		# ones (Cookie, Authorization). A signed-in user's own Claude or
-		# OpenRouter key arrives in X-Anthropic-Key on HTTP scans, so it's
+		# ones (Cookie, Authorization). A signed-in user's own AI
+		# key arrives in X-Anthropic-Key on HTTP scans, so it's
 		# dropped here before the line is written, along with X-AI-Model
 		# (their OpenRouter model choice: no secret, but nobody needs it;
 		# Caddy writes header names in Go's canonical case, X-Ai-Model).

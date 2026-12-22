@@ -358,7 +358,7 @@ CatPhish.topbar("/stats").then(async user => {
   $("guestActivity").textContent = `${fmt(g.ai_scans)} AI scans · ${fmt(g.basic_scans)} basic scans · `
     + `${fmt(g.signin_prompts)} sign-in prompts on basic results · ${fmt(g.signins)} sign-ins after AI review · `
     + `${fmt(g.ai_cap_hits)} guest AI cap hits`;
-  $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time · ${fmt(u.own_key_scans_total || 0)} on their own key (${fmt(Math.max((u.own_key_scans_total || 0) - (u.own_key_scans_openrouter_total || 0), 0))} Claude, ${fmt(u.own_key_scans_openrouter_total || 0)} OpenRouter)`;
+  $("kScansAll").textContent = `${fmt(u.account_scans_total)} account + ${fmt(u.guest_scans_total)} guest, all time · ${fmt(u.own_key_scans_total || 0)} on their own key (${fmt(Math.max((u.own_key_scans_total || 0) - (u.own_key_scans_openai_total || 0) - (u.own_key_scans_google_total || 0) - (u.own_key_scans_openrouter_total || 0), 0))} Claude, ${fmt(u.own_key_scans_openai_total || 0)} OpenAI, ${fmt(u.own_key_scans_google_total || 0)} Google, ${fmt(u.own_key_scans_openrouter_total || 0)} OpenRouter)`;
   $("kAccounts").textContent = fmt(u.accounts);
   $("kAccountsSub").textContent = `${fmt(u.new_accounts_7d)} new this week · ${fmt(u.active_accounts_7d)} active · ${fmt(u.returning_accounts)} came back`;
 

@@ -43,7 +43,7 @@ CatPhish is a free, not-for-profit, open-source project. Show it a message you'r
 - **In Gmail and Outlook.** The browser extension for Chrome, Brave and Firefox puts a small CatPhish button on the email you have open. One click checks it and shows the result right beside the message. The toolbar button checks a pasted email, text, link or screenshot.
 - **On your iPhone.** The free Quick Check shortcut checks a screenshot or selected text straight from the Share menu. For a deeper look, it hands off to the website in one tap.
 - **On the website.** Paste an email or a text, or upload a screenshot, at [catphishai.com](https://catphishai.com). On a phone it's two buttons, **Paste and check** and **Check a screenshot**, with nothing to install.
-- **Free to start.** No account needed. A free account gives you more checks each day and keeps your history. You can also add your own Claude or OpenRouter key on the website and check as much as your key allows.
+- **Free to start.** No account needed. A free account gives you more checks each day and keeps your history. You can also add your own API key (Claude, OpenAI or Google) on the website and check as much as your key allows.
 - **Private by design.** Your message is checked and then thrown away. CatPhish keeps the result, never the message. See the [privacy policy](https://catphishai.com/privacy).
 
 ## The daily limit

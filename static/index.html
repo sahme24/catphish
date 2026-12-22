@@ -803,7 +803,7 @@
           <tr><th scope="row">After that</th><td data-label="No account">Sign in, or come back tomorrow</td><td data-label="Free account">Basic scans with no daily limit</td><td data-label="Your own key">AI reviews billed to your provider account</td></tr>
           <tr><th scope="row">Safe link check, with screenshots</th><td data-label="No account">Yes</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
           <tr><th scope="row">Saved case history</th><td data-label="No account">No</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
-          <tr><th scope="row">Sign in</th><td data-label="No account">Not needed</td><td data-label="Free account">With Google or Microsoft</td><td data-label="Your own key">With Google or Microsoft, then add a Claude or OpenRouter key</td></tr>
+          <tr><th scope="row">Sign in</th><td data-label="No account">Not needed</td><td data-label="Free account">With Google or Microsoft</td><td data-label="Your own key">With Google or Microsoft, then bring your own API key (Claude, OpenAI or Google)</td></tr>
         </tbody>
         <tfoot>
           <tr><td></td><td><a href="/scan" class="btn lg">Try a free scan</a></td><td><a href="/login?next=/scan" class="btn primary lg">Sign in free</a></td><td><a href="/scan" class="btn lg">Add your key</a></td></tr>
@@ -843,12 +843,13 @@
           <div class="acc-body">No. 3 free AI scans a day without an account. 10 a day with a free account, plus saved case history. After 10 AI scans, basic scans keep going with no daily limit. If you sign in on the same day as a guest AI scan, it counts as one of your 10.</div></details>
         <details class="acc"><summary>Do you check against threat intel?</summary>
           <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
-        <details class="acc"><summary>Can I use my own Claude or OpenRouter key?</summary>
-          <div class="acc-body">Yes. Sign in, then paste your key into the &ldquo;Use your own Claude or OpenRouter key&rdquo; box on the scanner. Your AI checks are then billed to your own Anthropic or OpenRouter account, subject to server capacity and usage limits. With an OpenRouter key you can pick from a short list of tested AI models, and every model gets the same safety checks. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
+        <details class="acc"><summary>Can I bring my own API key?</summary>
+          <div class="acc-body">Yes, you can use Claude, OpenAI or Google. Sign in, then paste your key into the &ldquo;Bring your own API key&rdquo; box on the scanner. Your AI checks are then billed to your own account with that company, subject to server capacity and usage limits. Every AI gets the same filtered excerpt and the same safety checks, but results can differ a little. We recommend Claude, the one our own scans use. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
         <details class="acc"><summary>Where do I get an AI key?</summary>
           <div class="acc-body">
           <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
-          <p class="plan-help"><a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">How do I get an OpenRouter key?</a> Sign in to OpenRouter, add credits, choose <b>Create Key</b>, then paste it on the scan page. You can pick the AI model there.</p>
+          <p class="plan-help"><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">How do I get an OpenAI key?</a> Sign in to the OpenAI platform, add credits, choose <b>Create new secret key</b>, then paste it on the scan page.</p>
+          <p class="plan-help"><a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">How do I get a Google key?</a> Sign in to Google AI Studio, choose <b>Create API key</b>, turn on billing for it, then paste it on the scan page. Free Google keys don't work here.</p>
           </div></details>
         <details class="acc"><summary>What doesn't it do?</summary>
           <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs shows "Nothing found by our checks" instead, and says the AI review didn't run. Every result still tells you how to check another way.</div></details>
@@ -927,7 +928,7 @@
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you
 // have a session.
-CatPhish.topbar("/", { overlay: true });
+const topbarReady = CatPhish.topbar("/", { overlay: true });
 document.getElementById("footerYear").textContent = new Date().getFullYear();
 
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1043,6 +1044,17 @@ if (reduceMotion) {
       if (external) link.target = "_blank";
       link.hidden = false;
     }
+    // The same button in the bar at the top, on wide screens (theme.css).
+    if (external) topbarReady.then(() => {
+      const link = document.createElement("a");
+      link.id = "navExt";
+      link.className = "btn light nav-ext";
+      link.textContent = label;
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      document.querySelector("#topbar .theme-toggle").before(link);
+    }).catch(() => {});
     document.getElementById("heroCtas").classList.add("has-install");
     document.getElementById("howLink").hidden = true;
     document.getElementById("heroNote").textContent = note;
