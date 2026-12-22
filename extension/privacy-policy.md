@@ -85,7 +85,7 @@ your data or use it for advertising. CatPhish’s use of information received
 through the extension follows the Chrome Web Store User Data Policy, including
 its Limited Use restrictions.
 
-## Fake "paste this command" page warnings (optional, off by default)
+## Fake "paste this command" page warnings (Firefox only, optional, off by default)
 
 In the toolbar popup you can turn on **Warn me about fake "paste this command"
 pages on every website**. Turning it on asks your browser for access to all

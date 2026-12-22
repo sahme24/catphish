@@ -38,6 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GECKO_ID = "catphish@catphishai.com"
 CHROME_ITEM_ID = "odannfdijmddamkgnfgodpklipcpimoo"
+CHROME_LEAVES_OUT = ("optional_permissions", "optional_host_permissions")
 
 CHROME_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CHROME_API = "https://chromewebstore.googleapis.com"
@@ -150,10 +151,13 @@ def verify(dist: Path, expect_version: str | None = None, source: Path = ROOT / 
             if name != "manifest.json" and (a.read(name) != (source / name).read_bytes()
                                             or b.read(name) != a.read(name)):
                 raise ReleaseError(f"{name} in the zip differs from extension/{name}")
-        if a.read("manifest.json") != (source / "manifest.json").read_bytes():
-            raise ReleaseError("the Chrome zip's manifest differs from extension/manifest.json")
+        source_manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
         chrome_manifest = json.loads(a.read("manifest.json"))
         firefox_manifest = json.loads(b.read("manifest.json"))
+    # The Chrome manifest is the source manifest without the optional access.
+    if chrome_manifest != {k: v for k, v in source_manifest.items() if k not in CHROME_LEAVES_OUT}:
+        raise ReleaseError("the Chrome zip's manifest differs from extension/manifest.json "
+                           "beyond the optional access it leaves out")
     if chrome_manifest["version"] != version or firefox_manifest["version"] != version:
         raise ReleaseError("a manifest version does not match the zip name")
     gecko = firefox_manifest.get("browser_specific_settings", {}).get("gecko", {})
@@ -164,7 +168,7 @@ def verify(dist: Path, expect_version: str | None = None, source: Path = ROOT / 
     # The Firefox manifest is the source manifest with only the Firefox
     # background and browser_specific_settings changed, as package.sh does.
     rest = {k: v for k, v in firefox_manifest.items() if k not in ("background", "browser_specific_settings")}
-    if rest != {k: v for k, v in chrome_manifest.items() if k != "background"}:
+    if rest != {k: v for k, v in source_manifest.items() if k != "background"}:
         raise ReleaseError("the Firefox manifest differs from extension/manifest.json beyond the Firefox settings")
     if firefox_manifest["background"]["scripts"] != [chrome_manifest["background"]["service_worker"]]:
         raise ReleaseError("the Firefox background script differs from the Chrome service worker")

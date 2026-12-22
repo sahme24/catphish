@@ -366,4 +366,8 @@ guardToggle.addEventListener("change", () => {
   CatPhishGuard.turnOff().finally(showGuard);
 });
 
-showGuard().catch(() => {});
+// The Chrome Web Store build leaves out the optional access this needs, so it
+// has no setting to show.
+const { permissions = [], optional_permissions = [] } = chrome.runtime.getManifest();
+if ([...permissions, ...optional_permissions].includes("scripting")) showGuard().catch(() => {});
+else guardToggle.closest(".guard").remove();

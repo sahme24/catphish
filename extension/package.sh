@@ -62,14 +62,20 @@ for name in files:
     if not path.is_file() or path.resolve() != path.absolute():
         sys.exit(f"error: missing or linked runtime file: {name}")
 
+# Chrome Web Store build: same files, without the optional access behind the
+# "paste this command" setting. The store wants a written reason for it that can
+# only be typed on its website. The popup hides the setting in this build.
+store = {k: v for k, v in manifest.items() if k not in ("optional_permissions", "optional_host_permissions")}
 with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("manifest.json", json.dumps(store, indent=2, ensure_ascii=False) + "\n")
     for path in files:
-        archive.write(path, path)
+        if path != "manifest.json":
+            archive.write(path, path)
 
 print(f"Wrote {out} ({len(files)} files)")
 
 # Firefox (addons.mozilla.org) build: same files, manifest adjusted at build
-# time so the Chrome manifest stays untouched.
+# time. It keeps the optional access.
 #  - Firefox runs MV3 background code as an event page, not a service
 #    worker, so it needs background.scripts.
 #  - AMO requires an add-on ID and, for new add-ons, a declaration of what
