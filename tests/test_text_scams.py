@@ -7,6 +7,8 @@ import pytest
 from threadline.sms import scan_sms
 from threadline.stories import text_story_findings
 
+from growth import growth
+
 SCAMS = {
     "Threat to cut you off": [
         "Dear customer your bank account has been blocked, please contact customer care 613 555 0142 now",
@@ -87,3 +89,16 @@ def test_long_text_stays_fast(text):
     start = time.perf_counter()
     text_story_findings(text, ["k7m2.info"])
     assert time.perf_counter() - start < 1
+
+
+def test_time_grows_with_the_length_of_a_text_full_of_sums():
+    assert growth(lambda text: text_story_findings(text, []), "1" + ",111" * 62, "1" + ",111" * 496) < 3
+
+
+@pytest.mark.parametrize("text, found", [
+    ("You are next of kin to 12,500,000 dollars", True),
+    ("A sum of 1,234,567,890,123 is left for charity work", True),
+    ("You are next of kin to 12,500 dollars", False),
+])
+def test_a_large_sum_is_still_read(text, found):
+    assert any(f.title == "Large sum of money from a stranger" for f in text_story_findings(text, [])) is found

@@ -16,7 +16,8 @@ from .report import markdown_report
 from .scanner import scan
 from .urlscan import defang_text
 
-_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
+# A word that turns out not to be an address is passed over whole, so a long one is read once.
+_EMAIL_RE = re.compile(r"([A-Za-z0-9._%+\-]++)(?:@([A-Za-z0-9.\-]+\.[A-Za-z]{2,}))?")
 
 _NEXT_STEP = {
     "MALICIOUS": "Do not click, reply, or send anything; report it and delete it.",
@@ -34,8 +35,8 @@ _HONESTY = ("This was a basic scan with no AI review, so it can miss scams. Neve
 def defang_contacts(text: str) -> str:
     """Defang every URL and email address in free text."""
     def _email(match: re.Match) -> str:
-        local, _, domain = match.group(0).partition("@")
-        return f"{local}[at]{domain.replace('.', '[.]')}"
+        local, domain = match.groups()
+        return f"{local}[at]{domain.replace('.', '[.]')}" if domain else local
 
     return _EMAIL_RE.sub(_email, defang_text(text))
 
