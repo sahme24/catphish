@@ -66,7 +66,7 @@ data used, recipients, retention and account deletion instructions.
 | `storage` | Stores consent and a scan count (for the rating question) locally, and results for the current browser session. |
 | `https://mail.google.com/*`, `https://outlook.live.com/*`, `https://outlook.office.com/*`, `https://outlook.office365.com/*`, `https://outlook.office.de/*`, `https://outlook.cloud.microsoft/*` | Places the badge and reads the selected message only when a user requests a scan. |
 | `https://catphishai.com/*` | Sends scans to the CatPhish HTTPS API with the browser’s CatPhish session, if available. |
-| Optional: `scripting`, `http://*/*`, `https://*/*` | Asked for only when you turn on **Warn me about fake "paste this command" pages on every website** in the toolbar. Turning it off removes the scripts and `scripting`, not the host access. See below. |
+| Optional, Firefox only: `scripting`, `http://*/*`, `https://*/*` | Asked for only when you turn on **Warn me about fake "paste this command" pages on every website** in the toolbar. Turning it off removes the scripts and `scripting`, not the host access. See below. |
 
 Unless you turn on the page guard below, the extension requests no general tab,
 cookie, browsing history or all-sites access. The worker streams HTTPS responses from `/api/scan`, `/api/scan/image`
@@ -80,7 +80,10 @@ debounced observer and scroll and resize events. It skips compose windows and
 depends on the provider’s current markup. If a provider changes its selectors
 the badge may stop appearing.
 
-## Fake "paste this command" page guard (optional)
+## Fake "paste this command" page guard (optional, Firefox only)
+
+`package.sh` leaves this out of the Chrome build, because the Chrome Web Store
+needs a written reason for the extra access that can only be typed on its site.
 
 Off by default. The toolbar popup has **Warn me about fake "paste this command"
 pages on every website**. Turning it on asks for `scripting` and all-sites
