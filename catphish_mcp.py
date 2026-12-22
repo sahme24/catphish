@@ -31,7 +31,8 @@ import os
 import tempfile
 import time
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 
 from threadline import redirects, reputation, sandbox
 from threadline.scanner import scan
@@ -45,6 +46,14 @@ _MAX_RAW_CHARS = 1_500_000
 # Screenshots are written here, so the agent gets a file path it can open
 # instead of half a megabyte of base64 in its context.
 _SHOT_DIR = os.path.join(tempfile.gettempdir(), "catphish-shots")
+
+
+class BadInput(ToolError, ValueError):
+    """The agent sent something a tool can't use.
+
+    The MCP server only passes a ToolError's message on to the agent, and the
+    agent needs the message to correct its call.
+    """
 
 
 def scan_message(raw: str, kind: str = "email", sender: str = "",
@@ -68,15 +77,15 @@ def scan_message(raw: str, kind: str = "email", sender: str = "",
     open_in_sandbox for the links that matter.
     """
     if type(raw) is not str or raw.strip() == "":
-        raise ValueError("raw must be the message text, and not empty")
+        raise BadInput("raw must be the message text, and not empty")
     if len(raw) > _MAX_RAW_CHARS:
-        raise ValueError("message is over 1.5 MB; paste the headers and visible body only")
+        raise BadInput("message is over 1.5 MB; paste the headers and visible body only")
     if kind != "email" and kind != "sms":
-        raise ValueError('kind must be "email" or "sms"')
+        raise BadInput('kind must be "email" or "sms"')
     if type(sender) is not str:
-        raise ValueError("sender must be a string")
+        raise BadInput("sender must be a string")
     if type(offline) is not bool:
-        raise ValueError("offline must be true or false")
+        raise BadInput("offline must be true or false")
 
     if kind == "sms":
         case = scan_sms(raw, sender=sender, offline=offline)
@@ -94,7 +103,7 @@ def check_link(url: str) -> dict:
     defanged copy safe to show people, and the list of flags.
     """
     if type(url) is not str or url.strip() == "":
-        raise ValueError("url must be a non-empty string")
+        raise BadInput("url must be a non-empty string")
     info = analyze_url(url.strip())
     return {"url": info.url, "domain": info.domain,
             "defanged": info.defanged, "flags": info.flags}
@@ -110,7 +119,7 @@ def trace_link(url: str) -> dict:
     Contacts the link's server from this machine.
     """
     if type(url) is not str or url.strip() == "":
-        raise ValueError("url must be a non-empty string")
+        raise BadInput("url must be a non-empty string")
     trace = redirects.trace_redirects(url.strip())
     found = []
     for f in redirects.redirect_findings(trace):
@@ -128,7 +137,7 @@ def domain_age(domain: str) -> dict:
     lookup failure, or a domain that doesn't exist).
     """
     if type(domain) is not str or domain.strip() == "" or "/" in domain:
-        raise ValueError("domain must be a bare domain like example.com, not a URL")
+        raise BadInput("domain must be a bare domain like example.com, not a URL")
     clean = domain.strip().lower()
     return {"domain": clean, "age_days": reputation.domain_age_days(clean)}
 
@@ -143,9 +152,9 @@ async def open_in_sandbox(url: str) -> dict:
     Contacts the link's server from this machine. Takes up to ~30s.
     """
     if type(url) is not str or url.strip() == "":
-        raise ValueError("url must be a non-empty string")
+        raise BadInput("url must be a non-empty string")
     if not sandbox.is_available():
-        raise ValueError("The isolated browser worker is unavailable")
+        raise BadInput("The isolated browser worker is unavailable")
 
     result = await sandbox.detonate_bounded(url.strip(), timeout_ms=20000)
 
@@ -163,14 +172,14 @@ async def open_in_sandbox(url: str) -> dict:
     return result
 
 
-def build_server() -> FastMCP:
+def build_server() -> MCPServer:
     """The MCP server with every tool registered.
 
     Tools are added with add_tool() rather than the @mcp.tool() decorator
     so each one stays a plain function you can also import and call
     directly (and test) without an MCP client.
     """
-    server = FastMCP("catphish")
+    server = MCPServer("catphish")
     server.add_tool(scan_message)
     server.add_tool(check_link)
     server.add_tool(trace_link)
