@@ -193,14 +193,14 @@ def test_default_model_is_on_the_allowlist_and_first():
     "sk-or-" + "a" * 201,
     "sk-or-v1-abc def ghi jkl mno pqr",
     "sk-or-v1-" + "a" * 30 + "\r\nX-Evil: 1",
-    "sk-proj-" + "a" * 40,
+    "xai-" + "a" * 40,
     "Bearer " + OR_KEY,
 ])
 def test_malformed_keys_get_the_plain_english_message(bad):
     with pytest.raises(userkey.InvalidKey) as info:
         userkey.parse(bad)
     assert str(info.value) == userkey.INVALID_MESSAGE
-    assert "Claude (sk-ant-) or OpenRouter (sk-or-)" in userkey.INVALID_MESSAGE
+    assert "Claude, OpenAI or Google key" in userkey.INVALID_MESSAGE
     assert bad not in str(info.value)
 
 

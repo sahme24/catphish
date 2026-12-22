@@ -20,7 +20,7 @@ from contextvars import ContextVar
 
 import anthropic
 
-from . import cloaking, excerpt, injection, openrouter, playbooks, reputation
+from . import cloaking, direct_ai, excerpt, injection, openrouter, playbooks, reputation
 from .models import BAD, tidy
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -614,7 +614,7 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
 
     `case` is Case.to_dict(), optionally with a "sandbox" list of the
     sandbox results (screenshots included) added by the caller. `api_key`
-    is the person's own Claude or OpenRouter key, when they gave one: it is
+    is the person's own AI key (see userkey.py), when they gave one: it is
     then the only credential this call uses, never the server's. Raises on
     API errors; the web layer maps those to friendly responses.
 
@@ -625,9 +625,10 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     tier = select_tier(case)
     prompt = review_prompt(case)
     started = time.monotonic()
-    if api_key is not None and api_key.is_openrouter:
+    if api_key is not None and not api_key.is_claude:
+        provider = openrouter if api_key.is_openrouter else direct_ai
         try:
-            answer = openrouter.complete(api_key, _SYSTEM, prompt, _SCHEMA)
+            answer = provider.complete(api_key, _SYSTEM, prompt, _SCHEMA)
         except Exception as e:
             record_usage("review", str(api_key.model), started, error=e, own_key=True)
             raise

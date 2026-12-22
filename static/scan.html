@@ -162,7 +162,7 @@
   .mtab.active:focus-visible{outline-color:var(--primary-ink);}
   .sender-row{margin-bottom:14px;max-width:340px;}
 
-  /* "Use your own Claude or OpenRouter key": same quiet box as the guest notice. */
+  /* "Use your own API key": same quiet box as the guest notice. */
   .own-key{margin-top:12px;border-radius:10px;background:var(--bg-soft);
     border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;}
   /* Collapsed to one line until someone opens it. */
@@ -493,7 +493,7 @@
       </div>
       <div id="intakeLimit" class="limit-note hidden" style="margin-bottom:14px;"></div>
       <textarea id="rawInput" spellcheck="false" aria-labelledby="intakeTitle" aria-describedby="scanPrivacy"></textarea>
-      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to our AI provider for review. Signed-in reviews use our AI provider or, with your own OpenRouter key, the model you choose through OpenRouter. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
+      <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to our AI provider for review. Signed-in reviews use our AI provider or, with your own API key, the company that key belongs to. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
       <div class="intake-row">
         <span class="intake-hint">Remove secrets before scanning. By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the full email?</button>
@@ -506,21 +506,24 @@
       <!-- Bring your own key. The key is kept in this browser's localStorage
            only and sent with each scan; the server never stores it. -->
       <details id="ownKeyCard" class="own-key hidden">
-        <summary>Use your own Claude or OpenRouter key<span class="own-key-state" id="ownKeyState">Optional</span></summary>
+        <summary>Bring your own API key (Claude, OpenAI or Google)<span class="own-key-state" id="ownKeyState">Optional</span></summary>
         <div class="own-key-body">
         <div class="own-key-head">
           <span class="own-key-links">
-            <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude key &#8599;</a>
-            <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Get an OpenRouter key &#8599;</a>
+            <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">Get a Claude key (recommended) &#8599;</a>
+            <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">Get an OpenAI key &#8599;</a>
+            <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Get a Google key &#8599;</a>
           </span>
         </div>
-        <p>AI checks billed to your own account. Server limits still apply.</p>
+        <p>Get the AI review from your own account, billed to you. We recommend Claude, the one our own scans use. OpenAI and Google work too, but results can differ a little. Whichever you pick gets a short filtered excerpt and our findings. Server limits still apply.</p>
         <div class="own-key-row">
-          <input type="password" id="ownKeyInput" placeholder="sk-ant-... or sk-or-..." autocomplete="off"
-                 spellcheck="false" aria-label="Claude or OpenRouter key" data-1p-ignore data-lpignore="true">
+          <input type="password" id="ownKeyInput" placeholder="Paste your API key" autocomplete="off"
+                 spellcheck="false" aria-label="Claude, OpenAI or Google API key" data-1p-ignore data-lpignore="true">
           <button type="button" class="btn primary" id="ownKeySave">Save</button>
           <button type="button" class="btn ghost" id="ownKeyRemove">Remove</button>
         </div>
+        <!-- Only for a Google key: the model we use has no free tier. -->
+        <p class="own-key-google hidden" id="ownKeyGoogleNote">A Google key needs billing turned on in Google AI Studio. Free Google keys don't work here.</p>
         <!-- Only for OpenRouter keys: which of the tested models to use. -->
         <div class="own-key-model hidden" id="ownKeyModelRow">
           <label for="ownKeyModel">AI model</label>
@@ -1077,15 +1080,19 @@ const aiScansBack = (iso) => iso ? ` AI scans are back at ${fmtTime(iso)}.` : ""
 
 let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
 
-/* ---------------------------------------------- your own Claude or OpenRouter key
+/* ---------------------------------------------- your own API key
    Kept only in this browser (localStorage), per signed-in account, so the
    next person to sign in on a shared computer doesn't scan on it. Sent with
    each scan: as a header over HTTP, or in the first message over the
    WebSocket (browsers can't set WebSocket headers). Never put in the case,
-   the report or an export. The server tells the two apart by the prefix;
-   the header and field keep their old "anthropic" names for both. An
-   OpenRouter key also sends its model choice (no secret). */
-const OWN_KEY_RE = /^sk-(ant|or)-[A-Za-z0-9_-]{20,200}$/;
+   the report or an export. The server tells whose key it is by the
+   prefix; the header and field keep their old "anthropic" names for all. An
+   OpenRouter key (no longer advertised, still accepted) also sends its
+   model choice (no secret). */
+const OWN_KEY_RE = /^(sk-(ant|or)-[A-Za-z0-9_-]{20,200}|sk-(proj|svcacct)-[A-Za-z0-9_-]{20,220}|sk-[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20}|AIza[A-Za-z0-9_-]{20,200}|AQ\.[A-Za-z0-9_.-]{20,300})$/;
+const isGoogleKey = (key) => key.startsWith("AIza") || key.startsWith("AQ.");
+const keyOwner = (key) => key.startsWith("sk-ant-") ? "Claude" : isOpenRouterKey(key) ? "OpenRouter"
+  : isGoogleKey(key) ? "Google" : "OpenAI";
 const isOpenRouterKey = (key) => key.startsWith("sk-or-");
 // Filled from /api/config: the server's allowlist, default first.
 let openRouterModels = [];
@@ -1103,7 +1110,7 @@ function getOwnKey(){
   try { return localStorage.getItem(slot) || ""; } catch { return ""; }
 }
 // The OpenRouter model to ask for, or "" for the server's default (and
-// always "" for a Claude key, which runs the server's own model).
+// always "" for any other key: the server picks the model).
 function getOwnModel(){
   const key = getOwnKey(), slot = ownModelSlot();
   if (!key || !isOpenRouterKey(key) || !slot) return "";
@@ -1111,9 +1118,9 @@ function getOwnModel(){
   try { model = localStorage.getItem(slot) || ""; } catch {}
   return openRouterModels.some(m => m.id === model) ? model : "";
 }
-// Deep investigation is a Claude-only agent: an OpenRouter key doesn't
+// Deep investigation is a Claude-only agent: any other key doesn't
 // apply there, and that investigation uses the daily allowance instead.
-const getClaudeKey = () => { const k = getOwnKey(); return k && !isOpenRouterKey(k) ? k : ""; };
+const getClaudeKey = () => { const k = getOwnKey(); return k.startsWith("sk-ant-") ? k : ""; };
 function ownKeyHeaders(extra = {}){
   const key = getOwnKey();
   if (!key) return extra;
@@ -1153,11 +1160,11 @@ function renderOwnKey(){
   $("ownKeyRemove").classList.toggle("hidden", !key);
   renderOwnModel();
   if (key) {
-    const which = isOpenRouterKey(key) ? "OpenRouter" : "Claude";
+    const which = keyOwner(key);
     showOwnKeyStatus(`Saved: ${which} key ending in ${key.slice(-4)}. Your scans use it.`, "on");
     showOwnKeyState(`Using your ${which} key`, true);
     $("preQuota").textContent = "AI BILLED TO YOUR KEY";
-    $("preQuota").title = `AI checks are billed to your ${which === "Claude" ? "Anthropic" : "OpenRouter"} account`;
+    $("preQuota").title = `AI checks are billed to your ${which === "Claude" ? "Anthropic" : which} account`;
     $("preQuota").classList.remove("hidden");
   } else {
     showOwnKeyStatus("No key saved. It would stay in this browser and is never stored on our server.");
@@ -1169,6 +1176,7 @@ function renderOwnKey(){
 function renderOwnModel(){
   const typed = $("ownKeyInput").value.trim();
   const saved = getOwnKey();
+  $("ownKeyGoogleNote").classList.toggle("hidden", !isGoogleKey(typed || saved));
   const show = openRouterModels.length > 0
     && (isOpenRouterKey(typed) || (!typed && Boolean(saved) && isOpenRouterKey(saved)));
   $("ownKeyModelRow").classList.toggle("hidden", !show);
@@ -1197,7 +1205,7 @@ $("ownKeySave").onclick = () => {
   const value = $("ownKeyInput").value.trim();
   if (!slot) return;
   if (!OWN_KEY_RE.test(value)) {
-    showOwnKeyStatus("That doesn't look like a Claude (sk-ant-) or OpenRouter (sk-or-) key.", "bad");
+    showOwnKeyStatus("That doesn't look like a Claude, OpenAI or Google key.", "bad");
     return;
   }
   try {
@@ -2501,7 +2509,7 @@ $("deepBtn").onclick = () => {
     return;
   }
   ws.onopen = () => {
-    // Only a Claude key: the investigator can't run on OpenRouter.
+    // Only a Claude key: the investigator can't run on another company's AI.
     const key = getClaudeKey();
     ws.send(JSON.stringify(key ? {case: payload, anthropic_key: key} : {case: payload}));
   };

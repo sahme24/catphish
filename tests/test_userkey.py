@@ -147,7 +147,7 @@ def test_parse_accepts_a_real_looking_key_and_treats_blank_as_none():
 
 
 @pytest.mark.parametrize("bad", [
-    "sk-proj-" + "a" * 40,                 # another provider's key
+    "xai-" + "a" * 40,                     # another provider's key
     "sk-ant-short",                        # too short
     "sk-ant-" + "a" * 201,                 # too long
     "sk-ant-api03-abc def ghi jkl mno pqr",  # spaces

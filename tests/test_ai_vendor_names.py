@@ -22,7 +22,7 @@ KEEP_BLOCKS = {
     "scan.html": [r'<details id="ownKeyCard".*?</details>'],
     "index.html": [
         r'<tr><th scope="row">Sign in</th>.*?</tr>',
-        r'<details class="acc"><summary>Can I use my own Claude or OpenRouter key\?</summary>.*?</details>',
+        r'<details class="acc"><summary>Can I bring my own API key\?</summary>.*?</details>',
         r'<details class="acc"><summary>Where do I get an AI key\?</summary>.*?</details>',
     ],
 }
@@ -32,8 +32,9 @@ KEEP_STRINGS = {
         "catphish-anthropic-key:${currentUser.id}",
         "X-Anthropic-Key",
         "Claude",
-        'AI checks are billed to your ${which === "Claude" ? "Anthropic" : "OpenRouter"} account',
-        "That doesn't look like a Claude (sk-ant-) or OpenRouter (sk-or-) key.",
+        'AI checks are billed to your ${which === "Claude" ? "Anthropic" : which} account',
+        "That doesn't look like a Claude, OpenAI or Google key.",
+        "sk-ant-",
     },
 }
 STRING = re.compile(r"""(["'`])((?:\\.|(?!\1)[^\\])*)\1""", re.S)
