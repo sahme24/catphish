@@ -104,7 +104,7 @@ def error_kind(error: str) -> str:
     Read from the error itself, never from the link's address."""
     text = str(error or "")
     code = re.search(r"net::(ERR_[A-Z_]+)", text)
-    text = (code.group(1) if code else re.sub(r"\S+://\S*", "", text)).lower()
+    text = (code.group(1) if code else re.sub(r"(?<!\S)\S+://\S*", "", text)).lower()
     if "timed_out" in text or "timeout" in text or "timed out" in text:
         return "timed out"
     if "name_not_resolved" in text or "name_resolution" in text or "name not resolved" in text:
