@@ -36,3 +36,9 @@ def test_every_frame_has_a_caption():
 def test_home_page_points_iphone_visitors_to_the_demo():
     index = (ROOT / "static" / "index.html").read_text()
     assert '"/iphone#demo"' in index
+
+
+def test_the_page_has_its_own_share_preview():
+    for tag in ('name="description"', 'property="og:title"', 'property="og:description"',
+                'property="og:image"', 'name="twitter:card"'):
+        assert PAGE.count(tag) == 1, tag
