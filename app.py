@@ -74,7 +74,7 @@ app = FastAPI(title="CatPhish", version="1.9.2", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
-# A person's own Claude or OpenRouter key rides along with their scan. Nothing here
+# A person's own AI key rides along with their scan. Nothing here
 # logs it on purpose; this masks it if an exception message ever carries it.
 logger.addFilter(userkey.RedactingFilter())
 
@@ -930,7 +930,7 @@ def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
 
 
 def _http_user_key(request: Request, user: dict | None):
-    """The person's own Claude or OpenRouter key from the X-Anthropic-Key
+    """The person's own AI key from the X-Anthropic-Key
     header (with an OpenRouter model choice from X-AI-Model), or None.
     Raises a 400 for a malformed key or a model outside the allowlist and a
     401 for a guest, and no message repeats what was sent."""
@@ -1421,10 +1421,12 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
 
 _OPENROUTER_NAMES = {mid: "OpenRouter, running " + label
                      for mid, label in userkey.MODELS.items()}
+_DIRECT_NAMES = {userkey.OPENAI: "OpenAI", userkey.GOOGLE: "Google Gemini"}
 # Who a page says an earlier review went to, as a result names it. Pages
 # from before results stopped naming the AI company still send the old names.
 _AI_NAMES = {**{n: n for n in outcome.AI_RECIPIENTS}, "Claude": outcome.OUR_AI,
-             **{n: outcome.YOUR_KEY for n in _OPENROUTER_NAMES.values()}}
+             **{n: outcome.YOUR_KEY for n in _OPENROUTER_NAMES.values()},
+             **{n: outcome.YOUR_KEY for n in _DIRECT_NAMES.values()}}
 
 
 def _ai_flagged(opinion) -> bool:
@@ -1437,6 +1439,8 @@ def _ai_flagged(opinion) -> bool:
 def _ai_name(own_key) -> str:
     if own_key is not None and own_key.is_openrouter:
         return _OPENROUTER_NAMES[own_key.model]
+    if own_key is not None and not own_key.is_claude:
+        return _DIRECT_NAMES[own_key.provider]
     return "Claude"
 
 
@@ -1528,10 +1532,10 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
     if own_key is not None:
         result["own_key"] = True
         # Aggregate only: tells the owner whether anyone uses their own key,
-        # and how many of those are OpenRouter keys. Never which model.
+        # and which company's keys they are. Never which model.
         db.bump_metric("own_key_scans")
-        if own_key.is_openrouter:
-            db.bump_metric("own_key_scans_openrouter")
+        if not own_key.is_claude:
+            db.bump_metric("own_key_scans_" + own_key.provider)
     if key_problem:
         result["ai_key_error"] = key_problem
     if opinion and own_key is None:
@@ -2298,8 +2302,7 @@ def api_explain(req: ExplainRequest, request: Request,
     """Retries the AI portion of an already-scanned case, e.g. after a
     transient API hiccup during the original scan. Retries have a separate
     account allowance and count toward the shared server AI budget.
-    With the person's own key (X-Anthropic-Key) the retry runs on that key,
-    a Claude key directly and an OpenRouter key on its chosen model."""
+    With the person's own key (X-Anthropic-Key) the retry runs on that key."""
     own_key = _http_user_key(request, user)
     if own_key is None and not ai.is_configured():
         raise HTTPException(
@@ -2347,8 +2350,10 @@ def api_explain(req: ExplainRequest, request: Request,
         raise HTTPException(status_code=502,
                             detail=f"AI analyst error ({e.status_code}).")
     except openrouter.NoCredits:
-        raise HTTPException(status_code=402, detail=userkey.NO_CREDITS_MESSAGE)
+        raise HTTPException(status_code=402, detail=userkey.no_credits_message(own_key))
     except (anthropic.RateLimitError, openrouter.RateLimited):
+        if own_key is not None and own_key.provider == userkey.GOOGLE:
+            raise HTTPException(status_code=429, detail=userkey.GOOGLE_LIMIT_MESSAGE)
         raise HTTPException(status_code=429,
                             detail="The AI analyst is busy. Try again in a "
                                    "minute.")
@@ -2530,9 +2535,9 @@ async def _investigate(case_data, user, own_key, extension, send):
     async def fail(message):
         await send("error", message=message)
 
-    if own_key is not None and own_key.is_openrouter:
-        # The investigator is a Claude tool-use agent with no OpenRouter
-        # version, so an OpenRouter key doesn't apply here: this runs like
+    if own_key is not None and not own_key.is_claude:
+        # The investigator is a Claude tool-use agent with no other
+        # version, so any other key doesn't apply here: this runs like
         # any signed-in investigation, on the server's key and the daily
         # deep allowance. The key is dropped, not used.
         own_key = None

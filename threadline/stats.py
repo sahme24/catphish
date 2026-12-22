@@ -117,10 +117,10 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),
             "own_key_scans_total": one(
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'own_key_scans'"),
-            # A subset of own_key_scans: the ones on an OpenRouter key.
-            "own_key_scans_openrouter_total": one(
-                "SELECT COALESCE(SUM(value), 0) FROM metrics"
-                " WHERE key = 'own_key_scans_openrouter'"),
+            # Subsets of own_key_scans, by who issued the key. The rest are Claude.
+            **{f"own_key_scans_{name}_total": one(
+                "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = ?",
+                f"own_key_scans_{name}") for name in ("openai", "google", "openrouter")},
             "rated_accurate": one("SELECT COUNT(*) FROM feedback WHERE rating = 'accurate'"),
             "rated_wrong": one("SELECT COUNT(*) FROM feedback WHERE rating = 'wrong'"),
             "rated_unsure": one("SELECT COUNT(*) FROM feedback WHERE rating = 'unsure'"),

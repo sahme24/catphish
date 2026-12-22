@@ -39,7 +39,7 @@
 <div id="topbar"></div>
 <main class="policy">
   <h1>Privacy policy</h1>
-  <p class="date">Last updated 19 December 2026. Covers the CatPhish website and the extensions for Chrome and Firefox.</p>
+  <p class="date">Last updated 22 December 2026. Covers the CatPhish website and the extensions for Chrome and Firefox.</p>
 
   <p>CatPhish reads a message when you ask it to, and doesn't save the message itself.
     We don't sell your data or use it for advertising.</p>
@@ -106,7 +106,10 @@
       domains, findings and landing page observations. We remove common secrets and
       replace full web links with domains in this text. We do not send screenshots to the AI.
       Filtering can miss sensitive data. Remove confidential information before scanning.</li>
-    <li><b>OpenRouter and the AI model's provider</b> (only if you add your own OpenRouter key) receive
+    <li><b>OpenAI or Google</b> (only if you add your own OpenAI or Google key) receives the same
+      filtered text in place of Anthropic, under your account with that company and its terms.
+      Your plan and settings there decide how it may use the text. A Google key needs billing turned on in Google AI Studio. Free Google keys don't work here.</li>
+    <li><b>OpenRouter and the AI model's provider</b> (only if you use your own OpenRouter key) receive
       the same filtered text in place of Anthropic. OpenRouter passes it to the company behind the
       model you picked (Anthropic, OpenAI or Google), under your OpenRouter account and its terms.</li>
     <li><b>VirusTotal, AbuseIPDB, URLhaus and domain registries</b> may get the domains, links
@@ -122,19 +125,19 @@
     Every result lists which checks ran and who received what.
     Signed-in users can choose a separate investigation that may visit more links.</p>
 
-  <h2>Your own Claude or OpenRouter key</h2>
-  <p>If you're signed in, you can paste your own Claude (Anthropic) or OpenRouter key into the scanner
-    so the AI checks are billed to your account instead of ours. With an OpenRouter key, the AI
-    analysis is sent through OpenRouter to the provider of the model you chose. Deep investigations
-    always run on Anthropic. With a Claude key they are billed to you. With an OpenRouter key they
+  <h2>Your own API key</h2>
+  <p>If you're signed in, you can paste your own Claude (Anthropic), OpenAI or Google key into the scanner
+    so the AI checks are billed to your account instead of ours. The AI analysis then goes straight to that
+    company. OpenRouter keys work too: with one, the analysis is sent through OpenRouter to the provider of the model you chose. Deep investigations
+    always run on Anthropic. With a Claude key they are billed to you. With any other key they
     run under our account and your daily allowance.</p>
   <ul>
     <li><b>Your browser saves the key.</b> It's saved in this browser's storage for your account, and
       you can remove it at any time with the Remove button.</li>
-    <li><b>We send it over an encrypted connection to CatPhish and then to Anthropic or OpenRouter</b>
-      for your AI requests. Your model choice is saved in your browser too.</li>
+    <li><b>We send it over an encrypted connection to CatPhish and then to the company it belongs to</b>
+      for your AI requests. If you picked an OpenRouter model, that choice is saved in your browser too.</li>
     <li><b>We never store it:</b> not in our database, our logs, error messages, case history or the
-      reports you download. Anthropic or OpenRouter sees it, as with any use of your key.</li>
+      reports you download. The company it belongs to sees it, as with any use of your key.</li>
   </ul>
 
   <h2>What we keep</h2>
@@ -170,7 +173,7 @@
       sign-ins after a review and daily cap hits in aggregate.</li>
     <li><b>In your browser:</b> a sign-in cookie, a second one that lasts up to 10 minutes while
       you sign in with Google or Microsoft (15 for an email link), your display preferences and, if you added one,
-      your own Claude or OpenRouter key and model choice. The extension also keeps recent results until you close the
+      your own API key and model choice. The extension also keeps recent results until you close the
       browser. It keeps message excerpts, AI explanations and sandbox images in the
       live view only, outside the session cache. A welcome page opens once after you install the
       extension. It stores nothing. From version 1.9.2 it asks our server once whether Sign in with Microsoft

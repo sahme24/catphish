@@ -34,7 +34,8 @@ _MAX_TOKENS = 12000
 
 
 class OpenRouterError(Exception):
-    """A failed OpenRouter call. The message is fixed text that never holds
+    """A failed call on a person's OpenRouter key, or (from direct_ai.py) on
+    their OpenAI or Google key. The message is fixed text that never holds
     the key or the provider's response body."""
 
     def __init__(self, message: str, status_code: int | None = None) -> None:
@@ -43,25 +44,25 @@ class OpenRouterError(Exception):
 
 
 class KeyRejected(OpenRouterError):
-    """401 or 403: OpenRouter refused the key."""
+    """The provider refused the key."""
 
 
 class NoCredits(OpenRouterError):
-    """402: the person's OpenRouter account has no credits left."""
+    """The person's account with the provider has no credits left."""
 
 
 class RateLimited(OpenRouterError):
     """429: too many requests on the key, or the model is busy upstream."""
 
 
-def _error_for(status: int) -> OpenRouterError:
+def error_for(status: int, who: str = "OpenRouter") -> OpenRouterError:
     if status in (401, 403):
-        return KeyRejected("OpenRouter rejected the key", status)
+        return KeyRejected(f"{who} rejected the key", status)
     if status == 402:
-        return NoCredits("OpenRouter account has no credits", status)
+        return NoCredits(f"{who} account has no credits", status)
     if status == 429:
-        return RateLimited("OpenRouter rate limit", status)
-    return OpenRouterError("OpenRouter error", status)
+        return RateLimited(f"{who} rate limit", status)
+    return OpenRouterError(f"{who} error", status)
 
 
 def strict_schema(schema: dict) -> dict:
@@ -111,26 +112,32 @@ def complete(key: UserKey, system: str, user_text: str, schema: dict) -> str:
     response = requests.post(URL, json=body, headers=headers,
                              timeout=TIMEOUT_S, allow_redirects=False)
     if response.status_code != 200:
-        raise _error_for(response.status_code)
+        raise error_for(response.status_code)
+    return read_answer(response, "OpenRouter")
+
+
+def read_answer(response, who: str) -> str:
+    """The model's text from a 200 chat completions answer. Shared with
+    direct_ai.py, so every provider's answer is read the same strict way."""
     try:
         data = response.json()
     except ValueError:
-        raise ValueError("OpenRouter sent a response that isn't JSON")
+        raise ValueError(f"{who} sent a response that isn't JSON")
     if type(data) is not dict:
-        raise ValueError("OpenRouter sent an unexpected response")
+        raise ValueError(f"{who} sent an unexpected response")
     # A request that failed upstream can still come back as HTTP 200 with
     # an error object in place of choices.
     error = data.get("error")
     if type(error) is dict:
         code = error.get("code")
-        raise _error_for(code if type(code) is int else 502)
+        raise error_for(code if type(code) is int else 502, who)
     choices = data.get("choices")
     if type(choices) is not list or len(choices) == 0 or type(choices[0]) is not dict:
-        raise ValueError("OpenRouter sent no answer")
+        raise ValueError(f"{who} sent no answer")
     choice = choices[0]
     message = choice.get("message")
     if type(message) is not dict:
-        raise ValueError("OpenRouter sent no answer")
+        raise ValueError(f"{who} sent no answer")
     if message.get("refusal"):
         raise ValueError("AI review declined by the model")
     finish = choice.get("finish_reason")
