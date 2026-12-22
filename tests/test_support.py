@@ -125,6 +125,33 @@ def test_one_refused_ticket_does_not_block_the_rest(outbox, monkeypatch):
     assert [t["emailed_at"] is None for t in db.support_queue()] == [True, False]
 
 
+def test_an_odd_contact_address_still_reaches_support(outbox):
+    user = db.upsert_google_user("member@example.org", "Someone", "member")
+    for text in ("odd address", "ordinary one"):
+        db.open_ticket(user["id"], "support", "other", text)
+    odd = {**db.unsent_tickets()[0], "email": "a@[b.c"}
+    msg = mailer.build(odd)
+    assert msg["Reply-To"] is None
+    assert "odd address" in msg.get_content()
+    assert "[CatPhish #" in msg["Subject"]
+
+
+def test_a_ticket_that_cannot_be_written_does_not_block_the_rest(outbox, monkeypatch):
+    user = db.upsert_google_user("member@example.org", "Someone", "member")
+    for text in ("this one breaks", "second one is fine"):
+        db.open_ticket(user["id"], "support", "other", text)
+    build = mailer.build
+
+    def fragile(ticket):
+        if "breaks" in ticket["message"]:
+            raise AttributeError("no")
+        return build(ticket)
+
+    monkeypatch.setattr(mailer, "build", fragile)
+    assert mailer.deliver_pending() == 1
+    assert [t["emailed_at"] is None for t in db.support_queue()] == [True, False]
+
+
 @pytest.mark.parametrize("error", [OSError("down"), smtplib.SMTPAuthenticationError(535, b"no")])
 def test_a_mail_failure_keeps_the_ticket_for_the_next_try(outbox, error):
     member = _client_for("member@example.org", "member")

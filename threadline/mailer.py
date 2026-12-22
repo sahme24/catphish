@@ -61,7 +61,10 @@ def build(ticket: dict) -> EmailMessage:
     msg["To"] = os.environ.get("REPORTIT_SUPPORT_EMAIL") or sender
     # Hitting Reply in the inbox answers the person, not the robot.
     if ticket["email"]:  # a Microsoft account may come without one
-        msg["Reply-To"] = ticket["email"]
+        try:
+            msg["Reply-To"] = ticket["email"]
+        except Exception:  # the email package has no one error for a bad address
+            logger.warning("Ticket #%s has an address we can't reply to.", ticket["id"])
     msg["Subject"] = f"[CatPhish #{ticket['id']}] {what}"
     # Mail apps show this header in the reader's own time zone.
     msg["Date"] = format_datetime(datetime.now(timezone.utc))
@@ -109,6 +112,12 @@ def deliver_pending() -> int:
                         logger.warning("Ticket #%s was refused (%s), will retry.",
                                        ticket["id"], type(exc).__name__)
                         _retry_later()
+                        continue
+                    except OSError:  # the connection itself, so none of them can go
+                        raise
+                    except Exception as exc:
+                        logger.error("Ticket #%s couldn't be written as an email (%s). "
+                                     "It is still on /stats.", ticket["id"], type(exc).__name__)
                         continue
                     db.mark_ticket_emailed(ticket["id"])
                     sent += 1
