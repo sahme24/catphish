@@ -326,6 +326,27 @@ def test_an_added_line_does_not_hide_a_scam(line):
     "Your power will be disconnected tonight. Contact the office urgently",
     "Norton Antivirus Plus: your payment of $399 went through. To cancel, call 613 555 0142",
     "Northgate Staffing: part time work, $240 a day. WhatsApp 613 555 0142 to join",
+    "Northgate Staffing: part time online work, earn $300 a day. Reply YES to apply.",
+    "Northgate Staffing: easy work, earn $300 a day. Apply in store or message us on Telegram.",
+    "Northgate Staffing: easy work, earn $300 a day. Apply in person: https://k7m2.info/a9",
+    "Maple Trust: a purchase of $900 was made at Best Buy. If this wasn't you, call 613 555 0142.",
+    "Maple Trust: your account is suspended. Call 613 555 0142 to verify.",
+    "Maple Benefits: reply with your full name, age and address to keep your coverage.",
+    "Maple Hotels: a charge of $899 for your stay. To cancel your booking, call 613 555 0142 today.",
+    "Your card is blocked after travel. Call 613 555 0142.",
+    "Your card is blocked. Call 613 555 0142 or visit any branch to unlock it.",
+    "Your card is blocked. Reply with your PIN to unlock it, or visit any branch.",
+    "Your power will be disconnected. Call 555-0142 now to pay. Bring ID.",
+    "Your card is locked for your safety. A courier will pick it up today, please have your PIN ready. No need to visit a branch.",
+    "Your tax refund was mailed. Claim the rest of the refund in our office",
+    "Your tax refund was mailed. Visit us or text 613 555 0142",
+    "Riverside Seniors: lonely singles want to meet up, https://k7m2.info/a9",
+    "RBC: your card was blocked. Call 613 555 0142 immediately. www.rbc.com",
+    "RBC: your card was blocked. Call 613 555 0142 within 10 minutes. www.rbc.com",
+    "RBC: your card was blocked. Call 613 555 0142 and confirm your card number. www.rbc.com",
+    "Your parking fine is overdue. Pay at our office to avoid a penalty, or write to pay@k7m2.info",
+    "Your parking fine is overdue. Pay at our office to avoid a penalty, or reply with your address.",
+    "Your parking fine is overdue. Pay at our office or paypal.me/a9 to avoid a penalty.",
 ])
 def test_a_reason_or_a_name_does_not_excuse_what_it_asks(text):
     assert scan_sms(text, offline=True).score >= 20
@@ -349,3 +370,8 @@ def test_reading_the_sender_stays_fast(text):
 ])
 def test_a_known_reason_does_not_excuse_haste_or_a_secret(ask):
     assert scan_sms(f"Your card was blocked after 3 wrong PIN tries. {ask}", offline=True).score >= 20
+
+
+def test_a_known_reason_does_not_excuse_an_unknown_link():
+    text = "Your card was blocked after 3 wrong PIN tries. Click here to unlock it: https://k7m2.info/a9"
+    assert [f.title for f in text_story_findings(text, ["k7m2.info"])] == ["Threat to cut you off"]
