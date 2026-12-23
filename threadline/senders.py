@@ -336,7 +336,7 @@ def only_minor(case, run: outcome.Run) -> bool:
         return False
     if _unfinished(case) or any(c["status"] == outcome.FAILED for c in outcome.check_list(case, run)):
         return False    # we couldn't look at everything
-    if any(isinstance(page, dict) and _worrying(page) for page in run.sandbox):
+    if any(isinstance(page, dict) and _worrying(page) for page in [*run.sandbox, *run.deep_pages]):
         return False
     if any(isinstance(step, dict) and step.get("failed") for step in run.deep_steps or []):
         return False    # nor could the AI, when it looked further
@@ -371,8 +371,8 @@ class View:
     # The list it's on now, when that isn't the mark that counts (later_mark).
     now: str | None = None
     # False when the page sent the scan back to us, so its signs are only what
-    # the page says they are, or when the same message had a more serious
-    # result a moment ago. Then trust quiets nothing.
+    # the page says they are, or when history keeps a more serious result for
+    # the same message. Then trust quiets nothing.
     quiet: bool = True
     # The scan's own result, before the lists. apply() fills these in, and
     # history keeps them, so the lists never change what a scan found.

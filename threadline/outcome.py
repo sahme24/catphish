@@ -185,6 +185,7 @@ class Run:
     saved: bool = False             # a summary goes into the person's history
     deep_steps: list | None = None  # the steps of a deeper investigation
     deep_proxy: bool = False        # its visits went through a proxy service
+    deep_pages: list = field(default_factory=list)   # what those visits found
     # The result the person already has, when only a page they asked for was
     # added. The new result is never more reassuring than this one.
     at_least: str = ""
@@ -499,15 +500,17 @@ def _opening(case, run: Run) -> dict | None:
     name = "Opening the links"
     if not case.urls:
         return None
-    if run.offline:
-        return _check(name, SKIPPED, "Outside checks were turned off for this scan.")
-    if not run.links_allowed:
-        return _check(name, SKIPPED, "Basic scans don't open links.")
     hits = _warnings(case, "sandbox")
     private = run.is_private_link or (lambda url: False)
     results = [r for r in run.sandbox if isinstance(r, dict)]
     wanted = [r for r in results
               if r.get("by_request") is True or not private(str(r.get("url", "")))]
+    if hits and not wanted:
+        return _check(name, HIT, _titles(hits))     # only a deeper investigation opened them
+    if run.offline:
+        return _check(name, SKIPPED, "Outside checks were turned off for this scan.")
+    if not run.links_allowed:
+        return _check(name, SKIPPED, "Basic scans don't open links.")
     left = _many(len(unopened_personal(case, run)), "link")
     personal = "" if left.startswith("0 ") else (
         f" We didn't open {left} that " +

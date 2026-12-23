@@ -21,7 +21,7 @@ from . import feeds, link_notes, outcome, sandbox
 from .models import Case, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
-from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, is_legit_brand_domain
+from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, defang_text, is_legit_brand_domain
 
 TICKET_S = 900
 
@@ -262,3 +262,30 @@ def add_page(case: Case, run: outcome.Run, link: dict, result: dict) -> None:
             case.score = min(case.score + finding.weight, 100)
             case.verdict, case.confidence = _verdict(case.score)
     case.chain = sandbox.chain_after_detonation(case.chain, run.sandbox)
+
+
+def _worse(*verdicts) -> str:
+    return max(verdicts, key=lambda v: len(outcome.milder_than(outcome.from_verdict(v))))
+
+
+def add_visit(case: Case, run: outcome.Run, url: str, page: dict) -> bool:
+    """Fold one page that a deeper investigation opened into the case. It counts
+    like a page the scan opened: as evidence of our own, which the AI's opinion
+    can't wave away. A page we already know about doesn't count twice. Returns
+    True if this one adds to the score."""
+    run.deep_pages.append({k: v for k, v in page.items() if k != "screenshot"})
+    named = next((u.defanged for u in case.urls if u.url == url), "") or defang_text(url)
+    finding = sandbox.sandbox_finding(page, named)
+    if finding is None or any(f.title == finding.title for f in case.findings):
+        return False
+    case.findings.append(finding)
+    case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
+    if finding.weight <= 0:
+        return False
+    rules, _ = _verdict(min(sum(f.weight for f in case.findings), 100))
+    case.rules_verdict = _worse(case.rules_verdict or case.verdict, rules)
+    case.score = min(case.score + finding.weight, 100)
+    verdict, confidence = _verdict(case.score)
+    if _worse(case.verdict, verdict) != case.verdict:
+        case.verdict, case.confidence = verdict, confidence
+    return True
