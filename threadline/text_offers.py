@@ -39,13 +39,14 @@ _CAME_IN = _any(rf"\b(?:a/? ?c|account|wallet|you)\b.{{0,60}}\bcredited\b.{{0,40
                 rf"{_SUM}.{{0,6}}\bcan be (?:\w+ ){{0,2}}(?:credited|processed|transferred)\b", r"\bearnings? balance\b",
                 rf"{_SUM}.{{0,25}}\bdisbursed to your\b")
 _TO_GET_IT = _any(r"\b(?:register|sign ?up|download|click)\b.{0,40}\bto (?:withdraw\b|approved?\b|receive(?: your (?:amount|money|payment)\b"
-                  r"|\W*$))", r"\bregister now\W*$", r"\bcomplete (?:the )?process\W*$", r"\bactivate your (?:a/? ?c|account)\b",
-                  r"\bby (?:simply )?verifying your\b", r"\bpay (?:the )?(?:gst|tax)\b.{0,20}\bcharge\b")
+                  r"|\W*$))", r"\bregister now\W*$", r"\bcomplete (?:the )?process\W*$", r"\bby (?:simply )?verifying your\b", r"\bpay (?:the )?(?:gst|tax)\b.{0,20}\bcharge\b")
+_ACTIVATE = _any(r"\bactivate your (?:a/? ?c|account)\b")
 _ASKED_FOR = _any(r"\b(?:refund\w*|cash ?back|prize|government\w*)\b.{0,20}\bhas requested money from you\b")
 
 # --- Refunds. Nobody has to prove or accept a real one.
-_REFUND = _any(r"\brefund (?:validation request|verification request|confirmation process)\b", r"\bto accept your (?:funds?|refund|money)\b",
+_REFUND = _any(r"\brefund (?:validation request|verification request|confirmation process)\b",
                r"\bsubmit a (?:formal )?(?:refund\W)?request for the remittance\b", r"\brefund\w*\b.{0,40}\bremaining time to claim\b")
+_ACCEPT_REFUND = _any(r"\bto accept your (?:funds?|refund|money)\b")
 _TROUBLE = _any(r"\b(?:outage|(?:billing|price|pricing|charge) error|error (?:charge|on|in))\b")
 _REPLY_FOR_MONEY = _any(r"\breply yes\b.{0,30}\b(?:deposit|get|receive) your money\b", rf"{_SUM} free gift\b.{{0,60}}\bsurvey\b")
 _MONEY_LINK = _any(r"\bsen(?:t|ds) you (?:a )?(?:payment|funds?|money) due to\b", r"\bvisit\W{1,3}https?\S{1,80} to get your money back\b")
@@ -59,7 +60,7 @@ _CAR = _any(rf"\b(?:pay you|(?:get|be) paid) {_SUM}.{{0,30}}\b(?:by placing|for 
 _HIRED_ALREADY = _any(r"\b(?:resume|applicati[o0]n|joining|selected)\b.{0,50}\bour company\b.{0,30}\b(?:salary|wages?|can get)\b.{0,12}\d")
 _REMOTE = _any(r"\b(?:remote|online(?! (?:store|shop|class|training))|work[- ](?:from|at)[- ]home)\b")
 _JOB = _any(r"\b(?:jobs?|work|resume|roles?|positions?|hiring|recruit\w*|openings?|opportunity|assistants?)\b")
-_REAL_JOB = _any(r"\binterview\b", r"\byou(?:'ve)? (?:applied|asked)\b", r"(?:\ban |/ ?)h(?:ou)?r\b", r"\d (?:a|per) year\b")
+_REAL_JOB = _any(r"\binterview\b", r"\byou(?:'ve)? (?:applied|asked)\b", r"(?:\ban |/ ?)h(?:ou)?r\b", r"\d (?:a|per) year\b", r"\$ ?\d{2,3} ?k\b")
 _JOB_SIGNS = (
     _any(r"\b\d{2,3}(?: ?(?:-|\u2013|to) ?\d{2,3})? ?min(?:ute)?s?\b.{0,12}\b(?:day|daily)\b",
          r"\b(?:1|one)(?: ?(?:-|\u2013|to) ?[\d.]{1,3})? hours? (?:a day|per day|daily|each day)\b"),
@@ -68,11 +69,14 @@ _JOB_SIGNS = (
          r"(?:part[- ]time )?(?:work|job|tasks?)|(?:job|role|work|position) is (?:\w+ )?(?:simple|easy|light|straightforward))\b"),
     _any(r"\b(?:optimi[sz]\w*|refresh\w*|boost\w*|updat\w+|improv\w+)\b.{0,40}\b(?:product|listings?|merchants?|sellers?|"
          r"visibility)\b"),
-    _any(r"\b(?:multiple|several|various|many) (?:\w+ ){0,2}(?:platforms?|agenc\w+|recruiters?|job (?:sites?|boards?))\b",
-         r"\b(?:reviewed|looked at) your (?:\w+ )?background\b(?! check)", r"\byour background (?:fits|matches)\b"),
+    _any(r"\b(?:multiple|several|various|many) (?:\w+ ){0,2}(?:platforms?|agenc\w+|recruiters?|job (?:sites?|boards?))\b"),
     # A job with no name.
     _any(r"\b(?:a|an|our|existing|any) (?:(?:remote|online|part[- ]?time|flexible|side)[ ,]{1,2}){2,3}(?:job|work|role|position|"
          r"opportunity)\b(?! (?:as|in)\b)"),
+)
+# A real recruiter says these too, so they only count next to one of the signs above.
+_ANY_RECRUITER = (
+    _any(r"\b(?:reviewed|looked at) your (?:\w+ )?background\b(?! check)", r"\byour background (?:fits|matches)\b"),
     _any(r"\b(?:to (?:know|hear)|you|like) more\b"),
 )
 # Job sites don't text people a job.
@@ -92,6 +96,7 @@ _NOT_PAID = _any(r"\b(?:over ?due|late|unpaid|repay|due,|not (?:pay|paid)|non[- 
 _NO_CALLS = _any(r"\b(?:meeting|conference|seminar)\b.{0,80}\b(?:can(?:'| ?no)?t (?:talk|speak|(?:take|answer) (?:\w+ )?calls?)|"
                  r"calls (?:are )?not allowed)\b")
 _FAVOUR = _any(r"\b(?:get|buy|purchase|pick up)\b.{0,20}\bgift cards for (?:me|(?:a |our |some )?clients?)\b",
+               r"\bi need you to (?:get|buy|purchase|pick up)\b.{0,30}\bgift ?cards?\b",
                # A real boss says what the task is.
                r"\bneed\b.{0,20}\ba (?:quick |small |urgent )?(?:task|errand) (?:done|completed)\b"
                r"[^:]{0,30}\b(?:urgently|quickly|as soon as possible|asap|right (?:now|away))\b(?!:)")
@@ -109,9 +114,14 @@ _SIGNED = re.compile(r"\b(?:[Oo]n [A-Z][a-z]+'?s phone\b|[Yy]our [A-Z][a-z]+\W*$
 _SEND_MONEY = _any(rf"\b(?:send|transfer|lend|need|pay)\b.{{0,25}}(?:{_SUM}|\bmoney\b)")
 # "I'm in jail" with a price on it. News about somebody else's arrest asks you for nothing.
 _ARRESTED = _any(r"\b(?:i'?m|i am|i was|i got|i'?ve been|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) (?:is|was|has been|got))\b"
-                 r".{0,60}\b(?:(?:in|to) (?:jail|custody|prison)|arrested|police station)\b")
-_TO_GET_OUT = _any(rf"\b(?:need|send|wire|e-?transfer|pay)\b.{{0,25}}{_SUM}", rf"\bbail\b.{{0,20}}{_SUM}")
-_IN_SECRET = _any(r"\b(?:bail|lawyer|attorney|gift cards?)\b", r"\b(?:do ?n'?t tell|tell (?:nobody|no one)|between us)\b")
+                 r".{0,60}\b(?:(?:in|to) (?:police )?(?:jail|custody(?! (?:court|hearing|battle|of))|prison)|arrested|locked up|detained|"
+                 r"held by (?:the )?police)\b")
+_AT_THE_STATION = _any(r"\b(?:i'?m|i am|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) is)\b.{0,30}\bpolice station\b")
+_TO_GET_OUT = _any(rf"\b(?:needs?|send|wire|e-?transfer|pay)\b.{{0,25}}(?:{_SUM}|\b\d{{1,3}}k\b|\b\d{{3,6}}\b)", rf"\bbail\b.{{0,20}}{_SUM}",
+                   r"\b(?:money for|post) bail\b", r"\bbail (?:money|is)\b")
+_BAIL = _any(r"\b(?:bail|gift cards?)\b")
+_IN_SECRET = _any(r"\b(?:lawyer|attorney)\b", r"\b(?:do ?n'?t tell|tell (?:nobody|no one)|between us)\b")
+_FOR_FUN = _any(r"\b(?:fundrais\w*|raise|monopoly|escape room|(?:video|board) ?game)\b")
 _WRONG_NUMBER = _any(r"\bwrong (?:number|area code)\b.{0,250}\b(?:you(?:'re| are| seem| sound)|for being) (?:\w+ )?(?:kind|friendly|nice|polite)\b.{0,60}"
                      r"\b(?:where are you from|nice to meet you, i)\b", r"\bwrong number\b.{0,250}\byour kind name\b")
 
@@ -126,7 +136,10 @@ def _easy_job(text: str, sent: bool) -> bool:
         return False
     if _HIRED_ALREADY.search(text) or _JOB_SITE.search(text):
         return True
-    return bool(_REMOTE.search(text) and _JOB.search(text)) and sum(bool(sign.search(text)) for sign in _JOB_SIGNS) >= 2
+    if not (_REMOTE.search(text) and _JOB.search(text)):
+        return False
+    signs = sum(bool(sign.search(text)) for sign in _JOB_SIGNS)
+    return signs >= 2 or signs == 1 and any(sign.search(text) for sign in _ANY_RECRUITER)
 
 
 def _new_number(text: str, sent: bool) -> bool:
@@ -148,10 +161,12 @@ _OFFERS = (
     ("Money waiting for you",
      "It says money is waiting and you must do something to get it. Real payments arrive by themselves. Check your balance "
      "in your bank's own app.", 20,
-     lambda text, sent: bool(_ASKED_FOR.search(text)) or _close(_CAME_IN, _TO_GET_IT, text, 100)),
+     lambda text, sent: bool(_ASKED_FOR.search(text)) or _close(_CAME_IN, _TO_GET_IT, text, 100) or
+     sent and _close(_CAME_IN, _ACTIVATE, text, 100)),
     ("Refund you have to confirm",
      "It wants you to confirm or accept a refund from this message. Real refunds go back to your card by themselves. "
-     "Ask the company on a number you already have.", 20, lambda text, sent: bool(_REFUND.search(text))),
+     "Ask the company on a number you already have.", 20, 
+     lambda text, sent: bool(_REFUND.search(text) or sent and _ACCEPT_REFUND.search(text))),
     ("Sorry for the trouble, here is money",
      "It offers you money for a mistake or an outage. Real companies take it off your bill. Check in the company's own "
      "app.", 20,
@@ -177,17 +192,25 @@ _OFFERS = (
     ("Someone in trouble who needs money",
      "It says somebody close to you is under arrest and needs money now. Scammers use this on grandparents. Don't "
      "answer. Call that person on the number you already have.", 25,
-     lambda text, sent: _close(_ARRESTED, _TO_GET_OUT, text) and bool(_IN_SECRET.search(text))),
+     lambda text, sent: not _FOR_FUN.search(text) and (
+         _close(_ARRESTED, _TO_GET_OUT, text) and bool(_BAIL.search(text) or _IN_SECRET.search(text)) or
+         _close(_AT_THE_STATION, _TO_GET_OUT, text) and bool(_BAIL.search(text)))),
     ("Stranger who keeps chatting",
      "It starts as a wrong number and then wants to get to know you. Scammers begin this way and talk about money weeks "
      "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text))),
 )
 
 
-def offer_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
+# The ones that need no link: they ask you to answer, call or pay.
+_NEEDS_NO_LINK = ("Asks for a code sent to you", "Says it is your boss", "Family member with a new number",
+                  "Someone in trouble who needs money")
+
+
+def offer_findings(text: str, sent: bool, hosts: list[str], official: bool = False) -> list[Finding]:
     """At most one warning. `sent` says the text sends you to a link we can't
-    vouch for (see stories.as_told). `hosts` keeps the call the same as the other text checks."""
+    vouch for (see stories.as_told). `hosts` keeps the call the same as the other text checks.
+    `official` says it only links to official sites, and those excuse most stories."""
     for title, detail, weight, told in _OFFERS:
-        if told(text, sent):
+        if (not official or title in _NEEDS_NO_LINK) and told(text, sent):
             return [Finding(WARN, title, detail, weight=weight, category="content")]
     return []
