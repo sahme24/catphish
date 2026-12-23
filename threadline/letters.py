@@ -5,9 +5,9 @@ has a video of you, or pays far too well for easy work. The sender checks and
 the link checks have little to go on there, so these read for the whole story:
 what is asked, and the reason you can't check it another way.
 
-News, newsletters and real colleagues use the same words. So one word is never
-enough, long mailings don't count, and a request real colleagues make is left
-alone when the email is proven to come from your own company.
+Friends, shops and real colleagues use the same words. So a story needs all of
+its parts, warnings about these scams don't count, and what colleagues ask each
+other is left alone when the email is proven to come from your own company.
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ from .auth import FREEMAIL
 from .disguise import reveal
 from .models import BAD, WARN, Finding
 from .parser import ParsedEmail
-from .stories import _CHAT_APP, _any, _flat, _parts
+from .stories import _CHAT_APP, _any, _flat, _near, _parts
 from .urlscan import _registered_domain
 
 _LETTER = 2500        # characters: a longer email is a newsletter or a report
@@ -25,131 +25,217 @@ _NOTE = 700           # "Are you at your desk?" is only ever a few lines
 
 _MAILING = _any(r"\bunsubscribe\b", r"\bview (?:this|it) in (?:your |a )?browser\b",
                 r"\b(?:manage|update) (?:your )?(?:e-?mail )?preferences\b", r"\bopt[- ]?out\b")
+# The police, a bank or a colleague telling you about one of these.
+_WARNS_YOU = _any(r"\b(?:fraud|scam|phishing) (?:warning|alert|awareness)\b",
+                  r"(?<!you )\b(?:don't|do not|never) (?:pay(?: (?:it|them|anything|up))?|send (?:them |anyone |any )?"
+                  r"(?:money|bitcoins?|gift ?cards?|codes?))(?=[.,;:!]| and\b| or\b|$)",
+                  # "If you think it is a bluff" is the blackmailer.
+                  r"(?:^|[.!?:;\"'] ?)(?:it|this|that)(?:'s| is) (?:just |only |all )?a (?:bluff|hoax|scam)\b",
+                  r"\bthere (?:is|was) no (?:video|recording|footage)\b")
+_SUM = r"(?:[$£€] ?\d|\b\d[\d,.]{0,9} ?(?:usd|cad|gbp|eur|dollars|euros|pounds)\b)"
 
 # --- a threat to share a video ----------------------------------------------
 
-_COIN_ADDRESS = r"\b(?:bc1[a-z0-9]{25,60}|[13][1-9a-km-z]{25,34}|0x[a-f0-9]{40})\b"
-_COIN = _any(r"\b(?:bitcoins?|btc|litecoin|monero|usdt|ethereum|crypto(?:currency)?)\b", _COIN_ADDRESS)
-_I_HAVE_YOU = _any(
-    r"\b(?:i|we)(?:'ve| have| had| also|'m| am| was| were)?(?: \w+){0,3} (?:hacked|infected|cracked|installed|planted|"
-    r"uploaded|recorded|filmed|captured|monitor\w*|watch\w*|copied|downloaded|collected)\b[^.!?]{0,80}\byour?\b",
-    r"\b(?:i|we)(?:'ve| have)?(?: \w+){0,2} (?:access|control)\b[^.!?]{0,40}\byour?\b", r"\bi know your? (?:\w+ )?password\b",
-    r"\byour (?:device|computer|phone|system|account|operating system)\b[^.!?]{0,40}\b(?:hacked|infected|under my control)\b")
-_TELL_ALL = _any(
-    r"\b(?:send|sent|share|post|publish|release|forward|distribute|leak|upload|expose|goes|go|spread|reach|see|receive|get)\b"
-    r"[^.!?]{0,80}\b(?:contacts?|contact list|friends|family|relatives|colleagues|co-?workers|everyone|followers|"
-    r"social (?:media|networks?)|the internet)\b",
-    r"\b(?:contacts?|friends|family|relatives|colleagues|co-?workers|everyone)\b[^.!?]{0,60}\b(?:will|would|gets?|to) "
-    r"(?:see|receive|get|watch|know)\b")
-_PAY_ME = _any(
-    r"\b(?:send|pay|transfer|deposit)\b[^.!?]{0,80}(?:[$£€] ?\d|\b\d[\d.,]* ?(?:usd|eur|gbp|cad|dollars|euros|btc|bitcoins?)\b)",
-    r"\b(?:send|pay|transfer|deposit)\b[^.!?]{0,60}\b(?:bitcoins?|btc|crypto\w*)\b", _COIN_ADDRESS)
-# People who warn about these emails quote them.
-_WARNS_YOU = _any(r"\b(?:sextortion|phishing|scammers?|scam (?:e-?mails?|alert)|these scams?|this scam)\b")
+_COIN = r"(?:bitcoins?|btc|litecoin|monero|usdt|ethereum|crypto(?:currency)?)"
+_THREAT = (
+    # someone got in,
+    _any(r"\b(?:i|we)(?:'ve| have| had| also|'m| am| was| were)?(?: \w+){0,3} (?:hacked|infected|cracked|installed|planted|put|"
+         r"uploaded|recorded|filmed|captured|monitor\w*|watch\w*|copied|downloaded|collected)\b[^.!?]{0,80}\byour?\b",
+         r"\b(?:i|we)(?:'ve| have)?(?: \w+){0,2} (?:access|control)\b[^.!?]{0,40}\byour?\b", r"\bi know your? (?:\w+ )?password\b",
+         r"\byour (?:device|computer|phone|system|account|operating system)\b[^.!?]{0,40}\b(?:hacked|infected|under my control)\b"),
+    # saw something,
+    _any(r"\b(?:webcam|camera|microphone|video|footage|record(?:ed|ings?)|screen ?shots?|malware|trojan|virus|spyware|hacked|password|"
+         r"adult|porn\w*|masturbat\w*|intimate|nudes?|explicit)\b"),
+    # and will show everybody,
+    _any(r"\b(?:send|sent|share|post|publish|release|forward|distribute|leak|upload|expose|goes|go|spread|reach|see|receive|get)\b"
+         r"[^.!?]{0,80}\b(?:contacts?|contact list|friends|family|relatives|colleagues|co-?workers|everyone|people you know|followers|"
+         r"social (?:media|networks?)|the internet)\b",
+         r"\b(?:contacts?|friends|family|relatives|colleagues|co-?workers|everyone|people you know)\b[^.!?]{0,60}\b(?:will|would|gets?|to) "
+         r"(?:see|receive|get|watch|know)\b"),
+    # unless you pay
+    _any(r"\b(?:otherwise|unless|or (?:else|i|we|your|all|every\w+)|if you (?:don't|do not|ignore|refuse|fail|pay|want me))\b",
+         r"\b(?:\d{1,3}|one|two|three|four|five|seven) ?(?:hours?|days?)\b",
+         r"\b(?:i|we)(?:'ll| will) (?:delete|erase|destroy|publish|send|share|release|post)\b"),
+    # in crypto.
+    _any(rf"\b(?:send|pay|transfer|deposit)\b[^!?]{{0,100}}\b{_COIN}\b", rf"\b{_COIN} (?:wallet|address)\b",
+         r"\b(?:bc1[a-z0-9]{25,60}|[13][1-9a-km-z]{25,34}|0x[a-f0-9]{40})\b"),
+)
 
 # --- somebody who can't be called --------------------------------------------
 
 _BUSY = _any(
-    r"\b(?:in|into|at|entering|going into|heading into) (?:a |an |another |back[- ]to[- ]back |several |some )?(?:\w+ )?"
-    r"(?:meetings?|conference(?: call)?|seminar)\b",
+    r"\b(?:in|into|at|entering) (?:a |an |another |back[- ]to[- ]back |several |some )?(?:\w+ )?(?:meetings?|conference(?: call)?|seminar)\b",
     r"\b(?:can(?:'t|not| not)|unable to|not able to|won't be able to) (?:talk|call|speak|(?:take|receive|answer|pick up)"
-    r"(?: \w+)?(?: \w+)? calls?)\b", r"\bno (?:phone )?calls\b", r"\bdiscree?t\w*\b", r"\bconfidential\w*\b",
+    r"(?: \w+){0,2} calls?)\b", r"\bno (?:phone )?calls\b", r"\bdiscree?t\w*\b", r"\bkeep (?:it|this)(?: \w+)? confidential\b",
     r"\b(?:just|only|simply)\b[^.!?]{0,15}\b(?:reply|respond|write|e-?mail)\b[^.!?]{0,20}\b(?:e-?mail|here|back)\b",
     r"\b(?:send|give|drop|share|provide|what(?:'s| is)|forward)\b[^.!?]{0,25}\byour (?:\w+ )?(?:cell|mobile|phone|whats ?app)\b")
-
-_CARDS = (r"(?:(?:e-?)?gift ?cards?|gift (?:vouchers?|certificates?)|(?:itunes|google play|steam|razer(?: gold)?|vanilla) "
-          r"(?:gift )?cards?)")
-_GET_CARDS = _any(
-    rf"\b(?:can|could|would|will) (?:you|u)\b[^!?]{{0,160}}\b{_CARDS}\b",
-    rf"\b(?:i(?:'d| would| do| also| still| urgently)? (?:need|want|like)|i(?:'m| am) (?:looking|trying|planning|hoping)|"
-    rf"help me|need you|want you|like you)\b[^!?]{{0,160}}\b{_CARDS}\b")
-_CARD_SIGNS = (
-    # who they are said to be for
-    _any(r"\b(?:clients?|customers?|staffs?|employees?|team|colleagues?|volunteers?|partners?|friend'?s|niece|nephew|"
-         r"daughter|cancer|surprise)\b"),
-    _any(r"\b(?:reimburse\w*|re-?fund you|pay(?:ing)? you back|pay back|repay|settle you|back to you)\b"),
-    _any(r"\bscratch\w*\b", r"\b(?:pictures?|photos?|images?|snap\w*|copy|copies)\b[^.!?]{0,40}\b(?:cards?|codes?|back)\b",
-         r"\b(?:send|e-?mail|text|read|forward|give)\b[^.!?]{0,40}\b(?:codes?|pins?|card numbers?)\b",
-         r"\bback of (?:the |each |every )?cards?\b"),
-    _any(r"\b(?:between us|keep (?:it|this) (?:quiet|secret|a secret|a surprise|private)|don't (?:tell|mention)|travel\w*|"
-         r"out of town|hospital)\b"),
-    _any(r"[$£€] ?\d{2,3}\b[^.!?]{0,20}\b(?:each|apiece|denominations?|face value)\b", r"\bdenominations?\b",
-         r"\b\d{1,2} (?:pieces|pcs)\b"),
-    _any(r"\b(?:asap|urgent\w*|right (?:now|away)|as soon as (?:possible|you can)|immediately|how soon)\b"),
-)
-
 _AROUND = _any(r"\bare you (?:available|free|busy|at your desk|in the office|at the office|at work|around|on campus)\b",
                r"\b(?:if|when|once) you(?:'re| are) (?:available|free|at your desk|less busy|not busy)\b",
                r"\b(?:have|got|spare)(?: me)? a (?:moment|minute|second|sec)\b",
                r"\bavailable (?:at the moment|right now|now|today)\b")
+
+_CARDS = (r"(?:(?:e-?)?gift ?cards?|gift (?:vouchers?|certificates?)|(?:apple|amazon|itunes|google play|steam|razer(?: gold)?|vanilla) "
+          r"(?:gift |wallet )?cards?)")
+_NAMES_CARDS = _any(rf"\b{_CARDS}\b")
+_GET_THEM = _any(
+    r"\b(?:(?:can|could|would|will) (?:you|u)|(?:need|want(?:ed)?|like)(?: (?:you|u))?|please|kindly|help me)\b[^.!?]{0,60}"
+    r"\b(?:buy|purchase|pick up|grab|get(?! (?:back|in|to)\b))\b",
+    rf"\bi(?: \w+)? (?:need|want) (?:some|a few|several|the|an?|\d{{1,2}})\b(?: \w+){{0,3}} {_CARDS}\b")
+_CARD_SIGNS = (
+    # who they are said to be for
+    _any(r"\b(?:clients?|customers?|staffs?|employees?|team|colleagues?|volunteers?|partners?|friend's|cancer|"
+         r"(?:my|a|his|her) (?:\w+ )?(?:niece|nephew|daughter|cousin))\b"),
+    _any(r"\b(?:reimburse\w*|re-?fund you|pay(?:ing)? you back|pay back|repay|settle you|back to you)\b"),
+    _any(r"\bscratch\w*\b", r"\b(?:pictures?|photos?|images?|snap\w*|copy|copies)\b[^.!?]{0,40}\b(?:cards?|codes?|back)\b",
+         r"\b(?:send|e-?mail|text|read|forward|give)\b[^.!?]{0,40}\b(?:codes?|pins?|card numbers?)\b",
+         r"\bback of (?:the |each |every )?cards?\b"),
+    _any(r"\b(?:between us|surprise|keep (?:it|this) (?:quiet|secret|a secret|private)|do(?:n'?t| not) (?:tell|mention))\b"),
+    _any(r"\b(?:travel\w*|out of town|hospital|can(?:'t|not) (?:do|get|buy) (?:it|this|that))\b"),
+    _any(r"\b\d{2,3}\b[^.!?]{0,20}\b(?:each|apiece|denominations?|face value)\b", r"\bdenominations?\b", r"\b\d{1,2} (?:pieces|pcs)\b"),
+    _any(r"\b(?:asap|urgent\w*|right (?:now|away)|as soon as (?:possible|you can)|immediately|how soon)\b"),
+    _AROUND, _BUSY)
+
+_CHIP_IN = _any(r"\b(?:chip(?:ping|ped)?|pitch(?:ing|ed)?) in\b", r"\bwhip[- ]round\b", r"\bcollecting (?:money|cash|for)\b", r"\b(?:a|our|the) collection for\b",
+               r"\byou(?:'d| would)? (?:want|like|wish) to contribute\b")
+
 _TASK = _any(r"\b(?:quick|small|little|urgent|personal|important) (?:tasks?|favou?r|errands?|request|assignment)\b",
              r"\b(?:tasks?|favou?r|errands?|assignment|requests?|something)\b[^.!?]{0,25}\b(?:for me|for you|from you|done|handled?|complete)\b",
              r"\b(?:handle|complete|run|carry out|help me with|assist me with|do) (?:a|an|some|this|me a|one)\b[^.!?]{0,20}"
              r"\b(?:tasks?|errands?|favou?r|request|assignment|transfer|payment)\b",
              r"\b(?:process|make|send|set up|initiate)\b[^.!?]{0,30}\b(?:wire|bank transfer|transfer|payment)\b",
-             r"\bneed (?:a|your) (?:\w+ )?(?:favou?r|help|assistance)\b")
-# A friend says when. "Now" and "today" are the hurry in the scam.
-_WHEN = _any(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", r"\b(?:weekend|tonight|tomorrow|next week)\b",
-             r"\b\d{1,2}(?::\d\d)? ?(?:am|pm)\b", r"\b\d{1,2}:\d\d\b")
+             r"\bneed (?:a|your) (?:\w+ )?(?:favou?r|help|assistance)\b", r"\bi have an? (?:\w+ )?(?:request|task|errand|favou?r)\b")
+# A friend says when they need you, or what for.
+_WHEN = (r"(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|weekend|tonight|tomorrow|(?:this|next) week|this evening|"
+         r"\d{1,2}(?::\d\d)? ?(?:am|pm)|\d{1,2}:\d\d)")
+_CONCRETE = _any(
+    rf"\bare you (?:\w+ )?(?:available|free|busy|around)\b[^.!?]{{0,40}}\b{_WHEN}\b", r"\b(?:request|favou?r|help) about (?:your|the|our)\b",
+    r"\b(?:help|hand) (?:with|on|moving|fixing) (?:the|your|our|my|these|those) (?!(?:\w+ )?(?:tasks?|errands?|favou?r|request|assignment|"
+    r"transfer|payment|purchase|matter)\b)\w+",
+    r"\b(?:can|could|would|will) you (?:please |kindly |also |just |quickly )?(?!(?:please|kindly|also|just|quickly|reply|respond|e-?mail|text|"
+    r"write|get back|let me|send|give|drop|handle|help|assist|do|run|complete|carry|process|make|confirm|spare|be|take)\b)\w+")
 
-_WAGE = r"(?:direct ?deposits?|payroll|pay ?checks?|salary|wages|pay ?slips?)"
-_MY_WAGE = _any(
-    rf"\b(?:chang\w+|updat\w+|switch\w*|modify\w*|edit|amend|replace|redirect)\b[^.!?]{{0,60}}\bmy\b[^.!?]{{0,40}}\b{_WAGE}\b",
-    rf"\bmy\b[^.!?]{{0,30}}\b{_WAGE}\b[^.!?]{{0,60}}\b(?:chang\w+|updat\w+|switch\w*|modif\w+|new (?:bank|account))\b",
-    rf"\b(?:changed|switched|opened|got|have)\b[^.!?]{{0,25}}\b(?:banks?|bank accounts?|new (?:bank )?account)\b.{{0,160}}\bmy\b"
-    rf".{{0,40}}\b{_WAGE}\b", rf"\b{_WAGE}\b.{{0,120}}\b(?:to|into|with) my new\b[^.!?]{{0,20}}\b(?:account|bank)\b")
+_WAGE = r"(?:direct ?deposits?|payroll|pay ?checks?|salary|wages)"
+_MY_WAGE = _any(rf"\bmy (?:\w+ ){{0,6}}{_WAGE}\b")
+_NEW_BANK = _any(
+    r"\b(?:new|different|another) (?:\w+ ){0,2}(?:banks?|accounts?)\b", r"\b(?:changed|switched|moved|changing|switching) (?:my )?(?:\w+ )?banks?\b",
+    r"\b(?:updat|chang|switch|modif|edit|amend|replac)\w*\b[^.!?]{0,40}\b(?:direct ?deposits?|bank(?:ing)? (?:account|details|info\w*)|"
+    r"(?:payroll|salary|deposit) (?:account|details|info\w*))\b")
+_ASKS = _any(r"\b(?:(?:can|could|would|will) (?:you|we|i|this|it|the change)|please|kindly|i(?:'d| would) like|i (?:want|need|wish)|need to)\b"
+             r"[^.!?]{0,90}\b(?:updat|chang|switch|modif|edit|amend|replac|redirect|effective|set up|paid (?:in|on)?to)\w*",
+             r"\bwhat (?:details|info\w*|is required|do you need)\b")
 
 # --- easy money ----------------------------------------------------------------
 
 _WORK = _any(r"\b(?:jobs?|positions?|vacanc\w+|hiring|recruit\w*|employment|part[- ]?time|personal assistant|remote(?:ly)?|"
              r"work(?:ing)? from home|opening|mystery shopp\w+|secret shopp\w+|tasks?)\b")
-_PER_DAY = _any(r"(?:[$£€] ?\d[\d,.]*|\b\d[\d,.]* ?(?:usd|cad|gbp|eur|dollars|pounds|euros)\b).{0,30}"
+_PER_DAY = _any(r"(?:[$£€] ?\d[\d,.]{0,9}|\b\d[\d,.]{0,9} ?(?:usd|cad|gbp|eur|dollars|pounds|euros)\b).{0,30}"
                 r"(?:/ ?(?:day|week|wk)|\b(?:(?:a|per|every|each) (?:day|week|task)|daily|weekly)\b)",
                 r"\b(?:daily|weekly)\b.{0,30}\b(?:salary|wages?|income|pay\w*|earn\w*|stipend)\b.{0,30}\d",
-                r"\b(?:earn|make|get|paid)\b.{0,30}\d[\d,.]*.{0,25}\b(?:daily|weekly|(?:a|per|every|each) (?:day|week))\b")
-_CHEQUE = _any(r"\b(?:checks?|cheques?|money orders?|bank drafts?)\b[^.!?]{0,120}\b(?:mail\w*|sen[dt]|issu\w+|deposit\w*|cash\w*|"
-               r"receive|print)\b",
-               r"\b(?:mail\w*|sen[dt]|issu\w+|deposit\w*|cash|receive|print)\b[^.!?]{0,60}\b(?:checks?|cheques?|money orders?)\b")
-_SUPPLIES = _any(r"\b(?:equipment|suppl(?:y|ies)|software|home[- ]office|laptop|materials|stationery|vendor)\b")
+                r"\b(?:earn|make|get|paid)\b.{0,30}\d[\d,.]{0,9}.{0,25}\b(?:daily|weekly|(?:a|per|every|each) (?:day|week))\b")
+_ANY_PAY = _any(_SUM, r"\b(?:pay(?:s|ing|ment|out)?s?|paid|earn\w*|salary|wages?|income|commissions?|cash|money)\b")
+_EASY = (
+    _any(r"\b(?:remote(?:ly)?|online|from home|home[- ]based)\b"),
+    _any(r"\b\d{1,2}(?: ?(?:-|to) ?\d{1,2})? ?(?:minutes?|mins?|hours?) (?:a|per|each|every|of)\b"),
+    _any(r"\bno (?:\w+ )?experience\b", r"\bexperience (?:is )?not (?:needed|required)\b"),
+    _any(r"\b(?:simple|easy) (?:\w+ )?(?:tasks?|work|jobs?)\b", r"\b(?:like and|rate|review\w*|boost\w*)\b[^.!?]{0,30}\b(?:products?|merchants?|apps?|"
+         r"hotels?|ratings?)\b", r"\bproduct review\w*\b", r"\boptimi[sz]\w+\b[^.!?]{0,20}\b(?:orders?|tasks?)\b", r"\bdata entry\b"),
+    _any(r"\bcommissions?\b", r"\bpaid (?:the )?(?:same day|daily|instantly)\b"),
+    _any(r"\b(?:spare|free) time\b", r"\bflexible\b", r"\bon your (?:own )?phone\b"),
+)
+# "Your first cheque comes on the 15th" is a wage.
+_PAPER = r"(?:(?<!pay )(?<!void )(?<!voided )(?<!first )(?<!next )(?<!last )(?<!final )(?:checks?|cheques?)|money orders?|bank drafts?)"
+_CHECK_FOR_YOU = _any(
+    rf"\b(?:i|we|he|she|they|you)(?:'ll)?\b[^.!?]{{0,40}}\b(?:mail|send|sent|issued?|receive|get|print|provide|deposit)\b[^.!?]{{0,40}}\b{_PAPER}\b",
+    rf"\b{_PAPER}\b[^.!?]{{0,60}}\b(?:be (?:mailed|sent|issued|delivered)|deposit)\b", rf"\bdeposit (?:it|the {_PAPER})\b")
+_SPEND_IT = _any(rf"\b{_PAPER}\b[^.!?]{{0,60}}\b(?:buy|purchase|order|get)\b[^.!?]{{0,60}}\b(?:equipment|software|office|laptop|"
+                 r"stationery)\b", r"\b(?:from|to|with) (?:our|my|the|an?) (?:\w+ )?vendors?\b(?! (?:form|team|portal|number|id)\b)",
+                 r"\b(?:secret|mystery) shopp\w+", r"\b(?:send|forward|transfer|use|wire|pay|zelle)\b[^.!?]{0,20}\b(?:the rest|remaining|remainder)\b")
+_ASSISTANT = _any(r"\bassistants?\b", r"\berrands?\b")
 _OTHER_ADDRESS = _any(r"\b(?:alternat\w+|personal|private|non[- ]?(?:school|edu\w*|university|college|work)) e-?mail\b")
-_PROFIT = _any(r"\b(?:profits?|returns?|roi|earn\w*|made|withdr\w+)\b[^.!?]{0,60}(?:[$£€] ?\d|\d ?%)",
-               r"(?:[$£€] ?\d[\d,.]*|\d ?%)[^.!?]{0,60}\b(?:profits?|returns?|roi|in (?:just )?(?:a|one|\d+) (?:days?|weeks?))\b")
-_TRADER = _any(r"\b(?:invest\w*|trad(?:e|ing|er|ers)|forex|crypto\w*|bitcoin)\b")
-_TRUST_ME = _any(r"\b(?:guarante\w+|account manager|expert|mentor|broker|no risk|risk[- ]free)\b")
-_LOAN = _any(r"\bloans?\b[^.!?]{0,120}\b(?:\d(?:\.\d+)? ?%|interest rate|no credit check|without collateral|no collateral)",
-             r"(?:\d ?%|\binterest rate|\bno credit check)\b[^.!?]{0,120}\bloans?\b")
-_LOAN_FORM = _any(r"\b(?:amount needed|loan amount|amount required|loan duration|duration|monthly income)\b")
+
+_TRADER = _any(rf"\b(?:invest\w*|trad(?:e|ing|er|ers)|forex|{_COIN})\b")
+_PROFIT = _any(rf"\b(?:profits?|returns?|roi|earn\w*|made|withdr\w+|deliver\w*)\b[^.!?]{{0,60}}(?:{_SUM}|\d ?%)",
+               rf"(?:{_SUM}|\d ?%)[^.!?]{{0,60}}\b(?:profits?|returns?|roi|in (?:just )?(?:a|one|\d+) (?:days?|weeks?))\b")
+_SURE = _any(r"\bguarante\w+ (?:\w+ ){0,2}(?:profits?|returns?|income|earnings|roi)\b",
+             r"\b(?:profits?|returns?|income|earnings)(?: (?:is|are|were|fully|always))* guaranteed\b",
+             r"\bmy (?:account|fund|trading) manager\b", r"\bmy (?:\w+ )?(?:trader|trading coach|(?:trading|forex|crypto|bitcoin) mentor)\b",
+             rf"\bmy mentor\b[^.!?]{{0,60}}\b(?:trad(?:e|es|ing)|forex|{_COIN})\b", r"\bexpert trader\b")
+_WRITE_TO = _any(r"\b(?:add|contact|text|message|write|reach|join|dm|inbox|chat|talk)\b[^.!?]{0,60}\b(?:whats ?app|telegram|signal)\b",
+                 r"\b(?:contact|text|message|write to|dm|inbox) (?:me|him|her|them|us)\b")
+
+_LOAN_OFFER = _any(r"\b(?:need|want|looking for|require) (?:a |an |any )?(?:\w+ )?loans?\b", r"\bloan offer\b", r"\bprivate lender\b",
+                   r"\b(?:i|we) (?:\w+ )?(?:offer|give(?: out)?|provide|grant)\b[^.!?]{0,40}\bloans?\b")
+_LOAN_RATE = _any(r"\d ?%", r"\binterest rate\b", r"\bno credit check\b", r"\bcollateral\b")
+_LOAN_FORM = (
+    _any(r"\b(?:full|your) names?\b"), _any(r"\b(?:amount (?:needed|required)|loan amount)\b"), _any(r"\bduration\b"), _any(r"\bmonthly income\b"),
+    _any(r"\b(?:phone|telephone|mobile) (?:number|no)\b"), _any(r"\b(?:occupation|country|gender|marital status)\b"))
+_FEE_FIRST = _any(r"\bfees?\b[^.!?]{0,30}\bbefore\b", r"\b(?:upfront|insurance|processing) fee\b")
 
 # --- deals with a stranger ------------------------------------------------------
 
-_CARRIER = _any(r"\b(?:movers?|moving company|shippers?|ship(?:ping|ment) (?:agent|company|fee|cost)|pick-?up agent|hauler|"
-                r"courier|delivery (?:company|fee|cost)|shipping)\b")
-_LEFT_OVER = _any(r"\b(?:send|forward|transfer|wire|give|remit|pay|refund|zelle|e-?transfer)\b[^.!?]{0,60}\b(?:balance|rest|"
-                  r"remaining|remainder|excess|extra|overage|difference|left ?over)\b",
-                  r"\b(?:balance|rest|remaining|remainder|excess|extra|overage|difference)\b[^.!?]{0,60}\b(?:to|for) (?:the|my) "
-                  r"(?:movers?|shippers?|agent|courier|driver)\b")
-_HOME = _any(r"\b(?:apartment|house|condo|flat|studio|basement|bedrooms?|property|rental|rent|lease|tenant)\b")
+_SALE = _any(r"\bstill (?:available|for sale)\b", r"\basking price\b", r"\binterested in (?:buying |purchasing )?(?:your|the|it)\b", r"\bfor sale\b",
+             r"\byour (?:ads?|advert\w*|listing|posting|item)\b", r"\bthe (?:advert\w*|ad|item|listing)\b", r"\bi(?:'ll| will) (?:take|buy) (?:it|your|the)\b")
+_LEFT_OVER = _any(r"\b(?:send|forward|transfer|wire|give|remit|pay|zelle|e-?transfer)\b[^.!?]{0,60}\b(?:to|for) (?:the|my|our|his) (?:\w+ )?"
+                  r"(?:movers?|moving company|shippers?|agent|courier|hauler)\b")
+_MORE = _any(r"\b(?:balance|rest|remaining|remainder|excess|extra|overage|difference|left ?over|more than the)\b")
+_PAID_BY = _any(rf"\b{_PAPER}\b", r"\bpaypal\b", r"\bwestern union\b", r"\bmoney ?gram\b")
+_HOME = _any(r"\b(?:apartment|house|condo|flat|studio|basement|bedrooms?|property|unit|rental|rent|lease|tenant)\b")
 _DEPOSIT = _any(r"\bdeposit\b", r"\bfirst (?:and last )?month'?s?\b", r"\brent in advance\b")
-_AWAY = _any(r"\b(?:out of (?:the )?(?:town|state|country|province|city)|abroad|overseas|relocated|been transferred|"
-             r"mission(?:ary)?|(?:moved|transferred|posted) to|not (?:in|around))\b")
-_KEYS = _any(r"\bkeys?\b[^.!?]{0,80}\b(?:mail\w*|courier\w*|ship\w*|fed ?ex|dhl|ups|post\w*|deliver\w*|sen[dt])\b",
-             r"\b(?:mail\w*|courier\w*|ship\w*|fed ?ex|dhl|ups|post|deliver\w*|sen[dt])\b[^.!?]{0,60}\bkeys?\b")
-_PIANO = _any(r"\b(?:piano|yamaha|steinway|violin|instrument)\b")
+_OWNER_AWAY = _any(r"\b(?:i|we)(?:'m|'re|'ve| am| are| was| were| have)?\b[^.!?]{0,40}\b(?:out of (?:the )?(?:town|state|country|province|city)|abroad|"
+                   r"overseas|relocated|transferred|mission(?:ary)?)\b")
+_KEYS_COME = _any(
+    # only after you paid
+    r"\b(?:once|after|when|as soon as)\b[^.!?]{0,60}\b(?:pay\w*|paid|send|sent|deposit|transfer\w*|receive\w*)\b[^.!?]{0,90}\b(?:mail|courier|ship|send|"
+    r"post|deliver)\b[^.!?]{0,40}\bkeys?\b",
+    r"\b(?:pay|send|transfer|wire)\b[^.!?]{0,60}\b(?:deposit|rent|month)\b[^.!?]{0,60}\b(?:i|we)(?:'ll| will)\b[^.!?]{0,15}\b(?:mail|courier|ship|send|"
+    r"post|deliver)\b[^.!?]{0,40}\bkeys?\b",
+    r"\b(?:i|we)(?:'ll| will)\b[^.!?]{0,15}\b(?:mail|courier|ship|send|post|deliver)\b[^.!?]{0,40}\bkeys?\b[^.!?]{0,60}\b(?:once|after|when|as soon as)\b"
+    r"[^.!?]{0,40}\b(?:pay\w*|paid|send|sent|deposit|transfer\w*|receive\w*)\b")
+_PIANO = _any(r"\b(?:piano|violin|cello|guitar|yamaha|steinway|instrument)\b")
 _FREE = _any(r"\b(?:giv(?:e|ing)|gift(?:ing)?|donat\w+)\b[^.!?]{0,80}\b(?:away|out|to (?:a|any|someone|anyone)|free)\b",
-             r"\b(?:for free|free of charge|at no cost|free to (?:a|any))\b", r"\bnew home\b")
+             r"\b(?:for free|free of charge|at no cost|free to (?:a|any))\b")
 _FAMILY_GONE = _any(r"\blate (?:husband|wife|dad|father|mom|mum|mother|uncle|aunt|spouse|son)\b", r"\bpassed away\b",
                     r"\bdownsiz\w+\b")
-_ROBBED = _any(r"\b(?:mugged|robbed|attacked|stolen|stole|lost (?:my|our))\b")
-_LOST_THINGS = _any(r"\b(?:passport|wallet|bags?|luggage|credit cards?|phone|cash)\b")
-_ON_A_TRIP = _any(r"\b(?:trip|vacation|holiday|travel\w*|hotel|flight|embassy|abroad)\b")
-_LEND = _any(r"\b(?:lend|loan|borrow|western union|money ?gram|wire|transfer|pay you back|refund you|hotel bills?)\b")
+_THEIR_MOVERS = _any(r"\b(?:with|at) (?:a|the|my|our) (?:\w+ )?(?:movers?|moving company|storage|shipping company)\b",
+                     r"\b(?:pay|paying|cover|responsible for|take care of)\b[^.!?]{0,40}\b(?:deliver\w*|shipping|movers?|moving|transport\w*)\b",
+                     r"\b(?:contact|write|writing|arrange|reach)\b[^.!?]{0,90}\b(?:movers?|moving company|delivery)\b")
+_COME_AND_SEE = _any(r"\b(?:come|stop|drop|pop) (?:and|by|over|round|to|see|have)\b", r"\bpick (?:it )?up\b", r"\bi can (?:drop|bring|deliver)\b",
+                     r"\b(?:bring|hire|rent|arrange) (?:\w+ )?movers?\b")
+_THINGS = r"(?:passport|wallet|purse|bags?|luggage|credit cards?|phone(?! \w*charger)|cash|everything)"
+_ROBBED = _any(r"\b(?:i|we)\b[^.!?]{0,80}\b(?:mugged|robbed|attacked)\b", rf"\b(?:stole|took|snatched|lost) (?:my|our)\b[^.!?]{{0,30}}\b{_THINGS}\b",
+               rf"\b(?:my|our) (?:\w+ ){{0,2}}{_THINGS}\b[^.!?]{{0,30}}\b(?:stolen|taken|snatched)\b")
+_STILL_THERE = _any(r"\b(?:embassy|consulate|stranded|stuck)\b", r"\bhotel (?:bills?|manager)\b", r"\b(?:pay|settle|cover) (?:the|my|our) hotel\b",
+                    r"\b(?:get|come|fly|travel|make it) (?:back )?home\b", r"\b(?:flight|ticket|bus|train) (?:home|back|leaves)\b",
+                    r"\b(?:my|our|return) flight\b", r"\bi'?m (?:still |currently )?(?:in|at) (?:the )?\w+[^.!?]{0,40}\b(?:trip|vacation|holiday|conference)\b")
+_IN_JAIL = _any(r"\b(?:arrested|in jail|for bail|bail money|police station)\b")
+_SECRET = _any(r"\bdo(?:n'?t| not) (?:tell|mention)\b", r"\bbetween us\b", r"\bmy (?:lawyer|attorney)\b")
+_NEEDS_MONEY = _any(
+    rf"\b(?:(?:can|could|would|will) you|please|kindly|i need|help me)\b[^.!?]{{0,60}}(?:{_SUM}|\b(?:western union|money ?gram)\b)",
+    r"\b(?:send|wire|lend|loan) (?:me |us )?(?:anything|whatever|any amount|some (?:money|cash)|money|cash)\b")
 
 
 def _own_company(email: ParsedEmail, sender: str) -> bool:
-    """Proven to come from the domain your own address is at."""
-    yours = _registered_domain(email.to_addr.rsplit("@", 1)[-1].lower())
-    return bool(yours) and sender not in FREEMAIL and _registered_domain(sender) == yours and any(
-        _registered_domain(d) == yours for d in email.proven_domains)
+    """Proven to come from the domain your own address is at. The mailbox it was
+    delivered to says which one that is. Without it To has to do, unless the
+    sender only wrote to himself. Outlook shows no address for a colleague's
+    message further down, so that one counts as the sender's."""
+    sender = sender or email.from_addr.rsplit("@", 1)[-1]
+    mailbox = email.delivered_to or (email.to_addr if email.to_addr.lower() != email.from_addr.lower() else "")
+    yours = _registered_domain(mailbox.rsplit("@", 1)[-1].lower())
+    return bool(yours) and _registered_domain(sender) == yours and _proven_site(email, sender)
+
+
+def _proven_site(email: ParsedEmail, sender: str) -> bool:
+    """Proven to come from a domain of the sender's own, not from Gmail."""
+    return sender not in FREEMAIL and any(_registered_domain(d) == _registered_domain(sender) for d in email.proven_domains)
+
+
+def _all(patterns, text: str) -> bool:
+    return all(p.search(text) for p in patterns)
+
+
+def _count(patterns, text: str) -> int:
+    return sum(bool(p.search(text)) for p in patterns)
 
 
 def _warn(title: str, detail: str, weight: int = 25) -> list[Finding]:
@@ -157,12 +243,8 @@ def _warn(title: str, detail: str, weight: int = 25) -> list[Finding]:
 
 
 def _threat(text: str) -> list[Finding]:
-    if not all(p.search(text) for p in (_COIN, _PAY_ME, _TELL_ALL, _I_HAVE_YOU)):
+    if not _all(_THREAT, text):
         return []
-    if _WARNS_YOU.search(text):
-        return _warn("Quotes a blackmail scam",
-                     "It has the words of a well-known blackmail scam. If it is a warning about one, that explains it. "
-                     "If it threatens you, don't pay.", weight=20)
     return [Finding(
         BAD, "Blackmail that wants crypto",
         "It says somebody hacked or filmed you and wants crypto to keep quiet. The same letter goes to huge numbers of "
@@ -172,40 +254,42 @@ def _threat(text: str) -> list[Finding]:
 
 def _from_a_boss(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
     """Someone you know, they say, who needs a favour."""
-    if _GET_CARDS.search(text) and sum(bool(p.search(text)) for p in (*_CARD_SIGNS, _BUSY)) >= 2:
+    if _NAMES_CARDS.search(text) and _GET_THEM.search(text) and _count(_CARD_SIGNS, text) >= 3 and not _CHIP_IN.search(text):
         return _warn("Asks you to buy gift cards",
                      "Scammers write as a boss, a colleague or a friend who needs gift cards and will pay you back. Call "
                      "the person on a number you already have before you buy anything.", weight=30)
-    if _MY_WAGE.search(text):
+    if _near(_MY_WAGE, _NEW_BANK, text) and _ASKS.search(text):
         return _warn("Asks to change where a salary goes",
                      "Scammers write this as an employee, to get the next salary. Talk to the person before anybody "
                      "changes the account.")
-    if len(text) <= _NOTE and _AROUND.search(text) and _TASK.search(text) and _BUSY.search(text) and not _WHEN.search(text):
+    if (len(text) <= _NOTE and _all((_AROUND, _TASK, _BUSY), text) and not _CONCRETE.search(text)
+            and not _proven_site(email, sender)):
         return _warn("Vague favour from someone you can't call",
                      "It asks if you're free for a task and gives a reason not to call. Scammers who write as a boss start "
                      "like this, and gift cards or a transfer come next. Check with the person another way.", weight=20)
     return []
 
 
-def _easy_money(text: str) -> list[Finding]:
-    job = _WORK.search(text)
-    if job and _PER_DAY.search(text) and _CHAT_APP.search(text):
+def _easy_money(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
+    job, pay = _WORK.search(text), _PER_DAY.search(text)
+    if job and _CHAT_APP.search(text) and _ANY_PAY.search(text) and _count(_EASY, text) >= (2 if pay else 3):
         return _warn("Easy job on a chat app",
-                     "It offers quick daily or weekly pay and wants to move to a chat app. Jobs like this end with you "
+                     "It offers quick money for simple work and wants to move to a chat app. Jobs like this end with you "
                      "paying in, or passing on stolen money.")
-    if job and _CHEQUE.search(text) and _SUPPLIES.search(text):
+    if job and _all((_CHECK_FOR_YOU, _SPEND_IT), text):
         return _warn("Job that sends you a check first",
-                     "It wants you to deposit a check and buy equipment with it. The check bounces days later and the "
-                     "money you spent is yours.")
-    if job and _PER_DAY.search(text) and _OTHER_ADDRESS.search(text):
+                     "It wants you to deposit a check and spend part of it. The check bounces days later, and you lose the "
+                     "money you spent.")
+    if job and pay and _all((_ASSISTANT, _OTHER_ADDRESS), text):
         return _warn("Job offer that wants your other email address",
                      "Fake assistant jobs ask for a private address so your school or company can't see the rest. Check "
                      "the job with the person or office it names.")
-    if _TRADER.search(text) and _PROFIT.search(text) and _TRUST_ME.search(text) and _CHAT_APP.search(text):
-        return _warn("Investment tip on a chat app",
-                     "It promises profits and wants you to write to somebody on a chat app. The profits are only shown on "
-                     "a screen, and the money you put in is gone.")
-    if _LOAN.search(text) and _LOAN_FORM.search(text):
+    if _all((_TRADER, _PROFIT, _SURE, _WRITE_TO), text) and not _proven_site(email, sender):
+        return _warn("Investment tip with sure profits",
+                     "It promises profits and wants you to write to somebody. The profits are only shown on a screen, and "
+                     "the money you put in is gone.")
+    if _all((_LOAN_OFFER, _LOAN_RATE), text) and not _proven_site(email, sender) and (
+            _FEE_FIRST.search(text) or _count(_LOAN_FORM, text) >= 2):
         return _warn("Loan offer from a stranger",
                      "It offers a cheap loan and asks for your details in a reply. Next come fees to pay before a loan "
                      "that never arrives.")
@@ -213,21 +297,22 @@ def _easy_money(text: str) -> list[Finding]:
 
 
 def _deal(text: str) -> list[Finding]:
-    if _CHEQUE.search(text) and _CARRIER.search(text) and _LEFT_OVER.search(text):
+    if _all((_SALE, _MORE, _LEFT_OVER, _PAID_BY), text):
         return _warn("Pays too much and wants the rest passed on",
-                     "It pays by check and wants you to send part of the money on. The check bounces days later and what "
-                     "you sent is gone.")
-    if _HOME.search(text) and _DEPOSIT.search(text) and _AWAY.search(text) and _KEYS.search(text):
+                     "It pays more than the price and wants you to send part of it on. Their payment turns out to be fake "
+                     "days later, and what you sent is gone.")
+    if _all((_HOME, _DEPOSIT, _OWNER_AWAY, _KEYS_COME), text):
         return _warn("Rental you can't visit",
                      "The owner is away and sends the keys once you pay. Fake rentals work like this. Don't pay for a "
                      "home before you or someone you trust has been inside with the owner.")
-    if _PIANO.search(text) and _FREE.search(text) and _CARRIER.search(text) and _FAMILY_GONE.search(text):
+    if _all((_PIANO, _FREE, _FAMILY_GONE, _THEIR_MOVERS), text) and not _COME_AND_SEE.search(text):
         return _warn("Free piano, but you pay the movers",
-                     "This story is sent to schools and churches everywhere. There is no piano, only a delivery fee.")
-    if _ROBBED.search(text) and _LOST_THINGS.search(text) and _ON_A_TRIP.search(text) and _LEND.search(text):
-        return _warn("Someone stuck who needs money",
-                     "It says somebody you know was robbed on a trip. Scammers send this from accounts they broke into. "
-                     "Call the person on a number you already have.")
+                     "This story is sent to schools and churches everywhere. In this scam there is no piano, only a delivery "
+                     "fee.")
+    if _NEEDS_MONEY.search(text) and (_all((_ROBBED, _STILL_THERE), text) or _all((_IN_JAIL, _SECRET), text)):
+        return _warn("Someone in trouble who needs money",
+                     "It says somebody you know was robbed or arrested and needs money fast. Scammers send this from "
+                     "accounts they broke into. Call the person on a number you already have.")
     return []
 
 
@@ -237,11 +322,13 @@ def letter_findings(email: ParsedEmail) -> list[Finding]:
         if len(text) > _LONG_LETTER:
             continue
         text = _flat(reveal(text)[0])
+        if _WARNS_YOU.search(text):
+            continue
         if found := _threat(text):
             return found
         if len(text) > _LETTER or _MAILING.search(text):
             continue
-        found = _easy_money(text) or _deal(text)
+        found = _easy_money(email, text, sender) or _deal(text)
         if not found and not _own_company(email, sender):
             found = _from_a_boss(email, text, sender)
         if found:

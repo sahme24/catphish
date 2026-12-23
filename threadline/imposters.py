@@ -105,6 +105,8 @@ _NUMBERED = _any(r"\b(?:receipt|invoice|order|bill|transaction|ref(?:erence)?|bi
                  r"(?:no|id|number|reference)?\s*[.:#(]{1,3}\s*[#{(]?[a-z0-9_-]{5,}", r"\b(?:bill|receipt|invoice|order) [a-z]*\d[a-z0-9]{6,}\b",
                  r"\b(?:bill|receipt|invoice|order) [a-z]{1,5}-\d[a-z0-9-]{3,}\b")
 
+_PLAN_TERM = _any(r"\b\d+[- ]?(?:years?|months?)\b", r"\bprotection\b")
+
 # The letter from a stranger with millions to give away or move.
 _FORTUNE = (
     _any(r"(?:[$£€]|\busd?\b|\beuros?\b) ?\$? ?\d{1,3}(?:[,.]\d{3}){2,}", r"\b\d+(?:\.\d+)? ?(?:million|billion)\b",
@@ -184,8 +186,8 @@ def _renewal(email: ParsedEmail, text: str, sender: str) -> Finding | None:
     if not (_PLAN.search(text) and _MONEY.search(text) and _NUMBERED.search(text) and _EMAIL_PHONE.search(text)
             and _unnamed(email, text, sender)):
         return None
-    # Without the word, a free mailbox has to give the number for a refund.
-    if not _RENEWS.search(text) and not (sender in FREEMAIL and _CANCEL.search(_ways_out(text))):
+    # Without the word, it has to sell a plan and a free mailbox has to give the number for a refund.
+    if not _RENEWS.search(text) and not (sender in FREEMAIL and _PLAN_TERM.search(text) and _CANCEL.search(_ways_out(text))):
         return None
     if from_brand(email, _SECURITY_SELLERS):
         return None
