@@ -22,7 +22,7 @@ from .mail_offers import offer_findings, own_label, talks_about_large_sums
 from .models import WARN, Finding
 from .parser import ParsedEmail
 from .passed_on import note_and_first_sent
-from .stories import _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat
+from .stories import _CANCEL, _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat, _ways_out
 from .urlscan import BRANDS, NAME_ONLY
 
 # Names that are ordinary words on their own. The sender being called only that
@@ -102,7 +102,10 @@ _GOVERNMENT = ("gov", "gc.ca", "canada.ca", "gov.uk", "gov.au")
 _PLAN = _any(r"\bgeek ?squad\b", r"\b(?:norton|mcafee|lifelock)\b", r"\banti-?virus\b")
 _RENEWS = _any(r"\b(?:auto(?:matic(?:ally)?)?[- ]?)?renew(?:s|ed|al|ing)?\b", r"\bmembership\b", r"\bsubscription\b")
 _NUMBERED = _any(r"\b(?:receipt|invoice|order|bill|transaction|ref(?:erence)?|billing reference|customer|client|account)\s*"
-                 r"(?:no|id|number|reference)?\s*[.:#(]{1,3}\s*[#{(]?[a-z0-9_-]{5,}", r"\b(?:bill|receipt|invoice|order) [a-z]*\d[a-z0-9]{6,}\b")
+                 r"(?:no|id|number|reference)?\s*[.:#(]{1,3}\s*[#{(]?[a-z0-9_-]{5,}", r"\b(?:bill|receipt|invoice|order) [a-z]*\d[a-z0-9]{6,}\b",
+                 r"\b(?:bill|receipt|invoice|order) [a-z]{1,5}-\d[a-z0-9-]{3,}\b")
+
+_PLAN_TERM = _any(r"\b\d+[- ]?(?:years?|months?)\b", r"\bprotection\b")
 
 # The letter from a stranger with millions to give away or move.
 _FORTUNE = (
@@ -180,8 +183,11 @@ def _claimed(email: ParsedEmail, text: str) -> Finding | None:
 def _renewal(email: ParsedEmail, text: str, sender: str) -> Finding | None:
     """A Geek Squad or antivirus renewal, with a price and a phone number, from
     Gmail or from a site it never mentions."""
-    if not (_PLAN.search(text) and _RENEWS.search(text) and _MONEY.search(text) and _NUMBERED.search(text)
-            and _EMAIL_PHONE.search(text) and _unnamed(email, text, sender)):
+    if not (_PLAN.search(text) and _MONEY.search(text) and _NUMBERED.search(text) and _EMAIL_PHONE.search(text)
+            and _unnamed(email, text, sender)):
+        return None
+    # Without the word, it has to sell a plan and a free mailbox has to give the number for a refund.
+    if not _RENEWS.search(text) and not (sender in FREEMAIL and _PLAN_TERM.search(text) and _CANCEL.search(_ways_out(text))):
         return None
     if from_brand(email, _SECURITY_SELLERS):
         return None
