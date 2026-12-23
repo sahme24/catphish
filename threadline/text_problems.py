@@ -18,19 +18,20 @@ from .stories import (
 )
 
 _AMOUNT = rf"(?:{_MONEY_SUM})"
-_NUMBER = r"\+?\(?\d[\d ().+-]{5,18}\d"
+# People often hide the last digits when they share a text.
+_NUMBER = r"\+?\(?\d(?:[\d ().+-]{5,18}\d|[\d ().+-]{2,12}(?:x{3,4}|redacted)\b)"
 _CALL = r"(?:call|contact|dial|phone|ring|reach)"
 _CALL_NUMBER = _any(rf"\b(?:{_CALL}|calling)\b.{{0,50}}{_NUMBER}", r"\bpress (?:1|one)\b")
 _ACT = _any(rf"\b(?:{_CALL}|connect|reply|respond|press|pay|click|tap|visit|submit)\b")
 _DEAR = _any(r"\bdears? ?\W?(?:\w+ ){0,3}(?:customer|user|client|consumer|member|holder)s?\b")
 # Asks you to come in, which no scammer does.
-_IN_PERSON = _any(r"\bat (?:a|any|the|your|our) (?:(?!post )\w+ )?(?:branch|desk|office|store|counter)\b", r"\b(?:stop|drop|come) (?:by|in)\b",
+_IN_PERSON = _any(r"\bat (?:a|any|the|your|our) (?:(?!post |app )\w+ )?(?:branch|desk|office|store|counter)\b", r"\b(?:stop|drop|come) (?:by|in)\b",
                   r"\bwith (?:your )?id\b")
 # "Reply Y" is how honest texts work, but not to get a link or fix an address.
 _REPLY_FOR = _any(r"\breply\b.{0,12}\b(?:y|yes|1|ok)\b.{0,30}\b(?:link|address|activate)\b")
 _SEND_PIN = _any(r"\breply (?:back )?with your\b.{0,25}\b(?:pin|password|passcode|cvv|cvc|card number)\b")
 # Advice about scams uses all the words of one.
-_ADVICE = _any(r"\b(?:never|scam(?:s|mers?)?|fraudsters?|phishing|beware)\b")
+_ADVICE = _any(r"\b(?:never(?! (?:share|disclose|give))|scam(?:s|mers?)?|fraudsters?|phishing|beware)\b")
 
 # --- Accounts and cards ------------------------------------------------------
 _BANK_THING = (r"(?:(?:debit|credit|atm|bank)(?:\W{1,3}(?:debit|credit|card|account)){0,2}|(?:bank )?accounts?|a/?c|sim|"
@@ -79,13 +80,19 @@ _UNCONFIRMED = _any(r"\b(?:e-?mail address|identity|(?:phone|mobile) number|acco
 # --- "Was this you?" ---------------------------------------------------------
 # Companies that don't text you a number to call about your account.
 _BIG_NAME = (r"(?:paypal|coinbase|binance|kraken|gemini|crypto\.com|metamask|ledger|trezor|robinhood|google|gmail|"
-             r"apple|icloud|amazon|microsoft|outlook|facebook|instagram|whats ?app|netflix|cash ?app|venmo|zelle|yahoo)")
+             r"apple|icloud|amazon|microsoft|outlook|facebook|instagram|whats ?app|"
+             r"netflix|cash ?app|venmo|zelle|yahoo|kucoin|okx|bybit|uphold|trust ?wallet|exodus|snapchat|tiktok|"
+             r"telegram|discord)")
 _FROM_BIG_NAME = _any(rf"^\W{{0,4}}(?:\w+\W{{1,3}})?{_BIG_NAME}\b(?! (?:pay|review)s?\b)",
-                      rf"\byour {_BIG_NAME}\b(?! (?:pay|review)s?\b)")
-_ACCOUNT_EVENT = _any(r"\b(?:logged|log ?-?in|sign ?-?in|signed in|withdrawal|password|2-step|verification|security|code|"
+                      rf"\b(?:your|new|to) {_BIG_NAME}\b(?! (?:pay|review)s?\b)",
+                      rf"\b(?:{_BIG_NAME}|crypto|bitcoin|btc)\W{{1,3}}(?:\w+ )?(?:code|otp|log ?-?in|withdrawal|security)\b")
+_ACCOUNT_EVENT = _any(r"\b(?:logged|log ?-?in|sign ?-?in|signed in|withdrawal|password|2-step|verification|security|code|otp|"
                       r"new device|transfer)\b")
 _IF_NOT_YOU = _any(_NOT_ME.pattern, r"\bif not\b", r"\bnot (?:made|done|placed|authori[sz]ed) by you\b",
-                   r"\b(?:is not|isn't|not) correct\b", r"\bdid ?n[o']?t (?:you )?(?:request|make|authori[sz]e|place) (?:it|this)\b")
+                   r"\b(?:is not|isn't|not) correct\b", r"\bdid ?n[o']?t (?:you )?(?:request|make|authori[sz]e|place|approve)(?: (?:it|this)\b| ?\?)",
+                   r"\bif (?:this|it) (?:is|was) (?:a mistake|an error)\b")
+# "If you did not get the invoice" doubts nothing.
+_GOT_NOTHING = _any(r"\bif you did(?: not|n't) (?:get|receive|need)\b")
 _CALL_ME = _any(r"\b(?:call|text) me\b")
 _SUPPORT_NOW = _any(r"\bcontact (?:\w+ )?support (?:immediately|now|urgently|asap)\b")
 _CODE_TO_CANCEL = _any(r"\b(?:withdrawal|transfer|log ?-?in|payee) code\b.{0,100}\bto cancel\b")
@@ -107,6 +114,11 @@ _SELLER = r"(?:amazon|amzn|paypal|geek squad|norton|mcafee|best ?buy|walmart|eba
 _SELLER_BILL = _any(rf"(?<!with )(?<!via )(?<!by )\b{_SELLER}\b")
 _DENY = _any(r"\bto (?:deny|decline)\b")
 _PRESS_ONE = _any(r"\bpress (?:1|one)\b")
+# Apple Pay and PayPal are also how you pay a small shop, so these need a "support" line as well.
+_PAID_THROUGH = _any(r"\b(?:via|with|by|through|using) (?:your )?(?:apple pay|google pay|paypal|cash ?app|venmo|zelle)\b",
+                     r"\b(?:app store|google play|itunes)\b")
+_CHARGED = _any(r"\b(?:charged?|debited|purchased?|ordered|order placed)\b")
+_SUPPORT = _any(r"\b(?:support|help ?(?:desk|line)|customer (?:care|service))\b")
 _STOP_IT = _any(r"\b(?:cancel|dispute|(?:not?|n't|un) ?authori[sz]ed?|not you|was ?n'?t you|stop it)\b")
 # "Harbour Repairs: your Apple screen ...", but not "Alert: ..." or "PayPal: ...".
 _OTHER_SHOP = re.compile(rf"\W{{0,4}}(?!(?:[\w'&]+ ){{0,3}}(?:{_SELLER}|alerts?|notice|order|invoice|receipt|bank|security|"
@@ -191,6 +203,22 @@ _LICENCE_OFFICE = _any(r"dmv\b", r"\bmotor vehicles?\b", r"\b(?:mto|service ?ont
 _UPDATE_IT = _any(r"\b(?:update|validate|verify|confirm)\b.{0,30}\b(?:licen[cs]e|details|information|record|card)\b")
 _CLINIC = _any(r"\b(?:appointment|visit|clinic|pharmacy|doctor|dr|dentist)\b")
 
+# A fake ticket or court paper. Real courts text reminders too, but not the whole paper with its law sections.
+_COURT_PAPER = _any(r"\b(?:case (?:no|number)|judge|court of|county of|state of)\b")
+_ROAD_FINE = _any(r"\b(?:toll|parking|traffic|speeding|highway|driving)\b.{0,40}\b(?:violations?|infractions?|tickets?|fines?|"
+                  r"invoices?|penalt\w+|evasion|offen[cs]es?|citations?)\b", r"\b(?:infraction|violation) (?:notice|code)\b",
+                  r"\bnotice of (?:\w+ ){0,2}(?:violation|infraction)\b", r"\b(?:unpaid|outstanding|overdue) (?:\w+ )?tolls?\b")
+_LAW_WORDS = _any(r"\bnotice of\b", r"\bfinal (?:\w+ )?notice\b", r"\bhereby\b", r"\bpursuant\b", r"\balleged\b", r"\u00a7",
+                  r"\b(?:vehicle|administrative|traffic) code\b", r"\benforcement\b", r"\bstatutes?\b")
+_PAY = _any(r"\b(?:pay(?:ment|ments|ing)?|settle\w*|remit)\b")
+_LICENCE_TALK = _any(r"\byour (?:driver'?s? )?licen[cs]e\b.{0,60}\b(?:suspen\w*|revo\w*|valid|cancel\w*)\b",
+                     r"\b(?:suspen\w*|revo\w*|cancel\w*)\b.{0,40}\byour (?:driver'?s? )?licen[cs]e\b")
+_PAY_NOW = _any(r"\bfinal (?:\w+ )?(?:notice|reminder|warning)\b", r"\b(?:pay|payment|settle|made)\b.{0,30}\b(?:now|immediately|today|"
+                r"within \d{1,2} hours)\b")
+_SOON = _any(r"\bwithin (?:the next )?\d{1,2} hours\b", r"\bcredit (?:score|report|rating)\b", r"\bprosecut\w*\b")
+_DAILY_FEE = _any(r"\b(?:unpaid|overdue|outstanding)\b.{0,20}\b(?:parking|toll|traffic|ticket|invoice)\b.{0,100}\bdaily\b.{0,15}\b(?:fee|fine|"
+                  r"charge|penalty)\b")
+
 # --- Benefits and tax --------------------------------------------------------
 _BENEFIT = _any(r"\b(?:benefits?|ebt|snap|gst|hst|ccb|(?:carbon|climate) (?:rebate|action)|old age security|oas|cpp|"
                 r"social security|unemployment|trillium|e-?transfer)\b.{0,80}\b(?:on hold|suspended|be (?:closed|stopped|cancell?ed|terminated)|"
@@ -199,8 +227,14 @@ _PROVE_IT = _any(r"\b(?:confirm|verify|update|validate|confirming|verifying|upda
                  r"direct deposit|personal)\b")
 _WORK = _any(r"\b(?:hr|payroll|employer|enrol\w*|manager)\b")
 _TAX = _any(r"\b(?:irs|cra|mygov|tax (?:department|office|agency|authority)|income ?(?:tax|dept)|revenue)\w*\b.{0,60}\b(?:refund|return)\b")
+_TAX_BODY = _any(r"\bdepartment of (?:revenue|taxation|(?:the )?treasury|finance)\b", r"\b(?:franchise tax board|comptroller|revenue agency|"
+                 r"internal revenue|irs|cra|hmrc)\b")
+_SEND_BANK = _any(r"\b(?:provide|submit|send|update|confirm|need|enter)\b.{0,25}\b(?:payment|bank\w*|direct deposit|deposit) (?:account )?"
+                  r"(?:information|info|details)\b")
+_FOR_YOU = _any(r"\b(?:our office|call me|we'll|drop off)\b")
 _ONE_WRONG = _any(r"\b(?:details?|information)\b.{0,15}\b(?:incorrect|insufficient|wrong|missing|incomplete)\b",
                   r"\b(?:incorrect|insufficient|wrong) (?:\w+ )?(?:information|details?)\b")
+_REFUND = _any(r"\brefunds?\b")
 _SEND_FORM = _any(r"\b(?:click|submit|request form)\b", r"\bupdate immediately\b")
 
 # --- Phones and photos -------------------------------------------------------
@@ -251,6 +285,12 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
                     "It hides words like \"blocked\" or \"account\" with odd letters and marks. Scammers do that to get "
                     "past spam filters. A real company has no reason to.", 25)
     seen = re.sub(r" {2,}", " ", _LOOSE.sub(" ", text)).strip()
+    fine = _ROAD_FINE.search(seen) and _PAY.search(seen)
+    # A fake court paper tells you to "appear in person", so this comes before the honest ways out.
+    if fine and _COURT_PAPER.search(seen) and len(_COURT_PAPER.findall(seen)) > 1 and _LAW_WORDS.search(seen):
+        return warn("Ticket or court notice by text",
+                    "It copies a court paper about a toll or ticket. Courts mail those, they don't text them. Look up the "
+                    "court's number yourself and ask. Don't use the link or number in this message.", 25)
     if _SEND_PIN.search(seen):
         return warn("Asks for your PIN or password",
                     "It asks you to send a PIN, password or card number in a reply. No bank or agency does that. Don't "
@@ -258,7 +298,7 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
     if _OWN_WAY.search(seen) and not _REPLY_FOR.search(seen) or _IN_PERSON.search(seen):
         return []
     number = _CALL_NUMBER.search(seen)
-    doubt = _IF_NOT_YOU.search(seen)
+    doubt = None if _GOT_NOTHING.search(seen) else _IF_NOT_YOU.search(seen)
     money = _SUM.search(seen)
     news = _JUST_NEWS.search(seen)
 
@@ -278,7 +318,8 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
         fake = pressed or _YES_OR_NO.search(seen) and number and not _QUOTE.search(seen) or \
             _NO_LINK_LEFT.search(seen) and _DENY.search(seen) and _MONEY_LEFT.search(seen)
         if not fake and number and _near(_SUM, _MONEY_LEFT, seen):
-            fake = doubt and not _CARD_ENDS.search(seen) and (_KINDLY_CALL.search(seen) or _CALL_FAST.search(seen)) or \
+            fake = doubt and _CHARGED.search(seen) and (_PAID_THROUGH.search(seen) or _SELLER_BILL.search(seen)) and _SUPPORT.search(seen) or \
+                doubt and not _CARD_ENDS.search(seen) and (_KINDLY_CALL.search(seen) or _CALL_FAST.search(seen)) or \
                 _SELLER_BILL.search(seen) and _STOP_IT.search(seen) and not _OTHER_SHOP.match(seen)
         if fake:
             return warn("Charge you didn't make",
@@ -314,9 +355,16 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
                     "It says you will lose your licence, registration or health coverage unless you act on this message. "
                     "Check on the government's own site instead.")
 
+    if fine and (_LICENCE_TALK.search(seen) and (sent or _PAY_NOW.search(seen)) or _SOON.search(seen) or
+                 _DAILY_FEE.search(seen)):
+        return warn("Ticket or court notice by text",
+                    "It says you owe a toll or ticket and hurries you with penalties. Check on the city's or toll company's own "
+                    "site instead, or call the number on the ticket you got.")
+
     # Benefits and tax money.
     if _near(_BENEFIT, _PROVE_IT, seen) and not _WORK.search(seen) and not _MY_OWN.search(seen) or \
-            _near(_TAX, _ONE_WRONG, seen) and _SEND_FORM.search(seen):
+            _near(_TAX, _ONE_WRONG, seen) and _SEND_FORM.search(seen) or \
+            _TAX_BODY.search(seen) and _near(_REFUND, _SEND_BANK, seen) and not _FOR_YOU.search(seen):
         return warn("Benefit or tax money on hold",
                     "It says money from the government is waiting until you give your details. Sign in to the "
                     "government's own site to check, and don't send details from this message.")
