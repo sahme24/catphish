@@ -127,6 +127,10 @@ _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
     "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl", "paypal.me",
 }
+# Links to Apple's short addresses, to DHL in Germany, and to a courier whose name
+# is close to Interac's. Only for links: a sender's address is easy to forge, so
+# there these still have to be proven.
+_REAL_LINKS = {"apple.co", "dhl.de", "ontrac.com"}
 
 # Whole government suffixes. They prove a sender, but they are not one site:
 # a borrowed page on some town's gov.br site is still worth a warning.
@@ -649,7 +653,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Brand impersonation: brand string appears in the domain (possibly
     # homoglyphed) but the registered domain isn't the brand's real one.
-    match_result = match_brand(domain)
+    match_result = None if domain in _REAL_LINKS else match_brand(domain)
     if match_result:
         brand, legit, substituted = match_result
         note = f'impersonates "{brand}" ({legit} is the real domain)'
