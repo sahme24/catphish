@@ -8,7 +8,9 @@ full of links that look odd by themselves and that no trick is made of:
 - an email address typed into the link box (http://office@riverclub.ca/)
 - a link the template left empty (http://)
 - a link pasted twice (https://www.shop.cahttps://www.shop.ca/sale)
-- the click counter of the company that sends the newsletter
+- the click counter of the company that sends the newsletter. Some counters say
+  where they go in the link itself, and then that site is judged instead
+- a link that shows the short link it passes on to
 - a picture on a long address
 
 Nothing here makes a link or a sender count as safe. Each of these shapes only
@@ -17,15 +19,17 @@ loses its own warning, and only when nothing else about the link is odd.
 
 from __future__ import annotations
 
+import base64
+import json
 import re
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote
 
 from .auth import FREEMAIL
 from .models import UrlInfo
 from .stories import _COMPANIES, _GOVERNMENT, TEXT_SITES
 from .urlscan import (
     _ALL_LEGIT, _PICTURE_RE, _PLAIN, _WORDLIKE, BRANDS, NAME_ONLY, NESTED, PLAIN_HTTP,
-    SHARED_HOSTS, SUSPICIOUS_TLDS, URL_RE, USERINFO, _deglyph, _domain, _other_site, _registered_domain, _safe_urlparse, analyze_url, collect_urls,
+    SHARED_HOSTS, SHORTENERS, SUSPICIOUS_TLDS, URL_RE, USERINFO, _deglyph, _domain, _other_site, _registered_domain, _safe_urlparse, analyze_url, collect_urls,
     is_shared_site, match_brand, refang, unwrap_safe_link,
 )
 
@@ -69,10 +73,25 @@ _MAIL_LINK = re.compile(
 _MAILBOXES = frozenset(
     "info office contact hello admin reception secretary treasurer president chair membership members "
     "events news newsletter editor press media bookings reservations sales orders enquiries inquiries "
-    "careers jobs volunteer volunteers coach library webmaster support help team".split())
+    "careers jobs volunteer volunteers coach library webmaster support help team accounts finance billing payments service services".split())
+# Short names of companies that no ordinary word or name has in it, words an
+# office uses to sound official, and names the lists above don't have.
+_NOT_A_MAILBOX = re.compile(
+    r"rbc|bmo|cibc|dhl|usps|hsbc|ebay|amex|citi(?!zen)|^(?:td|cra|ups|irs|tdct|nbc)(?![aeiou])|online|official|canada|alert|customer|"
+    r"client|confirm|unusual|web-?site|web-?mail|e-?transfer|hydro|enbridge|westjet|loblaw|norton|mcafee|geek-?squad|"
+    r"micro-?soft|robinhood|kraken|scotia|adobe|roblox|snapchat|lloyds|zelle|ms-?office|^lcloud|disney|playstation|xbox|"
+    r"equifax|transunion|sunlife|manulife|bluecross|medicare|(?:^|[^a-z])(?:com|net|org|ca|gov)(?:$|[^a-z])")
 _ENDINGS = SUSPICIOUS_TLDS.union(_PLAIN, _WORDLIKE, (
     "app", "dev", "edu", "mil", "int", "pro", "vip", "win", "bid", "bet", "tel", "cat", "fun", "art", "bank", "world",
     "today", "life", "group", "global", "email", "website", "space", "cloud", "tech", "digital", "agency", "services"))
+
+
+def _one_less(name: str) -> set[str]:
+    return {name, *(name[:i] + name[i + 1:] for i in range(len(name)))}
+
+
+# Every longer company name with one letter gone, to find one written with a slip.
+_NEARLY = frozenset(short for company in _COMPANY_NAMES if len(company) > 6 for short in _one_less(company))
 
 
 def _is_mail_link(url: str, sender: str) -> bool:
@@ -84,16 +103,24 @@ def _is_mail_link(url: str, sender: str) -> bool:
     name, host = match[1].lower(), match[2].lower()
     if name in _MAILBOXES:
         return True
-    # Any other name has to be somebody at the sender's own address.
-    if len(name) > 40 or _registered_domain(host) != _registered_domain(sender.rsplit("@", 1)[-1].lower()):
+    if len(name) > 30 or not name[0].isalpha() or re.search(r"\d{4}", name):
+        return False
+    # At the sender's own site it can be a first and a last name. At somebody
+    # else's it has to be plain words. Neither can have more in front of the site,
+    # where another site's name can be written.
+    site, home = _registered_domain(host), sender.rsplit("@", 1)[-1].lower()
+    if host.removeprefix("www.") not in (site, home):
+        return False
+    if site != _registered_domain(home) and (not name.replace("-", "").replace("_", "").isalpha() or is_shared_site(host)):
         return False
     parts = re.split(r"[._-]", name)
     if "." in name and (len(parts[-1]) < 3 or parts[-1] in _ENDINGS):
         return False
     return not any(
-        _WEIGHTY.search(n) or any(part in _COMPANY_NAMES or match_brand(part + ".example") for part in [n, *parts])
-        or any(len(company) > 4 and company in n for company in _COMPANY_NAMES)
-        for n in (name, _deglyph(name)))
+        _WEIGHTY.search(n) or _NOT_A_MAILBOX.search(n) or any(part in _COMPANY_NAMES or match_brand(part + ".example") for part in [n, *parts])
+        or any(len(company) > 4 and company != "office" and company in n for company in _COMPANY_NAMES)
+        or not _NEARLY.isdisjoint(_one_less(n))
+        for n in {name, _deglyph(name), "".join(parts), _deglyph("".join(parts))})
 
 
 # A browser can't open any of these: there is no website in them. Not so with
@@ -135,6 +162,54 @@ _COUNTERS = frozenset((
 _PASSES_ON = re.compile(r"https?://[^/]+(?:/L0/|/track/click/\d+/)([^/?#]{1,2000})", re.I)
 
 
+# Counters that say in the link itself where they go: Amazon's and Postmark's as
+# part of the path, Mailjet's in base64 at the end, Mailchimp's in a "p" of JSON.
+# The service signs the link, so a changed one goes nowhere.
+_IN_PATH = re.compile(r"https?://(?:[a-z0-9.-]{1,200}\.awstrack\.me/L0|(?:click|track)\.pstmrk\.it/[23]s)/([^/?#]{1,8000})/", re.I)
+_IN_BASE64 = re.compile(r"https?://[a-z0-9-]{1,63}\.mjt\.lu/lnk/(?:[\w-]{1,200}/){2,5}(aHR0c[\w-]{1,8000}={0,2})(?:$|[?#])", re.I)
+_IN_JSON = re.compile(r"https?://mandrillapp\.com/track/click/\d{1,20}/", re.I)
+
+
+def _plain_text(code: str) -> str:
+    try:
+        return base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode()
+    except ValueError:
+        return ""
+
+
+def _counted_to(url: str) -> str:
+    """The link a click counter passes on to, if it says so, else the link itself."""
+    for _ in range(3):      # one counter can count for another
+        if found := _IN_PATH.match(url):
+            place = unquote(found[1])
+            place = place if "://" in place[:8] else "https://" + place
+        elif found := _IN_BASE64.match(url):
+            place = _plain_text(found[1])
+        elif _IN_JSON.match(url) and len(url) < 16_000:
+            try:
+                place = json.loads(json.loads(_plain_text(parse_qs(_safe_urlparse(url).query)["p"][0]))["p"])["url"]
+            except (ValueError, KeyError, TypeError, IndexError, RecursionError):
+                break
+        else:
+            break
+        if not isinstance(place, str) or not URL_RE.fullmatch(place) or not _safe_urlparse(place).hostname:
+            break
+        url = unwrap_safe_link(place, to_google_copy=True)
+    return url
+
+
+def _short_link_shown(url: str, text: str) -> str:
+    """The short link written on a link that passes on to that same short link."""
+    shown = [refang(site.rstrip(".,;")) for site in URL_RE.findall(text)]
+    if len(shown) != 1 or _domain(shown[0]) not in SHORTENERS or len(url) > 16_000:
+        return ""
+    try:
+        given = parse_qs(_safe_urlparse(url).query, max_num_fields=50).values()
+    except ValueError:
+        return ""
+    return shown[0] if any(value.rstrip("/") == shown[0].rstrip("/") for values in given for value in values) else ""
+
+
 def _only_counted(url: str, text: str) -> bool:
     """True if a link that shows one site and goes to another may just be a
     newsletter counting clicks. Scammers use the same services, so it still
@@ -151,16 +226,16 @@ def _only_counted(url: str, text: str) -> bool:
     return _domain(place if "://" in place else "https://" + place) == _registered_domain(shown[0])
 
 
-def _judge(url: str, texts: list[str], picture: bool, sender: str) -> UrlInfo:
+def _judge(url: str, texts: list[str], picture: bool, sender: str, many: bool = False) -> UrlInfo:
     # Each text is looked at, so a harmless one can't cover for one that lies.
     once = dict.fromkeys(URL_RE.sub(lambda m: _unstick(refang(m[0]))[0], text) for text in texts)
-    lies = [text for text in once if _other_site(url, text)]
+    lies = [text for text in once if _other_site(url, text) and not _short_link_shown(url, text)]
     worst = next((text for text in lies if not _only_counted(url, text)), "")
     info = analyze_url(url, worst)
     # Phishing keeps its logos on storage anyone can rent, so there a long address still counts.
     if picture and _PICTURE_RE.search(_safe_urlparse(url).path) and not is_shared_site(info.domain):
         info.flags = [flag for flag in info.flags if flag != NESTED]
-    if USERINFO in info.flags and not lies and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(url, sender):
+    if USERINFO in info.flags and not many and not lies and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(url, sender):
         info.flags.remove(USERINFO)
     if lies and not worst:
         info.flags.append(f"link text shows {_other_site(url, lies[0])} but goes through {COUNTER}")
@@ -172,9 +247,12 @@ def read(body_text: str, pages: list[str], sender: str = "") -> list[UrlInfo]:
     found, pictures = collect_urls(body_text, *pages)
     links: dict[str, UrlInfo] = {}
     empty: list[str] = []
+    typed = 0       # links with an @: a mail full of them is no slip, and slow to read
 
     def add(url: str, texts: list[str], picture: bool) -> None:
-        info = _judge(url, texts, picture, sender)
+        nonlocal typed
+        typed += "@" in url
+        info = _judge(url, texts, picture, sender, typed > 50)
         if info.url in links:
             info.flags = list(dict.fromkeys(links[info.url].flags + info.flags))
         links[info.url] = info
@@ -183,9 +261,10 @@ def read(body_text: str, pages: list[str], sender: str = "") -> list[UrlInfo]:
         if _EMPTY.fullmatch(url):
             empty.append(url)
             continue
-        link, *stuck = _unstick(url)
+        link, *stuck = _unstick(_counted_to(url))
         add(link, texts, url in pictures)
-        for other in stuck:
+        # A short link shown on it counts too, and as one link with the same one elsewhere.
+        for other in [*stuck, *filter(None, (_short_link_shown(link, text) for text in texts))]:
             add(other, [], False)
     # Next to an address we couldn't read, an empty one may be a piece of it.
     if any(not info.domain for info in links.values()):
