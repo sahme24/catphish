@@ -139,7 +139,7 @@ def _lure_findings(text: str, urls) -> list[Finding]:
     link_domains = {u.domain for u in urls if u.domain}
     # A courier naming the shop it delivers for, or a bank naming the shop you
     # paid, links to its own site. That is no disguise.
-    ours = bool(urls) and all(vouched_for((_safe_urlparse(u.url).hostname or "").lower()) for u in urls)
+    ours = bool(urls) and all(vouched_for((_safe_urlparse(u.goes_to or u.url).hostname or "").lower()) for u in urls)
 
     # Brand named in the text, but no link goes to that brand's real domain.
     for brand, legit in LURE_BRANDS.items():
@@ -270,13 +270,13 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         lang_findings.append(command)
 
     posing = bool(seen_sender or sender) and poses_as_office(
-        lines, any(not vouched_for((_safe_urlparse(u.url).hostname or "").lower()) for u in urls))
+        lines, any(not vouched_for((_safe_urlparse(u.goes_to or u.url).hostname or "").lower()) for u in urls))
     findings = _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
     findings += _lure_findings(words, urls)
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
-        hosts = [(_safe_urlparse(u.url).hostname or "").lower() for u in urls]
+        hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
         official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
             tuple(h for h in hosts if vouched_for(h))
         # More sites than a few is no ordinary text.

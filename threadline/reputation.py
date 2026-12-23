@@ -317,10 +317,11 @@ OFFICIAL_LIST = "Website on an official scam warning list"
 def _saved_list_findings(urls: list[UrlInfo], activity: list | None) -> list[Finding]:
     """Check the links against our own copies of public scam lists. One
     finding per list, however many links it has."""
-    links = list(dict.fromkeys(u.url for u in urls))[:1000]
+    links = list(dict.fromkeys(link for u in urls for link in (u.url, u.goes_to) if link))[:1000]
     listed = feeds.check(links)
     if activity is not None:
-        activity += [outcome.activity(key, len(links), len(links)) for key in listed]
+        count = len({u.url for u in urls} & set(links))
+        activity += [outcome.activity(key, count, count) for key in listed]
 
     def names(key: str) -> str:
         return ", ".join(listed.get(key, [])[:3])
