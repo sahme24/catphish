@@ -509,6 +509,7 @@ def test_the_post_offices_own_french_site_is_known():
     "Club Arc-en-ciel : le formulaire de sortie est disponible ici " + LINK,
     "Un mandat d'arr\u00eat est \u00e9mis contre le h\u00e9ros \u00e0 la fin, quelle s\u00e9rie!",
     "T\u00e9l\u00e9travail, paie de 900 $ par semaine, t\u00e2ches simples. R\u00e9pondez pour fixer une entrevue",
+    "Poste en t\u00e9l\u00e9travail, 900 $ par semaine, travail simple. R\u00e9pondez pour une entrevue avec vous",
     "La rue est bloqu\u00e9e par la neige, passez par l'arri\u00e8re, merci de votre patience et bonne journ\u00e9e. Confirmez votre place ici " + LINK,
     "Voici votre re\u00e7u d'imp\u00f4t pour votre don, disponible ici " + LINK,
     # A phone story needs a new number, a place to write, or a big sum.
@@ -540,6 +541,16 @@ def test_the_wordings_the_review_found(scam):
 def test_only_the_first_part_of_a_very_long_text_is_read():
     assert told("Merci pour votre message et bonne journ\u00e9e. " * 30 + "Votre colis est retenu. Payez les frais ici " + LINK)
     assert not told("Merci pour votre message et bonne journ\u00e9e. " * 60 + "Votre colis est retenu. Payez les frais ici " + LINK)
+
+
+def test_real_advice_next_to_a_scammers_link_does_not_hide_it():
+    assert told("Ne donnez jamais votre NIP. " + CUT.format("k7m2-info.com"))
+
+
+def test_a_few_french_words_do_not_make_a_text_french():
+    # One sentence, five words that are French too, four that are only English.
+    assert not told("Table des Amis de la Rue has our services suspended today so confirm ici sur place to come with us " + LINK)
+    assert not told("Solde suspended, confirm " + LINK)
 
 
 def test_a_warning_about_scams_is_not_one():

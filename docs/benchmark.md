@@ -2,7 +2,7 @@
 
 How often does CatPhish catch real scams, and how often does it warn about ordinary mail? This page answers with thousands of real messages, counts and ranges, weak spots included. The [scorecard](./scorecard.md) is separate: it uses 51 messages we wrote ourselves, to notice when a change breaks something.
 
-Measured on 22 December 2026, on main at `7a848f5`. The first version of this page was measured on 20 December at `edf622c`; its numbers are shown as "20 Dec" where that helps.
+Measured on 23 December 2026, on the version that went live that day (`8631afb`). The first version of this page was measured on 20 December at `edf622c`; its numbers are shown as "20 Dec" where that helps. The AI review on emails was measured on 22 December at `7a848f5`, and its instructions for emails have not changed since.
 
 ## In short
 
@@ -10,10 +10,12 @@ A message counts as **caught** or **flagged** when CatPhish says "Be careful" or
 
 | | Checks alone | With the AI review |
 | --- | --- | --- |
-| **Phishing emails caught** (public, 2022 to 2025) | **69.5%** (501 of 721; 95%: 66.0% to 72.7%), none of them read by us | **97.2%** (480 of 494; 95%: 95.3% to 98.3%), none of them read by us |
+| **Phishing emails caught** (public, 2022 to 2025) | **69.4%** (504 of 726; 95%: 66.0% to 72.7%), the half we had not read | **97.2%** (480 of 494; 95%: 95.3% to 98.3%), none of them read by us |
 | **Ordinary emails wrongly flagged** (public, from 2002) | **1.1%** (16 of 1,512; 95%: 0.7% to 1.7%), none used in tuning | **0.5%** (2 of 371; 95%: 0.1% to 1.9%), none used in tuning |
-| **Ordinary emails wrongly flagged** (one person's inbox, 2022 to 2026) | **1.1%** (94 of 8,299; 95%: 0.9% to 1.4%), but we tuned on this inbox | Not measured: private mail is not sent to an AI company for a test |
-| **Scam texts caught** (public reports) | **53.0%** (3,368 of 6,354; 95%: 51.8% to 54.2%), none of them read by us | Not measured |
+| **Ordinary emails wrongly flagged** (one person's inbox, 2022 to 2026) | **1.0%** (81 of 8,299; 95%: 0.8% to 1.2%), but we tuned on this inbox | Not measured: private mail is not sent to an AI company for a test |
+| **Scam texts caught** (public reports) | **52.8%** (1,101 of 2,087; 95%: 50.6% to 54.9%), none of them read by us | Not measured |
+| **Scam texts caught** (people asked about them on Reddit, September to December 2025) | **35.0%** (128 of 366; 95%: 30.3% to 40.0%) | **80.3%** (294 of 366; 95%: 75.9% to 84.1%) |
+| **Genuine texts wrongly flagged** (odd ones that people asked about on Reddit) | **10.5%** (11 of 105; 95%: 6.0% to 17.8%) | **39.0%** (41 of 105; 95%: 30.3% to 48.6%) |
 
 The live site runs the checks and then the AI review. When the AI review isn't available, for example after the daily limit, you get the checks alone.
 
@@ -21,8 +23,9 @@ The live site runs the checks and then the AI review. When the AI review isn't a
 
 - **The AI may have seen these emails before.** Both email collections are public, so they may have been in the material the AI model learned from. Its score on brand new scams could be lower than 97.2%.
 - **The public ordinary email is from 2002.** It says little about today's mail.
-- **One inbox is one person's inbox,** and we used it to find and fix false alarms. In another inbox, expect more than 1.1%.
-- **Our weakest spot is ordinary texts from companies, schools and other senders.** None of the 4,467 public ordinary texts was flagged, but those are mostly friends chatting around 2011. On 461 newer-style ordinary texts written for this test, 9 were flagged: 2.0% (95%: 1.0% to 3.7%).
+- **One inbox is one person's inbox,** and we used it to find and fix false alarms. In another inbox, expect more than 1.0%.
+- **None of the 4,467 public ordinary texts was flagged,** but those are mostly friends chatting around 2011. On 500 newer-style ordinary texts written for this test, which we never read, 10 were flagged: 2.0% (95%: 1.1% to 3.6%).
+- **The Reddit texts are the hard ones.** People only ask strangers about a text that looks odd, so 39.0% is not the rate for the ordinary texts on your phone. It does show a weak spot: the AI review is too careful with genuine debt collectors and bank alerts.
 - **Without the AI review, the checks miss about 3 in 10 phishing emails and almost half of the reported scam texts.** *Nothing found* never means a message is safe.
 
 ## What we tested
@@ -35,7 +38,8 @@ The live site runs the checks and then the AI review. When the AI review isn't a
 | Owner's inbox (not shareable) | The project owner's own inbox, 2022 to 2026, with full headers | 8,313 (8,299 after taking out the real scams) | Private: read on one machine, never copied, shared or sent anywhere |
 | [IMC 2025 smishing dataset](https://github.com/reportsmishing/Smishing-Dataset-IMC25), English | Scam texts that people reported. Some are adverts or genuine notices | 6,354 | CC BY 4.0 |
 | [UCI SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) | Real texts from around 2010 to 2012, marked spam or ordinary | 628 spam, 4,467 ordinary | CC BY 4.0, Almeida and Gomez Hidalgo |
-| Ordinary texts written for this test | Invented texts from banks, couriers, schools, charities, employers and friends, written by an AI model that was not shown our rules | 461 | Ours |
+| Texts from Reddit (not shareable) | Real texts that people posted in groups like r/Scams from September to December 2025, asking if they were a scam. We labelled them by hand | 366 scams, 105 genuine, 74 we couldn't tell | The posts belong to their authors, so we don't republish them |
+| Ordinary texts written for this test | Invented texts from banks, couriers, schools, charities, employers and friends, written by an AI model that was not shown our rules | 500 we never read, and 461 we did | Ours |
 
 **How we counted**
 
@@ -44,7 +48,7 @@ The live site runs the checks and then the AI review. When the AI review isn't a
 - Headers added by the collections' own spam filters were removed before scanning, so their verdicts could not leak in.
 - The files are only read as data. Nothing in them is run, and **no link in them was opened**, not even in a sandbox.
 
-**What "not read" means.** We improved CatPhish between 20 and 22 December, partly by reading messages it got wrong. A score on messages we read is flattering, so each table also shows the ones we did not. For those we looked only at the totals. We did check the totals more than once along the way, so they are a fair guide and not a perfect one. See [What was used while tuning](#what-was-used-while-tuning).
+**What "not read" means.** We improved CatPhish between 20 and 23 December, partly by reading messages it got wrong. A score on messages we read is flattering, so each table also shows the ones we did not. For those we looked only at the totals. We did check the totals more than once along the way, so they are a fair guide and not a perfect one. See [What was used while tuning](#what-was-used-while-tuning).
 
 **The owner's inbox** was scanned on the owner's own machine, with the folder read-only and the network switched off. Only totals are published. Nothing from it was sent to any outside service, including the AI. It was not guaranteed clean, so the flagged emails were checked by hand, and the real scams found that way are taken out of the ordinary count.
 
@@ -56,9 +60,9 @@ This is the scan that runs on the server with no outside help: the built-in chec
 
 | | 20 Dec | Now |
 | --- | --- | --- |
-| **Phishing caught, emails we had not read** | 48.7% | **69.5% (501 of 721; 95%: 66.0% to 72.7%)** |
-| Phishing caught, all | 49.4% | 71.1% (1,021 of 1,436; 95%: 68.7% to 73.4%) |
-| Phishing shown as "Likely scam", emails we had not read | 25.1% | 44.9% (324 of 721; 95%: 41.3% to 48.6%) |
+| **Phishing caught, the half we had not read** | 48.7% | **69.4% (504 of 726; 95%: 66.0% to 72.7%)** |
+| Phishing caught, all | 49.4% | 71.0% (1,020 of 1,436; 95%: 68.6% to 73.3%) |
+| Phishing shown as "Likely scam", the half we had not read | 25.1% | 44.9% (326 of 726; 95%: 41.3% to 48.5%) |
 | **False alarms on 2002 mail, never used in tuning** | 6.9% | **1.1% (16 of 1,512; 95%: 0.7% to 1.7%)** |
 | False alarms on 2002 mail, all | 7.8% | 1.3% (54 of 4,069; 95%: 1.0% to 1.7%) |
 | 2002 mail shown as "Likely scam", all | 0.3% | 0.1% (4 of 4,069; 95%: 0.0% to 0.3%) |
@@ -67,50 +71,73 @@ By year and by mailbox, all messages:
 
 | Set | 20 Dec | Now |
 | --- | --- | --- |
-| Phishing, 2022 | 54.1% | 70.0% caught (154 of 220; 95%: 63.6% to 75.7%) |
+| Phishing, 2022 | 54.1% | 71.4% caught (157 of 220; 95%: 65.1% to 76.9%) |
 | Phishing, 2023 | 52.8% | 81.5% caught (318 of 390; 95%: 77.4% to 85.1%) |
-| Phishing, 2024 | 48.3% | 69.9% caught (265 of 379; 95%: 65.1% to 74.3%) |
-| Phishing, 2025 | 45.0% | 63.5% caught (284 of 447; 95%: 59.0% to 67.9%) |
+| Phishing, 2024 | 48.3% | 69.4% caught (263 of 379; 95%: 64.6% to 73.8%) |
+| Phishing, 2025 | 45.0% | 63.1% caught (282 of 447; 95%: 58.5% to 67.4%) |
 | Ordinary, easy_ham | 7.3% | 1.1% false alarms (27 of 2,462; 95%: 0.8% to 1.6%) |
 | Ordinary, easy_ham_2 | 6.3% | 0.8% false alarms (11 of 1,372; 95%: 0.4% to 1.4%) |
 | Ordinary, hard_ham (picked by the collection to look like spam) | 22.6% | 6.8% false alarms (16 of 235; 95%: 4.2% to 10.8%) |
 
 The newest phishing is still the hardest: 2025 has the lowest catch rate.
 
-**A second collection.** On 1,191 junk and scam emails from phishing_pot that we had not read, the checks flagged **81.6% (972 of 1,191; 95%: 79.3% to 83.7%)**. On the ones from 2026 it was 87.0% (328 of 377; 95%: 83.2% to 90.0%). We had held back 1,343, but had already opened 152 of them on 21 December, so those are left out. They were harder than average, because many of them had got past an email provider's own filter: with them the rate is 80.0% (1,074 of 1,343; 95%: 77.7% to 82.0%). This set was scanned without the saved scam lists. It also holds adverts and a few genuine notices, so 100% is not the goal, and it is not a pure scam catch rate.
+**A second collection.** On 1,191 junk and scam emails from phishing_pot that we had not read, the checks flagged **81.8% (974 of 1,191; 95%: 79.5% to 83.9%)**. On the ones from 2026 it was 87.0% (328 of 377; 95%: 83.2% to 90.0%). We had held back 1,343, but had already opened 152 of them on 21 December, so those are left out. They were harder than average, because many of them had got past an email provider's own filter: with them the rate is 80.1% (1,076 of 1,343; 95%: 77.9% to 82.2%). This set was scanned without the saved scam lists. It also holds adverts and a few genuine notices, so 100% is not the goal, and it is not a pure scam catch rate.
 
 ### Today's ordinary email: the owner's inbox
 
 | | 20 Dec | Now |
 | --- | --- | --- |
-| **False alarms, all, real scams taken out** | 17.6% | **1.1% (94 of 8,299; 95%: 0.9% to 1.4%)** |
-| False alarms, the third we kept out of the 22 December work | 17.4% | 0.9% (25 of 2,759; 95%: 0.6% to 1.3%) |
-| Ordinary mail shown as "Likely scam", all | 3.3% | 0.1% (10 of 8,299; 95%: 0.1% to 0.2%) |
-| 2022 | 19.3% | 2.0% (32 of 1,629; 95%: 1.4% to 2.8%) |
-| 2023 | 24.0% | 1.5% (29 of 1,971; 95%: 1.0% to 2.1%) |
-| 2024 | 13.7% | 1.0% (16 of 1,557; 95%: 0.6% to 1.7%) |
+| **False alarms, all, real scams taken out** | 17.6% | **1.0% (81 of 8,299; 95%: 0.8% to 1.2%)** |
+| False alarms, the third we kept out of the work since 22 December | 17.4% | 0.8% (22 of 2,759; 95%: 0.5% to 1.2%) |
+| Ordinary mail shown as "Likely scam", all | 3.3% | 0.1% (8 of 8,299; 95%: 0.0% to 0.2%) |
+| 2022 | 19.3% | 1.4% (23 of 1,629; 95%: 0.9% to 2.1%) |
+| 2023 | 24.0% | 1.4% (27 of 1,971; 95%: 0.9% to 2.0%) |
+| 2024 | 13.7% | 1.0% (15 of 1,557; 95%: 0.6% to 1.6%) |
 | 2025 | 14.6% | 1.2% (16 of 1,381; 95%: 0.7% to 1.9%) |
-| 2026 | 14.7% | 0.1% (1 of 1,761; 95%: 0.0% to 0.3%) |
+| 2026 | 14.7% | 0.0% (0 of 1,761; 95%: 0.0% to 0.2%) |
 
-- **Expect a higher rate in another inbox.** We used this inbox to find and fix false alarms, so the drop from 17.6% is partly CatPhish getting used to these senders. No part of the inbox is fully unseen: on 20 December we went through the reasons for every false alarm in it, the third in the second row included. That third was then kept out of the work on 22 December, except for its totals.
-- One newsletter sender accounts for 62 of the 94 false alarms that are left.
-- **Real scams:** the hand check on 20 December found 13. This time two emails were flagged that were not flagged before. One is a real scam (a fake mortgage offer) and one is a genuine charity appeal, which counts as a false alarm. All 14 scams are flagged. That is not a catch rate, because we only looked for scams among the flagged emails.
+- **Expect a higher rate in another inbox.** We used this inbox to find and fix false alarms, so the drop from 17.6% is partly CatPhish getting used to these senders. No part of the inbox is fully unseen: on 20 December we went through the reasons for every false alarm in it, the third in the second row included. That third was then kept out of the work on 22 and 23 December, except for its totals.
+- One newsletter sender accounts for 59 of the 81 false alarms that are left.
+- **Real scams:** the hand check on 20 December found 13. On 22 December two emails were flagged that were not flagged before. One is a real scam (a fake mortgage offer) and one is a genuine charity appeal, which counts as a false alarm. All 14 scams are flagged. That is not a catch rate, because we only looked for scams among the flagged emails.
 - The hand check is ours. The owner's own check is not finished yet.
 
 ### Text messages
 
 | | Result |
 | --- | --- |
-| **Reported scam texts caught, not read by us** (IMC 2025, fuzzy signatures off) | **53.0% (3,368 of 6,354; 95%: 51.8% to 54.2%)** |
-| UCI spam caught, 52 texts never used in tuning | 34.6% (18 of 52; 95%: 23.2% to 48.2%); 20 Dec: 25.0% |
-| UCI spam caught, all 628 | 49.2% (309 of 628; 95%: 45.3% to 53.1%); 20 Dec: 40.1% |
+| **Reported scam texts caught, not read by us** (IMC 2025, fuzzy signatures off) | **52.8% (1,101 of 2,087; 95%: 50.6% to 54.9%)** |
+| Reported scam texts caught, all 6,354 (fuzzy signatures off) | 54.1% (3,436 of 6,354; 95%: 52.8% to 55.3%) |
+| Reported scam texts in French caught, not read by us | 43.8% (196 of 447; 95%: 39.3% to 48.5%) |
+| UCI spam caught, 52 texts never used in tuning | 26.9% (14 of 52; 95%: 16.8% to 40.3%); 20 Dec: 25.0% |
+| UCI spam caught, all 628 | 40.1% (252 of 628; 95%: 36.4% to 44.0%); 20 Dec: 40.1% |
 | False alarms, 136 UCI ordinary texts never used in tuning | 0.0% (0 of 136; 95%: 0.0% to 2.7%) |
 | False alarms, all 4,467 UCI ordinary texts | 0.0% (0 of 4,467; 95%: 0.0% to 0.1%) |
-| **False alarms, 461 ordinary texts written for this test** | **2.0% (9 of 461; 95%: 1.0% to 3.7%)** |
+| **False alarms, 500 ordinary texts written for this test, not read by us** | **2.0% (10 of 500; 95%: 1.1% to 3.6%)** |
+| False alarms, 461 written texts that we read on 23 December | 0.2% (1 of 461; 95%: 0.0% to 1.2%) |
 
 - The reported scam texts come with their links and phone numbers blanked out, so we put the same made-up link and number in each. The fuzzy signatures were switched off because they were built from this collection, and the saved scam lists were off too. On the live site both are on.
-- The UCI spam is mostly prize, ringtone and chat-line marketing from around 2011, not scams. Most of it was also in the material the fuzzy signatures were made from, so the figure for all 628 is flattering.
-- The 9 false alarms on the written texts came from ordinary senders such as a bank, a courier, a school, a recruiter and a charity. This is the weakest spot we know of. These texts are invented, so real ones could do better or worse.
+- The UCI spam is mostly prize, ringtone and chat-line marketing from around 2011, not scams. Most of it was also in the material the fuzzy signatures were made from, so the figure for all 628 is flattering. On 22 December CatPhish caught more of it (309 of the 628, and 18 of the 52). We made some text checks more careful so they stop warning about genuine texts, and these old adverts were part of the price.
+- The false alarms on the written texts came from ordinary senders such as a bank, a courier, a school, a recruiter and a charity. We fixed most of those in the 461 after reading them, and the 500 we didn't read show that this didn't carry over: 9 were flagged before the fixes and 10 after.
+- French was new on 23 December. Before that day the checks caught 70 of the same 447 French texts.
+
+### Real texts people asked about on Reddit
+
+This is the closest we have to how people use CatPhish: somebody got a text, wasn't sure, and asked. We collected 545 of them from September to December 2025, about a third typed out in the post and the rest from screenshots, which CatPhish read the way it reads yours. We labelled each one by hand from the text and the discussion under it. The AI review is the same one the live site uses.
+
+| | Checks alone | With the AI review |
+| --- | --- | --- |
+| **Scams caught, all** | 35.0% (128 of 366; 95%: 30.3% to 40.0%) | **80.3% (294 of 366; 95%: 75.9% to 84.1%)** |
+| Scams caught, without the friendly hellos | 46.0% (128 of 278; 95%: 40.3% to 51.9%) | 97.8% (272 of 278; 95%: 95.4% to 99.0%) |
+| Friendly hellos from strangers ("Hi, long time no see") | 0.0% (0 of 88; 95%: 0.0% to 4.2%) | 25.0% (22 of 88; 95%: 17.1% to 35.0%) |
+| **Genuine texts wrongly flagged** | 10.5% (11 of 105; 95%: 6.0% to 17.8%) | **39.0% (41 of 105; 95%: 30.3% to 48.6%)** |
+| Genuine texts shown as "Likely scam" | 0.0% (0 of 105; 95%: 0.0% to 3.5%) | 17.1% (18 of 105; 95%: 11.1% to 25.5%) |
+
+- **The AI review does most of the work on real scam texts,** and it never took a warning away from one.
+- **A friendly hello can't be called a scam.** A real friend with a new number sends the same words. Since 23 December CatPhish shows a tip under such a text instead: you don't have to answer, and some of these chats ask for money weeks later.
+- **Genuine texts are the weak spot.** Of the 41 that were flagged, 12 came from debt collectors and 10 from banks. We tried new instructions for the AI on 23 December. They brought the wrong warnings on the September and October texts down from 27 to 21 of 60, but two clear scams were missed that are caught today, so we did not use them.
+- No outside lookups were used, so the live site may do a little better on texts with a link.
+- None of the texts were used to tune the version measured here, with one exception: a genuine Microsoft alert among them led to a fix that same day. The AI may have seen some of these posts before.
+- 16 more texts were left out because the person who posted them had hidden the link.
 
 ## Results: with the AI review
 
@@ -202,14 +229,15 @@ A test is only fair on messages that were not used to build what is being tested
 | --- | --- |
 | Messages that match a test or sample in this repository | 0 |
 | Messages that match a private tuning set message, left out | 76 (41 ordinary emails, 34 ordinary texts, 1 spam text) |
-| Nazario phishing emails read while tuning, kept and reported apart | 715 of 1,436 |
+| Nazario phishing emails read while tuning, kept and reported apart | 710 of 1,436, and 5 in the other half that we opened before we split them |
+| Reported scam texts read while tuning, kept and reported apart | 4,267 of 6,354 |
 | 2002 ordinary emails used as a false alarm check while tuning, kept and reported apart | 2,557 of 4,069 |
 | phishing_pot emails held back, then left out because we had opened them after all | 152 of 1,343 |
 | UCI texts in the material the fuzzy signatures were built from, kept and reported apart | 4,331 of 4,467 ordinary, 576 of 628 spam |
 | Exact copies within a collection, counted once | 598 (114 phishing, 40 ordinary emails, 326 ordinary texts, 118 spam texts) |
 | Owner's inbox emails the word model learnt from, kept | 4,173 of 8,313. It can't change whether a message is flagged, only "Likely scam" |
 
-The first version of this page said the Nazario emails were never used in tuning. That was true on 20 December. Later that day we split them by a hash and read missed emails from one half. The numbers for emails "we had not read" come from the other half, minus 5 emails that we had opened before the split.
+The first version of this page said the Nazario emails were never used in tuning. That was true on 20 December. Later that day we split them by a hash and read missed emails from one half. The numbers for emails "we had not read" come from the other half. It includes 5 emails that we had opened before the split.
 
 ## Limits
 
@@ -220,6 +248,7 @@ The first version of this page said the Nazario emails were never used in tuning
 - **One mailbox.** All the Nazario phishing went to one person's address, so it leans to the scams aimed at that kind of address.
 - **Scams that are only a letter,** with no link and no attachment, are rare in these collections, so these numbers say little about them.
 - **The reported scam texts** were marked by the people who reported them. Some are adverts or genuine notices.
+- **The Reddit texts** are few, mostly American, and labelled by us. When the text and the discussion didn't settle it, we left it out of the scores.
 - **The written ordinary texts** are invented, and by an AI model.
 
 ## Running it yourself
@@ -235,7 +264,7 @@ sh tools/benchmark/offline-in-container.sh --workers 3   # every message, then o
 python -m tools.benchmark report            # the tables on this page, with --json for raw numbers
 ```
 
-The three lists given to `prepare` are private, so this repository can't ship them. Without them, `prepare` still leaves out copies of the repository's own tests and samples. `report` then says "not checked" for any "never used in tuning" figure that needs a missing list, instead of treating the messages as unseen. The figures on this page were made with all three. The split of the Nazario emails into read and not read is not part of `report`: an email was in the half we read when the SHA-256 of its id is an even number. The phishing_pot, reported scam text, written text and 2,000-email AI tests are not in this tool either; they run the same scan from separate scripts.
+The three lists given to `prepare` are private, so this repository can't ship them. Without them, `prepare` still leaves out copies of the repository's own tests and samples. `report` then says "not checked" for any "never used in tuning" figure that needs a missing list, instead of treating the messages as unseen. The figures on this page were made with all three. The split of the Nazario emails into read and not read is not part of `report`: an email was in the half we read when the SHA-256 of its id is an even number. The phishing_pot, reported scam text, Reddit, written text and 2,000-email AI tests are not in this tool either; they run the same scan from separate scripts.
 
 `offline-in-container.sh` runs the scan in the app's Docker image with no network at all, a read-only root, and the code and data read-only; only `.benchmark-data/results/` is writable. `python -m tools.benchmark run` does the same scan without Docker. Either way, `run` also blocks every network connection from inside Python while it scans. SpamAssassin needs `spamd`, which is in the app's Docker image, and the word model needs `REPORTIT_BAYES_MODEL`; without them those rows say the part did not run, instead of showing it adding nothing. To measure your own inbox the same way, set `MAILBOX=FOLDER` (and `PRIVATE=FOLDER` for your tuning lists) and pass `--mailbox /mailbox --years 2022-2026 --known /private/...`. It reads the `.eml` files in memory and writes one line per email: a number, the year, the scores and the titles of the reasons, with no sender, address, subject, link, text or file name; `report --mailbox-scams FILE` then takes out the flagged ones you found to be real scams (one message number per line). Add `--known FILE` to `prepare` (one text or JSON line per message) to leave out messages from your own tuning sets.
 
