@@ -653,6 +653,11 @@ OPEN_SITES = (
     "ziprecruiter.com", "reed.co.uk", "totaljobs.com", "monster.com", "monster.ca", "glassdoor.com", "glassdoor.ca",
     "workopolis.com", "eluta.ca", "simplyhired.com", "careerbuilder.com", "greenhouse.io", "lever.co",
     "myworkday.com", "myworkdayjobs.com",
+    # Shared files, forms, pages and social media of companies we know: a scammer can have one of these too.
+    "forms.office.com", "forms.microsoft.com", "forms.cloud.microsoft", "customervoice.microsoft.com", "sway.office.com",
+    "sway.cloud.microsoft", "sharepoint.com", "onedrive.live.com", "1drv.ms", "dropbox.com", "share.icloud.com",
+    "script.google.com", "translate.google.com", "groups.google.com", "docusign.net", "docusign.com",
+    "facebook.com", "fb.com", "fb.me", "m.me", "instagram.com",
 )
 
 
