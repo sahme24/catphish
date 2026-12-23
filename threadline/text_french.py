@@ -29,8 +29,7 @@ _SITES = (
 # Anyone can put up a page here, or send you on to one, so a link there says
 # nothing about who wrote the text.
 _ANYONES = OPEN_SITES + (
-    "forms.office.com", "forms.microsoft.com", "script.google.com", "translate.google.com", "sharepoint.com", "onedrive.live.com",
-    "1drv.ms", "dropbox.com", "linktr.ee", "l.facebook.com", "pagesperso.orange.fr", "monsite.orange.fr", "perso.sfr.fr", "leboncoin.fr",
+    "linktr.ee", "pagesperso.orange.fr", "monsite.orange.fr", "perso.sfr.fr", "leboncoin.fr",
 )
 # The town has to be the one the text names: "Ville de Granby: ..., ville.granby.qc.ca".
 _TOWN_SITE = re.compile(r"(?:www\.)?ville\.([\w-]{3,40})\.qc\.ca")

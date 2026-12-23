@@ -50,7 +50,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
+from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, inbound, local_llm, mailer,
                         microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
                         profiles, proxy, redirects, sandbox, senders, signatures, stats, urlscan,
                         userkey)
@@ -1559,6 +1559,8 @@ def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> d
         outcome.looks_clean(case.verdict, case.rules_verdict)))
     # "Nothing found by our checks" when the AI review didn't answer.
     shown["verdict_label"] = shown["outcome"]["label"]
+    if key == outcome.NOTHING_FOUND and not (view and view.mark) and (tip := friendly.tip_for(case)):
+        shown["outcome"] = {**shown["outcome"], "tip": tip}
     return shown
 
 
