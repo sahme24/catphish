@@ -14,7 +14,7 @@ Every base model is listed under the result in "What we checked", with what it d
 
 | Model | Runs on | Weight | Why that weight |
 | --- | --- | --- | --- |
-| Fuzzy signatures (`signatures.py`) | Texts and emails with at least 6 three-word runs | A close copy of a known scam adds 20 on its own | Matched none of about 4,300 ordinary messages we tried |
+| Fuzzy signatures (`signatures.py`) | Texts and emails with at least 6 three-word runs | A close copy of a known scam adds 20 on its own | Matched none of about 4,300 ordinary emails and about 1,150 ordinary texts we tried |
 | SpamAssassin (`spamassassin.py`) | Whole emails only, headers included | 7 points or more adds 20 on its own, which reaches the warning line (`scanner.SUSPICIOUS_AT`) by itself; 5 to 7 is shown but adds nothing | Full weight where it has the data it needs |
 | Bayes word model (`bayes.py`) | When a server has the model file | Adds 10, only when the rules already reached the warning line | Never flags a message itself |
 
@@ -22,9 +22,9 @@ Every base model is listed under the result in "What we checked", with what it d
 
 A message counts as a close copy when it shares at least 75% of its three-word runs (Jaccard similarity) with one known scam, and is closer to that scam than to any known ordinary message by more than 0.10. Links, addresses and anything with a digit are left out first, so a campaign with a new link is still found. Only the first 1,000 characters are compared.
 
-`threadline/patterns/known_scams.json` holds CRC32 hashes of three-word runs, never text: 17,640 scam templates and 3,845 ordinary messages, about 3 MB in memory. Anything within 0.30 of a test message (the dev and hidden sets, `tests/holdout`, `tests/gate`, the invented ordinary texts) was left out, so the fingerprints can't make a test look better. That also means the test sets can't show the gain.
+`threadline/patterns/known_scams.json` holds CRC32 hashes of three-word runs, never text: 7,210 scam templates and 5,369 ordinary messages, about 2 MB in memory. Collections of reported scams also hold genuine messages that somebody reported by mistake, so a reported message is used only when it was sorted as a scam by hand (or is a near copy of one), when its collection files it as a scam that starts as a wrong number or a family member, or when its words alone, without the link, already make the other checks warn. Genuine texts and adverts from those collections are on the ordinary side. Anything within 0.30 of a test message (the dev and hidden sets, `tests/holdout`, `tests/gate`, the invented ordinary texts) was left out, so the fingerprints can't make a test look better. That also means the test sets can't show the gain.
 
-Measured on 19 December 2026:
+Measured on 23 December 2026 (the first two rows on 19 December, with the longer list):
 
 | Set | Close copies |
 | --- | --- |
@@ -32,6 +32,16 @@ Measured on 19 December 2026:
 | SpamAssassin public ham (2002), 4,150 emails | 0 |
 | Dev set ordinary, 67 messages | 0 |
 | Invented ordinary texts (gate 41, own model 63) and synthetic mail (41) | 0 |
+| Written ordinary texts, 1,100 | 0 |
+| Recent genuine texts that people asked about, 111 | 0 (2 with the longer list) |
+
+The clean-up of 23 December was checked on the hand-sorted messages themselves. They are part of the list, so this shows that the mistake is gone, not how the list does on new messages:
+
+| Hand-sorted reported messages | With the longer list | Now |
+| --- | --- | --- |
+| Genuine texts reported by mistake, 1,200 | 1,119 | 0 |
+| Adverts, 356 | 270 | 0 |
+| Scams, 1,568 | 1,486 | 1,482 |
 
 ### SpamAssassin
 
