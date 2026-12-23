@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-from . import base_models, ocr, outcome
+from . import base_models, mail_links, ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings
@@ -23,7 +23,7 @@ from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
 from .urlscan import (
-    PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, extract_urls, unwrap_safe_links,
+    PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
@@ -35,10 +35,13 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     by_domain: dict[str, list[UrlInfo]] = {}
     plain: list[UrlInfo] = []
     for u in urls:
+        if u.flags and not mail_links.is_weak(u.flags):
+            by_domain.setdefault(u.domain or u.url, []).append(u)
+    for u in urls:
         if u.flags == [PLAIN_HTTP]:
             plain.append(u)
-        elif u.flags:
-            by_domain.setdefault(u.domain or u.url, []).append(u)
+        elif mail_links.is_weak(u.flags):
+            by_domain.get(u.domain, plain).append(u)
 
     findings: list[Finding] = []
     remaining_weight = 40  # cap the url category's total score contribution
@@ -53,14 +56,15 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
             f"{flagged[0].defanged}{count}: " + "; ".join(flags) + ".",
             weight=weight, category="url"))
 
-    # Old-style http is a weak sign on its own, and a newsletter can link to ten
-    # sites that still use it. So it counts once, however many sites there are.
+    # Old-style http and a mailing service's click counter are weak signs, and a
+    # newsletter can link to ten sites that way. So they count once, however many
+    # sites there are.
     if plain:
         sites = list(dict.fromkeys(u.domain or u.url for u in plain))
         others = f" and {len(sites) - 1} more" if len(sites) > 1 else ""
         findings.append(Finding(
             WARN, f"Suspicious link: {sites[0]}{others}",
-            f"{plain[0].defanged}: {PLAIN_HTTP}.",
+            f"{plain[0].defanged}: " + "; ".join(dict.fromkeys(f for u in plain for f in u.flags)) + ".",
             weight=min(5, remaining_weight), category="url"))
 
     if urls and not findings:
@@ -276,8 +280,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     for part in ("body_text", "body_seen", "body_hidden", "body_also"):
         setattr(email, part, unwrap_safe_links(getattr(email, part)))
-    url_pairs = extract_urls(email.body_text, *email.pages)
-    urls = [analyze_url(u, text) for u, text in url_pairs]
+    urls = mail_links.read(email.body_text, email.pages, email.from_addr)
 
     if on_progress:
         on_progress("urls_extracted", {
