@@ -129,3 +129,9 @@ def test_an_agent_on_the_other_end_gets_answers_and_reasons():
     assert json.loads(good.content[0].text)["domain"] == "paypa1.com"
     assert bad.is_error
     assert 'kind must be "email" or "sms"' in bad.content[0].text
+
+
+def test_check_link_judges_the_site_behind_a_forwarding_page():
+    result = catphish_mcp.check_link("https://www.google.com/url?q=https%3A%2F%2Fpaypa1.com%2Flogin")
+    assert result["domain"] == "paypa1.com"
+    assert "paypal" in result["flags"][0]

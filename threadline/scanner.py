@@ -23,7 +23,7 @@ from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
 from .urlscan import (
-    PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
+    PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_link, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
@@ -135,7 +135,7 @@ def _image_findings(email: ParsedEmail,
             continue
         if command := message_finding(text, "image"):
             findings.append(command)
-        found = [analyze_url(m.rstrip(".,;"))
+        found = [analyze_url(unwrap_safe_link(m.rstrip(".,;")))
                  for m in dict.fromkeys(URL_RE.findall(text))]
         if found:
             urls += found
