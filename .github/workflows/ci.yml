@@ -289,18 +289,12 @@ jobs:
       - name: Attach SBOM to the image as a signed attestation
         run: cosign attest --yes --type cyclonedx --predicate sbom.cdx.json "${IMAGE}@${{ steps.build.outputs.digest }}"
 
-      # Prove the signature verifies and was made by this repo's workflow. The
-      # registry can need a few seconds before it shows a new signature.
+      # Prove the signature verifies and was made by this repo's workflow.
       - name: Verify the signature
         run: |
-          for try in 1 2 3 4 5; do
-            cosign verify "${IMAGE}@${{ steps.build.outputs.digest }}" \
-              --certificate-identity-regexp "^https://github.com/${{ github.repository }}/\.github/workflows/ci\.yml@.*" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com && exit 0
-            echo "Try $try: not verified yet"
-            sleep 10
-          done
-          exit 1
+          cosign verify "${IMAGE}@${{ steps.build.outputs.digest }}" \
+            --certificate-identity-regexp "^https://github.com/${{ github.repository }}/\.github/workflows/ci\.yml@.*" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
