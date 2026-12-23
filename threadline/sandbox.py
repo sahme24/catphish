@@ -391,32 +391,32 @@ async def run_with_budget(jobs, concurrency, budget_s, on_done=None):
 
     finished = []
     aborted = False
-    while len(pending) > 0 and not aborted:
-        remaining = deadline - loop.time()
-        if remaining <= 0:
-            break
-        done, pending = await asyncio.wait(
-            pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
-        for task in done:
-            index = index_of[task]
-            if task.exception() is not None:
-                logger.warning("job %d failed: %s", index, task.exception())
-                continue
-            finished.append(index)
-            if on_done is not None and not aborted:
-                keep_going = await on_done(index, task.result())
-                if keep_going is False:
-                    aborted = True
-
-    skipped = []
-    for task in pending:
-        task.cancel()
-        skipped.append(index_of[task])
-    skipped.sort()
-    if len(pending) > 0:
-        # Wait for the cancellations to land so each page closes its browser
-        # context before the shared browser is shut down underneath it.
-        await asyncio.gather(*pending, return_exceptions=True)
+    try:
+        while len(pending) > 0 and not aborted:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            done, pending = await asyncio.wait(
+                pending, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                index = index_of[task]
+                if task.exception() is not None:
+                    logger.warning("job %d failed: %s", index, task.exception())
+                    continue
+                finished.append(index)
+                if on_done is not None and not aborted:
+                    keep_going = await on_done(index, task.result())
+                    if keep_going is False:
+                        aborted = True
+    finally:
+        # Also when the whole batch is cancelled because the person left.
+        skipped = sorted(index_of[task] for task in pending)
+        for task in pending:
+            task.cancel()
+        if len(pending) > 0:
+            # Wait for the cancellations to land so each page closes its browser
+            # context before the shared browser is shut down underneath it.
+            await asyncio.gather(*pending, return_exceptions=True)
     return finished, skipped, aborted
 
 

@@ -123,7 +123,7 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
 # never prove who sent a message.
 _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
-    "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl",
+    "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl", "paypal.me",
 }
 
 # Whole government suffixes. They prove a sender, but they are not one site:

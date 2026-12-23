@@ -32,7 +32,7 @@ import time
 
 import anthropic
 
-from . import ai, link_notes, redirects, reputation
+from . import admission, ai, link_notes, redirects, reputation
 from .privacy import is_sensitive_link, model_text
 from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
 from .userkey import UserKey
@@ -215,7 +215,7 @@ def _step(tool: str, target: str, outcome: str, failed: bool) -> dict:
 
 async def _trace(url: str, allowed: list) -> tuple:
     real = check_target(url, allowed)
-    trace = await asyncio.to_thread(redirects.trace_url, real)
+    trace = await admission.in_thread(redirects.trace_url, real)
     if trace is None:
         raise ValueError("that is not a web link")
     lines = ["Traced " + defang_text(real) + ":"]
@@ -280,7 +280,7 @@ async def _age(domain: str, allowed: list) -> tuple:
     if registered not in allowed:
         raise ValueError(registered + " is not in this message and no link was "
                          "seen to lead there, so it can't be looked up")
-    days = await asyncio.to_thread(reputation.domain_age_days, registered)
+    days = await admission.in_thread(reputation.domain_age_days, registered)
     if days is None:
         text = "No registration date found for " + registered + \
             " (some registries hide it; that alone means nothing)."

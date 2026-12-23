@@ -854,9 +854,9 @@ def test_two_checks_at_once_agree(site, raw, when):
     sam = person()
     mark(sam, "trusted")
     save, busy = db.record_scan, []
-    # The phone and the computer: two places, so neither waits for the other.
-    site.setattr(app_module.app.state.work_budget, "acquire", lambda who: None)
-    site.setattr(app_module.app.state.work_budget, "release", lambda who: None)
+    # An account waits for its own last check. The database has to agree without that too.
+    site.setattr(app_module.app.state.work_budget, "_admit", lambda who, size: None)
+    site.setattr(app_module.app.state.work_budget, "_take", lambda who: None)
 
     def other():
         if not busy:
