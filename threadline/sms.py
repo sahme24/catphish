@@ -24,6 +24,7 @@ from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
     OPEN_SITES, TEXT_SITES, names_itself, story_findings, text_story_findings, vouched_for,
 )
+from .text_sender import from_abroad, picture_sender, poses_as_office
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
@@ -60,8 +61,11 @@ _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 
 
-def _sender_findings(sender: str) -> list[Finding]:
+def _sender_findings(sender: str, in_picture: bool = False) -> list[Finding]:
+    """`in_picture` says the sender was read from a screenshot. Findings are
+    shared further than the picture is, so then they don't repeat it."""
     sender = sender.strip()
+    named = "" if in_picture else f" ({sender})"
     if not sender:
         return [Finding(INFO, "Sender not provided",
                         "No sender number was given, so number heuristics skipped.",
@@ -69,7 +73,7 @@ def _sender_findings(sender: str) -> list[Finding]:
     digits = "".join(_DIGITS_RE.findall(sender))
     if _EMAIL_SENDER_RE.match(sender):
         return [Finding(WARN, "Sent through an email-to-SMS gateway",
-                        f"The text came from an email address ({sender}), not a "
+                        f"The text came from an email address{named}, not a "
                         "phone number. Legitimate organizations rarely text this "
                         "way; scammers use gateways to send in bulk.",
                         weight=15, category="sender")]
@@ -80,11 +84,23 @@ def _sender_findings(sender: str) -> list[Finding]:
                         category="sender")]
     if len(digits) >= 10:
         return [Finding(WARN, "Full phone number, not a shortcode",
-                        f"The text came from a regular number ({sender}). Banks, "
+                        f"The text came from a regular number{named}. Banks, "
                         "carriers, and government agencies almost always use "
                         "registered shortcodes, so a 10-digit sender is a smishing "
                         "hallmark.", weight=10, category="sender")]
     return [Finding(INFO, "Unrecognized sender format", sender, category="sender")]
+
+
+def _abroad_findings(sender: str, text: str, unknown_link: bool, from_picture: bool) -> list[Finding]:
+    """An office in Canada or the US that writes from another country's number."""
+    if not from_abroad(sender) or not poses_as_office(text, unknown_link, from_picture):
+        return []
+    return [Finding(
+        WARN, "Says it's an office here, sent from abroad",
+        "It's written as if a Canadian or US road, post or government office sent it, but it came from a "
+        "phone number in another country. Those offices don't text from abroad. Don't use its link or "
+        "number. Go to the office's own website yourself to check.",
+        weight=25, category="sender")]
 
 
 def _lure_findings(text: str, urls) -> list[Finding]:
@@ -155,7 +171,10 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     lets the caller add instance history the engine can't know.
 
     `from_picture` says the text was read out of a screenshot. Reading mixes up
-    letters such as l and I by itself, so that proves nothing there.
+    letters such as l and I by itself, so that proves nothing there. If nobody
+    typed the sender, the rules use the one the picture shows at the top. Only
+    the rules: it isn't put in the case or given to `enrich`, so it is never
+    saved, looked up or compared with anybody's lists.
 
     `on_progress(step: str, data: dict)` callback for streaming progress updates.
     """
@@ -163,6 +182,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         on_progress("parse_started", {})
 
     text, sender = tidy((text, sender))
+    seen_sender = picture_sender(text) if from_picture and not sender.strip() else ""
     text = unwrap_safe_links(refang(text.strip()))
     links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
     urls = [analyze_url(link) for link in dict.fromkeys(links)]
@@ -176,7 +196,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
     words, disguised = reveal(text)
-    words = " ".join(words.split())
+    lines, words = words, " ".join(words.split())
     language, lang_findings, matched_phrases = content_findings(words, kind="sms")
     if not from_picture:
         lang_findings += disguise_findings(disguised)
@@ -184,7 +204,10 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if command := message_finding(words):
         lang_findings.append(command)
 
-    findings = _sender_findings(sender)
+    findings = _sender_findings(seen_sender or sender, in_picture=bool(seen_sender))
+    findings += _abroad_findings(
+        seen_sender or sender, lines,
+        any(not vouched_for((_safe_urlparse(u.url).hostname or "").lower()) for u in urls), from_picture)
     findings += _lure_findings(words, urls)
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
