@@ -270,6 +270,52 @@ def _same_owner(one: str, other: str) -> bool:
     return len(site) > 6 or site in (one, other)
 
 
+_GROUP_HEADER = re.compile(rb"^(list-post|list-id|mailing-list|x-mailing-list|x-beenthere|precedence|to|cc)[ \t]*:([^\n]*(?:\n[ \t][^\n]*)*)",
+                           re.I | re.M)
+_ADDRESS = re.compile(r"[\w.+=-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}")
+_LIST_ID = re.compile(r"<([\w+=-]{1,64})\.((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})>")
+
+
+def group_mail(email: ParsedEmail) -> bool:
+    """True for a message to a discussion group, such as a club's mailing list:
+    it is addressed to the group. The group passes it on, so it is normal that
+    replies and bounces go there and not to the person who wrote it."""
+    head = email.raw[:200_000].replace(b"\r\n", b"\n").split(b"\n\n", 1)[0]
+    sent_to: set[str] = set()
+    group: set[str] = set()
+    for name, value in _GROUP_HEADER.findall(head):
+        said = value[:5000].decode("utf-8", "replace").lower()
+        if name.lower() in (b"to", b"cc"):
+            sent_to.update(_ADDRESS.findall(said))
+        elif name.lower() == b"precedence":
+            group.update([email.reply_to.lower()] if "@" in email.reply_to and re.search(r"\b(?:list|bulk)\b", said) else [])
+        else:
+            # A group called <garden.club.example> gets its mail at garden@club.example.
+            group.update(_ADDRESS.findall(said), (f"{a}@{b}" for a, b in _LIST_ID.findall(said)))
+    return bool(group & sent_to)
+
+
+def _claimed_brand(email: ParsedEmail) -> tuple[str, int]:
+    """The company the sender's name claims without being it, and how sure that is."""
+    for brand, owners in (BRANDS | NAME_ONLY).items():
+        weight = _claim_weight(brand, email.from_display, email.subject)
+        if weight and not from_brand(email, owners):
+            return brand, weight
+    return "", 0
+
+
+def borrowed_name(email: ParsedEmail, from_domain: str) -> Finding | None:
+    """The sender's name claims a company that did not send it."""
+    brand, weight = _claimed_brand(email)
+    if not brand or not from_domain:
+        return None
+    return Finding(
+        BAD if weight == 25 else WARN, "Sender name doesn't match the address",
+        f'The sender is called "{email.from_display}", but the email came from '
+        f"{from_domain}, not {(BRANDS | NAME_ONLY)[brand][0]}." + _vouched(email, from_domain),
+        weight=weight, category="domain")
+
+
 def auth_findings(email: ParsedEmail) -> list[Finding]:
     findings: list[Finding] = []
 
@@ -318,12 +364,20 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     # spells out the group's own: jo-club.example@shared1.ccsend.com.
     lent = from_domain.lower().endswith(".ccsend.com") and email.from_addr.lower().split("@")[0].endswith(
         "-" + reply_domain.lower())
-    if reply_domain and from_domain and not lent and not _same_owner(reply_domain, from_domain):
+    # Others name the address after it: news@hillchoir.mailer.example.
+    # Or the same person writes from two addresses: annalopez@news.example and annalopez@home.example.
+    person = email.from_addr.lower().split("@")[0]
+    lent = lent or len(person) > 5 and person == email.reply_to.lower().split("@")[0] and reply_domain not in FREEMAIL \
+        and not set(re.findall(r"[a-z]+", person)) & _OFFICE_WORDS
+    lent = lent or len(label := _registered_domain(reply_domain.lower()).split(".")[0]) > 5 and label in \
+        from_domain.lower().split(".")[:-2]
+    group = bool(reply_domain or email.return_path) and group_mail(email)
+    if reply_domain and from_domain and not lent and not group and not _same_owner(reply_domain, from_domain):
         findings.append(Finding(WARN, "Reply-To mismatch",
                                 f"From is @{from_domain} but replies are routed to "
                                 f"@{reply_domain}.", weight=14, category="auth"))
     return_domain = email.return_path.split("@")[-1] if "@" in email.return_path else ""
-    if return_domain and from_domain and return_domain != from_domain \
+    if return_domain and from_domain and return_domain != from_domain and not group \
             and not _same_owner(return_domain, reply_domain):
         if email.dmarc == "pass":
             # Every company that sends through a mailing service (Uber,
@@ -356,18 +410,11 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
             findings.append(Finding(BAD, "Domain impersonation", detail,
                                     weight=30, category="domain"))
         else:
-            # The sender's name claims a company that did not send it.
-            for brand, owners in (BRANDS | NAME_ONLY).items():
-                weight = _claim_weight(brand, email.from_display, email.subject)
-                if weight and not from_brand(email, owners):
-                    findings.append(Finding(
-                        BAD if weight == 25 else WARN, "Sender name doesn't match the address",
-                        f'The sender is called "{email.from_display}", but the email came from '
-                        f"{from_domain}, not {owners[0]}." + _vouched(email, from_domain),
-                        weight=weight, category="domain"))
-                    if weight == 25 and (alarm := _alarm(email, display_name(brand))):
-                        findings.append(alarm)
-                    break
+            if borrowed := borrowed_name(email, from_domain):
+                findings.append(borrowed)
+                brand, weight = _claimed_brand(email)
+                if weight == 25 and (alarm := _alarm(email, display_name(brand))):
+                    findings.append(alarm)
             else:
                 findings += _subject_claim(email, from_domain)
 

@@ -120,11 +120,15 @@ def test_ordinary_email_with_the_same_words_does_not(name):
     assert new(mail(*ORDINARY[name])) == []
 
 
-def test_real_reply_and_passed_on_message_are_left_alone():
+def test_real_reply_is_left_alone_and_a_passed_on_message_is_judged_by_its_first_sender():
     sender, _, body = SCAMS["ledger"]
     assert new(mail(sender, "Re: Update required", body)) == []
     passed_on = "Is this real?\n\n---------- Forwarded message ----------\nFrom: Ledger <a@b.example>\n" + body
     assert new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on)) == []
+    # Mail programs also copy the date and the subject. Then it is clear who sent it first.
+    passed_on = passed_on.replace("<a@b.example>\n", "<a@b.example>\nDate: Fri, May 8, 2026\nSubject: Update required\n\n")
+    assert new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on))
+    assert not new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on.replace("a@b.example", "news@ledger.com")))
 
 
 @pytest.mark.parametrize("name,address,owner", [

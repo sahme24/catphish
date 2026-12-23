@@ -15,13 +15,15 @@ from __future__ import annotations
 import re
 import unicodedata
 
-from .auth import _REPLY, FREEMAIL, _seen, _words, from_brand
+from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail
 from .copied_page import display_name
 from .disguise import _OTHER_ALPHABETS
+from .mail_offers import offer_findings, own_label
 from .models import WARN, Finding
 from .parser import ParsedEmail
+from .passed_on import first_sent
 from .stories import _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat
-from .urlscan import BRANDS, NAME_ONLY, _registered_domain
+from .urlscan import BRANDS, NAME_ONLY
 
 # Names that are ordinary words on their own. The sender being called only that
 # counts when the email also talks about what the company sells.
@@ -29,10 +31,11 @@ _BARE = {
     "ledger": _any(r"\byour ledger\b", r"\bledger (?:live|wallet|device|nano|flex|stax|wallets|devices|customers?|users?)\b",
                    r"\b(?:hardware|crypto\w*) wallets?\b", r"\btrezor\b", r"\b(?:recovery|seed|secret) phrase\b"),
     "exodus": _any(r"\bexodus wallet\b", r"\bcrypto\w*\b", r"\b(?:recovery|seed|secret) phrase\b"),
-    "kraken": _any(r"\bcrypto\w*\b", r"\b(?:bitcoin|ethereum|btc|eth)\b"),
+    "kraken": _any(r"\bcrypto\w*\b", r"\bkraken (?:support|account|pro)\b", r"\b(?:bitcoin|ethereum|btc|eth)\b"),
     "norton": _any(r"\banti-?virus\b", r"\bnorton (?:360|lifelock|security)\b", r"\bdevice protection\b"),
     "mcafee": _any(r"\banti-?virus\b", r"\bmcafee (?:total|livesafe|security)\b", r"\bdevice protection\b"),
 }
+_UNSEEN = re.compile("[\u00ad\u034f\u061c\u200b-\u200f\u2060-\u2064\ufeff]")
 _DOTTED = r"(?<![\w.])(?:[A-Za-z]\.){3,20}[A-Za-z](?![\w.])"     # P.a.y.m.e.n.t
 _SMALL_CAPS = str.maketrans("ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘʀꜱᴛᴜᴠᴡʏᴢ", "abcdefghijklmnoprstuvwyz")
 _FROM_TEAM = re.compile(r"^(?:[a-z]+ (?:from|at) |the )?(\w+)(?: (?:team|app|com|io|official|inc|news|updates?|alerts?))?$")
@@ -85,7 +88,7 @@ _CRYPTO_SELLERS = tuple(d for b in ("ledger", "trezor", "metamask", "coinbase", 
 
 _STATEMENT = _any(r"\byour\b[^.!?]{0,40}\bsocial security\b[^.!?]{0,30}\bstatement\b",
                   r"\b(?:irs|internal revenue service|canada revenue agency)\b[^.!?]{0,40}\b(?:tax )?statement\b",
-                  r"\btax statement is (?:now )?(?:available|ready)\b")
+                  r"\btax statement (?:for tax year \d{4} )?(?:is (?:now )?|has been )(?:available|ready|prepared)\b")
 _COURT = _any(r"\b(?:district|federal|supreme|county|circuit) court\b", r"\bcourt (?:system|case|notification|notice|summons)\b")
 _COURT_STEP = _any(r"\bcomplaint has been filed against you\b", r"\byou\b[^.!?]{0,60}\b(?:summons|summoned)\b",
                    r"\byou (?:are|have been)\b[^.!?]{0,40}\b(?:party|named|served|required to appear)\b",
@@ -128,7 +131,7 @@ _SIGN_LAYOUT = (
 
 def _plain(text: str) -> str:
     """Letters from other alphabets and small capitals, as ordinary ones."""
-    text = unicodedata.normalize("NFKC", text).translate(_OTHER_ALPHABETS).translate(_SMALL_CAPS)
+    text = unicodedata.normalize("NFKC", _UNSEEN.sub("", text)).translate(_OTHER_ALPHABETS).translate(_SMALL_CAPS)
     return re.sub(_DOTTED, lambda m: m.group().replace(".", ""), text)
 
 
@@ -137,7 +140,7 @@ def _unnamed(email: ParsedEmail, text: str, sender: str) -> bool:
     says who it is; a hacked site or a throwaway address isn't mentioned."""
     if sender in FREEMAIL:
         return True
-    name = re.sub(r"[^a-z0-9]", "", _registered_domain(sender).split(".")[0])
+    name = re.sub(r"[^a-z0-9]", "", own_label(sender))
     return name not in re.sub(r"[^a-z0-9]", "", f"{email.from_display} {text}".lower())
 
 
@@ -155,8 +158,12 @@ def _fortune(text: str) -> Finding | None:
 def _claimed(email: ParsedEmail, text: str) -> Finding | None:
     """A sender called just "Ledger" writing about Ledger devices from elsewhere."""
     match = _FROM_TEAM.match(_words(_plain(_seen(email.from_display))))
-    brand = match.group(1) if match else ""
-    if brand not in _BARE or not _BARE[brand].search(text):
+    # "Iedger", with a capital i in front, reads as Ledger.
+    said = match.group(1) if match else ""
+    brand = next((b for b in _BARE if b.replace("i", "l") == said.replace("i", "l")), "")
+    # A first name "from Ledger" is a claim whatever the email is about, unless the site has that name too.
+    person = re.match(r"[a-z]+ from ", _words(_plain(email.from_display))) and brand not in email.from_addr.rsplit("@", 1)[-1].lower()
+    if not brand or not person and not _BARE[brand].search(text):
         return None
     owners = (BRANDS | NAME_ONLY)[brand]
     if from_brand(email, owners):
@@ -245,16 +252,48 @@ def _signing(email: ParsedEmail, text: str, sender: str, hosts: list[str]) -> Fi
         weight=30, category="content")
 
 
+def _fake_reply(email: ParsedEmail) -> bool:
+    """True for a "Re:" that answers nothing: every mail program notes which email a
+    reply belongs to. Without the headers we can't tell."""
+    head = re.split(rb"\r?\n\r?\n", email.raw[:200_000], maxsplit=1)[0]
+    return bool(re.search(rb"^message-id:", head, re.I | re.M)) and not re.search(rb"^(?:in-reply-to|references):", head, re.I | re.M)
+
+
+_READ = 12_000
+
+
+def _readings(email: ParsedEmail) -> list[str]:
+    """What to read of an email: the start, and for a long one the end as well, so
+    filler above the message doesn't hide it. A line that repeats counts once."""
+    body = "\n".join(dict.fromkeys(line.strip() for line in email.body_seen.splitlines()))
+    parts = [body[:_READ]]
+    if len(body) > _READ:
+        # The start comes along because that is where a sender says who it is.
+        parts.append(f"{body[-_READ // 2:]}\n{body[:_READ // 2]}")
+    return [_plain(_flat(f"{email.subject}\n{part}")) for part in parts]
+
+
 def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False) -> list[Finding]:
     """At most one warning. `hosts` are the sites the email sends you to, and
     `named` says the sender's name was already caught as a borrowed one."""
-    sender = email.from_addr.rsplit("@", 1)[-1].lower()
-    if named or not sender or _PASSED_ON.search(email.body_seen[:20_000]):
+    if named:
         return []
-    text = _plain(_flat(f"{email.subject}\n{email.body_seen[:12_000]}"))
-    # A calendar invitation counts as forwarded, and scammers put "FW:" on a
-    # message nobody forwarded, so these two don't stop for it.
-    found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)
-    if not found and not email.forwarded and not _REPLY.match(email.subject):
-        found = _claimed(email, text) or _fortune(text) or _lost_service(email, text, sender, hosts)
-    return [found] if found else []
+    inner = first_sent(email)
+    if not inner and _PASSED_ON.search(email.body_seen[:20_000]):
+        return []
+    email = inner or email
+    sender = email.from_addr.rsplit("@", 1)[-1].lower()
+    if inner and (borrowed := borrowed_name(email, sender)):
+        return [borrowed]
+    for end, text in enumerate(_readings(email)):
+        found = None
+        if sender:
+            # A calendar invitation counts as forwarded, and scammers put "FW:" on a
+            # message nobody forwarded, so these two don't stop for it.
+            found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)
+            if not found and not _REPLY.match(email.subject):
+                found = _claimed(email, text) or not end and _fortune(text) or _lost_service(email, text, sender, hosts)
+        found = found or offer_findings(email, text, hosts, _fake_reply(email) or bool(inner), bool(inner) or group_mail(email))
+        if found:
+            return [found]
+    return []
