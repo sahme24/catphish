@@ -16,7 +16,7 @@ import ipaddress
 import re
 from itertools import islice
 
-from .auth import _OFFICE_WORDS, _REPLY, FREEMAIL, from_brand
+from .auth import _OFFICE_WORDS, _REPLY, FREEMAIL, from_brand, through_mailing_service, vouched_sender
 from .copied_page import display_name
 from .models import WARN, Finding
 from .parser import ParsedEmail
@@ -80,6 +80,19 @@ def stranger(email: ParsedEmail, text: str) -> bool:
     if len(initials) >= 3 and initials in label:
         return False
     return label not in _squeezed(f"{name} {text}")
+
+
+def _replies_elsewhere(email: ParsedEmail) -> bool:
+    sender = site_of(email)
+    replies_to = email.reply_to.rsplit("@", 1)[-1].lower() if "@" in email.reply_to else ""
+    return bool(replies_to) and replies_to != sender and (replies_to in FREEMAIL or _registered_domain(replies_to) != _registered_domain(sender))
+
+
+def says_who_it_is(email: ParsedEmail, text: str) -> bool:
+    """True if the sender's address is proven, named in the email and where the answer goes.
+    Investors and charities write about large sums too, but they do this. The stranger with
+    a fortune writes from a hacked or free address."""
+    return not stranger(email, text) and not _replies_elsewhere(email) and vouched_sender(email)
 
 
 def _elsewhere(hosts: list[str], sender: str, text: str) -> str:
@@ -389,11 +402,11 @@ def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: 
     sites the email sends you to."""
     sender = site_of(email)
     replies_to = email.reply_to.rsplit("@", 1)[-1].lower() if "@" in email.reply_to else ""
-    replies_elsewhere = bool(replies_to) and replies_to != sender and (replies_to in FREEMAIL or _registered_domain(replies_to) != _registered_domain(sender))
+    replies_elsewhere = _replies_elsewhere(email)
     unknown = stranger(email, text)
     # For stories a real company signs with its name, an address in the small print is no signature.
     unsigned = unknown or stranger(email, _ADDRESSES.sub(" ", text[:20_000]))
-    if letter := _money_letter(text, replies_elsewhere, unknown):
+    if not says_who_it_is(email, text) and (letter := _money_letter(text, replies_elsewhere, unknown)):
         return letter
     if _signs(_CRIME, text[:4000]) >= 4 and _CRIME_SALE.search(text[:4000]):
         return _warn("Sells tools for scammers",
@@ -479,7 +492,8 @@ def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: 
     own_name = {w for w in re.findall(r"[a-z]{3,}", email.from_display.lower()) if w not in _NOT_A_NAME}
     a_person = any(w in address.lower().split("@")[0] for w in own_name for address in (email.from_addr, email.reply_to))
     nobody = 0
-    if sender and sender not in FREEMAIL and not group and not a_person and email.dmarc != "pass":
+    # A club that uses a mailing service links to that service's tracker, and few clubs have a DMARC record.
+    if sender and sender not in FREEMAIL and not group and not a_person and email.dmarc != "pass" and not through_mailing_service(email):
         sites = {_registered_domain(h) for h in hosts}
         away = replies_elsewhere and bool(link) and _registered_domain(replies_to) not in sites
         unnamed = _never_named(hosts, shown)
