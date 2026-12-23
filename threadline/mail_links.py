@@ -29,7 +29,7 @@ from .stories import _COMPANIES, _GOVERNMENT, TEXT_SITES
 from .urlscan import (
     _ALL_LEGIT, _PICTURE_RE, _PLAIN, _WORDLIKE, BRANDS, NAME_ONLY, NESTED, PLAIN_HTTP, SHARED_HOSTS, SHORTENERS,
     SUSPICIOUS_TLDS, URL_RE, USERINFO, Way, _domain, _other_site, _registered_domain, _safe_urlparse,
-    analyze_url, collect_urls, follow, is_shared_site, match_brand, refang,
+    analyze_url, bare_links, collect_urls, follow, is_shared_site, match_brand, refang,
 )
 
 # Ends a note about a link that only goes through a click counter.
@@ -114,8 +114,12 @@ def _only_counted(end: str, text: str, home: str) -> bool:
     if "@" in text:
         return False
     named = _NAMED.match(end)
-    shown = {_domain(refang(site)) for site in URL_RE.findall(text)} | ({_registered_domain(named[1].lower())} if named else set())
-    return shown == {_registered_domain(home)}
+    shown = {(_safe_urlparse(refang(site)).hostname or "").lower() for site in [*URL_RE.findall(text), *bare_links(text)]}
+    if named:
+        shown.add(named[1].lower())
+    # Only these two: in front of the sender's site, or next to it on a shared
+    # ending such as uk.com, a scammer can write another name.
+    return bool(shown) and {site.removeprefix("www.") for site in shown} <= {home, _registered_domain(home)}
 
 
 def _same_shop(domain: str, home: str) -> bool:

@@ -89,7 +89,8 @@ HONEST = {
     "deep address of a counter": (a(AMAZON_SES + "https:%2F%2Friverclub.ca%2F/1/0100/abc"), CLUB, "", 0),
     "Mailchimp's counter with a readable link": (a(mandrill("https://riverclub.ca/map"), "https://riverclub.ca/map"), CLUB, "", 0),
     "Postmark's counter": (a("https://click.pstmrk.it/3s/riverclub.ca%2Fmap/Ra0/tC/AQ/51f/1/C91", "https://riverclub.ca/map"), CLUB, "", 0),
-    "Mailjet's counter": (a(mailjet("https://riverclub.ca/map"), "https://riverclub.ca/map"), CLUB, "", 0),
+    # It has a number of its own as well, so we don't know what it follows.
+    "Mailjet's counter": (a(mailjet("https://riverclub.ca/map"), "https://riverclub.ca/map"), CLUB, "", 5),
     "a counter in a counter": (a(mandrill(AMAZON_SES + "https:%2F%2Friverclub.ca%2F/1/0100/abc"), "https://riverclub.ca"), CLUB, "", 0),
     # A shop that shows the short link it passes on to. The short link counts, once.
     "shop's forwarder": (
@@ -302,6 +303,10 @@ TRICKS = {
         a("https://cornershop.top/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc"), "A <a@cornershop.com>", 20),
     "short link on a name that only starts the same": (
         a("https://cornershop-login.com/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc"), "A <a@cornershop.com>", 20),
+    "Mailjet's counter that says it goes to a bank": (a(mailjet("https://www.rbc.com/"), "https://www.rbc.com/"), CLUB, 10),
+    "counter shows a neighbour on a shared ending": (a(GRID, "https://bank.uk.com/login"), "A <a@evil.uk.com>", 10),
+    "counter shows a bank in front of the sender's site": (a(GRID, "https://www.rbc.com.evil.example/"), EVIL, 10),
+    "counter shows the sender's site and a bank without https": (a(GRID, "https://evil.example www.rbc.com"), EVIL, 10),
     # A picture that can be clicked
     "picture name on a link": (a("https://paypal.com.login.secure.evil.example/logo.png"), EVIL, 10),
     "same address as picture and link": (
@@ -339,8 +344,7 @@ def test_texts_and_the_link_check_stay_as_strict(link):
 
 
 def test_a_counters_real_site_is_the_one_people_see():
-    for url in (AMAZON_SES + "https:%2F%2Fpaypa1-login.example%2Fx/1/0100/abc", mandrill("https://paypa1-login.example/x"),
-                mailjet("https://paypa1-login.example/x")):
+    for url in (AMAZON_SES + "https:%2F%2Fpaypa1-login.example%2Fx/1/0100/abc", mandrill("https://paypa1-login.example/x")):
         case = scan(mail(a(url)), offline=True)
         assert [(u.url, u.domain) for u in case.urls] == [(url, "paypa1-login.example")] and weight(mail(a(url))) == 20
 

@@ -8,7 +8,7 @@ from urllib.parse import quote
 
 import pytest
 
-from threadline import feeds, redirects
+from threadline import ai, feeds, redirects
 from threadline.agent import allowed_domains
 from threadline.models import case_from_dict
 from threadline.open_link import targets
@@ -39,7 +39,7 @@ FORWARDERS = {
     "google country, com first": google(REAL, host="www.google.com.br"),
     "google maps": google(REAL, host="maps.google.com"),
     "google search result": f"https://www.google.com/url?sa=t&q=cheap+shoes&url={Q}&usg=x",
-    "google search for a site": f"https://www.google.com/url?sa=t&q=shoes.example&url={Q}&usg=x",
+    "google search for a name": f"https://www.google.com/url?sa=t&q=river+club&url={Q}&usg=x",
     "google letter code in the page": google(REAL).replace("/url", "/%75rl"),
     "google amp": "https://www.google.com/amp/s/" + REAL[8:],
     "google amp country": "https://google.co.jp/amp/s/" + REAL[8:],
@@ -126,6 +126,10 @@ def deep(times):
     # Next to a link anybody can read, one that nobody can
     google("https://riverclub.ca") + "&url=https%3A%2F%2F%5Bbroken", google("https://[broken") + "&url=" + Q,
     "https://www.google.com/url?q=paypal.com&q=evil.example",
+    # Next to a whole link, a site without https
+    f"https://steamcommunity.com/linkfilter/?url=evil.example&u={Q}", f"https://www.google.com/url?url={Q}&q=evil.example/x",
+    f"https://www.google.com/url?url={Q}&q=/amp/s/evil.example/x", f"https://www.google.com/url?url={Q}&q=evil%25252Eexample",
+    f"https://l.facebook.com/l.php?u={Q}&u=3232235777", f"https://www.google.com/url?url={Q}&q=3232235777",
     # Up a folder: another page than it seems
     "https://www.google.com/amp/s/www.paypal.com/../../../url?q=" + Q, "https://www.google.com/amp/s/paypal.com/%2E%2e/%2e./x",
     "https://www.google.com/x/../url?q=" + Q, "https://www.facebook.com/a/../l.php?u=" + Q,
@@ -281,10 +285,10 @@ def test_a_link_is_opened_as_it_was_sent_or_not_at_all(name):
     is opened is never the address inside."""
     for real in ONE_CLICK + PERSONAL:
         url = WRAPS[name](real)
-        assert follow(url, counters=True).end == real, url
+        assert follow(url, counters=True, unsure=True).end == real, url
         case = scan(f'From: a@b.example\nContent-Type: text/html\n\n<a href="{html.escape(url)}">Open</a>', offline=True)
         sent = unwrap_safe_link(url)
-        assert [u.url for u in case.urls] == [sent] and case.urls[0].domain == "club.example"
+        assert [u.url for u in case.urls] == [sent] and case.urls[0].domain == ("mjt.lu" if name == "mailjet" else "club.example")
         assert [u.url for u in scan_sms("Open " + sent, offline=True).urls][0] == sent
         assert is_sensitive_link(url) or real not in PERSONAL
         assert _looks_personal(sent) <= is_sensitive_link(sent)      # what was skipped still is
@@ -298,6 +302,11 @@ def test_a_link_that_passes_on_to_a_personal_one_is_personal():
     assert not is_sensitive_link(WRAPS["mailjet"]("https://a.ca/map/4"))
 
 
+def test_a_search_for_the_same_site_hides_nothing():
+    url = f"https://www.google.com/url?sa=t&q=paypa1-login.example&url={Q}&usg=x"
+    assert follow(url).end == REAL and not follow(url).hidden
+
+
 def test_a_counter_with_two_places_is_not_read():
     bad, good = (code(json.dumps({"p": json.dumps({"url": u})})) for u in (REAL, "https://www.google.com/"))
     url = f"https://mandrillapp.com/track/click/1/paypa1-login.example?p={good}&p={bad}"
@@ -307,3 +316,17 @@ def test_a_counter_with_two_places_is_not_read():
 def test_a_counter_that_goes_up_a_folder_is_not_read():
     url = "https://a.r.us-east-1.awstrack.me/L0/https:%2F%2Friverclub.ca%2F/1/../../../x"
     assert follow(url, counters=True).end == url
+
+
+def test_a_text_that_names_a_company_is_judged_by_where_its_link_goes():
+    link = "https://www.google.com/url?q=" + quote("https://account-review.example/x", safe="")
+    case = scan_sms("PayPal: your account is limited. Verify now " + link, offline=True)
+    assert case.score >= 20
+    real = "https://www.google.com/url?q=" + quote("https://www.paypal.com/ca/home", safe="")
+    assert scan_sms("PayPal: your receipt is ready " + real, offline=True).score < 20
+
+
+def test_the_ai_is_told_which_link_was_opened():
+    link = "https://www.google.com/url?q=" + quote("https://account-review.example/x", safe="")
+    [line, *_] = ai._sandbox_lines([{"url": link, "landed_on": "google.com"}])
+    assert model_text(line).startswith("- www.google[.]com landed on google.com")

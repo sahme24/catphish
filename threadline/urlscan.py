@@ -217,6 +217,7 @@ REAL_SITES |= _GOOGLE
 _NOT_GOOGLES_OWN = {"sites", "script", "docs", "drive"}     # anyone can put a page there
 _LONGEST_LINK = 16_000
 _BARE_SITE = re.compile(r"(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?=[:/?#]|$)", re.I)
+_SEARCH_WORDS = re.compile(r"[^./:\\%@]*[^\W\d][^./:\\%@]*")
 HIDES_TARGET = "goes through a forwarding page that hides where it ends"
 # Google's copies of news pages (google.com/amp/s/site.com/page) open any site too.
 # Unlike the pages above, an honest sender hardly ever sends one, and phishing does.
@@ -538,12 +539,17 @@ def _forwarded(url: str, parsed) -> tuple[str, bool]:
     values = [value.strip() for name in names for value in given.get(name, [])]
     if pages == ("/ck/a",):     # Bing's
         values = [_from_bing(value) for value in values]
-    links = [link for link in map(_web_address, values) if link is not None]
-    if not links:
-        # Without the https they work too. "q" can also be the words of a search.
-        links = [f"https://{value}" for value in values if _BARE_SITE.match(value)]
+    links = []
+    for value in values:
+        link = _web_address(value)
+        # Without the https they work too.
+        links.append(link if link is not None else f"https://{value}" if _BARE_SITE.match(value) else None)
+    # We can't tell which of two values the page follows, so one that we can't read
+    # hides the other. In Google's, "q" can also be the words of a search.
+    unread = any(link is None and not (google and _SEARCH_WORDS.fullmatch(value)) for link, value in zip(links, values))
+    links = [link for link in links if link is not None]
     sites = {(_safe_urlparse(link).hostname or "").removeprefix("www.") for link in links}
-    return (links[0], False) if len(sites) == 1 else ("", any(links))
+    return (links[0], False) if len(sites) == 1 and not unread else ("", any(links))
 
 
 def _goes_up(path: str) -> bool:
@@ -551,16 +557,16 @@ def _goes_up(path: str) -> bool:
 
 
 # Click counters of mailing services that say in the link itself where they go:
-# Amazon's and Postmark's as part of the path, Mailjet's in base64 at the end,
-# Mailchimp's in a "p" of JSON. The service signs the link, so a changed one goes
-# nowhere.
+# Amazon's and Postmark's as part of the path, Mailchimp's in a "p" of JSON.
+# Mailjet's has it in base64 at the end, next to a number of its own, and we don't
+# know which of the two it follows. So it only counts as a reason not to open one.
 _IN_PATH = re.compile(r"https?://(?:[a-z0-9.-]{1,200}\.awstrack\.me/L0|(?:click|track)\.pstmrk\.it/[23]s)/([^/?#]{1,8000})/", re.I)
 _IN_BASE64 = re.compile(r"https?://[a-z0-9-]{1,63}\.mjt\.lu/lnk/(?:[\w-]{1,200}/){2,5}(aHR0c[\w-]{1,8000}={0,2})(?:$|[?#])", re.I)
 _IN_JSON = re.compile(r"https?://mandrillapp\.com/track/click/\d{1,20}/", re.I)
 _OPEN_COUNTERS = ("awstrack.me", "pstmrk.it", "mjt.lu", "mandrillapp.com")
 
 
-def _counted(url: str, parsed) -> str:
+def _counted(url: str, parsed, unsure: bool) -> str:
     """The link a click counter passes on to, if it says so, or ""."""
     if not (parsed.hostname or "").endswith(_OPEN_COUNTERS) or _goes_up(parsed.path):
         return ""
@@ -568,7 +574,7 @@ def _counted(url: str, parsed) -> str:
     if found := _IN_PATH.match(url):
         place = unquote(found[1])
         place = place if _START.match(place) else "https://" + place
-    elif found := _IN_BASE64.match(url):
+    elif found := unsure and _IN_BASE64.match(url):
         place = _plain_text(found[1])
     elif _IN_JSON.match(url):
         try:
@@ -587,10 +593,11 @@ class Way(NamedTuple):
     copy: bool                  # it goes through a Google copy of a page
 
 
-def follow(url: str, counters: bool = False) -> Way:
+def follow(url: str, counters: bool = False, unsure: bool = False) -> Way:
     """Read a link the way a browser would open it, without opening anything:
     through Outlook's wrapper, the forwarding pages of big companies and, with
-    `counters`, the click counters of mailing services.
+    `counters`, the click counters of mailing services. `unsure` also reads a
+    counter that may go somewhere else: never use that to clear a link.
 
     Only for judging a link. What is opened, looked up and shown stays the link
     as it was sent."""
@@ -602,7 +609,7 @@ def follow(url: str, counters: bool = False) -> Way:
             after, hidden = _forwarded(url, parsed)
             copy = copy or bool(after) and unquote(parsed.path[:20]).startswith("/amp/")
         if not after and counters:
-            after = _counted(url, parsed)
+            after = _counted(url, parsed, unsure)
         if not after or len(steps) > 5:
             return Way(url, tuple(steps), hidden or bool(after), copy)
         steps.append(url := after)
