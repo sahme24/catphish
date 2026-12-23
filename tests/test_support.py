@@ -17,6 +17,13 @@ guest = TestClient(app_module.app)
 HELP = {"topic": "support", "category": "not_working", "message": "The scan button does nothing."}
 
 
+def _request(number):
+    """What the Stats page sends to erase the account behind a request."""
+    with db._connect() as conn:
+        row = conn.execute("SELECT created_at FROM support_tickets WHERE id = ?", (number,)).fetchone()
+    return {"id": number, "requested": row["created_at"] if row else ""}
+
+
 def _client_for(email, sub):
     user = db.upsert_google_user(email, "Someone", sub)
     c = TestClient(app_module.app)
@@ -233,11 +240,11 @@ def test_erasing_an_account_leaves_nothing_behind_and_touches_nobody_else():
     assert before["later_list"] == before["scans"] == before["guest_ai_debits"] == 1
     kept = _rows("user_id", ids["other"]), _rows("author", ids["other"]), _rows("email", "other@example.org")
 
-    route = "/api/admin/contact/erase"
-    assert guest.post(route, json={"id": number}).status_code == 404
-    assert member.post(route, json={"id": number}).status_code == 404
-    assert owner.post(route, json={"id": help_id}).status_code == 409
-    assert owner.post(route, json={"id": number}).json() == {"ok": True}
+    route, request = "/api/admin/contact/erase", _request(number)
+    assert guest.post(route, json=request).status_code == 404
+    assert member.post(route, json=request).status_code == 404
+    assert owner.post(route, json=_request(help_id)).status_code == 409
+    assert owner.post(route, json=request).json() == {"ok": True}
 
     assert set(_rows("user_id", ids["member"]).values()) == {0}
     assert _rows("author", ids["member"]) == {"later_note": 0}
@@ -247,7 +254,7 @@ def test_erasing_an_account_leaves_nothing_behind_and_touches_nobody_else():
             _rows("email", "other@example.org")) == kept
     assert member.get("/api/me").json() == {"user": None}
     assert other.get("/api/history").status_code == 200
-    assert owner.post(route, json={"id": number}).status_code == 409
+    assert owner.post(route, json=request).status_code == 409
 
 
 def test_an_erase_that_fails_changes_nothing():
@@ -260,10 +267,18 @@ def test_an_erase_that_fails_changes_nothing():
     assert _rows("user_id", uid) == before
 
 
+def test_a_sign_in_that_ends_after_the_erasure_leaves_nothing_behind():
+    uid = _used_account("member")
+    db.delete_account(uid)
+    db.carry_guest_ai(uid, db.utc_day())
+    assert set(_rows("user_id", uid).values()) == {0}
+
+
 def test_the_owner_cannot_erase_their_own_account_by_mistake():
     owner = _client_for("owner@example.org", "owner")
     number = owner.post("/api/contact", json={"topic": "deletion", "confirm": "DELETE"}).json()["ticket"]
-    assert owner.post("/api/admin/contact/erase", json={"id": number}).status_code == 409
+    assert owner.post("/api/admin/contact/erase", json=_request(number)).json() == {
+        "detail": "That is your own account."}
     assert owner.get("/api/me").json()["user"]
 
 
@@ -276,7 +291,7 @@ def _asks_to_be_erased(name):
 def test_a_request_closed_at_the_last_moment_erases_nothing(monkeypatch):
     owner = _client_for("owner@example.org", "owner")
     uid, number = _asks_to_be_erased("member")
-    at_the_lock, real = threading.Event(), db._connect
+    at_the_lock, real, request = threading.Event(), db._connect, _request(number)
 
     def connect():
         conn = real()
@@ -288,7 +303,7 @@ def test_a_request_closed_at_the_last_moment_erases_nothing(monkeypatch):
         closing_it.execute("BEGIN IMMEDIATE")    # somebody is closing the request
         monkeypatch.setattr(db, "_connect", connect)
         erase = threading.Thread(target=lambda: replies.append(
-            owner.post("/api/admin/contact/erase", json={"id": number})))
+            owner.post("/api/admin/contact/erase", json=request)))
         erase.start()
         assert at_the_lock.wait(10)
         closing_it.execute("DELETE FROM support_tickets WHERE id = ?", (number,))
@@ -392,6 +407,40 @@ def test_a_new_account_with_an_erased_ones_number_is_left_alone(tmp_path):
     assert _used_account("newcomer") == uid
     db.init_db()
     assert db.get_user(uid)["email"] == "newcomer@example.org"
+
+
+def test_a_page_opened_before_the_restore_cannot_erase_someone_else(tmp_path):
+    with closing(sqlite3.connect(tmp_path / "empty.db")) as copy, closing(db._connect()) as live:
+        live.backup(copy)
+    _, number = _asks_to_be_erased("member")
+    shown = _request(number)
+    _restore(tmp_path / "empty.db")
+    owner = _client_for("owner@example.org", "owner")
+    uid, again = _asks_to_be_erased("newcomer")
+    assert again == number
+    assert owner.post("/api/admin/contact/erase", json=shown).status_code == 409 and db.get_user(uid)
+    assert owner.post("/api/admin/contact/erase", json=_request(number)).status_code == 200
+
+
+def test_a_damaged_list_does_not_keep_catphish_from_starting(tmp_path):
+    uid, other = _used_account("member"), _used_account("other")
+    with closing(sqlite3.connect(tmp_path / "backup.db")) as copy, closing(db._connect()) as live:
+        live.backup(copy)
+    db.delete_account(uid)
+    listed = db._erased_list()
+    listed.write_bytes(b"\xff\x00\n\n" + str(other).encode() + b"\n1.0 x\nnot a line\n" + listed.read_bytes())
+    _restore(tmp_path / "backup.db")
+    db.init_db()
+    assert db.get_user(uid) is None and db.get_user(other)
+
+
+def test_nobody_is_erased_when_the_list_is_cut_short(monkeypatch):
+    uid = _used_account("member")
+    real = db.os.write
+    monkeypatch.setattr(db.os, "write", lambda file, data: real(file, data[:3]))
+    with pytest.raises(OSError):
+        db.delete_account(uid)
+    assert db.get_user(uid) and db._erased_list().read_text() == ""
 
 
 def test_an_account_is_listed_only_when_it_was_erased():

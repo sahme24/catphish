@@ -77,7 +77,7 @@
 
     <div class="panel" id="supportQueue" hidden>
       <div class="panel-head"><span class="panel-title">Private support requests</span></div>
-      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved removes it and its message from this list. It does not erase account data. "Erase account" on a deletion request does, for good, and emails nobody, so write to the person yourself.</p>
+      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved removes it and its message from this list. It does not erase account data. "Erase account" on a deletion request does, for good. It emails nobody, and we promise people an email when it's done, so write to them yourself. It doesn't reach mail already in the support inbox, so delete that too. The web server's log overwrites itself.</p>
         <table class="t" id="supportRows"></table>
       </div>
     </div>
@@ -364,7 +364,7 @@ CatPhish.topbar("/stats").then(async user => {
           erase.disabled = true;
           const r = await fetch("/api/admin/contact/erase", {
             method: "POST", headers: {"Content-Type": "application/json"},
-            body: JSON.stringify({id: request.id})}).catch(() => null);
+            body: JSON.stringify({id: request.id, requested: request.requested})}).catch(() => null);
           if (r && r.ok) location.reload();
           else { erase.disabled = false; erase.textContent = "Couldn't erase. Try again"; }
         };

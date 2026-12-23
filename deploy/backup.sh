@@ -42,6 +42,15 @@ source.close()
 docker compose cp app:/tmp/backup.db "$OUT"
 docker compose exec -T app rm -f /tmp/backup.db
 
+# Which accounts were erased: a number and a date each. When you put a backup
+# back, put this file beside the database too, as /data/threadline.db.erased,
+# or those accounts come back with it. It only ever grows.
+ERASED="$DEST/threadline.db.erased"
+touch "$ERASED"
+docker compose exec -T app sh -c 'cat /data/threadline.db.erased 2>/dev/null || true' \
+  | sort -u - "$ERASED" > "$ERASED.new"
+mv "$ERASED.new" "$ERASED"
+
 echo "==> Wrote $OUT ($(du -h "$OUT" | cut -f1))"
 
 # Keep the last 14 and drop the rest, so a daily cron can't quietly fill

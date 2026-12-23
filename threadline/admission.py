@@ -33,6 +33,9 @@ _BODY_BYTES = 6 * 1024 * 1024
 _UPLOAD_SECONDS = 30
 _SILENT_SECONDS = 5    # an upload that sends nothing for this long is dropped
 _FIRST_MESSAGE_SECONDS = 10
+# A phone that fell asleep or lost its signal stops reading its answer. After
+# this long it no longer keeps a place.
+_WRITE_SECONDS = 30
 # Requests still arriving or waiting in line may hold this much memory together.
 _HELD_BYTES = 75 * 1024 * 1024
 # How long, and how many, may wait at the door for some of that memory. Nothing
@@ -84,6 +87,18 @@ async def in_thread(func, /, *args, **kwargs):
 
 def trouble(path):
     return SCAN_TROUBLE if path in _PATHS else TROUBLE
+
+
+def refusal(path, detail, status):
+    """What a refused request is told. The iPhone Shortcut only reads a result's
+    own fields, and without them it says the day's free scans are used up. So
+    for any other reason those fields say that nothing was checked."""
+    said = detail.get("message") if isinstance(detail, dict) else detail
+    if path != "/api/scan" or isinstance(detail, dict) and detail.get("needs_auth"):
+        return {"detail": detail}
+    return {"detail": detail, "verdict_label": "Not checked", "outcome": {"advice": said},
+            "verification_step": said if status in (400, 413) else
+            "Wait a minute, then share the message again."}
 
 
 class WorkBudget:
@@ -348,10 +363,24 @@ class WorkGuard:
                     raise HTTPException(429, {"message": reason}, headers=_retry_headers(reason))
             return message
 
+        stalled = False
+
+        async def bounded_send(message):
+            nonlocal stalled
+            try:
+                await asyncio.wait_for(send(message), _WRITE_SECONDS)
+            except TimeoutError:
+                stalled = True
+                raise    # an OSError, which is how a closed connection looks
+
         running = set()
         token = _running.set(running)
         try:
-            return await self.app(scope, first_message if websocket else bounded_receive, send)
+            return await self.app(scope, first_message if websocket else bounded_receive, bounded_send)
+        except Exception:
+            if not stalled:
+                raise
+            logger.info("an answer was given up: nobody was reading it")
         finally:
             _running.reset(token)
             if started is not None:
@@ -378,7 +407,7 @@ async def _refuse(scope, receive, send, reason, status=429):
         await ws.accept()
         await ws.send_json({"type": "error", "message": reason})
         return await ws.close(code=1013)
-    response = JSONResponse({"detail": {"message": reason}}, status_code=status,
+    response = JSONResponse(refusal(scope["path"], {"message": reason}, status), status_code=status,
                             headers=_retry_headers(reason))
     return await response(scope, receive, send)
 
