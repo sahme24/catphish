@@ -299,6 +299,24 @@ def test_a_guests_check_never_ends_up_in_an_account(client, slow_scan):
     assert len(db.user_scans(user["id"])) == 1
 
 
+def test_a_check_our_server_failed_is_tried_again_on_the_same_free_scan(client, monkeypatch):
+    """Also when today's one give-back is already used."""
+    works = app_module.scan_sms
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the scanner fell over")
+    left = [_scans_left(client)]
+    for attempt in (ATTEMPT, ATTEMPT[::-1]):
+        for scan in (broken, works):
+            monkeypatch.setattr(app_module, "scan_sms", scan)
+            events = client.post("/api/scan", json={**SMS, "attempt": attempt},
+                                 headers={"accept": "application/x-ndjson"}).text
+            assert ("scan_complete" in events) == (scan is works)
+            left.append(_scans_left(client))
+    start = left[0]
+    assert left == [start, start, start - 1, start - 2, start - 2]
+
+
 def test_trying_again_still_counts_toward_the_daily_ai_limit(client, slow_scan, monkeypatch):
     asked = []
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
