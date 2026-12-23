@@ -61,6 +61,8 @@ def test_pages_anyone_can_make_on_a_real_site_keep_a_sign():
     """The company is real, the page isn't its own. Nor is anything on the last three."""
     for host in ("sway.cloud.microsoft", "forms.cloud.microsoft", "loop.cloud.microsoft"):
         assert analyze_url(f"https://{host}/abc").flags == [ANYONES_PAGE] and is_shared_site(host)
+        case = scan(f"From: A <a@mail.example>\n\nPlease look: https://{host}/abc", offline=True)
+        assert max(f.weight for f in case.findings if f.category == "url") == 20
     assert analyze_url("https://teams.cloud.microsoft/abc").flags == []
     for host in ("apple.news", "aax-eu.amazon-adsystem.com", "community.paypal-community.com"):
         assert impersonates(host)

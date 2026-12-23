@@ -58,7 +58,7 @@ def is_sensitive_link(url: str) -> bool:
             return True
     except ValueError:
         return True
-    return any(_looks_personal(step) for step in follow(url, counters=True).steps)
+    return any(_looks_personal(step) for step in follow(url, counters=True, unsure=True).steps)
 
 
 def _looks_personal(url: str) -> bool:

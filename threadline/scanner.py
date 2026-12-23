@@ -23,7 +23,7 @@ from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
 from .urlscan import (
-    URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
+    ANYONES_PAGE, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
@@ -45,7 +45,7 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
         severity = BAD if any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
-        weight = min(20 if severity == BAD else 10, remaining_weight)
+        weight = min(20 if severity == BAD or ANYONES_PAGE in flags else 10, remaining_weight)
         remaining_weight -= weight
         count = f" ({len(flagged)} links to this domain)" if len(flagged) > 1 else ""
         findings.append(Finding(
