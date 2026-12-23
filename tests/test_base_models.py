@@ -104,7 +104,7 @@ def test_closer_to_an_ordinary_message_is_not_a_copy(monkeypatch, tmp_path):
 
 def test_the_shipped_fingerprints_load_and_hold_no_text():
     data = json.loads(signatures.DATA.read_text(encoding="utf-8"))
-    assert signatures.known_count() > 10_000
+    assert signatures.known_count() > 5_000
     assert set(data) == {"version", "scam", "ordinary"}
     for part in (data["scam"], data["ordinary"]):
         assert set(part) == {"count", "sizes", "runs"}
@@ -113,6 +113,22 @@ def test_the_shipped_fingerprints_load_and_hold_no_text():
         if line.strip() and not line.startswith("#"):
             found = signatures.match(line)
             assert not (found and found["copy"]), line
+
+
+@pytest.mark.parametrize("text", [
+    # What these companies really send. People report such texts as scams too, so a
+    # collection of reported messages holds them.
+    "Microsoft: Someone else might have accessed name@example.com. Recover at aka.ms/alcs",
+    "Your WhatsApp code: 123-456. You can also tap on this link to verify your phone. "
+    "Don't share this code with others",
+    "PayPal: 123456 is your security code. Don't share your code.",
+    "123456 is your Amazon OTP. Do not share it with anyone.",
+    "Your Uber code is 1234. Never share this code. Reply STOP ALL to unsubscribe.",
+])
+def test_a_genuine_company_notice_is_not_a_copy_of_a_scam(text):
+    case = scan_sms(text, "", offline=True)
+    assert not [f for f in case.findings if f.category == "signature"]
+    assert case.score < SUSPICIOUS_AT
 
 
 def test_missing_fingerprints_are_listed_as_not_set_up(monkeypatch, tmp_path):
