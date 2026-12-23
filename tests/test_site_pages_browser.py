@@ -354,16 +354,12 @@ def test_the_example_stops_off_screen(site):
     page.context.close()
 
 
-# Notes every word the cursor is on when it presses something or rests.
+# Notes every word the cursor is on, from each press until it moves on or fades.
 WORDS_UNDER = """() => {
   const demo = [...document.querySelectorAll('.stage')].find(el => el.checkVisibility()), ghost = demo.querySelector('.ghost');
   window.presses = 0; window.under = [];
   let down = false;
-  new MutationObserver(() => {
-    const was = down;
-    down = ghost.classList.contains('down');
-    if (was || !down) return;
-    presses++;
+  function look() {
     const at = (ghost.querySelector('path') || ghost.querySelector('i')).getBoundingClientRect();
     const words = document.createTreeWalker(demo, NodeFilter.SHOW_TEXT);
     for (let node; (node = words.nextNode());) {
@@ -371,8 +367,21 @@ WORDS_UNDER = """() => {
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const b of range.getClientRects())
-        if (b.left < at.right - 2 && b.right > at.left + 2 && b.top + 3 < at.bottom && b.bottom - 3 > at.top) under.push(node.data);
+        if (b.left < at.right - 2 && b.right > at.left + 2 && b.top + 3 < at.bottom && b.bottom - 3 > at.top && !under.includes(node.data)) under.push(node.data);
     }
+  }
+  new MutationObserver(() => {
+    const was = down;
+    down = ghost.classList.contains('down');
+    if (was || !down) return;
+    const spot = ghost.style.transform;
+    let first = true;
+    (function watch() {
+      if (ghost.style.transform !== spot || !first && getComputedStyle(ghost).opacity < 0.1) { presses++; return; }
+      first = false;
+      look();
+      requestAnimationFrame(watch);
+    })();
   }).observe(ghost, {attributeFilter: ['class']});
 }"""
 
