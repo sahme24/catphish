@@ -131,7 +131,7 @@ _BRAND_ASSETS = {
 _SUFFIXES = {"gov.br", "gouv.fr"}
 
 # Real names one or two letters from a brand, so never a typo of it.
-_OTHER_NAMES = {"trevor", "tresor", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
+_OTHER_NAMES = {"trevor", "tresor", "easypark", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
                 "banesco", "behance", "case", "ficbook", "getflex", "inera", "inter", "interfax",
                 "interia", "internic", "linkin", "metabase", "onelook", "yousign"}
 
