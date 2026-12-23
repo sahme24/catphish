@@ -22,8 +22,10 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, names_itself, story_findings, text_story_findings, vouched_for,
+    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, story_findings, text_story_findings, vouched_for,
 )
+from .text_offers import offer_findings
+from .text_problems import problem_findings
 from .text_sender import from_abroad, poses_as_office, split_picture
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
@@ -161,6 +163,36 @@ def _lure_findings(text: str, urls) -> list[Finding]:
     return findings
 
 
+# A bank or the police describing a scam: "we never ask for", "if someone says", "callers claiming".
+_WHO_WARNS = r"(?:we|police|rcmp|banks?|courts?|cra|irs|canada|government|agenc(?:y|ies)|officers?)"
+_TIP = re.compile(
+    rf"\b{_WHO_WARNS}(?: \w+){{0,2}} (?:never|not|don'?t|doesn'?t|won'?t)(?: ever| just)? (?:\w+ (?:or|to) )?"
+    r"(?:ask|say|text|call|threaten|demand|request|tell|accept|require|contact)\b|"
+    r"\b(?:never|do not|don'?t) (?:enter|give|provide|share|send|pay|text)\b[^,;]{0,60}\b(?:callers?|strangers?|(?:text|phone|e-?mail)s?(?: messages?)?|"
+    r"links?)\b|"
+    r"\bif (?:someone|somebody|anyone|a caller|you (?:get|got|receive)|they)\b[^.]{0,40}\b(?:says?|claims?|asks? you|calls?|texts?|message)\b|"
+    r"\b(?:callers?|scammers?|fraudsters?|(?:calls?|texts?|messages?)(?= (?:say|claim|ask)))\b.{0,20}\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
+_OPT_OUT = re.compile(r"\b(?:reply|text|send|txt)\W{1,3}(?:stop|end|quit|unsubscribe|arret)\b(?: (?:to|2) [\w -]{1,25})?[.!]?|"
+                      r"\bmsg ?(?:&|and|/) ?data rates (?:may )?apply\b[.!]?", re.I)
+_SENTENCE_ENDS = re.compile(r"(?<=[.!?])\s+")
+_REACHES_YOU = re.compile(r"\d(?:[ ().+-]{0,2}\d){6}|https?:|www\.", re.I)
+
+
+def _own_words(text: str) -> str:
+    """The text without its opt-out line and without tips about scams. Only the
+    sentence with the tip goes, and never one that holds a number or a link."""
+    said = _SENTENCE_ENDS.split(_OPT_OUT.sub(" ", text))
+    return " ".join(part for part in said if len(part) > 300 or not _TIP.search(part) or _REACHES_YOU.search(part)).strip()
+
+
+def _newer_stories(words: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+    read = as_told(words, hosts, official, own)
+    # An official site next to it proves nothing when the text asks you to call, reply or pay.
+    text, sent = read or as_told(words, []) or ("", False)
+    text = _own_words(text)
+    return problem_findings(text, sent, hosts, not read) or offer_findings(text, sent, hosts, not read)
+
+
 def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
     def by_cat(cat: str, sev: str) -> bool:
         return any(f.category == cat and f.severity == sev for f in findings)
@@ -247,7 +279,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
-            text_story_findings(words, hosts, official, own)
+            text_story_findings(words, hosts, official, own) or _newer_stories(words, hosts, official, own)
     findings += _url_findings(urls)
     activity: list[dict] = []
     findings += reputation_findings("", urls, offline=offline, kind="sms",
