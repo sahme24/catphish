@@ -894,7 +894,7 @@ def _reading_the_sender(access: _ScanAccess, user: dict | None):
     def enrich(email, urls) -> list[Finding]:
         if user is not None:
             try:
-                access.sender_check = senders.check(email)
+                access.sender_check = senders.check(email, access.fetched)
             except Exception as e:     # then it isn't proven, and the scan goes on
                 logger.warning("sender check failed: %s", type(e).__name__)
         return _email_enrichment(email, urls)
@@ -1154,6 +1154,8 @@ class _ScanAccess:
     # Set once links are opened or the AI review is asked: from then on the
     # scan counts, whatever happens to it.
     costly: bool = False
+    # The extension took this email from the mailbox itself (senders.fetched).
+    fetched: bool = False
     # Whether the email is proven to come from its sender (senders.check).
     sender_check: str = ""
     # What this account's lists say about the sender. None for a guest.
@@ -1228,6 +1230,7 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
 
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline)
+    access.fetched = senders.fetched(request.headers.get("origin", ""), req.raw)
 
     return await _scan_response(req, request, response, user, own_key, access)
 
@@ -1427,17 +1430,18 @@ def _sender_view(user: dict, case, check: str) -> senders.View:
     return senders.View(sender, db.sender_mark(user["id"], sender), check)
 
 
-def _saved_sender_view(user: dict, row, case, only_add: bool = False) -> senders.View:
+def _saved_sender_view(user: dict, row, case, only_add: bool = False, sealed: bool = False) -> senders.View:
     """The same for a later step of a saved scan. The sender and the proof come
     from the saved scan, never from the page. `only_add` is for a link opened
-    later, which can't make a result milder."""
+    later, which can't make a result milder. `sealed` says we signed the case
+    ourselves, so it is the one we scanned. Trust quiets nothing without that."""
     saved = db.saved_sender(user["id"], row, case.case_id)
     if saved is None:
         return _sender_view(user, case, "")
     sender = senders.clean(saved["from_addr"], saved["kind"])
     now = db.sender_mark(user["id"], sender)
     return senders.View(sender, senders.later_mark(now, saved) if only_add else now,
-                        saved["sender_check"], now)
+                        saved["sender_check"], now, quiet=sealed)
 
 
 def _run_so_far(sent: dict, case) -> outcome.Run:
@@ -2758,7 +2762,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     run.deep_steps = result["steps"]
     run.deep_proxy = proxy.load() is not None
     shown = ai.apply_opinion(case.score, opinion, case.findings)
-    view = _saved_sender_view(user, case_data.get("history_row"), case)
+    view = _saved_sender_view(user, case_data.get("history_row"), case, sealed=extension)
     presented = _apply_later_opinion(case, shown, opinion, run, view)
     report = _report(case, presented, user, opinion["summary"])
     db.update_scan_result(user["id"], case_data.get("history_row"), case.case_id, case.verdict,
@@ -2908,7 +2912,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     open_link.add_page(case, run, link, page)
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
     link["opened"] = True
-    view = await asyncio.to_thread(_saved_sender_view, {"id": int(uid)}, state["row"], case, True) \
+    view = await asyncio.to_thread(_saved_sender_view, {"id": int(uid)}, state["row"], case, True, True) \
         if saved else None
     shown = _shown_result(case, run, view)
     updated = {"score": case.score, "verdict": case.verdict, "confidence": case.confidence,
