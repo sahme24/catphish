@@ -8,7 +8,7 @@ import pytest
 
 from threadline import outcome
 from threadline.sms import scan_sms
-from test_site_pages_browser import UA, site  # noqa: F401  (site is a fixture)
+from test_site_pages_browser import UA, site, until  # noqa: F401  (site is a fixture)
 
 PAGE = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text()
 MARKUP = PAGE.split('id="phoneDemo"', 1)[1].split("</section>", 1)[0]
@@ -334,5 +334,65 @@ def test_it_plays_by_itself_until_the_first_touch(site):  # noqa: F811
     page.wait_for_timeout(2500)
     assert demo.locator(".ghost.on").count() == 0
     assert page.locator("#phoneList button").first.is_visible()
+    assert page.problems == []
+    page.context.close()
+
+
+def _playing(browser, base):
+    page = _phone(browser, base)
+    page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    page.locator("#phoneMessage .subject").wait_for(state="visible")
+    return page
+
+
+def test_it_goes_on_from_an_open_message_after_scrolling_away(site):  # noqa: F811
+    browser, base = site
+    page = _playing(browser, base)
+    page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
+    page.locator("#phoneDemo .ghost:not(.on)").wait_for(state="attached")
+    page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    # Back to the list first, so it never presses a row nobody can see.
+    until(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')")
+    assert page.locator("#phoneReader").is_visible()
+    assert page.evaluate(FINGER_ON, "#phoneBack")
+    page.locator("#phoneList").wait_for(state="visible")
+    page.locator("#phoneMessage .subject").wait_for(state="visible")
+    assert page.problems == []
+    page.context.close()
+
+
+# True if the middle of the finger is on this button.
+FINGER_ON = """button => {
+  const f = document.querySelector('#phoneDemo .ghost i').getBoundingClientRect(), b = document.querySelector(button).getBoundingClientRect();
+  const x = f.left + f.width / 2, y = f.top + f.height / 2;
+  return x > b.left && x < b.right + f.width && y > b.top && y < b.bottom;
+}"""
+
+
+def test_a_swipe_over_it_is_not_a_tap(site):  # noqa: F811
+    browser, base = site
+    page = _playing(browser, base)
+    box = page.locator("#phoneDemo").bounding_box()
+    page.context.new_cdp_session(page).send("Input.synthesizeScrollGesture", {
+        "x": 200, "y": box["y"] + 300, "yDistance": -60, "gestureSourceType": "touch", "speed": 600})
+    assert page.locator("#phoneDemo.playing").count() == 0
+    page.locator("#phoneDemo.playing").wait_for(state="attached")
+    page.locator("#phoneCard").wait_for(state="visible")
+    assert page.problems == []
+    page.context.close()
+
+
+def test_nothing_changes_once_somebody_is_there(site):  # noqa: F811
+    browser, base = site
+    page = _playing(browser, base)
+    until(page, "document.querySelector('#phoneCheck').hasAttribute('aria-disabled')")
+    page.locator("#phoneBack").focus()
+    page.wait_for_timeout(1800)
+    assert page.locator("#phoneReader").is_visible() and not page.locator("#phoneCard").is_visible()
+    assert page.evaluate("document.activeElement.id") == "phoneBack"
+    assert page.locator("#phoneCheck").inner_text() == "Paste and check"
+    assert page.locator("#phoneCheck").get_attribute("aria-disabled") is None
+    page.locator("#phoneCheck").tap()
+    page.locator("#phoneCard").wait_for(state="visible")
     assert page.problems == []
     page.context.close()
