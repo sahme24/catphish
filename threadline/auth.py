@@ -276,10 +276,12 @@ _ADDRESS = re.compile(r"[\w.+=-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}")
 _LIST_ID = re.compile(r"<([\w+=-]{1,64})\.((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})>")
 
 
-def group_mail(email: ParsedEmail) -> bool:
-    """True for a message to a discussion group, such as a club's mailing list:
-    it is addressed to the group. The group passes it on, so it is normal that
-    replies and bounces go there and not to the person who wrote it."""
+def _group_sites(email: ParsedEmail) -> set[str]:
+    """The sites of the discussion group a message was sent to, such as a club's
+    mailing list. The group passes messages on, so it is normal that replies and
+    bounces go there and not to the person who wrote it. Anyone can write a group's
+    name on an email, so once the mailbox has checked the sender, only a group
+    that passed counts."""
     head = email.raw[:200_000].replace(b"\r\n", b"\n").split(b"\n\n", 1)[0]
     sent_to: set[str] = set()
     group: set[str] = set()
@@ -292,7 +294,17 @@ def group_mail(email: ParsedEmail) -> bool:
         else:
             # A group called <garden.club.example> gets its mail at garden@club.example.
             group.update(_ADDRESS.findall(said), (f"{a}@{b}" for a, b in _LIST_ID.findall(said)))
-    return bool(group & sent_to)
+    if not group & sent_to:
+        return set()
+    sites = {address.rsplit("@", 1)[-1] for address in group}
+    if email.proven_domains or {email.spf, email.dkim, email.dmarc} != {"unknown"}:
+        sites = {site for site in sites if any(_same_owner(site, proven) for proven in email.proven_domains)}
+    return sites
+
+
+def group_mail(email: ParsedEmail) -> bool:
+    """True for a message to a discussion group."""
+    return bool(_group_sites(email))
 
 
 def vouched_sender(email: ParsedEmail) -> bool:
@@ -305,27 +317,45 @@ def vouched_sender(email: ParsedEmail) -> bool:
     return any(_same_owner(domain, proven) for proven in email.proven_domains)
 
 
-_BULK_HEADER = re.compile(rb"^list-unsubscribe(-post)?[ \t]*:", re.I | re.M)
+# Companies that send newsletters for others and first make a customer show that the
+# address in "From" is theirs. The last two run the official shops of sports leagues.
+_MAILERS = frozenset((
+    "mcsv.net", "mcdlv.net", "rsgsv.net", "mailchimpapp.net", "mailchimp.com", "mandrillapp.com", "ccsend.com",
+    "constantcontact.com", "sendgrid.net", "createsend.com", "createsend1.com", "cmail19.com", "cmail20.com", "acems1.com",
+    "acemsa1.com", "acemsb1.com", "acemsc1.com", "hubspot.com", "hubspotemail.net", "klaviyomail.com", "brevosend.com",
+    "sendinblue.com", "mlsend.com", "mlsend2.com", "getresponse.com", "getresponse-mail.com", "aweber.com", "amazonses.com",
+    "mtasv.net", "sparkpostmail.com", "exacttarget.com", "exct.net", "salesforce.com", "mktomail.com", "responsys.net",
+    "e2ma.net", "icontact.com", "icpbounce.com", "zcsend.net", "bmsend.com", "bmetrack.com", "convertkit-mail.com",
+    "convertkit-mail2.com", "squarespace-mail.com", "shopifyemail.com", "listrak.com", "fanatics.com", "fanaticsretailgroup.com"))
+_BULK_HEADER = re.compile(rb"^list-unsubscribe(-post)?[ \t]*:([^\n]*(?:\n[ \t][^\n]*)*)", re.I | re.M)
 # The owner of the address asks mailboxes to turn away mail that fails the check.
 _STRICT = re.compile(r"\b(?:p|action)\s*=\s*o?(?:reject|quarantine)\b", re.I)
 
 
-def _unsubscribe_headers(email: ParsedEmail) -> set[bytes]:
+def _unsubscribe_headers(email: ParsedEmail) -> dict[bytes, bytes]:
     head = email.raw[:200_000].replace(b"\r\n", b"\n").split(b"\n\n", 1)[0]
-    return {name.lower() for name in _BULK_HEADER.findall(head)}
+    return {name.lower(): value.lower() for name, value in _BULK_HEADER.findall(head)}
+
+
+def _unsubscribe_button(email: ParsedEmail) -> bool:
+    """True if mail programs can show their own unsubscribe button for it."""
+    said = _unsubscribe_headers(email)
+    return b"<https://" in said.get(b"", b"") and b"list-unsubscribe=one-click" in said.get(b"-post", b"")
 
 
 def through_mailing_service(email: ParsedEmail) -> bool:
-    """True for a mailing by a company that does this for others: it proves its own name and adds
-    the one-click unsubscribe button. A scammer can do the same, so this only explains odd
-    sign-in results. It never holds for an address that is somebody's to protect: a free mailbox,
-    a company scammers often pose as, your own company, or a sender who asks for strict checks."""
+    """True for a newsletter sent by a company that does this for others: it proves its own name
+    and adds the one-click unsubscribe button. This only explains odd sign-in results. It never
+    holds for an address that is somebody's to protect: a free mailbox, a company scammers often
+    pose as, your own company, or a sender who asks for strict checks."""
     domain = email.from_addr.rsplit("@", 1)[-1].lower()
-    if not domain or domain in FREEMAIL or not email.proven_domains or is_legit_brand_domain(domain):
+    if not domain or domain in FREEMAIL or is_legit_brand_domain(domain):
+        return False
+    if not any(_registered_domain(proven) in _MAILERS for proven in email.proven_domains):
         return False
     if _same_owner(domain, email.to_addr.rsplit("@", 1)[-1]) or email.dmarc != "pass" and _STRICT.search(email.dmarc_detail):
         return False
-    return _unsubscribe_headers(email) == {b"", b"-post"}
+    return _unsubscribe_button(email)
 
 
 # The most that sign-in and reply address signs add to such a mailing. With a little shouting
@@ -429,8 +459,12 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
         and not set(re.findall(r"[a-z]+", person)) & _OFFICE_WORDS
     lent = lent or len(label := _registered_domain(reply_domain.lower()).split(".")[0]) > 5 and label in \
         from_domain.lower().split(".")[:-2]
-    group = bool(reply_domain or email.return_path) and group_mail(email)
-    if reply_domain and from_domain and not lent and not group and not _same_owner(reply_domain, from_domain):
+    groups = _group_sites(email) if reply_domain or email.return_path else set()
+
+    def the_group(domain: str) -> bool:
+        return any(_same_owner(domain, site) for site in groups)
+
+    if reply_domain and from_domain and not lent and not the_group(reply_domain) and not _same_owner(reply_domain, from_domain):
         if vouched and reply_domain.lower() not in FREEMAIL and b"" in _unsubscribe_headers(email):
             findings.append(Finding(INFO, "Replies go to another company",
                                     f"Replies go to @{reply_domain}, not @{from_domain}. The sender's "
@@ -441,7 +475,7 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
                                     f"From is @{from_domain} but replies are routed to "
                                     f"@{reply_domain}.", weight=14, category="auth"))
     return_domain = email.return_path.split("@")[-1] if "@" in email.return_path else ""
-    if return_domain and from_domain and return_domain != from_domain and not group \
+    if return_domain and from_domain and return_domain != from_domain and not the_group(return_domain) \
             and not _same_owner(return_domain, reply_domain) and not _same_owner(return_domain, from_domain):
         if vouched or email.dmarc == "pass":
             # Every company that sends through a mailing service (Uber,

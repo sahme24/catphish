@@ -18,10 +18,10 @@ import unicodedata
 from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail
 from .copied_page import display_name
 from .disguise import _OTHER_ALPHABETS
-from .mail_offers import offer_findings, own_label, says_who_it_is
+from .mail_offers import offer_findings, own_label, talks_about_large_sums
 from .models import WARN, Finding
 from .parser import ParsedEmail
-from .passed_on import first_sent
+from .passed_on import note_and_first_sent
 from .stories import _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat
 from .urlscan import BRANDS, NAME_ONLY
 
@@ -278,13 +278,19 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     `named` says the sender's name was already caught as a borrowed one."""
     if named:
         return []
-    inner = first_sent(email)
-    if not inner and _PASSED_ON.search(email.body_seen[:20_000]):
+    parts = note_and_first_sent(email)
+    if parts:
+        note, inner = parts
+        found = borrowed_name(inner, inner.from_addr.rsplit("@", 1)[-1].lower()) or _imposter(inner, hosts, True) or _imposter(note, hosts)
+    elif _PASSED_ON.search(email.body_seen[:20_000]):
         return []
-    email = inner or email
+    else:
+        found = _imposter(email, hosts)
+    return [found] if found else []
+
+
+def _imposter(email: ParsedEmail, hosts: list[str], passed_on: bool = False) -> Finding | None:
     sender = email.from_addr.rsplit("@", 1)[-1].lower()
-    if inner and (borrowed := borrowed_name(email, sender)):
-        return [borrowed]
     for end, text in enumerate(_readings(email)):
         found = None
         if sender:
@@ -292,8 +298,8 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
             # message nobody forwarded, so these two don't stop for it.
             found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)
             if not found and not _REPLY.match(email.subject):
-                found = _claimed(email, text) or not end and not says_who_it_is(email, text) and _fortune(text) or _lost_service(email, text, sender, hosts)
-        found = found or offer_findings(email, text, hosts, _fake_reply(email) or bool(inner), bool(inner) or group_mail(email))
+                found = _claimed(email, text) or not end and not talks_about_large_sums(email, text) and _fortune(text) or _lost_service(email, text, sender, hosts)
+        found = found or offer_findings(email, text, hosts, _fake_reply(email) or passed_on, passed_on or group_mail(email))
         if found:
-            return [found]
-    return []
+            return found
+    return None

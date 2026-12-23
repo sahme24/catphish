@@ -113,14 +113,34 @@ def test_forward_is_judged_by_who_sent_it_first(language):
     assert any("Casino offer" in f.title for f in scan(raw, offline=True).findings)
 
 
+@pytest.mark.parametrize("name", ["casino", "wallet closing", "shop gift", "fortune"])
+def test_a_scam_above_a_pretend_forward_is_still_read(name):
+    sender, subject, body, title = SCAMS[name]
+    below = "\n\nFrom: Ruth Klein <ruth@kleinhome.example>\nSent: Friday, May 8, 2026\nTo: Sam\nSubject: Lunch\n\nSee you at noon."
+    titles = [f.title for f in scan(mail(sender, "Fw: " + subject, body + below), offline=True).findings if f.weight]
+    assert any(title in t for t in titles), titles
+
+
+def test_a_wallet_threat_from_a_company_that_says_who_it_is():
+    body = "Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet: https://go.bright.example/a"
+    found = scan(mail("Bluepeak Wallet <help@bluepeakwallet.example>", "Last reminder", body), offline=True).findings
+    assert any(f.title == "Threat to close a crypto wallet" for f in found)
+
+
 def test_ordinary_message_has_nothing_passed_on():
     assert first_sent(parse_email(mail("Jo <jo@gmail.com>", "Re: lunch", "From: the station, walk left.\nSubject: to change."))) is None
     assert first_sent(parse_email(mail("Jo <jo@gmail.com>", "Fwd: lunch", "See you at noon."))) is None
 
 
 def test_discussion_group_mail():
-    group = {"List-Id": "<garden.lists.example>", "To": "garden@lists.example", "Reply-To": "garden@lists.example"}
+    group = {"List-Id": "<garden.lists.example>", "To": "garden@lists.example", "Reply-To": "garden@lists.example",
+             "Authentication-Results": "mx.home.example; spf=pass smtp.mailfrom=garden-bounces@lists.example"}
     assert group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?", group)))
+    # An old email that no mailbox ever checked.
+    assert group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?", {**group, "Authentication-Results": ""})))
+    # Somebody else passed the check, not the group.
+    assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?", {
+        **group, "Authentication-Results": "mx.home.example; spf=pass smtp.mailfrom=home.example"})))
     # The same headers on mail sent to one person prove nothing.
     assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?", {**group, "To": "sam@home.example"})))
     assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?")))

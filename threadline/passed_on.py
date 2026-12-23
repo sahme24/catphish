@@ -28,8 +28,15 @@ _NOTE = 1500
 
 def first_sent(email: ParsedEmail) -> ParsedEmail | None:
     """The email somebody passed on, as it was before that, or None if this
-    isn't a forward or doesn't show who it came from. Nothing proves that
-    sender, so it has no passed checks."""
+    isn't a forward or doesn't show who it came from."""
+    parts = note_and_first_sent(email)
+    return parts[1] if parts else None
+
+
+def note_and_first_sent(email: ParsedEmail) -> tuple[ParsedEmail, ParsedEmail] | None:
+    """What the person who passed it on wrote above it, and the email itself as
+    it was before that. Anyone can type those lines, so the note is still an
+    email from its own sender, and nothing proves the other one."""
     marked = _SUBJECT.match(email.subject)
     top = email.body_seen[:_NOTE + 3000]
     start = _FROM.search(top)
@@ -49,7 +56,11 @@ def first_sent(email: ParsedEmail) -> ParsedEmail | None:
     # Gmail puts "To:" under the subject.
     if to := re.match(r"\s{0,4}[ \t>*]{0,8}(?:to|para|à|an|a)[ \t*]{0,4}:[^\n]{0,400}\n", rest, re.I):
         rest = rest[to.end():]
-    return replace(
+    subject = title.group(1).strip(" \t*_")
+    # The subject of a forward is the other person's, unless it was changed.
+    own_subject = "" if subject and subject in email.subject else email.subject
+    note = replace(email, subject=own_subject, body_seen=top[:start.start()])
+    return note, replace(
         email, from_display=name.strip(" \t\"'*<>_"), from_addr=address.group(1).lower() if address else "",
-        reply_to="", return_path="", to_addr="", subject=title.group(1).strip(" \t*_"), body_seen=rest,
+        reply_to="", return_path="", to_addr="", subject=subject, body_seen=rest,
         spf="unknown", dkim="unknown", dmarc="unknown", proven_domains=(), forwarded=False, auth_earlier_pass=False)

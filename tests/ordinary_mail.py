@@ -5,7 +5,9 @@ checks passed for the sender's own domain, as they do for a real company. Real d
 appear only where a rule has to know a company's own address."""
 
 LIST = {"List-Id": "<garden.lists.example>", "List-Post": "<mailto:garden@lists.example>", "To": "garden@lists.example",
-        "Return-Path": "<garden-bounces@lists.example>"}
+        "Return-Path": "<garden-bounces@lists.example>",
+        # The list sends it on, so the mailbox sees the list pass and the writer fail.
+        "Authentication-Results": "mx.home.example; spf=pass smtp.mailfrom=lists.example; dkim=pass header.d=lists.example; dmarc=none"}
 
 # Many small senders have no DMARC record, so nothing vouches for the address in "From".
 NO_DMARC = {"Authentication-Results": "mx.home.example; spf=pass smtp.mailfrom=bounce.mailer.example; dmarc=none"}
@@ -53,6 +55,14 @@ MAIL = {
                                 "Your order no. 1182 is ready at Rosa's Bakery. Total $42.00. https://rosasbakery.example",
                                 {"Reply-To": "rosasbakery@gmail.com"}),
     "friend's gift list": ("Tom Reid <tom.reid@outlook.com>", "gift for mum", "Shall we get mum the gift basket from Costco? https://www.costco.ca/basket"),
+    "friend about a free gift": ("Ellie Park <ellie@willowlane.example>", "Costco's free gift this weekend",
+                                 "Did you see the free gift with purchase at Costco? I thought you might like it. See you Sunday."),
+    "friend passes on a tip": ("Ellie Park <ellie@willowlane.example>", "Fwd: Costco free gift this weekend",
+                               "FYI, Kelly sent me this.\n\nForwarded message\nFrom: Kelly Holt <kelly@holthome.example>\nDate: Monday\n"
+                               "Subject: Costco free gift this weekend\n\nDid you see the free gift at Costco?"),
+    "exchange checks who owns a wallet": ("Pine Exchange <news@pineexchange.example>", "Account changes",
+                                          "Pine Exchange is required to verify your wallet. Learn about the new rule from our partner: "
+                                          "https://compliancepartner.example/guide"),
     # Casinos, hotels, games
     "casino resort": ("Pinewood Casino Resort <offers@pinewoodresort.example>", "Your room offer",
                       "Pinewood Casino Resort: two nights and $50 in slot play on us. https://pinewoodresort.example/offer"),
