@@ -1,5 +1,9 @@
 """Bound the work accepted by the single Uvicorn process on the hosted VM.
 
+A place is taken only once a request has fully arrived. When every place is
+taken, a request waits in a short line instead of being turned away. A place
+is given back when the work behind it has ended, threads included.
+
 The minute window only keeps accepted requests, so even a stream of new IPs
 cannot grow it beyond the server limit. Paid daily budgets live in SQLite.
 """
@@ -7,9 +11,15 @@ cannot grow it beyond the server limit. Paid daily budgets live in SQLite.
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 import os
+import re
+import sqlite3
+import sys
 import time
 from collections import deque
+from contextvars import ContextVar, copy_context
 from threading import Lock
 
 from fastapi import HTTPException
@@ -21,38 +31,227 @@ _PATHS = {"/api/scan", "/api/scan/image", "/api/inbound/email", "/api/explain",
           "/api/investigate", "/api/open-link", "/ws/scan", "/ws/investigate"}
 _BODY_BYTES = 6 * 1024 * 1024
 _UPLOAD_SECONDS = 30
+_SILENT_SECONDS = 5    # an upload that sends nothing for this long is dropped
+_FIRST_MESSAGE_SECONDS = 10
+# A phone that fell asleep or lost its signal stops reading its answer. After
+# this long it no longer keeps a place.
+_WRITE_SECONDS = 30
+# Requests still arriving or waiting in line may hold this much memory together.
+_HELD_BYTES = 75 * 1024 * 1024
+# How long, and how many, may wait at the door for some of that memory. Nothing
+# of their request has been read yet.
+_ROOM_SECONDS = 5
+_DOOR_WAITERS = 50
+# Chrome stops an extension whose request has no answer after 30 seconds, so
+# the extension's streamed requests leave the line before that.
+_STREAM_WAIT_SECONDS = 20
 _BUSY = "The scanner is busy. Please try again shortly."
 _LIMIT = "Too many scans. Please wait a minute before trying again."
+# While our database is stuck or the disk is full. Never names the fault.
+TROUBLE = "CatPhish is having trouble right now. Please try again in a few minutes."
+SCAN_TROUBLE = ("CatPhish is having trouble right now. Your message wasn't saved. "
+                "Please try again in a few minutes.")
+_LEFT = "left"    # the caller went away while waiting; nobody reads this
+logger = logging.getLogger(__name__)
+_running = ContextVar("running", default=None)    # what the current request still has at work
+
+
+def track(job):
+    """Keep the current request's place until this task or thread has ended."""
+    running = _running.get()
+    if running is not None:
+        running.add(job)
+        job.add_done_callback(running.discard)
+
+
+async def in_thread(func, /, *args, **kwargs):
+    """asyncio.to_thread for the work a place stands for. If the person leaves,
+    the wait ends at once, but their place is kept until the thread is done."""
+    left = False
+    context = copy_context()
+
+    def work():
+        if not left:    # they may leave before a thread is free
+            return context.run(func, *args, **kwargs)
+
+    job = asyncio.get_running_loop().run_in_executor(None, work)
+    track(job)
+    try:
+        await asyncio.wait({job})
+    except asyncio.CancelledError:
+        left = True
+        job.add_done_callback(lambda job: job.exception())    # seen, so never logged as lost
+        raise
+    return job.result()
+
+
+def trouble(path):
+    return SCAN_TROUBLE if path in _PATHS else TROUBLE
+
+
+def refusal(path, detail, status):
+    """What a refused request is told. The iPhone Shortcut only reads a result's
+    own fields, and without them it says the day's free scans are used up. So
+    for any other reason those fields say that nothing was checked."""
+    said = detail.get("message") if isinstance(detail, dict) else detail
+    if path != "/api/scan" or isinstance(detail, dict) and detail.get("needs_auth"):
+        return {"detail": detail}
+    return {"detail": detail, "verdict_label": "Not checked", "outcome": {"advice": said},
+            "verification_step": said if status in (400, 413) else
+            "Wait a minute, then share the message again."}
 
 
 class WorkBudget:
-    """One active scan per caller and a shared ceiling, with no waiting list."""
+    """One request per caller, a shared ceiling, and a short waiting line.
+
+    A caller goes through knock(), enter() and leave(). Between them it is in
+    exactly one place: _held while its request arrives or waits, then _active.
+    A second request from the same caller doesn't get past the door until the
+    first has ended, so leave() can only ever give back the caller's own place.
+    """
 
     def __init__(self):
         self.slots = int(os.environ.get("REPORTIT_WORK_SLOTS", "2"))
         self.per_minute = int(os.environ.get("REPORTIT_WORK_PER_MINUTE", "30"))
         self.per_caller = int(os.environ.get("REPORTIT_CALLER_PER_MINUTE", "10"))
+        self.waiters = int(os.environ.get("REPORTIT_WORK_WAITERS", "20"))
+        self.wait_s = float(os.environ.get("REPORTIT_WORK_WAIT_S", "45"))
         self._active = set()
+        self._held = {}     # caller -> bytes its request may hold while it has no place
+        self._line = []
+        self._door = set()      # callers waiting for room, or for their last request to end
+        self._ending = set()    # active callers who left while their work still runs
         self._starts = deque()
         self._lock = Lock()
 
-    def acquire(self, who):
+    def _over_limit(self, who):
+        now = time.monotonic()
+        while self._starts and self._starts[0][0] <= now - 60:
+            self._starts.popleft()
+        return (len(self._starts) >= self.per_minute or
+                sum(key == who for _, key in self._starts) >= self.per_caller)
+
+    def _admit(self, who, size):
         with self._lock:
-            now = time.monotonic()
-            while self._starts and self._starts[0][0] <= now - 60:
-                self._starts.popleft()
-            if who in self._active or len(self._active) >= self.slots:
-                return _BUSY
-            if (len(self._starts) >= self.per_minute or
-                    sum(key == who for _, key in self._starts) >= self.per_caller):
+            if self._over_limit(who):
                 return _LIMIT
-            self._starts.append((now, who))
-            self._active.add(who)
+            if (who in self._active or who in self._held
+                    or sum(self._held.values()) + size > _HELD_BYTES):
+                return _BUSY
+            self._held[who] = size
             return None
 
-    def release(self, who):
+    async def knock(self, who, size, wait_s):
+        """Let a caller start sending a request of up to `size` bytes, or say
+        why not. Without room for it, wait a little. Someone who lost their
+        connection and tries again waits up to `wait_s` for their own last
+        request to end."""
+        if who in self._door or len(self._door) >= _DOOR_WAITERS:
+            return _BUSY
+        self._door.add(who)
+        try:
+            began = time.monotonic()
+            while (reason := self._admit(who, size)) == _BUSY:
+                patience = wait_s if who in self._ending else min(_ROOM_SECONDS, wait_s)
+                if time.monotonic() - began >= patience:
+                    break
+                await asyncio.sleep(0.05)
+            return reason
+        finally:
+            self._door.discard(who)
+
+    def _take(self, who):
         with self._lock:
-            self._active.remove(who)
+            if len(self._active) >= self.slots:
+                return _BUSY
+            if self._over_limit(who):
+                return _LIMIT
+            self._starts.append((time.monotonic(), who))
+            self._active.add(who)
+            self._held.pop(who, None)
+            return None
+
+    async def enter(self, who, size, wait_s, watch):
+        """Take a place for a request of `size` bytes that has arrived, waiting
+        in line when all are taken. Returns None, or why not. `watch()` gives a
+        task that ends when the caller leaves."""
+        reason = _BUSY if self._line else self._take(who)
+        if reason != _BUSY:
+            return reason
+        with self._lock:
+            self._held[who] = size
+            if len(self._line) >= self.waiters or sum(self._held.values()) > _HELD_BYTES:
+                return _BUSY
+            self._line.append(who)
+        try:
+            leaving = watch()
+            deadline = time.monotonic() + wait_s
+            while not leaving.done():
+                if self._line[0] == who and (reason := self._take(who)) is None:
+                    return None
+                if time.monotonic() >= deadline:
+                    return reason
+                await asyncio.wait({leaving}, timeout=0.1)
+            return _LEFT
+        finally:
+            self._line.remove(who)
+
+    def leave(self, who):
+        with self._lock:
+            self._held.pop(who, None)
+            self._active.discard(who)
+            self._ending.discard(who)
+
+    def leave_after(self, who, running):
+        """leave(), once everything in `running` has ended."""
+        if not running:
+            return self.leave(who)
+        self._ending.add(who)
+        next(iter(running)).add_done_callback(lambda _: self.leave_after(who, running))
+
+
+class Attempts:
+    """Lets a guest whose connection dropped try the same scan again without
+    using a second free scan. The page sends the same random id with both tries.
+    One reuse per id, within two minutes of the first try, by the same caller.
+    One process, so memory is enough. Nothing of the message is kept."""
+
+    def __init__(self, seconds=120, most=1000):
+        self.seconds, self.most = seconds, most
+        self._dropped = {}    # (who, id) -> (first try, the scan it used, None once reused)
+        self._lock = Lock()
+
+    def _forget_old(self):
+        now = time.monotonic()
+        self._dropped = {k: v for k, v in self._dropped.items() if now - v[0] < self.seconds}
+
+    def begin(self, who, attempt):
+        """Note a first try. Returns what dropped() needs, or None when this
+        id can't be reused."""
+        if not isinstance(attempt, str) or not re.fullmatch("[A-Za-z0-9-]{16,64}", attempt):
+            return None
+        with self._lock:
+            self._forget_old()
+            return None if (who, attempt) in self._dropped else ((who, attempt), time.monotonic())
+
+    def dropped(self, first_try, counted):
+        """The connection closed before the person had an answer."""
+        key, began = first_try
+        with self._lock:
+            self._forget_old()
+            if len(self._dropped) < self.most:
+                self._dropped[key] = (began, counted)
+
+    def again(self, who, attempt):
+        """The scan this caller's dropped try already used, once, or None."""
+        if not isinstance(attempt, str):
+            return None
+        with self._lock:
+            self._forget_old()
+            began, counted = self._dropped.get((who, attempt), (0, None))
+            if counted is not None:
+                self._dropped[who, attempt] = (began, None)
+            return counted
 
 
 class WorkGuard:
@@ -72,25 +271,70 @@ class WorkGuard:
         if path not in _PATHS:
             return await self.app(scope, receive, send)
         budget = connection.app.state.work_budget
-        who = await self.identity(connection)
-        reason = budget.acquire(who)
+        try:
+            who = await self.identity(connection)
+        except sqlite3.OperationalError as exc:
+            logger.warning("database unavailable: %s", exc)
+            return await _refuse(scope, receive, send, trouble(path), 503)
+        streamed = connection.headers.get("accept") == "application/x-ndjson"
+        wait_s = min(budget.wait_s, _STREAM_WAIT_SECONDS) if streamed else budget.wait_s
+        reserved = _BODY_BYTES if websocket else _declared(connection.headers)
+        arrived = time.monotonic()
+        reason = await budget.knock(who, reserved, wait_s)
+        # Time spent at the door comes off the time in line.
+        wait_s = max(0, wait_s - (time.monotonic() - arrived))
         if reason:
-            if websocket:
-                ws = WebSocket(scope, receive, send)
-                await ws.accept()
-                await ws.send_json({"type": "error", "message": reason})
-                await ws.close(code=1013)
-                return
-            delay = "5" if reason == _BUSY else "60"
-            response = JSONResponse({"detail": {"message": reason}}, status_code=429,
-                                    headers={"Retry-After": delay, "Cache-Control": "no-store"})
-            return await response(scope, receive, send)
+            return await _refuse(scope, receive, send, reason)
+        started = None    # a receive() begun early, to notice someone leaving
+        uploaded = False
+
+        async def next_message():
+            nonlocal started
+            if started is None:
+                return await receive()
+            task, started = started, None
+            return await task
+
+        def watch():
+            nonlocal started
+            started = started or asyncio.ensure_future(receive())
+            return started
+
+        async def first_message():
+            """The caller's one message, handed on once it has a place."""
+            nonlocal uploaded
+            if uploaded:
+                return await next_message()
+            try:
+                message = await asyncio.wait_for(receive(), _FIRST_MESSAGE_SECONDS)
+            except asyncio.TimeoutError:
+                return await hang_up(1008)
+            if message["type"] != "websocket.receive":
+                return message
+            uploaded = True
+            # A string can take more memory than the bytes it arrived as.
+            size = sys.getsizeof(message.get("text") or message.get("bytes") or b"")
+            reason = await budget.enter(who, size, wait_s, watch)
+            if reason is None:
+                return message
+            if reason == _LEFT:
+                message = await next_message()
+                # Nothing more should come before the answer.
+                return message if message["type"] == "websocket.disconnect" else await hang_up(1008)
+            await send({"type": "websocket.send",
+                        "text": json.dumps({"type": "error", "message": reason})})
+            return await hang_up(1013)
+
+        async def hang_up(code):
+            nonlocal uploaded
+            uploaded = True
+            await send({"type": "websocket.close", "code": code})
+            return {"type": "websocket.disconnect", "code": code}
 
         # This is a wire-size ceiling, independent of decoded text/image limits.
         # Content-Length alone would leave chunked requests unbounded.
         deadline = time.monotonic() + _UPLOAD_SECONDS
         total = 0
-        uploaded = False
 
         async def bounded_receive():
             nonlocal total, uploaded
@@ -98,27 +342,83 @@ class WorkGuard:
             # calling receive() to watch for a disconnect, and a long scan
             # must not be cut off when the upload deadline passes.
             if uploaded:
-                return await receive()
+                return await next_message()
             try:
-                message = await asyncio.wait_for(receive(), deadline - time.monotonic())
+                message = await asyncio.wait_for(
+                    receive(), min(_SILENT_SECONDS, deadline - time.monotonic()))
             except asyncio.TimeoutError:
-                raise HTTPException(408, "Upload timed out.")
+                raise HTTPException(408, "Upload timed out.", headers={"Connection": "close"})
             total += len(message.get("body", b""))
-            if total > _BODY_BYTES:
+            # Never more than was set aside, whatever Content-Length said.
+            if total > reserved:
                 raise HTTPException(413, "Request body is too large.")
-            uploaded = message["type"] != "http.request" or not message.get("more_body", False)
+            if message["type"] != "http.request":
+                uploaded = True
+            elif not message.get("more_body", False):
+                uploaded = True
+                reason = await budget.enter(who, total, wait_s, watch)
+                if reason == _LEFT:
+                    return await next_message()
+                if reason:
+                    raise HTTPException(429, {"message": reason}, headers=_retry_headers(reason))
             return message
 
+        stalled = False
+
+        async def bounded_send(message):
+            nonlocal stalled
+            try:
+                await asyncio.wait_for(send(message), _WRITE_SECONDS)
+            except TimeoutError:
+                stalled = True
+                raise    # an OSError, which is how a closed connection looks
+
+        running = set()
+        token = _running.set(running)
         try:
-            return await self.app(scope, receive if websocket else bounded_receive, send)
+            return await self.app(scope, first_message if websocket else bounded_receive, bounded_send)
+        except Exception:
+            if not stalled:
+                raise
+            logger.info("an answer was given up: nobody was reading it")
         finally:
-            budget.release(who)
+            _running.reset(token)
+            if started is not None:
+                started.cancel()
+            budget.leave_after(who, running)
+
+
+def _declared(headers):
+    """How much memory to set aside for a request that is about to arrive."""
+    length = headers.get("content-length", "")
+    if "transfer-encoding" in headers or not (length.isascii() and length.isdigit()):
+        return _BODY_BYTES
+    return min(int(length[:20]), _BODY_BYTES)
+
+
+def _retry_headers(reason):
+    return {"Retry-After": "5" if reason == _BUSY else "60", "Cache-Control": "no-store"}
+
+
+async def _refuse(scope, receive, send, reason, status=429):
+    """Say why a request can't start, the way its caller can read it."""
+    if scope["type"] == "websocket":
+        ws = WebSocket(scope, receive, send)
+        await ws.accept()
+        await ws.send_json({"type": "error", "message": reason})
+        return await ws.close(code=1013)
+    response = JSONResponse(refusal(scope["path"], {"message": reason}, status), status_code=status,
+                            headers=_retry_headers(reason))
+    return await response(scope, receive, send)
 
 
 async def read_request(websocket: WebSocket):
     """A silent socket should not hold a work slot indefinitely."""
     try:
-        return await asyncio.wait_for(websocket.receive_json(), timeout=10)
+        # WorkGuard times the silence itself. The rest is time spent in line.
+        return await asyncio.wait_for(websocket.receive_json(),
+                                      timeout=_FIRST_MESSAGE_SECONDS + 5
+                                      + websocket.app.state.work_budget.wait_s)
     except (asyncio.TimeoutError, KeyError, ValueError, RecursionError):
         await websocket.close(code=1008)
         raise WebSocketDisconnect(code=1008)
