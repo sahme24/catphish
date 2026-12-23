@@ -37,8 +37,8 @@ _AN_OPENER = re.compile(
     r"\b(?:got|gave me|saw|found|have|had|saved|lost) (?:your|this|the wrong) (?:number|contact|profile|name)\b|\bmy (?:contacts|address book|phone ?book)\b|"
     r"\bsave my (?:\w+ ){0,3}number\b|\bhow we met\b|\bbother you\b|\brun something by you\b|\bthinking of you\b|\bcatch up\b|\btime to (?:chat|talk)\b|\bconnect with you\b|"
     r"\bwrong (?:number|person|message)\b|\b(?:nice|great|good|lovely|pleased?) (?:to meet|meeting|to e-?meet|to know)\b|"
-    r"\b(?:i'm|i am|my name is|it's|this is) [A-Z][a-z]+\b[^?]*\?|"
-    r"\bare (?:you|u|we) (?:still |also |all )?(?:free|busy|there|awake|up|ok(?:ay)?|around|on|coming|going|eating|meeting|available|single|from|in|at|the|mr|mrs|ms|[A-Z]\w+)\b|\b(?:you|u) (?:there|home|up|awake)\?|"
+    r"\b(?:i'm|i am|my name is|it's|this is) (?-i:[A-Z][a-z]+)\b[^?]*\?|"
+    r"\bare (?:you|u|we) (?:still |also |all )?(?:free|busy|there|awake|up|ok(?:ay)?|around|on|coming|going|eating|meeting|available|single|from|in|at|mr|mrs|ms|(?-i:[A-Z]\w+))\b|\b(?:you|u) (?:there|home|up|awake)\?|"
     r"\b(?:want|wanna|would you like|care|fancy|shall we|can we|let's|lets|let us)\b[^.!?]{0,60}\b(?:coffee|tea|drinks?|dinner|lunch|brunch|eat|food|restaurant|golf|tennis|yoga|hik\w+|walk|movie|chat|talk|meet|friends)\b|"
     r"\b(?:golf|coffee|dinner|lunch|drinks) (?:today|tonight|tomorrow|sometime)\b|\bwhen (?:are|will) you (?:coming|be back|free)\b|\bnew (?:here|in (?:the )?(?:city|town|area))\b|\bjust moved here\b|"
     r"\b(?:have a|hope you|wish\w* you)\b[^.!?]{0,30}\b(?:good|great|nice|lovely|wonderful|beautiful|carefree|best|slept|happy)\b|"
@@ -83,14 +83,14 @@ _NOT_FRIENDLY = re.compile(
 _A_DEMAND = re.compile(
     r"\b(?:can|could|will|would) (?:you|u)\b(?! (?:like|love|be back|come|join|have time))|\b(?:kindly|please|pls|plz|must|favou?rs?|mind \w+ing|asap|immediately|today or|by (?:tonight|tomorrow|today))\b|"
     r"\b(?:chip in|top ?up|cash app|front me|grab|buy|purchase|cosign|deposit|vouchers?|tickets?|wallet|stolen|stuck|trouble|broke|short on|surgery|tight|between us|secret|quiet|be nice to me)\b|"
-    r"\bi(?:'ll| will| know (?!you)| still have|'m coming| am coming|'m going to| am going to|'d hate)\b|\bwe(?: have your|'ve got| know)\b|\byou(?:'d)? better\b|\byou(?:'re| are) (?:going to|gonna)\b|"
+    r"\bi(?:'ll| will| know (?!you)| still have|'m coming| am coming|'m going to| am going to|'d hate)\b|\bwe(?: have your|'ve got| know)\b|\byou(?:'d)? better\b|\byou(?:'ll| will) be\b|\bthe one (?:who|that)\b|\byou(?:'re| are) (?:going to|gonna)\b|"
     r"\b(?:dont|don't|do not|never|stop) (?:tell|call|ignore|make|block|be|try|move|lie)\b|\bhappen to\b|\bwatch (?:your|ur)\b|\boutside your\b|\bfind (?:you|u)\b|\bsee you soon\b|\bor (?:else|the)\b|\blast (?:warning|chance)\b|"
-    r"\b(?:peux|pourrais|veux)-tu\b|\bs'il (?:te|vous) pla[i\u00ee]t\b|\bje (?:sais|vais|te rembourse)\b|\btu (?:me dois|habites|r\u00e9ponds)\b|\bpr[\u00ea\u00e9]te\w*|\bprete[rsz]?\b|\bd[\u00e9e]panne\w*|\bvirement|\bpiasses?\b|\bach\u00e8te\w*|\bcartes?\b|\bphotos?\b", re.I)
+    r"\brembours\w*|\bregrett\w*|\bgueule\b|\bsinon\b|\b(?:peux|pourrais|veux)-tu\b|\bs'il (?:te|vous) pla[i\u00ee]t\b|\bje (?:sais|vais|te rembourse)\b|\btu (?:me dois|habites|r\u00e9ponds)\b|\bpr[\u00ea\u00e9]te\w*|\bprete[rsz]?\b|\bd[\u00e9e]panne\w*|\bvirement|\bpiasses?\b|\bach\u00e8te\w*|\bcartes?\b|\bphotos?\b", re.I)
 # Somebody with a job to do: a time, a date, a visit, "it's the plumber".
 _AN_ERRAND = re.compile(
     r"\b(?:votre|vos|staff|meeting room|room \d|daycare|garderie|reception|manager|clinic|dentist|vet|plumber|electrician|\u00e9lectricien|mechanic|tailor|roofers?|cleaning(?! up)|service|session|inspection|confirm\w*|remind\w*|rappel|"
     r"thank(?:s| you) for (?!your (?:kind|under|reply|patien))|closed|ferm\u00e9e?|open (?:until|from|for)|pick ?up|drop (?:by|off)|arrive[sd]?|scheduled?|booked|renews?|moved to)\b|"
-    r"\b(?:it's|this is|c'est|ici) (?:the|your|la|le|ton|ta|votre|l')|\b(?:the|your) \w+ (?:is|are|will|has) (?:ready|closed|booked|confirmed|cancell?ed|on|in|at|here|now|be)\b|"
+    r"\b(?:it's|this is|i'm|i am|c'est|ici) (?:the|your|la|le|ton|ta|votre|l')|\b(?:landlord|superintendent|plombier|concierge)\b|\b(?:the|your) \w+ (?:is|are|will|has) (?:ready|closed|booked|confirmed|cancell?ed|on|in|at|here|now|be)\b|"
     r"\b(?:at|by|from|before|after|until|between) \d{1,2}(?::\d\d)?\b(?! (?:years?|people|friends))|\b[\u00e0a] \d{1,2} ?h\b", re.I)
 _BLOCKED = (_NOT_A_CHAT, _A_NOTICE, _AN_ERRAND, _AN_EMAIL, _HIDDEN_LINK, _NOT_FRIENDLY, _A_DEMAND, _KNOWN_NAME)
 
