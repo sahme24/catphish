@@ -8,7 +8,7 @@ import pytest
 
 from threadline import outcome
 from threadline.sms import scan_sms
-from test_site_pages_browser import UA, site, the_moment  # noqa: F401  (site is a fixture)
+from test_site_pages_browser import UA, WORDS_UNDER, site, the_moment, until  # noqa: F401  (site is a fixture)
 
 PAGE = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text()
 MARKUP = PAGE.split('id="phoneDemo"', 1)[1].split("</section>", 1)[0]
@@ -335,6 +335,18 @@ def test_it_plays_by_itself_until_the_first_touch(site):  # noqa: F811
     assert demo.locator(".ghost.on").count() == 0
     assert page.locator("#phoneList button").first.is_visible()
     assert page.problems == []
+    page.context.close()
+
+
+@pytest.mark.parametrize("width", [320, 360, 390])
+def test_the_finger_never_covers_a_word(site, width):  # noqa: F811
+    """Not even the words a tap brings: they come once the finger has lifted."""
+    browser, base = site
+    page = _phone(browser, base, width=width)
+    page.evaluate(WORDS_UNDER)
+    page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    until(page, "presses >= 4")
+    assert page.evaluate("under") == []
     page.context.close()
 
 
