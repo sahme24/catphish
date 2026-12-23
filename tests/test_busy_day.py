@@ -357,6 +357,24 @@ def test_a_closer_look_that_cannot_be_saved_says_so(signed_in, stuck, monkeypatc
     assert _wait_until(_nothing_held)
 
 
+@pytest.mark.parametrize("path,first", [("/ws/investigate", {"case": {}}), ("/ws/scan", SMS)])
+def test_a_live_connection_says_so_when_the_sign_in_cannot_be_read(signed_in, monkeypatch, path, first):
+    client, _ = signed_in
+    asked, real = [], db.user_for_session
+
+    def lookup(*args):
+        asked.append(args)
+        if len(asked) == 2:     # the first one is for the caller's place
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(*args)
+
+    monkeypatch.setattr(db, "user_for_session", lookup)
+    with client.websocket_connect(path) as ws:
+        ws.send_json(first)
+        assert ws.receive_json() == {"type": "error", "message": SCAN_TROUBLE}
+    assert len(asked) == 2 and _wait_until(_nothing_held)
+
+
 def test_no_more_links_open_once_the_person_has_left(monkeypatch):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace

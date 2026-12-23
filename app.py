@@ -43,6 +43,7 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTe
                                RedirectResponse, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.websockets import WebSocketState
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -111,13 +112,25 @@ app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity)
 
 
+async def _say_and_close(websocket: WebSocket, message: str) -> None:
+    """End a live connection with a reason, also one we haven't answered yet."""
+    try:
+        if websocket.application_state == WebSocketState.CONNECTING:
+            await websocket.accept()
+        await websocket.send_json({"type": "error", "message": message})
+        await websocket.close()
+    except (WebSocketDisconnect, RuntimeError):
+        pass    # the page is gone
+
+
 @app.exception_handler(sqlite3.OperationalError)
 async def database_trouble(request: Request, exc: sqlite3.OperationalError) -> Response:
     """The database is stuck or the disk is full. Say so in plain words, as a
     page visit or as the JSON every other caller reads."""
     logger.warning("database unavailable: %s", exc)
     if request.scope["type"] == "websocket":
-        return None    # each live connection says so itself
+        await _say_and_close(request, admission.SCAN_TROUBLE)
+        return None
     message = admission.trouble(request.url.path)
     headers = {"Retry-After": "60", "Cache-Control": "no-store"}
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
