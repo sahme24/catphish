@@ -21,7 +21,7 @@ from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
 from .passed_on import first_sent
-from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
+from .urlscan import BRANDS, _registered_domain, bare_links, is_legit_brand_domain, is_shared_site, match_brand
 
 # Government sites. A name ending in one of these belongs to that government.
 _GOVERNMENT = ("gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "ontario.ca",
@@ -777,6 +777,30 @@ def vouched_for(host: str) -> bool:
     put up a page."""
     return (_official(host) or is_legit_brand_domain(host) or _on(host, TEXT_SITES)) and \
         not _on(host, OPEN_SITES)
+
+
+# A link broken at a hyphen or before a dot: the end of one line, and the first word of the next.
+_BROKEN_LINK = re.compile(r"(?<!\S)((?:https?://|www\.)?[\w.-]{1,100}(?:-(?=[ \t]*\n)|(?=[ \t]*\n[ \t]*\.\w)))"
+                          r"[ \t]*\n[ \t]*(\.?\w[^\s]{0,300})", re.I)
+
+
+def _host(link: str) -> str:
+    return re.split(r"[/?#:]", re.sub(r"^https?://", "", link, flags=re.I))[0].strip(".,;!)").lower()
+
+
+def rejoin_company_links(text: str) -> str:
+    """Puts a company's own link back together when it runs over two lines.
+
+    A phone that reads a screenshot sends the line breaks along, and half of
+    "canadapost-postescanada.ca" looks like a fake. Only when the whole is a
+    site we know and neither half is an address of its own: anything else
+    could be somebody hiding where their link goes."""
+    def join(match: re.Match) -> str:
+        first, rest = match.groups()
+        whole = vouched_for(_host(first + rest)) and not vouched_for(_host(rest))
+        return first + rest if whole and not bare_links(_host(first).rstrip("-.")) else match.group(0)
+
+    return _BROKEN_LINK.sub(join, text, count=20)   # a text has one or two links
 
 
 # Who a text says it is from, up to the first colon or dash: "Oak Valley Water: ...".
