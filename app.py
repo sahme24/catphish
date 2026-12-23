@@ -1385,7 +1385,8 @@ async def _whole_scan(req, request, response, user, own_key, access):
             if req.kind == "sms":
                 case = await admission.in_thread(
                     scan_sms, req.raw, sender=req.sender, offline=req.offline,
-                    enrich=_sms_enrichment, on_progress=on_progress)
+                    enrich=_sms_enrichment, on_progress=on_progress,
+                    from_picture=access.screenshot)
             else:
                 case = await admission.in_thread(
                     scan, req.raw, offline=req.offline,
