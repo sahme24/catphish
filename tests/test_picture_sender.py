@@ -1,6 +1,7 @@
 """The sender's number at the top of a screenshot, and texts that say they are
 from a Canadian or US office but come from abroad. All messages are invented."""
 
+import random
 import time
 
 import pytest
@@ -10,7 +11,7 @@ import app as app_module
 from threadline import ocr
 from threadline.db import _connect
 from threadline.sms import scan_sms
-from threadline.text_sender import from_abroad, picture_sender, poses_as_office
+from threadline.text_sender import from_abroad, poses_as_office, split_picture
 
 USPS = ("USPS: Your package is on hold because of an incomplete address.\n"
         "Please update it: https://usps-redeliver.example.top/a")
@@ -69,12 +70,12 @@ NOT_FOUND = {
 @pytest.mark.parametrize("name", FOUND)
 def test_the_sender_at_the_top_is_found(name):
     text, sender = FOUND[name]
-    assert picture_sender(text) == sender
+    assert split_picture(text)[0] == sender
 
 
 @pytest.mark.parametrize("name", NOT_FOUND)
 def test_nothing_is_found_when_in_doubt(name):
-    assert picture_sender(NOT_FOUND[name]) == ""
+    assert split_picture(NOT_FOUND[name]) == ("", NOT_FOUND[name])
 
 
 def _titles(case) -> set:
@@ -128,6 +129,113 @@ def test_an_uploaded_picture_uses_it_and_history_does_not_keep_it(monkeypatch, s
     with _connect() as conn:
         row = conn.execute("SELECT * FROM scans ORDER BY id DESC LIMIT 1").fetchone()
     assert row["from_addr"] == "" and not any("0142" in str(value) for value in tuple(row))
+
+
+# --- The header is not part of the message ----------------------------------
+
+LOCAL = "9:41 LTE 82%\n< +1 (604) 555-0142 >\nText Message\nToday 9:38 AM\n"
+FAR = LOCAL.replace("+1 (604) 555-0142", "+63 917 555 0142")
+HONEST = [
+    "Maple Vet: your claim for Biscuit was approved, $84 is on the way.",
+    "Hi love, it's mum, this is my new number. Call me when you can so you know it's me",
+    "we won the draw at the curling club!! $120, drinks on me",
+    "Lakeside Rentals: your rent payment was returned. A $20 charge applies.",
+    "Northgate Library: a $0 balance now, thanks for returning the atlas.",
+    "River Dental: we could not reach you to confirm your cleaning on Tuesday. Reply YES to keep it.",
+    "Your parcel is at the front desk, come by before 6",
+]
+SCAM = "Your account has been suspended. Verify your details now: https://secure-check.example.top/a"
+
+
+@pytest.mark.parametrize("header", [LOCAL, FAR], ids=["local", "abroad"])
+@pytest.mark.parametrize("text", HONEST)
+def test_an_honest_text_stays_honest_in_a_screenshot(header, text):
+    pasted, seen = scan_sms(text, offline=True), scan_sms(header + text, offline=True, from_picture=True)
+    assert pasted.verdict == seen.verdict == "LIKELY CLEAN"
+    assert seen.score == pasted.score
+    assert "Regular phone number" in _titles(seen)
+
+
+@pytest.mark.parametrize("text", [SCAM, USPS, "E-ZPass Final Notice: pay your toll of $6.10 today"])
+def test_a_scam_says_as_much_in_a_screenshot(text):
+    pasted, seen = scan_sms(text, offline=True), scan_sms(LOCAL + text, offline=True, from_picture=True)
+    assert _titles(pasted) - {"Sender not provided"} <= _titles(seen)
+    assert seen.score == pasted.score + 10
+
+
+def test_a_typed_number_counts_as_before():
+    case = scan_sms(HONEST[0], "+1 604 555 0142", offline=True)
+    assert FULL in _titles(case)
+    case = scan_sms(LOCAL + HONEST[0], "+1 604 555 0142", offline=True, from_picture=True)
+    assert FULL in _titles(case) and "Common scam story with a number to call" not in _titles(case)
+
+
+def test_what_people_see_is_still_the_whole_picture():
+    text = LOCAL + USPS
+    seen, other = scan_sms(text, offline=True, from_picture=True), scan_sms(text, offline=True)
+    assert seen.body_preview == text and seen.headers == other.headers and seen.case_id == other.case_id
+    assert seen.urls == other.urls and seen.highlights == other.highlights
+
+
+def test_the_message_is_kept_exactly():
+    text = "First line\n\n  second   line\n" + "\n".join(f"line {n}" for n in range(200)) + "\nhttps://a.example.top/b"
+    assert split_picture(LOCAL + text) == ("+1 (604) 555-0142", text)
+    assert split_picture(LOCAL + "\n" * 3000 + "Hello there") == ("+1 (604) 555-0142", "Hello there")
+
+
+# A message dressed up as a header. Its words must still be read.
+HIDDEN = {
+    "words beside a clock": "9:41 pay your fine 5G",
+    "short words beside a clock": "9:41 CRA owes tax 84%",
+    "a brand's two letters": "TD",
+    "a brand beside the clock": "9:41 TD 5G",
+    "a number spelled as a date": "604 555 0142 9:41",
+    "a number in pairs as a date": "60 45 55 01 42 9:41 AM",
+    "a word that starts like a month": "Decline 5 9:41 AM",
+    "a link as a label": "Text Message https://pay.example.top/x",
+    "a link beside a button": "Messages pay.example.top",
+    "a link beside a clock": "9:41 bit.ly 5G",
+    "words beside the sender": "< +1 604 555 0142 call now",
+    "an amount": "$450",
+    "a code": "482913",
+    "a second number": "< +1 613 555 0142",
+}
+
+
+@pytest.mark.parametrize("name", HIDDEN)
+@pytest.mark.parametrize("place", ["top", "middle", "bottom"])
+def test_a_message_cannot_hide_as_a_header(name, place):
+    line, rest = HIDDEN[name], "Hello there, read this"
+    text = {"top": f"{line}\n{LOCAL}{rest}",
+            "middle": f"9:41 LTE 82%\n{line}\n< +1 (604) 555-0142 >\nText Message\n{rest}",
+            "bottom": f"{LOCAL}{line}\n{rest}"}[place]
+    assert line in split_picture(text)[1]
+
+
+@pytest.mark.parametrize("line, most", [("9:41 5G", 2), ("Block", 3), ("< 12", 4), ("Today 9:41 AM", 3)])
+def test_a_header_has_few_lines_of_a_kind(line, most):
+    top, under = ("", f"{line}\n") if line.startswith("Today") else (f"{line}\n", "Text Message\n")
+    for count, cut in ((most, True), (most + 1, False)):
+        text = f"{top * count}< +1 604 555 0142\n{under * (count if not top else 1)}Hello there"
+        assert (split_picture(text)[1] == "Hello there") is cut
+
+
+def test_mixed_up_headers_never_lose_a_word():
+    """Header lines and words of a scam in any order: every word, link and
+    number of the scam is still in the part that is read, or is the sender."""
+    pick = random.Random(7)
+    phone = ["9:41 all 5G", "9:41", "<", "< 12", "A", "Text Message", "Today 9:41 AM", "Block", "SIM 1",
+             "< +1 604 555 0142 >", "+63 917 555 0142"]
+    scam = ["urgent", "pay the toll now", "CRA", "TD bank", "https://pay.example.top/a", "613 555 0199", "$450 owed",
+            "9:41 CRA 5G", "prize won", "Reply YES", "Text Message winner", "code 482913"]
+    cut = 0
+    for _ in range(4000):
+        lines = [pick.choice(phone if pick.random() < 0.75 else scam) for _ in range(pick.randint(2, 12))]
+        sender, message = split_picture("\n".join(lines))
+        kept = message.split("\n")
+        assert all(kept.count(line) == lines.count(line) - (line == sender) for line in scam), lines
+        cut += bool(sender)
+    assert cut > 100
 
 
 # --- An office here, a number abroad ---------------------------------------
@@ -210,8 +318,8 @@ def test_which_numbers_are_abroad(number, abroad):
 def test_odd_text_is_quick(piece):
     text = (piece * 20_000)[:20_000]
     start = time.perf_counter()
-    picture_sender(text)
-    picture_sender("9:41\n<\n" + text)
+    split_picture(text)
+    split_picture("9:41\n<\n" + text)
     poses_as_office(text, True)
     from_abroad(text)
     assert time.perf_counter() - start < 0.1
@@ -245,4 +353,4 @@ _BODY = [(40, 32, "USPS: Your package is on hold."), (40, 32, "Please update you
 ], ids=["iPhone", "Android", "contact name"])
 def test_a_real_picture_is_read(tmp_path, rows, digits):
     text = ocr.try_text(_draw(tmp_path, *rows))
-    assert "".join(c for c in picture_sender(text) if c.isdigit()) == digits, text
+    assert "".join(c for c in split_picture(text)[0] if c.isdigit()) == digits, text
