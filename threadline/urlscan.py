@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import html
 import re
 from collections import Counter
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .htmltext import short_codes
 from .models import UrlInfo
@@ -163,10 +164,47 @@ _FANCY_RE = re.compile("//[^/?#]*[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-
 
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
+
+# Pages of big companies that send you on to whatever address the link holds.
+# Ordinary mail is full of them: Google Docs, Calendar and Alerts wrap every link.
+# So they say nothing by themselves, and only the site behind them is judged.
+# host without www: (its pages, where the address is)
+_FORWARDERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "youtube.com": (("/redirect",), ("q",)),
+    "facebook.com": (("/l.php",), ("u",)),
+    "l.facebook.com": (("", "/l.php"), ("u",)),
+    "lm.facebook.com": (("", "/l.php"), ("u",)),
+    "l.instagram.com": (("", "/l.php"), ("u",)),
+    "bing.com": (("/ck/a",), ("u",)),
+    "linkedin.com": (("/redir/redirect", "/redir/general-malware-page", "/safety/go"), ("url",)),
+    "t.umblr.com": (("/redirect",), ("z",)),
+    "steamcommunity.com": (("/linkfilter",), ("url", "u")),
+    "duckduckgo.com": (("/l",), ("uddg",)),
+    "slack-redir.net": (("/link",), ("url",)),
+    "adclick.g.doubleclick.net": (("/pcs/click",), ("adurl",)),
+}
+# Google's own list of its country sites. Any other google.something is a copy.
+_GOOGLE = frozenset("google." + ending for ending in (
+    "com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj com.bn com.bo com.br "
+    "bs bt co.bw by com.bz ca cat cd cf cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm com.do dz "
+    "com.ec ee com.eg es com.et fi com.fj fm fr ga ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie "
+    "co.il im co.in iq is it je com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li lk co.ls lt lu lv com.ly "
+    "co.ma md me mg mk ml com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni ne nl no com.np nr nu co.nz "
+    "com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py com.qa ro rs ru rw com.sa com.sb sc se com.sg sh "
+    "si sk com.sl sm sn so sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt com.tw co.tz com.ua co.ug co.uk com.uy "
+    "co.uz com.vc co.ve co.vi com.vn vu ws co.za co.zm co.zw").split())
+_NOT_GOOGLES_OWN = {"sites", "script", "docs", "drive"}     # anyone can put a page there
+_LONGEST_LINK = 16_000
+_BARE_SITE = re.compile(r"(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?=[:/?#]|$)", re.I)
+HIDES_TARGET = "goes through a forwarding page that hides where it ends"
+
 # Whole links, plus wrapped ones written without https. A wrapper inside another
 # link's address is part of that link, so it's never matched on its own.
 _LINK_OR_WRAPPED_RE = re.compile(
     URL_RE.pattern + r"""|(?<![\w@./-])[a-z0-9-]+\.safelinks\.protection\.outlook\.com/"""
+    r"""[^\s<>"'\)\]]*|(?<![\w@./-])(?:www\.|m\.)?(?:google(?:\.[a-z]{2,3}){1,2}/(?:url\?|amp/)|youtube\.com/redirect\?|"""
+    r"""lm?\.facebook\.com/|l\.instagram\.com/|facebook\.com/l\.php\?|bing\.com/ck/a\?|linkedin\.com/(?:redir|safety)/|"""
+    r"""t\.umblr\.com/redirect\?|steamcommunity\.com/linkfilter|duckduckgo\.com/l/?\?|slack-redir\.net/link\?)"""
     r"""[^\s<>"'\)\]]*""", re.I)
 # Never part of a link, so decoding one must not add them.
 _NOT_IN_LINKS = re.compile(r"""[\s<>"'\\\x00-\x1f\x7f]""")
@@ -399,28 +437,93 @@ def _is_infra(url: str) -> bool:
     return _registered_domain(host) in INFRA_DOMAINS
 
 
+def _web_address(value: str) -> str:
+    """The web link a forwarding page was given, or "" if it isn't one. It can
+    be encoded more than once."""
+    for _ in range(3):
+        if value[:8].lower().startswith(("http://", "https://")):
+            break
+        value = unquote(value)
+    link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), "https:" + value if value.startswith("//") else value)
+    real = _safe_urlparse(link)
+    return link if real.scheme in ("http", "https") and real.hostname else ""
+
+
+def _from_bing(value: str) -> str:
+    try:
+        return base64.urlsafe_b64decode(value[2:] + "=" * (-len(value[2:]) % 4)).decode() if value[:2] == "a1" else value
+    except ValueError:
+        return ""
+
+
+def _forwarded(url: str) -> tuple[str, bool]:
+    """(where a forwarding page sends you, whether it hides that). The second is
+    true for an address that names several sites or that nobody can read.
+    ("", False) for every other link."""
+    parsed = _safe_urlparse(url)
+    host = (parsed.hostname or "").rstrip(".")
+    if parsed.scheme not in ("http", "https") or parsed.username is not None:
+        return "", False
+    # No site reads past this much of its own part of an address.
+    path = unquote(parsed.path[:_LONGEST_LINK]).rstrip("/")
+    before, _, rest = host.partition(".")
+    if host in _GOOGLE or rest in _GOOGLE and before not in _NOT_GOOGLES_OWN:
+        if path.startswith("/amp/"):
+            site = parsed.path.lstrip("/").partition("/")[2] + ("?" + parsed.query if parsed.query else "")
+            scheme = "https://" if site.startswith("s/") else "http://"
+            name, slash, page = site.removeprefix("s/").partition("/")
+            site = unquote(name) + slash + page
+            return (_web_address(scheme + site) if _BARE_SITE.match(site) else _web_address(site)), False
+        pages, names = ("/url",), ("url", "q")
+    else:
+        pages, names = _FORWARDERS.get(host.removeprefix("www.").removeprefix("m."), ((), ()))
+    if path not in pages:
+        return "", False
+    if len(url) > _LONGEST_LINK:
+        return "", True
+    try:
+        given = parse_qs(parsed.query, max_num_fields=200)
+    except ValueError:
+        return "", True
+    values = [value.strip() for name in names for value in given.get(name, [])]
+    if host.endswith("bing.com"):
+        values = [_from_bing(value) for value in values]
+    links = [link for link in map(_web_address, values) if link]
+    if not links:
+        # Without the https they work too. "q" can also be the words of a search.
+        links = [f"https://{value}" for value in values if _BARE_SITE.match(value)][:1]
+    sites = {(_safe_urlparse(link).hostname or "").removeprefix("www.") for link in links}
+    return (links[0], False) if len(sites) == 1 else ("", bool(links))
+
+
+def _inside_safe_link(url: str) -> str:
+    """The one real web link inside Microsoft's wrapper, or ""."""
+    parsed = _safe_urlparse(url)
+    if not (parsed.hostname or "").endswith(SAFE_LINKS) or parsed.username is not None:
+        return ""
+    try:
+        inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
+    except ValueError:
+        return ""
+    link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0]) if len(inside) == 1 else ""
+    real = _safe_urlparse(link)
+    return link if real.scheme in ("http", "https") and real.hostname else ""
+
+
 def unwrap_safe_link(url: str) -> str:
-    """The real address inside a Microsoft Safe Links address.
+    """The real address inside a Microsoft Safe Links address, or behind a big
+    company's forwarding page.
 
     Outlook rewrites links to https://<place>.safelinks.protection.outlook.com/
-    ?url=<real link>&data=<who it was sent to>. Judged as it stands, every
-    wrapped link looks like Microsoft's own. Anything that isn't plainly one
-    real web link inside Microsoft's wrapper is returned unchanged."""
+    ?url=<real link>&data=<who it was sent to>, and google.com/url?q=<real link>
+    opens any site. Judged as it stands, every such link looks like Microsoft's
+    or Google's own. Anything that isn't plainly one real web link inside a
+    wrapper is returned unchanged."""
     for _ in range(5):    # a forwarded message can be wrapped more than once
-        parsed = _safe_urlparse(url)
-        if not (parsed.hostname or "").endswith(SAFE_LINKS) or parsed.username is not None:
+        inside = _inside_safe_link(url) or _forwarded(url)[0]
+        if not inside:
             break
-        try:
-            inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
-        except ValueError:
-            break
-        if len(inside) != 1:
-            break
-        link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0])
-        real = _safe_urlparse(link)
-        if real.scheme not in ("http", "https") or not real.hostname:
-            break
-        url = link
+        url = inside
     return url
 
 
@@ -517,6 +620,11 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
     # Credentials-in-URL trick (https://paypal.com@evil.com/)
     if "@" in url.split("://", 1)[-1].split("/", 1)[0]:
         flags.append(USERINFO)
+
+    # Every caller unwraps links first. What still is one has been wrapped so
+    # often, or so oddly, that the site behind it can't be read.
+    if _inside_safe_link(url) or any(_forwarded(url)):
+        flags.append(HIDES_TARGET)
 
     # Suspicious TLD
     tld = host.rsplit(".", 1)[-1]

@@ -37,7 +37,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from threadline import redirects, reputation, sandbox
 from threadline.scanner import scan
 from threadline.sms import scan_sms
-from threadline.urlscan import analyze_url
+from threadline.urlscan import analyze_url, unwrap_safe_link
 
 # Generous for any real message, but stops a pasted mailbox export from
 # tying the parser up. The same ceiling the website uses.
@@ -99,12 +99,13 @@ def check_link(url: str) -> dict:
 
     Flags lookalike brand domains (paypa1.com, rn-for-m swaps, punycode),
     high-abuse TLDs, URL shorteners, raw IP addresses, '@' tricks, deep
-    subdomain nesting and plain http. Returns the registered domain, a
+    subdomain nesting and plain http. A link that goes through Outlook's or
+    another big company's forwarding page is judged by the site behind it. Returns the registered domain, a
     defanged copy safe to show people, and the list of flags.
     """
     if type(url) is not str or url.strip() == "":
         raise BadInput("url must be a non-empty string")
-    info = analyze_url(url.strip())
+    info = analyze_url(unwrap_safe_link(url.strip()))
     return {"url": info.url, "domain": info.domain,
             "defanged": info.defanged, "flags": info.flags}
 

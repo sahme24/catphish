@@ -51,7 +51,7 @@ from . import proxy as proxy_settings
 from .models import INFO, WARN, Finding, tidy
 from .privacy import is_sensitive_link
 from .public_net import public_address, public_ip
-from .urlscan import SHORTENERS, _registered_domain, analyze_url
+from .urlscan import SHORTENERS, _registered_domain, analyze_url, unwrap_safe_link
 
 # How many links per message get traced. Matches the sandbox's default
 # link count, so the two stages look at the same links.
@@ -887,7 +887,9 @@ def redirect_findings(trace: dict) -> list[Finding]:
 
     findings = []
     start_host = (urlparse(trace["start_url"]).hostname or "").lower()
-    final_host = (urlparse(trace["final_url"]).hostname or "").lower()
+    # A chain can stop on Google's "you are leaving" page. The site named there counts.
+    final_url = unwrap_safe_link(trace["final_url"])
+    final_host = (urlparse(final_url).hostname or "").lower()
     start_domain = _registered_domain(start_host)
     final_domain = _registered_domain(final_host)
 
@@ -907,7 +909,7 @@ def redirect_findings(trace: dict) -> list[Finding]:
     if trace["redirects"] != 1:
         hop_word = "redirects"
 
-    if trace["cross_domain"]:
+    if trace["cross_domain"] or final_url != trace["final_url"] and final_domain != start_domain:
         if start_domain in SHORTENERS:
             # The shortener is already flagged by the URL heuristics. Here
             # the useful thing is simply revealing where it goes.
@@ -935,7 +937,7 @@ def redirect_findings(trace: dict) -> list[Finding]:
         # the message would: a lookalike or a .top domain is just as bad
         # when it's hidden behind a redirect. Only when the domain changed,
         # since an unchanged domain was already checked as the original link.
-        landed = analyze_url(trace["final_url"])
+        landed = analyze_url(final_url)
         # Plain http on its own is left out: plenty of old, harmless sites
         # still serve it, and calling them "suspicious" for that alone
         # would teach people to ignore this finding.
@@ -996,11 +998,12 @@ def landing_domain(trace: dict) -> str:
     for key in ("final_url", "stopped", "cross_domain"):
         if key not in trace:
             raise ValueError("trace is missing '" + key + "'")
-    if trace["cross_domain"] is not True:
+    final_url = unwrap_safe_link(trace["final_url"])
+    if trace["cross_domain"] is not True and final_url == trace["final_url"]:
         return ""
     if trace["stopped"] not in ("landed", "unfinished"):
         return ""
-    host = (urlparse(trace["final_url"]).hostname or "").lower()
+    host = (urlparse(final_url).hostname or "").lower()
     return _registered_domain(host)
 
 
