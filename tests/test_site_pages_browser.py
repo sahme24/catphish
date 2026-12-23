@@ -182,6 +182,16 @@ def test_landing_page_names_only_the_visitors_browser(site, browser_name, expect
     context.close()
 
 
+# True if the pulse touches the words of its row.
+PULSE_ON_WORDS = """() => {
+  const row = document.querySelector('#demoList .next-step'), box = row.getBoundingClientRect();
+  const dot = getComputedStyle(row, '::after'), left = box.right - parseFloat(dot.right) - parseFloat(dot.width);
+  const words = document.createRange();
+  words.selectNodeContents(row.querySelector('.line.first'));
+  return words.getBoundingClientRect().right > left;
+}"""
+
+
 @pytest.mark.parametrize("width", [700, 780, 1000, 1101, 1241, 1280, 1440])
 def test_the_example_inbox_answers_every_email(site, width):
     """Open each example, select the cat, read the answer. Nothing is sent."""
@@ -193,19 +203,18 @@ def test_the_example_inbox_answers_every_email(site, width):
     page.on("request", lambda request: scans.append(request.url))
     card, cat, rows = page.locator("#demoCard"), page.locator("#demoCat"), page.locator("#demoList button")
     assert card.is_visible(), "the first email starts with its answer showing"
-    # "Click here" leads to an email, then the cat, then goes away.
-    tap = page.locator("#demo .tap")
+    # A round pulse leads to an email, then the cat, then goes away.
+    step = page.locator("#demo .next-step")
     if page.locator("#demoBack").is_visible():
-        assert page.locator("#demoBack .tap").is_visible()
+        assert step.get_attribute("id") == "demoBack"
         page.locator("#demoBack").click()
-    assert page.locator("#demoList .tap").is_visible() and tap.count() == 1
+    assert page.locator("#demoList .next-step").is_visible() and step.count() == 1
+    assert page.evaluate(PULSE_ON_WORDS) is False
     rows.nth(2).click()
-    assert page.locator("#demoCat .tap").is_visible() and tap.count() == 1
-    label, text = tap.bounding_box(), page.locator("#demoMessage .pay").bounding_box()
-    assert text["y"] + text["height"] <= label["y"] or text["x"] + text["width"] <= label["x"]
+    assert step.count() == 1 and step.get_attribute("id") == "demoCat"
     cat.click()
     card.wait_for(state="visible")
-    assert tap.count() == 0
+    assert step.count() == 0
     answers = []
     for index in range(rows.count()):
         if page.locator("#demoBack").is_visible():
@@ -227,3 +236,74 @@ def test_the_example_inbox_answers_every_email(site, width):
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert errors == [] and scans == []
     page.close()
+
+
+def _on_screen(browser, base, **options):
+    options.setdefault("viewport", {"width": 1280, "height": 900})
+    page = browser.new_context(user_agent=UA["chrome"], **options).new_page()
+    page.problems = []
+    page.on("pageerror", lambda error: page.problems.append(str(error)))
+    page.goto(base + "/", wait_until="networkidle")
+    page.locator("#demo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    return page
+
+
+def _open_email(page):
+    return page.locator("#demoMessage .subject").inner_text()
+
+
+@pytest.mark.parametrize("width", [1000, 1280])
+def test_the_example_inbox_plays_by_itself(site, width):
+    """A cursor opens an email and selects the cat, without a word on it."""
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": width, "height": 900})
+    ghost = page.locator("#demo .ghost.on")
+    ghost.wait_for(state="attached")
+    assert ghost.inner_text() == "" and ghost.get_attribute("aria-hidden") == "true"
+    assert page.evaluate("getComputedStyle(document.querySelector('.ghost')).pointerEvents") == "none"
+    page.locator("#demoMessage .subject", has_text="Your account is locked").wait_for(state="attached")
+    page.locator("#demoCard").wait_for(state="visible")
+    # Nobody asked, so it takes no focus and a screen reader isn't told.
+    assert page.evaluate("document.activeElement === document.body")
+    assert page.locator("#demoCard").get_attribute("aria-live") == "off"
+    assert page.locator("#demo .next-step").count() == 0
+    assert page.problems == []
+    page.context.close()
+
+
+def test_the_visitor_takes_the_example_over(site):
+    browser, base = site
+    page = _on_screen(browser, base)
+    ghost, step = page.locator("#demo .ghost.on"), page.locator("#demo .next-step")
+    ghost.wait_for(state="attached")
+    # The page moving under a resting mouse isn't the visitor.
+    page.evaluate("""() => document.querySelector('#demo').dispatchEvent(
+        new PointerEvent('pointermove', {pointerType: 'mouse', movementX: 0, movementY: 0, bubbles: true}))""")
+    assert ghost.count() == 1
+    box = page.locator("#demo").bounding_box()
+    page.mouse.move(box["x"] + 300, box["y"] + 60)
+    page.mouse.move(box["x"] + 340, box["y"] + 90)
+    page.locator("#demo .ghost:not(.on)").wait_for(state="attached")
+    step.wait_for(state="attached")
+    assert page.locator("#demoCard").get_attribute("aria-live") is None
+    # It goes on when the mouse leaves without a click, and never after one.
+    page.mouse.move(box["x"] + 300, box["y"] - 40)
+    ghost.wait_for(state="attached")
+    page.locator("#demoList button").nth(4).click()
+    page.mouse.move(box["x"] + 300, box["y"] - 40)
+    page.wait_for_timeout(2500)
+    assert ghost.count() == 0 and _open_email(page) == "Your order has shipped"
+    assert step.get_attribute("id") == "demoCat"
+    assert page.problems == []
+    page.context.close()
+
+
+def test_less_motion_means_no_moving_cursor(site):
+    browser, base = site
+    page = _on_screen(browser, base, reduced_motion="reduce")
+    page.wait_for_timeout(1500)
+    assert page.locator("#demo .ghost.on").count() == 0
+    row = page.locator("#demoList button").nth(2)
+    assert "next-step" in row.get_attribute("class")
+    assert row.evaluate("el => getComputedStyle(el, '::before').animationName") == "none"
+    page.context.close()
