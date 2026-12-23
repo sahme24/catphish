@@ -107,6 +107,11 @@ _REAL_CHILD = _any(r"\b(?:it'?s|this is|i'?m) (?!me\b|dead\b|broken\b|urgent\b)[
                    r"\b(?:at|till|until) \d", r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b")
 _SIGNED = re.compile(r"\b(?:[Oo]n [A-Z][a-z]+'?s phone\b|[Yy]our [A-Z][a-z]+\W*$)|[.!?,] ?(?!Thanks)[A-Z][a-z]{1,14}\W{0,3}(?:x+\W*)?$|\b(?:me|(?:grand)?(?:son|daughter)) [A-Z][a-z]+")
 _SEND_MONEY = _any(rf"\b(?:send|transfer|lend|need|pay)\b.{{0,25}}(?:{_SUM}|\bmoney\b)")
+# "I'm in jail" with a price on it. News about somebody else's arrest asks you for nothing.
+_ARRESTED = _any(r"\b(?:i'?m|i am|i was|i got|i'?ve been|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) (?:is|was|has been|got))\b"
+                 r".{0,60}\b(?:(?:in|to) (?:jail|custody|prison)|arrested|police station)\b")
+_TO_GET_OUT = _any(rf"\b(?:need|send|wire|e-?transfer|pay)\b.{{0,25}}{_SUM}", rf"\bbail\b.{{0,20}}{_SUM}")
+_IN_SECRET = _any(r"\b(?:bail|lawyer|attorney|gift cards?)\b", r"\b(?:do ?n'?t tell|tell (?:nobody|no one)|between us)\b")
 _WRONG_NUMBER = _any(r"\bwrong (?:number|area code)\b.{0,250}\b(?:you(?:'re| are| seem| sound)|for being) (?:\w+ )?(?:kind|friendly|nice|polite)\b.{0,60}"
                      r"\b(?:where are you from|nice to meet you, i)\b", r"\bwrong number\b.{0,250}\byour kind name\b")
 
@@ -169,6 +174,10 @@ _OFFERS = (
     ("Family member with a new number",
      "It may be your child, but scammers send these same words to strangers and ask for money next. Call the old number "
      "before you answer or send anything.", 20, _new_number),
+    ("Someone in trouble who needs money",
+     "It says somebody close to you is under arrest and needs money now. Scammers use this on grandparents. Don't "
+     "answer. Call that person on the number you already have.", 25,
+     lambda text, sent: _close(_ARRESTED, _TO_GET_OUT, text) and bool(_IN_SECRET.search(text))),
     ("Stranger who keeps chatting",
      "It starts as a wrong number and then wants to get to know you. Scammers begin this way and talk about money weeks "
      "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text))),
