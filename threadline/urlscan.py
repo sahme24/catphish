@@ -127,10 +127,19 @@ _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
     "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl", "paypal.me",
 }
-# Links to Apple's short addresses, to DHL in Germany, and to a courier whose name
-# is close to Interac's. Only for links: a sender's address is easy to forge, so
-# there these still have to be proven.
-_REAL_LINKS = {"apple.co", "dhl.de", "ontrac.com"}
+# Real sites that a company on the list above runs next to its main ones, and one
+# courier whose name is close to Interac's. Exact names that are known for certain,
+# never a pattern: google.co and google.cam are not here. A link to one is no
+# imitation. A sender's address is easy to forge, so an email from one has to be
+# proven first (see auth.py). Google's country sites are added below.
+REAL_SITES = {
+    "apple.co", "apple.news", "apple.com.cn", "cdn-apple.com",
+    "amazon.cn", "amazon.jobs", "amazon.science", "amazon-adsystem.com",
+    "cloud.microsoft", "microsoft365.com", "netflix.shop", "facebook.net", "paypal-community.com",
+    "dhl.de", "dhl.co.uk", "dhl.fr", "dhl.it", "dhl.es", "dhl.nl", "dhl.pl", "fedex.ca",
+    "postescanada-canadapost.ca", "scotiabank.com.mx", "scotiabank.cl", "scotiabank.com.pe",
+    "about.google", "blog.google", "ontrac.com",
+}
 
 # Whole government suffixes. They prove a sender, but they are not one site:
 # a borrowed page on some town's gov.br site is still worth a warning.
@@ -187,16 +196,18 @@ _FORWARDERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     "slack-redir.net": (("/link",), ("url",)),
     "adclick.g.doubleclick.net": (("/pcs/click",), ("adurl",)),
 }
-# Google's own list of its country sites. Any other google.something is a copy.
+# Google's country sites. Any other google.something is treated as a copy, also
+# the few on endings that used to be given away for free.
 _GOOGLE = frozenset("google." + ending for ending in (
     "com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj com.bn com.bo com.br "
-    "bs bt co.bw by com.bz ca cat cd cf cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm com.do dz "
-    "com.ec ee com.eg es com.et fi com.fj fm fr ga ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie "
+    "bs bt co.bw by com.bz ca cat cd cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm com.do dz "
+    "com.ec ee com.eg es com.et fi com.fj fm fr ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie "
     "co.il im co.in iq is it je com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li lk co.ls lt lu lv com.ly "
-    "co.ma md me mg mk ml com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni ne nl no com.np nr nu co.nz "
+    "co.ma md me mg mk com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni ne nl no com.np nr nu co.nz "
     "com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py com.qa ro rs ru rw com.sa com.sb sc se com.sg sh "
     "si sk com.sl sm sn so sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt com.tw co.tz com.ua co.ug co.uk com.uy "
     "co.uz com.vc co.ve co.vi com.vn vu ws co.za co.zm co.zw").split())
+REAL_SITES |= _GOOGLE
 _NOT_GOOGLES_OWN = {"sites", "script", "docs", "drive"}     # anyone can put a page there
 _LONGEST_LINK = 16_000
 _BARE_SITE = re.compile(r"(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?=[:/?#]|$)", re.I)
@@ -653,7 +664,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Brand impersonation: brand string appears in the domain (possibly
     # homoglyphed) but the registered domain isn't the brand's real one.
-    match_result = None if domain in _REAL_LINKS else match_brand(domain)
+    match_result = None if domain in REAL_SITES else match_brand(domain)
     if match_result:
         brand, legit, substituted = match_result
         note = f'impersonates "{brand}" ({legit} is the real domain)'
