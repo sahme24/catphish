@@ -13,7 +13,7 @@ from threadline.open_link import targets
 from threadline.privacy import model_text
 from threadline.scanner import scan
 from threadline.sms import scan_sms
-from threadline.urlscan import HIDES_TARGET, analyze_url, bare_links, extract_urls, unwrap_safe_link
+from threadline.urlscan import GOOGLE_COPY, HIDES_TARGET, analyze_url, bare_links, extract_urls, unwrap_safe_link
 
 REAL = "https://paypa1-login.example/verify?a=1&b=2"
 Q = quote(REAL, safe="")
@@ -119,7 +119,7 @@ HONEST = ["https://www.riverclub.ca/minutes", "https://docs.google.com/document/
 
 @pytest.mark.parametrize("real", HONEST)
 @pytest.mark.parametrize("wrap", [
-    google, lambda u: google(u, host="www.google.ca"), lambda u: "https://www.google.ca/amp/s/" + u[8:],
+    google, lambda u: google(u, host="www.google.ca"),
     lambda u: "https://l.facebook.com/l.php?u=" + quote(u, safe="")])
 def test_an_honest_forwarded_link_is_not_a_warning(real, wrap):
     for text in ("the minutes", real, wrap(real)):
@@ -129,10 +129,47 @@ def test_an_honest_forwarded_link_is_not_a_warning(real, wrap):
 
 
 @pytest.mark.parametrize("words", ["", "Your account is locked: ", "Unpaid parking ticket, pay today: "])
-@pytest.mark.parametrize("name", ["google q", "google amp", "facebook", "bing", "google in google"])
+@pytest.mark.parametrize("name", ["google q", "facebook", "bing", "google in google"])
 def test_a_forwarded_link_reads_the_same_as_the_plain_one(words, name):
     plain, hidden = (scan_sms(words + link, offline=True) for link in (REAL, FORWARDERS[name]))
     assert hidden.score == plain.score and [f.title for f in hidden.findings] == [f.title for f in plain.findings]
+
+
+COPIES = ["https://www.google.com/amp/s/news.example/a", "https://google.co.jp/amp/s/news.example/a",
+          "https://www.google.ca/amp/s/news.example/a", "https://www.google.ca/amp/news.example/a",
+          google("https://www.google.com/amp/s/news.example/a"), "https://google.com/%61mp/s/news.example/a",
+          "https://google.com/amp/s/" + google("https://news.example/a")[8:],
+          "https://nam01.safelinks.protection.outlook.com/?url=" + quote("https://google.ca/amp/s/news.example/a", safe="")]
+
+
+def link_weight(case):
+    return sum(f.weight for f in case.findings if f.category == "url")
+
+
+@pytest.mark.parametrize("url", COPIES)
+def test_a_google_copy_of_a_page_is_a_small_sign(url):
+    """As much as a short link: noted, never a warning by itself."""
+    short = link_weight(scan_sms("See https://bit.ly/abc", offline=True))
+    head = "From: a@b.example\nContent-Type: text/{}\n\n"
+    page = f'<a href="{html.escape(url)}">the news</a>'
+    for case in (scan_sms("See " + url, offline=True), scan_sms("See " + url[8:], offline=True) if "/url?" not in url[:40] else None,
+                 scan(head.format("plain") + "See " + url, offline=True), scan(head.format("html") + page, offline=True)):
+        if case and "safelinks" not in url:
+            assert [u.domain for u in case.urls] == ["news.example"]
+            assert GOOGLE_COPY in case.urls[0].flags and link_weight(case) in (short, short + 5) and case.score < 20
+    assert "google" not in model_text("See " + url)
+
+
+def test_a_google_copy_and_the_plain_link_are_listed_once():
+    page = f'<a href="{COPIES[0]}">https://news.example/a</a> or <a href="https://news.example/a">here</a>'
+    case = scan("From: a@b.example\nContent-Type: text/html\n\n" + page, offline=True)
+    assert [(u.url, u.flags) for u in case.urls] == [("https://news.example/a", [GOOGLE_COPY])]
+
+
+def test_other_forwarders_and_googles_own_pages_are_no_sign():
+    for url in (google("https://news.example/a"), "https://l.facebook.com/l.php?u=https%3A%2F%2Fnews.example%2Fa",
+                "https://www.google.ca/maps", "https://www.google.ca/amp/", "https://news.example/amp/s/a.example"):
+        assert link_weight(scan_sms("See " + url, offline=True)) == 0, url
 
 
 def test_a_link_without_https_is_read_too():

@@ -135,7 +135,7 @@ def _image_findings(email: ParsedEmail,
             continue
         if command := message_finding(text, "image"):
             findings.append(command)
-        found = [analyze_url(unwrap_safe_link(m.rstrip(".,;")))
+        found = [analyze_url(unwrap_safe_link(m.rstrip(".,;"), to_google_copy=True))
                  for m in dict.fromkeys(URL_RE.findall(text))]
         if found:
             urls += found
