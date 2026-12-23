@@ -2193,7 +2193,9 @@ async function runImageScan(file, sender, check) {
   const form = new FormData();
   form.append("file", file, file.name || "screenshot.png");
   if (sender) form.append("sender", sender);
-  form.append("attempt", tryNumber([file.name, file.size, file.lastModified, sender]));
+  // No date here: a picture picked or pasted again gets a new one. The server
+  // compares the pictures themselves.
+  form.append("attempt", tryNumber([file.name, file.size, sender]));
 
   const [r, data] = await ask(check, "/api/scan/image", {
     method: "POST",

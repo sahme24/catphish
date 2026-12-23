@@ -2161,13 +2161,15 @@ def _refund(access: _ScanAccess) -> None:
     """Give back a guest scan our server failed, before it opened a link or
     asked the AI. A dropped connection never counts as our failure: closing
     the tab at the right moment must not buy unlimited AI reviews and link
-    visits. db.refund_anon_use caps it at one a network a day."""
-    _ATTEMPTS.forget(access.attempt)
-    if not access.costly:
-        try:
-            db.refund_anon_use(access.anon_use)
-        except sqlite3.OperationalError as e:
-            logger.warning("database unavailable: %s", e)
+    visits. db.refund_anon_use caps it at one a network a day. A scan that
+    isn't given back can still be tried once more (admission.Attempts)."""
+    if access.costly:
+        return
+    try:
+        if db.refund_anon_use(access.anon_use):
+            _ATTEMPTS.forget(access.attempt)
+    except sqlite3.OperationalError as e:
+        logger.warning("database unavailable: %s", e)
 
 
 async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):

@@ -239,26 +239,44 @@ def test_a_shared_text_never_takes_over_the_last_messages_sender(scan_page, resu
     assert asked["raw"] == TEXT and asked["sender"] == ""
 
 
-def test_every_try_at_one_picture_has_the_same_number(scan_page, result):
-    page = scan_page("done")
-    sent, replies = [], [None, {"json": result}, {"json": result}]
+SHOT = {"name": "text.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n" + bytes(32)}
+
+
+def _answer_pictures(page, *replies):
+    """Reply to each picture in turn (None: the connection drops). Lists the numbers they came with."""
+    sent, replies = [], list(replies)
 
     def answer(route):
         sent.append(re.search(r'name="attempt"\s+([0-9a-f]{32})\s', route.request.post_data_buffer.decode("latin-1"))[1])
         reply = replies.pop(0)
-        route.abort() if reply is None else route.fulfill(**reply)
+        route.abort() if reply is None else route.fulfill(json=reply)
     page.route("**/api/scan/image", answer)
+    return sent
+
+
+def test_every_try_at_one_picture_has_the_same_number(scan_page, result):
+    page = scan_page("done")
+    sent = _answer_pictures(page, None, result, result)
     page.click("#modeSms")
-    shot = {"name": "text.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n" + bytes(32)}
-    page.set_input_files("#smsShot", shot)
+    page.set_input_files("#smsShot", SHOT)
     page.click("#analyze")
     page.get_by_role("button", name="Try again").click()
     page.locator("#results").wait_for()
     page.click("#newCase")
-    page.set_input_files("#smsShot", shot)
+    page.set_input_files("#smsShot", SHOT)
     page.click("#analyze")
     page.locator("#results").wait_for()
     assert sent[0] == sent[1] != sent[2]
+
+
+def test_the_same_picture_picked_again_has_the_same_number(scan_page, result):
+    page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
+    sent = _answer_pictures(page, None, result)
+    page.set_input_files("#quickFile", SHOT)
+    page.get_by_role("button", name="Try again").wait_for()
+    page.set_input_files("#quickFile", SHOT)
+    page.locator("#results").wait_for()
+    assert sent[0] == sent[1]
 
 
 def test_signing_in_halfway_is_said_and_keeps_the_message(scan_page):
