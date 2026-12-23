@@ -298,21 +298,22 @@
   .pocket .result-card .top button { width: 44px; height: 44px; margin: -12px -12px -12px auto; font-size: 24px; }
   .pocket .result-card .about { margin: 0 0 6px; color: #A8A8A8; font-size: 14px; }
   .pocket .result-card li span { font-size: 14px; }
-  .pocket .result-card .answer { font-size: 40px; text-wrap: balance; }
+  .pocket .result-card .answer { font-size: 40px; text-wrap: balance; overflow-wrap: anywhere; }
   .pocket .result-card.neutral .answer { color: #F6F6F6; }
   @keyframes answerIn { from { transform: translateY(100%); } to { transform: none; } }
   .pocket .next { display: grid; gap: 10px; }
-  .pocket .next .btn { width: 100%; padding-inline: 12px; border-color: #0F0F0F; color: #0F0F0F; touch-action: manipulation; }
-  .pocket .next .btn:not(.dark):hover { background: rgba(15, 15, 15, 0.08); }
+  .pocket .next .btn { width: 100%; min-width: 0; padding-inline: 12px; white-space: normal; overflow-wrap: anywhere; border-color: #0F0F0F; color: #0F0F0F; touch-action: manipulation; }
+  /* :root, or the light theme's own hover colours win. */
+  :root .pocket .next .btn:not(.dark):hover { background: rgba(15, 15, 15, 0.08); color: #0F0F0F; }
   .pocket .next .btn.dark { background: #0F0F0F; color: #FFFFFF; }
-  .pocket .next .btn.dark:hover { background: #2A2A2A; }
-  .pocket .next .btn:disabled { opacity: 1; }
+  :root .pocket .next .btn.dark:hover { background: #2A2A2A; color: #FFFFFF; }
+  .pocket .next .btn[aria-disabled="true"] { cursor: wait; transform: none; }
   .pocket .next :focus-visible { outline-offset: 2px; }
   .pocket .next p { font-size: 15px; line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; }
-  .pocket .next .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pocket .next .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr)); gap: 10px; }
   .pocket .say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .pocket [hidden] { display: none; }
-  @media (min-width: 700px) {
+  @media (min-width: 760px) {
     /* A tablet, or a phone on its side. */
     .stage.pocket { grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 420px); gap: 24px 40px; min-height: 520px; padding: 32px; }
     .pocket .window { grid-area: 1 / 2 / 3; }
@@ -1287,23 +1288,22 @@ function demoMark(kind) {
    before and after a smudge, so no address anyone could own is printed. */
 (function pocketDemo() {
   if (document.documentElement.dataset.device !== "phone") return;
-  const SMS = "Text message";
   const MESSAGES = [
-    { from: "(555) 013-4477", face: "#", time: "10:32", subject: SMS,
+    { from: "(555) 013-4477", face: "#", time: "10:32",
       body: "Your parcel is on hold. Pay the $1.99 redelivery fee within 24 hours or it goes back to the sender.",
       link: ["parcel-", ".click/pay"], tone: "bad", answer: "Likely scam",
       advice: "Don't click or reply. Open the company's site yourself to check.",
-      rows: [["x", "Wording", "Rushes you and asks for a small payment."],
+      rows: [["x", "Wording", "Pushes you to pay within 24 hours."],
         ["x", "Common scam", "A parcel problem with a link to a site we don't know."],
         ["x", "Links", "The address ends in .click, which scammers often use."]] },
-    { from: "Northfield Bank", address: "alerts@northfie1d-bank.example", time: "8:15", subject: "Your account is locked",
+    { from: "Northfield Bank", time: "8:15",
       body: "We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed.",
       link: ["northfie1d-", ".click/login"], tone: "bad", answer: "Likely scam",
       advice: "Don't click or reply. Open the company's site yourself to check.",
       rows: [["x", "Wording", "Rushes you and asks for your password."],
         ["x", "Common scam", "An account problem with a link to a site we don't know."],
         ["x", "Links", "The address ends in .click, which scammers often use."]] },
-    { from: "Maya Chen", time: "Mon", subject: SMS,
+    { from: "Maya Chen", time: "Mon",
       body: "Are we still on for lunch on Saturday? I booked the table for 12:30, and Leo is coming too.",
       tone: "neutral", answer: "Nothing found by our checks",
       advice: "The AI review didn't run on this one, and our checks alone miss some scams. That's not a guarantee. If it asks for money or a password, check another way first.",
@@ -1323,7 +1323,7 @@ function demoMark(kind) {
     list.hidden = view !== "list";
     reader.hidden = $("phoneAsk").hidden = view !== "message";
     card.hidden = $("phoneNext").hidden = view !== "answer";
-    check.disabled = false;
+    check.removeAttribute("aria-disabled");
     check.querySelector("span").textContent = "Paste and check";
     $("phoneSay").textContent = "";
     if (focus) focus.focus({ preventScroll: true });
@@ -1335,11 +1335,10 @@ function demoMark(kind) {
     const from = make("div", "", "from"), who = make("div"), face = make("i", m.face || m.from[0]);
     face.setAttribute("aria-hidden", "true");
     who.append(make("b", m.from));
-    if (m.address) who.append(make("br"), make("span", m.address));
     from.append(face, who);
-    const subject = make("h4", m.subject, "subject");
+    const subject = make("h4", "Text message", "subject");
     subject.tabIndex = -1;
-    const words = make("p", m.body, m.subject === SMS ? "bubble" : "");
+    const words = make("p", m.body, "bubble");
     if (m.link) {
       const link = make("span", "", "link"), smudge = make("span", "", "smudge");
       smudge.setAttribute("role", "img");
@@ -1353,7 +1352,7 @@ function demoMark(kind) {
   function answer() {
     const m = MESSAGES[open];
     card.className = "result-card " + m.tone;
-    card.querySelector(".about").textContent = (m.subject === SMS ? "Text from " : "Email from ") + m.from;
+    card.querySelector(".about").textContent = "Text from " + m.from;
     card.querySelector(".answer").textContent = m.answer;
     card.querySelector(".do").textContent = m.advice;
     card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
@@ -1368,7 +1367,7 @@ function demoMark(kind) {
   list.append(...MESSAGES.map((m, i) => {
     const li = make("li"), button = make("button");
     button.type = "button";
-    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", m.subject, "line first"), " ",
+    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", "Text message", "line first"), " ",
       make("span", m.body, "line preview"));
     button.addEventListener("click", () => { tap.remove(); read(i); });
     li.append(button);
@@ -1380,9 +1379,12 @@ function demoMark(kind) {
   list.querySelector("button").append(tap);
 
   check.addEventListener("click", () => {
-    check.disabled = true;
+    // Not `disabled`: that would drop the keyboard's place on the page.
+    if (check.hasAttribute("aria-disabled")) return;
+    check.setAttribute("aria-disabled", "true");
     check.querySelector("span").textContent = $("phoneSay").textContent = "Checking this message\u2026";
-    timer = setTimeout(answer, reduceMotion ? 0 : 700);
+    // Always a moment, so a double tap can't land on the link that comes next.
+    timer = setTimeout(answer, 700);
   });
   $("phoneClose").addEventListener("click", () => show("message", check));
   $("phoneBack").addEventListener("click", back);

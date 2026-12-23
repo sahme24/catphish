@@ -1,5 +1,6 @@
 """The "Try it here" example phone visitors get on the home page."""
 
+import json
 import re
 from pathlib import Path
 
@@ -29,6 +30,24 @@ MESSAGES = [
     for m in re.finditer(r'body: %s,\s+(?:link: \[%s, %s\], )?tone: %s, answer: %s,\s+advice: %s,'
                          % ((_TEXT,) * 6), SCRIPT)
 ]
+
+# What each row says, and what the real check has to have found for it.
+_CLICK = ["x", "Links", "The address ends in .click, which scammers often use."]
+ROWS = [
+    [["x", "Wording", "Pushes you to pay within 24 hours."],
+     ["x", "Common scam", "A parcel problem with a link to a site we don't know."], _CLICK],
+    [["x", "Wording", "Rushes you and asks for your password."],
+     ["x", "Common scam", "An account problem with a link to a site we don't know."], _CLICK],
+    [["y", "Wording", "No pressure and no requests for private details."], ["y", "Links", "None in this message."]],
+]
+REASONS = [
+    ["within 24 hours", "about a parcel", "isn't a site we know", "TLD .click"],
+    ["Urgency and pressure", "confirm your password", "problem with your account", "isn't a site we know", "TLD .click"],
+    [],
+]
+for _message, _found in zip(MESSAGES, re.findall(r"rows: (\[\[.*?\]\])", SCRIPT, re.S)):
+    _message["rows"] = json.loads(_found)
+
 
 # Anything in the example, in the state it is in now, that is hard to use.
 PROBLEMS = """() => {
@@ -77,6 +96,11 @@ def test_every_answer_is_the_one_the_real_check_gives(index, hidden):
     real = outcome.describe(outcome.for_score(case.score))
     assert {k: message[k] for k in ("answer", "advice", "tone")} == {
         "answer": real["label"], "advice": real["advice"], "tone": real["tone"]}
+    assert message["rows"] == ROWS[index]
+    reasons = " | ".join(f"{f.title}: {f.detail}" for f in case.findings if f.weight)
+    assert bool(reasons) == (message["tone"] == "bad")
+    for needed in REASONS[index]:
+        assert needed in reasons
 
 
 def test_no_full_address_is_printed():
@@ -84,7 +108,12 @@ def test_no_full_address_is_printed():
         before, after = message["link"]
         assert (before is None and after is None) or (before.endswith("-") and after.startswith("."))
     assert not re.search(r"[a-z0-9-]\.click", MARKUP + SCRIPT)
-    assert re.findall(r"[\w.-]+@[\w.-]+", SCRIPT) == ["alerts@northfie1d-bank.example"]
+    assert "@" not in SCRIPT
+
+
+def test_every_example_is_a_text():
+    """A copied email can go to the email check instead, with its own answer."""
+    assert "email" not in SCRIPT.lower()
 
 
 def test_no_answer_claims_a_check_copied_text_cannot_have():
@@ -138,11 +167,12 @@ def test_it_works_from_a_keyboard_and_focus_follows(site):  # noqa: F811
     focused = "document.activeElement.id || document.activeElement.textContent"
     page.locator("#phoneList button").nth(1).focus()
     page.keyboard.press("Enter")
-    assert page.evaluate(focused) == "Your account is locked"
+    assert page.evaluate(focused) == "Text message"
     page.keyboard.press("Tab")
     assert page.evaluate(focused) == "phoneCheck"
     page.keyboard.press("Enter")
     assert page.locator("#phoneSay").inner_text() == "Checking this message\u2026"
+    assert page.evaluate(focused) == "phoneCheck"    # still there while it checks
     page.locator("#phoneCard").wait_for(state="visible")
     assert page.evaluate(focused) == "phoneAnswer"
     page.keyboard.press("Shift+Tab")
@@ -177,6 +207,63 @@ def test_reduced_motion_stops_the_slide_and_the_pulse(site):  # noqa: F811
     page.locator("#phoneCheck").tap()
     page.locator("#phoneCard").wait_for(state="visible")
     assert page.evaluate("parseFloat(getComputedStyle(document.getElementById('phoneCard')).animationDuration)") < 0.01
+    page.context.close()
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_buttons_stay_readable_after_a_tap(site, theme):  # noqa: F811
+    """A phone keeps the hover look on the button that was tapped last."""
+    browser, base = site
+    page = _phone(browser, base)
+    page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+    contrast = """el => {
+      const light = c => { const [r, g, b] = c.match(/[\\d.]+/g).map(v => v / 255).map(v => v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4);
+        return .2126 * r + .7152 * g + .0722 * b; };
+      const s = getComputedStyle(el), a = light(s.color), see = s.backgroundColor.startsWith("rgba");
+      const b = light(see ? "rgb(240, 130, 40)" : s.backgroundColor);
+      return (Math.max(a, b) + .05) / (Math.min(a, b) + .05); }"""
+    page.locator("#phoneList button").first.tap()
+    page.locator("#phoneCheck").hover()
+    page.wait_for_timeout(400)
+    assert page.locator("#phoneCheck").evaluate(contrast) > 4.5
+    page.locator("#phoneCheck").tap()
+    page.locator("#phoneCard").wait_for(state="visible")
+    for button in page.locator("#phoneNext .btn").all():
+        button.hover()
+        page.wait_for_timeout(400)
+        assert button.evaluate(contrast) > 4.5
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(820, 1180), (844, 390)])
+def test_a_double_tap_does_not_leave_the_page(site, width, height):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, width=width, height=height, reduced_motion="reduce")
+    page.locator("#phoneList button").first.tap()
+    box = page.locator("#phoneCheck").evaluate("el => { el.scrollIntoView({block: 'center', behavior: 'instant'}); "
+                                               "const r = el.getBoundingClientRect(); return [r.right - 40, r.top + r.height / 2]; }")
+    page.touchscreen.tap(*box)
+    page.touchscreen.tap(*box)
+    page.locator("#phoneCard").wait_for(state="visible")
+    page.wait_for_timeout(300)
+    assert page.url == base + "/"
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, scale", [(320, 1), (320, 2), (700, 1), (759, 1), (760, 1), (820, 1)])
+def test_nothing_is_cut_off_at_odd_sizes(site, width, scale):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, width=width, reduced_motion="reduce")
+    page.evaluate("""scale => { const all = [...document.querySelectorAll('#phoneDemo *')];
+        const sizes = all.map(el => parseFloat(getComputedStyle(el).fontSize) * scale);
+        if (scale > 1) all.forEach((el, i) => { el.style.fontSize = sizes[i] + 'px'; }); }""", scale)
+    for index in range(3):
+        page.locator("#phoneList button").nth(index).tap()
+        page.locator("#phoneCheck").tap()
+        page.locator("#phoneCard").wait_for(state="visible")
+        problems = page.evaluate(PROBLEMS)
+        assert problems == [], (index, problems)
+        page.locator("#phoneAgain").tap()
     page.context.close()
 
 
