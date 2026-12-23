@@ -217,7 +217,7 @@ REAL_SITES |= _GOOGLE
 _NOT_GOOGLES_OWN = {"sites", "script", "docs", "drive"}     # anyone can put a page there
 _LONGEST_LINK = 16_000
 _BARE_SITE = re.compile(r"(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?=[:/?#]|$)", re.I)
-_SEARCH_WORDS = re.compile(r"[^./:\\%@]*[^\W\d][^./:\\%@]*")
+_NOT_IN_WORDS = re.compile(r"[./:\\%@]")
 HIDES_TARGET = "goes through a forwarding page that hides where it ends"
 # Google's copies of news pages (google.com/amp/s/site.com/page) open any site too.
 # Unlike the pages above, an honest sender hardly ever sends one, and phishing does.
@@ -546,7 +546,8 @@ def _forwarded(url: str, parsed) -> tuple[str, bool]:
         links.append(link if link is not None else f"https://{value}" if _BARE_SITE.match(value) else None)
     # We can't tell which of two values the page follows, so one that we can't read
     # hides the other. In Google's, "q" can also be the words of a search.
-    unread = any(link is None and not (google and _SEARCH_WORDS.fullmatch(value)) for link, value in zip(links, values))
+    unread = any(link is None and not (google and any(map(str.isalpha, value)) and not _NOT_IN_WORDS.search(value))
+                 for link, value in zip(links, values))
     links = [link for link in links if link is not None]
     sites = {(_safe_urlparse(link).hostname or "").removeprefix("www.") for link in links}
     return (links[0], False) if len(sites) == 1 and not unread else ("", any(links))

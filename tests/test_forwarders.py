@@ -245,7 +245,7 @@ def test_links_already_plain_are_listed_as_before():
 
 
 @pytest.mark.parametrize("url", [
-    "https://www.google.com/url?q=" + "%25" * 33_000, "https://www.google.com/url?" + "q=https://a.example&" * 5_000,
+    "https://www.google.com/url?url=https://a.example&q=" + "a" * 60_000 + ".", "https://www.google.com/url?q=" + "%25" * 33_000, "https://www.google.com/url?" + "q=https://a.example&" * 5_000,
     "https://www.google.com/amp/s/" + "a." * 50_000, "https://www.google.com/amp/" + "%2F" * 33_000,
     "https://www.google.com/amp/s/" + "www.google.com/amp/s/" * 4_700, "https://www.bing.com/ck/a?u=a1" + "A" * 100_000,
     "google.com/url?" * 6_600, "google" + ".com" * 25_000, "https://" + "%61" * 33_000 + ".google.com/url?q=x"])
