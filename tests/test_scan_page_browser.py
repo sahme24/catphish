@@ -420,7 +420,7 @@ def test_a_wrong_result_says_how_to_get_an_answer(scan_page, button, offered):
 def test_the_tip_for_a_friendly_text_stands_under_a_calm_result(scan_page, result, key, shown):
     page = scan_page("done")
     outcome = {**result["outcome"], "key": key,
-               "tip": {"title": "Don't know this <b>number</b>?", "text": "You don't have to answer."}}
+               "tip": {"title": "Don't know this <b>number</b>?", "text": "You don't <i>have</i> to answer."}}
     page.evaluate("outcome => { answer.outcome = outcome; }", outcome)
     page.fill("#rawInput", EMAIL)
     page.click("#analyze")
@@ -428,7 +428,8 @@ def test_the_tip_for_a_friendly_text_stands_under_a_calm_result(scan_page, resul
     tip = page.locator("#scanCoverage .friendly-tip")
     assert tip.count() == shown
     if shown:
-        assert tip.locator("strong, p").all_inner_texts() == ["Don't know this <b>number</b>?", "You don't have to answer."]
+        assert tip.locator("strong, p").all_inner_texts() == ["Don't know this <b>number</b>?", "You don't <i>have</i> to answer."]
+        assert tip.evaluate("el => getComputedStyle(el).marginTop") == "16px"
         assert page.evaluate(CONTRAST) == []
 
 
