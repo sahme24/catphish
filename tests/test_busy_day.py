@@ -218,7 +218,7 @@ def test_a_dropped_scan_is_tried_again_on_the_same_free_scan(client, slow_scan):
     reply = client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
     assert reply.status_code == 200 and reply.json()["anon_scans_left"] == before - 1
     assert _scans_left(client) == before - 1
-    # Once, and not after a result.
+    # Once.
     client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
     assert _scans_left(client) == before - 2
 
@@ -228,13 +228,13 @@ def _stream(client, attempt):
     from starlette.requests import Request
     request = Request({"type": "http", "method": "POST", "path": "/api/scan", "query_string": b"",
                        "headers": [(b"accept", b"application/x-ndjson")], "client": ("testclient", 1)})
-    access = app_module._scan_access(request, None, None, False, attempt)
+    access = app_module._scan_access(request, None, None, False, attempt, "sms", "", SMS["raw"])
     return app_module._events(app_module._stream_scan, (
-        SMS["raw"], "sms", "", False, None, None, access, True), access)
+        SMS["raw"], "sms", "", False, None, None, access, True))
 
 
-@pytest.mark.parametrize("until,cost", [("accepted", 1), ("scan_complete", 2)])
-def test_a_dropped_stream_counts_as_dropped_only_without_a_result(client, until, cost):
+@pytest.mark.parametrize("until", ["accepted", "scan_complete"])
+def test_a_dropped_stream_is_tried_again_on_the_same_free_scan(client, until):
     before = _scans_left(client)
 
     async def go():
@@ -246,7 +246,7 @@ def test_a_dropped_stream_counts_as_dropped_only_without_a_result(client, until,
 
     asyncio.run(go())
     client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
-    assert _scans_left(client) == before - cost
+    assert _scans_left(client) == before - 1
 
 
 def test_only_the_same_attempt_shares_a_free_scan(client, slow_scan, monkeypatch):
@@ -261,15 +261,60 @@ def test_only_the_same_attempt_shares_a_free_scan(client, slow_scan, monkeypatch
     assert _scans_left(client) == before - 5
 
 
-def test_a_scan_with_a_result_is_never_repeated_for_free(client):
-    before = _scans_left(client)
+def _finish_a_live_scan(client, attempt):
     with client.websocket_connect("/ws/scan") as ws:
-        ws.send_json({**SMS, "attempt": ATTEMPT})
+        ws.send_json({**SMS, "attempt": attempt})
         while ws.receive_json()["type"] != "scan_complete":
             pass
     assert _wait_until(_nothing_held)
-    client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+
+
+def test_an_answer_lost_on_the_way_does_not_cost_a_second_scan(client):
+    """A phone that slept never got the answer the server sent, so its page asks again."""
+    before = _scans_left(client)
+    _finish_a_live_scan(client, ATTEMPT)
+    again = client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+    assert again.status_code == 200 and _scans_left(client) == before - 1
+
+
+@pytest.mark.parametrize("other", [{"raw": "A new message to check."}, {"sender": "+1 613 555 0144"},
+                                   {"kind": "email"}, {"offline": True}])
+def test_only_the_same_message_shares_a_free_scan(client, other):
+    before = _scans_left(client)
+    _finish_a_live_scan(client, ATTEMPT)
+    client.post("/api/scan", json={**SMS, **other, "attempt": ATTEMPT})
     assert _scans_left(client) == before - 2
+
+
+def test_a_guests_check_never_ends_up_in_an_account(client, slow_scan):
+    """They sign in while it runs, and the connection drops before the answer."""
+    _drop_a_live_scan(client, slow_scan, ATTEMPT)
+    user = db.upsert_google_user("new@example.org", "New", "sub-new")
+    client.cookies.set("__session", db.create_session(user["id"]))
+    reply = client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+    assert reply.status_code == 409 and "signed in" in reply.json()["detail"]["message"]
+    assert db.user_scans(user["id"]) == []
+    # Asking for it again is their own choice.
+    assert client.post("/api/scan", json={**SMS, "attempt": ATTEMPT}).status_code == 200
+    assert len(db.user_scans(user["id"])) == 1
+
+
+def test_a_check_our_server_failed_is_tried_again_on_the_same_free_scan(client, monkeypatch):
+    """Also when today's one give-back is already used."""
+    works = app_module.scan_sms
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("the scanner fell over")
+    left = [_scans_left(client)]
+    for attempt in (ATTEMPT, ATTEMPT[::-1]):
+        for scan in (broken, works):
+            monkeypatch.setattr(app_module, "scan_sms", scan)
+            events = client.post("/api/scan", json={**SMS, "attempt": attempt},
+                                 headers={"accept": "application/x-ndjson"}).text
+            assert ("scan_complete" in events) == (scan is works)
+            left.append(_scans_left(client))
+    start = left[0]
+    assert left == [start, start, start - 1, start - 2, start - 2]
 
 
 def test_trying_again_still_counts_toward_the_daily_ai_limit(client, slow_scan, monkeypatch):
@@ -527,9 +572,9 @@ def test_readyz_checks_once_however_often_it_is_asked(client, monkeypatch):
 
 # ---- an unreadable screenshot -----------------------------------------------
 
-def _send_picture(client):
-    return client.post("/api/scan/image", files={
-        "file": ("blank.png", b"\x89PNG\r\n\x1a\n" + bytes(32), "image/png")})
+def _send_picture(client, attempt="", end=b""):
+    return client.post("/api/scan/image", data={"attempt": attempt}, files={
+        "file": ("blank.png", b"\x89PNG\r\n\x1a\n" + bytes(32) + end, "image/png")})
 
 
 @pytest.mark.parametrize("text", [None, "  \n"])
@@ -550,6 +595,18 @@ def test_a_picture_is_only_read_for_someone_with_scans_left(client, monkeypatch)
     reply = _send_picture(client)
     assert reply.status_code == 429 and reply.json()["detail"]["needs_auth"] is True
     assert read == [1]
+
+
+def test_a_picture_is_tried_again_on_the_same_free_scan(client, monkeypatch):
+    """Also when that was the last one of the day."""
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: SMS["raw"])
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 1)
+    assert _send_picture(client, ATTEMPT).status_code == 200
+    assert _send_picture(client, ATTEMPT, b"another picture").status_code == 429
+    assert _send_picture(client, ATTEMPT[::-1]).status_code == 429
+    assert _send_picture(client, ATTEMPT).status_code == 200
+    assert _send_picture(client, ATTEMPT).status_code == 429
 
 
 # ---- which site opened the live scan ----------------------------------------
