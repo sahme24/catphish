@@ -102,7 +102,7 @@ _YOUR_FORTUNE = _any(
     r"\b(?:releas|claim|transfer|receiv|collect|access|process|pay|deliver|remit)\w*\b[^.!?]{0,30}\byour (?:\w+ ){0,2}funds?\b",
     r"\byour (?:\w+ ){0,2}funds?\b[^.!?]{0,40}\b(?:releas|transferred|approved|ready|waiting|available|deliver|credited|paid)\w*\b",
     r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|paid|send)\w*\b"
-    r"(?:(?!\bthanks to you\b|\b(?:receipt|booklet|brochure|guide|newsletter) (?:\w+ ){0,4}to you\b)[^.!?]){0,80}\b(?:to you|into your (?:\w+ )?account)\b",
+    r"(?:(?!\bthanks to you\b|\b(?:writ|reach|speak|talk|appeal|turn)(?:e|ing)?(?: out)? to you\b|\b(?:receipt|booklet|brochure|guide|newsletter) (?:\w+ ){0,4}to you\b)[^.!?]){0,80}\b(?:to you|into your (?:\w+ )?account)\b",
     r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|send)\w*\b[^.!?]{0,40}[$£€] ?\d{1,3}(?:[,.]\d{3})+[^.!?]{0,60}(?<!\bthanks )\bto you\b",
     r"\byou to (?:receive|inherit|claim) (?:it|them|(?:\w+ ){0,3}(?:sum|funds?|money|fortune|estate|donation|grant)|[$£€] ?\d[\d.,]*)\b",
     r"(?:[$£€] ?\d[\d.,]*|\b(?:million|thousand|dollars|euros|pounds))(?: \w+){0,2} for you\b",
