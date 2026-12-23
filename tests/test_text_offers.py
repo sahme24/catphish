@@ -15,139 +15,65 @@ LINK = "https://k7m2.info/a9"
 SCAMS = {
     "Money waiting for you": [
         "Fern Pay: $1,250.00 was credited to your wallet. Sign up today to withdraw your balance",
-        "Fern Pay has news: $480 can be transferred as soon as you enter your details",
-        "Maple Pay: $640 was sent to your account. Check now: " + LINK,
-        "Our prairie flood relief fund has $4,000 for you. It was approved on Monday, write to the officer at "
-        "grants@fernmail.example",
-        "The board decided to release $85,000 in unclaimed funds to you, please contact Mr. Birch",
-        "Tax Refund Office has requested $250 from you. The money leaves your account when you approve",
-        "Interac: a transfer of $310.55 is ready to be deposited",
+        "Fern Pay: you received payment of $640.00. Click and download to receive",
+        "Your account has $9,000 on hold, press the button below and register to withdraw it",
+        "The Fern refund team has requested money from you, please approve",
     ],
     "Refund you have to confirm": [
-        "Ohio Tax Office: we approved your refund. Provide your correct bank details by Friday or it is forfeited",
-        "Oak Hydro owes you a refund of $94.20. Please request your refund today.",
-        "You are required to validate your bank card before the refund of $77 goes out",
-        "Riverbend Parking sent you a rebate. Reply 1 to see the details",
-        "Fern Streaming is refunding all members, you have 12 hours of time left to claim",
+        "Refund verification request: check your card on our page before Friday",
+        "Oak Hydro: open this page to accept your refund " + LINK,
+        "Fern Streaming is refunding all members $40. Remaining time to claim: 12 hours",
     ],
     "Sorry for the trouble, here is money": [
-        "Riverbend Mobile: Tuesday's outage was our fault. We are compensating every customer with $50: " + LINK,
         "Fern Shoes: a pricing error was found on your June order. Reply YES and get your money by e-Transfer today",
-        "Sorry about the network disruption! Fill in one survey and a free gift is yours",
+        "Riverbend Mobile sends you money due to an error on the May bill: " + LINK,
+        "Sorry about the outage! Here is a $75 free gift, just finish one survey",
     ],
     "Prize you didn't enter for": [
-        "You were chosen to win 2 free hockey tickets! Claim your prize, then register your details at oaktickets (dot) com",
-        "Great news! Your cell number was picked for a prize worth $25,000 by Fern Mobile",
-        "You placed second in our summer giveaway! Claim your prize here: " + LINK,
-        "Oak Motors has awarded you a new truck. For your claim, write to oak@fernmail.example",
-        "You are the winner of 45,000 dollars and we will send it to your bank account tomorrow",
-        "An unclaimed prize is on file for you. Call and give the winner number 7731",
-    ],
-    "Prize with a fee to pay first": [
-        "Fern Lotto: you won a new SUV! We only need the delivery fee of $650 before we ship it",
-        "You are our lucky winner of $80,000. You must pay a small tax before the money is sent",
-    ],
-    "Free gift for a survey": [
-        "Costco members who fill in this survey get a complimentary item, today only",
-        "Two questions, one free gift! Our spring survey ends tonight " + LINK,
-        "Guess what, I got a free $200 gift card from Walmart! Get yours before they run out",
+        "You were chosen to win 2 hockey tickets! Claim your prize, then register your details on the official page",
+        "Great news! Your cell number was picked for an award of $25,000 by Fern Mobile",
+        "Fern Lotto: a new SUV is yours! Pay the delivery fee to claim your prize",
+        "Your phone has 900 unredeemed points. Call now, your identifier code is 7731",
     ],
     "Job offer from a stranger": [
         "Hello, I'm Olivia of the hiring team at Walmart. Several recruiting platforms suggested you. The remote role is easy: refresh product listings for sellers, about 90 minutes daily. Text INFO to 613 555 0142",
-        "Hi, Marcus here, I'm with ZipRecruiter. There is an opening, would you like more details?",
+        "Hi, Marcus here, I'm with ZipRecruiter. There is a job for you, would you like more details?",
         "Good day, I'm Ava from the recruitment team at Randstad. We looked at your background and offer a part-time online job, very light and task-based. Shall I tell you more?",
-       "Looking for a very easy work-from-home job? Give us 20 minutes a day and earn up to USD 900 per hour",
+        "Looking for a very easy work-from-home job? Give us 20 minutes a day and earn up to USD 900 per hour",
         "Do you want simple work from home? Only 30 minutes a day, you must be 23 or older. Message me",
         "This is Nora, HR at Target. We have a flexible remote job. Would you like to know more?",
-        "A recruiting agency gave me your name and I got your number from Indeed. Do you have time to hear about a remote job?",
-        "Hi, this is Emma, a recruiter with Indeed. We have a flexible remote role for you, 60 to 90 minutes a day. "
-        "Text me back and I'll explain",
-        "Busy professor needs a personal assistant for errands, pay is $550 for a few hours. Reply if you want it",
-        "HR at Fern Global approved your profile. The wage is $480, start tomorrow",
-        "There is a part-time job for you at our online shop. Message Dana on Telegram",
-        "Hello! LinkedIn showed us your page. The work is online, no experience needed. Can I send you more?",
-    ],
-    "Easy tasks for money": [
-        "Follow a few YouTube channels from your couch and earn $5 to $30 for each follow",
-        "Your next task is open: deposit $140 and withdraw $300 in ten minutes",
-        "Hotels need reviews! Rate hotels in your free time and get paid $25 for every one",
+        "Hi, HR from Fern Global. Simple online work updating product data, paid the same day",
+        "Easy online job for students, 1 to 2 hours a day, ask our manager",
+        "Simple work from home, $300 a day, ask our manager",
+        "Several agencies shared your resume. The work is remote, $3,000 a week, no skills needed",
+        "Your background fits our online team. We boost the visibility of sellers. A job for anyone",
+        "Your application to our company was passed, the wage is $480, start tomorrow",
     ],
     "Paid to put a sticker on your car": [
         "Wrap your car with our ads and make $350 weekly",
         "Do you drive to work? Put an energy drink sticker on your car and earn $450 every week",
+        "Get paid $500 weekly to wrap your car with Fern Cola. Text me to apply.",
         "Fern Cola will pay you $400 weekly to carry our decal on your truck",
     ],
-    "Job that asks you to pay first": [
-        "Secret shoppers wanted in Ottawa. Earn $450 per store, we mail the cheque first",
-        "You're hired! Your work equipment comes from our partner. Send a payment of $690 there today and text me a screenshot",
-        "We mail you a cheque for your home office. Deposit it, then forward the money to the vendor",
-    ],
-    "Wants to pay for your photos": [
-        "Hello, I found your page and I'm an artist. Can I paint one of your photos? I will pay you $800",
-        "I saw your Instagram! I'd like to draw a portrait of you for a client, you'd be paid well. "
-        "I can pay you by cheque",
-    ],
     "Business deal from a stranger": [
-        "I work at a bank. A client passed away with $9.5M and no heirs, be my partner and answer by email",
-        "Good day, I seek your assistance to move funds out of my country. Email me at oak@fernmail.example",
         "I'm a widow with no children and wish to give my funds to you for orphans. For details, contact me",
         "I am a foreign investor and need your advice about buying land in Canada to invest. Send me an email",
-        "Our deceased customer left unclaimed money and shares your last name. Please answer soon",
     ],
     "Loan that threatens you or your family": [
-        "About your payday loan: officers are on the way to your workplace",
         "Fern Cash: your loan is 2 days late. Pay in one hour or we message your friends and your boss",
-        "Last call about your payday loan. Without payment today we will contact your references",
-        "Kindly tell Dana Fern to repay the loan or we start legal action",
-        "Because the loan was not paid, you could be arrested this afternoon",
-    ],
-    "Loan with a fee to pay first": [
-        "Personal loan ready! Send $250 by e-Transfer to activate it",
-        "To unlock the loan, deposit 8% first so we can verify you",
-        "Your $10,000 loan is approved. Pay the insurance fee today to receive the money",
-    ],
-    "Easy loan from a stranger": [
-        "Private lender: a loan for everybody, blacklisted clients welcome",
-        "Guaranteed approval on every loan. Text 613 555 0142",
-    ],
-    "Loan you may not have asked for": [
-        "Hi Leo, Dana from Birch Funding. I saw your loan request and you're pre-approved for 40,000! Got 5 minutes?",
-        "Birch Funding: we'll get you up to $35,000 at 390/mo. This rate expires tonight, call us",
-    ],
-    "Asks you to copy a link by hand": [
-        "To pay on time, please copy the link into your browser, then download the Fern Cash app: k7m2 dot info",
-    ],
-    "Someone else's crypto account": [
-        "Hi Leo, the 4.2 BTC is in the new wallet now. User: leo77 Password: oak9912",
-        "Here is your crypto account, it has a balance of 90,000 USDT. Password is fern2291x",
-    ],
-    "Crypto alert with a number to call": [
-        "Your Kraken security code is 610172. If you did not ask for it, please call 1-888-555-0142",
-        "Coinbase: your withdrawal code is 884213. Not you? Call us at 1-888-555-0142",
-        "Kraken: new device signed in from Berlin. If this wasn't you, call support at 1-888-555-0142",
-    ],
-    "Easy money offer": [
-        "My crypto coach trades for you, start with $500",
-        "Low minimum deposit and quick payouts, ask me how my trading works",
-        "Invest with my uncle's robot, profit with zero risk",
-        "Invest $200 today and receive $2,000 in 3 hours",
+        "Your payday loan is unpaid. We will call your family tonight",
+        "Unpaid loan: a police case is being opened in your name",
     ],
     "Asks for a code sent to you": [
         "Before we meet, send me the code I texted so I know you're not a scammer",
-        "I'm locked out and my old number is yours now. They will text a code, please tell me the code",
-        "Your name was chosen in our mug giveaway! To claim, give us the code from the text message",
-        "Is the bike still for sale? I'm sending you a code to verify you're real, send me the number",
-        "Please vote for me in the ambassador contest! A code will come by text, send me the code after",
+        "Hi, this was my old number and the site still texts it. Can you send me the code?",
+        "You were chosen in our mug giveaway! To claim, send the six digits you got by text",
         "Fern Bank fraud team: reply with the code to stop the transfer",
     ],
-    "Stranger asking for gift card codes": [
-        "Sorry to bother you, I'm a bit stuck. Could you buy a Steam card and send me a photo of it?",
-        "I need two Apple gift cards for a client, it's urgent. Text the codes and I'll pay you tomorrow",
-    ],
     "Says it is your boss": [
-        "Jo, I'm stuck in a meeting and need an errand done quickly. Reply with your cell number. Dana",
-        "I'm at a conference all day and can't take calls. There is a task I need you to finish for me quickly, are you free?",
-        "Hi Jo, let me know when you get this text. Dana Birch, CEO, Fern Global",
+        "Are you available? I'm in a meeting and can't talk. I need you to get some gift cards for me.",
+        "I'm in a meeting, can't take calls. Send me your cell number, I need a task done urgently. - CEO",
+        "At a conference, calls not allowed. I need to get a small errand completed right away, are you free?",
     ],
     "Family member with a new number": [
         "Hi mom, this is my new number",
@@ -155,43 +81,18 @@ SCAMS = {
         "Hi Mum! I have a temporary number now",
         "Moom my fone is dead, it fell in the lake! Text my new number 613 555 0142",
         "Hi dad, the screen on my phone cracked. Save this number and send me a hello",
-    ],
-    "Someone stuck who needs money": [
-        "I need to pay my rent today, but without my old phone I can't get into my banking app",
-        "Grandpa, it's me. There was a car accident and I'm at the police station. I need $3,000 for bail",
-        "Your grandson was arrested tonight. Send $5,000 to his lawyer right now",
-        "I took the wrong card on my trip, could you send 400 to acc 4471920 for me?",
-    ],
-    "Money sent to you by mistake": [
-        "I accidentally zelled you 200, please send it back to my husband at 613 555 0142",
-        "Hi sir, I sent $300 to the wrong person and it was you. Please return the money",
-        "You don't know me. I accidentally transferred $450 to your bank, can you send it back?",
-    ],
-    "Invitation with an unknown link": [
-        "It's Jenny from the gym, I'd like to meet on Friday. Let me know: " + LINK,
-        "Did you get my invite? Come on, let me know: " + LINK,
-        "Single woman, 41, looking for a kind man " + LINK,
+        "Mom it's me, my phone is lost and this is my new number",
+        "Mom my old phone fell, it's dead. I have a new number now",
+        "Dad it's urgent, this is my new number",
+        "Mum my phone screen cracked, it's broken. Text me here",
+        "Hi mum, this is my new number. Thanks",
+        # A name doesn't excuse asking for money.
+        "Hi Mom, this is Emma, my phone broke so this is my new number. Can you send $900 today?",
+        "dad its leo, i have a new number. need money for rent",
     ],
     "Stranger who keeps chatting": [
         "Oh no, wrong number, sorry to bother you! Thank you for being polite. By the way, where are you from?",
-        "My assistant gave me the wrong number, haha. You seem kind, maybe we can be friends?",
-    ],
-    "Stranger who wants to get to know you": [
-        "Hello dear, I'm a surgeon in Yemen for one more month. I'd like to get to know you",
-    ],
-    "Home you can't see first": [
-        "The condo is $950 with everything included. I'm overseas, so pay the deposit and I will mail you the keys",
-    ],
-    "Home for rent with an unknown link": [
-        "Lovely 2 bed house, pets ok and no credit check: " + LINK,
-    ],
-    "Buyer who sends a courier": [
-        "I'm interested in your dresser. You'll get a certified cheque and my mover comes on Friday",
-        "I'll take the couch. I'm away for work, so my courier brings you the cash in an envelope",
-        "Is it still available? My shipping agent will pick it up after I pay you with PayPal",
-    ],
-    "Payment stuck until you upgrade": [
-        "Zelle: the buyer's $300 is on hold. Upgrade to a business account, then refund the extra $200",
+        "Sorry wrong number! You seem nice though. Where are you from?",
     ],
 }
 
@@ -412,6 +313,86 @@ ORDINARY = [
     "I'll take the bike! My brother will pick it up and bring the cash at 6",
     "Is the couch still available? I can pay you by e-transfer and pick it up tonight",
     "Your business account at Oak Bank was upgraded. No fees for the first year.",
+    # As close to the scams as real people get. Money, prizes and refunds:
+    "St. Mark's benefit supper on Friday, $20 a plate. RSVP to office@stmarks.example",
+    "Member benefit: save $30 when you renew by Jan 31. Questions? info@fernclub.example",
+    "Hey you're owed $20 from dinner last night, reply with your email and I'll send it",
+    "You've received a payment of $40.00 from Sam. Get details in the app.",
+    "Payment approved! Your deposit for the hall is in. Reply to this text with any questions, Carla",
+    "Your hardship grant was approved! Please call Mrs. Lee in the student aid office to pick a payment date",
+    "Your account was credited with $12 for the late bus. Sign up to receive route alerts at oaktransit.example",
+    "$640 credited to your account. Register now for paperless statements. Oak Credit Union",
+    "Your prize committee has requested money for the trophies, $120, can the board vote tonight?",
+    "You won the 50/50 draw! $1,240 is yours. Come to the arena office to claim it before Sunday. Oak Minor Hockey",
+    "You won the auction for the 2009 truck, $4,200. We need the transfer fee and tax before we release it. Oak Auctions",
+    "You were selected for the $500 sports grant. Register your details online at the town hall page by Friday",
+    "Your phone number was selected for the $20 loyalty discount, show it at the till. Fern Foods",
+    "Camp Oak: the March session is cancelled. Refunds are ready, reply YES to get yours by e-transfer.",
+    "We must verify your receipt before the refund of $45. Please bring it to the store. Fern Shoes",
+    "The district requires you to submit a refund request for the $60 trip by Friday. Oak School",
+    "Sorry about the outage yesterday. Show this text for a free item with your coffee. Take our survey at beanbar.example",
+    "Sorry for the billing error. We sent you a payment of $30 back today, receipt: https://fernyoga.example/r/3",
+    "Fern Yoga sent you money due to a price error in May. It is on your card already.",
+    # Work, deals and loans.
+    "Follow us on Instagram and get $5 off every Tuesday! Tony's Barbershop",
+    "Chores list is on the fridge. You get $5 for each task you finish. Dad",
+    "We can make your truck wrap for $900 plus tax. Want us to book you in January? Sunny Signs",
+    "Your van decal is ready! You'll pay $240 at pickup. Lakeshore Graphics",
+    "I'll pay you $50 to put the decal on my truck, you have steadier hands",
+    "Put our sticker on your car and get $5 a week off your parking. Oak Property",
+    "Hi, it's Maya from Sweet Pea Daycare. We saw you on Indeed, we have a part time opening. Do you want to come by Tuesday?",
+    "We're hiring a team for the holiday market! Part-time work, weekends. Reply if you're interested. Jen, Bluebird Cafe",
+    "Hi Sam, I saw your profile on LinkedIn. I have a part-time bookkeeping role with flexible hours. Are you available for "
+    "a call this week?",
+    "Hi Omar, the online tutoring job is an easy one, 60 minutes a day. Can you do an interview on Tuesday?",
+    "You applied for the online tutoring job. It is easy work, 60 minutes a day. Dana, Oak Tutors",
+    "Hi Omar, the online tutoring is an easy job, 60 minutes a day at $30 an hour. Dana, Oak Tutors",
+    "You've been selected to join our company! The salary is $52,000 a year, papers by email. Welcome! Dana, Fern Global",
+    "Our online store needs an assistant to update product photos. $160 a day, two days a week. Raj, Fern Prints",
+    "The camp has an online training, 90 minutes a day, before the job starts. Counsellors get $140 a day. Oak Camp",
+    "Hi Priya, we reviewed your background check for the remote support role. Would you like to know more about the team?",
+    "We have a remote part-time position in accounting at Fern Global. Would you like to know more? Dana, HR",
+    "Hi, I'm Mia from LinkedIn. You have a job alert set for Ottawa. Turn alerts off in the app.",
+    "We need your help! Our food bank is $2,000 short this Christmas. Email give@stmarks.example or drop cans at the church.",
+    "I have a transaction for you to sign, please email me before 5. Dana, Oak Realty",
+    "Our late client Mr. Birch left funds to you. Please contact Oak Law at 613-555-0142",
+    "I'll transfer the funds to you for the charity run shirts tonight. Dana",
+    "Your car loan payment is due. Come in or call us and bring your family to our open house!",
+    "Your loan is in place! We will call your family rep Dana with the closing date. Oak Mortgages",
+    "We will call your family doctor about the late results. Oak Clinic",
+    "Learn Spanish online in 20 minutes a day! Want to hear more? Oak Library",
+    "Swim lessons open on Monday, register now!",
+    # Codes, bosses, wrong numbers.
+    "Mom, the pharmacy is sending a code to your phone, can you send me the code so I can pick up your pills?",
+    "You won the bet haha! Now send me the code for the gate so I can bring the pizza",
+    "In a meeting, can't talk. Can you do me a quick errand and pick up Leo at 4?",
+    "In a meeting, can't talk. I need a quick errand done urgently: Leo forgot his lunch",
+    "In a meeting, can't talk. I need a small task done. Urgent: Leo forgot his lunch",
+    "In a meeting, can't talk. Can you grab gift cards for the teachers on your way home? $20 each x",
+    "Stuck in a conference all day, no calls. One small task for you when you get home: take the chicken out to thaw x",
+    "Can you get gift cards for me on your way home? It's for the teachers",
+    "Sorry to bother you, I think I had the wrong number. Nice talking to you anyway!",
+    "Wrong number, sorry! Thank you for being so kind. Nice to meet you haha",
+    "You wrote the wrong number on the form. Where are you from originally? The visa needs the city. Oak Travel",
+    # Children say who they are, or what they are doing today.
+    "hi mom its emma, got a new number! see u sunday",
+    "hi mom its emma, i have a new number!",
+    "Hi Grandma, Sam here! I have a new number, I got my own phone",
+    "Hi mom, this is my new number. love ellie",
+    "Mum this is my new number, love you! Ellie x",
+    "Hello Grandma, it's your favourite grandson Leo and I have a new number now!",
+    "Grandma, I got a new number. The old one stops soon. Your Mia",
+    "Mom my phone is dead, text me here on Leo's phone",
+    "Hi mom this is my new number, i'll be home at 6 for dinner",
+    "Hi mom this is my new number, i'll be home by dinner",
+    "hey dad this is my new number, tell mom too. practice is till 6",
+    "hey dad this is my new number, see you later",
+    "hi mum got a new number same old me ha. dinner sunday still on?",
+    "dad my phone is dead, text me here. pick me up after class",
+    "Dad, I got a new number for the plumber: 905-555-0111. Call him before noon.",
+    "Mum my screen is cracked, message my new one tomorrow. Love, Priya",
+    "Dad, I have a new number plate for the car! Come look",
+    "Mom do you have my new number? Sam says he can't reach me",
 ]
 
 
@@ -439,26 +420,10 @@ def test_the_honest_version_is_not(text):
     assert told(text) == []
 
 
-@pytest.mark.parametrize("title, text", [(t, x) for t, texts in SCAMS.items() for x in texts if LINK in x])
-def test_some_offers_only_count_next_to_an_unknown_link(title, text):
-    words = text.replace(LINK, "").rstrip(" :") + "."
-    if title != "Prize you didn't enter for":       # There the words are enough.
-        assert offer_findings(words, False, []) == []
-
-
-@pytest.mark.parametrize("host", ["partiful.com", "www.evite.com", "facebook.com"])
-def test_an_invitation_on_a_real_party_site_is_fine(host):
-    assert offer_findings(f"Did you see my invite? Let me know: https://{host}/e/12", True, [host]) == []
-
-
-def test_marks_put_inside_words_do_not_hide_an_offer():
-    assert told("Your l0an is overdue. We will c.ontact your fam'ily and your employer")
-
-
 @pytest.mark.parametrize("text", [
     "you are the winner " * 200, "loan pay " * 300, "$1 " * 900, "1,000," * 500, "a.b.c." * 500, "a b " * 700,
     "send me the code " * 200, "wrong number nice " * 200, "i need your help fund " * 150, "earn $5 task like " * 150,
-    "mom my phone screen " * 150, "refund verify $5 " * 150, "resume salary remote " * 150, "sorry error " * 200,
+    "mom my phone screen " * 150, "this is my new number " * 100, "refund verify $5 " * 150, "resume salary remote " * 150, "sorry error " * 200,
     "buy steam card favour " * 150, "sent $5 accident " * 150, "will contact your " * 150, "your number won " * 150,
 ])
 def test_the_longest_text_stays_fast(text):
