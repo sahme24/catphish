@@ -284,7 +284,72 @@ def test_a_real_link_does_not_excuse_a_number_you_are_hurried_to_call():
             "613 555 0142. https://www.rbcroyalbank.com")
     assert [f.title for f in text_story_findings(text, ["www.rbcroyalbank.com"])] == \
         ["Hurries you to call a number about a payment"]
-    assert not text_story_findings(text.replace("613 555 0142", "the number on your card"), ["www.rbcroyalbank.com"])
+    assert not text_story_findings(text.replace("613 555 0142", "the number on your card"), ["www.rbcroyalbank.com"],
+                                   ("rbcroyalbank.com",))
+
+
+# Real alerts say these too, so a scammer adds one to look real. On its own it proves nothing.
+ADDED_LINES = ["Reply STOP to opt out.", "Reply HELP for help.", "Reply YES or NO.", "No action needed if paid.",
+               "Or visit any branch.", "Visit our front desk.", "As requested.", "At your request.",
+               "You can also use our app.", "In store too.", "Your code is 448213.", "10% off today.",
+               "Use promo code SAVE.", "Out for delivery.", "See your e-statement.", "Successfully purchased.",
+               "The number on the back of your card works too."]
+
+
+@pytest.mark.parametrize("line", ADDED_LINES)
+def test_an_added_line_does_not_hide_a_scam(line):
+    for scam in ("Your card has been blocked. Call customer care on 613 555 0142 to unlock it.",
+                 "Your account is suspended. Verify now at https://k7m2.info/a9",
+                 "Your car has an unpaid toll. Pay at once to avoid a late fee.",
+                 "Your parcel is stuck at customs, pay the $2.10 duty at https://k7m2.info/a9",
+                 "You were selected for a packing job from home, salary $900 a week. WhatsApp 613 555 0142.",
+                 "Your number was picked in our lucky draw, you won a phone! Text your address to 613 555 0142.",
+                 "Loan approved with bad credit, no documents: https://k7m2.info/a9",
+                 "You have 1 new voicemail from an unknown caller: https://k7m2.info/a9"):
+        assert scan_sms(f"{scam} {line}", offline=True).score >= 20, scam
+
+
+@pytest.mark.parametrize("text", [
+    "TD: unusual activity on your account, verify your identity at 613 555 0142. More at td.com",
+    "Oakridge Library parking: your unpaid parking fine is overdue, pay at https://k7m2.info/a9",
+    "Thank you for your application. You are shortlisted, salary $900 a day. Start at https://k7m2.info/a9",
+    "Oak Falls Seniors: hot singles near you want to meet up, https://k7m2.info/a9",
+    "Maple Ridge Partners: your account is suspended. Send your PIN to 613 555 0142 to restore it.",
+    "Your account was locked after too many attempts. Text your password to 613 555 0142 to unlock it.",
+    "Your card was blocked after 3 wrong PIN tries. Call 613 555 0142 now to unlock it.",
+    "Your card was blocked after 3 wrong PIN tries. Call 613 555 0142 and confirm your card number.",
+    "Your power is cut off in 45 minutes for a missed payment. Call 613 555 0142",
+    "Your account is suspended for a missed payment. Call 613 555 0142 and pay now",
+    "Your online banking is locked, visit your local branch or restore it by visiting the safe link http:// 12",
+    "Your account is suspended, sign in online or in store",
+    "Your power will be disconnected tonight. Contact the office immediately",
+    "Your power will be disconnected tonight. Contact the office urgently",
+    "Norton Antivirus Plus: your payment of $399 went through. To cancel, call 613 555 0142",
+    "Northgate Staffing: part time work, $240 a day. WhatsApp 613 555 0142 to join",
+    "Northgate Staffing: part time online work, earn $300 a day. Reply YES to apply.",
+    "Northgate Staffing: easy work, earn $300 a day. Apply in store or message us on Telegram.",
+    "Northgate Staffing: easy work, earn $300 a day. Apply in person: https://k7m2.info/a9",
+    "Maple Trust: a purchase of $900 was made at Best Buy. If this wasn't you, call 613 555 0142.",
+    "Maple Trust: your account is suspended. Call 613 555 0142 to verify.",
+    "Maple Benefits: reply with your full name, age and address to keep your coverage.",
+    "Maple Hotels: a charge of $899 for your stay. To cancel your booking, call 613 555 0142 today.",
+    "Your card is blocked after travel. Call 613 555 0142.",
+    "Your card is blocked. Call 613 555 0142 or visit any branch to unlock it.",
+    "Your card is blocked. Reply with your PIN to unlock it, or visit any branch.",
+    "Your power will be disconnected. Call 555-0142 now to pay. Bring ID.",
+    "Your card is locked for your safety. A courier will pick it up today, please have your PIN ready. No need to visit a branch.",
+    "Your tax refund was mailed. Claim the rest of the refund in our office",
+    "Your tax refund was mailed. Visit us or text 613 555 0142",
+    "Riverside Seniors: lonely singles want to meet up, https://k7m2.info/a9",
+    "RBC: your card was blocked. Call 613 555 0142 immediately. www.rbc.com",
+    "RBC: your card was blocked. Call 613 555 0142 within 10 minutes. www.rbc.com",
+    "RBC: your card was blocked. Call 613 555 0142 and confirm your card number. www.rbc.com",
+    "Your parking fine is overdue. Pay at our office to avoid a penalty, or write to pay@k7m2.info",
+    "Your parking fine is overdue. Pay at our office to avoid a penalty, or reply with your address.",
+    "Your parking fine is overdue. Pay at our office or paypal.me/a9 to avoid a penalty.",
+])
+def test_a_reason_or_a_name_does_not_excuse_what_it_asks(text):
+    assert scan_sms(text, offline=True).score >= 20
 
 
 @pytest.mark.parametrize("text", ["Oak: " * 5000, "o a k " * 5000, "the the the the the the the the: " * 900,
@@ -294,3 +359,19 @@ def test_reading_the_sender_stays_fast(text):
     names_itself(text, "thethethethethethethethe.com")
     text_story_findings(text, ["k7m2.info"])
     assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("ask", [
+    "Call 613 555 0142 immediately.", "Urgently call 613 555 0142.", "Call 613 555 0142 ASAP.", "Kindly call 613 555 0142.",
+    "Call 613 555 0142 right away.", "Call 613 555 0142 today.", "Contact us now, 613 555 0142.", "Call our officer, 613 555 0142.",
+    "Finish your KYC, call 613 555 0142.", "Call us on WhatsApp, 613 555 0142.", "Call 613 555 0142 within 30 minutes.",
+    "Call 613 555 0142 and pay with a gift card.", "Call 613 555 0142 and pay now.", "Call 613 555 0142 and give your password.",
+    "Call 613 555 0142 and update your details.", "Send your code to 613 555 0142.",
+])
+def test_a_known_reason_does_not_excuse_haste_or_a_secret(ask):
+    assert scan_sms(f"Your card was blocked after 3 wrong PIN tries. {ask}", offline=True).score >= 20
+
+
+def test_a_known_reason_does_not_excuse_an_unknown_link():
+    text = "Your card was blocked after 3 wrong PIN tries. Click here to unlock it: https://k7m2.info/a9"
+    assert [f.title for f in text_story_findings(text, ["k7m2.info"])] == ["Threat to cut you off"]
