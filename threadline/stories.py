@@ -21,7 +21,7 @@ from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
 from .passed_on import first_sent
-from .urlscan import BRANDS, _registered_domain, bare_links, is_legit_brand_domain, is_shared_site, match_brand
+from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 # Government sites. A name ending in one of these belongs to that government.
 _GOVERNMENT = ("gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "ontario.ca",
@@ -779,28 +779,20 @@ def vouched_for(host: str) -> bool:
         not _on(host, OPEN_SITES)
 
 
-# A link broken at a hyphen or before a dot: the end of one line, and the first word of the next.
-_BROKEN_LINK = re.compile(r"(?<!\S)((?:https?://|www\.)?[\w.-]{1,100}(?:-(?=[ \t]*\n)|(?=[ \t]*\n[ \t]*\.\w)))"
-                          r"[ \t]*\n[ \t]*(\.?\w[^\s]{0,300})", re.I)
+# Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
+# The French address has the names the other way round. Their certificate names both, and each half.
+_POST_LINK = re.compile(r"(?<!\S)((?:https?://)?(?:www\.)?(?:canadapost-(?=\s+postes)|postescanada-(?=\s+canadapost)))"
+                        r"[ \t]*\r?\n[ \t]*((?:postescanada|canadapost)\.ca)(?=/|[.,;!?)]*(?:\s|$))", re.I)
 
 
-def _host(link: str) -> str:
-    return re.split(r"[/?#:]", re.sub(r"^https?://", "", link, flags=re.I))[0].strip(".,;!)").lower()
-
-
-def rejoin_company_links(text: str) -> str:
-    """Puts a company's own link back together when it runs over two lines.
+def rejoin_post_link(text: str) -> str:
+    """Puts Canada Post's own link back together when it runs over two lines.
 
     A phone that reads a screenshot sends the line breaks along, and half of
-    "canadapost-postescanada.ca" looks like a fake. Only when the whole is a
-    site we know and neither half is an address of its own: anything else
-    could be somebody hiding where their link goes."""
-    def join(match: re.Match) -> str:
-        first, rest = match.groups()
-        whole = vouched_for(_host(first + rest)) and not vouched_for(_host(rest))
-        return first + rest if whole and not bare_links(_host(first).rstrip("-.")) else match.group(0)
-
-    return _BROKEN_LINK.sub(join, text, count=20)   # a text has one or two links
+    "canadapost-postescanada.ca" looks like a fake. Only this address, which is
+    theirs whole and in half: joining links in general would let a line break
+    hide where a scam link goes."""
+    return _POST_LINK.sub(r"\1\2", text)
 
 
 # Who a text says it is from, up to the first colon or dash: "Oak Valley Water: ...".
