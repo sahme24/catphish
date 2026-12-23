@@ -31,7 +31,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as StillSending
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urlparse
@@ -52,7 +52,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
                         microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
-                        profiles, proxy, redirects, sandbox, signatures, stats, urlscan, userkey)
+                        profiles, proxy, redirects, sandbox, senders, signatures, stats, urlscan,
+                        userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict, case_score
 from threadline.parser import read_message
@@ -974,6 +975,19 @@ def _email_enrichment(email, urls) -> list[Finding]:
     return _sightings_finding(email.from_addr, urls)
 
 
+def _reading_the_sender(access: _ScanAccess, user: dict | None):
+    """_email_enrichment, and for an account also whether the headers prove who
+    sent the email. That's kept beside the case, never in it (senders.py)."""
+    def enrich(email, urls) -> list[Finding]:
+        if user is not None:
+            try:
+                access.sender_check = senders.check(email, access.fetched)
+            except Exception as e:     # then it isn't proven, and the scan goes on
+                logger.warning("sender check failed: %s", type(e).__name__)
+        return _email_enrichment(email, urls)
+    return enrich
+
+
 def _sms_enrichment(sender: str, urls) -> list[Finding]:
     return _sightings_finding(sender.strip().lower(), urls)
 
@@ -1235,6 +1249,12 @@ class _ScanAccess:
     # The page's try that used this guest scan, so it can try once more on the
     # same one (admission.Attempts).
     attempt: tuple | None = None
+    # The extension took this email from the mailbox itself (senders.fetched).
+    fetched: bool = False
+    # Whether the email is proven to come from its sender (senders.check).
+    sender_check: str = ""
+    # What this account's lists say about the sender. None for a guest.
+    view: senders.View | None = None
 
 
 _ATTEMPTS = admission.Attempts()
@@ -1334,6 +1354,7 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline,
                                      req.attempt, req.kind, req.sender, req.raw)
+    access.fetched = senders.fetched(request.headers.get("origin", ""), req.raw)
 
     return await _scan_response(req, request, response, user, own_key, access)
 
@@ -1367,8 +1388,8 @@ async def _whole_scan(req, request, response, user, own_key, access):
                     enrich=_sms_enrichment, on_progress=on_progress)
             else:
                 case = await admission.in_thread(
-                    scan, req.raw, offline=req.offline, enrich=_email_enrichment,
-                    on_progress=on_progress)
+                    scan, req.raw, offline=req.offline,
+                    enrich=_reading_the_sender(access, user), on_progress=on_progress)
         # Off unless a local model is set up; capped, and fails soft (local_llm.py).
         case = await admission.in_thread(local_llm.review, case)
 
@@ -1518,21 +1539,75 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
                                    sandbox_results)
 
 
-def _shown_result(case, run: outcome.Run) -> dict:
+def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> dict:
     """The result a person reads: the outcome, every check and how it ended,
-    what left their device, and the label and plan that go with it."""
+    what left their device, and the label and plan that go with it. `view` is
+    what this account's trusted and blocked senders say about the message."""
     shown = outcome.present(case, run)
+    if view is not None:
+        shown = senders.apply(view, shown, case, run)
     shown["ai_sent_to"] = outcome.ai_recipients(run)
+    # The steps and the plan follow the result shown, which the lists or another
+    # check of the same message can change. The case's own verdict stays.
     key = shown["outcome"]["key"]
-    if key == outcome.CANT_CONFIRM and case.verdict == "LIKELY CLEAN":
-        case.recommendations = advice_for(case.kind, "SUSPICIOUS", case.findings)
+    case.recommendations = advice_for(case.kind, outcome.VERDICTS[key], case.findings)
     shown["recommendations"] = case.recommendations
     shown.update(playbooks.presentation(
-        case.verdict, case.resolved_scam_type(), key,
+        case.verdict if key == outcome.CANT_CONFIRM else outcome.VERDICTS[key],
+        case.resolved_scam_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
     # "Nothing found by our checks" when the AI review didn't answer.
     shown["verdict_label"] = shown["outcome"]["label"]
     return shown
+
+
+def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: senders.View) -> dict:
+    """`shown`, or the more serious result Case History keeps for this message.
+    Call it right after saving: a recent check of the same message, or one that
+    ran at the same time, may have found more, and a page never says less than
+    history does."""
+    kept, score = db.standing(user_id, row, case.case_id)
+    if kept and shown["outcome"]["key"] in outcome.milder_than(kept):
+        view.quiet = False
+        shown = _shown_result(case, replace(run, at_least=kept), view)
+        shown["checks"] = [{"name": "Earlier check", "status": outcome.HIT, "detail":
+                            "You checked this same message a short while ago, and that check found more. "
+                            "Its warning still counts."}, *shown["checks"]]
+    if shown["outcome"]["key"] == kept:
+        shown["score"] = max(shown["score"], score)
+    return shown
+
+
+def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
+    """The report, with the score and the label the person sees."""
+    return markdown_report(replace(case, score=shown["score"]), reporter=reporter,
+                           ai_summary=ai_summary, label=shown["verdict_label"])
+
+
+def _sender_view(user: dict, case, check: str) -> senders.View:
+    """This account's list entry for the sender of a message."""
+    sender = senders.clean(case.headers.get("from_addr"), case.kind)
+    return senders.View(sender, db.sender_mark(user["id"], sender), check)
+
+
+def _saved_sender_view(user: dict, row, case, sealed: bool = False) -> senders.View:
+    """The same for a later step of a saved scan. The sender and the proof come
+    from the saved scan, never from the page, and a list changed since then can
+    only add (later_mark). `sealed` says we signed the case ourselves, so it is
+    the one we scanned. Trust quiets nothing without that."""
+    saved = db.saved_sender(user["id"], row, case.case_id)
+    if saved is None:
+        return _sender_view(user, case, "")
+    sender = senders.clean(saved["from_addr"], saved["kind"])
+    now = db.sender_mark(user["id"], sender)
+    return senders.View(sender, senders.later_mark(now, saved), saved["sender_check"], now, quiet=sealed)
+
+
+def _result_sent(sent: dict) -> tuple[str, int]:
+    """The (result, score) a page shows for the case it sends back."""
+    shown, score = sent.get("outcome"), sent.get("score")
+    return (outcome.clean(shown.get("key")) if isinstance(shown, dict) else "",
+            score if type(score) is int else 0)
 
 
 def _run_so_far(sent: dict, case) -> outcome.Run:
@@ -1553,7 +1628,8 @@ def _run_so_far(sent: dict, case) -> outcome.Run:
         screenshot=sent.get("from_screenshot") is True, saved=True)
 
 
-def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> dict:
+def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run,
+                         view: senders.View) -> dict:
     """Fold a retry's or an investigation's opinion into the case. Returns the
     fields to show."""
     case.rules_verdict = case.rules_verdict or case.verdict
@@ -1563,7 +1639,7 @@ def _apply_later_opinion(case, shown: dict, opinion: dict, run: outcome.Run) -> 
     case.confidence = shown["confidence"]
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
     _apply_ai_scam_type(case, opinion)
-    return _shown_result(case, run)
+    return _shown_result(case, run, view)
 
 
 _OPENROUTER_NAMES = {mid: "OpenRouter, running " + label
@@ -1649,13 +1725,17 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         is_private_link=is_sensitive_link, screenshot=access.screenshot,
         saved=user is not None)
     access.run = run
+    view = access.view = _sender_view(user, case, access.sender_check) if user is not None else None
     result = case.to_dict()
-    result.update(_shown_result(case, run))
+    shown = _shown_result(case, run, view)
+    result.update(shown)
+    if user is not None:
+        # Which saved scan this is, for an AI retry or an investigation of it.
+        access.row = db.record_scan(user["id"], result, view)
+        result.update(_as_kept(user["id"], access.row, case, shown, run, view), history_row=access.row)
     if access.screenshot:
         result["from_screenshot"] = True
-    result["report_markdown"] = markdown_report(
-        case, reporter=user, ai_summary=opinion["summary"] if opinion else None,
-        label=result["verdict_label"])
+    result["report_markdown"] = _report(case, result, user, opinion["summary"] if opinion else None)
     if opinion:
         result["ai_opinion"] = {"summary": opinion["summary"],
                                 "actions": opinion["actions"]}
@@ -1692,9 +1772,6 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["link_check"] = access.full
         result["uses_left"] = 0
         result["refresh_at"] = access.limit_resets_at
-
-    # Which saved scan this is, for an AI retry or an investigation of it.
-    access.row = result["history_row"] = db.record_scan(user["id"], result)
     return result
 
 
@@ -2257,7 +2334,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
                     from_picture=access.screenshot)
             else:
                 case = await admission.in_thread(
-                    scan, raw, offline=offline, enrich=_email_enrichment,
+                    scan, raw, offline=offline, enrich=_reading_the_sender(access, user),
                     on_progress=on_progress)
             case = await admission.in_thread(local_llm.review, case)
     except Exception as e:
@@ -2358,6 +2435,68 @@ def _scans_in_utc(scans: list[dict]) -> list[dict]:
 @app.get("/api/history")
 def api_history(user: dict = Depends(require_user)) -> dict:
     return {"scans": _scans_in_utc(db.user_scans(user["id"]))}
+
+
+# ---- trusted and blocked senders (rules in threadline/senders.py) ------------
+
+_SENDER_BODY_BYTES = 4096
+_SENDER_CHANGES_PER_MINUTE = 60
+_sender_changes: dict[int, list[float]] = {}
+
+
+def _may_change_senders(user_id: int) -> bool:
+    now = time.monotonic()
+    for key, times in list(_sender_changes.items()):
+        if now - times[-1] >= 60:
+            del _sender_changes[key]
+    recent = [t for t in _sender_changes.get(user_id, []) if now - t < 60]
+    if len(recent) >= _SENDER_CHANGES_PER_MINUTE:
+        return False
+    _sender_changes[user_id] = [*recent, now]
+    return True
+
+
+@app.get("/api/senders")
+def api_senders(user: dict = Depends(require_user)) -> dict:
+    return {"senders": _scans_in_utc(db.sender_list(user["id"])), "limit": senders.LIMIT}
+
+
+@app.post("/api/senders")
+async def api_mark_sender(request: Request, user: dict = Depends(require_user)) -> dict:
+    """Trust or block one sender, or take it off its list ("list": ""). Says
+    which list it was on, so the page can offer Undo."""
+    origin = request.headers.get("origin", "")
+    if not _same_origin_fetch(request) or \
+            _CANONICAL_HOST and origin and origin != f"https://{_CANONICAL_HOST}":
+        raise HTTPException(403, "Change your senders on the CatPhish website.")
+    # A form on another website can't send JSON, in any browser.
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() != "application/json":
+        raise HTTPException(415, "Send the sender as JSON.")
+    raw = await _small_body(request, _SENDER_BODY_BYTES)
+    if raw is None:
+        raise HTTPException(413, "That sender is too long.")
+    try:
+        body = json.loads(raw)
+    except (ValueError, RecursionError):
+        body = None
+    if not isinstance(body, dict) or body.get("list") not in ("", *senders.LISTS):
+        raise HTTPException(400, "Choose trust or block.")
+    to = body["list"]
+    sender = senders.clean(body.get("sender"), "sms" if body.get("kind") == "sms" else "email")
+    if not sender:
+        raise HTTPException(400, "That isn't one full email address or text sender.")
+    if to == senders.TRUSTED and not senders.can_trust(sender):
+        raise HTTPException(400, "You can only trust an email address written in plain letters. "
+                                 "The sender of a text can be faked." if "@" not in sender else
+                                 "That address has letters that can pass for others, "
+                                 "so it can't be trusted.")
+    if not _may_change_senders(user["id"]):
+        raise HTTPException(429, "Too many changes. Please wait a minute and try again.")
+    fits, was = await asyncio.to_thread(db.mark_sender, user["id"], sender, to)
+    if not fits:
+        raise HTTPException(409, f"Your {to} list is full ({senders.LIMIT} senders). "
+                                 "Remove one in Case History first.")
+    return {"sender": sender, "list": to, "was": was}
 
 
 @app.get("/api/my/stats")
@@ -2621,13 +2760,18 @@ def api_explain(req: ExplainRequest, request: Request,
     # scan: the advice list, the exported report, and the history row.
     # Before this, a retry changed only the badge, so the downloaded report
     # still carried the old score and no AI summary.
-    presented = _apply_later_opinion(case, shown, opinion, run)
-    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
-                             label=presented["verdict_label"])
-    db.update_scan_result(user["id"], req.case.get("history_row"), case.case_id, case.verdict,
+    view = _saved_sender_view(user, req.case.get("history_row"), case)
+    presented = _apply_later_opinion(case, shown, opinion, run, view)
+    row = req.case.get("history_row")
+    # The page offers this when no AI has read the message yet. If one has, a
+    # second quick look can add to its result and never take it back.
+    db.update_scan_result(user["id"], row, case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
                           req.case.get("links_opened"),
-                          checks_only=presented["outcome"].get("tone") == "neutral")
+                          checks_only=presented["outcome"].get("tone") == "neutral", view=view,
+                          seen=("", 0) if req.case.get("ai_opinion") else _result_sent(req.case))
+    presented = _as_kept(user["id"], row, case, presented, run, view)
+    report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], req.case)
     return {"score": case.score, "verdict": case.verdict,
             "confidence": case.confidence,
@@ -2818,17 +2962,42 @@ async def _investigate(case_data, user, own_key, extension, send):
             return
     await send("investigation_started", max_steps=agent.MAX_TOOL_CALLS)
 
+    row, opened = case_data.get("history_row"), case_data.get("links_opened")
+    run = _run_so_far(case_data, case)
+    run.own_key = own_key is not None
+    run.deep_steps = []
+    run.deep_proxy = proxy.load() is not None
+    scored = case.score     # the case's own score, not the one shown with its result
+
+    def view_now() -> senders.View:
+        return _saved_sender_view(user, row, case, sealed=extension)
+
     async def on_step(step: dict) -> None:
+        run.deep_steps.append(step)
         # The person left, so stop spending on an answer nobody will see.
         if not await send("investigation_step", step=step):
             raise WebSocketDisconnect(code=1001)
 
     open_page = _open_for_case(case_data)
-    captures = 0
+    captures, found, seen = 0, False, _result_sent(case_data)
+
+    def save_visit() -> tuple[str, int]:
+        view = view_now()
+        shown = _shown_result(case, run, view)
+        db.raise_scan_result(user["id"], row, case.verdict, case.confidence, case.score,
+                             view.key, opened, view, case.case_id, seen)
+        return shown["outcome"]["key"], shown["score"]
 
     async def visit(url):
-        nonlocal captures
+        nonlocal captures, found, opened, seen
         evidence = await open_page(url)
+        if open_link.add_visit(case, run, url, evidence):
+            # Saved at once, so history has it however the rest of this ends. It
+            # counts as an opened link: a page that never heard of it can't undo it.
+            if not found:
+                found, opened = True, db.count(opened) + 1
+            key, score = await asyncio.shield(admission.in_thread(save_visit))
+            seen = outcome.more_serious(seen[0], key), max(seen[1], score)
         if extension:
             shot = evidence.get("screenshot")
             if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 and captures < _SANDBOX_MAX_URLS:
@@ -2840,59 +3009,59 @@ async def _investigate(case_data, user, own_key, extension, send):
                     raise WebSocketDisconnect(code=1001)
         return evidence
 
+    result, problem = None, ""
     try:
         result = await asyncio.wait_for(
-            # The case's own score, not the one shown with its result.
-            agent.investigate({**case_data, "score": case.score}, visit, on_step,
+            agent.investigate({**case_data, "score": scored}, visit, on_step,
                               api_key=own_key),
             timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
         return
     except asyncio.TimeoutError:
-        await fail("The investigation took too long and was stopped. The scan "
+        problem = ("The investigation took too long and was stopped. The scan "
                    "result above still stands.")
-        return
     except ValueError:
-        await fail("The AI agent didn't reach a usable verdict. The scan "
+        problem = ("The AI agent didn't reach a usable verdict. The scan "
                    "result above still stands.")
-        return
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as e:
-        if own_key is not None:
-            await fail(userkey.REJECTED_MESSAGE)
-        else:
-            await fail(f"AI agent error ({e.status_code}).")
-        return
+        problem = (userkey.REJECTED_MESSAGE if own_key is not None else
+                   f"AI agent error ({e.status_code}).")
     except anthropic.RateLimitError:
-        await fail("The AI agent is busy. Try again in a minute.")
-        return
+        problem = "The AI agent is busy. Try again in a minute."
     except anthropic.APIStatusError as e:
-        await fail(f"AI agent error ({e.status_code}).")
-        return
+        problem = f"AI agent error ({e.status_code})."
     except anthropic.APIConnectionError:
-        await fail("Couldn't reach the AI agent. Try again shortly.")
-        return
+        problem = "Couldn't reach the AI agent. Try again shortly."
     except Exception as e:
         logger.warning("deep investigation failed: %s", type(e).__name__)
-        await fail("The investigation failed unexpectedly. The scan result "
+        problem = ("The investigation failed unexpectedly. The scan result "
                    "above still stands.")
+    if result is None and not found:
+        await fail(problem)
         return
 
-    # Same rules as every other AI result: the floor applies, the verdict
-    # comes from the score, and the advice, report and history follow it.
-    opinion = plain_opinion(result["opinion"])
-    run = _run_so_far(case_data, case)
-    run.own_key = own_key is not None
-    run.deep_steps = result["steps"]
-    run.deep_proxy = proxy.load() is not None
-    shown = ai.apply_opinion(case.score, opinion, case.findings)
-    presented = _apply_later_opinion(case, shown, opinion, run)
-    report = markdown_report(case, reporter=user, ai_summary=opinion["summary"],
-                             label=presented["verdict_label"])
-    await admission.in_thread(
-        db.update_scan_result, user["id"], case_data.get("history_row"), case.case_id,
-        case.verdict, case.confidence, case.score, presented["outcome"]["key"],
-        case_data.get("links_opened"),
-        checks_only=presented["outcome"].get("tone") == "neutral")
+    view = await admission.in_thread(view_now)
+    if result is not None:
+        # Same rules as every other AI result: the floor applies, the verdict
+        # comes from the score, and the advice, report and history follow it.
+        opinion = plain_opinion(result["opinion"])
+        run.deep_steps = result["steps"]
+        shown = ai.apply_opinion(case.score, opinion, case.findings)
+        presented = _apply_later_opinion(case, shown, opinion, run, view)
+        await admission.in_thread(
+            db.update_scan_result, user["id"], row, case.case_id, case.verdict,
+            case.confidence, case.score, presented["outcome"]["key"], opened,
+            checks_only=presented["outcome"].get("tone") == "neutral", view=view, seen=seen)
+    else:
+        # It broke off, but a page it had opened counts against the message.
+        # That changes the result, so it is shown and not only an error.
+        opinion = {"summary": "The investigation stopped before the AI could answer. One of the pages "
+                              "it had opened counts against this message, so the result includes that.",
+                   "actions": []}
+        run.ai = outcome.AI_FAILED
+        presented = _shown_result(case, run, view)
+    presented = await admission.in_thread(_as_kept, user["id"], row, case, presented, run, view)
+    report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
     await send("investigation_complete", data={
         "score": case.score, "verdict": case.verdict,
@@ -2900,9 +3069,11 @@ async def _investigate(case_data, user, own_key, extension, send):
         "summary": opinion["summary"], "actions": opinion["actions"],
         "scam_type": case.scam_type,
         "rules_verdict": case.rules_verdict,
+        "findings": [vars(f) for f in case.findings],
+        "links_opened": db.count(opened),
         **presented,
         "report_markdown": report,
-        "steps": result["steps"],
+        "steps": run.deep_steps,
         "deep_uses_left": (None if own_key is not None
                            else max(_DEEP_DAILY_LIMIT - used - 1, 0)),
     })
@@ -2947,7 +3118,7 @@ def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     links = open_link.choices(case, _SANDBOX_MAX_URLS) if sandbox.is_available() else []
     opinion = result.get("ai_opinion") or {}
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
-        case, access.run, result["outcome"]["key"], links, secrets.token_hex(16),
+        case, access.run, access.view.key if access.view else result["outcome"]["key"], links, secrets.token_hex(16),
         opinion.get("summary"), row=access.row),
         int(time.time()) + open_link.TICKET_S, case, access.run)
     if offer["links"] or offer["more"]:
@@ -3037,21 +3208,24 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     open_link.add_page(case, run, link, page)
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
     link["opened"] = True
-    shown = _shown_result(case, run)
+    view = await asyncio.to_thread(_saved_sender_view, {"id": int(uid)}, state["row"], case, True) \
+        if saved else None
+    shown = _shown_result(case, run, view)
+    if saved:
+        await asyncio.to_thread(db.raise_scan_result, int(uid), state["row"], case.verdict,
+                                case.confidence, case.score, view.key,
+                                state["version"] + 1, view)
+        shown = await asyncio.to_thread(_as_kept, int(uid), state["row"], case, shown, run, view)
     updated = {"score": case.score, "verdict": case.verdict, "confidence": case.confidence,
                "findings": [vars(f) for f in case.findings],
                "chain": [vars(n) for n in case.chain], "sandbox": run.sandbox,
                "rules_verdict": case.rules_verdict,
                "scam_type": case.resolved_scam_type(),
                "links_opened": state["version"] + 1, **shown}
-    updated["report_markdown"] = markdown_report(
-        case, reporter=user if uid != "guest" else None, ai_summary=state["ai_summary"],
-        label=shown["verdict_label"])
-    if saved:
-        await asyncio.to_thread(db.raise_scan_result, int(uid), state["row"], case.verdict,
-                                case.confidence, case.score, shown["outcome"]["key"],
-                                state["version"] + 1)
-    state = open_link.pack(case, run, shown["outcome"]["key"], state["links"], state["nonce"],
+    updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
+                                         state["ai_summary"])
+    ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
+    state = open_link.pack(case, run, ended, state["links"], state["nonce"],
                            state["ai_summary"], state["version"] + 1, state["row"])
     return {"case": updated,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),

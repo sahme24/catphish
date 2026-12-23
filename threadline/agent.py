@@ -239,7 +239,7 @@ async def _trace(url: str, allowed: list) -> tuple:
     else:
         outcome = "stopped: " + trace["error"]
     content = [{"type": "text", "text": "\n".join(lines)}]
-    return content, _step("trace_redirects", real, outcome, False)
+    return content, _step("trace_redirects", real, outcome, trace["stopped"] != "landed")
 
 
 async def _open(url: str, allowed: list, open_page) -> tuple:

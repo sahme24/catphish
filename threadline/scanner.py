@@ -14,6 +14,7 @@ from .disguise import disguise_findings, reveal
 from .excerpt import excerpt
 from .imposters import imposter_findings
 from .injection import injection_findings
+from .letters import letter_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
 from .parser import ParsedEmail, parse_email
@@ -320,6 +321,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     if not any(f.title == "Receipt with a number to call" for f in findings):
         findings += imposter_findings(email, sends_to, named=any(
             f.title == "Sender name doesn't match the address" and f.weight == 25 for f in findings))
+    findings += [f for f in letter_findings(email) if f.title not in {g.title for g in findings}]
     if email.cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this email",

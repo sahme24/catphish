@@ -211,6 +211,8 @@ def _used_account(name):
                          "kind": "email", "outcome": {"key": "nothing_found"}})
     db.record_feedback(f"c{uid}", "LIKELY CLEAN", "email", "wrong", "", "signed_in", "h", user_id=uid)
     email_signin.request_link(f"{name}@example.org", "network-" + name)
+    db.mark_sender(uid, "shop@example.com", "trusted")
+    db.mark_sender(uid, "deals@example.com", "blocked")
     return uid
 
 
@@ -238,6 +240,7 @@ def test_erasing_an_account_leaves_nothing_behind_and_touches_nobody_else():
     before = _rows("user_id", ids["member"])
     # Nearly every kind of row is really there, so an empty table can't hide a gap.
     assert before["later_list"] == before["scans"] == before["guest_ai_debits"] == 1
+    assert before["sender_lists"] == 2
     kept = _rows("user_id", ids["other"]), _rows("author", ids["other"]), _rows("email", "other@example.org")
 
     route, request = "/api/admin/contact/erase", _request(number)

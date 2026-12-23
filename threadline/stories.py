@@ -893,6 +893,7 @@ _CHARGED = _any(
     rf"\b(?:you|your (?:\w+ ){{1,5}}?)(?:have|has|had|was|were|will be|is|are)(?: \w+){{0,3}} {_DONE}\b",
     rf"\b(?:amount|payment|subscription|membership|plan|order|purchase|transaction|invoice|"
     rf"renewal)\b.{{0,40}}\b(?:has been|have been|was|were|will be|is)(?: \w+){{0,2}} {_DONE}\b",
+    r"\b(?:subscription|membership|plan|protection|policy) (?:auto-?)?(?:renewed|charged|debited)\b[^.!?]{0,20}(?:[$£€]|\b(?:usd|cad|gbp|eur)\b) ?\d",
     r"\bwe(?:'ve| have)?(?: \w+)? (?:charged|debited|renewed|processed)\b",
     r"\bauto(?:matic(?:ally)?)?[- ]?(?:renew\w*|debit\w*|pay)\b",
     r"\b(?:thank you|thanks) for (?:your )?(?:order|purchase|payment|renew\w*|subscri\w*)\b",
