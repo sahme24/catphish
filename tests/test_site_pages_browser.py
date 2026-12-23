@@ -248,6 +248,15 @@ def _on_screen(browser, base, **options):
     return page
 
 
+def until(page, js, seconds=20):
+    """Waits for this to be true. wait_for_function needs eval, which the page forbids."""
+    for _ in range(seconds * 20):
+        if page.evaluate(js):
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"never true: {js}")
+
+
 def _open_email(page):
     return page.locator("#demoMessage .subject").inner_text()
 
@@ -295,6 +304,88 @@ def test_the_visitor_takes_the_example_over(site):
     assert ghost.count() == 0 and _open_email(page) == "Your order has shipped"
     assert step.get_attribute("id") == "demoCat"
     assert page.problems == []
+    page.context.close()
+
+
+def test_a_click_without_a_pointer_takes_it_over_too(site):
+    # What voice control and some screen readers send.
+    browser, base = site
+    page = _on_screen(browser, base)
+    page.locator("#demo .ghost.on").wait_for(state="attached")
+    page.locator("#demoList button").nth(4).dispatch_event("click")
+    page.wait_for_timeout(3000)
+    assert page.locator("#demo .ghost.on").count() == 0 and _open_email(page) == "Your order has shipped"
+    page.context.close()
+
+
+def test_the_example_waits_for_the_visitor(site):
+    """A visitor who steps in while it is checking gets the button back, not an answer nobody asked for."""
+    browser, base = site
+    page = _on_screen(browser, base)
+    until(page, "document.querySelector('#demoCat').disabled")
+    page.locator("#demoList button").nth(4).focus()
+    page.wait_for_timeout(1500)
+    assert page.locator("#demo .ghost.on").count() == 0
+    assert page.locator("#demoCat").is_enabled() and not page.locator("#demoCard").is_visible()
+    assert page.evaluate("document.activeElement === document.querySelectorAll('#demoList button')[4]")
+    page.context.close()
+
+
+def test_the_example_stops_off_screen(site):
+    browser, base = site
+    page = _on_screen(browser, base)
+    page.locator("#demoMessage .subject", has_text="Your account is locked").wait_for(state="attached")
+    page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
+    page.locator("#demo .ghost:not(.on)").wait_for(state="attached")
+    before = page.locator("#demoMail").inner_text()
+    page.wait_for_timeout(2500)
+    assert page.locator("#demoMail").inner_text() == before
+    page.context.close()
+
+
+# Notes every word the cursor is on when it presses something or rests.
+WORDS_UNDER = """() => {
+  const demo = [...document.querySelectorAll('.stage')].find(el => el.checkVisibility()), ghost = demo.querySelector('.ghost');
+  window.presses = 0; window.under = [];
+  let down = false;
+  new MutationObserver(() => {
+    const was = down;
+    down = ghost.classList.contains('down');
+    if (was || !down) return;
+    presses++;
+    const at = (ghost.querySelector('path') || ghost.querySelector('i')).getBoundingClientRect();
+    const words = document.createTreeWalker(demo, NodeFilter.SHOW_TEXT);
+    for (let node; (node = words.nextNode());) {
+      if (!node.data.trim() || !node.parentElement.checkVisibility()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const b of range.getClientRects())
+        if (b.left < at.right - 2 && b.right > at.left + 2 && b.top + 3 < at.bottom && b.bottom - 3 > at.top) under.push(node.data);
+    }
+  }).observe(ghost, {attributeFilter: ['class']});
+}"""
+
+
+@pytest.mark.parametrize("width", [1000, 1360])
+def test_the_cursor_never_covers_a_word(site, width):
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": width, "height": 900})
+    page.evaluate(WORDS_UNDER)
+    until(page, "presses >= 4")
+    assert page.evaluate("under") == []
+    page.context.close()
+
+
+def test_the_cats_eyes_follow_the_mouse(site):
+    browser, base = site
+    page = _on_screen(browser, base)
+    box, eyes = page.locator("#demo").bounding_box(), page.locator("#demoEyes")
+    seen = set()
+    for x in (40, box["width"] - 20):
+        page.mouse.move(box["x"] + x, box["y"] + 40)
+        page.mouse.move(box["x"] + x, box["y"] + 60)
+        seen.add(eyes.evaluate("el => el.style.transform"))
+    assert len(seen) == 2 and "" not in seen
     page.context.close()
 
 

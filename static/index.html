@@ -260,11 +260,11 @@
     content: ""; position: absolute; right: 22px; top: calc(50% - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--cat);
   }
   .inbox .next-step::before, .back.next-step::before { animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; }
-  .inbox .next-step .line.first { padding-right: 40px; }
+  .inbox .next-step .line { padding-right: 40px; }
   .back.next-step::before, .back.next-step::after { right: -26px; }
   .cat-badge.next-step { z-index: 1; }
   .cat-badge.next-step::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 24px; background: var(--cat); animation: catPulse 1.5s ease-out infinite; }
-  @keyframes ping { 80%, to { transform: scale(3.6); opacity: 0; } }
+  @keyframes ping { 80%, to { transform: scale(2); opacity: 0; } }
   @keyframes catPulse {
     from { transform: scale(1); opacity: 1; }
     to { transform: scale(1.15, 1.6); opacity: 0; }
@@ -1212,12 +1212,11 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
         ghost.classList.add("on");
         // An arrow hangs from its tip, a finger sits around it.
         if (time) moveTo(r.left - box.left - (finger ? 30 : 38), r.top - box.top + (finger ? r.height : 2));
-        else if (finger) moveTo(r.left - box.left + r.width * 0.88, r.top - box.top + r.height * 0.7);
         else {
           const words = document.createRange();
           words.selectNodeContents(el);
-          const end = words.getBoundingClientRect().right + 3, roomy = r.right - 11 > end;
-          moveTo((roomy ? r.right - 11 : end) - box.left, r.top - box.top + (roomy ? r.height * 0.6 : 0));
+          const end = words.getBoundingClientRect().right + (finger ? 28 : 3), bare = r.right - (finger ? r.width * 0.12 : 11), roomy = bare > end;
+          moveTo((roomy ? bare : end) - box.left, r.top - box.top + r.height * (finger ? 0.7 : roomy ? 0.6 : 0));
         }
         await wait(800);
         el.classList.add("near");
@@ -1227,8 +1226,17 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
         // A finger lifts after a tap.
         if (finger) setTimeout(() => { if (mine === turn) ghost.classList.remove("on"); }, 250);
       },
-      // Out of the way, so the answer can be read.
-      rest: () => moveTo(stage.clientWidth * 0.46, stage.clientHeight * 0.92),
+      // Out of the way, so the answer can be read. Very large text can fill
+      // that spot too, and then the cursor leaves until its next click.
+      rest() {
+        const box = stage.getBoundingClientRect(), x = stage.clientWidth * 0.46, y = stage.clientHeight * 0.92;
+        const words = [0, 24].some(more => {
+          const under = document.elementFromPoint(box.left + x + more, box.top + y + more);
+          return under && [...under.childNodes].some(node => node.nodeType === 3 && node.data.trim());
+        });
+        if (words) ghost.classList.remove("on");
+        else moveTo(x, y);
+      },
     };
     try {
       ghost.style.transition = "none";
@@ -1252,7 +1260,10 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
     mark();
   }
   const takeOver = () => { theirs = true; stop(); };
-  stage.addEventListener("pointerdown", takeOver, true);
+  // A thumb that lands here only to scroll pauses it. A tap ends it, and so
+  // does a click that comes without a pointer, from voice control for example.
+  stage.addEventListener("pointerdown", stop, true);
+  stage.addEventListener("click", takeOver, true);
   stage.addEventListener("focusin", takeOver);
   // A page that scrolls under a resting mouse isn't somebody moving it.
   stage.addEventListener("pointermove", e => {
@@ -1402,7 +1413,8 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
     // The email, the way back to the list when only one pane fits, then the cat.
     next: () => reading() && !cat.hidden ? cat : reading() && onePane.matches ? $("demoBack") : rows()[2],
     stopped() {
-      if (cat.disabled) timer = setTimeout(answer, 700);
+      // Nothing changes by itself once the visitor is here.
+      if (cat.disabled) show("unread");
       card.removeAttribute("aria-live");
     },
     look(x, y) {
@@ -1533,7 +1545,7 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
     finger: true,
     async play(hand) {
       for (const index of [0, 2, 1]) {
-        if (!card.hidden) { await hand.press($("phoneAgain")); show("list"); await hand.wait(400); }
+        if (list.hidden) { await hand.press($(card.hidden ? "phoneBack" : "phoneAgain")); show("list"); await hand.wait(400); }
         await hand.press(rows()[index]);
         read(index, false);
         await hand.wait(1100);
@@ -1546,8 +1558,8 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
     },
     // The one big button needs no mark of its own.
     next: () => list.hidden ? null : rows()[0],
-    // Later, so a tap that lands now can't hit what comes next.
-    stopped() { if (check.hasAttribute("aria-disabled")) timer = setTimeout(answer, 700, false); },
+    // Nothing changes by itself once the visitor is here.
+    stopped() { if (check.hasAttribute("aria-disabled")) show("message"); },
   });
   guide.mark();
 })();
