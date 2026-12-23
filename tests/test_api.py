@@ -2,6 +2,7 @@
 
 import contextlib
 import os
+import threading
 import tempfile
 
 os.environ["THREADLINE_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
@@ -1025,22 +1026,35 @@ def test_scan_image_ocr_guest_and_validation(monkeypatch):
 def test_capacity_shared_across_guests_accounts_and_transports(monkeypatch):
     from threadline.admission import _BUSY
 
+    _clear_anon_state()
     budget = app_module.app.state.work_budget
     monkeypatch.setattr(budget, "slots", 1)
+    monkeypatch.setattr(budget, "waiters", 0)    # nobody waits, so the answer comes at once
     signed = _signed_in_client()
-    with client.websocket_connect("/ws/scan") as idle:
-        # The socket is still waiting for its message. The server must shed
-        # new work rather than queue it, even with the caller's own key.
+    scanning, finish = threading.Event(), threading.Event()
+    real = app_module.scan
+
+    def slow(*args, **kwargs):
+        scanning.set()
+        finish.wait(20)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "scan", slow)
+    with client.websocket_connect("/ws/scan") as busy:
+        # A real scan holds the only place, even against the caller's own key.
+        busy.send_json({"raw": "From: a@example.org\n\nHello", "offline": True})
+        assert scanning.wait(10)
         for path in ("/api/scan", "/api/scan/image", "/api/explain", "/api/inbound/email"):
             response = signed.post(path, json={}, headers={"X-Anthropic-Key": "sk-ant-" + "a" * 30})
             assert response.status_code == 429
             assert response.headers["Retry-After"] == "5"
         with signed.websocket_connect("/ws/investigate") as ws:
+            ws.send_json({"case": {}})
             assert ws.receive_json() == {"type": "error", "message": _BUSY}
         assert signed.get("/healthz").status_code == 200
-        idle.send_json({"raw": ""})
-        assert idle.receive_json()["type"] == "error"
-    # The failed request also released its slot.
+        finish.set()
+        assert _drain_ws(busy)[-1]["type"] == "scan_complete"
+    # The finished scan also released its slot.
     assert signed.post("/api/scan", json={"raw": "hello", "offline": True}).status_code == 200
 
 

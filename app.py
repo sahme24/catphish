@@ -24,6 +24,8 @@ import logging
 import os
 import re
 import secrets
+import shutil
+import sqlite3
 import threading
 import time
 from contextlib import asynccontextmanager
@@ -36,8 +38,8 @@ import anthropic
 import requests as http
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
                      Query, Response, WebSocket, WebSocketDisconnect)
-from fastapi.responses import (FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse,
-                               StreamingResponse)
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
+                               RedirectResponse, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
@@ -107,6 +109,18 @@ app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity)
 
 
+@app.exception_handler(sqlite3.OperationalError)
+async def database_trouble(request: Request, exc: sqlite3.OperationalError) -> Response:
+    """The database is stuck or the disk is full. Say so in plain words, as a
+    page visit or as the JSON every other caller reads."""
+    logger.warning("database unavailable: %s", exc)
+    message = admission.trouble(request.url.path)
+    headers = {"Retry-After": "60", "Cache-Control": "no-store"}
+    if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+        return PlainTextResponse(message, 503, headers)
+    return JSONResponse({"detail": message}, 503, headers)
+
+
 @app.middleware("http")
 async def canonicalize_host(request: Request, call_next):
     """Redirect any request that didn't arrive via the canonical domain
@@ -119,8 +133,8 @@ async def canonicalize_host(request: Request, call_next):
     # The health check is exempt. It's called from inside the container as
     # http://localhost:8080/healthz, so the canonical redirect would bounce
     # it to the public domain and the check would end up testing DNS, TLS
-    # and the proxy instead of "is this process alive".
-    if _CANONICAL_HOST and request.url.path != "/healthz":
+    # and the proxy instead of "is this process alive". /readyz is the same.
+    if _CANONICAL_HOST and request.url.path not in ("/healthz", "/readyz"):
         host = (request.headers.get("x-forwarded-host")
                or request.url.hostname or "").split(",")[0].strip()
         if host and host != _CANONICAL_HOST:
@@ -1221,15 +1235,30 @@ async def _scan_response(req, request, response, user, own_key, access):
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
                                req.offline, user, own_key, access, True)
 
+    result = await _while_connected(
+        request.receive, _whole_scan(req, request, response, user, own_key, access))
+    if result is _ABORTED:
+        return Response(status_code=499)    # nobody is there to read it
+    return result
+
+
+async def _whole_scan(req, request, response, user, own_key, access):
+    gone = threading.Event()
+
+    def on_progress(step, data):
+        if gone.is_set():
+            raise _Left
+
     try:
         with guest_scan(not access.full):
             if req.kind == "sms":
                 case = await asyncio.to_thread(
                     scan_sms, req.raw, sender=req.sender, offline=req.offline,
-                    enrich=_sms_enrichment)
+                    enrich=_sms_enrichment, on_progress=on_progress)
             else:
                 case = await asyncio.to_thread(
-                    scan, req.raw, offline=req.offline, enrich=_email_enrichment)
+                    scan, req.raw, offline=req.offline, enrich=_email_enrichment,
+                    on_progress=on_progress)
         # Off unless a local model is set up; capped, and fails soft (local_llm.py).
         case = await asyncio.to_thread(local_llm.review, case)
 
@@ -1237,8 +1266,11 @@ async def _scan_response(req, request, response, user, own_key, access):
         sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
 
         result = await _finish_scan(case, user, access, sandbox_results, own_key)
+    except asyncio.CancelledError:
+        gone.set()
+        raise
     except Exception:
-        _refund(access)
+        await asyncio.to_thread(_refund, access)
         raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
@@ -1314,6 +1346,9 @@ async def api_scan_image(request: Request, response: Response,
     access = await asyncio.to_thread(_scan_access, request, user, own_key, offline)
 
     text = await asyncio.to_thread(ocr.try_text, image_bytes)
+    if not (text or "").strip():
+        # Nothing was checked, so it doesn't use up a guest scan.
+        await asyncio.to_thread(_refund, access)
     if text is None:
         raise HTTPException(
             status_code=422,
@@ -1551,8 +1586,35 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
     return result
 
 
-# Sentinel: the client hung up mid-detonation, so stop rather than finish.
+# Sentinel: the client hung up mid-scan, so stop rather than finish.
 _ABORTED = object()
+
+
+class _Left(Exception):
+    """Ends a scan's worker thread at its next step once the person has left."""
+
+
+async def _while_connected(receive, work):
+    """Run `work`, but stop it when the person's connection closes, so their
+    place is free for the next scan (often their own, tried again). Returns
+    _ABORTED then. `receive` is the connection's own."""
+    async def closed():
+        message = await receive()
+        if not message["type"].endswith(".disconnect"):
+            # Nobody sends anything more. If they do, just stop watching.
+            await asyncio.Event().wait()
+
+    job = asyncio.ensure_future(work)
+    watch = asyncio.ensure_future(closed())
+    try:
+        await asyncio.wait({job, watch}, return_when=asyncio.FIRST_COMPLETED)
+        return job.result() if job.done() else _ABORTED
+    finally:
+        watch.cancel()
+        job.cancel()
+        await asyncio.wait({job, watch})
+        for task in (job, watch):
+            _ = task.cancelled() or task.exception()    # seen, so never logged as lost
 
 
 def _opens_links(case, access: _ScanAccess, offline: bool) -> bool:
@@ -1590,6 +1652,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
     stopped = 0.0          # when we stopped opening them
     by_index: dict = {}    # target index -> its first-visit result
     aborted = False
+    left = False           # the person went away: open nothing more
     not_opened_because = "skipped"
 
     # Who the first visit looks like: a phone for a text, a desktop for an
@@ -1601,7 +1664,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
     loop = asyncio.get_running_loop()
 
     async def stage():
-        nonlocal stopped
+        nonlocal stopped, left
         # One browser for the batch, a context per link: a browser per URL is
         # hundreds of MB each and OOMs the container.
         async with sandbox.browser_session() as browser:
@@ -1609,6 +1672,8 @@ async def _detonate_case(case, offline: bool, on_result=None):
 
             def make_job(index, url_info):
                 async def job():
+                    if left:
+                        raise asyncio.CancelledError
                     began[index] = loop.time()
                     return await sandbox.detonate_bounded(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
@@ -1642,6 +1707,9 @@ async def _detonate_case(case, offline: bool, on_result=None):
             try:
                 finished, skipped, stage_aborted = await sandbox.run_with_budget(
                     jobs, _SANDBOX_CONCURRENCY, _SANDBOX_BUDGET_S, handle_result)
+            except asyncio.CancelledError:
+                left = True
+                raise
             finally:
                 stopped = min(loop.time(), time_up)
             if stage_aborted:
@@ -1875,6 +1943,21 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
     }
 
 
+def _from_our_site(websocket: WebSocket) -> bool:
+    """Whether our own page opened this connection. Programs that aren't
+    browsers name no site and are let in. So is everyone on a self-hosted copy
+    that hasn't said where it lives (OAUTH_REDIRECT_URL)."""
+    origin = websocket.headers.get("origin", "")
+    if not _CANONICAL_HOST or not origin:
+        return True
+    ours = {f"https://{_CANONICAL_HOST}"}
+    # A self-hosted copy can be on plain http or its own port.
+    home = urlparse(os.environ.get("OAUTH_REDIRECT_URL", ""))
+    if home.hostname == _CANONICAL_HOST:
+        ours.add(f"{home.scheme}://{home.netloc}")
+    return origin in ours
+
+
 @app.websocket("/ws/scan")
 async def ws_scan(websocket: WebSocket,
                   session_cookie: str = Cookie(default="", alias=_COOKIE)):
@@ -1884,7 +1967,10 @@ async def ws_scan(websocket: WebSocket,
     (full AI + sandbox + history) and unauthenticated guest scans (the
     same scan, without history; rate-limited per IP).
     """
-    user = db.user_for_session(session_cookie)
+    if not _from_our_site(websocket):
+        await websocket.close(code=1008)
+        return
+    user = await asyncio.to_thread(db.user_for_session, session_cookie)
     await websocket.accept()
 
     async def send(kind: str, **payload) -> bool:
@@ -1948,8 +2034,14 @@ async def ws_scan(websocket: WebSocket,
         await send("error", **e.detail)
         await websocket.close()
         return
+    except sqlite3.OperationalError as e:
+        logger.warning("database unavailable: %s", e)
+        await send("error", message=admission.SCAN_TROUBLE)
+        await websocket.close()
+        return
 
-    await _stream_scan(raw, kind, sender, offline, user, own_key, access, False, send)
+    await _while_connected(websocket.receive, _stream_scan(
+        raw, kind, sender, offline, user, own_key, access, False, send))
     try:
         await websocket.close()
     except (RuntimeError, WebSocketDisconnect):
@@ -2000,16 +2092,22 @@ def _refund(access: _ScanAccess) -> None:
     the tab at the right moment must not buy unlimited AI reviews and link
     visits. db.refund_anon_use caps it at one a network a day."""
     if not access.costly:
-        db.refund_anon_use(access.anon_use)
+        try:
+            db.refund_anon_use(access.anon_use)
+        except sqlite3.OperationalError as e:
+            logger.warning("database unavailable: %s", e)
 
 
 async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extension, send):
     loop = asyncio.get_running_loop()
     events: asyncio.Queue = asyncio.Queue()
+    gone = threading.Event()
 
     def on_progress(step: str, data: dict) -> None:
         """Called from the scan worker THREAD, so hand off thread-safely
         rather than touching the socket or the loop directly."""
+        if gone.is_set():
+            raise _Left
         loop.call_soon_threadsafe(events.put_nowait, (step, data))
 
     async def pump() -> None:
@@ -2039,12 +2137,13 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             case = await asyncio.to_thread(local_llm.review, case)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
-        _refund(access)
-        await send("error", message=f"Scan failed: {type(e).__name__}")
+        await asyncio.to_thread(_refund, access)
+        await send("error", message=admission.SCAN_TROUBLE)
         return
     finally:
         if not pump_task.done():
             if asyncio.current_task().cancelling():
+                gone.set()
                 pump_task.cancel()
             events.put_nowait(None)
             await pump_task
@@ -2092,13 +2191,13 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         if result is _ABORTED:
             return
     except HTTPException as e:
-        _refund(access)
+        await asyncio.to_thread(_refund, access)
         await send("error", message=e.detail)
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
-        _refund(access)
-        await send("error", message=f"Scan failed: {type(e).__name__}")
+        await asyncio.to_thread(_refund, access)
+        await send("error", message=admission.SCAN_TROUBLE)
         return
 
     if sandbox_results:
@@ -2451,8 +2550,7 @@ async def ws_investigate(websocket: WebSocket,
     replaces the case's score, advice, report and history row, exactly as
     the AI retry does.
     """
-    origin = websocket.headers.get("origin", "")
-    if _CANONICAL_HOST and origin and origin != f"https://{_CANONICAL_HOST}":
+    if not _from_our_site(websocket):
         await websocket.close(code=1008)
         return
     user = db.user_for_session(session_cookie)
@@ -2845,6 +2943,37 @@ def health() -> dict:
     never make Docker think the app is dead and restart it mid-scan.
     """
     return {"status": "ok"}
+
+
+# One check at a time, and its answer is good for a few seconds, so asking
+# often can never keep the database busy.
+_READY_SECONDS = 5
+_ready = {"at": 0.0, "ok": False}
+_ready_lock = asyncio.Lock()
+_MIN_FREE_BYTES = 200 * 1024 * 1024
+
+
+def _can_save() -> bool:
+    try:
+        db.check_writable()
+        return shutil.disk_usage(db._db_path().parent).free >= _MIN_FREE_BYTES
+    except (sqlite3.Error, OSError) as e:
+        logger.warning("not ready: %s", type(e).__name__)
+        return False
+
+
+@app.get("/readyz")
+async def ready(response: Response) -> dict:
+    """Can people scan right now? For an outside monitor, never for Docker: a
+    restart fixes neither a stuck database nor a full disk."""
+    async with _ready_lock:
+        if not _ready["at"] or time.monotonic() - _ready["at"] > _READY_SECONDS:
+            _ready["ok"] = await asyncio.to_thread(_can_save)
+            _ready["at"] = time.monotonic()
+    response.headers["Cache-Control"] = "no-store"
+    if not _ready["ok"]:
+        response.status_code = 503
+    return {"status": "ok" if _ready["ok"] else "unavailable"}
 
 
 @app.get("/favicon.ico")
