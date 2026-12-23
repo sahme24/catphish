@@ -151,7 +151,8 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     outside = sorted({h for h in hosts if h and not _official(h) and not any(
         h == d or h.endswith("." + d) for d in official)})
     for key, (about, act, said) in _STORIES.items():
-        if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text):
+        if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text) or \
+                key == "prize" and not near and _you_play(text):
             continue
         if outside:
             return [Finding(
@@ -166,8 +167,15 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
                 f"It talks about {said} and gives a number to call. Real prizes don't ask you "
                 "to call or pay to collect them.", weight=25, category="content")]
     if not hosts and _PHONE.search(text):
+        calmer = text
+        if not near:
+            # In a text: a booking you can cancel, a court reminder with a date, or advice about fraud.
+            if _BOOKING.search(text) and (_calm(text) or not re.search(r"[$£€] ?\d", text)) or \
+                    _DATED_HEARING.search(text) and not _COURT_PRESSES.search(text):
+                return []
+            calmer = _FRAUD_ADVICE.sub("", text)
         for about, act, said in _CALL_STORIES:
-            if about.search(text) and act.search(text):
+            if about.search(calmer) and act.search(calmer):
                 return [Finding(
                     WARN, "Common scam story with a number to call",
                     f"It talks about {said} and gives a number to call. Scammers answer numbers "
@@ -216,7 +224,7 @@ _OWN_WAY = _any(r"\b(?:number|phone) on (?:the )?(?:back|your card)", r"\bback o
                 r"\b(?:in|from|through|using|open) (?:the|your|our) (?:[\w&]+ ){0,3}app\b",
                 r"\bvisit (?:any|our|your nearest|the) (?:\w+ )?(?:branch|warehouse|store|front desk|desk|office)\b",
                 r"\bin (?:person|store|branch)\b",
-                r"\breply (?:yes|no|y|n|1|2|stop|help)\b", r"\bno (?:action|payment) (?:is )?(?:needed|required)\b",
+                r"\breply (?:yes|no|[yn]\d?|1|2|stop|help)\b", r"\bno (?:action|payment) (?:is )?(?:needed|required)\b",
                 r"\bas (?:you )?(?:requested|asked)\b", r"\bat your request\b", r"\byou (?:asked|requested) (?:us|for|to)\b",
                 r"\bat your (?:\w+ )?branch\b")
 _TOP_UP = _any(r"\b(?:recharge|top ?-?up|prepaid)\b")
@@ -328,8 +336,8 @@ _JUST_NEWS = _any(r"\bsuccessfully (?:claimed|purchased|redeemed|subscribed)\b",
 # More stories. Each has what it is about, what is said about it close by, and
 # the way it wants you to answer: a link we can't vouch for, or also a number,
 # an email address or a chat app.
-_MONEY_SUM = (r"(?:[$£€₹]|\b(?:rs\.?|inr|usd|cad|aud|gbp|eur|rm|sgd|php|naira|ngn) ?)\d[\d,.]{0,15}|"
-              r"\b\d[\d,.]{0,15} ?(?:[$£€₹]|(?:rs|inr|usd|cad|aud|gbp|eur|dollars|pounds|rupees|lakhs?|crores?)\b)")
+_MONEY_SUM = (r"(?:(?:[$£€₹]|\b(?:rs\.?|inr|usd|cad|aud|gbp|eur|rm|sgd|php|naira|ngn) ?)\d[\d,.]{0,15}|"
+              r"\b\d[\d,.]{0,15} ?(?:[$£€₹]|(?:rs|inr|usd|cad|aud|gbp|eur|dollars|pounds|rupees|lakhs?|crores?)\b))")
 _LINK, _REACH = "link", "reach"
 _JOB_STORY, _PRIZE_STORY = "Job offer from a stranger", "Prize you didn't enter for"
 _TEXT_STORIES = (
@@ -510,7 +518,7 @@ _ERRAND = _any(r"\bgift ?cards?\b.{0,160}\b(?:scratch|codes?|reimburse\w*|irs|ar
                r"get (?:me|us|them|some|a few|\d+))\b.{0,60}\bgift ?cards?\b",
                r"\bavailable (?:at the moment|right now)\b.{0,60}\b(?:task|errand)\b",
                r"\btask for you\b.{0,40}\bavailable\b")
-_REOPEN = _any(r"\b(?:reply|respond)\b.{0,25}\b(?:y|yes|1|ok)\b.{0,60}\b(?:exit|close|re-?open|open|activate|"
+_REOPEN = _any(r"\b(?:reply|respond)\b.{0,25}\b(?:y|yes|1|ok)\b.{0,60}\b(?:exit|close|re-?open|open(?! (?:your|the) (?:\w+ ){0,2}(?:locker|gate|door)\b)|activate|"
                r"copy)\b.{0,60}\b(?:link|message|text|sms|safari|browser)\b")
 _ROAD = _any(r"\b(?:tolls?|expressway|motorway|parking|speeding|traffic|linkt|e-?z ?-?pass|sun ?pass|road)\b")
 _ROAD_LATE = _any(r"\b(?:unpaid|overdue|outstanding|past due)\b")
@@ -566,6 +574,7 @@ TEXT_SITES = (
     "calgary.ca", "edmonton.ca", "vancouver.ca", "surrey.ca", "winnipeg.ca", "regina.ca", "saskatoon.ca",
     "halifax.ca", "laval.ca", "gatineau.ca", "ville.quebec.qc.ca",
     # Companies and lotteries whose site isn't called what they call themselves.
+    "sceneplus.ca", "postcodelottery.co.uk", "airbnb.ca", "airbnb.co.uk", "vrbo.com",
     "neofinancial.com", "tdinsurance.com", "medaviebc.ca", "easypark.ca", "easypark.com", "originenergy.com.au",
     "stwater.co.uk", "nationalgridus.com", "nationalgrid.com", "dickssportinggoods.com", "nsandi.com",
     "national-lottery.co.uk", "playnow.com", "bclc.com", "olg.ca", "alc.ca", "wclc.com", "lotoquebec.com",
@@ -610,6 +619,20 @@ TEXT_SITES = (
     "enterprise.ca", "hertz.com", "avis.com", "budget.com", "communauto.com", "paybyphone.com", "parkmobile.io",
     "ringgo.co.uk", "justpark.com", "indigoneo.ca", "honkmobile.com", "greenp.com", "thetollroads.com",
     "bayareafastrak.org", "ntta.org", "txtag.org", "sunpass.com",
+    # Health plans, benefits and work injury boards that states and provinces run on sites of their own.
+    "wahealthplanfinder.org", "wahbexchange.org", "washingtonconnection.org", "coveredca.com", "pennie.com", "mnsure.org",
+    "mahealthconnector.org", "accesshealthct.com", "connectforhealthco.com", "healthsourceri.com", "dchealthlink.com",
+    "bewellnm.com", "nevadahealthlink.com", "yourhealthidaho.org", "benefitscal.com", "getcalfresh.org",
+    "yourtexasbenefits.com", "ebtedge.com", "connectebt.com", "uimn.org", "myflfamilies.com", "myflorida.com", "state.pa.us",
+    "ehealthsask.ca", "wsib.ca", "worksafebc.com", "wcb.ab.ca",
+    # Universities and colleges. Only accredited American ones get a .edu name.
+    "edu", "ac.uk", "utoronto.ca", "ubc.ca", "mcgill.ca", "uottawa.ca", "carleton.ca", "yorku.ca", "uwaterloo.ca",
+    "queensu.ca", "uwo.ca", "mcmaster.ca", "torontomu.ca", "ualberta.ca", "ucalgary.ca", "sfu.ca", "uvic.ca",
+    "concordia.ca", "umontreal.ca", "ulaval.ca", "uqam.ca", "usherbrooke.ca", "polymtl.ca", "dal.ca", "smu.ca",
+    "acadiau.ca", "stfx.ca", "unb.ca", "mun.ca", "umanitoba.ca", "uwinnipeg.ca", "usask.ca", "uregina.ca", "uwindsor.ca",
+    "uoguelph.ca", "brocku.ca", "trentu.ca", "lakeheadu.ca", "laurentian.ca", "ontariotechu.ca", "wlu.ca",
+    "georgebrown.ca", "humber.ca", "centennialcollege.ca", "sheridancollege.ca", "algonquincollege.com", "bcit.ca",
+    "sait.ca", "nait.ca", "mohawkcollege.ca", "conestogac.on.ca", "fanshawec.ca",
     # Charities.
     "redcross.ca", "redcross.org", "redcross.org.uk", "unicef.ca", "unicef.org", "unicef.org.uk", "cancer.ca",
     "cancer.org", "cancerresearchuk.org", "sickkidsfoundation.com", "unitedway.ca", "unitedway.org", "centraide.ca",
@@ -638,15 +661,23 @@ OPEN_SITES = (
     "docs.google.com", "drive.google.com", "sites.google.com", "cash.app", "venmo.com", "paypal.me", "ebay.com",
     "ebay.ca", "ebay.co.uk", "etsy.com", "kijiji.ca", "craigslist.org", "gumtree.com", "eventbrite.com",
     "eventbrite.ca", "zoom.us", "teams.microsoft.com", "meet.google.com", "calendly.com", "jane.app",
-    "stripe.com", "square.link", "gofundme.com", "gofund.me", "forms.gle", "indeed.com", "greenhouse.io", "lever.co",
+    "stripe.com", "square.link", "gofundme.com", "gofund.me", "forms.gle", "indeed.com", "indeed.ca", "linkedin.com",
+    "ziprecruiter.com", "reed.co.uk", "totaljobs.com", "monster.com", "monster.ca", "glassdoor.com", "glassdoor.ca",
+    "workopolis.com", "eluta.ca", "simplyhired.com", "careerbuilder.com", "greenhouse.io", "lever.co",
     "myworkday.com", "myworkdayjobs.com",
 )
 
 
 # A draw you bought a ticket for, before anybody won.
 _YOU_ENTERED = _any(r"\b(?:tickets?|entry|entries)\b.{0,50}\b(?:confirmed|received|purchased|(?:is|are) (?:in|ready))\b",
-                    r"\b(?:thanks|thank you) for (?:entering|playing|buying|supporting)\b")
+                    r"\b(?:thanks|thank you) for (?:entering|playing|buying|supporting)\b", r"\bcontest you entered\b",
+                    r"\b(?:tickets?|entry|entries|lottery) (?:payment|subscription)\b")
+_YOU_WON = _any(r"\byou(?:'ve| have| are|r (?:\w+ ){1,3}(?:has|was|is))? (?:\w+ )?(?:w[o0]n|selected|chosen|picked|awarded)\b",
+                r"\bcongrat\w*\b", r"\bclaim\b")
+_NOT_YOU_WON = _any(r"\bwe w[o0]n\b", r"\bwe'?ll (?:call|text|announce|draw) the winners?\b")
 _SOMEBODY_WON = _any(r"\bw[o0]n\b", r"\bwinner\b", r"\b(?:selected|chosen|picked|awarded)\b")
+# "4 new jobs match your search" from a job board you signed up with offers you nothing.
+_JOB_ALERT = _any(r"\bjobs? (?:that )?match(?:es)?\b")
 _CHAT_APP = _any(r"\bwhats ?app\b", r"\btelegram\b", r"\bwa\.me\b", r"\bt\.me\b", r"\bsignal app\b")
 # An answer about a job you went after yourself.
 _YOU_APPLIED = _any(r"\b(?:following|after|since|from|about|regarding) (?:your|our) (?:\w+ )?(?:interview|application|call|"
@@ -655,9 +686,58 @@ _YOU_APPLIED = _any(r"\b(?:following|after|since|from|about|regarding) (?:your|o
                     r"\byour application (?:for|to|with|at)\b")
 
 
+# --- How an honest sender writes the same story -------------------------------
+# Each of these excuses a text from one story, and the others still look at it.
+_IN_A_RUSH = _any(r"\b(?:imm?edi\w*|urgent\w*|asap|right away|at once|now|today|tonight|final|last|kindly)\b",
+                  r"\b\d{1,3} ?(?:hours?|hrs?|minutes?|mins?)\b")
+# Words in a sender's name that say what it does, not who it is, and those of the
+# banks and agencies that scammers pose as.
+_POSED_AS = re.compile(r"\b(?:banks?|banking|credit|union|cu|fcu|cards?|cardholder|accounts?|alerts?|notices?|support|services?|"
+                       r"customers?|dear|your|will|security|fraud|verification|billing|payments?|info|urgent|important|warning|"
+                       r"reminder|message|update|team|department|office|unit|enforcement|collections?|sim|kyc|wallet|"
+                       r"toll|tolls|dmv|e-?z ?-?pass|refund|prize|winner)\b", re.I)
+
+
+def _calm(text: str) -> bool:
+    """True if a named school, clinic, library or company writes, and nothing in
+    the text hurries you. The caller checks that it has no unknown link."""
+    found = _FROM.match(text)
+    said = found[1] if found else ""
+    return len(_WORD.findall(said)) >= 2 and not _POSED_AS.search(said) and not _KNOWN_NAME.search(said) and \
+        not _IN_A_RUSH.search(text)
+
+
+# "Dear customer" and "verify your identity" are not how a school or a phone company asks.
+_ASKS_PROOF = _any(r"\bdear\b", r"\b(?:verify|validate|confirm|re-?activate|kyc|restore)\b")
+_NAMED_ROAD = _any(r"^\W{0,4}(?:city|town) of (?!new york|toronto)\w+",
+                   r"^\W{0,4}(?:\w+ ){0,3}(?:bridge|university|college)\b.{0,20}:")
+_DATED_HEARING = _any(r"\b(?:hearing|jury (?:duty|service)|court date|trial)\b.{0,20}\b(?:on|starts?|begins?|is|from)\b.{0,16}\d")
+_COURT_PRESSES = _any(r"\b(?:your arrest|arrested|missed|failed|pay|fines?|bond|bail|final|avoid|immediat\w*|urgent\w*|has been issued|"
+                      r"was issued|is a warrant)\b")
+_FRAUD_ADVICE = _any(r"\b(?:beware of|report(?:ing)?|your) (?:\w+ )?fraud(?: report)?\b(?! (?:unit|case|department|alert))")
+_BOOKING = _any(r"\bcancel (?:your|this|the) (?:booking|reservation|appointment|class|table|room|visit|stay|lesson)\b")
+_TAX_HELPER = _any(r"\bso (?:we|i) can file\b", r"\b(?:link|form) in (?:our|my) (?:e-?mail|portal|office)\b",
+                   r"\bfile (?:it|your return) for you\b")
+_PARENT_WRITES = _any(r"\b(?:it'?s|this is) (?:your )?(?:mum|mom|dad|mama|papa)\b")
+_MONEY_TALK = _any(r"\b(?:pay|money|transfer|bill|invoice|send|whats ?app|rent)\b")
+_RAISED = _any(r"\braised\b.{0,30}\d", r"\bso proud\b")
+_IN_THE_FIELD = _any(r"\bapply (?:at|in) (?:the|our)? ?(?:\w+ )?(?:store|office|shop|desk|person)\b")
+_USUAL_WAY = _any(r"\bsame account as\b", r"\busual account\b")
+_CHIPPED_IN = _any(r"\bchip(?:ped|ping)? in\b")
+_CLUB = _any(r"\bspeed dating\b", r"^\W{0,4}(?:\w+ ){1,3}seniors:",
+             r"\bseniors?'? (?:cent(?:re|er)|club|lunch|dance|social|home|group|night)\b",
+             r"\b(?:wide|over ?size\w*) load\b")
+
+
 def _near(first: re.Pattern, second: re.Pattern, text: str, reach: int = 170) -> bool:
     return any(second.search(text, max(0, hit.start() - reach), hit.end() + reach)
                for hit in islice(first.finditer(text), 50))
+
+
+def _you_play(text: str) -> bool:
+    """True if you entered or bought a ticket, and the text doesn't say you won."""
+    return bool(_YOU_ENTERED.search(text) and not _SOMEBODY_WON.search(text) or
+                _NOT_YOU_WON.search(text) and not _YOU_WON.search(text))
 
 
 def _on(host: str, sites: tuple[str, ...]) -> bool:
@@ -775,13 +855,17 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
     def warn(title: str, detail: str, weight: int = 20) -> list[Finding]:
         return [Finding(WARN, title, detail, weight=weight, category="content")]
 
+    calm = not sent and not _ASKS_PROOF.search(text) and _calm(text)
+    # Every link is on the sender's own site, or on one we know.
+    at_home = bool(hosts) and not sent and not any(_on(h, OPEN_SITES) for h in hosts)
+
     for seen in dict.fromkeys((text, _SPLIT_WORD.sub("", text), _DIGIT_LETTER.sub(lambda m: "oleas"["01345".index(m.group())], text))):
-        if _near(_POINTS, _CLICK, seen):
+        if not at_home and _near(_POINTS, _CLICK, seen):
             return warn("Points about to expire",
                         "It says your points are about to expire and gives a link to cash them in. Check your points "
                         "in the company's own app instead.")
-        if not _OWN_WAY.search(seen) and (_near(_CUT_OFF, _DO_IT, seen) or _near(_ID_UPDATE, _DO_IT, seen)
-                                          or _DEAR_CUT.search(seen) or (sent and _CUT_OFF.search(seen) and not _TOP_UP.search(seen))):
+        if not _OWN_WAY.search(seen) and not calm and (
+                _near(_CUT_OFF, _DO_IT, seen) or _near(_ID_UPDATE, _DO_IT, seen) or _DEAR_CUT.search(seen) or (sent and _CUT_OFF.search(seen) and not _TOP_UP.search(seen))):
             return warn("Threat to cut you off",
                         "It says an account, card or service is blocked or about to be, and tells you to act on it "
                         "from this message. Don't use its link or number. Open the company's own app or call the "
@@ -797,22 +881,23 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
             return warn("\"Wasn't you?\" with an unknown link",
                         "It reports a change or payment you may not know about, and its link isn't a site we know to "
                         "be official. Open the company's own app to check.")
-        if _TAX_BACK.search(seen) and not (_PAID_OUT.search(seen) and not _CLAIM_IT.search(seen)):
+        if _TAX_BACK.search(seen) and not at_home and (hosts or not _TAX_HELPER.search(seen)) and not (
+                _PAID_OUT.search(seen) and not _CLAIM_IT.search(seen)):
             return warn("Tax refund to claim",
                         "It says you have a tax refund and asks you to claim it from this message. Tax offices "
                         "don't do that. Sign in to the government's own site to check.")
         if sent and _REFUND_LINK.search(seen):
             return warn("Refund with an unknown link",
                         "It offers you a refund, and its link isn't a site we know to be official.")
-        if _near(_FAMILY, _SWITCH, seen):
+        if _near(_FAMILY, _SWITCH, seen) and (_MONEY_TALK.search(seen) or not _PARENT_WRITES.search(seen)):
             return warn("Family member with a new number",
                         "It says it's your child or relative on a new or broken phone. Scammers send this to "
                         "strangers and ask for money next. Call the number you already have for them.", 25)
-        if _near(_JOB, _DAY_PAY, seen) and _JOB_ASK.search(seen):
+        if _near(_JOB, _DAY_PAY, seen) and _JOB_ASK.search(seen) and not _IN_THE_FIELD.search(seen):
             return warn("Job offer with easy daily pay",
                         "It offers easy work with daily pay from someone you didn't contact. These jobs often end "
                         "with you being asked to pay in money.", 25)
-        if _BEQUEST.search(seen):
+        if _BEQUEST.search(seen) and not _RAISED.search(seen):
             return warn("Large sum of money from a stranger",
                         "It offers you a share of a very large sum. Nobody gives money away by text, and the next "
                         "step is a fee.", 25)
@@ -827,11 +912,11 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
             return warn("Asks for your personal details",
                         "It asks you to send personal or bank details in a message. A real prize, refund or job doesn't "
                         "work that way.", 25)
-        if _near(_STUCK, _SEND_NOW, seen, 260):
+        if _near(_STUCK, _SEND_NOW, seen, 260) and not _USUAL_WAY.search(seen):
             return warn("Someone stuck who needs money",
                         "It says somebody you know is stuck and needs money sent to an account now. Call them on the "
                         "number you already have before you send anything.", 25)
-        if _ERRAND.search(seen):
+        if _ERRAND.search(seen) and not _CHIPPED_IN.search(seen):
             return warn("Boss or agency asking for gift cards or a favour",
                         "It asks for gift cards or a quick errand, the way scammers do when they pose as a boss or an "
                         "agency. Check with the person another way.", 25)
@@ -839,7 +924,8 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
             return warn("Asks you to reply so its link works",
                         "Phones switch off links from unknown senders until you reply. A real company doesn't ask you to "
                         "get around that.", 25)
-        if _near(_ROAD, _ROAD_LATE, seen, 80) and _ROAD_THREAT.search(seen) and not _OWN_WAY.search(seen):
+        if _near(_ROAD, _ROAD_LATE, seen, 80) and _ROAD_THREAT.search(seen) and not _OWN_WAY.search(seen) and \
+                (sent or not _NAMED_ROAD.search(seen) or _IN_A_RUSH.search(seen)):
             return warn("Unpaid toll or ticket",
                         "It says you owe a toll or ticket and hurries you to pay. Check on the toll company's or "
                         "city's own site instead.")
@@ -849,8 +935,10 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
         ways = {_LINK: sent, _REACH: sent or bool(hosts) or bool(_CONTACT.search(seen))}
         if not _OWN_WAY.search(seen) and not _JUST_NEWS.search(seen):
             for title, way, about, said, detail in _TEXT_STORIES:
-                if title == _JOB_STORY and _YOU_APPLIED.search(seen) and not _CHAT_APP.search(seen) or title == _PRIZE_STORY and \
-                        _YOU_ENTERED.search(seen) and not _SOMEBODY_WON.search(seen):
+                if title == _JOB_STORY and not _CHAT_APP.search(seen) and (
+                        _YOU_APPLIED.search(seen) or not sent and _JOB_ALERT.search(seen)) or \
+                        title == _PRIZE_STORY and _you_play(seen) or \
+                        title in ("Dating or escort offer", "Stranger with an unknown link") and _CLUB.search(seen):
                     continue
                 if ways[way] and _near(about, said, seen):
                     return warn(title, detail)
