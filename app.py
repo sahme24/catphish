@@ -374,12 +374,18 @@ def auth_google_callback(request: Request, code: str = "", state: str = ""
                       next_page.safe_next(started["next"]), started["link"])
 
 
-def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: str,
+def _signed_in(request: Request, user: dict | None, signin_cookie: str, signin_path: str,
                after: str = "", link: str = "") -> RedirectResponse:
     """The end of every sign-in: drop the one-sign-in cookie, carry this
     browser's guest review, and start the session. A sign-in the extension
     started ends on its one-click Connect step; any other ends on `after`
     (a page next_page.safe_next allowed) or the dashboard."""
+    try:
+        session = db.create_session(user["id"]) if user else None
+    except sqlite3.IntegrityError:
+        session = None
+    if session is None:    # the account was erased while this sign-in finished
+        return RedirectResponse("/login?error=state")
     if link and _EXT_LINK.fullmatch(link) and _extension_link(request, link):
         page = f"/auth/extension/connect?link={link}"
     else:
@@ -396,7 +402,7 @@ def _signed_in(request: Request, user: dict, signin_cookie: str, signin_path: st
                                httponly=True, samesite="lax")
     # secure=True everywhere except plain-HTTP local dev, so the session
     # token can never travel over an unencrypted connection.
-    response.set_cookie(_COOKIE, db.create_session(user["id"]),
+    response.set_cookie(_COOKIE, session,
                         max_age=db.SESSION_DAYS * 86400,
                         httponly=True, samesite="lax",
                         secure=_is_https(request))
@@ -745,7 +751,7 @@ def _issue_signin_email(request: Request, response: Response, origin: str, addre
                                 "in the last hour. Check your spam or junk folder, or try "
                                 "again later.") from None
         if refused.reason == "wait":
-            raise HTTPException(429, detail="A code was sent moments ago. You can ask for "
+            raise HTTPException(429, detail="A code was asked for moments ago. You can ask for "
                                 f"another in {refused.wait} seconds.",
                                 headers={"Retry-After": str(refused.wait)}) from None
         if refused.reason == "locked":
@@ -773,7 +779,8 @@ def _issue_signin_email(request: Request, response: Response, origin: str, addre
             reply.raw_headers.extend(h for h in response.raw_headers if h[0] == b"set-cookie")
             return reply
     except StillSending:
-        pass
+        return {"ok": True, "sending": True, "message": email_signin.SENDING_REPLY,
+                "resend_in": issued.wait}
     return {"ok": True, "message": email_signin.SENT_REPLY, "resend_in": issued.wait}
 
 
@@ -825,7 +832,7 @@ def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
         raise HTTPException(410, detail="That code has expired or was already used, "
                             "or it was asked for in another browser. Ask for a new one here.")
     found = result.found
-    user = db.upsert_email_user(found["email"])
+    user = db.get_user(found["user_id"])
     # Back where they started, or on the extension's Connect step, as the link does.
     signed_in = _signed_in(request, user, _EMAIL_CODE_COOKIE, _EMAIL_SIGNIN_PATH,
                            after=found["next"], link=found["link"])
@@ -885,7 +892,7 @@ async def auth_email_verify(request: Request) -> RedirectResponse:
     found = await asyncio.to_thread(email_signin.consume, token)
     if not found:
         return RedirectResponse("/login?error=email_link", status_code=303)
-    user = await asyncio.to_thread(db.upsert_email_user, found["email"])
+    user = await asyncio.to_thread(db.get_user, found["user_id"])
     response = await asyncio.to_thread(_signed_in, request, user,
                                        _EMAIL_SIGNIN_COOKIE, _EMAIL_SIGNIN_PATH,
                                        found["next"], found["link"])
@@ -3273,12 +3280,12 @@ def api_erase_account(req: ResolvedTicket, user: dict | None = Depends(current_u
     """Erase the account behind a deletion request the person typed DELETE for."""
     if not _is_owner(user):
         raise HTTPException(status_code=404, detail="Not Found")
-    who = db.deletion_ticket_user(req.id)
-    if who is None:
+    try:
+        erased = db.erase_requested(req.id, user["id"])
+    except db.OwnAccount:
+        raise HTTPException(status_code=409, detail="That is your own account.") from None
+    if not erased:
         raise HTTPException(status_code=409, detail="That isn't an open deletion request.")
-    if who == user["id"]:
-        raise HTTPException(status_code=409, detail="That is your own account.")
-    db.delete_account(who)
     return {"ok": True}
 
 

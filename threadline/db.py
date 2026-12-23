@@ -18,8 +18,10 @@ import os
 import re
 import secrets
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
 
 from . import outcome
 
@@ -100,6 +102,12 @@ CREATE TABLE IF NOT EXISTS ai_retries (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_retries_created ON ai_retries(created_at);
+-- What erased accounts used of the shared daily AI budgets: which table it was
+-- counted in and when, never whose. Kept for the day the budget covers.
+CREATE TABLE IF NOT EXISTS erased_uses (
+    counted_in TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS oauth_states (
     state TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
@@ -280,6 +288,7 @@ def init_db() -> None:
     with _connect() as conn:
         conn.execute("INSERT OR IGNORE INTO settings (key, value) SELECT 'wrong_reported',"
                      " COALESCE(MAX(id), 0) FROM feedback")
+    _erase_again()
 
 
 # --------------------------------------------------------------------------
@@ -389,6 +398,7 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM anon_refunds WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
         conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
+        conn.execute("DELETE FROM erased_uses WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
         # needed for the daily limit.
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
@@ -441,9 +451,10 @@ def upsert_google_user(email: str, name: str, google_sub: str, _retry: bool = Tr
     return get_user(user_id)
 
 
-def upsert_email_user(email: str) -> dict:
+def email_user_id(conn: sqlite3.Connection, email: str) -> int:
     """Find or create the account for an address proved by a one-time email
-    link (see email_signin.py). The address must already be normalized.
+    link (see email_signin.py), inside the caller's write transaction. The
+    address must already be normalized.
 
     A Google account with the same address is the same person: Google verified
     that address and the link proved it again, so they share one account and
@@ -452,21 +463,20 @@ def upsert_email_user(email: str) -> dict:
     email = email.strip().lower()
     if "@" not in email:
         raise ValueError("not an address")
-    for _ in range(2):
-        with _connect() as conn:
-            row = conn.execute("SELECT id FROM users WHERE email = ?"
-                               " AND provider IN ('google', 'email')", (email,)).fetchone()
-            if row:
-                return get_user(row["id"])
-            try:
-                cur = conn.execute(
-                    "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
-                    " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
-                    (email, email.split("@")[0][:200], _now()))
-            except sqlite3.IntegrityError:
-                continue  # the same first sign-in in two tabs: use the row it made
-        return get_user(cur.lastrowid)
-    raise RuntimeError("could not create the account")
+    row = conn.execute("SELECT id FROM users WHERE email = ?"
+                       " AND provider IN ('google', 'email')", (email,)).fetchone()
+    return row["id"] if row else conn.execute(
+        "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
+        " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
+        (email, email.split("@")[0][:200], _now())).lastrowid
+
+
+def upsert_email_user(email: str) -> dict:
+    """email_user_id() on its own."""
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        user_id = email_user_id(conn, email)
+    return get_user(user_id)
 
 
 def microsoft_placeholder(tid: str, oid: str) -> str:
@@ -847,6 +857,14 @@ def _scan_count(conn, user_id: int, day: str) -> int:
         (user_id, day, user_id, day)).fetchone()[0]
 
 
+def shared_uses(conn, table: str, since: str) -> int:
+    """How much of a shared AI budget is used, erased accounts included."""
+    return conn.execute(
+        f"SELECT (SELECT count(*) FROM {table} WHERE created_at >= ?)"
+        " + (SELECT count(*) FROM erased_uses WHERE counted_in = ? AND created_at >= ?)",
+        (since, table, since)).fetchone()[0]
+
+
 def reserve_paid_use(user_id: int, kind: str, account_limit: int,
                      server_limit: int) -> str | None:
     """Claim one billable job, or return the scope whose budget is exhausted.
@@ -870,9 +888,7 @@ def reserve_paid_use(user_id: int, kind: str, account_limit: int,
                 (user_id, cutoff)).fetchone()[0]
         if used >= account_limit:
             return "account"
-        total = sum(conn.execute(
-            f"SELECT count(*) FROM {name} WHERE created_at >= ?", (cutoff,)
-        ).fetchone()[0] for name in shared)
+        total = sum(shared_uses(conn, name, cutoff) for name in shared)
         if total >= server_limit:
             return "server"
         conn.execute(f"INSERT INTO {table} (user_id, created_at) VALUES (?, ?)",
@@ -1196,7 +1212,7 @@ def open_ticket(user_id: int, topic: str, category: str = "", message: str = "")
             (user_id, topic, category, message, _now())).lastrowid
 
 
-def _tickets(where: str = "") -> list[dict]:
+def _tickets(where: str = "", args: tuple = ()) -> list[dict]:
     with _connect() as conn:
         return [dict(row) for row in conn.execute(
             # A Microsoft account's address is the one Microsoft sent, unverified.
@@ -1204,7 +1220,7 @@ def _tickets(where: str = "") -> list[dict]:
             " ELSE email END AS email, provider, topic, category, message, emailed_at,"
             " t.created_at AS requested"
             f" FROM support_tickets t JOIN users ON users.id = t.user_id {where}"
-            " ORDER BY t.id LIMIT 100")]
+            " ORDER BY t.id LIMIT 100", args)]
 
 
 def support_queue() -> list[dict]:
@@ -1213,6 +1229,11 @@ def support_queue() -> list[dict]:
 
 def unsent_tickets() -> list[dict]:
     return _tickets("WHERE emailed_at IS NULL")
+
+
+def unsent_ticket(ticket_id: int) -> dict | None:
+    """One of them, if it is still there and still unsent."""
+    return next(iter(_tickets("WHERE emailed_at IS NULL AND t.id = ?", (ticket_id,))), None)
 
 
 def mark_ticket_emailed(ticket_id: int) -> None:
@@ -1234,29 +1255,95 @@ def _account_columns(conn) -> list[tuple[str, str]]:
     return found
 
 
-def delete_account(user_id: int) -> bool:
-    """Erase one person and everything stored about them, or nothing at all."""
+_SHARED_BUDGETS = ("ai_uses", "ai_retries", "deep_uses")
+_erasing = Lock()    # one at a time, for the list below
+
+
+def _erased_list() -> Path:
+    """Which accounts were erased: one "number creation-time" a line and nothing
+    else. Beside the database, so it is still there after an older backup is
+    put back."""
+    path = _db_path()
+    return path.with_name(path.name + ".erased")
+
+
+def _erase(conn, who: sqlite3.Row) -> None:
+    """Everything stored about one person, in the caller's transaction."""
+    for table in _SHARED_BUDGETS:
+        conn.execute(f"INSERT INTO erased_uses SELECT '{table}', created_at FROM {table}"
+                     " WHERE user_id = ?", (who["id"],))
+    for table, column in _account_columns(conn):
+        conn.execute(f'DELETE FROM "{table}" WHERE "{column}" = ?', (who["id"],))
+    # Its send counts stay for their day. They name nobody (email_signin._inbox).
+    conn.execute("DELETE FROM email_signin_links WHERE email = ?", (who["email"],))
+    conn.execute("DELETE FROM users WHERE id = ?", (who["id"],))
+
+
+def _erase_and_list(which) -> bool:
+    """Erase the account `which(conn)` names, or nothing at all. It is asked
+    inside the transaction that erases, so its answer can't go stale."""
     from . import email_signin
-    with _connect() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        found = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
-        if found is None:
-            return False
-        for table, column in _account_columns(conn):
-            conn.execute(f'DELETE FROM "{table}" WHERE "{column}" = ?', (user_id,))
-        conn.execute("DELETE FROM email_signin_links WHERE email = ?", (found["email"],))
-        conn.execute("DELETE FROM email_signin_sends WHERE inbox = ?",
-                     (email_signin.inbox_key(found["email"]),))
-        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    with _erasing, closing(email_signin._connect()) as conn:
+        file, size = None, 0
+        try:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                who = conn.execute("SELECT id, email, created_at FROM users WHERE id = ?",
+                                   (which(conn),)).fetchone()
+                if who is None:
+                    return False
+                _erase(conn, who)
+                file = os.open(_erased_list(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                size = os.fstat(file).st_size
+                os.write(file, f"{who['id']} {who['created_at']}\n".encode())
+                os.fsync(file)
+        except BaseException:
+            if file is not None:
+                os.ftruncate(file, size)    # not erased after all
+            raise
+        finally:
+            if file is not None:
+                os.close(file)
     return True
 
 
-def deletion_ticket_user(ticket_id: int) -> int | None:
-    """Whose account a deletion request is about. None for a help ticket."""
-    with _connect() as conn:
+def _erase_again() -> None:
+    """At startup: an older backup may have brought erased accounts back."""
+    from . import email_signin
+    try:
+        lines = _erased_list().read_text().splitlines()
+    except FileNotFoundError:
+        return
+    with closing(email_signin._connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for line in lines:
+            number, _, created = line.partition(" ")
+            who = conn.execute("SELECT id, email FROM users WHERE id = ? AND created_at = ?",
+                               (number, created)).fetchone()
+            if who:
+                _erase(conn, who)
+
+
+def delete_account(user_id: int) -> bool:
+    """Erase one person and everything stored about them, or nothing at all."""
+    return _erase_and_list(lambda conn: user_id)
+
+
+class OwnAccount(Exception):
+    """The owner's own deletion request. Not erased from the /stats page."""
+
+
+def erase_requested(ticket_id: int, owner_id: int) -> bool:
+    """Erase the account an open deletion request is about. False when there is
+    no such request any more."""
+    def which(conn):
         row = conn.execute("SELECT user_id FROM support_tickets WHERE id = ? AND topic = 'deletion'",
                            (ticket_id,)).fetchone()
-    return row["user_id"] if row else None
+        if row and row["user_id"] == owner_id:
+            raise OwnAccount
+        return row and row["user_id"]
+
+    return _erase_and_list(which)
 
 
 def resolve_ticket(ticket_id: int) -> None:

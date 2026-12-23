@@ -1,13 +1,17 @@
 """Help tickets and deletion requests: who can send them, and the email."""
 
+import json
+import re
 import smtplib
 import sqlite3
+import threading
+from contextlib import closing
 
 import pytest
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, email_signin, mailer
+from threadline import db, email_signin, mailer, stats
 
 guest = TestClient(app_module.app)
 HELP = {"topic": "support", "category": "not_working", "message": "The scan button does nothing."}
@@ -261,3 +265,149 @@ def test_the_owner_cannot_erase_their_own_account_by_mistake():
     number = owner.post("/api/contact", json={"topic": "deletion", "confirm": "DELETE"}).json()["ticket"]
     assert owner.post("/api/admin/contact/erase", json={"id": number}).status_code == 409
     assert owner.get("/api/me").json()["user"]
+
+
+def _asks_to_be_erased(name):
+    member = _client_for(f"{name}@example.org", name)
+    number = member.post("/api/contact", json={"topic": "deletion", "confirm": "DELETE"}).json()["ticket"]
+    return db.upsert_google_user(f"{name}@example.org", "Someone", name)["id"], number
+
+
+def test_a_request_closed_at_the_last_moment_erases_nothing(monkeypatch):
+    owner = _client_for("owner@example.org", "owner")
+    uid, number = _asks_to_be_erased("member")
+    at_the_lock, real = threading.Event(), db._connect
+
+    def connect():
+        conn = real()
+        conn.set_trace_callback(lambda sql: sql == "BEGIN IMMEDIATE" and at_the_lock.set())
+        return conn
+
+    replies = []
+    with closing(real()) as closing_it:
+        closing_it.execute("BEGIN IMMEDIATE")    # somebody is closing the request
+        monkeypatch.setattr(db, "_connect", connect)
+        erase = threading.Thread(target=lambda: replies.append(
+            owner.post("/api/admin/contact/erase", json={"id": number})))
+        erase.start()
+        assert at_the_lock.wait(10)
+        closing_it.execute("DELETE FROM support_tickets WHERE id = ?", (number,))
+        closing_it.commit()
+        erase.join(10)
+    assert replies[0].status_code == 409 and db.get_user(uid)
+    assert not db._erased_list().exists()
+
+
+def test_erasing_one_account_keeps_the_limits_it_shares():
+    uid = _used_account("member")
+    db.upsert_google_user("member+shop@example.org", "Someone", "shop")
+    before = _rows("ip_hash", "network-member")["email_signin_sends"]
+    assert db.delete_account(uid)
+    # The other account's sign-in emails still count against their one inbox.
+    assert _rows("ip_hash", "network-member")["email_signin_sends"] == before == 1
+    with pytest.raises(email_signin.Refused):
+        email_signin.request_link("member+shop@example.org", "network-member")
+    # And what was spent of the shared AI budgets stays spent: one scan and
+    # one retry share a budget, a closer look has its own.
+    other = db.upsert_google_user("other@example.org", "Someone", "other")["id"]
+    assert db.reserve_paid_use(other, "scan", 9, 2) == "server"
+    assert db.reserve_paid_use(other, "deep", 9, 1) == "server"
+    assert '"accounts": 2' in json.dumps(stats.report())
+
+
+def test_what_stays_names_nobody_and_goes_after_its_day():
+    uid = _used_account("member")
+    db.delete_account(uid)
+    dump = "\n".join(_everything())
+    assert "member" not in dump.replace("network-member", "")
+    with db._connect() as conn:
+        assert {r["name"] for r in conn.execute("PRAGMA table_info(erased_uses)")} == {
+            "counted_in", "created_at"}
+        for table in ("erased_uses", "email_signin_sends"):
+            assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            conn.execute(f"UPDATE {table} SET created_at = '2020-01-01'")
+    db.purge_stale()
+    with db._connect() as conn:
+        for table in ("erased_uses", "email_signin_sends"):
+            assert not conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+
+
+def _everything():
+    with closing(db._connect()) as conn:
+        return list(conn.iterdump())
+
+
+def test_send_counts_from_before_the_scrambling_still_count():
+    email_signin.request_link("pat@example.org", "net")
+    with db._connect() as conn:
+        conn.execute("UPDATE email_signin_sends SET inbox = 'pat@example.org'")
+    email_signin._ready.discard(str(db._db_path()))
+    with pytest.raises(email_signin.Refused):
+        email_signin.request_link("pat+x@example.org", "net")
+    assert _rows("inbox", "pat@example.org") == {"email_signin_sends": 0}
+
+
+def test_an_account_erased_while_the_mail_goes_out_is_not_mailed(outbox, monkeypatch):
+    uid, _ = _asks_to_be_erased("member")
+    db.open_ticket(uid, "support", "other", "Something private.")
+    other = db.upsert_google_user("other@example.org", "Someone", "other")["id"]
+    db.open_ticket(other, "support", "other", "Mail this one.")
+    with db._connect() as conn:
+        conn.execute("UPDATE support_tickets SET emailed_at = NULL")
+    outbox.sent.clear()
+    # The tickets are loaded before the login, and sent after it.
+    monkeypatch.setattr(outbox.smtp, "login", lambda *a: db.delete_account(uid))
+    assert mailer.deliver_pending() == 1
+    assert [m["Reply-To"] for m in outbox.sent] == ["other@example.org"]
+
+
+# ---- an older backup --------------------------------------------------------
+
+def _restore(backup):
+    with closing(sqlite3.connect(backup)) as old, closing(sqlite3.connect(db._db_path())) as live:
+        old.backup(live)
+
+
+def test_restoring_an_older_backup_does_not_bring_erased_accounts_back(tmp_path):
+    uid, kept = _used_account("member"), _used_account("other")
+    with closing(sqlite3.connect(tmp_path / "backup.db")) as copy, closing(db._connect()) as live:
+        live.backup(copy)
+    db.delete_account(uid)
+    listed = db._erased_list()
+    assert listed.parent == db._db_path().parent and listed.stat().st_mode & 0o777 == 0o600
+    assert re.fullmatch(rf"{uid} [0-9T:.+-]+\n", listed.read_text())
+    _restore(tmp_path / "backup.db")
+    assert db.get_user(uid)
+    db.init_db()
+    assert db.get_user(uid) is None and set(_rows("user_id", uid).values()) == {0}
+    assert db.get_user(kept) and _rows("user_id", kept)["scans"] == 1
+
+
+def test_a_new_account_with_an_erased_ones_number_is_left_alone(tmp_path):
+    with closing(sqlite3.connect(tmp_path / "empty.db")) as copy, closing(db._connect()) as live:
+        live.backup(copy)
+    uid = _used_account("member")
+    db.delete_account(uid)
+    _restore(tmp_path / "empty.db")
+    assert _used_account("newcomer") == uid
+    db.init_db()
+    assert db.get_user(uid)["email"] == "newcomer@example.org"
+
+
+def test_an_account_is_listed_only_when_it_was_erased():
+    uid = _used_account("member")
+    with db._connect() as conn:    # this fails at the very end, when it is saved
+        conn.execute("CREATE TABLE later (scan INTEGER REFERENCES scans(id)"
+                     " DEFERRABLE INITIALLY DEFERRED)")
+        conn.execute("INSERT INTO later SELECT id FROM scans")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.delete_account(uid)
+    assert db.get_user(uid) and db._erased_list().read_text() == ""
+    # And nobody is erased when the list can't be written.
+    with db._connect() as conn:
+        conn.execute("DROP TABLE later")
+    db._erased_list().unlink()
+    db._erased_list().mkdir()
+    with pytest.raises(OSError):
+        db.delete_account(uid)
+    assert db.get_user(uid)

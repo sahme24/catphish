@@ -2,6 +2,7 @@
 .env
 threadline.db
 *.db
+*.db.erased
 
 # python
 __pycache__/
