@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -936,6 +937,132 @@ def test_quick_rescans_keep_page_and_history_together(site):
     for _ in range(3):
         same_as_history(clean, fetch(clean))
     assert last(clean)["outcome"] == "nothing_found"
+
+
+def test_a_second_review_never_takes_back_what_a_first_one_found(site):
+    """Two tabs with one scan that no AI had read yet, and a deeper look."""
+    site.setattr(app_module.ai, "analyze_case", lambda case, **kw: None)
+    for step in ("retry", "look", "again"):
+        sam = person(step)
+        site.setattr(app_module.ai, "analyze_case", lambda case, **kw: None)
+        unread = fetch(sam, gmail(QUIET))
+        answer(site, 60)
+        first = sam.post("/api/explain", json={"case": unread}).json()
+        assert first["outcome"]["key"] == "likely_scam"
+        answer(site, 5)
+        if step == "look":
+            later = look(site, sam, unread)[0]
+        else:
+            # "again" is a page that has had its review and asks once more.
+            sent = {**unread, **first, "ai_opinion": {"summary": first["summary"]}} if step == "again" else unread
+            later = sam.post("/api/explain", json={"case": sent}).json()
+        assert later["outcome"]["key"] == "likely_scam" and later["checks"][0]["name"] == "Earlier check"
+        same_as_history(sam, later)
+
+
+@pytest.mark.parametrize("score,first,then", [
+    (60, "likely_scam", "cant_confirm"), (30, "cant_confirm", "nothing_found")])
+def test_a_deeper_look_can_still_lower_what_only_the_ai_said(site, score, first, then):
+    sam = person()
+    answer(site, score)
+    result = fetch(sam, gmail(QUIET))
+    assert result["outcome"]["key"] == first
+    done, _ = look(site, sam, result)
+    assert done["outcome"]["key"] == then
+    same_as_history(sam, done)
+
+
+@pytest.mark.parametrize("body,before,after", [
+    (QUIET, "blocked", ""), (QUIET, "blocked", "trusted"), (QUIET, "", "blocked"), (SALE, "", "trusted")])
+def test_a_list_changed_after_the_scan_only_adds(site, body, before, after):
+    sam = person()
+    for step in ("retry", "look"):
+        mark(sam, before)
+        site.setattr(app_module.ai, "analyze_case", lambda case, **kw: None)
+        result = fetch(sam, gmail(body + "\n" + step))
+        mark(sam, after)
+        answer(site, 5)
+        later = look(site, sam, result)[0] if step == "look" else \
+            sam.post("/api/explain", json={"case": result}).json()
+        assert careful(later), step
+        assert later["sender_list"]["list"] == after
+        same_as_history(sam, later)
+
+
+def test_history_loses_the_grey_label_with_the_page(site):
+    sam = person()
+    site.setattr(app_module.ai, "analyze_case", lambda case, **kw: None)
+    assert fetch(sam, gmail(QUIET))["verdict_label"] == "Nothing found by our checks"
+    answer(site, 5)
+    again = fetch(sam, gmail(QUIET))
+    assert again["verdict_label"] == "Nothing found"
+    same_as_history(sam, again)
+
+
+def test_a_text_and_an_email_with_the_same_words_are_two_cases(site):
+    sam = person()
+    answer(site, 96)
+    text = scan(sam, QUIET, kind="sms")
+    answer(site, 5)
+    email = scan(sam, "\n" + QUIET)
+    assert text["case_id"] == email["case_id"]      # no sender and one more line end
+    assert [(s["kind"], s["outcome"]) for s in sam.get("/api/history").json()["scans"]] == \
+        [("email", "nothing_found"), ("sms", "likely_scam")]
+
+
+@pytest.fixture
+def clock(site):
+    start = datetime.now(timezone.utc)
+
+    class Clock(datetime):
+        minutes = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            return start + timedelta(minutes=cls.minutes)
+    site.setattr(db, "datetime", Clock)
+    return Clock
+
+
+@pytest.mark.parametrize("checks", [
+    # Minutes, what the AI says, and the result. Half an hour after the check
+    # that found a warning it is over, however often somebody looks again.
+    [(0, 60, "likely_scam"), (25, 5, "likely_scam"), (50, 5, "nothing_found")],
+    [(0, 5, "nothing_found"), (25, 60, "likely_scam"), (50, 5, "likely_scam"), (56, 5, "nothing_found")]])
+def test_a_warning_counts_for_half_an_hour(site, clock, checks):
+    sam = person()
+    for minutes, score, key in checks:
+        clock.minutes = minutes
+        answer(site, score)
+        result = fetch(sam, gmail(QUIET))
+        assert result["outcome"]["key"] == key, minutes
+        same_as_history(sam, result)
+    assert len(sam.get("/api/history").json()["scans"]) == 2
+
+
+def test_an_old_page_reaches_the_newest_line_after_many_checks(site):
+    sam = person()
+    first = fetch(sam, gmail(QUIET))
+    case = {**first, "outcome": {"key": "nothing_found"}}
+    for _ in range(60):
+        newest = db.record_scan(sam.uid, case)
+    db.raise_scan_result(sam.uid, first["history_row"], "MALICIOUS", "HIGH", 65, "likely_scam", 1)
+    assert last(sam)["outcome"] == "likely_scam"
+    assert db.standing(sam.uid, first["history_row"], first["case_id"]) == \
+        db.standing(sam.uid, newest, first["case_id"]) == ("likely_scam", 65)
+
+
+def test_an_investigation_never_makes_other_people_wait_for_the_database(site, links):
+    links.update(TRAP)
+    sam, where = person(), []
+    result = fetch(sam, gmail(f"{QUIET}\nYour order: {PERSONAL}"))
+    for name in ("raise_scan_result", "update_scan_result", "standing"):
+        def kept(*args, _real=getattr(db, name), **kw):
+            where.append(threading.current_thread())
+            return _real(*args, **kw)
+        site.setattr(db, name, kept)
+    assert careful(look(site, sam, result, opens=[LINK])[0])
+    assert len(where) == 3 and threading.main_thread() not in where
 
 
 # ---- the list --------------------------------------------------------------

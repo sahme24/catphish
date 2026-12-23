@@ -104,6 +104,11 @@ def milder_than(key: str) -> list:
     return [k for k, rank in _RANK.items() if rank < _RANK[key]]
 
 
+def more_serious(*keys) -> str:
+    """The most serious of these results ("" when none is known)."""
+    return max((k for k in keys if k in _RANK), key=_RANK.get, default="")
+
+
 # The stored verdict on its own, for rows and clients with nothing more.
 _FROM_VERDICT = {
     "MALICIOUS": LIKELY_SCAM,

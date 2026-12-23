@@ -513,14 +513,9 @@ def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
 
 # A scan of the same message by the same person within this time is a retry
 # (after a dropped connection, or "Scan again"), so it replaces the earlier
-# line instead of adding a second one with the same case number.
+# line instead of adding a second one with the same case number. What the
+# earlier one found still counts, for this long after it was found.
 RESCAN_MINUTES = 30
-
-
-def _serious(*keys) -> str:
-    """The most serious of these outcome keys ('' when none is known)."""
-    known = [k for k in keys if k in outcome.LABELS]
-    return max(known, key=lambda k: len(outcome.milder_than(k))) if known else ""
 
 
 def _checks_only(case: dict) -> int:
@@ -533,12 +528,22 @@ def _all_minor(*results) -> int:
     return int(bool(warned) and all(warned))
 
 
-def _earlier(conn, user_id: int, case_id: str, now: datetime):
-    """The line of a recent scan of the same message, which a new one replaces."""
-    return conn.execute(
-        "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
-        " AND replaced_by = 0 ORDER BY id DESC LIMIT 1",
-        (user_id, case_id, (now - timedelta(minutes=RESCAN_MINUTES)).isoformat())).fetchone()
+def _earlier(conn, user_id: int, case: dict, now: datetime):
+    """The line of a recent scan of the same message, which a new one replaces.
+    What it says counts for RESCAN_MINUTES from the first scan that said so, so
+    checking again and again doesn't keep an old result alive."""
+    since = (now - timedelta(minutes=RESCAN_MINUTES)).isoformat()
+    same = (user_id, case["case_id"], case.get("kind", "email"))
+    line = conn.execute(
+        "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND kind = ? AND created_at >= ?"
+        " AND replaced_by = 0 ORDER BY id DESC LIMIT 1", (*same, since)).fetchone()
+    if line is None:
+        return None
+    first = conn.execute(
+        "SELECT MIN(created_at) AS at FROM scans WHERE user_id = ? AND case_id = ? AND kind = ?"
+        " AND outcome = ? AND ? IN (id, replaced_by)",
+        (*same, line["outcome"], line["id"])).fetchone()["at"]
+    return line if first >= since else None
 
 
 def record_scan(user_id: int | None, case: dict, view: senders.View | None = None) -> int:
@@ -568,21 +573,18 @@ def record_scan(user_id: int | None, case: dict, view: senders.View | None = Non
     floor_score, floor_outcome, floor_minor, minor = 0, "", 0, int(view.minor)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        earlier = _earlier(conn, user_id, case["case_id"], now) if user_id is not None else None
+        earlier = _earlier(conn, user_id, case, now) if user_id is not None else None
         if earlier:
             old_key = earlier["outcome"] or outcome.from_verdict(earlier["verdict"])
             floor_score = max(earlier["score"], earlier["floor_score"])
-            floor_outcome = _serious(old_key, earlier["floor_outcome"])
+            floor_outcome = outcome.more_serious(old_key, earlier["floor_outcome"])
             floor_minor = _all_minor((old_key, earlier["minor_only"]),
                                      (earlier["floor_outcome"], earlier["floor_minor"]))
             minor = _all_minor((key, view.minor), (floor_outcome, floor_minor))
             if earlier["score"] > score:
                 verdict, confidence, score = (earlier["verdict"], earlier["confidence"],
                                               earlier["score"])
-            key = _serious(key or outcome.from_verdict(case["verdict"]), floor_outcome)
-            if key == outcome.NOTHING_FOUND and earlier["checks_only"] and \
-                    old_key == outcome.NOTHING_FOUND:
-                checks_only = 1
+            key = outcome.more_serious(key or outcome.from_verdict(case["verdict"]), floor_outcome)
         score, key = _agreeing(score, key, verdict)
         if not _reads_clean(key, view.mark, view.check, minor):
             checks_only = 0
@@ -598,14 +600,16 @@ def record_scan(user_id: int | None, case: dict, view: senders.View | None = Non
              floor_score, floor_outcome, checks_only,
              view.mark, view.check, minor, floor_minor)).lastrowid
         if earlier:
-            conn.execute("UPDATE scans SET replaced_by = ? WHERE id = ?", (row, earlier["id"]))
+            # Every line before it points straight at the new one.
+            conn.execute("UPDATE scans SET replaced_by = ? WHERE user_id = ? AND case_id = ?"
+                         " AND ? IN (id, replaced_by)", (row, user_id, case["case_id"], earlier["id"]))
         return row
 
 
 def update_scan_result(user_id: int, row, case_id: str, verdict: str,
                        confidence: str, score: int, result: str = "",
                        opened=0, checks_only: bool = False,
-                       view: senders.View | None = None) -> None:
+                       view: senders.View | None = None, seen: str = "") -> None:
     """Rewrite the verdict of one saved scan.
 
     Used when the AI retry changes the score, so Case History and the
@@ -615,7 +619,9 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
     replaced changes nothing, and a rescan's line never goes below the most
     serious result of the scans it replaced (see record_scan).
     `opened` is how many opened links the page knew about: see missed_a_link().
-    `view` is as in record_scan.
+    `view` is as in record_scan. `seen` is the result this review started from.
+    When the line says something more serious than that, another review of the
+    same scan found it, and this one can't take it back.
     """
     if not _is_row(row):
         return
@@ -623,20 +629,24 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         saved = conn.execute(
-            "SELECT floor_score, floor_outcome, floor_minor, list_mark, sender_check"
-            " FROM scans WHERE id = ? AND user_id = ?"
+            "SELECT * FROM scans WHERE id = ? AND user_id = ?"
             " AND case_id = ? AND opened <= ? AND replaced_by = 0",
             (row, user_id, case_id, count(opened))).fetchone()
         if saved is None:
             return
-        if saved["floor_score"] > score:
-            score = saved["floor_score"]
+        floor_score, floor_outcome, floor_minor = (
+            saved["floor_score"], saved["floor_outcome"], saved["floor_minor"])
+        if outcome.more_serious(seen, _as_listed(saved)[0]) != seen:
+            now_score, now_key = _agreeing(saved["score"], saved["outcome"], saved["verdict"])
+            floor_minor = _all_minor((now_key, saved["minor_only"]), (floor_outcome, floor_minor))
+            floor_score, floor_outcome = max(floor_score, now_score), outcome.more_serious(now_key, floor_outcome)
+        if floor_score > score:
+            score = floor_score
             verdict, confidence = _verdict_for(score), "MEDIUM"
-        kept = _serious(result or outcome.from_verdict(verdict), saved["floor_outcome"])
+        kept = outcome.more_serious(result or outcome.from_verdict(verdict), floor_outcome)
         score, kept = _agreeing(score, kept, verdict)
         mark = view.mark if view else saved["list_mark"]
-        minor = _all_minor((kept, view.minor if view else False),
-                           (saved["floor_outcome"], saved["floor_minor"]))
+        minor = _all_minor((kept, view.minor if view else False), (floor_outcome, floor_minor))
         clean = _reads_clean(kept, mark, saved["sender_check"], minor)
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?,"
@@ -652,7 +662,7 @@ def _verdict_for(score: int) -> str:
 def _agreeing(score: int, key: str, verdict: str) -> tuple[int, str]:
     """(score, result) for a saved line, kept in agreement. A saved line
     never loses its more serious side."""
-    key = _serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
+    key = outcome.more_serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
     return outcome.fit(score, key), key
 
 
