@@ -10,8 +10,7 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/fonts/plex-mono.css?v=20261223">
 <meta name="apple-mobile-web-app-title" content="CatPhish">
 <link rel="stylesheet" href="/static/theme.css?v=20261219">
 <script>
@@ -26,7 +25,7 @@
 </script>
 <style>
   .casebar{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px;flex-wrap:wrap;}
-  .casebar h2{font-size:24px;}
+  .casebar h1{font-size:24px;}
   .case-id:empty{display:none;}
   .case-id{font-family:'IBM Plex Mono',monospace;font-size:13px;color:var(--faint);}
 
@@ -98,6 +97,9 @@
   .limit-note{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:14px;line-height:1.55;}
   .limit-note p{margin:0 0 8px;}
   .limit-note p:last-child{margin:0;}
+  .kind-note{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:20px;}
+  .form-error .btn,#quickNote .btn{display:flex;margin-top:10px;}
+  #feedbackMsg a{display:inline-block;padding:6px 0;margin-left:6px;text-decoration:underline;outline-offset:1px;}
   ol.advice{margin:0;padding-left:20px;}
   ol.advice li{margin:8px 0;font-size:15px;color:var(--dim);line-height:1.6;}
   ol.advice li::marker{color:var(--primary);font-weight:700;}
@@ -426,7 +428,7 @@
   /* The result is one big word in its colour, the count of checks under
      it, then the reasons. No pill behind it. */
   .casebar{display:block;}
-  .casebar h2{font-size:clamp(30px,3vw,40px);}
+  .casebar h1{font-size:clamp(30px,3vw,40px);}
   .stamp.result-stamp{display:block;margin-top:18px;padding:0;background:none;border-radius:0;}
   .result-stamp .score-txt{font-size:clamp(52px,6vw,84px);line-height:0.95;letter-spacing:-0.035em;gap:10px;}
   .result-stamp .score-txt small{color:var(--dim);font-size:17px;}
@@ -438,10 +440,16 @@
 <div class="wrap page">
   <div class="casebar">
     <div>
-      <h2 id="pageTitle">Check a message</h2>
+      <h1 id="pageTitle">Check a message</h1>
       <span class="case-id" id="caseId"></span>
     </div>
     <span class="stamp hidden" id="verdict"></span>
+  </div>
+
+  <!-- Only when we took a short paste for a text message: see readsAsText(). -->
+  <div id="kindNote" class="limit-note kind-note hidden" role="status">
+    <span id="kindSaid"></span>
+    <button type="button" class="btn" id="kindEmail">Check it as an email instead</button>
   </div>
 
   <!-- intake -->
@@ -451,8 +459,8 @@
       <div style="display:flex;align-items:center;gap:12px;">
         <span class="chip meta hidden" id="preQuota"></span>
         <div class="mode-tabs">
-          <button class="mtab active" id="modeEmail" onclick="setKind('email')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
-          <button class="mtab" id="modeSms" onclick="setKind('sms')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
+          <button class="mtab active" id="modeEmail" onclick="pickKind('email')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
+          <button class="mtab" id="modeSms" onclick="pickKind('sms')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
         </div>
       </div>
     </div>
@@ -502,7 +510,7 @@
         <button class="btn ghost hidden" id="loadSmish">Scam text example</button>
         <button class="btn primary" id="analyze">Scan email →</button>
       </div>
-      <div class="form-error" id="error"></div>
+      <div class="form-error" id="error" role="alert"></div>
       <!-- Bring your own key. The key is kept in this browser's localStorage
            only and sent with each scan; the server never stores it. -->
       <details id="ownKeyCard" class="own-key hidden">
@@ -581,7 +589,7 @@
     .step.done > i{border-color:var(--teal);background:var(--teal);}
     .step.skip > i{border-style:dashed;}
     .step.fail > i{border-color:var(--red);background:var(--red);}
-    .step-name{flex:1;font-weight:500;}
+    .step-name{flex:1 0 auto;font-weight:500;}
     .step-note{
       font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--faint);
       text-align:right;
@@ -964,6 +972,7 @@ Subject: Your package could not be delivered</span></div>
 let currentCase = null;
 let kind = "email";
 let quickShotFile = null;   // the picture behind a two-button check
+let quickAgain = null;      // how to repeat a two-button check
 const onPhone = document.documentElement.dataset.device === "phone";
 const $ = id => document.getElementById(id);
 const esc = CatPhish.esc;
@@ -1015,9 +1024,59 @@ function setKind(k){
   $("error").textContent = "";
 }
 
+/* The Email side is the one that opens on a computer, but a short paste
+   without an email's headers is nearly always a text message, and texts have
+   their own checks. So we switch, say so, and leave one click to undo it. */
+const SHORT_PASTE = 300;
+const EMAIL_HEADER = /^(from|subject|received|reply-to|return-path|delivered-to|message-id|mime-version|content-type|authentication-results|dkim-signature)[ \t]*:/im;
+let tookForText = false;   // we switched to Text, not the person
+let keepEmail = false;     // the person said it's an email
+
+function readsAsText(raw) {
+  const text = raw.trim();
+  return Boolean(text) && text.length <= SHORT_PASTE && !EMAIL_HEADER.test(text);
+}
+
+function kindNote(checked = false) {
+  $("kindNote").classList.toggle("hidden", !tookForText);
+  $("kindSaid").textContent = !tookForText ? ""
+    : checked ? "This looked like a text message, so we checked it as one."
+    : "This looks like a text message, so we'll check it as one.";
+}
+
+function takeForText(yes) {
+  tookForText = yes;
+  setKind(yes ? "sms" : "email");
+  kindNote();
+}
+
+// The person used the Email and Text switch: that choice stands.
+function pickKind(k) {
+  keepEmail = k === "email" && Boolean($("rawInput").value.trim());
+  tookForText = false;
+  kindNote();
+  setKind(k);
+}
+
+$("rawInput").addEventListener("input", (e) => {
+  const raw = $("rawInput").value;
+  const pasted = e.inputType === "insertFromPaste" || e.inputType === "insertFromDrop";
+  if (pasted || !raw.trim()) keepEmail = false;
+  if (tookForText && !readsAsText(raw)) takeForText(false);
+  else if (kind === "email" && pasted && readsAsText(raw)) takeForText(true);
+});
+
+$("kindEmail").onclick = () => {
+  if ($("intake").classList.contains("hidden")) $("newCase").click();   // a result is open
+  takeForText(false);
+  keepEmail = true;
+  $("analyze").onclick();
+};
+
 let currentUser = undefined;
 
-function setScanError(message, needsAuth = false) {
+/* `again` puts one "Try again" button under the words. */
+function setScanError(message, needsAuth = false, again = null) {
   const errEl = $("error");
   errEl.textContent = message || "";
   if (needsAuth) {
@@ -1029,6 +1088,15 @@ function setScanError(message, needsAuth = false) {
     a.style.fontWeight = "600";
     errEl.appendChild(a);
   }
+  if (again) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn";
+    button.textContent = "Try again";
+    button.onclick = () => again();
+    errEl.appendChild(button);
+  }
+  if (message) errEl.scrollIntoView({block: "center"});
 }
 
 /* "3:45 PM" today, "3:45 PM tomorrow", in the viewer's own time zone. */
@@ -1331,11 +1399,14 @@ async function quickRun(k, raw, shot = null) {
   $("rawInput").value = raw;
   $("smsSender").value = "";
   quickShotFile = shot;
+  quickAgain = () => quickRun(k, raw, shot);
   await $("analyze").onclick();
-  quickShotFile = null;
+  quickShotFile = quickAgain = null;
   // If it didn't work, say why above the buttons, where the person is looking.
-  if (!$("intake").classList.contains("hidden"))
+  if (!$("intake").classList.contains("hidden")) {
     $("quickNote").replaceChildren(...$("error").childNodes);
+    $("quickNote").scrollIntoView({block: "center"});
+  }
   // The boxes behind the buttons are out of sight, so don't leave a copied
   // message (or an email's code) sitting in them for the next check.
   $("rawInput").value = "";
@@ -1945,6 +2016,7 @@ function runScan(payload){
               ? quotaMessage(msg.refresh_at ?? d.refresh_at)
               : (msg.message || "The scan failed."));
           err.needsAuth = Boolean(msg.needs_auth || d.needs_auth);
+          err.again = saysBusy(err.message);
           finish(reject, err);
           break;
         }
@@ -1963,6 +2035,22 @@ function runScan(payload){
   });
 }
 
+/* A refused scan as a sentence. Anything the server didn't write for people
+   (a status name, a list of fields) is swapped for a plain one. */
+const saysBusy = (words) => /\bbusy\b/i.test(words);
+function scanProblem(detail) {
+  const words = detail && detail.message || detail;
+  const err = new Error(typeof words === "string" && words
+    || "Something went wrong on our side. Please try again in a minute.");
+  err.again = saysBusy(err.message);
+  return err;
+}
+function unreachable() {
+  const err = new Error("We couldn't reach CatPhish. Check your connection and try again.");
+  err.again = true;
+  throw err;
+}
+
 /* Fallback for environments that won't carry a websocket (Firebase Hosting
    rewrites and some corporate proxies drop the upgrade). Same scan, same
    result -- the stages just can't report as they go. */
@@ -1973,16 +2061,22 @@ async function runScanOverHttp(payload, interrupted){
   setStep("parse", "run", interrupted
     ? "connection dropped, starting again"
     : "live progress unavailable");
-  const r = await fetch("/api/scan", {
-    method: "POST",
-    headers: ownKeyHeaders({"Content-Type": "application/json", "X-CatPhish-Guest-AI": "2"}),
-    body: JSON.stringify(payload),
-  });
-  let data = {};
-  try {
-    data = await r.json();
-  } catch {
-    data = {};
+  let r, data;
+  for (let waits = 0; ; waits++) {
+    r = await fetch("/api/scan", {
+      method: "POST",
+      headers: ownKeyHeaders({"Content-Type": "application/json", "X-CatPhish-Guest-AI": "2"}),
+      body: JSON.stringify(payload),
+    }).catch(unreachable);
+    try {
+      data = await r.json();
+    } catch {
+      data = {};
+    }
+    // After a drop, the check that was running may still hold this person's place.
+    if (r.ok || !interrupted || waits === 6 || !scanProblem(data.detail).again) break;
+    setStep("parse", "run", "Still finishing your last check");
+    await new Promise(done => setTimeout(done, 5000));
   }
   if (r.status === 401) {
     const err = new Error("Sign in to scan this message.");
@@ -1996,9 +2090,7 @@ async function runScanOverHttp(payload, interrupted){
   }
   if (r.status === 429 && data.detail && data.detail.refresh_at !== undefined)
     throw new Error(quotaMessage(data.detail.refresh_at));
-  if (!r.ok)
-    throw new Error((data.detail && data.detail.message)
-                    || data.detail || r.statusText || `HTTP ${r.status}`);
+  if (!r.ok) throw scanProblem(data.detail);
 
   ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
   finishAiStep(data);
@@ -2031,7 +2123,7 @@ async function runImageScan(file, sender) {
     method: "POST",
     headers: ownKeyHeaders({"X-CatPhish-Guest-AI": "2"}),
     body: form,
-  });
+  }).catch(unreachable);
   let data = {};
   try { data = await r.json(); } catch { data = {}; }
   if (r.status === 401) {
@@ -2046,9 +2138,7 @@ async function runImageScan(file, sender) {
   }
   if (r.status === 429 && data.detail && data.detail.refresh_at !== undefined)
     throw new Error(quotaMessage(data.detail.refresh_at));
-  if (!r.ok)
-    throw new Error((data.detail && data.detail.message)
-                    || data.detail || r.statusText || `HTTP ${r.status}`);
+  if (!r.ok) throw scanProblem(data.detail);
 
   ["parse", "urls", "rep"].forEach(s => setStep(s, "done"));
   finishAiStep(data);
@@ -2074,10 +2164,12 @@ $("analyze").onclick = async () => {
   const shotFile = quickShotFile
     || (kind === "sms" && $("smsShot").files && $("smsShot").files[0]) || null;
   if (!raw.trim() && !shotFile) {
-    $("error").textContent = onPhone ? "Paste or type the message first." : kind === "sms"
-      ? "Paste the text message or upload a screenshot first." : "Paste the email first.";
+    setScanError(onPhone ? "Paste or type the message first." : kind === "sms"
+      ? "Paste the text message or upload a screenshot first." : "Paste the email first.");
     return;
   }
+  if (kind === "email" && !keepEmail && readsAsText(raw)) takeForText(true);
+  $("kindNote").classList.add("hidden");
   const btn = $("analyze");
   const label = btn.textContent;
   btn.disabled = true;
@@ -2125,6 +2217,7 @@ $("analyze").onclick = async () => {
     $("progressPanel").classList.add("hidden");
     takeOffer(currentCase);
     render(currentCase);
+    kindNote(true);
     offerToKeep();
     if (typeof currentCase.uses_left === "number") {
       $("preQuota").textContent =
@@ -2136,7 +2229,8 @@ $("analyze").onclick = async () => {
   } catch (e) {
     $("progressPanel").classList.add("hidden");
     $("intake").classList.remove("hidden");
-    setScanError(e.message, Boolean(e.needsAuth));
+    kindNote();
+    setScanError(e.message, Boolean(e.needsAuth), e.again ? quickAgain || $("analyze").onclick : null);
   } finally {
     clearInterval(ticker);
     $("slowHint").classList.add("hidden");
@@ -2224,6 +2318,14 @@ async function submitFeedback(rating, correctLabel = "") {
     askWhatItWas(false);
     $("feedbackMsg").style.color = "var(--teal)";
     $("feedbackMsg").textContent = "Thanks. We saved your answer, not the message.";
+    if (rating === "wrong") {
+      const link = document.createElement("a");
+      link.href = "/privacy#contact";
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = "Write to us";
+      $("feedbackMsg").append(" Want an answer?", link);
+    }
   } catch (e) {
     if (currentCase !== target) return;
     feedbackBusy(false);
@@ -2563,9 +2665,9 @@ $("aiBtn").onclick = async () => {
     });
     data = await r.json();
     if (!r.ok)
-      problem = (data.detail && data.detail.message) || data.detail || r.statusText;
-  } catch (e) {
-    problem = e.message;
+      problem = scanProblem(data.detail).message;
+  } catch {
+    problem = "We couldn't reach CatPhish. Check your connection and try again.";
   }
   if (!endAction(action)) return;
   if (problem) {
@@ -2615,6 +2717,8 @@ $("newCase").onclick = () => {
   resetFeedback();
   $("results").classList.add("hidden");
   $("intake").classList.remove("hidden", "typing", "shared");
+  if (tookForText) takeForText(false);
+  keepEmail = false;
   quickNote("");
   $("verdict").className = "stamp hidden";
   $("caseId").textContent = "";
