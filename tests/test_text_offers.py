@@ -55,6 +55,13 @@ SCAMS = {
         "Get paid $500 weekly to wrap your car with Fern Cola. Text me to apply.",
         "Fern Cola will pay you $400 weekly to carry our decal on your truck",
     ],
+    "Someone in trouble who needs money": [
+        "Grandma it's me. I've been in a car accident and I'm in jail. I need $3,000 bail, please don't tell mom and dad.",
+        "Hi Grandpa, I got arrested last night. My lawyer says bail is $4,500. Can you send it today?",
+        "This is attorney Mark Fern. Your grandson has been arrested after a crash. Bail is $8,000, tell nobody",
+        "Nana its Leo, im in jail. please e-transfer 2,000 dollars to my lawyer, ill pay you back",
+        "Your daughter is at the police station. Pay $1,200 in gift cards and she can go home",
+    ],
     "Business deal from a stranger": [
         "I'm a widow with no children and wish to give my funds to you for orphans. For details, contact me",
         "I am a foreign investor and need your advice about buying land in Canada to invest. Send me an email",
@@ -374,6 +381,15 @@ ORDINARY = [
     "Sorry to bother you, I think I had the wrong number. Nice talking to you anyway!",
     "Wrong number, sorry! Thank you for being so kind. Nice to meet you haha",
     "You wrote the wrong number on the form. Where are you from originally? The visa needs the city. Oak Travel",
+    # News about trouble, with nobody asking you for money.
+    "Uncle Rob got arrested at the game last night, bail is $500 and nobody is paying lol",
+    "The mayor's son is in custody, bail was set at $50,000. Did you see the news?",
+    "Grandma I was in a small car accident, I'm fine! The repair is $900, my insurance covers it",
+    "I'm in jail! Just rolled doubles, need $50 to get out. Come play Monopoly with us",
+    "Your son is in the school play tonight, tickets need to be paid, $5 each. Oak School",
+    "I was at the police station to report my bike, they need the receipt. It was $600",
+    "Hi, this is Fern Law. Your son is a witness in the case. The $40 witness fee is ready for pickup",
+    "I got arrested by that ending! I need the next book, it's $20 at Fern Books",
     # Children say who they are, or what they are doing today.
     "hi mom its emma, got a new number! see u sunday",
     "hi mom its emma, i have a new number!",
