@@ -1457,10 +1457,11 @@ def _saved_sender_view(user: dict, row, case, sealed: bool = False) -> senders.V
     return senders.View(sender, senders.later_mark(now, saved), saved["sender_check"], now, quiet=sealed)
 
 
-def _result_sent(sent: dict) -> str:
-    """The result a page shows for the case it sends back, or ""."""
-    shown = sent.get("outcome")
-    return outcome.clean(shown.get("key")) if isinstance(shown, dict) else ""
+def _result_sent(sent: dict) -> tuple[str, int]:
+    """The (result, score) a page shows for the case it sends back."""
+    shown, score = sent.get("outcome"), sent.get("score")
+    return (outcome.clean(shown.get("key")) if isinstance(shown, dict) else "",
+            score if type(score) is int else 0)
 
 
 def _run_so_far(sent: dict, case) -> outcome.Run:
@@ -2531,7 +2532,7 @@ def api_explain(req: ExplainRequest, request: Request,
                           case.confidence, case.score, presented["outcome"]["key"],
                           req.case.get("links_opened"),
                           checks_only=presented["outcome"].get("tone") == "neutral", view=view,
-                          seen="" if req.case.get("ai_opinion") else _result_sent(req.case))
+                          seen=("", 0) if req.case.get("ai_opinion") else _result_sent(req.case))
     presented = _as_kept(user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], req.case)
@@ -2740,12 +2741,12 @@ async def _investigate(case_data, user, own_key, extension, send):
     open_page = _open_for_case(case_data)
     captures, found, seen = 0, False, _result_sent(case_data)
 
-    def save_visit() -> str:
+    def save_visit() -> tuple[str, int]:
         view = view_now()
-        shown = _shown_result(case, run, view)["outcome"]["key"]
+        shown = _shown_result(case, run, view)
         db.raise_scan_result(user["id"], row, case.verdict, case.confidence, case.score,
                              view.key, opened, view, case.case_id)
-        return shown
+        return shown["outcome"]["key"], shown["score"]
 
     async def visit(url):
         nonlocal captures, found, opened, seen
@@ -2755,8 +2756,8 @@ async def _investigate(case_data, user, own_key, extension, send):
             # counts as an opened link: a page that never heard of it can't undo it.
             if not found:
                 found, opened = True, db.count(opened) + 1
-            shown = await asyncio.shield(asyncio.to_thread(save_visit))
-            seen = outcome.more_serious(seen, shown)
+            key, score = await asyncio.shield(asyncio.to_thread(save_visit))
+            seen = outcome.more_serious(seen[0], key), max(seen[1], score)
         if extension:
             shot = evidence.get("screenshot")
             if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 and captures < _SANDBOX_MAX_URLS:

@@ -514,7 +514,8 @@ def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
 # A scan of the same message by the same person within this time is a retry
 # (after a dropped connection, or "Scan again"), so it replaces the earlier
 # line instead of adding a second one with the same case number. What the
-# earlier one found still counts, for this long after it was found.
+# earlier one found still counts, for this long after that scan. Something found
+# later, by a closer look at the same scan, doesn't start the time again.
 RESCAN_MINUTES = 30
 
 
@@ -609,7 +610,7 @@ def record_scan(user_id: int | None, case: dict, view: senders.View | None = Non
 def update_scan_result(user_id: int, row, case_id: str, verdict: str,
                        confidence: str, score: int, result: str = "",
                        opened=0, checks_only: bool = False,
-                       view: senders.View | None = None, seen: str = "") -> None:
+                       view: senders.View | None = None, seen: tuple[str, int] = ("", 0)) -> None:
     """Rewrite the verdict of one saved scan.
 
     Used when the AI retry changes the score, so Case History and the
@@ -619,9 +620,10 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
     replaced changes nothing, and a rescan's line never goes below the most
     serious result of the scans it replaced (see record_scan).
     `opened` is how many opened links the page knew about: see missed_a_link().
-    `view` is as in record_scan. `seen` is the result this review started from.
-    When the line says something more serious than that, another review of the
-    same scan found it, and this one can't take it back.
+    `view` is as in record_scan. `seen` is the (result, score) this review
+    started from. When the line now has a more serious result or a higher score,
+    another review of the same scan found something, and this one can't take it
+    back.
     """
     if not _is_row(row):
         return
@@ -636,7 +638,8 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             return
         floor_score, floor_outcome, floor_minor = (
             saved["floor_score"], saved["floor_outcome"], saved["floor_minor"])
-        if outcome.more_serious(seen, _as_listed(saved)[0]) != seen:
+        listed, listed_score = _as_listed(saved)
+        if outcome.more_serious(seen[0], listed) != seen[0] or listed_score > seen[1]:
             now_score, now_key = _agreeing(saved["score"], saved["outcome"], saved["verdict"])
             floor_minor = _all_minor((now_key, saved["minor_only"]), (floor_outcome, floor_minor))
             floor_score, floor_outcome = max(floor_score, now_score), outcome.more_serious(now_key, floor_outcome)
@@ -645,7 +648,7 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             verdict, confidence = _verdict_for(score), "MEDIUM"
         kept = outcome.more_serious(result or outcome.from_verdict(verdict), floor_outcome)
         score, kept = _agreeing(score, kept, verdict)
-        mark = view.mark if view else saved["list_mark"]
+        mark = _mark_to_keep(view, saved["list_mark"])
         minor = _all_minor((kept, view.minor if view else False), (floor_outcome, floor_minor))
         clean = _reads_clean(kept, mark, saved["sender_check"], minor)
         conn.execute(
@@ -664,6 +667,12 @@ def _agreeing(score: int, key: str, verdict: str) -> tuple[int, str]:
     never loses its more serious side."""
     key = outcome.more_serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
     return outcome.fit(score, key), key
+
+
+def _mark_to_keep(view: senders.View | None, saved: str) -> str:
+    """The list mark for a saved line. A sender who was blocked when an earlier
+    step was saved stays blocked for it, whatever this step read before that."""
+    return view.mark if view and saved != senders.BLOCKED else saved
 
 
 def _reads_clean(key: str, mark: str, check: str, minor) -> bool:
@@ -775,8 +784,8 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                            (row, user_id)).fetchone()
         if now is not None:
             score, key = _agreeing(now["score"], now["outcome"], now["verdict"])
-            mark = view.mark if view and (row == asked or view.mark == senders.BLOCKED) \
-                else before["list_mark"]
+            mark = _mark_to_keep(view if row == asked or view and view.mark == senders.BLOCKED else None,
+                                 before["list_mark"])
             minor = _all_minor((before["outcome"] or outcome.from_verdict(before["verdict"]),
                                 before["minor_only"]), (result, bool(view and view.minor)))
             clean = _reads_clean(key, mark, before["sender_check"], minor)
