@@ -111,7 +111,7 @@ SCAMS = {
         "Ici la sécurité de la caisse. Donnez-nous votre NIP pour bloquer la fraude",
         "Répondez avec votre NAS et votre date de naissance pour toucher la prestation",
     ],
-    "Fake bank call for help": [
+    "Someone posing as your bank": [
         "Votre carte est clonée. Un agent passera chercher la carte et le NIP dans une enveloppe scellée",
         "Pour votre sécurité, virez vos économies dans un compte protégé, je reste en ligne avec vous",
     ],
@@ -383,8 +383,9 @@ def _bare(text):
 
 
 @pytest.mark.parametrize("change", [
-    _bare, lambda text: unicodedata.normalize("NFD", text), lambda text: text.replace("'", "\u2019"), str.upper,
-], ids=["no accents", "separate accents", "curly apostrophes", "capitals"])
+    _bare, lambda text: unicodedata.normalize("NFD", text), lambda text: text.replace("'", "\u2019"), lambda text: text.replace("'", "\u00b4"),
+    str.upper,
+], ids=["no accents", "separate accents", "curly apostrophes", "accents for apostrophes", "capitals"])
 def test_the_way_it_is_typed_does_not_matter(change):
     for title, texts in SCAMS.items():
         for text in texts:
@@ -398,7 +399,7 @@ def test_the_way_it_is_typed_does_not_matter(change):
 
 @pytest.mark.parametrize("site", ["www.revenuquebec.ca", "www.hydroquebec.com", "ville.granby.qc.ca", "www.desjardins.com", "saaq.gouv.qc.ca"])
 def test_the_real_site_is_fine(site):
-    assert told(f"Votre compte est suspendu, votre facture est en retard. Mettez à jour votre dossier ici https://{site}/a9") == []
+    assert told(f"Ville de Granby : votre compte est suspendu, votre facture est en retard. Mettez à jour votre dossier ici https://{site}/a9") == []
 
 
 def test_a_shop_may_link_to_its_own_site_but_not_to_a_name_anyone_can_buy():
@@ -419,12 +420,134 @@ def test_english_is_left_to_the_other_checks(text):
     assert told(text) == []
 
 
+CUT = "Desjardins : votre compte est bloqu\u00e9. Veuillez vous connecter : https://{}/a9"
+
+
+@pytest.mark.parametrize("site", ["forms.gle", "docs.google.com", "forms.office.com", "www.google.com", "ameli-vitale.free.fr", "x.pagesperso.orange.fr",
+                                  "contoso.sharepoint.com", "ville.paiement.qc.ca", "ville-de-granby.qc.ca"])
+def test_a_site_where_anyone_can_put_a_page_proves_nothing(site):
+    assert told(CUT.format(site))
+    assert scan_sms(CUT.format(site), offline=True).score >= 20
+
+
+@pytest.mark.parametrize("site", ["www.free.fr", "www.desjardins.com", "accweb.mouv.desjardins.com", "ville.granby.qc.ca", "myaccount.google.com"])
+def test_the_real_sites_still_count(site):
+    text = CUT if "granby" not in site else CUT.replace("Desjardins", "Ville de Granby")
+    assert told(text.format(site)) == []
+
+
+@pytest.mark.parametrize("name, site", [
+    ("Stationnement", "stationnement.ca"), ("Facturation", "facturation.ca"), ("Mon Espace Abonne", "monespaceabonne.com"), ("EDF", "edf.net"),
+    ("Energir", "energir.net"), ("Paiement Express", "paiementexpress.com"),
+])
+def test_a_site_called_like_a_bill_or_a_company_we_know_is_not_its_own(name, site):
+    assert told(f"{name} : votre compte est suspendu. Mettez \u00e0 jour votre paiement : https://{site}/a9")
+
+
+def test_one_real_link_does_not_hide_another():
+    text = "Votre colis est retenu. Payez les frais de douane ici"
+    for hosts, warned in ((["www.canadapost-postescanada.ca"], False), (["www.canadapost-postescanada.ca", "k7m2-info.com"], True),
+                          (["www.canadapost-postescanada.ca"] * 12 + ["k7m2-info.com"], True)):
+        assert bool(french_findings(text, False, hosts)) == warned
+    # Told that the links are official: that settles it, unless anyone can put up a page there.
+    assert not french_findings(text, True, ["k7m2-info.com"], True)
+    assert french_findings(text, True, ["forms.office.com"], True)
+
+
+@pytest.mark.parametrize("scam", [
+    "Grand-maman, c'est moi. Je suis en prison, il me faut payer 3000 $ de caution. Dis rien \u00e0 maman.",
+    "Salut! Je t'ai envoy\u00e9 un code par erreur, peux-tu me le renvoyer? Envoie-moi le code stp.",
+    "Bonjour, un mandat d'arrestation a \u00e9t\u00e9 \u00e9mis contre vous. Rappelez au 438-555-0112 pour payer.",
+    "Desjardins : votre compte est bloqu\u00e9. Veuillez vous connecter : " + LINK,
+])
+@pytest.mark.parametrize("more", [
+    " Pour vous prot\u00e9ger contre les fraudeurs, agissez vite.", " Ne partagez jamais ce message.",
+    " This is an automated message from our team, please do not reply to this.",
+])
+def test_a_harmless_line_does_not_hide_a_scam(scam, more):
+    assert told(scam) and told(scam + more)
+
+
+def test_the_french_half_of_a_text_in_two_languages_is_read():
+    english = "Your parcel is waiting for you at the depot, please pick it up."
+    assert told("Votre colis est retenu. Payez les frais de douane ici " + LINK + " " + english)
+    assert told(english + " Votre colis est retenu. Payez les frais de douane ici " + LINK)
+    assert told(english + " Bonjour Pierre, merci. " + LINK) == []
+
+
+@pytest.mark.parametrize("text", [
+    "Services suspended on Elm Street today, confirm the new route here " + LINK,
+    "Table des Amis de la Rue, our services are suspended today, confirm ici sur place or come with us to the other room " + LINK,
+    "Au Pain de la Rue: our services are suspended today, confirm the order with us " + LINK,
+])
+def test_an_english_text_with_french_names_is_not_french(text):
+    assert told(text) == []
+
+
+def test_a_link_that_was_cut_off_still_counts():
+    assert told("Votre colis est retenu, payez les frais. Cliquez sur le lien ci-dessous et suivez les \u00e9tapes svp")
+
+
+def test_the_post_offices_own_french_site_is_known():
+    assert scan_sms("Postes Canada : votre colis est en route. Suivez-le sur https://www.postescanada.ca/a9", offline=True).score < 20
+
+
+@pytest.mark.parametrize("honest", [
+    "Peux-tu me renvoyer le code du wifi? Je l'ai effac\u00e9 par erreur",
+    "Envoie-moi le code de la porte stp, je suis devant. Je me suis tromp\u00e9 par erreur d'\u00e9tage",
+    "Poste de tutorat en ligne : flexible, 2 heures par jour. R\u00e9pondez-moi si \u00e7a vous int\u00e9resse",
+    "Cherchons b\u00e9n\u00e9voles en ligne, travail facile et flexible, 2 h par jour. Contactez la biblioth\u00e8que",
+    "Cabinet Roy : rendez-vous obligatoire avant le renouvellement de votre abonnement. R\u00e9servez : " + LINK,
+    "Votre ordinateur est bloqu\u00e9 par le filtre de l'\u00e9cole; appelez le soutien au 514-555-0100",
+    "On ach\u00e8te des cartes-cadeaux Apple pour les profs, je t'explique apr\u00e8s la r\u00e9union",
+    "Les gars, mon robot de trading a fait 300 $ par semaine lol, c'est pas garanti",
+    "F\u00e9licitations, vous avez \u00e9t\u00e9 s\u00e9lectionn\u00e9 pour le marathon. Payez les frais d'inscription avant le 3",
+    "Je te vire le solde \u00e0 ton compte s\u00e9curis\u00e9 demain",
+    "\u00c9cole de conduite : cours obligatoire pour le permis de conduire, remplissez le formulaire : " + LINK,
+    # The next two would be read as an arrest and a card in someone else's hands.
+    "Je suis avocat, ma cliente a \u00e9t\u00e9 arr\u00eat\u00e9e hier, on se parle de la suite au bureau",
+    "Club Arc-en-ciel : le formulaire de sortie est disponible ici " + LINK,
+    "Un mandat d'arr\u00eat est \u00e9mis contre le h\u00e9ros \u00e0 la fin, quelle s\u00e9rie!",
+    "T\u00e9l\u00e9travail, paie de 900 $ par semaine, t\u00e2ches simples. R\u00e9pondez pour fixer une entrevue",
+    "La rue est bloqu\u00e9e par la neige, passez par l'arri\u00e8re, merci de votre patience et bonne journ\u00e9e. Confirmez votre place ici " + LINK,
+    "Voici votre re\u00e7u d'imp\u00f4t pour votre don, disponible ici " + LINK,
+    # A phone story needs a new number, a place to write, or a big sum.
+    "Maman, j'ai perdu mon t\u00e9l\u00e9phone dans la neige, je rentre \u00e0 5 h",
+    "Maman, voici mon nouveau num\u00e9ro, appelle-moi dimanche",
+    "Le texto disait : maman, voici mon nouveau num\u00e9ro. Tu lui as r\u00e9pondu quoi?",
+    "Allo maman, mon nouveau num\u00e9ro de bureau est affich\u00e9 au frigo, on se voit dimanche",
+    "Dis-moi maman, as-tu le nouveau num\u00e9ro du dentiste?",
+    # Work with a wage, in an office, or with nobody to answer.
+    "Poste de commis au magasin, 90 $ par jour, facile \u00e0 apprendre. R\u00e9pondez \u00e0 ce texto",
+    "Offre de t\u00e9l\u00e9travail, paie de 900 $ par semaine. R\u00e9pondez pour en savoir plus",
+])
+def test_the_honest_text_closest_to_a_scam_is_not_a_warning(honest):
+    assert told(honest) == []
+
+
+@pytest.mark.parametrize("scam", [
+    "Salut maman, j'ai perdu mon cell. J'ai une facture urgente de 850 $ \u00e0 payer, peux-tu m'envoyer un virement?",
+    "Coucou papa c moi, nouveau num\u00e9ro. Jpeux pas acceder a ma banque, tu peux payer 1200 $ pour moi stp?",
+    "Salut maman, c'est mon nouveau num\u00e9ro. On se parle dimanche, \u00e9cris-moi ici",
+    "Grand-maman, c'est moi. J'ai eu un accident, je suis au poste de police. Il faut 3000 $ pour la caution",
+    "Boursorama : la synchronisation avec votre appareil de confiance est maintenant obligatoire. Rendez-vous sur " + LINK,
+    "Votre dernier paiement a \u00e9t\u00e9 refus\u00e9. Rendez-vous vite sur " + LINK,
+])
+def test_the_wordings_the_review_found(scam):
+    assert told(scam)
+
+
+def test_only_the_first_part_of_a_very_long_text_is_read():
+    assert told("Merci pour votre message et bonne journ\u00e9e. " * 30 + "Votre colis est retenu. Payez les frais ici " + LINK)
+    assert not told("Merci pour votre message et bonne journ\u00e9e. " * 60 + "Votre colis est retenu. Payez les frais ici " + LINK)
+
+
 def test_a_warning_about_scams_is_not_one():
     assert told("Desjardins ne vous demandera jamais votre NIP. Si un fraudeur vous écrit: donnez-nous votre NIP, effacez le texto") == []
 
 
 @pytest.mark.parametrize("part", ["votre colis ", "votre compte suspendu ", "maman ", "maman mon tel ", "votre carte agent ", "saisie de vos biens ",
-                                  "vous avez gagne ", "le code envoie-moi ", "avocat 5 $ ", "votre remboursement ", "la video sinon ", "1 ", "$1 ",
+                                  "vous avez gagne ", "le code envoie-moi ", "avocat 5 $ ", "votre remboursement ", "la video sinon ", "1 ", "$1 ", "facture 100 ", "ne donnez jamais ", "code de la ", "appareil obligatoire ",
                                   "envoyez-nous le la votre ", "poste en ligne facile ", "votre ordinateur bloque ", "gains trading ", "\u00e9 "])
 def test_a_long_text_stays_fast(part):
     def run(text):
