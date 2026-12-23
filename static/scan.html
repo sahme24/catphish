@@ -557,10 +557,7 @@
         <li class="step" data-step="sandbox"><i></i><span class="step-name">Opening links in a sandbox</span><span class="step-note"></span></li>
         <li class="step" data-step="ai"><i></i><span class="step-name">Writing the verdict</span><span class="step-note"></span></li>
       </ol>
-      <p id="slowHint" class="hidden" style="margin:14px 0 0;font-size:12.5px;line-height:1.6;color:var(--dim);">
-        Still working. Opening links in a sandbox usually takes 15 to 30
-        seconds. You can leave this page open.
-      </p>
+      <p id="slowHint" role="status"></p>
       <div id="shotList" class="shots"></div>
     </div>
   </div>
@@ -568,6 +565,8 @@
   <style>
     @keyframes spin{to{transform:rotate(360deg);}}
     .steps{list-style:none;margin:0;padding:0;}
+    #slowHint{margin:0;font-size:12.5px;line-height:1.6;color:var(--dim);}
+    #slowHint:not(:empty){margin-top:14px;}
     .step{
       display:flex;align-items:center;gap:11px;padding:9px 0;
       font-size:13.5px;color:var(--faint);
@@ -973,6 +972,9 @@ let currentCase = null;
 let kind = "email";
 let quickShotFile = null;   // the picture behind a two-button check
 let quickAgain = null;      // how to repeat a two-button check
+let running = null;         // the check that is going on now
+let lastTry = null;         // the message and number of a check that never got its answer
+const REPLACED = "replaced";
 const onPhone = document.documentElement.dataset.device === "phone";
 const $ = id => document.getElementById(id);
 const esc = CatPhish.esc;
@@ -1029,12 +1031,18 @@ function setKind(k){
    their own checks. So we switch, say so, and leave one click to undo it. */
 const SHORT_PASTE = 300;
 const EMAIL_HEADER = /^(from|subject|received|reply-to|return-path|delivered-to|message-id|mime-version|content-type|authentication-results|dkim-signature)[ \t]*:/im;
+// Lines above an email's text, in the languages we see most. A text can have one ("Date: Friday"), not two.
+const EMAIL_LINE = /^[>*\s]*(to|cc|date|sent|de|à|objet|envoyé|von|an|betreff|gesendet|para|asunto|enviado|fecha|assunto|data|da|a|oggetto|inviato)\*?[ \t\u00a0]*:/gim;
+const PASSED_ON = /^[>\s]*-{2,}\s*(forwarded message|original message|message transféré|message d.origine|weitergeleitete nachricht|ursprüngliche nachricht|mensaje (reenviado|original)|mensagem (encaminhada|original)|messaggio (inoltrato|originale))/im;
+const EMAIL_CODE = /<(html|body|table|td|div|p|br|a)[\s/>]/i;
 let tookForText = false;   // we switched to Text, not the person
 let keepEmail = false;     // the person said it's an email
 
 function readsAsText(raw) {
   const text = raw.trim();
-  return Boolean(text) && text.length <= SHORT_PASTE && !EMAIL_HEADER.test(text);
+  if (!text || text.length > SHORT_PASTE) return false;
+  const lines = new Set([...text.matchAll(EMAIL_LINE)].map(m => m[1].toLowerCase()));
+  return !(EMAIL_HEADER.test(text) || lines.size > 1 || PASSED_ON.test(text) || EMAIL_CODE.test(text));
 }
 
 function kindNote(checked = false) {
@@ -1400,7 +1408,7 @@ async function quickRun(k, raw, shot = null) {
   $("smsSender").value = "";
   quickShotFile = shot;
   quickAgain = () => quickRun(k, raw, shot);
-  await $("analyze").onclick();
+  if (await $("analyze").onclick() === REPLACED) return;
   quickShotFile = quickAgain = null;
   // If it didn't work, say why above the buttons, where the person is looking.
   if (!$("intake").classList.contains("hidden")) {
@@ -1591,6 +1599,7 @@ function takeLinkedText() {
   try { text = decodeURIComponent(location.hash.slice(6)).slice(0, 20000).trim(); } catch {}
   // Keeps the text out of the address bar, and a reload from filling it again.
   history.replaceState(null, "", "/scan");
+  replaceCheck();
   if ($("intake").classList.contains("hidden")) $("newCase").click();  // a result is open
   $("intake").classList.add("typing", "shared");
   quickNote("");
@@ -1609,6 +1618,52 @@ window.addEventListener("hashchange", takeLinkedText);
 /* ---------------------------------------------------------------- scanning
    The scan streams over a websocket so each stage reports as it finishes.
    Stage state lives here; render() still owns the finished case. */
+
+const CHECK_LIMIT = 300000;
+
+function startCheck() {
+  const quit = new AbortController();
+  const check = {signal: quit.signal, where: "", openedAt: 0, why: null, replaced: false};
+  check.stop = why => { check.why = check.why || why; quit.abort(); };
+  const timer = setTimeout(() => check.stop(
+    Object.assign(new Error("The scan took too long and was stopped."), {again: true})), CHECK_LIMIT);
+  check.end = () => { clearTimeout(timer); if (running === check) running = null; };
+  return running = check;
+}
+
+/* A message shared into this tab takes the place of the one being checked, so
+   the old answer can't show up over the new message. */
+function replaceCheck() {
+  if (!running) return;
+  running.replaced = true;
+  running.stop(new Error("Another message took its place."));
+  $("progressPanel").classList.add("hidden");
+  $("intake").classList.remove("hidden");
+  $("slowHint").textContent = "";
+  $("analyze").disabled = false;
+  quickShotFile = quickAgain = currentCase = null;
+  tookForText = keepEmail = false;
+}
+
+/* The same number goes with every try at one message, so a try that was cut
+   off doesn't use up a second free scan. */
+function tryNumber(payload) {
+  const about = JSON.stringify(payload);
+  if (!lastTry || lastTry.about !== about)
+    lastTry = {about, id: Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("")};
+  return lastTry.id;
+}
+
+const IN_LINE = "It's busy right now, so your check is waiting in line. It starts by itself. You can leave this page open.";
+const SLOW_LINKS = "Still working. Opening links in a sandbox usually takes 15 to 30 seconds. You can leave this page open.";
+const SLOW = "Still working. This can take a minute. You can leave this page open.";
+
+function showWait(check, seconds) {
+  const waiting = check.where === "line" && Date.now() - check.openedAt > 3000;
+  if (waiting) setStep("parse", "run", "waiting in line");
+  const words = waiting ? IN_LINE : seconds <= 15 ? "" : check.where === "working" ? SLOW_LINKS : check.where ? SLOW : "";
+  if ($("slowHint").textContent !== words) $("slowHint").textContent = words;   // read out once
+}
 
 const STEP_LABEL = {parse: "parse", urls: "urls", rep: "rep",
                     sandbox: "sandbox", ai: "ai"};
@@ -1668,7 +1723,7 @@ function finishAiStep(data){
 }
 
 function resetProgress(){
-  $("slowHint").classList.add("hidden");
+  $("slowHint").textContent = "";
   ["parse", "urls", "rep", "sandbox", "ai"].forEach(s => setStep(s, null, ""));
   $("shotList").innerHTML = "";
   $("sandboxShots").innerHTML = "";
@@ -1895,7 +1950,7 @@ function renderSandboxPanel(){
 /* Runs one scan to completion. Resolves with the finished case, rejects with
    a human-readable message. Every exit path settles exactly once, so the
    caller's finally block always re-enables the button. */
-function runScan(payload){
+function runScan(payload, check){
   return new Promise((resolve, reject) => {
     // Marks a failure as "this transport doesn't work here" rather than "the
     // scan failed", which is what tells the caller to retry over plain HTTP.
@@ -1924,16 +1979,14 @@ function runScan(payload){
     const finish = (fn, arg) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
       try { ws.close(); } catch {}
       fn(arg);
     };
-
-    const timer = setTimeout(
-      () => finish(reject, new Error("The scan took too long and was stopped.")),
-      300000);
+    check.signal.addEventListener("abort", () => finish(reject, check.why));
 
     ws.onopen = () => {
+      check.where = "line";
+      check.openedAt = Date.now();
       setStep("parse", "run");
       ws.send(JSON.stringify(Object.assign(ownKeyFields(), payload)));
     };
@@ -1941,12 +1994,14 @@ function runScan(payload){
     ws.onmessage = (event) => {
       let msg;
       try { msg = JSON.parse(event.data); } catch { return; }
+      if (settled) return;
       sawAnyMessage = true;
+      check.where = "working";
       const d = msg.data || {};
 
       switch (msg.type) {
         case "parse_started":
-          setStep("parse", "run");
+          setStep("parse", "run", "");
           break;
 
         case "urls_extracted": {
@@ -2048,35 +2103,53 @@ function scanProblem(detail) {
 function unreachable() {
   const err = new Error("We couldn't reach CatPhish. Check your connection and try again.");
   err.again = true;
-  throw err;
+  return err;
 }
+
+/* One request that ends when its check does: [answer, its JSON]. */
+async function ask(check, url, options) {
+  let r, data = {};
+  try {
+    r = await fetch(url, {...options, signal: check.signal});
+  } catch {
+    throw check.why || unreachable();
+  }
+  try { data = await r.json(); } catch {}
+  if (check.why) throw check.why;
+  if (r.ok && !data.outcome) throw unreachable();   // the answer was cut off
+  return [r, data];
+}
+
+const pause = (check, ms) => new Promise(done => {
+  const timer = setTimeout(done, ms);
+  check.signal.addEventListener("abort", () => { clearTimeout(timer); done(); });
+});
 
 /* Fallback for environments that won't carry a websocket (Firebase Hosting
    rewrites and some corporate proxies drop the upgrade). Same scan, same
    result -- the stages just can't report as they go. */
-async function runScanOverHttp(payload, interrupted){
+async function runScanOverHttp(payload, interrupted, check){
+  check.where = "blind";
   // The fallback restarts the scan from the beginning, so a dropped connection
   // is named as such rather than blamed on the network not supporting live
   // progress, and nothing here pretends the earlier work carried over.
   setStep("parse", "run", interrupted
     ? "connection dropped, starting again"
     : "live progress unavailable");
+  const giveUp = Date.now() + 40000;
   let r, data;
-  for (let waits = 0; ; waits++) {
-    r = await fetch("/api/scan", {
+  for (;;) {
+    [r, data] = await ask(check, "/api/scan", {
       method: "POST",
       headers: ownKeyHeaders({"Content-Type": "application/json", "X-CatPhish-Guest-AI": "2"}),
       body: JSON.stringify(payload),
-    }).catch(unreachable);
-    try {
-      data = await r.json();
-    } catch {
-      data = {};
-    }
-    // After a drop, the check that was running may still hold this person's place.
-    if (r.ok || !interrupted || waits === 6 || !scanProblem(data.detail).again) break;
-    setStep("parse", "run", "Still finishing your last check");
-    await new Promise(done => setTimeout(done, 5000));
+    });
+    // After a drop, the check that was cut off can hold this person's place a little longer.
+    if (r.ok || !interrupted || Date.now() > giveUp || !scanProblem(data.detail).again) break;
+    setStep("parse", "run", "It's busy, trying again in a moment");
+    // As long as the server asks for, and not everyone at the same moment.
+    await pause(check, (Math.min(Number(r.headers.get("Retry-After")) || 5, 30) + 2 * Math.random()) * 1000);
+    if (check.why) throw check.why;
   }
   if (r.status === 401) {
     const err = new Error("Sign in to scan this message.");
@@ -2113,19 +2186,18 @@ async function runScanOverHttp(payload, interrupted){
   return data;
 }
 
-async function runImageScan(file, sender) {
+async function runImageScan(file, sender, check) {
+  check.where = "blind";
   setStep("parse", "run", "reading screenshot text (OCR)");
   const form = new FormData();
   form.append("file", file, file.name || "screenshot.png");
   if (sender) form.append("sender", sender);
 
-  const r = await fetch("/api/scan/image", {
+  const [r, data] = await ask(check, "/api/scan/image", {
     method: "POST",
     headers: ownKeyHeaders({"X-CatPhish-Guest-AI": "2"}),
     body: form,
-  }).catch(unreachable);
-  let data = {};
-  try { data = await r.json(); } catch { data = {}; }
+  });
   if (r.status === 401) {
     const err = new Error("Sign in to scan this message.");
     err.needsAuth = true;
@@ -2170,7 +2242,7 @@ $("analyze").onclick = async () => {
   }
   if (kind === "email" && !keepEmail && readsAsText(raw)) takeForText(true);
   $("kindNote").classList.add("hidden");
-  const btn = $("analyze");
+  const btn = $("analyze"), check = startCheck();
   const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = "Investigating…";
@@ -2187,7 +2259,7 @@ $("analyze").onclick = async () => {
   const ticker = setInterval(() => {
     const seconds = (Date.now() - started) / 1000;
     $("progressElapsed").textContent = seconds.toFixed(1) + "s";
-    if (seconds > 15) $("slowHint").classList.remove("hidden");
+    showWait(check, seconds);
   }, 100);
 
   const payload = {
@@ -2197,23 +2269,27 @@ $("analyze").onclick = async () => {
   };
 
   try {
+    let found;
     if (shotFile) {
-      currentCase = await runImageScan(shotFile, payload.sender);
+      found = await runImageScan(shotFile, payload.sender, check);
     } else {
+      payload.attempt = tryNumber(payload);
       try {
-        currentCase = await runScan(payload);
-        if (currentCase.guest_ai_day) {
-          // The upgraded socket can't set an HttpOnly cookie. Never retry
-          // a completed scan if this best-effort acknowledgement fails.
-          await fetch("/api/guest-ai-cookie", {method: "POST",
-            headers: {"X-Guest-AI-Day": currentCase.guest_ai_day}}).catch(() => {});
+        found = await runScan(payload, check);
+        if (found.guest_ai_day) {
+          // The upgraded socket can't set an HttpOnly cookie. The finished
+          // result doesn't wait for this, and never fails because of it.
+          fetch("/api/guest-ai-cookie", {method: "POST", keepalive: true,
+            headers: {"X-Guest-AI-Day": found.guest_ai_day}}).catch(() => {});
         }
       } catch (e) {
         if (!e.transport) throw e;
-        currentCase = await runScanOverHttp(payload, e.interrupted);
-        if (!currentCase) return;   // redirected to login
+        found = await runScanOverHttp(payload, e.interrupted, check);
       }
+      lastTry = null;
     }
+    if (check.replaced) return REPLACED;
+    currentCase = found;
     $("progressPanel").classList.add("hidden");
     takeOffer(currentCase);
     render(currentCase);
@@ -2227,15 +2303,19 @@ $("analyze").onclick = async () => {
       guestNotice(currentCase.anon_scans_left, currentCase.ai_status !== "unavailable");
     }
   } catch (e) {
+    if (check.replaced) return REPLACED;
     $("progressPanel").classList.add("hidden");
     $("intake").classList.remove("hidden");
     kindNote();
     setScanError(e.message, Boolean(e.needsAuth), e.again ? quickAgain || $("analyze").onclick : null);
   } finally {
     clearInterval(ticker);
-    $("slowHint").classList.add("hidden");
-    btn.disabled = false;
-    btn.textContent = label;
+    check.end();
+    if (!check.replaced) {
+      $("slowHint").textContent = "";
+      btn.disabled = false;
+      btn.textContent = label;
+    }
   }
 };
 
