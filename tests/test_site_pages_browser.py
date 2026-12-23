@@ -257,6 +257,18 @@ def until(page, js, seconds=20):
     raise AssertionError(f"never true: {js}")
 
 
+def the_moment(page, when, js):
+    """Runs js in the page the moment `when` comes true. The example moves on
+    by itself, so a slow computer that looks first and acts second is too late."""
+    return page.evaluate("""() => new Promise((done, fail) => {
+      const look = () => { if (%s) { seen.disconnect(); done(%s); } };
+      const seen = new MutationObserver(look);
+      seen.observe(document.body, {subtree: true, childList: true, attributes: true});
+      setTimeout(() => fail(new Error('never came')), 20000);
+      look();
+    })""" % (when, js))
+
+
 def _open_email(page):
     return page.locator("#demoMessage .subject").inner_text()
 
@@ -322,8 +334,7 @@ def test_the_example_waits_for_the_visitor(site):
     """A visitor who steps in while it is checking gets the button back, not an answer nobody asked for."""
     browser, base = site
     page = _on_screen(browser, base)
-    until(page, "document.querySelector('#demoCat').disabled")
-    page.locator("#demoList button").nth(4).focus()
+    the_moment(page, "document.querySelector('#demoCat').disabled", "document.querySelectorAll('#demoList button')[4].focus()")
     page.wait_for_timeout(1500)
     assert page.locator("#demo .ghost.on").count() == 0
     assert page.locator("#demoCat").is_enabled() and not page.locator("#demoCard").is_visible()
