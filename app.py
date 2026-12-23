@@ -1444,18 +1444,23 @@ def _sender_view(user: dict, case, check: str) -> senders.View:
     return senders.View(sender, db.sender_mark(user["id"], sender), check)
 
 
-def _saved_sender_view(user: dict, row, case, only_add: bool = False, sealed: bool = False) -> senders.View:
+def _saved_sender_view(user: dict, row, case, sealed: bool = False) -> senders.View:
     """The same for a later step of a saved scan. The sender and the proof come
-    from the saved scan, never from the page. `only_add` is for a link opened
-    later, which can't make a result milder. `sealed` says we signed the case
-    ourselves, so it is the one we scanned. Trust quiets nothing without that."""
+    from the saved scan, never from the page, and a list changed since then can
+    only add (later_mark). `sealed` says we signed the case ourselves, so it is
+    the one we scanned. Trust quiets nothing without that."""
     saved = db.saved_sender(user["id"], row, case.case_id)
     if saved is None:
         return _sender_view(user, case, "")
     sender = senders.clean(saved["from_addr"], saved["kind"])
     now = db.sender_mark(user["id"], sender)
-    return senders.View(sender, senders.later_mark(now, saved) if only_add else now,
-                        saved["sender_check"], now, quiet=sealed)
+    return senders.View(sender, senders.later_mark(now, saved), saved["sender_check"], now, quiet=sealed)
+
+
+def _result_sent(sent: dict) -> str:
+    """The result a page shows for the case it sends back, or ""."""
+    shown = sent.get("outcome")
+    return outcome.clean(shown.get("key")) if isinstance(shown, dict) else ""
 
 
 def _run_so_far(sent: dict, case) -> outcome.Run:
@@ -2520,10 +2525,13 @@ def api_explain(req: ExplainRequest, request: Request,
     view = _saved_sender_view(user, req.case.get("history_row"), case)
     presented = _apply_later_opinion(case, shown, opinion, run, view)
     row = req.case.get("history_row")
+    # The page offers this when no AI has read the message yet. If one has, a
+    # second quick look can add to its result and never take it back.
     db.update_scan_result(user["id"], row, case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
                           req.case.get("links_opened"),
-                          checks_only=presented["outcome"].get("tone") == "neutral", view=view)
+                          checks_only=presented["outcome"].get("tone") == "neutral", view=view,
+                          seen="" if req.case.get("ai_opinion") else _result_sent(req.case))
     presented = _as_kept(user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], req.case)
@@ -2730,20 +2738,25 @@ async def _investigate(case_data, user, own_key, extension, send):
             raise WebSocketDisconnect(code=1001)
 
     open_page = _open_for_case(case_data)
-    captures, found = 0, False
+    captures, found, seen = 0, False, _result_sent(case_data)
+
+    def save_visit() -> str:
+        view = view_now()
+        shown = _shown_result(case, run, view)["outcome"]["key"]
+        db.raise_scan_result(user["id"], row, case.verdict, case.confidence, case.score,
+                             view.key, opened, view, case.case_id)
+        return shown
 
     async def visit(url):
-        nonlocal captures, found, opened
+        nonlocal captures, found, opened, seen
         evidence = await open_page(url)
         if open_link.add_visit(case, run, url, evidence):
             # Saved at once, so history has it however the rest of this ends. It
             # counts as an opened link: a page that never heard of it can't undo it.
             if not found:
                 found, opened = True, db.count(opened) + 1
-            view = view_now()
-            _shown_result(case, run, view)
-            db.raise_scan_result(user["id"], row, case.verdict, case.confidence, case.score,
-                                 view.key, opened, view, case.case_id)
+            shown = await asyncio.shield(asyncio.to_thread(save_visit))
+            seen = outcome.more_serious(seen, shown)
         if extension:
             shot = evidence.get("screenshot")
             if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 and captures < _SANDBOX_MAX_URLS:
@@ -2786,7 +2799,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         await fail(problem)
         return
 
-    view = view_now()
+    view = await asyncio.to_thread(view_now)
     if result is not None:
         # Same rules as every other AI result: the floor applies, the verdict
         # comes from the score, and the advice, report and history follow it.
@@ -2794,9 +2807,10 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.deep_steps = result["steps"]
         shown = ai.apply_opinion(case.score, opinion, case.findings)
         presented = _apply_later_opinion(case, shown, opinion, run, view)
-        db.update_scan_result(user["id"], row, case.case_id, case.verdict,
-                              case.confidence, case.score, presented["outcome"]["key"], opened,
-                              checks_only=presented["outcome"].get("tone") == "neutral", view=view)
+        await asyncio.to_thread(
+            db.update_scan_result, user["id"], row, case.case_id, case.verdict,
+            case.confidence, case.score, presented["outcome"]["key"], opened,
+            checks_only=presented["outcome"].get("tone") == "neutral", view=view, seen=seen)
     else:
         # It broke off, but a page it had opened counts against the message.
         # That changes the result, so it is shown and not only an error.
@@ -2805,7 +2819,7 @@ async def _investigate(case_data, user, own_key, extension, send):
                    "actions": []}
         run.ai = outcome.AI_FAILED
         presented = _shown_result(case, run, view)
-    presented = _as_kept(user["id"], row, case, presented, run, view)
+    presented = await asyncio.to_thread(_as_kept, user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
     await send("investigation_complete", data={
@@ -2952,7 +2966,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     open_link.add_page(case, run, link, page)
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
     link["opened"] = True
-    view = await asyncio.to_thread(_saved_sender_view, {"id": int(uid)}, state["row"], case, True, True) \
+    view = await asyncio.to_thread(_saved_sender_view, {"id": int(uid)}, state["row"], case, True) \
         if saved else None
     shown = _shown_result(case, run, view)
     if saved:
