@@ -59,6 +59,15 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "407 etr": ("407etr.com",),
 }
 
+# The same words when they aren't the company: "sign-ups", "Apple Tree Daycare",
+# "TD Garden", or a shop that says how it ships or how you can pay.
+_NOT_THE_BRAND = re.compile(
+    r"\b\w+-ups\b|\bups (?:and downs|battery|backup)\b|"
+    r"\bapple (?:health(?: \(medicaid\))?(?= (?:coverage|plan|renewal))|trees?|pick(?:ing|ers?)|orchards?|pies?|cider|valley|farms?|"
+    r"pay receipt)\b|\btd garden\b|\bamazon (?:rain ?forest|river|basin)\b|\bnational bank holiday\b|"
+    r"\b(?:by|with|via) interac(?: e-?transfer)? (?:at the|in)\b|"
+    r"\bwe (?:ship|send|mail)\w* (?:\w+ ){0,3}(?:with|by|via|through|using) (?:canada post|ups|usps|fedex|dhl|purolator)\b", re.I)
+
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
@@ -124,6 +133,7 @@ def _abroad_findings(sender: str, posing: bool) -> list[Finding]:
 def _lure_findings(text: str, urls) -> list[Finding]:
     findings: list[Finding] = []
     lowered = text.lower()
+    named = _NOT_THE_BRAND.sub(" ", lowered)
     link_domains = {u.domain for u in urls if u.domain}
     # A courier naming the shop it delivers for, or a bank naming the shop you
     # paid, links to its own site. That is no disguise.
@@ -131,7 +141,7 @@ def _lure_findings(text: str, urls) -> list[Finding]:
 
     # Brand named in the text, but no link goes to that brand's real domain.
     for brand, legit in LURE_BRANDS.items():
-        if not re.search(rf"\b{re.escape(brand)}\b", lowered):
+        if not re.search(rf"\b{re.escape(brand)}\b", named):
             continue
         display = brand.upper() if len(brand) <= 4 else brand.title()
         if link_domains and not ours and not any(

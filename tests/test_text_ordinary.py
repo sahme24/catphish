@@ -222,3 +222,109 @@ def test_ordinary_text_gets_no_warning(text):
     case = scan_sms(text, offline=True)
     assert case.verdict == "LIKELY CLEAN"
     assert not [f.title for f in case.findings if f.weight >= 20]
+
+
+# Honest texts that older checks used to warn about, by what they have in common.
+CLOSE_CALLS = """
+Oak League sign-ups are open! https://oakleague.org/join
+Pick-ups moved to the back door today, here's the map: https://oakschool.ca/map
+Apple Tree Daycare: the winter schedule is up. https://appletreedaycare.ca/winter
+Apple picking starts Saturday at Oak Farm! Hours: https://oakfarm.ca/apples
+It's time to renew your Apple Health coverage. Visit wahealthplanfinder.org by Friday.
+Oak Eyecare: your Apple Pay receipt for $40 is here: https://oakeyecare.ca/r/1
+Harbour Repairs: your UPS battery backup is fixed. See the notes: https://harbourrepairs.ca/n/4
+Harbour Books: we ship with Canada Post this week, expect small delays. https://harbourbooks.ca/news
+TD Garden: doors open at 6 for tonight's game. Parking info: https://tdgarden.com
+Our Amazon rainforest talk is on Thursday. Sign up: https://oakmuseum.ca/talks
+Tickets are $10, pay by Interac at the door. Details: https://glebetheatre.ca/t
+Lakeside CU: we blocked card 4412 after $64.10 at OAK GAS. Was it you? Text back, reply Y2 for yes or N2 for no. Help: 613 555 0142
+Oak School District: your parent account is locked. Please call the school office at 613 555 0142 to reset it.
+Lakeside Power: your service will be disconnected on Jan 20 for an unpaid balance of $184.20. Call 613 555 0142 to make a payment plan.
+Oak Cable: your service will be disconnected Jan 9 because the bill is unpaid. Call 613 555 0142 to set up a plan.
+Maple Wireless: your line will be suspended on Jan 5. Pay $45 by then or call 1 888 555 0142 for more time.
+Oak Clinic: your portal access was disabled after 3 wrong passwords. Call reception at 613 555 0142.
+Oak Library: your card is blocked because you owe $12. Call the desk at 613 555 0142.
+Fulton Municipal Court: you have a hearing on Jan 20 at 9 AM. If you miss it, a warrant may be issued. Call 404 555 0142 to ask for a new date.
+Oak County Court: jury duty starts on Jan 12. If you don't come, the judge may issue a warrant. Questions? 613 555 0142
+Ottawa Police: thank you for your fraud report. Your file number is 118. Call 613 555 0142 to add to it.
+Service Canada: your appointment is on Jan 9 at 10. Call 1 800 555 0142 to change it. Beware of fraud, we never ask for payment.
+Washington Connection: apply for Medicaid before Jan 31. Visit washingtonconnection.org
+Health plan reminder: renew your Medicaid coverage before Jan 31 at coveredca.com
+MNsure: your health plan needs an update from you by Jan 15. Sign in at mnsure.org
+University of Ottawa: there is a hold on your account. See uozone.uottawa.ca
+UBC: your student account has an unpaid balance. Log in at ssc.adm.ubc.ca to review your account.
+Oak State University: a hold was placed on your account. Details at my.oakstate.edu
+Airbnb: we couldn't charge your card for the March trip. Add another card at airbnb.ca before Tuesday.
+Indeed: 4 new jobs match "line cook" near Ottawa. See them at indeed.com
+ZipRecruiter: a new job matches your resume. https://www.ziprecruiter.com/jobs/551
+Scene+: you came third in the popcorn contest you entered, and your prize is 500 points. Look at sceneplus.ca
+Oak Contest: thank you for entering our draw. We'll call the winner on Friday from 613 555 0142.
+Oak Lottery Pool: we won $40 on Saturday, your share is $4. Call Lena at 613 555 0142.
+Your lottery subscription renews on Friday, one ticket for £12. Change your card at postcodelottery.co.uk
+City of Kamloops: your property tax refund of $120 is ready. Claim it by filling in the form at kamloops.ca
+Capital Tax: the CRA owes you a refund of $310! Submit your signature so we can file. Lena
+Capital Tax: your tax refund estimate is $640. Follow the link in our email to approve the return.
+Birch & Co: your bonus points are worth $5 until Friday. Redeem here: https://birchandco.com/points
+Hey, it's Mom. New number, the old phone fell in the pool. Save this one!
+Oak Farm: we're hiring for apple picking, about $180 a day. Apply at the farm store or call 613 555 0142.
+Our school raised $1,250,000 for the new library. Donate at the front office!
+The charity work at the shelter won a $2 million grant. So proud of the team.
+I left my card at home and I'm at the gas station, can you send me $30? Same account as always
+Could you get a gift card for Rosa? The staff all chipped in, the money is in the envelope.
+Reply YES to open your pickup locker, then follow the message on the screen.
+Oak Bridge: you have an unpaid toll of $4.50. Pay by Jan 20 to avoid a $5 late fee.
+City of Kingston: your parking ticket is overdue. Pay it at City Hall or online to avoid extra fees.
+Oak University Parking: your ticket is outstanding. Please pay before exams to avoid a hold on your grades.
+Speed dating at the community hall this Friday! Tickets: https://oakhall.ca/speed-dating
+Oak Seniors: feeling lonely this winter? Our friendship club meets every Tuesday. Call 613 555 0142.
+Oak Escort Vehicles: your wide load escort service is booked for Monday at 6 AM. Call 613 555 0142.
+Oak Ski Club: the bus trip was overbooked, so you'll receive a refund of $45 on Monday. https://oakskiclub.ca/trip
+Pine Lodge: we charged a $50 deposit. To cancel your booking, call 613 555 0142.
+""".strip().splitlines()
+
+# The scam next door to each excuse above has to keep its warning.
+STILL_WARNED = """
+UPS: your package is waiting. Reschedule here: https://k7m2.info/a9
+Follow-up from UPS: pay the fee for your package at https://k7m2.info/a9
+Your Apple ID was locked. Sign in at https://k7m2.info/a9
+Apple Pay has been suspended on your phone. Verify it at https://k7m2.info/a9
+Canada Post: your parcel is on hold. Pay the fee: https://k7m2.info/a9
+Interac: you received $240. Deposit it here: https://k7m2.info/a9
+Your card is blocked. Call customer care on 613 555 0142
+Oak Savings Bank: your account is locked. Call 613 555 0142 to restore it.
+Oak Cable: your service will be disconnected today. Call 613 555 0142 immediately to pay.
+Account Support: your account is suspended. Call 613 555 0142 to verify your identity.
+Oak Clinic: your account is blocked. Verify your card at https://k7m2.info/a9
+Court Office: there is a warrant for your arrest. Call 613 555 0142 to pay the fine.
+You missed your court hearing on Jan 9 and a warrant has been issued. Call 613 555 0142 to pay.
+Ottawa Police fraud unit: your SIN was used in a crime. Call 613 555 0142
+CRA: a refund of $310 is waiting. Submit the form to claim it.
+City of Oakville: claim your property tax refund by filling in the form at https://k7m2.info/a9
+Hi mom, it's me, new number, my phone fell in the pool. Text me on WhatsApp
+Hi, it's Mom. New number, can you transfer money for a bill today?
+I will donate $2,500,000 to you for charity work, reply to my email
+I left my card at home and I'm stranded, send $300 to account 4471920 now
+Reply Y, then open the message again to follow the link
+Final court notice: hearing on March 9. Pay the fine or a warrant is issued. Call 613 555 0142
+Geek Squad: $399.99 was charged. To cancel this order, call 1 888 555 0142
+Hot singles near you, seniors welcome: https://k7m2.info/a9
+Apple Health: your coverage was cancelled. Restore it at https://k7m2.info/a9
+Your car has an unpaid toll. Pay today to avoid a late fee
+Toll Services: your toll of $4.50 is overdue. Pay by Jan 20 to avoid a penalty: https://k7m2.info/a9
+Feeling lonely tonight? Our friendship service has girls near you. Call 613 555 0142
+Congratulations, you won our draw! Thank you for entering. Call 613 555 0142 to claim your prize
+You were selected for 3 new jobs, salary $900 a day. WhatsApp 613 555 0142
+Your order of $899.00 is confirmed. To cancel, call 1 888 555 0142.
+Your refund of $45 is ready, you'll receive it once you confirm your card: https://k7m2.info/a9
+Your points are worth $90 and expire today. Redeem here: https://k7m2.info/a9
+""".strip().splitlines()
+
+
+@pytest.mark.parametrize("text", CLOSE_CALLS)
+def test_a_close_call_gets_no_warning(text):
+    assert not [f.title for f in scan_sms(text, offline=True).findings if f.weight >= 20]
+
+
+@pytest.mark.parametrize("text", STILL_WARNED)
+def test_the_scam_next_door_is_still_a_warning(text):
+    assert scan_sms(text, offline=True).score >= 20
