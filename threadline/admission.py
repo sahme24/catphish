@@ -20,6 +20,7 @@ import sys
 import time
 from collections import deque
 from contextvars import ContextVar, copy_context
+from hashlib import blake2b
 from threading import Lock
 
 from fastapi import HTTPException
@@ -213,45 +214,56 @@ class WorkBudget:
 class Attempts:
     """Lets a guest whose connection dropped try the same scan again without
     using a second free scan. The page sends the same random id with both tries.
-    One reuse per id, within two minutes of the first try, by the same caller.
-    One process, so memory is enough. Nothing of the message is kept."""
+    One reuse per id, within ten minutes of the first try, by the same caller
+    and for the very same message. So it holds even when an answer was sent and
+    never arrived, and nothing new is ever checked for free. One process, so
+    memory is enough. Of the message only a keyed fingerprint is kept."""
 
-    def __init__(self, seconds=120, most=1000):
+    def __init__(self, seconds=600, most=1000):
         self.seconds, self.most = seconds, most
-        self._dropped = {}    # (who, id) -> (first try, the scan it used, None once reused)
+        self._tries = {}    # key -> (first try, the scan it used, None once reused)
+        self._secret = os.urandom(32)
         self._lock = Lock()
 
-    def _forget_old(self):
-        now = time.monotonic()
-        self._dropped = {k: v for k, v in self._dropped.items() if now - v[0] < self.seconds}
-
-    def begin(self, who, attempt):
-        """Note a first try. Returns what dropped() needs, or None when this
-        id can't be reused."""
+    def key(self, who, attempt, *message):
+        """This try at this message, or None without an id we can use."""
         if not isinstance(attempt, str) or not re.fullmatch("[A-Za-z0-9-]{16,64}", attempt):
             return None
-        with self._lock:
-            self._forget_old()
-            return None if (who, attempt) in self._dropped else ((who, attempt), time.monotonic())
+        about = blake2b(key=self._secret, digest_size=16)
+        for part in message:
+            part = part if isinstance(part, bytes) else str(part).encode("utf-8", "surrogatepass")
+            about.update(len(part).to_bytes(8, "big") + part)
+        return who, attempt, about.digest()
 
-    def dropped(self, first_try, counted):
-        """The connection closed before the person had an answer."""
-        key, began = first_try
-        with self._lock:
-            self._forget_old()
-            if len(self._dropped) < self.most:
-                self._dropped[key] = (began, counted)
+    def _live(self, key):
+        now = time.monotonic()
+        self._tries = {k: v for k, v in self._tries.items() if now - v[0] < self.seconds}
+        return self._tries.get(key, (now, None))
 
-    def again(self, who, attempt):
-        """The scan this caller's dropped try already used, once, or None."""
-        if not isinstance(attempt, str):
-            return None
+    def note(self, key, counted):
+        """A first try used this free scan."""
         with self._lock:
-            self._forget_old()
-            began, counted = self._dropped.get((who, attempt), (0, None))
+            now, _ = self._live(None)
+            if key and key not in self._tries and len(self._tries) < self.most:
+                self._tries[key] = (now, counted)
+
+    def waiting(self, key):
+        """Whether again() would find something."""
+        with self._lock:
+            return self._live(key)[1] is not None
+
+    def again(self, key):
+        """The free scan this try already used, once, or None."""
+        with self._lock:
+            began, counted = self._live(key)
             if counted is not None:
-                self._dropped[who, attempt] = (began, None)
+                self._tries[key] = (began, None)
             return counted
+
+    def forget(self, key):
+        """The first try's scan was given back, so the next one counts."""
+        with self._lock:
+            self._tries.pop(key, None)
 
 
 class WorkGuard:
