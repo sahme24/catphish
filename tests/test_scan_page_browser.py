@@ -2,6 +2,7 @@
 something goes wrong, and what each page asks the network for.
 Skipped where Playwright or Chromium isn't installed."""
 
+import contextlib
 import json
 import os
 import re
@@ -37,6 +38,7 @@ PHONE = ("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, li
 # entry repeats. Everything the page sends is kept in `sent`.
 SOCKET = """
 window.sent = [];
+window.answer = result;
 window.WebSocket = class {
   constructor() {
     const step = plan.length > 1 ? plan.shift() : plan[0];
@@ -47,6 +49,7 @@ window.WebSocket = class {
         if (step === "busy") say({type: "error", message: BUSY});
         if (step === "drop") { say({type: "parse_started"}); this.onclose(); }
         if (step === "done") say({type: "scan_complete", data: result});
+        if (step === "line") window.turn = () => say({type: "parse_started"});
       });
     };
     Promise.resolve().then(() => step === "refuse" ? this.onerror() : this.onopen());
@@ -137,8 +140,15 @@ def scan_page(site, result):
         context.close()
 
 
-def _busy():
-    return {"status": 429, "json": {"detail": {"message": BUSY}}, "headers": {"Retry-After": "5"}}
+def _busy(seconds=5):
+    return {"status": 429, "json": {"detail": {"message": BUSY}}, "headers": {"Retry-After": str(seconds)}}
+
+
+def _hold(page):
+    """Requests for a check get no answer until the test gives one."""
+    held = []
+    page.route("**/api/scan", held.append)
+    return held
 
 
 def _paste(page, words):
@@ -148,20 +158,20 @@ def _paste(page, words):
     page.keyboard.press("Control+V")
 
 
-def test_a_dropped_check_waits_for_the_last_one_to_finish(scan_page, result):
-    page = scan_page("drop", answers=[_busy(), _busy(), {"json": result}])
+@pytest.mark.parametrize("seconds", [5, 20])
+def test_a_dropped_check_tries_again_when_the_server_says_so(scan_page, result, seconds):
+    page = scan_page("drop", answers=[_busy(seconds), _busy(seconds), {"json": result}])
     page.clock.install()
     page.fill("#rawInput", EMAIL)
     page.click("#analyze")
-    page.get_by_text("Still finishing your last check").wait_for()
+    page.get_by_text("It's busy, trying again in a moment").wait_for()
     assert len(page.asked) == 1
-    page.clock.run_for(4000)
+    page.clock.run_for(seconds * 1000 - 200)
     assert len(page.asked) == 1
-    page.clock.run_for(1100)
-    page.wait_for_function("document.querySelector('#error').textContent === ''")
+    page.clock.run_for(2300)    # up to two seconds later, so that not everyone asks at once
     page.wait_for_timeout(200)
     assert len(page.asked) == 2 and page.locator("#progressPanel").is_visible()
-    page.clock.run_for(5100)
+    page.clock.run_for(seconds * 1000 + 2100)
     page.locator("#results").wait_for()
     assert len(page.asked) == 3
 
@@ -172,11 +182,102 @@ def test_a_dropped_check_stops_waiting_in_the_end(scan_page):
     page.fill("#rawInput", EMAIL)
     page.click("#analyze")
     for _ in range(12):
-        page.clock.run_for(5100)
+        page.clock.run_for(7100)
         page.wait_for_timeout(60)
-    assert len(page.asked) == 7
+    assert 5 <= len(page.asked) <= 9
     assert page.locator("#error").inner_text().startswith(BUSY)
     assert page.locator("#rawInput").input_value() == EMAIL
+
+
+def test_every_try_at_one_message_has_the_same_number(scan_page, result):
+    """The server counts one free scan for it, however often the connection drops."""
+    page = scan_page("drop", "refuse", "done", answers=[None, {"json": result}])
+    page.fill("#rawInput", EMAIL)
+    page.click("#analyze")
+    page.get_by_role("button", name="Try again").click()
+    page.locator("#results").wait_for()
+    page.click("#newCase")
+    page.fill("#rawInput", EMAIL + "\nOne more line.")
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    first, later = page.evaluate("sent.map(s => s.attempt)")
+    assert [json.loads(body)["attempt"] for body in page.asked] == [first, first]
+    assert re.fullmatch(r"[0-9a-f]{32}", first) and re.fullmatch(r"[0-9a-f]{32}", later) and first != later
+
+
+def test_a_shared_text_is_not_hidden_by_the_answer_before_it(scan_page, result):
+    page = scan_page("refuse")
+    held = _hold(page)
+    page.fill("#rawInput", EMAIL)
+    page.click("#analyze")
+    page.get_by_text("live progress unavailable").wait_for()
+    page.evaluate("text => { location.hash = '#text=' + encodeURIComponent(text); }", TEXT)
+    page.get_by_text("This is the text you shared.").wait_for()
+    with contextlib.suppress(sync_api.Error):    # the page has already let go of it
+        held[0].fulfill(json=result)
+    page.wait_for_timeout(400)
+    assert page.locator("#rawInput").input_value() == TEXT and page.locator("#rawInput").is_visible()
+    assert not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible()
+    assert page.locator("#error").inner_text() == ""
+    page.click("#analyze")
+    page.wait_for_timeout(200)
+    assert json.loads(held[1].request.post_data)["raw"] == TEXT
+    held[1].fulfill(json=result)
+    page.locator("#results").wait_for()
+
+
+def test_a_shared_text_survives_a_check_started_with_one_tap(scan_page):
+    page = scan_page("refuse", user_agent=PHONE, viewport={"width": 375, "height": 700},
+                     permissions=["clipboard-read", "clipboard-write"])
+    _hold(page)
+    page.evaluate("words => navigator.clipboard.writeText(words)", "Your parcel is held. Pay at https://parcel.example/pay")
+    page.click("#quickPaste")
+    page.get_by_text("live progress unavailable").wait_for()
+    page.evaluate("text => { location.hash = '#text=' + encodeURIComponent(text); }", TEXT)
+    page.wait_for_timeout(400)
+    assert page.locator("#rawInput").input_value() == TEXT and page.locator("#analyze").is_enabled()
+
+
+def test_a_check_without_an_answer_ends(scan_page):
+    page = scan_page("refuse")
+    _hold(page)
+    page.clock.install()
+    page.fill("#rawInput", EMAIL)
+    page.click("#analyze")
+    page.get_by_text("live progress unavailable").wait_for()
+    page.clock.run_for(290_000)
+    assert page.locator("#progressPanel").is_visible()
+    page.clock.run_for(11_000)
+    page.get_by_text("The scan took too long and was stopped.").wait_for()
+    assert page.locator("#analyze").is_enabled() and page.locator("#rawInput").input_value() == EMAIL
+    assert page.get_by_role("button", name="Try again").count() == 1
+
+
+def test_a_finished_result_waits_for_nothing_else(scan_page):
+    page = scan_page("done")
+    page.route("**/api/guest-ai-cookie", lambda route: None)
+    page.evaluate("answer.guest_ai_day = '2026-12-22'")
+    page.fill("#rawInput", EMAIL)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+
+
+def test_waiting_in_line_is_said_out_loud(scan_page):
+    page = scan_page("line")
+    page.clock.install()
+    page.fill("#rawInput", EMAIL)
+    page.click("#analyze")
+    said = page.locator("#slowHint")
+    page.get_by_text("Reading the message").wait_for()
+    page.wait_for_timeout(200)
+    page.clock.run_for(2000)
+    assert said.inner_text() == "" and said.get_attribute("role") == "status"
+    page.clock.run_for(20_000)
+    assert "waiting in line" in said.inner_text() and "Opening links" not in said.inner_text()
+    page.evaluate("turn()")
+    page.clock.run_for(200)
+    assert "Opening links" in said.inner_text()
+    assert "waiting" not in page.locator("#stepList").inner_text()
 
 
 def test_a_busy_site_keeps_the_message_and_offers_one_try_again(scan_page):
@@ -295,7 +396,14 @@ def test_picking_email_yourself_is_kept(scan_page):
     assert page.evaluate("sent.map(s => s.kind)") == ["email"]
 
 
-@pytest.mark.parametrize("words", [EMAIL, "From: Sam <sam@home.example>\nSubject: Lunch\n\nFriday?", LONG])
+@pytest.mark.parametrize("words", [
+    EMAIL, "From: Sam <sam@home.example>\nSubject: Lunch\n\nFriday?", LONG,
+    "To: you@home.example\nDate: Tue, 22 Dec 2026 10:00:00 -0500\n\nYour account is closed today.",
+    "---------- Message transféré ----------\nDe : Banque <info@banque.example>\nObjet : Votre compte\n\nCliquez ici.",
+    "De : Banque\nEnvoyé : mardi\nÀ : vous\n\nVotre compte est bloqué.",
+    "Von: Bank\nBetreff: Ihr Konto\n\nBitte bestätigen.",
+    "<p>Your parcel is held.</p><a href='https://parcel.example/pay'>Pay now</a>",
+])
 def test_an_email_or_a_long_paste_stays_an_email(scan_page, words):
     page = scan_page("done")
     _paste(page, words)
