@@ -27,7 +27,7 @@ from . import db, outcome
 # The pages a person can land on. Everything else (/static, /api, /healthz)
 # is a resource or a call, not a page view.
 PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms", "/stats",
-         "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
+         "/iphone", "/architecture", "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
          "/guides/interac-e-transfer-scam")
 
 # Crawlers, uptime checks and scripts. Not exhaustive, just the bulk of it.
@@ -78,6 +78,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
     now = now or datetime.now(timezone.utc)
     week = (now - timedelta(days=7)).isoformat()
     since = (now - timedelta(days=days)).isoformat()
+    day_ago = (now - timedelta(days=1)).isoformat()
     with db._connect() as conn:
         def one(sql, *args):
             return conn.execute(sql, args).fetchone()[0] or 0
@@ -98,7 +99,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
         wrong = [dict(r) for r in conn.execute(
             "SELECT case_id, verdict, confirmed_label, tier, substr(note, 1, 140) note,"
             " substr(created_at, 1, 16) created_at FROM feedback"
-            " WHERE rating = 'wrong' ORDER BY created_at DESC LIMIT 10")]
+            " WHERE rating = 'wrong' ORDER BY created_at DESC LIMIT 50")]
         return {
             "accounts": one("SELECT COUNT(*) FROM users"),
             "new_accounts_7d": one("SELECT COUNT(*) FROM users WHERE created_at >= ?", week),
@@ -113,6 +114,13 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
                                "guest_" + key)
                       for key in ("ai_scans", "basic_scans", "signin_prompts",
                                   "signins", "ai_cap_hits")},
+            # What the shared daily AI budgets have used so far. Guests' starts
+            # again at midnight UTC, accounts' covers the last 24 hours.
+            "ai_today": {
+                "guests": one("SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = ?",
+                              "guest_ai_calls:" + db.utc_day()),
+                "accounts": sum(one(f"SELECT COUNT(*) FROM {name} WHERE created_at >= ?", day_ago)
+                                for name in ("ai_uses", "ai_retries"))},
             "guest_scans_total": one(
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),
             "own_key_scans_total": one(
@@ -208,7 +216,7 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
     landed, opened_scan, scanned = set(), set(), set()
     errors_per_day: Counter = Counter()
     errors_by_path: Counter = Counter()
-    bots = 0
+    bots = refused = 0
 
     for path in files:
         for line in _lines(path):
@@ -230,6 +238,12 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
                 errors_per_day[day] += 1
                 if ts >= week_cutoff:
                     errors_by_path[f"{method} {route}"[:80]] += 1
+
+            # Someone wanted a scan and was told the scanner is busy or their
+            # scans are used up. The scan page's socket always logs a 101, so
+            # its refusals can't be seen here.
+            if status == 429 and method == "POST" and route in _SCAN_PATHS and ts >= week_cutoff:
+                refused += 1
 
             headers = req.get("headers") or {}
             agent = (headers.get("User-Agent") or [""])[0]
@@ -299,6 +313,7 @@ def traffic_stats(now: datetime | None = None, days: int = 30,
             "opened_scan_any": len(opened_scan),
             "scanned_any": len(scanned),
         },
+        "scans_refused_7d": refused,
         "errors_7d": sum(errors_by_path.values()),
         "errors_per_day": [{"day": d, "count": errors_per_day.get(d, 0)}
                            for d in day_list],

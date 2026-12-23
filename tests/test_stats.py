@@ -181,3 +181,37 @@ def test_results_follow_what_people_saw_and_old_rows_still_count(monkeypatch, tm
     assert usage["results"] == {"likely_scam": 1, "cant_confirm": 1, "nothing_found": 2}
     assert usage["verdicts"]["LIKELY CLEAN"] == 3
     assert (usage["rated_unsure"], usage["rated_wrong"]) == (1, 0)
+
+
+def test_every_public_page_is_counted():
+    routes = {r.path for r in app_module.app.routes if "GET" in (getattr(r, "methods", None) or ())}
+    for page in ("/iphone", "/architecture"):
+        assert page in routes and page in stats.PAGES
+
+
+def test_ai_reviews_today_and_wrong_reports_are_all_shown(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "today.db"))
+    db.init_db()
+    user = db.upsert_google_user("today@example.com", "Someone", "sub-today")
+    assert db.reserve_guest_ai(5) and db.reserve_guest_ai(5)
+    db.reserve_paid_use(user["id"], "scan", 10, 100)
+    with db._connect() as conn:  # an old one doesn't count towards today
+        conn.execute("INSERT INTO ai_uses (user_id, created_at) VALUES (?, '2026-01-01T00:00:00+00:00')",
+                     (user["id"],))
+    for number in range(12):
+        db.record_feedback(f"case{number}", "LIKELY CLEAN", "email", "wrong", "", "signed_in", f"h{number}")
+    usage = stats.db_stats()
+    assert usage["ai_today"] == {"guests": 2, "accounts": 1}
+    assert len(usage["recent_wrong"]) == 12
+
+
+def test_people_turned_away_are_counted(tmp_path):
+    t = NOW.timestamp() - 3600
+    lines = [
+        _line(t, "/api/scan", method="POST", status=429),
+        _line(t, "/api/scan/image", method="POST", status=429, ip="203.0.113.8"),
+        _line(t, "/auth/email/start", method="POST", status=429),          # not a scan
+        _line(NOW.timestamp() - 9 * 86400, "/api/scan", method="POST", status=429),  # last week
+    ]
+    (tmp_path / "access.log").write_text("\n".join(lines) + "\n")
+    assert stats.traffic_stats(NOW, directory=tmp_path)["scans_refused_7d"] == 2
