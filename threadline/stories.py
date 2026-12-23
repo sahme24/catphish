@@ -830,6 +830,19 @@ def names_itself(text: str, host: str) -> bool:
     return len(words) <= 8 and _called(words, called)
 
 
+def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
+            own: tuple[str, ...] = ()) -> tuple[str, bool] | None:
+    """A text message the way the story checks read it, and whether it sends you
+    to a link we can't vouch for. None when it only links to official sites."""
+    plain = OPEN_SITES + own
+    unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
+    if hosts and not unknown and not any(_on(h, plain) for h in hosts):
+        return None
+    # Long enough for any real text, short enough to stay quick.
+    text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:2000]
+    return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
+
+
 def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
                         own: tuple[str, ...] = ()) -> list[Finding]:
     """At most one warning for a text message whose words tell a known scam, even
@@ -842,15 +855,10 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
                         "It reports a payment and hurries you to call the number in the text. Call the number on the "
                         "back of your card instead. The link can be real while the number isn't.",
                         weight=20, category="content")]
-    plain = OPEN_SITES + own
-    unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
-    if hosts and not unknown and not any(_on(h, plain) for h in hosts):
+    read = as_told(text, hosts, official, own)
+    if read is None:
         return []
-    # Long enough for any real text, short enough to stay quick.
-    text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:2000]
-
-    # Does it send you to a link we can't vouch for?
-    sent = bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
+    text, sent = read
 
     def warn(title: str, detail: str, weight: int = 20) -> list[Finding]:
         return [Finding(WARN, title, detail, weight=weight, category="content")]
