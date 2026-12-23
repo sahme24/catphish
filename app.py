@@ -2920,7 +2920,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         view = view_now()
         shown = _shown_result(case, run, view)
         db.raise_scan_result(user["id"], row, case.verdict, case.confidence, case.score,
-                             view.key, opened, view, case.case_id)
+                             view.key, opened, view, case.case_id, seen)
         return shown["outcome"]["key"], shown["score"]
 
     async def visit(url):

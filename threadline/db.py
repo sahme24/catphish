@@ -648,13 +648,7 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             (row, user_id, case_id, count(opened))).fetchone()
         if saved is None:
             return
-        floor_score, floor_outcome, floor_minor = (
-            saved["floor_score"], saved["floor_outcome"], saved["floor_minor"])
-        listed, listed_score = _as_listed(saved)
-        if outcome.more_serious(seen[0], listed) != seen[0] or listed_score > seen[1]:
-            now_score, now_key = _agreeing(saved["score"], saved["outcome"], saved["verdict"])
-            floor_minor = _all_minor((now_key, saved["minor_only"]), (floor_outcome, floor_minor))
-            floor_score, floor_outcome = max(floor_score, now_score), outcome.more_serious(now_key, floor_outcome)
+        floor_score, floor_outcome, floor_minor = _floor(saved, seen)
         if floor_score > score:
             score = floor_score
             verdict, confidence = _verdict_for(score), "MEDIUM"
@@ -667,6 +661,19 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?,"
             " list_mark = ?, minor_only = ? WHERE id = ?",
             (verdict, confidence, score, kept, int(bool(checks_only) and clean), mark, minor, row))
+
+
+def _floor(line, seen: tuple[str, int]) -> tuple[int, str, int]:
+    """(score, result, only minor signs) that a review which started from
+    `seen` can't take a saved line below. When the line says something more
+    serious than that, another review of the same scan found it."""
+    floor = line["floor_score"], line["floor_outcome"], line["floor_minor"]
+    listed, listed_score = _as_listed(line)
+    if outcome.more_serious(seen[0], listed) == seen[0] and listed_score <= seen[1]:
+        return floor
+    score, key = _agreeing(line["score"], line["outcome"], line["verdict"])
+    return (max(score, floor[0]), outcome.more_serious(key, floor[1]),
+            _all_minor((key, line["minor_only"]), (floor[1], floor[2])))
 
 
 def _verdict_for(score: int) -> str:
@@ -760,11 +767,14 @@ def missed_a_link(user_id: int, row, opened) -> bool:
 
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                       score: int, result: str, opened: int,
-                      view: senders.View | None = None, case_id: str = "") -> None:
+                      view: senders.View | None = None, case_id: str = "",
+                      seen: tuple[str, int] | None = None) -> None:
     """Make one saved scan more serious, never milder, after its `opened`th link.
     The score and the result are each raised, then kept in agreement. `view` is
     as in record_scan. `case_id` is for a `row` that a page sent: then it has to
-    be the caller's own scan of that message."""
+    be the caller's own scan of that message. `seen` is as in
+    update_scan_result, for a review that goes on after this. What another one
+    found is kept as the line's floor now, because the raise covers it up."""
     if not _is_row(row):
         return
     asked = row
@@ -783,8 +793,11 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
         # AI retry from a newer page that never saw the link can't undo it.
         conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
                      (opened, row, user_id))
-        before = conn.execute("SELECT outcome, verdict, minor_only, list_mark, sender_check"
-                              " FROM scans WHERE id = ? AND user_id = ?", (row, user_id)).fetchone()
+        before = conn.execute("SELECT * FROM scans WHERE id = ? AND user_id = ?",
+                              (row, user_id)).fetchone()
+        if seen is not None and row == asked:
+            conn.execute("UPDATE scans SET floor_score = ?, floor_outcome = ?, floor_minor = ?"
+                         " WHERE id = ? AND user_id = ?", (*_floor(before, seen), row, user_id))
         conn.execute("UPDATE scans SET verdict = ?, confidence = ?, score = ?"
                      " WHERE id = ? AND user_id = ? AND score < ?",
                      (verdict, confidence, score, row, user_id, score))
