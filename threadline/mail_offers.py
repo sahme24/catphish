@@ -100,7 +100,10 @@ _YOUR_FORTUNE = _any(
     r"\byou(?:'re| are| were| have been| will be)? (?:\w+ ){0,4}(?:beneficiary|next of kin|heir)\b",
     r"\byour (?:\w+ ){0,2}(?:inheritance|funds?|compensation|winnings?|consignment|beneficiary)\b",
     r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|paid|send)\w*\b[^.!?]{0,80}\b(?:to you|into your (?:\w+ )?account)\b",
-    r"\byour (?:full names?|bank (?:details|account)|account (?:details|number)|passport)\b")
+    r"\b(?:send|provide|give|forward|submit|confirm|supply|furnish|include|reply with|need|require)\b[^.!?\n]{0,60}"
+    r"\byour (?:full names?|bank (?:details|account)|account (?:details|number)|passport)\b",
+    # A form to fill in.
+    r"\byour (?:full names?|bank (?:details|account)|account (?:details|number)|passport)\b[^.!?\n]{0,20}(?::|\.\.|__)")
 
 
 def talks_about_large_sums(email: ParsedEmail, text: str) -> bool:
@@ -192,8 +195,11 @@ _COINS_WAITING = _any(
 _WALLET_TROUBLE = _any(
     r"\b(?:verify|validate|re-?activate|synchroni[sz]e)\b[^.!?]{0,30}\b(?:your|their|all) wallets?\b", r"\bwallet suspension\b",
     r"\b(?:your|unverified|inactive|unauthenticated) wallets?\b[^.!?]{0,60}\b(?:not (?:yet )?been verified|suspen\w+|disabled|be closed|pending verification|kyc)\b")
-_WALLET_THREAT = _any(r"\b(?:suspen\w+|terminat\w+|deactivat\w+|disabled|froze\w*|freez\w*|(?:be|get|been|or) (?:closed|locked|blocked|restricted|lost)|lose access)\b",
-                      r"\b(?:before|after|within) \d")
+_WALLET_THREAT = _any(
+    r"\bwallets?\b[^.!?]{0,90}(?<!not )(?<!n't )(?<!never )(?<!not be )(?<!n't be )(?<!never be )(?<!not get )"
+    r"\b(?:suspended|terminated|deactivated|disabled|frozen|(?:be|get|been|or) (?:closed|locked|blocked|restricted|lost))\b",
+    r"\b(?:lose access to|suspension of|suspend|close|block|freeze)\b[^.!?]{0,20}\b(?:your|unverified|all) wallets?\b")
+_WALLET_CHECK = _any(r"\b(?:verif\w+|unverified|validat\w+|authenticat\w+|re-?activat\w+|synchroni[sz]\w+|kyc)\b")
 # Pages anyone can put up in a minute, and never where a real payment waits.
 _QUICK_PAGE = _any(r"\b(?:[\w-]+\.)?(?:pages\.dev|graph\.org|telegra\.ph|forms\.yandex\.(?:com|ru)|workers\.dev|forms\.gle)\b")
 _MONEY_SLIPPED_IN = _any(r"\+ ?[$£€] ?\d[\d.,]* ?(?:➡|👉|>>|=>|→)", r"\bwithdraw(?:al)?\b[^!?]{0,40}\bfunds\b")
@@ -445,12 +451,14 @@ def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: 
         if unknown:
             asks = "It says your wallet has to be verified or it will be closed" if threat else "It asks you to verify or unlock your wallet"
             return _warn("Crypto wallet message from an unknown sender",
-                         f"{asks}, but it came from {where}. Nobody can close your wallet. Links like this empty it. Use only the app you already have.", 25)
+                         f"{asks}, but it came from {where}. Nobody can close a wallet you hold yourself. Links like this empty it. Use only the app "
+                         "you already have.", 25)
         # An exchange may have to check who owns a wallet, and may use another company for it. It doesn't threaten the wallet.
-        if threat and any(is_shared_site(h) or _registered_domain(h) != _registered_domain(sender) for h in hosts):
+        if threat and _WALLET_CHECK.search(text[:5000]) and any(
+                is_shared_site(h) or _registered_domain(h) != _registered_domain(sender) for h in hosts):
             return _warn("Threat to close a crypto wallet",
-                         f"It says a wallet that isn't verified will be closed or blocked, and its link goes to another site than {sender}. Nobody can "
-                         "close your wallet. Links like this empty it. Use only the app you already have.", 25)
+                         f"It wants a wallet checked and says wallets will be closed or blocked, and its link goes to another site than {sender}. Links "
+                         "like this can empty a wallet. Use only the app you already have.", 25)
     if not unsigned:
         return None
     link = _elsewhere(hosts, sender, text)
