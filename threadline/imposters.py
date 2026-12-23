@@ -18,7 +18,7 @@ import unicodedata
 from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail
 from .copied_page import display_name
 from .disguise import _OTHER_ALPHABETS
-from .mail_offers import offer_findings, own_label
+from .mail_offers import offer_findings, own_label, says_who_it_is
 from .models import WARN, Finding
 from .parser import ParsedEmail
 from .passed_on import first_sent
@@ -292,7 +292,7 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
             # message nobody forwarded, so these two don't stop for it.
             found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)
             if not found and not _REPLY.match(email.subject):
-                found = _claimed(email, text) or not end and _fortune(text) or _lost_service(email, text, sender, hosts)
+                found = _claimed(email, text) or not end and not says_who_it_is(email, text) and _fortune(text) or _lost_service(email, text, sender, hosts)
         found = found or offer_findings(email, text, hosts, _fake_reply(email) or bool(inner), bool(inner) or group_mail(email))
         if found:
             return [found]
