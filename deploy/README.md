@@ -161,7 +161,10 @@ bash deploy/backup.sh /mnt/external   # write the snapshot elsewhere
 ```
 
 Run it on a daily cron, and copy the snapshots off the VM. A backup on the
-same machine only protects against a bad deploy.
+same machine only protects against a bad deploy. Keep `threadline.db.erased`
+beside the database when you restore an older snapshot (copy it off the VM
+too): it lists erased accounts by number, and the app erases them again when
+it starts.
 
 **SpamAssassin and the Bayes model.** The app image runs SpamAssassin's
 `spamd` next to the app (`deploy/start.sh`), with every network test off. It

@@ -104,6 +104,10 @@ def deliver_pending() -> int:
                                   context=ssl.create_default_context()) as smtp:
                 smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
                 for ticket in pending:
+                    # The account may have been erased, or the ticket closed, since.
+                    ticket = db.unsent_ticket(ticket["id"])
+                    if ticket is None:
+                        continue
                     try:
                         smtp.send_message(build(ticket))
                     except smtplib.SMTPServerDisconnected:
@@ -224,6 +228,7 @@ def start_reports() -> threading.Event:
     def loop():
         while not stop.wait(_REPORT_SECONDS):
             try:
+                db.purge_stale()    # on a quiet day nobody signs in to do it
                 report_wrong()
             except sqlite3.Error as exc:
                 logger.warning("Daily count failed (%s).", type(exc).__name__)
