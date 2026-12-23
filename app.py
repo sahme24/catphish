@@ -1425,9 +1425,12 @@ def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) ->
 
 
 def _sender_view(user: dict, case, check: str) -> senders.View:
-    """This account's list entry for the sender of a message."""
+    """This account's list entry for the sender of a message. Trust quiets
+    nothing if the same message got a serious result a moment ago."""
     sender = senders.clean(case.headers.get("from_addr"), case.kind)
-    return senders.View(sender, db.sender_mark(user["id"], sender), check)
+    mark = db.sender_mark(user["id"], sender)
+    return senders.View(sender, mark, check,
+                        quiet=mark != senders.TRUSTED or not db.found_worse(user["id"], case.case_id))
 
 
 def _saved_sender_view(user: dict, row, case, only_add: bool = False, sealed: bool = False) -> senders.View:
@@ -1441,7 +1444,7 @@ def _saved_sender_view(user: dict, row, case, only_add: bool = False, sealed: bo
     sender = senders.clean(saved["from_addr"], saved["kind"])
     now = db.sender_mark(user["id"], sender)
     return senders.View(sender, senders.later_mark(now, saved) if only_add else now,
-                        saved["sender_check"], now, quiet=sealed)
+                        saved["sender_check"], now, quiet=sealed and not saved["worse"])
 
 
 def _run_so_far(sent: dict, case) -> outcome.Run:
