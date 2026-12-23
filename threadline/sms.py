@@ -22,7 +22,8 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, story_findings, text_story_findings, vouched_for,
+    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, rejoin_post_link, story_findings,
+    text_story_findings, vouched_for,
 )
 from .text_french import french_findings
 from .text_offers import offer_findings
@@ -39,8 +40,8 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "cra": ("canada.ca",),
     "canada revenue": ("canada.ca",),
     "service canada": ("canada.ca",),
-    "canada post": ("canadapost.ca", "canadapost-postescanada.ca"),
-    "postes canada": ("canadapost.ca", "canadapost-postescanada.ca", "postescanada.ca"),
+    "canada post": ("canadapost.ca", "canadapost-postescanada.ca", "postescanada.ca", "postescanada-canadapost.ca"),
+    "postes canada": ("canadapost.ca", "canadapost-postescanada.ca", "postescanada.ca", "postescanada-canadapost.ca"),
     "interac": ("interac.ca",),
     "td": ("td.com",),
     "rbc": ("rbcroyalbank.com", "rbc.com", "royalbank.com"),
@@ -243,7 +244,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         on_progress("parse_started", {})
 
     text, sender = tidy((text, sender))
-    text = unwrap_safe_links(refang(text.strip()))
+    text = rejoin_post_link(unwrap_safe_links(refang(text.strip())))
     # A phone's header around the message isn't part of its words. The links,
     # and everything that is shown or kept, still come from the whole picture.
     seen_sender, message = split_picture(text) if from_picture else ("", text)
