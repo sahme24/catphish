@@ -97,6 +97,8 @@
   .limit-note{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:14px;line-height:1.55;}
   .limit-note p{margin:0 0 8px;}
   .limit-note p:last-child{margin:0;}
+  .friendly-tip{margin:16px 0 8px;font-size:16px;}
+  .friendly-tip strong{display:block;font-weight:600;margin-bottom:4px;}
   .kind-note{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:20px;}
   .form-error .btn,#quickNote .btn{display:flex;margin-top:10px;}
   #feedbackMsg a{display:inline-block;padding:6px 0;margin-left:6px;text-decoration:underline;outline-offset:1px;}
@@ -2512,6 +2514,19 @@ $("senderTrust").onclick = () => changeSender("trusted");
 $("senderBlock").onclick = () => changeSender("blocked");
 $("senderOff").onclick = () => changeSender("");
 
+/* Only under "Nothing found" for a friendly text from someone the reader may
+   not know. It's advice, never part of the result. */
+function friendlyTip(c){
+  const tip = c.outcome && c.outcome.key === "nothing_found" && c.outcome.tip;
+  if (!tip) return [];
+  const box = document.createElement("div"), title = document.createElement("strong"), text = document.createElement("p");
+  box.className = "limit-note friendly-tip";
+  title.textContent = tip.title;
+  text.textContent = tip.text;
+  box.append(title, text);
+  return [box];
+}
+
 function render(c){
   $("intake").classList.add("hidden");
   $("results").classList.remove("hidden");
@@ -2525,7 +2540,7 @@ function render(c){
   const lead = document.createElement("p");
   lead.className = "result-lead";
   lead.textContent = (c.outcome && c.outcome.advice) || "";
-  $("scanCoverage").replaceChildren(lead);
+  $("scanCoverage").replaceChildren(lead, ...friendlyTip(c));
   $("checkPanel").innerHTML = CatPhish.checksHtml(c);
   limitNote("resultLimit", c.ai_status !== "limit_reached" || c.ai_opinion ? null : [
     "You've used today's AI scans, so this was a basic scan: no AI review, and no links opened."
