@@ -24,6 +24,7 @@ from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
     _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, story_findings, text_story_findings, vouched_for,
 )
+from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
 from .text_sender import from_abroad, poses_as_office, split_picture
@@ -39,7 +40,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "canada revenue": ("canada.ca",),
     "service canada": ("canada.ca",),
     "canada post": ("canadapost.ca", "canadapost-postescanada.ca"),
-    "postes canada": ("canadapost.ca", "canadapost-postescanada.ca"),
+    "postes canada": ("canadapost.ca", "canadapost-postescanada.ca", "postescanada.ca"),
     "interac": ("interac.ca",),
     "td": ("td.com",),
     "rbc": ("rbcroyalbank.com", "rbc.com", "royalbank.com"),
@@ -191,7 +192,8 @@ def _newer_stories(words: str, hosts: list[str], official: tuple[str, ...], own:
     # An official site next to it proves nothing when the text asks you to call, reply or pay.
     text, sent = read or as_told(words, []) or ("", False)
     text = _own_words(text)
-    return problem_findings(text, sent, hosts, not read) or offer_findings(text, sent, hosts, not read)
+    return problem_findings(text, sent, hosts, not read) or offer_findings(text, sent, hosts, not read) or \
+        french_findings(text, sent, hosts, not read)
 
 
 def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
