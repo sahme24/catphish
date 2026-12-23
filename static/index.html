@@ -1175,7 +1175,7 @@ function demoMark(kind) {
    move, touch or key ends that, and a round pulse then marks the next step
    until their first answer. `play(hand)` is the script, `next()` the button
    that comes next, and `look(x, y)` turns the cat's eyes. */
-function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
+function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, look = () => {} }) {
   const STOP = Symbol("stopped");
   const ghost = demoMake("span", "", finger ? "ghost finger" : "ghost");
   ghost.setAttribute("aria-hidden", "true");
@@ -1224,8 +1224,9 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
         ghost.classList.add("down");
         setTimeout(() => ghost.classList.remove("down"), 620);
         await wait(finger ? 350 : 200).finally(() => el.classList.remove("near"));
-        // A finger lifts before anything changes, so it never covers the new words.
-        if (finger) { ghost.classList.remove("on"); await wait(170); }
+        // A finger lifts before anything changes, so it never covers the new
+        // words. In a narrow window an arrow has to do the same.
+        if (lifts()) { ghost.classList.remove("on"); await wait(finger ? 170 : 320); }
       },
       // Out of the way, so the answer can be read. Very large text can fill
       // that spot too, and then the cursor leaves until its next click.
@@ -1394,6 +1395,7 @@ function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
 
   const eyes = $("demoEyes");
   guide = demoGuide($("demo"), {
+    lifts: () => innerWidth < 660,
     async play(hand) {
       // Nobody asked for these answers, so a screen reader stays quiet.
       card.setAttribute("aria-live", "off");

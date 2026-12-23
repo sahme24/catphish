@@ -386,7 +386,7 @@ WORDS_UNDER = """() => {
 }"""
 
 
-@pytest.mark.parametrize("width", [1000, 1360])
+@pytest.mark.parametrize("width", [500, 1000, 1360])
 def test_the_cursor_never_covers_a_word(site, width):
     browser, base = site
     page = _on_screen(browser, base, viewport={"width": width, "height": 900})
