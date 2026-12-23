@@ -45,10 +45,10 @@ def from_abroad(number: str) -> bool:
 
 # ---- the header of a screenshot --------------------------------------------
 
-# What reading a picture makes of the arrows, icons and initials beside a
+# What reading a picture makes of the arrows, icons and the initial beside a
 # sender. Never a sign that gives a number another meaning, such as $ or #.
 _ODD = r"[^\w\s$\u00a3\u20ac\u00a5\u20b9#%+*=:/]"
-_BESIDE = rf"(?:{_ODD}{{1,3}}|[A-Za-z]|[A-Z]{{2}}|[:+=]|SIM ?[12])"
+_BESIDE = rf"(?:{_ODD}{{1,3}}|[A-Za-z]|[:+=]|SIM ?[12])"
 _ARROW = r"[<\u2039\u2190\u00ab\u276e]"
 _SENDER = re.compile(
     rf"(?P<before>(?:{_ARROW}-? ?\d{{1,3}} )?(?:{_BESIDE} ){{0,3}}{_ODD}{{0,2}}?)"
@@ -57,24 +57,31 @@ _SENDER = re.compile(
     rf"{_ODD}{{0,2}}(?: {_BESIDE}){{0,4}}")
 _HAS_ARROW = re.compile(_ARROW)
 # The end of a header. What stands under one of these is the message.
+_GAP = r"[ ,.\u00b7\u2022-]{1,3}"
 _TIME = r"\d{1,2}[:.]\d\d(?: ?[ap]\.?m\.?)?"
-_DAY = (r"(?:today|yesterday|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|"
-        r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?|\d{1,4}(?:st|nd|rd|th)?|at)")
+_DAY = r"(?:today|yesterday|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)"
+_MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
+          r"oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
+_DATE = (rf"(?:{_MONTH}{_GAP}\d{{1,2}}|\d{{1,2}}{_GAP}{_MONTH}|\d{{1,2}}[/-]\d{{1,2}}(?:[/-](?:20)?\d\d)?|"
+         r"20\d\d-\d\d-\d\d)")
+_KIND = r"(?:text message|i ?message|sms|mms|rcs)"
 _LABEL = re.compile(
-    rf"\W{{0,3}}(?:(?:text message|i ?message|sms|mms|rcs)(?:\W{{1,3}}(?:text message|i ?message|sms|mms|rcs|today))?|"
-    rf"(?:{_DAY}[ ,.\u00b7\u2022/-]{{1,3}}){{1,5}}{_TIME}|\d{{1,2}}[:.]\d\d ?[ap]\.?m\.?)\W{{0,3}}", re.I)
-# The line with the clock, the signal and the battery.
+    rf"\W{{0,3}}(?:{_KIND}(?:\W{{1,3}}{_KIND})?|\d{{1,2}}[:.]\d\d ?[ap]\.?m\.?|"
+    rf"(?:{_DAY}{_GAP}(?:{_DATE}{_GAP})?|{_DATE}{_GAP})(?:20\d\d{_GAP})?(?:at )?{_TIME})\W{{0,3}}", re.I)
+# The line with the clock, the signal and the battery. The bars and symbols in
+# it are read as a few thin letters, such as "all" or "oil".
 _CLOCK = re.compile(r"\d{1,2}[:.]\d\d")
 _SIGNAL = re.compile(r"\W{0,2}(?:lte\+?|[345]g\+?|volte|wi-?fi|\d{1,3}%)\W{0,2}", re.I)
 _CARRIER = re.compile(r"rogers|telus|koodo|virgin|freedom|verizon|at&t|t-mobile", re.I)
-_WORDS = frozenset("a an and are ask at be buy by call can come do for from get go got he her him hi his how i if in "
-                   "is it its let me meet my need new no not of off ok on or our out pay pm rent see she so some text "
-                   "that the then they this to up us was we when who will with yes you your".split()) - {"i", "a", "pm"}
+_BARS = re.compile(r"[^\w\s$#]{1,4}|\W?\d{1,2}\W?|\W?[a-z]{1,2}\W?|\W?(?=[a-z]{0,3}[il])[ilouarw]{3,4}\W?", re.I)
+_WORDS = frozenset("an as at be by do go he hi id if in is it me my no of ok on or so td to up us we will".split())
 # Buttons and small print of the phone's own.
 _BUTTON = re.compile(rf"(?:{_ARROW}-? ?)?(?:messages?|back|edit|details|sim ?[12]|block(?: number)?|report spam|"
                      r"add (?:to )?contacts?|unknown(?: sender)?|not in (?:your )?contacts)", re.I)
 _ICONS = re.compile(rf"(?:{_ARROW}-? ?\d{{1,3}}|(?:{_BESIDE}(?: |$)){{1,4}})")
-_CHAT = frozenset(("HI", "OK", "NO", "YO"))
+# A header has few lines of each kind. More of them is a message made to look
+# like one.
+_MOST = {"status": 2, "button": 3, "icons": 4, "label": 3}
 _AN_EMAIL = re.compile(r"^\W{0,3}(?:from|to|cc|subject|date|sent|reply-to|de|\u00e0|objet|envoy\u00e9) ?:|\bto me\b|"
                        r"\binbox\b|\breply all\b|\bunsubscribe\b", re.I | re.M)
 
@@ -84,66 +91,82 @@ def _status(line: str) -> bool:
     parts = line.split()
     if not any(_CLOCK.fullmatch(p) or _SIGNAL.fullmatch(p) for p in parts):
         return False
-    return len(parts) <= 10 and all(
-        len(p) <= 4 and p.lower() not in _WORDS or _CLOCK.fullmatch(p) or _SIGNAL.fullmatch(p) or _CARRIER.fullmatch(p)
-        for p in parts)
+    known = [bool(_CLOCK.fullmatch(p) or _SIGNAL.fullmatch(p) or _CARRIER.fullmatch(p) or p.lower() in ("am", "pm"))
+             for p in parts]
+    # The battery can lose its %, but more numbers than that say something.
+    if sum(any(c.isdigit() for c in p) for k, p in zip(known, parts) if not k) > 1:
+        return False
+    return len(parts) <= 10 and sum(bool(_CLOCK.fullmatch(p)) for p in parts) <= 1 and all(
+        k or _BARS.fullmatch(p) and p.strip("\"'.,()").lower() not in _WORDS for k, p in zip(known, parts))
 
 
-def _icons(line: str) -> bool:
-    return bool(_ICONS.fullmatch(line)) and line not in _CHAT
+def _kind(line: str) -> str:
+    """Which line of a phone's header this is, or "" for any other line."""
+    if len(line) > _LONGEST:
+        return ""
+    if _LABEL.fullmatch(line):
+        return "label"
+    if _status(line):
+        return "status"
+    if _BUTTON.fullmatch(line):
+        return "button"
+    return "icons" if _ICONS.fullmatch(line) else ""
 
 
-def _split(text: str) -> tuple[str, str]:
-    """(the sender in the header or "", what comes under the header)."""
-    lines = [" ".join(line.split()) for line in text[:_TOP].split("\n")]
-    lines = [line for line in lines if line][:_LINES + 1]
-    sender, header, at, own_line = "", False, 0, -1
-    while at < min(len(lines), _LINES):
-        line = lines[at]
-        if len(line) > _LONGEST:
+def split_picture(text: str) -> tuple[str, str]:
+    """(the sender at the top of a screenshot's text, the message under the
+    header), or ("", the whole text) when there is none or it isn't clear.
+
+    What is cut off holds nothing but lines a phone writes itself: whoever
+    wrote the message must not be able to hide a part of it."""
+    whole = ("", text)
+    lines, start = [], 0        # (a line, where the next one starts)
+    for raw in text[:_TOP].split("\n"):
+        start += len(raw) + 1
+        if line := " ".join(raw.split()):
+            lines.append((line, start))
+    lines = lines[:_LINES]
+    sender, header, labelled, at, own_line, seen = "", False, False, 0, -1, dict.fromkeys(_MOST, 0)
+    while at < len(lines):
+        line = lines[at][0]
+        kind = _kind(line)
+        if labelled and kind != "label":
             break
-        if _LABEL.fullmatch(line):
-            header, at = True, at + 1
-            # The time can stand under "Text Message".
-            while at < len(lines) and len(lines[at]) <= _LONGEST and _LABEL.fullmatch(lines[at]):
-                at += 1
-            own_line = -1
-            break
-        found, took = _SENDER.fullmatch(line), 1
-        if not found and at + 1 < len(lines) and len(lines[at + 1]) <= _LONGEST and re.search(r"[+(]", line):
-            found, took = _SENDER.fullmatch(f"{line} {lines[at + 1]}"), 2      # too long for one line
-        if found and _is_sender(found["sender"]):
+        if not kind:
+            found, took = _SENDER.fullmatch(line) if len(line) <= _LONGEST else None, 1
+            if not found and at + 1 < len(lines) and re.search(r"[+(]", line):
+                both = f"{line} {lines[at + 1][0]}"      # too long for one line
+                found, took = _SENDER.fullmatch(both) if len(both) <= _LONGEST else None, 2
+            if not found or not _is_sender(found["sender"]):
+                break
             if sender:
-                return "", "\n".join(lines[at:])        # two numbers, and no way to tell which
+                return whole        # two numbers, and no way to tell which
             sender, own_line = found["sender"], at + took
             header = header or bool(_HAS_ARROW.search(found["before"]))
             at += took
-        elif _status(line) or _BUTTON.fullmatch(line) or _HAS_ARROW.match(line) and _icons(line):
-            # A time alone can be somebody's message, so it doesn't count yet.
-            header, at = header or not _CLOCK.fullmatch(line), at + 1
-        elif _icons(line):
-            at += 1
-        else:
-            break
-    rest = lines[at:]
+            continue
+        seen[kind] += 1
+        if seen[kind] > _MOST[kind]:
+            return whole
+        labelled = kind == "label"
+        # A time or an initial alone can be somebody's message, so it doesn't count yet.
+        header = header or kind in ("label", "button") or kind == "status" and not _CLOCK.fullmatch(line) or \
+            bool(_HAS_ARROW.match(line))
+        at += 1
+    if not sender or not header or at >= len(lines) and len(text) <= _TOP:
+        return whole
+    message = text[lines[at - 1][1]:].strip()
     # Without a label between them, a line that goes on from the number is a
     # sentence that started with it.
-    goes_on = own_line == at and bool(rest) and rest[0][:1].islower()
-    if not header or goes_on or not any(re.search(r"[^\W\d_]{2}", line) for line in rest):
-        sender = ""
+    if own_line == at and message[:1].islower() or not re.search(r"[^\W\d_]{2}", message):
+        return whole
     if "@" in sender and _AN_EMAIL.search(text[:_TOP]):
-        sender = ""         # a picture of an email, which always has an address
-    return sender, "\n".join([*rest, text[_TOP:]] if rest else [text])
+        return whole        # a picture of an email, which always has an address
+    return sender, message
 
 
 def _is_sender(sender: str) -> bool:
     return "@" in sender or bool(_LOCAL.fullmatch(sender)) or from_abroad(sender)
-
-
-def picture_sender(text: str) -> str:
-    """The phone number or email address at the top of a screenshot's text, or
-    "" when there is none or it isn't clear."""
-    return _split(text)[0]
 
 
 # ---- an office here that writes from abroad --------------------------------
@@ -190,12 +213,11 @@ _A_PERSON = re.compile(
     r"ha(?:ha)+|je|moi|mes)\b|\bj'[a-z]|(?-i:\bme\b)|\b(?:scams?|fake|phishing)\b", re.I)
 
 
-def poses_as_office(text: str, unknown_link: bool = False, from_picture: bool = False) -> bool:
+def poses_as_office(text: str, unknown_link: bool = False) -> bool:
     """True if a text is told as if a Canadian or US road, post or government
     office wrote it. Naming one isn't enough. `unknown_link` says it links to a
     site we can't vouch for."""
-    message = _split(text)[1] if from_picture else text
-    message = message[:2000].replace("\u2019", "'")
+    message = text[:2000].replace("\u2019", "'")
     message = "\n".join(" ".join(line.split()) for line in message.split("\n") if line.strip())
     flat = message.replace("\n", " ")
     if _INTRODUCES.search(flat):

@@ -22,9 +22,9 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    OPEN_SITES, TEXT_SITES, names_itself, story_findings, text_story_findings, vouched_for,
+    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, names_itself, story_findings, text_story_findings, vouched_for,
 )
-from .text_sender import from_abroad, picture_sender, poses_as_office
+from .text_sender import from_abroad, poses_as_office, split_picture
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
@@ -59,11 +59,16 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
 
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
+# A bank that doesn't say which one it is.
+_YOUR_ACCOUNT_RE = re.compile(r"\byour (?:\w{1,20} ){0,2}account (?:is|was|has|will)\b|\bonline banking\b|"
+                              r"\bdear (?:\w{1,20} ){0,3}customer\b", re.I)
 
 
-def _sender_findings(sender: str, in_picture: bool = False) -> list[Finding]:
+def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = False) -> list[Finding]:
     """`in_picture` says the sender was read from a screenshot. Findings are
-    shared further than the picture is, so then they don't repeat it."""
+    shared further than the picture is, so then they don't repeat it. A clinic,
+    a landlord and a friend text from a full number too, so one in a picture
+    only counts when the text is about a `big_name` (see _about_a_big_name)."""
     sender = sender.strip()
     named = "" if in_picture else f" ({sender})"
     if not sender:
@@ -82,6 +87,11 @@ def _sender_findings(sender: str, in_picture: bool = False) -> list[Finding]:
                         f"{sender} is a registered shortcode. These are harder "
                         "to spoof, but shortcodes can still be leased by scammers.",
                         category="sender")]
+    if len(digits) >= 10 and in_picture and not big_name:
+        return [Finding(INFO, "Regular phone number",
+                        "The text came from a regular number. People, clinics and small "
+                        "businesses use those too, so that alone says nothing.",
+                        category="sender")]
     if len(digits) >= 10:
         return [Finding(WARN, "Full phone number, not a shortcode",
                         f"The text came from a regular number{named}. Banks, "
@@ -91,9 +101,15 @@ def _sender_findings(sender: str, in_picture: bool = False) -> list[Finding]:
     return [Finding(INFO, "Unrecognized sender format", sender, category="sender")]
 
 
-def _abroad_findings(sender: str, text: str, unknown_link: bool, from_picture: bool) -> list[Finding]:
+def _about_a_big_name(words: str) -> bool:
+    """True if a text names a bank, courier, carrier or government office, or
+    writes about your account the way a bank does."""
+    return bool(_KNOWN_NAME.search(words) or _YOUR_ACCOUNT_RE.search(words))
+
+
+def _abroad_findings(sender: str, posing: bool) -> list[Finding]:
     """An office in Canada or the US that writes from another country's number."""
-    if not from_abroad(sender) or not poses_as_office(text, unknown_link, from_picture):
+    if not posing or not from_abroad(sender):
         return []
     return [Finding(
         WARN, "Says it's an office here, sent from abroad",
@@ -182,8 +198,12 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         on_progress("parse_started", {})
 
     text, sender = tidy((text, sender))
-    seen_sender = picture_sender(text) if from_picture and not sender.strip() else ""
     text = unwrap_safe_links(refang(text.strip()))
+    # A phone's header around the message isn't part of its words. The links,
+    # and everything that is shown or kept, still come from the whole picture.
+    seen_sender, message = split_picture(text) if from_picture else ("", text)
+    if sender.strip():
+        seen_sender = ""
     links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
     urls = [analyze_url(link) for link in dict.fromkeys(links)]
 
@@ -195,7 +215,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
 
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
-    words, disguised = reveal(text)
+    words, disguised = reveal(message)
     lines, words = words, " ".join(words.split())
     language, lang_findings, matched_phrases = content_findings(words, kind="sms")
     if not from_picture:
@@ -204,10 +224,10 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if command := message_finding(words):
         lang_findings.append(command)
 
-    findings = _sender_findings(seen_sender or sender, in_picture=bool(seen_sender))
-    findings += _abroad_findings(
-        seen_sender or sender, lines,
-        any(not vouched_for((_safe_urlparse(u.url).hostname or "").lower()) for u in urls), from_picture)
+    posing = bool(seen_sender or sender) and poses_as_office(
+        lines, any(not vouched_for((_safe_urlparse(u.url).hostname or "").lower()) for u in urls))
+    findings = _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
+    findings += _abroad_findings(seen_sender or sender, posing)
     findings += _lure_findings(words, urls)
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
@@ -225,7 +245,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if enrich:
         findings += enrich(sender, urls)
     # The base models weigh in last, so they can see what the rules found.
-    findings += base_models.findings("sms", text, findings, activity=activity)
+    findings += base_models.findings("sms", message, findings, activity=activity)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
 
     score = min(sum(f.weight for f in findings), 100)
