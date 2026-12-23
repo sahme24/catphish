@@ -58,6 +58,9 @@ _EVENT = _any(r"\b(?:logged|log ?-?in|sign ?-?in|signed in|withdrawal|password|v
 _IF_NOT_YOU = _any(r"\bnot (?:you|done by you|made by you|authori[sz]ed)\b", r"\b(?:was|is)(?:n't| not) (?:you|correct)\b",
                    r"\b(?:did|have)(?:n't| ?not) (?:you )?(?:do|make|authori[sz]e|place|ask\w*|request\w*|approve)\b",
                    r"\bto (?:cancel|dispute)\b(?! your)", r"\bis a mistake\b")
+# "Oakville Schools IT: your Google password was changed" comes from whoever stands in front.
+_FROM_ELSEWHERE = re.compile(rf"\W{{0,4}}(?![^:]{{0,40}}\b(?:{_BIG_NAME}|\w*alert\w*|\w*secur\w*|support|help ?desk|notice|team|service|codes?|warning|"
+                             r"message|verif\w*|accounts?|urgent|important|info|otp|customer|fraud|department)\b)[\w&'. -]{2,40}: ", re.I)
 # "Call Lena at" or "call the school office" is somebody you know.
 _CALL_THEM = _any(rf"\b{_CALL}\W{{1,3}}(?:(?:us|support|our (?:\w+ )?(?:team|support)|customer \w+)\W{{1,3}})?"
                   rf"(?:(?:now|immediately|at|on)\W{{1,3}}){{0,2}}{_NUMBER}")
@@ -67,8 +70,9 @@ _CALL_THEM = _any(rf"\b{_CALL}\W{{1,3}}(?:(?:us|support|our (?:\w+ )?(?:team|sup
 # hour or tonight at nine over a bill, unless you call.
 _POWER_CUT = _any(r"\byour (?:\w+ ){0,2}(?:elec\w{2,12}|electri city|power|hydro|gas)(?: (?!bill)\w+){0,2}? (?:will|gets?|shall|is going to) (?:be )?"
                   r"(?:cut|close[ds]?|suspended|terminated|shut ?off|d[il]s ?-?connect\w*)\b")
-_NO_TIME = _any(r"\b(?:with)?in (?:the next )?(?:\d{1,2} ?(?:minutes?|mins?)|(?:1|one|an) hour)\b", r"\btonight\b", r"(?<!until )\b\d{1,2}(?:[:.]\d\d)? ?p\.?m\b",
-                r"\bnot (?:been )?updated?\b")
+_NO_TIME = _any(r"\b(?:with)?in (?:the next )?(?:\d{1,2} ?(?:minutes?|mins?)|(?:1|one|an) hour)\b", r"\btonight\b", r"\bnot (?:been )?updated?\b")
+_AT_NINE = _any(r"(?<!until )\b\d{1,2}(?:[:.]\d\d)? ?p\.?m\b")
+_ANOTHER_DAY = _any(r"\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]{0,6}\.? \d", r"\b(?:tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b")
 _OVER_A_BILL = _any(r"\b(?:unpaid|overdue|not updated?|to (?:stop|avoid|prevent) (?:it|this))\b")
 _CALL_IN = _any(rf"\b{_CALL}\b(?! (?:me|them)\b)", r"\bcustomer care\b")
 
@@ -82,8 +86,8 @@ _STUCK = _any(r"\b(?:on hold|warehouse|suspended|(?:cannot|can't|unable to|could
 _FIX_ADDRESS = _any(r"\bcheck,? (?:please|pls)\b", r"\b(?:update|modify|change|correct|fill in)\b.{0,40}\b(?:address|online|information)\b",
                     r"\bupdate it within\b", r"\brepl(?:y|ying)\b.{0,12}\bok\b")
 _ASKS_ITSELF = _any(r"\b(?:i|send me)\b")
-_SHOP = re.compile(r"\W{0,4}(?!(?:[\w'&]+ ){0,3}(?:\w*post\w*|usps|ups|fedex|dhl|dpd|evri|purolator|parcels?|packages?|deliver\w*|"
-                   r"shipping|couriers?|mail|service|logistics|alerts?|notice)\b)[\w'&]+(?: [\w'&]+){1,3} ?:", re.I)
+_SHOP = re.compile(r"\W{0,4}(?!(?:[\w'&]+ ){0,3}(?:customer|support|team|\w*post\w*|usps|ups|fedex|dhl|dpd|evri|purolator|parcels?|packages?|deliver\w*|"
+                   r"shipping|couriers?|mail|service|logistics|alerts?|notice)\b)[\w'&]+(?: [\w'&]+){0,3} ?:", re.I)
 
 # --- Tolls ---------------------------------------------------------------------
 # A toll road mails a bill with a due date. It doesn't want the money at once.
@@ -145,14 +149,21 @@ def _disguised(text: str) -> bool:
                for m in islice(_PIECES.finditer(text), 400))
 
 
-def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
+def problem_findings(text: str, sent: bool, hosts: list[str], official: bool = False) -> list[Finding]:
     """At most one warning. `sent` says the text sends you to a link we can't
-    vouch for, `hosts` are the sites it links to (see stories.as_told)."""
+    vouch for, `hosts` are the sites it links to (see stories.as_told). `official`
+    says it only links to official sites: then just the threat of an arrest counts."""
 
     def warn(title: str, detail: str, weight: int = 20) -> list[Finding]:
         return [Finding(WARN, title, detail, weight=weight, category="content")]
 
     seen = re.sub(r" {2,}", " ", _LOOSE.sub(" ", text)).strip()
+    if _ARREST.search(seen) and _CALL_AT_ONCE.search(seen):
+        return warn("Police or court threat",
+                    "It threatens you with a case or an arrest and wants you to call or pay right away. Police and courts "
+                    "don't do that by text. Look up the office's number yourself and ask.", 25)
+    if official:
+        return []
 
     if (_DEAR.search(text) and _CONTACT_US.search(text) or _CLICK_HERE.search(text)) and _disguised(text):
         return warn("Words spelled to get past filters",
@@ -168,10 +179,6 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
         return warn("Ticket or court notice by text",
                     "It copies an official paper about a toll or ticket and wants you to pay. Courts and cities mail those. "
                     "Look up their number yourself and ask. Don't use the link or number in this message.", 25)
-    if _ARREST.search(seen) and _CALL_AT_ONCE.search(seen):
-        return warn("Police or court threat",
-                    "It threatens you with a case or an arrest and wants you to call or pay right away. Police and courts "
-                    "don't do that by text. Look up the office's number yourself and ask.", 25)
     if _near(_TOLL, _PAY_AT_ONCE, seen, 120) and _YOU.search(seen) and not _FRIEND.search(seen):
         return warn("Toll to pay in a hurry",
                     "It says you owe a toll and hurries you to pay. Check on the toll company's own site instead.")
@@ -182,7 +189,7 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
                     "It says money from the government is waiting until you give your details. Sign in to the "
                     "government's own site to check, and don't send details from this message.")
 
-    if _near(_POWER_CUT, _NO_TIME, seen, 80) and _OVER_A_BILL.search(seen) and _CALL_IN.search(seen):
+    if (_near(_POWER_CUT, _NO_TIME, seen, 80) or _near(_POWER_CUT, _AT_NINE, seen, 80) and not _ANOTHER_DAY.search(seen)) and _OVER_A_BILL.search(seen) and _CALL_IN.search(seen):
         return warn("Threat to cut your power",
                     "It says your power goes off within hours unless you call. Power companies send letters and give "
                     "you weeks. Call the number on your own bill.")
@@ -193,7 +200,7 @@ def problem_findings(text: str, sent: bool, hosts: list[str]) -> list[Finding]:
                     "It says a parcel is stuck until you fix your address. Look up the parcel on the courier's own site "
                     "instead, with the number from the shop you ordered from.")
 
-    if _FROM_BIG_NAME.search(seen) and _EVENT.search(seen) and _IF_NOT_YOU.search(seen) and _CALL_THEM.search(seen):
+    if _FROM_BIG_NAME.search(seen) and not _FROM_ELSEWHERE.match(seen) and _EVENT.search(seen) and _IF_NOT_YOU.search(seen) and _CALL_THEM.search(seen):
         return warn("Big company with a number to call",
                     "It reports a charge or a sign-in and gives you a number to call. These companies don't text you one. "
                     "The person who answers is the scammer. Open the company's own app to check.")
