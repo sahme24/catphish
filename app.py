@@ -28,6 +28,8 @@ import shutil
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as StillSending
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -38,12 +40,14 @@ import anthropic
 import requests as http
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
                      Query, Response, WebSocket, WebSocketDisconnect)
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
                                RedirectResponse, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, inbound, local_llm, mailer,
                         microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
@@ -65,11 +69,13 @@ load_dotenv()
 @asynccontextmanager
 async def _lifespan(_app):
     stop = feeds.start()    # keeps the scam lists fresh in the background
+    stop_reports = mailer.start_reports()
     # Load the known-scam fingerprints now (about half a second), not during
     # someone's first scan.
     threading.Thread(target=signatures.available, daemon=True).start()
     yield
     stop.set()
+    stop_reports.set()
 
 
 app = FastAPI(title="CatPhish", version="1.9.2", lifespan=_lifespan)
@@ -119,6 +125,23 @@ async def database_trouble(request: Request, exc: sqlite3.OperationalError) -> R
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
         return PlainTextResponse(message, 503, headers)
     return JSONResponse({"detail": message}, 503, headers)
+
+
+_NO_PAGE = ('<!doctype html><html lang="en"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width"><title>Page not found | CatPhish</title>'
+            '<h1>We couldn\'t find that page</h1><p><a href="/">Go to the CatPhish home page</a></p></html>')
+
+
+@app.exception_handler(StarletteHTTPException)
+async def error_reply(request: Request, exc: StarletteHTTPException) -> Response:
+    """A wrong address opened in a browser gets a page with a way home. Every
+    other error, and every /api/ address, stays JSON."""
+    if (exc.status_code == 404 and request.method in ("GET", "HEAD")
+            and not request.url.path.startswith("/api/")
+            and "text/html" in request.headers.get("accept", "")):
+        page = STATIC / "404.html"
+        return FileResponse(page, 404) if page.is_file() else HTMLResponse(_NO_PAGE, 404)
+    return await http_exception_handler(request, exc)
 
 
 @app.middleware("http")
@@ -650,14 +673,26 @@ def _email_network(request: Request) -> str:
         parts = [p.strip() for p in (request.headers.get("x-forwarded-for") or "").split(",")
                  if p.strip()]
         ip = parts[-1] if parts else ""
-    return email_signin.network_key(ip or (request.client.host if request.client else ""))
+    return db.scramble(email_signin.network_key(
+        ip or (request.client.host if request.client else "")))
 
 
-def _send_signin_email(address: str, code: str, link: str, send_id: int) -> None:
+# Sign-in emails go out on their own few threads. The reply waits this long to
+# hear that one couldn't be sent; a slower mail server finishes on its own.
+_SIGNIN_MAIL = ThreadPoolExecutor(4, thread_name_prefix="signin-mail")
+_SIGNIN_MAIL_WAIT_S = 8
+_NOT_SENT = ("We couldn't send the email just now. Please try again in a few minutes, "
+             "or continue with Google.")
+
+
+def _send_signin_email(address: str, code: str, link: str, send_id: int) -> bool:
+    """True when the email went."""
     # Only when the mail server was never reached does the send not count. A
     # refused address still counts, or refused addresses would cost nothing.
-    if mailer.send_signin_link(address, code, link, email_signin.LINK_MINUTES) == "failed":
+    ending = mailer.send_signin_link(address, code, link, email_signin.LINK_MINUTES)
+    if ending == "failed":
         email_signin.refund(send_id)
+    return ending == "sent"
 
 
 def _same_origin_fetch(request: Request) -> bool:
@@ -681,8 +716,7 @@ class EmailSigninTyped(BaseModel):
 
 
 @app.post("/auth/email/start")
-def auth_email_start(req: EmailSigninRequest, request: Request, response: Response,
-                     background: BackgroundTasks) -> dict:
+def auth_email_start(req: EmailSigninRequest, request: Request, response: Response):
     """Mail a sign-in link. The reply never says whether an account exists."""
     if not _same_origin_fetch(request):
         raise HTTPException(403, detail="Start from the CatPhish sign-in page.")
@@ -693,13 +727,12 @@ def auth_email_start(req: EmailSigninRequest, request: Request, response: Respon
     if not mailer.configured() or origin is None:
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
-    return _issue_signin_email(request, response, background, origin, address,
+    return _issue_signin_email(request, response, origin, address,
                                req.next, _extension_link(request, req.link))
 
 
-def _issue_signin_email(request: Request, response: Response, background: BackgroundTasks,
-                        origin: str, address: str, next_path: str, link: str,
-                        replaces: str = "") -> dict:
+def _issue_signin_email(request: Request, response: Response, origin: str, address: str,
+                        next_path: str, link: str, replaces: str = "") -> dict | Response:
     """Make a code for `address`, tie it to this browser and mail it. Every
     address gets the same reply and the same wait. `replaces` is the pending
     value whose code and link stop working (a resend)."""
@@ -728,9 +761,19 @@ def _issue_signin_email(request: Request, response: Response, background: Backgr
     response.set_cookie(_EMAIL_CODE_COOKIE, issued.pending,
                         max_age=email_signin.LINK_MINUTES * 60, path=_EMAIL_SIGNIN_PATH,
                         httponly=True, samesite="strict", secure=_is_https(request))
-    # Sent after the reply, so how long it takes says nothing either.
-    background.add_task(_send_signin_email, address, issued.code,
-                        f"{origin}/auth/email/verify#token={issued.token}", issued.send_id)
+    # Every address is mailed, with or without an account, so neither the wait
+    # nor a failed send says anything about one.
+    sending = _SIGNIN_MAIL.submit(_send_signin_email, address, issued.code,
+                                  f"{origin}/auth/email/verify#token={issued.token}",
+                                  issued.send_id)
+    try:
+        if not sending.result(_SIGNIN_MAIL_WAIT_S):
+            # With the cookie, so "Resend code" works once mail does.
+            reply = JSONResponse({"detail": _NOT_SENT}, 503)
+            reply.raw_headers.extend(h for h in response.raw_headers if h[0] == b"set-cookie")
+            return reply
+    except StillSending:
+        pass
     return {"ok": True, "message": email_signin.SENT_REPLY, "resend_in": issued.wait}
 
 
@@ -739,8 +782,7 @@ class EmailSigninResend(BaseModel):
 
 
 @app.post("/auth/email/resend")
-def auth_email_resend(req: EmailSigninResend, request: Request, response: Response,
-                      background: BackgroundTasks) -> dict:
+def auth_email_resend(req: EmailSigninResend, request: Request, response: Response):
     """The "Resend code" button: a new email to the address this browser asked for, with
     the same limits and wait as asking again. The old code stops working."""
     if not _same_origin_fetch(request):
@@ -754,7 +796,7 @@ def auth_email_resend(req: EmailSigninResend, request: Request, response: Respon
     if not asked:
         raise HTTPException(410, detail="That code has expired or was already used. "
                             "Enter your email again to get a new one.")
-    return _issue_signin_email(request, response, background, origin, asked["email"],
+    return _issue_signin_email(request, response, origin, asked["email"],
                                asked["next"], asked["link"], replaces=pending)
 
 
@@ -905,6 +947,9 @@ def _sms_enrichment(sender: str, urls) -> list[Finding]:
     return _sightings_finding(sender.strip().lower(), urls)
 
 
+_AI_FAILURES_TO_REPORT = 5
+
+
 def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
     """Independent AI read of a finished case: (opinion, key_problem).
 
@@ -938,6 +983,8 @@ def _ai_opinion(case_dict: dict, own_key=None, may_retry=lambda: True) -> tuple:
         logger.warning("AI analysis failed%s: %s",
                        f" (own {own_key.provider} key)" if own_key is not None else "",
                        type(e).__name__)
+        if own_key is None and ai.failed_in_a_row() >= _AI_FAILURES_TO_REPORT:
+            mailer.tell_owner("ai_failing")
         if own_key is not None:
             return None, userkey.problem_message(e, own_key)
         return None, None
@@ -1085,7 +1132,7 @@ def _client_ip_hash(client_host: str | None, headers) -> str:
         ip = xff_parts[-1] if xff_parts else ""
     if not ip:
         ip = client_host or "unknown"
-    return hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32]
+    return db.scramble(hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32])
 
 
 def _guest_ip(connection) -> str:
@@ -1388,7 +1435,7 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
         if access.ai_skipped:
             evidence = None
         elif user is None:
-            access.guest_day = await asyncio.to_thread(db.reserve_guest_ai, _GUEST_AI_DAILY_CAP)
+            access.guest_day = await asyncio.to_thread(_reserve_guest_ai)
             if not access.guest_day:
                 evidence = None
 
@@ -1516,7 +1563,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
             asked = True
             opinion, key_problem = _ai_opinion(
                 evidence, own_key, may_retry=(lambda: True) if user is not None else
-                (lambda: db.reserve_guest_ai(_GUEST_AI_DAILY_CAP) is not None))
+                (lambda: _reserve_guest_ai() is not None))
     if opinion:
         # The AI's score becomes THE score, and the verdict comes from
         # it, so there's only ever one result on screen. Recompute the
@@ -2280,11 +2327,25 @@ _PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
 def _reserve_scan_ai(user_id) -> str | None:
     """Claim one daily AI scan. Returns what ran out, "account" or "server",
     if anything did. That costs the scan its AI review and nothing else."""
-    return db.reserve_paid_use(user_id, "scan", _AI_DAILY_LIMIT, _SERVER_AI_LIMIT)
+    return _reserve_account_ai(user_id, "scan", _AI_DAILY_LIMIT)
+
+
+def _reserve_account_ai(user_id, kind: str, limit: int) -> str | None:
+    exhausted = db.reserve_paid_use(user_id, kind, limit, _SERVER_AI_LIMIT)
+    if exhausted == "server" and _SERVER_AI_LIMIT > 0:
+        mailer.tell_owner("ai_limit", who="accounts")
+    return exhausted
+
+
+def _reserve_guest_ai() -> str | None:
+    day = db.reserve_guest_ai(_GUEST_AI_DAILY_CAP)
+    if day is None and _GUEST_AI_DAILY_CAP > 0:
+        mailer.tell_owner("ai_limit", who="guests")
+    return day
 
 
 def _reserve_ai_retry(user_id) -> None:
-    exhausted = db.reserve_paid_use(user_id, "retry", _AI_RETRY_LIMIT, _SERVER_AI_LIMIT)
+    exhausted = _reserve_account_ai(user_id, "retry", _AI_RETRY_LIMIT)
     if exhausted:
         message = (_PAID_BUSY if exhausted == "server" else
                    "Your daily AI allowance for this action is used up.")
@@ -2874,7 +2935,8 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     who = uid if uid != "guest" else _guest_ip(request)
     problem = _OPEN_CLAIMS.take(state["nonce"], req.link, state["version"], who)
     if problem:
-        raise HTTPException(429 if problem == open_link.DAILY else 409, problem)
+        raise HTTPException(
+            429 if problem in (open_link.DAILY, open_link.EVERYONE) else 409, problem)
     case, run = open_link.unpack(state)
     contacted = True    # unless we learn otherwise, even if this request dies
     try:
@@ -3147,6 +3209,20 @@ def api_contact(req: ContactRequest, background: BackgroundTasks,
                             "Please email catphish.support@gmail.com instead.")
     background.add_task(mailer.deliver_pending)
     return {"received": True, "ticket": ticket}
+
+
+@app.post("/api/admin/contact/erase")
+def api_erase_account(req: ResolvedTicket, user: dict | None = Depends(current_user)) -> dict:
+    """Erase the account behind a deletion request the person typed DELETE for."""
+    if not _is_owner(user):
+        raise HTTPException(status_code=404, detail="Not Found")
+    who = db.deletion_ticket_user(req.id)
+    if who is None:
+        raise HTTPException(status_code=409, detail="That isn't an open deletion request.")
+    if who == user["id"]:
+        raise HTTPException(status_code=409, detail="That is your own account.")
+    db.delete_account(who)
+    return {"ok": True}
 
 
 @app.post("/api/admin/contact/resolve")

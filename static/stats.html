@@ -9,8 +9,6 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <meta name="theme-color" content="#14100C">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/theme.css?v=20261219">
 <style>
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
@@ -25,7 +23,7 @@
   .grid2 .panel{margin-bottom:0;}
   .chart{position:relative;}
   .chart svg{display:block;width:100%;height:auto;overflow:visible;}
-  .chart .axis{fill:var(--faint);font-size:11px;font-family:"IBM Plex Mono",ui-monospace,monospace;}
+  .chart .axis{fill:var(--faint);font-size:11px;font-family:var(--font-body);}
   .chart .grid{stroke:var(--line);stroke-width:1;}
   .chart .bar{fill:var(--primary);}
   .chart .line{fill:none;stroke:var(--primary);stroke-width:2.5;stroke-linejoin:round;
@@ -45,13 +43,18 @@
   .row{display:grid;grid-template-columns:150px 1fr 56px;align-items:center;gap:12px;font-size:13.5px;color:var(--dim);}
   .row .track{height:10px;background:var(--bg-soft);border-radius:4px;overflow:hidden;}
   .row .fill{height:100%;border-radius:0 4px 4px 0;background:var(--primary);}
-  .row .val{text-align:right;color:var(--ink);font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px;}
+  .row .val{text-align:right;color:var(--ink);font-family:var(--font-body);font-size:12.5px;}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px;}
   table.t{width:100%;border-collapse:collapse;font-size:13px;}
   table.t th{text-align:left;font-weight:600;color:var(--faint);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;padding:0 8px 8px 0;}
   table.t td{padding:7px 8px 7px 0;border-top:1px solid var(--line);color:var(--dim);vertical-align:top;}
-  table.t td.n{text-align:right;color:var(--ink);font-family:"IBM Plex Mono",ui-monospace,monospace;}
-  .mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:12.5px;}
+  table.t td.n{text-align:right;color:var(--ink);font-family:var(--font-body);}
+  .mono{font-family:var(--font-body);font-size:12.5px;}
+  @media(max-width:640px){
+    #supportRows,#supportRows tbody{display:block;}
+    #supportRows tr{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);}
+    #supportRows td{border-top:0;}
+  }
   .empty{color:var(--faint);font-size:13px;}
   .note{font-size:12.5px;color:var(--faint);line-height:1.55;}
   #gate{display:none;}
@@ -74,7 +77,7 @@
 
     <div class="panel" id="supportQueue" hidden>
       <div class="panel-head"><span class="panel-title">Private support requests</span></div>
-      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved removes it and its message from this list. It does not erase account data.</p>
+      <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved removes it and its message from this list. It does not erase account data. "Erase account" on a deletion request does, for good, and emails nobody, so write to the person yourself.</p>
         <table class="t" id="supportRows"></table>
       </div>
     </div>
@@ -352,6 +355,21 @@ CatPhish.topbar("/stats").then(async user => {
         } catch { button.disabled = false; button.textContent = "Retry"; }
       };
       row.insertCell().appendChild(button);
+      if (request.topic === "deletion") {
+        const erase = document.createElement("button");
+        erase.className = "btn ghost";
+        erase.textContent = "Erase account";
+        erase.onclick = async () => {
+          if (!confirm(`Erase the account of ${request.email} and all their scans? This can't be undone.`)) return;
+          erase.disabled = true;
+          const r = await fetch("/api/admin/contact/erase", {
+            method: "POST", headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({id: request.id})}).catch(() => null);
+          if (r && r.ok) location.reload();
+          else { erase.disabled = false; erase.textContent = "Couldn't erase. Try again"; }
+        };
+        row.lastChild.appendChild(erase);
+      }
     }
   }
 

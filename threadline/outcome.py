@@ -254,7 +254,8 @@ def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) ->
     says the checks that ran found no warning signs."""
     advice = ADVICE[key]
     label = LABELS[key]
-    failed = [c["name"] for c in checks if c["status"] == FAILED]
+    failed = [c["name"] for c in checks
+              if c["status"] == FAILED or c.get("detail") == _FILTER_SILENT]
     skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
     if key == CANT_CONFIRM and lowered:
         advice = "Our checks and the AI review didn't agree. " + advice
@@ -415,6 +416,11 @@ def _known_scams(case) -> dict:
     return _check(name, DONE, "Not a close copy of any scam message we know.")
 
 
+# Skipped, not failed: it changes the label (describe) but never the result,
+# or a small warning sign would read "Be careful" whenever the filter is down.
+_FILTER_SILENT = "SpamAssassin didn't answer in time, so it wasn't counted."
+
+
 def _spam_filter(case) -> dict | None:
     name = "Spam filter (SpamAssassin)"
     if case.kind == "sms":
@@ -422,8 +428,7 @@ def _spam_filter(case) -> dict | None:
     log = _log(case)
     if SPAMASSASSIN in log:
         if not log[SPAMASSASSIN]["answered"]:
-            return _check(name, SKIPPED, "SpamAssassin didn't answer in time, so it "
-                          "wasn't counted.")
+            return _check(name, SKIPPED, _FILTER_SILENT)
         hits = _warnings(case, "spam_filter")
         if hits:
             return _check(name, HIT, _titles(hits))

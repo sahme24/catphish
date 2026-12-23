@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, mailer
+from threadline import db, email_signin, mailer
 
 guest = TestClient(app_module.app)
 HELP = {"topic": "support", "category": "not_working", "message": "The scan button does nothing."}
@@ -186,3 +186,78 @@ def test_only_the_owner_sees_and_resolves_tickets():
     assert guest.post(route, json={"id": number}).status_code == 404
     assert owner.post(route, json={"id": number}).is_success
     assert owner.get("/api/admin/stats").json()["support_requests"] == []
+
+
+# ---- erasing an account -----------------------------------------------------
+
+def _used_account(name):
+    uid = db.upsert_google_user(f"{name}@example.org", "Someone", name)["id"]
+    for kind in ("scan", "retry", "deep"):
+        db.reserve_paid_use(uid, kind, 9, 99)
+    db.carry_guest_ai(uid, db.utc_day())
+    db.record_scan(uid, {"case_id": f"c{uid}", "verdict": "LIKELY CLEAN", "confidence": "LOW", "score": 1,
+                         "headers": {"from_addr": "", "subject": "s"}, "urls": [], "findings": [],
+                         "kind": "email", "outcome": {"key": "nothing_found"}})
+    db.record_feedback(f"c{uid}", "LIKELY CLEAN", "email", "wrong", "", "signed_in", "h", user_id=uid)
+    email_signin.request_link(f"{name}@example.org", "network-" + name)
+    return uid
+
+
+def _rows(column, value):
+    """How many rows each table holds for one account or address."""
+    with db._connect() as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        return {t: conn.execute(f"SELECT COUNT(*) FROM {t} WHERE {column} = ?", (value,)).fetchone()[0]
+                for t in tables if column in {c["name"] for c in conn.execute(f"PRAGMA table_info({t})")}}
+
+
+def test_erasing_an_account_leaves_nothing_behind_and_touches_nobody_else():
+    with db._connect() as conn:    # tables somebody adds later
+        conn.execute("CREATE TABLE later_list (user_id INTEGER NOT NULL REFERENCES users(id), sender TEXT)")
+        conn.execute("CREATE TABLE later_note (author INTEGER NOT NULL REFERENCES users(id))")
+    owner, member, other = (_client_for(f"{n}@example.org", n) for n in ("owner", "member", "other"))
+    ids = {n: _used_account(n) for n in ("member", "other")}
+    with db._connect() as conn:
+        for uid in ids.values():
+            conn.execute("INSERT INTO later_list VALUES (?, 'a@example.com')", (uid,))
+            conn.execute("INSERT INTO later_note VALUES (?)", (uid,))
+    help_id = member.post("/api/contact", json=HELP).json()["ticket"]
+    other.post("/api/contact", json=HELP)
+    number = member.post("/api/contact", json={"topic": "deletion", "confirm": "DELETE"}).json()["ticket"]
+    before = _rows("user_id", ids["member"])
+    # Nearly every kind of row is really there, so an empty table can't hide a gap.
+    assert before["later_list"] == before["scans"] == before["guest_ai_debits"] == 1
+    kept = _rows("user_id", ids["other"]), _rows("author", ids["other"]), _rows("email", "other@example.org")
+
+    route = "/api/admin/contact/erase"
+    assert guest.post(route, json={"id": number}).status_code == 404
+    assert member.post(route, json={"id": number}).status_code == 404
+    assert owner.post(route, json={"id": help_id}).status_code == 409
+    assert owner.post(route, json={"id": number}).json() == {"ok": True}
+
+    assert set(_rows("user_id", ids["member"]).values()) == {0}
+    assert _rows("author", ids["member"]) == {"later_note": 0}
+    assert set(_rows("email", "member@example.org").values()) == {0}
+    assert _rows("inbox", "member@example.org") == {"email_signin_sends": 0}
+    assert (_rows("user_id", ids["other"]), _rows("author", ids["other"]),
+            _rows("email", "other@example.org")) == kept
+    assert member.get("/api/me").json() == {"user": None}
+    assert other.get("/api/history").status_code == 200
+    assert owner.post(route, json={"id": number}).status_code == 409
+
+
+def test_an_erase_that_fails_changes_nothing():
+    uid = _used_account("member")
+    before = _rows("user_id", uid)
+    with db._connect() as conn:
+        conn.execute("CREATE TRIGGER no BEFORE DELETE ON users BEGIN SELECT RAISE(ABORT, 'no'); END")
+    with pytest.raises(sqlite3.IntegrityError):
+        db.delete_account(uid)
+    assert _rows("user_id", uid) == before
+
+
+def test_the_owner_cannot_erase_their_own_account_by_mistake():
+    owner = _client_for("owner@example.org", "owner")
+    number = owner.post("/api/contact", json={"topic": "deletion", "confirm": "DELETE"}).json()["ticket"]
+    assert owner.post("/api/admin/contact/erase", json={"id": number}).status_code == 409
+    assert owner.get("/api/me").json()["user"]
