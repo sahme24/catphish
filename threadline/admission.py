@@ -86,6 +86,24 @@ def trouble(path):
     return SCAN_TROUBLE if path in _PATHS else TROUBLE
 
 
+class Refused(HTTPException):
+    """A request that can't start now, answered by refused_answer."""
+
+
+def refusal(path, detail):
+    """What a refused request is told. The iPhone Shortcut only reads a result's
+    own fields, so for a scan they say that nothing was checked."""
+    if path != "/api/scan":
+        return {"detail": detail}
+    said = detail["message"] if isinstance(detail, dict) else detail
+    return {"detail": detail, "verdict_label": "Not checked", "outcome": {"advice": said},
+            "verification_step": "Wait a minute, then share the message again."}
+
+
+async def refused_answer(request, exc):
+    return JSONResponse(refusal(request.url.path, exc.detail), exc.status_code, exc.headers)
+
+
 class WorkBudget:
     """One request per caller, a shared ceiling, and a short waiting line.
 
@@ -345,7 +363,7 @@ class WorkGuard:
                 if reason == _LEFT:
                     return await next_message()
                 if reason:
-                    raise HTTPException(429, {"message": reason}, headers=_retry_headers(reason))
+                    raise Refused(429, {"message": reason}, headers=_retry_headers(reason))
             return message
 
         running = set()
@@ -378,7 +396,7 @@ async def _refuse(scope, receive, send, reason, status=429):
         await ws.accept()
         await ws.send_json({"type": "error", "message": reason})
         return await ws.close(code=1013)
-    response = JSONResponse({"detail": {"message": reason}}, status_code=status,
+    response = JSONResponse(refusal(scope["path"], {"message": reason}), status_code=status,
                             headers=_retry_headers(reason))
     return await response(scope, receive, send)
 

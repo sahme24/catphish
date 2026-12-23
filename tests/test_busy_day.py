@@ -354,9 +354,39 @@ def stuck(client, monkeypatch):
     holder.close()
 
 
+def _shortcut_says(reply):
+    """The two lines the iPhone Shortcut shows. Without them it tells people
+    their free scans are used up."""
+    body = reply.json()
+    return body.get("verdict_label"), body.get("outcome", {}).get("advice")
+
+
+@pytest.mark.parametrize("step", ["knock", "enter"])
+def test_the_iphone_shortcut_says_a_busy_scan_was_not_checked(client, monkeypatch, step):
+    async def busy(*args, **kwargs):
+        return app_module.admission._BUSY
+
+    monkeypatch.setattr(app_module.app.state.work_budget, step, busy)
+    reply = client.post("/api/scan", json={**SMS, "offline": True}, headers={"X-CatPhish-Guest-AI": "0"})
+    assert reply.status_code == 429 and reply.headers["retry-after"] == "5"
+    assert reply.json()["detail"] == {"message": app_module.admission._BUSY}
+    assert _shortcut_says(reply) == ("Not checked", app_module.admission._BUSY)
+    # Everyone else reads only the message.
+    other = client.post("/api/explain", json={"case": {}})
+    assert other.status_code == 429 and list(other.json()) == ["detail"]
+
+
+def test_a_used_up_day_still_offers_the_free_sign_in(client, monkeypatch):
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 0)
+    reply = client.post("/api/scan", json={**SMS, "offline": True}, headers={"X-CatPhish-Guest-AI": "0"})
+    assert reply.status_code == 429 and reply.json()["detail"]["needs_auth"]
+    assert _shortcut_says(reply) == (None, None)
+
+
 def test_a_stuck_database_gets_plain_words(client, stuck, monkeypatch):
     reply = client.post("/api/scan", json=SMS)
-    assert reply.status_code == 503 and reply.json() == {"detail": SCAN_TROUBLE}
+    assert reply.status_code == 503 and reply.json()["detail"] == SCAN_TROUBLE
+    assert _shortcut_says(reply) == ("Not checked", SCAN_TROUBLE)
     with client.websocket_connect("/ws/scan") as ws:
         ws.send_json(SMS)
         assert ws.receive_json() == {"type": "error", "message": SCAN_TROUBLE}

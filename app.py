@@ -107,6 +107,7 @@ async def _work_identity(connection):
 
 app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity)
+app.add_exception_handler(admission.Refused, admission.refused_answer)
 
 
 @app.exception_handler(sqlite3.OperationalError)
@@ -118,7 +119,7 @@ async def database_trouble(request: Request, exc: sqlite3.OperationalError) -> R
     headers = {"Retry-After": "60", "Cache-Control": "no-store"}
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
         return PlainTextResponse(message, 503, headers)
-    return JSONResponse({"detail": message}, 503, headers)
+    return JSONResponse(admission.refusal(request.url.path, message), 503, headers)
 
 
 @app.middleware("http")
