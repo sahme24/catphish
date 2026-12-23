@@ -262,6 +262,64 @@
     .tap::before, .cat-badge:has(.tap)::before { animation: none; opacity: 0; }
   }
 
+  /* The same demo for phones. There is no cat inside a phone's mail app, so
+     the message sits in its own white window, and the button and the answer
+     belong to CatPhish. One view at a time in one grid cell, with a height
+     that fits all three, so the page below doesn't move. */
+  .stage.pocket {
+    display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); gap: 16px;
+    height: auto; min-height: 668px; padding: 24px 16px 16px;
+  }
+  /* Without JS nothing here would answer a tap. */
+  html:not([data-device]) .stage.pocket { display: none; }
+  .pocket .stage-try { position: static; padding: 0 4px; }
+  .pocket .window { display: grid; border-radius: 14px; overflow: hidden; background: #FFFFFF; color: #0F0F0F; font-size: 16px; line-height: 1.5; }
+  .pocket .window > * { grid-area: 1 / 1; min-width: 0; }
+  .pocket .inbox { display: grid; border: 0; background: none; }
+  .pocket .inbox li { display: grid; }
+  .pocket .inbox li + li { border-top: 1px solid #E8E8E8; }
+  .pocket .inbox button { align-content: center; padding: 16px; border: 0; font-size: 15px; touch-action: manipulation; }
+  .pocket .inbox b { font-size: 16px; }
+  .pocket .inbox .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .pocket .inbox .tap { right: 12px; bottom: 12px; }
+  .pocket .inbox button:has(.tap) .preview { padding-right: 96px; }
+  .pocket .back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px 0 10px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
+  .pocket .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .pocket .message { max-width: none; padding: 4px 16px 20px; }
+  .pocket .message .subject { margin: 0 0 16px; font-size: 21px; }
+  .pocket .message p { margin: 18px 0 0; overflow-wrap: anywhere; }
+  .pocket .message .bubble { padding: 12px 14px; border-radius: 4px 18px 18px 18px; background: #EFEFEF; }
+  .pocket .message .link { display: inline-block; color: #2456C9; text-decoration: underline; }
+  .pocket .smudge { display: inline-block; width: 3.6em; height: 0.72em; border-radius: 0.36em; background: currentColor; opacity: 0.55; filter: blur(3px); }
+  .pocket .result-card {
+    position: static; width: auto; padding: 16px 16px 6px; border: 0; border-radius: 0; box-shadow: none; font-size: 15px;
+    animation: answerIn 0.35s var(--ease);
+  }
+  .pocket .result-card .top button { width: 44px; height: 44px; margin: -12px -12px -12px auto; font-size: 24px; }
+  .pocket .result-card .about { margin: 0 0 6px; color: #A8A8A8; font-size: 14px; }
+  .pocket .result-card li span { font-size: 14px; }
+  .pocket .result-card .answer { font-size: 40px; text-wrap: balance; }
+  .pocket .result-card.neutral .answer { color: #F6F6F6; }
+  @keyframes answerIn { from { transform: translateY(100%); } to { transform: none; } }
+  .pocket .next { display: grid; gap: 10px; }
+  .pocket .next .btn { width: 100%; padding-inline: 12px; border-color: #0F0F0F; color: #0F0F0F; touch-action: manipulation; }
+  .pocket .next .btn:not(.dark):hover { background: rgba(15, 15, 15, 0.08); }
+  .pocket .next .btn.dark { background: #0F0F0F; color: #FFFFFF; }
+  .pocket .next .btn.dark:hover { background: #2A2A2A; }
+  .pocket .next .btn:disabled { opacity: 1; }
+  .pocket .next :focus-visible { outline-offset: 2px; }
+  .pocket .next p { font-size: 15px; line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; }
+  .pocket .next .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pocket .say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .pocket [hidden] { display: none; }
+  @media (min-width: 700px) {
+    /* A tablet, or a phone on its side. */
+    .stage.pocket { grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 420px); gap: 24px 40px; min-height: 520px; padding: 32px; }
+    .pocket .window { grid-area: 1 / 2 / 3; }
+    .pocket .next { align-content: start; }
+    .pocket .next p { text-align: left; }
+  }
+
   /* Tables: hairlines, no boxes. */
   .grid-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
   .grid-table th, .grid-table td { padding: 13px 12px 13px 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: top; }
@@ -810,6 +868,39 @@
         </div>
       </div>
     </div>
+
+    <!-- Phones: pick a message, check it, read the answer. See pocketDemo(). -->
+    <div class="stage pocket for-phone" id="phoneDemo" role="group" aria-labelledby="phoneTitle">
+      <div class="stage-try">
+        <h3 id="phoneTitle">Try it here</h3>
+        <p>Tap a message, then check it. These are made-up examples, so nothing is sent.</p>
+      </div>
+      <div class="window">
+        <ul class="inbox" id="phoneList" aria-label="Example messages"></ul>
+        <div id="phoneReader" hidden>
+          <button type="button" class="back" id="phoneBack"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>All messages</button>
+          <div class="message" id="phoneMessage"></div>
+        </div>
+        <div class="result-card" id="phoneCard" role="group" aria-labelledby="phoneAnswer" hidden>
+          <div class="top"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg>CatPhish<button type="button" id="phoneClose" aria-label="Close the answer">&times;</button></div>
+          <p class="about"></p>
+          <h4 class="answer" id="phoneAnswer" tabindex="-1"></h4>
+          <p class="do"></p>
+          <ul></ul>
+        </div>
+      </div>
+      <div class="next" id="phoneAsk" hidden>
+        <button type="button" class="btn lg dark" id="phoneCheck"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15"/><rect x="9" y="3" width="6" height="3.5" rx="1"/></svg><span>Paste and check</span></button>
+        <p>For a real message, copy it first, then tap this button in CatPhish.</p>
+      </div>
+      <div class="next" id="phoneNext" hidden>
+        <div class="pair">
+          <button type="button" class="btn lg" id="phoneAgain">Try another</button>
+          <a class="btn lg dark" href="/scan">Check yours</a>
+        </div>
+      </div>
+      <span class="say" id="phoneSay" role="status"></span>
+    </div>
   </section>
 
   <!-- ============================================ what the answer means -->
@@ -1047,6 +1138,26 @@ if (reduceMotion) {
   }
 })();
 
+// Shared by the two examples below.
+const DEMO_MARK = { x: ["Warning", "M3.5 3.5l9 9M12.5 3.5l-9 9"], y: ["OK", "M2.5 8.5l3.5 3.5 7.5-8"] };
+const demoMake = (tag, text, cls) => {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+};
+function demoMark(kind) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
+  svg.setAttribute("class", kind);
+  svg.setAttribute("viewBox", "0 0 16 16");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", DEMO_MARK[kind][0]);
+  path.setAttribute("d", DEMO_MARK[kind][1]);
+  svg.append(path);
+  return svg;
+}
+
 /* The example inbox. The emails and answers are written here: nothing is
    scanned and nothing leaves the page. Rows are [mark, check, what it found],
    with x for a warning and y for fine. The three scams got the same answer
@@ -1091,30 +1202,13 @@ if (reduceMotion) {
         ["y", "Wording", "No pressure and no requests for private details."],
         ["y", "Links", "None in this message."]] },
   ];
-  const MARK = { x: ["Warning", "M3.5 3.5l9 9M12.5 3.5l-9 9"], y: ["OK", "M2.5 8.5l3.5 3.5 7.5-8"] };
   const $ = id => document.getElementById(id);
   const mail = $("demoMail"), message = $("demoMessage"), card = $("demoCard"), cat = $("demoCat");
   const catWords = cat.querySelector("span");
   const onePane = window.matchMedia("(max-width: 1240px)");
+  const make = demoMake, mark = demoMark;
   let open = 0, timer, tried = false;
 
-  const make = (tag, text, cls) => {
-    const el = document.createElement(tag);
-    if (text) el.textContent = text;
-    if (cls) el.className = cls;
-    return el;
-  };
-  function mark(kind) {
-    const NS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
-    svg.setAttribute("class", kind);
-    svg.setAttribute("viewBox", "0 0 16 16");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", MARK[kind][0]);
-    path.setAttribute("d", MARK[kind][1]);
-    svg.append(path);
-    return svg;
-  }
   const tap = make("span", "", "tap");
   tap.setAttribute("aria-hidden", "true");
   tap.append(make("span", "Click here"));
@@ -1186,15 +1280,125 @@ if (reduceMotion) {
   show("answer");   // the first email starts with its answer showing
 })();
 
+/* The example for phones: pick a message, check it, read the answer. Written
+   here like the inbox above, so nothing is scanned and nothing leaves the
+   page. Every answer is the one the real check gives for that text with the
+   AI review off; tests/test_home_phone_demo.py runs them. `link` is the part
+   before and after a smudge, so no address anyone could own is printed. */
+(function pocketDemo() {
+  if (document.documentElement.dataset.device !== "phone") return;
+  const SMS = "Text message";
+  const MESSAGES = [
+    { from: "(555) 013-4477", face: "#", time: "10:32", subject: SMS,
+      body: "Your parcel is on hold. Pay the $1.99 redelivery fee within 24 hours or it goes back to the sender.",
+      link: ["parcel-", ".click/pay"], tone: "bad", answer: "Likely scam",
+      advice: "Don't click or reply. Open the company's site yourself to check.",
+      rows: [["x", "Wording", "Rushes you and asks for a small payment."],
+        ["x", "Common scam", "A parcel problem with a link to a site we don't know."],
+        ["x", "Links", "The address ends in .click, which scammers often use."]] },
+    { from: "Northfield Bank", address: "alerts@northfie1d-bank.example", time: "8:15", subject: "Your account is locked",
+      body: "We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed.",
+      link: ["northfie1d-", ".click/login"], tone: "bad", answer: "Likely scam",
+      advice: "Don't click or reply. Open the company's site yourself to check.",
+      rows: [["x", "Wording", "Rushes you and asks for your password."],
+        ["x", "Common scam", "An account problem with a link to a site we don't know."],
+        ["x", "Links", "The address ends in .click, which scammers often use."]] },
+    { from: "Maya Chen", time: "Mon", subject: SMS,
+      body: "Are we still on for lunch on Saturday? I booked the table for 12:30, and Leo is coming too.",
+      tone: "neutral", answer: "Nothing found by our checks",
+      advice: "The AI review didn't run on this one, and our checks alone miss some scams. That's not a guarantee. If it asks for money or a password, check another way first.",
+      rows: [["y", "Wording", "No pressure and no requests for private details."],
+        ["y", "Links", "None in this message."]] },
+  ];
+  const $ = id => document.getElementById(id);
+  const make = demoMake;
+  const list = $("phoneList"), reader = $("phoneReader"), message = $("phoneMessage"), card = $("phoneCard");
+  const check = $("phoneCheck"), windowBox = list.parentElement;
+  let open = 0, timer;
+
+  // One view at a time. Focus moves with it, and the top of the new view
+  // comes back on screen if the tap was further down.
+  function show(view, focus) {
+    clearTimeout(timer);
+    list.hidden = view !== "list";
+    reader.hidden = $("phoneAsk").hidden = view !== "message";
+    card.hidden = $("phoneNext").hidden = view !== "answer";
+    check.disabled = false;
+    check.querySelector("span").textContent = "Paste and check";
+    $("phoneSay").textContent = "";
+    if (focus) focus.focus({ preventScroll: true });
+    if (windowBox.getBoundingClientRect().top < 0) windowBox.parentElement.scrollIntoView({ block: "start" });
+  }
+  function read(index) {
+    open = index;
+    const m = MESSAGES[index];
+    const from = make("div", "", "from"), who = make("div"), face = make("i", m.face || m.from[0]);
+    face.setAttribute("aria-hidden", "true");
+    who.append(make("b", m.from));
+    if (m.address) who.append(make("br"), make("span", m.address));
+    from.append(face, who);
+    const subject = make("h4", m.subject, "subject");
+    subject.tabIndex = -1;
+    const words = make("p", m.body, m.subject === SMS ? "bubble" : "");
+    if (m.link) {
+      const link = make("span", "", "link"), smudge = make("span", "", "smudge");
+      smudge.setAttribute("role", "img");
+      smudge.setAttribute("aria-label", "hidden");
+      link.append(m.link[0], smudge, m.link[1]);
+      words.append(" ", link);
+    }
+    message.replaceChildren(subject, from, words);
+    show("message", subject);
+  }
+  function answer() {
+    const m = MESSAGES[open];
+    card.className = "result-card " + m.tone;
+    card.querySelector(".about").textContent = (m.subject === SMS ? "Text from " : "Email from ") + m.from;
+    card.querySelector(".answer").textContent = m.answer;
+    card.querySelector(".do").textContent = m.advice;
+    card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
+      const li = make("li");
+      li.append(demoMark(kind), make("b", name), make("span", found));
+      return li;
+    }));
+    show("answer", $("phoneAnswer"));
+  }
+  const back = () => show("list", list.querySelectorAll("button")[open]);
+
+  list.append(...MESSAGES.map((m, i) => {
+    const li = make("li"), button = make("button");
+    button.type = "button";
+    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", m.subject, "line first"), " ",
+      make("span", m.body, "line preview"));
+    button.addEventListener("click", () => { tap.remove(); read(i); });
+    li.append(button);
+    return li;
+  }));
+  const tap = make("span", "", "tap");
+  tap.setAttribute("aria-hidden", "true");
+  tap.append(make("span", "Tap here"));
+  list.querySelector("button").append(tap);
+
+  check.addEventListener("click", () => {
+    check.disabled = true;
+    check.querySelector("span").textContent = $("phoneSay").textContent = "Checking this message\u2026";
+    timer = setTimeout(answer, reduceMotion ? 0 : 700);
+  });
+  $("phoneClose").addEventListener("click", () => show("message", check));
+  $("phoneBack").addEventListener("click", back);
+  $("phoneAgain").addEventListener("click", back);
+})();
+
 /* Floating button: visible once the hero buttons are off screen, hidden
-   while the plan buttons or closing call to action are on screen. */
+   while the phone example, the plan buttons or the closing call to action
+   are on screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let closingVisible = false, plansVisible = false;
+  let closingVisible = false, plansVisible = false, demoVisible = false;
   function update() {
-    const show = !heroVisible && !closingVisible && !plansVisible;
+    const show = !heroVisible && !closingVisible && !plansVisible && !demoVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
@@ -1203,6 +1407,9 @@ if (reduceMotion) {
   }
   new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("heroCtas"));
+  // It would sit on top of the example's own button.
+  new IntersectionObserver(es => { demoVisible = es[0].isIntersecting; update(); })
+    .observe(document.getElementById("phoneDemo"));
   new IntersectionObserver(es => { plansVisible = es[0].isIntersecting; update(); })
     .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
