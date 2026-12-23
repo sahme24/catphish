@@ -42,24 +42,6 @@ source.close()
 docker compose cp app:/tmp/backup.db "$OUT"
 docker compose exec -T app rm -f /tmp/backup.db
 
-# Which accounts were erased: a number and a date each. When you put a backup
-# back, put this file beside the database too, as /data/threadline.db.erased,
-# or those accounts come back with it. It only ever grows.
-ERASED="$DEST/threadline.db.erased"
-touch "$ERASED"
-# No list yet is fine. A list we can't read is not: then this stops here, and
-# the backup without its list says so instead of looking finished.
-if ! docker compose exec -T app sh -c \
-  'if [ -e /data/threadline.db.erased ]; then cat /data/threadline.db.erased; fi' > "$ERASED.now"; then
-  rm -f "$ERASED.now"
-  echo "ERROR: wrote $OUT, but couldn't read the list of erased accounts."
-  echo "       Run this again before you rely on that backup."
-  exit 1
-fi
-sort -u "$ERASED.now" "$ERASED" > "$ERASED.new"
-mv "$ERASED.new" "$ERASED"
-rm -f "$ERASED.now"
-
 echo "==> Wrote $OUT ($(du -h "$OUT" | cut -f1))"
 
 # Keep the last 14 and drop the rest, so a daily cron can't quietly fill
