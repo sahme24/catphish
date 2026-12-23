@@ -97,19 +97,52 @@ def says_who_it_is(email: ParsedEmail, text: str) -> bool:
 
 # Said to the reader, about money that is theirs to have.
 _YOUR_FORTUNE = _any(
-    r"\byou(?:'re| are| were| have been| will be)? (?:\w+ ){0,4}(?:beneficiary|next of kin|heir)\b",
-    r"\byour (?:\w+ ){0,2}(?:inheritance|funds?|compensation|winnings?|consignment|beneficiary)\b",
-    r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|paid|send)\w*\b[^.!?]{0,80}\b(?:to you|into your (?:\w+ )?account)\b",
+    r"\byou(?! (?:\w+ ){0,3}(?:name|make|add|list|include) )(?:'re| are| were| have been| will be)? (?:\w+ ){0,4}(?:beneficiary|next of kin|heir)\b",
+    r"\byour (?:\w+ ){0,2}(?:inheritance|compensation|winnings?|consignment|beneficiary)\b",
+    r"\b(?:releas|claim|transfer|receiv|collect|access|process|pay|deliver|remit)\w*\b[^.!?]{0,30}\byour (?:\w+ ){0,2}funds?\b",
+    r"\byour (?:\w+ ){0,2}funds?\b[^.!?]{0,40}\b(?:releas|transferred|approved|ready|waiting|available|deliver|credited|paid)\w*\b",
+    r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|paid|send)\w*\b"
+    r"(?:(?!\bthanks to you\b|\b(?:receipt|booklet|brochure|guide|newsletter) (?:\w+ ){0,4}to you\b)[^.!?]){0,80}\b(?:to you|into your (?:\w+ )?account)\b",
+    r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|send)\w*\b[^.!?]{0,40}[$£€] ?\d{1,3}(?:[,.]\d{3})+[^.!?]{0,60}(?<!\bthanks )\bto you\b",
+    r"\byou to (?:receive|inherit|claim) (?:it|them|(?:\w+ ){0,3}(?:sum|funds?|money|fortune|estate|donation|grant)|[$£€] ?\d[\d.,]*)\b",
+    r"(?:[$£€] ?\d[\d.,]*|\b(?:million|thousand|dollars|euros|pounds))(?: \w+){0,2} for you\b",
     r"\b(?:send|provide|give|forward|submit|confirm|supply|furnish|include|reply with|need|require)\b[^.!?\n]{0,60}"
-    r"\byour (?:full names?|bank (?:details|account)|account (?:details|number)|passport)\b",
+    r"\byour (?:bank (?:details|account)|account (?:details|number)|passport)\b",
     # A form to fill in.
-    r"\byour (?:full names?|bank (?:details|account)|account (?:details|number)|passport)\b[^.!?\n]{0,20}(?::|\.\.|__)")
+    r"\byour (?:bank (?:details|account)|account (?:details|number)|passport)\b[^.!?\n]{0,20}(?::|\.\.|__)")
+# Said in scams and by ordinary charities.
+_MAYBE_YOURS = _any(
+    r"\byour (?:\w+ ){0,2}funds?\b",
+    r"\b(?:send|provide|give|forward|submit|confirm|supply|furnish|include|reply with|need|require)\b[^.!?\n]{0,60}\byour full names?\b",
+    r"\byour full names?\b[^.!?\n]{0,20}(?::|\.\.|__)")
+# Asks the reader to give.
+_GIVE_US = _any(
+    r"\b(?:make|making|send|consider) (?:a|an|your|another) (?:\w+ ){0,2}(?:donation|gift|contribution|pledge)\b",
+    r"\b(?:please|will you|can you|could you|would you|if you can|to) (?:\w+ )?(?:donate|give|chip in)\b(?! (?:it|this|that|the|part|some|half|\d+ ?%))",
+    r"\bdonate (?:now|today|here|online|before|by|[$£€] ?\d)", r"\byour (?:\w+ )?(?:donations?|gift) (?:today |now )?(?:will (?:help|go|pay|be (?:sent|used|matched|doubled))|goes?|helps?|pays?|provides?|keeps?|makes?)\b",
+    r"\b(?:leave|leaving) (?:us )?(?:a|your) (?:\w+ )?(?:gift|legacy)\b", r"\byou give\b")
+# Money a person has and wants to pass on.
+_THEIR_MONEY = _any(
+    r"\b(?:inherit\w*|lottery|jackpot|fortune|widow|philanthropist)\b", r"\bmy (?:late|dead|deceased|money|funds?|wealth|estate|client)\b",
+    r"\b(?:donation|gift|grant|sum|money|funds?|cheque|check)\b[^.!?]{0,60}\bfor you\b",
+    r"\b(?:give|gives|giving|donate|donates|donating)(?: out| away)? (?:\w+ ){0,3}[$£€] ?\d{1,3}(?:[,.]\d{3})+", r"\bgiv(?:e|ing) (?:out|away) (?:the|this|my) (?:money|funds?|sum)\b",
+    r"\bi (?:have|had|want|wish|need|am)\b[^.!?]{0,40}(?:[$£€] ?\d|\b(?:million|(?:trusted|honest|trustworthy|reliable) (?:person|friend|partner))\b)",
+    r"\byou(?:'ll| will| would| can| may)? (?:\w+ )?(?:receive|keep|won)\b",
+    r"\b(?:chosen|selected|picked|choose) you\b|\byou (?:\w+ ){0,3}(?:chosen|selected|picked)\b")
 
 
 def talks_about_large_sums(email: ParsedEmail, text: str) -> bool:
     """True for a charity or an investor writing about its own millions. It says who it is,
-    and doesn't say that the money is for you."""
-    return says_who_it_is(email, text) and not _YOUR_FORTUNE.search(text[:12_000])
+    and doesn't say that the money is for you. Also true for a small charity's appeal from a
+    free mailbox."""
+    start = text[:12_000]
+    if _YOUR_FORTUNE.search(start):
+        return False
+    asks = bool(_GIVE_US.search(start))
+    maybe = bool(_MAYBE_YOURS.search(start))
+    if says_who_it_is(email, text):
+        return asks or not maybe
+    return asks and not maybe and not _replies_elsewhere(email) and not _MOVES_MONEY.search(start) and not _THEIR_MONEY.search(start)
 
 
 def _elsewhere(hosts: list[str], sender: str, text: str) -> str:
@@ -249,13 +282,13 @@ _YOURS = _any(r"\b(?:claim|confirm|congratulations|selected|chosen|handpicked|su
 
 _BIG_SUM = _any(r"(?:[$£€]|\b(?:usd?|eur|gbp|euros?)) ?\$? ?\d{1,3}(?:[,.]\d{3}){1,}", r"\b\d{1,3}(?:[,.]\d{3}){2,}(?:\.\d\d)?\b",
                 r"\b\d+(?:\.\d+)? ?(?:m|million|billion|thousand)\b", r"\b(?:large|huge|substantial|total) (?:sum|amount)\b")
-_FREE_MONEY = _any(
+_MOVES_MONEY = _any(
     r"\b(?:release|transfer\w*|payment|remittance|disburse\w*)\b[^.!?]{0,60}\b(?:of )?(?:your|the|this|huge|these) (?:\w+ ){0,3}(?:fund|funds|sum|money)\b",
     r"\b(?:approved|release)\b[^.!?]{0,40}\b(?:the )?(?:sum|amount|funds?) of\b", r"\b(?:dormant|unclaimed|abandoned|over-?invoiced) (?:\w+ )?(?:funds?|accounts?|deposits?|sum)\b",
     r"\b(?:inheritance|bequeath\w*|next of kin|beneficiary|restitution|compensation (?:fund|payment)|consignment)\b",
-    r"\b(?:donat\w+|give out|giving)\b[^.!?]{0,90}\b(?:to you|people|fortune|charit\w+)\b",
     r"\b(?:move|receive|re-?invest|transfer|invest)\b[^.!?]{0,50}\b(?:asset funds?|(?:his|her|the|this|my) (?:funds?|money|fortune)|into your account)\b",
     r"\byou have (?:just )?received a payment of\b")
+_FREE_MONEY = _any(_MOVES_MONEY.pattern, r"\b(?:donat\w+|give out|giving)\b[^.!?]{0,90}\b(?:to you|people|fortune|charit\w+)\b")
 _WHO_SAYS = _any(
     r"\b(?:i'?m|i am|my name is|this is|from) (?:the )?(?:mr|mrs|ms|miss|dr|barr\w*|engr|sgt|rev|prince|princess|sir)\b",
     r"\bmy name is\b", r"\b(?:central|world|united) bank\b", r"\bunited nations?\b", r"\b(?:imf|ecowas|fbi|interpol|moneygram|western union)\b",
