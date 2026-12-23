@@ -415,6 +415,19 @@ table.data tbody tr{transition:background-color 0.15s var(--ease);}
 table.data tbody tr:hover{background-color:var(--bg-soft);}
 .table-scroll{overflow-x:auto;}
 
+/* --------------------------------------------- trusted and blocked senders */
+.sender-who{margin:0;font-size:15px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+.sender-help{margin:6px 0 0;font-size:13.5px;line-height:1.55;color:var(--dim);}
+.sender-buttons{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+.sender-status{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;}
+.sender-status p{margin:0;font-size:14px;line-height:1.55;color:var(--ink);overflow-wrap:anywhere;}
+.sender-status p:focus{outline:none;}
+.sender-status:not(.idle){margin-top:12px;}
+.sender-list{list-style:none;margin:0;padding:0;}
+.sender-list li{display:flex;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);}
+.sender-list li:first-child{border-top:0;}
+.sender-list b{flex:1 1 0;min-width:0;font-size:14px;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+
 /* ------------------------------------------------------------ footer */
 .footer{
   border-top:1px solid var(--line);background:var(--bg);
