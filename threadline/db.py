@@ -626,7 +626,7 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
             "SELECT floor_score, floor_outcome, floor_minor, list_mark, sender_check"
             " FROM scans WHERE id = ? AND user_id = ?"
             " AND case_id = ? AND opened <= ? AND replaced_by = 0",
-            (row, user_id, case_id, _count(opened))).fetchone()
+            (row, user_id, case_id, count(opened))).fetchone()
         if saved is None:
             return
         if saved["floor_score"] > score:
@@ -676,36 +676,44 @@ def _is_row(value) -> bool:
     return type(value) is int and 0 < value < 2 ** 63
 
 
-def _count(value) -> int:
+def count(value) -> int:
+    """How many links were opened, from a number a page sent."""
     return value if type(value) is int and 0 <= value < 2 ** 63 else 0
 
 
-def _beyond_minor(*results) -> bool:
-    """True if one of these (result, only minor signs) is more than minor signs."""
-    return any(key == outcome.LIKELY_SCAM or key == outcome.CANT_CONFIRM and not minor for key, minor in results)
-
-
 def saved_sender(user_id: int, row, case_id: str = "") -> dict | None:
-    """What a saved scan knows about its sender, for a later step of it.
-    `worse` says a scan it replaced found more than minor signs."""
+    """What a saved scan knows about its sender, for a later step of it."""
     if not _is_row(row):
         return None
     with _connect() as conn:
         saved = conn.execute(
-            "SELECT from_addr, kind, list_mark, sender_check, floor_outcome, floor_minor FROM scans"
+            "SELECT from_addr, kind, list_mark, sender_check FROM scans"
             " WHERE id = ? AND user_id = ? AND ? IN ('', case_id)",
             (row, user_id, case_id)).fetchone()
-    return {**dict(saved), "worse": _beyond_minor((saved["floor_outcome"], saved["floor_minor"]))} if saved else None
+    return dict(saved) if saved else None
 
 
-def found_worse(user_id: int, case_id: str) -> bool:
-    """True if this account checked the same message a moment ago and that found
-    more than minor signs. Case History keeps that result (record_scan)."""
+def _as_listed(line) -> tuple[str, int]:
+    """(result, score) of a saved line the way Case History shows it, with what
+    the person's lists say about the sender. Lines saved before scores and
+    results always agreed are shown agreeing."""
+    score, key = _agreeing(line["score"], line["outcome"], line["verdict"])
+    key = senders.result_for(line["list_mark"], line["sender_check"], key, bool(line["minor_only"]))
+    return key, outcome.fit(score, key)
+
+
+def standing(user_id: int, row, case_id: str) -> tuple[str, int]:
+    """(result, score) that Case History shows for this scan right now, or
+    ("", 0) when it has no such line. Another check of the same message may
+    have replaced the line, or left a more serious result in it."""
+    if not _is_row(row):
+        return "", 0
     with _connect() as conn:
-        earlier = _earlier(conn, user_id, case_id, datetime.now(timezone.utc))
-    return bool(earlier) and _beyond_minor(
-        (earlier["outcome"] or outcome.from_verdict(earlier["verdict"]), earlier["minor_only"]),
-        (earlier["floor_outcome"], earlier["floor_minor"]))
+        line = conn.execute(
+            "SELECT score, outcome, verdict, list_mark, sender_check, minor_only FROM scans"
+            " WHERE id = ? AND user_id = ? AND case_id = ?",
+            (_current(conn, user_id, row), user_id, case_id)).fetchone()
+    return _as_listed(line) if line else ("", 0)
 
 
 def missed_a_link(user_id: int, row, opened) -> bool:
@@ -716,19 +724,25 @@ def missed_a_link(user_id: int, row, opened) -> bool:
     with _connect() as conn:
         saved = conn.execute("SELECT opened FROM scans WHERE id = ? AND user_id = ?",
                              (row, user_id)).fetchone()
-    return saved is not None and saved["opened"] > _count(opened)
+    return saved is not None and saved["opened"] > count(opened)
 
 
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                       score: int, result: str, opened: int,
-                      view: senders.View | None = None) -> None:
+                      view: senders.View | None = None, case_id: str = "") -> None:
     """Make one saved scan more serious, never milder, after its `opened`th link.
     The score and the result are each raised, then kept in agreement. `view` is
-    as in record_scan."""
+    as in record_scan. `case_id` is for a `row` that a page sent: then it has to
+    be the caller's own scan of that message."""
+    if not _is_row(row):
+        return
     asked = row
     milder = outcome.milder_than(result)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("SELECT 1 FROM scans WHERE id = ? AND user_id = ? AND ? IN ('', case_id)",
+                            (row, user_id, case_id)).fetchone():
+            return
         conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
                      (opened, row, user_id))
         # A page still showing a scan a rescan replaced raises the line that
@@ -1093,11 +1107,9 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     scans = []
     for row in rows:
         scan = dict(row)
-        # Lines saved before scores and results always agreed are shown agreeing.
-        scan["score"], key = _agreeing(scan["score"], scan.pop("outcome"), scan["verdict"])
-        key = senders.result_for(scan.pop("list_mark"), scan.pop("sender_check"), key,
-                                 bool(scan.pop("minor_only")))
-        scan["score"] = outcome.fit(scan["score"], key)
+        key, scan["score"] = _as_listed(scan)
+        for private in ("list_mark", "sender_check", "minor_only"):
+            del scan[private]
         checks_only = scan.pop("checks_only") and key == outcome.NOTHING_FOUND
         scan["outcome"] = key
         scan["verdict_label"] = outcome.CHECKS_ONLY if checks_only else outcome.LABELS[key]

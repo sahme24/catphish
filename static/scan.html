@@ -678,8 +678,8 @@
         </div>
         <p class="sender-help" id="senderTrustHelp"><b>Trust:</b> when you check an email from this address with
           the browser extension in Gmail and it passes the sender's sign-in checks, small signs alone won't show
-          "Be careful". Serious warnings always show. Anywhere else we can't prove who sent it, so trust changes
-          nothing there.</p>
+          "Be careful". Serious warnings always show. Anywhere else we can't prove who sent it, so trust never
+          makes a result milder there.</p>
         <p class="sender-help" id="senderBlockHelp"><b>Block:</b> every message that says it's from this sender
           shows at least "Be careful". It doesn't stop their messages from reaching you.</p>
         <div class="sender-status idle" id="senderStatus">
@@ -2625,6 +2625,9 @@ $("deepBtn").onclick = () => {
       currentCase.confidence = d.confidence;
       currentCase.recommendations = d.recommendations;
       copyPlanFields(currentCase, d);
+      // A page it opened can add a warning, and counts as an opened link.
+      if (Array.isArray(d.findings)) currentCase.findings = d.findings;
+      if (typeof d.links_opened === "number") currentCase.links_opened = d.links_opened;
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};

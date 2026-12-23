@@ -609,48 +609,70 @@ def test_a_later_ai_review_follows_the_list(site, later, to, key):
 
 
 @pytest.mark.parametrize("score,first", [(96, "likely_scam"), (30, "cant_confirm")])
-def test_trust_never_softens_what_a_check_a_moment_ago_found(site, score, first):
+@pytest.mark.parametrize("to", ["", "trusted", "blocked"])
+@pytest.mark.parametrize("raw", [gmail(), gmail(QUIET)])
+def test_what_a_check_a_moment_ago_found_stands(site, raw, to, score, first):
     sam = person()
-    mark(sam, "trusted")
+    mark(sam, to)
     answer(site, score)
-    assert fetch(sam)["outcome"]["key"] == first
+    assert fetch(sam, raw)["outcome"]["key"] == first
     answer(site, 5)
-    again = fetch(sam)
-    assert careful(again) and "every serious warning" in again["sender_list"]["note"]
-    assert last(sam)["outcome"] == first
-    # Nor does a later step of the new scan.
-    view = app_module._saved_sender_view({"id": sam.uid}, again["history_row"], case_of(crlf(gmail())), sealed=True)
-    assert view.mark == "trusted" and not view.quiet
-    # Minor signs a moment ago are no reason to keep a warning.
+    for again in (fetch(sam, raw), scan(sam, raw)):
+        assert again["outcome"]["key"] == first
+        same_as_history(sam, again)
+    if to == "trusted":
+        assert "every serious warning" in fetch(sam, raw)["sender_list"]["note"]
+
+
+def test_a_minor_sign_a_moment_ago_is_no_reason_to_keep_a_warning(site):
     alex = person("alex")
     assert careful(fetch(alex))
     mark(alex, "trusted")
     assert fetch(alex)["outcome"]["key"] == "nothing_found"
 
 
+def test_the_reason_is_shown_when_an_earlier_check_found_more(site):
+    sam = person()
+    answer(site, 96)
+    assert "Earlier check" not in str(fetch(sam, gmail(QUIET))["checks"])
+    answer(site, 5)
+    again = fetch(sam, gmail(QUIET))
+    assert again["checks"][0]["name"] == "Earlier check" and again["checks"][0]["status"] == "hit"
+    assert again["action_plan"] and "LIKELY SCAM" in again["report_markdown"].upper()
+
+
+def look(site, client, result, score=5, steps=(), opens=(), signed=True, fails=None):
+    """A deeper investigation of a result: (what the person gets, the last event)."""
+    async def investigate(case, open_page, on_step=None, api_key=None):
+        for url in opens:
+            await open_page(url)
+        if fails:
+            raise fails
+        return {"opinion": {"risk_score": score, "confidence": "HIGH", "summary": "Read.",
+                            "actions": []}, "steps": list(steps)}
+    site.setattr(app_module.agent, "investigate", investigate)
+    site.setattr(app_module.agent, "is_configured", lambda: True)
+    site.setattr(app_module, "_DEEP_DAILY_LIMIT", 999)
+    site.setattr(app_module, "_SERVER_DEEP_LIMIT", 999)
+    sent = []
+
+    async def send(kind, **kw):
+        sent.append((kind, kw))
+        return True
+    asyncio.run(app_module._investigate(json.loads(json.dumps(result)), {
+        "id": client.uid, "email": "sam@example.org", "name": "Test"}, None, signed, send))
+    return sent[-1][1].get("data"), sent[-1]
+
+
 def test_an_investigation_follows_the_list(site):
     sam = person()
     mark(sam, "trusted")
     result = fetch(sam)
-
-    async def investigate(case, open_page, on_step=None, api_key=None):
-        return {"opinion": {"risk_score": score, "confidence": "HIGH", "summary": "Read.",
-                            "actions": []}, "steps": steps}
-    site.setattr(app_module.agent, "investigate", investigate)
-    site.setattr(app_module.agent, "is_configured", lambda: True)
-    site.setattr(app_module, "_DEEP_DAILY_LIMIT", 9)
     fine, broken = {"tool": "read_email", "text": "Read it."}, {"tool": "read_email", "text": "Couldn't.", "failed": True}
     # The extension's case carries our own signature. The website's doesn't.
     for score, signed, steps, key in ((5, True, [fine], "nothing_found"), (5, True, [fine, broken], "cant_confirm"),
                                       (30, True, [fine], "cant_confirm"), (5, False, [fine], "cant_confirm")):
-        sent = []
-
-        async def send(kind, **kw):
-            sent.append((kind, kw))
-        asyncio.run(app_module._investigate(dict(result), db.get_user(sam.uid)
-                                            if hasattr(db, "get_user") else {"id": sam.uid, "email": "sam@example.org", "name": "Test"},
-                                            None, signed, send))
-        done = next(kw["data"] for kind, kw in sent if kind == "investigation_complete")
+        done, _ = look(site, sam, result, score, steps, signed=signed)
         assert done["outcome"]["key"] == key
         same_as_history(sam, done)
 
@@ -721,6 +743,181 @@ def test_a_bad_page_opened_later_beats_trust(links):
     same_as_history(sam, opened)
 
 
+TRAP = {"threat_level": "malicious", "threat_signals": ["asks for a password"], "landed_on": "trap.example"}
+LINK = "https://maple-books.example/list"
+
+
+@pytest.mark.parametrize("to", ["", "trusted"])
+@pytest.mark.parametrize("raw", [gmail(QUIET), gmail()])
+def test_a_dangerous_page_counts_whatever_the_ai_makes_of_it(site, links, raw, to):
+    sam = person()
+    mark(sam, to)
+    result = fetch(sam, raw)
+    links.update(TRAP)
+    done, _ = look(site, sam, result, opens=[LINK, LINK])
+    assert careful(done) or done["outcome"]["key"] == "likely_scam"
+    assert [f["title"] for f in done["findings"]].count("Landing page is a credential trap: trap.example") == 1
+    same_as_history(sam, done)
+    # Looking again at the same page doesn't add up.
+    again, _ = look(site, sam, {**result, **done}, opens=[LINK])
+    assert again["score"] == done["score"]
+
+
+@pytest.mark.parametrize("fails", [ValueError("no answer"), asyncio.TimeoutError(), RuntimeError("?")])
+def test_a_dangerous_page_counts_when_the_investigation_breaks_off(site, links, fails):
+    sam = person()
+    mark(sam, "trusted")
+    result = fetch(sam)
+    _, (kind, said) = look(site, sam, result, opens=[LINK], fails=fails)
+    assert kind == "error" and "still stands" in said["message"] and last(sam)["outcome"] == "nothing_found"
+    links.update(TRAP)
+    done, (kind, _) = look(site, sam, result, opens=[LINK], fails=fails)
+    assert kind == "investigation_complete" and done["outcome"]["key"] != "nothing_found"
+    assert "stopped before the AI could answer" in done["summary"]
+    assert {c["name"]: c["status"] for c in done["checks"]}["AI review"] == "failed"
+    same_as_history(sam, done)
+    # What the page had before can't undo it, and what it has now can go on.
+    r = sam.post("/api/explain", json={"case": result})
+    assert r.status_code == 409 and last(sam)["outcome"] == done["outcome"]["key"]
+    after = sam.post("/api/explain", json={"case": {**result, **done}}).json()
+    assert after["outcome"]["key"] != "nothing_found"
+    same_as_history(sam, after)
+
+
+@pytest.mark.parametrize("gone", [asyncio.CancelledError(), app_module.WebSocketDisconnect(1001)])
+def test_history_knows_a_dangerous_page_even_if_the_person_has_left(site, links, gone):
+    sam = person()
+    result = fetch(sam, gmail(QUIET))
+    links.update(TRAP)
+    try:
+        look(site, sam, result, opens=[LINK], fails=gone)
+    except asyncio.CancelledError:
+        pass
+    assert last(sam)["outcome"] != "nothing_found"
+
+
+def test_an_investigation_only_touches_the_scan_it_belongs_to(site, links):
+    sam, alex = person(), person("alex")
+    theirs, other = fetch(alex, gmail(QUIET)), fetch(sam, gmail(SPAM))
+    result = fetch(sam, gmail(QUIET))
+    links.update(TRAP)
+    for row in (theirs["history_row"], other["history_row"], "1", None, 2 ** 70, -1, True):
+        done, _ = look(site, sam, {**result, "history_row": row}, opens=[LINK], signed=False)
+        assert done["outcome"]["key"] != "nothing_found"
+        assert {r["outcome"] for c in (sam, alex) for r in c.get("/api/history").json()["scans"]} == {"nothing_found"}
+
+
+def test_a_page_that_wants_something_keeps_the_warning(site, links):
+    sam = person()
+    mark(sam, "trusted")
+    result = fetch(sam)
+    assert look(site, sam, result, opens=[LINK])[0]["outcome"]["key"] == "nothing_found"
+    links.update(has_password_field=True)
+    assert careful(look(site, sam, result, opens=[LINK])[0])
+
+
+def test_a_redirect_that_was_never_finished_is_a_failed_step(monkeypatch):
+    trace = {"hops": [], "redirects": 0, "final_url": LINK, "cross_domain": False, "error": ""}
+    for stopped, failed in (("landed", False), ("timeout", True), ("error", True), ("blocked", True),
+                            ("unfinished", True), ("not_web", True)):
+        monkeypatch.setattr(app_module.agent.redirects, "trace_url", lambda url: {**trace, "stopped": stopped})
+        _, step, _ = asyncio.run(app_module.agent.run_tool(
+            "trace_redirects", {"url": LINK}, ["maple-books.example"], None))
+        assert step["failed"] is failed, stopped
+
+
+@pytest.mark.parametrize("to", ["", "trusted"])
+@pytest.mark.parametrize("body", [QUIET, SALE])
+def test_a_page_with_an_older_scan_learns_what_a_newer_one_found(site, links, body, to):
+    raw = gmail(f"{body}\nYour order: {PERSONAL}")
+    for step in range(3):
+        sam = person(f"sam{step}")
+        mark(sam, to)
+        old = fetch(sam, raw)
+        answer(site, 96)
+        assert fetch(sam, raw)["outcome"]["key"] == "likely_scam"
+        answer(site, 5)
+        assert [r["outcome"]["key"] for r in (
+            [sam.post("/api/explain", json={"case": old}).json()] if step == 0 else
+            [look(site, sam, old)[0]] if step == 1 else [_open(sam, old)])] == ["likely_scam"]
+        assert last(sam)["outcome"] == "likely_scam"
+
+
+@pytest.mark.parametrize("when", ["before", "after"])
+@pytest.mark.parametrize("raw", [gmail(), gmail(QUIET)])
+def test_two_checks_at_once_agree(site, raw, when):
+    """Another check of the same message is saved while this one is finishing."""
+    sam = person()
+    mark(sam, "trusted")
+    save, busy = db.record_scan, []
+    # The phone and the computer: two places, so neither waits for the other.
+    site.setattr(app_module.app.state.work_budget, "acquire", lambda who: None)
+    site.setattr(app_module.app.state.work_budget, "release", lambda who: None)
+
+    def other():
+        if not busy:
+            busy.append(1)
+            answer(site, 96)
+            assert fetch(sam, raw)["outcome"]["key"] == "likely_scam"
+
+    def record(*args, **kw):
+        if when == "before":
+            other()
+        row = save(*args, **kw)
+        if when == "after":
+            other()
+        return row
+    site.setattr(db, "record_scan", record)
+    result = fetch(sam, raw)
+    assert busy and result["outcome"]["key"] == "likely_scam"
+    same_as_history(sam, result)
+
+
+def test_the_same_message_pasted_and_fetched_is_one_case(site):
+    sam = person()
+    answer(site, 96)
+    first = scan(sam, gmail())
+    answer(site, 5)
+    mark(sam, "trusted")
+    again = fetch(sam, gmail() + "\n")
+    assert again["case_id"] == first["case_id"] and again["outcome"]["key"] == "likely_scam"
+
+
+@pytest.mark.parametrize("bad", ["\ud800", "A" * 41, "", "a b", "x\n", "../bad id!"])
+def test_a_case_number_nobody_gave_out_is_refused(site, bad):
+    sam = person()
+    result = fetch(sam)
+    r = sam.post("/api/explain", content=json.dumps({"case": {**result, "case_id": bad}}),
+                 headers={"Content-Type": "application/json"})
+    assert r.status_code == 400 and "Malformed case" in r.text
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_the_page_never_says_less_than_history(site, links, seed):
+    """Any order of checks, later steps and list changes, for one message."""
+    rng, sam = random.Random(seed), person()
+    raw = gmail(f"{rng.choice([QUIET, SALE])}\nYour order: {PERSONAL}")
+    shown = []
+    for _ in range(30):
+        mark(sam, rng.choice(["", "trusted", "trusted", "blocked"]))
+        answer(site, rng.choice([5, 5, 5, 30, 96] if len(shown) > 8 else [5]))
+        links.clear()
+        links.update(rng.choice([{}, {}, {}, TRAP]) if len(shown) > 8 else {})
+        old = rng.choice(shown) if shown else None
+        what = rng.choice(["fetch", "scan", "retry", "look", "open"]) if old else "fetch"
+        if what in ("fetch", "scan"):
+            result = {"fetch": fetch, "scan": scan}[what](sam, raw)
+            shown.append(result)
+        elif what == "look":
+            result = look(site, sam, old, rng.choice([5, 30]), opens=rng.choice([[], [LINK]]))[0]
+        else:
+            r = sam.post("/api/explain", json={"case": old}) if what == "retry" else \
+                sam.post("/api/open-link", json={"ticket": old["open_links"]["ticket"], "link": 0})
+            result = r.json().get("case", r.json()) if r.status_code == 200 else None
+        if result:
+            assert RANK[result["outcome"]["key"]] >= RANK[last(sam)["outcome"]], what
+
+
 def test_quick_rescans_keep_page_and_history_together(site):
     """The same message again, with the list changing in between. History keeps
     the more serious scan, and says what the lists make of it now."""
@@ -731,7 +928,7 @@ def test_quick_rescans_keep_page_and_history_together(site):
         raw, to = rng.choice(raws), rng.choice(["", "trusted", "blocked"])
         mark(sam, to)
         result, row = rng.choice((scan, fetch))(sam, raw), last(sam)
-        assert RANK[row["outcome"]] >= RANK[result["outcome"]["key"]]
+        assert row["outcome"] == result["outcome"]["key"]
         assert (row["score"] >= 45, row["score"] >= 20) == \
             (row["outcome"] == "likely_scam", row["outcome"] != "nothing_found")
     clean = person("clean")
