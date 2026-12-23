@@ -360,6 +360,39 @@ def test_closing_a_closer_look_stops_it_and_frees_the_place(signed_in, monkeypat
     assert _wait_until(_nothing_held)
 
 
+def test_an_account_gets_one_review_at_a_time(signed_in, monkeypatch):
+    """Two reviews of one scan could each undo what the other found. So a second
+    one, from any device, is asked to try again."""
+    client, case = signed_in
+    thinking, answer = threading.Event(), threading.Event()
+
+    async def investigate(*args, **kwargs):
+        thinking.set()
+        while not answer.is_set():
+            await asyncio.sleep(0.02)
+        return {"opinion": {"risk_score": 90, "confidence": "HIGH", "summary": "A scam.", "actions": [],
+                            "scam_type": "other"}, "steps": []}
+
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+    monkeypatch.setattr(app_module.admission, "_ROOM_SECONDS", 0.1)
+    busy = "The scanner is busy. Please try again shortly."
+    first_device = client.cookies.get("__session")
+    with client.websocket_connect("/ws/investigate") as ws:
+        ws.send_json({"case": case})
+        assert thinking.wait(10)
+        user = db.user_for_session(first_device)
+        client.cookies.set("__session", db.create_session(user["id"]))
+        for path, body in (("/api/explain", {"case": case}), ("/api/open-link", {"ticket": {}, "link": 0})):
+            assert client.post(path, json=body).json()["detail"]["message"] == busy
+        with client.websocket_connect("/ws/investigate") as second:
+            assert second.receive_json() == {"type": "error", "message": busy}
+        answer.set()
+        while (event := ws.receive_json())["type"] not in ("investigation_complete", "error"):
+            pass
+    assert event["type"] == "investigation_complete"
+    assert _wait_until(_nothing_held)
+
+
 def test_a_closer_look_keeps_the_database_off_the_event_loop(signed_in, monkeypatch):
     client, case = signed_in
     on_the_loop = []

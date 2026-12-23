@@ -557,7 +557,9 @@ def test_a_scam_then_a_timed_out_rescan_stays_a_scam_and_grey_is_grey(site):
     assert first["outcome"]["key"] == "likely_scam"
     review.side_effect = TimeoutError
     second = _scan(client)
-    assert second["outcome"]["label"] == "Nothing found by our checks"
+    assert second["outcome"]["label"] == "Likely scam"   # the page says the same
+    assert second["score"] == first["score"]
+    assert second["checks"][0]["name"] == "Earlier check"
     [only] = db.user_scans(uid)
     assert (only["outcome"], only["verdict_label"]) == ("likely_scam", "Likely scam")
     assert only["score"] == first["score"] and only["tone"] == "bad"

@@ -118,6 +118,7 @@ class Case:
         return data
 
 
+_CASE_ID = re.compile(r"[A-Za-z0-9_-]{1,40}")
 _CASE_KEYS = ["case_id", "verdict", "confidence", "score", "headers", "auth",
               "urls", "findings", "chain", "body_preview", "attachments"]
 
@@ -145,6 +146,8 @@ def case_from_dict(data: dict) -> Case:
     for key in _CASE_KEYS:
         if key not in data:
             raise ValueError("case is missing '" + key + "'")
+    if type(data["case_id"]) is not str or not _CASE_ID.fullmatch(data["case_id"]):
+        raise ValueError("case['case_id'] is not a case number")
     if type(data["score"]) is not int:
         raise ValueError("case['score'] must be an int")
     score = case_score(data)
@@ -173,7 +176,7 @@ def case_from_dict(data: dict) -> Case:
                                sub=str(item.get("sub", "")),
                                severity=str(item.get("severity", ""))))
 
-    return Case(case_id=str(data["case_id"]),
+    return Case(case_id=data["case_id"],
                 verdict=str(data["verdict"]),
                 confidence=str(data["confidence"]),
                 score=score,
@@ -206,9 +209,11 @@ def case_score(data: dict) -> int:
 
 
 def case_id_for(raw: bytes) -> str:
-    """Stable case number derived from the message content.
+    """Stable case number derived from the message content. The same email has
+    other line ends when it's pasted than when it's taken from the mailbox, so
+    those and blank space at the end don't count.
 
     Ten hex characters (40 bits). The old 4-digit number collided after a
     few hundred scans, which meant feedback on one case could land on
     another; at this length a collision needs about a million scans."""
-    return hashlib.sha256(raw).hexdigest()[:10].upper()
+    return hashlib.sha256(raw.replace(b"\r\n", b"\n").rstrip()).hexdigest()[:10].upper()

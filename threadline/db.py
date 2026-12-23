@@ -19,7 +19,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import outcome
+from . import outcome, senders
 
 SESSION_DAYS = 30
 
@@ -130,6 +130,15 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
+-- The senders a person trusts or blocks (senders.py). One line for each
+-- sender, so nobody can be on both lists. Goes with the account.
+CREATE TABLE IF NOT EXISTS sender_lists (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sender TEXT NOT NULL,
+    list TEXT NOT NULL CHECK(list IN ('trusted', 'blocked')),
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, sender)
+);
 """
 
 OAUTH_STATE_MINUTES = 10
@@ -208,6 +217,18 @@ def init_db() -> None:
                        "floor_score INTEGER NOT NULL DEFAULT 0",
                        "floor_outcome TEXT NOT NULL DEFAULT ''",
                        "checks_only INTEGER NOT NULL DEFAULT 0"):
+            try:
+                conn.execute("ALTER TABLE scans ADD COLUMN " + column)
+            except sqlite3.OperationalError:
+                pass  # column already exists
+        # What the person's own trusted and blocked senders did to this scan
+        # (senders.py). The columns above keep the scan's own result, so the
+        # lists never reach a count or another account, and user_scans works
+        # out the result that was shown.
+        for column in ("list_mark TEXT NOT NULL DEFAULT ''",
+                       "sender_check TEXT NOT NULL DEFAULT ''",
+                       "minor_only INTEGER NOT NULL DEFAULT 0",
+                       "floor_minor INTEGER NOT NULL DEFAULT 0"):
             try:
                 conn.execute("ALTER TABLE scans ADD COLUMN " + column)
             except sqlite3.OperationalError:
@@ -504,21 +525,41 @@ def consume_oauth_state(state: str, provider: str = "google") -> dict | None:
 
 # A scan of the same message by the same person within this time is a retry
 # (after a dropped connection, or "Scan again"), so it replaces the earlier
-# line instead of adding a second one with the same case number.
+# line instead of adding a second one with the same case number. What the
+# earlier one found still counts, for this long after that scan. Something found
+# later, by a closer look at the same scan, doesn't start the time again.
 RESCAN_MINUTES = 30
-
-
-def _serious(*keys) -> str:
-    """The most serious of these outcome keys ('' when none is known)."""
-    known = [k for k in keys if k in outcome.LABELS]
-    return max(known, key=lambda k: len(outcome.milder_than(k))) if known else ""
 
 
 def _checks_only(case: dict) -> int:
     return int((case.get("outcome") or {}).get("tone") == "neutral")
 
 
-def record_scan(user_id: int | None, case: dict) -> int:
+def _all_minor(*results) -> int:
+    """1 if every warning among these (result, only minor signs) is minor."""
+    warned = [minor for key, minor in results if key and key != outcome.NOTHING_FOUND]
+    return int(bool(warned) and all(warned))
+
+
+def _earlier(conn, user_id: int, case: dict, now: datetime):
+    """The line of a recent scan of the same message, which a new one replaces.
+    What it says counts for RESCAN_MINUTES from the first scan that said so, so
+    checking again and again doesn't keep an old result alive."""
+    since = (now - timedelta(minutes=RESCAN_MINUTES)).isoformat()
+    same = (user_id, case["case_id"], case.get("kind", "email"))
+    line = conn.execute(
+        "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND kind = ? AND created_at >= ?"
+        " AND replaced_by = 0 ORDER BY id DESC LIMIT 1", (*same, since)).fetchone()
+    if line is None:
+        return None
+    first = conn.execute(
+        "SELECT MIN(created_at) AS at FROM scans WHERE user_id = ? AND case_id = ? AND kind = ?"
+        " AND outcome = ? AND ? IN (id, replaced_by)",
+        (*same, line["outcome"], line["id"])).fetchone()["at"]
+    return line if first >= since else None
+
+
+def record_scan(user_id: int | None, case: dict, view: senders.View | None = None) -> int:
     """Save one line about a scan, or replace the line of a recent scan of the
     same message. Returns its row number.
 
@@ -526,7 +567,10 @@ def record_scan(user_id: int | None, case: dict) -> int:
     the more serious outcome of the two, and remembers them as a floor that a
     later AI retry of this line can't go below. The earlier line gets a new
     number to point at (replaced_by), so a page still showing it can only
-    ever raise this line (raise_scan_result), never rewrite it."""
+    ever raise this line (raise_scan_result), never rewrite it.
+
+    `view` holds the scan's own result and what the person's lists say about
+    the sender. Without one, the lists had no part in it."""
     # A text has no subject. Its case carries the first words of the message
     # there, for the result on screen, and history never keeps message text.
     subject = "Text message" if case.get("kind") == "sms" else case["headers"]["subject"][:200]
@@ -536,46 +580,49 @@ def record_scan(user_id: int | None, case: dict) -> int:
     verdict, confidence, score = case["verdict"], case["confidence"], case["score"]
     key = outcome.clean((case.get("outcome") or {}).get("key"))
     checks_only = _checks_only(case)
-    floor_score, floor_outcome = 0, ""
+    view = view or senders.View(key=key, score=score, neutral=bool(checks_only))
+    key, score = view.key, view.score
+    checks_only = int(view.neutral or checks_only)
+    floor_score, floor_outcome, floor_minor, minor = 0, "", 0, int(view.minor)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        earlier = conn.execute(
-            "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
-            " AND replaced_by = 0 ORDER BY id DESC LIMIT 1",
-            (user_id, case["case_id"], (now - timedelta(minutes=RESCAN_MINUTES)).isoformat()),
-        ).fetchone() if user_id is not None else None
+        earlier = _earlier(conn, user_id, case, now) if user_id is not None else None
         if earlier:
             old_key = earlier["outcome"] or outcome.from_verdict(earlier["verdict"])
             floor_score = max(earlier["score"], earlier["floor_score"])
-            floor_outcome = _serious(old_key, earlier["floor_outcome"])
+            floor_outcome = outcome.more_serious(old_key, earlier["floor_outcome"])
+            floor_minor = _all_minor((old_key, earlier["minor_only"]),
+                                     (earlier["floor_outcome"], earlier["floor_minor"]))
+            minor = _all_minor((key, view.minor), (floor_outcome, floor_minor))
             if earlier["score"] > score:
                 verdict, confidence, score = (earlier["verdict"], earlier["confidence"],
                                               earlier["score"])
-            key = _serious(key or outcome.from_verdict(case["verdict"]), floor_outcome)
-            if key != outcome.NOTHING_FOUND:
-                checks_only = 0
-            elif earlier["checks_only"] and old_key == outcome.NOTHING_FOUND:
-                checks_only = 1
+            key = outcome.more_serious(key or outcome.from_verdict(case["verdict"]), floor_outcome)
         score, key = _agreeing(score, key, verdict)
-        if key != outcome.NOTHING_FOUND:
+        if not _reads_clean(key, view.mark, view.check, minor):
             checks_only = 0
         row = conn.execute(
             "INSERT INTO scans (user_id, case_id, verdict, confidence, score,"
             " from_addr, subject, top_domain, bad_findings, kind, created_at, outcome,"
-            " floor_score, floor_outcome, checks_only)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " floor_score, floor_outcome, checks_only,"
+            " list_mark, sender_check, minor_only, floor_minor)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (user_id, case["case_id"], verdict, confidence, score,
              case["headers"]["from_addr"], subject, top_domain, bad,
              case.get("kind", "email"), now.isoformat(), key,
-             floor_score, floor_outcome, checks_only)).lastrowid
+             floor_score, floor_outcome, checks_only,
+             view.mark, view.check, minor, floor_minor)).lastrowid
         if earlier:
-            conn.execute("UPDATE scans SET replaced_by = ? WHERE id = ?", (row, earlier["id"]))
+            # Every line before it points straight at the new one.
+            conn.execute("UPDATE scans SET replaced_by = ? WHERE user_id = ? AND case_id = ?"
+                         " AND ? IN (id, replaced_by)", (row, user_id, case["case_id"], earlier["id"]))
         return row
 
 
 def update_scan_result(user_id: int, row, case_id: str, verdict: str,
                        confidence: str, score: int, result: str = "",
-                       opened=0, checks_only: bool = False) -> None:
+                       opened=0, checks_only: bool = False,
+                       view: senders.View | None = None, seen: tuple[str, int] = ("", 0)) -> None:
     """Rewrite the verdict of one saved scan.
 
     Used when the AI retry changes the score, so Case History and the
@@ -585,28 +632,48 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
     replaced changes nothing, and a rescan's line never goes below the most
     serious result of the scans it replaced (see record_scan).
     `opened` is how many opened links the page knew about: see missed_a_link().
+    `view` is as in record_scan. `seen` is the (result, score) this review
+    started from. When the line now has a more serious result or a higher score,
+    another review of the same scan found something, and this one can't take it
+    back.
     """
     if not _is_row(row):
         return
-    result = outcome.clean(result)
+    result = view.key if view else outcome.clean(result)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
         saved = conn.execute(
-            "SELECT floor_score, floor_outcome FROM scans WHERE id = ? AND user_id = ?"
+            "SELECT * FROM scans WHERE id = ? AND user_id = ?"
             " AND case_id = ? AND opened <= ? AND replaced_by = 0",
-            (row, user_id, case_id, _count(opened))).fetchone()
+            (row, user_id, case_id, count(opened))).fetchone()
         if saved is None:
             return
-        if saved["floor_score"] > score:
-            score = saved["floor_score"]
+        floor_score, floor_outcome, floor_minor = _floor(saved, seen)
+        if floor_score > score:
+            score = floor_score
             verdict, confidence = _verdict_for(score), "MEDIUM"
-        kept = _serious(result or outcome.from_verdict(verdict), saved["floor_outcome"])
+        kept = outcome.more_serious(result or outcome.from_verdict(verdict), floor_outcome)
         score, kept = _agreeing(score, kept, verdict)
+        mark = _mark_to_keep(view, saved["list_mark"])
+        minor = _all_minor((kept, view.minor if view else False), (floor_outcome, floor_minor))
+        clean = _reads_clean(kept, mark, saved["sender_check"], minor)
         conn.execute(
-            "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?"
-            " WHERE id = ?",
-            (verdict, confidence, score, kept,
-             int(bool(checks_only) and kept == outcome.NOTHING_FOUND), row))
+            "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?,"
+            " list_mark = ?, minor_only = ? WHERE id = ?",
+            (verdict, confidence, score, kept, int(bool(checks_only) and clean), mark, minor, row))
+
+
+def _floor(line, seen: tuple[str, int]) -> tuple[int, str, int]:
+    """(score, result, only minor signs) that a review which started from
+    `seen` can't take a saved line below. When the line says something more
+    serious than that, another review of the same scan found it."""
+    floor = line["floor_score"], line["floor_outcome"], line["floor_minor"]
+    listed, listed_score = _as_listed(line)
+    if outcome.more_serious(seen[0], listed) == seen[0] and listed_score <= seen[1]:
+        return floor
+    score, key = _agreeing(line["score"], line["outcome"], line["verdict"])
+    return (max(score, floor[0]), outcome.more_serious(key, floor[1]),
+            _all_minor((key, line["minor_only"]), (floor[1], floor[2])))
 
 
 def _verdict_for(score: int) -> str:
@@ -617,8 +684,19 @@ def _verdict_for(score: int) -> str:
 def _agreeing(score: int, key: str, verdict: str) -> tuple[int, str]:
     """(score, result) for a saved line, kept in agreement. A saved line
     never loses its more serious side."""
-    key = _serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
+    key = outcome.more_serious(outcome.clean(key) or outcome.from_verdict(verdict), outcome.for_score(score))
     return outcome.fit(score, key), key
+
+
+def _mark_to_keep(view: senders.View | None, saved: str) -> str:
+    """The list mark for a saved line. A sender who was blocked when an earlier
+    step was saved stays blocked for it, whatever this step read before that."""
+    return view.mark if view and saved != senders.BLOCKED else saved
+
+
+def _reads_clean(key: str, mark: str, check: str, minor) -> bool:
+    """True if this line reads "Nothing found", before or after the lists."""
+    return outcome.NOTHING_FOUND in (key, senders.result_for(mark, check, key, bool(minor)))
 
 
 def _current(conn, user_id: int, row: int) -> int:
@@ -636,8 +714,44 @@ def _is_row(value) -> bool:
     return type(value) is int and 0 < value < 2 ** 63
 
 
-def _count(value) -> int:
+def count(value) -> int:
+    """How many links were opened, from a number a page sent."""
     return value if type(value) is int and 0 <= value < 2 ** 63 else 0
+
+
+def saved_sender(user_id: int, row, case_id: str = "") -> dict | None:
+    """What a saved scan knows about its sender, for a later step of it."""
+    if not _is_row(row):
+        return None
+    with _connect() as conn:
+        saved = conn.execute(
+            "SELECT from_addr, kind, list_mark, sender_check FROM scans"
+            " WHERE id = ? AND user_id = ? AND ? IN ('', case_id)",
+            (row, user_id, case_id)).fetchone()
+    return dict(saved) if saved else None
+
+
+def _as_listed(line) -> tuple[str, int]:
+    """(result, score) of a saved line the way Case History shows it, with what
+    the person's lists say about the sender. Lines saved before scores and
+    results always agreed are shown agreeing."""
+    score, key = _agreeing(line["score"], line["outcome"], line["verdict"])
+    key = senders.result_for(line["list_mark"], line["sender_check"], key, bool(line["minor_only"]))
+    return key, outcome.fit(score, key)
+
+
+def standing(user_id: int, row, case_id: str) -> tuple[str, int]:
+    """(result, score) that Case History shows for this scan right now, or
+    ("", 0) when it has no such line. Another check of the same message may
+    have replaced the line, or left a more serious result in it."""
+    if not _is_row(row):
+        return "", 0
+    with _connect() as conn:
+        line = conn.execute(
+            "SELECT score, outcome, verdict, list_mark, sender_check, minor_only FROM scans"
+            " WHERE id = ? AND user_id = ? AND case_id = ?",
+            (_current(conn, user_id, row), user_id, case_id)).fetchone()
+    return _as_listed(line) if line else ("", 0)
 
 
 def missed_a_link(user_id: int, row, opened) -> bool:
@@ -648,16 +762,28 @@ def missed_a_link(user_id: int, row, opened) -> bool:
     with _connect() as conn:
         saved = conn.execute("SELECT opened FROM scans WHERE id = ? AND user_id = ?",
                              (row, user_id)).fetchone()
-    return saved is not None and saved["opened"] > _count(opened)
+    return saved is not None and saved["opened"] > count(opened)
 
 
 def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
-                      score: int, result: str, opened: int) -> None:
+                      score: int, result: str, opened: int,
+                      view: senders.View | None = None, case_id: str = "",
+                      seen: tuple[str, int] | None = None) -> None:
     """Make one saved scan more serious, never milder, after its `opened`th link.
-    The score and the result are each raised, then kept in agreement."""
+    The score and the result are each raised, then kept in agreement. `view` is
+    as in record_scan. `case_id` is for a `row` that a page sent: then it has to
+    be the caller's own scan of that message. `seen` is as in
+    update_scan_result, for a review that goes on after this. What another one
+    found is kept as the line's floor now, because the raise covers it up."""
+    if not _is_row(row):
+        return
+    asked = row
     milder = outcome.milder_than(result)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("SELECT 1 FROM scans WHERE id = ? AND user_id = ? AND ? IN ('', case_id)",
+                            (row, user_id, case_id)).fetchone():
+            return
         conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
                      (opened, row, user_id))
         # A page still showing a scan a rescan replaced raises the line that
@@ -667,6 +793,11 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
         # AI retry from a newer page that never saw the link can't undo it.
         conn.execute("UPDATE scans SET opened = MAX(opened, ?) WHERE id = ? AND user_id = ?",
                      (opened, row, user_id))
+        before = conn.execute("SELECT * FROM scans WHERE id = ? AND user_id = ?",
+                              (row, user_id)).fetchone()
+        if seen is not None and row == asked:
+            conn.execute("UPDATE scans SET floor_score = ?, floor_outcome = ?, floor_minor = ?"
+                         " WHERE id = ? AND user_id = ?", (*_floor(before, seen), row, user_id))
         conn.execute("UPDATE scans SET verdict = ?, confidence = ?, score = ?"
                      " WHERE id = ? AND user_id = ? AND score < ?",
                      (verdict, confidence, score, row, user_id, score))
@@ -678,9 +809,14 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
                            (row, user_id)).fetchone()
         if now is not None:
             score, key = _agreeing(now["score"], now["outcome"], now["verdict"])
-            conn.execute("UPDATE scans SET score = ?, outcome = ?,"
-                         " checks_only = checks_only AND ? WHERE id = ? AND user_id = ?",
-                         (score, key, key == outcome.NOTHING_FOUND, row, user_id))
+            mark = _mark_to_keep(view if row == asked or view and view.mark == senders.BLOCKED else None,
+                                 before["list_mark"])
+            minor = _all_minor((before["outcome"] or outcome.from_verdict(before["verdict"]),
+                                before["minor_only"]), (result, bool(view and view.minor)))
+            clean = _reads_clean(key, mark, before["sender_check"], minor)
+            conn.execute("UPDATE scans SET score = ?, outcome = ?, checks_only = checks_only AND ?,"
+                         " list_mark = ?, minor_only = ? WHERE id = ? AND user_id = ?",
+                         (score, key, clean, mark, minor, row, user_id))
 
 
 def prior_sightings(from_addr: str, domain: str) -> dict:
@@ -1009,19 +1145,67 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
     with _connect() as conn:
         rows = conn.execute(
             "SELECT case_id, verdict, confidence, score, from_addr, subject,"
-            " top_domain, kind, created_at, outcome, checks_only FROM scans WHERE user_id = ?"
+            " top_domain, kind, created_at, outcome, checks_only, list_mark, sender_check,"
+            " minor_only FROM scans WHERE user_id = ?"
             " AND replaced_by = 0 ORDER BY id DESC LIMIT ?", (user_id, limit)).fetchall()
     scans = []
     for row in rows:
         scan = dict(row)
-        # Lines saved before scores and results always agreed are shown agreeing.
-        scan["score"], key = _agreeing(scan["score"], scan.pop("outcome"), scan["verdict"])
+        key, scan["score"] = _as_listed(scan)
+        for private in ("list_mark", "sender_check", "minor_only"):
+            del scan[private]
         checks_only = scan.pop("checks_only") and key == outcome.NOTHING_FOUND
         scan["outcome"] = key
         scan["verdict_label"] = outcome.CHECKS_ONLY if checks_only else outcome.LABELS[key]
         scan["tone"] = "neutral" if checks_only else outcome.TONES[key]
         scans.append(scan)
     return scans
+
+
+# --------------------------------------------------------------------------
+# Trusted and blocked senders (rules in senders.py)
+# --------------------------------------------------------------------------
+
+def sender_list(user_id: int) -> list[dict]:
+    """This account's lists, newest first."""
+    with _connect() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT sender, list, created_at FROM sender_lists WHERE user_id = ?"
+            " ORDER BY created_at DESC, sender", (user_id,))]
+
+
+def sender_mark(user_id: int, sender: str) -> str:
+    """"trusted", "blocked", or "" for a sender on neither list."""
+    if not sender:
+        return ""
+    with _connect() as conn:
+        row = conn.execute("SELECT list FROM sender_lists WHERE user_id = ? AND sender = ?",
+                           (user_id, sender)).fetchone()
+    return row["list"] if row else ""
+
+
+def mark_sender(user_id: int, sender: str, to: str) -> tuple[bool, str]:
+    """Put a sender on a list, move it to the other one, or take it off (to "").
+    Returns (whether it fits, the list it was on)."""
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT list FROM sender_lists WHERE user_id = ? AND sender = ?",
+                           (user_id, sender)).fetchone()
+        was = row["list"] if row else ""
+        if to == was:
+            return True, was
+        if not to:
+            conn.execute("DELETE FROM sender_lists WHERE user_id = ? AND sender = ?",
+                         (user_id, sender))
+            return True, was
+        if conn.execute("SELECT COUNT(*) FROM sender_lists WHERE user_id = ? AND list = ?",
+                        (user_id, to)).fetchone()[0] >= senders.LIMIT:
+            return False, was
+        conn.execute("INSERT INTO sender_lists (user_id, sender, list, created_at)"
+                     " VALUES (?, ?, ?, ?) ON CONFLICT(user_id, sender)"
+                     " DO UPDATE SET list = excluded.list, created_at = excluded.created_at",
+                     (user_id, sender, to, _now()))
+    return True, was
 
 
 # --------------------------------------------------------------------------
@@ -1052,10 +1236,13 @@ def user_stats(user_id: int) -> dict:
         verdicts: dict = {}
         results = dict.fromkeys(outcome.LABELS, 0)
         for r in conn.execute(
-                "SELECT verdict, outcome, COUNT(*) c FROM scans WHERE user_id = ?"
-                " AND replaced_by = 0 GROUP BY verdict, outcome", (user_id,)):
+                "SELECT verdict, outcome, list_mark, sender_check, minor_only, COUNT(*) c"
+                " FROM scans WHERE user_id = ? AND replaced_by = 0"
+                " GROUP BY verdict, outcome, list_mark, sender_check, minor_only", (user_id,)):
             verdicts[r["verdict"]] = verdicts.get(r["verdict"], 0) + r["c"]
-            results[r["outcome"] or outcome.from_verdict(r["verdict"])] += r["c"]
+            results[senders.result_for(r["list_mark"], r["sender_check"],
+                                       r["outcome"] or outcome.from_verdict(r["verdict"]),
+                                       bool(r["minor_only"]))] += r["c"]
         kinds = {r["kind"]: r["c"] for r in conn.execute(
             "SELECT kind, COUNT(*) c FROM scans WHERE user_id = ?"
             " AND replaced_by = 0 GROUP BY kind", (user_id,))}
