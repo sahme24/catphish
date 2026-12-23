@@ -608,6 +608,26 @@ def test_a_later_ai_review_follows_the_list(site, later, to, key):
         same_as_history(sam, reviewed)
 
 
+@pytest.mark.parametrize("score,first", [(96, "likely_scam"), (30, "cant_confirm")])
+def test_trust_never_softens_what_a_check_a_moment_ago_found(site, score, first):
+    sam = person()
+    mark(sam, "trusted")
+    answer(site, score)
+    assert fetch(sam)["outcome"]["key"] == first
+    answer(site, 5)
+    again = fetch(sam)
+    assert careful(again) and "every serious warning" in again["sender_list"]["note"]
+    assert last(sam)["outcome"] == first
+    # Nor does a later step of the new scan.
+    view = app_module._saved_sender_view({"id": sam.uid}, again["history_row"], case_of(crlf(gmail())), sealed=True)
+    assert view.mark == "trusted" and not view.quiet
+    # Minor signs a moment ago are no reason to keep a warning.
+    alex = person("alex")
+    assert careful(fetch(alex))
+    mark(alex, "trusted")
+    assert fetch(alex)["outcome"]["key"] == "nothing_found"
+
+
 def test_an_investigation_follows_the_list(site):
     sam = person()
     mark(sam, "trusted")
@@ -615,12 +635,14 @@ def test_an_investigation_follows_the_list(site):
 
     async def investigate(case, open_page, on_step=None, api_key=None):
         return {"opinion": {"risk_score": score, "confidence": "HIGH", "summary": "Read.",
-                            "actions": []}, "steps": []}
+                            "actions": []}, "steps": steps}
     site.setattr(app_module.agent, "investigate", investigate)
     site.setattr(app_module.agent, "is_configured", lambda: True)
     site.setattr(app_module, "_DEEP_DAILY_LIMIT", 9)
+    fine, broken = {"tool": "read_email", "text": "Read it."}, {"tool": "read_email", "text": "Couldn't.", "failed": True}
     # The extension's case carries our own signature. The website's doesn't.
-    for score, signed, key in ((5, True, "nothing_found"), (30, True, "cant_confirm"), (5, False, "cant_confirm")):
+    for score, signed, steps, key in ((5, True, [fine], "nothing_found"), (5, True, [fine, broken], "cant_confirm"),
+                                      (30, True, [fine], "cant_confirm"), (5, False, [fine], "cant_confirm")):
         sent = []
 
         async def send(kind, **kw):

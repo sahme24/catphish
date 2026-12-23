@@ -162,7 +162,7 @@ def _signed_by(service, header: str, hops: list) -> bool:
     """True if this answer has the form its mail service gives it."""
     first = header.split(";")[0].strip().lower()
     if service is _google:
-        return first == "mx.google.com" and "mx.google.com" in hops
+        return first == "mx.google.com" and any(host == first for host in hops)
     if service is _microsoft:       # no name, but always its own extra result
         return bool(hops) and "=" in first and bool(re.search(r"\bcompauth\s*=", header, re.I))
     return service is _yahoo and _yahoo(first)
@@ -338,6 +338,8 @@ def only_minor(case, run: outcome.Run) -> bool:
         return False    # we couldn't look at everything
     if any(isinstance(page, dict) and _worrying(page) for page in run.sandbox):
         return False
+    if any(isinstance(step, dict) and step.get("failed") for step in run.deep_steps or []):
+        return False    # nor could the AI, when it looked further
     # An attached file, or a scam story we know the plan for. check() has read
     # the whole email for money and secrets; this is what we kept of it.
     if case.attachments or case.resolved_scam_type() != playbooks.GENERIC or \
@@ -369,7 +371,8 @@ class View:
     # The list it's on now, when that isn't the mark that counts (later_mark).
     now: str | None = None
     # False when the page sent the scan back to us, so its signs are only what
-    # the page says they are. Then trust quiets nothing.
+    # the page says they are, or when the same message had a more serious
+    # result a moment ago. Then trust quiets nothing.
     quiet: bool = True
     # The scan's own result, before the lists. apply() fills these in, and
     # history keeps them, so the lists never change what a scan found.

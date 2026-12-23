@@ -676,11 +676,12 @@
           <button type="button" class="btn" id="senderBlock" aria-describedby="senderBlockHelp">Block this sender</button>
           <button type="button" class="btn" id="senderOff"></button>
         </div>
-        <p class="sender-help" id="senderTrustHelp"><b>Trust:</b> when the browser extension checks an email from
-          this address and it passes the sender's sign-in checks, small signs alone won't show "Be careful".
-          Serious warnings always show. A pasted email can't be proven, so there trust changes nothing.</p>
-        <p class="sender-help" id="senderBlockHelp"><b>Block:</b> every message from this sender shows at least
-          "Be careful". It doesn't stop their messages from reaching you.</p>
+        <p class="sender-help" id="senderTrustHelp"><b>Trust:</b> when you check an email from this address with
+          the browser extension in Gmail and it passes the sender's sign-in checks, small signs alone won't show
+          "Be careful". Serious warnings always show. Anywhere else we can't prove who sent it, so trust changes
+          nothing there.</p>
+        <p class="sender-help" id="senderBlockHelp"><b>Block:</b> every message that says it's from this sender
+          shows at least "Be careful". It doesn't stop their messages from reaching you.</p>
         <div class="sender-status idle" id="senderStatus">
           <p id="senderSaid" role="status" tabindex="-1"></p>
           <button type="button" class="btn hidden" id="senderUndo">Undo</button>

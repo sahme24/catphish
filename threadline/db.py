@@ -533,6 +533,14 @@ def _all_minor(*results) -> int:
     return int(bool(warned) and all(warned))
 
 
+def _earlier(conn, user_id: int, case_id: str, now: datetime):
+    """The line of a recent scan of the same message, which a new one replaces."""
+    return conn.execute(
+        "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
+        " AND replaced_by = 0 ORDER BY id DESC LIMIT 1",
+        (user_id, case_id, (now - timedelta(minutes=RESCAN_MINUTES)).isoformat())).fetchone()
+
+
 def record_scan(user_id: int | None, case: dict, view: senders.View | None = None) -> int:
     """Save one line about a scan, or replace the line of a recent scan of the
     same message. Returns its row number.
@@ -560,11 +568,7 @@ def record_scan(user_id: int | None, case: dict, view: senders.View | None = Non
     floor_score, floor_outcome, floor_minor, minor = 0, "", 0, int(view.minor)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
-        earlier = conn.execute(
-            "SELECT * FROM scans WHERE user_id = ? AND case_id = ? AND created_at >= ?"
-            " AND replaced_by = 0 ORDER BY id DESC LIMIT 1",
-            (user_id, case["case_id"], (now - timedelta(minutes=RESCAN_MINUTES)).isoformat()),
-        ).fetchone() if user_id is not None else None
+        earlier = _earlier(conn, user_id, case["case_id"], now) if user_id is not None else None
         if earlier:
             old_key = earlier["outcome"] or outcome.from_verdict(earlier["verdict"])
             floor_score = max(earlier["score"], earlier["floor_score"])
@@ -676,16 +680,32 @@ def _count(value) -> int:
     return value if type(value) is int and 0 <= value < 2 ** 63 else 0
 
 
+def _beyond_minor(*results) -> bool:
+    """True if one of these (result, only minor signs) is more than minor signs."""
+    return any(key == outcome.LIKELY_SCAM or key == outcome.CANT_CONFIRM and not minor for key, minor in results)
+
+
 def saved_sender(user_id: int, row, case_id: str = "") -> dict | None:
-    """What a saved scan knows about its sender, for a later step of it."""
+    """What a saved scan knows about its sender, for a later step of it.
+    `worse` says a scan it replaced found more than minor signs."""
     if not _is_row(row):
         return None
     with _connect() as conn:
         saved = conn.execute(
-            "SELECT from_addr, kind, list_mark, sender_check FROM scans"
+            "SELECT from_addr, kind, list_mark, sender_check, floor_outcome, floor_minor FROM scans"
             " WHERE id = ? AND user_id = ? AND ? IN ('', case_id)",
             (row, user_id, case_id)).fetchone()
-    return dict(saved) if saved else None
+    return {**dict(saved), "worse": _beyond_minor((saved["floor_outcome"], saved["floor_minor"]))} if saved else None
+
+
+def found_worse(user_id: int, case_id: str) -> bool:
+    """True if this account checked the same message a moment ago and that found
+    more than minor signs. Case History keeps that result (record_scan)."""
+    with _connect() as conn:
+        earlier = _earlier(conn, user_id, case_id, datetime.now(timezone.utc))
+    return bool(earlier) and _beyond_minor(
+        (earlier["outcome"] or outcome.from_verdict(earlier["verdict"]), earlier["minor_only"]),
+        (earlier["floor_outcome"], earlier["floor_minor"]))
 
 
 def missed_a_link(user_id: int, row, opened) -> bool:
