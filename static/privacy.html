@@ -145,13 +145,13 @@
     <li><b>Without an account:</b> no scan history. We keep a scrambled form of your IP address
       to count free scans. It's cleared once it is more than 48 hours old, the next time
       someone scans or signs in.</li>
-    <li><b>With an account:</b> your name and email from Google or Microsoft, whichever you sign in with (or just the email
-      address, if you sign in with an email link), and for each scan the sender,
+    <li><b>With an account:</b> your name and email from Google (or just your email address,
+      if you sign in with a code we email you), and for each scan the sender,
       subject, main link domain, result, score and date. Never the message body.</li>
-    <li><b>If you sign in with an email link:</b> we email you a link through our email delivery service.
-      Until it is used or 15 minutes pass, we keep a scrambled form of the link's code and the address
-      it is for. To limit how many links go out, we also keep the address and a scrambled form of your
-      IP address for one day. Your account is made the first time you use a link.</li>
+    <li><b>If you sign in with email:</b> we email you a 6-digit code and a link through our email delivery
+      service. Until you use one of them or 15 minutes pass, we keep a scrambled form of both and the address
+      they are for. To limit how many emails go out, we also keep a scrambled form of that address and of your
+      IP address for one day. Your account is made the first time you sign in.</li>
     <li><b>If you answer "Was this right?":</b> your answer, the case number, the result it was about
       and, if you say it was wrong, what the message really was. Never message content. Ratings sent
       from older versions could include a short note. When you're signed in, your answer
@@ -172,7 +172,7 @@
       your 10 free AI scans. We count guest reviews, basic checks, sign-in prompts,
       sign-ins after a review and daily cap hits in aggregate.</li>
     <li><b>In your browser:</b> a sign-in cookie, a second one that lasts up to 10 minutes while
-      you sign in with Google or Microsoft (15 for an email link), your display preferences and, if you added one,
+      you sign in with Google (15 for a code by email), your display preferences and, if you added one,
       your own API key and model choice. The extension also keeps recent results until you close the
       browser. It keeps message excerpts, AI explanations and sandbox images in the
       live view only, outside the session cache. A welcome page opens once after you install the
@@ -200,7 +200,8 @@
   <p>Uninstalling removes the extension’s local data. We keep account history until deletion.
     To request help or deletion, sign in to CatPhish and return to this page. Your request goes
     to our private support inbox, and we reply to your account email. We delete accounts by hand,
-    so asking doesn't erase anything right away.</p>
+    so asking doesn't erase anything right away. When we delete one, we keep its number and the date it was
+    made, so an older backup can't bring it back.</p>
   <p>You can also email <a href="mailto:catphish.support@gmail.com">catphish.support@gmail.com</a>. Use it for questions,
     deletion requests or anything you can’t send while signed out. Never include the
     suspicious message itself or any passwords.</p>
