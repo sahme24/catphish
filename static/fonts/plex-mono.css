@@ -1,0 +1,8 @@
+/* IBM Plex Mono for case numbers, headers and pasted messages. The files are the
+   Latin parts of IBM's own release (github.com/IBM/plex, plex-mono 2.5.0), under
+   the SIL Open Font License (plex-mono-OFL.txt). Other letters use the device's
+   own monospace font. */
+@font-face{font-family:'IBM Plex Mono';src:url('/static/fonts/plex-mono-400.woff2') format('woff2');
+  font-weight:400;font-style:normal;font-display:swap;}
+@font-face{font-family:'IBM Plex Mono';src:url('/static/fonts/plex-mono-500.woff2') format('woff2');
+  font-weight:500;font-style:normal;font-display:swap;}
