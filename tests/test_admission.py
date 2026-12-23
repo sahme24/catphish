@@ -512,29 +512,48 @@ def test_work_that_had_not_started_never_does(monkeypatch):
 ID = "3f0c2a9e-7b1d-4c55"
 
 
-def test_a_dropped_try_can_be_repeated_once(monkeypatch):
+def test_a_try_can_be_repeated_once_for_the_same_message():
     tries = admission.Attempts()
-    first = tries.begin("me", ID)
-    assert tries.again("me", ID) is None    # it hasn't dropped
-    tries.dropped(first, (4, 1))
-    assert tries.again("someone else", ID) is None
-    assert tries.again("me", ID) == (4, 1)
-    assert tries.again("me", ID) is None
-    assert tries.begin("me", ID) is None    # so a third try can't be repeated either
+    first = tries.key("me", ID, "sms", "", "Lunch at noon?")
+    assert tries.again(first) is None and not tries.waiting(first)
+    tries.note(first, (4, 1))
+    for other in (tries.key("someone else", ID, "sms", "", "Lunch at noon?"),
+                  tries.key("me", ID[::-1], "sms", "", "Lunch at noon?"),
+                  tries.key("me", ID, "sms", "", "Lunch at one?"),
+                  tries.key("me", ID, "sms", "Lunch", " at noon?")):
+        assert tries.again(other) is None
+    assert tries.waiting(first) and tries.again(tries.key("me", ID, "sms", "", "Lunch at noon?")) == (4, 1)
+    assert not tries.waiting(first) and tries.again(first) is None
+    tries.note(first, (3, 2))
+    assert tries.again(first) is None    # so a third try can't be repeated either
+
+
+def test_a_scan_given_back_is_not_repeated_for_free():
+    tries = admission.Attempts()
+    key = tries.key("me", ID, b"a picture")
+    tries.note(key, (4, 1))
+    tries.forget(key)
+    assert tries.again(key) is None
+    tries.forget(None)
 
 
 @pytest.mark.parametrize("attempt", [None, 7, "short", "x" * 65, "has a space 12345", ID + "\n", [ID]])
 def test_other_ids_are_ignored(attempt):
     tries = admission.Attempts()
-    assert tries.begin("me", attempt) is None and tries.again("me", attempt) is None
+    assert tries.key("me", attempt, "words") is None
+    tries.note(None, (4, 1))
+    assert tries.again(None) is None and not tries.waiting(None) and not tries._tries
 
 
-def test_dropped_tries_are_forgotten(monkeypatch):
+def test_tries_are_forgotten_and_never_hold_the_message(monkeypatch):
     now = [1000.0]
     monkeypatch.setattr(admission.time, "monotonic", lambda: now[0])
     tries = admission.Attempts(most=2)
-    for who in ("a", "b", "c"):
-        tries.dropped(tries.begin(who, ID), (4, 1))
-    assert len(tries._dropped) == 2
-    now[0] += 121
-    assert tries.again("a", ID) is None and not tries._dropped
+    keys = [tries.key(who, ID, "My private words \ud800") for who in ("a", "b", "c")]
+    for key in keys:
+        tries.note(key, (4, 1))
+    assert len(tries._tries) == 2 and "private" not in repr(tries._tries)
+    now[0] += 599
+    assert tries.waiting(keys[0])
+    now[0] += 2
+    assert tries.again(keys[0]) is None and not tries._tries
