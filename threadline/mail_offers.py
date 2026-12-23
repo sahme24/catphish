@@ -92,7 +92,21 @@ def says_who_it_is(email: ParsedEmail, text: str) -> bool:
     """True if the sender's address is proven, named in the email and where the answer goes.
     Investors and charities write about large sums too, but they do this. The stranger with
     a fortune writes from a hacked or free address."""
-    return not stranger(email, text) and not _replies_elsewhere(email) and vouched_sender(email)
+    return not stranger(email, text) and not _replies_elsewhere(email) and (vouched_sender(email) or through_mailing_service(email))
+
+
+# Said to the reader, about money that is theirs to have.
+_YOUR_FORTUNE = _any(
+    r"\byou(?:'re| are| were| have been| will be)? (?:\w+ ){0,4}(?:beneficiary|next of kin|heir)\b",
+    r"\byour (?:\w+ ){0,2}(?:inheritance|funds?|compensation|winnings?|consignment|beneficiary)\b",
+    r"\b(?:transfer|release|remit|donat|deliver|give|giving|pay|paid|send)\w*\b[^.!?]{0,80}\b(?:to you|into your (?:\w+ )?account)\b",
+    r"\byour (?:full names?|bank (?:details|account)|account (?:details|number)|passport)\b")
+
+
+def talks_about_large_sums(email: ParsedEmail, text: str) -> bool:
+    """True for a charity or an investor writing about its own millions. It says who it is,
+    and doesn't say that the money is for you."""
+    return says_who_it_is(email, text) and not _YOUR_FORTUNE.search(text[:12_000])
 
 
 def _elsewhere(hosts: list[str], sender: str, text: str) -> str:
@@ -178,6 +192,8 @@ _COINS_WAITING = _any(
 _WALLET_TROUBLE = _any(
     r"\b(?:verify|validate|re-?activate|synchroni[sz]e)\b[^.!?]{0,30}\b(?:your|their|all) wallets?\b", r"\bwallet suspension\b",
     r"\b(?:your|unverified|inactive|unauthenticated) wallets?\b[^.!?]{0,60}\b(?:not (?:yet )?been verified|suspen\w+|disabled|be closed|pending verification|kyc)\b")
+_WALLET_THREAT = _any(r"\b(?:suspen\w+|terminat\w+|deactivat\w+|disabled|froze\w*|freez\w*|(?:be|get|been|or) (?:closed|locked|blocked|restricted|lost)|lose access)\b",
+                      r"\b(?:before|after|within) \d")
 # Pages anyone can put up in a minute, and never where a real payment waits.
 _QUICK_PAGE = _any(r"\b(?:[\w-]+\.)?(?:pages\.dev|graph\.org|telegra\.ph|forms\.yandex\.(?:com|ru)|workers\.dev|forms\.gle)\b")
 _MONEY_SLIPPED_IN = _any(r"\+ ?[$£€] ?\d[\d.,]* ?(?:➡|👉|>>|=>|→)", r"\bwithdraw(?:al)?\b[^!?]{0,40}\bfunds\b")
@@ -221,7 +237,7 @@ _GIFT = _any(
     r"\bup to (?:8|9)\d ?%", r"\bsave 9\d ?%", r"\bcaja misteriosa\b|\bcadeau\b|\bwinnen\b|\bgewinn\w*\b")
 
 # Said to you, so a friend who asks about a gift basket from Costco doesn't count.
-_YOURS = _any(r"\b(?:claim|confirm|congratulations|selected|chosen|handpicked|survey|awaits?|is waiting|you(?:'ve| have) won|eligible)\b", r"\bfree gift\b")
+_YOURS = _any(r"\b(?:claim|confirm|congratulations|selected|chosen|handpicked|survey|awaits?|is waiting|you(?:'ve| have) won|eligible)\b", r"\byour free gift\b")
 
 # --- A stranger's money ----------------------------------------------------
 
@@ -381,7 +397,7 @@ def _only_goes_to(hosts: list[str], owners: tuple[str, ...]) -> bool:
 
 
 def _shop_gift(email: ParsedEmail, text: str, sender: str, unknown: bool, hosts: list[str]) -> Finding | None:
-    named = _SHOP.search(email.from_display) or unknown and _YOURS.search(text[:4000]) and _SHOP.search(text[:1500])
+    named = _SHOP.search(email.from_display) or unknown and hosts and _YOURS.search(text[:4000]) and _SHOP.search(text[:1500])
     if not named or not _GIFT.search(f"{email.from_display} {text[:4000]}"):
         return None
     owners = next(o for o, hit in zip(_SHOPS.values(), named.groups()) if hit)
@@ -393,7 +409,7 @@ def _shop_gift(email: ParsedEmail, text: str, sender: str, unknown: bool, hosts:
         return None
     return _warn("Gift in a shop's name, but the shop didn't send it",
                  f"It offers a gift, prize or giant discount in the name of {named.group()}, but it came from {sender}, not {owners[0]}. "
-                 "These lead to a form for your card details. Check the shop's own app or site.", 25)
+                 "Offers like this usually end at a form for your card details. Check the shop's own app or site.", 25)
 
 
 def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: bool = False,
@@ -406,7 +422,7 @@ def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: 
     unknown = stranger(email, text)
     # For stories a real company signs with its name, an address in the small print is no signature.
     unsigned = unknown or stranger(email, _ADDRESSES.sub(" ", text[:20_000]))
-    if not says_who_it_is(email, text) and (letter := _money_letter(text, replies_elsewhere, unknown)):
+    if not talks_about_large_sums(email, text) and (letter := _money_letter(text, replies_elsewhere, unknown)):
         return letter
     if _signs(_CRIME, text[:4000]) >= 4 and _CRIME_SALE.search(text[:4000]):
         return _warn("Sells tools for scammers",
@@ -424,11 +440,17 @@ def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: 
                      "It says money is waiting for you or easy to earn, and leads to a page anyone can put up for free. Scammers type "
                      "messages like this into other companies' forms, so a real sender proves nothing. Don't open the link.", 25)
     where = f"a free {sender} address" if sender in FREEMAIL else f"{sender}, a name it never explains" if sender else "an address it doesn't show"
-    if _WALLET_TROUBLE.search(text[:5000]) and (unknown or any(is_shared_site(h) or _registered_domain(h) != _registered_domain(sender) for h in hosts)) \
-            and not from_brand(email, _WALLETS):
-        return _warn("Crypto wallet message from an unknown sender",
-                     f"It says your wallet has to be verified or it will be closed, but it came from {where}. Nobody can close your wallet. "
-                     "Links like this empty it. Use only the app you already have.", 25)
+    if _WALLET_TROUBLE.search(text[:5000]) and not from_brand(email, _WALLETS):
+        threat = _WALLET_THREAT.search(text[:5000])
+        if unknown:
+            asks = "It says your wallet has to be verified or it will be closed" if threat else "It asks you to verify or unlock your wallet"
+            return _warn("Crypto wallet message from an unknown sender",
+                         f"{asks}, but it came from {where}. Nobody can close your wallet. Links like this empty it. Use only the app you already have.", 25)
+        # An exchange may have to check who owns a wallet, and may use another company for it. It doesn't threaten the wallet.
+        if threat and any(is_shared_site(h) or _registered_domain(h) != _registered_domain(sender) for h in hosts):
+            return _warn("Threat to close a crypto wallet",
+                         f"It says a wallet that isn't verified will be closed or blocked, and its link goes to another site than {sender}. Nobody can "
+                         "close your wallet. Links like this empty it. Use only the app you already have.", 25)
     if not unsigned:
         return None
     link = _elsewhere(hosts, sender, text)
