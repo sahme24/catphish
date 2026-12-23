@@ -8,7 +8,7 @@ import pytest
 
 from threadline import outcome
 from threadline.sms import scan_sms
-from test_site_pages_browser import UA, site, until  # noqa: F401  (site is a fixture)
+from test_site_pages_browser import UA, site, the_moment  # noqa: F401  (site is a fixture)
 
 PAGE = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text()
 MARKUP = PAGE.split('id="phoneDemo"', 1)[1].split("</section>", 1)[0]
@@ -352,9 +352,8 @@ def test_it_goes_on_from_an_open_message_after_scrolling_away(site):  # noqa: F8
     page.locator("#phoneDemo .ghost:not(.on)").wait_for(state="attached")
     page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     # Back to the list first, so it never presses a row nobody can see.
-    until(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')")
-    assert page.locator("#phoneReader").is_visible()
-    assert page.evaluate(FINGER_ON, "#phoneBack")
+    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')",
+                      f"!document.querySelector('#phoneReader').hidden && ({FINGER_ON})('#phoneBack')")
     page.locator("#phoneList").wait_for(state="visible")
     page.locator("#phoneMessage .subject").wait_for(state="visible")
     assert page.problems == []
@@ -385,8 +384,7 @@ def test_a_swipe_over_it_is_not_a_tap(site):  # noqa: F811
 def test_nothing_changes_once_somebody_is_there(site):  # noqa: F811
     browser, base = site
     page = _playing(browser, base)
-    until(page, "document.querySelector('#phoneCheck').hasAttribute('aria-disabled')")
-    page.locator("#phoneBack").focus()
+    the_moment(page, "document.querySelector('#phoneCheck').hasAttribute('aria-disabled')", "document.querySelector('#phoneBack').focus()")
     page.wait_for_timeout(1800)
     assert page.locator("#phoneReader").is_visible() and not page.locator("#phoneCard").is_visible()
     assert page.evaluate("document.activeElement.id") == "phoneBack"
