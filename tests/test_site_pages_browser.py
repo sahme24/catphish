@@ -347,7 +347,7 @@ def test_the_example_stops_off_screen(site):
     page = _on_screen(browser, base)
     page.locator("#demoMessage .subject", has_text="Your account is locked").wait_for(state="attached")
     page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
-    page.locator("#demo .ghost:not(.on)").wait_for(state="attached")
+    page.locator("#demo:not(.playing)").wait_for(state="attached")
     before = page.locator("#demoMail").inner_text()
     page.wait_for_timeout(2500)
     assert page.locator("#demoMail").inner_text() == before
