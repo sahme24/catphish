@@ -779,6 +779,22 @@ def vouched_for(host: str) -> bool:
         not _on(host, OPEN_SITES)
 
 
+# Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
+# The French address has the names the other way round. Their certificate names both, and each half.
+_POST_LINK = re.compile(r"(?<!\S)((?:https?://)?(?:www\.)?(?:canadapost-(?=\s+postes)|postescanada-(?=\s+canadapost)))"
+                        r"[ \t]*\r?\n[ \t]*((?:postescanada|canadapost)\.ca)(?=/|[.,;!?)]*(?:\s|$))", re.I)
+
+
+def rejoin_post_link(text: str) -> str:
+    """Puts Canada Post's own link back together when it runs over two lines.
+
+    A phone that reads a screenshot sends the line breaks along, and half of
+    "canadapost-postescanada.ca" looks like a fake. Only this address, which is
+    theirs whole and in half: joining links in general would let a line break
+    hide where a scam link goes."""
+    return _POST_LINK.sub(r"\1\2", text)
+
+
 # Who a text says it is from, up to the first colon or dash: "Oak Valley Water: ...".
 _FROM = re.compile(r"\W{0,4}([^\s:][^:\n]{1,44}?) ?(?::|\]| [-\u2013\u2014] )")
 _WORD = re.compile(r"[^\W_]+")
