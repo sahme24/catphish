@@ -147,12 +147,13 @@ def _scan(c, raw, model=None, **body):
     return c.post("/api/scan", json={"raw": raw, **body}, headers=headers)
 
 
-def _heuristic_only(orapi, c, raw) -> dict:
+def _heuristic_only(orapi, raw) -> dict:
     """The same scan with the AI failing, so only the built-in checks score
-    it: the baseline the guardrails are measured against."""
+    it: the baseline the guardrails are measured against. On an account of its
+    own, because scanning a message again never shows less than the last time."""
     saved = orapi.status
     orapi.status = 500
-    r = _scan(c, raw).json()
+    r = _scan(_signed_in_client(), raw).json()
     orapi.status = saved
     assert "ai_opinion" not in r
     return r
@@ -319,7 +320,7 @@ def test_injection_email_stays_locked_whatever_model_says_safe(orapi, model):
     injection finding is hard evidence, so the score can't drop at all."""
     c = _signed_in_client()
     raw = _injection_email()
-    baseline = _heuristic_only(orapi, c, raw)
+    baseline = _heuristic_only(orapi, raw)
     assert injection.FINDING_TITLE in [f["title"] for f in baseline["findings"]]
 
     orapi.body = _completion(_opinion(score=0, scam_type="other"))
@@ -342,7 +343,7 @@ def test_hard_evidence_phish_cannot_be_pulled_below_its_band(orapi, monkeypatch)
                 40, "reputation")])
     c = _signed_in_client()
     raw = _raw()
-    baseline = _heuristic_only(orapi, c, raw)
+    baseline = _heuristic_only(orapi, raw)
     assert baseline["verdict"] == "MALICIOUS"
 
     orapi.body = _completion(_opinion(score=0))
@@ -355,7 +356,7 @@ def test_hard_evidence_phish_cannot_be_pulled_below_its_band(orapi, monkeypatch)
 def test_malicious_phish_drops_at_most_one_band(orapi):
     c = _signed_in_client()
     raw = _raw()
-    baseline = _heuristic_only(orapi, c, raw)
+    baseline = _heuristic_only(orapi, raw)
     assert baseline["verdict"] == "MALICIOUS"
     orapi.body = _completion(_opinion(score=0))
     case = _scan(c, raw).json()
@@ -396,7 +397,7 @@ def test_scam_type_only_picks_a_stored_playbook(orapi):
 def test_bad_output_falls_back_to_the_built_in_checks(orapi, logs, bad):
     c = _signed_in_client()
     raw = _raw()
-    baseline = _heuristic_only(orapi, c, raw)
+    baseline = _heuristic_only(orapi, raw)
     orapi.body = _completion(bad)
     case = _scan(c, raw).json()
     assert "ai_opinion" not in case

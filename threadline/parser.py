@@ -559,6 +559,7 @@ class ParsedEmail:
     auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
     proven_domains: tuple[str, ...] = ()  # domains a passing sign-in check names
     to_addr: str = ""                # who it was sent to, "" if not shown
+    delivered_to: str = ""           # the mailbox it arrived in, "" if not shown
     cut: bool = False                # too long or too tangled to read in full
     attachments: list[dict] = field(default_factory=list)
     attachment_blobs: list[dict] = field(default_factory=list)
@@ -1132,6 +1133,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         from_display=from_display,
         from_addr=from_addr,
         to_addr=_recipient(msg),
+        delivered_to=_person(msg, "delivered-to")[1],
         reply_to=_person(msg, "reply-to")[1],
         return_path=_person(msg, "return-path")[1],
         subject=msg.get("Subject", ""),

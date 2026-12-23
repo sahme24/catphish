@@ -138,6 +138,23 @@ const CatPhish = {
     } catch { return null; }
   },
 
+  /* Trust or block a sender, or take it off its list (list ""). Resolves to
+     {sender, list, was}; `was` is what Undo puts back. */
+  async markSender(sender, kind, list) {
+    let r, data = {};
+    try {
+      r = await fetch("/api/senders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sender, kind, list }),
+      });
+      data = await r.json();
+    } catch { /* No whole answer arrived: handled below. */ }
+    if (r && r.ok && data.sender) return data;
+    throw new Error(typeof data.detail === "string" ? data.detail
+      : "We couldn't save that. Please try again.");
+  },
+
   async logout() {
     await fetch("/api/logout", { method: "POST" });
     location.href = "/";
