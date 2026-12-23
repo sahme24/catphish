@@ -51,8 +51,8 @@ GOOD = ("Authentication-Results: mx.google.com; dkim=pass header.i=@maple-books.
         "dmarc=pass (p=REJECT) header.from=maple-books.example\n")
 
 
-def checked(raw):
-    return senders.check(parse_email(raw))
+def checked(raw, taken=True):
+    return senders.check(parse_email(raw), taken)
 
 
 # ---- the address -----------------------------------------------------------
@@ -109,6 +109,25 @@ def test_the_receiving_services_own_results_prove_it():
                f"From: Maple Books <{SHOP}>\nTo: sam@example.com\nSubject: Hi\n\nHello\n")
     assert checked(outlook) == senders.PROVEN
     assert checked(outlook.replace(";compauth=pass reason=100", "")) == ""
+
+
+EXTENSION = "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo"
+
+
+def crlf(raw):
+    return raw.replace("\r\n", "\n").replace("\n", "\r\n")
+
+
+def test_a_pasted_email_can_fail_the_check_and_never_pass_it():
+    assert checked(gmail(), taken=False) == ""
+    assert checked(gmail(dmarc="fail"), taken=False) == senders.FAILED
+    assert senders.fetched(EXTENSION, crlf(gmail()))
+    assert senders.fetched("moz-extension://1b2c", crlf(gmail()))
+    for origin, raw in ((EXTENSION, gmail()), ("https://catphishai.com", crlf(gmail())), ("", crlf(gmail())),
+                        (None, crlf(gmail())), ("https://a.example/chrome-extension://x", crlf(gmail())),
+                        # Bare line ends in the headers, mail's own further down.
+                        (EXTENSION, gmail() + "\r\nmore\r\n"), (EXTENSION, "")):
+        assert not senders.fetched(origin, raw)
 
 
 @pytest.mark.parametrize("raw", [
@@ -218,7 +237,7 @@ def test_serious_words_and_links_keep_the_warning(extra):
     assert check in (senders.PROVEN, senders.ASKS)
     shown = shown_for(case, AI_FINE, "trusted", check)
     assert shown["outcome"]["key"] == own
-    assert "proven to be from their address" in shown["sender_list"]["note"] or own == "likely_scam"
+    assert "passed their mail service's sign-in checks" in shown["sender_list"]["note"] or own == "likely_scam"
 
 
 def _page(**changes):
@@ -239,6 +258,27 @@ def test_the_ai_and_opened_links_keep_the_warning(run):
     # and the same run without that sign is quieted
     fine = replace(AI_FINE, sandbox=[_page(threat_level="none")])
     assert shown_for(case_of(gmail()), fine, "trusted", senders.PROVEN)["outcome"]["key"] == "nothing_found"
+
+
+@pytest.mark.parametrize("what,count,answered", [
+    (outcome.SPAMASSASSIN, 1, 0), (outcome.SPAMASSASSIN_PART, 0, 0), (outcome.BAYES, 0, 0),
+    (outcome.VIRUSTOTAL, 2, 1), (outcome.URLHAUS, 1, 0), (outcome.ABUSEIPDB, 1, 0), (outcome.RDAP, 2, 0),
+    (outcome.REDIRECTS, 3, 2), (outcome.IMAGES, 1, 0)])
+def test_a_check_that_gave_no_answer_keeps_the_warning(what, count, answered):
+    case = case_of(gmail())
+    answers = [item for item in case.activity if item["what"] != what]
+    done = [*answers, outcome.activity(what, max(count, 1), max(count, 1))] \
+        if what != outcome.SPAMASSASSIN_PART else answers
+    case.activity = [*answers, outcome.activity(what, count, answered)]
+    assert careful(shown_for(case, AI_FINE, "trusted", senders.PROVEN))
+    case.activity = done
+    assert not careful(shown_for(case, AI_FINE, "trusted", senders.PROVEN))
+
+
+def test_too_few_words_to_compare_is_an_answer():
+    case = case_of(gmail())
+    case.activity = [outcome.activity(what, 1, 0) for what in (outcome.SIGNATURES, outcome.BAYES)]
+    assert not careful(shown_for(case, AI_FINE, "trusted", senders.PROVEN))
 
 
 def test_an_attachment_keeps_the_warning():
@@ -316,6 +356,13 @@ def scan(client, raw=None, **body):
     return r.json()
 
 
+def fetch(client, raw=None):
+    """The same email, taken from the mailbox by the extension."""
+    r = client.post("/api/scan", json={"raw": crlf(raw or gmail())}, headers={"Origin": EXTENSION})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
 def last(client):
     return client.get("/api/history").json()["scans"][0]
 
@@ -343,7 +390,7 @@ def test_nobody_on_a_list_changes_nothing(site):
 def test_a_trusted_and_proven_sender(site):
     sam = person()
     assert mark(sam, "trusted").json() == {"sender": SHOP, "list": "trusted", "was": ""}
-    result = scan(sam)
+    result = fetch(sam)
     assert result["outcome"]["key"] == "nothing_found"
     assert result["checks"][0]["name"] == "Your senders"
     assert result["verdict_label"] in result["report_markdown"]
@@ -357,6 +404,10 @@ def test_a_trusted_and_proven_sender(site):
 def test_a_trusted_sender_we_cannot_prove(site):
     sam = person()
     mark(sam, "trusted")
+    # Every header is there, and it was pasted.
+    pasted = scan(sam)
+    assert careful(pasted) and "can't prove this came from them" in pasted["sender_list"]["note"]
+    same_as_history(sam, pasted)
     result = scan(sam, f"From: {SHOP}\nSubject: Last chance\n\n{SALE}")
     assert careful(result)
     assert "can't prove this came from them" in result["sender_list"]["note"]
@@ -384,7 +435,7 @@ def test_a_blocked_sender(site):
     for raw in (gmail(QUIET, subject="Reading list"), f"From: {SHOP}\nSubject: Hi\n\n{QUIET}"):
         result = scan(sam, raw)
         assert careful(result)
-        assert result["outcome"]["advice"].startswith("You blocked this sender.")
+        assert result["outcome"]["advice"].startswith("This says it's from a sender you blocked.")
         same_as_history(sam, result)
     # The scan's own reasons still show.
     assert "Urgency and pressure language" in str(scan(sam)["checks"])
@@ -432,12 +483,12 @@ def test_one_account_never_changes_anything_for_another(site):
     seen = []
     answer(site, 5, seen)
     empty = db.public_stats()
-    plain = scan(person("third"))
+    plain = fetch(person("third"))
     one = db.public_stats()
-    mine = scan(sam)
+    mine = fetch(sam)
     two = db.public_stats()
     assert mine["outcome"]["key"] == "nothing_found"
-    after = scan(other)
+    after = fetch(other)
     assert after["outcome"] == before["outcome"] == plain["outcome"]
     assert other.get("/api/senders").json()["senders"] == []
     # The same case is read by the AI with and without a list.
@@ -488,7 +539,7 @@ def _case(events):
 
 
 @pytest.mark.parametrize("raw,to,key", [
-    (gmail(), "trusted", "nothing_found"),
+    (gmail(), "trusted", "cant_confirm"),       # pasted, so never proven
     (gmail(QUIET, dmarc="fail"), "trusted", "cant_confirm"),
     (gmail(QUIET), "blocked", "cant_confirm"),
     (gmail(SALE + "\nOur bank details have changed. Pay the invoice to the new account."),
@@ -506,22 +557,35 @@ def test_every_way_to_scan_agrees(site, raw, to, key):
     assert results[0] == results[1] == results[2]
 
 
+def _from_the_extension(sam, raw, **headers):
+    token = db.create_session(sam.uid, "extension")
+    extension = TestClient(app_module.app, base_url="https://testserver")
+    r = extension.post("/api/scan", json={"raw": raw}, headers={
+        "Authorization": f"Bearer {token}", "Origin": EXTENSION, **headers})
+    assert r.status_code == 200, r.text
+    return _case([json.loads(line) for line in r.text.splitlines() if line.strip()]) if headers else r.json()
+
+
 def test_the_extensions_session_uses_the_same_list(site):
     sam = person()
     mark(sam, "blocked")
-    token = db.create_session(sam.uid, "extension")
-    extension = TestClient(app_module.app, base_url="https://testserver")
-    r = extension.post("/api/scan", json={"raw": gmail(QUIET)}, headers={
-        "Authorization": f"Bearer {token}",
-        "Origin": "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo"})
-    assert r.status_code == 200, r.text
-    result = r.json()
-    assert careful(result) and result["checks"][0]["detail"] == "You blocked this sender."
+    result = _from_the_extension(sam, crlf(gmail(QUIET)))
+    assert careful(result) and result["checks"][0]["detail"] == "This says it's from a sender you blocked."
     same_as_history(sam, result)
 
 
+def test_only_what_the_extension_took_from_the_mailbox_is_quieted(site):
+    sam = person()
+    mark(sam, "trusted")
+    for headers in ({}, {"accept": "application/x-ndjson"}):
+        for raw, key in ((crlf(gmail()), "nothing_found"), (gmail(), "cant_confirm")):
+            result = _from_the_extension(sam, raw, **headers)
+            assert result["outcome"]["key"] == key
+
+
 @pytest.mark.parametrize("later,to,key", [
-    (5, "trusted", "nothing_found"), (30, "trusted", "cant_confirm"),
+    # The page sends the scan back for this, so it can't be quieted here.
+    (5, "trusted", "cant_confirm"), (30, "trusted", "cant_confirm"),
     (5, "blocked", "cant_confirm"), (96, "trusted", "likely_scam"), (96, "blocked", "likely_scam")])
 def test_a_later_ai_review_follows_the_list(site, later, to, key):
     sam = person()
@@ -530,7 +594,7 @@ def test_a_later_ai_review_follows_the_list(site, later, to, key):
     raw = gmail() if to == "trusted" else gmail(QUIET)
     if later == 96:
         raw = gmail(SALE + "\nBuy gift cards and send me the codes.")
-    result = scan(sam, raw)
+    result = fetch(sam, raw)
     assert result["outcome"]["key"] != "nothing_found"      # no review, or blocked
     answer(site, later)
     # The page can't say who the sender is, or that it was proven.
@@ -547,21 +611,23 @@ def test_a_later_ai_review_follows_the_list(site, later, to, key):
 def test_an_investigation_follows_the_list(site):
     sam = person()
     mark(sam, "trusted")
-    result = scan(sam)
+    result = fetch(sam)
 
     async def investigate(case, open_page, on_step=None, api_key=None):
         return {"opinion": {"risk_score": score, "confidence": "HIGH", "summary": "Read.",
                             "actions": []}, "steps": []}
     site.setattr(app_module.agent, "investigate", investigate)
     site.setattr(app_module.agent, "is_configured", lambda: True)
-    for score, key in ((5, "nothing_found"), (30, "cant_confirm")):
+    site.setattr(app_module, "_DEEP_DAILY_LIMIT", 9)
+    # The extension's case carries our own signature. The website's doesn't.
+    for score, signed, key in ((5, True, "nothing_found"), (30, True, "cant_confirm"), (5, False, "cant_confirm")):
         sent = []
 
         async def send(kind, **kw):
             sent.append((kind, kw))
         asyncio.run(app_module._investigate(dict(result), db.get_user(sam.uid)
                                             if hasattr(db, "get_user") else {"id": sam.uid, "email": "sam@example.org", "name": "Test"},
-                                            None, False, send))
+                                            None, signed, send))
         done = next(kw["data"] for kind, kw in sent if kind == "investigation_complete")
         assert done["outcome"]["key"] == key
         same_as_history(sam, done)
@@ -610,7 +676,7 @@ RANK = {"nothing_found": 0, "cant_confirm": 1, "likely_scam": 2}
 def test_a_link_opened_later_only_adds(links, body, before, after, dmarc):
     sam = person()
     mark(sam, before)
-    result = scan(sam, gmail(f"{body}\nYour order: {PERSONAL}", dmarc=dmarc))
+    result = fetch(sam, gmail(f"{body}\nYour order: {PERSONAL}", dmarc=dmarc))
     mark(sam, after)
     links.update(has_password_field=False)
     opened = _open(sam, result)
@@ -642,14 +708,14 @@ def test_quick_rescans_keep_page_and_history_together(site):
     for _ in range(25):
         raw, to = rng.choice(raws), rng.choice(["", "trusted", "blocked"])
         mark(sam, to)
-        result, row = scan(sam, raw), last(sam)
+        result, row = rng.choice((scan, fetch))(sam, raw), last(sam)
         assert RANK[row["outcome"]] >= RANK[result["outcome"]["key"]]
         assert (row["score"] >= 45, row["score"] >= 20) == \
             (row["outcome"] == "likely_scam", row["outcome"] != "nothing_found")
     clean = person("clean")
     mark(clean, "trusted")
     for _ in range(3):
-        same_as_history(clean, scan(clean))
+        same_as_history(clean, fetch(clean))
     assert last(clean)["outcome"] == "nothing_found"
 
 

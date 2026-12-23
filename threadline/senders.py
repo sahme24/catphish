@@ -2,9 +2,10 @@
 
 One rule comes before the others: trusting somebody never hides a serious
 warning. Trust can only stop a few minor signs (MINOR below) from showing
-"Be careful" on their own, and only when the mail service that received the
-email says it really came from that address. Everything not on that list counts
-as serious, so a new check is serious until somebody decides otherwise.
+"Be careful" on their own, and only when our extension took the email from the
+mailbox itself and the mail service that received it says it passed the
+sender's sign-in checks. Everything not on that list counts as serious, so a
+new check is serious until somebody decides otherwise.
 
     blocked                       at least "Be careful"
     trusted, sign-in checks fail  at least "Be careful"
@@ -16,11 +17,14 @@ as serious, so a new check is serious until somebody decides otherwise.
 after the scan is finished and never become findings, so the AI, the saved
 verdict, the public counts and other accounts never see them.
 
-The proof is read from the headers of what we were given. Somebody who pastes
-only the words of an email gives us words its sender wrote, and those could
-start with headers of their own. That's why a proof needs the marks of a mail
-service we know, in the place where only that service writes, and why it can
-do no more than quiet a minor sign.
+The proof is read from the email's headers, so where the email came from
+matters. A pasted or uploaded one is whatever somebody gave the person: its
+words can start with headers their writer made up. It can fail the check, and
+that adds a warning, but it never proves anything (fetched). Only an email the
+extension took from the mailbox can, and only with the marks of a mail service
+we know, in the place where only that service writes. Even then the sign-in
+checks speak for the sender's mail service, not for the person at the keyboard,
+which is why trust does no more than quiet a minor sign.
 """
 
 from __future__ import annotations
@@ -117,6 +121,8 @@ def can_trust(sender: str) -> bool:
 
 # ---- is it really from them ----------------------------------------------
 
+_EXTENSION = re.compile(r"(?:chrome|moz|safari-web)-extension://[A-Za-z0-9._-]+")
+
 _BY_RE = re.compile(r"\s*(?:from\s+\S+\s+)?by\s+(\S+)", re.I)
 _RESULT_RE = re.compile(r"\s*(spf|dkim|dmarc)\s*=\s*([a-z]+)\b", re.I)
 _FROM_DOMAIN_RE = re.compile(r"\bheader\.from\s*=\s*([^\s;]+)", re.I)
@@ -209,10 +215,21 @@ def _about_money_or_secrets(*texts: str) -> bool:
     return any(_ASKS.search(" ".join(unicodedata.normalize("NFKC", t).split())) for t in texts)
 
 
-def check(email: ParsedEmail) -> str:
+def fetched(origin: str, raw: str) -> bool:
+    """True if our extension took this email from the mailbox itself. It sends
+    those with the line ends of mail (\\r\\n). The box for pasted text in its
+    window can only hold bare ones, so what is pasted there doesn't count."""
+    head = raw[:65536].partition("\r\n\r\n")[0]
+    return bool(_EXTENSION.fullmatch(origin or "")) and "\r\n" in head and \
+        "\n" not in head.replace("\r\n", "")
+
+
+def check(email: ParsedEmail, taken: bool = False) -> str:
     """How sure we are that this email comes from the address in From: PROVEN,
-    ASKS, FAILED or ""."""
+    ASKS, FAILED or "". `taken` says the extension fetched it (see fetched)."""
     found = _origin(email)
+    if found == PROVEN and not taken:
+        return ""
     if found == PROVEN and _about_money_or_secrets(
             email.subject, email.body_text, email.body_seen, email.body_hidden, email.body_also):
         return ASKS
@@ -297,6 +314,19 @@ def _worrying(page: dict) -> bool:
                 or page.get("copied_signs") or page.get("bot_blocked"))
 
 
+# Outside checks and our own readers. One of these that was asked and didn't
+# answer leaves a hole, and trust doesn't cover holes.
+_MUST_ANSWER = (outcome.VIRUSTOTAL, outcome.URLHAUS, outcome.ABUSEIPDB, outcome.HYBRID, outcome.RDAP,
+                outcome.REDIRECTS, outcome.IMAGES, outcome.SPAMASSASSIN)
+
+
+def _unfinished(case) -> bool:
+    """True if a check was tried and gave no full answer, or couldn't start."""
+    return any(item["answered"] < item["count"] if item["what"] in _MUST_ANSWER else
+               item["what"] == outcome.SPAMASSASSIN_PART or item["what"] == outcome.BAYES and not item["count"]
+               for item in case.activity)
+
+
 def only_minor(case, run: outcome.Run) -> bool:
     """True if minor signs are all there is behind a "Be careful"."""
     if case.kind != "email" or run.ai_flagged or case.score >= outcome.MALICIOUS_AT:
@@ -304,7 +334,7 @@ def only_minor(case, run: outcome.Run) -> bool:
     if any(outcome.from_verdict(v) == outcome.LIKELY_SCAM
            for v in (case.verdict, case.rules_verdict or case.verdict)):
         return False
-    if any(c["status"] == outcome.FAILED for c in outcome.check_list(case, run)):
+    if _unfinished(case) or any(c["status"] == outcome.FAILED for c in outcome.check_list(case, run)):
         return False    # we couldn't look at everything
     if any(isinstance(page, dict) and _worrying(page) for page in run.sandbox):
         return False
@@ -338,6 +368,9 @@ class View:
     check: str = ""         # PROVEN, ASKS, FAILED or ""
     # The list it's on now, when that isn't the mark that counts (later_mark).
     now: str | None = None
+    # False when the page sent the scan back to us, so its signs are only what
+    # the page says they are. Then trust quiets nothing.
+    quiet: bool = True
     # The scan's own result, before the lists. apply() fills these in, and
     # history keeps them, so the lists never change what a scan found.
     key: str = ""
@@ -349,10 +382,10 @@ class View:
 _FIRST = "Check with the person or company on a number you already have before you act."
 _WARNINGS = "There are warning signs. "
 NAME = "Your senders"
-_BLOCKED = "You blocked this sender."
+_BLOCKED = "This says it's from a sender you blocked."
 _NOT_THEM = "This says it's from someone you trust, but it isn't proven to be them."
 _UNPROVEN = "You trust this sender, but we can't prove this came from them, so that changed nothing."
-_SURE = "You trust this sender, and this email is proven to be from their address."
+_SURE = "You trust this sender, and this email passed their mail service's sign-in checks."
 _QUIET = " Small signs alone didn't count."
 _STILL = " We still show every serious warning."
 
@@ -361,7 +394,7 @@ def apply(view: View, shown: dict, case, run: outcome.Run) -> dict:
     """The fields of outcome.present() with this account's lists applied."""
     own = shown["outcome"]
     view.key, view.score, view.neutral = own["key"], shown["score"], own["tone"] == "neutral"
-    view.minor = view.key == outcome.CANT_CONFIRM and only_minor(case, run)
+    view.minor = view.quiet and view.key == outcome.CANT_CONFIRM and only_minor(case, run)
     key = result_for(view.mark, view.check, view.key, view.minor)
     note, status = "", outcome.DONE
     if view.mark == BLOCKED:
