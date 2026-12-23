@@ -8,7 +8,7 @@ import pytest
 
 from threadline import outcome
 from threadline.sms import scan_sms
-from test_site_pages_browser import UA, site  # noqa: F401  (site is a fixture)
+from test_site_pages_browser import UA, site, the_moment  # noqa: F401  (site is a fixture)
 
 PAGE = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text()
 MARKUP = PAGE.split('id="phoneDemo"', 1)[1].split("</section>", 1)[0]
@@ -59,7 +59,7 @@ PROBLEMS = """() => {
   }
   for (const el of demo.querySelectorAll('*')) {
     // .top: the close button's tap area reaches into the card's padding on purpose.
-    if (seen(el) && !el.closest('svg, .say, .tap, .preview') && !el.matches('.top') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth)
+    if (seen(el) && !el.closest('svg, .say, .ghost, .preview') && !el.matches('.top') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth)
       out.push(`cut off: ${el.className || el.tagName}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');
@@ -136,7 +136,7 @@ def test_every_message_can_be_checked_by_touch(site, device, width):  # noqa: F8
     page.on("request", lambda request: requests.append(request.url))
     demo, rows = page.locator("#phoneDemo"), page.locator("#phoneList button")
     assert demo.is_visible() and not page.locator("#demo").is_visible()
-    assert page.locator("#phoneList .tap").is_visible()
+    assert "next-step" in rows.first.get_attribute("class")
     answers, heights = [], {demo.bounding_box()["height"]}
     assert page.evaluate(PROBLEMS) == []
     for index in range(rows.count()):
@@ -154,7 +154,7 @@ def test_every_message_can_be_checked_by_touch(site, device, width):  # noqa: F8
         page.locator("#phoneAgain").tap()
         assert rows.first.is_visible() and not page.locator("#phoneCard").is_visible()
     assert answers == ANSWERS
-    assert page.locator("#phoneList .tap").count() == 0
+    assert demo.locator(".next-step").count() == 0
     # Same height in every step, so the page below never jumps.
     assert len(heights) == 1, heights
     assert requests == [] and page.problems == []
@@ -202,7 +202,7 @@ def test_screen_readers_get_names(site):  # noqa: F811
 def test_reduced_motion_stops_the_slide_and_the_pulse(site):  # noqa: F811
     browser, base = site
     page = _phone(browser, base, reduced_motion="reduce")
-    assert page.evaluate("getComputedStyle(document.querySelector('#phoneList .tap'), '::before').animationName") == "none"
+    assert page.evaluate("getComputedStyle(document.querySelector('#phoneList .next-step'), '::before').animationName") == "none"
     page.locator("#phoneList button").first.tap()
     page.locator("#phoneCheck").tap()
     page.locator("#phoneCard").wait_for(state="visible")
@@ -317,3 +317,80 @@ def test_computers_keep_the_inbox_example_only(site, width):  # noqa: F811
     assert page.locator("#demo").is_visible() and not page.locator("#phoneDemo").is_visible()
     assert page.locator("#phoneList button").count() == 0
     page.close()
+
+
+def test_it_plays_by_itself_until_the_first_touch(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base)
+    demo = page.locator("#phoneDemo")
+    demo.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    before = page.evaluate("scrollY")
+    page.locator("#phoneCard").wait_for(state="visible")
+    # It never takes the focus, moves the page or speaks to a screen reader.
+    assert page.evaluate("document.activeElement === document.body") and page.evaluate("scrollY") == before
+    assert page.locator("#phoneSay").inner_text() == ""
+    assert demo.locator(".ghost.on").inner_text() == ""
+    page.locator("#phoneAgain").tap()
+    page.wait_for_timeout(2500)
+    assert demo.locator(".ghost.on").count() == 0
+    assert page.locator("#phoneList button").first.is_visible()
+    assert page.problems == []
+    page.context.close()
+
+
+def _playing(browser, base):
+    page = _phone(browser, base)
+    page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    page.locator("#phoneMessage .subject").wait_for(state="visible")
+    return page
+
+
+def test_it_goes_on_from_an_open_message_after_scrolling_away(site):  # noqa: F811
+    browser, base = site
+    page = _playing(browser, base)
+    page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
+    # Not "the finger is gone": it also lifts by itself after every tap.
+    page.locator("#phoneDemo:not(.playing)").wait_for(state="attached")
+    page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    # Back to the list first, so it never presses a row nobody can see.
+    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')", UNDER_FINGER) == ["phoneBack"]
+    page.locator("#phoneList").wait_for(state="visible")
+    page.locator("#phoneMessage .subject").wait_for(state="visible")
+    assert page.problems == []
+    page.context.close()
+
+
+# The buttons under the middle of the finger. It may sit just past a short one.
+UNDER_FINGER = """[...document.querySelectorAll('#phoneDemo button')].filter(button => {
+  const f = document.querySelector('#phoneDemo .ghost i').getBoundingClientRect(), b = button.getBoundingClientRect();
+  const x = f.left + f.width / 2, y = f.top + f.height / 2;
+  return b.width && x > b.left && x < b.right + f.width && y > b.top && y < b.bottom;
+}).map(button => button.id || button.querySelector('b').textContent)"""
+
+
+def test_a_swipe_over_it_is_not_a_tap(site):  # noqa: F811
+    browser, base = site
+    page = _playing(browser, base)
+    box = page.locator("#phoneDemo").bounding_box()
+    page.context.new_cdp_session(page).send("Input.synthesizeScrollGesture", {
+        "x": 200, "y": box["y"] + 300, "yDistance": -60, "gestureSourceType": "touch", "speed": 600})
+    assert page.locator("#phoneDemo.playing").count() == 0
+    page.locator("#phoneDemo.playing").wait_for(state="attached")
+    page.locator("#phoneCard").wait_for(state="visible")
+    assert page.problems == []
+    page.context.close()
+
+
+def test_nothing_changes_once_somebody_is_there(site):  # noqa: F811
+    browser, base = site
+    page = _playing(browser, base)
+    the_moment(page, "document.querySelector('#phoneCheck').hasAttribute('aria-disabled')", "document.querySelector('#phoneBack').focus()")
+    page.wait_for_timeout(1800)
+    assert page.locator("#phoneReader").is_visible() and not page.locator("#phoneCard").is_visible()
+    assert page.evaluate("document.activeElement.id") == "phoneBack"
+    assert page.locator("#phoneCheck").inner_text() == "Paste and check"
+    assert page.locator("#phoneCheck").get_attribute("aria-disabled") is None
+    page.locator("#phoneCheck").tap()
+    page.locator("#phoneCard").wait_for(state="visible")
+    assert page.problems == []
+    page.context.close()
