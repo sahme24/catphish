@@ -175,9 +175,9 @@ def read(body_text: str, pages: list[str], sender: str = "") -> list[UrlInfo]:
 
     def add(url: str, texts: list[str], picture: bool) -> None:
         info = _judge(url, texts, picture, sender)
-        if url in links:
-            info.flags = list(dict.fromkeys(links[url].flags + info.flags))
-        links[url] = info
+        if info.url in links:
+            info.flags = list(dict.fromkeys(links[info.url].flags + info.flags))
+        links[info.url] = info
 
     for url, texts in found.items():
         if _EMPTY.fullmatch(url):

@@ -212,6 +212,9 @@ _NOT_GOOGLES_OWN = {"sites", "script", "docs", "drive"}     # anyone can put a p
 _LONGEST_LINK = 16_000
 _BARE_SITE = re.compile(r"(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?=[:/?#]|$)", re.I)
 HIDES_TARGET = "goes through a forwarding page that hides where it ends"
+# Google's copies of news pages (google.com/amp/s/site.com/page) open any site too.
+# Unlike the pages above, an honest sender hardly ever sends one, and phishing does.
+GOOGLE_COPY = "goes through a Google page that covers the real address"
 
 # Whole links, plus wrapped ones written without https. A wrapper inside another
 # link's address is part of that link, so it's never matched on its own.
@@ -511,6 +514,11 @@ def _forwarded(url: str) -> tuple[str, bool]:
     return (links[0], False) if len(sites) == 1 else ("", bool(links))
 
 
+def _is_google_copy(url: str) -> bool:
+    parsed = _safe_urlparse(url)
+    return "google." in (parsed.hostname or "") and unquote(parsed.path[:20]).startswith("/amp/") and bool(_forwarded(url)[0])
+
+
 def _inside_safe_link(url: str) -> str:
     """The one real web link inside Microsoft's wrapper, or ""."""
     parsed = _safe_urlparse(url)
@@ -525,7 +533,7 @@ def _inside_safe_link(url: str) -> str:
     return link if real.scheme in ("http", "https") and real.hostname else ""
 
 
-def unwrap_safe_link(url: str) -> str:
+def unwrap_safe_link(url: str, to_google_copy: bool = False) -> str:
     """The real address inside a Microsoft Safe Links address, or behind a big
     company's forwarding page.
 
@@ -533,8 +541,13 @@ def unwrap_safe_link(url: str) -> str:
     ?url=<real link>&data=<who it was sent to>, and google.com/url?q=<real link>
     opens any site. Judged as it stands, every such link looks like Microsoft's
     or Google's own. Anything that isn't plainly one real web link inside a
-    wrapper is returned unchanged."""
+    wrapper is returned unchanged.
+
+    With `to_google_copy` it stops at a Google copy of a page. `analyze_url` reads
+    those itself, because such a link is a small sign as well."""
     for _ in range(5):    # a forwarded message can be wrapped more than once
+        if to_google_copy and _is_google_copy(url):
+            break
         inside = _inside_safe_link(url) or _forwarded(url)[0]
         if not inside:
             break
@@ -549,8 +562,8 @@ def unwrap_safe_links(text: str) -> str:
         whole = match.group()
         link = whole.rstrip(".,;")
         wrapped = refang(link if "://" in link[:8] else "https://" + link)
-        found = unwrap_safe_link(wrapped)
-        return whole if found == wrapped else found + whole[len(link):]
+        found = unwrap_safe_link(wrapped, to_google_copy=True)
+        return whole if found == wrapped and not _is_google_copy(found) else found + whole[len(link):]
     return _LINK_OR_WRAPPED_RE.sub(real, text)
 
 
@@ -562,7 +575,7 @@ def _other_site(url: str, text: str) -> str:
     """The website a link's text names, if the link goes to another one."""
     named = URL_RE.search(text)
     shown = named and _domain(unwrap_safe_link(refang(named.group())))
-    return shown if shown and shown != _domain(url) else ""
+    return shown if shown and shown != _domain(unwrap_safe_link(url)) else ""
 
 
 def _find(text: str) -> list[str]:
@@ -587,7 +600,7 @@ def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set
             pass
         for href, text in hp.links:
             if href.lower().startswith(("http", "hxxp")):
-                url = unwrap_safe_link(refang(href))
+                url = unwrap_safe_link(refang(href), to_google_copy=True)
                 clickable.add(url)
                 found.setdefault(url, {})[text] = None
         shown = Counter(url for src in hp.pictures for url in _find(src)[:1])
@@ -611,15 +624,18 @@ def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
     for url, texts in collect_urls(body_text, *pages)[0].items():
         # Of several texts on the same link, keep the one that lies.
         lies = next((text for text in texts if _other_site(url, text)), None)
-        pairs.append((url, lies or next(filter(None, reversed(texts)), "")))
+        pairs.append((unwrap_safe_link(url), lies or next(filter(None, reversed(texts)), "")))
     return pairs
 
 
 def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
+    flags: list[str] = []
+    if _is_google_copy(url):
+        flags.append(GOOGLE_COPY)
+        url = unwrap_safe_link(url)
     parsed = _safe_urlparse(url)
     host = (parsed.hostname or "").lower()
     domain = _registered_domain(host)
-    flags: list[str] = []
 
     if not host:
         return UrlInfo(url=url, domain="", defanged=url, flags=["unparseable URL"])
