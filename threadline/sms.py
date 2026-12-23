@@ -191,7 +191,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         hosts = [(_safe_urlparse(u.url).hostname or "").lower() for u in urls]
         official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
             tuple(h for h in hosts if vouched_for(h))
-        own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h))
+        # More sites than a few is no ordinary text.
+        own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
             text_story_findings(words, hosts, official, own)
     findings += _url_findings(urls)

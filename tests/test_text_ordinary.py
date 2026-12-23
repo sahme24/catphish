@@ -203,6 +203,17 @@ Heron & Finch: your payment didn't go through, please update your card at herona
 Lakeside Credit Union: a payee was added to your account. If this wasn't you, call the number on your card. lakesidecreditunion.ca
 The Birch Theatre - your refund of $48 for Friday's show is on its way. birchtheatre.org
 City of Kamloops: your utility bill is ready to view. kamloops.ca
+Pine Street Clinic: your visit is moved to Monday. If this wasn't you, call immediately on 613 555 0142 so we can keep it.
+Staff gift cards are at the front desk. Pick yours up before Friday!
+Thanks team! Employees can collect a holiday gift card from Lena in room 4.
+Lakeside School: please send your child's name, age and phone number for the ski trip.
+Swim club sign-up: reply with each player's name, age and emergency phone number.
+Following our interview on Tuesday, we'd like to offer you the position at $24 an hour. Reply by Friday!
+Indeed: Harbour Cafe viewed your application. https://www.indeed.com/myjobs
+Con Edison: you still owe $84.12 for November. Pay by Jan 5 to avoid a late fee: https://www.coned.com/pay
+Thames Water: your payment didn't go through. Update your card at thameswater.co.uk/account
+Canadian Red Cross: your donation of $50 failed. Try another card at redcross.ca/donate
+State Farm: your policy is cancelled on Jan 9 unless we get your payment. Pay at https://www.statefarm.com
 """.strip().splitlines()
 
 

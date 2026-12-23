@@ -222,6 +222,8 @@ _TOP_UP = _any(r"\b(?:recharge|top ?-?up|prepaid)\b")
 _CALL_FAST = _any(r"\b(?:urgent(?:ly)?|immediately|asap|at once)\W{1,3}(?:call|ring|phone|contact)\b.{0,50}\d[\d ()+-]{6}",
                   r"\b(?:call|ring|phone|contact)\b(?: us| our)?\W{1,3}(?:urgently|immediately|asap|at once)\b.{0,50}\d[\d ()+-]{6}",
                   r"\b(?:call|ring|phone|contact)\b.{0,50}\d[\d ()+-]{6,}.{0,12}\b(?:urgently|immediately|asap|at once)\b")
+_PAID = _any(r"\b(?:payments?|payee|transactions?|transfers?|purchases?|charged?|debit\w*|withdraw\w*|spent|card)\b",
+             r"[$£€] ?\d")
 _CARD_NUMBER = _any(r"\b(?:number|phone) on (?:the )?(?:back|your card)", r"\bback of your card\b")
 # No name, and a threat that is about to come true.
 _DEAR_CUT = _any(r"\bdear (?:\w+ ){0,2}(?:customer|user|client|consumer)\b.{0,60}\b(?:a/?c|ac+ounts?|card|sim|kyc|"
@@ -486,6 +488,11 @@ _WHO = (r"(?:(?:full |your )?names?|age|sex|gender|occu\w*|job|country|state|add
         r"(?:mobile|mob|phone|tel)(?: ?(?:no|number)\b)?\.?|e-?mail(?: id)?|number)")
 _WHO_LIST = re.compile(rf"\b{_WHO}\b(?:[ ,./&:;]{{1,4}}(?:and |your )?{_WHO}\b){{2,12}}", re.I)
 _WHO_ODD = _any(r"\b(?:age|sex|gender|occu\w*)\b")
+# A school or club that signs people up asks for a name and an age too.
+_SIGN_UP = _any(r"\b(?:child(?:ren)?|kids?|sons?|daughters?|players?|campers?|students?|pupils?|roster|team|club|"
+                r"coach|camp|class|lessons?|field trip|carpool)(?:'?s)?\b")
+_FOR_MONEY = _any(r"\b(?:prize|won|winn?er|winning|claim|award\w*|lottery|draw|grants?|funds?|loans?|jobs?|salary|"
+                  r"hiring|employ\w*|vacanc\w+|gift|reward|bank|account)\b", r"[$£€₹] ?\d")
 _WHO_SEND = _any(r"\b(?:send|reply|text|txt|sms|submit|give|forward|e-?mail|mail|provide|contact|fill|whats ?app|"
                  r"need|requir\w+|call|write)\b")
 _BANK_ASK = _any(r"\b(?:send|reply with|provide|submit|give|verify|forward)\b.{0,40}\b(?:bank|account|a/?c|routing|"
@@ -497,7 +504,9 @@ _SEND_NOW = _any(r"\b(?:send|transfer|lend|deposit)\b.{0,60}\d.{0,140}\b(?:bsb|a
 _ERRAND = _any(r"\bgift ?cards?\b.{0,160}\b(?:scratch|codes?|reimburse\w*|irs|arrest\w*|warrant)\b",
                r"\b(?:can|could|would|will|need|want) you\b.{0,120}\bgift ?cards?\b.{0,160}\b(?:staff|clients?|employees?)\b",
                r"\bi(?:'d| would| do| really)? (?:need|want|like)\b.{0,80}\bgift ?cards?\b.{0,160}\b(?:staff|clients?|employees?)\b",
-               r"\b(?:irs|staffs?|employees?|clients?)\b.{0,200}\b(?:gift ?cards?|(?:quick )?store run)\b",
+               r"\birs\b.{0,200}\bgift ?cards?\b", r"\b(?:staffs?|employees?|clients?)\b.{0,200}\bstore run\b",
+               r"\b(?:staffs?|employees?|clients?)\b.{0,200}\b(?:buy|purchas\w*|grab|need|surpris\w*|"
+               r"get (?:me|us|them|some|a few|\d+))\b.{0,60}\bgift ?cards?\b",
                r"\bavailable (?:at the moment|right now)\b.{0,60}\b(?:task|errand)\b",
                r"\btask for you\b.{0,40}\bavailable\b")
 _REOPEN = _any(r"\b(?:reply|respond)\b.{0,25}\b(?:y|yes|1|ok)\b.{0,60}\b(?:exit|close|re-?open|open|activate|"
@@ -555,13 +564,71 @@ TEXT_SITES = (
     "mississauga.ca", "brampton.ca", "hamilton.ca", "london.ca", "guelph.ca", "kitchener.ca", "waterloo.ca",
     "calgary.ca", "edmonton.ca", "vancouver.ca", "surrey.ca", "winnipeg.ca", "regina.ca", "saskatoon.ca",
     "halifax.ca", "laval.ca", "gatineau.ca", "ville.quebec.qc.ca",
-    # Job sites and the pages employers use to hire.
-    "indeed.com", "greenhouse.io", "lever.co", "myworkday.com", "myworkdayjobs.com",
     # Companies and lotteries whose site isn't called what they call themselves.
     "neofinancial.com", "tdinsurance.com", "medaviebc.ca", "easypark.ca", "easypark.com", "originenergy.com.au",
     "stwater.co.uk", "nationalgridus.com", "nationalgrid.com", "dickssportinggoods.com", "nsandi.com",
     "national-lottery.co.uk", "playnow.com", "bclc.com", "olg.ca", "alc.ca", "wclc.com", "lotoquebec.com",
-    "princessmargaretlotto.com",
+    "princessmargaretlotto.com", "workbc.ca",
+    # Power, gas and water companies.
+    "coned.com", "pge.com", "sce.com", "sdge.com", "socalgas.com", "duke-energy.com", "fpl.com",
+    "dominionenergy.com", "xcelenergy.com", "comed.com", "pseg.com", "eversource.com", "aep.com",
+    "georgiapower.com", "entergy.com", "centerpointenergy.com", "dteenergy.com", "consumersenergy.com", "ladwp.com",
+    "austinenergy.com", "peco.com", "pepco.com", "bge.com", "octopus.energy", "britishgas.co.uk", "edfenergy.com",
+    "eonnext.com", "eonenergy.com", "ovoenergy.com", "scottishpower.co.uk", "thameswater.co.uk",
+    "unitedutilities.com", "yorkshirewater.com", "anglianwater.co.uk", "southernwater.co.uk", "wessexwater.co.uk",
+    "southwestwater.co.uk", "nwl.co.uk", "reliancehomecomfort.com", "enercare.ca",
+    # More banks and insurers.
+    "regions.com", "huntington.com", "key.com", "53.com", "mtb.com", "citizensbank.com", "usaa.com", "sofi.com",
+    "chime.com", "synchrony.com", "creditkarma.com", "americanexpress.com", "vancity.com", "meridiancu.ca",
+    "coastcapitalsavings.com", "laurentianbank.ca", "manulifebank.ca", "pcfinancial.ca", "koho.ca", "questrade.com",
+    "firstdirect.com", "co-operativebank.co.uk", "tescobank.com", "sainsburysbank.co.uk", "aviva.co.uk",
+    "axa.co.uk", "directline.com", "admiral.com", "lv.com", "hastingsdirect.com", "theaa.com", "rac.co.uk",
+    "statefarm.com", "geico.com", "progressive.com", "allstate.com", "allstate.ca", "libertymutual.com",
+    "farmers.com", "nationwide.com", "travelers.com", "aetna.com", "cigna.com", "uhc.com", "humana.com",
+    "anthem.com", "intact.ca", "belairdirect.com", "aviva.ca", "cooperators.ca", "wawanesa.com", "sonnet.ca",
+    "economical.com", "bluecross.ca", "ab.bluecross.ca", "pac.bluecross.ca", "caa.ca", "caasco.com",
+    # Shops and restaurants.
+    "target.com", "homedepot.com", "homedepot.ca", "lowes.com", "rona.ca", "canadiantire.ca", "sportchek.ca",
+    "marks.com", "indigo.ca", "sephora.com", "ulta.com", "macys.com", "nordstrom.com", "kohls.com", "gap.com",
+    "gapcanada.ca", "oldnavy.com", "nike.com", "adidas.ca", "adidas.com", "lululemon.com", "hm.com", "zara.com",
+    "uniqlo.com", "wayfair.com", "wayfair.ca", "staples.com", "staples.ca", "loblaws.ca", "nofrills.ca",
+    "realcanadiansuperstore.ca", "pcoptimum.ca", "metro.ca", "sobeys.com", "petsmart.com", "petsmart.ca",
+    "petvalu.com", "chewy.com", "leons.ca", "thebrick.com", "structube.com", "roots.com", "jdsports.co.uk",
+    "decathlon.com", "kroger.com", "publix.com", "safeway.com", "wholefoodsmarket.com", "traderjoes.com",
+    "lidl.co.uk", "boots.com", "superdrug.com", "specsavers.co.uk", "sainsburys.co.uk", "asda.com", "morrisons.com",
+    "ocado.com", "waitrose.com", "johnlewis.com", "marksandspencer.com", "next.co.uk", "screwfix.com", "ikea.com",
+    "currys.co.uk", "very.co.uk", "asos.com", "londondrugs.com", "jeancoutu.com", "pharmasave.com", "dominos.com",
+    "dominos.ca", "dominos.co.uk", "pizzapizza.ca", "pizzahut.com", "pizzahut.ca", "timhortons.ca", "starbucks.com",
+    "starbucks.ca", "mcdonalds.com", "chipotle.com", "subway.com", "hellofresh.ca", "hellofresh.com",
+    "makegoodfood.ca", "chefsplate.com", "deliveroo.co.uk", "just-eat.co.uk", "ubereats.com", "grubhub.com",
+    # Travel, parking and tolls.
+    "thetrainline.com", "nationalrail.co.uk", "easyjet.com", "ryanair.com", "britishairways.com", "jet2.com",
+    "tui.co.uk", "united.com", "delta.com", "aa.com", "southwest.com", "jetblue.com", "alaskaair.com",
+    "airtransat.com", "flyflair.com", "flyfrontier.com", "suncountry.com", "amtrak.com", "greyhound.com",
+    "flixbus.com", "marriott.com", "hilton.com", "ihg.com", "hyatt.com", "hotels.com", "enterprise.com",
+    "enterprise.ca", "hertz.com", "avis.com", "budget.com", "communauto.com", "paybyphone.com", "parkmobile.io",
+    "ringgo.co.uk", "justpark.com", "indigoneo.ca", "honkmobile.com", "greenp.com", "thetollroads.com",
+    "bayareafastrak.org", "ntta.org", "txtag.org", "sunpass.com",
+    # Charities.
+    "redcross.ca", "redcross.org", "redcross.org.uk", "unicef.ca", "unicef.org", "unicef.org.uk", "cancer.ca",
+    "cancer.org", "cancerresearchuk.org", "sickkidsfoundation.com", "unitedway.ca", "unitedway.org", "centraide.ca",
+    "salvationarmy.ca", "salvationarmyusa.org", "salvationarmy.org.uk", "stjude.org", "macmillan.org.uk",
+    "bhf.org.uk", "oxfam.org.uk", "oxfam.ca", "rspca.org.uk", "rnli.org", "blood.ca", "redcrossblood.org",
+    "blood.co.uk", "terryfox.org", "heartandstroke.ca", "worldvision.ca", "foodbankscanada.ca", "dailybread.ca",
+    "feedingamerica.org", "habitat.ca", "habitat.org", "wwf.ca", "wwf.org.uk", "ageuk.org.uk", "barnardos.org.uk",
+    "savethechildren.org.uk", "savethechildren.ca", "shelter.org.uk", "mariecurie.org.uk", "nationaltrust.org.uk",
+    "parkrun.org.uk",
+    # Health, schools, recruiters, gyms and cinemas.
+    "kp.org", "kaiserpermanente.org", "labcorp.com", "questdiagnostics.com", "zocdoc.com", "getmaple.ca",
+    "mychart.com", "mychart.org", "uhn.ca", "sunnybrook.ca", "sickkids.ca", "cheo.on.ca", "ottawahospital.on.ca",
+    "bupa.co.uk", "patientaccess.com", "tdsb.on.ca", "tcdsb.org", "peelschools.org", "ocdsb.ca", "yrdsb.ca",
+    "dpcdsb.org", "hdsb.ca", "cbe.ab.ca", "epsb.ca", "vsb.bc.ca", "parentpay.com", "parentmail.co.uk",
+    "roberthalf.com", "randstad.com", "randstad.co.uk", "adecco.com", "adecco.ca", "adecco.co.uk", "hays.com",
+    "hays.co.uk", "manpower.com", "manpower.ca", "kellyservices.com", "michaelpage.co.uk", "michaelpage.ca",
+    "aerotek.com", "puregym.com", "thegymgroup.com", "anytimefitness.com", "planetfitness.com", "davidlloyd.co.uk",
+    "ymcagta.org", "landmarkcinemas.com", "odeon.co.uk", "myvue.com", "cineworld.co.uk", "amctheatres.com",
+    "adt.com", "ring.com", "vivint.com", "minto.com", "capreit.ca", "servicemaster.ca", "rotorooter.com",
+    "mrrooter.com", "mrrooter.ca",
 )
 # Real sites where anyone can put up a page, a chat or a request for money. A
 # link there is nothing odd, but it doesn't vouch for what the text says.
@@ -570,7 +637,8 @@ OPEN_SITES = (
     "docs.google.com", "drive.google.com", "sites.google.com", "cash.app", "venmo.com", "paypal.me", "ebay.com",
     "ebay.ca", "ebay.co.uk", "etsy.com", "kijiji.ca", "craigslist.org", "gumtree.com", "eventbrite.com",
     "eventbrite.ca", "zoom.us", "teams.microsoft.com", "meet.google.com", "calendly.com", "jane.app",
-    "stripe.com", "square.link", "gofundme.com", "gofund.me", "forms.gle",
+    "stripe.com", "square.link", "gofundme.com", "gofund.me", "forms.gle", "indeed.com", "greenhouse.io", "lever.co",
+    "myworkday.com", "myworkdayjobs.com",
 )
 
 
@@ -578,6 +646,7 @@ OPEN_SITES = (
 _YOU_ENTERED = _any(r"\b(?:tickets?|entry|entries)\b.{0,50}\b(?:confirmed|received|purchased|(?:is|are) (?:in|ready))\b",
                     r"\b(?:thanks|thank you) for (?:entering|playing|buying|supporting)\b")
 _SOMEBODY_WON = _any(r"\bw[o0]n\b", r"\bwinner\b", r"\b(?:selected|chosen|picked|awarded)\b")
+_CHAT_APP = _any(r"\bwhats ?app\b", r"\btelegram\b", r"\bwa\.me\b", r"\bt\.me\b", r"\bsignal app\b")
 # An answer about a job you went after yourself.
 _YOU_APPLIED = _any(r"\b(?:following|after|since|from|about|regarding) (?:your|our) (?:\w+ )?(?:interview|application|call|"
                     r"chat|conversation)\b", r"\byou(?:'ve| have)? applied\b",
@@ -686,7 +755,8 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
     if it has no link. A text that only links to official sites gets none.
     `own` are sites called what the sender calls itself (see names_itself)."""
     # The bank's real link next to the scammer's own phone number.
-    if _NOT_ME.search(text[:2000]) and _CALL_FAST.search(text[:2000]) and not _CARD_NUMBER.search(text[:2000]):
+    start = text[:2000]
+    if _NOT_ME.search(start) and _CALL_FAST.search(start) and _PAID.search(start) and not _CARD_NUMBER.search(start):
         return [Finding(WARN, "Hurries you to call a number about a payment",
                         "It reports a payment and hurries you to call the number in the text. Call the number on the "
                         "back of your card instead. The link can be real while the number isn't.",
@@ -696,7 +766,7 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
     if hosts and not unknown and not any(_on(h, plain) for h in hosts):
         return []
     # Long enough for any real text, short enough to stay quick.
-    text = re.sub(r"\s+", " ", text.replace("\u2019", "'"))[:2000]
+    text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:2000]
 
     # Does it send you to a link we can't vouch for?
     sent = bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
@@ -749,7 +819,8 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
             return warn("Asks for a code sent to you",
                         "It asks you to pass on a code. That code lets them into your account. Never share one, even with "
                         "a friend: their account may have been taken over.", 25)
-        if _WHO_ODD.search(seen) and any(_WHO_ODD.search(m.group()) and _WHO_SEND.search(
+        sign_up = _SIGN_UP.search(seen) and not _FOR_MONEY.search(seen)
+        if not sign_up and _WHO_ODD.search(seen) and any(_WHO_ODD.search(m.group()) and _WHO_SEND.search(
                 seen, max(0, m.start() - 120), m.end() + 60) for m in islice(_WHO_LIST.finditer(seen), 20)) or \
                 _near(_BANK_ASK, _BANK_WHY, seen):
             return warn("Asks for your personal details",
@@ -777,7 +848,7 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
         ways = {_LINK: sent, _REACH: sent or bool(hosts) or bool(_CONTACT.search(seen))}
         if not _OWN_WAY.search(seen) and not _JUST_NEWS.search(seen):
             for title, way, about, said, detail in _TEXT_STORIES:
-                if title == _JOB_STORY and _YOU_APPLIED.search(seen) or title == _PRIZE_STORY and \
+                if title == _JOB_STORY and _YOU_APPLIED.search(seen) and not _CHAT_APP.search(seen) or title == _PRIZE_STORY and \
                         _YOU_ENTERED.search(seen) and not _SOMEBODY_WON.search(seen):
                     continue
                 if ways[way] and _near(about, said, seen):
