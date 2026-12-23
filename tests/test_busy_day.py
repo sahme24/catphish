@@ -84,13 +84,46 @@ def test_closing_the_live_page_stops_the_scan_and_frees_the_place(client, slow_s
     with client.websocket_connect("/ws/scan") as ws:
         ws.send_json(SMS)
         assert scanning.wait(10)
-    # The scan's thread is still at work, so its place isn't free yet.
-    assert _wait_until(_ending)
+        ws.close()
+        # The scan's thread is still at work, so its place isn't free yet.
+        assert _wait_until(_ending)
     finish.set()
     assert _wait_until(_nothing_held)
     assert ran == ["read"]
     # The same person can try again straight away.
     assert client.post("/api/scan", json=SMS).status_code == 200
+
+
+def test_a_message_too_many_does_not_hide_that_the_page_was_closed(client, slow_scan):
+    ran, scanning, finish = slow_scan
+    with client.websocket_connect("/ws/scan") as ws:
+        ws.send_json(SMS)
+        assert scanning.wait(10)
+        ws.send_json({"one": "more"})
+        ws.close()
+        assert _wait_until(_ending)
+    finish.set()
+    assert _wait_until(_nothing_held)
+    assert ran == ["read"]
+
+
+async def _plain_scan(accept, left, send):
+    """A scan as one request. The connection closes when `left` is set."""
+    body = [{"type": "http.request", "body": json.dumps(SMS).encode(), "more_body": False}]
+
+    async def receive():
+        if body:
+            return body.pop()
+        await left.wait()
+        return {"type": "http.disconnect"}
+
+    scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"},
+             "http_version": "1.1", "method": "POST", "path": "/api/scan", "raw_path": b"/api/scan",
+             "root_path": "", "scheme": "http", "query_string": b"", "client": ("192.0.2.9", 1),
+             "server": ("testserver", 80), "headers": [
+                 (b"host", b"testserver"), (b"content-type", b"application/json"),
+                 (b"accept", accept.encode())]}
+    await app_module.app(scope, receive, send)
 
 
 @pytest.mark.parametrize("accept", ["application/json", "application/x-ndjson"])
@@ -99,24 +132,7 @@ def test_closing_a_plain_request_does_the_same(client, slow_scan, accept):
 
     async def go():
         left = asyncio.Event()
-        body = [{"type": "http.request", "body": json.dumps(SMS).encode(), "more_body": False}]
-
-        async def receive():
-            if body:
-                return body.pop()
-            await left.wait()
-            return {"type": "http.disconnect"}
-
-        async def send(message):
-            pass
-
-        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"},
-                 "http_version": "1.1", "method": "POST", "path": "/api/scan", "raw_path": b"/api/scan",
-                 "root_path": "", "scheme": "http", "query_string": b"", "client": ("192.0.2.9", 1),
-                 "server": ("testserver", 80), "headers": [
-                     (b"host", b"testserver"), (b"content-type", b"application/json"),
-                     (b"accept", accept.encode())]}
-        request = asyncio.create_task(app_module.app(scope, receive, send))
+        request = asyncio.create_task(_plain_scan(accept, left, lambda message: asyncio.sleep(0)))
         assert await asyncio.to_thread(scanning.wait, 10)
         left.set()
         await asyncio.wait_for(asyncio.gather(request, return_exceptions=True), 5)
@@ -126,6 +142,26 @@ def test_closing_a_plain_request_does_the_same(client, slow_scan, accept):
 
     asyncio.run(go())
     assert ran == ["read"]
+
+
+def test_a_phone_that_stops_reading_gives_its_place_back(client, slow_scan, monkeypatch):
+    ran, scanning, finish = slow_scan
+    monkeypatch.setattr(app_module.admission, "_WRITE_SECONDS", 0.3)
+
+    async def go():
+        async def send(message):
+            if message.get("body"):
+                await asyncio.sleep(30)    # it fell asleep after the first line
+
+        request = asyncio.create_task(_plain_scan("application/x-ndjson", asyncio.Event(), send))
+        assert await asyncio.to_thread(scanning.wait, 10)
+        finish.set()
+        assert await asyncio.to_thread(_wait_until, _nothing_held)
+        assert not request.done()
+        request.cancel()
+        await asyncio.gather(request, return_exceptions=True)
+
+    asyncio.run(go())
 
 
 def test_leaving_during_the_last_step_keeps_the_place_until_it_ends(client, monkeypatch):
@@ -205,8 +241,6 @@ def test_a_dropped_stream_counts_as_dropped_only_without_a_result(client, until,
         events = _stream(client, ATTEMPT)
         async for line in events:
             if json.loads(line)["type"] == until:
-                if until == "scan_complete":
-                    await anext(events, None)    # it was handed over
                 break
         await events.aclose()
 
@@ -307,6 +341,22 @@ def test_a_closer_look_keeps_the_database_off_the_event_loop(signed_in, monkeypa
     assert event["type"] == "investigation_complete" and on_the_loop == []
 
 
+def test_a_closer_look_that_cannot_be_saved_says_so(signed_in, stuck, monkeypatch):
+    client, case = signed_in
+
+    async def investigate(*args, **kwargs):
+        return {"opinion": {"risk_score": 90, "confidence": "HIGH", "summary": "A scam.", "actions": [],
+                            "scam_type": "other"}, "steps": []}
+
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+    with client.websocket_connect("/ws/investigate") as ws:
+        ws.send_json({"case": case})
+        while (event := ws.receive_json())["type"] not in ("investigation_complete", "error"):
+            pass
+    assert event == {"type": "error", "message": SCAN_TROUBLE}
+    assert _wait_until(_nothing_held)
+
+
 def test_no_more_links_open_once_the_person_has_left(monkeypatch):
     from contextlib import asynccontextmanager
     from types import SimpleNamespace
@@ -374,6 +424,14 @@ def test_the_iphone_shortcut_says_a_busy_scan_was_not_checked(client, monkeypatc
     # Everyone else reads only the message.
     other = client.post("/api/explain", json={"case": {}})
     assert other.status_code == 429 and list(other.json()) == ["detail"]
+
+
+@pytest.mark.parametrize("raw,status", [("x" * 6_300_000, 413), ("   ", 400)])
+def test_the_iphone_shortcut_says_why_a_message_could_not_be_checked(client, raw, status):
+    reply = client.post("/api/scan", json={**SMS, "raw": raw}, headers={"X-CatPhish-Guest-AI": "0"})
+    assert reply.status_code == status
+    label, advice = _shortcut_says(reply)
+    assert label == "Not checked" and advice and reply.json()["verification_step"] == advice
 
 
 def test_a_used_up_day_still_offers_the_free_sign_in(client, monkeypatch):

@@ -38,9 +38,11 @@ import anthropic
 import requests as http
 from fastapi import (BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Request,
                      Query, Response, WebSocket, WebSocketDisconnect)
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse, PlainTextResponse,
                                RedirectResponse, StreamingResponse)
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -107,7 +109,6 @@ async def _work_identity(connection):
 
 app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity)
-app.add_exception_handler(admission.Refused, admission.refused_answer)
 
 
 @app.exception_handler(sqlite3.OperationalError)
@@ -115,11 +116,21 @@ async def database_trouble(request: Request, exc: sqlite3.OperationalError) -> R
     """The database is stuck or the disk is full. Say so in plain words, as a
     page visit or as the JSON every other caller reads."""
     logger.warning("database unavailable: %s", exc)
+    if request.scope["type"] == "websocket":
+        return None    # each live connection says so itself
     message = admission.trouble(request.url.path)
     headers = {"Retry-After": "60", "Cache-Control": "no-store"}
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
         return PlainTextResponse(message, 503, headers)
-    return JSONResponse(admission.refusal(request.url.path, message), 503, headers)
+    return JSONResponse(admission.refusal(request.url.path, message, 503), 503, headers)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def refused(request: Request, exc: StarletteHTTPException) -> Response:
+    if request.scope["type"] == "http" and request.url.path == "/api/scan":
+        return JSONResponse(admission.refusal("/api/scan", exc.detail, exc.status_code),
+                            exc.status_code, exc.headers)
+    return await http_exception_handler(request, exc)
 
 
 @app.middleware("http")
@@ -1300,7 +1311,7 @@ async def _whole_scan(req, request, response, user, own_key, access):
         gone.set()
         raise
     except Exception:
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
@@ -1418,7 +1429,7 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
         if access.ai_skipped:
             evidence = None
         elif user is None:
-            access.guest_day = await asyncio.to_thread(db.reserve_guest_ai, _GUEST_AI_DAILY_CAP)
+            access.guest_day = await admission.in_thread(db.reserve_guest_ai, _GUEST_AI_DAILY_CAP)
             if not access.guest_day:
                 evidence = None
 
@@ -1629,10 +1640,8 @@ async def _while_connected(receive, work):
     place is free for the next scan (often their own, tried again). Returns
     _ABORTED then. `receive` is the connection's own."""
     async def closed():
-        message = await receive()
-        if not message["type"].endswith(".disconnect"):
-            # Nobody sends anything more. If they do, just stop watching.
-            await asyncio.Event().wait()
+        while not (await receive())["type"].endswith(".disconnect"):
+            pass    # nobody sends anything more, but if they do, keep watching
 
     job = asyncio.ensure_future(work)
     watch = asyncio.ensure_future(closed())
@@ -2098,9 +2107,19 @@ def _dropped(access: _ScanAccess) -> None:
         _ATTEMPTS.dropped(access.retry, (access.anon_left, access.anon_use))
 
 
+class _EventResponse(StreamingResponse):
+    """Ends the work behind it as soon as nobody reads it any more."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.body_iterator.aclose()
+
+
 def _event_response(job, *args, access=None):
-    return StreamingResponse(_events(job, args, access), media_type="application/x-ndjson",
-                             headers={"X-Accel-Buffering": "no"})
+    return _EventResponse(_events(job, args, access), media_type="application/x-ndjson",
+                          headers={"X-Accel-Buffering": "no"})
 
 
 async def _events(job, args, access):
@@ -2131,9 +2150,9 @@ async def _events(job, args, access):
                 continue
             if event is None:
                 break
-            yield (json.dumps(event, ensure_ascii=True) + "\n").encode()
             if access and event["type"] in _ANSWERS:
                 access.retry = None
+            yield (json.dumps(event, ensure_ascii=True) + "\n").encode()
     finally:
         if access:
             _dropped(access)
@@ -2193,7 +2212,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             case = await admission.in_thread(local_llm.review, case)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
     finally:
@@ -2247,12 +2266,12 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         if result is _ABORTED:
             return
     except HTTPException as e:
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         await send("error", message=e.detail)
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
 
@@ -2636,6 +2655,9 @@ async def ws_investigate(websocket: WebSocket,
             return
         await _while_connected(websocket.receive,
                                _investigate(req["case"], user, own_key, False, send))
+    except sqlite3.OperationalError as e:
+        logger.warning("database unavailable: %s", e)
+        await send("error", message=admission.SCAN_TROUBLE)
     finally:
         try:
             await websocket.close()
