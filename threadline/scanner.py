@@ -7,7 +7,7 @@ import re
 from . import base_models, mail_links, ocr, outcome
 from .advice import advice_for
 from .attachments import analyze_attachments
-from .auth import URGENCY_PHRASES, auth_findings
+from .auth import URGENCY_PHRASES, auth_findings, vouched_sender
 from .clickfix import message_finding
 from .content import UNKNOWN, _patterns, content_findings, detect_language
 from .disguise import disguise_findings, reveal
@@ -23,7 +23,7 @@ from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
 from .urlscan import (
-    PLAIN_HTTP, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_link, unwrap_safe_links,
+    URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
@@ -35,13 +35,10 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     by_domain: dict[str, list[UrlInfo]] = {}
     plain: list[UrlInfo] = []
     for u in urls:
-        if u.flags and not mail_links.is_weak(u.flags):
-            by_domain.setdefault(u.domain or u.url, []).append(u)
-    for u in urls:
-        if u.flags == [PLAIN_HTTP]:
+        if mail_links.is_weak(u.flags):
             plain.append(u)
-        elif mail_links.is_weak(u.flags):
-            by_domain.get(u.domain, plain).append(u)
+        elif u.flags:
+            by_domain.setdefault(u.domain or u.url, []).append(u)
 
     findings: list[Finding] = []
     remaining_weight = 40  # cap the url category's total score contribution
@@ -135,7 +132,7 @@ def _image_findings(email: ParsedEmail,
             continue
         if command := message_finding(text, "image"):
             findings.append(command)
-        found = [analyze_url(unwrap_safe_link(m.rstrip(".,;"), to_google_copy=True))
+        found = [analyze_url(m.rstrip(".,;"))
                  for m in dict.fromkeys(URL_RE.findall(text))]
         if found:
             urls += found
@@ -280,7 +277,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
 
     for part in ("body_text", "body_seen", "body_hidden", "body_also"):
         setattr(email, part, unwrap_safe_links(getattr(email, part)))
-    urls = mail_links.read(email.body_text, email.pages, email.from_addr)
+    urls = mail_links.read(email.body_text, email.pages, email.from_addr, vouched_sender(email))
 
     if on_progress:
         on_progress("urls_extracted", {
@@ -317,7 +314,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     posing = any(f.category == "domain" and f.severity == BAD for f in findings)
     doubted = any(f.category in ("auth", "domain") and f.severity in (BAD, WARN) and f.weight
                   for f in findings)
-    hosts = [(_safe_urlparse(u.url).hostname or "").lower() for u in urls]
+    hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
     # A logo or tracking picture isn't a place the email sends you.
     sends_to = [host for host, u in zip(hosts, urls) if not picture(_safe_urlparse(u.url).path)]
     findings += email_story_findings(email, hosts, posing, doubted, sends_to)

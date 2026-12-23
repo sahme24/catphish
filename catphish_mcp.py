@@ -37,7 +37,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from threadline import redirects, reputation, sandbox
 from threadline.scanner import scan
 from threadline.sms import scan_sms
-from threadline.urlscan import analyze_url, unwrap_safe_link
+from threadline.urlscan import analyze_url
 
 # Generous for any real message, but stops a pasted mailbox export from
 # tying the parser up. The same ceiling the website uses.
@@ -105,7 +105,7 @@ def check_link(url: str) -> dict:
     """
     if type(url) is not str or url.strip() == "":
         raise BadInput("url must be a non-empty string")
-    info = analyze_url(unwrap_safe_link(url.strip(), to_google_copy=True))
+    info = analyze_url(url.strip())
     return {"url": info.url, "domain": info.domain,
             "defanged": info.defanged, "flags": info.flags}
 
