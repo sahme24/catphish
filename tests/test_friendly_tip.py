@@ -56,6 +56,9 @@ NOTICES = (
     "Hi! How are you? This is the vet, Biscuit is due for shots.",
     "Hi, how are you? The daycare will be closed Monday.",
     "Comment \u00e7a va? C'est la garderie. L\u00e9a a un peu de fi\u00e8vre.",
+    "Hi, how are you? I'm the TA for your chemistry section.",
+    "Hi, how are you? Landlord here, the furnace guy comes Monday.",
+    "Comment \u00e7a va? Le plombier passera demain matin.",
 )
 # Nothing friendly about these, even where no check finds anything yet.
 NOT_FRIENDLY = (
@@ -72,6 +75,11 @@ NOT_FRIENDLY = (
     "Hi, how are you? dont call anyone, I will find u",
     "Salut! Comment \u00e7a va? Je sais o\u00f9 tu habites.",
     "Allo, comment vas-tu? Peux-tu me pr\u00eater 200 piasses?",
+    "Comment allez-vous? Vous avez jusqu'\u00e0 demain pour rembourser, sinon nous passerons chez vous.",
+    "Comment tu vas? Ferme ta gueule sur ce que tu as vu ou tu vas le regretter.",
+    "How are you? You'll be sorry.",
+    "Are you stupid? Nobody wants you around.",
+    "Hi, how are you? Are you the one who scratched my truck? Meet me at the lot.",
 )
 EMAILS = (
     "Inbox\nSarah Lee 9:41 AM\nto me\nHi, how are you? Are you free tonight?",
