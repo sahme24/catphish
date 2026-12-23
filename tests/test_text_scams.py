@@ -5,8 +5,7 @@ import time
 import pytest
 
 from threadline.sms import scan_sms
-from threadline.stories import text_story_findings
-from threadline.stories import TEXT_SITES
+from threadline.stories import TEXT_SITES, names_itself, text_story_findings
 
 from growth import growth
 
@@ -234,3 +233,50 @@ def test_time_grows_with_the_length_of_a_text_that_repeats_itself(part):
 ])
 def test_a_large_sum_is_still_read(text, found):
     assert any(f.title == "Large sum of money from a stranger" for f in text_story_findings(text, [])) is found
+
+
+@pytest.mark.parametrize("text, host, own", [
+    ("Oak Valley Water: your bill is late. oakvalleywater.ca", "oakvalleywater.ca", True),
+    ("Calgary Public Library: a hold is ready", "www.calgarylibrary.ca", True),
+    ("Heron & Finch - your order shipped", "heron-and-finch.com", True),
+    ("Oak Valley Water: your bill is late", "oakvalleywater.top", False),
+    ("Oak Valley Water: your bill is late", "oakvalleywater-billing.com", False),
+    ("Oak Valley Water: your bill is late", "pay.oak.valley.water.oakvalleywater.ca", False),
+    ("Your bill from Oak Valley Water is late", "oakvalleywater.ca", False),
+    ("UniUni: your parcel is held", "uniuni.net", False),
+    ("Parcel Centre: your parcel is held", "parcelcentre.com", False),
+    ("Metro Toll Services: you owe a toll", "metrotollservices.com", False),
+    ("City of Toronto: unpaid parking fine, pay now", "cityoftoronto.org", False),
+    ("Netflix Billing: your payment failed", "netflixbilling.com", False),
+    ("Oak Valley Water: your bill is late", "oakvalleywater.github.io", False),
+])
+def test_a_sender_and_its_own_site(text, host, own):
+    assert names_itself(text, host) is own
+
+
+@pytest.mark.parametrize("text", [
+    "Maple Rewards: congratulations, you won a $500 gift card! Claim it at maplerewards.ca",
+    "Oak Energy: your power will be disconnected in 30 minutes. Pay now: oakenergy.com",
+    "Sunrise Bank: your card is blocked. Verify your card now at sunrisebank.com",
+    "UniUni: your parcel is held, pay a $1.99 redelivery fee: uniuni.net",
+    "City of Toronto: unpaid parking fine, pay now to avoid a penalty: cityoftoronto.org",
+])
+def test_a_scam_with_a_matching_site_is_still_a_warning(text):
+    assert scan_sms(text, offline=True).score >= 20
+
+
+def test_a_real_link_does_not_excuse_a_number_you_are_hurried_to_call():
+    text = ("Your card was used for $812 at Harbour Electronics. If not you please urgently call fraud prevention on "
+            "613 555 0142. https://www.rbcroyalbank.com")
+    assert [f.title for f in text_story_findings(text, ["www.rbcroyalbank.com"])] == \
+        ["Hurries you to call a number about a payment"]
+    assert not text_story_findings(text.replace("613 555 0142", "the number on your card"), ["www.rbcroyalbank.com"])
+
+
+@pytest.mark.parametrize("text", ["Oak: " * 5000, "o a k " * 5000, "the the the the the the the the: " * 900,
+                                  "if not you urgently call " * 2000, "[" * 9000])
+def test_reading_the_sender_stays_fast(text):
+    start = time.perf_counter()
+    names_itself(text, "thethethethethethethethe.com")
+    text_story_findings(text, ["k7m2.info"])
+    assert time.perf_counter() - start < 1

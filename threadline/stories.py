@@ -20,7 +20,7 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, _registered_domain, is_shared_site
+from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 # Government sites. A name ending in one of these belongs to that government.
 _GOVERNMENT = ("gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "ontario.ca",
@@ -122,6 +122,8 @@ _CALL_STORIES = (
 )
 
 _PHONE = re.compile(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){8,13}(?!\d)")
+# Overdue books have fines too.
+_LIBRARY = _any(r"\blibrary\b", r"\bbiblioth[eè]que\b")
 
 
 def _official(host: str) -> bool:
@@ -148,7 +150,7 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     outside = sorted({h for h in hosts if h and not _official(h) and not any(
         h == d or h.endswith("." + d) for d in official)})
     for key, (about, act, said) in _STORIES.items():
-        if not _told(about, act, text, near):
+        if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text):
             continue
         if outside:
             return [Finding(
@@ -205,6 +207,7 @@ _DO_IT = _any(r"\b(?:click|tap|press)\b.{0,25}\b(?:here|link|below|her)\b", r"\b
               r"\b(?:update|verify|validate|confirm|complete|submit|renew|re-?activate|restore|recover|"
               r"unlock)\w*\b.{0,35}\b(?:your|account|a/?c|details?|information|identity|kyc|pan|card|documents?|"
               r"now|immediately)\b", r"\b(?:make|complete) (?:the )?verification\b",
+              r"\bpay (?:it |your bill |the bill )?(?:now|immediately|right away|at once)\b",
               r"\bverify (?:now|yourself|below)\b",
               r"\b(?:customer care|help ?line|office|officer|call|support)\b.{0,25}\d[\d ()+-]{5}")
 # How a real alert reads: it sends you to its own app or the number on your card.
@@ -212,8 +215,13 @@ _OWN_WAY = _any(r"\b(?:number|phone) on (?:the )?(?:back|your card)", r"\bback o
                 r"\b(?:in|from|through|using|open) (?:the|your|our) (?:[\w&]+ ){0,3}app\b",
                 r"\bvisit (?:any|our|your nearest|the) (?:\w+ )?(?:branch|warehouse|store|front desk|desk|office)\b",
                 r"\bin (?:person|store|branch)\b",
-                r"\breply (?:yes|no|y|n|1|2|stop|help)\b", r"\bno action (?:is )?(?:needed|required)\b")
+                r"\breply (?:yes|no|y|n|1|2|stop|help)\b", r"\bno (?:action|payment) (?:is )?(?:needed|required)\b",
+                r"\bas (?:you )?(?:requested|asked)\b", r"\bat your request\b", r"\byou (?:asked|requested) (?:us|for|to)\b",
+                r"\bat your (?:\w+ )?branch\b")
 _TOP_UP = _any(r"\b(?:recharge|top ?-?up|prepaid)\b")
+_CALL_FAST = _any(r"\b(?:urgent(?:ly)?|immediately|asap|at once)\W{1,3}(?:call|ring|phone|contact)\b.{0,50}\d[\d ()+-]{6}",
+                  r"\b(?:call|ring|phone|contact)\b(?: us| our)?\W{1,3}(?:urgently|immediately|asap|at once)\b.{0,50}\d[\d ()+-]{6}",
+                  r"\b(?:call|ring|phone|contact)\b.{0,50}\d[\d ()+-]{6,}.{0,12}\b(?:urgently|immediately|asap|at once)\b")
 _CARD_NUMBER = _any(r"\b(?:number|phone) on (?:the )?(?:back|your card)", r"\bback of your card\b")
 # No name, and a threat that is about to come true.
 _DEAR_CUT = _any(r"\bdear (?:\w+ ){0,2}(?:customer|user|client|consumer)\b.{0,60}\b(?:a/?c|ac+ounts?|card|sim|kyc|"
@@ -254,6 +262,10 @@ _TAX_BACK = _any(r"\b(?:hmrc|irs|cra|ato|income ?tax|tax)\b.{0,80}\b(?:refund|re
                  r"\b(?:error|mistake)\b.{0,40}\b(?:your )?tax\b.{0,40}\bcomplete\b.{0,40}\brefund\b",
                  r"\b(?:refund|rebate)\b.{0,60}\b(?:hmrc|irs|cra|ato|income ?tax)\b.{0,120}\b(?:click|link|form|"
                  r"claim|visit|submit|follow)\b")
+# "Your refund was deposited, see My Account" asks for nothing.
+_PAID_OUT = _any(r"\b(?:refund|rebate|return)\b.{0,30}\b(?:was|were|has been|have been|is) (?:\w+ )?(?:deposited|mailed|sent|"
+                 r"paid|issued)\b")
+_CLAIM_IT = _any(r"\b(?:click|link|form|claim|submit|follow|accept|confirm|https?|www)\b")
 _POINTS = _any(r"\b(?:rewards?|redeem|credit card|card|bonus|your)\b.{0,40}\b(?:points?|"
                r"coins)\b.{0,80}\b(?:expir\w*|redeem|convert)\b",
                r"\bworth\b.{0,30}\bexpir\w*\b.{0,60}\bpoints?\b",
@@ -316,6 +328,7 @@ _JUST_NEWS = _any(r"\bsuccessfully (?:claimed|purchased|redeemed|subscribed)\b",
 _MONEY_SUM = (r"(?:[$£€₹]|\b(?:rs\.?|inr|usd|cad|aud|gbp|eur|rm|sgd|php|naira|ngn) ?)\d[\d,.]{0,15}|"
               r"\b\d[\d,.]{0,15} ?(?:[$£€₹]|(?:rs|inr|usd|cad|aud|gbp|eur|dollars|pounds|rupees|lakhs?|crores?)\b)")
 _LINK, _REACH = "link", "reach"
+_JOB_STORY, _PRIZE_STORY = "Job offer from a stranger", "Prize you didn't enter for"
 _TEXT_STORIES = (
     ("Business deal from a stranger", _REACH,
      _any(r"\b(?:business|profitable|investment) (?:deal|proposal|offer|transaction|partner(?:ship)?|opportunity)\b",
@@ -350,8 +363,9 @@ _TEXT_STORIES = (
           r"test(?:ing)? kits?)\b"),
      _any(r"\bcontact with\b", r"\bin contact\b", r"\bexposed to\b",
           r"\b(?:eligible|apply|order|book|mandatory|fined?|relief|payment|claim|pass)\b"),
-     "It says you must order a test, get a pass or claim a payment, and its link isn't a health service site we know."),
-    ("Prize you didn't enter for", _REACH,
+     "It's a notice about your health or a test, and its link isn't a health service site we know. Open your health "
+     "service's own site yourself to check."),
+    (_PRIZE_STORY, _REACH,
      _any(r"\b(?:you(?:'ve|'re| have| are| were|r)?|ur?|number|no\.?|mobile|mob|customer ?id\S*|phone|"
           r"application) (?:\w+ ){0,4}?(?:w[o0]n|winner|wins?|awarded|selected|chosen|picked|rewarded)\b",
           r"\b(?:lottery|jackpot|lucky (?:day|draw|winner)|prize|unclaimed|"
@@ -360,7 +374,7 @@ _TEXT_STORIES = (
      _any(r"\b(?:prize|gift|reward|voucher|cash|award|draw|bonus|lottery|iphone|samsung|car|lakhs?|crores?|million|"
           r"giveaway|funds?|points|camera|holiday)\b", _MONEY_SUM),
      "It says you won or were picked for something you didn't enter. The next step is a fee or your bank details."),
-    ("Job offer from a stranger", _REACH,
+    (_JOB_STORY, _REACH,
      _any(r"\b(?:jobs?|j0b|hiring|workers?|vacanc(?:y|ies)|interview|salary|wages?|work(?:ing)? (?:from|at) home|"
           r"work online|in our company|position|part[- ]?time|recruit\w*|resume|cv|applicant|joining|employment)\b"),
      _any(r"\b(?:shortlisted|selected|approved|passed|successful|match(?:ed|es)?|urgent(?:ly)?)\b",
@@ -446,6 +460,11 @@ _LABEL = re.compile(rf"^\W{{0,4}}(?:(?:from|alert|dear|msg|frm|urgent|notice)\W{
                     rf"notices?|security|support|bank|msg|free msg|group|uk|"
                     r"canada|team|updates?|online|warning|wireless|service|notification)){0,3}\W{0,2}[:\-\];,.>*!]",
                     re.I)
+# Names we know, and the government's.
+_KNOWN_NAME = _any(rf"\b{_COMPANY}\b", r"\b(?:" + "|".join(sorted(BRANDS)) + r")\b",
+                   r"\b(?:cra|irs|hmrc|ato|dvla|dmv|nhs|cbsa|ssa|usps|gov|government|service (?:canada|ontario)|revenue|"
+                   r"tax|police|rcmp|opp|court|customs|immigration|border|passports?|ministry|department|"
+                   r"social security|medicare|centrelink|mygov|interac|visa|mastercard|google|outlook)\b")
 _CONTACT = _any(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){7,13}(?!\d)", r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\bwhats ?app\b",
                 r"\btelegram\b", r"\b(?:wa|t)\.me\b", r"\b(?:submit|send|fill)\b.{0,20}\bdetails?\b",
                 r"\bcontact (?:us|me)\b", r"\bhelp ?line\b", r"\bregi?s?tration (?:charges?|fees?|charg\w+)\b",
@@ -461,19 +480,23 @@ _CODE_ASK = _any(r"\b(?:send|forward|give|tell|read|share|text) (?:me|us|it|that
 _CODE_BACK = _any(r"\b(?:digit|verification|security|login|log-in|sms|sent you)\b.{0,60}\bcode\b.{0,120}\b(?:send|"
                   r"forward|pass|text|give|tell) (?:it|that|them|me)\b.{0,12}\b(?:to me|back|me|us|code)\b",
                   r"\brequest the code\b.{0,40}\b(?:text|send) it\b",
-                  r"\bsent you\b.{0,30}\bcode\b.{0,40}\bby mistake\b")
+                  r"\bsent you\b.{0,30}\b(?:digits?|verification|security|log-?in|sms|activation|registration|"
+                  r"confirmation)\b.{0,12}\bcode\b.{0,40}\bby mistake\b")
 _WHO = (r"(?:(?:full |your )?names?|age|sex|gender|occu\w*|job|country|state|add(?:s|ress)?|"
         r"(?:mobile|mob|phone|tel)(?: ?(?:no|number)\b)?\.?|e-?mail(?: id)?|number)")
 _WHO_LIST = re.compile(rf"\b{_WHO}\b(?:[ ,./&:;]{{1,4}}(?:and |your )?{_WHO}\b){{2,12}}", re.I)
 _WHO_ODD = _any(r"\b(?:age|sex|gender|occu\w*)\b")
+_WHO_SEND = _any(r"\b(?:send|reply|text|txt|sms|submit|give|forward|e-?mail|mail|provide|contact|fill|whats ?app|"
+                 r"need|requir\w+|call|write)\b")
 _BANK_ASK = _any(r"\b(?:send|reply with|provide|submit|give|verify|forward)\b.{0,40}\b(?:bank|account|a/?c|routing|"
                  r"card) (?:account )?(?:details?|info\w*|no\b|numbers?)")
 _BANK_WHY = _any(r"\b(?:refund|claim|prize|won|grant|funds?|award\w*|release|remittance|give ?away)\b")
 _STUCK = _any(r"\b(?:wrong|lost my|forgot my|left my) (?:bank )?(?:card|wallet|purse)\b",
               r"\b(?:in|into) an accident\b", r"\bstranded\b", r"\bcard (?:isn't|is not|not|won't) work\w*\b")
 _SEND_NOW = _any(r"\b(?:send|transfer|lend|deposit)\b.{0,60}\d.{0,140}\b(?:bsb|acc(?:ount)?|sort code|iban|a/c)\b")
-_ERRAND = _any(r"\bgift ?cards?\b.{0,160}\b(?:scratch|codes?|reimburse\w*|irs|arrest\w*|staff|clients?|employees?|"
-               r"warrant)\b",
+_ERRAND = _any(r"\bgift ?cards?\b.{0,160}\b(?:scratch|codes?|reimburse\w*|irs|arrest\w*|warrant)\b",
+               r"\b(?:can|could|would|will|need|want) you\b.{0,120}\bgift ?cards?\b.{0,160}\b(?:staff|clients?|employees?)\b",
+               r"\bi(?:'d| would| do| really)? (?:need|want|like)\b.{0,80}\bgift ?cards?\b.{0,160}\b(?:staff|clients?|employees?)\b",
                r"\b(?:irs|staffs?|employees?|clients?)\b.{0,200}\b(?:gift ?cards?|(?:quick )?store run)\b",
                r"\bavailable (?:at the moment|right now)\b.{0,60}\b(?:task|errand)\b",
                r"\btask for you\b.{0,40}\bavailable\b")
@@ -483,7 +506,7 @@ _ROAD = _any(r"\b(?:tolls?|expressway|motorway|parking|speeding|traffic|linkt|e-
 _ROAD_LATE = _any(r"\b(?:unpaid|overdue|outstanding|past due)\b")
 _ROAD_THREAT = _any(r"\b(?:avoid|penalt\w+|blacklist\w*|suspen\w+|immediately|late fees?|fine charge|coming)\b")
 _PAID_LINE = _any(r"\b\d+(?:\.\d+)? ?p(?:pm|ence)? ?(?:/|per )? ?(?:min\w*|msg\w*|message|text|call)?\b",
-                  r"£\d+(?:\.\d+)? ?(?:/|per ?)(?:min|msg|wk|week)\w*", r"\b0?9\d{9}\b")
+                  r"£\d+(?:\.\d+)? ?(?:/|per ?)(?:min|msg|wk|week)\w*", r"\b09\d{9}\b")
 _PAID_LURE = _any(r"\b(?:win|won|winner|awarded|prize|claim|dating|sexy?|chat|fancies|secret\w*|fantas\w+|"
                   r"ringtones?|waiting|entry|rude)\b")
 
@@ -511,16 +534,55 @@ TEXT_SITES = (
     "airbnb.com", "booking.com", "expedia.com", "lyft.com",
     "anz.com", "anz.co.nz", "rbcroyalbank.com", "anpost.ie", "dhl.de", "verizonwireless.com", "apple.co", "aka.ms",
     "amzn.to", "huobi.com",
+    # Couriers, health services, provinces, insurers, transit and shops in Canada.
+    "dhl", "uniuni.com", "dragonflyshipping.ca", "gls-canada.com", "nationex.com", "icscourier.ca", "fleetoptics.ca",
+    "gobolt.com", "trexity.com", "tforcelogistics.com", "albertahealthservices.ca", "ahs.ca", "bccdc.ca",
+    "healthlinkbc.ca", "fraserhealth.ca", "vch.ca", "islandhealth.ca", "interiorhealth.ca", "northernhealth.ca",
+    "saskhealthauthority.ca", "sharedhealthmb.ca", "nshealth.ca", "horizonnb.ca", "ottawapublichealth.ca",
+    "ontariohealth.ca", "lifelabs.com", "dynacare.ca", "novascotia.ca", "gnb.ca", "princeedwardisland.ca",
+    "gov.nl.ca", "gov.mb.ca", "manitoba.ca", "saskatchewan.ca", "yukon.ca", "gov.nu.ca", "icbc.com", "prestocard.ca",
+    "octranspo.com", "metrolinx.com", "gotransit.com", "viarail.ca", "ttc.ca", "translink.ca", "aircanada.com",
+    "westjet.com", "flyporter.com", "mysunlife.ca", "sunlife.ca", "manulife.ca", "canadalife.com", "greenshield.ca",
+    "rexall.ca", "instacart.ca", "instacart.com", "skipthedishes.com", "torontohydro.com", "alectrautilities.com",
+    "bchydro.com", "hydroquebec.com", "fortisbc.com", "goodlifefitness.com", "cineplex.com", "costcotravel.ca",
+    # Phone and internet companies people get texts from.
+    "publicmobile.ca", "luckymobile.ca", "chatrwireless.com", "videotron.com", "fizz.ca", "shaw.ca", "sasktel.com",
+    "eastlink.ca", "cogeco.ca", "teksavvy.com", "xplore.ca", "mintmobile.com", "cricketwireless.com", "visible.com",
+    "boostmobile.com", "metrobyt-mobile.com", "usmobile.com", "consumercellular.com", "spectrum.com", "cox.com",
+    "voxi.co.uk", "smarty.co.uk", "virginmedia.com", "talktalk.co.uk", "plus.net", "tescomobile.com", "lebara.co.uk",
+    "amaysim.com.au", "spark.co.nz", "one.nz", "2degrees.nz", "skinny.co.nz",
+    # Canadian cities. Ottawa, Toronto and Montreal are with the governments above.
+    "mississauga.ca", "brampton.ca", "hamilton.ca", "london.ca", "guelph.ca", "kitchener.ca", "waterloo.ca",
+    "calgary.ca", "edmonton.ca", "vancouver.ca", "surrey.ca", "winnipeg.ca", "regina.ca", "saskatoon.ca",
+    "halifax.ca", "laval.ca", "gatineau.ca", "ville.quebec.qc.ca",
+    # Job sites and the pages employers use to hire.
+    "indeed.com", "greenhouse.io", "lever.co", "myworkday.com", "myworkdayjobs.com",
+    # Companies and lotteries whose site isn't called what they call themselves.
+    "neofinancial.com", "tdinsurance.com", "medaviebc.ca", "easypark.ca", "easypark.com", "originenergy.com.au",
+    "stwater.co.uk", "nationalgridus.com", "nationalgrid.com", "dickssportinggoods.com", "nsandi.com",
+    "national-lottery.co.uk", "playnow.com", "bclc.com", "olg.ca", "alc.ca", "wclc.com", "lotoquebec.com",
+    "princessmargaretlotto.com",
 )
 # Real sites where anyone can put up a page, a chat or a request for money. A
 # link there is nothing odd, but it doesn't vouch for what the text says.
-_OPEN_SITES = (
+OPEN_SITES = (
     "whatsapp.com", "youtube.com", "youtu.be", "tiktok.com", "photos.app.goo.gl", "maps.app.goo.gl",
     "docs.google.com", "drive.google.com", "sites.google.com", "cash.app", "venmo.com", "paypal.me", "ebay.com",
     "ebay.ca", "ebay.co.uk", "etsy.com", "kijiji.ca", "craigslist.org", "gumtree.com", "eventbrite.com",
-    "eventbrite.ca", "zoom.us", "teams.microsoft.com", "meet.google.com", "calendly.com", "indeed.com",
-    "greenhouse.io", "lever.co", "myworkday.com", "myworkdayjobs.com", "jane.app",
+    "eventbrite.ca", "zoom.us", "teams.microsoft.com", "meet.google.com", "calendly.com", "jane.app",
+    "stripe.com", "square.link", "gofundme.com", "gofund.me", "forms.gle",
 )
+
+
+# A draw you bought a ticket for, before anybody won.
+_YOU_ENTERED = _any(r"\b(?:tickets?|entry|entries)\b.{0,50}\b(?:confirmed|received|purchased|(?:is|are) (?:in|ready))\b",
+                    r"\b(?:thanks|thank you) for (?:entering|playing|buying|supporting)\b")
+_SOMEBODY_WON = _any(r"\bw[o0]n\b", r"\bwinner\b", r"\b(?:selected|chosen|picked|awarded)\b")
+# An answer about a job you went after yourself.
+_YOU_APPLIED = _any(r"\b(?:following|after|since|from|about|regarding) (?:your|our) (?:\w+ )?(?:interview|application|call|"
+                    r"chat|conversation)\b", r"\byou(?:'ve| have)? applied\b",
+                    r"\b(?:thanks|thank you) for (?:applying|interviewing|your (?:interest|application|time)|coming in)\b",
+                    r"\byour application (?:for|to|with|at)\b")
 
 
 def _near(first: re.Pattern, second: re.Pattern, text: str, reach: int = 170) -> bool:
@@ -532,11 +594,106 @@ def _on(host: str, sites: tuple[str, ...]) -> bool:
     return any(host == site or host.endswith("." + site) for site in sites)
 
 
-def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = ()) -> list[Finding]:
+def vouched_for(host: str) -> bool:
+    """True for a site of a company or government we know, where only they can
+    put up a page."""
+    return (_official(host) or is_legit_brand_domain(host) or _on(host, TEXT_SITES)) and \
+        not _on(host, OPEN_SITES)
+
+
+# Who a text says it is from, up to the first colon or dash: "Oak Valley Water: ...".
+_FROM = re.compile(r"\W{0,4}([^\s:][^:\n]{1,44}?) ?(?::|\]| [-\u2013\u2014] )")
+_WORD = re.compile(r"[^\W_]+")
+# Endings a company or club uses for its own site.
+_OWN_ENDINGS = ("com", "ca", "org", "net", "edu", "co.uk", "org.uk", "ac.uk", "com.au", "org.au", "net.au",
+                "edu.au", "co.nz", "org.nz", "ac.nz", "ie")
+# A name made only of these could be anybody's.
+_ANY_NAME = frozenset(
+    "a an and the my your our new free my first best express fast quick easy online web app link site info page "
+    "alert alerts notice notices update updates message messages msg text sms mail email support help helpdesk "
+    "service services center centre customer customers client member members user team office official department "
+    "dept agency security secure secured safe safety protect protection verify verification verified confirm "
+    "account accounts access login signin sign log card cards credit debit bank banks banking banque pay payment "
+    "payments bill bills billing invoice refund refunds rebate rebates claim claims claimed tax taxes return "
+    "returns benefit benefits grant grants relief fund funds money cash loan loans parcel parcels package packages "
+    "post postal mailbox delivery deliveries deliver courier couriers shipping shipment shipments ship track "
+    "tracking tracker redelivery depot customs toll tolls road roads traffic parking ticket tickets fine fines "
+    "court police legal law government gov federal national state provincial city county public health covid test "
+    "prize prizes reward rewards gift gifts winner winners win lottery lotto bonus promo promotion job jobs career "
+    "careers hr hiring recruit recruiting recruitment work remote crypto coin wallet trade trading invest "
+    "investment investments profit market markets phone mobile wireless network internet device id identity code "
+    "pass now today urgent important final canada canadian uk usa us america american australia".split())
+# What fake senders are most often about. A name with one of these in it gets no
+# credit for a matching site: anyone can register "gtatollservices.com".
+_BAIT_NAME = frozenset(
+    "toll tolls parking ticket tickets fine fines violation violations parcel parcels package packages delivery "
+    "deliveries courier couriers customs redelivery shipping shipment refund refunds rebate rebates claim claims "
+    "grant grants benefit benefits relief tax taxes lottery lotto prize prizes reward rewards winner winners "
+    "sweepstakes crypto bitcoin coin coins wallet cash loan loans dating debt collection collections recovery job jobs hiring recruitment "
+    "recruiting verify verification security alert alerts".split())
+# "City of Ottawa", "The Oak Gym": words before the name.
+_BEFORE_NAME = frozenset("the city town ville village county region municipality district university universite "
+                         "college of de du la le les".split())
+
+
+# The names of every site on the lists: "uniuni" for uniuni.com.
+_LISTED_NAMES = frozenset(site.split(".")[0].replace("-", "") for site in _COMPANIES + TEXT_SITES + OPEN_SITES)
+
+
+def _called(words: list[str], name: str) -> bool:
+    """True if `name` is these words run together, some left out: "calgarylibrary"
+    for Calgary Public Library. The first real word has to be in it, and one that
+    not everybody uses."""
+    def rest(i: int, name: str, own: bool, started: bool) -> bool:
+        if not name:
+            return own
+        if i == len(words):
+            return False
+        word = words[i]
+        if name.startswith(word) and rest(i + 1, name[len(word):], own or len(word) > 1 and
+                                          word not in _ANY_NAME and word not in _BEFORE_NAME, True):
+            return True
+        return (started or word in _BEFORE_NAME) and rest(i + 1, name, own, started)
+    return rest(0, name, False, False)
+
+
+def names_itself(text: str, host: str) -> bool:
+    """True if the site is called what the sender calls itself, as in "Oak
+    Valley Water: your bill is late, oakvalleywater.ca". A company nobody told
+    us about looks like that, and scammers borrow a well-known name and link
+    somewhere else. It only means the link isn't odd, not that the text is true."""
+    site = _registered_domain(host)
+    name, _, ending = site.partition(".")
+    if ending not in _OWN_ENDINGS or len(name) < 3 or is_shared_site(host) or match_brand(site) or \
+            host.count(".") > ending.count(".") + 2 or _near(_ROAD, _ROAD_LATE, text[:2000], 80):
+        return False
+    found = _FROM.match(text)
+    said = found[1] if found else ""
+    # A name we know has its own list of sites, so there the list decides.
+    if not said or _KNOWN_NAME.search(said):
+        return False
+    words = _WORD.findall(re.sub(r"(?<=\w)['\u2019.](?=\w)", "", said.replace("&", " and ").lower()))
+    called = name.replace("-", "")
+    # The real one is on a list, and this isn't it: "UniUni: ..., uniuni.net".
+    if called in _LISTED_NAMES or not _BAIT_NAME.isdisjoint(words):
+        return False
+    return len(words) <= 8 and _called(words, called)
+
+
+def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
+                        own: tuple[str, ...] = ()) -> list[Finding]:
     """At most one warning for a text message whose words tell a known scam, even
-    if it has no link. A text that only links to official sites gets none."""
-    unknown = [h for h in hosts if not (_on(h, _OPEN_SITES) or _official(h) or _on(h, official))]
-    if hosts and not unknown and not any(_on(h, _OPEN_SITES) for h in hosts):
+    if it has no link. A text that only links to official sites gets none.
+    `own` are sites called what the sender calls itself (see names_itself)."""
+    # The bank's real link next to the scammer's own phone number.
+    if _NOT_ME.search(text[:2000]) and _CALL_FAST.search(text[:2000]) and not _CARD_NUMBER.search(text[:2000]):
+        return [Finding(WARN, "Hurries you to call a number about a payment",
+                        "It reports a payment and hurries you to call the number in the text. Call the number on the "
+                        "back of your card instead. The link can be real while the number isn't.",
+                        weight=20, category="content")]
+    plain = OPEN_SITES + own
+    unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
+    if hosts and not unknown and not any(_on(h, plain) for h in hosts):
         return []
     # Long enough for any real text, short enough to stay quick.
     text = re.sub(r"\s+", " ", text.replace("\u2019", "'"))[:2000]
@@ -569,7 +726,7 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
             return warn("\"Wasn't you?\" with an unknown link",
                         "It reports a change or payment you may not know about, and its link isn't a site we know to "
                         "be official. Open the company's own app to check.")
-        if _TAX_BACK.search(seen):
+        if _TAX_BACK.search(seen) and not (_PAID_OUT.search(seen) and not _CLAIM_IT.search(seen)):
             return warn("Tax refund to claim",
                         "It says you have a tax refund and asks you to claim it from this message. Tax offices "
                         "don't do that. Sign in to the government's own site to check.")
@@ -592,7 +749,8 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
             return warn("Asks for a code sent to you",
                         "It asks you to pass on a code. That code lets them into your account. Never share one, even with "
                         "a friend: their account may have been taken over.", 25)
-        if _WHO_ODD.search(seen) and any(_WHO_ODD.search(m.group()) for m in islice(_WHO_LIST.finditer(seen), 20)) or \
+        if _WHO_ODD.search(seen) and any(_WHO_ODD.search(m.group()) and _WHO_SEND.search(
+                seen, max(0, m.start() - 120), m.end() + 60) for m in islice(_WHO_LIST.finditer(seen), 20)) or \
                 _near(_BANK_ASK, _BANK_WHY, seen):
             return warn("Asks for your personal details",
                         "It asks you to send personal or bank details in a message. A real prize, refund or job doesn't "
@@ -619,6 +777,9 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
         ways = {_LINK: sent, _REACH: sent or bool(hosts) or bool(_CONTACT.search(seen))}
         if not _OWN_WAY.search(seen) and not _JUST_NEWS.search(seen):
             for title, way, about, said, detail in _TEXT_STORIES:
+                if title == _JOB_STORY and _YOU_APPLIED.search(seen) or title == _PRIZE_STORY and \
+                        _YOU_ENTERED.search(seen) and not _SOMEBODY_WON.search(seen):
+                    continue
                 if ways[way] and _near(about, said, seen):
                     return warn(title, detail)
             company = _LABEL.search(seen.strip())

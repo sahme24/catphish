@@ -188,6 +188,21 @@ Here's my share of dinner, my link is https://venmo.com/u/fern77
 The slides from today's class are here: https://docs.google.com/presentation/d/abc
 Your ad on Kijiji got a reply. Read it: https://www.kijiji.ca/m-msg
 Your interview on Monday is on Zoom: https://zoom.us/j/5550142 Good luck!
+The door code for the cottage is 4471, can you send it to Lea too?
+Secret Santa: you drew number 14. Budget is $25, party is Friday!
+Coach here. For the roster I need each player's name, birthday and jersey size, bring them to practice.
+Picking up Costco gift cards for the teachers, want to chip in $10?
+Following our interview on Tuesday, please book a second chat: https://calendly.com/harbour-cafe/second-chat
+Alberta Health Services: your test result is ready. Sign in at albertahealthservices.ca
+Is the bike still available? I can pick it up tonight and pay cash. https://www.kijiji.ca/v-bikes/5512
+CRA: your tax refund of $212.40 was deposited to your account on March 3.
+UniUni: your parcel arrives today between 2 and 5. Track it at uniuni.com
+Calgary Public Library: two holds are ready for pickup. calgarylibrary.ca
+Oak Valley Water: your December bill of $61.20 is overdue. Pay at oakvalleywater.ca
+Heron & Finch: your payment didn't go through, please update your card at heronandfinch.com
+Lakeside Credit Union: a payee was added to your account. If this wasn't you, call the number on your card. lakesidecreditunion.ca
+The Birch Theatre - your refund of $48 for Friday's show is on its way. birchtheatre.org
+City of Kamloops: your utility bill is ready to view. kamloops.ca
 """.strip().splitlines()
 
 
