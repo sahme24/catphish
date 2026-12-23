@@ -978,6 +978,32 @@ def test_a_page_with_an_older_score_never_takes_back_a_newer_one(site, step):
     same_as_history(sam, later)
 
 
+@pytest.mark.parametrize("before, newer", [(39, 43), (43, 55)])
+def test_an_opened_link_never_covers_up_what_a_newer_look_found(site, links, before, newer):
+    """The older tab opens a link that counts against the message. That raises
+    the saved result itself, and must not pass for having seen the newer one."""
+    sam = person()
+    answer(site, before)
+    old = fetch(sam, gmail(f"{QUIET}\n{LINK}"))
+    assert old["score"] == before
+    links.update(threat_level="suspicious", landed_on="maple-books.example")
+    assert look(site, sam, old, score=newer)[0]["score"] == newer
+    done, _ = look(site, sam, old, score=5, opens=[LINK, LINK])
+    assert done["score"] >= newer and last(sam)["score"] >= newer
+    assert done["outcome"]["key"] == ("likely_scam" if newer > 44 else "cant_confirm")
+    same_as_history(sam, done)
+
+
+def test_a_look_that_opened_a_link_can_still_lower_what_only_the_ai_said(site, links):
+    sam = person()
+    answer(site, 43)
+    result = fetch(sam, gmail(f"{QUIET}\n{LINK}"))
+    links.update(threat_level="suspicious", landed_on="maple-books.example")
+    done, _ = look(site, sam, result, score=5, opens=[LINK])
+    assert careful(done) and done["score"] < 43
+    same_as_history(sam, done)
+
+
 def test_a_closer_look_keeps_what_another_one_found_meanwhile(site):
     sam = person()
     result = fetch(sam, gmail(QUIET))
