@@ -322,25 +322,15 @@ Your points are worth $90 and expire today. Redeem here: https://k7m2.info/a9
 
 # A real alert says why, sends you to its own desk, or asks for nothing at all.
 SAYS_WHY = """
+Dear user, your library account is blocked because of two late books. Call the desk at 613 555 0142.
+Dear client, your hosting account was suspended for spam sent from it. Contact our desk, 613 555 0142.
+Hi Dana, your student card is blocked because you left the residence. Call the residence office at 613 555 0142 for a new one.
 Maple Trust: we locked your online banking after too many wrong passwords. Call 613 555 0142 to reset it. Reply STOP to opt out.
-Dear customer, your card was blocked after 3 wrong PIN tries. Call 1 888 555 0142 to unlock it.
-Dear customer, your card was blocked because you told us it was stolen. Call 613 555 0142 if the new one doesn't come.
 Maple Trust: your card is blocked, as requested. Call 613 555 0142 to lift it.
-Your account was closed, as requested. Call 613 555 0142 if that is a mistake.
-Your line is suspended for a missed payment. Call 613 555 0142 or come to the store.
 Cedar Books: your account was closed at your request. Call 613 555 0142 if that is a mistake.
 Elm Park School: your parent account was suspended by mistake, sorry! Questions, call 613 555 0142.
 Fernhill Library: your account is suspended until two overdue books come back. Call 613 555 0142 to renew them.
-Dear user, your library account is blocked because of two late books. Call the desk at 613 555 0142.
 Oak Mobile: your line is suspended for non-payment. Call 613 555 0142 or pay in store.
-Oak Mobile: your service will be suspended in 24 hours. Call 613 555 0142 to set up a plan.
-Your building's gas line will be shut off Tuesday 9 to 3 for maintenance. Call Lee at 613 555 0142 with questions.
-Your power will be shut off tonight at 11 pm so we can fix the meter. Any balance is not affected. Call 613 555 0142
-Dear parent member, the lunch card account is frozen over the summer. Call 613 555 0142 with questions.
-Dear member, your gym account is on hold while you travel. Call 613 555 0142 when you're back.
-Dear client, your hosting account was suspended for spam sent from it. Contact our desk, 613 555 0142.
-Hi Dana, your student card is blocked because you left the residence. Call the residence office at 613 555 0142 for a new one.
-Harbour Union: a card ending 2210 was blocked at Corner Mart. Reply Y1 to unblock it, call 613 555 0142 for help.
 First Prairie Bank: your debit card is frozen. Ring the number on the back of it (back of your card), or 613 555 0142.
 Cedar Creek Credit Union: your card is blocked. Unlock it in our app or visit any branch.
 Lakeside CU: your account is frozen. The law says you must verify your ID with us, any branch, 9 to 5.
@@ -351,10 +341,6 @@ Your library card has expired and your account is closed. Visit any branch to re
 Fernhill Gym: your account is on hold. Please update your card in person.
 Your parcel is on hold, the address is missing a unit number. Update it or pick it up on Elm St.
 Swift Couriers: we have the wrong address for your package. Call 613 555 0142 to correct it. Reply STOP to opt out.
-Birch Grove Daycare: your February payment of $640 was charged twice. To dispute it call 613 555 0142.
-Apple Tree Daycare: January fee of $650 was charged. To dispute call 905 555 0100
-Norton's Hardware: we charged $45.20 to your card for the key order. Not you? Call 519 555 0100 and we'll cancel it.
-Birch Walking Group: reply with your name, age and phone number to join Saturday's walk.
 Harvest Staffing: part time warehouse work, $22 an hour, paid daily. Call 613 555 0142 if you want it.
 Final notice: your gym balance is overdue. Please settle it to avoid a late fee. Call us toll free at 1 800 555 0100.
 Speed dating at Harbour Cafe this Friday! Tickets: https://k7m2.info/a9
@@ -363,6 +349,40 @@ Congrats, you have successfully claimed your $30 gift voucher. See it here: http
 Out for pickup: your return parcel from order 8812. We tried once today. https://k7m2.info/a9
 Thanks for your order! Your item ships by Purolator tomorrow. https://woolandwick.ca
 Fernhill Theatre: 2 tickets for $40 with code DUO. Reply STOP to opt out. https://fernhilltheatre.ca
+Impark: your parking pass is past due. Log in through the app to avoid suspension.
+UBC Parking: unpaid parking fines can lead to late fees. Pay in person at the parking office.
+Your condo parking fee is overdue. Visit the office to pay and avoid a late fee.
+Tim Hortons: now hiring, part time work, $17 an hour, paid daily tips. Apply in store.
+H&R Block: your tax refund was mailed. Visit us if it has not arrived.
+Your CRA tax refund has been deposited. Visit any branch if you have questions.
+Riverside Seniors Centre: lunch and dance Friday, meet up at noon. https://k7m2.info
+Your table for 4 is booked Friday. To cancel your reservation call 613 555 0142. A charge applies to late cancellations.
+Telus: text alerts are on for your account. To stop them reply STOP. Questions? Call us today at 1 888 811 2323.
+RBC: we blocked your card to protect you. Please call us today at 1-800-769-2555. rbc.com/fraud
+Rogers: your service will be suspended for non-payment. Pay now at rogers.com/pay or call 1-888-764-3771.
+Bell: your new account is ready. Reply STOP to end these. Call us right away with questions, 1 866 310 2355. bell.ca
+Your account was locked after too many wrong passwords. Sign in again in an hour.
+Maple Trust: your card is locked after 3 wrong PIN tries. Call us at 613 555 0142 or visit any branch to unlock it.
+""".strip().splitlines()
+
+
+# These may be honest, but a scammer writes the same words with his own number, so
+# "be careful, call the number on your card or bill" is the right answer to them.
+WORTH_A_CHECK = """
+Dear customer, your card was blocked after 3 wrong PIN tries. Call 1 888 555 0142 to unlock it.
+Dear customer, your card was blocked because you told us it was stolen. Call 613 555 0142 if the new one doesn't come.
+Your account was closed, as requested. Call 613 555 0142 if that is a mistake.
+Your line is suspended for a missed payment. Call 613 555 0142 or come to the store.
+Oak Mobile: your service will be suspended in 24 hours. Call 613 555 0142 to set up a plan.
+Your building's gas line will be shut off Tuesday 9 to 3 for maintenance. Call Lee at 613 555 0142 with questions.
+Your power will be shut off tonight at 11 pm so we can fix the meter. Any balance is not affected. Call 613 555 0142
+Dear parent member, the lunch card account is frozen over the summer. Call 613 555 0142 with questions.
+Dear member, your gym account is on hold while you travel. Call 613 555 0142 when you're back.
+Harbour Union: a card ending 2210 was blocked at Corner Mart. Reply Y1 to unblock it, call 613 555 0142 for help.
+Birch Grove Daycare: your February payment of $640 was charged twice. To dispute it call 613 555 0142.
+Apple Tree Daycare: January fee of $650 was charged. To dispute call 905 555 0100
+Norton's Hardware: we charged $45.20 to your card for the key order. Not you? Call 519 555 0100 and we'll cancel it.
+Birch Walking Group: reply with your name, age and phone number to join Saturday's walk.
 """.strip().splitlines()
 
 
@@ -374,3 +394,8 @@ def test_a_close_call_gets_no_warning(text):
 @pytest.mark.parametrize("text", STILL_WARNED)
 def test_the_scam_next_door_is_still_a_warning(text):
     assert scan_sms(text, offline=True).score >= 20
+
+
+@pytest.mark.parametrize("text", WORTH_A_CHECK)
+def test_a_reason_next_to_an_unknown_number_is_worth_a_check(text):
+    assert 20 <= scan_sms(text, offline=True).score < 45
