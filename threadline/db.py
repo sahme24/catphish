@@ -12,12 +12,16 @@ object ids, never its email, which Microsoft does not always verify.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 import secrets
 import sqlite3
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Lock
 
 from . import outcome, senders
 
@@ -98,6 +102,12 @@ CREATE TABLE IF NOT EXISTS ai_retries (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_ai_retries_created ON ai_retries(created_at);
+-- What erased accounts used of the shared daily AI budgets: which table it was
+-- counted in and when, never whose. Kept for the day the budget covers.
+CREATE TABLE IF NOT EXISTS erased_uses (
+    counted_in TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS oauth_states (
     state TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
@@ -138,6 +148,12 @@ CREATE TABLE IF NOT EXISTS sender_lists (
     list TEXT NOT NULL CHECK(list IN ('trusted', 'blocked')),
     created_at TEXT NOT NULL,
     PRIMARY KEY (user_id, sender)
+);
+-- The server's own notes: the key that scrambles IP addresses when the
+-- settings give none, and what the owner was last emailed about.
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 """
 
@@ -288,6 +304,92 @@ def init_db() -> None:
                      " ORDER BY created_at")
         conn.execute("DELETE FROM support_requests")
     purge_stale()
+    _key_old_ip_hashes()
+    # Only answers from now on are news to the owner (mailer.report_wrong).
+    with _connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO settings (key, value) SELECT 'wrong_reported',"
+                     " COALESCE(MAX(id), 0) FROM feedback")
+    _erase_again()
+
+
+# --------------------------------------------------------------------------
+# Scrambled IP addresses
+#
+# The limits need to recognise a network for a day or two, never to know its
+# address, so only a form scrambled with this server's own key is kept.
+# --------------------------------------------------------------------------
+
+_ip_keys: dict[str, bytes] = {}    # database path -> the key kept in it
+
+
+def _ip_key() -> bytes:
+    """REPORTIT_IP_KEY, or else a key made once and kept in the database."""
+    if given := os.environ.get("REPORTIT_IP_KEY", "").strip():
+        return given.encode()
+    path = str(_db_path())
+    if path not in _ip_keys:
+        with _connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS settings"
+                         " (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('ip_key', ?)",
+                         (secrets.token_hex(32),))
+            _ip_keys[path] = conn.execute(
+                "SELECT value FROM settings WHERE key = 'ip_key'").fetchone()[0].encode()
+    return _ip_keys[path]
+
+
+def scramble(digest: str) -> str:
+    """The keyed form of an address digest. This is what gets stored."""
+    return hmac.new(_ip_key(), digest.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _key_old_ip_hashes() -> None:
+    """Rows from before the key: scramble them once, so today's limits carry on."""
+    key = _ip_key()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("INSERT OR IGNORE INTO settings (key, value)"
+                            " VALUES ('ip_hashes_keyed', '1')").rowcount:
+            return
+        conn.create_function("keyed", 1, lambda digest: hmac.new(
+            key, digest.encode(), hashlib.sha256).hexdigest()[:32], deterministic=True)
+        for table in ("anon_uses", "anon_refunds", "feedback", "email_signin_sends"):
+            conn.execute(f"UPDATE {table} SET ip_hash = keyed(ip_hash) WHERE ip_hash != ''")
+
+
+# --------------------------------------------------------------------------
+# What the owner was last emailed about (mailer.py)
+# --------------------------------------------------------------------------
+
+def claim_notice(kind: str) -> bool:
+    """True for the first caller today, across every process."""
+    with _connect() as conn:
+        return conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
+            ("notice:" + kind, utc_day())).rowcount > 0
+
+
+def release_notice(kind: str) -> None:
+    """The email never left, so today's place is free again."""
+    with _connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key = ?", ("notice:" + kind,))
+
+
+def wrong_since_report() -> tuple[int, int]:
+    """(how many new "this was wrong" answers, the newest one's number)."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM feedback WHERE rating = 'wrong' AND id >"
+            " CAST(COALESCE((SELECT value FROM settings WHERE key = 'wrong_reported'), '0')"
+            " AS INTEGER)").fetchone()
+    return row[0], row[1]
+
+
+def mark_wrong_reported(newest: int) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('wrong_reported', ?)",
+                     (str(newest),))
 
 
 def _now() -> str:
@@ -317,6 +419,7 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM anon_refunds WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
         conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
+        conn.execute("DELETE FROM erased_uses WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
         # needed for the daily limit.
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
@@ -369,9 +472,10 @@ def upsert_google_user(email: str, name: str, google_sub: str, _retry: bool = Tr
     return get_user(user_id)
 
 
-def upsert_email_user(email: str) -> dict:
+def email_user_id(conn: sqlite3.Connection, email: str) -> int:
     """Find or create the account for an address proved by a one-time email
-    link (see email_signin.py). The address must already be normalized.
+    link (see email_signin.py), inside the caller's write transaction. The
+    address must already be normalized.
 
     A Google account with the same address is the same person: Google verified
     that address and the link proved it again, so they share one account and
@@ -380,21 +484,20 @@ def upsert_email_user(email: str) -> dict:
     email = email.strip().lower()
     if "@" not in email:
         raise ValueError("not an address")
-    for _ in range(2):
-        with _connect() as conn:
-            row = conn.execute("SELECT id FROM users WHERE email = ?"
-                               " AND provider IN ('google', 'email')", (email,)).fetchone()
-            if row:
-                return get_user(row["id"])
-            try:
-                cur = conn.execute(
-                    "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
-                    " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
-                    (email, email.split("@")[0][:200], _now()))
-            except sqlite3.IntegrityError:
-                continue  # the same first sign-in in two tabs: use the row it made
-        return get_user(cur.lastrowid)
-    raise RuntimeError("could not create the account")
+    row = conn.execute("SELECT id FROM users WHERE email = ?"
+                       " AND provider IN ('google', 'email')", (email,)).fetchone()
+    return row["id"] if row else conn.execute(
+        "INSERT INTO users (email, name, pw_hash, salt, is_admin, provider,"
+        " created_at) VALUES (?, ?, '', '', 0, 'email', ?)",
+        (email, email.split("@")[0][:200], _now())).lastrowid
+
+
+def upsert_email_user(email: str) -> dict:
+    """email_user_id() on its own."""
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        user_id = email_user_id(conn, email)
+    return get_user(user_id)
 
 
 def microsoft_placeholder(tid: str, oid: str) -> str:
@@ -876,9 +979,10 @@ def carry_guest_ai(user_id: int, day: str) -> None:
         return
     with _connect() as conn:
         changed = conn.execute(
-            "INSERT INTO guest_ai_debits (user_id, day) VALUES (?, ?)"
+            # Nothing at all if the account was erased while this sign-in finished.
+            "INSERT INTO guest_ai_debits (user_id, day) SELECT id, ? FROM users WHERE id = ?"
             " ON CONFLICT(user_id) DO UPDATE SET day = excluded.day"
-            " WHERE day < excluded.day", (user_id, day))
+            " WHERE day < excluded.day", (day, user_id))
         if changed.rowcount:
             _bump_metric(conn, "guest_signins")
 
@@ -888,6 +992,14 @@ def _scan_count(conn, user_id: int, day: str) -> int:
         "SELECT (SELECT count(*) FROM ai_uses WHERE user_id = ? AND created_at >= ?)"
         " + EXISTS(SELECT 1 FROM guest_ai_debits WHERE user_id = ? AND day = ?)",
         (user_id, day, user_id, day)).fetchone()[0]
+
+
+def shared_uses(conn, table: str, since: str) -> int:
+    """How much of a shared AI budget is used, erased accounts included."""
+    return conn.execute(
+        f"SELECT (SELECT count(*) FROM {table} WHERE created_at >= ?)"
+        " + (SELECT count(*) FROM erased_uses WHERE counted_in = ? AND created_at >= ?)",
+        (since, table, since)).fetchone()[0]
 
 
 def reserve_paid_use(user_id: int, kind: str, account_limit: int,
@@ -913,9 +1025,7 @@ def reserve_paid_use(user_id: int, kind: str, account_limit: int,
                 (user_id, cutoff)).fetchone()[0]
         if used >= account_limit:
             return "account"
-        total = sum(conn.execute(
-            f"SELECT count(*) FROM {name} WHERE created_at >= ?", (cutoff,)
-        ).fetchone()[0] for name in shared)
+        total = sum(shared_uses(conn, name, cutoff) for name in shared)
         if total >= server_limit:
             return "server"
         conn.execute(f"INSERT INTO {table} (user_id, created_at) VALUES (?, ?)",
@@ -1290,7 +1400,7 @@ def open_ticket(user_id: int, topic: str, category: str = "", message: str = "")
             (user_id, topic, category, message, _now())).lastrowid
 
 
-def _tickets(where: str = "") -> list[dict]:
+def _tickets(where: str = "", args: tuple = ()) -> list[dict]:
     with _connect() as conn:
         return [dict(row) for row in conn.execute(
             # A Microsoft account's address is the one Microsoft sent, unverified.
@@ -1298,7 +1408,7 @@ def _tickets(where: str = "") -> list[dict]:
             " ELSE email END AS email, provider, topic, category, message, emailed_at,"
             " t.created_at AS requested"
             f" FROM support_tickets t JOIN users ON users.id = t.user_id {where}"
-            " ORDER BY t.id LIMIT 100")]
+            " ORDER BY t.id LIMIT 100", args)]
 
 
 def support_queue() -> list[dict]:
@@ -1309,10 +1419,125 @@ def unsent_tickets() -> list[dict]:
     return _tickets("WHERE emailed_at IS NULL")
 
 
+def unsent_ticket(ticket_id: int) -> dict | None:
+    """One of them, if it is still there and still unsent."""
+    return next(iter(_tickets("WHERE emailed_at IS NULL AND t.id = ?", (ticket_id,))), None)
+
+
 def mark_ticket_emailed(ticket_id: int) -> None:
     with _connect() as conn:
         conn.execute("UPDATE support_tickets SET emailed_at = ? WHERE id = ?",
                      (_now(), ticket_id))
+
+
+def _account_columns(conn) -> list[tuple[str, str]]:
+    """Every (table, column) that names an account, read from the database
+    itself, so a table added later is never forgotten."""
+    found = []
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        columns = {r["name"] for r in conn.execute(f'PRAGMA table_info("{table}")')
+                   if r["name"] == "user_id"}
+        columns |= {r["from"] for r in conn.execute(f'PRAGMA foreign_key_list("{table}")')
+                    if r["table"] == "users"}
+        found += [(table, column) for column in sorted(columns)]
+    return found
+
+
+_SHARED_BUDGETS = ("ai_uses", "ai_retries", "deep_uses")
+_erasing = Lock()    # one at a time, for the list below
+
+
+def _erased_list() -> Path:
+    """Which accounts were erased: one "number creation-time" a line and nothing
+    else. Beside the database, so it is still there after an older backup is
+    put back."""
+    path = _db_path()
+    return path.with_name(path.name + ".erased")
+
+
+def _erase(conn, who: sqlite3.Row) -> None:
+    """Everything stored about one person, in the caller's transaction."""
+    for table in _SHARED_BUDGETS:
+        conn.execute(f"INSERT INTO erased_uses SELECT '{table}', created_at FROM {table}"
+                     " WHERE user_id = ?", (who["id"],))
+    for table, column in _account_columns(conn):
+        conn.execute(f'DELETE FROM "{table}" WHERE "{column}" = ?', (who["id"],))
+    # Its send counts stay for their day. They name nobody (email_signin._inbox).
+    conn.execute("DELETE FROM email_signin_links WHERE email = ?", (who["email"],))
+    conn.execute("DELETE FROM users WHERE id = ?", (who["id"],))
+
+
+def _erase_and_list(which) -> bool:
+    """Erase the account `which(conn)` names, or nothing at all. It is asked
+    inside the transaction that erases, so its answer can't go stale."""
+    from . import email_signin
+    with _erasing, closing(email_signin._connect()) as conn:
+        file, size = None, 0
+        try:
+            with conn:
+                conn.execute("BEGIN IMMEDIATE")
+                who = conn.execute("SELECT id, email, created_at FROM users WHERE id = ?",
+                                   (which(conn),)).fetchone()
+                if who is None:
+                    return False
+                _erase(conn, who)
+                file = os.open(_erased_list(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+                size = os.fstat(file).st_size
+                line = f"{who['id']} {who['created_at']}\n".encode()
+                if os.write(file, line) != len(line):
+                    raise OSError("the list of erased accounts could not be written")
+                os.fsync(file)
+        except BaseException:
+            if file is not None:
+                os.ftruncate(file, size)    # not erased after all
+            raise
+        finally:
+            if file is not None:
+                os.close(file)
+    return True
+
+
+def _erase_again() -> None:
+    """At startup: an older backup may have brought erased accounts back."""
+    from . import email_signin
+    try:
+        lines = _erased_list().read_text(errors="replace").splitlines()
+    except FileNotFoundError:
+        return
+    with closing(email_signin._connect()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for line in lines:
+            number, _, created = line.partition(" ")
+            if not number.isdecimal():
+                continue    # a damaged line must not keep CatPhish from starting
+            who = conn.execute("SELECT id, email FROM users WHERE id = ? AND created_at = ?",
+                               (number, created)).fetchone()
+            if who:
+                _erase(conn, who)
+
+
+def delete_account(user_id: int) -> bool:
+    """Erase one person and everything stored about them, or nothing at all."""
+    return _erase_and_list(lambda conn: user_id)
+
+
+class OwnAccount(Exception):
+    """The owner's own deletion request. Not erased from the /stats page."""
+
+
+def erase_requested(ticket_id: int, requested: str, owner_id: int) -> bool:
+    """Erase the account an open deletion request is about. False when there is
+    no such request any more. Its time counts too: after an older backup is put
+    back, a new request can get the number of one that an open page still shows."""
+    def which(conn):
+        row = conn.execute("SELECT user_id FROM support_tickets"
+                           " WHERE id = ? AND created_at = ? AND topic = 'deletion'",
+                           (ticket_id, requested)).fetchone()
+        if row and row["user_id"] == owner_id:
+            raise OwnAccount
+        return row and row["user_id"]
+
+    return _erase_and_list(which)
 
 
 def resolve_ticket(ticket_id: int) -> None:

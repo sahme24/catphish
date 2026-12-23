@@ -119,7 +119,7 @@ def db_stats(now: datetime | None = None, days: int = 30) -> dict:
             "ai_today": {
                 "guests": one("SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = ?",
                               "guest_ai_calls:" + db.utc_day()),
-                "accounts": sum(one(f"SELECT COUNT(*) FROM {name} WHERE created_at >= ?", day_ago)
+                "accounts": sum(db.shared_uses(conn, name, day_ago)
                                 for name in ("ai_uses", "ai_retries"))},
             "guest_scans_total": one(
                 "SELECT COALESCE(SUM(value), 0) FROM metrics WHERE key = 'anon_scans'"),

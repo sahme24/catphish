@@ -284,7 +284,7 @@ def test_daily_limits():
     for n in range(2):
         assert claims.take("b1", n, n, "bob") == ""
         claims.finish("b1", n, True)
-    assert claims.take("c1", 0, 0, "cat") == open_link.DAILY
+    assert claims.take("c1", 0, 0, "cat") == open_link.EVERYONE    # not their own limit
 
 
 def test_many_requests_at_once_open_a_link_once():

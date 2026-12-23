@@ -314,10 +314,14 @@ emailForm.addEventListener("submit", async (event) => {
     }
     const text = document.getElementById("emailSentText");
     text.textContent = "";
-    text.append("If ");
     const who = document.createElement("b");
     who.textContent = address;
-    text.append(who, " can sign in, we've sent it a 6-digit code. Type it here.");
+    if (data.sending) {
+      text.append("We're still sending a 6-digit code to ", who, ". Type it here when it arrives. " +
+        "If nothing comes in a few minutes, check your spam folder, then ask for a new code.");
+    } else {
+      text.append("If ", who, " can sign in, we've sent it a 6-digit code. Type it here.");
+    }
     emailForm.hidden = true;
     emailSent.hidden = false;
     codeInput.value = "";
@@ -438,7 +442,9 @@ resendBtn.addEventListener("click", async () => {
       codeInput.value = "";
       codeInput.removeAttribute("aria-invalid");
       codeError.textContent = "";
-      resendStatus.textContent = "New code sent. Use the code from the newest email.";
+      resendStatus.textContent = data.sending
+        ? "We're still sending a new code. If nothing comes in a few minutes, check your spam folder."
+        : "New code sent. Use the code from the newest email.";
       startResendWait(data.resend_in);
       codeInput.focus({preventScroll: true});
       return;
