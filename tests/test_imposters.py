@@ -127,6 +127,14 @@ def test_real_reply_and_passed_on_message_are_left_alone():
     assert new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on)) == []
 
 
+def test_passed_on_message_is_judged_by_its_first_sender():
+    # Mail programs also copy the date and the subject. Then it is clear who sent it first.
+    passed_on = ("Is this real?\n\n---------- Forwarded message ----------\nFrom: Ledger <a@b.example>\n"
+                 "Date: Fri, May 8, 2026\nSubject: Update required\n\n" + SCAMS["ledger"][2])
+    assert new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on))
+    assert not new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on.replace("a@b.example", "news@ledger.com")))
+
+
 @pytest.mark.parametrize("name,address,owner", [
     ("Trust Wallet", "no-reply@bridge.example", "no-reply@trustwallet.com"),
     ("Crypto.com", "support@surveys.example", "hello@crypto.com")])
