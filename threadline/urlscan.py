@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import html
+import json
 import re
+from collections import Counter
 from html.parser import HTMLParser
-from urllib.parse import parse_qs, quote, urlparse
+from typing import NamedTuple
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from .htmltext import short_codes
 from .models import UrlInfo
@@ -125,6 +129,21 @@ _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
     "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl", "paypal.me",
 }
+# Real sites that a company on the list above runs next to its main ones, and one
+# courier whose name is close to Interac's. Exact names that are known for certain,
+# never a pattern: google.co and google.cam are not here. A link to one is no
+# imitation. A sender's address is easy to forge, so an email from one has to be
+# proven first (see auth.py). Google's country sites are added below.
+REAL_SITES = {
+    "apple.co", "apple.com.cn", "cdn-apple.com", "amazon.cn", "amazon.jobs", "amazon.science",
+    "cloud.microsoft", "microsoft365.com", "netflix.shop", "facebook.net",
+    "dhl.de", "dhl.co.uk", "dhl.fr", "dhl.it", "dhl.es", "dhl.nl", "dhl.pl", "fedex.ca",
+    "postescanada-canadapost.ca", "scotiabank.com.mx", "scotiabank.cl", "scotiabank.com.pe",
+    "about.google", "blog.google", "ontrac.com",
+}
+# Places on them where anyone can put a page.
+_ANYONES_PAGES = {"sway.cloud.microsoft", "forms.cloud.microsoft", "loop.cloud.microsoft"}
+ANYONES_PAGE = "a page there can be made by anyone"
 
 # Whole government suffixes. They prove a sender, but they are not one site:
 # a borrowed page on some town's gov.br site is still worth a warning.
@@ -142,9 +161,13 @@ SUSPICIOUS_TLDS = {
 
 # Web-infrastructure domains that appear in HTML boilerplate (DOCTYPEs,
 # xmlns declarations, font CDNs). Never meaningful phishing indicators.
-INFRA_DOMAINS = {"w3.org", "schema.org", "googleapis.com", "gstatic.com"}
+INFRA_DOMAINS = {"w3.org", "schema.org", "gstatic.com"}
+# Only these of Google's. storage.googleapis.com and Firebase hold anyone's pages.
+_INFRA_HOSTS = {"fonts.googleapis.com", "ajax.googleapis.com", "maps.googleapis.com", "chart.googleapis.com"}
 
 PLAIN_HTTP = "unencrypted http link"
+USERINFO = "contains userinfo '@', real destination hidden after the @"
+NESTED = "deeply nested subdomains"
 
 # Names in a page's code, such as xmlns:m="http://schemas-microsoft.com/office/".
 # They look like web addresses but nothing can open them. Only the declaration is
@@ -160,6 +183,46 @@ _FANCY_RE = re.compile("//[^/?#]*[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-
 
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
+
+# Pages of big companies that send you on to whatever address the link holds.
+# Ordinary mail is full of them: Google Docs, Calendar and Alerts wrap every link.
+# So they say nothing by themselves, and only the site behind them is judged.
+# host without www: (its pages, where the address is)
+_FORWARDERS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    "youtube.com": (("/redirect",), ("q",)),
+    "facebook.com": (("/l.php",), ("u",)),
+    "l.facebook.com": (("", "/l.php"), ("u",)),
+    "lm.facebook.com": (("", "/l.php"), ("u",)),
+    "l.instagram.com": (("", "/l.php"), ("u",)),
+    "bing.com": (("/ck/a",), ("u",)),
+    "linkedin.com": (("/redir/redirect", "/redir/general-malware-page", "/safety/go"), ("url",)),
+    "t.umblr.com": (("/redirect",), ("z",)),
+    "steamcommunity.com": (("/linkfilter",), ("url", "u")),
+    "duckduckgo.com": (("/l",), ("uddg",)),
+    "slack-redir.net": (("/link",), ("url",)),
+    "adclick.g.doubleclick.net": (("/pcs/click",), ("adurl",)),
+}
+# Google's country sites. Any other google.something is treated as a copy, also
+# the few on endings that used to be given away for free.
+_GOOGLE = frozenset("google." + ending for ending in (
+    "com ad ae com.af com.ag al am co.ao com.ar as at com.au az ba com.bd be bf bg com.bh bi bj com.bn com.bo com.br "
+    "bs bt co.bw by com.bz ca cat cd cg ch ci co.ck cl cm cn com.co co.cr com.cu cv com.cy cz de dj dk dm com.do dz "
+    "com.ec ee com.eg es com.et fi com.fj fm fr ge gg com.gh com.gi gl gm gr com.gt gy com.hk hn hr ht hu co.id ie "
+    "co.il im co.in iq is it je com.jm jo co.jp co.ke com.kh ki kg co.kr com.kw kz la com.lb li lk co.ls lt lu lv com.ly "
+    "co.ma md me mg mk com.mm mn com.mt mu mv mw com.mx com.my co.mz com.na com.ng com.ni ne nl no com.np nr nu co.nz "
+    "com.om com.pa com.pe com.pg com.ph com.pk pl pn com.pr ps pt com.py com.qa ro rs ru rw com.sa com.sb sc se com.sg sh "
+    "si sk com.sl sm sn so sr st com.sv td tg co.th com.tj tl tm tn to com.tr tt com.tw co.tz com.ua co.ug co.uk com.uy "
+    "co.uz com.vc co.ve co.vi com.vn vu ws co.za co.zm co.zw").split())
+REAL_SITES |= _GOOGLE
+_NOT_GOOGLES_OWN = {"sites", "script", "docs", "drive"}     # anyone can put a page there
+_LONGEST_LINK = 16_000
+_BARE_SITE = re.compile(r"(?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24}(?=[:/?#]|$)", re.I)
+_NOT_IN_WORDS = re.compile(r"[./:\\%@]")
+HIDES_TARGET = "goes through a forwarding page that hides where it ends"
+# Google's copies of news pages (google.com/amp/s/site.com/page) open any site too.
+# Unlike the pages above, an honest sender hardly ever sends one, and phishing does.
+GOOGLE_COPY = "goes through a Google page that covers the real address"
+
 # Whole links, plus wrapped ones written without https. A wrapper inside another
 # link's address is part of that link, so it's never matched on its own.
 _LINK_OR_WRAPPED_RE = re.compile(
@@ -184,7 +247,7 @@ SHORTENERS = {
 SHARED_HOSTS = SHORTENERS | SOCIAL_SITES | {
     # Documents, forms, files and bills
     "icloud.com", "docusign.com", "docusign.net", "paypal.com",
-    "docs.google.com", "drive.google.com", "sites.google.com", "forms.gle",
+    "docs.google.com", "drive.google.com", "sites.google.com", "forms.gle", *_ANYONES_PAGES,
     "share.google", "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
     "dropbox.com", "box.com", "wetransfer.com", "we.tl", "mega.nz", "mediafire.com",
     "sendspace.com", "limewire.com", "scribd.com", "issuu.com", "pastebin.com",
@@ -260,13 +323,19 @@ def is_legit_brand_domain(domain: str) -> bool:
     of one (login.microsoftonline.com). Used to keep real brand domains out
     of the instance's history-based scoring."""
     domain = (domain or "").lower().rstrip(".")
-    return any(domain == d or domain.endswith("." + d) for d in _ALL_LEGIT)
+    return _is_or_under(domain, _ALL_LEGIT)
+
+
+def _is_or_under(domain: str, sites: frozenset[str] | set[str]) -> bool:
+    """True for one of the sites or a subdomain of one."""
+    labels = domain.split(".")
+    return any(".".join(labels[i:]) in sites for i in range(max(0, len(labels) - 6), len(labels)))
 
 
 def match_brand(domain: str) -> tuple[str, str, bool] | None:
     """If `domain` imitates a known brand without being the real thing,
     return (brand, legit_domain, used_character_substitution)."""
-    if any(domain == d or domain.endswith("." + d) for d in _ALL_LEGIT | _BRAND_ASSETS):
+    if _is_or_under(domain, _ALL_LEGIT) or _is_or_under(domain, _BRAND_ASSETS):
         return None
     label = domain.rsplit(".", 1)[0]
     for brand, legit in BRANDS.items():
@@ -275,8 +344,9 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
             return brand, legit[0], m.group(0) != brand
         # One letter away from a name this short is a different name: usps.com
         # isn't a fake UPS, and dol.gov isn't a fake DHL.
+        near = 1 if len(brand) <= 6 else 2
         if len(brand) > 4 and label not in _OTHER_NAMES \
-                and _levenshtein(label, brand) <= (1 if len(brand) <= 6 else 2):
+                and abs(len(label) - len(brand)) <= near and _levenshtein(label, brand) <= near:
             return brand, legit[0], False
     return None
 
@@ -342,6 +412,8 @@ def _levenshtein(a: str, b: str) -> int:
         cur = [i]
         for j, cb in enumerate(b, 1):
             cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        if min(cur) > 2:
+            return 3
         prev = cur
     return prev[-1]
 
@@ -358,10 +430,14 @@ class _HrefParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.links: list[tuple[str, str]] = []  # (href, anchor text)
+        self.pictures: list[str] = []   # shown on the page, not a link by themselves
         self._href: str | None = None
         self._text: list[str] = []
 
     def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if value and (name == "background" or name == "src" and tag == "img"):
+                self.pictures.append(value)
         if tag == "a":
             self._href = dict(attrs).get("href")
             self._text = []
@@ -389,7 +465,168 @@ def _safe_urlparse(url: str):
 
 def _is_infra(url: str) -> bool:
     host = (_safe_urlparse(url).hostname or "").lower()
-    return _registered_domain(host) in INFRA_DOMAINS
+    return host in _INFRA_HOSTS or _registered_domain(host) in INFRA_DOMAINS
+
+
+# What a browser drops from an address, and what it reads as the start of one.
+_DROPPED = re.compile(r"[\t\r\n]|^[\x00-\x20]+")
+_START = re.compile(r"(https?):[/\\]*|[/\\]{2,}", re.I)
+
+
+def _web_address(value: str) -> str | None:
+    """The web link a forwarding page was given, written the way a browser reads
+    it. "" if nobody can read it, None if it isn't meant as one. It can be encoded
+    more than once."""
+    for _ in range(3):
+        if _START.match(value):
+            break
+        value = unquote(value)
+    value = _DROPPED.sub("", value)
+    start = _START.match(value)
+    if not start:
+        return None
+    where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", value[start.end():], re.S).groups()
+    link = f"{(start[1] or 'https').lower()}://" + _NOT_IN_LINKS.sub(
+        lambda m: quote(m.group()), where.replace("\\", "/") + mark + more)
+    return link if _safe_urlparse(link).hostname else ""
+
+
+def _from_bing(value: str) -> str:
+    return _plain_text(value[2:]) if value[:2] == "a1" else value
+
+
+def _plain_text(code: str) -> str:
+    try:
+        return base64.urlsafe_b64decode(code + "=" * (-len(code) % 4)).decode()
+    except ValueError:
+        return ""
+
+
+def _forwarded(url: str, parsed) -> tuple[str, bool]:
+    """(where a forwarding page sends you, whether it hides that). The second is
+    true for an address that names several sites or that nobody can read.
+    ("", False) for every other link."""
+    host = (parsed.hostname or "").rstrip(".")
+    before, _, rest = host.partition(".")
+    google = host in _GOOGLE or rest in _GOOGLE and before not in _NOT_GOOGLES_OWN
+    pages, names = (("/url",), ("url", "q")) if google else \
+        _FORWARDERS.get(host.removeprefix("www.").removeprefix("m."), ((), ()))
+    # A browser reads "evil.example\\.google.com" as evil.example.
+    if not pages or parsed.scheme not in ("http", "https") or parsed.username is not None or "\\" in parsed.netloc:
+        return "", False
+    # No site reads past this much of its own part of an address.
+    path = parsed.path[:_LONGEST_LINK]
+    if "." in path or "%" in path:
+        # Going up a folder, it opens another page than it seems to.
+        if _goes_up(path):
+            return "", True
+        path = unquote(path)
+    path = path.rstrip("/")
+    if google and path.startswith("/amp/"):
+        site = parsed.path.lstrip("/").partition("/")[2] + ("?" + parsed.query if parsed.query else "")
+        scheme = "https://" if site.startswith("s/") else "http://"
+        name, slash, page = site.removeprefix("s/").partition("/")
+        site = unquote(name) + slash + page
+        return _web_address(scheme + site if _BARE_SITE.match(site) else site) or "", False
+    if path not in pages:
+        return "", False
+    if len(url) > _LONGEST_LINK:
+        return "", True
+    try:
+        given = parse_qs(parsed.query, max_num_fields=200)
+    except ValueError:
+        return "", True
+    values = [value.strip() for name in names for value in given.get(name, [])]
+    if pages == ("/ck/a",):     # Bing's
+        values = [_from_bing(value) for value in values]
+    links = []
+    for value in values:
+        link = _web_address(value)
+        # Without the https they work too.
+        links.append(link if link is not None else f"https://{value}" if _BARE_SITE.match(value) else None)
+    # We can't tell which of two values the page follows, so one that we can't read
+    # hides the other. In Google's, "q" can also be the words of a search.
+    unread = any(link is None and not (google and any(map(str.isalpha, value)) and not _NOT_IN_WORDS.search(value))
+                 for link, value in zip(links, values))
+    links = [link for link in links if link is not None]
+    sites = {(_safe_urlparse(link).hostname or "").removeprefix("www.") for link in links}
+    return (links[0], False) if len(sites) == 1 and not unread else ("", any(links))
+
+
+def _goes_up(path: str) -> bool:
+    return any(part.lower().replace("%2e", ".") == ".." for part in re.split(r"[/\\]", path))
+
+
+# Click counters of mailing services that say in the link itself where they go:
+# Amazon's and Postmark's as part of the path, Mailchimp's in a "p" of JSON.
+# Mailjet's has it in base64 at the end, next to a number of its own, and we don't
+# know which of the two it follows. So it only counts as a reason not to open one.
+_IN_PATH = re.compile(r"https?://(?:[a-z0-9.-]{1,200}\.awstrack\.me/L0|(?:click|track)\.pstmrk\.it/[23]s)/([^/?#]{1,8000})/", re.I)
+_IN_BASE64 = re.compile(r"https?://[a-z0-9-]{1,63}\.mjt\.lu/lnk/(?:[\w-]{1,200}/){2,5}(aHR0c[\w-]{1,8000}={0,2})(?:$|[?#])", re.I)
+_IN_JSON = re.compile(r"https?://mandrillapp\.com/track/click/\d{1,20}/", re.I)
+_OPEN_COUNTERS = ("awstrack.me", "pstmrk.it", "mjt.lu", "mandrillapp.com")
+
+
+def _counted(url: str, parsed, unsure: bool) -> str:
+    """The link a click counter passes on to, if it says so, or ""."""
+    if not (parsed.hostname or "").endswith(_OPEN_COUNTERS) or _goes_up(parsed.path):
+        return ""
+    place = ""
+    if found := _IN_PATH.match(url):
+        place = unquote(found[1])
+        place = place if _START.match(place) else "https://" + place
+    elif found := unsure and _IN_BASE64.match(url):
+        place = _plain_text(found[1])
+    elif _IN_JSON.match(url):
+        try:
+            [code] = parse_qs(parsed.query, max_num_fields=50)["p"]
+            place = json.loads(json.loads(_plain_text(code))["p"])["url"]
+        except (ValueError, KeyError, TypeError, RecursionError):
+            return ""
+    return isinstance(place, str) and _web_address(place) or ""
+
+
+class Way(NamedTuple):
+    """Where a link goes, as far as the link itself says."""
+    end: str                    # the last address we can read
+    steps: tuple[str, ...]      # every address on the way, the link itself first
+    hidden: bool                # a forwarder nobody can read stands at the end
+    copy: bool                  # it goes through a Google copy of a page
+
+
+def follow(url: str, counters: bool = False, unsure: bool = False) -> Way:
+    """Read a link the way a browser would open it, without opening anything:
+    through Outlook's wrapper, the forwarding pages of big companies and, with
+    `counters`, the click counters of mailing services. `unsure` also reads a
+    counter that may go somewhere else: never use that to clear a link.
+
+    Only for judging a link. What is opened, looked up and shown stays the link
+    as it was sent."""
+    steps, copy = [url], False
+    while True:
+        parsed = _safe_urlparse(url)
+        after, hidden = _inside_safe_link(url, parsed), False
+        if not after:
+            after, hidden = _forwarded(url, parsed)
+            copy = copy or bool(after) and unquote(parsed.path[:20]).startswith("/amp/")
+        if not after and counters:
+            after = _counted(url, parsed, unsure)
+        if not after or len(steps) > 5:
+            return Way(url, tuple(steps), hidden or bool(after), copy)
+        steps.append(url := after)
+
+
+def _inside_safe_link(url: str, parsed) -> str:
+    """The one real web link inside Microsoft's wrapper, or ""."""
+    if not (parsed.hostname or "").endswith(SAFE_LINKS) or parsed.username is not None:
+        return ""
+    try:
+        inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
+    except ValueError:
+        return ""
+    link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0]) if len(inside) == 1 else ""
+    real = _safe_urlparse(link)
+    return link if real.scheme in ("http", "https") and real.hostname else ""
 
 
 def unwrap_safe_link(url: str) -> str:
@@ -400,20 +637,10 @@ def unwrap_safe_link(url: str) -> str:
     wrapped link looks like Microsoft's own. Anything that isn't plainly one
     real web link inside Microsoft's wrapper is returned unchanged."""
     for _ in range(5):    # a forwarded message can be wrapped more than once
-        parsed = _safe_urlparse(url)
-        if not (parsed.hostname or "").endswith(SAFE_LINKS) or parsed.username is not None:
+        inside = _inside_safe_link(url, _safe_urlparse(url))
+        if not inside:
             break
-        try:
-            inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
-        except ValueError:
-            break
-        if len(inside) != 1:
-            break
-        link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0])
-        real = _safe_urlparse(link)
-        if real.scheme not in ("http", "https") or not real.hostname:
-            break
-        url = link
+        url = inside
     return url
 
 
@@ -433,22 +660,26 @@ def _domain(url: str) -> str:
     return _registered_domain((_safe_urlparse(url).hostname or "").lower())
 
 
-def _other_site(url: str, text: str) -> str:
-    """The website a link's text names, if the link goes to another one."""
+def _other_site(domain: str, text: str, counters: bool = False) -> str:
+    """The website a link's text names, if the link goes to another one than `domain`."""
     named = URL_RE.search(text)
-    shown = named and _domain(unwrap_safe_link(refang(named.group())))
-    return shown if shown and shown != _domain(url) else ""
+    shown = named and _domain(follow(refang(named.group()), counters).end)
+    return shown if shown and shown != domain else ""
 
 
-def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
-    """Return deduped (url, anchor_text) pairs from the text and the HTML parts.
+def _find(text: str) -> list[str]:
+    return [refang(match.rstrip(".,;")) for match in URL_RE.findall(unwrap_safe_links(text))]
 
-    DOCTYPE/xmlns/font-CDN boilerplate (w3.org etc.) is dropped. It appears
-    in virtually every HTML email and carries no signal.
-    """
-    seen: dict[str, str] = {}
-    for match in URL_RE.findall(unwrap_safe_links(body_text or "")):
-        seen.setdefault(refang(match.rstrip(".,;")), "")
+
+def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set[str]]:
+    """Every web address in the text and the HTML parts with the words shown on
+    its links ("" where it stands by itself), and the addresses that are only
+    ever the picture on a page, so nobody can click them."""
+    found: dict[str, dict[str, None]] = {}
+    for url in _find(body_text or ""):
+        found.setdefault(url, {})[""] = None
+    clickable = set(found)
+    pictures: set[str] = set()
     for page in pages:
         page = short_codes(page)
         hp = _HrefParser()
@@ -459,23 +690,47 @@ def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
         for href, text in hp.links:
             if href.lower().startswith(("http", "hxxp")):
                 url = unwrap_safe_link(refang(href))
-                # Of two texts on the same link, keep the one that lies.
-                if not _other_site(url, seen.setdefault(url, text)):
-                    seen[url] = text or seen[url]
+                clickable.add(url)
+                found.setdefault(url, {})[text] = None
+        shown = Counter(url for src in hp.pictures for url in _find(src)[:1])
         # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
-        for match in URL_RE.findall(unwrap_safe_links(html.unescape(_NAMESPACE_RE.sub(" ", page)))):
-            seen.setdefault(refang(match.rstrip(".,;")), "")
-    return [(u, t) for u, t in seen.items() if not _is_infra(u)]
+        written = Counter(_find(html.unescape(_NAMESPACE_RE.sub(" ", page))))
+        for url, times in written.items():
+            found.setdefault(url, {"": None})
+            # Written anywhere else on the page, it may be a link after all.
+            (pictures if times <= shown[url] else clickable).add(url)
+    return ({url: list(texts) for url, texts in found.items() if not _is_infra(url)},
+            pictures - clickable)
 
 
-def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
+def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
+    """Return deduped (url, anchor_text) pairs from the text and the HTML parts.
+
+    DOCTYPE/xmlns/font-CDN boilerplate (w3.org etc.) is dropped. It appears
+    in virtually every HTML email and carries no signal.
+    """
+    pairs = []
+    for url, texts in collect_urls(body_text, *pages)[0].items():
+        # Of several texts on the same link, keep the one that lies.
+        real = _domain(follow(url).end)
+        lies = next((text for text in texts if _other_site(real, text)), None)
+        pairs.append((url, lies or next(filter(None, reversed(texts)), "")))
+    return pairs
+
+
+def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlInfo:
+    """Judge a link by the site it ends at, as far as the link says. The address
+    itself is kept as it was sent: opening another one could answer an invitation
+    or leave a mailing list."""
+    way = way or follow(url)
+    sent, url = url, way.end
+    flags: list[str] = [GOOGLE_COPY] if way.copy else []
     parsed = _safe_urlparse(url)
     host = (parsed.hostname or "").lower()
     domain = _registered_domain(host)
-    flags: list[str] = []
 
     if not host:
-        return UrlInfo(url=url, domain="", defanged=url, flags=["unparseable URL"])
+        return UrlInfo(url=sent, domain="", defanged=sent, flags=["unparseable URL"])
 
     # IP-literal target
     if re.fullmatch(r"[0-9.]+", host):
@@ -487,7 +742,12 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Credentials-in-URL trick (https://paypal.com@evil.com/)
     if "@" in url.split("://", 1)[-1].split("/", 1)[0]:
-        flags.append("contains userinfo '@', real destination hidden after the @")
+        flags.append(USERINFO)
+
+    if way.hidden:
+        flags.append(HIDES_TARGET)
+    if host in _ANYONES_PAGES:
+        flags.append(ANYONES_PAGE)
 
     # Suspicious TLD
     tld = host.rsplit(".", 1)[-1]
@@ -501,7 +761,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
     # Excessive subdomain nesting. A company's own site has them too: every Teams
     # invitation holds a link to api.scheduler.teams.microsoft.com.
     if host.count(".") >= 4 and not is_legit_brand_domain(host):
-        flags.append("deeply nested subdomains")
+        flags.append(NESTED)
 
     # Plain HTTP. A logo or a font isn't somewhere the message sends you.
     if parsed.scheme == "http" and "." in host and not _PICTURE_RE.search(parsed.path):
@@ -512,7 +772,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Brand impersonation: brand string appears in the domain (possibly
     # homoglyphed) but the registered domain isn't the brand's real one.
-    match_result = match_brand(domain)
+    match_result = None if domain in REAL_SITES else match_brand(domain)
     if match_result:
         brand, legit, substituted = match_result
         note = f'impersonates "{brand}" ({legit} is the real domain)'
@@ -520,11 +780,12 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
             note += ", uses character substitution"
         flags.append(note)
 
-    if shown := _other_site(url, anchor_text):
+    if shown := _other_site(domain, anchor_text):
         flags.append(f"link text shows {shown} but points to {domain}")
 
-    defanged = url.replace("http", "hxxp", 1).replace(host, _defang_host(host), 1)
-    return UrlInfo(url=url, domain=domain, defanged=defanged, flags=flags)
+    host = (_safe_urlparse(sent).hostname or "").lower()
+    defanged = sent.replace("http", "hxxp", 1).replace(host, _defang_host(host), 1)
+    return UrlInfo(url=sent, domain=domain, defanged=defanged, flags=flags, goes_to=url if url != sent else "")
 
 
 _SHARED_SITES = frozenset(_registered_domain(host) for host in SHARED_HOSTS)

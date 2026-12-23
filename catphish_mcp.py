@@ -99,7 +99,8 @@ def check_link(url: str) -> dict:
 
     Flags lookalike brand domains (paypa1.com, rn-for-m swaps, punycode),
     high-abuse TLDs, URL shorteners, raw IP addresses, '@' tricks, deep
-    subdomain nesting and plain http. Returns the registered domain, a
+    subdomain nesting and plain http. A link that goes through Outlook's or
+    another big company's forwarding page is judged by the site behind it. Returns the registered domain, a
     defanged copy safe to show people, and the list of flags.
     """
     if type(url) is not str or url.strip() == "":

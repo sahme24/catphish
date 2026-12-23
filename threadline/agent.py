@@ -163,7 +163,8 @@ def allowed_domains(case: dict) -> list:
     if type(urls) is list:
         for item in urls:
             if type(item) is dict:
-                _allow(allowed, str(item.get("domain", "")))
+                # The address in the message, not the one it says it passes on to.
+                _allow(allowed, _host_of(str(item.get("url", ""))) if item.get("goes_to") else str(item.get("domain", "")))
     sandbox = case.get("sandbox", [])
     if type(sandbox) is list:
         for res in sandbox:

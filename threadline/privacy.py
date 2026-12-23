@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.parse import unquote, urlsplit
 
-from .urlscan import BARE_LINK_RE, unwrap_safe_link, unwrap_safe_links
+from .urlscan import BARE_LINK_RE, follow, unwrap_safe_links
 
 _guest = ContextVar("guest_scan", default=False)
 
@@ -48,7 +48,8 @@ _CREDENTIAL = re.compile(
 
 
 def is_sensitive_link(url: str) -> bool:
-    """A conservative skip rule, not a guarantee that other links are safe."""
+    """A conservative skip rule, not a guarantee that other links are safe. A link
+    that passes on to a personal one is personal too."""
     if not isinstance(url, str) or not url or len(url) > 4096:
         return True
     try:
@@ -57,6 +58,10 @@ def is_sensitive_link(url: str) -> bool:
             return True
     except ValueError:
         return True
+    return any(_looks_personal(step) for step in follow(url, counters=True, unsure=True).steps)
+
+
+def _looks_personal(url: str) -> bool:
     value = unquote(unquote(url))
     return bool(_ACTION.search(value) or _EMAIL.search(value) or _OPAQUE.search(value))
 
@@ -89,7 +94,7 @@ def refuse_sensitive(url: str, consented: bool, main_page_get: bool) -> bool:
 def _domain_only(match: re.Match) -> str:
     raw = match.group().replace("[.]", ".").replace("[:]", ":")
     try:
-        host = urlsplit(unwrap_safe_link(raw)).hostname
+        host = urlsplit(follow(raw).end).hostname
     except ValueError:
         host = None
     if not host:

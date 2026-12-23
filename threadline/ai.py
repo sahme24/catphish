@@ -24,7 +24,7 @@ from . import cloaking, direct_ai, excerpt, injection, openrouter, playbooks, re
 from .models import BAD, tidy
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
-from .urlscan import defang_text
+from .urlscan import _defang_host, _safe_urlparse, defang_text, refang
 from .userkey import UserKey
 
 # Claude Haiku 5.5 by default. In tools/evals, at medium effort, it missed 3
@@ -367,7 +367,10 @@ def _sandbox_lines(sandbox: list) -> list:
     for res in sandbox:
         if type(res) is not dict:
             continue
-        line = "- " + str(res.get("url", "")) + " landed on " + \
+        # The link's own site, not where it says it goes: that is what was opened.
+        url = str(res.get("url", ""))
+        host = _safe_urlparse(refang(url)).hostname
+        line = "- " + (_defang_host(host) if host else url) + " landed on " + \
             str(res.get("landed_on", "") or "nothing")
         title = res.get("title", "")
         if title:

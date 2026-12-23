@@ -10,7 +10,10 @@ from .content import _patterns
 from .copied_page import display_name, named_brand
 from .models import BAD, INFO, OK, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, NAME_ONLY, _deglyph, _levenshtein, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
+from .urlscan import (
+    BRANDS, NAME_ONLY, REAL_SITES, _deglyph, _levenshtein, _registered_domain, is_legit_brand_domain, is_shared_site,
+    match_brand,
+)
 
 FREEMAIL = {
     "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.ca",
@@ -144,9 +147,14 @@ def belongs(domain: str, owners: tuple[str, ...]) -> bool:
 
 def from_brand(email: ParsedEmail, owners: tuple[str, ...]) -> bool:
     """True if the address is the brand's, or a passed sign-in check proves the
-    brand sent it some other way, such as through a mailing service."""
-    return any(belongs(d, owners)
-               for d in (email.from_addr.rsplit("@", 1)[-1], *email.proven_domains))
+    brand sent it some other way, such as through a mailing service. One of its
+    other real sites (dhl.de) counts only with such a proof."""
+    sender = email.from_addr.rsplit("@", 1)[-1]
+    if any(belongs(d, owners) for d in (sender, *email.proven_domains)):
+        return True
+    site = _registered_domain(sender.lower())
+    return site in REAL_SITES and bool({owner.split(".")[0] for owner in owners} & set(re.split(r"[.-]", site))) \
+        and vouched_sender(email)
 
 
 # Names scammers misspell on purpose, long and odd enough that a word this close
@@ -500,7 +508,7 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     # --- Display name / sender domain impersonation ------------------------
     if from_domain:
         hit = match_brand(_registered_domain(from_domain))
-        if hit and from_brand(email, BRANDS[hit[0]]):
+        if hit and (from_brand(email, BRANDS[hit[0]]) or vouched and _registered_domain(from_domain) in REAL_SITES):
             hit = None
         if hit:
             brand, legit, substituted = hit
