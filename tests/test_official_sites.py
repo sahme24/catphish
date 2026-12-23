@@ -1,17 +1,21 @@
 """A real company's own site is never called a copy of another company."""
 
+from urllib.parse import quote
+
 import pytest
 
 from threadline.scanner import scan
 from threadline.stories import _COMPANIES, OPEN_SITES, TEXT_SITES
-from threadline.urlscan import _BRAND_ASSETS, _GOOGLE, BRANDS, NAME_ONLY, REAL_SITES, analyze_url, match_brand
+from threadline.urlscan import (
+    _BRAND_ASSETS, _GOOGLE, ANYONES_PAGE, BRANDS, NAME_ONLY, REAL_SITES, analyze_url, is_shared_site, match_brand,
+)
 
 # Sites people in Canada see every day: the big names' country sites, and the
 # second sites of banks, phone companies and couriers.
 SEEN_HERE = """
     google.ca google.com google.co.uk google.com.au google.fr google.co.jp google.de google.com.br google.com.mx google.co.in
     amazon.ca amazon.com amazon.co.uk amazon.fr amazon.cn amazon.jobs ebay.ca ebay.com ebay.co.uk ebay.fr ebay.com.au
-    paypal.com paypal.me paypalobjects.com paypal-community.com apple.com apple.co apple.news cdn-apple.com icloud.com itunes.com
+    paypal.com paypal.me paypalobjects.com apple.com apple.co cdn-apple.com icloud.com itunes.com
     microsoft.com microsoft365.com cloud.microsoft office.com live.com live.ca msn.com netflix.com netflix.shop
     dhl.com dhl.ca dhl.de dhl.co.uk dhl.fr fedex.com fedex.ca ups.com theupsstore.ca facebook.net messenger.com
     canadapost.ca canadapost-postescanada.ca postescanada-canadapost.ca postescanada.ca purolator.com purolator.ca canpar.com
@@ -53,18 +57,44 @@ def test_shared_google_pages_are_judged_as_before():
         assert analyze_url(f"https://{host}/view/x").flags == []
 
 
+def test_pages_anyone_can_make_on_a_real_site_keep_a_sign():
+    """The company is real, the page isn't its own. Nor is anything on the last three."""
+    for host in ("sway.cloud.microsoft", "forms.cloud.microsoft", "loop.cloud.microsoft"):
+        assert analyze_url(f"https://{host}/abc").flags == [ANYONES_PAGE] and is_shared_site(host)
+    assert analyze_url("https://teams.cloud.microsoft/abc").flags == []
+    for host in ("apple.news", "aax-eu.amazon-adsystem.com", "community.paypal-community.com"):
+        assert impersonates(host)
+
+
+def test_storage_anyone_can_rent_is_not_left_out():
+    link = "https://storage.googleapis.com/kit/login.html"
+    page = "From: a@b.example\nContent-Type: text/html\n\n" + '<link href="https://fonts.googleapis.com/css"><a href="{}">https://www.paypal.com/</a>'
+    for url in (link, "https://firebasestorage.googleapis.com/v0/b/x/o/a.html", "https://www.youtube.com/redirect?q=" + quote(link, safe="")):
+        [case_url, _] = scan(page.format(url), offline=True).urls
+        assert case_url.url == url and case_url.flags == ["link text shows paypal.com but points to googleapis.com"]
+        assert is_shared_site(case_url.domain)
+
+
 def test_a_name_built_on_a_courier_reads_as_before():
     assert match_brand("ontrac-pay.example") is None    # no company on our list is that close
+
+
+def warned(name, address, proof):
+    """Whether the sender gets a warning. `proof` is what the mailbox wrote on top: "pass dhl.de"."""
+    top = "Authentication-Results: mx.home.example; spf={0} smtp.mailfrom={1}; dkim={0} header.d={1}; dmarc={0} header.from={1}\n"
+    message = f"From: {name} <{address}>\nTo: you@home.example\nSubject: Your parcel\n\nIt arrives today."
+    case = scan((top.format(*proof.split()) if proof else "") + message, offline=True)
+    return any(f.category == "domain" and f.weight for f in case.findings)
 
 
 @pytest.mark.parametrize("name, address", [
     ("DHL", "noreply@dhl.de"), ("Google", "noreply@google.ca"), ("FedEx", "tracking@fedex.ca"), ("OnTrac", "noreply@ontrac.com")])
 def test_a_sender_there_has_to_be_proven(name, address):
     site = address.split("@")[1]
-    top = "Authentication-Results: mx.home.example; spf={0} smtp.mailfrom={1}; dkim={0} header.d={1}; dmarc={0} header.from={1}\n"
-    message = f"From: {name} <{address}>\nTo: you@home.example\nSubject: Your parcel\n\nIt arrives today."
+    assert warned(name, address, "") and warned(name, address, f"fail {site}") and not warned(name, address, f"pass {site}")
 
-    def warned(result):
-        case = scan((top.format(result, site) if result else "") + message, offline=True)
-        return any(f.category == "domain" and f.weight for f in case.findings)
-    assert warned("") and warned("fail") and not warned("pass")
+
+@pytest.mark.parametrize("name, address", [
+    ("DHL", "noreply@dhl-parcel.example"), ("DHL", "noreply@google.ca"), ("PayPal", "noreply@dhl.de"), ("Google", "noreply@google-help.example")])
+def test_proof_of_another_site_is_no_proof_of_the_company(name, address):
+    assert warned(name, address, "pass " + address.split("@")[1])

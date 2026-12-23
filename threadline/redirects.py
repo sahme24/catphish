@@ -51,7 +51,7 @@ from . import proxy as proxy_settings
 from .models import INFO, WARN, Finding, tidy
 from .privacy import is_sensitive_link
 from .public_net import public_address, public_ip
-from .urlscan import SHORTENERS, _registered_domain, analyze_url, unwrap_safe_link
+from .urlscan import SHORTENERS, _registered_domain, analyze_url, follow
 
 # How many links per message get traced. Matches the sandbox's default
 # link count, so the two stages look at the same links.
@@ -888,7 +888,7 @@ def redirect_findings(trace: dict) -> list[Finding]:
     findings = []
     start_host = (urlparse(trace["start_url"]).hostname or "").lower()
     # A chain can stop on Google's "you are leaving" page. The site named there counts.
-    final_url = unwrap_safe_link(trace["final_url"])
+    final_url = follow(trace["final_url"]).end
     final_host = (urlparse(final_url).hostname or "").lower()
     start_domain = _registered_domain(start_host)
     final_domain = _registered_domain(final_host)
@@ -936,8 +936,9 @@ def redirect_findings(trace: dict) -> list[Finding]:
         # The landing page gets the same offline heuristics as a link in
         # the message would: a lookalike or a .top domain is just as bad
         # when it's hidden behind a redirect. Only when the domain changed,
-        # since an unchanged domain was already checked as the original link.
-        landed = analyze_url(final_url)
+        # since an unchanged domain was already checked as the original link,
+        # and so was the one a forwarding page names.
+        landed = analyze_url(trace["final_url"])
         # Plain http on its own is left out: plenty of old, harmless sites
         # still serve it, and calling them "suspicious" for that alone
         # would teach people to ignore this finding.
@@ -945,7 +946,7 @@ def redirect_findings(trace: dict) -> list[Finding]:
         for flag in landed.flags:
             if flag != "unencrypted http link":
                 serious.append(flag)
-        if len(serious) > 0:
+        if len(serious) > 0 and analyze_url(trace["start_url"]).domain != final_domain:
             # 20, up from 15, because this finding now carries the risk the
             # cross-domain hop used to share: a hidden lookalike is as bad as
             # a visible one (scanner gives a flagged link 10-20).
@@ -998,7 +999,7 @@ def landing_domain(trace: dict) -> str:
     for key in ("final_url", "stopped", "cross_domain"):
         if key not in trace:
             raise ValueError("trace is missing '" + key + "'")
-    final_url = unwrap_safe_link(trace["final_url"])
+    final_url = follow(trace["final_url"]).end
     if trace["cross_domain"] is not True and final_url == trace["final_url"]:
         return ""
     if trace["stopped"] not in ("landed", "unfinished"):

@@ -54,6 +54,7 @@ class UrlInfo:
     domain: str
     defanged: str
     flags: list[str] = field(default_factory=list)
+    goes_to: str = ""   # where the link itself says it ends, if that is elsewhere
 
 
 @dataclass
@@ -159,7 +160,8 @@ def case_from_dict(data: dict) -> Case:
         urls.append(UrlInfo(url=str(item.get("url", "")),
                             domain=str(item.get("domain", "")),
                             defanged=str(item.get("defanged", "")),
-                            flags=list(item.get("flags") or [])))
+                            flags=list(item.get("flags") or []),
+                            goes_to=str(item.get("goes_to", ""))))
     findings = []
     for item in _dict_list(data, "findings"):
         weight = item.get("weight", 0)

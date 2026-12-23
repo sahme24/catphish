@@ -20,8 +20,10 @@ GRID = "https://u123.ct.sendgrid.net/ls/click?upn=u001.abc"
 AMAZON_SES = "https://abc123.r.us-east-1.awstrack.me/L0/"
 
 
-def mail(body, sender=CLUB, text=""):
-    head = f"From: {sender}\nTo: you@home.example\nSubject: Our autumn programme\nMIME-Version: 1.0\n"
+def mail(body, sender=CLUB, text="", passed=True):
+    site = sender.rsplit("@", 1)[-1].rstrip(">")
+    proof = f"spf=pass smtp.mailfrom={site}; dkim=pass header.d={site}; dmarc=pass header.from={site}" if passed else "none"
+    head = f"Authentication-Results: mx.home.example; {proof}\nFrom: {sender}\nTo: you@home.example\nSubject: Our autumn programme\nMIME-Version: 1.0\n"
     if text:
         return (head + 'Content-Type: multipart/alternative; boundary="b"\n\n'
                 f"--b\nContent-Type: text/plain; charset=utf-8\n\n{text}\n"
@@ -55,14 +57,14 @@ HONEST = {
     "own address, first and last name": (a("https://mary.tremblay@riverclub.ca/"), CLUB, "", 0),
     "own address on www": (a("https://mary@www.riverclub.ca/"), CLUB, "", 0),
     "own address with mailto": (a("https://mailto:office@riverclub.ca"), CLUB, "", 0),
-    "the office of another club": (a("https://info@lakeclub.ca/"), CLUB, "", 0),
     "own address in plain words": ("Write to https://office@riverclub.ca/ to join.", CLUB, "", 0),
-    "a clinic's address": (a("https://counselling@mapleclinic.ca/"), CLUB, "", 0),
-    "a clinic's address, old http": (a("http://counselling@mapleclinic.ca/"), CLUB, "", 5),
-    "an address shown as itself": (a("https://mary@mapleclinic.ca", "mary@mapleclinic.ca"), CLUB, "", 0),
-    "two words": (a("https://camp-registration@mapleclinic.ca/"), CLUB, "", 0),
-    "an office": (a("https://parishoffice@mapleclinic.ca/"), CLUB, "", 0),
-    "accounts": (a("https://accounts@mapleclinic.ca/"), CLUB, "", 0),
+    "own address, two words": (a("https://camp-registration@riverclub.ca/"), CLUB, "", 0),
+    "own address, accounts": (a("https://accounts@riverclub.ca/"), CLUB, "", 0),
+    # Anybody's address, if the link says so
+    "a clinic's address": (a("https://counselling@mapleclinic.ca/", "counselling@mapleclinic.ca"), CLUB, "", 0),
+    "a clinic's address, old http": (a("http://counselling@mapleclinic.ca/", "Counselling@MapleClinic.ca "), CLUB, "", 5),
+    "a clinic's address with mailto": (a("https://mailto:mary.roy@mapleclinic.ca", "mailto:mary.roy@mapleclinic.ca"), CLUB, "", 0),
+    "a clinic's address with a number": (a("https://mary12@mapleclinic.ca", "mary12@mapleclinic.ca"), CLUB, "", 0),
     # A link the template left empty
     "empty": (a("http://"), CLUB, "", 0),
     "empty with a colon": (a("http://:"), CLUB, "", 0),
@@ -77,7 +79,8 @@ HONEST = {
         a("https://www.amazon.ca/sale", "https://www.amazon.cahttps://www.amazon.ca/sale"), CLUB, "", 0),
     # The click counter of a mailing service
     "counter": (a(COUNT, "https://www.riverclub.ca"), CLUB, "", 5),
-    "two counters": (a(COUNT, "https://www.riverclub.ca") + a(GRID, "https://lakeclub.ca/map"), CLUB, "", 5),
+    "two counters": (a(COUNT, "https://www.riverclub.ca") + a(GRID, "https://riverclub.ca/map"), CLUB, "", 5),
+    "counter of a proven bank's own newsletter": (a(GRID, "https://www.rbc.com/branch"), "RBC <news@rbc.com>", "", 5),
     "counter that names the same site": (
         a("https://x.awstrack.me/L0/https:%2F%2Fwww.riverclub.ca%2Fmap/1/010-0/ab=1", "https://riverclub.ca/map"), CLUB, "", 0),
     "counter that names a courier's site and goes there": (
@@ -90,14 +93,12 @@ HONEST = {
     "a counter in a counter": (a(mandrill(AMAZON_SES + "https:%2F%2Friverclub.ca%2F/1/0100/abc"), "https://riverclub.ca"), CLUB, "", 0),
     # A shop that shows the short link it passes on to. The short link counts, once.
     "shop's forwarder": (
-        a("https://poshmark.example/wa_rd?rd_url=https%3A%2F%2Fbit.ly%2F3zAMFK", "https://bit.ly/3zAMFK"), SHOP, "", 10),
+        a("https://www.cornershop.example/wa_rd?rd_url=https%3A%2F%2Fbit.ly%2F3zAMFK", "https://bit.ly/3zAMFK"), SHOP, "", 10),
     "shop's forwarder in both parts": (
-        a("https://poshmark.example/wa_rd?rd_url=https%3A%2F%2Fbit.ly%2F3zAMFK", "https://<b>bit.ly</b>/3zAMFK"), SHOP,
+        a("https://www.cornershop.example/wa_rd?rd_url=https%3A%2F%2Fbit.ly%2F3zAMFK", "https://<b>bit.ly</b>/3zAMFK"), SHOP,
         "Our sale: https://bit.ly/3zAMFK", 10),
     "counter and an old http link": (
         a(COUNT, "https://www.riverclub.ca") + a("http://lakeclub.ca/"), CLUB, "", 5),
-    "the same campaign link in both parts": (
-        a(GRID, "https://cornershop.click/sale"), SHOP, "Our sale: https://cornershop.click/sale", 15),
     # A picture nobody can click
     "logo on a long address": (
         '<p>Hello <img src="https://a.img.cdn.eu.riverclub.ca/logo.png"> all</p>', CLUB, "", 0),
@@ -132,7 +133,9 @@ TRICKS = {
     "brand name only": (a("https://paypal@evil.example/"), EVIL, 20),
     "brand with other letters": (a("https://paypa1@evil.example/"), EVIL, 20),
     "brand inside a name": (a("https://my-netflix-team@evil.example/"), EVIL, 20),
-    "bank not on our list": (a("https://firstcoastalbank@evil.example/"), EVIL, 20),
+    "brand with a letter too many": (a("https://paypall@evil.example/"), EVIL, 20),
+    "small .com before the @": (a("https://lakeclub.com@evil.example/"), EVIL, 20),
+    "bank not on our list": (a("https://firstcoastalbank@evil.example/"), CLUB, 20),
     "short bank name": (a("https://rbc@evil.example/"), EVIL, 20),
     "mail service": (a("https://yahoo@evil.example/"), EVIL, 20),
     "chat app": (a("https://whatsapp@evil.example/"), EVIL, 20),
@@ -141,7 +144,7 @@ TRICKS = {
     "small site before the @": (a("https://lakeclub.ca@evil.example/"), EVIL, 20),
     "unknown ending before the @": (a("https://lakeclub.hu@evil.example/"), EVIL, 20),
     "www before the @": (a("https://www.lakeclub@evil.example/"), EVIL, 20),
-    "sign-in word": (a("https://secure-login@evil.example/"), EVIL, 20),
+    "sign-in word": (a("https://secure-login@evil.example/"), CLUB, 20),
     "first and last name at a stranger's site": (a("https://mary.tremblay@evil.example/"), CLUB, 20),
     "two @ signs": (a("https://office@paypal.com@evil.example/"), EVIL, 20),
     "password part": (a("https://office:riverclub@evil.example/"), EVIL, 20),
@@ -156,33 +159,45 @@ TRICKS = {
     "mail address on a risky ending": (a("https://office@evil.top/"), "A <a@evil.top>", 20),
     "mail address that shows a bank": (a("https://office@evil.example/", "https://www.rbc.com"), EVIL, 20),
     # The same, one word at a stranger's site
-    "name with a slip": (a("https://whatsap@evil.example/"), EVIL, 20),
+    "name with a slip": (a("https://whatsap@evil.example/"), CLUB, 20),
     "name with odd strokes": (a("https://p-a-y-p-a-l@evil.example/"), EVIL, 20),
     "name split": (a("https://net-flix@evil.example/"), EVIL, 20),
     "name with a zero": (a("https://micros0ft@evil.example/"), EVIL, 20),
-    "bank and a word": (a("https://rbconline@evil.example/"), EVIL, 20),
+    "bank and a word": (a("https://rbconline@evil.example/"), CLUB, 20),
     "bank and a dash": (a("https://td-online@evil.example/"), EVIL, 20),
     "bank in short": (a("https://cibc@evil.example/"), EVIL, 20),
-    "courier and a word": (a("https://dhlexpress@evil.example/"), EVIL, 20),
-    "tax office in short": (a("https://irsgov@evil.example/"), EVIL, 20),
-    "tax office online": (a("https://craonline@evil.example/"), EVIL, 20),
-    "shop and a country": (a("https://amazonca@evil.example/"), EVIL, 20),
+    "courier and a word": (a("https://dhlexpress@evil.example/"), CLUB, 20),
+    "tax office in short": (a("https://irsgov@evil.example/"), CLUB, 20),
+    "tax office online": (a("https://craonline@evil.example/"), CLUB, 20),
+    "shop and a country": (a("https://amazonca@evil.example/"), CLUB, 20),
     "site with a dash": (a("https://paypal-com@evil.example/"), EVIL, 20),
-    "site with a dash, small": (a("https://lakeclub-ca@evil.example/"), EVIL, 20),
-    "cloud with a wrong letter": (a("https://lcloud@evil.example/"), EVIL, 20),
-    "bank with a wrong letter": (a("https://desjardlns@evil.example/"), EVIL, 20),
-    "transfer": (a("https://etransfer@evil.example/"), EVIL, 20),
+    "site with a dash, small": (a("https://lakeclub-ca@evil.example/"), CLUB, 20),
+    "cloud with a wrong letter": (a("https://lcloud@evil.example/"), CLUB, 20),
+    "bank with a wrong letter": (a("https://desjardlns@evil.example/"), CLUB, 20),
+    "transfer": (a("https://etransfer@evil.example/"), CLUB, 20),
     "airline": (a("https://aircanada@evil.example/"), EVIL, 20),
     "power company": (a("https://hydro-quebec@evil.example/"), EVIL, 20),
     "number": (a("https://3232235777@evil.example/"), EVIL, 20),
     "number in code": (a("https://0x7f000001@evil.example/"), EVIL, 20),
     "longer than a name": (a("https://counsellingcounsellingcounselling@evil.example/"), EVIL, 20),
-    "sign-in page": (a("https://webmail@evil.example/"), EVIL, 20),
-    "official": (a("https://official-notice@evil.example/"), EVIL, 20),
-    "word with a number": (a("https://store10410recipient@evil.example/"), EVIL, 20),
+    "sign-in page": (a("https://webmail@evil.example/"), CLUB, 20),
+    "official": (a("https://official-notice@evil.example/"), CLUB, 20),
+    "word with a number": (a("https://store10410recipient@evil.example/"), CLUB, 20),
     "word at a site made to look like another": (a("https://recipient@example.com6.evil.example/"), EVIL, 20),
     "word with a number at a stranger's site": (a("https://mary12@evil.example/"), CLUB, 20),
     "word at a page anyone can make": (a("https://counselling@lakeside.github.io/"), EVIL, 20),
+    # The review's: an ordinary word at a stranger's site, and words that aren't the address
+    "ordinary word at a stranger's site": (a("https://support@evil.example/", "View statement"), CLUB, 20),
+    "ordinary word, shows another address": (a("https://support@evil.example/", "support@riverclub.ca"), CLUB, 20),
+    "ordinary word, shows more than the address": (a("https://support@evil.example/", "Bank: support@evil.example"), CLUB, 20),
+    "ordinary word, one of two texts lies": (
+        a("https://support@evil.example/", "support@evil.example") + a("https://support@evil.example/", "Sign in"), CLUB, 20),
+    "ordinary word at a stranger's site, plain text": ("Sign in: https://support@evil.example/", CLUB, 20),
+    "site before the @, shown as it is": (a("https://paypal.com@evil.example/", "paypal.com@evil.example"), CLUB, 20),
+    "brand before the @, shown as it is": (a("https://paypal@evil.example/", "paypal@evil.example"), CLUB, 20),
+    "shown address on a page anyone can make": (a("https://info@lakeside.github.io/", "info@lakeside.github.io"), CLUB, 20),
+    "address on a coded site": (a("https://info@xn--lakeclb-n2a.example/", "info@xn--lakeclb-n2a.example"), CLUB, 20),
+    "address at a free mailbox": (a("https://office@gmail.com/"), "A <a@gmail.com>", 20),
     "ordinary word and a page": (a("http://info@evil.example/login/x"), EVIL, 20),
     "ordinary word and two slashes": (a("https://counselling@evil.example//"), EVIL, 20),
     "ordinary word and a dot": (a("https://counselling@evil.example./"), EVIL, 20),
@@ -200,6 +215,7 @@ TRICKS = {
     # The empty link itself used to add 10 here. The copied brand counts as before.
     "empty ones around a copied brand": (a("http://") + a("https://paypa1-login.example/"), EVIL, 20),
     # Two sites stuck together
+    "copied brand stuck on a club": (a("https://riverclub.cahttps://paypa1-login.example/"), CLUB, 20),
     "bank stuck on another site": (a("https://paypal.comhttps://evil.example/"), EVIL, 20),
     "bank stuck on a copied brand": (a("https://paypal.comhttps://paypa1-login.example/"), EVIL, 20),
     "copied brand pasted twice": (a("https://paypa1-login.examplehttps://paypa1-login.example/x"), EVIL, 20),
@@ -247,7 +263,30 @@ TRICKS = {
         a("https://awstrack.me.evil.example/L0/https:%2F%2Friverclub.ca%2F/1/0100/abc", "https://riverclub.ca"), EVIL, 10),
     "copy of Amazon's counter before the @": (
         a("https://abc.awstrack.me@evil.example/L0/https:%2F%2Friverclub.ca%2F/1/0100/abc", "https://riverclub.ca"), EVIL, 20),
+    # A counter that shows any site but the sender's own
+    "counter shows a bank before the @ of the own site": (a(GRID, "https://paypal.com@riverclub.ca/"), CLUB, 30),
+    "counter shows the page next door": (a(GRID, "https://hillside.github.io/x"), "A <a@lakeside.github.io>", 10),
+    "counter shows another club": (a(GRID, "https://lakeclub.ca/map"), CLUB, 10),
+    "counter shows the own site and another": (a(GRID, "https://riverclub.ca or https://lakeclub.ca"), CLUB, 10),
+    "counter shows Adobe": (a(GRID, "https://acrobat.adobe.com/id/x"), EVIL, 10),
+    "counter shows Workday": (a(GRID, "https://acme.myworkday.com/"), EVIL, 10),
+    "counter shows ADP": (a(GRID, "https://my.adp.com/"), EVIL, 10),
+    "counter shows Okta": (a(GRID, "https://acme.okta.com/"), EVIL, 10),
+    "counter shows Yahoo": (a(GRID, "https://mail.yahoo.com/"), EVIL, 10),
+    "counter shows SharePoint": (a(GRID, "https://contoso.sharepoint-files.example/HR/Salary.pdf"), EVIL, 10),
+    "counter in a mail from a free mailbox": (a(GRID, "https://www.gmail.com"), "A <a@gmail.com>", 10),
+    "page at Mailchimp": (a("https://mailchi.mp/abc123/login", "https://riverclub.ca"), CLUB, 10),
+    "form at Mailchimp": (a("https://riverclub.us1.list-manage.com/subscribe?u=1", "https://riverclub.ca"), CLUB, 10),
+    "page at Salesforce": (a("https://pub.s7.exacttarget.com/abc", "https://riverclub.ca"), CLUB, 10),
+    "counter in a link's own query": (a("https://evil.example/?https://x.list-manage.com/track/click?u=1", "https://riverclub.ca"), CLUB, 10),
     # A link that shows what it passes on to
+    "short link in a stranger's own link": (
+        a("https://evil.example/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc"), CLUB, 20),
+    "short link on a counter": (a(GRID + "&u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc"), CLUB, 20),
+    "short link that is nowhere else": (
+        a("https://evil.example/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://<b>bit.ly</b>/abc"), EVIL, 10),
+    "a site that is no short link": (
+        a("https://evil.example/r?u=https%3A%2F%2Friverclub.ca%2Fa", "https://riverclub.ca/a"), EVIL, 10),
     "shows a site it says it passes on to": (
         a("https://evil.example/r?u=https%3A%2F%2Friverclub.ca", "https://riverclub.ca"), EVIL, 10),
     "shows a bank it says it passes on to": (
@@ -279,7 +318,8 @@ def test_a_trick_is_as_strong_as_before(name):
 
 @pytest.mark.parametrize("link", [
     "http://office@riverclub.ca/", "https://info@lakeclub.ca/", "https://paypal.com@evil.example/",
-    "https://www.amazon.cahttps://www.amazon.ca/sale", "https://a.b.c.d.riverclub.ca/logo.png", "http://:"])
+    "https://www.amazon.cahttps://www.amazon.ca/sale", "https://a.b.c.d.riverclub.ca/logo.png", "http://:",
+    AMAZON_SES + "https:%2F%2Friverclub.ca%2F/1/0100/abc"])
 def test_texts_and_the_link_check_stay_as_strict(link):
     assert any(f.weight >= 10 for f in scan_sms("Hello, look: " + link, offline=True).findings if f.category == "url")
     assert analyze_url(link).flags
@@ -289,7 +329,22 @@ def test_a_counters_real_site_is_the_one_people_see():
     for url in (AMAZON_SES + "https:%2F%2Fpaypa1-login.example%2Fx/1/0100/abc", mandrill("https://paypa1-login.example/x"),
                 mailjet("https://paypa1-login.example/x")):
         case = scan(mail(a(url)), offline=True)
-        assert [u.url for u in case.urls] == ["https://paypa1-login.example/x"] and weight(mail(a(url))) == 20
+        assert [(u.url, u.domain) for u in case.urls] == [(url, "paypa1-login.example")] and weight(mail(a(url))) == 20
+
+
+def test_a_picture_that_is_also_a_link_in_the_text_part_counts():
+    link = "https://a.b.c.d.evil.example/x.png"
+    assert weight(mail(f'<p>Hello <img src="{link}"></p>', EVIL, "Open " + link)) == 10
+    assert weight(mail(f'<p>Hello <img src="{link}"></p>', EVIL, "Hello")) == 0
+
+
+def test_only_a_proven_sender_gets_its_counters_excused():
+    link = a(GRID, "https://www.riverclub.ca")
+    assert weight(mail(link)) == 5 and weight(mail(link, passed=False)) == 10
+
+
+def test_an_empty_link_next_to_a_broken_one_still_counts():
+    assert weight(mail(a("http://") + a("https://[broken/x"))) >= 10
 
 
 def test_many_different_names_are_quick():
