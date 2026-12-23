@@ -349,23 +349,23 @@ def test_it_goes_on_from_an_open_message_after_scrolling_away(site):  # noqa: F8
     browser, base = site
     page = _playing(browser, base)
     page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
-    page.locator("#phoneDemo .ghost:not(.on)").wait_for(state="attached")
+    # Not "the finger is gone": it also lifts by itself after every tap.
+    page.locator("#phoneDemo:not(.playing)").wait_for(state="attached")
     page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     # Back to the list first, so it never presses a row nobody can see.
-    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')",
-                      f"!document.querySelector('#phoneReader').hidden && ({FINGER_ON})('#phoneBack')")
+    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')", UNDER_FINGER) == ["phoneBack"]
     page.locator("#phoneList").wait_for(state="visible")
     page.locator("#phoneMessage .subject").wait_for(state="visible")
     assert page.problems == []
     page.context.close()
 
 
-# True if the middle of the finger is on this button.
-FINGER_ON = """button => {
-  const f = document.querySelector('#phoneDemo .ghost i').getBoundingClientRect(), b = document.querySelector(button).getBoundingClientRect();
+# The buttons under the middle of the finger. It may sit just past a short one.
+UNDER_FINGER = """[...document.querySelectorAll('#phoneDemo button')].filter(button => {
+  const f = document.querySelector('#phoneDemo .ghost i').getBoundingClientRect(), b = button.getBoundingClientRect();
   const x = f.left + f.width / 2, y = f.top + f.height / 2;
-  return x > b.left && x < b.right + f.width && y > b.top && y < b.bottom;
-}"""
+  return b.width && x > b.left && x < b.right + f.width && y > b.top && y < b.bottom;
+}).map(button => button.id || button.querySelector('b').textContent)"""
 
 
 def test_a_swipe_over_it_is_not_a_tap(site):  # noqa: F811
