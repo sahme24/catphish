@@ -85,3 +85,36 @@ def test_long_text_stays_fast(text):
     scan_sms(text, "", offline=True)
     model_text(text)
     assert time.perf_counter() - started < 8
+
+
+# Shared files, forms and pages of companies we know. Anyone can have one, so
+# the company's name in the address says nothing about who wrote the text.
+SHARED = ("https://forms.office.com/r/a1b2", "https://customervoice.microsoft.com/Pages/a1b2", "https://sway.office.com/a1b2",
+          "https://lakeside-my.sharepoint.com/personal/a1b2", "https://1drv.ms/x/a1b2", "https://www.dropbox.com/scl/fi/a1b2",
+          "https://share.icloud.com/photos/a1b2", "https://script.google.com/macros/s/a1b2/exec", "https://na4.docusign.net/Signing/a1b2",
+          "https://www.facebook.com/help-a1b2", "https://www.instagram.com/help.a1b2", "https://docs.google.com/forms/d/a1b2")
+
+
+@pytest.mark.parametrize("link", SHARED)
+@pytest.mark.parametrize("text", [
+    "RBC Alert: unusual sign-in to your account. Verify now: {}",
+    "Canada Post: your parcel is on hold, confirm your address at {}",
+    "CRA: you have a tax refund of $412. Claim it here {}",
+])
+def test_a_shared_page_is_not_the_companys_own(text, link):
+    assert scan_sms(text.format(link), offline=True).score >= 20
+
+
+@pytest.mark.parametrize("text", [
+    "Hey here are the photos from Saturday https://www.dropbox.com/scl/fo/a1b2",
+    "Maple Lane Realty: your lease is ready to sign: https://na4.docusign.net/Signing/a1b2",
+    "Riverdale Public School: please fill in the trip form by Friday https://forms.office.com/r/a1b2",
+    "Hi team, the new schedule is up: https://lakeside.sharepoint.com/sites/ops/a1b2",
+    "Joe's Barber: we have openings today! Follow us https://www.instagram.com/joesbarber",
+    "Instagram: we noticed a new login from Toronto. If this wasn't you: https://www.instagram.com/accounts/login",
+    "Facebook: 482913 is your confirmation code. https://fb.com/l/a1b2",
+    "Dropbox: Your backup is almost full. Upgrade: https://www.dropbox.com/upgrade",
+    "Mom, look at this recipe https://www.facebook.com/share/a1b2",
+])
+def test_a_shared_page_is_fine_in_an_ordinary_text(text):
+    assert scan_sms(text, offline=True).score < 20
