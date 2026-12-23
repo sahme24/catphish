@@ -10,7 +10,7 @@ from .content import _patterns
 from .copied_page import display_name, named_brand
 from .models import BAD, INFO, OK, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, NAME_ONLY, _deglyph, _levenshtein, _registered_domain, is_shared_site, match_brand
+from .urlscan import BRANDS, NAME_ONLY, _deglyph, _levenshtein, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 FREEMAIL = {
     "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "hotmail.ca",
@@ -270,6 +270,134 @@ def _same_owner(one: str, other: str) -> bool:
     return len(site) > 6 or site in (one, other)
 
 
+_GROUP_HEADER = re.compile(rb"^(list-post|list-id|mailing-list|x-mailing-list|x-beenthere|precedence|to|cc)[ \t]*:([^\n]*(?:\n[ \t][^\n]*)*)",
+                           re.I | re.M)
+_ADDRESS = re.compile(r"[\w.+=-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}")
+_LIST_ID = re.compile(r"<([\w+=-]{1,64})\.((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})>")
+
+
+def _group_sites(email: ParsedEmail) -> set[str]:
+    """The sites of the discussion group a message was sent to, such as a club's
+    mailing list. The group passes messages on, so it is normal that replies and
+    bounces go there and not to the person who wrote it. Anyone can write a group's
+    name on an email, so once the mailbox has checked the sender, only a group
+    that passed counts."""
+    head = email.raw[:200_000].replace(b"\r\n", b"\n").split(b"\n\n", 1)[0]
+    sent_to: set[str] = set()
+    group: set[str] = set()
+    for name, value in _GROUP_HEADER.findall(head):
+        said = value[:5000].decode("utf-8", "replace").lower()
+        if name.lower() in (b"to", b"cc"):
+            sent_to.update(_ADDRESS.findall(said))
+        elif name.lower() == b"precedence":
+            group.update([email.reply_to.lower()] if "@" in email.reply_to and re.search(r"\b(?:list|bulk)\b", said) else [])
+        else:
+            # A group called <garden.club.example> gets its mail at garden@club.example.
+            group.update(_ADDRESS.findall(said), (f"{a}@{b}" for a, b in _LIST_ID.findall(said)))
+    if not group & sent_to:
+        return set()
+    sites = {address.rsplit("@", 1)[-1] for address in group}
+    if email.proven_domains or {email.spf, email.dkim, email.dmarc} != {"unknown"}:
+        sites = {site for site in sites if any(_same_owner(site, proven) for proven in email.proven_domains)}
+    return sites
+
+
+def group_mail(email: ParsedEmail) -> bool:
+    """True for a message to a discussion group."""
+    return bool(_group_sites(email))
+
+
+def vouched_sender(email: ParsedEmail) -> bool:
+    """True if a passed sign-in check proves the address in "From" is the one that sent it.
+    Says nothing about who owns that address, and never true for a free mailbox. Only what the
+    mailbox wrote itself counts: the sender can add a "dmarc=pass" of their own further down."""
+    domain = email.from_addr.rsplit("@", 1)[-1].lower()
+    if not domain or domain in FREEMAIL or email.dmarc == "fail":
+        return False
+    return any(_same_owner(domain, proven) for proven in email.proven_domains)
+
+
+# Companies that send newsletters for others and first make a customer show that the
+# address in "From" is theirs. The last two run the official shops of sports leagues.
+_MAILERS = frozenset((
+    "mcsv.net", "mcdlv.net", "rsgsv.net", "mailchimpapp.net", "mailchimp.com", "mandrillapp.com", "ccsend.com",
+    "constantcontact.com", "sendgrid.net", "createsend.com", "createsend1.com", "cmail19.com", "cmail20.com", "acems1.com",
+    "acemsa1.com", "acemsb1.com", "acemsc1.com", "hubspot.com", "hubspotemail.net", "klaviyomail.com", "brevosend.com",
+    "sendinblue.com", "mlsend.com", "mlsend2.com", "getresponse.com", "getresponse-mail.com", "aweber.com", "amazonses.com",
+    "mtasv.net", "sparkpostmail.com", "exacttarget.com", "exct.net", "salesforce.com", "mktomail.com", "responsys.net",
+    "e2ma.net", "icontact.com", "icpbounce.com", "zcsend.net", "bmsend.com", "bmetrack.com", "convertkit-mail.com",
+    "convertkit-mail2.com", "squarespace-mail.com", "shopifyemail.com", "listrak.com", "fanatics.com", "fanaticsretailgroup.com"))
+_BULK_HEADER = re.compile(rb"^list-unsubscribe(-post)?[ \t]*:([^\n]*(?:\n[ \t][^\n]*)*)", re.I | re.M)
+_WEB_ADDRESS = re.compile(rb"<https://[a-z0-9_-]+(?:\.[a-z0-9_-]+)+(?::\d+)?(?:[/?#][^<>]*)?>")
+# The owner of the address asks mailboxes to turn away mail that fails the check.
+_STRICT = re.compile(r"\b(?:p|action)\s*=\s*o?(?:reject|quarantine)\b", re.I)
+
+
+def _unsubscribe_headers(email: ParsedEmail) -> dict[bytes, bytes]:
+    head = email.raw[:200_000].replace(b"\r\n", b"\n").split(b"\n\n", 1)[0]
+    return {name.lower(): value.lower() for name, value in _BULK_HEADER.findall(head)}
+
+
+def _unsubscribe_button(email: ParsedEmail) -> bool:
+    """True if mail programs can show their own unsubscribe button for it."""
+    said = {name: b"".join(value.split()) for name, value in _unsubscribe_headers(email).items()}
+    return bool(_WEB_ADDRESS.search(said.get(b"", b""))) and said.get(b"-post") == b"list-unsubscribe=one-click"
+
+
+def through_mailing_service(email: ParsedEmail) -> bool:
+    """True for a newsletter sent by a company that does this for others: it proves its own name
+    and adds the one-click unsubscribe button. This only explains odd sign-in results. It never
+    holds for an address that is somebody's to protect: a free mailbox, a company scammers often
+    pose as, your own company, or a sender who asks for strict checks."""
+    domain = email.from_addr.rsplit("@", 1)[-1].lower()
+    if not domain or domain in FREEMAIL or is_legit_brand_domain(domain):
+        return False
+    if not any(_registered_domain(proven) in _MAILERS for proven in email.proven_domains):
+        return False
+    if _same_owner(domain, email.to_addr.rsplit("@", 1)[-1]) or email.dmarc != "pass" and _STRICT.search(email.dmarc_detail):
+        return False
+    return _unsubscribe_button(email)
+
+
+# The most that sign-in and reply address signs add to such a mailing. With a little shouting
+# and an old http link it stays below a warning, so the email itself has to give a reason.
+_MAILING_AT_MOST = 10
+
+
+def _ease_mailing(findings: list[Finding]) -> None:
+    """A shop or a club that pays a company to send its newsletter often never sets up its own
+    sign-in records, and lets that company take the replies. That gives two or three small signs
+    of one and the same fact, so together they count once."""
+    left = _MAILING_AT_MOST
+    for finding in findings:
+        if finding.category == "auth":
+            if finding.weight and not left:
+                finding.severity = INFO
+            finding.weight = min(finding.weight, left)
+            left -= finding.weight
+
+
+def _claimed_brand(email: ParsedEmail) -> tuple[str, int]:
+    """The company the sender's name claims without being it, and how sure that is."""
+    for brand, owners in (BRANDS | NAME_ONLY).items():
+        weight = _claim_weight(brand, email.from_display, email.subject)
+        if weight and not from_brand(email, owners):
+            return brand, weight
+    return "", 0
+
+
+def borrowed_name(email: ParsedEmail, from_domain: str) -> Finding | None:
+    """The sender's name claims a company that did not send it."""
+    brand, weight = _claimed_brand(email)
+    if not brand or not from_domain:
+        return None
+    return Finding(
+        BAD if weight == 25 else WARN, "Sender name doesn't match the address",
+        f'The sender is called "{email.from_display}", but the email came from '
+        f"{from_domain}, not {(BRANDS | NAME_ONLY)[brand][0]}." + _vouched(email, from_domain),
+        weight=weight, category="domain")
+
+
 def auth_findings(email: ParsedEmail) -> list[Finding]:
     findings: list[Finding] = []
 
@@ -281,8 +409,15 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
               (("spf", email.spf), ("dkim", email.dkim), ("dmarc", email.dmarc))
               if r == "pass"]
 
+    vouched = vouched_sender(email)
     forwarded = email.forwarded or email.auth_earlier_pass
-    if failed and forwarded:
+    if failed and vouched and email.dmarc == "pass":
+        # DMARC needs only one of the other two, so the address is proven all the same.
+        findings.append(Finding(INFO, "One sign-in check failed, but the sender is proven",
+                                f"{' and '.join(failed)} failed, but DMARC passed. That happens "
+                                "when an email is passed on or changed a little on its way.",
+                                category="auth"))
+    elif failed and forwarded:
         why = ("an earlier hop recorded SPF and DKIM passing for the same domain"
                if email.auth_earlier_pass else
                "the message carries Resent-/Forwarded headers")
@@ -318,22 +453,40 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
     # spells out the group's own: jo-club.example@shared1.ccsend.com.
     lent = from_domain.lower().endswith(".ccsend.com") and email.from_addr.lower().split("@")[0].endswith(
         "-" + reply_domain.lower())
-    if reply_domain and from_domain and not lent and not _same_owner(reply_domain, from_domain):
-        findings.append(Finding(WARN, "Reply-To mismatch",
-                                f"From is @{from_domain} but replies are routed to "
-                                f"@{reply_domain}.", weight=14, category="auth"))
+    # Others name the address after it: news@hillchoir.mailer.example.
+    # Or the same person writes from two addresses: annalopez@news.example and annalopez@home.example.
+    person = email.from_addr.lower().split("@")[0]
+    lent = lent or len(person) > 5 and person == email.reply_to.lower().split("@")[0] and reply_domain not in FREEMAIL \
+        and not set(re.findall(r"[a-z]+", person)) & _OFFICE_WORDS
+    lent = lent or len(label := _registered_domain(reply_domain.lower()).split(".")[0]) > 5 and label in \
+        from_domain.lower().split(".")[:-2]
+    groups = _group_sites(email) if reply_domain or email.return_path else set()
+
+    def the_group(domain: str) -> bool:
+        return any(_same_owner(domain, site) for site in groups)
+
+    if reply_domain and from_domain and not lent and not the_group(reply_domain) and not _same_owner(reply_domain, from_domain):
+        if vouched and reply_domain.lower() not in FREEMAIL and b"" in _unsubscribe_headers(email):
+            findings.append(Finding(INFO, "Replies go to another company",
+                                    f"Replies go to @{reply_domain}, not @{from_domain}. The sender's "
+                                    "address is proven and this is a mailing, where another company "
+                                    "often takes the replies.", category="auth"))
+        else:
+            findings.append(Finding(WARN, "Reply-To mismatch",
+                                    f"From is @{from_domain} but replies are routed to "
+                                    f"@{reply_domain}.", weight=14, category="auth"))
     return_domain = email.return_path.split("@")[-1] if "@" in email.return_path else ""
-    if return_domain and from_domain and return_domain != from_domain \
-            and not _same_owner(return_domain, reply_domain):
-        if email.dmarc == "pass":
+    if return_domain and from_domain and return_domain != from_domain and not the_group(return_domain) \
+            and not _same_owner(return_domain, reply_domain) and not _same_owner(return_domain, from_domain):
+        if vouched or email.dmarc == "pass":
             # Every company that sends through a mailing service (Uber,
             # Amazon, banks' newsletters) has a bounce address on that
-            # service's domain. DMARC passing already proves the From domain
-            # authorised this message, so the mismatch is normal here and
-            # must not add risk. It stays visible as context.
+            # service's domain. A passed check for the From domain already proves
+            # that it authorised this message, so the mismatch is normal here
+            # and must not add risk. It stays visible as context.
             findings.append(Finding(INFO, "Return-Path on a mailing service",
                                     f"Bounces go to @{return_domain}, not "
-                                    f"@{from_domain}. DMARC passed, so this is "
+                                    f"@{from_domain}. The sender's address is proven, so this is "
                                     "the sender's mailing service, which is normal "
                                     "for marketing and notification email.",
                                     weight=0, category="auth"))
@@ -341,6 +494,8 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
             findings.append(Finding(WARN, "Return-Path mismatch",
                                     f"Bounce path @{return_domain} does not match the "
                                     f"From domain @{from_domain}.", weight=10, category="auth"))
+    if through_mailing_service(email):
+        _ease_mailing(findings)
 
     # --- Display name / sender domain impersonation ------------------------
     if from_domain:
@@ -356,18 +511,11 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
             findings.append(Finding(BAD, "Domain impersonation", detail,
                                     weight=30, category="domain"))
         else:
-            # The sender's name claims a company that did not send it.
-            for brand, owners in (BRANDS | NAME_ONLY).items():
-                weight = _claim_weight(brand, email.from_display, email.subject)
-                if weight and not from_brand(email, owners):
-                    findings.append(Finding(
-                        BAD if weight == 25 else WARN, "Sender name doesn't match the address",
-                        f'The sender is called "{email.from_display}", but the email came from '
-                        f"{from_domain}, not {owners[0]}." + _vouched(email, from_domain),
-                        weight=weight, category="domain"))
-                    if weight == 25 and (alarm := _alarm(email, display_name(brand))):
-                        findings.append(alarm)
-                    break
+            if borrowed := borrowed_name(email, from_domain):
+                findings.append(borrowed)
+                brand, weight = _claimed_brand(email)
+                if weight == 25 and (alarm := _alarm(email, display_name(brand))):
+                    findings.append(alarm)
             else:
                 findings += _subject_claim(email, from_domain)
 

@@ -16,29 +16,44 @@ async def _batch(reader, writer):
     async with sandbox.browser_session() as browser:
         writer.write(b"ready\n")
         await writer.drain()
-        for _ in range(12):
-            line = await asyncio.wait_for(reader.readline(), 8)
-            if not line:
-                return
-            data = json.loads(line)
-            url, timeout = data["url"], data["timeout_ms"]
-            until = data.get("until")
-            parts = urlsplit(url)
-            if (parts.scheme not in ("http", "https") or not parts.hostname
-                    or type(timeout) is not int or not 0 < timeout <= 30000
-                    or type(until) not in (int, float, type(None))):
-                return
-            result = await sandbox.detonate_bounded(
-                url, timeout_ms=timeout, browser=browser, profile=profiles.PROFILES[data["profile"]],
-                referer=profiles.referer_for("email") if data["email"] else "",
-                consented=data.get("consented") is True, until=until)
-            if len(result.get("screenshot") or "") > 550_000:
-                result["screenshot"] = None
-            reply = json.dumps(result).encode()
-            if len(reply) >= browser_rpc.MAX_REPLY:
-                return
-            writer.write(reply + b"\n")
-            await writer.drain()
+        next_line = asyncio.ensure_future(reader.readline())
+        try:
+            for _ in range(12):
+                line = await asyncio.wait_for(next_line, 8)
+                if not line:
+                    return
+                data = json.loads(line)
+                url, timeout = data["url"], data["timeout_ms"]
+                until = data.get("until")
+                parts = urlsplit(url)
+                if (parts.scheme not in ("http", "https") or not parts.hostname
+                        or type(timeout) is not int or not 0 < timeout <= 30000
+                        or type(until) not in (int, float, type(None))):
+                    return
+                # The app asks for one visit at a time, so its next line only comes
+                # during a visit when it hangs up. Then nobody waits for this page.
+                next_line = asyncio.ensure_future(reader.readline())
+                visit = asyncio.ensure_future(sandbox.detonate_bounded(
+                    url, timeout_ms=timeout, browser=browser, profile=profiles.PROFILES[data["profile"]],
+                    referer=profiles.referer_for("email") if data["email"] else "",
+                    consented=data.get("consented") is True, until=until))
+                try:
+                    await asyncio.wait({visit, next_line}, return_when=asyncio.FIRST_COMPLETED)
+                    if not visit.done():
+                        return
+                    result = visit.result()
+                finally:
+                    visit.cancel()
+                    await asyncio.wait({visit})
+                if len(result.get("screenshot") or "") > 550_000:
+                    result["screenshot"] = None
+                reply = json.dumps(result).encode()
+                if len(reply) >= browser_rpc.MAX_REPLY:
+                    return
+                writer.write(reply + b"\n")
+                await writer.drain()
+        finally:
+            next_line.cancel()
 
 
 async def main():

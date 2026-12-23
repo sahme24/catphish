@@ -315,6 +315,29 @@ def test_budget_runs_cleanup_in_cancelled_jobs():
     assert closed == ["closed", "closed"]
 
 
+def test_budget_ends_its_jobs_when_the_person_leaves():
+    # Leaving cancels the whole batch. The pages must be closed before the
+    # place is handed to the next person, not some time later.
+    closed = []
+
+    async def visit():
+        try:
+            await asyncio.sleep(30)
+        finally:
+            await asyncio.sleep(0.05)
+            closed.append("closed")
+
+    async def leave():
+        batch = asyncio.create_task(run_with_budget([visit, visit], 2, 20))
+        await asyncio.sleep(0.05)
+        batch.cancel()
+        await asyncio.gather(batch, return_exceptions=True)
+        assert batch.cancelled()
+        return list(closed)
+
+    assert asyncio.run(leave()) == ["closed", "closed"]
+
+
 def test_budget_survives_a_job_that_raises():
     # One link crashing the page must not take the whole scan down or hide
     # the links that did work. The failed one is simply in neither list.
