@@ -20,6 +20,7 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
+from .passed_on import first_sent
 from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 # Government sites. A name ending in one of these belongs to that government.
@@ -1086,6 +1087,76 @@ _BOX_NOTICE = _any(
     r"\b(?:voice ?mail|fax|scan(?:ned)?|payroll|salary|sign(?:ed|ature)?|invoices?|shared|on hold|pending)\b")
 
 
+# Fake "your mailbox is full" emails, in English, Spanish and French.
+_A_BOX = r"(?<!my )(?:mail ?box|inbox|web ?mail|e-?mail (?:account|storage|box|quota)|mail (?:account|storage|quota))"
+_FULL = (r"(?:full(?! of)|over (?:its |the |your )?(?:quota|limit)|out of (?:storage|space)|"
+         r"(?:exceeded|reached|exceeds) (?:its|the|your)\b|(?:reached|at) (?:9[0-9]|100)(?:\.[0-9]{1,2})? ?%)")
+_MAILBOX_FULL = _any(
+    rf"\b{_A_BOX}\b(?: (?!was|were|had)[\w%.@-]{{1,40}}){{0,6}} {_FULL}",
+    r"\b[0-9]{2,3} ?% of (?:your |the )?(?:[\w.]{1,12} ){0,2}(?:mail ?box|inbox|e-?mail|mail)\b",
+    r"\b(?:exceeded|reached) (?:your|the) (?:[\w.]{1,12} ){0,2}(?:mail ?box|inbox|e-?mail|mail)\b",
+    r"\b(?:mail ?box|inbox|e-?mail|mail) (?:storage |space )?(?:quota|limit|storage) (?:is |has been |was )?(?:exceeded|reached)\b",
+    r"\bbuz[oó]n\b(?: [\w%.@-]{1,40}){0,6} llen[oa]\b",
+    r"\bbo[iî]te (?:mail|e-?mail|aux lettres|de r[eé]ception|de messagerie)\b(?: [\w%.@-]{1,40}){0,6} (?:pleine|satur[eé]e)\b")
+_MAILBOX_SIGN_IN = _any(
+    r"\b(?:verify|validate|re-?validate|confirm|authenticate|re-?authenticate) "
+    r"(?:[\w-]{1,20} ){0,5}(?:pass ?words?|passcode|log-?in|credentials|mail ?box|web ?mail|account|identity|ownership)\b",
+    r"\b(?:enter|re-?enter|provide|submit) (?:[\w-]{1,20} ){0,5}(?:pass ?words?|passcode|credentials)\b",
+    r"\bkeep (?:using )?(?:my |your |the )?(?:same|current|existing) password\b",
+    r"\b(?:verifi(?:que|car|ca)|confirm(?:e|ar|a)|introdu(?:zca|cir)|valid(?:e|ar)) (?:[\w-]{1,20} ){0,3}(?:contraseña|cuenta)\b",
+    r"\b(?:v[eé]rifi(?:ez|er)|confirme[rz]|valide[rz]|saisi(?:ssez|r)|entre[rz]) (?:[\w-]{1,20} ){0,3}(?:mot de passe|compte|identifiants)\b")
+_MAILBOX_OPEN = _any(r"\b(?:sign|log)[ -]?in\b", r"\b(?:release|retrieve|recover) (?:[\w-]{1,20} ){0,4}(?:messages?|e-?mails?|them)\b",
+                     r"\b(?:upgrade|increase|expand|get|add) (?:[\w-]{1,20} ){0,4}(?:storage|quota|space|mail ?box)\b")
+# People also write about these emails.
+_ABOUT_IT = _any(r"\b(?:phishing|scam(?:s|mers?)?|fake|fraud\w*|hame[cç]onnage|arnaques?|estafas?|claim(?:s|ing)?|pretend\w*|"
+                 r"says?|said|saying|tell(?:s|ing) (?:me|you))\b")
+_IN_CASE = re.compile(r"\b(?:if|when|whenever|once|before|si|quand|cuando)\b[^.!?]{0,20}$", re.I)
+_NEVER = re.compile(r"(?:\b(?:never|not|ne|jamais|nunca|no)\b|n't\b)[^.!?]{0,40}$", re.I)
+# Where Google and Microsoft mail is read.
+_REAL_MAIL = ("outlook.office.com", "outlook.office365.com", "outlook.live.com", "mail.google.com", "one.google.com",
+              "support.google.com", "support.microsoft.com")
+# Words in names such as "IT Support" and "Webmail Team".
+_NO_NAME = _OFFICE_WORDS | set(
+    "administrator administrador email e it postmaster webmail mailbox inbox server sysadmin webmaster storage quota security "
+    "technical tech host hosting cpanel roundcube domain manager alert alerts soporte correo messagerie".split())
+
+
+def _asks(what: re.Pattern, text: str, start: int, end: int) -> bool:
+    """True if this part of the text asks for it."""
+    return any(not _NEVER.search(text[max(0, hit.start() - 50):hit.start()])
+               for hit in what.finditer(text, max(0, start), end))
+
+
+def _gives_no_name(email: ParsedEmail, text: str) -> bool:
+    """True for "IT Support" when the email doesn't say whose."""
+    name = set(re.findall(r"[^\W\d_]+", email.from_display[:300].lower()))
+    if not name or not name <= _NO_NAME:
+        return False
+    label = _registered_domain(email.from_addr.rsplit("@", 1)[-1].lower()).split(".")[0]
+    words = "".join(w for w in text.lower().split() if "/" not in w and "@" not in w)
+    return re.sub(r"[^a-z0-9]", "", label) not in re.sub(r"[^a-z0-9]", "", words)
+
+
+def _full_mailbox(email: ParsedEmail, hosts: list[str], text: str) -> Finding | None:
+    """A fake "your mailbox is full" email. Real storage notices stay clean."""
+    home = _registered_domain(email.to_addr.rsplit("@", 1)[-1].lower())
+    if not any(h and h not in _REAL_MAIL and (_registered_domain(h) != home or is_shared_site(h)) for h in hosts):
+        return None
+    nameless = _gives_no_name(email, text)
+    for hit in islice(_MAILBOX_FULL.finditer(text), 20):
+        before = text[max(0, hit.start() - 120):hit.start()]
+        if _IN_CASE.search(before) or _ABOUT_IT.search(before + text[hit.start():hit.end() + 12]):
+            continue
+        near = hit.start() - 250, hit.end() + 250
+        if _asks(_MAILBOX_SIGN_IN, text, *near) or nameless and _asks(_MAILBOX_OPEN, text, *near):
+            return Finding(
+                WARN, "Full mailbox, and a link to sign in",
+                "It says your mailbox is full and wants you to sign in or confirm your password through a "
+                "link. Whoever runs your email doesn't need that. Open your email the way you always do and "
+                "check your storage there.", weight=25, category="content")
+    return None
+
+
 def _poses_as_yours(email: ParsedEmail) -> tuple[str, bool]:
     """Your own email domain, if the sender's name uses it but it isn't theirs:
     "shop.example Admin" writing to jo@shop.example from anywhere else. And
@@ -1129,7 +1200,7 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
     own, in_full = _poses_as_yours(email)
     outside = [h for h in hosts if h and _registered_domain(h) != sender and not (
         yours and not is_shared_site(h) and any(belongs(h, BRANDS[b]) for b in ("microsoft", "google")))]
-    if not (hosts if own else outside) and not (own and email.attachments):
+    if not hosts and not (own and email.attachments):
         return None
     text = _flat(f"{email.subject}\n{email.body_seen[:6000]}").translate(_OTHER_ALPHABETS)
     if own and (_BOX_TROUBLE.search(text) or _PROVIDER_NEWS.search(text) or in_full and _BOX_NOTICE.search(text)):
@@ -1138,14 +1209,14 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
             f"The sender's name says {own}, which is where your own address is, but it came from "
             f"{sender}. Real notices about your mailbox come from {own} itself. Don't use the link.",
             weight=30, category="content")
-    if email.to_addr and email.to_addr.lower() in text.lower() and _BOX_TROUBLE.search(text):
+    if outside and email.to_addr and email.to_addr.lower() in text.lower() and _BOX_TROUBLE.search(text):
         return Finding(
             WARN, "Says your mailbox is about to stop working",
             "It warns about your mailbox or its password, but "
             + (f"nothing proves it came from {sender}" if yours else f"{sender} doesn't run your email")
             + f", and it wants you to use a link to {outside[0]}. This is how scammers steal email passwords.",
             weight=25, category="content")
-    return None
+    return None if first_sent(email) else _full_mailbox(email, hosts, text)
 
 
 # How close the two halves of a story must be in an email. Newsletters go on
