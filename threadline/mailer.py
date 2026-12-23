@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import os
 import smtplib
+import sqlite3
 import ssl
 import threading
 from datetime import datetime, timezone
@@ -103,6 +104,10 @@ def deliver_pending() -> int:
                                   context=ssl.create_default_context()) as smtp:
                 smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
                 for ticket in pending:
+                    # The account may have been erased, or the ticket closed, since.
+                    ticket = db.unsent_ticket(ticket["id"])
+                    if ticket is None:
+                        continue
                     try:
                         smtp.send_message(build(ticket))
                     except smtplib.SMTPServerDisconnected:
@@ -142,6 +147,95 @@ def _retry_later() -> None:
 def deliver_in_background() -> None:
     if configured():
         threading.Thread(target=deliver_pending, daemon=True).start()
+
+
+# --------------------------------------------------------------------------
+# Short notes to the owner, at most one of each kind a day. They hold counts
+# and plain facts only: never a message, a sender or anyone's address.
+# --------------------------------------------------------------------------
+
+NOTICES = {
+    "wrong": ('New "this was wrong" answers: {count}',
+              'People said {count} new results were wrong. The latest are listed on the /stats page.'),
+    "ai_limit": ("Today's shared AI reviews are used up",
+                 "The shared daily AI reviews for {who} are used up. Scans still run, with our own "
+                 "checks only, and say so. The /stats page shows today's use."),
+    "ai_failing": ("AI reviews aren't working",
+                   "Several AI reviews in a row have failed. Scans still run, with our own checks "
+                   "only, and say so. The AI provider may be down, or the account out of credit."),
+}
+_REPORT_SECONDS = 3600
+
+
+def notice(kind: str, **facts) -> EmailMessage:
+    subject, body = NOTICES[kind]
+    sender = os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"]
+    msg = EmailMessage()
+    msg["From"] = f"CatPhish <{sender}>"
+    msg["To"] = os.environ.get("REPORTIT_SUPPORT_EMAIL") or sender
+    msg["Subject"] = "[CatPhish] " + subject.format(**facts)
+    msg["Date"] = format_datetime(datetime.now(timezone.utc))
+    msg["Auto-Submitted"] = "auto-generated"
+    msg.set_content(body.format(**facts) + "\n\nYou get at most one of these a day.\n")
+    return msg
+
+
+def send_notice(kind: str, **facts) -> bool:
+    """Send one note now, unless today's has gone. True when it was sent."""
+    if not configured():
+        return False
+    reached = False
+    try:
+        if not db.claim_notice(kind):
+            return False
+        with smtplib.SMTP_SSL(os.environ.get("REPORTIT_SMTP_HOST") or "smtp.gmail.com",
+                              int(os.environ.get("REPORTIT_SMTP_PORT") or 465),
+                              timeout=TIMEOUT, context=ssl.create_default_context()) as smtp:
+            # From here a second try could send it twice, or lock the mailbox.
+            reached = True
+            smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
+            smtp.send_message(notice(kind, **facts))
+        return True
+    except (OSError, ValueError, smtplib.SMTPException, sqlite3.Error) as exc:
+        logger.warning("Note to the owner failed (%s).", type(exc).__name__)
+        if not reached:
+            try:
+                db.release_notice(kind)
+            except sqlite3.Error:
+                pass    # tomorrow's note still goes
+        return False
+
+
+def tell_owner(kind: str, **facts) -> None:
+    """send_notice() without holding up the scan that noticed."""
+    if configured():
+        threading.Thread(target=send_notice, args=(kind,), kwargs=facts, daemon=True).start()
+
+
+def report_wrong() -> bool:
+    """One email a day with the number of new "this was wrong" answers."""
+    count, newest = db.wrong_since_report()
+    if not count or not send_notice("wrong", count=count):
+        return False
+    db.mark_wrong_reported(newest)
+    return True
+
+
+def start_reports() -> threading.Event:
+    """Look for something to report every hour, until the event is set."""
+    stop = threading.Event()
+
+    def loop():
+        while not stop.wait(_REPORT_SECONDS):
+            try:
+                db.purge_stale()    # on a quiet day nobody signs in to do it
+                report_wrong()
+            except sqlite3.Error as exc:
+                logger.warning("Daily count failed (%s).", type(exc).__name__)
+
+    if configured():
+        threading.Thread(target=loop, daemon=True).start()
+    return stop
 
 
 # --------------------------------------------------------------------------

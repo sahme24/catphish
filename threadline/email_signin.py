@@ -81,6 +81,9 @@ DEFAULT_DAILY_CAP = 300
 
 # What /auth/email/start says every time it accepts an address.
 SENT_REPLY = "If that address can sign in, a code is on its way."
+# And when the mail server hasn't answered yet.
+SENDING_REPLY = ("We're still sending the email. If no code arrives in a few minutes, check your "
+                 "spam or junk folder, then ask for a new one or continue with Google.")
 
 _LOCAL = re.compile(r"[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*")
 _LABEL = re.compile(r"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
@@ -160,6 +163,10 @@ def inbox_key(address: str) -> str:
     return f"{local}@{domain}"
 
 
+def _inbox(address: str) -> str:
+    """What the send counts keep: inbox_key() scrambled. Erasing one account
+    leaves them, because another account may share the inbox."""
+    return db.scramble(inbox_key(address))
 
 
 # --------------------------------------------------------------------------
@@ -216,8 +223,10 @@ _ready: set[str] = set()
 
 
 def _connect() -> sqlite3.Connection:
-    conn = db._connect()
     path = str(db._db_path())
+    if path not in _ready:
+        db._ip_key()    # made before any transaction needs it (_inbox)
+    conn = db._connect()
     if path not in _ready:
         conn.executescript(_SCHEMA)
         for table, columns in _NEW_COLUMNS.items():
@@ -231,6 +240,11 @@ def _connect() -> sqlite3.Connection:
                         if "duplicate column" not in str(exc):
                             conn.close()
                             raise
+        # Send counts from before inboxes were scrambled.
+        for row in conn.execute("SELECT id, inbox FROM email_signin_sends"
+                                " WHERE inbox LIKE '%@%'").fetchall():
+            conn.execute("UPDATE email_signin_sends SET inbox = ? WHERE id = ?",
+                         (db.scramble(row["inbox"]), row["id"]))
         conn.executescript(_AFTER_COLUMNS)
         _ready.add(path)
     return conn
@@ -292,7 +306,7 @@ def request_link(address: str, ip_hash: str, next_path: str = "", link: str = ""
     working once the new one is made.
 
     Raises Refused when a limit is reached."""
-    inbox = inbox_key(address)
+    inbox = _inbox(address)
     hour_ago, day_ago = _ago(hours=1), _ago(days=1)
     conn = _connect()
     try:
@@ -399,8 +413,9 @@ def peek(token: str) -> str | None:
 
 
 def consume(token: str) -> dict | None:
-    """Use a code up. Returns {"email", "next", "link"} once; None when the code is
-    unknown, already used or expired."""
+    """Use a code up. Returns {"email", "next", "link", "user_id"} once; None when
+    the code is unknown, already used or expired. The account is found or made in
+    the same transaction, so an erased one can't come back afterwards."""
     if not isinstance(token, str) or not _TOKEN.fullmatch(token):
         return None
     digest = _hash(token)
@@ -411,17 +426,22 @@ def consume(token: str) -> dict | None:
                            " WHERE token_hash = ?", (digest,)).fetchone()
         # Gone either way: a used code, and an expired one, never come back.
         conn.execute("DELETE FROM email_signin_links WHERE token_hash = ?", (digest,))
+        found = (_found(conn, row) if row and row["created_at"] >= _ago(minutes=LINK_MINUTES)
+                 else None)
         conn.commit()
+        return found
     finally:
         conn.close()
-    if not row or row["created_at"] < _ago(minutes=LINK_MINUTES):
-        return None
-    return {"email": row["email"], "next": safe_next(row["next"]), "link": row["link"]}
+
+
+def _found(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    return {"email": row["email"], "next": safe_next(row["next"]), "link": row["link"],
+            "user_id": db.email_user_id(conn, row["email"])}
 
 
 class CodeResult(NamedTuple):
     """What typing a code did. `status` is one of:
-    "ok": signed in; `found` is {"email", "next", "link"} as consume() gives it.
+    "ok": signed in; `found` is what consume() gives.
     "wrong": not the code; `left` more guesses before it stops working.
     "dead": too many wrong guesses for this code.
     "locked": too many wrong guesses for this inbox today (the link still works).
@@ -455,7 +475,7 @@ def use_code(pending: str, code: str) -> CodeResult:
         misses = conn.execute(
             "SELECT COALESCE(SUM(misses), 0) FROM email_signin_sends"
             " WHERE inbox = ? AND created_at >= ?",
-            (inbox_key(row["email"]), _ago(days=1))).fetchone()[0]
+            (_inbox(row["email"]), _ago(days=1))).fetchone()[0]
         if misses >= MISSES_PER_INBOX_PER_DAY:
             conn.rollback()
             return CodeResult("locked")
@@ -463,9 +483,9 @@ def use_code(pending: str, code: str) -> CodeResult:
             # Used up, and the link with it.
             conn.execute("DELETE FROM email_signin_links WHERE token_hash = ?",
                          (row["token_hash"],))
+            found = _found(conn, row)
             conn.commit()
-            return CodeResult("ok", {"email": row["email"], "next": safe_next(row["next"]),
-                                     "link": row["link"]})
+            return CodeResult("ok", found)
         tries = row["tries"] + 1
         if tries >= MAX_TRIES:
             # The code stops working. The link in the same email still works.

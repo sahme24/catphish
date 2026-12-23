@@ -130,6 +130,16 @@ def test_the_code_needs_the_extensions_secret(site):
     assert redeem(browser(), code, verifier).status_code == 400
 
 
+def test_a_code_for_an_erased_account_is_refused_like_an_old_one(site):
+    verifier, challenge = pair()
+    code, _ = sign_in_from_extension(site, challenge)
+    with db._connect() as conn:
+        (uid,), = conn.execute("SELECT id FROM users").fetchall()
+    db.delete_account(uid)
+    refused, old = redeem(browser(), code, verifier), redeem(browser(), code, verifier)
+    assert refused.status_code == old.status_code == 400 and refused.json() == old.json()
+
+
 def test_a_web_page_cannot_swap_the_code(site):
     verifier, challenge = pair()
     code, _ = sign_in_from_extension(site, challenge)
