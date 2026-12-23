@@ -59,7 +59,7 @@ PROBLEMS = """() => {
   }
   for (const el of demo.querySelectorAll('*')) {
     // .top: the close button's tap area reaches into the card's padding on purpose.
-    if (seen(el) && !el.closest('svg, .say, .tap, .preview') && !el.matches('.top') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth)
+    if (seen(el) && !el.closest('svg, .say, .ghost, .preview') && !el.matches('.top') && el.scrollWidth > el.clientWidth + 1 && el.clientWidth)
       out.push(`cut off: ${el.className || el.tagName}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');
@@ -136,7 +136,7 @@ def test_every_message_can_be_checked_by_touch(site, device, width):  # noqa: F8
     page.on("request", lambda request: requests.append(request.url))
     demo, rows = page.locator("#phoneDemo"), page.locator("#phoneList button")
     assert demo.is_visible() and not page.locator("#demo").is_visible()
-    assert page.locator("#phoneList .tap").is_visible()
+    assert "next-step" in rows.first.get_attribute("class")
     answers, heights = [], {demo.bounding_box()["height"]}
     assert page.evaluate(PROBLEMS) == []
     for index in range(rows.count()):
@@ -154,7 +154,7 @@ def test_every_message_can_be_checked_by_touch(site, device, width):  # noqa: F8
         page.locator("#phoneAgain").tap()
         assert rows.first.is_visible() and not page.locator("#phoneCard").is_visible()
     assert answers == ANSWERS
-    assert page.locator("#phoneList .tap").count() == 0
+    assert demo.locator(".next-step").count() == 0
     # Same height in every step, so the page below never jumps.
     assert len(heights) == 1, heights
     assert requests == [] and page.problems == []
@@ -202,7 +202,7 @@ def test_screen_readers_get_names(site):  # noqa: F811
 def test_reduced_motion_stops_the_slide_and_the_pulse(site):  # noqa: F811
     browser, base = site
     page = _phone(browser, base, reduced_motion="reduce")
-    assert page.evaluate("getComputedStyle(document.querySelector('#phoneList .tap'), '::before').animationName") == "none"
+    assert page.evaluate("getComputedStyle(document.querySelector('#phoneList .next-step'), '::before').animationName") == "none"
     page.locator("#phoneList button").first.tap()
     page.locator("#phoneCheck").tap()
     page.locator("#phoneCard").wait_for(state="visible")
@@ -317,3 +317,22 @@ def test_computers_keep_the_inbox_example_only(site, width):  # noqa: F811
     assert page.locator("#demo").is_visible() and not page.locator("#phoneDemo").is_visible()
     assert page.locator("#phoneList button").count() == 0
     page.close()
+
+
+def test_it_plays_by_itself_until_the_first_touch(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base)
+    demo = page.locator("#phoneDemo")
+    demo.evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+    before = page.evaluate("scrollY")
+    page.locator("#phoneCard").wait_for(state="visible")
+    # It never takes the focus, moves the page or speaks to a screen reader.
+    assert page.evaluate("document.activeElement === document.body") and page.evaluate("scrollY") == before
+    assert page.locator("#phoneSay").inner_text() == ""
+    assert demo.locator(".ghost.on").inner_text() == ""
+    page.locator("#phoneAgain").tap()
+    page.wait_for_timeout(2500)
+    assert demo.locator(".ghost.on").count() == 0
+    assert page.locator("#phoneList button").first.is_visible()
+    assert page.problems == []
+    page.context.close()
