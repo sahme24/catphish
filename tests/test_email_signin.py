@@ -393,7 +393,7 @@ def test_others_cannot_lock_your_network_out_or_flood_an_inbox(site, monkeypatch
 def test_refused_recipient_still_counts(site):
     Sink.fail = smtplib.SMTPRecipientsRefused({"a@example.com": (550, b"no such user")})
     for _ in range(3):
-        assert _start(site, "a@example.com").status_code == 200
+        assert _start(site, "a@example.com").status_code == 503
     assert _start(site, "a@example.com").status_code == 429
     with db._connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0] == 3
@@ -402,12 +402,21 @@ def test_refused_recipient_still_counts(site):
 def test_failed_send_gives_its_place_back(site):
     Sink.fail = True
     for _ in range(5):
-        assert _start(site, "a@example.com").status_code == 200
+        failed = _start(site, "a@example.com")
+        assert failed.status_code == 503 and "couldn't send the email" in failed.json()["detail"]
     with db._connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM email_signin_sends").fetchone()[0] == 0
     Sink.fail = False
     assert _start(site, "a@example.com").status_code == 200
     assert len(Sink.sent) == 1
+
+
+def test_a_slow_mail_server_does_not_hold_the_page(site, monkeypatch):
+    done = threading.Event()
+    monkeypatch.setattr(app_module, "_SIGNIN_MAIL_WAIT_S", 0.05)
+    monkeypatch.setattr(mailer, "send_signin_link", lambda *a: done.wait(10) and "sent")
+    assert _start(site, "a@example.com").json()["message"] == es.SENT_REPLY
+    done.set()
 
 
 def test_limit_frees_up_after_an_hour(site):
@@ -449,7 +458,7 @@ def test_network_key():
 
 def test_daily_cap_per_network(site, monkeypatch):
     then = (datetime.now(timezone.utc) - timedelta(hours=3)).isoformat()
-    key = es.network_key("testclient")
+    key = db.scramble(es.network_key("testclient"))
     with db._connect() as conn:
         es._connect().close()
         for n in range(es.PER_NETWORK_PER_DAY):

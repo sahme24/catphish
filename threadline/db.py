@@ -12,6 +12,8 @@ object ids, never its email, which Microsoft does not always verify.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import re
 import secrets
@@ -130,6 +132,12 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_ip ON feedback(ip_hash, created_at);
+-- The server's own notes: the key that scrambles IP addresses when the
+-- settings give none, and what the owner was last emailed about.
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 OAUTH_STATE_MINUTES = 10
@@ -267,6 +275,91 @@ def init_db() -> None:
                      " ORDER BY created_at")
         conn.execute("DELETE FROM support_requests")
     purge_stale()
+    _key_old_ip_hashes()
+    # Only answers from now on are news to the owner (mailer.report_wrong).
+    with _connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO settings (key, value) SELECT 'wrong_reported',"
+                     " COALESCE(MAX(id), 0) FROM feedback")
+
+
+# --------------------------------------------------------------------------
+# Scrambled IP addresses
+#
+# The limits need to recognise a network for a day or two, never to know its
+# address, so only a form scrambled with this server's own key is kept.
+# --------------------------------------------------------------------------
+
+_ip_keys: dict[str, bytes] = {}    # database path -> the key kept in it
+
+
+def _ip_key() -> bytes:
+    """REPORTIT_IP_KEY, or else a key made once and kept in the database."""
+    if given := os.environ.get("REPORTIT_IP_KEY", "").strip():
+        return given.encode()
+    path = str(_db_path())
+    if path not in _ip_keys:
+        with _connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS settings"
+                         " (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('ip_key', ?)",
+                         (secrets.token_hex(32),))
+            _ip_keys[path] = conn.execute(
+                "SELECT value FROM settings WHERE key = 'ip_key'").fetchone()[0].encode()
+    return _ip_keys[path]
+
+
+def scramble(digest: str) -> str:
+    """The keyed form of an address digest. This is what gets stored."""
+    return hmac.new(_ip_key(), digest.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _key_old_ip_hashes() -> None:
+    """Rows from before the key: scramble them once, so today's limits carry on."""
+    key = _ip_key()
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not conn.execute("INSERT OR IGNORE INTO settings (key, value)"
+                            " VALUES ('ip_hashes_keyed', '1')").rowcount:
+            return
+        conn.create_function("keyed", 1, lambda digest: hmac.new(
+            key, digest.encode(), hashlib.sha256).hexdigest()[:32], deterministic=True)
+        for table in ("anon_uses", "anon_refunds", "feedback", "email_signin_sends"):
+            conn.execute(f"UPDATE {table} SET ip_hash = keyed(ip_hash) WHERE ip_hash != ''")
+
+
+# --------------------------------------------------------------------------
+# What the owner was last emailed about (mailer.py)
+# --------------------------------------------------------------------------
+
+def claim_notice(kind: str) -> bool:
+    """True for the first caller today, across every process."""
+    with _connect() as conn:
+        return conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?)"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE value != excluded.value",
+            ("notice:" + kind, utc_day())).rowcount > 0
+
+
+def release_notice(kind: str) -> None:
+    """The email never left, so today's place is free again."""
+    with _connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key = ?", ("notice:" + kind,))
+
+
+def wrong_since_report() -> tuple[int, int]:
+    """(how many new "this was wrong" answers, the newest one's number)."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*), COALESCE(MAX(id), 0) FROM feedback WHERE rating = 'wrong' AND id >"
+            " CAST(COALESCE((SELECT value FROM settings WHERE key = 'wrong_reported'), '0')"
+            " AS INTEGER)").fetchone()
+    return row[0], row[1]
+
+
+def mark_wrong_reported(newest: int) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('wrong_reported', ?)",
+                     (str(newest),))
 
 
 def _now() -> str:
@@ -1126,6 +1219,44 @@ def mark_ticket_emailed(ticket_id: int) -> None:
     with _connect() as conn:
         conn.execute("UPDATE support_tickets SET emailed_at = ? WHERE id = ?",
                      (_now(), ticket_id))
+
+
+def _account_columns(conn) -> list[tuple[str, str]]:
+    """Every (table, column) that names an account, read from the database
+    itself, so a table added later is never forgotten."""
+    found = []
+    for (table,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall():
+        columns = {r["name"] for r in conn.execute(f'PRAGMA table_info("{table}")')
+                   if r["name"] == "user_id"}
+        columns |= {r["from"] for r in conn.execute(f'PRAGMA foreign_key_list("{table}")')
+                    if r["table"] == "users"}
+        found += [(table, column) for column in sorted(columns)]
+    return found
+
+
+def delete_account(user_id: int) -> bool:
+    """Erase one person and everything stored about them, or nothing at all."""
+    from . import email_signin
+    with _connect() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        found = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+        if found is None:
+            return False
+        for table, column in _account_columns(conn):
+            conn.execute(f'DELETE FROM "{table}" WHERE "{column}" = ?', (user_id,))
+        conn.execute("DELETE FROM email_signin_links WHERE email = ?", (found["email"],))
+        conn.execute("DELETE FROM email_signin_sends WHERE inbox = ?",
+                     (email_signin.inbox_key(found["email"]),))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    return True
+
+
+def deletion_ticket_user(ticket_id: int) -> int | None:
+    """Whose account a deletion request is about. None for a help ticket."""
+    with _connect() as conn:
+        row = conn.execute("SELECT user_id FROM support_tickets WHERE id = ? AND topic = 'deletion'",
+                           (ticket_id,)).fetchone()
+    return row["user_id"] if row else None
 
 
 def resolve_ticket(ticket_id: int) -> None:

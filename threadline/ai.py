@@ -608,7 +608,29 @@ def review_prompt(case: dict) -> str:
     return "Review this scan and give your risk score:\n\n" + case_brief(case)
 
 
+# Server-paid reviews that failed since the last one that worked.
+_failed_in_a_row = 0
+
+
+def failed_in_a_row() -> int:
+    return _failed_in_a_row
+
+
 def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
+    """_analyze_case(), keeping count of failures in a row on the server's key."""
+    global _failed_in_a_row
+    try:
+        opinion = _analyze_case(case, api_key)
+    except Exception:
+        if api_key is None:
+            _failed_in_a_row += 1
+        raise
+    if api_key is None:
+        _failed_in_a_row = 0
+    return opinion
+
+
+def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
     """Return the AI analyst's read of the case:
     {risk_score, confidence, summary, actions}.
 

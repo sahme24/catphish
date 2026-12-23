@@ -30,6 +30,8 @@ USED = "You already asked us to open this link. Scan the message again to open i
 STALE = "This result was updated since. Scan the message again to open more links."
 BUSY = "We're still opening another link for you. Please wait for it to finish."
 DAILY = "You've opened as many skipped links as we allow in a day. Please try again tomorrow."
+EVERYONE = ("CatPhish has opened as many skipped links as it can for one day. This isn't "
+            "about you. Please try again tomorrow.")
 
 
 class Claims:
@@ -60,9 +62,10 @@ class Claims:
                 return BUSY
             if version != scan["version"]:
                 return STALE
-            if (len(self._visits) >= self.everyone
-                    or sum(visit[1] == who for visit in self._visits) >= self.per_person):
+            if sum(visit[1] == who for visit in self._visits) >= self.per_person:
                 return DAILY
+            if len(self._visits) >= self.everyone:
+                return EVERYONE
             scan["used"].add(number)
             self._scans[nonce] = {**scan, "at": now, "busy": True}
             self._visits.append((now, who, nonce, number))
