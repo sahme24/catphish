@@ -30,6 +30,7 @@ def client(monkeypatch, tmp_path):
     db.init_db()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module, "_ATTEMPTS", app_module.admission.Attempts())
     monkeypatch.setattr("threadline.sms.reputation_findings", lambda *a, **k: [])
     monkeypatch.setitem(getattr(app_module, "_ready", {}), "at", 0.0)
     with TestClient(app_module.app) as c:
@@ -70,7 +71,12 @@ def slow_scan(monkeypatch):
 
 def _nothing_held():
     budget = app_module.app.state.work_budget
-    return not budget._active and not budget._held and not budget._line
+    return not (budget._active or budget._held or budget._line or budget._door
+                or budget._ending)
+
+
+def _ending():
+    return bool(app_module.app.state.work_budget._ending)
 
 
 def test_closing_the_live_page_stops_the_scan_and_frees_the_place(client, slow_scan):
@@ -78,9 +84,10 @@ def test_closing_the_live_page_stops_the_scan_and_frees_the_place(client, slow_s
     with client.websocket_connect("/ws/scan") as ws:
         ws.send_json(SMS)
         assert scanning.wait(10)
-    assert _wait_until(_nothing_held)
+    # The scan's thread is still at work, so its place isn't free yet.
+    assert _wait_until(_ending)
     finish.set()
-    time.sleep(0.3)
+    assert _wait_until(_nothing_held)
     assert ran == ["read"]
     # The same person can try again straight away.
     assert client.post("/api/scan", json=SMS).status_code == 200
@@ -113,12 +120,191 @@ def test_closing_a_plain_request_does_the_same(client, slow_scan, accept):
         assert await asyncio.to_thread(scanning.wait, 10)
         left.set()
         await asyncio.wait_for(asyncio.gather(request, return_exceptions=True), 5)
-        assert _nothing_held()
+        assert _ending()
         finish.set()
-        await asyncio.sleep(0.3)
+        assert await asyncio.to_thread(_wait_until, _nothing_held)
 
     asyncio.run(go())
     assert ran == ["read"]
+
+
+def test_leaving_during_the_last_step_keeps_the_place_until_it_ends(client, monkeypatch):
+    asking, finish, done = threading.Event(), threading.Event(), []
+    real = app_module._finalize_case
+
+    def finalize(*args, **kwargs):
+        asking.set()
+        finish.wait(20)
+        done.append(1)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "_finalize_case", finalize)
+    with client.websocket_connect("/ws/scan") as ws:
+        ws.send_json(SMS)
+        assert asking.wait(10)
+    assert _wait_until(_ending) and not done
+    # Trying again waits for that to end instead of being refused.
+    again = []
+    retry = threading.Thread(target=lambda: again.append(client.post("/api/scan", json=SMS)))
+    retry.start()
+    assert _wait_until(lambda: app_module.app.state.work_budget._door)
+    finish.set()
+    retry.join(10)
+    assert again[0].status_code == 200 and _wait_until(_nothing_held)
+
+
+# ---- the page tries the same scan again -------------------------------------
+
+ATTEMPT = "3f0c2a9e-7b1d-4c55-9a10-2f6f0c1d2e3b"
+
+
+def _scans_left(client):
+    return client.get("/api/config").json()["anon_scans_left"]
+
+
+def _drop_a_live_scan(client, slow_scan, attempt):
+    ran, scanning, finish = slow_scan
+    scanning.clear()
+    finish.clear()
+    with client.websocket_connect("/ws/scan") as ws:
+        ws.send_json({**SMS, "attempt": attempt})
+        assert scanning.wait(10)
+        ws.close()
+        assert _wait_until(_ending)
+    finish.set()
+    assert _wait_until(_nothing_held)
+
+
+def test_a_dropped_scan_is_tried_again_on_the_same_free_scan(client, slow_scan):
+    before = _scans_left(client)
+    _drop_a_live_scan(client, slow_scan, ATTEMPT)
+    assert _scans_left(client) == before - 1
+    reply = client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+    assert reply.status_code == 200 and reply.json()["anon_scans_left"] == before - 1
+    assert _scans_left(client) == before - 1
+    # Once, and not after a result.
+    client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+    assert _scans_left(client) == before - 2
+
+
+def _stream(client, attempt):
+    """A streamed scan. Returns what its generator hands over, one by one."""
+    from starlette.requests import Request
+    request = Request({"type": "http", "method": "POST", "path": "/api/scan", "query_string": b"",
+                       "headers": [(b"accept", b"application/x-ndjson")], "client": ("testclient", 1)})
+    access = app_module._scan_access(request, None, None, False, attempt)
+    return app_module._events(app_module._stream_scan, (
+        SMS["raw"], "sms", "", False, None, None, access, True), access)
+
+
+@pytest.mark.parametrize("until,cost", [("accepted", 1), ("scan_complete", 2)])
+def test_a_dropped_stream_counts_as_dropped_only_without_a_result(client, until, cost):
+    before = _scans_left(client)
+
+    async def go():
+        events = _stream(client, ATTEMPT)
+        async for line in events:
+            if json.loads(line)["type"] == until:
+                if until == "scan_complete":
+                    await anext(events, None)    # it was handed over
+                break
+        await events.aclose()
+
+    asyncio.run(go())
+    client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+    assert _scans_left(client) == before - cost
+
+
+def test_only_the_same_attempt_shares_a_free_scan(client, slow_scan, monkeypatch):
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 9)
+    before = _scans_left(client)
+    _drop_a_live_scan(client, slow_scan, ATTEMPT)
+    client.post("/api/scan", json={**SMS, "attempt": ATTEMPT[::-1]})
+    client.post("/api/scan", json={**SMS, "attempt": {"not": "an id"}})
+    assert _scans_left(client) == before - 3
+    _drop_a_live_scan(client, slow_scan, "short")
+    client.post("/api/scan", json={**SMS, "attempt": "short"})
+    assert _scans_left(client) == before - 5
+
+
+def test_a_scan_with_a_result_is_never_repeated_for_free(client):
+    before = _scans_left(client)
+    with client.websocket_connect("/ws/scan") as ws:
+        ws.send_json({**SMS, "attempt": ATTEMPT})
+        while ws.receive_json()["type"] != "scan_complete":
+            pass
+    assert _wait_until(_nothing_held)
+    client.post("/api/scan", json={**SMS, "attempt": ATTEMPT})
+    assert _scans_left(client) == before - 2
+
+
+def test_trying_again_still_counts_toward_the_daily_ai_limit(client, slow_scan, monkeypatch):
+    asked = []
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
+    monkeypatch.setattr(app_module.ai, "should_skip_ai", lambda evidence: False)
+    monkeypatch.setattr(app_module, "_ai_opinion", lambda *a, **k: asked.append(1) or (None, None))
+    monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", 1)
+    slow_scan[2].set()
+    assert client.post("/api/scan", json=SMS).status_code == 200 and asked == [1]
+    _drop_a_live_scan(client, slow_scan, ATTEMPT)
+    assert client.post("/api/scan", json={**SMS, "attempt": ATTEMPT}).status_code == 200
+    assert asked == [1]
+
+
+# ---- a closer look ----------------------------------------------------------
+
+@pytest.fixture
+def signed_in(client, monkeypatch):
+    user = db.upsert_google_user("look@example.org", "Look", "sub-look")
+    client.cookies.set("__session", db.create_session(user["id"]))
+    monkeypatch.setattr(app_module.agent, "is_configured", lambda: True)
+    return client, client.post("/api/scan", json={**SMS, "offline": True}).json()
+
+
+def test_closing_a_closer_look_stops_it_and_frees_the_place(signed_in, monkeypatch):
+    client, case = signed_in
+    thinking, stopped = threading.Event(), threading.Event()
+
+    async def investigate(*args, **kwargs):
+        thinking.set()
+        try:
+            await asyncio.sleep(30)
+        finally:
+            stopped.set()
+
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+    with client.websocket_connect("/ws/investigate") as ws:
+        ws.send_json({"case": case})
+        assert thinking.wait(10)
+        ws.close()
+        assert stopped.wait(5)
+    assert _wait_until(_nothing_held)
+
+
+def test_a_closer_look_keeps_the_database_off_the_event_loop(signed_in, monkeypatch):
+    client, case = signed_in
+    on_the_loop = []
+    real = db._connect
+
+    def connect(*args):
+        try:
+            asyncio.get_running_loop()
+            on_the_loop.append(1)
+        except RuntimeError:
+            pass
+        return real(*args)
+
+    async def investigate(*args, **kwargs):
+        return {"opinion": {"risk_score": 90, "confidence": "HIGH", "summary": "A scam.", "actions": [],
+                            "scam_type": "other"}, "steps": []}
+
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+    monkeypatch.setattr(db, "_connect", connect)
+    with client.websocket_connect("/ws/investigate") as ws:
+        ws.send_json({"case": case})
+        while (event := ws.receive_json())["type"] not in ("investigation_complete", "error"):
+            pass
+    assert event["type"] == "investigation_complete" and on_the_loop == []
 
 
 def test_no_more_links_open_once_the_person_has_left(monkeypatch):
@@ -235,15 +421,29 @@ def test_readyz_checks_once_however_often_it_is_asked(client, monkeypatch):
 
 # ---- an unreadable screenshot -----------------------------------------------
 
+def _send_picture(client):
+    return client.post("/api/scan/image", files={
+        "file": ("blank.png", b"\x89PNG\r\n\x1a\n" + bytes(32), "image/png")})
+
+
 @pytest.mark.parametrize("text", [None, "  \n"])
-def test_an_unreadable_screenshot_does_not_cost_a_guest_scan(client, monkeypatch, text):
+def test_unreadable_screenshots_never_cost_a_guest_scan(client, monkeypatch, text):
     monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
     monkeypatch.setattr(app_module.ocr, "try_text", lambda image: text)
-    before = client.get("/api/config").json()["anon_scans_left"]
-    reply = client.post("/api/scan/image", files={
-        "file": ("blank.png", b"\x89PNG\r\n\x1a\n" + bytes(32), "image/png")})
-    assert reply.status_code == 422
-    assert client.get("/api/config").json()["anon_scans_left"] == before
+    before = _scans_left(client)
+    assert [_send_picture(client).status_code for _ in range(3)] == [422] * 3
+    assert _scans_left(client) == before
+
+
+def test_a_picture_is_only_read_for_someone_with_scans_left(client, monkeypatch):
+    read = []
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: read.append(1) or SMS["raw"])
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 1)
+    assert _send_picture(client).status_code == 200 and read == [1]
+    reply = _send_picture(client)
+    assert reply.status_code == 429 and reply.json()["detail"]["needs_auth"] is True
+    assert read == [1]
 
 
 # ---- which site opened the live scan ----------------------------------------
