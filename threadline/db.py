@@ -163,6 +163,18 @@ def _connect() -> sqlite3.Connection:
     return conn
 
 
+def check_writable(seconds: float = 2.0) -> None:
+    """Write one row and take it back. Raises sqlite3.Error when the database
+    can't be written within `seconds`."""
+    conn = sqlite3.connect(_db_path(), timeout=seconds, isolation_level=None)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("INSERT INTO metrics (key, value) VALUES ('ready-check', 0)")
+        conn.execute("ROLLBACK")
+    finally:
+        conn.close()
+
+
 def init_db() -> None:
     with _connect() as conn:
         try:
