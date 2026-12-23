@@ -14,6 +14,7 @@ CUT, WHO, CHARGE = "Threat to cut you off", "Security alert with a number to cal
 POWER, PARCEL, TOLL = "Threat to cut your power", "Parcel that needs something from you", "Toll to pay in a hurry"
 CASE, NUMBER, BENEFIT = "Police or court threat", "Your ID number or licence is at risk", "Benefit or tax money on hold"
 PHONE, ALERT = "Your phone or photos are at risk", "Alert sent in an odd way"
+TICKET = "Ticket or court notice by text"
 PIN, HIDDEN = "Asks for your PIN or password", "Words spelled to get past filters"
 
 SCAMS = {
@@ -38,6 +39,14 @@ SCAMS = {
         "Coinbase: 441902 is the code for a withdrawal of 0.4 BTC. Not you? Ring our team on 613 555 0142",
         "Your Google verification settings were changed. If this wasn't you, contact support at 613 555 0142",
     ],
+    # A code with a number to call. The words come in many orders.
+    "codes": [
+        "Your Kraken login code: 118204. Never share this code. If you have not asked for it, call (888) 555-0142. Ref KR118",
+        "(GEMINI) 551209 is the OTP for your withdrawal. Was not you? Please ring +1 (888) 555-0142",
+        "Microsoft security code 7741. If this wasn't you, contact us at 1-888-555-XXXX",
+        "Binance: 118204 is the verification code for your new wallet address. Didn't request? Call (888) 555-0142",
+        "New sign-in to your iCloud from Ohio. If you did not do this call 888 555 0142",
+    ],
     CHARGE: [
         "(Did you attempt $93.12 @ Corner Mart #61? Call us:) 613 555 0142 to approve/decline",
         "New transaction of $85.40 at Dollar Barn. Call 613 555 0142 to approve or decline",
@@ -48,6 +57,12 @@ SCAMS = {
         "Hello, this is about a $900 laptop on your Amazon account. To cancel it, press 1 for an agent",
         "Your Amazon order for a laptop, $1,299.00, was charged. If you did not authorize it call 613 555 0142",
         "PayPal: you paid $489.99 to Geek Squad. To cancel or dispute call 613 555 0142",
+    ],
+    "stores": [
+        "A charge of $88.12 was made via Apple Pay at the App Store. Not done by you? Contact support at +1 888 555-0142",
+        "You were charged $412.75 through PayPal for a phone. If you did not do this, contact customer care now 888 555 0142",
+        "Your PayPal was charged $318.20 for virus software. If this is a mistake, call support 888-555-0142",
+        "Google Play: $64.99 was debited for a game pass. If this wasn't you call support 888-555-0142",
     ],
     POWER: [
         "Notice: the electricity at your home gets cut at 9 pm since the November bill is not updated. "
@@ -72,6 +87,14 @@ SCAMS = {
         "407 ETR: final notice, your outstanding toll of $6.70 must be paid immediately. Reply Y to get the payment link",
         "Final toll notice for your vehicle. Please settle it immediately or a penalty applies",
     ],
+    TICKET: [
+        "COUNTY COURT OF OAK, STATE OF OHIO. Case No: 26-TR-118 Judge: Ann Reed. NOTICE OF INFRACTION HEARING, toll violation. "
+        "Under Vehicle Code 118 you must appear in person or pay the penalty before the hearing date",
+        "Last reminder from the City of Oakville about your unpaid parking invoice. A $25 daily late fee starts if you don't pay today",
+        "Your licence will be suspended on Friday over an unpaid traffic ticket. This is a final notice, pay now",
+        "Notice of violation: your vehicle passed a toll without payment. Pay within 12 hours or it goes to the DMV and hurts your "
+        "credit score",
+    ],
     CASE: [
         "Fraud unit: a complaint was filed against you on Monday. Phone Captain Reed today, 613 555 0142",
         "This is Officer Dale from the CRA. Call 613 555 0142 today or a warrant will be issued for your arrest",
@@ -86,6 +109,8 @@ SCAMS = {
     BENEFIT: [
         "Service Canada: your benefit payment is on hold. Confirm your banking information to release it",
         "Your e-Transfer is on hold. Verify your identity to accept $250.00",
+        "Ohio Department of Revenue: your refund was approved. Please submit your payment details by Friday or it is cancelled",
+        "Franchise Tax Board: we need your correct bank information to send your state refund",
         "Trillium Benefit: your payment of $238 failed. Update your bank information",
         "Your EBT card benefits will be closed unless you confirm your profile information",
         "Tax office: your refund of $612 is stuck, the bank details are wrong. Submit the new form tonight",
@@ -114,6 +139,7 @@ WITH_A_LINK = {
     "Your account needs face verification to stay open. Start at": CUT,
     "The old firmware on your wallet has a bug and you risk losing your assets. Update at": CUT,
     "Visa 4412 locked. Authenticate to restore it at": CUT,
+    "OAK PARKING INFRACTION NOTICE. Code P7, no parking zone. Make your payment on time and your licence stays valid": TICKET,
     "ServiceOntario: please update your information to keep your record current at": NUMBER,
     "Wells Fargo alert 1379. Please look at": "Well-known company, unknown link",
     "Binance: withdrawal code 2993. To cancel, visit": WHO,
@@ -180,6 +206,36 @@ ORDINARY = [
     "The toll road is faster but it's $8, take the 417 if you can. Pay cash if you go that way",
     "Your toll account balance is low. Add funds before your next trip.",
     "Your toll bill of $24.10 is due Jan 8.",
+    # Cities, courts, tolls and parking
+    "City of Oakville: parking ticket 118 is unpaid. Pay by Jan 9 to avoid a $15 late fee, or ask for a review at city hall.",
+    "City of Oakville: your parking ticket is overdue. Unpaid tickets can stop you from renewing your plate. Call 613 555 0142",
+    "Oakville Parking: your permit ends Jan 31. Renew it before then so you don't get a ticket.",
+    "ParkOak: your parking session ends in 10 minutes. Add time in the app.",
+    "Your car was towed from Elm St. There is a $35 daily storage fee. Call the yard at 613 555 0142",
+    "Oak County Court: reminder, hearing on Jan 9 at 9 AM, courtroom 3B, Judge Reed, case no. 26-118. Reply STOP to opt out.",
+    "Oak County Court: your traffic ticket is due Jan 9. If you can't pay, call the clerk at 613 555 0142 about a payment plan.",
+    "Oak County Court: your payment for case no. 26-118 was received. Nothing more is due. Thank you.",
+    "Oak County Court: you missed your payment of $85. Please call the clerk at 613 555 0142 or your licence may be suspended.",
+    "Oak County Court: your traffic hearing before Judge Reed moved to Jan 16. You must appear in person.",
+    "Oak Bridge Toll: your statement for $6.95 is ready. It is due on Jan 20.",
+    "Oak Bridge Toll: two trips could not be matched to your tag. Please check your plate number with us, 613 555 0142",
+    "Oak Bridge Toll: your card on file expired. Tolls will be billed by mail until you add a new one.",
+    "Oakville Police: roads are icy tonight, please avoid driving. Traffic tickets can now be paid online.",
+    "School parking notice: cars left in the bus lane today will get a ticket. Please move them.",
+    "Your lawyer: the judge dropped the parking violation, so there's no fine to pay and your licence is fine.",
+    "Oak Driving School: pay the $85 balance by Friday to keep your licence test date.",
+    "Your software license will be suspended if the invoice isn't paid today. Oak IT, 613 555 0142",
+    # A real refund, and somebody who files for you
+    "Ohio Department of Taxation: your refund was approved. Allow 10 days for the deposit.",
+    "Oak Tax: the CRA approved your refund! Please drop off your direct deposit details at our office.",
+    # Codes and stores
+    "Your Coinbase code is 118204. Don't share it. We will never call you.",
+    "Lakeside Bank: your withdrawal code is 118204. If this wasn't you, call us at 613 555 0142",
+    "You paid $45.00 through PayPal to Oak Yoga. If you need to change your class, call 613 555 0142",
+    "Oak Cafe: you were charged $8.50 via Apple Pay. Not right? Call us at 613 555 0142",
+    "Oak Crypto Club: the login code for tonight's talk is 4410. If you did not get in, call 613 555 0142",
+    "Gift card received? If not, contact the store's support desk at 613 555 0142. You paid $20 with PayPal.",
+    "Oak Games: your Google Play gift card is ready for pickup. Call 613 555 0142 if you did not order one.",
     # Police, courts, licences
     "Court reminder: you are due in court on Jan 9 at 9:30, 161 Elgin St. Missing it may lead to a warrant.",
     "Jury reminder: please report on Monday at 8:30 AM to the Ottawa courthouse. Bring this summons.",
@@ -216,6 +272,9 @@ ORDINARY_WITH_A_LINK = [
     "Harbour Cameras: a firmware update for your camera fixes a bug. Get it at",
     "Oak Bikes: bike 12 is locked and your trip has ended. Receipt",
     "ServiceOntario on Bank St has moved, here's the map",
+    "City of Oakville: parking ticket 118 is due Jan 9. Pay it here:",
+    "Oak County Court: your hearing is on Jan 9. Directions and parking:",
+    "Pay for today's parking at the arena here",
     "Lost phone found on Route 7, see our lost and found page",
     "Your gym pass is ready, see",
     "Thanks for your order! We left it with your neighbour because there was no safe place. Photo",
@@ -223,7 +282,8 @@ ORDINARY_WITH_A_LINK = [
     "Here are the court documents you asked for, Sam. Lee Law",
 ]
 
-_EVERY = [(title, text) for title, texts in SCAMS.items() for text in texts]
+_GROUPS = {"codes": WHO, "stores": CHARGE}
+_EVERY = [(_GROUPS.get(title, title), text) for title, texts in SCAMS.items() for text in texts]
 
 
 @pytest.mark.parametrize("title, text", _EVERY)
@@ -270,7 +330,7 @@ def test_a_company_app_or_the_number_on_your_card_is_the_honest_way():
 
 
 # Each repeats the start of a story that never gets its end.
-_PARTS = ["your account ", "your card is ", "parcel $1 ", "dear a b ", "firmware ", "td ", "card blocked ", "$1 call ", "parcel address ", "toll pay ", "power bill ", "b.l.0.c.k ",
+_PARTS = ["your account ", "your card is ", "parcel $1 ", "dear a b ", "firmware ", "td ", "card blocked ", "$1 call ", "parcel address ", "toll pay ", "parking fine ", "court judge ", "your coinbase ", "refund department of ", "power bill ", "b.l.0.c.k ",
           "a case against you ", "S I M ", "1,", "if not you ", "amazon $5 charged ", "photos storage ", "FRM: MSG: ",
           "warrant ", "licence suspended ", "refund incorrect ", "a.b,c-", "verify "]
 
