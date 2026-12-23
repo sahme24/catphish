@@ -1607,6 +1607,7 @@ function takeLinkedText() {
   setKind("sms");
   $("sharedShot").classList.add("hidden");
   $("rawInput").value = text;
+  $("smsSender").value = "";      // the last message's sender didn't send this one
   $("sharedText").textContent = text
     ? "This is the text you shared. Read it over, then tap Check it. The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below."
     : "We couldn’t find any text in what you shared. Try a clearer screenshot, or paste the text below.";
@@ -2192,6 +2193,7 @@ async function runImageScan(file, sender, check) {
   const form = new FormData();
   form.append("file", file, file.name || "screenshot.png");
   if (sender) form.append("sender", sender);
+  form.append("attempt", tryNumber([file.name, file.size, file.lastModified, sender]));
 
   const [r, data] = await ask(check, "/api/scan/image", {
     method: "POST",
@@ -2286,9 +2288,9 @@ $("analyze").onclick = async () => {
         if (!e.transport) throw e;
         found = await runScanOverHttp(payload, e.interrupted, check);
       }
-      lastTry = null;
     }
     if (check.replaced) return REPLACED;
+    lastTry = null;
     currentCase = found;
     $("progressPanel").classList.add("hidden");
     takeOffer(currentCase);

@@ -226,6 +226,51 @@ def test_a_shared_text_is_not_hidden_by_the_answer_before_it(scan_page, result):
     page.locator("#results").wait_for()
 
 
+def test_a_shared_text_never_takes_over_the_last_messages_sender(scan_page, result):
+    page = scan_page("refuse", answers=[{"json": result}])
+    page.click("#modeSms")
+    page.fill("#smsSender", "+1 613 555 0144")
+    page.fill("#rawInput", "Lunch at noon?")
+    page.evaluate("text => { location.hash = '#text=' + encodeURIComponent(text); }", TEXT)
+    page.get_by_text("This is the text you shared.").wait_for()
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    asked = json.loads(page.asked[0])
+    assert asked["raw"] == TEXT and asked["sender"] == ""
+
+
+def test_every_try_at_one_picture_has_the_same_number(scan_page, result):
+    page = scan_page("done")
+    sent, replies = [], [None, {"json": result}, {"json": result}]
+
+    def answer(route):
+        sent.append(re.search(r'name="attempt"\s+([0-9a-f]{32})\s', route.request.post_data_buffer.decode("latin-1"))[1])
+        reply = replies.pop(0)
+        route.abort() if reply is None else route.fulfill(**reply)
+    page.route("**/api/scan/image", answer)
+    page.click("#modeSms")
+    shot = {"name": "text.png", "mimeType": "image/png", "buffer": b"\x89PNG\r\n\x1a\n" + bytes(32)}
+    page.set_input_files("#smsShot", shot)
+    page.click("#analyze")
+    page.get_by_role("button", name="Try again").click()
+    page.locator("#results").wait_for()
+    page.click("#newCase")
+    page.set_input_files("#smsShot", shot)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    assert sent[0] == sent[1] != sent[2]
+
+
+def test_signing_in_halfway_is_said_and_keeps_the_message(scan_page):
+    words = "You signed in while this was being checked, so we stopped. Check it again to use your account."
+    page = scan_page("drop", answers=[{"status": 409, "json": {"detail": {"message": words}}}])
+    page.fill("#rawInput", EMAIL)
+    page.click("#analyze")
+    page.get_by_text(words).wait_for()
+    assert page.locator("#rawInput").input_value() == EMAIL and page.locator("#analyze").is_enabled()
+    assert len(page.asked) == 1
+
+
 def test_a_shared_text_survives_a_check_started_with_one_tap(scan_page):
     page = scan_page("refuse", user_agent=PHONE, viewport={"width": 375, "height": 700},
                      permissions=["clipboard-read", "clipboard-write"])

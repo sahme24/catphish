@@ -1181,16 +1181,18 @@ class _ScanAccess:
     # Set once links are opened or the AI review is asked: from then on the
     # scan counts, whatever happens to it.
     costly: bool = False
-    # The page's attempt, until the person has their result or an error. If the
-    # connection drops before that, they may try again on the same guest scan.
-    retry: tuple | None = None
+    # The page's try that used this guest scan, so it can try once more on the
+    # same one (admission.Attempts).
+    attempt: tuple | None = None
 
 
 _ATTEMPTS = admission.Attempts()
 
 
-def _scan_access(connection, user, own_key, offline: bool, attempt=None) -> _ScanAccess:
-    """One admission decision for text, screenshot and streaming scans."""
+def _scan_access(connection, user, own_key, offline: bool, attempt=None, *message) -> _ScanAccess:
+    """One admission decision for text, screenshot and streaming scans.
+    `attempt` is the page's id for this try at `message`."""
+    attempt = _ATTEMPTS.key(_guest_ip(connection), attempt, offline, *message)
     access = _admit_scan(connection, user, own_key, offline, attempt)
     access.offline = offline
     return access
@@ -1202,15 +1204,22 @@ def _no_guest_scans(refresh_at) -> HTTPException:
         "needs_auth": True, "refresh_at": refresh_at})
 
 
-def _check_guest_scans(connection) -> None:
+def _check_guest_scans(connection, offline: bool, attempt, *message) -> None:
     """Refuse a guest with no scans left, without using one."""
-    used, refresh_at = db.anon_usage(_guest_ip(connection))
-    if used >= _ANON_DAILY_LIMIT:
+    who = _guest_ip(connection)
+    used, refresh_at = db.anon_usage(who)
+    if used >= _ANON_DAILY_LIMIT and not _ATTEMPTS.waiting(
+            _ATTEMPTS.key(who, attempt, offline, *message)):
         raise _no_guest_scans(refresh_at)
 
 
 def _admit_scan(connection, user, own_key, offline: bool, attempt) -> _ScanAccess:
+    counted = _ATTEMPTS.again(attempt)
     if user is not None:
+        if counted:
+            # Started as a guest, and this try would save it to an account.
+            raise HTTPException(409, detail={"message": "You signed in while this was being checked, so we "
+                                                        "stopped. Check it again to use your account."})
         enabled = not offline and (own_key is not None or ai.is_configured())
         used = 0
         if enabled and own_key is None:
@@ -1223,25 +1232,23 @@ def _admit_scan(connection, user, own_key, offline: bool, attempt) -> _ScanAcces
                                    limit_resets_at=refresh_at or db.next_reset())
         return _ScanAccess(enabled, used=used, full=True)
 
-    who = _guest_ip(connection)
-    retry = None
-    counted = _ATTEMPTS.again(who, attempt)
     if counted:
         left, anon_use = counted
     else:
-        allowed, left, refresh_at, anon_use = db.consume_anon_quota(who, _ANON_DAILY_LIMIT)
+        allowed, left, refresh_at, anon_use = db.consume_anon_quota(
+            _guest_ip(connection), _ANON_DAILY_LIMIT)
         if not allowed:
             raise _no_guest_scans(refresh_at)
-        retry = _ATTEMPTS.begin(who, attempt)
+        _ATTEMPTS.note(attempt, (left, anon_use))
     used_guest_ai = connection.cookies.get(_GUEST_AI_COOKIE) == db.utc_day()
     ai_scans = _guest_ai_scans(connection)
     beyond = _ANON_DAILY_LIMIT - left > ai_scans or (ai_scans == 1 and used_guest_ai)
     if offline or beyond:
         return _ScanAccess(False, anon_left=left, guest_status="basic",
-                           signin_prompt=used_guest_ai, anon_use=anon_use, retry=retry)
+                           signin_prompt=used_guest_ai, anon_use=anon_use, attempt=attempt)
     # The free scan is the whole product, not a sample of it.
     return _ScanAccess(ai.is_configured(), anon_left=left, full=True, anon_use=anon_use,
-                       retry=retry)
+                       attempt=attempt)
 
 
 def _set_guest_cookie(request: Request, response: Response, day: str) -> None:
@@ -1275,7 +1282,7 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
 
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline,
-                                     req.attempt)
+                                     req.attempt, req.kind, req.sender, req.raw)
 
     return await _scan_response(req, request, response, user, own_key, access)
 
@@ -1285,12 +1292,11 @@ async def _scan_response(req, request, response, user, own_key, access):
         # Stream from the same pipeline as the website. The client acknowledges
         # guest_ai_day via /api/guest-ai-cookie after the response has started.
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
-                               req.offline, user, own_key, access, True, access=access)
+                               req.offline, user, own_key, access, True)
 
     result = await _while_connected(
         request.receive, _whole_scan(req, request, response, user, own_key, access))
     if result is _ABORTED:
-        _dropped(access)
         return Response(status_code=499)    # nobody is there to read it
     return result
 
@@ -1396,8 +1402,9 @@ async def api_scan_image(request: Request, response: Response,
         b"1", b"true", b"on", b"yes")
 
     own_key = _http_user_key(request, user)
+    attempt = fields.get("attempt", ("text/plain", b""))[1].decode("utf-8", errors="replace")
     if user is None:
-        await asyncio.to_thread(_check_guest_scans, request)
+        await asyncio.to_thread(_check_guest_scans, request, offline, attempt, sender, image_bytes)
 
     text = await admission.in_thread(ocr.try_text, image_bytes)
     if text is None:
@@ -1413,7 +1420,8 @@ async def api_scan_image(request: Request, response: Response,
                    "sharper image that shows the whole message.")
 
     # Only now is there something to check, so only now does it use up a scan.
-    access = await asyncio.to_thread(_scan_access, request, user, own_key, offline)
+    access = await asyncio.to_thread(_scan_access, request, user, own_key, offline,
+                                     attempt, sender, image_bytes)
     access.screenshot = True
     req = ScanRequest(raw=text, sender=sender, offline=offline, kind="sms")
     return await _scan_response(req, request, response, user, own_key, access)
@@ -2081,7 +2089,7 @@ async def ws_scan(websocket: WebSocket,
 
     try:
         access = await asyncio.to_thread(_scan_access, websocket, user, own_key, offline,
-                                         req.get("attempt"))
+                                         req.get("attempt"), kind, sender, raw)
     except HTTPException as e:
         await send("error", **e.detail)
         await websocket.close()
@@ -2092,31 +2100,12 @@ async def ws_scan(websocket: WebSocket,
         await websocket.close()
         return
 
-    async def answer(kind: str, **payload) -> bool:
-        sent = await send(kind, **payload)
-        if sent and kind in _ANSWERS:
-            access.retry = None
-        return sent
-
-    try:
-        await _while_connected(websocket.receive, _stream_scan(
-            raw, kind, sender, offline, user, own_key, access, False, answer))
-    finally:
-        _dropped(access)
+    await _while_connected(websocket.receive, _stream_scan(
+        raw, kind, sender, offline, user, own_key, access, False, send))
     try:
         await websocket.close()
     except (RuntimeError, WebSocketDisconnect):
         pass
-
-
-# The events that end a scan. Once one is sent, the person has their answer.
-_ANSWERS = ("scan_complete", "error")
-
-
-def _dropped(access: _ScanAccess) -> None:
-    """The connection closed. A guest without an answer may try once more."""
-    if access.retry and access.anon_use is not None:
-        _ATTEMPTS.dropped(access.retry, (access.anon_left, access.anon_use))
 
 
 class _EventResponse(StreamingResponse):
@@ -2129,12 +2118,12 @@ class _EventResponse(StreamingResponse):
             await self.body_iterator.aclose()
 
 
-def _event_response(job, *args, access=None):
-    return _EventResponse(_events(job, args, access), media_type="application/x-ndjson",
+def _event_response(job, *args):
+    return _EventResponse(_events(job, args), media_type="application/x-ndjson",
                           headers={"X-Accel-Buffering": "no"})
 
 
-async def _events(job, args, access):
+async def _events(job, args):
     """Keep progress, images and the verdict on one bounded request."""
     events = asyncio.Queue(maxsize=8)
 
@@ -2162,12 +2151,8 @@ async def _events(job, args, access):
                 continue
             if event is None:
                 break
-            if access and event["type"] in _ANSWERS:
-                access.retry = None
             yield (json.dumps(event, ensure_ascii=True) + "\n").encode()
     finally:
-        if access:
-            _dropped(access)
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
@@ -2177,7 +2162,7 @@ def _refund(access: _ScanAccess) -> None:
     asked the AI. A dropped connection never counts as our failure: closing
     the tab at the right moment must not buy unlimited AI reviews and link
     visits. db.refund_anon_use caps it at one a network a day."""
-    access.retry = None
+    _ATTEMPTS.forget(access.attempt)
     if not access.costly:
         try:
             db.refund_anon_use(access.anon_use)
