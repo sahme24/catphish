@@ -843,9 +843,10 @@ def carry_guest_ai(user_id: int, day: str) -> None:
         return
     with _connect() as conn:
         changed = conn.execute(
-            "INSERT INTO guest_ai_debits (user_id, day) VALUES (?, ?)"
+            # Nothing at all if the account was erased while this sign-in finished.
+            "INSERT INTO guest_ai_debits (user_id, day) SELECT id, ? FROM users WHERE id = ?"
             " ON CONFLICT(user_id) DO UPDATE SET day = excluded.day"
-            " WHERE day < excluded.day", (user_id, day))
+            " WHERE day < excluded.day", (day, user_id))
         if changed.rowcount:
             _bump_metric(conn, "guest_signins")
 
@@ -1295,7 +1296,9 @@ def _erase_and_list(which) -> bool:
                 _erase(conn, who)
                 file = os.open(_erased_list(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
                 size = os.fstat(file).st_size
-                os.write(file, f"{who['id']} {who['created_at']}\n".encode())
+                line = f"{who['id']} {who['created_at']}\n".encode()
+                if os.write(file, line) != len(line):
+                    raise OSError("the list of erased accounts could not be written")
                 os.fsync(file)
         except BaseException:
             if file is not None:
@@ -1311,13 +1314,15 @@ def _erase_again() -> None:
     """At startup: an older backup may have brought erased accounts back."""
     from . import email_signin
     try:
-        lines = _erased_list().read_text().splitlines()
+        lines = _erased_list().read_text(errors="replace").splitlines()
     except FileNotFoundError:
         return
     with closing(email_signin._connect()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         for line in lines:
             number, _, created = line.partition(" ")
+            if not number.isdecimal():
+                continue    # a damaged line must not keep CatPhish from starting
             who = conn.execute("SELECT id, email FROM users WHERE id = ? AND created_at = ?",
                                (number, created)).fetchone()
             if who:
@@ -1333,12 +1338,14 @@ class OwnAccount(Exception):
     """The owner's own deletion request. Not erased from the /stats page."""
 
 
-def erase_requested(ticket_id: int, owner_id: int) -> bool:
+def erase_requested(ticket_id: int, requested: str, owner_id: int) -> bool:
     """Erase the account an open deletion request is about. False when there is
-    no such request any more."""
+    no such request any more. Its time counts too: after an older backup is put
+    back, a new request can get the number of one that an open page still shows."""
     def which(conn):
-        row = conn.execute("SELECT user_id FROM support_tickets WHERE id = ? AND topic = 'deletion'",
-                           (ticket_id,)).fetchone()
+        row = conn.execute("SELECT user_id FROM support_tickets"
+                           " WHERE id = ? AND created_at = ? AND topic = 'deletion'",
+                           (ticket_id, requested)).fetchone()
         if row and row["user_id"] == owner_id:
             raise OwnAccount
         return row and row["user_id"]

@@ -407,6 +407,48 @@ def test_an_upload_that_goes_quiet_is_dropped(monkeypatch):
     asyncio.run(go())
 
 
+@pytest.mark.parametrize("kind", ["http", "websocket"])
+def test_an_answer_nobody_reads_gives_its_place_back(monkeypatch, kind):
+    budget = _budget(monkeypatch, SLOTS=1)
+    assert admission._WRITE_SECONDS == 30
+    monkeypatch.setattr(admission, "_WRITE_SECONDS", 0.1)
+    ended = []
+
+    async def app(scope, receive, send):
+        await receive()
+        try:
+            await send({"type": "http.response.start", "status": 200, "headers": []})
+        finally:
+            ended.append(1)
+
+    async def go():
+        guard = admission.WorkGuard(app, identity=_named)
+        body = {"type": f"{kind}.{'receive' if kind == 'websocket' else 'request'}", "body": b"{}", "text": "{}",
+                "more_body": False}
+        await asyncio.wait_for(guard(_guard_scope(budget, "asleep", kind, content_length=2),
+                                     _slow_receive([body]), lambda message: asyncio.sleep(30)), 3)
+        assert ended and _is_empty(budget)
+
+    asyncio.run(go())
+
+
+def test_a_real_failure_is_not_taken_for_a_lost_reader(monkeypatch):
+    budget = _budget(monkeypatch)
+
+    async def app(scope, receive, send):
+        await receive()
+        raise TimeoutError
+
+    async def go():
+        body = {"type": "http.request", "body": b"{}", "more_body": False}
+        with pytest.raises(TimeoutError):
+            await admission.WorkGuard(app, identity=_named)(
+                _guard_scope(budget, "person", content_length=2), _slow_receive([body]),
+                lambda message: asyncio.sleep(0))
+
+    asyncio.run(go())
+
+
 # ---- a place is kept until the work behind it has ended ---------------------
 
 def test_a_place_is_kept_until_its_thread_ends(monkeypatch):

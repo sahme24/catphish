@@ -120,11 +120,13 @@ async def database_trouble(request: Request, exc: sqlite3.OperationalError) -> R
     """The database is stuck or the disk is full. Say so in plain words, as a
     page visit or as the JSON every other caller reads."""
     logger.warning("database unavailable: %s", exc)
+    if request.scope["type"] == "websocket":
+        return None    # each live connection says so itself
     message = admission.trouble(request.url.path)
     headers = {"Retry-After": "60", "Cache-Control": "no-store"}
     if request.method == "GET" and "text/html" in request.headers.get("accept", ""):
         return PlainTextResponse(message, 503, headers)
-    return JSONResponse({"detail": message}, 503, headers)
+    return JSONResponse(admission.refusal(request.url.path, message, 503), 503, headers)
 
 
 _NO_PAGE = ('<!doctype html><html lang="en"><meta charset="utf-8">'
@@ -134,8 +136,12 @@ _NO_PAGE = ('<!doctype html><html lang="en"><meta charset="utf-8">'
 
 @app.exception_handler(StarletteHTTPException)
 async def error_reply(request: Request, exc: StarletteHTTPException) -> Response:
-    """A wrong address opened in a browser gets a page with a way home. Every
-    other error, and every /api/ address, stays JSON."""
+    """A wrong address opened in a browser gets a page with a way home. A scan
+    that can't be done says why, where the iPhone Shortcut looks for it. Every
+    other error, and every other /api/ address, stays plain JSON."""
+    if request.scope["type"] == "http" and request.url.path == "/api/scan":
+        return JSONResponse(admission.refusal("/api/scan", exc.detail, exc.status_code),
+                            exc.status_code, exc.headers)
     if (exc.status_code == 404 and request.method in ("GET", "HEAD")
             and not request.url.path.startswith("/api/")
             and "text/html" in request.headers.get("accept", "")):
@@ -606,7 +612,10 @@ def _redeem_extension_code(code: str, verifier: str) -> str:
     if not hmac.compare_digest(challenge.encode(), stored["verifier"].encode()) \
             or not expires.isdigit() or int(expires) < time.time():
         return ""
-    return db.create_session(int(user_id), "extension")
+    try:
+        return db.create_session(int(user_id), "extension")
+    except sqlite3.IntegrityError:    # the account was erased since
+        return ""
 
 
 @app.post("/api/logout")
@@ -1353,7 +1362,7 @@ async def _whole_scan(req, request, response, user, own_key, access):
         gone.set()
         raise
     except Exception:
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         raise
     _set_guest_cookie(request, response, result.get("guest_ai_day", ""))
     if sandbox_results:
@@ -1471,7 +1480,7 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
         if access.ai_skipped:
             evidence = None
         elif user is None:
-            access.guest_day = await asyncio.to_thread(_reserve_guest_ai)
+            access.guest_day = await admission.in_thread(_reserve_guest_ai)
             if not access.guest_day:
                 evidence = None
 
@@ -1682,10 +1691,8 @@ async def _while_connected(receive, work):
     place is free for the next scan (often their own, tried again). Returns
     _ABORTED then. `receive` is the connection's own."""
     async def closed():
-        message = await receive()
-        if not message["type"].endswith(".disconnect"):
-            # Nobody sends anything more. If they do, just stop watching.
-            await asyncio.Event().wait()
+        while not (await receive())["type"].endswith(".disconnect"):
+            pass    # nobody sends anything more, but if they do, keep watching
 
     job = asyncio.ensure_future(work)
     watch = asyncio.ensure_future(closed())
@@ -2151,9 +2158,19 @@ def _dropped(access: _ScanAccess) -> None:
         _ATTEMPTS.dropped(access.retry, (access.anon_left, access.anon_use))
 
 
+class _EventResponse(StreamingResponse):
+    """Ends the work behind it as soon as nobody reads it any more."""
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self.body_iterator.aclose()
+
+
 def _event_response(job, *args, access=None):
-    return StreamingResponse(_events(job, args, access), media_type="application/x-ndjson",
-                             headers={"X-Accel-Buffering": "no"})
+    return _EventResponse(_events(job, args, access), media_type="application/x-ndjson",
+                          headers={"X-Accel-Buffering": "no"})
 
 
 async def _events(job, args, access):
@@ -2184,9 +2201,9 @@ async def _events(job, args, access):
                 continue
             if event is None:
                 break
-            yield (json.dumps(event, ensure_ascii=True) + "\n").encode()
             if access and event["type"] in _ANSWERS:
                 access.retry = None
+            yield (json.dumps(event, ensure_ascii=True) + "\n").encode()
     finally:
         if access:
             _dropped(access)
@@ -2246,7 +2263,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             case = await admission.in_thread(local_llm.review, case)
     except Exception as e:
         logger.warning("scan failed: %s", type(e).__name__)
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
     finally:
@@ -2300,12 +2317,12 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         if result is _ABORTED:
             return
     except HTTPException as e:
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         await send("error", message=e.detail)
         return
     except Exception as e:
         logger.warning("finalize failed: %s", type(e).__name__)
-        await asyncio.to_thread(_refund, access)
+        await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
 
@@ -2703,6 +2720,9 @@ async def ws_investigate(websocket: WebSocket,
             return
         await _while_connected(websocket.receive,
                                _investigate(req["case"], user, own_key, False, send))
+    except sqlite3.OperationalError as e:
+        logger.warning("database unavailable: %s", e)
+        await send("error", message=admission.SCAN_TROUBLE)
     finally:
         try:
             await websocket.close()
@@ -3254,6 +3274,10 @@ class ResolvedTicket(BaseModel):
     id: int
 
 
+class ErasedTicket(ResolvedTicket):
+    requested: str    # when it was made, as the page showed it
+
+
 @app.post("/api/contact")
 def api_contact(req: ContactRequest, background: BackgroundTasks,
                 user: dict = Depends(require_user)) -> dict:
@@ -3276,12 +3300,12 @@ def api_contact(req: ContactRequest, background: BackgroundTasks,
 
 
 @app.post("/api/admin/contact/erase")
-def api_erase_account(req: ResolvedTicket, user: dict | None = Depends(current_user)) -> dict:
+def api_erase_account(req: ErasedTicket, user: dict | None = Depends(current_user)) -> dict:
     """Erase the account behind a deletion request the person typed DELETE for."""
     if not _is_owner(user):
         raise HTTPException(status_code=404, detail="Not Found")
     try:
-        erased = db.erase_requested(req.id, user["id"])
+        erased = db.erase_requested(req.id, req.requested, user["id"])
     except db.OwnAccount:
         raise HTTPException(status_code=409, detail="That is your own account.") from None
     if not erased:
