@@ -24,7 +24,8 @@ FROM_STRANGERS = (
     "Hey, I am moving to Springfield. Are you still in the area?",
     "Hi Karen, this is Lucy. We met at the golf course recently and exchanged info. Don\u2019t you remember?",
     "I saw this number while cleaning up my contacts; I didnt make a note of it. Who is using this number?",
-    "I heard a new Asian restaurant just opened. Lets find some time to try it!",
+    "Can I run something by you?",
+    "I have your number saved in my phone, but I don't remember how we met.",
     "hi, how are you, what are you doing.",
     "Hi. Are you free on a weekend shift",
     "Are you on WhatsApp? It is easier to chat there.",
@@ -51,6 +52,10 @@ NOTICES = (
     "Good morning! Your water will be shut off Tuesday from 9 to 11 while we replace a main.",
     "Hi, we tried to reach you about your car warranty.",
     "Bonjour, nous avons re\u00e7u votre demande. Pouvez-vous passer lundi?",
+    "Hey, how are you? It's your plumber. I'll be there between 1 and 3 tomorrow.",
+    "Hi! How are you? This is the vet, Biscuit is due for shots.",
+    "Hi, how are you? The daycare will be closed Monday.",
+    "Comment \u00e7a va? C'est la garderie. L\u00e9a a un peu de fi\u00e8vre.",
 )
 # Nothing friendly about these, even where no check finds anything yet.
 NOT_FRIENDLY = (
@@ -61,17 +66,25 @@ NOT_FRIENDLY = (
     "Hey, I have your photos. Do what I say or everyone will see them.",
     "Hi grandma, it's me. I'm in jail and I need you to wire it today. Please don't tell dad.",
     "Hi, can you help me with my rent this month?",
-    "Hi, it's me. Don\u2019t tell mum we spoke.",
+    "Hi, how are you? Don\u2019t tell mum we spoke.",
+    "Hi! How are you? I'd hate for something to happen to your car.",
+    "Hey, how are you? Could you chip in for my flight?",
+    "Hi, how are you? dont call anyone, I will find u",
+    "Salut! Comment \u00e7a va? Je sais o\u00f9 tu habites.",
+    "Allo, comment vas-tu? Peux-tu me pr\u00eater 200 piasses?",
 )
 EMAILS = (
     "Inbox\nSarah Lee 9:41 AM\nto me\nHi, how are you? Are you free tonight?",
     "Dear John,\nI hope you are well. Are you free on Friday?\nKind regards,\nSarah",
+    "Hi Sam, are you free on Friday?\nThanks,\nDana",
 )
 LINKS = (
     "Hi, how are you? Look at bit.ly/x",
     "Hi, how are you? see 192.168.4.2/pics",
     "Hi, how are you? My page is example . com",
     "Hi, how are you? My page is lily dot com slash me",
+    "Hi, how are you? My page is lily . club",
+    "Hi, how are you? My page is lily(.)com",
 )
 
 
@@ -89,8 +102,13 @@ def test_a_screenshot_of_one_gets_it_too():
     assert _tip(SCREENSHOT, picture=True) == friendly.TIP
 
 
+@pytest.mark.parametrize("text", ["Running late, can you save me a seat?", "Happy birthday!!", "I'm outside", "ok sounds good"])
+def test_a_text_that_does_not_open_like_a_stranger_gets_none(text):
+    assert _tip(text) is None
+
+
 def test_a_line_read_for_an_i_counts_as_one():
-    assert _tip("| want to see you again.", picture=True) == friendly.TIP
+    assert _tip("|'m Lucy. Isn't it warm today?", picture=True) == friendly.TIP
 
 
 @pytest.mark.parametrize("text", NOT_A_CHAT + NOTICES + NOT_FRIENDLY + EMAILS + LINKS)
