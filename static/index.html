@@ -237,29 +237,41 @@
   .cat-badge:hover { background: #FF9C49; }
   .cat-badge:disabled { cursor: default; }
   .cat-badge .lynx { width: 28px; height: 28px; }
-  /* "Click here": pulses on the next thing to click, until the first answer. */
+  /* Both examples play by themselves while they are on screen: see demoGuide().
+     The cursor is drawn over the example and never takes a click. */
   .inbox button, .back { position: relative; }
-  .tap { position: absolute; z-index: 1; pointer-events: none; }
-  .tap span { position: relative; display: block; padding: 8px 12px; border-radius: 16px; background: #0F0F0F; color: #FFFFFF; font: 600 13px/16px var(--font-body); white-space: nowrap; }
-  .tap::before, .cat-badge:has(.tap)::before {
-    content: ""; position: absolute; inset: 0; border-radius: 16px; background: var(--cat);
-    animation: tapPulse 1.4s ease-out infinite;
+  .ghost {
+    position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
+    opacity: 0; transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.3s;
   }
-  .cat-badge:has(.tap) { z-index: 1; }
-  .cat-badge:has(.tap)::before { z-index: -1; border-radius: 24px; animation-name: catPulse; }
-  .inbox .tap { right: 20px; bottom: 14px; }
-  .back .tap { left: calc(100% + 12px); top: 1px; }
-  .cat-badge .tap { right: 0; bottom: calc(100% + 16px); }
-  @keyframes tapPulse {
-    from { transform: scale(1); opacity: 1; }
-    to { transform: scale(1.35, 2); opacity: 0; }
+  .ghost.on { opacity: 1; }
+  .ghost svg { position: absolute; left: -5px; top: -4px; width: 42px; height: 42px; overflow: visible; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35)); transform-origin: 5px 4px; transition: transform 0.12s; }
+  .ghost.finger i { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border: 2px solid #FFFFFF; border-radius: 50%; background: rgba(15, 15, 15, 0.38); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); transition: transform 0.12s; }
+  .ghost::before { content: ""; position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border: 3px solid var(--cat); border-radius: 50%; background: rgba(255, 140, 43, 0.3); opacity: 0; }
+  .ghost.down::before { animation: ringOut 0.6s ease-out; }
+  .ghost.down svg, .ghost.down i { transform: scale(0.8); }
+  @keyframes ringOut { from { transform: scale(0.15); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+  .inbox button.near { background: #F0F0F0; }
+  .cat-badge.near { background: #FF9C49; }
+  #demoEyes { transition: transform 0.15s ease-out; }
+  .stage.playing #demoEyes { transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1); }
+  /* After the visitor takes over, a round pulse marks the next step. */
+  .inbox .next-step::before, .inbox .next-step::after, .back.next-step::before, .back.next-step::after {
+    content: ""; position: absolute; right: 22px; top: calc(50% - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--cat);
   }
+  .inbox .next-step::before, .back.next-step::before { animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; }
+  .inbox .next-step .line { padding-right: 40px; }
+  .back.next-step::before, .back.next-step::after { right: -26px; }
+  .cat-badge.next-step { z-index: 1; }
+  .cat-badge.next-step::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 24px; background: var(--cat); animation: catPulse 1.5s ease-out infinite; }
+  @keyframes ping { 80%, to { transform: scale(2); opacity: 0; } }
   @keyframes catPulse {
     from { transform: scale(1); opacity: 1; }
     to { transform: scale(1.15, 1.6); opacity: 0; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .tap::before, .cat-badge:has(.tap)::before { animation: none; opacity: 0; }
+    .next-step::before { animation: none !important; opacity: 0.35; }
+    .inbox .next-step::before, .back.next-step::before { transform: scale(2); }
   }
 
   /* The same demo for phones. There is no cat inside a phone's mail app, so
@@ -281,8 +293,6 @@
   .pocket .inbox button { align-content: center; padding: 16px; border: 0; font-size: 15px; touch-action: manipulation; }
   .pocket .inbox b { font-size: 16px; }
   .pocket .inbox .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
-  .pocket .inbox .tap { right: 12px; bottom: 12px; }
-  .pocket .inbox button:has(.tap) .preview { padding-right: 96px; }
   .pocket .back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px 0 10px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
   .pocket .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .pocket .message { max-width: none; padding: 4px 16px 20px; }
@@ -843,7 +853,7 @@
         <h3 id="demoTitle">Try it here</h3>
         <p>Open an email, then select the cat. These are made-up examples, so nothing is sent.</p>
       </div>
-      <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
+      <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g id="demoEyes" fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
       <div class="mail reading" id="demoMail">
         <ul class="inbox" id="demoList" aria-label="Example inbox"></ul>
         <div class="reader">
@@ -1159,6 +1169,119 @@ function demoMark(kind) {
   return svg;
 }
 
+/* Each example plays by itself while it is on screen: a cursor (a fingertip
+   on phones) glides to the next step and clicks it. The visitor's first real
+   move, touch or key ends that, and a round pulse then marks the next step
+   until their first answer. `play(hand)` is the script, `next()` the button
+   that comes next, and `look(x, y)` turns the cat's eyes. */
+function demoGuide(stage, { finger, play, next, stopped, look = () => {} }) {
+  const STOP = Symbol("stopped");
+  const ghost = demoMake("span", "", finger ? "ghost finger" : "ghost");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.innerHTML = finger ? "<i></i>" : '<svg viewBox="0 0 24 24"><path d="M3 2l16 9.5-6.8 1.7L8.6 20z" fill="#0F0F0F" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  stage.append(ghost);
+  let turn = 0, playing = false, onScreen = false, theirs = false, finished = false, again;
+
+  function mark() {
+    stage.querySelectorAll(".next-step").forEach(el => el.classList.remove("next-step"));
+    const step = !playing && !finished && next();
+    if (step) step.classList.add("next-step");
+  }
+  function moveTo(x, y) {
+    ghost.style.transform = `translate(${x}px, ${y}px)`;
+    const box = stage.getBoundingClientRect();
+    look(box.left + x, box.top + y);
+  }
+  async function start() {
+    clearTimeout(again);
+    if (playing || theirs || !onScreen || reduceMotion) return;
+    const mine = ++turn;
+    playing = true;
+    stage.classList.add("playing");
+    mark();
+    const wait = async ms => {
+      await new Promise(go => setTimeout(go, ms));
+      if (mine !== turn) throw STOP;
+    };
+    const hand = {
+      wait,
+      // Always beside the words: in the gap before a row's time, or on the
+      // bare end of a button.
+      async press(el) {
+        const box = stage.getBoundingClientRect(), time = el.querySelector("time"), r = (time || el).getBoundingClientRect();
+        ghost.classList.add("on");
+        // An arrow hangs from its tip, a finger sits around it.
+        if (time) moveTo(r.left - box.left - (finger ? 30 : 38), r.top - box.top + (finger ? r.height : 2));
+        else {
+          const words = document.createRange();
+          words.selectNodeContents(el);
+          const end = words.getBoundingClientRect().right + (finger ? 28 : 3), bare = r.right - (finger ? r.width * 0.12 : 11), roomy = bare > end;
+          moveTo((roomy ? bare : end) - box.left, r.top - box.top + r.height * (finger ? 0.7 : roomy ? 0.6 : 0));
+        }
+        await wait(800);
+        el.classList.add("near");
+        ghost.classList.add("down");
+        await wait(200).finally(() => el.classList.remove("near"));
+        setTimeout(() => ghost.classList.remove("down"), 420);
+        // A finger lifts after a tap.
+        if (finger) setTimeout(() => { if (mine === turn) ghost.classList.remove("on"); }, 250);
+      },
+      // Out of the way, so the answer can be read. Very large text can fill
+      // that spot too, and then the cursor leaves until its next click.
+      rest() {
+        const box = stage.getBoundingClientRect(), x = stage.clientWidth * 0.46, y = stage.clientHeight * 0.92;
+        const words = [0, 24].some(more => {
+          const under = document.elementFromPoint(box.left + x + more, box.top + y + more);
+          return under && [...under.childNodes].some(node => node.nodeType === 3 && node.data.trim());
+        });
+        if (words) ghost.classList.remove("on");
+        else moveTo(x, y);
+      },
+    };
+    try {
+      ghost.style.transition = "none";
+      moveTo(stage.clientWidth * 0.55, stage.clientHeight * 0.8);
+      ghost.getBoundingClientRect();
+      ghost.style.transition = "";
+      ghost.classList.add("on");
+      await wait(400);
+      for (let round = 0; round < 2; round++) await play(hand);
+      stop();
+    } catch (why) { if (why !== STOP) throw why; }
+  }
+  function stop() {
+    clearTimeout(again);
+    if (!playing) return;
+    turn++;
+    playing = false;
+    stage.classList.remove("playing");
+    ghost.classList.remove("on", "down");
+    stopped();
+    mark();
+  }
+  const takeOver = () => { theirs = true; stop(); };
+  // A thumb that lands here only to scroll pauses it. A tap ends it, and so
+  // does a click that comes without a pointer, from voice control for example.
+  stage.addEventListener("pointerdown", stop, true);
+  stage.addEventListener("click", takeOver, true);
+  stage.addEventListener("focusin", takeOver);
+  // A page that scrolls under a resting mouse isn't somebody moving it.
+  stage.addEventListener("pointermove", e => {
+    if (e.pointerType !== "mouse" || !e.movementX && !e.movementY) return;
+    stop();
+    look(e.clientX, e.clientY);
+  });
+  stage.addEventListener("pointerleave", () => { clearTimeout(again); again = setTimeout(start, 1200); });
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(es => {
+      const seen = es[es.length - 1].intersectionRatio;
+      if (seen >= 0.35 && !onScreen) { onScreen = true; start(); }
+      if (seen < 0.1 && onScreen) { onScreen = false; stop(); }
+    }, { threshold: [0, 0.1, 0.35] }).observe(stage);
+  }
+  return { mark, finish() { finished = true; mark(); } };
+}
+
 /* The example inbox. The emails and answers are written here: nothing is
    scanned and nothing leaves the page. Rows are [mark, check, what it found],
    with x for a warning and y for fine. The three scams got the same answer
@@ -1208,20 +1331,9 @@ function demoMark(kind) {
   const catWords = cat.querySelector("span");
   const onePane = window.matchMedia("(max-width: 1240px)");
   const make = demoMake, mark = demoMark;
-  let open = 0, timer, tried = false;
-
-  const tap = make("span", "", "tap");
-  tap.setAttribute("aria-hidden", "true");
-  tap.append(make("span", "Click here"));
-  // Puts "Click here" on the next step: an email, the way back to the list
-  // when only one pane fits, then the cat. Gone after the first answer.
-  function guide() {
-    if (tried) return tap.remove();
-    const reading = mail.classList.contains("reading");
-    if (reading && !cat.hidden) cat.append(tap);
-    else if (reading && onePane.matches) $("demoBack").append(tap);
-    else $("demoList").querySelectorAll("button")[2].append(tap);
-  }
+  let open = 0, timer, guide;
+  const rows = () => $("demoList").querySelectorAll("button");
+  const reading = () => mail.classList.contains("reading");
   // Shows the cat's button, or the answer it gave.
   function show(state) {
     clearTimeout(timer);
@@ -1229,12 +1341,12 @@ function demoMark(kind) {
     cat.hidden = state === "answer";
     cat.disabled = state === "checking";
     catWords.textContent = state === "checking" ? "Checking this message\u2026" : "Check this email";
-    guide();
+    if (guide) guide.mark();
   }
   function read(index) {
     open = index;
     const m = MAIL[index];
-    [...$("demoList").querySelectorAll("button")].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
+    [...rows()].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
     const from = make("div", "", "from"), who = make("div"), face = make("i", m.from[0]);
     face.setAttribute("aria-hidden", "true");
     who.append(make("b", m.from), make("br"), make("span", m.address));
@@ -1267,18 +1379,53 @@ function demoMark(kind) {
     return li;
   }));
   cat.addEventListener("click", () => {
-    tried = true;
+    guide.finish();
     show("checking");
     timer = setTimeout(() => { answer(); $("demoClose").focus({ preventScroll: true }); }, reduceMotion ? 0 : 700);
   });
   $("demoClose").addEventListener("click", () => { show("unread"); cat.focus({ preventScroll: true }); });
-  $("demoBack").addEventListener("click", () => {
+  function toList() {
     mail.classList.remove("reading");
-    guide();
-    $("demoList").querySelectorAll("button")[open].focus({ preventScroll: true });
-  });
-  onePane.addEventListener("change", guide);
+    guide.mark();
+  }
+  $("demoBack").addEventListener("click", () => { toList(); rows()[open].focus({ preventScroll: true }); });
   show("answer");   // the first email starts with its answer showing
+
+  const eyes = $("demoEyes");
+  guide = demoGuide($("demo"), {
+    async play(hand) {
+      // Nobody asked for these answers, so a screen reader stays quiet.
+      card.setAttribute("aria-live", "off");
+      for (const index of [2, 1, 3]) {
+        if (reading() && onePane.matches) { await hand.press($("demoBack")); toList(); }
+        await hand.press(rows()[index]);
+        read(index);
+        await hand.wait(700);
+        await hand.press(cat);
+        show("checking");
+        await hand.wait(300);
+        hand.rest();
+        await hand.wait(600);
+        answer();
+        await hand.wait(3200);
+      }
+    },
+    // The email, the way back to the list when only one pane fits, then the cat.
+    next: () => reading() && !cat.hidden ? cat : reading() && onePane.matches ? $("demoBack") : rows()[2],
+    stopped() {
+      // Nothing changes by itself once the visitor is here.
+      if (cat.disabled) show("unread");
+      card.removeAttribute("aria-live");
+    },
+    look(x, y) {
+      const box = eyes.ownerSVGElement.getBoundingClientRect();
+      if (!box.width) return;
+      const across = x - box.left - box.width / 2, down = y - box.top - box.height * 0.75, far = Math.hypot(across, down) || 1;
+      eyes.style.transform = `translate(${across / far * 8 - 2}px, ${down / far * 5 - 5}px)`;
+    },
+  });
+  guide.mark();
+  onePane.addEventListener("change", guide.mark);
 })();
 
 /* The example for phones: pick a message, check it, read the answer. Written
@@ -1314,10 +1461,11 @@ function demoMark(kind) {
   const make = demoMake;
   const list = $("phoneList"), reader = $("phoneReader"), message = $("phoneMessage"), card = $("phoneCard");
   const check = $("phoneCheck"), windowBox = list.parentElement;
-  let open = 0, timer;
+  let open = 0, timer, guide;
+  const rows = () => list.querySelectorAll("button");
 
-  // One view at a time. Focus moves with it, and the top of the new view
-  // comes back on screen if the tap was further down.
+  // One view at a time. After a tap, focus moves with it, and the top of the
+  // new view comes back on screen if the tap was further down.
   function show(view, focus) {
     clearTimeout(timer);
     list.hidden = view !== "list";
@@ -1326,10 +1474,12 @@ function demoMark(kind) {
     check.removeAttribute("aria-disabled");
     check.querySelector("span").textContent = "Paste and check";
     $("phoneSay").textContent = "";
-    if (focus) focus.focus({ preventScroll: true });
+    if (guide) guide.mark();
+    if (!focus) return;
+    focus.focus({ preventScroll: true });
     if (windowBox.getBoundingClientRect().top < 0) windowBox.parentElement.scrollIntoView({ block: "start" });
   }
-  function read(index) {
+  function read(index, tapped = true) {
     open = index;
     const m = MESSAGES[index];
     const from = make("div", "", "from"), who = make("div"), face = make("i", m.face || m.from[0]);
@@ -1347,9 +1497,9 @@ function demoMark(kind) {
       words.append(" ", link);
     }
     message.replaceChildren(subject, from, words);
-    show("message", subject);
+    show("message", tapped && subject);
   }
-  function answer() {
+  function answer(tapped = true) {
     const m = MESSAGES[open];
     card.className = "result-card " + m.tone;
     card.querySelector(".about").textContent = "Text from " + m.from;
@@ -1360,35 +1510,58 @@ function demoMark(kind) {
       li.append(demoMark(kind), make("b", name), make("span", found));
       return li;
     }));
-    show("answer", $("phoneAnswer"));
+    show("answer", tapped && $("phoneAnswer"));
   }
-  const back = () => show("list", list.querySelectorAll("button")[open]);
+  // Not `disabled`: that would drop the keyboard's place on the page.
+  function checking() {
+    check.setAttribute("aria-disabled", "true");
+    check.querySelector("span").textContent = "Checking this message\u2026";
+  }
+  const back = () => show("list", rows()[open]);
 
   list.append(...MESSAGES.map((m, i) => {
     const li = make("li"), button = make("button");
     button.type = "button";
     button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", "Text message", "line first"), " ",
       make("span", m.body, "line preview"));
-    button.addEventListener("click", () => { tap.remove(); read(i); });
+    button.addEventListener("click", () => read(i));
     li.append(button);
     return li;
   }));
-  const tap = make("span", "", "tap");
-  tap.setAttribute("aria-hidden", "true");
-  tap.append(make("span", "Tap here"));
-  list.querySelector("button").append(tap);
 
   check.addEventListener("click", () => {
-    // Not `disabled`: that would drop the keyboard's place on the page.
     if (check.hasAttribute("aria-disabled")) return;
-    check.setAttribute("aria-disabled", "true");
-    check.querySelector("span").textContent = $("phoneSay").textContent = "Checking this message\u2026";
+    guide.finish();
+    checking();
+    $("phoneSay").textContent = "Checking this message\u2026";
     // Always a moment, so a double tap can't land on the link that comes next.
     timer = setTimeout(answer, 700);
   });
   $("phoneClose").addEventListener("click", () => show("message", check));
   $("phoneBack").addEventListener("click", back);
   $("phoneAgain").addEventListener("click", back);
+
+  guide = demoGuide($("phoneDemo"), {
+    finger: true,
+    async play(hand) {
+      for (const index of [0, 2, 1]) {
+        if (list.hidden) { await hand.press($(card.hidden ? "phoneBack" : "phoneAgain")); show("list"); await hand.wait(400); }
+        await hand.press(rows()[index]);
+        read(index, false);
+        await hand.wait(1100);
+        await hand.press(check);
+        checking();
+        await hand.wait(900);
+        answer(false);
+        await hand.wait(3200);
+      }
+    },
+    // The one big button needs no mark of its own.
+    next: () => list.hidden ? null : rows()[0],
+    // Nothing changes by itself once the visitor is here.
+    stopped() { if (check.hasAttribute("aria-disabled")) show("message"); },
+  });
+  guide.mark();
 })();
 
 /* Floating button: visible once the hero buttons are off screen, hidden
