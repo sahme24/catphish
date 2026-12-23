@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import re
+from collections import Counter
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -145,6 +146,8 @@ SUSPICIOUS_TLDS = {
 INFRA_DOMAINS = {"w3.org", "schema.org", "googleapis.com", "gstatic.com"}
 
 PLAIN_HTTP = "unencrypted http link"
+USERINFO = "contains userinfo '@', real destination hidden after the @"
+NESTED = "deeply nested subdomains"
 
 # Names in a page's code, such as xmlns:m="http://schemas-microsoft.com/office/".
 # They look like web addresses but nothing can open them. Only the declaration is
@@ -358,10 +361,14 @@ class _HrefParser(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.links: list[tuple[str, str]] = []  # (href, anchor text)
+        self.pictures: list[str] = []   # shown on the page, not a link by themselves
         self._href: str | None = None
         self._text: list[str] = []
 
     def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if value and (name == "background" or name == "src" and tag == "img"):
+                self.pictures.append(value)
         if tag == "a":
             self._href = dict(attrs).get("href")
             self._text = []
@@ -440,15 +447,19 @@ def _other_site(url: str, text: str) -> str:
     return shown if shown and shown != _domain(url) else ""
 
 
-def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
-    """Return deduped (url, anchor_text) pairs from the text and the HTML parts.
+def _find(text: str) -> list[str]:
+    return [refang(match.rstrip(".,;")) for match in URL_RE.findall(unwrap_safe_links(text))]
 
-    DOCTYPE/xmlns/font-CDN boilerplate (w3.org etc.) is dropped. It appears
-    in virtually every HTML email and carries no signal.
-    """
-    seen: dict[str, str] = {}
-    for match in URL_RE.findall(unwrap_safe_links(body_text or "")):
-        seen.setdefault(refang(match.rstrip(".,;")), "")
+
+def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set[str]]:
+    """Every web address in the text and the HTML parts with the words shown on
+    its links ("" where it stands by itself), and the addresses that are only
+    ever the picture on a page, so nobody can click them."""
+    found: dict[str, dict[str, None]] = {}
+    for url in _find(body_text or ""):
+        found.setdefault(url, {})[""] = None
+    clickable = set(found)
+    pictures: set[str] = set()
     for page in pages:
         page = short_codes(page)
         hp = _HrefParser()
@@ -459,13 +470,31 @@ def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
         for href, text in hp.links:
             if href.lower().startswith(("http", "hxxp")):
                 url = unwrap_safe_link(refang(href))
-                # Of two texts on the same link, keep the one that lies.
-                if not _other_site(url, seen.setdefault(url, text)):
-                    seen[url] = text or seen[url]
+                clickable.add(url)
+                found.setdefault(url, {})[text] = None
+        shown = Counter(url for src in hp.pictures for url in _find(src)[:1])
         # A browser reads "www&#46;site.com" as www.site.com, so read it that way too.
-        for match in URL_RE.findall(unwrap_safe_links(html.unescape(_NAMESPACE_RE.sub(" ", page)))):
-            seen.setdefault(refang(match.rstrip(".,;")), "")
-    return [(u, t) for u, t in seen.items() if not _is_infra(u)]
+        written = Counter(_find(html.unescape(_NAMESPACE_RE.sub(" ", page))))
+        for url, times in written.items():
+            found.setdefault(url, {"": None})
+            # Written anywhere else on the page, it may be a link after all.
+            (pictures if times <= shown[url] else clickable).add(url)
+    return ({url: list(texts) for url, texts in found.items() if not _is_infra(url)},
+            pictures - clickable)
+
+
+def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
+    """Return deduped (url, anchor_text) pairs from the text and the HTML parts.
+
+    DOCTYPE/xmlns/font-CDN boilerplate (w3.org etc.) is dropped. It appears
+    in virtually every HTML email and carries no signal.
+    """
+    pairs = []
+    for url, texts in collect_urls(body_text, *pages)[0].items():
+        # Of several texts on the same link, keep the one that lies.
+        lies = next((text for text in texts if _other_site(url, text)), None)
+        pairs.append((url, lies or next(filter(None, reversed(texts)), "")))
+    return pairs
 
 
 def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
@@ -487,7 +516,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
 
     # Credentials-in-URL trick (https://paypal.com@evil.com/)
     if "@" in url.split("://", 1)[-1].split("/", 1)[0]:
-        flags.append("contains userinfo '@', real destination hidden after the @")
+        flags.append(USERINFO)
 
     # Suspicious TLD
     tld = host.rsplit(".", 1)[-1]
@@ -501,7 +530,7 @@ def analyze_url(url: str, anchor_text: str = "") -> UrlInfo:
     # Excessive subdomain nesting. A company's own site has them too: every Teams
     # invitation holds a link to api.scheduler.teams.microsoft.com.
     if host.count(".") >= 4 and not is_legit_brand_domain(host):
-        flags.append("deeply nested subdomains")
+        flags.append(NESTED)
 
     # Plain HTTP. A logo or a font isn't somewhere the message sends you.
     if parsed.scheme == "http" and "." in host and not _PICTURE_RE.search(parsed.path):
