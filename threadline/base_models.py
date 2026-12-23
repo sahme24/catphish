@@ -10,8 +10,8 @@ CatPhish works in layers:
 The base models are three, each weighted by how far it can be trusted:
 
 - Fuzzy signatures (signatures.py): a close copy of a known scam message. It
-  matched none of about 4,300 ordinary messages we tried, so it counts on its
-  own (SIGNATURE weight 20).
+  matched none of about 4,300 ordinary emails and 1,150 ordinary texts we
+  tried, so it counts on its own (SIGNATURE weight 20).
 - SpamAssassin (spamassassin.py), on whole emails only, in full: 7 points or
   more adds SPAM_WEIGHT on its own. On part of an email it doesn't run: there
   its word and link rules never reached even 1 point on 63 real scam emails.
