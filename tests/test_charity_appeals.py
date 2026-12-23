@@ -55,6 +55,11 @@ APPEALS = {
         "far. Your donations go to people who have nowhere else to sleep, and to nothing else.\n\n"
         "If you can donate, even $10, please reply to this email and Marta will tell you how to drop it off or send a cheque. "
         "God bless you for your help.\n\nMarta and everyone at Pine Street Shelter"),
+    "a button above a personal letter": (
+        "Harbour Relief <appeal@harbourrelief.example>", "From our director",
+        "Donate Now\n\nDear friend, I am writing to you from a camp where 1,200,000 people sleep in tents tonight. Many are orphans or refugees. "
+        "Donations to people here paid for clean water this year.\n\nPlease make a donation today: https://harbourrelief.example/water\n\n"
+        "For more information reply to this email.\n\nHarbour Relief", BUTTON),
     "children's hospice on free mail": (
         "Friends of Larkfield Hospice <larkfieldfriends@freemail.example>", "Sponsored walk on Sunday",
         "Good day all,\n\nOur sponsored walk is on Sunday. Larkfield Hospice looks after children with cancer and has to raise $140,000 a year on its own. "
@@ -114,6 +119,9 @@ SCAMS = {
     "hacked real site with an approved donation": (
         "Castle Hill Museum <office@castlehillmuseum.example>", "Notice",
         "Dear friend, Castle Hill Museum is giving $900,000 to people like you. Your donation is approved. Reply with your full name for more details."),
+    "hacked real site that writes to you": (
+        "Castle Hill Museum <office@castlehillmuseum.example>", "Notice",
+        "Dear friend, I am writing to you from Castle Hill Museum. We will transfer the fund of $900,000 to you. Please make a donation. Reply for more information."),
     "hacked real site that thanks you": (
         "Castle Hill Museum <office@castlehillmuseum.example>", "Notice",
         "Dear friend, thanks to you Castle Hill Museum will transfer the fund of $900,000 to you. Please make a donation. Reply for more information."),
