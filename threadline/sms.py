@@ -64,7 +64,8 @@ _NOT_THE_BRAND = re.compile(
     r"\bapple (?:health(?: \(medicaid\))?(?= (?:coverage|plan|renewal))|trees?|pick(?:ing|ers?)|orchards?|pies?|cider|valley|farms?|"
     r"pay receipt)\b|\btd garden\b|\bamazon (?:rain ?forest|river|basin)\b|\bnational bank holiday\b|"
     r"\b(?:by|with|via) interac(?: e-?transfer)? (?:at the|in)\b|"
-    r"\bwe (?:ship|send|mail)\w* (?:\w+ ){0,3}(?:with|by|via|through|using) (?:canada post|ups|usps|fedex|dhl|purolator)\b", re.I)
+    r"\bwe (?:ship|send|mail)\w* (?:\w+ ){0,3}(?:with|by|via|through|using) (?:canada post|ups|usps|fedex|dhl|purolator)\b|"
+    r"\b(?:ships|shipped) (?:by|via|with) (?:canada post|ups|usps|fedex|dhl|purolator)\b", re.I)
 
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
