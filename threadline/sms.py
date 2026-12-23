@@ -22,8 +22,10 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    OPEN_SITES, TEXT_SITES, names_itself, story_findings, text_story_findings, vouched_for,
+    OPEN_SITES, TEXT_SITES, as_told, names_itself, story_findings, text_story_findings, vouched_for,
 )
+from .text_offers import offer_findings
+from .text_problems import problem_findings
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
@@ -119,6 +121,11 @@ def _lure_findings(text: str, urls) -> list[Finding]:
     return findings
 
 
+def _newer_stories(words: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+    read = as_told(words, hosts, official, own)
+    return (problem_findings(*read, hosts) or offer_findings(*read, hosts)) if read else []
+
+
 def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
     def by_cat(cat: str, sev: str) -> bool:
         return any(f.category == cat and f.severity == sev for f in findings)
@@ -194,7 +201,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
-            text_story_findings(words, hosts, official, own)
+            text_story_findings(words, hosts, official, own) or _newer_stories(words, hosts, official, own)
     findings += _url_findings(urls)
     activity: list[dict] = []
     findings += reputation_findings("", urls, offline=offline, kind="sms",
