@@ -21,7 +21,9 @@ from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, 
 from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
-from .stories import story_findings, text_story_findings
+from .stories import (
+    OPEN_SITES, TEXT_SITES, names_itself, story_findings, text_story_findings, vouched_for,
+)
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
@@ -37,7 +39,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "postes canada": ("canadapost.ca", "canadapost-postescanada.ca"),
     "interac": ("interac.ca",),
     "td": ("td.com",),
-    "rbc": ("rbc.com", "royalbank.com"),
+    "rbc": ("rbcroyalbank.com", "rbc.com", "royalbank.com"),
     "bmo": ("bmo.com",),
     "cibc": ("cibc.com",),
     "scotiabank": ("scotiabank.com",),
@@ -89,13 +91,16 @@ def _lure_findings(text: str, urls) -> list[Finding]:
     findings: list[Finding] = []
     lowered = text.lower()
     link_domains = {u.domain for u in urls if u.domain}
+    # A courier naming the shop it delivers for, or a bank naming the shop you
+    # paid, links to its own site. That is no disguise.
+    ours = bool(urls) and all(vouched_for((_safe_urlparse(u.url).hostname or "").lower()) for u in urls)
 
     # Brand named in the text, but no link goes to that brand's real domain.
     for brand, legit in LURE_BRANDS.items():
         if not re.search(rf"\b{re.escape(brand)}\b", lowered):
             continue
         display = brand.upper() if len(brand) <= 4 else brand.title()
-        if link_domains and not any(
+        if link_domains and not ours and not any(
                 d == real or d.endswith("." + real)
                 for d in link_domains for real in legit):
             findings.append(Finding(
@@ -184,9 +189,12 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
         hosts = [(_safe_urlparse(u.url).hostname or "").lower() for u in urls]
-        official = tuple(d for domains in LURE_BRANDS.values() for d in domains)
-        findings += story_findings(words, hosts, official) or \
-            text_story_findings(words, hosts, official)
+        official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
+            tuple(h for h in hosts if vouched_for(h))
+        # More sites than a few is no ordinary text.
+        own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
+        findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
+            text_story_findings(words, hosts, official, own)
     findings += _url_findings(urls)
     activity: list[dict] = []
     findings += reputation_findings("", urls, offline=offline, kind="sms",
