@@ -63,6 +63,20 @@ MAIL = {
     "exchange checks who owns a wallet": ("Pine Exchange <news@pineexchange.example>", "Account changes",
                                           "Pine Exchange is required to verify your wallet. Learn about the new rule from our partner: "
                                           "https://compliancepartner.example/guide"),
+    "exchange with a webinar": ("Pine Exchange <news@pineexchange.example>", "Account changes",
+                                "Pine Exchange is required to verify your wallet. Learn about the new rule from our partner: https://compliancepartner.example/guide\n\n"
+                                "Registration for our optional webinar closes after 5 pm on Tuesday."),
+    "exchange that won't close anything": ("Pine Exchange <news@pineexchange.example>", "Account changes",
+                                           "Pine Exchange is required to verify your wallet. Your wallet will not be suspended while we review your documents. "
+                                           "Learn about the new rule from our partner: https://compliancepartner.example/guide"),
+    "exchange that ends a service": ("Pine Exchange <news@pineexchange.example>", "Account changes",
+                                     "Pine Exchange holds your assets in a custodial wallet. Your wallet will be closed when our custody service ends in June. "
+                                     "Read our administrator's timetable: https://compliancepartner.example/guide"),
+    "exchange passes on an invite": ("Pine Exchange <news@pineexchange.example>", "Fwd: Conference registration",
+                                     "Pine Exchange is required to verify your wallet. Please see our help page at https://pineexchange.example/help. Your wallet will be "
+                                     "suspended only if our checks are incomplete in June. Forwarding the public conference invite below.\n\n"
+                                     "From: Finn Hall <finn@fintechforum.example>\nDate: Monday\nSubject: Conference registration\n\n"
+                                     "Pine Exchange will attend our annual conference. Register at https://fintechforum.example/conference."),
     # Casinos, hotels, games
     "casino resort": ("Pinewood Casino Resort <offers@pinewoodresort.example>", "Your room offer",
                       "Pinewood Casino Resort: two nights and $50 in slot play on us. https://pinewoodresort.example/offer"),

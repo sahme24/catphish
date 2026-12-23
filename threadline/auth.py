@@ -328,6 +328,7 @@ _MAILERS = frozenset((
     "e2ma.net", "icontact.com", "icpbounce.com", "zcsend.net", "bmsend.com", "bmetrack.com", "convertkit-mail.com",
     "convertkit-mail2.com", "squarespace-mail.com", "shopifyemail.com", "listrak.com", "fanatics.com", "fanaticsretailgroup.com"))
 _BULK_HEADER = re.compile(rb"^list-unsubscribe(-post)?[ \t]*:([^\n]*(?:\n[ \t][^\n]*)*)", re.I | re.M)
+_WEB_ADDRESS = re.compile(rb"<https://[a-z0-9_-]+(?:\.[a-z0-9_-]+)+(?::\d+)?(?:[/?#][^<>]*)?>")
 # The owner of the address asks mailboxes to turn away mail that fails the check.
 _STRICT = re.compile(r"\b(?:p|action)\s*=\s*o?(?:reject|quarantine)\b", re.I)
 
@@ -339,8 +340,8 @@ def _unsubscribe_headers(email: ParsedEmail) -> dict[bytes, bytes]:
 
 def _unsubscribe_button(email: ParsedEmail) -> bool:
     """True if mail programs can show their own unsubscribe button for it."""
-    said = _unsubscribe_headers(email)
-    return b"<https://" in said.get(b"", b"") and b"list-unsubscribe=one-click" in said.get(b"-post", b"")
+    said = {name: b"".join(value.split()) for name, value in _unsubscribe_headers(email).items()}
+    return bool(_WEB_ADDRESS.search(said.get(b"", b""))) and said.get(b"-post") == b"list-unsubscribe=one-click"
 
 
 def through_mailing_service(email: ParsedEmail) -> bool:

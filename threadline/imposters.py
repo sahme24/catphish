@@ -281,12 +281,26 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     parts = note_and_first_sent(email)
     if parts:
         note, inner = parts
-        found = borrowed_name(inner, inner.from_addr.rsplit("@", 1)[-1].lower()) or _imposter(inner, hosts, True) or _imposter(note, hosts)
+        found = borrowed_name(inner, inner.from_addr.rsplit("@", 1)[-1].lower()) or _imposter(inner, hosts, True) or \
+            _imposter(note, _links_above(note, inner, hosts))
     elif _PASSED_ON.search(email.body_seen[:20_000]):
         return []
     else:
         found = _imposter(email, hosts)
     return [found] if found else []
+
+
+def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> list[str]:
+    """The sites that the note above a passed-on email leads to. A note without a link
+    of its own means the ones below it."""
+    above, below = note.body_seen.lower(), inner.body_seen.lower()
+    # A web page hides most addresses behind words, so there its source says where they are.
+    page, sender = "\n".join(note.pages).lower(), inner.from_addr or inner.from_display.lower()
+    if sender and (starts := page.find(sender)) >= 0:
+        above, below = page[:starts], page[starts:]
+    if not any(host in above for host in hosts):
+        return hosts
+    return [host for host in hosts if host in above or host not in below]
 
 
 def _imposter(email: ParsedEmail, hosts: list[str], passed_on: bool = False) -> Finding | None:

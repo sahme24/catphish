@@ -42,6 +42,11 @@ QUIET = {
                        "Dear friend, donors gave Hillside Hospice a total sum of $4,500,000 for people with cancer. A bequest is a gift you leave to a charity. "
                        "For more information contact us at hello@hillsidehospice.example."),
 }
+QUIET["charity with a guide"] = (
+    "Hillside Hospice <hello@hillsidehospice.example>", "Annual report and estate-planning guide",
+    "Hillside Hospice was the beneficiary of a $4,500,000 estate last spring. My name is Jo Park, and I oversee donor relations. Your passport is never "
+    "required for our free estate-planning guide. For more information contact us.",
+    checks("spf=pass smtp.mailfrom=hillsidehospice.example; dkim=pass header.d=hillsidehospice.example; dmarc=pass header.from=hillsidehospice.example"))
 QUIET["charity letter through a mailing service"] = (*QUIET["charity letter"], {
     **CLUB, "Reply-To": "hello@hillsidehospice.example",
     **checks("spf=pass smtp.mailfrom=mail7.mcsv.net; dkim=pass header.d=mcsv.net; dmarc=fail (p=NONE) header.from=hillsidehospice.example")})
@@ -71,6 +76,8 @@ LOUD = {
                                        **checks("spf=pass smtp.mailfrom=mailer.example; dkim=none; dmarc=fail (p=NONE) header.from=fernlamps.example")}),
     "unsubscribe by email only": (*SHOP, {**RUN_FOR, "List-Unsubscribe": "<mailto:off@mailer.example>"}),
     "a button that isn't one": (*SHOP, {**RUN_FOR, "List-Unsubscribe-Post": "yes"}),
+    "almost a button": (*SHOP, {**RUN_FOR, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click-Preview"}),
+    "a button to nowhere": (*SHOP, {**RUN_FOR, "List-Unsubscribe": "<https://>"}),
     # Addresses that are somebody's to protect.
     "free mailbox": ("Fern Lamps <fernlamps@gmail.com>", *SHOP[1:], RUN_FOR),
     "well-known company": ("News <news@paypal.com>", *SHOP[1:], RUN_FOR),

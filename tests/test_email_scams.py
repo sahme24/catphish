@@ -9,9 +9,9 @@ from ordinary_mail import MAIL, NO_DMARC
 
 from threadline import mail_offers
 from threadline.auth import group_mail
-from threadline.imposters import imposter_findings
+from threadline.imposters import _links_above, imposter_findings
 from threadline.parser import parse_email
-from threadline.passed_on import first_sent
+from threadline.passed_on import first_sent, note_and_first_sent
 from threadline.scanner import SUSPICIOUS_AT, scan
 
 
@@ -125,6 +125,28 @@ def test_a_wallet_threat_from_a_company_that_says_who_it_is():
     body = "Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet: https://go.bright.example/a"
     found = scan(mail("Bluepeak Wallet <help@bluepeakwallet.example>", "Last reminder", body), offline=True).findings
     assert any(f.title == "Threat to close a crypto wallet" for f in found)
+
+
+def test_a_threat_above_a_pretend_forward_means_the_link_below_it():
+    body = ("Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet with the link below.\n\n"
+            "From: Bluepeak Help <help@bluepeakwallet.example>\nSent: Friday, May 8, 2026\nSubject: Papers\n\nOpen https://go.bright.example/a")
+    found = scan(mail("Bluepeak Wallet <help@bluepeakwallet.example>", "Fw: Papers", body), offline=True).findings
+    assert any(f.title == "Threat to close a crypto wallet" for f in found)
+
+
+@pytest.mark.parametrize("line", ["Finn Hall &lt;finn@fintechforum.example&gt;", "Finn Hall &lt;<a href='mailto:finn@fintechforum.example'>finn@fintechforum.example</a>&gt;",
+                                  "Finn Hall"])
+def test_a_link_belongs_to_the_part_it_stands_in(line):
+    page = ("<html><body>Our help page is <a href='https://pineexchange.example/help'>here</a>.<br><br>From: " + line + "<br>Date: Monday<br>"
+            "Subject: Conference<br><br><a href='https://fintechforum.example/join'>Join us</a></body></html>")
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Pine Exchange <news@pineexchange.example>", "Fwd: Conference"
+    m.set_content(page, subtype="html")
+    note, inner = note_and_first_sent(parse_email(m.as_bytes()))
+    sites = ["pineexchange.example", "fintechforum.example"]
+    assert _links_above(note, inner, sites) == sites[:1]
+    # A note without a link of its own means the one below it.
+    assert _links_above(note, inner, sites[1:]) == sites[1:]
 
 
 def test_ordinary_message_has_nothing_passed_on():
