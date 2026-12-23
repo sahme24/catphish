@@ -2270,7 +2270,7 @@ document.querySelectorAll("#fbLabel button").forEach(b => {
 });
 
 /* What this account's own lists say about the sender. A change counts from the
-   next scan: the result on the page stays as it was scanned. */
+   next check: the result on the page stays as it is until then. */
 function renderSender(c, said = "", undo = null){
   const s = c && c.sender_list;
   $("senderPanel").classList.toggle("hidden", !(s && s.sender));
@@ -2309,7 +2309,7 @@ async function changeSender(list, undoing = false){
       : (done.list === "trusted" ? "You trust this sender now."
         : done.list === "blocked" ? "You blocked this sender."
         : done.was === "blocked" ? "You unblocked this sender." : "You stopped trusting this sender.")
-        + " This counts from your next scan.";
+        + " This counts from your next check.";
     renderSender(c, said, undoing ? null : {list: done.was});
     // The button that was pressed is gone, so the focus moves to the answer.
     $("senderSaid").focus({preventScroll: true});

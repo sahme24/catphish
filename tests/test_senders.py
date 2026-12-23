@@ -642,11 +642,14 @@ def test_the_reason_is_shown_when_an_earlier_check_found_more(site):
     assert again["action_plan"] and "LIKELY SCAM" in again["report_markdown"].upper()
 
 
-def look(site, client, result, score=5, steps=(), opens=(), signed=True, fails=None):
-    """A deeper investigation of a result: (what the person gets, the last event)."""
+def look(site, client, result, score=5, steps=(), opens=(), signed=True, fails=None, meanwhile=None):
+    """A deeper investigation of a result: (what the person gets, the last event).
+    `meanwhile` is what happens elsewhere before the AI has its answer."""
     async def investigate(case, open_page, on_step=None, api_key=None):
         for url in opens:
             await open_page(url)
+        if meanwhile:
+            await asyncio.to_thread(meanwhile)
         if fails:
             raise fails
         return {"opinion": {"risk_score": score, "confidence": "HIGH", "summary": "Read.",
@@ -958,6 +961,44 @@ def test_a_second_review_never_takes_back_what_a_first_one_found(site):
             later = sam.post("/api/explain", json={"case": sent}).json()
         assert later["outcome"]["key"] == "likely_scam" and later["checks"][0]["name"] == "Earlier check"
         same_as_history(sam, later)
+
+
+@pytest.mark.parametrize("step", ["retry", "look"])
+def test_a_page_with_an_older_score_never_takes_back_a_newer_one(site, step):
+    """Two tabs, both at "Be careful". A closer look in one finds more, though
+    not enough for another result, and the other tab still has the old score."""
+    sam = person()
+    site.setattr(app_module.ai, "analyze_case", lambda case, **kw: None)
+    result = fetch(sam)
+    assert careful(result) and result["score"] < 40
+    db.raise_scan_result(sam.uid, result["history_row"], "SUSPICIOUS", "MEDIUM", 43, "cant_confirm", 0)
+    answer(site, 5)
+    later = look(site, sam, result)[0] if step == "look" else sam.post("/api/explain", json={"case": result}).json()
+    assert careful(later) and later["score"] == 43
+    same_as_history(sam, later)
+
+
+def test_a_closer_look_keeps_what_another_one_found_meanwhile(site):
+    sam = person()
+    result = fetch(sam, gmail(QUIET))
+    done, _ = look(site, sam, result, meanwhile=lambda: db.raise_scan_result(
+        sam.uid, result["history_row"], "MALICIOUS", "HIGH", 65, "likely_scam", 1))
+    assert done["outcome"]["key"] == "likely_scam"
+    same_as_history(sam, done)
+
+
+def test_a_sender_blocked_in_the_meantime_stays_blocked(site):
+    """This review read the list before the block that another one saved."""
+    sam = person()
+    result = fetch(sam, gmail(QUIET))
+    row, case_id = result["history_row"], result["case_id"]
+    for list_mark in ("blocked", ""):
+        view = senders.View(SHOP, list_mark, key="nothing_found", score=5)
+        db.update_scan_result(sam.uid, row, case_id, "LIKELY CLEAN", "HIGH", 5, "nothing_found", view=view,
+                              seen=("nothing_found", 19))
+        assert careful({"outcome": {"key": last(sam)["outcome"]}}), list_mark
+    db.raise_scan_result(sam.uid, row, "LIKELY CLEAN", "HIGH", 5, "nothing_found", 1, view, case_id)
+    assert last(sam)["outcome"] == "cant_confirm"
 
 
 @pytest.mark.parametrize("score,first,then", [
