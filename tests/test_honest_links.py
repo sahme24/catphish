@@ -97,6 +97,9 @@ HONEST = {
     "shop's forwarder in both parts": (
         a("https://www.cornershop.example/wa_rd?rd_url=https%3A%2F%2Fbit.ly%2F3zAMFK", "https://<b>bit.ly</b>/3zAMFK"), SHOP,
         "Our sale: https://bit.ly/3zAMFK", 10),
+    "shop's forwarder in another country": (
+        a("https://www.cornershop.ca/wa_rd?rd_url=https%3A%2F%2Fbit.ly%2F3zAMFK", "https://bit.ly/3zAMFK"),
+        "Corner Shop <hello@cornershop.com>", "", 10),
     "counter and an old http link": (
         a(COUNT, "https://www.riverclub.ca") + a("http://lakeclub.ca/"), CLUB, "", 5),
     # A picture nobody can click
@@ -295,6 +298,10 @@ TRICKS = {
         a("https://evil.example/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/xyz"), EVIL, 20),
     "shows a short link and a bank": (
         a("https://evil.example/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc https://www.rbc.com"), EVIL, 20),
+    "short link on the same name with a risky ending": (
+        a("https://cornershop.top/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc"), "A <a@cornershop.com>", 20),
+    "short link on a name that only starts the same": (
+        a("https://cornershop-login.com/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc"), "A <a@cornershop.com>", 20),
     # A picture that can be clicked
     "picture name on a link": (a("https://paypal.com.login.secure.evil.example/logo.png"), EVIL, 10),
     "same address as picture and link": (
@@ -314,6 +321,12 @@ TRICKS = {
 def test_a_trick_is_as_strong_as_before(name):
     body, sender, before = TRICKS[name]
     assert weight(mail(body, sender)) >= before
+
+
+def test_a_short_link_in_another_country_needs_a_proven_sender():
+    body = a("https://www.cornershop.ca/r?u=https%3A%2F%2Fbit.ly%2Fabc", "https://bit.ly/abc")
+    sender = "Corner Shop <hello@cornershop.com>"
+    assert weight(mail(body, sender, passed=False)) > weight(mail(body, sender))
 
 
 @pytest.mark.parametrize("link", [

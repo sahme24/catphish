@@ -118,6 +118,13 @@ def _only_counted(end: str, text: str, home: str) -> bool:
     return shown == {_registered_domain(home)}
 
 
+def _same_shop(domain: str, home: str) -> bool:
+    """The sender's own site, or the same name with another country's ending."""
+    home = _registered_domain(home)
+    return domain == home or bool(home) and domain.split(".")[0] == home.split(".")[0] and \
+        domain.rsplit(".", 1)[-1] not in SUSPICIOUS_TLDS and not is_shared_site(domain)
+
+
 def _short_link_shown(end: str, text: str, found: dict[str, list[str]]) -> bool:
     """True if a link shows the short link that it passes on to. The short link then
     has to be in the email as well, so it still counts."""
@@ -145,7 +152,8 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
         domain = _domain(way.end)
         once = dict.fromkeys(URL_RE.sub(lambda m: _unstick(refang(m[0]))[0], text) if "://" in text else "" for text in texts)
         lies = [text for text in once if text and _other_site(domain, text, counters=True)
-                and not (home and domain == _registered_domain(home) and _short_link_shown(way.end, text, found))]
+                and not (home and (domain == _registered_domain(home) or proven and _same_shop(domain, home))
+                         and _short_link_shown(way.end, text, found))]
         counted = proven and home and lies and (domain in _COUNTERS or _COUNTER_PAGE.match(way.end))
         worst = next((text for text in lies if not (counted and _only_counted(way.end, text, home))), "")
         info = analyze_url(url, worst, way)
