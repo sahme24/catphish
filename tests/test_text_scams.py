@@ -259,10 +259,24 @@ def test_a_sender_and_its_own_site(text, host, own):
     "Oak Energy: your power will be disconnected in 30 minutes. Pay now: oakenergy.com",
     "Sunrise Bank: your card is blocked. Verify your card now at sunrisebank.com",
     "UniUni: your parcel is held, pay a $1.99 redelivery fee: uniuni.net",
+    "Con Edison: your bill is past due. Pay $112.08 today or your power is cut off: coned-billpay.com",
+    "Thames Water: your payment didn't go through. Update your card at thameswater.info",
     "City of Toronto: unpaid parking fine, pay now to avoid a penalty: cityoftoronto.org",
 ])
 def test_a_scam_with_a_matching_site_is_still_a_warning(text):
     assert scan_sms(text, offline=True).score >= 20
+
+
+@pytest.mark.parametrize("text, title", [
+    ("Hi, are you busy? I need you to buy some gift cards for the staff today, I'll pay you back",
+     "Boss or agency asking for gift cards or a favour"),
+    ("Your number won! Send your child's name, age, sex and address to claim the prize", "Asks for your personal details"),
+    ("Your application was approved, salary $300 daily. Message our manager on WhatsApp 613 555 0142",
+     "Job offer with easy daily pay"),
+    ("After your application, HR approved your resume. Salary $900 weekly, write to us on Telegram", "Job offer from a stranger"),
+])
+def test_an_ordinary_word_does_not_excuse_the_ask(text, title):
+    assert [f.title for f in text_story_findings(text, [])] == [title]
 
 
 def test_a_real_link_does_not_excuse_a_number_you_are_hurried_to_call():
