@@ -136,9 +136,9 @@ async def canonicalize_host(request: Request, call_next):
 # Google Fonts, data: images
 # (favicons/SVG). No frames, no plugins, no cross-origin fetches.
 _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "style-src 'self' 'unsafe-inline'; "
         # Figtree and Gabarito come from /static/fonts (theme.css).
-        "font-src 'self' https://fonts.gstatic.com; "
+        "font-src 'self'; "
         "img-src 'self' data:; "
         # ws:/wss: spelled out: 'self' is supposed to cover same-origin
         # WebSockets under CSP3, but enough shipping browsers disagree that
