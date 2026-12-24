@@ -31,6 +31,15 @@ _ASK = re.compile(
     r"anrufen|klicken|überweisung|bestätigen)\b")
 
 
+def start_and_end(items, most: int):
+    """All of a text or a list or, when it is longer than `most`, its start and
+    its end. A scam is at one of them, and nobody reads that far in between."""
+    if len(items) <= most:
+        return items
+    between = "\n" if isinstance(items, str) else type(items)()
+    return items[:most - most // 4] + between + items[-(most // 4):]
+
+
 def excerpt(text: str) -> str:
     """The opening of `text` and, when it is long, its most telling passage."""
     if len(text) <= MAX_CHARS:
