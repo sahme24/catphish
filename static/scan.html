@@ -479,8 +479,8 @@
       <div style="display:flex;align-items:center;gap:12px;">
         <span class="chip meta hidden" id="preQuota"></span>
         <div class="mode-tabs" role="group" aria-label="Kind of message">
-          <button class="mtab active" id="modeEmail" aria-pressed="true" onclick="pickKind('email')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
-          <button class="mtab" id="modeSms" aria-pressed="false" onclick="pickKind('sms')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
+          <button class="mtab active" id="modeEmail" aria-pressed="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
+          <button class="mtab" id="modeSms" aria-pressed="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
         </div>
       </div>
     </div>
@@ -1115,6 +1115,8 @@ function pickKind(k) {
   kindNote();
   setKind(k);
 }
+$("modeEmail").onclick = () => pickKind("email");
+$("modeSms").onclick = () => pickKind("sms");
 
 $("rawInput").addEventListener("input", (e) => {
   const raw = $("rawInput").value;
@@ -2685,7 +2687,7 @@ function render(c){
 
   $("chain").innerHTML = c.chain.map((n, i) => {
     const num = String(i + 1).padStart(2, "0");
-    const sevClass = n.severity === "info" ? "" : n.severity;
+    const sevClass = n.severity === "info" ? "" : esc(n.severity);
     const node = `
       <div class="node">
         <div class="node-circle ${sevClass}" style="animation-delay:${0.05 + i * 0.15}s">${num}</div>

@@ -249,7 +249,7 @@ const CatPhish = {
       <div class="announce">
         <span class="announce-long">New: <a href="/scan">Deep Investigation</a>. An AI agent follows the links, opens them in a safe sandbox and digs into the scam for you.</span>
         <span class="announce-short">New: an <a href="/scan">AI agent</a> that digs into scams for you.</span>
-        <button class="dismiss" aria-label="Dismiss" onclick="CatPhish.dismissBanner()">✕</button>
+        <button class="dismiss" aria-label="Dismiss">✕</button>
       </div>`;
 
     let links, right;
@@ -260,7 +260,7 @@ const CatPhish = {
         ${link("/history", "Case History")}`;
       right = `
         <span class="welcome">Hi, <b>${this.esc(user.name)}</b></span>
-        <button class="btn outline pill" onclick="CatPhish.logout()">Sign out</button>`;
+        <button class="btn outline pill sign-out">Sign out</button>`;
     } else {
       // These must match real section ids in index.html -- there is no
       // section#why any more, and a nav link to a missing anchor just
@@ -275,7 +275,8 @@ const CatPhish = {
       right = `<a href="/login" class="text-link">Sign in</a>`;
     }
 
-    document.getElementById("topbar").innerHTML = `
+    const bar = document.getElementById("topbar");
+    bar.innerHTML = `
       ${banner}
       <div class="navbar${opts.overlay ? " overlay" : ""}">
         <div class="nav-inner">
@@ -290,10 +291,14 @@ const CatPhish = {
           <div class="nav-right">
             ${right}
             <button class="theme-toggle" title="Switch between dark and light"
-                    aria-label="Switch between dark and light" onclick="CatPhish.theme.toggle()"></button>
+                    aria-label="Switch between dark and light"></button>
           </div>
         </div>
       </div>`;
+    const press = (button, act) => { const b = bar.querySelector(button); if (b) b.onclick = act; };
+    press(".dismiss", () => this.dismissBanner());
+    press(".sign-out", () => this.logout());
+    press(".theme-toggle", () => this.theme.toggle());
     this.theme.set(this.theme.get());
     return user;
   },

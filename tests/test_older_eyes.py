@@ -126,8 +126,10 @@ def _tab_to(page, name, most=25):
     raise AssertionError(f"Tab never reached {name}")
 
 
-def test_the_whole_check_by_keyboard(visit):
+def test_the_whole_check_by_keyboard(visit, monkeypatch):
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 99)    # other tests may have used up the day's free checks
     reply = TestClient(app_module.app).post("/api/scan", json={"raw": TEXT, "kind": "sms", "offline": True})
+    assert reply.status_code == 200, reply.text
     page = visit("/scan")
     _tab_to(page, "rawInput")
     page.keyboard.insert_text(TEXT)
