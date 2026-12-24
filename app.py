@@ -54,7 +54,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, local_llm,
                         mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
-                        profiles, proxy, redirects, sandbox, senders, signatures, stats, urlscan,
+                        profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
                         userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict, case_score
@@ -1444,7 +1444,10 @@ async def _whole_scan(req, request, response, user, own_key, access):
         case = await admission.in_thread(local_llm.review, case)
 
         access.costly = _opens_links(case, access, req.offline)
-        sandbox_results = [] if not access.full else await _detonate_case(case, req.offline)
+        sees = _sees_the_trick(user)
+        sandbox_results = [] if not access.full else await _detonate_case(
+            case, req.offline, **({"boxes": True} if sees else {}))
+        traps = trick.take(sandbox_results)
 
         result = await _finish_scan(case, user, access, sandbox_results, own_key)
     except asyncio.CancelledError:
@@ -1457,6 +1460,8 @@ async def _whole_scan(req, request, response, user, own_key, access):
     if sandbox_results:
         result["sandbox"] = [{k: v for k, v in r.items() if k != "screenshot"}
                              for r in sandbox_results]
+        if sees:
+            await _show_tricks(result, case, sandbox_results, traps)
         result["sandbox_screenshots"] = [
             {"url": r.get("url", ""), "landed_on": r.get("landed_on", ""),
              "screenshot": r["screenshot"]}
@@ -1872,12 +1877,13 @@ def _opens_links(case, access: _ScanAccess, offline: bool) -> bool:
                                  and sandbox.is_available())
 
 
-async def _detonate_case(case, offline: bool, on_result=None):
+async def _detonate_case(case, offline: bool, on_result=None, boxes: bool = False):
     """Open the case's links in a sandbox, fold the results into the case.
 
     Shared by both scan endpoints. `on_result(url_info, result)` is awaited per
     link for streaming callers and may return False to abort; POST callers pass
-    nothing. Returns the raw per-link results, or `_ABORTED`.
+    nothing. Returns the raw per-link results, or `_ABORTED`. `boxes` is for
+    somebody who gets to see the trick circled (see _sees_the_trick).
 
     Detonation is skipped entirely for offline scans -- opening a link reveals
     this server's IP to the sender and confirms the message was read, which is
@@ -1927,7 +1933,7 @@ async def _detonate_case(case, offline: bool, on_result=None):
                     return await sandbox.detonate_bounded(
                         url_info.url, timeout_ms=_SANDBOX_TIMEOUT_MS,
                         browser=browser, profile=first[0], proxy=first[1],
-                        referer=referer)
+                        referer=referer, boxes=boxes)
                 return job
 
             jobs = [make_job(index, url_info) for index, url_info in enumerate(targets)]
@@ -2025,6 +2031,28 @@ async def _detonate_case(case, offline: bool, on_result=None):
         # where the link really went.
         case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
+
+
+def _sees_the_trick(user: dict | None) -> bool:
+    """Whether a result shows this person the page behind a scam link with the
+    trick circled. Only the site's owner, until they have tried it on real ones."""
+    return _is_owner(user)
+
+
+async def _show_tricks(result: dict, case, visits: list, traps: list) -> None:
+    """Add what to circle on each opened page (threadline/trick.py) to the
+    result a person gets, once everything else about it is settled."""
+    for shown, res, boxes in zip(result["sandbox"], visits, traps):
+        shown["trick"] = await _trick_of(case, res, boxes, result["outcome"]["key"], res.get("screenshot"))
+
+
+async def _trick_of(case, res: dict, boxes: list, ended: str, shot) -> dict | None:
+    try:
+        return await asyncio.to_thread(
+            trick.for_page, case, res, boxes, ended, bool(shot) and len(shot) <= _SANDBOX_MAX_SHOT_B64)
+    except Exception as e:    # the result itself is what matters
+        logger.warning("nothing circled (%s)", type(e).__name__)
+        return None
 
 
 async def _ages_behind(case, results: list) -> list:
@@ -2565,9 +2593,12 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
             "screenshot": shot})
 
     access.costly = _opens_links(case, access, offline)
-    sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot)
+    sees = not extension and _sees_the_trick(user)
+    sandbox_results = [] if not access.full else await _detonate_case(
+        case, offline, on_result=_emit_shot, **({"boxes": True} if sees else {}))
     if sandbox_results is _ABORTED:
         return
+    traps = trick.take(sandbox_results)
 
     try:
         result = await _finish_scan(case, user, access, sandbox_results, own_key, send)
@@ -2587,6 +2618,8 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         result["sandbox"] = [
             {k: v for k, v in r.items() if k != "screenshot"}
             for r in sandbox_results]
+        if sees:
+            await _show_tricks(result, case, sandbox_results, traps)
 
     if extension and user and agent.is_configured() and not offline:
         result["investigation"] = _investigation_ticket(user["id"], result)
@@ -2992,9 +3025,11 @@ async def _agent_open_page(url: str, kind: str = "email") -> dict:
     try:
         first, _second = _visit_plan(kind)
         async with sandbox.browser_session() as browser:
-            return await sandbox.detonate_bounded(
+            result = await sandbox.detonate_bounded(
                 url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser,
                 profile=first[0], proxy=first[1])
+            trick.take([result])
+            return result
     finally:
         _DETONATION_GATE.release()
 
@@ -3324,7 +3359,7 @@ def _read_open_ticket(ticket: dict, user) -> tuple[str, dict]:
     raise HTTPException(403, _OPEN_EXPIRED)
 
 
-async def _open_asked_link(url: str, kind: str, expires: int) -> dict | None:
+async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool) -> dict | None:
     """Open one link the person asked for. None means we never got as far as
     the website, so they can try again. Nothing starts after `expires`, however
     long the queue was."""
@@ -3338,7 +3373,7 @@ async def _open_asked_link(url: str, kind: str, expires: int) -> dict | None:
                 result = await sandbox.detonate_bounded(
                     url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser, profile=profile,
                     proxy=through, referer=profiles.referer_for(kind), consented=True,
-                    until=expires)
+                    until=expires, boxes=boxes)
     except Exception as e:
         logger.warning("asked-for visit stopped (%s)", type(e).__name__)
     finally:
@@ -3379,8 +3414,9 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
             429 if problem in (open_link.DAILY, open_link.EVERYONE) else 409, problem)
     case, run = open_link.unpack(state)
     contacted = True    # unless we learn otherwise, even if this request dies
+    sees = _sees_the_trick(user)
     try:
-        page = await _open_asked_link(link["url"], case.kind, req.ticket["expires"])
+        page = await _open_asked_link(link["url"], case.kind, req.ticket["expires"], sees)
         contacted = page is not None
     finally:
         _OPEN_CLAIMS.finish(state["nonce"], req.link, contacted)
@@ -3390,7 +3426,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
         raise HTTPException(503, "The browser is busy, so we didn't open the link. "
                                  "Please try again shortly.")
 
-    shot = page.pop("screenshot", None)
+    shot, traps = page.pop("screenshot", None), trick.take([page])[0]
     open_link.add_page(case, run, link, page)
     case.recommendations = advice_for(case.kind, case.verdict, case.findings)
     link["opened"] = True
@@ -3417,6 +3453,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,
+                     **({"trick": await _trick_of(case, page, traps, shown["outcome"]["key"], shot)} if sees else {}),
                      # The plain note stands in for the page's own title.
                      "title": "" if page.get("note") else page.get("title"),
                      **{k: page.get(k) for k in ("landed_on", "threat_level", "error", "unread",
@@ -3569,6 +3606,21 @@ def page_terms() -> FileResponse:
 @app.get("/guides")
 def page_guides() -> FileResponse:
     return FileResponse(STATIC / "guides" / "index.html")
+
+
+@app.get("/guides/unpaid-toll-text-scam")
+def page_guide_unpaid_toll() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "unpaid-toll-text-scam.html")
+
+
+@app.get("/guides/parcel-delivery-text-scam")
+def page_guide_parcel() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "parcel-delivery-text-scam.html")
+
+
+@app.get("/guides/tax-refund-text-scam")
+def page_guide_tax_refund() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "tax-refund-text-scam.html")
 
 
 @app.get("/guides/fake-cra-message")

@@ -159,6 +159,8 @@ async def open_in_sandbox(url: str) -> dict:
 
     result = await sandbox.detonate_bounded(url.strip(), timeout_ms=20000)
 
+    # Where to draw circles on the website's own result page: no use here.
+    result.pop("traps", None)
     # Swap the base64 screenshot for a file path: a path costs the agent a
     # few tokens, the image itself would cost thousands.
     shot = result.pop("screenshot", None)
