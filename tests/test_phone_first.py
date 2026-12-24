@@ -41,7 +41,14 @@ def _pick(page):
 
 
 def _kept(page):
-    return page.evaluate("caches.has('asked-message')")
+    """How many messages wait in this browser. It has no store at all until the first one."""
+    return page.evaluate("""() => new Promise((done, fail) => {
+      const opening = indexedDB.open("asked-message", 1); let none = false;
+      opening.onupgradeneeded = () => { none = true; opening.transaction.abort(); };
+      opening.onerror = e => { e.preventDefault(); none ? done(0) : fail(opening.error); };
+      opening.onsuccess = () => {
+        const count = opening.result.transaction("messages").objectStore("messages").count();
+        count.onsuccess = () => { opening.result.close(); done(count.result); }; }; })""")
 
 
 @pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
@@ -121,9 +128,10 @@ def test_a_password_or_card_number_waits_for_a_second_tap(home, copied, words):
     assert _sent(page) == [] and page.locator("#rawInput").input_value() == copied
 
 
-LEAVE = """async ([text, age]) => {
-  const store = await caches.open("asked-message");
-  await store.put("/asked/message", new Response(JSON.stringify({copied: {text, html: ""}, at: Date.now() - age})));
+LEAVE = """([text, age]) => {
+  const now = Date.now;
+  Date.now = () => now() - age;
+  return CatPhish.asked.leave({text, html: ""}, null).finally(() => { Date.now = now; });
 }"""
 
 
@@ -240,9 +248,11 @@ def test_what_a_button_says_can_be_heard(home, site, path, note):  # noqa: F811
 
 
 @pytest.mark.parametrize("what", ["words", "picture"])
-def test_a_browser_that_keeps_nothing_says_so_beside_the_same_buttons(home, what):
+@pytest.mark.parametrize("how", ["refuses", "never answers"])
+def test_a_browser_that_keeps_nothing_says_so_beside_the_same_buttons(home, what, how):
     page = home("done")
-    page.add_init_script("Object.defineProperty(window, 'caches', {get() { throw new DOMException('no', 'SecurityError'); }})")
+    page.add_init_script("Object.defineProperty(window, 'indexedDB', {get() { %s }})" % (
+        "throw new DOMException('no', 'SecurityError');" if how == "refuses" else "return {open: () => ({})};"))
     page.reload(wait_until="networkidle")
     _copy(page, plain=TEXT)
     _pick(page) if what == "picture" else page.tap("#askPaste")
@@ -255,11 +265,18 @@ def test_a_browser_that_keeps_nothing_says_so_beside_the_same_buttons(home, what
 
 def test_no_room_for_a_picture_leaves_nothing_behind(home):
     page = home("done")
-    page.evaluate("""() => { const put = Cache.prototype.put; Cache.prototype.put = function (key, value) {
-      return key === "/asked/message" ? Promise.reject(new DOMException("full", "QuotaExceededError")) : put.call(this, key, value); }}""")
+    page.evaluate("""() => { const put = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = function (...what) {
+      const asked = put.apply(this, what); this.transaction.abort(); return asked; }}""")
     _pick(page)
     page.get_by_text("Your message didn’t come along.").wait_for()
     assert not _kept(page)
+
+
+def test_a_browser_without_a_message_gets_no_store(home):
+    page = home("done")
+    page.goto(page.url + "scan", wait_until="networkidle")
+    page.wait_for_timeout(200)
+    assert page.evaluate("indexedDB.databases()") == []
 
 
 SMALL_PRINT = ["We don’t save your message.", "An AI company and link-checking services may see parts of it.",
