@@ -23,6 +23,21 @@ class PhoneTest: XCTestCase {
         print("MARK \(Date().timeIntervalSince1970) \(what)")
     }
 
+    /// 0 is black, 1 is white. For the whole screen, or around one spot of it.
+    func brightness(_ spot: CGPoint? = nil) -> CGFloat {
+        guard var screen = XCUIScreen.main.screenshot().image.cgImage else { return 1 }
+        if let spot {
+            let place = CGRect(x: spot.x * CGFloat(screen.width), y: spot.y * CGFloat(screen.height), width: 10, height: 10)
+            screen = screen.cropping(to: place) ?? screen
+        }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let one = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        one?.interpolationQuality = .medium
+        one?.draw(screen, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return CGFloat(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
+    }
+
     func pause(_ seconds: Double) { Thread.sleep(forTimeInterval: seconds) }
 
     func shoot(_ name: String) {
@@ -68,6 +83,14 @@ class PhoneTest: XCTestCase {
     func paste(_ message: String) {
         UIPasteboard.general.string = message
         tap(app.buttons["Paste"].firstMatch, "Paste")
+        if app.buttons["check"].waitForExistence(timeout: 8) { return }
+        // Apple's button normally pastes without a question. Now and then, on a
+        // slow Mac, the phone asks after all.
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow Paste"].firstMatch
+        if allow.exists {
+            print("AUDIT paste: the phone asked first")
+            allow.tap()
+        }
         XCTAssertTrue(app.buttons["check"].waitForExistence(timeout: 30))
     }
 
