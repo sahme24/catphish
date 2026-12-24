@@ -52,7 +52,8 @@ _STORIES = {
         _any(r"\b(speeding|parking|traffic|driving|red[- ]light|toll)\b.{0,30}"
              r"\b(tickets?|violations?|infractions?|fines?|citations?|offen[cs]es?|penalt(y|ies)|"
              r"charges?|fees?|balance|invoice|notice)\b",
-             r"\b(unpaid|outstanding|overdue)\b.{0,20}\b(tolls?|fines?|tickets?|penalty)\b",
+             r"\b(unpaid|outstanding|overdue)\b.{0,20}\b(tolls?|fines?|tickets?|penalt(y|ies))\b",
+             r"\b(pay|settle|process|clear)\b.{0,20}\b(your|the|this|an?|all) (\w+ )?(fines?|penalt(y|ies))\b",
              r"\b(photo|speed|traffic) (radar|camera)s?\b", r"\bpenalty (notice|charge)\b",
              r"\b(contraventions?|constat d'infraction|exc[eè]s de vitesse|p[eé]age)\b",
              r"\bamendes?\b"),
