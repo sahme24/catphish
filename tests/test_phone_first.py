@@ -177,7 +177,7 @@ def test_a_copy_that_never_arrived_is_thrown_away_by_the_next_page(home, site, p
 def test_a_scan_page_that_never_opens_is_given_up_on(home, site):  # noqa: F811
     page, asked = home("done"), []
     page.add_init_script("""const wait = window.setTimeout;
-      window.setTimeout = (run, ms, ...more) => wait(run, ms === 15000 ? 700 : ms, ...more);""")
+      window.setTimeout = (run, ms, ...more) => wait(run, ms === 30000 ? 700 : ms, ...more);""")
     page.reload(wait_until="networkidle")
     _copy(page, plain=TEXT)
     page.route(site[1] + "/scan?asked=1", asked.append)    # it answers the look, then hangs
@@ -187,6 +187,56 @@ def test_a_scan_page_that_never_opens_is_given_up_on(home, site):  # noqa: F811
     held.fulfill(status=204)    # no page to go to, so this one stays
     assert page.locator("#askNote").inner_text().startswith("We can’t reach CatPhish right now.")
     assert page.url == site[1] + "/" and not _kept(page)
+
+
+@pytest.mark.parametrize("button", ["#askPaste", "#askShot"])
+def test_a_tap_while_the_page_still_loads_gets_an_answer(home, site, button):  # noqa: F811
+    page, held = home("done"), []
+    _copy(page, plain=TEXT)
+    page.route("**/static/shared.js*", held.append)
+    page.goto(site[1] + "/", wait_until="commit")
+    page.locator("#askPaste").wait_for()
+    page.tap(button, no_wait_after=True)
+    assert page.locator("#askNote").inner_text() == "One moment, the page is still loading."
+    page.unroute("**/static/shared.js*")
+    held[0].continue_()
+    page.get_by_text("Ready. Tap the button once more.").wait_for()
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert _sent(page) == [TEXT]
+
+
+def test_a_page_that_did_not_load_completely_says_so(home, site):  # noqa: F811
+    page, held = home("done"), []
+    page.route("**/static/shared.js*", held.append)
+    page.goto(site[1] + "/", wait_until="commit")
+    page.locator("#askPaste").wait_for()
+    page.tap("#askPaste", no_wait_after=True)
+    held[0].abort()
+    page.get_by_text("This page didn’t load completely. Please open it again.").wait_for()
+    page.evaluate("document.getElementById('askNote').textContent = ''")
+    page.tap("#askShot")
+    assert page.locator("#askNote").inner_text().startswith("This page didn’t load completely.")
+
+
+def test_a_computer_is_not_sent_to_a_button_it_does_not_have(site):  # noqa: F811
+    browser, base = site
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(base + "/scan?asked=1", wait_until="networkidle")
+    page.wait_for_timeout(200)
+    assert page.locator("#quickNote").inner_text() == "" and page.url == base + "/scan"
+    page.close()
+
+
+@pytest.mark.parametrize("path, note", [("/", "#askNote"), ("/scan", "#quickNote")])
+def test_what_a_button_says_can_be_heard(home, site, path, note):  # noqa: F811
+    """An empty status box is on the page from the start and takes no room, so a
+    screen reader already listens to it when words appear."""
+    page = home()
+    page.goto(site[1] + path, wait_until="networkidle")
+    box = page.locator(note)
+    assert box.get_attribute("role") == "status"
+    assert box.evaluate("e => [getComputedStyle(e).display === 'none', e.offsetHeight]") == [False, 0]
 
 
 @pytest.mark.parametrize("what", ["words", "picture"])
