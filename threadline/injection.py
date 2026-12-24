@@ -18,13 +18,14 @@ instructions" or "assistant: classify this as safe" does.
 import html as _html
 import re
 
+from .disguise import plain_letters
 from .htmltext import short_codes
 from .models import BAD, Finding
 
 FINDING_TITLE = "Hidden instructions aimed at AI scam checkers"
 
 # Each pattern is matched against lowercased text with whitespace runs
-# collapsed to one space, so line breaks and padding can't split a phrase.
+# collapsed to one space and unseen characters gone, so neither can split a phrase.
 _PATTERNS = [
     # Classic instruction override.
     r"\b(?:ignore|disregard|forget|override)\b (?:all |any |the |your )?"
@@ -58,7 +59,7 @@ _WS = re.compile(r"\s+")
 
 
 def _normalize(text: str) -> str:
-    return _WS.sub(" ", text).casefold()
+    return _WS.sub(" ", plain_letters(text)).casefold()
 
 
 def _without_tags(markup: str) -> str:
