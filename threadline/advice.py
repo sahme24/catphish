@@ -20,9 +20,12 @@ def advice_for(kind: str, verdict: str, findings: list[Finding]) -> list[str]:
     bad_categories = {f.category for f in findings if f.severity == BAD}
     # People also paste or screenshot emails and chats here, above all on a
     # phone, so the steps can't assume it came as a text.
-    report = ("if it was a text, forward it to 7726 (SPAM). It's free in the "
-              "US and Canada. For anything else, use the app's \"Report\" or "
-              "\"Block\" button."
+    # Official pages in these four countries say 7726 works and is free. In
+    # Australia and Ireland they don't name it, so there the button is the
+    # answer.
+    report = ("in Canada, the US, the UK or New Zealand, forward a text to "
+              "7726 for free. Anywhere else, or if it wasn't a text, use the "
+              "app's \"Report\" or \"Block\" button."
               if sms else
               'use your mail app\'s "Report phishing" button, or forward '
               "it to reportphishing@apwg.org.")
