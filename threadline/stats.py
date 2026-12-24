@@ -28,7 +28,8 @@ from . import db, outcome
 # is a resource or a call, not a page view.
 PAGES = ("/", "/scan", "/login", "/history", "/dashboard", "/privacy", "/terms", "/stats",
          "/iphone", "/architecture", "/guides", "/guides/fake-cra-message", "/guides/407-etr-text-scam",
-         "/guides/interac-e-transfer-scam")
+         "/guides/interac-e-transfer-scam", "/guides/unpaid-toll-text-scam",
+         "/guides/parcel-delivery-text-scam", "/guides/tax-refund-text-scam")
 
 # Crawlers, uptime checks and scripts. Not exhaustive, just the bulk of it.
 _BOT_RE = re.compile(
