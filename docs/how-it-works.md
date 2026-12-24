@@ -88,7 +88,7 @@ The server downloads these lists in the background and checks links against its 
 | --- | --- | --- | --- |
 | [CERT Polska warning list](https://cert.pl/en/warning-list/) | The website or a subdomain of it. Entries older than 6 months are dropped | Likely scam, and the AI can't lower it | Every 3 hours |
 | [PhishDestroy destroylist](https://github.com/phishdestroy/destroylist), the project's own list of live sites | The website itself | A warning sign. On its own it leads to Be careful | Every 3 hours |
-| [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database) | The exact link only, never a whole website | A strong warning sign the AI still weighs | Once a day |
+| [Phishing.Database](https://github.com/Phishing-Database/Phishing.Database), every link the project has collected | The exact link only, never a whole website | A strong warning sign the AI still weighs | Once a day |
 
 Lists make mistakes, so a few rules limit the damage. Places anyone can publish on (Google Docs, github.io, web.app, link shorteners) and well-known brands never match as a whole website, even if a list names them. A broken or suspiciously small download never replaces a good copy. A copy that couldn't be refreshed for 3 days isn't used, and a result only names the lists that were really checked. Phishing.Database doesn't date its entries, so an old link stays until the project removes it.
 
