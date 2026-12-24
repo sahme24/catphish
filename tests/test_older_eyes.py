@@ -126,8 +126,10 @@ def _tab_to(page, name, most=25):
     raise AssertionError(f"Tab never reached {name}")
 
 
-def test_the_whole_check_by_keyboard(visit):
+def test_the_whole_check_by_keyboard(visit, monkeypatch):
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 99)    # other tests may have used up the day's free checks
     reply = TestClient(app_module.app).post("/api/scan", json={"raw": TEXT, "kind": "sms", "offline": True})
+    assert reply.status_code == 200, reply.text
     page = visit("/scan")
     _tab_to(page, "rawInput")
     page.keyboard.insert_text(TEXT)
@@ -194,7 +196,8 @@ def test_very_large_words_never_cut_off_the_main_button(visit, width):
     page.wait_for_timeout(200)
     seen = page.evaluate("""() => {
       const box = el => document.querySelector(el).getBoundingClientRect();
-      return {hero: box('.hero').bottom, button: box('#webScan').bottom, note: box('#heroNote').bottom,
+      const button = document.querySelector('#webScan').checkVisibility() ? '#webScan' : '#askPaste';
+      return {hero: box('.hero').bottom, button: box(button).bottom, note: box('#heroNote').bottom,
               bar: box('.navbar').bottom, title: box('.hero h1').top};
     }""")
     assert seen["button"] < seen["hero"] and seen["note"] < seen["hero"], json.dumps(seen)

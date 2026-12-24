@@ -6,6 +6,9 @@ once. Nothing here touches the network; the live services were checked by
 hand on the server.
 """
 
+import threading
+import time
+
 import pytest
 import requests
 
@@ -239,3 +242,33 @@ def test_domain_age_names_itself_so_rdap_answers(monkeypatch):
     monkeypatch.setattr(reputation.requests, "get", get)
     assert reputation.domain_age_days("example.com") > 365 * 20
     assert "Mozilla" not in seen["agent"] and "CatPhish" in seen["agent"]
+
+
+def test_several_sites_are_asked_about_at_once(monkeypatch):
+    """One that doesn't answer costs nobody the others."""
+    ages, done = {"new.example": 3, "old.example": 4000, "unknown.example": None}, threading.Event()
+
+    def age(domain):
+        if domain == "slow.example":
+            done.wait(20)
+        if domain == "broken.example":
+            raise ValueError(domain)
+        return ages.get(domain)
+    monkeypatch.setattr(reputation, "domain_age_days", age)
+    started = time.monotonic()
+    found = reputation.ages_of(["slow.example", "broken.example", *ages], 1)
+    assert time.monotonic() - started < 5
+    done.set()
+    assert [(f.detail, f.weight) for f in found] == [
+        ("new.example was registered 3 day(s) ago.", 25), ("old.example registered 10 year(s) ago.", 0)]
+
+
+@pytest.mark.parametrize("ages, weights", [
+    ({"maplecafe.example": 9, "maplecafe.test": 9}, [25, 0]), ({"maplecafe.example": 100, "maplecafe.test": 9}, [0, 25]),
+    ({"maplecafe.example": 9, "fee-desk.test": 9}, [25, 25]), ({"maplecafe.example": 4000, "maplecafe.test": 9}, [0, 25])])
+def test_two_new_addresses_of_one_name_count_once(monkeypatch, ages, weights):
+    monkeypatch.setattr(reputation, "domain_age_days", ages.get)
+    monkeypatch.setattr(reputation.redirects, "trace_url", lambda url, kind="email": None)
+    links = [reputation.UrlInfo(url=f"https://{site}/", domain=site, defanged=site, flags=[]) for site in ages]
+    found = {f.detail.split(" ")[0]: f.weight for f in reputation.reputation_findings("", links) if " registered " in f.detail}
+    assert [found[site] for site in ages] == weights
