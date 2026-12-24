@@ -222,30 +222,29 @@ def display_name(brand: str) -> str:
     return names[0] if names else brand
 
 
-def _names() -> list[tuple[str, str]]:
-    known = set(BRAND_DOMAINS.values())
-    return [(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", brand)
-            for brand, names in DISPLAY_NAMES.items() if brand in known
-            for name in names]
+def says_name(text: str, name: str) -> bool:
+    """Whether `text` names this company, and not only as "sign in with X" or
+    as part of a longer name ("Apple Federal Credit Union")."""
+    for match in re.finditer(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text):
+        if re.search(_WITH, text[:match.start()]):
+            continue
+        rest = text[match.end():]
+        joined = re.match(_JOINED, rest)
+        after = re.match(_NEXT_WORD, rest[joined.end():] if joined else rest)
+        if after and (after.group(1) not in _TITLE_WORDS
+                      or after.group(0).split()[0] in ("of", "and", "&")):
+            continue
+        return True
+    return False
 
 
 def named_brand(text: str) -> str:
-    """The first brand named in `text`, unless only as "sign in with X" or
-    as part of a longer name ("Apple Federal Credit Union")."""
+    """The first brand named in `text`, or ""."""
     if type(text) is not str:
         return ""
-    for pattern, brand in _names():
-        for match in re.finditer(pattern, text):
-            if re.search(_WITH, text[:match.start()]):
-                continue
-            rest = text[match.end():]
-            joined = re.match(_JOINED, rest)
-            after = re.match(_NEXT_WORD, rest[joined.end():] if joined else rest)
-            if after and (after.group(1) not in _TITLE_WORDS
-                          or after.group(0).split()[0] in ("of", "and", "&")):
-                continue
-            return brand
-    return ""
+    known = set(BRAND_DOMAINS.values())
+    return next((brand for brand, names in DISPLAY_NAMES.items() if brand in known
+                 and any(says_name(text, name) for name in names)), "")
 
 
 def form_target(target: str, page_host: str) -> str:

@@ -24,13 +24,24 @@
 .guide .example p { margin: 0; padding: 12px 16px; max-width: 34em; overflow-wrap: anywhere;
   background: var(--panel); border: 1px solid var(--line); border-radius: 16px 16px 16px 4px; }
 .guide .example .address { display: inline-block; }
+/* The hidden part of an invented web address, as on the homepage. */
+.guide .example .smudge { display: inline-block; width: 3.6em; height: .72em; border-radius: .36em;
+  background: currentColor; opacity: .55; filter: blur(3px); }
+
+/* Country by country. Two columns, so it fits a phone without sideways scrolling. */
+.guide .places { width: 100%; margin: 0 0 14px; border-collapse: collapse; table-layout: fixed; font-size: 16px; line-height: 1.55; }
+.guide .places th, .guide .places td { padding: 14px 0; text-align: left; vertical-align: top;
+  border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+.guide .places th { width: 38%; padding-right: 16px; font-weight: 650; }
+.guide .places thead th { color: var(--dim); font-size: 15px; font-weight: 400; }
+.guide .places th span { display: block; font-weight: 400; }
 
 .guide .second-opinion { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--line); }
 .guide .second-opinion h2 { margin-top: 0; }
 .guide .second-opinion .btn { margin: 4px 0 16px; padding: 12px 24px; font-size: 16px; }
 .guide .small { color: var(--dim); font-size: 15px; }
 
-.guide .guide-list { list-style: none; margin: 28px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.guide .guide-list { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
 .guide .guide-list li { margin: 0; padding: 18px 0; border-bottom: 1px solid var(--line); }
 .guide .guide-list a { font-family: var(--font-display); font-size: 23px; line-height: 1.25; }
 .guide .guide-list p { color: var(--dim); margin: 6px 0 0; }
