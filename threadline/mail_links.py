@@ -26,9 +26,9 @@ from urllib.parse import parse_qs
 from .auth import FREEMAIL
 from .excerpt import start_and_end
 from .models import UrlInfo
-from .stories import _COMPANIES, _GOVERNMENT, TEXT_SITES
+from .stories import _COMPANIES, TEXT_SITES
 from .urlscan import (
-    _ALL_LEGIT, _PICTURE_RE, _PLAIN, _WORDLIKE, BRANDS, NAME_ONLY, NESTED, PLAIN_HTTP, SHARED_HOSTS, SHORTENERS,
+    _ALL_LEGIT, _PICTURE_RE, _PLAIN, _WORDLIKE, BRANDS, GOVERNMENT, NAME_ONLY, NESTED, PLAIN_HTTP, SHARED_HOSTS, SHORTENERS,
     SUSPICIOUS_TLDS, URL_RE, USERINFO, Way, _domain, _other_site, _registered_domain, _safe_urlparse,
     analyze_url, bare_links, collect_urls, follow, is_shared_site, match_brand, refang,
 )
@@ -42,7 +42,7 @@ COUNTER = "the click counter of a mailing service"
 _MAIL_LINK = re.compile(
     r"https?://(?:mailto:)?(([a-z][a-z0-9]*(?:[._-][a-z0-9]+){0,3})@((?:[a-z0-9-]{1,63}\.){1,5}[a-z]{2,24}))/?", re.I)
 _COMPANY_NAMES = frozenset(
-    site.split(".")[0] for site in _ALL_LEGIT.union(_COMPANIES, _GOVERNMENT, TEXT_SITES, SHARED_HOSTS, FREEMAIL)
+    site.split(".")[0] for site in _ALL_LEGIT.union(_COMPANIES, GOVERNMENT, TEXT_SITES, SHARED_HOSTS, FREEMAIL)
 ).union(BRANDS, NAME_ONLY, ("www",)) - {"office"}
 _ENDINGS = SUSPICIOUS_TLDS.union(_PLAIN, _WORDLIKE, (
     "app", "dev", "edu", "mil", "int", "pro", "vip", "win", "bid", "bet", "tel", "cat", "fun", "art", "bank", "world",
