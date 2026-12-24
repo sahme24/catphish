@@ -23,6 +23,7 @@ COPY threadline/__init__.py threadline/attachments.py threadline/auth.py threadl
     threadline/outcome.py threadline/playbooks.py \
     threadline/privacy.py threadline/profiles.py threadline/proxy.py threadline/public_net.py \
     threadline/redirects.py threadline/sandbox.py threadline/urlscan.py ./threadline/
+COPY threadline/own_sites.json ./threadline/
 COPY threadline/patterns/ ./threadline/patterns/
 USER worker
 CMD ["python", "-m", "threadline.browser_worker"]
