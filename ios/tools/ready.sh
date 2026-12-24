@@ -15,10 +15,9 @@ print(max(phones, key=lambda p: [int(n) for n in p[0]])[1])')
 { echo "OUT=$OUT"; echo "PHONE=$PHONE"; } >> "$GITHUB_ENV"
 
 # The phone keeps starting while the app builds. phone.sh waits for it.
-xcrun simctl boot "$PHONE"
+tools/limit.sh 120 xcrun simctl boot "$PHONE"
 python -m pip install --quiet -r ../requirements.txt > "$OUT/pip.log" 2>&1 & pip=$!
 (brew install --quiet xcodegen && xcodegen generate) > "$OUT/xcodegen.log" 2>&1 & project=$!
 wait $pip || { cat "$OUT/pip.log"; exit 1; }
 wait $project || { cat "$OUT/xcodegen.log"; exit 1; }
-xcodebuild -version
-xcrun simctl list devices booted
+tools/limit.sh 60 xcodebuild -version
