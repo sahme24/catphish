@@ -1431,7 +1431,8 @@ async def _whole_scan(req, request, response, user, own_key, access):
 
         access.costly = _opens_links(case, access, req.offline)
         sees = _sees_the_trick(user)
-        sandbox_results = [] if not access.full else await _detonate_case(case, req.offline, boxes=sees)
+        sandbox_results = [] if not access.full else await _detonate_case(
+            case, req.offline, **({"boxes": True} if sees else {}))
         traps = trick.take(sandbox_results)
 
         result = await _finish_scan(case, user, access, sandbox_results, own_key)
@@ -2487,7 +2488,8 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
 
     access.costly = _opens_links(case, access, offline)
     sees = not extension and _sees_the_trick(user)
-    sandbox_results = [] if not access.full else await _detonate_case(case, offline, on_result=_emit_shot, boxes=sees)
+    sandbox_results = [] if not access.full else await _detonate_case(
+        case, offline, on_result=_emit_shot, **({"boxes": True} if sees else {}))
     if sandbox_results is _ABORTED:
         return
     traps = trick.take(sandbox_results)

@@ -58,9 +58,8 @@ def run(directory):
                 "screenshot": jpeg, "error": "", "title": "Sample",
                 "redirects": [{"from": "https://start.example/secret", "to": link, "status": 302}]}
 
-    async def batch(case, offline, on_result, boxes=False):
+    async def batch(case, offline, on_result):
         assert not offline
-        assert not boxes  # only the site's owner gets the marks for now
         await on_result(None, {"_starting": 1, "_total": len(case.urls)})
         # Hold the link open until the page has shown it: a fixed pause is
         # missed on a slow machine.

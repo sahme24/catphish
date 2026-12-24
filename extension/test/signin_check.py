@@ -136,8 +136,7 @@ def run(directory):
         "summary": "The sender's address imitates PayPal and the link goes to a look-alike site.",
         "actions": ["Don't use the link. Open PayPal's app yourself."], "confidence": "HIGH", "risk_score": 88}
 
-    async def no_visits(case, offline, on_result=None, boxes=False):
-        assert not boxes  # only the site's owner gets the marks for now
+    async def no_visits(case, offline, on_result=None):
         return []
     app._detonate_case = no_visits
     # Google's sign-in page, faked on this server so the browser never leaves
