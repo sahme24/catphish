@@ -16,15 +16,15 @@ import re
 import unicodedata
 from dataclasses import replace
 
-from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail
+from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail, vouched_sender
 from .copied_page import display_name
 from .disguise import _OTHER_ALPHABETS
 from .mail_offers import offer_findings, own_label, talks_about_large_sums
-from .models import WARN, Finding
+from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
 from .passed_on import note_and_first_sent
 from .stories import _CANCEL, _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat, _ways_out
-from .urlscan import BRANDS, NAME_ONLY
+from .urlscan import BRANDS, NAME_ONLY, is_legit_brand_domain
 
 # Names that are ordinary words on their own. The sender being called only that
 # counts when the email also talks about what the company sells.
@@ -278,6 +278,48 @@ def _readings(email: ParsedEmail) -> list[str]:
         # The start comes along because that is where a sender says who it is.
         parts.append(f"{body[-_READ // 2:]}\n{body[:_READ // 2]}")
     return [_plain(_flat(f"{email.subject}\n{part}")) for part in parts]
+
+
+# The owner of the address asks mailboxes to turn away mail that fails the check.
+_TURN_AWAY = re.compile(r"\b(?:p|policy|action)\s*=\s*(?:o|pct\.)?(?:reject|quarantine)\b", re.I)
+
+
+def _posed_as(domain: str) -> bool:
+    """The address of a company scammers pose as."""
+    return domain not in FREEMAIL and is_legit_brand_domain(domain)
+
+
+def ease_a_sloppy_setup(email: ParsedEmail, findings: list[Finding]) -> list[Finding]:
+    """Small clubs and shops often set their own address up wrong. Then the checks pass, but for the
+    company that sends their email, and that says little. Not so for a company scammers pose as, an
+    owner who asks for strict checks, or a free mailbox."""
+    domain = email.from_addr.rsplit("@", 1)[-1].lower()
+    if (email.spf, email.dkim) != ("pass", "pass") or domain in FREEMAIL or _posed_as(domain) or _TURN_AWAY.search(email.dmarc_detail):
+        return findings
+    return [replace(f, severity=INFO, weight=min(f.weight, 5),
+                    detail=f"{f.detail} Small companies often set this up wrong, so it says little on its own.")
+            if f.title == "Partial authentication failure" else f for f in findings]
+
+
+def forged_address(email: ParsedEmail) -> list[Finding]:
+    """The mailbox found that somebody else sent the email, not the owner of the address in "From".
+    Only for a company scammers pose as and for an owner who asks for strict checks. auth.py counts the
+    failed check itself. Together they say "be careful": honest email can break on its way too."""
+    domain = email.from_addr.rsplit("@", 1)[-1].lower()
+    checks, ours = (email.spf, email.dkim, email.dmarc), _posed_as(domain)
+    if email.auth_earlier_pass or vouched_sender(email) or all(c in ("fail", "softfail", "permerror") for c in checks):
+        return []       # passed on, or auth.py already says all of it
+    refused = email.dmarc in ("fail", "softfail") and (ours or _TURN_AWAY.search(email.dmarc_detail))
+    if not refused and not (ours and email.dmarc in ("unknown", "none") and email.spf in ("fail", "softfail") and email.dkim != "pass"):
+        return []
+    if not ours and group_mail(email):
+        return []       # a club's list passes on what its members write. Anyone can start a list, so never for a company.
+    instead = ("If you know this person, ask them another way." if domain in FREEMAIL
+               else f"Open {domain} yourself instead of using this email.")
+    return [Finding(
+        BAD, "The sender's address may be forged",
+        f"It says it's from {email.from_addr if domain in FREEMAIL else domain}, but the mailbox it arrived in checked and "
+        f"couldn't confirm that. Scammers can put any address on an email. {instead}", weight=10, category="domain")]
 
 
 def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False) -> list[Finding]:

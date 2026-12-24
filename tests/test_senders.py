@@ -420,7 +420,7 @@ def test_a_trusted_sender_we_cannot_prove(site):
 def test_a_spoofed_trusted_sender_gets_a_strong_warning(site):
     sam, other = person(), person("other")
     mark(sam, "trusted")
-    raw = gmail(QUIET, dmarc="fail", subject="Reading list")
+    raw = gmail(QUIET, dmarc="fail", subject="Reading list").replace("p=REJECT", "p=NONE")
     assert scan(other, raw)["outcome"]["key"] == "nothing_found"
     result = scan(sam, raw)
     assert careful(result)

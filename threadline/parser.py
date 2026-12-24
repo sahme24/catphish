@@ -555,8 +555,8 @@ class ParsedEmail:
     body_seen: str = ""              # what shows on screen: the HTML if there is any
     body_hidden: str = ""            # text the HTML hides from the reader
     body_also: str = ""              # what some mail programs show in place of body_seen
-    forwarded: bool = False          # Resent-*/X-Forwarded-* headers present
-    auth_earlier_pass: bool = False  # an earlier hop saw SPF+DKIM pass
+    forwarded: bool = False          # another mailbox passed it on, and that broke its sign-in checks
+    auth_earlier_pass: bool = False  # they passed there
     proven_domains: tuple[str, ...] = ()  # domains a passing sign-in check names
     to_addr: str = ""                # who it was sent to, "" if not shown
     delivered_to: str = ""           # the mailbox it arrived in, "" if not shown
@@ -570,7 +570,9 @@ class ParsedEmail:
 _AUTH_RE = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.I)
 _CLIENT_IP_RE = re.compile(r"client-ip[=\s]+([0-9a-f.:]+)", re.I)
 _SENDER_IP_RE = re.compile(r"sender IP(?: is)?\s+([0-9a-f.:]+)", re.I)
+_PERMITTED_IP_RE = re.compile(r"\bdesignates\s+([0-9a-f.:]+)\s+as\s+permitted\b", re.I)
 _RECEIVED_IP_RE = re.compile(r"[\[\(]([0-9]{1,3}(?:\.[0-9]{1,3}){3})[\]\)]")
+_MAX_RESULTS = 5000     # characters in one line of sign-in results
 
 
 def _is_public_ip(value: str) -> bool:
@@ -581,12 +583,35 @@ def _is_public_ip(value: str) -> bool:
     return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast)
 
 
-def _auth_results(msg: EmailMessage) -> dict[str, str]:
-    """Combine Authentication-Results / Received-SPF headers into one view."""
+def _results_of(line: str) -> str:
+    """Whose sign-in results a line holds: the end of the server's name. Microsoft can leave it out."""
+    first = (line.split(";")[0].split() or [""])[0].lower()
+    return "" if "=" in first else ".".join(first.split(".")[-2:])
+
+
+def _own_results(msg: EmailMessage) -> list[str]:
+    """The sign-in results of the mailbox an email arrived in, the newest first. Some write a line
+    for each check. Only these count: what stands below the line that says how the email came in
+    was in it before, and the sender may have written it."""
+    own = []
+    for name, value in msg.raw_items():
+        name = name.lower()
+        if name == "received" and own:
+            break
+        if name == "authentication-results":
+            line = str(msg.policy.header_fetch_parse(name, value))[:_MAX_RESULTS]
+            if own and _results_of(line) != _results_of(own[0]):
+                break
+            own.append(line)
+    return own
+
+
+def _auth_results(msg: EmailMessage, own: list[str]) -> dict[str, str]:
+    """The mailbox's Authentication-Results / Received-SPF headers in one view."""
     results = {"spf": "unknown", "dkim": "unknown", "dmarc": "unknown"}
     details = {"spf": "", "dkim": "", "dmarc": ""}
 
-    for header in msg.get_all("Authentication-Results", []):
+    for header in own:
         for mech, outcome in _AUTH_RE.findall(header):
             mech = mech.lower()
             if results.get(mech) in ("unknown", "none"):
@@ -611,57 +636,94 @@ _PROVEN_RE = re.compile(r"\b(?:header\.(?:d|i|from)|smtp\.mailfrom)\s*=\s*(?:[^\
                         r"([a-z0-9.-]+)", re.I)
 
 
-def _proven_domains(msg: EmailMessage) -> tuple[str, ...]:
-    """The domains that SPF, DKIM or DMARC passed for. Only the newest header
-    counts: the mailbox wrote that one, and the sender may have written the
-    older ones."""
-    newest = str(msg.get("Authentication-Results", ""))[:5000]
-    found = []
-    for part in _FREE_TEXT_RE.sub(" ", newest).split(";"):
-        if _PASSED_RE.match(part):
-            found += [d.lower().strip(".") for d in _PROVEN_RE.findall(part)]
-    return tuple(dict.fromkeys(found))
+def _proven_in(line: str) -> list[str]:
+    """The domains that SPF, DKIM or DMARC passed for, in one line of results."""
+    return [d.lower().strip(".") for part in _FREE_TEXT_RE.sub(" ", line).split(";") if _PASSED_RE.match(part)
+            for d in _PROVEN_RE.findall(part)]
 
 
-def _earlier_hop_pass(msg: EmailMessage) -> bool:
-    """True if ANY Authentication-Results header records SPF and DKIM both
-    passing. That's the signature of a message that authenticated fine at an
-    earlier hop and only 'failed' because it was forwarded afterwards."""
-    for header in msg.get_all("Authentication-Results", []):
-        hop = {m.lower(): r.lower() for m, r in _AUTH_RE.findall(header)}
-        if hop.get("spf") == "pass" and hop.get("dkim") == "pass":
-            return True
-    return False
+def _proven_domains(own: list[str]) -> tuple[str, ...]:
+    """The domains that SPF, DKIM or DMARC passed for. Only the newest line counts: the mailbox
+    surely wrote that one."""
+    return tuple(dict.fromkeys(_proven_in(own[0]))) if own else ()
 
 
-def _is_forwarded(msg: EmailMessage) -> bool:
-    return any(msg.get(h) for h in
-               ("Resent-From", "Resent-To", "Resent-Message-ID",
-                "X-Forwarded-For", "X-Forwarded-Encrypted"))
+# ---- emails that another mailbox passed on ----------------------------------
+# An address of yours can pass its mail on to your mailbox. That can break the sign-in checks of an
+# honest email. An email that only says it was passed on proves nothing, because its sender can write
+# that too. It counts when the mailbox it arrived in vouches for the service that passed it on, and
+# that service saw the sender's checks pass.
+
+# They seal what they saw when an email came in.
+_SEALERS = ("google.com", "microsoft.com", "pphosted.com")
+_ARC_PASS_RE = re.compile(r"(?:^|;)\s*arc\s*=\s*pass\b", re.I)
+# Microsoft's own words for "a service we trust passed it on".
+_TRUSTED_SEAL_RE = re.compile(r"\bcompauth\s*=\s*pass\s+reason\s*=\s*130\b", re.I)
+# Gmail looks up the name of the server that hands it an email, and puts a dot behind it.
+_HANDED_TO_GMAIL_RE = re.compile(r"from \S+ \(([a-z0-9.-]{1,253})\. \[[0-9a-f.:]+\]\) by mx\.google\.com ", re.I)
+_OUTLOOK_HOP_RE = re.compile(r"from .{1,300}? by [a-z0-9.-]{1,200}\.outlook\.com ", re.I)
 
 
-def _sender_ip(msg: EmailMessage) -> str:
+def _saw_it_pass(line: str, sender: str) -> bool:
+    """True if these results prove the address in "From"."""
+    return any(d == sender or d.endswith("." + sender) or "." in d and sender.endswith("." + d)
+               for d in _proven_in(line))
+
+
+def _sealed(msg: EmailMessage, own: list[str], sender: str) -> str:
+    """What the first service noted, if only services we know passed it on and the mailbox found
+    their seals unbroken."""
+    if not own or not _ARC_PASS_RE.search(_FREE_TEXT_RE.sub(" ", own[0])):
+        return ""
+    by = [dict(tag.strip().partition("=")[::2] for tag in str(seal)[:_MAX_RESULTS].split(";")).get("d", "").strip().lower()
+          for seal in msg.get_all("ARC-Seal", [])]
+    first = [line for line in (str(v)[:_MAX_RESULTS] for v in msg.get_all("ARC-Authentication-Results", []))
+             if re.match(r"\s*i\s*=\s*1\s*;", line)]
+    known = by and all(any(d == s or d.endswith("." + s) for s in _SEALERS) for d in by)
+    return first[0] if known and len(first) == 1 and _saw_it_pass(first[0], sender) else ""
+
+
+def _outlook_to_gmail(msg: EmailMessage, sender: str) -> str:
+    """Outlook.com puts no seal on what it passes on. Gmail notes that Microsoft's server handed the
+    email over, and below that come Microsoft's own lines, with what it saw. "" if that isn't so."""
+    handed = hops = 0
+    for name, value in msg.raw_items():
+        name, line = name.lower(), " ".join(str(value)[:_MAX_RESULTS].split())
+        if name == "received" and not handed:
+            found = _HANDED_TO_GMAIL_RE.match(line)
+            if found and found[1].lower().endswith(".outbound.protection.outlook.com"):
+                handed = 1
+            elif not line.lower().startswith("by 2002:a05:"):       # Gmail's own machines
+                return ""
+        elif name == "received":
+            if not _OUTLOOK_HOP_RE.match(line):
+                return ""
+            hops += 1
+        elif name == "authentication-results" and hops:
+            return line if _saw_it_pass(line, sender) else ""
+    return ""
+
+
+def _passed_on(msg: EmailMessage, own: list[str], sender: str) -> tuple[bool, str]:
+    """Whether another mailbox passed this email on after the sender's checks had passed there,
+    and what it noted then, when that is still in the email."""
+    noted = _sealed(msg, own, sender) or _outlook_to_gmail(msg, sender)
+    return bool(noted or own and _TRUSTED_SEAL_RE.search(_FREE_TEXT_RE.sub(" ", own[0]))), noted
+
+
+def _sender_ip(msg: EmailMessage, own: list[str], noted: str) -> str:
     """Best-guess originating public IP.
 
-    If an earlier hop recorded a clean SPF+DKIM pass (the message was
-    forwarded afterwards), that hop's IP is the true origin and is
-    preferred over any later one. Otherwise a forwarded message's
-    reputation check ends up looking at whichever mailbox provider
-    relayed it last (often a shared ESP IP used by millions of other
-    tenants), which says nothing about who actually sent it.
-    Preference order: authenticated-origin hop, then explicit client-ip /
-    "sender IP" annotations, then the earliest Received hop that carries
-    a public address.
+    For an email that was passed on, the mailbox before this one noted
+    where it really came from (`noted`), and that comes first. Otherwise a
+    forwarded message's reputation check ends up looking at whichever
+    mailbox provider relayed it last (often a shared ESP IP used by millions
+    of other tenants), which says nothing about who actually sent it.
+    Then what our own mailbox noted, then the earliest Received hop that
+    carries a public address.
     """
-    for header in msg.get_all("Authentication-Results", []):
-        hop = {m.lower(): r.lower() for m, r in _AUTH_RE.findall(header)}
-        if hop.get("spf") == "pass" and hop.get("dkim") == "pass":
-            m = _CLIENT_IP_RE.search(header) or _SENDER_IP_RE.search(header)
-            if m and _is_public_ip(m.group(1)):
-                return m.group(1)
-
-    for header in msg.get_all("Received-SPF", []) + msg.get_all("Authentication-Results", []):
-        m = _CLIENT_IP_RE.search(header) or _SENDER_IP_RE.search(header)
+    for header in (noted, msg.get("Received-SPF", ""), *own):
+        m = _CLIENT_IP_RE.search(header) or _SENDER_IP_RE.search(header) or _PERMITTED_IP_RE.search(header)
         if m and _is_public_ip(m.group(1)):
             return m.group(1)
 
@@ -1102,7 +1164,11 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     msg.policy.used["read"] += min(max(0, work - _WORK_FREE), msg.policy.most_read - _WORDS_KEPT)
 
     from_display, from_addr = _person(msg, "from")
-    auth = _auth_results(msg)
+    own = _own_results(msg)
+    auth = _auth_results(msg, own)
+    passed_on, noted = False, ""
+    if any(auth[check] in ("fail", "softfail", "permerror") for check in ("spf", "dkim", "dmarc")):
+        passed_on, noted = _passed_on(msg, own, from_addr.rpartition("@")[2].lower())
     texts, pages, hidden, also, links = [], [], [], [], []
     seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also, links)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
@@ -1138,7 +1204,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         return_path=_person(msg, "return-path")[1],
         subject=msg.get("Subject", ""),
         date=msg.get("Date", ""),
-        sender_ip=_sender_ip(msg),
+        sender_ip=_sender_ip(msg, own, noted),
         spf=auth["spf"],
         dkim=auth["dkim"],
         dmarc=auth["dmarc"],
@@ -1150,9 +1216,9 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         body_seen=seen or unseen,
         body_hidden=unseen,
         body_also="\n\n".join(filter(None, also)),
-        forwarded=_is_forwarded(msg),
-        auth_earlier_pass=_earlier_hop_pass(msg),
-        proven_domains=_proven_domains(msg),
+        forwarded=passed_on,
+        auth_earlier_pass=passed_on,
+        proven_domains=_proven_domains(own),
         attachments=att_meta,
         attachment_blobs=att_blobs,
         images=_images(parts),
