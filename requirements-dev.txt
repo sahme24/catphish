@@ -46,6 +46,8 @@ docstring-parser==0.18.0
     # via
     #   -r requirements.txt
     #   anthropic
+execnet==2.1.2
+    # via pytest-xdist
 fastapi==0.168.1
     # via -r requirements.txt
 greenlet==3.5.6
@@ -119,6 +121,10 @@ pyjwt==2.15.1
 pytesseract==0.3.13
     # via -r requirements.txt
 pytest==9.2.0
+    # via
+    #   -r requirements-dev.in
+    #   pytest-xdist
+pytest-xdist==3.8.0
     # via -r requirements-dev.in
 requests==2.34.2
     # via -r requirements.txt

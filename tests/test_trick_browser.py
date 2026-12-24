@@ -216,12 +216,14 @@ def visits(tmp_path_factory):
                     results[path, profile.name] = {**result, "took": time.monotonic() - began}
 
             await asyncio.gather(*(visit(path, profile) for path in PAGES for profile in profiles.PROFILES.values()))
-            # What the picture is when nobody asked to look for anything.
-            for path in (*NOTHING, "/three", "/far"):
-                for profile in profiles.PROFILES.values():
+            async def look(path, profile):
+                """What the picture is when nobody asked to look for anything."""
+                async with some:
                     seen = await sandbox.detonate(f"http://localhost:{server.server_port}{path}", 8000, browser=browser, profile=profile)
-                    assert seen["traps"] == []
-                    plain[path, profile.name] = seen["screenshot"]
+                assert seen["traps"] == []
+                plain[path, profile.name] = seen["screenshot"]
+
+            await asyncio.gather(*(look(path, profile) for path in (*NOTHING, "/three", "/far") for profile in profiles.PROFILES.values()))
             page_ = await browser.new_page()
             for names in LINKS_TO_KINDS:
                 await page_.set_content(f"{WORDS}<input {names} style='width:240px;height:44px'>")
