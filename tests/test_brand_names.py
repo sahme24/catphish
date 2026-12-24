@@ -249,10 +249,10 @@ def test_real_names_one_letter_from_a_brand_are_not_lookalikes(domain):
 @pytest.mark.parametrize("domain", [
     "elliman.com", "maybank.com", "netwrix.com", "turbocad.com", "interface.com", "aubank.in", "brake.co.uk", "instarem.com",
     "goincase.com", "integra.net", "metapack.com", "coingate.com", "easybook.com", "sedex.com", "opple.com", "asnbank.nl",
-    "paypay.ne.jp", "imazon.org.br", "amaron.com", "treezor.com", "appie.nl", "ontrac.com", "interact.org", "gointeract.io",
+    "paypay.ne.jp", "imazon.org.br", "amaron.com", "treezor.com", "appie.nl", "ontrac.com", "interact.eu", "gointeract.io",
     "interacty.me", "eurotax.at", "amazona.de", "amazone.de", "amazone.net", "doc2sign.com", "office360s.com", "itlook.com.br",
     "msoutlook.info", "interpc.pl", "interax.io", "interact.sh", "intraco.co.id", "metamark.co.uk", "cinebase.com", "goole.co.uk",
-    "payal.com", "paypay.com", "paypak.com.pk", "netclix.com", "chaser.com", "pypl.com", "isybank.com", "coinboss.com"])
+    "interq.or.jp", "ficbook.net", "setflix.co.kr", "tbank.ru", "nbank.de", "chbase.com", "neutrik.com", "nutricia.com", "oceanbase.com", "paypay.com", "paypak.com.pk", "netclix.com", "chaser.com", "pypl.com", "isybank.com", "coinboss.com"])
 def test_a_company_with_a_name_a_little_like_a_famous_one_is_no_fake(domain):
     assert match_brand(domain) is None
     text = scan_sms(f"Reminder: your invoice is due on Friday. You can pay here: https://{domain}/pay", offline=True)
@@ -271,7 +271,9 @@ def test_a_company_with_a_name_a_little_like_a_famous_one_is_no_fake(domain):
     ("facbook.co.uk", "facebook"), ("nettfllix.top", "netflix"), ("netwlix.top", "netflix"), ("coimbace.xyz", "coinbase"),
     ("amazone.shop", "amazon"), ("amazona.example", "amazon"), ("netfliks.com", "netflix"), ("netflics.com", "netflix"),
     ("intreac.com", "interac"), ("inetrac.ca", "interac"), ("interak.com", "interac"), ("interec.ca", "interac"),
-    ("fedexs.net", "fedex"), ("applel.live", "apple"), ("coinboss.info", "coinbase"), ("paypay.ca", "paypal"), ("amazone.ca", "amazon"), ("netclix.live", "netflix")])
+    ("fedexs.net", "fedex"), ("fedx.com", "fedex"), ("fdex.ca", "fedex"), ("aple.com", "apple"), ("appsle.top", "apple"), ("ch0ase.com", "chase"),
+    ("applel.live", "apple"), ("payal.info", "paypal"), ("interact.top", "interac"), ("intrac.ca", "interac"), ("interax.net", "interac"),
+    ("metamark.io", "metamask"), ("setflix.top", "netflix"), ("nnicrosoft-login.example", "microsoft"), ("coinboss.info", "coinbase"), ("paypay.ca", "paypal"), ("amazone.ca", "amazon"), ("netclix.live", "netflix")])
 def test_a_fake_that_is_nearly_the_name_is_still_one(domain, brand):
     assert match_brand(domain)[0] == brand
 

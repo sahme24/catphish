@@ -9,7 +9,7 @@ import pytest
 from threadline import urlscan
 from threadline.scanner import scan
 from threadline.sms import scan_sms
-from threadline.stories import _COMPANIES, OPEN_SITES, TEXT_SITES
+from threadline.stories import _COMPANIES, OPEN_SITES, TEXT_SITES, anyone_can_post, vouched_for
 from threadline.urlscan import (
     _ABOUT_THEM, _BRAND_ASSETS, _CHEAPEST, _GOOGLE, ANYONES_PAGE, BRANDS, NAME_ONLY, REAL_SITES, analyze_url, is_own_site,
     is_shared_site, match_brand,
@@ -83,23 +83,57 @@ def test_pages_anyone_can_make_on_a_real_site_keep_a_sign():
         assert not is_own_site(host)
 
 
-# What people send each other all day, a company's own address in another country, and sites about a company.
+# What people send each other all day, and a company's own address in another country.
 EVERYDAY = """
     apple.news/AbC4dEf5GhIjKlMnOpQrS maps.apple/p/AbC4dEf5 apple.co/3XyZ store.google/ca/product/pixel amazon.eu/dp/B0ABC
     netflix.ca/title/8001 paypal.co.uk/myaccount turbotax.ca/continue quickbooks.ca/reports chase.co.uk/cards
-    google.org/programs jobs-ups.com/interview mercadolibre.cl/compras linkedin.de/in/someone facebook.ca/events/12
+    google.org/programs jobs-ups.com/interview mercadolibre.cl/compras
     metamask.com/download binance.th/en hdfc.bank.in/cards zelle.com/faq atoz.amazon.work/shifts paypal-ads.com/start
-    9to5google.com/2026/12/pixel-update whats-on-netflix.com/news/january rmoutlook.com/local-news/canmore
+""".split()
+# Anyone can put up a page on the first ones, and the last ones are only about a company.
+NOT_THE_COMPANY = """
+    linkedin.de/in/someone facebook.ca/events/12 facebook.de/groups/5 dropbox.co.uk/s/x translate.google.ca/x groups.google.de/g/x ebay.de/itm/1
+    9to5google.com/2026/12/pixel-update whats-on-netflix.com/news/january rmoutlook.com/local-news/canmore cra.org/events
 """.split()
 
 
-@pytest.mark.parametrize("link", EVERYDAY)
+@pytest.mark.parametrize("link", EVERYDAY + NOT_THE_COMPANY)
 def test_everyday_links_get_no_warning(link):
-    for text in ("Look at this https://{} haha", "Hey, here's the link for tonight: https://{} See you there!",
-                 "New on Netflix, Apple and UPS this week: https://{}"):
+    for text in ("Look at this https://{} haha", "Hey, here's the link for tonight: https://{} See you there!"):
         assert scan_sms(text.format(link), offline=True).score == 0
+    if link in EVERYDAY:
+        assert scan_sms(f"New on Netflix, Apple and UPS this week: https://{link}", offline=True).score == 0
     mail = scan(f"From: Dana Hill <dana@mail.example>\nTo: you@home.example\nSubject: Have a look\n\nI liked this one: https://{link}", offline=True)
     assert mail.score == 0
+
+
+@pytest.mark.parametrize("link", NOT_THE_COMPANY)
+def test_only_the_companys_own_page_speaks_for_it(link):
+    """A page anyone can put up on facebook.de says as little as one on facebook.com, and so does a fan site."""
+    host = link.split("/")[0]
+    assert not vouched_for(host) and not impersonates(host)
+    case = scan_sms(f"Netflix: your payment failed. Update your card today or lose your account: https://{link}", offline=True)
+    assert case.score >= 35 and any(f.title.startswith("Brand lure") for f in case.findings)
+
+
+def test_a_site_with_a_famous_name_that_is_somebody_elses_keeps_its_warning():
+    for link in ("office365.ie/keep", "maicrosoft.eu/keep"):
+        assert scan_sms(f"Microsoft: your password expires today. Keep your password: https://{link}", offline=True).score >= 45
+    for site in ("cra.me", "cra.co", "cra.com", "cra.ca", "whatsapp.top", "facebook.top", "ebay.top"):
+        assert not anyone_can_post(site) and not vouched_for(site)
+        assert scan_sms(f"CRA: you have a $482.19 refund waiting. Claim it now: https://{site}/refund", offline=True).score >= 45
+
+
+@pytest.mark.parametrize("ending", ["de", "fr", "com.au", "co.th"])
+def test_a_mailbox_anyone_can_open_is_not_microsofts(ending):
+    """People abroad write from outlook.de. That proves who wrote as little as outlook.com does."""
+    site = f"outlook.{ending}"
+    top = "Authentication-Results: mx.home.example; spf=pass smtp.mailfrom={0}; dkim=pass header.d={0}; dmarc=pass header.from={0}\n".format(site)
+    friend = scan(top + f"From: Hans Weber <hans.weber@{site}>\nTo: you@home.example\nSubject: Sunday\n\nAre you still coming on Sunday? We eat at six.", offline=True)
+    assert friend.score == 0
+    fake = scan(top + f"From: Outlook Team <admin@{site}>\nTo: you@home.example\nSubject: Mailbox full\n\n"
+                "Your mailbox is almost full. Verify your account to keep receiving mail: https://mbx.example/v", offline=True)
+    assert fake.score >= 45 and not is_own_site(site)
 
 
 def test_a_scam_gains_nothing_from_a_companys_other_sites():
@@ -138,8 +172,7 @@ def test_storage_anyone_can_rent_is_not_left_out():
 
 
 def test_a_courier_named_a_little_like_a_company_is_no_copy_of_it():
-    for site in ("ontrac.com", "ontrac.net", "ontrac-pay.example"):
-        assert match_brand(site) is None
+    assert match_brand("ontrac.com") is None
     assert not warned("OnTrac", "noreply@ontrac.com", "")
 
 

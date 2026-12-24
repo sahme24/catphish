@@ -22,7 +22,7 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, pieces, rejoin_post_link, sentences,
+    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
     story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_french import french_findings
@@ -30,7 +30,7 @@ from .text_offers import offer_findings
 from .text_problems import problem_findings
 from .text_sender import from_abroad, poses_as_office, split_picture, words_of_sender
 from .urlscan import (
-    OTHER_TRADE, URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
+    OTHER_TRADE, URL_RE, _safe_urlparse, analyze_url, bare_links, is_about_a_company, refang, unwrap_safe_links,
 )
 
 # Organizations smishers impersonate BY NAME in the message text, mapped to
@@ -139,6 +139,8 @@ def _lure_findings(text: str, urls) -> list[Finding]:
     lowered = text.lower()
     named = _NOT_THE_BRAND.sub(" ", lowered)
     link_domains = {u.domain for u in urls if u.domain}
+    for site in filter(is_about_a_company, link_domains):      # a link to a fan site alone says nothing in the company's name
+        named = named.replace(site, " ")
     # A courier naming the shop it delivers for, or a bank naming the shop you
     # paid, links to its own site. That is no disguise.
     ours = bool(urls) and all(vouched_for((_safe_urlparse(u.goes_to or u.url).hostname or "").lower()) for u in urls)
@@ -312,7 +314,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
             tuple(h for h in hosts if vouched_for(h))
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
-        findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
+        shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
+        findings += story_findings(words, hosts, official + shared + own) or \
             text_story_findings(words, hosts, official, own) or \
             next(filter(None, (_newer_stories(told, hosts, official, own) for told in unwrap(lines, from_picture))), [])
     if cut:
