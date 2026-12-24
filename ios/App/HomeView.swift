@@ -4,6 +4,7 @@ import SwiftUI
 struct HomeView: View {
     @Bindable var checker: Checker
     @State private var picked: PhotosPickerItem?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -21,7 +22,11 @@ struct HomeView: View {
             }
             VStack(alignment: .leading, spacing: 10) {
                 PhotosPicker(selection: $picked, matching: .images) {
-                    Label("Check a screenshot", systemImage: "photo")
+                    if textSize.isAccessibilitySize {
+                        Text("Check a screenshot")
+                    } else {
+                        Label("Check a screenshot", systemImage: "photo")
+                    }
                 }
                 .buttonStyle(BigButton())
                 .accessibilityIdentifier("screenshot")
