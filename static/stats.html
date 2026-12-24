@@ -56,27 +56,29 @@
     #supportRows td{border-top:0;}
   }
   .empty{color:var(--faint);font-size:13px;}
+  /* Section titles are headings, so a screen reader can jump between them. */
+  h2.panel-title{line-height:inherit;letter-spacing:inherit;}
   .note{font-size:12.5px;color:var(--faint);line-height:1.55;}
   #gate{display:none;}
 </style>
 </head>
 <body>
-<div id="topbar"></div>
+<header id="topbar"></header>
 
-<div class="wrap page">
+<main class="wrap page">
   <div id="gate" class="panel"><div class="panel-body">
-    <h2 style="font-size:28px;margin-bottom:6px;">Owner only</h2>
+    <h1 style="font-size:28px;margin-bottom:6px;">Owner only</h1>
     <p class="note">This page shows instance-wide usage numbers. Sign in with the owner's account to see it.</p>
   </div></div>
 
   <div id="board" style="display:none;">
     <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
-      <h2 style="font-size:40px;">Stats</h2>
+      <h1 style="font-size:40px;">Stats</h1>
       <span class="note" id="generated"></span>
     </div>
 
     <div class="panel" id="supportQueue" hidden>
-      <div class="panel-head"><span class="panel-title">Private support requests</span></div>
+      <div class="panel-head"><h2 class="panel-title">Private support requests</h2></div>
       <div class="panel-body"><p class="note">Contact the account holder privately. Marking a request resolved removes it and its message from this list. It does not erase account data. "Erase account" on a deletion request does, for good. It emails nobody, and we promise people an email when it's done, so write to them yourself. It doesn't reach mail already in the support inbox, so delete that too. The web server's log overwrites itself.</p>
         <table class="t" id="supportRows"></table>
       </div>
@@ -96,67 +98,67 @@
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Page views per day</span><span class="note">last 30 days</span></div>
+      <div class="panel-head"><h2 class="panel-title">Page views per day</h2><span class="note">last 30 days</span></div>
       <div class="panel-body"><div class="chart" id="cViews"></div><div class="caption">Real page loads across the site each day. Bots and scripts are left out.</div></div>
     </div>
 
     <div class="grid2">
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Visitors per day</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">Visitors per day</h2><span class="note">last 30 days</span></div>
         <div class="panel-body"><div class="chart" id="cVisitors"></div><div class="caption">People, not page loads: bots and scripts are left out. One person on two days counts twice.</div></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Account scans per day</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">Account scans per day</h2><span class="note">last 30 days</span></div>
         <div class="panel-body"><div class="chart" id="cScans"></div><div class="caption">Signed-in scans only. Guest scans aren't stored per day; their total is in the tile above.</div></div>
       </div>
     </div>
 
     <div class="grid2">
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">From the home page to a scan</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">From the home page to a scan</h2><span class="note">last 30 days</span></div>
         <div class="panel-body"><div class="rows" id="funnel"></div><div class="caption" id="funnelNote"></div></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Results of account scans</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">Results of account scans</h2><span class="note">last 30 days</span></div>
         <div class="panel-body"><div class="rows" id="verdicts"></div></div>
       </div>
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Which links brought people</span><span class="note">last 30 days</span></div>
+      <div class="panel-head"><h2 class="panel-title">Which links brought people</h2><span class="note">last 30 days</span></div>
       <div class="panel-body"><table class="t" id="sources"></table><div class="caption">Tag a link you share with <code>?ref=</code>, for example <code>catphishai.com/?ref=linkedin</code>. Untagged visits from well-known sites are grouped by site. One person on two days counts twice.</div></div>
     </div>
 
     <div class="grid2">
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Most visited pages</span><span class="note">last 30 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">Most visited pages</h2><span class="note">last 30 days</span></div>
         <div class="panel-body"><table class="t" id="pages"></table></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Where visitors came from</span><span class="note">other sites, last 30 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">Where visitors came from</h2><span class="note">other sites, last 30 days</span></div>
         <div class="panel-body"><table class="t" id="refs"></table></div>
       </div>
     </div>
 
     <div class="grid2">
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Ratings</span><span class="note">all time</span></div>
+        <div class="panel-head"><h2 class="panel-title">Ratings</h2><span class="note">all time</span></div>
         <div class="panel-body"><div class="rows" id="ratings"></div><div class="caption" id="ratingsNote"></div></div>
       </div>
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">Server errors by route</span><span class="note">last 7 days</span></div>
+        <div class="panel-head"><h2 class="panel-title">Server errors by route</h2><span class="note">last 7 days</span></div>
         <div class="panel-body"><table class="t" id="errors"></table></div>
       </div>
     </div>
 
     <div class="panel">
-      <div class="panel-head"><span class="panel-title">Latest "wrong verdict" reports</span><span class="note">latest 50, newest first</span></div>
+      <div class="panel-head"><h2 class="panel-title">Latest "wrong verdict" reports</h2><span class="note">latest 50, newest first</span></div>
       <div class="panel-body"><table class="t" id="wrong"></table></div>
     </div>
 
     <p class="note" style="margin-top:6px;">Counted on the server from the database and the web server's log. Nothing runs in visitors' browsers, so there are no tracking cookies. IP addresses are only used in memory to tell visitors apart within a day.</p>
   </div>
-</div>
+</main>
 
 <script src="/static/shared.js?v=20261219"></script>
 <script src="/static/local-time.js?v=20261219"></script>

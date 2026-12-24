@@ -16,7 +16,7 @@ header small{margin-left:auto;color:var(--sub);font:11px var(--font-mono,monospa
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header svg{color:var(--gold);width:27px;height:27px}
 nav{margin:18px 0 8px;gap:5px;flex-wrap:wrap}
-button{padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:10px;font-weight:600}
+button{min-height:44px;padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:10px;font-weight:600}
 button[aria-pressed=true]{background:var(--ink);color:var(--background,light-dark(white,#0A0A0A));border-color:transparent}
 button:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 #context{color:var(--sub);font-size:13px;margin:9px 0 16px}
@@ -59,7 +59,7 @@ main{margin:10px auto}header small{font-size:10px}nav{display:grid;grid-template
 </head>
 <body>
 <main>
-<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <small>SCAN ARCHITECTURE · 1.7</small></header>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <small role="heading" aria-level="1">SCAN ARCHITECTURE · 1.7</small></header>
 <nav aria-label="Choose a scan path">
 <button aria-pressed="true" data-path="full">AI scan</button>
 <button aria-pressed="false" data-path="basic">Basic scan</button>

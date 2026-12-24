@@ -23,7 +23,7 @@ try { var t = localStorage.getItem("catphish-theme"); if (t) document.documentEl
 <style>
 body { min-height: 100vh; font-size: 17px; }
 main { max-width: 570px; margin: auto; padding: 32px 22px 60px; }
-.brandmark { display:inline-flex; align-items:center; gap:10px; color:var(--ink); font-family:var(--font-display); font-size:22px; font-weight:600; text-decoration:none; }
+.brandmark { display:inline-flex; align-items:center; min-height:44px; margin:-5px 0; gap:10px; color:var(--ink); font-family:var(--font-display); font-size:22px; font-weight:600; text-decoration:none; }
 h1 { font-size: clamp(40px, 9vw, 60px); line-height: 0.98; margin: 40px 0 16px; letter-spacing: -0.035em; }
 p, li { line-height:1.55; color:var(--dim); }
 ol { padding:0 0 0 1.3em; } li { margin: 12px 0; padding-left:5px; }
@@ -35,7 +35,7 @@ aside { padding:16px; font-size:15px; border:1px solid var(--line); border-radiu
 h2 { font-size: 28px; line-height: 1.1; margin: 48px 0 8px; }
 summary { cursor:pointer; min-height:44px; display:flex; align-items:center; color:var(--ink); font-weight:600; }
 footer { margin-top:28px; padding-top:20px; border-top:1px solid var(--line); display:flex; gap:20px; flex-wrap:wrap; }
-footer a { color: var(--dim); }
+footer a { color: var(--dim); display:inline-flex; align-items:center; min-height:44px; }
 
 /* ------------------------------------------------ how Quick Check works
    A drawn phone that plays each step. Without JS, or with reduced motion,
@@ -79,14 +79,14 @@ footer a { color: var(--dim); }
 .demo.is-playing .cap { max-width: 24em; min-height: 4.35em; margin: 16px auto 0; font-size: 16px; text-align: center; background: var(--bg); }
 @keyframes demo-in { from { opacity: 0; } to { opacity: 1; } }
 
-.demo-ctrl { display: none; align-items: center; justify-content: center; gap: 8px; margin: 8px 0 0; }
+.demo-ctrl { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
 .demo.is-playing .demo-ctrl { display: flex; }
 .dots { display: flex; }
-.dots button { width: 28px; height: 32px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
+.dots button { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
 .dots button::before { content: ""; width: 8px; height: 8px; border-radius: 4px; background: var(--line-strong); transition: width .3s var(--ease), background-color .3s var(--ease); }
 .dots button[aria-current="step"]::before { width: 20px; background: var(--ink); }
 .demo-pause {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;
   background: transparent; color: var(--dim); font: inherit; font-size: 14px; cursor: pointer; transition: color .2s var(--ease), border-color .2s var(--ease);
 }
 .demo-pause:hover { color: var(--ink); border-color: var(--line-strong); }
@@ -454,7 +454,7 @@ footer a { color: var(--dim); }
 
 <div class="demo-ctrl">
   <div class="dots" id="demo-dots"></div>
-  <button type="button" class="demo-pause" id="demo-pause" aria-pressed="false"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg><span>Pause</span></button>
+  <button type="button" class="demo-pause" id="demo-pause"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg><span>Pause</span></button>
 </div>
 </section>
 
@@ -551,7 +551,6 @@ footer a { color: var(--dim); }
   });
   pause.onclick = () => {
     paused = !paused;
-    pause.setAttribute("aria-pressed", String(paused));
     pause.querySelector("span").textContent = paused ? "Play" : "Pause";
     pause.querySelector("svg").innerHTML = paused
       ? '<path d="M3 1.5v9l7.5-4.5z"/>'

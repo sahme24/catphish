@@ -34,11 +34,29 @@ _OTHER_ALPHABETS = str.maketrans("аеорсухіѕј"
                                  "АВЕКМНОРСТХ"
                                  "οαΑΒΕΗΙΚΜΝΟΡΤ",
                                  "aeopcyxisj" "ABEKMHOPCTX" "oaABEHIKMNOPT")
-_INVISIBLE = "​-‏‪-‮⁠-⁯﻿"
-_INVISIBLE_RE = re.compile(f"[{_INVISIBLE}]")
+# With the soft hyphen, every character Unicode says a program may show as nothing at all.
+_UNSEEN_CODES = ((0x00, 0x08), (0x0B, 0x0C), (0x0E, 0x1F), (0x7F, 0x7F), (0x81, 0x81), (0x8D, 0x8D), (0x8F, 0x90), (0x9D, 0x9D), (0x34F, 0x34F), (0x61C, 0x61C), (0x115F, 0x1160), (0x17B4, 0x17B5), (0x180B, 0x180F), (0x200B, 0x200F),
+                 (0x202A, 0x202E), (0x2060, 0x206F), (0x2800, 0x2800), (0x3164, 0x3164), (0xFE00, 0xFE0F), (0xFEFF, 0xFEFF), (0xFFA0, 0xFFA0),
+                 (0xFFF0, 0xFFF8), (0x1BCA0, 0x1BCA3), (0x1D173, 0x1D17A), (0xE0000, 0xE0FFF))
+_UNSEEN = "".join(f"{re.escape(chr(first))}-{re.escape(chr(last))}" for first, last in _UNSEEN_CODES)
 # An unseen character in the middle of a Latin word. Arabic, Hindi and emoji
-# need some of them, but there they never sit between two Latin letters.
-_SPLIT_WORD_RE = re.compile(f"[A-Za-z][{_INVISIBLE}]+[a-z]")
+# need some of them, but there they never sit between two Latin letters. Real
+# newsletters put soft hyphens in long words, so those alone say nothing.
+_SPLIT_WORD_RE = re.compile(f"[A-Za-z]\u00ad*[{_UNSEEN}][\u00ad{_UNSEEN}]*[a-z]")
+# The other control characters above 0x7F are mostly quotes and dashes of an email that names
+# the wrong alphabet, so they aren't read either, but they are no sign of a disguise.
+_READ_AS: dict[int, str | None] = {code: None for code in (0xAD, *range(0x80, 0xA0))} | {
+    code: None for first, last in _UNSEEN_CODES for code in range(first, last + 1)}
+# Letters and digits drawn in another style, such as full-width or "mathematical"
+# bold: a person reads them as the plain ones. Accents and other alphabets stay.
+for _block in ((0x2100, 0x2150), (0x249C, 0x24EA), (0xFF10, 0xFF5B), (0x1D400, 0x1D800), (0x1F110, 0x1F150)):
+    for _code in range(*_block):
+        _drawn = unicodedata.normalize("NFKC", chr(_code)).strip("()")
+        if len(_drawn) == 1 and _drawn.isascii() and _drawn.isalnum():
+            _READ_AS[_code] = _drawn
+_NOT_PLAIN_RE = re.compile(r"[^\t\n\r -~]+")
+# "Call me！" but not the comma of a Chinese sentence.
+_WIDE_SIGN_RE = re.compile(r"[\uff01-\uff5e](?<=[A-Za-z0-9\uff01-\uff5e].)")
 _TOKEN_RE = re.compile(
     r"(?<![\w@./:|-])[^\W_]{1,20}(?:\|[^\W_]{1,20}){0,3}(?![\w@/|]|[.:-]\w)")
 _SWAPS = (str.maketrans("0I1|", "olll"), str.maketrans("0I1|l", "oiiii"),
@@ -130,13 +148,20 @@ def _repair(token: str) -> str | None:
     return None
 
 
+def plain_letters(text: str) -> str:
+    """The text as a person sees it: without the characters that show as nothing, and
+    with styled letters as plain ones. For reading only: people are shown the original."""
+    text = _NOT_PLAIN_RE.sub(lambda odd: odd.group().translate(_READ_AS), text)
+    return _WIDE_SIGN_RE.sub(lambda sign: chr(ord(sign.group()) - 0xFEE0), text)
+
+
 def reveal(text: str) -> tuple[str, list[str]]:
     """(the text with disguised words repaired, the disguised words found)."""
-    head, rest = text[:_MAX_CHARS], text[_MAX_CHARS:]
     found: list[str] = []
-    if len(_SPLIT_WORD_RE.findall(head)) >= 3:
+    if len(_SPLIT_WORD_RE.findall(text[:_MAX_CHARS])) >= 3:
         found.append("invisible characters inside words")
-    head = _INVISIBLE_RE.sub("", head)
+    text = plain_letters(text)
+    head, rest = text[:_MAX_CHARS], text[_MAX_CHARS:]
     head, marked = _unmark(head)
     found += marked
 
