@@ -74,40 +74,58 @@ const CatPhish = {
   /* A message on its way from the home page's two buttons to the scan page.
      It waits in this browser's own store, where only our pages can read it.
      The scan page takes it and deletes it at once, and after a minute it no
-     longer counts. */
+     longer counts. A private window of Safari forgets its caches between two
+     pages, and can't keep a picture as a file, only as bytes. */
   asked: {
-    store: "asked-message",
+    /* Lets `use` ask one thing of the store and gives the answer. A browser that
+       has none yet only gets one to `keep` something in. Throws when the browser
+       keeps nothing, has no room, or doesn't answer. */
+    async open(use, keep = false) {
+      const answer = new Promise((done, fail) => {
+        const opening = indexedDB.open("asked-message", 1);
+        let none = false;
+        opening.onupgradeneeded = () => {
+          if (keep) opening.result.createObjectStore("messages");
+          else { none = true; opening.transaction.abort(); }
+        };
+        opening.onerror = (e) => { e.preventDefault(); none ? done(null) : fail(opening.error); };
+        opening.onsuccess = () => {
+          const store = opening.result;
+          try {
+            const work = store.transaction("messages", "readwrite"), asked = use(work.objectStore("messages"));
+            work.oncomplete = () => { store.close(); done(asked.result); };
+            work.onabort = () => { store.close(); fail(work.error); };
+          } catch (e) { store.close(); fail(e); }
+        };
+      });
+      return Promise.race([answer, new Promise((_, fail) => setTimeout(fail, 3000, new Error("no answer")))]);
+    },
 
-    /* Throws when this browser keeps nothing: a private window, or no room. */
     async leave(copied, picture) {
-      await caches.delete(this.store);
-      const store = await caches.open(this.store);
-      if (picture) await store.put("/asked/picture", new Response(picture));
-      await store.put("/asked/message", new Response(JSON.stringify(
-        { copied, picture: Boolean(picture), at: Date.now() })));
+      const bytes = picture ? await picture.arrayBuffer() : null;
+      await this.open((messages) => {
+        messages.clear();
+        return messages.put({ copied, bytes, type: picture ? picture.type : "", at: Date.now() }, "message");
+      }, true);
     },
 
     /* {copied, picture}, or null when nothing fresh is waiting. */
     async take() {
       try {
-        const saved = await caches.match("/asked/message", { cacheName: this.store });
-        const message = saved ? await saved.json() : null;
-        const shot = message && message.picture
-          ? await caches.match("/asked/picture", { cacheName: this.store }) : null;
-        const picture = shot ? await shot.blob() : null;
-        await caches.delete(this.store);
+        const message = await this.open((messages) => {
+          const waiting = messages.get("message");
+          messages.clear();
+          return waiting;
+        });
         const age = message ? Date.now() - message.at : -1;
         // Below zero when the clock was set back in the meantime.
-        if (!(age >= 0 && age <= 60_000) || (message.picture && !picture)) return null;
-        return { copied: message.copied, picture };
-      } catch {
-        await this.drop();
-        return null;
-      }
+        if (!(age >= 0 && age <= 60_000)) return null;
+        return { copied: message.copied, picture: message.bytes ? new Blob([message.bytes], { type: message.type }) : null };
+      } catch { return null; }
     },
 
     async drop() {
-      try { await caches.delete(this.store); } catch { /* it kept nothing */ }
+      try { await this.open((messages) => messages.clear()); } catch { /* it kept nothing */ }
     },
   },
 
