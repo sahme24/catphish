@@ -191,6 +191,8 @@ p{text-wrap:pretty;}
   font-size:11px;line-height:1;display:flex;align-items:center;justify-content:center;
 }
 .announce .dismiss:hover{border-color:var(--dim);color:var(--dim);}
+/* The cross stays small, and the area you can press is larger. */
+.announce .dismiss::after{content:"";position:absolute;inset:-9px;}
 .announce-short{display:none;}
 /* On phones the full sentence wrapped to two lines and pushed the hero's
    cat scene below the fold. Keep the bar to one line there. */
@@ -506,6 +508,9 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   .announce a{position:relative;}
   .announce a::after{content:"";position:absolute;inset:-15px -4px;}
 }
+/* A long address in the privacy policy or the terms goes to the next line
+   instead of off the side of the page. */
+.policy a{overflow-wrap:anywhere;}
 /* Phone layout only. */
 @media (max-width:720px){
   .nav-links{margin:0 -8px;}

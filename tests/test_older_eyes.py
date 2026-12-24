@@ -217,6 +217,20 @@ def test_very_large_words_never_push_the_page_sideways(visit, path):
     assert page.evaluate("() => document.documentElement.scrollWidth - innerWidth") <= 0
 
 
+def test_the_header_says_where_you_are_and_what_its_button_does(visit):
+    page = visit("/scan")
+    theme = "() => document.documentElement.dataset.theme"
+    assert page.evaluate(theme) == "dark"
+    page.get_by_role("button", name="Switch between dark and light").click()
+    assert page.evaluate(theme) == "light"
+    here = page.evaluate("""async () => {
+      CatPhish.me = async () => ({name: "Sam"});      // the menu of somebody signed in
+      await CatPhish.topbar("/scan");
+      return [...document.querySelectorAll('nav[aria-label="Main menu"] [aria-current="page"]')].map(a => a.textContent);
+    }""")
+    assert here == ["Scanner"]
+
+
 def test_the_floating_button_never_lies_over_words_with_no_way_past(visit):
     page = visit("/", 1280)
     page.evaluate(DOUBLE)
