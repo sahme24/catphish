@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import html
@@ -89,9 +90,17 @@ logger = logging.getLogger(__name__)
 # logs it on purpose; this masks it if an exception message ever carries it.
 logger.addFilter(userkey.RedactingFilter())
 
+
+class _Files(StaticFiles):
+    """The files under /static. The scan page has its own rule, so it is only at /scan."""
+
+    async def get_response(self, path: str, scope):
+        return RedirectResponse("/scan") if path == "scan.html" else await super().get_response(path, scope)
+
+
 db.init_db()
 mailer.deliver_in_background()  # tickets still waiting from before a restart
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/static", _Files(directory=STATIC), name="static")
 
 # The one public domain this app should ever be used from. Derived from
 # OAUTH_REDIRECT_URL so it's unset -- and this redirect a no-op -- in local
@@ -208,6 +217,16 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         # the streaming scanner silently fails to connect without this.
         "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'none'")
+
+
+@functools.lru_cache(maxsize=4)
+def _own_scripts(page: Path, changed: int) -> str:
+    """The rule for a page that runs only our own files and the scripts written in
+    that page, each named by its fingerprint. `changed` is the file's time."""
+    scripts = re.findall(r"<script>(.*?)</script>", page.read_text(encoding="utf-8"), re.S)
+    prints = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() + "'"
+                      for code in scripts)
+    return _CSP.replace("script-src 'self' 'unsafe-inline'", f"script-src 'self' {prints}".rstrip())
 
 
 def _is_https(request: Request) -> bool:
@@ -3422,7 +3441,8 @@ def quick_check() -> FileResponse:
 
 @app.get("/scan")
 def page_scan() -> FileResponse:
-    return FileResponse(STATIC / "scan.html")
+    page = STATIC / "scan.html"
+    return FileResponse(page, headers={"Content-Security-Policy": _own_scripts(page, page.stat().st_mtime_ns)})
 
 
 @app.get("/history")
