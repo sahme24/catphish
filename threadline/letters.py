@@ -6,11 +6,14 @@ the link checks have little to go on there, so these read for the whole story:
 what is asked, and the reason you can't check it another way.
 
 Friends, shops and real colleagues use the same words. So a story needs all of
-its parts, warnings about these scams don't count, and what colleagues ask each
-other is left alone when the email is proven to come from your own company.
+its parts, what a warning says about these scams isn't counted, and what colleagues
+ask each other is left alone when the email is proven to come from your own company.
 """
 
 from __future__ import annotations
+
+import re
+from dataclasses import replace
 
 from .auth import FREEMAIL
 from .disguise import reveal
@@ -19,19 +22,30 @@ from .parser import ParsedEmail
 from .stories import _CHAT_APP, _any, _flat, _near, _parts
 from .urlscan import _registered_domain
 
-_LETTER = 2500        # characters: a longer email is a newsletter or a report
+# Characters read at once: a longer email is read in pieces that overlap by half.
+_LETTER = 2500
 _LONG_LETTER = 8000   # threats go on for longer
 _NOTE = 700           # "Are you at your desk?" is only ever a few lines
 
-_MAILING = _any(r"\bunsubscribe\b", r"\bview (?:this|it) in (?:your |a )?browser\b",
-                r"\b(?:manage|update) (?:your )?(?:e-?mail )?preferences\b", r"\bopt[- ]?out\b")
 # The police, a bank or a colleague telling you about one of these.
 _WARNS_YOU = _any(r"\b(?:fraud|scam|phishing) (?:warning|alert|awareness)\b",
                   r"(?<!you )\b(?:don't|do not|never) (?:pay(?: (?:it|them|anything|up))?|send (?:them |anyone |any )?"
                   r"(?:money|bitcoins?|gift ?cards?|codes?))(?=[.,;:!]| and\b| or\b|$)",
                   # "If you think it is a bluff" is the blackmailer.
-                  r"(?:^|[.!?:;\"'] ?)(?:it|this|that)(?:'s| is) (?:just |only |all )?a (?:bluff|hoax|scam)\b",
+                  r"(?:^|(?<=[.!?:;\"'\n])|(?<=[.!?:;\"'\n] ))(?:it|this|that)(?:'s| is) (?:just |only |all )?a (?:bluff|hoax|scam)\b",
                   r"\bthere (?:is|was) no (?:video|recording|footage)\b")
+# Such a warning also repeats what the scammer says. "Scammers say they filmed you",
+_RETOLD = _any(r"\b(?:scammers?|fraudsters?|criminals?|thieves|crooks|impostors?|imposters?|blackmailers?|extortionists?)\b",
+               r"\b(?:police|victims?)\b[^.!?\n]{0,20}\b(?:say|warn|advise|report|describe|lost|are told)\b",
+               r"\b(?:e-?mails?|messages?|letters?|texts?|senders?|callers?|they|he|she|it|someone|somebody)\b[^.!?\n]{0,30}"
+               r"\b(?:says?|saying|claim(?:s|ing)?|threaten(?:s|ing)?|pretend(?:s|ing)?|demand(?:s|ing)?)\b")
+# and: the email says "I filmed you".
+_QUOTED = re.compile(r"(?::|\b(?:says?|said|saying|reads?|claims?|claiming|like|example|subject|wording)\b[^.!?\"\u201c\n]{0,30})"
+                     r"\s?[\"\u201c][^\"\u201c\u201d]{1,1500}[\"\u201d]", re.I)
+_STOPS = re.compile(r"[.!?\n]")
+# A line that ends early is over. A longer one goes on below, where a mail program broke it.
+_BREAK = "\ue000"     # stands for that end while the text is made one line
+_LINE_END = re.compile(r"(?m)^(.{0,50})$\n|\n[^\S\n]*\n")
 _SUM = r"(?:[$£€] ?\d|\b\d[\d,.]{0,9} ?(?:usd|cad|gbp|eur|dollars|euros|pounds)\b)"
 
 # --- a threat to share a video ----------------------------------------------
@@ -60,6 +74,9 @@ _THREAT = (
     _any(rf"\b(?:send|pay|transfer|deposit)\b[^!?]{{0,100}}\b{_COIN}\b", rf"\b{_COIN} (?:wallet|address)\b",
          r"\b(?:bc1[a-z0-9]{25,60}|[13][1-9a-km-z]{25,34}|0x[a-f0-9]{40})\b"),
 )
+
+# Without one of these there is no such threat, and most mail has none.
+_PAYS_IN = _any(rf"\b(?:{_COIN}|bc1|[13][1-9a-km-z]{{25}}|0x[a-f0-9]{{40}})")
 
 # --- somebody who can't be called --------------------------------------------
 
@@ -113,6 +130,9 @@ _CONCRETE = _any(
     r"transfer|payment|purchase|matter)\b)\w+",
     r"\b(?:can|could|would|will) you (?:please |kindly |also |just |quickly )?(?!(?:please|kindly|also|just|quickly|reply|respond|e-?mail|text|"
     r"write|get back|let me|send|give|drop|handle|help|assist|do|run|complete|carry|process|make|confirm|spare|be|take)\b)\w+")
+# But no friend has to ask for your number, keep it quiet or have you wire money.
+_NO_FRIEND = _any(r"\b(?:send|give|drop|share|provide|what(?:'s| is)|forward)\b[^.!?]{0,25}\byour (?:\w+ )?(?:cell|mobile|phone|whats ?app)\b",
+                  r"\bdiscree?t\w*\b", r"\b(?:process|make|send|set up|initiate)\b[^.!?]{0,30}\b(?:wire|bank transfer|transfer)\b")
 
 _WAGE = r"(?:direct ?deposits?|payroll|pay ?checks?|salary|wages)"
 _MY_WAGE = _any(rf"\bmy (?:\w+ ){{0,6}}{_WAGE}\b")
@@ -199,7 +219,7 @@ _FAMILY_GONE = _any(r"\blate (?:husband|wife|dad|father|mom|mum|mother|uncle|aun
 _THEIR_MOVERS = _any(r"\b(?:with|at) (?:a|the|my|our) (?:\w+ )?(?:movers?|moving company|storage|shipping company)\b",
                      r"\b(?:pay|paying|cover|responsible for|take care of)\b[^.!?]{0,40}\b(?:deliver\w*|shipping|movers?|moving|transport\w*)\b",
                      r"\b(?:contact|write|writing|arrange|reach)\b[^.!?]{0,90}\b(?:movers?|moving company|delivery)\b")
-_COME_AND_SEE = _any(r"\b(?:come|stop|drop|pop) (?:and|by|over|round|to|see|have)\b", r"\bpick (?:it )?up\b", r"\bi can (?:drop|bring|deliver)\b",
+_COME_AND_SEE = _any(r"\b(?:come|stop|drop|pop)\b[^.!?]{0,25}\b(?:see|try|play|hear|look at|view) (?:it|him|her|the)\b", r"\bpick (?:it )?up\b", r"\bi can (?:drop|bring|deliver)\b",
                      r"\b(?:bring|hire|rent|arrange) (?:\w+ )?movers?\b")
 _THINGS = r"(?:passport|wallet|purse|bags?|luggage|credit cards?|phone(?! \w*charger)|cash|everything)"
 _ROBBED = _any(r"\b(?:i|we)\b[^.!?]{0,80}\b(?:mugged|robbed|attacked)\b", rf"\b(?:stole|took|snatched|lost) (?:my|our)\b[^.!?]{{0,30}}\b{_THINGS}\b",
@@ -212,6 +232,32 @@ _SECRET = _any(r"\bdo(?:n'?t| not) (?:tell|mention)\b", r"\bbetween us\b", r"\bm
 _NEEDS_MONEY = _any(
     rf"\b(?:(?:can|could|would|will) you|please|kindly|i need|help me)\b[^.!?]{{0,60}}(?:{_SUM}|\b(?:western union|money ?gram)\b)",
     r"\b(?:send|wire|lend|loan) (?:me |us )?(?:anything|whatever|any amount|some (?:money|cash)|money|cash)\b")
+
+
+# Words each story can't be told without, at least one of every line. Looking for them
+# first keeps a long email quick.
+_CHECK = ("check", "cheque", "money order", "bank draft")
+_NEEDS = {
+    "threat": (("contact", "friend", "family", "relative", "colleague", "worker", "everyone", "people you know", "follower", "social", "internet"),
+               ("cam", "microphone", "video", "footage", "record", "screen", "malware", "trojan", "virus", "spyware", "hacked", "password",
+                "adult", "porn", "masturbat", "intimate", "nude", "explicit")),
+    "job chat": (("whats", "telegram", "wa.me", "t.me", "signal app"),),
+    "job check": (_CHECK, ("equipment", "software", "office", "laptop", "stationery", "vendor", "shopp", "the rest", "remain")),
+    "job helper": (("assistant", "errand"), ("mail",)),
+    "tip": (("guarante", "manager", "trader", "coach", "mentor"), ("invest", "trad", "forex", "bitcoin", "btc", "crypto", "usdt", "coin", "monero", "ethereum")),
+    "loan": (("loan", "lender"), ("%", "rate", "credit check", "collateral")),
+    "passes on": (("mover", "moving company", "shipper", "agent", "courier", "hauler"), (*_CHECK, "paypal", "western union", "money gram", "moneygram")),
+    "rental": (("key",), ("deposit", "first ", "advance"), ("mail", "courier", "ship", "send", "post", "deliver")),
+    "piano": (("piano", "violin", "cello", "guitar", "yamaha", "steinway", "instrument"), ("late ", "passed away", "downsiz")),
+    "robbed": (("mugged", "robbed", "attacked", "stole", "took", "taken", "snatched", "lost"),),
+    "jail": (("arrested", "jail", "bail", "police station"), ("tell", "mention", "between us", "lawyer", "attorney")),
+    "cards": (("card", "voucher", "certificate"), ("gift", "apple", "amazon", "itunes", "google play", "steam", "razer", "vanilla")),
+    "wage": (("deposit", "payroll", "check", "salary", "wages"), ("my",), ("new", "different", "another", "chang", "switch", "moved", "updat", "modif", "edit", "amend", "replac")),
+    "favour": (("are you", "you are", "you're", "moment", "minute", "a sec", "available"),
+               ("task", "favor", "favour", "errand", "request", "assignment", "something", "transfer", "payment", "wire", "help", "assist"),
+               ("meeting", "conference", "seminar", "call", "talk", "speak", "discre", "confidential", "reply", "respond", "write", "mail", "phone",
+                "cell", "mobile", "whats")),
+}
 
 
 def _own_company(email: ParsedEmail, sender: str) -> bool:
@@ -234,6 +280,11 @@ def _all(patterns, text: str) -> bool:
     return all(p.search(text) for p in patterns)
 
 
+def _may_tell(story: str, low: str) -> bool:
+    """Whether a text in small letters has the words this story needs."""
+    return all(any(word in low for word in words) for words in _NEEDS[story])
+
+
 def _count(patterns, text: str) -> int:
     return sum(bool(p.search(text)) for p in patterns)
 
@@ -242,8 +293,33 @@ def _warn(title: str, detail: str, weight: int = 25) -> list[Finding]:
     return [Finding(WARN, title, detail, weight=weight, category="content")]
 
 
+def _in_pieces(check, text: str, size: int) -> list[Finding]:
+    """What this check finds in one piece of the text."""
+    return next(filter(None, map(check, _pieces(text, size, size // 2))), [])
+
+
+def _pieces(text: str, size: int, step: int) -> list[str]:
+    """A long text in pieces of this size, and first its start and end put together: small
+    talk can stand between the two halves of a letter."""
+    ends = [f"{text[:size // 2]} {text[-size // 2:]}"] if len(text) > size else []
+    return ends + [text[at:at + size] for at in range(0, max(1, len(text) - size + step), step)]
+
+
+def _without(what: re.Pattern, text: str) -> str:
+    """The text without the sentences that hold this."""
+    kept, at = [], 0
+    for hit in what.finditer(text):
+        if hit.start() < at:
+            continue
+        before = max(text.rfind(stop, at, hit.start()) for stop in ".!?\n")
+        after = _STOPS.search(text, hit.end())
+        kept.append(text[at:max(at, before + 1)])
+        at = after.start() if after else len(text)
+    return "".join(kept) + text[at:]
+
+
 def _threat(text: str) -> list[Finding]:
-    if not _all(_THREAT, text):
+    if not _may_tell("threat", text.lower()) or not _all((_PAYS_IN, *_THREAT), text):
         return []
     return [Finding(
         BAD, "Blackmail that wants crypto",
@@ -254,16 +330,18 @@ def _threat(text: str) -> list[Finding]:
 
 def _from_a_boss(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
     """Someone you know, they say, who needs a favour."""
-    if _NAMES_CARDS.search(text) and _GET_THEM.search(text) and _count(_CARD_SIGNS, text) >= 3 and not _CHIP_IN.search(text):
+    low = text.lower()
+    if _may_tell("cards", low) and _all((_GET_THEM, _NAMES_CARDS), text) and (
+            _all((_GET_THEM, _NAMES_CARDS), ask := _without(_CHIP_IN, text)) and _count(_CARD_SIGNS, ask) >= 3):
         return _warn("Asks you to buy gift cards",
                      "Scammers write as a boss, a colleague or a friend who needs gift cards and will pay you back. Call "
                      "the person on a number you already have before you buy anything.", weight=30)
-    if _near(_MY_WAGE, _NEW_BANK, text) and _ASKS.search(text):
+    if _may_tell("wage", low) and _near(_MY_WAGE, _NEW_BANK, text) and _ASKS.search(text):
         return _warn("Asks to change where a salary goes",
                      "Scammers write this as an employee, to get the next salary. Talk to the person before anybody "
                      "changes the account.")
-    if (len(text) <= _NOTE and _all((_AROUND, _TASK, _BUSY), text) and not _CONCRETE.search(text)
-            and not _proven_site(email, sender)):
+    if _may_tell("favour", low) and not _proven_site(email, sender) and _all((_AROUND, _TASK, _BUSY), text) and any(
+            _all((_AROUND, _TASK, _BUSY), note) and (_NO_FRIEND.search(note) or not _CONCRETE.search(note)) for note in _pieces(text, _NOTE, _NOTE // 7)):
         return _warn("Vague favour from someone you can't call",
                      "It asks if you're free for a task and gives a reason not to call. Scammers who write as a boss start "
                      "like this, and gift cards or a transfer come next. Check with the person another way.", weight=20)
@@ -271,24 +349,24 @@ def _from_a_boss(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
 
 
 def _easy_money(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
-    job, pay = _WORK.search(text), _PER_DAY.search(text)
-    if job and _CHAT_APP.search(text) and _ANY_PAY.search(text) and _count(_EASY, text) >= (2 if pay else 3):
+    low = text.lower()
+    if _may_tell("job chat", low) and _all((_CHAT_APP, _WORK, _ANY_PAY), text) and _count(_EASY, text) >= (2 if _PER_DAY.search(text) else 3):
         return _warn("Easy job on a chat app",
                      "It offers quick money for simple work and wants to move to a chat app. Jobs like this end with you "
                      "paying in, or passing on stolen money.")
-    if job and _all((_CHECK_FOR_YOU, _SPEND_IT), text):
+    if _may_tell("job check", low) and _all((_WORK, _CHECK_FOR_YOU, _SPEND_IT), text):
         return _warn("Job that sends you a check first",
                      "It wants you to deposit a check and spend part of it. The check bounces days later, and you lose the "
                      "money you spent.")
-    if job and pay and _all((_ASSISTANT, _OTHER_ADDRESS), text):
+    if _may_tell("job helper", low) and _all((_OTHER_ADDRESS, _ASSISTANT, _WORK, _PER_DAY), text):
         return _warn("Job offer that wants your other email address",
                      "Fake assistant jobs ask for a private address so your school or company can't see the rest. Check "
                      "the job with the person or office it names.")
-    if _all((_TRADER, _PROFIT, _SURE, _WRITE_TO), text) and not _proven_site(email, sender):
+    if _may_tell("tip", low) and not _proven_site(email, sender) and _all((_TRADER, _SURE, _PROFIT, _WRITE_TO), text):
         return _warn("Investment tip with sure profits",
                      "It promises profits and wants you to write to somebody. The profits are only shown on a screen, and "
                      "the money you put in is gone.")
-    if _all((_LOAN_OFFER, _LOAN_RATE), text) and not _proven_site(email, sender) and (
+    if _may_tell("loan", low) and not _proven_site(email, sender) and _all((_LOAN_OFFER, _LOAN_RATE), text) and (
             _FEE_FIRST.search(text) or _count(_LOAN_FORM, text) >= 2):
         return _warn("Loan offer from a stranger",
                      "It offers a cheap loan and asks for your details in a reply. Next come fees to pay before a loan "
@@ -297,40 +375,48 @@ def _easy_money(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
 
 
 def _deal(text: str) -> list[Finding]:
-    if _all((_SALE, _MORE, _LEFT_OVER, _PAID_BY), text):
+    low = text.lower()
+    if _may_tell("passes on", low) and _all((_PAID_BY, _MORE, _SALE, _LEFT_OVER), text):
         return _warn("Pays too much and wants the rest passed on",
                      "It pays more than the price and wants you to send part of it on. Their payment turns out to be fake "
                      "days later, and what you sent is gone.")
-    if _all((_HOME, _DEPOSIT, _OWNER_AWAY, _KEYS_COME), text):
+    if _may_tell("rental", low) and _all((_DEPOSIT, _HOME, _KEYS_COME, _OWNER_AWAY), text):
         return _warn("Rental you can't visit",
                      "The owner is away and sends the keys once you pay. Fake rentals work like this. Don't pay for a "
                      "home before you or someone you trust has been inside with the owner.")
-    if _all((_PIANO, _FREE, _FAMILY_GONE, _THEIR_MOVERS), text) and not _COME_AND_SEE.search(text):
+    if _may_tell("piano", low) and _all((_PIANO, _FREE, _FAMILY_GONE, _THEIR_MOVERS), text) and not _near(_PIANO, _COME_AND_SEE, text, 600):
         return _warn("Free piano, but you pay the movers",
                      "This story is sent to schools and churches everywhere. In this scam there is no piano, only a delivery "
                      "fee.")
-    if _NEEDS_MONEY.search(text) and (_all((_ROBBED, _STILL_THERE), text) or _all((_IN_JAIL, _SECRET), text)):
+    if (_may_tell("jail", low) and _all((_IN_JAIL, _SECRET, _NEEDS_MONEY), text) or
+            _may_tell("robbed", low) and _all((_ROBBED, _STILL_THERE, _NEEDS_MONEY), text)):
         return _warn("Someone in trouble who needs money",
                      "It says somebody you know was robbed or arrested and needs money fast. Scammers send this from "
                      "accounts they broke into. Call the person on a number you already have.")
     return []
 
 
+def _read(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
+    """At most one warning about this text."""
+    threat = _in_pieces(_threat, text, _LONG_LETTER) if _all((_PAYS_IN, _THREAT[0]), text) else []
+    return threat or \
+        _in_pieces(lambda piece: _easy_money(email, piece, sender), text, _LETTER) or _in_pieces(_deal, text, _LETTER) or \
+        ([] if _own_company(email, sender) else _in_pieces(lambda piece: _from_a_boss(email, piece, sender), text, _LETTER))
+
+
 def letter_findings(email: ParsedEmail) -> list[Finding]:
     """At most one warning."""
-    for _, text, sender in _parts(email):
-        if len(text) > _LONG_LETTER:
-            continue
-        text = _flat(reveal(text)[0])
-        if _WARNS_YOU.search(text):
-            continue
-        if found := _threat(text):
-            return found
-        if len(text) > _LETTER or _MAILING.search(text):
-            continue
-        found = _easy_money(email, text, sender) or _deal(text)
-        if not found and not _own_company(email, sender):
-            found = _from_a_boss(email, text, sender)
+    lines = replace(email, body_seen=_LINE_END.sub(lambda end: f"{end[1] or ''} {_BREAK} ", email.body_seen))
+    parts = _parts(lines)
+    if len(parts) > 1:      # a line that looks like a reply can stand in the middle of one letter
+        parts.append(("", f"{parts[0][1][-_LETTER:]} {parts[1][1][:_LETTER]}", parts[0][2]))
+    for _, text, sender in parts:
+        text = reveal(text)[0]
+        found = _read(email, text.replace(_BREAK + " ", ""), sender)
+        if found and _WARNS_YOU.search(text := text.replace(_BREAK, "\n")):
+            own = _without(_RETOLD, _without(_WARNS_YOU, _QUOTED.sub(" ", text)))
+            # A warning can repeat such a letter word for word, so then it's no more than a doubt.
+            found = [replace(f, severity=WARN, weight=min(f.weight, 30)) for f in _read(email, _flat(own), sender)]
         if found:
             return found
     return []
