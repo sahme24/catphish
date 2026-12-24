@@ -20,7 +20,9 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, GOVERNMENT, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
+from .urlscan import (
+    BRANDS, GOVERNMENT, _registered_domain, is_legit_brand_domain, is_own_site, is_shared_site, match_brand,
+)
 
 # Companies that really do text people links about parcels, bills and accounts.
 _COMPANIES = ("amzn.to", "intelcom.ca", "canpar.com", "evri.com", "dpd.co.uk", "royalmail.com",
@@ -521,14 +523,14 @@ _PAID_LURE = _any(r"\b(?:win|won|winner|awarded|prize|claim|dating|sexy?|chat|fa
 # Real sites that text people links, on top of the lists above. Only texts use this one.
 TEXT_SITES = (
     "gov.sg", "gov.in", "nic.in", "gov.ie", "revenue.ie", "gov.za", "nhs.uk", "gov.ph", "gov.my", "europa.eu",
-    "gov.scot", "gov.wales", "icicibank.com", "hdfcbank.com", "hdfcbk.io", "sbi.co.in", "onlinesbi.sbi",
+    "gov.scot", "gov.wales", "bank.in", "icicibank.com", "hdfcbank.com", "hdfcbk.io", "sbi.co.in", "onlinesbi.sbi",
     "axisbank.com", "kotak.com", "yesbank.in", "paytm.com", "hsbc.co.uk", "hsbc.com", "lloydsbank.co.uk",
     "lloydsbank.com", "halifax.co.uk", "barclays.co.uk", "natwest.com", "rbs.co.uk", "santander.co.uk",
     "santander.com", "nationwide.co.uk", "monzo.com", "revolut.com", "starlingbank.com", "tsb.co.uk",
     "metrobankonline.co.uk", "uk.virginmoney.com", "aib.ie", "bankofireland.com", "dbs.com.sg", "dbs.com", "ocbc.com",
     "uob.com.sg", "maybank2u.com.my", "cimb.com", "nedbank.co.za", "fnb.co.za", "absa.co.za", "standardbank.co.za",
     "capitecbank.co.za", "pnc.com", "navyfederal.org", "truist.com", "tdbank.com", "ally.com", "citibank.com",
-    "asb.co.nz", "bnz.co.nz", "kiwibank.co.nz", "bendigobank.com.au", "ing.com.au", "stgeorge.com.au", "zellepay.com",
+    "asb.co.nz", "bnz.co.nz", "kiwibank.co.nz", "bendigobank.com.au", "ing.com.au", "stgeorge.com.au", "zellepay.com", "zelle.com",
     "wise.com", "klarna.com", "afterpay.com", "ledger.com", "kraken.com", "crypto.com", "okx.com", "kucoin.com",
     "luno.com", "gcash.com", "airtel.in", "jio.com", "myvi.in", "vodafone.co.uk", "vodafone.com", "ee.co.uk",
     "o2.co.uk", "three.co.uk", "bt.com", "sky.com", "giffgaff.com", "eir.ie", "telstra.com", "telstra.com.au",
@@ -541,7 +543,7 @@ TEXT_SITES = (
     "enbridgegas.com", "ticketmaster.com", "ticketmaster.ca", "opentable.com", "opentable.ca", "spotify.com",
     "airbnb.com", "booking.com", "expedia.com", "lyft.com",
     "anz.com", "anz.co.nz", "rbcroyalbank.com", "anpost.ie", "dhl.de", "verizonwireless.com", "apple.co", "aka.ms",
-    "amzn.to", "huobi.com",
+    "amzn.to", "huobi.com", "htx.com",
     # Couriers, health services, provinces, insurers, transit and shops in Canada.
     "dhl", "uniuni.com", "dragonflyshipping.ca", "gls-canada.com", "nationex.com", "icscourier.ca", "fleetoptics.ca",
     "gobolt.com", "trexity.com", "tforcelogistics.com", "albertahealthservices.ca", "ahs.ca", "bccdc.ca",
@@ -550,7 +552,7 @@ TEXT_SITES = (
     "ontariohealth.ca", "lifelabs.com", "dynacare.ca", "novascotia.ca", "gnb.ca", "princeedwardisland.ca",
     "gov.nl.ca", "gov.mb.ca", "manitoba.ca", "saskatchewan.ca", "yukon.ca", "gov.nu.ca", "icbc.com", "prestocard.ca",
     "octranspo.com", "metrolinx.com", "gotransit.com", "viarail.ca", "ttc.ca", "translink.ca", "aircanada.com",
-    "westjet.com", "flyporter.com", "mysunlife.ca", "sunlife.ca", "manulife.ca", "canadalife.com", "greenshield.ca",
+    "westjet.com", "flyporter.com", "mysunlife.ca", "sunlife.ca", "sunlife.com", "manulife.ca", "canadalife.com", "greenshield.ca",
     "rexall.ca", "instacart.ca", "instacart.com", "skipthedishes.com", "torontohydro.com", "alectrautilities.com",
     "bchydro.com", "hydroquebec.com", "fortisbc.com", "goodlifefitness.com", "cineplex.com", "costcotravel.ca",
     # Phone and internet companies people get texts from.
@@ -593,7 +595,7 @@ TEXT_SITES = (
     "gapcanada.ca", "oldnavy.com", "nike.com", "adidas.ca", "adidas.com", "lululemon.com", "hm.com", "zara.com",
     "uniqlo.com", "wayfair.com", "wayfair.ca", "staples.com", "staples.ca", "loblaws.ca", "nofrills.ca",
     "realcanadiansuperstore.ca", "pcoptimum.ca", "metro.ca", "sobeys.com", "petsmart.com", "petsmart.ca",
-    "petvalu.com", "chewy.com", "leons.ca", "thebrick.com", "structube.com", "roots.com", "jdsports.co.uk",
+    "petvalu.com", "petvalu.ca", "chewy.com", "leons.ca", "thebrick.com", "structube.com", "roots.com", "jdsports.co.uk",
     "decathlon.com", "kroger.com", "publix.com", "safeway.com", "wholefoodsmarket.com", "traderjoes.com",
     "lidl.co.uk", "boots.com", "superdrug.com", "specsavers.co.uk", "sainsburys.co.uk", "asda.com", "morrisons.com",
     "ocado.com", "waitrose.com", "johnlewis.com", "marksandspencer.com", "next.co.uk", "screwfix.com", "ikea.com",
@@ -896,7 +898,7 @@ def _on(host: str, sites: tuple[str, ...]) -> bool:
 def vouched_for(host: str) -> bool:
     """True for a site of a company or government we know, where only they can
     put up a page."""
-    return (_official(host) or is_legit_brand_domain(host) or _on(host, TEXT_SITES)) and \
+    return (_official(host) or is_legit_brand_domain(host) or is_own_site(host) or _on(host, TEXT_SITES)) and \
         not _on(host, OPEN_SITES)
 
 

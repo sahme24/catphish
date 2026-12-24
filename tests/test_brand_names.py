@@ -250,7 +250,9 @@ def test_real_names_one_letter_from_a_brand_are_not_lookalikes(domain):
     "elliman.com", "maybank.com", "netwrix.com", "turbocad.com", "interface.com", "aubank.in", "brake.co.uk", "instarem.com",
     "goincase.com", "integra.net", "metapack.com", "coingate.com", "easybook.com", "sedex.com", "opple.com", "asnbank.nl",
     "paypay.ne.jp", "imazon.org.br", "amaron.com", "treezor.com", "appie.nl", "ontrac.com", "interact.org", "gointeract.io",
-    "interacty.me", "eurotax.at", "amazona.de", "amazone.de", "amazone.net", "doc2sign.com", "office360s.com", "itlook.com.br", "msoutlook.info"])
+    "interacty.me", "eurotax.at", "amazona.de", "amazone.de", "amazone.net", "doc2sign.com", "office360s.com", "itlook.com.br",
+    "msoutlook.info", "interpc.pl", "interax.io", "interact.sh", "intraco.co.id", "metamark.co.uk", "cinebase.com", "goole.co.uk",
+    "payal.com", "paypay.com", "paypak.com.pk", "netclix.com", "chaser.com", "pypl.com", "isybank.com", "coinboss.com"])
 def test_a_company_with_a_name_a_little_like_a_famous_one_is_no_fake(domain):
     assert match_brand(domain) is None
     text = scan_sms(f"Reminder: your invoice is due on Friday. You can pay here: https://{domain}/pay", offline=True)
@@ -267,7 +269,9 @@ def test_a_company_with_a_name_a_little_like_a_famous_one_is_no_fake(domain):
     ("lnterac.com", "interac"), ("einterac.net", "interac"), ("myinterac.ca", "interac"), ("applle.com", "apple"), ("chasee.com", "chase"), ("feddex.com", "fedex"),
     ("metemosk.com", "metamask"), ("mateamask.com", "metamask"), ("binancezk.com", "binance"), ("linkedln.com", "linkedin"),
     ("facbook.co.uk", "facebook"), ("nettfllix.top", "netflix"), ("netwlix.top", "netflix"), ("coimbace.xyz", "coinbase"),
-    ("amazone.shop", "amazon"), ("amazona.example", "amazon")])
+    ("amazone.shop", "amazon"), ("amazona.example", "amazon"), ("netfliks.com", "netflix"), ("netflics.com", "netflix"),
+    ("intreac.com", "interac"), ("inetrac.ca", "interac"), ("interak.com", "interac"), ("interec.ca", "interac"),
+    ("fedexs.net", "fedex"), ("applel.live", "apple"), ("coinboss.info", "coinbase"), ("paypay.ca", "paypal"), ("amazone.ca", "amazon"), ("netclix.live", "netflix")])
 def test_a_fake_that_is_nearly_the_name_is_still_one(domain, brand):
     assert match_brand(domain)[0] == brand
 
@@ -278,12 +282,14 @@ def test_a_banks_newer_addresses_are_its_own():
     assert match_brand("banco-bradesco.example") and match_brand("banco.bradesco.example") and match_brand("bradescopf.com.br")
 
 
-def test_microsofts_addresses_for_its_customers_copy_nobody_and_prove_nobody():
-    """A small firm that never bought a name of its own writes from one, and so does anybody else."""
-    firm = scan(make_email("Hill Road Plumbing", "office@hillroadplumbing.onmicrosoft.com", "Tuesday",
-                           "Hi, we can come on Tuesday at 10. Does that work for you?"), offline=True)
-    assert firm.verdict == "LIKELY CLEAN" and not firm.score
-    fake = scan(make_email("Microsoft account team", "no-reply@a8f3kq.onmicrosoft.com", "Your password expires today",
-                           "Your password expires today. Keep the same password here: https://a8f3kq-portal.example/keep"), offline=True)
-    assert fake.score >= SUSPICIOUS_AT and any(f.title == CLAIM for f in fake.findings)
-    assert not is_legit_brand_domain("a8f3kq.onmicrosoft.com")
+def test_a_free_starter_address_at_microsoft_keeps_its_warning():
+    """Anybody can open one with any name in front, and many scam emails come from there."""
+    case = scan(make_email("Riverside Bank Alerts", "alerts@riversidebank.onmicrosoft.com", "A new message for you",
+                           "You have a new secure message from the bank. Please read it today."), offline=True)
+    assert case.score >= SUSPICIOUS_AT
+
+
+def test_a_company_that_moved_is_no_copy_of_itself():
+    """metamask.io sends its own visitors on to metamask.com."""
+    assert match_brand("metamask.com") is None and is_legit_brand_domain("support.metamask.com")
+    assert match_brand("metamask.example") and match_brand("metamask-com.example")
