@@ -57,7 +57,7 @@ _SENDER = re.compile(
     rf"{_ODD}{{0,2}}(?: {_BESIDE}){{0,4}}")
 _HAS_ARROW = re.compile(_ARROW)
 # The end of a header. What stands under one of these is the message.
-_GAP = r"[ ,.\u00b7\u2022-]{1,3}"
+_GAP = r"[ ,.\u00b7\u2022+*\u00ab\u00bb-]{1,3}"     # a dot between them is read as many things
 _TIME = r"\d{1,2}[:.]\d\d(?: ?[ap]\.?m\.?)?"
 _DAY = r"(?:today|yesterday|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?)"
 _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|"
@@ -163,6 +163,44 @@ def split_picture(text: str) -> tuple[str, str]:
     if "@" in sender and _AN_EMAIL.search(text[:_TOP]):
         return whole        # a picture of an email, which always has an address
     return sender, message
+
+
+# ---- what a phone writes around and under a message -------------------------
+
+# Whole lines the phone writes itself, never a part of somebody's sentence.
+_NOTES = (
+    r"the sender (?:and other recipients are|is) not in your contact list\.?",
+    r"if you did not expect this message from an unknown sender, it may be spam\.?",
+    r"this conversation from an unknown sender will be automatically deleted in \d{1,2} days\.?",
+    r"this message is from an unsaved number\. beware of smishing and phishing\.?",
+    "help block spam by confirming this message is spam", "not spam confirm spam", "saving this number will add a new contact",
+    "(?:stop or )?report (?:junk|spam)(?: add contact)?", "(?:delete )?mark as (?:known|spam)", "block number",
+    # The menu of a message held down, with its icons.
+    r"(?:pin[^\n]{0,5}\s{1,3})?(?:mark as (?:un)?read[^\n]{0,5}\s{1,3})?hide alerts[^\n]{0,5}\s{1,3}delete[^\n]{0,5}",
+    "tap to load preview", "unread", "mark as read reply",
+)
+_NOTE = "|".join(note.replace(" ", r"\s{1,3}") for note in _NOTES)
+_BOX = r"(?:text ?message|i ?message|(?:sms|rcs|mms) message|type a message|write your response)(?:\W{1,3}(?:sms|mms|rcs))?"
+_READY = r"(?:okay|ok|yes|yeah|no|thanks|thank you|sure|fine|good|done|all right|sounds good|i['\u2019]?m sorry)"
+_AROUND = re.compile(
+    rf"^[^\w\n]{{0,6}}(?=(?-i:[A-Z]))(?:{_NOTE}|"
+    r"(?:texting|rcs chat) with [^\w\n]{0,3}\d[\d ().-]{2,18}(?: ?\([a-z/]{3,10}\))?|"
+    rf"{_READY}(?:[^\w\n]{{1,4}}{_READY}){{1,3}})[^\w\n]{{0,6}}$", re.I | re.M)
+# The empty box to type in, with the pictures beside it, is the last thing.
+_EMPTY_BOX = re.compile(rf"^(?:[^\w\n]{{0,3}}\w?[^\w\n]{{1,3}})?(?=(?-i:[A-Z]|iM)){_BOX}(?:\W{{1,3}}\w{{0,2}}){{0,4}}$", re.I | re.M)
+
+
+def words_of_sender(message: str) -> str:
+    """The message in a screenshot without the lines the phone wrote itself:
+    the times between messages, the notes about an unknown sender, buttons."""
+    lines = _AROUND.sub("", message).split("\n")
+
+    def own(line: str) -> bool:
+        if not 0 < len(line) <= _LONGEST or line[0].islower() and not line.startswith("iM"):
+            return False
+        return bool(_LABEL.fullmatch(line) or _EMPTY_BOX.fullmatch(line))
+
+    return "\n".join(line for line in lines if not own(line.strip())).strip() or message
 
 
 def _is_sender(sender: str) -> bool:
