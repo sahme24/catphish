@@ -64,14 +64,17 @@
     /* The announcement bar sits above the hero in normal flow, so its
        height comes off here. Otherwise the canal lands below the fold. */
     --bar: 0px;
-    min-height: calc(100vh - var(--bar));
-    min-height: calc(100svh - var(--bar));
-    max-height: 980px;
+    --tall: min(100vh - var(--bar), 980px);
+    min-height: var(--tall);
+    /* The words set the height when someone's text is very large, so the
+       buttons are never cut off. */
+    display: flow-root; padding-bottom: 24px;
     overflow: hidden;
     /* The art is dark in both themes, so the hero's text is fixed light. */
     color: #FFFFFF;
     background: #0A0A0A;
   }
+  @supports (height: 1svh) { .hero { --tall: min(100svh - var(--bar), 980px); } }
   body:has(.announce) .hero { --bar: 39px; }
   .hero-moon { position: absolute; z-index: 1; top: 7%; right: 13%; width: 76px; height: 76px; pointer-events: none; }
   /* Keeps the nav readable when a lit window ends up behind it. */
@@ -89,8 +92,8 @@
   }
   .hero-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
   .hero-copy {
-    position: absolute; z-index: 2;
-    right: var(--side); top: 22%;
+    position: relative; z-index: 2;
+    margin: max(calc(var(--tall) * 0.22), var(--nav, 0px) + 12px) var(--side) 0 auto;
     width: min(600px, 46%);
   }
   .hero h1 {
@@ -129,7 +132,7 @@
     }
     /* The header overlays the hero and on a phone it is two or three rows
        tall, so the copy starts below its worst case. */
-    .hero-copy { left: 20px; right: 20px; width: auto; top: 168px; }
+    .hero-copy { width: auto; margin: max(168px, var(--nav, 0px) + 12px) 20px 0; }
     .hero-lead { font-size: 17px; margin: 16px 0 22px; }
     .hero-fade { height: 64px; }
   }
@@ -215,7 +218,8 @@
   }
   .result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 13px; font-weight: 500; }
   .result-card .top .lynx { width: 17px; height: 17px; color: var(--cat); }
-  .result-card .top button { margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 20px/1 Arial, sans-serif; cursor: pointer; }
+  .result-card .top button { position: relative; margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 20px/1 Arial, sans-serif; cursor: pointer; }
+  #demo .result-card .top button::after { content: ""; position: absolute; inset: -6px; }
   .result-card .top button:hover { color: #FFFFFF; }
   .result-card :focus-visible { outline-color: #FFFFFF; }
   .result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 44px; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
@@ -360,7 +364,7 @@
   .acc-body { padding: 0 0 18px; color: var(--dim); max-width: 44em; }
   .acc-body p { margin: 0 0 8px; }
 
-  .note p { font-size: 20px; max-width: 32em; }
+  .note p { font-size: 20px; max-width: 32em; overflow-wrap: anywhere; }
   .closing { align-items: end; }
   .closing .acts { margin-top: 0; justify-self: start; }
   .closing .promise { flex-basis: 100%; margin: 0; font-size: 14px; color: var(--dim); }
@@ -371,10 +375,17 @@
   .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
   .foot-brand .brand { justify-self: start; }
   .foot-brand p { color: var(--dim); margin: 12px 0 0; max-width: 28ch; }
-  .foot-col h4 { font-family: var(--font-body); font-size: 14px; font-weight: 400; color: var(--dim); margin: 0 0 10px; }
+  .foot-col h3 { font-family: var(--font-body); font-size: 14px; font-weight: 400; line-height: inherit; letter-spacing: 0; color: var(--dim); margin: 0 0 10px; }
   .foot-col a { display: block; color: var(--ink); padding: 4px 0; }
   .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--dim); font-size: 14px; }
   .foot-base a { color: var(--dim); }
+
+  /* Thumb-sized links on phones and touch screens. */
+  @media (max-width: 720px), (pointer: coarse) {
+    .foot-col a { padding: 11px 0; }
+    .foot-base { align-items: center; }
+    .foot-base a { display: inline-flex; align-items: center; min-height: 44px; }
+  }
 
   /* The floating button: shown once the hero's own buttons have scrolled
      away, hidden at the plans and the closing call to action so there are
@@ -388,6 +399,8 @@
   }
   .float-cta.show { transform: translate(-50%, 0); }
   :root[data-theme="light"] .float-cta { background: #0F0F0F; color: #FFFFFF; border-color: #0F0F0F; }
+  /* Zoomed in, it would cover much of what is being read. */
+  @media (max-height: 420px) { .float-cta { display: none; } }
   .btn-icon { width: 22px; height: 22px; object-fit: contain; display: block; }
 
   @media (max-width: 1240px) {
@@ -439,10 +452,10 @@
 </style>
 </head>
 <body>
-<div id="topbar"></div>
+<header id="topbar"></header>
 
 <!-- ================================================================ hero -->
-<header class="hero">
+<section class="hero" aria-labelledby="heroTitle">
   <svg class="hero-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
       <style>
@@ -775,7 +788,7 @@
   </svg>
   <div class="hero-fade" aria-hidden="true"></div>
   <div class="hero-copy">
-    <h1><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
+    <h1 id="heroTitle"><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
     <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it for an answer, the reasons, and what to do next.</p>
     <p class="hero-lead for-phone">Paste a text, an email or a link, or pick a screenshot. You get an answer, the reasons, and what to do next.</p>
     <div class="hero-ctas" id="heroCtas">
@@ -786,7 +799,7 @@
     </div>
     <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. 3 free AI scans a day without an account.</p>
   </div>
-</header>
+</section>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <symbol id="lynx" viewBox="8 4 48 56">
@@ -1064,21 +1077,21 @@
     </div>
     <div class="foot-cols">
       <div class="foot-col">
-        <h4>Product</h4>
+        <h3>Product</h3>
         <a href="/scan">Scanner</a>
         <a href="/dashboard">Dashboard</a>
         <a href="/history">Case history</a>
         <a href="/iphone">On your iPhone</a>
       </div>
       <div class="foot-col">
-        <h4>Learn</h4>
+        <h3>Learn</h3>
         <a href="#checks">What it checks</a>
         <a href="/guides">Scam guides</a>
         <a href="/architecture">How scans work</a>
         <a href="#faq">Questions</a>
       </div>
       <div class="foot-col">
-        <h4>About</h4>
+        <h3>About</h3>
         <a href="/privacy">Privacy policy</a>
         <a href="/terms">Terms of use</a>
         <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener">GitHub</a>
@@ -1125,6 +1138,9 @@ if (reduceMotion) {
   const hits = (a, b) => a.left - GAP < b.right && b.left < a.right + GAP
     && a.top - GAP < b.bottom && b.top < a.bottom + GAP;
   function place() {
+    // The bar at the top lies over the hero, and is taller with larger text.
+    const bar = document.querySelector("#topbar .navbar");
+    if (bar) hero.style.setProperty("--nav", bar.offsetHeight + "px");
     hero.classList.remove("chips-off");
     const words = [...document.querySelectorAll(
       ".hero-copy h1 span, .hero-copy p, .hero-copy a, #topbar a, #topbar button")]
@@ -1567,23 +1583,25 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   guide.mark();
 })();
 
-/* Floating button: visible once the hero buttons are off screen, hidden
-   while the phone example, the plan buttons or the closing call to action
-   are on screen. */
+/* Floating button: visible once the hero buttons have scrolled away, hidden
+   while the phone example, the plan buttons, the closing call to action or
+   the footer are on screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let closingVisible = false, plansVisible = false, demoVisible = false;
+  let closingVisible = false, plansVisible = false, demoVisible = false, footVisible = false;
   function update() {
-    const show = !heroVisible && !closingVisible && !plansVisible && !demoVisible;
+    const show = !heroVisible && !closingVisible && !plansVisible && !demoVisible && !footVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
     pill.tabIndex = show ? 0 : -1;
     pill.setAttribute("aria-hidden", show ? "false" : "true");
   }
-  new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; update(); })
+  // With very large words the hero's buttons can start below the screen. It
+  // waits for them, so anything further down counts as not scrolled past.
+  new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; update(); }, { rootMargin: "0px 0px 100000px 0px" })
     .observe(document.getElementById("heroCtas"));
   // It would sit on top of the example's own button.
   new IntersectionObserver(es => { demoVisible = es[0].isIntersecting; update(); })
@@ -1592,6 +1610,9 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
+  // It would cover the last links.
+  new IntersectionObserver(es => { footVisible = es[0].isIntersecting; update(); })
+    .observe(document.querySelector(".site-foot"));
 })();
 
 // "Add CatPhish to your phone" (Android only). Chrome tells us when it can be
