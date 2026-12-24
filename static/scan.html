@@ -248,9 +248,10 @@
   .quick-more button,#quickBack,#keepTip .close{border:none;background:none;color:var(--primary);font:inherit;font-size:15px;
     min-width:44px;min-height:44px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
   #quickBack{align-self:flex-start;margin:-8px 0 4px;}
-  #quickNote:empty{display:none;}
   #quickNote{margin:0 0 16px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);
     color:var(--ink);font-size:15px;line-height:1.5;text-align:left;}
+  /* No room when empty, but still there, so a screen reader hears what appears in it. */
+  #quickNote:empty{margin:0;padding:0;background:none;}
   #keepTip{padding:16px 18px;margin-bottom:20px;font-size:15px;line-height:1.5;}
   #keepTip b{display:block;font-size:16px;margin-bottom:4px;}
   #keepTip .row{display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;margin-top:10px;}
@@ -1589,7 +1590,8 @@ function offerToKeep() {
   const message = await CatPhish.asked.take();
   if (!asked) return;
   if (!message) {
-    quickNote("Your message didn’t come along. Tap the button once more here.");
+    if (document.documentElement.dataset.device === "phone")
+      quickNote("Your message didn’t come along. Tap the button once more here.");
     return;
   }
   quickNote("One moment…");
