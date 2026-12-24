@@ -811,6 +811,50 @@ def sentences(text: str) -> list[str]:
     return [text[a:b].strip() for a, b in zip(starts, starts[1:] + [len(text)])]
 
 
+# ---- lines a phone broke -----------------------------------------------------
+
+_STOPS = re.compile(r"[.!?:;\u2026][\"'\u201d\u2019)\]]*$")
+# No sentence ends with these, and none that somebody writes on a new line starts with those.
+_NOT_LAST = frozenset(
+    "a an the my your our his her their this that these any for from to at in on by with as and or but if when than about "
+    "is are was were be been being has have had do does did not never will would can could may might must should shall "
+    "say says saying ask asks asking tell tells telling threaten need needs want wants get gets got you'll we'll "
+    "of who which because until while per via another other "
+    "de du des la le les un une et ou au aux sur pour par avec chez mon ma ton ta votre notre vos nos ce cette que qui est sont "
+    "\u00e0 ne pas jamais vous nous".split())
+_NOT_FIRST = frozenset(
+    "and or but for to of by from with than that which who whom whose as if is are was were be been has have had will would can "
+    "could may might must should not say says saying ask asks asking until unless because "
+    "et ou mais pour par de du des que qui est sont a \u00e0 au aux avec si pas".split())
+_PHONE_LINE = 64        # letters. Longer lines were typed, and end where somebody ended them.
+
+
+def unwrap(text: str, by_phone: bool = False) -> list[str]:
+    """The text with the lines put together that a phone broke because they were
+    full. In a short text nobody can always tell a full line from one that ends
+    there, so then a second reading keeps every line that could end. Not for a
+    screenshot (`by_phone`), where the phone broke the lines."""
+    full, sure, packed = [], [], 0
+    for block in re.split(r"\n\s*\n", text.strip()):
+        lines = [line.strip() for line in block.split("\n")]
+        longest = max(map(len, lines))
+        full.append(lines[0])
+        sure.append(lines[0])
+        for line, after in zip(lines, lines[1:]):
+            first = after.split(None, 1)[0]
+            ends = bool(_STOPS.search(line))
+            goes_on = not ends and (line[-1] in ",(-/&+" or line.split()[-1].lower() in _NOT_LAST or
+                                    first.islower() and first.strip(",.") in _NOT_FIRST)
+            is_full = not ends and 20 <= longest <= _PHONE_LINE and len(line) + 1 + len(first) > 0.8 * longest
+            packed += is_full
+            full.append((" " if goes_on or is_full else "\n") + after)
+            sure.append((" " if goes_on else "\n") + after)
+        full.append("\n")
+        sure.append("\n")
+    readings = [full] if by_phone or packed > 1 else [full, sure]
+    return list(dict.fromkeys("".join(parts).strip() for parts in readings))
+
+
 # After "Re:" or "Book Club:", but not after "the text said:".
 _LABEL_ENDS = re.compile(r"\b(\w{1,20}) ?[:;,]\s")
 _SAID = frozenset("said says saying wrote writes reads read disait dit dis ecrit ecrivait".split())
