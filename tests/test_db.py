@@ -4,6 +4,7 @@ Every test that opens a file points REPORTIT_DB_PATH at tmp_path, so the
 repo's real threadline.db is never touched.
 """
 
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from threadline import db
@@ -146,3 +147,20 @@ def test_a_refunded_guest_scan_is_given_back(tmp_path, monkeypatch):
     db.refund_anon_use(row)          # twice gives back only once
     db.refund_anon_use(None)
     assert db.anon_usage("ip")[0] == 1
+
+
+def test_records_of_ai_use_are_cleared_once_no_limit_needs_them(tmp_path, monkeypatch):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "uses.db"))
+    db.init_db()
+    user = db.upsert_email_user("ann@example.org")["id"]
+    now = datetime.now(timezone.utc)
+    with db._connect() as conn:
+        for table in ("ai_uses", "ai_retries", "deep_uses"):
+            conn.executemany(f"INSERT INTO {table} (user_id, created_at) VALUES (?, ?)",
+                             [(user, (now - timedelta(hours=h)).isoformat()) for h in (1, 23, 49, 900)])
+    db.purge_stale()
+    with db._connect() as conn:
+        assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                for t in ("ai_uses", "ai_retries", "deep_uses")] == [2, 2, 2]
+    # The limits still count the last day.
+    assert db.deep_usage(user)[0] == 2 and db.has_retryable_scan(user)
