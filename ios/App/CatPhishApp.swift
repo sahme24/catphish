@@ -20,8 +20,8 @@ struct MainView: View {
                 Group {
                     if checker.step == .start, let found = newest.found {
                         OfferView(found: found, hasAgreed: checker.hasAgreed, check: {
+                            checker.checkNow(picture: found.data)
                             newest.done()
-                            Task { await checker.checkNow(picture: found.data) }
                         }, skip: newest.done)
                     } else if checker.step == .start {
                         HomeView(checker: checker, newest: newest)
