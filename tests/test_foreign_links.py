@@ -67,6 +67,18 @@ def test_these_do_not(text):
     assert scan_sms(text, offline=True).score < 20
 
 
+@pytest.mark.parametrize("gap", [" ", "\t", " \t", ". "])
+def test_a_long_gap_after_an_address_is_read_quickly(gap):
+    began = time.perf_counter()
+    assert bare_links("Follow the steps here: name.online" + gap * (16_000 // len(gap)) + "x") == []
+    assert time.perf_counter() - began < 1
+
+
+@pytest.mark.parametrize("end", ["", " ", ".", " . ", "!\t", " \nThanks"])
+def test_an_address_at_the_end_of_a_line_is_a_link(end):
+    assert bare_links("Follow the steps here: name.online" + end) == ["https://name.online"]
+
+
 def test_long_texts_stay_quick():
     began = time.perf_counter()
     for piece in ("a1.", "here: ab.", "gov-", "pay your ", "\n x.online "):
