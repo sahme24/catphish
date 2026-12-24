@@ -49,9 +49,11 @@ final class NewestScreenshot {
         let newestFirst = PHFetchOptions()
         newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         newestFirst.fetchLimit = 1
-        if anyAge {
-            newestFirst.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoScreenshot.rawValue)
-        }
+        // Pictures from a camera with a wrong clock can lie in the future.
+        let soon = Date.now.addingTimeInterval(60) as NSDate
+        newestFirst.predicate = anyAge
+            ? NSPredicate(format: "creationDate <= %@ AND (mediaSubtypes & %d) != 0", soon, PHAssetMediaSubtype.photoScreenshot.rawValue)
+            : NSPredicate(format: "creationDate <= %@", soon)
         guard let photo = PHAsset.fetchAssets(with: .image, options: newestFirst).firstObject,
               anyAge || Self.isFresh(isScreenshot: photo.mediaSubtypes.contains(.photoScreenshot), taken: photo.creationDate,
                                      isSeen: photo.localIdentifier == memory.string(forKey: Self.seenKey)) else {

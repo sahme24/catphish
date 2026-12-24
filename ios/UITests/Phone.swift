@@ -59,6 +59,8 @@ class PhoneTest: XCTestCase {
     func result(in tree: XCUIApplication) -> XCUIElement { tree.staticTexts["result"].firstMatch }
 
     func openApp(port: String = "8791", _ more: [String] = []) {
+        // From the home screen, so no "back to Photos" sits in the status bar.
+        XCUIDevice.shared.press(.home)
         app.launchArguments = ["-server-port", port] + more
         app.launch()
     }

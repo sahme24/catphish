@@ -1,9 +1,9 @@
 #!/bin/bash
-# The app on a dark phone, then with very large text.
+# The app with very large text, then on a dark phone.
 set -euo pipefail
 here="$(dirname "$0")"
+"$here/test.sh" CatPhishUITests/LooksTests/testVeryLargeText && large=yes || large=no
 "$here/limit.sh" 60 xcrun simctl ui "$PHONE" appearance dark
+sleep 5
 "$here/test.sh" CatPhishUITests/LooksTests/testDark && dark=yes || dark=no
-"$here/limit.sh" 60 xcrun simctl ui "$PHONE" appearance light
-"$here/test.sh" CatPhishUITests/LooksTests/testVeryLargeText
-[ "$dark" = yes ]
+[ "$dark$large" = yesyes ]

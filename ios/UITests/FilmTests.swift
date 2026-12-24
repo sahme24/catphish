@@ -4,6 +4,14 @@ import XCTest
 final class FilmTests: PhoneTest {
     /// Not filmed: Photos' welcome screens and the first share, which asks to agree.
     func testBeforeTheFilm() {
+        // The app comes first, as for everyone who just installed it.
+        openApp()
+        tap(app.buttons["screenshot"].firstMatch, "Check a screenshot")
+        pause(4)
+        write(app.debugDescription, "picker.txt")
+        shoot("picker")
+        app.terminate()
+
         openPhotos()
         pause(5)
         openPhotos()
@@ -20,14 +28,6 @@ final class FilmTests: PhoneTest {
         write(photos.debugDescription, "share-answer.txt")
         tap(photos.buttons["Close"].firstMatch, "Close")
         photos.terminate()
-
-        // The same for the picture picker in the app, so it opens quickly.
-        openApp()
-        tap(app.buttons["screenshot"].firstMatch, "Check a screenshot")
-        pause(4)
-        write(app.debugDescription, "picker.txt")
-        shoot("picker")
-        app.terminate()
     }
 
     /// Asks for the photos when the person taps for it, then shows the newest
@@ -141,6 +141,9 @@ final class FilmTests: PhoneTest {
                 calm = 0
             } else if ours.exists {
                 calm += 1
+            } else if photos.buttons["PUOneUpBarButtonItemIdentifierDone"].exists {
+                // Photos opens where it was left: on one picture.
+                photos.buttons["PUOneUpBarButtonItemIdentifierDone"].tap()
             }
             pause(1)
         }
@@ -169,7 +172,18 @@ final class FilmTests: PhoneTest {
     private func share() {
         tap(photos.buttons["Share"].firstMatch, "Share")
         let ours = named("CatPhish", in: photos)
-        XCTAssertTrue(ours.waitForExistence(timeout: 40), "CatPhish is not in the Share menu")
+        if !ours.waitForExistence(timeout: 20) {
+            // A phone can keep new apps one step away, behind More.
+            write(photos.debugDescription, "share-menu.txt")
+            shoot("share-menu-without")
+            let more = photos.descendants(matching: .any).matching(NSPredicate(format: "label == 'More'"))
+                .allElementsBoundByIndex.last { $0.frame.minY > 300 }
+            if let more { tap(more, "More") }
+            pause(4)
+            write(photos.debugDescription, "share-more.txt")
+            shoot("share-more")
+        }
+        XCTAssertTrue(ours.waitForExistence(timeout: 20), "CatPhish is not in the Share menu")
         pause(2)
         shoot("share-menu")
         tap(ours, "CatPhish")

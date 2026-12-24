@@ -17,14 +17,22 @@ add() {
   done
   return 1
 }
+# What Photos knows about the newest pictures. Kind 10 is a screenshot.
+known() {
+  sqlite3 "file:$media/../PhotoData/Photos.sqlite?mode=ro" "select ZFILENAME, ZKINDSUBTYPE, \
+    datetime(ZDATECREATED + 978307200, 'unixepoch') from ZASSET order by Z_PK desc limit 3" || true
+  date -u
+}
 all=yes
 add "$pictures/refund.jpg"
 add "$pictures/bank.jpg"
 "$here/test.sh" CatPhishUITests/FilmTests/testBeforeTheFilm || all=no
+"$here/limit.sh" 30 xcrun simctl spawn "$PHONE" pluginkit -m -v -p com.apple.share-services || true
 
 # A screenshot taken just now, as when someone gets a strange text.
 python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
 add "$OUT/toll.png"
+known
 "$here/test.sh" CatPhishUITests/FilmTests/testTheNewestScreenshotIsOffered || all=no
 python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
 add "$OUT/toll.png"
