@@ -1,0 +1,95 @@
+import XCTest
+
+/// The app against a real CatPhish server on this Mac.
+final class AppTests: PhoneTest {
+    func testEveryAnswerFromPastedWords() {
+        openApp(["-agreed-2", "NO"])
+        paste(Invented.parcel)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'filtered excerpt'")).firstMatch.exists,
+                      "the first check must say where the words go")
+        shoot("light-words")
+        app.buttons["check"].tap()
+        expect("Likely scam", in: app)
+        shoot("light-scam")
+        app.buttons["Back"].firstMatch.tap()
+        paste(Invented.family)
+        app.buttons["check"].tap()
+        expect("Nothing found", in: app)
+        shoot("light-calm")
+        let again = app.buttons["ending"]
+        for _ in 0..<6 where !again.isHittable { app.swipeUp() }
+        again.tap()
+        XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 10))
+    }
+
+    /// The second server gives a guest one check a day.
+    func testTheDailyLimit() {
+        openApp(port: "8792")
+        paste(Invented.family)
+        app.buttons["check"].tap()
+        expect("Nothing found", in: app)
+        app.buttons["Back"].firstMatch.tap()
+        paste(Invented.parcel)
+        app.buttons["check"].tap()
+        XCTAssertTrue(app.staticTexts["problem"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'used today'")).firstMatch.exists)
+        shoot("limit")
+    }
+
+    /// Nothing listens on this port.
+    func testNoConnection() {
+        openApp(port: "8799")
+        paste(Invented.parcel)
+        app.buttons["check"].tap()
+        XCTAssertTrue(app.staticTexts["problem"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["Try again"].exists)
+        shoot("no-connection")
+    }
+
+    func testDark() {
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        openApp()
+        XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
+        shoot("dark-home")
+        paste(Invented.parcel)
+        app.buttons["check"].tap()
+        expect("Likely scam", in: app)
+        shoot("dark-scam")
+    }
+
+    func testVeryLargeText() {
+        openApp(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
+        shoot("large-home")
+        let paste = app.buttons["Paste"].firstMatch
+        for _ in 0..<6 where !paste.isHittable { app.swipeUp() }
+        shoot("large-home-2")
+        self.paste(Invented.parcel)
+        shoot("large-words")
+        let check = app.buttons["check"]
+        for _ in 0..<8 where !check.isHittable { app.swipeUp() }
+        check.tap()
+        expect("Likely scam", in: app)
+        shoot("large-scam")
+    }
+
+    /// Apple's own check of labels, contrast, tap sizes and text that is cut off.
+    func testAccessibility() throws {
+        openApp()
+        XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
+        try audit("home")
+        paste(Invented.parcel)
+        try audit("words")
+        app.buttons["check"].tap()
+        expect("Likely scam", in: app)
+        try audit("answer")
+    }
+
+    private func audit(_ screen: String) throws {
+        try app.performAccessibilityAudit { issue in
+            print("AUDIT \(screen): \(issue.compactDescription) | \(issue.element?.debugDescription.prefix(200) ?? "")")
+            return false
+        }
+    }
+}

@@ -1,0 +1,142 @@
+{
+ "outcome": {
+  "key": "likely_scam",
+  "label": "Likely scam",
+  "advice": "Don't click or reply. Open the company's site yourself to check.",
+  "tone": "bad",
+  "case_score": 51
+ },
+ "verdict_label": "Likely scam",
+ "findings": [
+  {
+   "severity": "warn",
+   "title": "Urgency and pressure language",
+   "detail": "Classic pressure phrasing: \"within 24 hours\", \"refund\", \"claim\".",
+   "weight": 15,
+   "category": "content"
+  },
+  {
+   "severity": "warn",
+   "title": "Asks for sensitive information",
+   "detail": "Requests credentials, identity, or payment details: \"card number and\", \"confirm your card\". Legitimate organizations don't ask for these by message.",
+   "weight": 16,
+   "category": "content"
+  },
+  {
+   "severity": "warn",
+   "title": "Tax refund to claim",
+   "detail": "It says you have a tax refund and asks you to claim it from this message. Tax offices don't do that. Sign in to the government's own site to check.",
+   "weight": 20,
+   "category": "content"
+  },
+  {
+   "severity": "info",
+   "title": "Sender not provided",
+   "detail": "No sender number was given, so number heuristics skipped.",
+   "weight": 0,
+   "category": "sender"
+  },
+  {
+   "severity": "info",
+   "title": "No links present",
+   "detail": "The message body contains no URLs.",
+   "weight": 0,
+   "category": "url"
+  },
+  {
+   "severity": "info",
+   "title": "Some providers skipped",
+   "detail": "No API key configured for: VirusTotal, AbuseIPDB, URLhaus. Add keys to .env to enable.",
+   "weight": 0,
+   "category": "reputation"
+  }
+ ],
+ "checks": [
+  {
+   "name": "Sender",
+   "status": "skipped",
+   "detail": "No number or address was given."
+  },
+  {
+   "name": "Wording",
+   "status": "hit",
+   "detail": "Urgency and pressure language; Asks for sensitive information; Tax refund to claim."
+  },
+  {
+   "name": "Links",
+   "status": "skipped",
+   "detail": "None in this message."
+  },
+  {
+   "name": "Scam and abuse lists",
+   "status": "skipped",
+   "detail": "There was no link or file to look up."
+  },
+  {
+   "name": "Known scam messages",
+   "status": "done",
+   "detail": "Not a close copy of any scam message we know."
+  },
+  {
+   "name": "Word model (Bayes)",
+   "status": "skipped",
+   "detail": "Not set up on this server."
+  },
+  {
+   "name": "AI review",
+   "status": "skipped",
+   "detail": "This server has no AI set up."
+  }
+ ],
+ "action_plan": {
+  "scam_type": "tax",
+  "scam_label": "Tax or government message",
+  "headings": {
+   "next_steps": "What to do in the next 5 minutes",
+   "dont": "What NOT to do",
+   "if_clicked": "If you already clicked, replied or paid",
+   "contacts": "Who to contact",
+   "wants": "What this message wants you to do"
+  },
+  "wants": "Scare you about a fine, refund or legal trouble, so you pay them or hand over your personal details.",
+  "next_steps": [
+   "Stop. Real tax offices and government agencies give you time.",
+   "Sign in to the official government website. Type the address yourself.",
+   "Check your account there for any real message or bill."
+  ],
+  "dont": [
+   "Don't pay with gift cards, crypto or a bank transfer to a stranger. Governments don't take these.",
+   "Don't share your ID number, tax number or bank details.",
+   "Don't call numbers in the message, or stay on a call that threatens arrest."
+  ],
+  "if_clicked": [
+   "If you paid, call your bank's fraud line now on the number on the back of your card. Ask them to stop the payment.",
+   "If you shared ID or tax numbers, tell the real agency through its official website. Ask about protecting your identity.",
+   "If you typed a password, change it from a device you trust and turn on two-step verification (2FA).",
+   "Never share a one-time code. No real company will ask you to read one out or type it in for them.",
+   "Report it to your local fraud reporting service or the police. Search for the official site yourself."
+  ],
+  "contacts": [
+   {
+    "who": "The real agency",
+    "how": "Use the contact details on its official website, typed in yourself."
+   },
+   {
+    "who": "Your bank, if you paid",
+    "how": "Call the number on the back of your card."
+   },
+   {
+    "who": "Your local fraud reporting service",
+    "how": "Search for your country's official fraud reporting site yourself. Don't use links from the message."
+   }
+  ],
+  "verify": "If in doubt, go to the official government website yourself and check your account there. Never use the links or numbers in this message."
+ },
+ "verification_step": "If in doubt, go to the official government website yourself and check your account there. Never use the links or numbers in this message.",
+ "recommendations": [
+  "Report it: in Canada, the US, the UK or New Zealand, forward a text to 7726 for free. Anywhere else, or if it wasn't a text, use the app's \"Report\" or \"Block\" button.",
+  "Block the sender, then delete the message."
+ ],
+ "anon_scans_left": 1,
+ "kind": "sms"
+}

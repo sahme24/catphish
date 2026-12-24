@@ -1,0 +1,146 @@
+{
+ "outcome": {
+  "key": "cant_confirm",
+  "label": "Be careful",
+  "advice": "We couldn't finish every check. There are warning signs. Check with the person or company on a number you already have before you act.",
+  "tone": "warn",
+  "case_score": 43
+ },
+ "verdict_label": "Be careful",
+ "findings": [
+  {
+   "severity": "warn",
+   "title": "Urgency and pressure language",
+   "detail": "Classic pressure phrasing: \"locked\", \"verify your\".",
+   "weight": 10,
+   "category": "content"
+  },
+  {
+   "severity": "warn",
+   "title": "Asks for sensitive information",
+   "detail": "Requests credentials, identity, or payment details: \"card number and\". Legitimate organizations don't ask for these by message.",
+   "weight": 8,
+   "category": "content"
+  },
+  {
+   "severity": "warn",
+   "title": "Common scam story with a link",
+   "detail": "It talks about a problem with your account or a payment and links to mapletrust.example, which isn't a site we know to be official. Scam texts often work this way. Open the company's or government's own site or app yourself to check.",
+   "weight": 25,
+   "category": "content"
+  },
+  {
+   "severity": "ok",
+   "title": "Link heuristics clean",
+   "detail": "1 link(s) extracted; no typosquatting, shorteners, or redirection tricks detected.",
+   "weight": 0,
+   "category": "url"
+  },
+  {
+   "severity": "info",
+   "title": "Sender not provided",
+   "detail": "No sender number was given, so number heuristics skipped.",
+   "weight": 0,
+   "category": "sender"
+  },
+  {
+   "severity": "info",
+   "title": "Some providers skipped",
+   "detail": "No API key configured for: VirusTotal, AbuseIPDB, URLhaus. Add keys to .env to enable.",
+   "weight": 0,
+   "category": "reputation"
+  }
+ ],
+ "checks": [
+  {
+   "name": "Sender",
+   "status": "skipped",
+   "detail": "No number or address was given."
+  },
+  {
+   "name": "Wording",
+   "status": "hit",
+   "detail": "Urgency and pressure language; Asks for sensitive information; Common scam story with a link."
+  },
+  {
+   "name": "Links",
+   "status": "done",
+   "detail": "1 link looked at. No tricks found in the address."
+  },
+  {
+   "name": "Opening the links",
+   "status": "failed",
+   "detail": "We couldn't follow the links in this message."
+  },
+  {
+   "name": "Scam and abuse lists",
+   "status": "done",
+   "detail": "Not on the lists we keep on our server: CERT Polska, PhishDestroy."
+  },
+  {
+   "name": "Known scam messages",
+   "status": "done",
+   "detail": "Not a close copy of any scam message we know."
+  },
+  {
+   "name": "Word model (Bayes)",
+   "status": "skipped",
+   "detail": "Not set up on this server."
+  },
+  {
+   "name": "AI review",
+   "status": "skipped",
+   "detail": "This server has no AI set up."
+  }
+ ],
+ "action_plan": {
+  "scam_type": "generic",
+  "scam_label": "General message",
+  "headings": {
+   "next_steps": "What to do in the next 5 minutes",
+   "dont": "What NOT to do",
+   "if_clicked": "If you already clicked, replied or paid",
+   "contacts": "Who to contact",
+   "wants": "What this message may want you to do"
+  },
+  "wants": "Get you to act fast: click a link, reply, pay, or share personal details, before you stop to check.",
+  "next_steps": [
+   "Stop. Nothing real needs an answer this minute.",
+   "Contact the sender another way, using details you already trust.",
+   "Ask someone you trust to take a look."
+  ],
+  "dont": [
+   "Don't tap links or open attachments you weren't expecting.",
+   "Don't call numbers or reply to addresses in the message.",
+   "Don't send money, gift cards or codes."
+  ],
+  "if_clicked": [
+   "If you typed a password, change it from a device you trust and turn on two-step verification (2FA).",
+   "If you paid or shared card details, call your bank's fraud line now. Use the number on the back of your card.",
+   "Never share a one-time code. No real company will ask you to read one out or type it in for them.",
+   "Report it to your local fraud reporting service or the police. Search for the official site yourself."
+  ],
+  "contacts": [
+   {
+    "who": "The real organization",
+    "how": "Use its official app, or a website you type yourself."
+   },
+   {
+    "who": "Your bank, if you paid",
+    "how": "Call the number on the back of your card."
+   },
+   {
+    "who": "Someone you trust",
+    "how": "A family member or friend. Talk it through before you act. Scammers count on you rushing."
+   }
+  ],
+  "verify": "If in doubt, contact them another way. Use the number on your card or bill, or open their official app or website yourself. Never use the links or numbers in this message."
+ },
+ "verification_step": "If in doubt, contact them another way. Use the number on your card or bill, or open their official app or website yourself. Never use the links or numbers in this message.",
+ "recommendations": [
+  "Treat the links and phone numbers in this message as unsafe until you have checked another way.",
+  "If it turns out to be fake, report it: in Canada, the US, the UK or New Zealand, forward a text to 7726 for free. Anywhere else, or if it wasn't a text, use the app's \"Report\" or \"Block\" button."
+ ],
+ "anon_scans_left": 2,
+ "kind": "sms"
+}

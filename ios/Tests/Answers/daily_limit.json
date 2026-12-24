@@ -1,0 +1,7 @@
+{
+ "detail": {
+  "message": "You've used today's guest scans. Sign in free to keep scanning.",
+  "needs_auth": true,
+  "refresh_at": "2026-12-25T00:00:00+00:00"
+ }
+}
