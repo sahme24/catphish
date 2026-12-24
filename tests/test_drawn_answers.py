@@ -28,7 +28,7 @@ def drawn_texts() -> list[str]:
 
 def test_the_iphone_example_shows_one_text_and_no_full_address():
     texts = drawn_texts()
-    assert len(texts) == 2 and len(set(texts)) == 1
+    assert len(texts) == 1
     assert texts[0].count(SMUDGE) == 1
 
 
@@ -37,7 +37,7 @@ def test_the_iphone_example_shows_one_text_and_no_full_address():
 def test_the_iphone_example_gets_the_answer_it_shows(hidden, above):
     text = html.unescape(re.sub(r"<[^>]+>", "", drawn_texts()[0].replace(SMUDGE, hidden)))
     real = answer(scan_sms(above + text, offline=True))
-    label, advice = re.search(r"<b>CatPhish · ([^<]+)</b>([^<]+)<br>", IPHONE).groups()
+    label, advice = re.search(r'<p class="w-answer"><b>([^<]+)</b>([^<]+)</p>', IPHONE).groups()
     assert (real["label"], real["advice"]) == (label, advice)
 
 

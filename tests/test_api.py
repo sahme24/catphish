@@ -1144,7 +1144,7 @@ def test_hosted_store_and_iphone_download(monkeypatch):
     assert 'id="getExt"' in hosted.get("/").text
     assert "Scan architecture" in hosted.get("/architecture").text
     path = "/iphone/CatPhish-Quick-Check.shortcut"
-    assert path in hosted.get("/iphone").text
+    assert path not in hosted.get("/iphone").text      # No longer offered. It keeps working for those who have it.
     shortcut = hosted.get(path)
     assert shortcut.content.startswith(b"AEA1")
     assert "attachment" in shortcut.headers["content-disposition"]
