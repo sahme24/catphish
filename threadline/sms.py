@@ -30,7 +30,7 @@ from .text_offers import offer_findings
 from .text_problems import problem_findings
 from .text_sender import from_abroad, poses_as_office, split_picture, words_of_sender
 from .urlscan import (
-    URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
+    OTHER_TRADE, URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
 
 # Organizations smishers impersonate BY NAME in the message text, mapped to
@@ -64,6 +64,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
 # The same words when they aren't the company: "sign-ups", "Apple Tree Daycare",
 # "TD Garden", or a shop that says how it ships or how you can pay.
 _NOT_THE_BRAND = re.compile(
+    rf"\b{OTHER_TRADE}\b|"
     r"\b\w+-ups\b|\bups (?:and downs|battery|backup)\b|"
     r"\bapple (?:health(?: \(medicaid\))?(?= (?:coverage|plan|renewal))|trees?|pick(?:ing|ers?)|orchards?|pies?|cider|valley|farms?|"
     r"pay receipt)\b|\btd garden\b|\bamazon (?:rain ?forest|river|basin)\b|\bnational bank holiday\b|"
