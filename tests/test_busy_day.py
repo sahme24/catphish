@@ -568,6 +568,31 @@ def test_not_being_able_to_tell_who_is_calling_gets_plain_words(client, monkeypa
     assert client.get("/api/me", headers={"accept": "text/html"}).text == TROUBLE
 
 
+@pytest.mark.parametrize("live", [True, False])
+def test_a_finished_guest_scan_is_shown_even_if_it_cannot_be_counted(client, monkeypatch, live):
+    """The database gets stuck after the last check, when only our own count is left."""
+    real = app_module._shown_result
+    holder = sqlite3.connect(os.environ["REPORTIT_DB_PATH"], isolation_level=None, check_same_thread=False)
+
+    def shown(*args, **kwargs):
+        holder.execute("BEGIN IMMEDIATE")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "_shown_result", shown)
+    began = time.monotonic()
+    if live:
+        with client.websocket_connect("/ws/scan") as ws:
+            ws.send_json(SMS)
+            while (event := ws.receive_json())["type"] not in ("scan_complete", "error"):
+                pass
+        assert event["type"] == "scan_complete" and event["data"]["verdict_label"]
+    else:
+        reply = client.post("/api/scan", json=SMS)
+        assert reply.status_code == 200 and reply.json()["anon_scans_left"] == 2
+    assert time.monotonic() - began < 8
+    holder.close()
+
+
 @pytest.mark.parametrize("step", ["scan_sms", "_finalize_case"])
 def test_a_failed_scan_never_shows_a_programming_name(client, monkeypatch, step):
     def broken(*args, **kwargs):
@@ -687,3 +712,5 @@ def test_the_extension_still_scans(client, monkeypatch, origin):
         "origin": origin, "x-catphish-guest-ai": "extension-v4", "accept": "application/x-ndjson"})
     assert reply.status_code == 200
     assert json.loads(reply.text.splitlines()[-1])["type"] == "scan_complete"
+
+
