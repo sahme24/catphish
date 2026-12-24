@@ -61,7 +61,7 @@ def test_a_changed_page_gets_a_new_rule(tmp_path, monkeypatch):
 
 def test_nothing_on_the_page_needs_a_script_in_a_tag():
     """A script written into a button would be refused, and the button would do nothing."""
-    for name in ("scan.html", "shared.js", "local-time.js"):
+    for name in ("scan.html", "shared.js", "local-time.js", "trick.js"):
         assert not re.search(r"""<[a-z][^<>]*\son[a-z]+\s*=""", (STATIC / name).read_text(encoding="utf-8")), name
 
 

@@ -114,7 +114,7 @@ def test_worker_sends_only_a_visit_and_checks_reply(monkeypatch, tmp_path):
 
     asyncio.run(run())
     assert received == [{"url": "https://example.org/", "timeout_ms": 30000,
-                         "profile": "desktop", "email": False, "consented": False, "until": None}]
+                         "profile": "desktop", "email": False, "consented": False, "until": None, "boxes": False}]
 
 
 def test_missing_worker_cannot_launch_local_browser(monkeypatch, tmp_path):
