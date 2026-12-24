@@ -129,6 +129,9 @@ _CONCRETE = _any(
     r"transfer|payment|purchase|matter)\b)\w+",
     r"\b(?:can|could|would|will) you (?:please |kindly |also |just |quickly )?(?!(?:please|kindly|also|just|quickly|reply|respond|e-?mail|text|"
     r"write|get back|let me|send|give|drop|handle|help|assist|do|run|complete|carry|process|make|confirm|spare|be|take)\b)\w+")
+# But no friend has to ask for your number, keep it quiet or have you wire money.
+_NO_FRIEND = _any(r"\b(?:send|give|drop|share|provide|what(?:'s| is)|forward)\b[^.!?]{0,25}\byour (?:\w+ )?(?:cell|mobile|phone|whats ?app)\b",
+                  r"\bdiscree?t\w*\b", r"\b(?:process|make|send|set up|initiate)\b[^.!?]{0,30}\b(?:wire|bank transfer|transfer)\b")
 
 _WAGE = r"(?:direct ?deposits?|payroll|pay ?checks?|salary|wages)"
 _MY_WAGE = _any(rf"\bmy (?:\w+ ){{0,6}}{_WAGE}\b")
@@ -295,7 +298,10 @@ def _in_pieces(check, text: str, size: int) -> list[Finding]:
 
 
 def _pieces(text: str, size: int, step: int) -> list[str]:
-    return [text[at:at + size] for at in range(0, max(1, len(text) - size + step), step)]
+    """A long text in pieces of this size, and first its start and end put together: small
+    talk can stand between the two halves of a letter."""
+    ends = [f"{text[:size // 2]} {text[-size // 2:]}"] if len(text) > size else []
+    return ends + [text[at:at + size] for at in range(0, max(1, len(text) - size + step), step)]
 
 
 def _without(what: re.Pattern, text: str) -> str:
@@ -333,7 +339,7 @@ def _from_a_boss(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
                      "Scammers write this as an employee, to get the next salary. Talk to the person before anybody "
                      "changes the account.")
     if _may_tell("favour", low) and not _proven_site(email, sender) and _all((_AROUND, _TASK, _BUSY), text) and any(
-            _all((_AROUND, _TASK, _BUSY), note) and not _CONCRETE.search(note) for note in _pieces(text, _NOTE, _NOTE // 7)):
+            _all((_AROUND, _TASK, _BUSY), note) and (_NO_FRIEND.search(note) or not _CONCRETE.search(note)) for note in _pieces(text, _NOTE, _NOTE // 7)):
         return _warn("Vague favour from someone you can't call",
                      "It asks if you're free for a task and gives a reason not to call. Scammers who write as a boss start "
                      "like this, and gift cards or a transfer come next. Check with the person another way.", weight=20)
