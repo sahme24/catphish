@@ -109,3 +109,15 @@
 }
 @media (prefers-reduced-motion: reduce) { .tk-again, .tk-note { display: none; } .tk-list { margin-top: 16px; } }
 @media print { .tk-again { display: none; } }
+
+/* "Warn your family", under the circles: see warn.js. */
+#warnBody { max-width: 620px; }
+.warn-button { width: 100%; margin-top: 18px; }
+.warn-button[hidden] { display: none; }
+.warn-note, .warn-status { margin: 10px 0 0; color: var(--dim); font-size: 14px; line-height: 1.45; }
+.warn-status { color: var(--ink); font-size: 16px; }
+.warn-status:empty { display: none; }
+.warn-here img { display: block; width: 100%; max-width: 360px; height: auto; margin-top: 18px; border: 1px solid var(--line-strong); border-radius: 12px; }
+.warn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+@media (min-width: 860px) { .warn-button { width: auto; } }
+@media print { #warnBody { display: none; } }

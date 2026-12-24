@@ -659,6 +659,7 @@
       <section class="trick-part hidden" id="trickPanel" aria-labelledby="trickTitle">
         <h3 id="trickTitle">What’s behind the link</h3>
         <div class="trick" id="trickBody"></div>
+        <div id="warnBody"></div>
       </section>
       <div id="checkPanel"></div>
       <!-- Shown on every result: what the verdict is, and what it isn't. -->
@@ -1022,6 +1023,7 @@ Subject: Your package could not be delivered</span></div>
 <script src="/static/shared.js?v=20261224"></script>
 <script src="/static/local-time.js?v=20261224"></script>
 <script src="/static/trick.js?v=20261224"></script>
+<script src="/static/warn.js?v=20261224"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1893,10 +1895,13 @@ function renderTrick(c){
   $("trickPanel").classList.toggle("hidden", !card);
   drawChecks(c);
   if (same) return;   // a later change to the result doesn't start it over
-  if (card) Trick.show($("trickBody"), {
-    picture: "data:image/jpeg;base64," + card.screenshot, trick: card.trick, ...inMessage(c, card),
+  $("trickBody").replaceChildren();
+  $("warnBody").replaceChildren();
+  if (!card) return;
+  const picture = "data:image/jpeg;base64," + card.screenshot;
+  Trick.show($("trickBody"), {picture, trick: card.trick, ...inMessage(c, card),
     broken: () => { card.trick = null; renderTrick(c); }});
-  else $("trickBody").replaceChildren();
+  Warn.offer($("warnBody"), {picture, trick: card.trick});
 }
 
 /* Record a detonated link and show it live. It's re-rendered into the results
