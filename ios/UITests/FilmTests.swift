@@ -41,6 +41,11 @@ final class FilmTests: PhoneTest {
         allow.tap()
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
         takeAScreenshotOfTheText()
+        // The first one ever comes with a tip from Apple. This taps "Keep Full Screen".
+        pause(8)
+        shoot("screenshot-tip")
+        phone.coordinate(withNormalizedOffset: CGVector(dx: 0.42, dy: 0.322)).tap()
+        pause(2)
         openFromHomeScreen()
         pause(3)
         XCTAssertTrue(app.buttons["check-newest"].exists, "it was checked without a tap")
@@ -144,28 +149,39 @@ final class FilmTests: PhoneTest {
         write("please", "screenshot-wanted")
         for _ in 0..<240 where !FileManager.default.fileExists(atPath: answer.path) { pause(0.5) }
         mark("screenshot taken")
-        pause(1.5)
-        shoot("screenshot-taken-screen")
+        // The text has a white page. The open screenshot has a dark edge.
+        for _ in 0..<60 where brightness(CGPoint(x: 0.06, y: 0.97)) > 0.8 { pause(0.5) }
+        mark("screenshot open")
+        pause(2)
+        shoot("screenshot-open")
     }
 
     private func openFromHomeScreen() {
-        // A new screenshot first opens over the whole screen. The first time only
+        // The new screenshot is open over the whole screen. The first time only
         // closes that, the second time goes home.
-        for _ in 0..<4 {
+        let icon = phone.icons["CatPhish"].firstMatch
+        for round in 1...6 {
             XCUIDevice.shared.press(.home)
             mark("home pressed")
-            pause(2)
-            if photos.state != .runningForeground { break }
-        }
-        let icon = phone.icons["CatPhish"].firstMatch
-        for _ in 0..<4 {
-            if icon.waitForExistence(timeout: 4), icon.isHittable { break }
-            phone.swipeLeft()
+            if isReady(icon) { break }
+            // Our icon sits on the second page.
+            if round > 1 {
+                phone.swipeLeft()
+                if isReady(icon) { break }
+            }
         }
         mark("home screen")
         pause(1)
         tap(icon, "the CatPhish icon")
         XCTAssertTrue(app.buttons["check-newest"].waitForExistence(timeout: 60), "the screenshot isn't offered")
+    }
+
+    private func isReady(_ icon: XCUIElement) -> Bool {
+        for _ in 0..<8 {
+            if icon.exists, icon.isHittable { return true }
+            pause(0.4)
+        }
+        return false
     }
 
     private func openPhotos() {
@@ -198,8 +214,11 @@ final class FilmTests: PhoneTest {
     private func openPicture(minute: String) {
         let ours = picture(minute: minute, in: photos)
         XCTAssertTrue(ours.waitForExistence(timeout: 40), "no picture from \(minute)")
-        touch(ours, "the picture")
-        XCTAssertTrue(photos.buttons["Share"].waitForExistence(timeout: 20), "the picture didn't open")
+        for _ in 0..<3 {
+            touch(ours, "the picture")
+            if photos.buttons["Share"].waitForExistence(timeout: 12) { return }
+        }
+        XCTFail("the picture didn't open")
     }
 
     /// Photos says its pictures can't be tapped, so tap the place where one is.

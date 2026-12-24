@@ -61,18 +61,6 @@ final class LooksTests: PhoneTest {
         shoot("dark-scam")
     }
 
-    /// 0 is black, 1 is white, for the screen as a whole.
-    private func brightness() -> CGFloat {
-        var pixel = [UInt8](repeating: 0, count: 4)
-        let one = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        one?.interpolationQuality = .medium
-        if let screen = XCUIScreen.main.screenshot().image.cgImage {
-            one?.draw(screen, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        }
-        return CGFloat(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
-    }
-
     func testVeryLargeText() {
         openApp(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
