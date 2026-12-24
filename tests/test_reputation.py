@@ -6,6 +6,12 @@ once. Nothing here touches the network; the live services were checked by
 hand on the server.
 """
 
+import threading
+import time
+
+import pytest
+import requests
+
 from threadline import reputation
 from threadline.models import BAD, INFO, OK, WARN, Finding
 
@@ -170,6 +176,60 @@ def test_skipped_providers_mentions_hybrid_analysis_only_with_attachments(monkey
     assert "Hybrid Analysis" in skipped_att
 
 
+@pytest.fixture
+def registers(monkeypatch):
+    """What each register answers, by host, and every question asked."""
+    said, asked = {}, []
+
+    def get(url, **kw):
+        host = url.split("/")[2]
+        asked.append(host)
+        answer = said.get(host, 404)
+        if isinstance(answer, Exception):
+            raise answer
+        return _FakeResp(answer, {"events": [{"eventAction": "registration", "eventDate": "2000-01-01T00:00:00Z"}]})
+    monkeypatch.setattr(reputation.requests, "get", get)
+    monkeypatch.setattr(reputation, "_rdap_rests_until", 0.0)
+    return said, asked
+
+
+@pytest.mark.parametrize("trouble", [429, 403, 503, requests.ConnectionError("no"), requests.Timeout("slow")])
+def test_a_sites_age_is_still_found_when_rdap_org_turns_us_away(registers, trouble):
+    """It only answers a few questions at a time, so with several people checking
+    at once a site from yesterday was not called new."""
+    said, asked = registers
+    said.update({"rdap.org": trouble, "rdap.verisign.com": 200})
+    assert reputation.domain_age_days("harbor-shop.com") > 365 * 20
+    assert asked == ["rdap.org", "rdap.verisign.com"]
+
+
+def test_rdap_org_is_left_alone_for_a_while_after_it_asked_for_that(registers, monkeypatch):
+    said, asked = registers
+    said.update({"rdap.org": 429, "rdap.verisign.com": 200})
+    now = [1000.0]
+    monkeypatch.setattr(reputation.time, "monotonic", lambda: now[0])
+    for _ in range(3):
+        assert reputation.domain_age_days("harbor-shop.com")
+    assert asked == ["rdap.org"] + ["rdap.verisign.com"] * 3
+    now[0] += 11
+    said["rdap.org"] = 200
+    assert reputation.domain_age_days("harbor-shop.com") and asked[-1] == "rdap.org"
+
+
+def test_no_age_when_nobody_knows_it(registers):
+    said, asked = registers
+    assert reputation.domain_age_days("harbor-shop.com") is None and asked == ["rdap.org"]      # there is no such site
+    said["rdap.org"] = 429
+    assert reputation.domain_age_days("harbor-shop.zz") is None and asked[1:] == ["rdap.org"]    # no register for that ending
+    assert reputation.domain_age_days("harbor-shop.com") is None and asked[2:] == ["rdap.verisign.com"]
+
+
+def test_the_list_of_registers():
+    known = reputation._registers()
+    assert len(known) > 1000 and all(address.startswith("https://") and address.endswith("/") for address in known.values())
+    assert {"com", "net", "org", "ca", "uk", "au", "top", "xyz", "shop", "online", "app"} <= set(known)
+
+
 def test_domain_age_names_itself_so_rdap_answers(monkeypatch):
     # rdap.org turned away every request that claimed to be a browser, so
     # the age check silently found nothing on every scan.
@@ -182,3 +242,33 @@ def test_domain_age_names_itself_so_rdap_answers(monkeypatch):
     monkeypatch.setattr(reputation.requests, "get", get)
     assert reputation.domain_age_days("example.com") > 365 * 20
     assert "Mozilla" not in seen["agent"] and "CatPhish" in seen["agent"]
+
+
+def test_several_sites_are_asked_about_at_once(monkeypatch):
+    """One that doesn't answer costs nobody the others."""
+    ages, done = {"new.example": 3, "old.example": 4000, "unknown.example": None}, threading.Event()
+
+    def age(domain):
+        if domain == "slow.example":
+            done.wait(20)
+        if domain == "broken.example":
+            raise ValueError(domain)
+        return ages.get(domain)
+    monkeypatch.setattr(reputation, "domain_age_days", age)
+    started = time.monotonic()
+    found = reputation.ages_of(["slow.example", "broken.example", *ages], 1)
+    assert time.monotonic() - started < 5
+    done.set()
+    assert [(f.detail, f.weight) for f in found] == [
+        ("new.example was registered 3 day(s) ago.", 25), ("old.example registered 10 year(s) ago.", 0)]
+
+
+@pytest.mark.parametrize("ages, weights", [
+    ({"maplecafe.example": 9, "maplecafe.test": 9}, [25, 0]), ({"maplecafe.example": 100, "maplecafe.test": 9}, [0, 25]),
+    ({"maplecafe.example": 9, "fee-desk.test": 9}, [25, 25]), ({"maplecafe.example": 4000, "maplecafe.test": 9}, [0, 25])])
+def test_two_new_addresses_of_one_name_count_once(monkeypatch, ages, weights):
+    monkeypatch.setattr(reputation, "domain_age_days", ages.get)
+    monkeypatch.setattr(reputation.redirects, "trace_url", lambda url, kind="email": None)
+    links = [reputation.UrlInfo(url=f"https://{site}/", domain=site, defanged=site, flags=[]) for site in ages]
+    found = {f.detail.split(" ")[0]: f.weight for f in reputation.reputation_findings("", links) if " registered " in f.detail}
+    assert [found[site] for site in ages] == weights

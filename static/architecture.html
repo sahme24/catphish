@@ -16,7 +16,7 @@ header small{margin-left:auto;color:var(--sub);font:11px var(--font-mono,monospa
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header svg{color:var(--gold);width:27px;height:27px}
 nav{margin:18px 0 8px;gap:5px;flex-wrap:wrap}
-button{padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:10px;font-weight:600}
+button{min-height:44px;padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:10px;font-weight:600}
 button[aria-pressed=true]{background:var(--ink);color:var(--background,light-dark(white,#0A0A0A));border-color:transparent}
 button:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
 #context{color:var(--sub);font-size:13px;margin:9px 0 16px}
@@ -59,12 +59,11 @@ main{margin:10px auto}header small{font-size:10px}nav{display:grid;grid-template
 </head>
 <body>
 <main>
-<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <small>SCAN ARCHITECTURE · 1.7</small></header>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <small role="heading" aria-level="1">SCAN ARCHITECTURE · 1.7</small></header>
 <nav aria-label="Choose a scan path">
 <button aria-pressed="true" data-path="full">AI scan</button>
 <button aria-pressed="false" data-path="basic">Basic scan</button>
 <button aria-pressed="false" data-path="deep">Deep review</button>
-<button aria-pressed="false" data-path="ios">iPhone Shortcut</button>
 </nav>
 <p id="context" aria-live="polite"></p>
 <section class="node row">
@@ -108,26 +107,22 @@ main{margin:10px auto}header small{font-size:10px}nav{display:grid;grid-template
 </main>
 <script>
 function show(path) {
-  const ios = path === "ios", deep = path === "deep", basic = path === "basic", limited = ios || basic;
+  const deep = path === "deep", limited = path === "basic";
   const set = (id, value) => { document.getElementById(id).textContent = value; };
   document.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.path === path)));
-  set("context", ios ? "Quick Check runs from the Share menu. A network connection is required." :
-    deep ? "A signed-in user chooses Investigate deeper on a fresh result." :
-    basic ? "Used after an account's 10 daily AI scans, and for later guest scans in extension 1.6 and 1.7.0." :
+  set("context", deep ? "A signed-in user chooses Investigate deeper on a fresh result." :
+    limited ? "Used after an account's 10 daily AI scans, and for later guest scans in extension 1.6 and 1.7.0." :
     "All 3 daily guest scans on the website and in extension 1.7.1 or later, and 10 scans a day with an account. Guests on extension 1.6 or 1.7.0 get one a day. Select another path to see what changes.");
-  set("client", ios ? "iPhone or iPad · Quick Check" : deep ? "An existing scan · Investigate deeper" : basic ? "Guest or signed in · Website or extension" : "Chrome or Brave · Gmail, Outlook and toolbar");
-  set("input", ios ? "Your phone extracts text from a screenshot or reads shared text. Preview it and confirm." :
-    deep ? "Reuse the case you just reviewed. No second inbox read or image upload." :
-    basic ? "Submit the message you want checked. An extension user must consent before the first scan." :
-    "Local wording checks run on request. The toolbar also accepts a screenshot. Web and Android use the same server checks.");
-  set("transfer", ios ? "HTTPS · confirmed text" : deep ? "HTTPS · signed case" : "HTTPS · after consent");
+  set("client", deep ? "An existing scan · Investigate deeper" : limited ? "Guest or signed in · Website or extension" : "Chrome or Brave · Gmail, Outlook and toolbar");
+  set("input", deep ? "Reuse the case you just reviewed. No second inbox read or image upload." :
+    limited ? "Submit the message you want checked. An extension user must consent before the first scan." :
+    "Local wording checks run on request. The toolbar also accepts a screenshot. The website uses the same server checks, also on a phone.");
+  set("transfer", deep ? "HTTPS · signed case" : "HTTPS · after consent");
   set("api", deep ? "Verify the session, case signature and 15-minute expiry. Reserve a separate daily use." :
-    ios ? "Apply guest limits and parse the text. External checks are disabled for this request." :
     "Apply session and usage limits. Parse the message or read uploaded images with Tesseract OCR.");
   set("route", limited ? "Limited coverage" : deep ? "Agent selects tools" : "Checks in order");
-  set("signalName", ios ? "Message rules" : deep ? "Redirects and age" : "1 · Rules and reputation");
-  set("signalText", ios ? "Check wording and link patterns on the server without contacting outside services." :
-    deep ? "Trace selected redirects and check domain registration dates when requested." :
+  set("signalName", deep ? "Redirects and age" : "1 · Rules and reputation");
+  set("signalText", deep ? "Trace selected redirects and check domain registration dates when requested." :
     "Sender, language and URL signals. Lookups can include VirusTotal, URLhaus, AbuseIPDB and RDAP.");
   for (const key of ["browser","ai"]) document.getElementById(key).toggleAttribute("data-off", limited);
   set("browserName", limited ? "Skipped" : deep ? "Additional visits" : "2 · Isolated Chromium");
@@ -139,14 +134,12 @@ function show(path) {
   set("combine", limited ? "Rules only" : "Evidence and review");
   set("decision", limited ? "The server scores the available signals and applies the same risk thresholds. A message with no warning signs is marked Nothing found by our checks, which says the AI review didn't run." :
     "The server applies risk thresholds. AI can lower the verdict by at most one level. Strong evidence can block a downgrade. If the AI review doesn't answer, the result says Nothing found by our checks.");
-  set("output", ios ? "Share Sheet" : "Live response");
-  set("resultName", ios ? "Result and optional copy" : "Result, checks and next steps");
-  set("report", ios ? "See the risk score and advice in place, or copy the result to the device clipboard." :
-    limited ? "The card identifies missing checks and suggests a way to verify the message." :
+  set("output", "Live response");
+  set("resultName", "Result, checks and next steps");
+  set("report", limited ? "The card identifies missing checks and suggests a way to verify the message." :
     "See which links loaded, expand available screenshots and read the explanation without opening a suspicious page yourself.");
   document.getElementById("agent").hidden = !deep;
-  set("storage", ios ? "Quick Check sends the full text only after you confirm. The original screenshot remains on the device." :
-    "The extension’s session cache excludes screenshots, raw messages and AI explanations. Signed-in history stores a summary including sender and subject.");
+  set("storage", "The extension’s session cache excludes screenshots, raw messages and AI explanations. Signed-in history stores a summary including sender and subject.");
 }
 document.querySelectorAll("button").forEach(b => b.addEventListener("click", () => show(b.dataset.path)));
 show("full");

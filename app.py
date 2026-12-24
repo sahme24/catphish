@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
+import functools
 import hashlib
 import hmac
 import html
@@ -60,7 +61,7 @@ from threadline.models import OK, WARN, Finding, case_from_dict, case_score
 from threadline.parser import read_message
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
-from threadline.reputation import load_dotenv
+from threadline.reputation import AGES_LOOKED_UP, ages_of, count_twins_once, load_dotenv
 from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
 from threadline.wording import plain_opinion
@@ -89,9 +90,17 @@ logger = logging.getLogger(__name__)
 # logs it on purpose; this masks it if an exception message ever carries it.
 logger.addFilter(userkey.RedactingFilter())
 
+
+class _Files(StaticFiles):
+    """The files under /static. The scan page has its own rule, so it is only at /scan."""
+
+    async def get_response(self, path: str, scope):
+        return RedirectResponse("/scan") if path == "scan.html" else await super().get_response(path, scope)
+
+
 db.init_db()
 mailer.deliver_in_background()  # tickets still waiting from before a restart
-app.mount("/static", StaticFiles(directory=STATIC), name="static")
+app.mount("/static", _Files(directory=STATIC), name="static")
 
 # The one public domain this app should ever be used from. Derived from
 # OAUTH_REDIRECT_URL so it's unset -- and this redirect a no-op -- in local
@@ -208,6 +217,16 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         # the streaming scanner silently fails to connect without this.
         "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'none'")
+
+
+@functools.lru_cache(maxsize=4)
+def _own_scripts(page: Path, changed: int) -> str:
+    """The rule for a page that runs only our own files and the scripts written in
+    that page, each named by its fingerprint. `changed` is the file's time."""
+    _, *scripts = page.read_text(encoding="utf-8").split("<script>")
+    prints = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.split("</script>")[0].encode()).digest()).decode() + "'"
+                      for code in scripts)
+    return _CSP.replace("script-src 'self' 'unsafe-inline'", f"script-src 'self' {prints}".rstrip())
 
 
 def _is_https(request: Request) -> bool:
@@ -1138,6 +1157,9 @@ _SANDBOX_QUEUE_WAIT_S = float(os.environ.get("REPORTIT_SANDBOX_QUEUE_WAIT_S", "1
 # Slack on top of the budget for starting and stopping the browser. If the
 # whole stage is still running after budget + this, it is abandoned.
 _SANDBOX_STAGE_GRACE_S = 20.0
+# Longest a scan waits to hear how new the websites are that its links moved on to.
+_AGES_WAIT_S = 5.0
+_A_SITE = re.compile(r"(?=.{4,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+")
 _DETONATION_GATE = asyncio.Semaphore(_SANDBOX_BATCH_SLOTS)
 # One page can't hold up the batch for long; the budget below bounds the lot.
 _SANDBOX_TIMEOUT_MS = int(os.environ.get("REPORTIT_SANDBOX_TIMEOUT_MS", "12000"))
@@ -1977,6 +1999,8 @@ async def _detonate_case(case, offline: bool, on_result=None):
         return _ABORTED
 
     if results:
+        case.findings += await _ages_behind(case, results)
+        count_twins_once(case.findings)
         # Findings changed, so score and verdict have to be recomputed rather
         # than left at whatever the pre-sandbox pass decided.
         case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
@@ -1987,6 +2011,28 @@ async def _detonate_case(case, offline: bool, on_result=None):
         # where the link really went.
         case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
+
+
+async def _ages_behind(case, results: list) -> list:
+    """How new the websites are that a link only moves on to in a real browser.
+    The ones in the message, and where its links send everybody, were looked up
+    before."""
+    before = set(list(dict.fromkeys(url.domain for url in case.urls if url.domain))[:AGES_LOOKED_UP])
+    before.update(finding.detail.split(" ", 1)[0] for finding in case.findings if " registered " in finding.detail)
+    views = [view for res in results for view in (res.get("cross_domain") and res, res.get("second_look")) if view]
+    landed = dict.fromkeys(str(view.get("landed_on")) for view in views if not view.get("error"))
+    sites = [site for site in landed if site not in before and _A_SITE.fullmatch(site)
+             and not urlscan.is_legit_brand_domain(site) and not urlscan.is_shared_site(site)][:AGES_LOOKED_UP]
+    if not sites:
+        return []
+    try:
+        found = await admission.in_thread(ages_of, sites, _AGES_WAIT_S)
+    except Exception as e:    # it's one more hint, and the scan is worth more
+        logger.warning("no website ages (%s)", type(e).__name__)
+        found = []
+    if not any(item["what"] == outcome.RDAP and item["count"] for item in case.activity):
+        case.activity.append(outcome.activity(outcome.RDAP, len(sites), len(found)))
+    return found
 
 
 def _mark_personal(res: dict) -> None:
@@ -3395,7 +3441,8 @@ def quick_check() -> FileResponse:
 
 @app.get("/scan")
 def page_scan() -> FileResponse:
-    return FileResponse(STATIC / "scan.html")
+    page = STATIC / "scan.html"
+    return FileResponse(page, headers={"Content-Security-Policy": _own_scripts(page, page.stat().st_mtime_ns)})
 
 
 @app.get("/history")

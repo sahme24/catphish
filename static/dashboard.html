@@ -5,13 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Dashboard · CatPhish AI</title>
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
 <link rel="stylesheet" href="/static/fonts/plex-mono.css?v=20261223">
-<link rel="stylesheet" href="/static/theme.css?v=20261219">
+<link rel="stylesheet" href="/static/theme.css?v=20261224">
 <style>
+  /* Section titles are headings, so a screen reader can jump between them. */
+  h2.panel-title{line-height:inherit;letter-spacing:inherit;}
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
   @media (max-width:860px){.tiles{grid-template-columns:1fr 1fr;}}
   .tile{padding:20px 22px;}
@@ -29,11 +31,11 @@
 </style>
 </head>
 <body>
-<div id="topbar"></div>
+<header id="topbar"></header>
 
-<div class="wrap page">
+<main class="wrap page">
   <div style="margin-bottom:22px;">
-    <h2 style="font-size:40px;">Your Dashboard</h2>
+    <h1 style="font-size:40px;">Your Dashboard</h1>
   </div>
 
   <div class="tiles">
@@ -70,7 +72,7 @@
        fire on an email. The language list mirrors content.LANGUAGES, and
        tests/test_content.py fails if the two ever differ. -->
   <div class="panel" style="margin-bottom:20px;">
-    <div class="panel-head"><span class="panel-title">What CatPhish can run</span></div>
+    <div class="panel-head"><h2 class="panel-title">What CatPhish can run</h2></div>
     <div class="verdict-split">
       <span class="split-item">Detection checks <b>40+</b></span>
       <span class="split-item">Threat-intel sources <b>4</b></span>
@@ -84,23 +86,23 @@
 
   <div class="panel">
     <div class="panel-head">
-      <span class="panel-title">Your latest cases</span>
+      <h2 class="panel-title" id="latestTitle">Your latest cases</h2>
       <a class="btn primary" href="/scan" style="text-decoration:none;">New Scan &rarr;</a>
     </div>
-    <div class="table-scroll">
-      <table class="data" id="uTable">
+    <div class="table-scroll" role="group" aria-labelledby="latestTitle" tabindex="0">
+      <table class="data" id="uTable" aria-labelledby="latestTitle">
         <thead><tr><th>Case</th><th>Type</th><th>Verdict</th><th>Risk</th><th>Opened</th></tr></thead>
         <tbody id="uRows"></tbody>
       </table>
       <div id="uEmpty" style="display:none;padding:36px;text-align:center;color:var(--faint);">
-        No cases yet. <a href="/scan">Scan your first message &rarr;</a>
+        No cases yet. <a href="/scan" style="text-decoration:underline;">Scan your first message &rarr;</a>
       </div>
     </div>
   </div>
-</div>
+</main>
 
-<script src="/static/shared.js?v=20261219"></script>
-<script src="/static/local-time.js?v=20261219"></script>
+<script src="/static/shared.js?v=20261224"></script>
+<script src="/static/local-time.js?v=20261224"></script>
 <script>
 const esc = CatPhish.esc;
 const kindIcon = k => k === "sms" ? "SMS" : "Email";

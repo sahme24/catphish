@@ -181,7 +181,7 @@ def test_it_works_from_a_keyboard_and_focus_follows(site):  # noqa: F811
     assert page.evaluate(focused) == "phoneCheck" and page.locator("#phoneMessage").is_visible()
     page.keyboard.press("Shift+Tab")
     page.keyboard.press("Enter")
-    assert page.evaluate(focused).startswith("Northfield Bank")
+    assert page.evaluate(focused).startswith("Marlbrook Bank")
     page.context.close()
 
 

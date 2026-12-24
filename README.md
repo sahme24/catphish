@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"><strong>Chrome and Brave</strong></a> ·
   <a href="https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/"><strong>Firefox</strong></a> ·
-  <a href="https://catphishai.com/iphone">iPhone Quick Check</a> ·
+  <a href="https://catphishai.com/iphone">On your iPhone</a> ·
   <a href="https://catphishai.com/scan">Website</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="./docs/self-hosting.md">Run your own</a> ·
@@ -41,8 +41,8 @@ CatPhish is a free, not-for-profit, open-source project. Show it a message you'r
 - **Every reason shown.** Under the answer, *What we checked* explains in plain words what looked wrong and what looked fine, so you learn to spot the next one yourself.
 - **What to do next.** Results come with a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what not to do, how to check safely, and what to do if you already clicked.
 - **In Gmail and Outlook.** The browser extension for Chrome, Brave and Firefox puts a small CatPhish button on the email you have open. One click checks it and shows the result right beside the message. The toolbar button checks a pasted email, text, link or screenshot.
-- **On your iPhone.** The free Quick Check shortcut checks a screenshot or selected text straight from the Share menu. For a deeper look, it hands off to the website in one tap.
-- **On the website.** Paste an email or a text, or upload a screenshot, at [catphishai.com](https://catphishai.com). On a phone it's two buttons, **Paste and check** and **Check a screenshot**, with nothing to install.
+- **On your phone.** Open [catphishai.com](https://catphishai.com) and tap **Check a screenshot** or **Paste and check**. The check starts right away, with nothing to install. On Android you can also share a text or screenshot to CatPhish.
+- **On the website.** Paste an email or a text, or upload a screenshot, at [catphishai.com](https://catphishai.com).
 - **Free to start.** No account needed. A free account gives you more checks each day and keeps your history. You can also add your own API key (Claude, OpenAI or Google) on the website and check as much as your key allows.
 - **Private by design.** Your message is checked and then thrown away. CatPhish keeps the result, never the message. See the [privacy policy](https://catphishai.com/privacy).
 
@@ -78,7 +78,7 @@ Every key is optional except Google sign-in. [Self-hosting](./docs/self-hosting.
 
 ## Documentation
 
-- **Using it:** [Browser extension](./extension/README.md) · [iPhone Quick Check](./docs/iphone-shortcut.md) · [How it works](./docs/how-it-works.md) · [Privacy policy](https://catphishai.com/privacy)
+- **Using it:** [Browser extension](./extension/README.md) · [How it works](./docs/how-it-works.md) · [Privacy policy](https://catphishai.com/privacy)
 - **Running it:** [Self-hosting](./docs/self-hosting.md) · [VM deploy with Docker and Caddy](./deploy/README.md) · [Forward-to-scan email](./deploy/forward-to-scan.md)
 - **Project:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 

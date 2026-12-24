@@ -1,6 +1,10 @@
 # CatPhish Quick Check
 
-[Download the signed Shortcut](https://catphishai.com/iphone) and open it
+On a phone, [catphishai.com](https://catphishai.com) checks a screenshot or a
+copied message with one tap, so the site no longer offers this Shortcut. It
+keeps working if you have it.
+
+Open the [signed file](../static/shortcuts/CatPhish-Quick-Check.shortcut)
 in Shortcuts on iPhone or iPad. Review the actions and add it. Share a
 screenshot, selected text or a URL. Running it directly uses the clipboard.
 The phone extracts text, shows a preview, and asks before sending the full

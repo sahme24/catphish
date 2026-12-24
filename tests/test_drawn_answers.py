@@ -28,7 +28,7 @@ def drawn_texts() -> list[str]:
 
 def test_the_iphone_example_shows_one_text_and_no_full_address():
     texts = drawn_texts()
-    assert len(texts) == 2 and len(set(texts)) == 1
+    assert len(texts) == 1
     assert texts[0].count(SMUDGE) == 1
 
 
@@ -37,7 +37,7 @@ def test_the_iphone_example_shows_one_text_and_no_full_address():
 def test_the_iphone_example_gets_the_answer_it_shows(hidden, above):
     text = html.unescape(re.sub(r"<[^>]+>", "", drawn_texts()[0].replace(SMUDGE, hidden)))
     real = answer(scan_sms(above + text, offline=True))
-    label, advice = re.search(r"<b>CatPhish · ([^<]+)</b>([^<]+)<br>", IPHONE).groups()
+    label, advice = re.search(r'<p class="w-answer"><b>([^<]+)</b>([^<]+)</p>', IPHONE).groups()
     assert (real["label"], real["advice"]) == (label, advice)
 
 
@@ -77,10 +77,10 @@ def as_sent(mail: dict, passes: bool, reply_to: str = "") -> bytes:
 
 
 def test_every_example_email_is_covered_here():
-    assert set(example_inbox()) == {"Parcel Desk", "Northfield Bank", "Dana Wells", "Maya Chen", "Juniper Books"}
+    assert set(example_inbox()) == {"Parcel Desk", "Marlbrook Bank", "Dana Wells", "Maya Chen", "Quillbrook Books"}
 
 
-@pytest.mark.parametrize("sender", ["Parcel Desk", "Northfield Bank"])
+@pytest.mark.parametrize("sender", ["Parcel Desk", "Marlbrook Bank"])
 def test_example_scams_get_the_answer_they_show(sender):
     mail = example_inbox()[sender]
     assert answer(scan(as_sent(mail, passes=False), offline=True))["label"] == mail["answer"] == "Likely scam"
@@ -92,7 +92,7 @@ def test_the_gift_card_example_is_a_warning_even_before_the_ai_review():
     assert outcome.for_score(case.score) != outcome.NOTHING_FOUND
 
 
-@pytest.mark.parametrize("sender", ["Maya Chen", "Juniper Books"])
+@pytest.mark.parametrize("sender", ["Maya Chen", "Quillbrook Books"])
 def test_ordinary_examples_show_nothing_found(sender):
     mail = example_inbox()[sender]
     case = scan(as_sent(mail, passes=True), offline=True)

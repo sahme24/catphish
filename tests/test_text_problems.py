@@ -14,6 +14,7 @@ CUT, POWER, PARCEL = "Threat to cut you off", "Threat to cut your power", "Parce
 BIG, TOLL, TICKET = "Big company with a number to call", "Toll to pay in a hurry", "Ticket or court notice by text"
 POLICE, BENEFIT = "Police or court threat", "Benefit or tax money on hold"
 ALERT, HIDDEN = "Alert sent in an odd way", "Words spelled to get past filters"
+CARDS, CODE = "Wants to be paid in gift cards", "Asks for a code sent to you"
 
 SCAMS = {
     CUT: [
@@ -70,6 +71,24 @@ SCAMS = {
     HIDDEN: [
         "Dear customer, the card was b1o.cked and the acc0unt is next, contact Mr Lee",
         "Your FED3RAL tax file is stuck, we can sort it out, click here",
+    ],
+    CARDS: [
+        "Your parcel is held at the depot. Reply with the 6-digit code or pay a $200 release fee in gift cards.",
+        "Your account is on hold. Pay $200 in Apple gift cards to release it",
+        "You owe a fine of $450. It must be paid in Steam gift cards today.",
+        "Bail is $2,000, you can pay by gift cards from any store",
+        "To clear your tax debt pay with Apple gift cards and read the numbers to the officer",
+        "This is no joke. The customs fee of $60 is due, settle it with Google Play gift cards",
+        "Do not ignore this: pay the $90 fine in gift cards",
+        "You have no choice but to pay the tax with gift cards",
+        "We could not reach you so pay the release fee in gift cards tonight",
+    ],
+    CODE: [
+        "Reply with the 6-digit code we just sent you",
+        "Send me the 6 digit code you just got",
+        "Hi it's me, can you text me the verification code that just came to your phone?",
+        "Please forward me the security code I sent to your number",
+        "Do not wait, reply with the verification code we texted you",
     ],
 }
 
@@ -197,6 +216,25 @@ ORDINARY = [
     "FRM:Oak School SUBJ:Snow day MSG:Classes are cancelled today. Call 613 555 0142 with questions",
     "FRM:alerts@lakesidecu.example SUBJ:Low balance MSG:Your account is under $50",
     "Meeting at 10 a.m, then lunch w/Sam. Pre-order is locked in, re-check the list",
+    # Gift cards that you get, or spend in the shop they are from
+    "Thanks for joining the study! We pay $40 in gift cards per visit.",
+    "We will pay $75 in Amazon gift cards for a one-hour interview",
+    "You'll be paid $50 in gift cards for the survey at the library",
+    "Oak Grocery: pay $500 of your bill online this month and get $50 in gift cards",
+    "You can pay for your order with a gift card at checkout. Oak Cafe",
+    "Oak Spa: your bill of $80 can be paid with a gift card at the desk",
+    "No government office wants you to pay a fine in gift cards. Hang up. Oakville Police",
+    "Don't ever pay a fee in gift cards, Mom, it's a scam",
+    "Police: scammers tell people to pay bail in gift cards",
+    "No real officer will ever ask you to pay a fine with gift cards",
+    "Nobody should ask you to pay a fee in gift cards",
+    # Codes for a door, a driver or a family
+    "Give your driver the 6-digit code we sent you when the parcel arrives.",
+    "Enter the 6-digit code we just sent you to finish signing up",
+    "We never ask you to reply with the 6-digit code we sent you.",
+    "can u send me the netflix code that just went to ur phone? im logging in on the basement tv",
+    "Text us the gate code when you get a chance",
+    "Oak Courier: text back your entry code or call 800 555 0119",
 ]
 
 # Small companies link to their own sites, which nobody has told us about.
@@ -366,6 +404,12 @@ def test_a_small_company_with_its_own_site_is_fine(text):
     assert problem_findings(f"{text} https://oak-and-elm.example", True, ["oak-and-elm.example"]) == []
 
 
+def test_gift_cards_for_a_fee_count_next_to_a_real_site_too():
+    text = "USPS: your parcel is held. Pay the $200 release fee in gift cards. https://www.usps.com/track"
+    assert [f.title for f in problem_findings(text, False, ["www.usps.com"], official=True)] == [CARDS]
+    assert scan_sms(text, offline=True).score >= 20
+
+
 def test_one_warning_alone_is_not_likely_scam():
     for _, text in _EVERY:
         found = problem_findings(text, True, ["k7m2.info"])
@@ -383,7 +427,8 @@ def test_kind_words_at_the_end_do_not_hide_a_scam(extra):
 _PARTS = ["your account ", "your card is ", "dear a b ", "dear customer card ", "wells fargo alert ", "card locked ", "your power will be ",
           "your electricity a ", "parcel address ", "incorrect address ", "your toll bill ", "parking fine ", "notice of a ", "vehicle code ",
           "warrant for ", "call now ", "call 1", "irs: confirm bank ", "ebt confirm ", "details incorrect ", "paypal: code ", "did not ",
-          "FRM: MSG: ", "#card-", "b.l.0.c.k ", "a.b,c-", "1,", "( ", "a "]
+          "FRM: MSG: ", "#card-", "b.l.0.c.k ", "a.b,c-", "1,", "( ", "a ", "pay ", "pay a fee ", "pay $1 in ", "fee paid in gift ",
+          "never pay a fee in gift cards ", "never ask you to ", "no a b office wants ", "send me the ", "reply with the code ", "text me the security code we "]
 
 
 @pytest.mark.parametrize("part", _PARTS)

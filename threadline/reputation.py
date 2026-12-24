@@ -15,10 +15,14 @@ that was tried and got no answer is reported as an INFO finding.
 
 from __future__ import annotations
 
+import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
+from functools import lru_cache
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 
@@ -54,11 +58,44 @@ def load_dotenv(path: str | Path = ".env") -> None:
 # RDAP: domain registration age (no key required)
 # --------------------------------------------------------------------------
 
+_RDAP = "https://rdap.org/"
+_rdap_rests_until = 0.0     # rdap.org asked us to wait that long
+
+
+@lru_cache(maxsize=1)
+def _registers() -> dict:
+    """{ending: the address of the register that looks after it}, see tools/update_registers.py."""
+    listed = json.loads(Path(__file__).with_name("registers.json").read_text(encoding="utf-8"))
+    return {ending: address for address, endings in listed.items() for ending in endings.split()}
+
+
+def _ask_register(address: str, domain: str) -> requests.Response | None:
+    try:
+        return requests.get(f"{address}domain/{quote(domain)}", headers=_RDAP_HEADERS, timeout=TIMEOUT / 2)
+    except requests.RequestException:
+        return None
+
+
+def _register_answer(domain: str) -> requests.Response | None:
+    """rdap.org passes each question on to the register that looks after the
+    ending, but only a few at a time. When it turns us away, so that several
+    people checking at once would all get no answer, that register is asked
+    directly."""
+    global _rdap_rests_until
+    if time.monotonic() >= _rdap_rests_until:
+        answer = _ask_register(_RDAP, domain)
+        if answer is not None and answer.status_code in (200, 404):
+            return answer
+        if answer is not None and answer.status_code == 429:
+            _rdap_rests_until = time.monotonic() + 10
+    address = _registers().get(domain.rsplit(".", 1)[-1])
+    return _ask_register(address, domain) if address else None
+
+
 def domain_age_days(domain: str) -> int | None:
     try:
-        r = requests.get(f"https://rdap.org/domain/{domain}",
-                         headers=_RDAP_HEADERS, timeout=TIMEOUT)
-        if r.status_code != 200:
+        r = _register_answer(domain)
+        if r is None or r.status_code != 200:
             return None
         for event in r.json().get("events", []):
             if event.get("eventAction") == "registration":
@@ -286,6 +323,30 @@ def _age_finding(domain: str) -> Finding | None:
                    category="reputation")
 
 
+AGES_LOOKED_UP = 5      # websites per message
+
+
+def ages_of(sites: list, seconds: float) -> list[Finding]:
+    """How new these websites are, for each one we hear about in time."""
+    pool = ThreadPoolExecutor(max_workers=AGES_LOOKED_UP)
+    jobs = [pool.submit(_age_finding, site) for site in sites]
+    done = wait(jobs, seconds).done
+    pool.shutdown(wait=False, cancel_futures=True)
+    return [job.result() for job in jobs if job in done and not job.exception() and job.result()]
+
+
+def count_twins_once(findings: list) -> None:
+    """A new shop often buys two addresses, maplecafe.ca and maplecafe.com, and
+    one leads to the other. That they are new is one sign then, not two."""
+    counted = set()
+    for finding in sorted(findings, key=lambda finding: -finding.weight):
+        if finding.weight and finding.category == "reputation" and " was registered " in finding.detail:
+            name = finding.detail.split(".")[0]
+            if name in counted:
+                finding.weight = 0
+            counted.add(name)
+
+
 def _redirect_job(link: str, already_aged: list, kind: str = "email",
                   landed_links: list | None = None) -> list[Finding]:
     """Trace one link, then check how old the site it lands on is.
@@ -376,7 +437,7 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
     # run them all concurrently: worst case drops from the SUM of the slow
     # calls to the single slowest one. Results keep deterministic order.
     # Each task carries the name of the service it asks.
-    tasks: list = [(outcome.RDAP, lambda d=d: _age_finding(d)) for d in domains[:5]]
+    tasks: list = [(outcome.RDAP, lambda d=d: _age_finding(d)) for d in domains[:AGES_LOOKED_UP]]
     if vt_key:
         tasks += [(outcome.VIRUSTOTAL, lambda d=d: _virustotal_domain(d, vt_key))
                   for d in domains[:4]]
@@ -488,4 +549,5 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
         findings.append(Finding(INFO, "Some providers skipped",
                                 f"No API key configured for: {', '.join(skipped)}. "
                                 "Add keys to .env to enable.", category="reputation"))
+    count_twins_once(findings)
     return findings
