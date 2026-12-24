@@ -17,6 +17,8 @@ import os
 import re
 from functools import lru_cache
 
+from .mail_links import _ENDINGS
+
 _MAX_PIXELS = 8_500_000  # enough for a 4K screenshot on the small VM
 
 
@@ -30,14 +32,35 @@ _HAS_DOMAIN = re.compile(r"^[\w-]*(?:\.[\w-]+)*\.?[a-z]{2,}/|^[\w-]+(?:\.[\w-]+)
                          re.IGNORECASE)
 
 
+_DATE = re.compile(r"\d{1,2}/\d{1,2}(?:/\d{2,4})?\W?")      # or 24/7
+
+
+def _is_whole(link: str, rest: str) -> bool:
+    """True if a link is a whole address already, and the next line would make
+    another site of it: "https://parcel-fee.top", then "bank.com/a"."""
+    host = re.sub(r"^(?:https?://)?(?:www\.)?", "", link.lower())
+    if re.search(r"[/?#]", host) or host[-1:] == "-" or rest[0] in "/?#:-":
+        return False
+    name, _, ending = host.rstrip(".,;:!)").rpartition(".")
+    if not name or rest[0] == ".":
+        return bool(name)
+    more = re.match(r"([a-z]*)(?:[/?#:]|$)", rest.lower())
+    if more and ending + more[1] in _ENDINGS:
+        return False                        # ".co", then "m/login"
+    return len(ending) == 2 or ending in _ENDINGS
+
+
 def join_wrapped_links(text: str) -> str:
     """Put a link back together when the picture showed it on several lines.
 
     The next line is only taken when it can't be a new sentence: the link
-    stopped at a hyphen, or what follows is an address or the rest of a path."""
+    stopped at a hyphen, or what follows is an address or the rest of a path.
+    It is never taken if that would hide the site the first line names."""
     def join(match: re.Match) -> str:
         first, rest = match.groups()
         is_link = first.lower().startswith(("http", "www."))
+        if is_link and (_DATE.fullmatch(rest) or _is_whole(first, rest)):
+            return match.group(0)
         more = bool(_HAS_DOMAIN.match(rest.rstrip(".,;:!?)")))
         if is_link:
             more = more or first.endswith("-") or bool(
@@ -62,6 +85,7 @@ _REACH = 8
 _SHORTEST = 60
 _CONTRAST = 36
 _START = b"\x01" * 8
+_RUN = b"\x01" * _SHORTEST
 _PIECES = re.compile(rb"\x01{8,}(?:\x00{1,14}\x01{4,})*")   # broken where a tail goes through
 
 
@@ -88,7 +112,7 @@ def _lines_under_words(grey) -> dict[int, list[tuple[int, int, int, int]]]:
     while at >= 0:              # find() skips an empty page far quicker than the pattern
         piece = _PIECES.match(marks, at)
         at = marks.find(_START, piece.end())
-        if piece.end() - piece.start() < _SHORTEST:
+        if _RUN not in piece.group():       # a hyphen, or the bars of a few letters
             continue
         looked += 1
         if looked > 4000:
@@ -141,7 +165,13 @@ def _without_underlines(grey):
             def drawn(x: int, y: int) -> bool:
                 return abs(old[x, y] - shade) < abs(old[x, y] - around)
 
+            def part(y: int) -> float:
+                return sum(drawn(x, y) for x in range(left, right)) / (right - left)
+
             x, stop, middle = max(0, left - 2), min(width, right + 2), (top + bottom) // 2
+            # Drawn right over the tails, it can't be taken out without their ends.
+            if part(bottom + 2) < 0.15 and part(top - 2) >= 0.04 and part(middle) == 1:
+                continue
             while x < stop:
                 end, on = x + 1, drawn(x, middle)
                 while end < stop and drawn(end, middle) == on:
@@ -156,10 +186,31 @@ def _without_underlines(grey):
     return clean
 
 
+def _hides(grey, strong) -> bool:
+    """True if words that stand out in `grey` don't in `strong`: yellow ones on
+    dark grey, for one."""
+    from PIL import ImageChops
+
+    def edges(page, seen):
+        return ImageChops.difference(page, ImageChops.offset(page, 2, 0)).point(seen)
+
+    lost, height = 0, 256
+    for top in range(0, grey.height, height):       # a strip at a time, to save memory
+        strip = (0, top, grey.width, min(grey.height, top + height))
+        clear = edges(grey.crop(strip), lambda d: 255 * (d >= 48))
+        gone = edges(strong.crop(strip), lambda d: 255 * (d < 16))
+        lost += ImageChops.darker(clear, gone).histogram()[255]
+    return lost >= 60
+
+
 def _easier_to_read(img):
     """The picture in grey, as dark words on a light page, with coloured words
-    as strong as black ones and no lines under links."""
+    as strong as black ones and no lines under links. None when that would hide
+    some of the words."""
     from PIL import Image, ImageChops, ImageOps, ImageStat
+    if img.mode in ("I", "F") or img.mode.startswith("I;16"):   # more than 256 shades
+        low, high = img.getextrema()
+        img = img.convert("F").point(lambda v: v * (255 / ((high - low) or 1)) - low * 255 / ((high - low) or 1)).convert("L")
     if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:
         page = Image.new("RGBA", img.size, "white")
         page.alpha_composite(img if img.mode == "RGBA" else img.convert("RGBA"))
@@ -171,9 +222,12 @@ def _easier_to_read(img):
     dark = ImageStat.Stat(grey.resize((64, 64))).median[0] < 110
     pick = ImageChops.lighter if dark else ImageChops.darker
     strong = pick(pick(img.getchannel("R"), img.getchannel("G")), img.getchannel("B"))
-    grey = Image.blend(grey, strong, 0.5)
-    del img, strong
-    return _without_underlines(ImageOps.invert(grey) if dark else grey)
+    strong = Image.blend(grey, strong, 0.5)
+    del img
+    if _hides(grey, strong):
+        return None
+    del grey
+    return _without_underlines(ImageOps.invert(strong) if dark else strong)
 
 
 @lru_cache(maxsize=1)
@@ -206,7 +260,7 @@ def try_text(image_bytes: bytes) -> str | None:
             if img.width * img.height > _MAX_PIXELS:
                 return None
             try:
-                page = _easier_to_read(img)
+                page = _easier_to_read(img) or img.copy()
             except Exception:
                 page = img.copy()   # better read as it is than not at all
         del img                     # so its memory is free while Tesseract works

@@ -48,7 +48,7 @@ def _phone(look: dict, *rows: str, size: int = 44, thick: int = 4, through: bool
 def test_an_underlined_link_is_read_as_it_is(look, size, thick):
     text = ocr.try_text(_phone(look, "Your parcel is waiting for you.", "Choose a new day here:",
                                "_https://pay.qpjy.example.com/", "_pq7", "Thank you and see you soon.",
-                               size=size, thick=thick, through=True))
+                               size=size, thick=thick))
     assert "https://pay.qpjy.example.com/pq7" in text, text
     assert "Choose a new day here" in text and "Thank you and see you soon" in text
 
@@ -58,6 +58,14 @@ def test_an_underlined_link_is_read_as_it_is(look, size, thick):
 def test_a_link_with_gaps_beside_the_tails_still_reads_well(look):
     text = ocr.try_text(_phone(look, "Choose a new day here:", "_https://dwpqd.example.top/uk", "Thank you."))
     assert "https://dwpqd.example.top/uk" in text and "Thank you" in text, text
+
+
+@needs_tesseract
+@pytest.mark.parametrize("look", [LIGHT, DARK], ids=["light", "dark"])
+@pytest.mark.parametrize("link", ["https://majopig-cama.example.top/go", "https://pyyogta-gane.example.top/pay"])
+def test_a_link_with_a_line_right_through_its_tails_is_read_well(look, link):
+    text = ocr.try_text(_phone(look, "Choose a new day here:", "_" + link, "Thank you.", through=True))
+    assert link in text, text
 
 
 def _changed(img) -> tuple | None:
@@ -85,7 +93,55 @@ def test_a_tail_that_reaches_the_line_stays():
     assert clean.getpixel((202, 62)) == 90 and clean.getpixel((150, 62)) == 233
 
 
-@pytest.mark.parametrize("mode", ["1", "L", "LA", "P", "PA", "RGB", "RGBA", "CMYK", "I;16"])
+def test_a_line_drawn_over_the_tails_stays():
+    """Taken out, it would take the ends of those letters with it."""
+    from PIL import Image, ImageDraw
+    img = Image.new("L", (400, 120), 233)
+    draw = ImageDraw.Draw(img)
+    draw.rectangle((50, 60, 350, 63), fill=90)
+    for x in (100, 180, 260):
+        draw.rectangle((x, 30, x + 5, 63), fill=90)
+    assert _changed(img) is None
+    draw.rectangle((140, 60, 143, 63), fill=233)        # A gap: the phone keeps clear of the tails itself.
+    assert _changed(img) is not None
+
+
+def test_a_row_of_dashes_stays():
+    from PIL import Image, ImageDraw
+    img = Image.new("L", (400, 120), 233)
+    for x in range(50, 350, 30):
+        ImageDraw.Draw(img).rectangle((x, 60, x + 20, 63), fill=90)
+    assert _changed(img) is None
+
+
+@pytest.mark.parametrize("page, box, words", [((113, 113, 113),) * 2 + ((255, 255, 0),), ("white", (68, 68, 68), (0, 255, 0)),
+                                              ((100, 100, 100),) * 2 + ((155, 0, 0),)], ids=["yellow", "green", "red"])
+def test_words_that_would_fade_are_read_in_their_own_colour(page, box, words):
+    from PIL import Image, ImageDraw, ImageFont
+    img = Image.new("RGB", (1170, 500), page)
+    ImageDraw.Draw(img).rectangle((0, 0, 1170, 150), fill=box)
+    ImageDraw.Draw(img).text((60, 50), "Thank you and see you soon.", fill=words, font=ImageFont.load_default(size=40))
+    assert ocr._easier_to_read(img) is None
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    assert not ocr.is_available() or "Thank you" in ocr.try_text(out.getvalue())
+
+
+@needs_tesseract
+@pytest.mark.parametrize("dark", [False, True])
+def test_a_picture_with_more_than_256_shades_is_read(dark):
+    from PIL import Image, ImageDraw, ImageFont
+    page, words = (3000, 60000) if dark else (60000, 3000)
+    img = Image.new("I;16", (1170, 160), page)
+    ImageDraw.Draw(img).text((60, 50), "Thank you and see you soon.", fill=words, font=ImageFont.load_default(size=40))
+    ready = ocr._easier_to_read(img)
+    assert ready.getextrema() == (0, 255) and ready.getpixel((5, 5)) == 255
+    out = io.BytesIO()
+    img.save(out, "PNG")
+    assert "Thank you and see you soon" in ocr.try_text(out.getvalue())
+
+
+@pytest.mark.parametrize("mode", ["1", "L", "LA", "P", "PA", "RGB", "RGBA", "CMYK", "I;16", "I", "F"])
 @pytest.mark.parametrize("size", [(1, 1), (61, 25), (400, 120)])
 def test_every_kind_of_picture_can_be_made_ready(mode, size):
     from PIL import Image, ImageDraw
@@ -159,7 +215,8 @@ def test_a_message_that_sounds_like_the_phone_is_still_read(line):
 
 @pytest.mark.parametrize("text", [
     "Your parcel was\ndelivered", "To claim your prize, send us a\ntext message", "Please come by\ntoday 5:30 pm",
-    "Forward this and\nreport spam", "Your bank account is now\nBlocked", "Status of your parcel:\nDelivered"])
+    "Forward this and\nreport spam", "Your bank account is now\nBlocked", "Status of your parcel:\nDelivered",
+    "Are you around?\nText message me at 5", "Your appointment is at 3 PM.\nText message: Y or N"])
 def test_the_end_of_a_sentence_is_kept(text):
     assert words_of_sender(text) == text
 

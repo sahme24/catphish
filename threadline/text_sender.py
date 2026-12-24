@@ -193,14 +193,16 @@ _EMPTY_BOX = re.compile(rf"^(?:[^\w\n]{{0,3}}\w?[^\w\n]{{1,3}})?(?=(?-i:[A-Z]|iM
 def words_of_sender(message: str) -> str:
     """The message in a screenshot without the lines the phone wrote itself:
     the times between messages, the notes about an unknown sender, buttons."""
-    lines = _AROUND.sub("", message).split("\n")
+    lines = [line.strip() for line in _AROUND.sub("", message).strip().split("\n")]
 
-    def own(line: str) -> bool:
+    def own(line: str, last: bool) -> bool:
         if not 0 < len(line) <= _LONGEST or line[0].islower() and not line.startswith("iM"):
             return False
-        return bool(_LABEL.fullmatch(line) or _EMPTY_BOX.fullmatch(line))
+        # "Text message me at 5" is somebody's, wherever it stands.
+        return bool(_LABEL.fullmatch(line) or last and _EMPTY_BOX.fullmatch(line) and
+                    _WORDS.isdisjoint(re.sub(_BOX, "", line.lower()).split()))
 
-    return "\n".join(line for line in lines if not own(line.strip())).strip() or message
+    return "\n".join(line for at, line in enumerate(lines, 1) if not own(line, at == len(lines))).strip() or message
 
 
 def _is_sender(sender: str) -> bool:
