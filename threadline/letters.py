@@ -331,7 +331,8 @@ def _threat(text: str) -> list[Finding]:
 def _from_a_boss(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
     """Someone you know, they say, who needs a favour."""
     low = text.lower()
-    if _may_tell("cards", low) and _all((_GET_THEM, _NAMES_CARDS), ask := _without(_CHIP_IN, text)) and _count(_CARD_SIGNS, ask) >= 3:
+    if _may_tell("cards", low) and _all((_GET_THEM, _NAMES_CARDS), text) and (
+            _all((_GET_THEM, _NAMES_CARDS), ask := _without(_CHIP_IN, text)) and _count(_CARD_SIGNS, ask) >= 3):
         return _warn("Asks you to buy gift cards",
                      "Scammers write as a boss, a colleague or a friend who needs gift cards and will pay you back. Call "
                      "the person on a number you already have before you buy anything.", weight=30)
@@ -397,7 +398,8 @@ def _deal(text: str) -> list[Finding]:
 
 def _read(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
     """At most one warning about this text."""
-    return _in_pieces(_threat, text, _LONG_LETTER) or \
+    threat = _in_pieces(_threat, text, _LONG_LETTER) if _all((_PAYS_IN, _THREAT[0]), text) else []
+    return threat or \
         _in_pieces(lambda piece: _easy_money(email, piece, sender), text, _LETTER) or _in_pieces(_deal, text, _LETTER) or \
         ([] if _own_company(email, sender) else _in_pieces(lambda piece: _from_a_boss(email, piece, sender), text, _LETTER))
 
