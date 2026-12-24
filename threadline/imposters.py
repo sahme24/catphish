@@ -280,8 +280,9 @@ def _readings(email: ParsedEmail) -> list[str]:
     return [_plain(_flat(f"{email.subject}\n{part}")) for part in parts]
 
 
-# The owner of the address asks mailboxes to turn away mail that fails the check.
+# The owner of the address asks mailboxes to turn away mail that fails the check, or says they needn't.
 _TURN_AWAY = re.compile(r"\b(?:p|policy|action)\s*=\s*(?:o|pct\.)?(?:reject|quarantine)\b", re.I)
+_LET_IN = re.compile(r"\b(?:p|policy|action)\s*=\s*none\b", re.I)
 
 
 # Mailboxes for people: the free ones, and those of internet companies and smaller mail services.
@@ -306,9 +307,10 @@ def _posed_as(domain: str) -> bool:
 def ease_a_sloppy_setup(email: ParsedEmail, findings: list[Finding]) -> list[Finding]:
     """Small clubs and shops often set their own address up wrong. Then the checks pass, but for the
     company that sends their email, and that says little. Not so for a company scammers pose as, an
-    owner who asks for strict checks, or a person's mailbox."""
+    owner who asks for strict checks or whose wish isn't known, or a person's mailbox."""
     domain = email.from_addr.rsplit("@", 1)[-1].lower()
-    if (email.spf, email.dkim) != ("pass", "pass") or domain in _PERSONAL or _posed_as(domain) or _TURN_AWAY.search(email.dmarc_detail):
+    lenient = email.dmarc == "permerror" or _LET_IN.search(email.dmarc_detail) and not _TURN_AWAY.search(email.dmarc_detail)
+    if (email.spf, email.dkim) != ("pass", "pass") or domain in _PERSONAL or _posed_as(domain) or not lenient:
         return findings
     return [replace(f, severity=INFO, weight=min(f.weight, 5),
                     detail=f"{f.detail} This happens with some small senders, and also with forged addresses, so it says little on its own.")
@@ -329,7 +331,9 @@ def forged_address(email: ParsedEmail) -> list[Finding]:
     if not ours and group_mail(email):
         return []       # a club's list passes on what its members write. Anyone can start a list, so never for a company.
     person = domain in _PERSONAL
-    instead = "Ask the sender another way instead of answering it." if person else f"Open {_registered_domain(domain)} yourself instead of using this email."
+    instead = ("Ask the sender another way instead of answering it." if person else
+               f"Open {_registered_domain(domain)} yourself instead of using this email." if ours else
+               "Look up their website or number yourself instead of using this email.")
     return [Finding(
         BAD, "The sender's address may be forged",
         f"It says it's from {email.from_addr if person else domain}, but the mailbox it arrived in checked and "
