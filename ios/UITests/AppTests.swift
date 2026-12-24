@@ -45,7 +45,10 @@ final class AppTests: PhoneTest {
         XCTAssertTrue(app.buttons["Try again"].exists)
         shoot("no-connection")
     }
+}
 
+/// The same screens in the dark, with very large text, and through Apple's own checks.
+final class LooksTests: PhoneTest {
     func testDark() {
         XCUIDevice.shared.appearance = .dark
         defer { XCUIDevice.shared.appearance = .light }
