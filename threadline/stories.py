@@ -20,7 +20,9 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, GOVERNMENT, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
+from .urlscan import (
+    BRANDS, GOVERNMENT, _registered_domain, is_legit_brand_domain, is_own_site, is_shared_site, match_brand,
+)
 
 # Companies that really do text people links about parcels, bills and accounts.
 _COMPANIES = ("amzn.to", "intelcom.ca", "canpar.com", "evri.com", "dpd.co.uk", "royalmail.com",
@@ -521,14 +523,14 @@ _PAID_LURE = _any(r"\b(?:win|won|winner|awarded|prize|claim|dating|sexy?|chat|fa
 # Real sites that text people links, on top of the lists above. Only texts use this one.
 TEXT_SITES = (
     "gov.sg", "gov.in", "nic.in", "gov.ie", "revenue.ie", "gov.za", "nhs.uk", "gov.ph", "gov.my", "europa.eu",
-    "gov.scot", "gov.wales", "icicibank.com", "hdfcbank.com", "hdfcbk.io", "sbi.co.in", "onlinesbi.sbi",
+    "gov.scot", "gov.wales", "bank.in", "icicibank.com", "hdfcbank.com", "hdfcbk.io", "sbi.co.in", "onlinesbi.sbi",
     "axisbank.com", "kotak.com", "yesbank.in", "paytm.com", "hsbc.co.uk", "hsbc.com", "lloydsbank.co.uk",
     "lloydsbank.com", "halifax.co.uk", "barclays.co.uk", "natwest.com", "rbs.co.uk", "santander.co.uk",
     "santander.com", "nationwide.co.uk", "monzo.com", "revolut.com", "starlingbank.com", "tsb.co.uk",
     "metrobankonline.co.uk", "uk.virginmoney.com", "aib.ie", "bankofireland.com", "dbs.com.sg", "dbs.com", "ocbc.com",
     "uob.com.sg", "maybank2u.com.my", "cimb.com", "nedbank.co.za", "fnb.co.za", "absa.co.za", "standardbank.co.za",
     "capitecbank.co.za", "pnc.com", "navyfederal.org", "truist.com", "tdbank.com", "ally.com", "citibank.com",
-    "asb.co.nz", "bnz.co.nz", "kiwibank.co.nz", "bendigobank.com.au", "ing.com.au", "stgeorge.com.au", "zellepay.com",
+    "asb.co.nz", "bnz.co.nz", "kiwibank.co.nz", "bendigobank.com.au", "ing.com.au", "stgeorge.com.au", "zellepay.com", "zelle.com",
     "wise.com", "klarna.com", "afterpay.com", "ledger.com", "kraken.com", "crypto.com", "okx.com", "kucoin.com",
     "luno.com", "gcash.com", "airtel.in", "jio.com", "myvi.in", "vodafone.co.uk", "vodafone.com", "ee.co.uk",
     "o2.co.uk", "three.co.uk", "bt.com", "sky.com", "giffgaff.com", "eir.ie", "telstra.com", "telstra.com.au",
@@ -541,7 +543,7 @@ TEXT_SITES = (
     "enbridgegas.com", "ticketmaster.com", "ticketmaster.ca", "opentable.com", "opentable.ca", "spotify.com",
     "airbnb.com", "booking.com", "expedia.com", "lyft.com",
     "anz.com", "anz.co.nz", "rbcroyalbank.com", "anpost.ie", "dhl.de", "verizonwireless.com", "apple.co", "aka.ms",
-    "amzn.to", "huobi.com",
+    "amzn.to", "huobi.com", "htx.com",
     # Couriers, health services, provinces, insurers, transit and shops in Canada.
     "dhl", "uniuni.com", "dragonflyshipping.ca", "gls-canada.com", "nationex.com", "icscourier.ca", "fleetoptics.ca",
     "gobolt.com", "trexity.com", "tforcelogistics.com", "albertahealthservices.ca", "ahs.ca", "bccdc.ca",
@@ -550,7 +552,7 @@ TEXT_SITES = (
     "ontariohealth.ca", "lifelabs.com", "dynacare.ca", "novascotia.ca", "gnb.ca", "princeedwardisland.ca",
     "gov.nl.ca", "gov.mb.ca", "manitoba.ca", "saskatchewan.ca", "yukon.ca", "gov.nu.ca", "icbc.com", "prestocard.ca",
     "octranspo.com", "metrolinx.com", "gotransit.com", "viarail.ca", "ttc.ca", "translink.ca", "aircanada.com",
-    "westjet.com", "flyporter.com", "mysunlife.ca", "sunlife.ca", "manulife.ca", "canadalife.com", "greenshield.ca",
+    "westjet.com", "flyporter.com", "mysunlife.ca", "sunlife.ca", "sunlife.com", "manulife.ca", "canadalife.com", "greenshield.ca",
     "rexall.ca", "instacart.ca", "instacart.com", "skipthedishes.com", "torontohydro.com", "alectrautilities.com",
     "bchydro.com", "hydroquebec.com", "fortisbc.com", "goodlifefitness.com", "cineplex.com", "costcotravel.ca",
     # Phone and internet companies people get texts from.
@@ -593,7 +595,7 @@ TEXT_SITES = (
     "gapcanada.ca", "oldnavy.com", "nike.com", "adidas.ca", "adidas.com", "lululemon.com", "hm.com", "zara.com",
     "uniqlo.com", "wayfair.com", "wayfair.ca", "staples.com", "staples.ca", "loblaws.ca", "nofrills.ca",
     "realcanadiansuperstore.ca", "pcoptimum.ca", "metro.ca", "sobeys.com", "petsmart.com", "petsmart.ca",
-    "petvalu.com", "chewy.com", "leons.ca", "thebrick.com", "structube.com", "roots.com", "jdsports.co.uk",
+    "petvalu.com", "petvalu.ca", "chewy.com", "leons.ca", "thebrick.com", "structube.com", "roots.com", "jdsports.co.uk",
     "decathlon.com", "kroger.com", "publix.com", "safeway.com", "wholefoodsmarket.com", "traderjoes.com",
     "lidl.co.uk", "boots.com", "superdrug.com", "specsavers.co.uk", "sainsburys.co.uk", "asda.com", "morrisons.com",
     "ocado.com", "waitrose.com", "johnlewis.com", "marksandspencer.com", "next.co.uk", "screwfix.com", "ikea.com",
@@ -893,11 +895,21 @@ def _on(host: str, sites: tuple[str, ...]) -> bool:
     return any(host == site or host.endswith("." + site) for site in sites)
 
 
+def anyone_can_post(host: str) -> bool:
+    """True for a real site where anyone can put up a page, also under its name
+    in another country: facebook.de is facebook.com."""
+    if _on(host, OPEN_SITES):
+        return True
+    site = _registered_domain(host)
+    return (is_legit_brand_domain(host) or is_own_site(host)) and \
+        _on(host[:len(host) - len(site)] + site.split(".")[0] + ".com", OPEN_SITES)
+
+
 def vouched_for(host: str) -> bool:
     """True for a site of a company or government we know, where only they can
     put up a page."""
-    return (_official(host) or is_legit_brand_domain(host) or _on(host, TEXT_SITES)) and \
-        not _on(host, OPEN_SITES)
+    return (_official(host) or is_legit_brand_domain(host) or is_own_site(host) or _on(host, TEXT_SITES)) and \
+        not anyone_can_post(host)
 
 
 # Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
@@ -1085,7 +1097,7 @@ def _about_its_site(text: str, hosts: list[str]) -> bool:
             len(label) in (3, 4) and label[:-1] in first or \
             any(label.startswith(w) for w in _SHORT_NAMES & runs) or \
             any(_on(host, sites) and said.search(text) for sites, said in _ALSO_CALLED)
-    return bool(hosts) and not any(_on(h, OPEN_SITES) for h in hosts) and any(named(h) for h in hosts[:20])
+    return bool(hosts) and not any(anyone_can_post(h) for h in hosts) and any(named(h) for h in hosts[:20])
 
 
 # What a scammer who only links to a real site still needs from you.
@@ -1098,11 +1110,11 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     """A text message the way the story checks read it, and whether it sends you
     to a link we can't vouch for. None when it only links to the official sites
     of who it is about."""
-    plain = OPEN_SITES + own
-    unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
+    plain = [h for h in hosts if anyone_can_post(h) or _on(h, own)]
+    unknown = [h for h in hosts if not (h in plain or _official(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
     text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:_PIECE]
-    if hosts and not unknown and not any(_on(h, plain) for h in hosts) and (
+    if hosts and not unknown and not plain and (
             not _WANTS_YOU.search(text) or _about_its_site(text, hosts)):
         return None
     return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
@@ -1143,7 +1155,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     calm = not sent and not (_PHONE.search(text) and _BANKS_OWN.search(text)) and _calm(text)
     # Scammers write these excuses too, so each counts only in a text that leads nowhere
     # risky: no link, no number, nothing to send back.
-    leads = sent or any(_on(h, OPEN_SITES + own) for h in hosts)
+    leads = sent or any(anyone_can_post(h) or _on(h, own) for h in hosts)
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
     at_desk = nowhere and bool(_THEIR_PLACE.search(text))
     called = bool(_PHONE.search(text))
@@ -1151,7 +1163,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
         bool(_CARD_NUMBER.search(text)) or calm and not (called and _PROOF.search(text)) or
         bool(_KNOWN_CAUSE.search(text)) and (not called or bool(_THEIR_PLACE.search(text))))
     # Every link is on the sender's own site, or on one we know.
-    at_home = bool(hosts) and not sent and not any(_on(h, OPEN_SITES) for h in hosts)
+    at_home = bool(hosts) and not sent and not any(anyone_can_post(h) for h in hosts)
 
     for seen in dict.fromkeys((text, _SPLIT_WORD.sub("", text), _DIGIT_LETTER.sub(lambda m: "oleas"["01345".index(m.group())], text))):
         if not at_home and _near(_POINTS, _CLICK, seen):
