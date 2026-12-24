@@ -18,8 +18,8 @@ enum Words {
         return !(found(header, text) || lines.count > 1 || found(passedOn, text) || found(code, text))
     }
 
-    // threadline/ocr.py, join_wrapped_links()
-    private static let wrapped = regex(#"((?<!\S)(?:https?://|www\.)[^\s]{1,300}|(?<!\S)[\w.-]{1,100}-)[ \t]*\n[ \t]*(?!https?://|www\.)([^\s]{1,300})"#, [.caseInsensitive])
+    // threadline/ocr.py, join_wrapped_links(), and a break right after "http://"
+    private static let wrapped = regex(#"((?<!\S)(?:https?://|www\.)[^\s]{0,300}|(?<!\S)[\w.-]{1,100}-)[ \t]*\n[ \t]*(?!https?://|www\.)([^\s]{1,300})"#, [.caseInsensitive])
     private static let hasDomain = regex(#"^[\w-]*(?:\.[\w-]+)*\.?[a-z]{2,}/|^[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}$"#, [.caseInsensitive])
     private static let pathMark = regex(#"[/=&?%_]"#)
 

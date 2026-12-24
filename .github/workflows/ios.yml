@@ -30,8 +30,9 @@ jobs:
       matrix:
         part:
           - {name: answers and sending, run: CatPhishTests}
-          - {name: answers on a phone, run: "CatPhishUITests/AppTests/testEveryAnswerFromPastedWords CatPhishUITests/AppTests/testTheDailyLimit CatPhishUITests/AppTests/testNoConnection"}
-          - {name: easy to read, run: "CatPhishUITests/LooksTests"}
+          - {name: answers on a phone, run: CatPhishUITests/AppTests}
+          - {name: dark and very large text, run: CatPhishUITests/LooksTests}
+          - {name: accessibility, run: CatPhishUITests/AccessibilityTests}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

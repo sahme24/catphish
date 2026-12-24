@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import CatPhish
 
@@ -39,7 +40,7 @@ final class SendingTests: XCTestCase {
     func testAPictureIsReadOnThePhone() async throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "refund", withExtension: "jpg"))
         let words = try await PictureReader.words(in: Data(contentsOf: url))
-        print("READ \(words)")
+        print("READ \(words.replacingOccurrences(of: "\n", with: " / "))")
         XCTAssertTrue(words.contains("http://refund-claim.example/pay"), words)
         XCTAssertTrue(words.contains("tax refund of"), words)
         XCTAssertFalse(words.contains("9:41"), words)
@@ -125,6 +126,15 @@ private final class Stub: URLProtocol {
             client?.urlProtocolDidFinishLoading(self)
         case .failure(let error):
             client?.urlProtocol(self, didFailWithError: error)
+        }
+    }
+}
+
+final class FontTests: XCTestCase {
+    /// A font that doesn't load is quietly replaced by another one.
+    func testOurFontsAreThere() {
+        for name in ["Gabarito-Bold", "Figtree-Regular", "Figtree-SemiBold"] {
+            XCTAssertEqual(UIFont(name: name, size: 18)?.fontName, name)
         }
     }
 }

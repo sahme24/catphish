@@ -34,7 +34,7 @@ struct HomeView: View {
                 Text("Press and hold the message, tap Copy, then come back here.")
                     .font(.small).foregroundStyle(Theme.dim)
             }
-            Text("**In a hurry?** Tap Share on a screenshot, then CatPhish.")
+            Text("Even quicker: tap Share on a screenshot, then CatPhish.")
                 .font(.small)
             Text(linked("[Terms](/terms)  |  [How data is used](/privacy)"))
                 .font(.small).tint(Theme.ink)

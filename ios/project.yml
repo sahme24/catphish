@@ -46,7 +46,7 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        UIAppFonts: [Gabarito.ttf, Figtree.ttf]
+        UIAppFonts: [Gabarito-Bold.ttf, Figtree-Regular.ttf, Figtree-SemiBold.ttf]
         ITSAppUsesNonExemptEncryption: false
   CatPhishShare:
     templates: [Part]
@@ -60,7 +60,7 @@ targets:
         CFBundleDisplayName: CatPhish
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        UIAppFonts: [Gabarito.ttf, Figtree.ttf]
+        UIAppFonts: [Gabarito-Bold.ttf, Figtree-Regular.ttf, Figtree-SemiBold.ttf]
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController

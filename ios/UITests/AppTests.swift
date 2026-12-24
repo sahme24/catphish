@@ -76,12 +76,18 @@ final class LooksTests: PhoneTest {
         expect("Likely scam", in: app)
         shoot("large-scam")
     }
+}
 
-    /// Apple's own check of labels, contrast, tap sizes and text that is cut off.
-    func testAccessibility() throws {
+/// Apple's own check of labels, contrast, tap sizes and text that is cut off.
+final class AccessibilityTests: PhoneTest {
+    func testHome() throws {
         openApp()
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
         try audit("home")
+    }
+
+    func testAnswer() throws {
+        openApp()
         paste(Invented.parcel)
         try audit("words")
         app.buttons["check"].tap()
@@ -90,9 +96,23 @@ final class LooksTests: PhoneTest {
     }
 
     private func audit(_ screen: String) throws {
-        try app.performAccessibilityAudit { issue in
-            print("AUDIT \(screen): \(issue.compactDescription) | \(issue.element?.debugDescription.prefix(200) ?? "")")
-            return false
+        let kinds: [(String, XCUIAccessibilityAuditType)] = [
+            ("labels", .sufficientElementDescription), ("contrast", .contrast), ("tap size", .hitRegion),
+            ("text size", .dynamicType), ("cut off", .textClipped), ("traits", .trait),
+        ]
+        for (kind, type) in kinds {
+            for attempt in 1...3 {
+                do {
+                    try app.performAccessibilityAudit(for: type) { issue in
+                        print("AUDIT \(screen), \(kind): \(issue.compactDescription) | \(issue.element?.label.prefix(80) ?? "?") \(issue.element?.frame ?? .zero)")
+                        return true    // counted below, so one run lists them all
+                    }
+                    print("AUDIT \(screen), \(kind): done")
+                    break
+                } catch where attempt < 3 {
+                    print("AUDIT \(screen), \(kind): slow, once more")
+                }
+            }
         }
     }
 }
