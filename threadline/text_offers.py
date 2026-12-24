@@ -100,11 +100,22 @@ _FAVOUR = _any(r"\b(?:get|buy|purchase|pick up)\b.{0,20}\bgift cards for (?:me|(
                # A real boss says what the task is.
                r"\bneed\b.{0,20}\ba (?:quick |small |urgent )?(?:task|errand) (?:done|completed)\b"
                r"[^:]{0,30}\b(?:urgently|quickly|as soon as possible|asap|right (?:now|away))\b(?!:)")
-_HI_MOM = r"^\W{0,4}(?:(?:hi|hey|hello|hiya|\d+)\W{1,3})?(?:mu+m+y?|mo+m+y?|mam|dad+y?|nan|nana|gran(?:ny|dma|dpa|d)?)\b(?!'s| (?:got|gets|has|had|is|was|says|said|and|or|will|needs|wants|changed|gave)\b)"
-_NEW_NUMBER = _any(_HI_MOM + r".{0,160}\b(?:(?:this is|here'?s|save|text|mes+age|using) my|(?:have|got|using|is) a) (?:new|temp\w*|different) "
-                   r"num\w*\b(?! plate| for)")
-_BROKEN_PHONE = _any(_HI_MOM + r".{0,90}\b(?:(?:phone|fone|scre+ns?|sim)\b.{0,40}\b(?:gone|won'?t|dead|broke\w*|smashed|cracked|lost)|"
-                     r"(?:dropped|broke|lost|smashed) my (?:\w+ )?phone)\b")
+_HI_MOM = r"^\W{0,4}(?:(?:hi|hey|hello|hiya|\d+)\W{1,3})?(?:mu+m+y?|mo+m+y?|mam|dad+y?|nan|nana|gran(?:ny|dma|dpa|d)?)\b"
+# "Mom got a new number" tells somebody else about her, unless it goes on to ask for money.
+_DOES = r"(?:got|gets?|ha[sd]|have|is|are|was|were|says?|said|will|needs?|wants?|changed|gave)"
+_NOT_ABOUT_HER = rf"(?!'s| (?:(?:and|&|or) \w+ )?{_DOES}\b)"
+
+
+def _new_phone(parent: str) -> tuple[re.Pattern, re.Pattern]:
+    """(a text with a new number, one about a broken phone), to this parent."""
+    return (_any(parent + r".{0,160}\b(?:(?:this is|here'?s|save|text|mes+age|using) my|(?:have|got|using|is) a) (?:new|temp\w*|different) "
+                 r"num\w*\b(?! plate| for)"),
+            _any(parent + r".{0,90}\b(?:(?:phone|fone|scre+ns?|sim)\b.{0,40}\b(?:gone|won'?t|dead|broke\w*|smashed|cracked|lost)|"
+                 r"(?:dropped|broke|lost|smashed) my (?:\w+ )?phone)\b"))
+
+
+_NEW_NUMBER, _BROKEN_PHONE = _new_phone(_HI_MOM + _NOT_ABOUT_HER)
+_NEW_NUMBER_FOR_MONEY, _BROKEN_PHONE_FOR_MONEY = _new_phone(_HI_MOM)
 _TEXT_ME_HERE = _any(r"\b(?:text|mes+age|msg|whats ?app) me (?:here|on (?:here|this))\b", r"\bsave this\b")
 # Signs of a real person: a name, or plans for today. Neither excuses asking for money, and
 # anyone can say "see you" next to the number you should write to.
@@ -145,9 +156,11 @@ def _easy_job(text: str, sent: bool) -> bool:
 
 
 def _new_number(text: str, sent: bool) -> bool:
-    if not (at_a_start(_NEW_NUMBER, text) or _TEXT_ME_HERE.search(text) and at_a_start(_BROKEN_PHONE, text)):
+    for_money = bool(_SEND_MONEY.search(text))
+    number, broken = (_NEW_NUMBER_FOR_MONEY, _BROKEN_PHONE_FOR_MONEY) if for_money else (_NEW_NUMBER, _BROKEN_PHONE)
+    if not (at_a_start(number, text) or _TEXT_ME_HERE.search(text) and at_a_start(broken, text)):
         return False
-    return bool(_SEND_MONEY.search(text)) or not (
+    return for_money or not (
         _SAYS_WHO.search(text) or _SIGNED.search(text) or _PLANS.search(text) and not _PHONE.search(text))
 
 

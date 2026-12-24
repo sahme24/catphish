@@ -169,12 +169,15 @@ def _lure_findings(text: str, urls) -> list[Finding]:
 # A bank or the police describing a scam: "we never ask for", "if someone says", "callers claiming".
 _WHO_WARNS = r"(?:we|police|rcmp|banks?|courts?|cra|irs|canada|government|agenc(?:y|ies)|officers?)"
 _TIP = re.compile(
-    rf"\b{_WHO_WARNS}(?: \w+){{0,2}} (?:never|not|don'?t|doesn'?t|won'?t)(?: ever| just)? (?:\w+ (?:or|to) )?"
+    rf"(?P<advice>\b{_WHO_WARNS}(?: \w+){{0,2}} (?:never|not|don'?t|doesn'?t|won'?t)(?: ever| just)? (?:\w+ (?:or|to) )?"
     r"(?:ask|say|text|call|threaten|demand|request|tell|accept|require|contact)\b|"
     r"\b(?:never|do not|don'?t) (?:enter|give|provide|share|send|pay|text)\b[^,;]{0,60}\b(?:callers?|strangers?|(?:text|phone|e-?mail)s?(?: messages?)?|"
-    r"links?)\b|"
+    r"links?)\b)|"
     r"\bif (?:someone|somebody|anyone|a caller|you (?:get|got|receive)|they)\b[^.]{0,40}\b(?:says?|claims?|asks? you|calls?|texts?|message)\b|"
     r"\b(?:callers?|scammers?|fraudsters?|(?:calls?|texts?|messages?)(?= (?:say|claim|ask)))\b.{0,20}\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
+# "Never send money to strangers, your grandson was arrested": advice, then the sender's own words.
+_ADVICE_ENDS = re.compile(r"[^,;]{0,100}?(?:[,;] (?:but |and |so )?| but | and )(?=(?:(?:hi|hey|hello) )?(?:your|this is|it'?s|i'?m|i am|my|we have|we'?ve|"
+                          r"you have|you'?ve|mu+m+y?|mo+m+y?|dad+y?|gran(?:ny|dma|dpa|d)?|nana?)\b|(?:\w+ ){0,2}\w+ ?: )", re.I)
 _OPT_OUT = re.compile(r"\b(?:reply|text|send|txt)\W{1,3}(?:stop|end|quit|unsubscribe|arret)\b(?: (?:to|2) (?:opt[ -]?out|\w{1,15}))?[.!]?|"
                       r"\bmsg ?(?:&|and|/) ?data rates (?:may )?apply\b[.!]?", re.I)
 _REACHES_YOU = re.compile(r"\d(?:[ ().+-]{0,2}\d){6}|https?:|www\.", re.I)
@@ -182,13 +185,17 @@ _REACHES_YOU = re.compile(r"\d(?:[ ().+-]{0,2}\d){6}|https?:|www\.", re.I)
 
 def _own_words(text: str) -> str:
     """The text without its opt-out line and without tips about scams. A tip goes
-    from where it starts to the end of its sentence, so whatever stands before it
-    stays, and so does a sentence that holds a number or a link. Sentences that
-    ran together get their full stop back."""
+    from where it starts to the end of its sentence, or to where the sender starts
+    a new one after a comma. So whatever stands before it stays, and so does a
+    sentence that holds a number or a link. Sentences that ran together get their
+    full stop back."""
     kept = []
     for part in sentences(_OPT_OUT.sub(" ", text)):
         tip = None if len(part) > 300 or _REACHES_YOU.search(part) else _TIP.search(part)
-        part = " ".join((part[:tip.start()] if tip else part).split())
+        if tip:         # what follows "scammers say" is still what the scammer says
+            over = _ADVICE_ENDS.match(part, tip.end()) if tip["advice"] else None
+            part = part[:tip.start()] + (part[over.end():] if over else "")
+        part = " ".join(part.split())
         if kept and kept[-1][-1].isalnum() and part:
             kept[-1] += "."
         if part:

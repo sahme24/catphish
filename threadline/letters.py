@@ -27,6 +27,9 @@ _LETTER = 2500
 _LONG_LETTER = 8000   # threats go on for longer
 _NOTE = 700           # "Are you at your desk?" is only ever a few lines
 
+# The last line of a newsletter.
+_MAILING = _any(r"\bunsubscribe\b", r"\bview (?:this|it) in (?:your |a )?browser\b",
+                r"\b(?:manage|update) (?:your )?(?:e-?mail )?preferences\b", r"\bopt[- ]?out\b")
 # The police, a bank or a colleague telling you about one of these.
 _WARNS_YOU = _any(r"\b(?:fraud|scam|phishing) (?:warning|alert|awareness)\b",
                   r"(?<!you )\b(?:don't|do not|never) (?:pay(?: (?:it|them|anything|up))?|send (?:them |anyone |any )?"
@@ -276,6 +279,14 @@ def _proven_site(email: ParsedEmail, sender: str) -> bool:
     return sender not in FREEMAIL and any(_registered_domain(d) == _registered_domain(sender) for d in email.proven_domains)
 
 
+def _has_own_site(email: ParsedEmail, sender: str) -> bool:
+    """Written from a domain of the sender's own, as far as we can see: not Gmail, not
+    a text without a sender, and not one whose sign-in checks say something else."""
+    sender = sender or email.from_addr.rsplit("@", 1)[-1]
+    return bool(sender) and sender not in FREEMAIL and (
+        _proven_site(email, sender) or "fail" not in (email.spf, email.dkim, email.dmarc))
+
+
 def _all(patterns, text: str) -> bool:
     return all(p.search(text) for p in patterns)
 
@@ -293,16 +304,16 @@ def _warn(title: str, detail: str, weight: int = 25) -> list[Finding]:
     return [Finding(WARN, title, detail, weight=weight, category="content")]
 
 
-def _in_pieces(check, text: str, size: int) -> list[Finding]:
+def _in_pieces(check, text: str, size: int, ends: bool = True) -> list[Finding]:
     """What this check finds in one piece of the text."""
-    return next(filter(None, map(check, _pieces(text, size, size // 2))), [])
+    return next(filter(None, map(check, _pieces(text, size, size // 2, ends))), [])
 
 
-def _pieces(text: str, size: int, step: int) -> list[str]:
+def _pieces(text: str, size: int, step: int, ends: bool = True) -> list[str]:
     """A long text in pieces of this size, and first its start and end put together: small
     talk can stand between the two halves of a letter."""
-    ends = [f"{text[:size // 2]} {text[-size // 2:]}"] if len(text) > size else []
-    return ends + [text[at:at + size] for at in range(0, max(1, len(text) - size + step), step)]
+    joined = [f"{text[:size // 2]} {text[-size // 2:]}"] if ends and len(text) > size else []
+    return joined + [text[at:at + size] for at in range(0, max(1, len(text) - size + step), step)]
 
 
 def _without(what: re.Pattern, text: str) -> str:
@@ -340,8 +351,13 @@ def _from_a_boss(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
         return _warn("Asks to change where a salary goes",
                      "Scammers write this as an employee, to get the next salary. Talk to the person before anybody "
                      "changes the account.")
+    return []
+
+
+def _favour(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
+    low = text.lower()
     if _may_tell("favour", low) and not _proven_site(email, sender) and _all((_AROUND, _TASK, _BUSY), text) and any(
-            _all((_AROUND, _TASK, _BUSY), note) and (_NO_FRIEND.search(note) or not _CONCRETE.search(note)) for note in _pieces(text, _NOTE, _NOTE // 7)):
+            _all((_AROUND, _TASK, _BUSY), note) and (_NO_FRIEND.search(note) or not _CONCRETE.search(note)) for note in _pieces(text, _NOTE, _NOTE // 7, ends=False)):
         return _warn("Vague favour from someone you can't call",
                      "It asks if you're free for a task and gives a reason not to call. Scammers who write as a boss start "
                      "like this, and gift cards or a transfer come next. Check with the person another way.", weight=20)
@@ -398,10 +414,17 @@ def _deal(text: str) -> list[Finding]:
 
 def _read(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
     """At most one warning about this text."""
-    threat = _in_pieces(_threat, text, _LONG_LETTER) if _all((_PAYS_IN, _THREAT[0]), text) else []
-    return threat or \
-        _in_pieces(lambda piece: _easy_money(email, piece, sender), text, _LETTER) or _in_pieces(_deal, text, _LETTER) or \
-        ([] if _own_company(email, sender) else _in_pieces(lambda piece: _from_a_boss(email, piece, sender), text, _LETTER))
+    if threat := _in_pieces(_threat, text, _LONG_LETTER) if _all((_PAYS_IN, _THREAT[0]), text) else []:
+        return threat
+    # A newsletter tells many stories. But anybody can put its last line under a letter from Gmail.
+    mailing = bool(_MAILING.search(text)) and _has_own_site(email, sender)
+    if not mailing and (found := _in_pieces(lambda piece: _easy_money(email, piece, sender), text, _LETTER) or _in_pieces(_deal, text, _LETTER)):
+        return found
+    if _own_company(email, sender):
+        return []
+    # Colleagues who catch up in a long email ask whether you're free and can't talk in different places.
+    return _in_pieces(lambda piece: _from_a_boss(email, piece, sender), text, _LETTER) or \
+        ([] if mailing else _in_pieces(lambda piece: _favour(email, piece, sender), text, _LETTER, ends=False))
 
 
 def letter_findings(email: ParsedEmail) -> list[Finding]:
@@ -416,7 +439,9 @@ def letter_findings(email: ParsedEmail) -> list[Finding]:
         if found and _WARNS_YOU.search(text := text.replace(_BREAK, "\n")):
             own = _without(_RETOLD, _without(_WARNS_YOU, _QUOTED.sub(" ", text)))
             # A warning can repeat such a letter word for word, so then it's no more than a doubt.
-            found = [replace(f, severity=WARN, weight=min(f.weight, 30)) for f in _read(email, _flat(own), sender)]
+            # From your own company, it's their security training.
+            found = [] if _own_company(email, sender) else [
+                replace(f, severity=WARN, weight=min(f.weight, 30)) for f in _read(email, _flat(own), sender)]
         if found:
             return found
     return []

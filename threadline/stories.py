@@ -951,26 +951,102 @@ def names_itself(text: str, host: str) -> bool:
     return len(words) <= 8 and _called(words, called)
 
 
-_OTTAWA = _any(r"\b(?:service canada|canada revenue|revenue canada|cbsa|immigration canada)\b")
-_AN_ADDRESS = re.compile(r"(?<!\S)(?=\S+[.]\w)\S+")
+# Words that start a sentence and are also part of a site we know: "After 3 wrong tries" isn't Afterpay.
+_EVERYDAY = _ANY_NAME | frozenset(
+    "able after anytime base boost boots budget call care change child connect cost daily delta discover enter ever find good "
+    "green group head hello home into just key line live look make media metro miss next open over park read real regions "
+    "ring save share simple start store sure talk target them three time travel under very visible well west works world".split())
+_SMALL_WORDS = frozenset("of and the de du des la le les et".split())
+# Government sites are called after a place, and a place alone is in many texts by chance.
+# These need the name of an office: "City of Ottawa", "Ontario Health".
+_OFFICE_OF = (r"\b(?:service ?|(?:(?:city|town|region|municipality|province|government|gouvernement|ville|county) (?:of |de |du |d'|de l')(?:the )?)|"
+              r"(?:revenue?|retraite|sant[eé]|services) )")
+_ITS_OFFICE = (r" (?:(?:public|provincial|child|student|social|driver|photo|seniors?|energy|electricity|services) )?(?:health|works|police|courts?|library|"
+               r"transit|transpo|parking|water|tax|taxation|revenue|licen[cs]e|registr\w+|recreation|parks|housing|benefits?|aid|support|card|"
+               r"utilities|paramedics?|fire|by-?law|311|511)\b")
+_PLACES = {site: _any(rf"{_OFFICE_OF}{place}\b", rf"\b{place}{_ITS_OFFICE}", *also) for site, place, *also in (
+    ("ontario.ca", "ontario", r"\b(?:ohip|odsp|osap|ministry of)\b"), ("alberta.ca", "alberta", r"\b(?:aish|ministry of)\b"),
+    *((site, r"qu[eé]bec", r"\b(?:ramq|saaq|cnesst|clic ?sant[eé]|minist[eè]re)\b") for site in ("quebec.ca", "gouv.qc.ca", "ville.quebec.qc.ca")),
+    ("gov.bc.ca", r"(?:bc|b\.c\.|british columbia)", r"\b(?:msp|ministry of)\b"), ("montreal.ca", r"montr[eé]al"),
+    ("novascotia.ca", "nova scotia"), ("princeedwardisland.ca", "(?:prince edward island|pei)"), ("gnb.ca", "(?:new brunswick|nb)"),
+    ("gov.mb.ca", "manitoba"), ("gov.nl.ca", "(?:newfoundland|nl)"), ("gov.nu.ca", "nunavut"),
+    *((f"{city}.ca", city) for city in ("ottawa toronto manitoba saskatchewan yukon mississauga brampton hamilton london guelph kitchener waterloo "
+                                        "calgary edmonton vancouver surrey winnipeg regina saskatoon halifax laval gatineau").split()))}
+# Names that say little about the address.
+_ALSO_CALLED = tuple((sites, _any(said)) for sites, said in (
+    (("canada.ca", "gc.ca"), r"\b(?:service canada|canada revenue|revenue canada|cbsa|immigration canada)\b"),
+    (("gov",), r"\b(?:irs|social security|ssa|medicare|medicaid|dmv|mvd|department of|county)\b"),
+    (("gov.uk",), r"\b(?:hmrc|hm revenue|dvla|dwp|council)\b"), (("nhs.uk",), r"\bnhs\b"),
+    (("gov.au",), r"\b(?:ato|australian tax\w+|centrelink|medicare|mygov|services australia|service (?:nsw|victoria)|vicroads|council)\b"),
+    (("govt.nz",), r"\b(?:ird|inland revenue|nzta|waka kotahi|work and income|council)\b"),
+    (("bmo.com",), r"\b(?:bank of montreal|banque de montr[eé]al)\b"), (("nbc.ca",), r"\bbanque nationale\b"), (("rbc.com",), r"\bbanque royale\b"),
+    (("commbank.com.au",), r"\bcommonwealth bank\b"), (("coned.com",), r"\bcon edison\b"), (("53.com",), r"\bfifth third\b"),
+    (("mtb.com",), r"\bm&t\b"), (("stwater.co.uk",), r"\bsevern trent\b"), (("dal.ca",), r"\bdalhousie\b"), (("mun.ca",), r"\bmemorial university\b"),
+    (("wlu.ca",), r"\blaurier\b"), (("uwo.ca",), r"\bwestern university\b"), (("ahs.ca",), r"\balberta health\b")))
+_AN_ADDRESS = re.compile(r"(?<!\S)(?=\S*\w\w[.]\w\w)\S+")
+_SHORT_NAMES = frozenset("td rbc bmo cibc bc ups dhl caa aaa ymca tui rac".split())
+_KNOWN_SITES = _GOVERNMENT + _COMPANIES + TEXT_SITES + tuple(site for sites in BRANDS.values() for site in sites)
+
+
+def _names_in(text: str) -> tuple[set[str], set[str]]:
+    """What the names in a text could be in an address: "Royal Bank of Canada" as "royal" or
+    "royalbank", and by its first letters, "rbc". A name starts with a capital, if the text has any."""
+    words = list(_WORD.finditer(text))
+    said = [w.group() for w in words]
+    sender = _FROM.match(text)
+    sender = {w.lower() for w in _WORD.findall(sender[1])} if sender else set()
+    big = [w[0].isupper() or w[0].isdigit() for w in said]
+    # "YOUR CARD IS LOCKED" and "your card is locked" don't show which word is a name.
+    helps = any(big) and not all(w.isupper() or not w[0].isalpha() for w in said)
+    runs, first = set(), set()
+    for i, word in enumerate(said):
+        if helps and not big[i]:
+            continue
+        low, before = word.lower(), text[max(0, words[i].start() - 4):words[i].start()].rstrip(" ")
+        # "Your Discover card", but not "Discover who called you".
+        if low not in _EVERYDAY or low in sender or helps and before and before[-1].isalnum() and low not in _ANY_NAME:
+            runs.add(low)
+        runs.update("".join(said[i:i + more]).lower() for more in range(2, 7))
+        if helps:       # as far as the name goes: "Royal Bank: your card" is "rb"
+            letters = ""
+            for w, is_big in zip(said[i:i + 9], big[i:i + 9]):
+                if not is_big and w.lower() not in _SMALL_WORDS or len(letters) == 5:
+                    break
+                letters += w[0].lower() if is_big else ""
+                first.add(letters)
+    return runs, first
+
+
+def _site_of(host: str) -> str:
+    """The site on our lists this host belongs to."""
+    return next((site for site in _KNOWN_SITES if _on(host, (site,))), _registered_domain(host))
 
 
 def _about_its_site(text: str, hosts: list[str]) -> bool:
     """True if the text names the company behind a link in it. A scammer can add any
     official link, and one that has nothing to do with the text proves nothing."""
-    said = _WORD.findall(_AN_ADDRESS.sub(" ", text[:2000]))
-    # "TD" and "RBC" are names, and the "on" in "call us on" is not one for ontario.ca.
-    words = {w.lower() for w in said if (len(w) > 3 or len(w) > 1 and w.isupper()) and w.lower() not in _ANY_NAME}
-    joined = "".join(said).lower()
+    text = _AN_ADDRESS.sub(" ", text[:2000])
+    runs, first = _names_in(text)
 
     def named(host: str) -> bool:
-        if any(_on(host, tuple(sites)) and (brand in words or len(brand) > 4 and brand.replace(" ", "") in joined)
-               for brand, sites in BRANDS.items()) or _on(host, ("canada.ca", "gc.ca")) and _OTTAWA.search(text[:2000]):
+        if place := next((said for site, said in _PLACES.items() if _on(host, (site,))), None):
+            return bool(place.search(text))
+        label = max(_site_of(host).split(".")[:-1], key=len, default="").replace("-", "")
+        if label in runs or label in first and len(label) > 1 or \
+                any(_on(host, tuple(sites)) and brand.replace(" ", "") in runs for brand, sites in BRANDS.items()):
             return True
-        label = _registered_domain(host).split(".")[0].replace("-", "")
-        return len(label) > 3 and label in joined or any(
-            label.startswith(w) if len(w) < 4 else w in label for w in words)
+        # "Enbridge" for enbridgegas.com, "Sun Life" for mysunlife.ca, "TD" for tdinsurance.com, "Royal Bank" for rbc.com.
+        return any(label[:end] in runs for end in range(4, len(label))) or \
+            any(label[start:end] in runs for start in range(1, len(label) - 4) for end in range(start + 5, len(label) + 1)) or \
+            len(label) in (3, 4) and label[:-1] in first or \
+            any(label.startswith(w) for w in _SHORT_NAMES & runs) or \
+            any(_on(host, sites) and said.search(text) for sites, said in _ALSO_CALLED)
     return bool(hosts) and not any(_on(h, OPEN_SITES) for h in hosts) and any(named(h) for h in hosts[:20])
+
+
+# What a scammer who only links to a real site still needs from you.
+_WANTS_YOU = _any(_PHONE.pattern, r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\b(?:reply|respond|send|text|message|call|phone|ring|dial|contact|transfer|"
+                  r"whats ?app|telegram|signal|gift ?cards?|codes?|pin|password|passcode)\b")
 
 
 def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
@@ -982,7 +1058,8 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
     text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:_PIECE]
-    if hosts and not unknown and not any(_on(h, plain) for h in hosts) and _about_its_site(text, hosts):
+    if hosts and not unknown and not any(_on(h, plain) for h in hosts) and (
+            not _WANTS_YOU.search(text) or _about_its_site(text, hosts)):
         return None
     return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
 

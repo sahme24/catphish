@@ -35,6 +35,18 @@ def test_a_tip_excuses_only_itself(scam, tip):
         assert score(text) >= 20, text
 
 
+@pytest.mark.parametrize("scam", ["your grandson was arrested tonight and needs $5,000 bail", "mum this is my new number, I need $900 today",
+                                  "and your nephew has been arrested. Bail is $6,000, tell nobody"])
+def test_a_tip_ends_where_the_sender_goes_on_after_a_comma(scam):
+    for tip in ("Never send money to strangers", "We never ask for your password"):
+        assert score(f"{tip}, {scam}") >= 20, tip
+
+
+def test_what_scammers_say_stays_their_words():
+    assert score("Scammers say your grandson was arrested, your bail is $5,000 and a courier is on the way") < 20
+    assert _own_words("Never pay a caller, a courier or a stranger") == ""
+
+
 def test_a_tip_goes_to_the_end_of_its_sentence():
     assert _own_words("Pay today We will never ask you to read out a code. Call us") == "Pay today. Call us"
     assert _own_words("Reply STOP to opt out Mum it's me") == "Mum it's me"
@@ -58,7 +70,8 @@ def test_french_advice_excuses_only_its_own_sentence():
 # --- 2. Official links -----------------------------------------------------------
 
 @pytest.mark.parametrize("scam", [CARD, PAYPAL, DRAW, BROKEN])
-@pytest.mark.parametrize("link", ["https://www.ontario.ca", "https://docs.google.com/d/a1"])
+@pytest.mark.parametrize("link", ["https://www.ontario.ca", "https://docs.google.com/d/a1", "Ontario https://www.ontario.ca",
+                                  "https://www.afterpay.com", "https://www.scotiabank.com"])
 def test_somebody_elses_official_link_excuses_nothing(scam, link):
     assert score(f"{scam} See {link}") >= 20
     assert score(f"{link} {scam}") >= 20
@@ -69,9 +82,40 @@ def test_somebody_elses_official_link_excuses_nothing(scam, link):
     "RBC: a purchase of $64 was made on your card. If this was not you, call 1-800-769-2511 or visit https://www.rbcroyalbank.com",
     "Purolator: we could not deliver your parcel. Call 1-888-744-7123 or see https://www.purolator.com",
     "Service Canada: your passport is ready for pickup. Questions? Call 1-800-567-6868 or visit https://www.canada.ca",
+    "Royal Bank: your card has been blocked. Call 1-800-769-2555 to unblock it. https://www.rbc.com",
+    "Bank of Montreal: your card has been blocked. Call 1-877-225-5266 to unblock it. https://www.bmo.com",
+    "Dr. Lee's office: your OHIP card on file has expired. Please call 613-555-0142. Renew at https://www.ontario.ca/page/health-cards",
+    "Scam alert: texts say you have unpaid tolls and your licence will be suspended. Do not click. https://ottawa.ca/scams",
 ])
 def test_a_company_with_its_own_link_and_number_stays_quiet(text):
     assert score(text) < 20
+
+
+# People know a company by other names than its address does.
+@pytest.mark.parametrize("text, host", [
+    ("Royal Bank of Canada: your card", "rbcroyalbank.com"), ("Canadian Imperial Bank: your card", "cibc.com"), ("National Bank: your card", "nbc.ca"),
+    ("TD Insurance: your policy", "tdinsurance.com"), ("Sun Life: your claim", "mysunlife.ca"), ("Enbridge: your bill", "enbridgegas.com"),
+    ("your rogers bill is overdue", "rogers.com"), ("YOUR ROGERS BILL IS OVERDUE", "rogers.com"), ("Your Discover card is locked", "discover.com"),
+    ("AT&T: your bill", "att.com"), ("H&M: your order", "hm.com"), ("Next: your order is late", "next.co.uk"), ("Toronto District School Board: closed", "tdsb.on.ca"),
+    ("City of Ottawa: your tax bill", "ottawa.ca"), ("Ministry of Transportation: your plate", "ontario.ca"), ("BC Services Card: your visit", "www2.gov.bc.ca"),
+    ("DVLA: your tax is due", "www.gov.uk"), ("Halifax: your card ending 1234", "halifax.co.uk"), ("City of Halifax: parking", "halifax.ca"),
+])
+def test_a_text_names_the_company_behind_the_link(text, host):
+    assert _about_its_site(text, [host])
+
+
+@pytest.mark.parametrize("text, host", [
+    ("A purchase of $1,299 is pending", "chase.com"), ("After 3 wrong tries your card is locked", "afterpay.com"), ("Your next order is late", "next.co.uk"),
+    ("Ring us today", "ring.com"), ("Hello, your card is locked", "hellofresh.ca"), ("Home delivery failed", "homedepot.com"), ("Bank help: your card", "scotiabank.com"),
+    ("Your card is locked. Ontario", "ontario.ca"), ("Ottawa info", "ottawa.ca"), ("Mum my phone broke, this is my new number", "mun.ca"),
+])
+def test_an_everyday_word_or_a_place_names_no_company(text, host):
+    assert not _about_its_site(text, [host])
+
+
+@pytest.mark.parametrize("link", ["", "https://k7m2.info/a9", "https://www.ontario.ca", "Ontario https://www.ontario.ca"])
+def test_a_warrant_you_can_settle_by_phone_is_a_warning_next_to_any_link(link):
+    assert score(f"There is a warrant for your arrest. Call 613 555 0142 to settle it. {link}") >= 20
 
 
 def test_the_link_itself_does_not_name_the_company():
@@ -173,6 +217,11 @@ def test_the_honest_twin_stays_quiet(text):
     assert score(text) < 20
 
 
+def test_a_new_number_that_asks_for_money_is_a_warning_whoever_it_greets():
+    assert score("Mom and Dad this is my new number, save it. I need $900 today") >= 20
+    assert score("Mom and Dad got a new number, it's 613 555 0142") < 20
+
+
 def test_where_a_sentence_starts():
     assert sentences("See you there Your phone broke. Bye\nSam") == ["See you there", "Your phone broke.", "Bye", "Sam"]
     assert sentences("I saw Leo and we ate at Fern Cafe") == ["I saw Leo and we ate at Fern Cafe"]
@@ -200,7 +249,7 @@ def test_a_friendly_hello_still_gets_it():
 # --- Speed ----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("part", ["never share ", "See you Mom ", "A a ", "Mom, ", "re: ", "a.\n", "reply stop to ", "we never ", "k7m2.info ",
-                                  "On 1 ", "on 1:11 ", "le 2026 ", "-- forwarded message --\n", "--forwarded message--\nfrom: a\n", "from: a\n"])
+                                  "never share links, ", "never pay a caller, a ", "On 1 ", "on 1:11 ", "le 2026 ", "-- forwarded message --\n", "--forwarded message--\nfrom: a\n", "from: a\n"])
 def test_long_repeated_text_stays_fast(part):
     text = (part * (200_000 // len(part) + 1))[:200_000]
     for run in (lambda: _own_words(text), lambda: sentences(text), lambda: at_a_start(_NEW_NUMBER, text), lambda: _PASSED_ON.search(text)):
