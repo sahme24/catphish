@@ -568,6 +568,17 @@ def test_not_being_able_to_tell_who_is_calling_gets_plain_words(client, monkeypa
     assert client.get("/api/me", headers={"accept": "text/html"}).text == TROUBLE
 
 
+@pytest.mark.parametrize("step", ["scan_sms", "_finalize_case", "_offer_links"])
+def test_a_plain_scan_that_breaks_gets_plain_words(client, monkeypatch, step):
+    def broken(*args, **kwargs):
+        raise KeyError("sender")
+
+    monkeypatch.setattr(app_module, step, broken)
+    reply = client.post("/api/scan", json=SMS)
+    assert reply.status_code == 503 and reply.json()["detail"] == SCAN_TROUBLE
+    assert _shortcut_says(reply) == ("Not checked", SCAN_TROUBLE)
+
+
 @pytest.mark.parametrize("live", [True, False])
 def test_a_finished_guest_scan_is_shown_even_if_it_cannot_be_counted(client, monkeypatch, live):
     """The database gets stuck after the last check, when only our own count is left."""
