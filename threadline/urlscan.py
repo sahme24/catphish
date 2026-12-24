@@ -160,6 +160,22 @@ OTHER_TRADE = (
     r"drywall|welding|towing|dental|dentistry|veterinary|chiropractic|physiotherapy|daycare|preschool|church|barbers?|barbershop|salon|"
     r"bakery|cafe|catering|restaurant|pizza|grill|brewery|winery|vineyards?|florist|nursery|kennels?|lodge|campground|hockey|soccer|yoga))+")
 _OTHER_TRADE = re.compile(OTHER_TRADE)
+# Or the word is only a part of the name: green-apple-books.com, pop-ups.ca, the town
+# of Chevy Chase, a person called Chase Miller.
+_PART_OF_A_NAME = re.compile(
+    r"(?:^|-)(?:(?:start|pop|grown|push|pull|sit|meet|close|line|mash|touch|tune|clean|round|warm)-ups|"
+    r"(?:big|green|golden|red|little|crab|candy|wild|sweet)-apple)(?=-|$)|"
+    r"^(?=(?:[a-z]+-)*chase(?:-|$))(?=(?:[a-z]+-)*(?!chase(?:-|$))(?:the|[a-z]{4,})(?:-|$))[a-z]+(?:-[a-z]+)+$")
+# Then it has no word about money, orders or signing in.
+_ABOUT_AN_ACCOUNT = re.compile(
+    r"acc[eo]|activit|alert|auth|bank|bill|block|business|card|care|cash|cent(?:er|re)|check|claim|client|confirm|connect|covid|"
+    r"credit|custom|dash|data|debit|deliver|deposit|dispute|express|financ|find|fraud|fund|help|hold|https?|icloud|ident|info|"
+    r"invest|iphone|issue|link|load|loan|lock|log-?(?:in|on)|mail|maint|member|messag|mobile|money|morgan|mortgag|music|noti[cf]|"
+    r"offer|office|online|order|parcel|pass|pay|phone|portal|prevent|process|profile|promo|protect|recover|refund|remit|renew|"
+    r"reply|report|request|reset|resolv|restor|restrict|review|reward|safe|saving|secur|serv|settle|ship|sign|statement|store|"
+    r"support|survey|suspen|system|team|tech|ticket|token|track|transact|transfer|trust|unlock|updat|upgrad|urgent|user|valid|"
+    r"verif|wallet|warn|zelle|(?:^|-)(?:apps?|code|com|fee|fix|id|key|llc|my|net|new|os|sms|ssl|tax|text|us|usa|view|web|wire)(?:-|$)")
+_EVERYDAY_WORDS = ("apple", "chase", "ups")
 # Real names one or two letters from a brand, so never a typo of it.
 _OTHER_NAMES = {"trevor", "tresor", "easypark", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
                 "banesco", "behance", "case", "ficbook", "getflex", "inera", "inter", "interfax",
@@ -351,10 +367,15 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
     return (brand, legit_domain, used_character_substitution)."""
     if _is_or_under(domain, _ALL_LEGIT) or _is_or_under(domain, _BRAND_ASSETS):
         return None
-    label = domain.rsplit(".", 1)[0]
-    if _OTHER_TRADE.fullmatch(label.split(".")[0]):
+    label, _, ending = domain.rpartition(".")
+    name = label.split(".")[0]
+    if _OTHER_TRADE.fullmatch(name):
         return None
+    only_a_part = (_PART_OF_A_NAME.search(name) and not _ABOUT_AN_ACCOUNT.search(name)
+                   and ending not in _CHEAPEST)
     for brand, legit in BRANDS.items():
+        if only_a_part and brand in _EVERYDAY_WORDS:
+            continue
         m = BRAND_PATTERNS[brand].search(domain)
         if m:
             return brand, legit[0], m.group(0) != brand
