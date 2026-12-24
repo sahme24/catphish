@@ -1256,8 +1256,9 @@ def _named(text: str, hosts: list[str], domain: str) -> bool:
     """True if the message names its sender's own site or company anywhere."""
     site = _registered_domain(domain)
     name = re.sub(r"[^a-z0-9]", "", site.split(".")[0].lower())
-    return name in re.sub(r"[^a-z0-9]", "", text.lower()) or \
-        any(_registered_domain(h) == site for h in hosts)
+    # "mail" is part of every "email", so a site with an everyday name has to be written in full.
+    said = site in text.lower() if name in _ANY_NAME else name in re.sub(r"[^a-z0-9]", "", text.lower())
+    return said or any(_registered_domain(h) == site for h in hosts)
 
 
 def _ways_out(text: str) -> str:

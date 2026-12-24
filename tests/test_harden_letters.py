@@ -47,6 +47,12 @@ def test_a_friendly_question_does_not_excuse_a_stranger_who_wants_your_number_or
         assert score(SCAMS[name][0], SCAMS[name][1] + " " + line) >= SUSPICIOUS_AT, name
 
 
+def test_an_everyday_word_does_not_name_the_sender():
+    # The sender's site is called "mail", and that is in every "email".
+    sender, body, _ = SCAMS["antivirus renewed"]
+    assert score(sender, body + " This email was sent to all customers.") >= SUSPICIOUS_AT
+
+
 def test_a_warning_without_a_full_stop_takes_no_words_of_the_letter_with_it():
     sender, body, _ = SCAMS["gift cards from the boss"]
     assert score(sender, "Fraud alert\n" + body) >= SUSPICIOUS_AT
