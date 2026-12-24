@@ -19,6 +19,7 @@ import sqlite3
 import sys
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from contextvars import ContextVar, copy_context
 from hashlib import blake2b
 from threading import Lock
@@ -209,6 +210,31 @@ class WorkBudget:
             return self.leave(who)
         self._ending.add(who)
         next(iter(running)).add_done_callback(lambda _: self.leave_after(who, running))
+
+
+class NoPlace(Exception):
+    """The line is full, or this caller already has a place."""
+
+
+@asynccontextmanager
+async def outside_work(budget: WorkBudget, who, size: int):
+    """The same place in line as a request gets, for work that didn't come in as
+    one. `size` is the most it may hold while it arrives. Gives enter(size),
+    to call once it has. The place is kept until every thread has ended."""
+    async def enter(arrived: int) -> None:
+        forever = asyncio.get_running_loop().create_future()
+        if await budget.enter(who, arrived, budget.wait_s, lambda: forever):
+            raise NoPlace
+
+    if await budget.knock(who, size, budget.wait_s):
+        raise NoPlace
+    running = set()
+    token = _running.set(running)
+    try:
+        yield enter
+    finally:
+        _running.reset(token)
+        budget.leave_after(who, running)
 
 
 class Attempts:
