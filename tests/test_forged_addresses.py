@@ -236,10 +236,16 @@ def test_a_companys_own_mistake_is_never_called_a_likely_scam(address, wish):
 @pytest.mark.parametrize("dmarc", ["fail", "permerror"])
 def test_a_small_companys_sloppy_setup_says_little(dmarc):
     """Its email passes the checks for the company that sends it, and it never set up its own."""
-    case = scan(mail(results("mapledental.example", dmarc=dmarc, by="mailer.example"), handed("a1.mailer.example"),
-                     address="office@mapledental.example", name="Maple Dental"), offline=True)
+    case = scan(mail(results("mapledental.example", dmarc=dmarc, wish="" if dmarc == "permerror" else "NONE", by="mailer.example"),
+                     handed("a1.mailer.example"), address="office@mapledental.example", name="Maple Dental"), offline=True)
     sign, = [f for f in case.findings if f.category == "auth" and f.weight]
     assert (sign.severity, sign.weight, case.score) == ("info", 5, 5) and "forward" not in sign.title + sign.detail
+
+
+def test_a_mailbox_that_doesnt_say_how_strict_the_owner_is():
+    """iCloud leaves it out. Then the failed check counts as it is."""
+    case = scan(arrived(icloud, site="mapledental.example"), offline=True)
+    assert [f.weight for f in case.findings if f.title == "Partial authentication failure"] == [15]
 
 
 @pytest.mark.parametrize("address, wish, forged", [("pat@gmail.com", "NONE", False), ("pat@yahoo.com", "REJECT", True)])
@@ -408,10 +414,46 @@ def test_a_pass_for_another_address_than_the_one_people_see():
     assert FORGED in titles(case) and case.score >= SUSPICIOUS_AT, titles(case)
 
 
-def test_letters_from_other_languages_in_an_address():
-    line = results("xn--bcher-kva.example")
-    email = parse_email(mail(line, handed(), address="hallo@bücher.example", name="Bücher"))
-    assert email.dmarc == "pass"
+@pytest.mark.parametrize("shown, noted", [("bücher.example", "xn--bcher-kva.example"), ("straße.example", "xn--strae-oqa.example"),
+                                          ("βόλος.example", "xn--nxasmm1c.example"), ("i❤.example", "xn--i-7iq.example"), ("bücher.example", "bücher.example")])
+def test_letters_from_other_languages_in_an_address(shown, noted):
+    raw = mail(results(noted, wish="REJECT"), handed(), address=f"hallo@{shown}", name="Hallo")
+    assert parse_email(raw).dmarc == "pass"
+    assert scan(raw, offline=True).score == 0
+
+
+def test_a_long_address_in_other_letters_is_quick():
+    site = ".".join("é" * 3200) + ".example"
+    for line in ("dmarc=pass " + "header.from=a.co " * 290, "spf=fail; dkim=pass " + "header.d=a.co " * 340 + "; arc=pass"):
+        start = time.monotonic()
+        scan(mail(f"Authentication-Results: mx.host.example; {line}", "ARC-Seal: i=1; d=google.com; b=x",
+                  "ARC-Authentication-Results: i=1; mx.google.com; dkim=pass " + "header.d=a.co " * 340, address=f"a@{site}"), offline=True)
+        assert time.monotonic() - start < 2
+
+
+# ---- many long signatures can make a line of results very long -----------------
+
+LONG = ".".join(["a" * 63] * 3)
+
+
+@pytest.mark.parametrize("site, wish", [("paypal.com", "NONE"), ("mapledental.example", "REJECT"), ("gmail.com", "NONE")])
+def test_a_failure_at_the_end_of_a_long_line_still_counts(site, wish):
+    short = results(site, dmarc="fail", wish=wish, by="cheap-host.example")
+    signed = short.replace("mx.google.com;", "mx.google.com;" + f" dkim=pass header.i=@{LONG}.example header.s=s1 header.b=ab12;" * 22)
+    plain, long = (scan(mail(line, handed(), address=f"service@{site}", name="Service"), offline=True) for line in (short, signed))
+    assert len(signed) > 5000 and plain.score == long.score and titles(plain) == titles(long)
+
+
+@pytest.mark.parametrize("ending", ["header.i=@paypal.com", "dmarc=fai"])
+def test_a_long_line_is_never_read_up_to_half_a_check(ending):
+    """Cut there, the sender's own paypal.com.cheap-host.example would look like paypal.com."""
+    rest = "dkim=pass header.i=@paypal.com.cheap-host.example header.s=s1; spf=pass smtp.mailfrom=x@cheap-host.example; dmarc=fail (p=REJECT) header.from=paypal.com"
+    start = "mx.google.com; dkim=pass header.i=@cheap-host.example header.s="
+    pad = "p" * (5000 - len(start) - 2 - rest.index(ending) - len(ending))
+    line = f"{start}{pad}; {rest}"
+    assert line[:5000].endswith(ending)
+    email = parse_email(mail(f"Authentication-Results: {line}", handed()))
+    assert (email.dmarc, "paypal.com" in email.proven_domains) == ("fail", False)
 
 
 # ---- who may say that an email was passed on -----------------------------------
@@ -471,14 +513,14 @@ def test_a_real_parcel_email_that_broke_on_its_way_isnt_called_a_scam():
 
 
 def test_the_story_still_counts_in_full_for_a_small_shop():
-    case = scan(mail(results("mapledental.example", dmarc="fail", by="cheap-host.example"), handed(), address="office@mapledental.example",
+    case = scan(mail(results("mapledental.example", dmarc="fail", wish="NONE", by="cheap-host.example"), handed(), address="office@mapledental.example",
                      name="Parcel desk", subject="Your parcel", words=PARCEL), offline=True)
     assert case.score == 25, titles(case)       # 5 for the sign-in checks, 20 for the story
 
 
 @pytest.mark.parametrize("site", ["gmail.com", "rogers.com", "sympatico.ca", "yahoo.co.uk", "me.com", "btinternet.com"])
 def test_a_persons_mailbox_isnt_a_small_company(site):
-    case = scan(mail(results(site, dmarc="fail", by="cheap-host.example"), handed(), address=f"sam@{site}", name="Sam Lee"), offline=True)
+    case = scan(mail(results(site, dmarc="fail", wish="NONE", by="cheap-host.example"), handed(), address=f"sam@{site}", name="Sam Lee"), offline=True)
     assert [f.weight for f in case.findings if f.title == "Partial authentication failure"] == [15]
     strict = scan(mail(results(site, dmarc="fail", by="cheap-host.example", wish="REJECT"), handed(), address=f"sam@{site}", name="Sam Lee"), offline=True)
     assert f"sam@{site}" in next(f.detail for f in strict.findings if f.title == FORGED)
@@ -486,7 +528,7 @@ def test_a_persons_mailbox_isnt_a_small_company(site):
 
 @pytest.mark.parametrize("spf, dkim", [("fail", "none"), ("pass", "none"), ("softfail", "pass")])
 def test_a_sloppy_setup_passes_the_checks_for_somebody(spf, dkim):
-    case = scan(mail(results("mapledental.example", spf, dkim, "fail", by="mailer.example"), handed("a1.mailer.example"),
+    case = scan(mail(results("mapledental.example", spf, dkim, "fail", "NONE", "mailer.example"), handed("a1.mailer.example"),
                      address="office@mapledental.example", name="Maple Dental"), offline=True)
     assert [f.weight for f in case.findings if f.title == "Partial authentication failure"] == [15]
 
@@ -507,3 +549,10 @@ def test_what_the_warning_tells_people_to_open():
     assert "from em.paypal.com" in said and "Open paypal.com yourself" in said
     nobody = mail(OWN_SITE.replace("dmarc=fail", "dmarc=fail (p=REJECT)"), handed()).replace(b"From: PayPal <service@paypal.com>\r\n", b"")
     assert FORGED not in titles(scan(nobody, offline=True))
+
+
+@pytest.mark.parametrize("site", ["news.toronto.on.ca", "school.tx.us", "club.github.io"])
+def test_the_warning_never_sends_people_to_a_site_that_isnt_the_senders(site):
+    case = scan(mail(results(site, dmarc="fail", wish="REJECT", by="cheap-host.example"), handed(), address=f"office@{site}", name="The Office"), offline=True)
+    said = next(f.detail for f in case.findings if f.title == FORGED)
+    assert f"from {site}" in said and "Look up their website or number yourself" in said and "Open " not in said

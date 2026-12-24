@@ -23,6 +23,8 @@ from email.message import EmailMessage
 from email.policy import EmailPolicy, compat32
 from urllib.parse import unquote_to_bytes
 
+import idna
+
 from . import htmltext
 from .attachments import riskiest
 from .models import tidy
@@ -587,7 +589,12 @@ def _raw_lines(msg: EmailMessage, *headers: str) -> Iterator[tuple[str, str]]:
     could turn into results."""
     for name, value in msg.raw_items():
         if name.lower() in headers:
-            yield name.lower(), _as_written(re.sub(r"[\r\n]+", "", str(value)))[:_MAX_RESULTS]
+            line = _as_written(re.sub(r"[\r\n]+", "", str(value)))
+            if len(line) > _MAX_RESULTS:
+                # The sender's signatures can make it this long. No check may end up half read, and no failure lost.
+                failed = {said[1].lower(): said[0] for said in _FAILED_RE.finditer(line)}
+                line = line[:_MAX_RESULTS].rpartition(";")[0] + "".join(failed.values())
+            yield name.lower(), line
 
 
 _QUOTES_RE = re.compile(rf'\\.|{_QUOTED}"')
@@ -595,7 +602,7 @@ _ONE_WORD_RE = re.compile(r'"([^\s;()"\\]++)"')
 _SIGNS = {"spf", "dkim", "dmarc"}
 _CHECK_RE = re.compile(r"\s*+(spf|dkim|dmarc|arc|compauth)\s*+=\s*+([a-z]++)", re.I)
 _FAILED = ("fail", "softfail", "permerror")
-_FAILED_RE = re.compile(rf"(?:^|;)\s*+(spf|dkim|dmarc)\s*+=\s*+({'|'.join(_FAILED)})\b", re.I)
+_FAILED_RE = re.compile(rf"(?:^|;)\s*+(spf|dkim|dmarc)\s*+=\s*+({'|'.join(_FAILED)})\b[^;]{{0,300}}+", re.I)
 _FOR_RE = re.compile(r"(?<!\S)(header\.(?:d|i|from)|smtp\.mailfrom)\s*+=\s*+([^\s;]++)", re.I)
 
 
@@ -620,10 +627,14 @@ def _checks(line: str) -> list[tuple[str, str, str]]:
 def _site(value: str) -> str:
     """The domain in a value, spelled as computers do: bücher.example is xn--bcher-kva.example."""
     site = value.rpartition("@")[2].strip("<>.,").lower()
-    try:
-        return site if site.isascii() else site.encode("idna").decode()
-    except UnicodeError:
+    if site.isascii() or len(site) > 253:       # no domain is longer
         return site
+    for spelled in (lambda: idna.encode(site, uts46=True), lambda: site.encode("idna")):    # the older way knows ❤.example
+        try:
+            return spelled().decode()
+        except UnicodeError:
+            continue
+    return site
 
 
 def _is_part_of(site: str, other: str) -> bool:
@@ -701,7 +712,7 @@ def _named(part: str) -> list[tuple[str, str]]:
 def _for_the_sender(part: str, sender: str) -> bool:
     """True unless a check names another address than the one in "From"."""
     named = [site for what, site in _named(part) if what == "header.from"]
-    return not named or not sender or any(_is_part_of(site, _site(sender)) for site in named)
+    return not named or not sender or any(_is_part_of(site, sender) for site in named)
 
 
 def _proven_in(line: str) -> list[str]:
@@ -742,12 +753,12 @@ _HANDED_TO_GMAIL_RE = re.compile(r"from \S+ \(([a-z0-9.-]{1,253})\. \[[0-9a-f.:]
 _OUTLOOK = r"[a-z0-9.-]{1,200}\.(?:outlook\.com|outlook\.office365\.com|exchangelabs\.com)"
 _OUTLOOK_HOP_RE = re.compile(
     rf"from {_OUTLOOK} \(\[?(?:2603:10[9a-d]6:|2a01:111:e400:|::1\b|fe80:|10\.)[0-9a-f:.%]{{0,60}}\]?\) "
-    rf"by {_OUTLOOK} \([^()]{{0,80}}\) with Microsoft SMTP Server ", re.I)
+    rf"by {_OUTLOOK} \([^()]{{0,80}}\) with Microsoft SMTP Server\b", re.I)
 
 
 def _saw_it_pass(line: str, sender: str) -> bool:
     """True if these results prove the address in "From"."""
-    return any(_is_part_of(site, _site(sender)) for site in _proven_in(line))
+    return any(_is_part_of(site, sender) for site in _proven_in(line))
 
 
 def _sealed(msg: EmailMessage, own: list[str], sender: str) -> str:
@@ -1246,7 +1257,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     msg.policy.used["read"] += min(max(0, work - _WORK_FREE), msg.policy.most_read - _WORDS_KEPT)
 
     from_display, from_addr = _person(msg, "from")
-    own, sender = _own_results(msg), from_addr.rpartition("@")[2].lower()
+    own, sender = _own_results(msg), _site(from_addr)
     auth = _auth_results(msg, own, sender)
     passed_on, noted = False, ""
     if any(auth[check] in _FAILED for check in ("spf", "dkim", "dmarc")):
