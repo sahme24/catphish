@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import replace
 
 from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail
 from .copied_page import display_name
@@ -289,8 +290,10 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
         note, inner = parts
         found = borrowed_name(inner, inner.from_addr.rsplit("@", 1)[-1].lower()) or _imposter(inner, hosts, True) or \
             _imposter(note, _links_above(note, inner, hosts))
-    elif _PASSED_ON.search(email.body_seen[:20_000]):
-        return []
+    elif start := _PASSED_ON.search(email.body_seen[:20_000]):
+        # An answer to an earlier email. What the sender wrote above that is still theirs to answer for.
+        above = email.body_seen[:start.start()]
+        found = _imposter(replace(email, body_seen=above) if above.strip() else email, hosts)
     else:
         found = _imposter(email, hosts)
     return [found] if found else []

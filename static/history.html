@@ -5,32 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Case history · CatPhish AI</title>
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
 <link rel="stylesheet" href="/static/fonts/plex-mono.css?v=20261223">
-<link rel="stylesheet" href="/static/theme.css?v=20261219">
+<link rel="stylesheet" href="/static/theme.css?v=20261224">
 <style>
   .hidden{display:none !important;}
+  /* Section titles are headings, so a screen reader can jump between them. */
+  h2.panel-title{line-height:inherit;letter-spacing:inherit;}
   .empty{text-align:center;padding:56px 20px;color:var(--faint);font-size:14px;}
 </style>
 </head>
 <body>
-<div id="topbar"></div>
+<header id="topbar"></header>
 
-<div class="wrap page">
+<main class="wrap page">
   <div style="margin-bottom:22px;">
-    <h2 style="font-size:40px;">Case History</h2>
+    <h1 style="font-size:40px;">Case History</h1>
   </div>
 
   <div class="panel lift">
     <div class="panel-head">
-      <span class="panel-title">Closed Cases</span>
+      <h2 class="panel-title" id="casesTitle">Closed Cases</h2>
       <span class="chip" id="count" style="background:var(--primary-wash);color:var(--primary);"></span>
     </div>
-    <div class="table-scroll">
-      <table class="data" id="table">
+    <div class="table-scroll" role="group" aria-labelledby="casesTitle" tabindex="0">
+      <table class="data" id="table" aria-labelledby="casesTitle">
         <thead><tr>
           <th>Case</th><th>Type</th><th>Verdict</th><th>Risk</th><th>From</th>
           <th>Message</th><th>Opened</th>
@@ -38,14 +40,14 @@
         <tbody id="rows"></tbody>
       </table>
       <div class="empty" id="empty" style="display:none;">
-        No cases yet. <a href="/scan">Scan your first email →</a>
+        No cases yet. <a href="/scan" style="text-decoration:underline;">Scan your first email →</a>
       </div>
     </div>
   </div>
 
   <div class="panel" id="senders" style="margin-top:20px;">
     <div class="panel-head">
-      <h3 class="panel-title" id="sendersTitle">Your senders</h3>
+      <h2 class="panel-title" id="sendersTitle">Your senders</h2>
       <span class="chip meta" id="sendersCount"></span>
     </div>
     <div class="panel-body">
@@ -58,10 +60,10 @@
       </div>
     </div>
   </div>
-</div>
+</main>
 
-<script src="/static/shared.js?v=20261219"></script>
-<script src="/static/local-time.js?v=20261219"></script>
+<script src="/static/shared.js?v=20261224"></script>
+<script src="/static/local-time.js?v=20261224"></script>
 <script>
 const esc = CatPhish.esc;
 const zoneNote = CatPhishTime.zone() ? `Your time zone: ${CatPhishTime.zone()}` : "Your time zone";

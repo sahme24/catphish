@@ -121,13 +121,14 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "vanguard": ("vanguard.com", "vanguard.ca", "vanguard.co.uk", "vanguard.com.au"),
 }
 
+# Endings a company runs itself, like store.google. Nobody else can get an address there.
+OWN_ENDINGS = frozenset("amazon apple chase dhl fedex google microsoft netflix ups".split())
 # Addresses a brand uses for its own pictures, fonts and statistics. Real mail
-# from it is full of them, and nobody else can register or use one. `dhl` is the
-# company's own ending. They only stop a link being called an imitation: they
-# never prove who sent a message.
+# from it is full of them, and nobody else can register or use one. They only stop
+# a link being called an imitation: they never prove who sent a message.
 _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
-    "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl", "paypal.me",
+    "s-microsoft.com", "onedrive.com", "google-analytics.com", "paypal.me", *OWN_ENDINGS,
 }
 # Real sites that a company on the list above runs next to its main ones, and one
 # courier whose name is close to Interac's. Exact names that are known for certain,
@@ -140,6 +141,7 @@ REAL_SITES = {
     "dhl.de", "dhl.co.uk", "dhl.fr", "dhl.it", "dhl.es", "dhl.nl", "dhl.pl", "fedex.ca",
     "postescanada-canadapost.ca", "scotiabank.com.mx", "scotiabank.cl", "scotiabank.com.pe",
     "about.google", "blog.google", "ontrac.com",
+    "ca-cib.com",       # a bank, so canada.ca-cib.com copies nobody
 }
 # Places on them where anyone can put a page.
 _ANYONES_PAGES = {"sway.cloud.microsoft", "forms.cloud.microsoft", "loop.cloud.microsoft"}
@@ -149,6 +151,31 @@ ANYONES_PAGE = "a page there can be made by anyone"
 # a borrowed page on some town's gov.br site is still worth a warning.
 _SUFFIXES = {"gov.br", "gouv.fr"}
 
+# A company name that is also an everyday word or a family name, with a trade or a
+# place behind it: apple-orchard.ca, chase-plumbing.ca. Only words no fake site
+# uses, so nothing like "music", "repair", "store" or "delivery".
+OTHER_TRADE = (
+    r"(?:apple|amazon|chase|ups)(?:[ -](?:and|orchards?|farms?|trees?|cider|valley|hills?|river|basin|rain ?forest|adventures?|tours|"
+    r"plumbing|electric(?:al)?|heating|roofing|landscaping|excavating|carpentry|construction|masonry|paving|painting|flooring|fencing|"
+    r"drywall|welding|towing|dental|dentistry|veterinary|chiropractic|physiotherapy|daycare|preschool|church|barbers?|barbershop|salon|"
+    r"bakery|cafe|catering|restaurant|pizza|grill|brewery|winery|vineyards?|florist|nursery|kennels?|lodge|campground|hockey|soccer|yoga))+")
+_OTHER_TRADE = re.compile(OTHER_TRADE)
+# Or the word is only a part of the name: green-apple-books.com, pop-ups.ca, the town
+# of Chevy Chase, a person called Chase Miller.
+_PART_OF_A_NAME = re.compile(
+    r"(?:^|-)(?:(?:start|pop|grown|push|pull|sit|meet|close|line|mash|touch|tune|clean|round|warm)-ups|"
+    r"(?:big|green|golden|red|little|crab|candy|wild|sweet)-apple)(?=-|$)|"
+    r"^(?=(?:[a-z]+-)*chase(?:-|$))(?=(?:[a-z]+-)*(?!chase(?:-|$))(?:the|[a-z]{4,})(?:-|$))[a-z]+(?:-[a-z]+)+$")
+# Then it has no word about money, orders or signing in.
+_ABOUT_AN_ACCOUNT = re.compile(
+    r"acc[eo]|activit|alert|auth|bank|bill|block|business|card|care|cash|cent(?:er|re)|check|claim|client|confirm|connect|covid|"
+    r"credit|custom|dash|data|debit|deliver|deposit|dispute|express|financ|find|fraud|fund|help|hold|https?|icloud|ident|info|"
+    r"invest|iphone|issue|link|load|loan|lock|log-?(?:in|on)|mail|maint|member|messag|mobile|money|morgan|mortgag|music|noti[cf]|"
+    r"offer|office|online|order|parcel|pass|pay|phone|portal|prevent|process|profile|promo|protect|recover|refund|remit|renew|"
+    r"reply|report|request|reset|resolv|restor|restrict|review|reward|safe|saving|secur|serv|settle|ship|sign|statement|store|"
+    r"support|survey|suspen|system|team|tech|ticket|token|track|transact|transfer|trust|unlock|updat|upgrad|urgent|user|valid|"
+    r"verif|wallet|warn|zelle|(?:^|-)(?:apps?|code|com|fee|fix|id|key|llc|my|net|new|os|sms|ssl|tax|text|us|usa|view|web|wire)(?:-|$)")
+_EVERYDAY_WORDS = ("apple", "chase", "ups")
 # Real names one or two letters from a brand, so never a typo of it.
 _OTHER_NAMES = {"trevor", "tresor", "easypark", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
                 "banesco", "behance", "case", "ficbook", "getflex", "inera", "inter", "interfax",
@@ -180,6 +207,9 @@ _PICTURE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|bmp|ico|css|woff2?|ttf|eo
 # hide it, also in one a link passes on to (site.com//other.com). Elsewhere they
 # can be real: wikipedia.org/wiki/CO\u2082.
 _FANCY_RE = re.compile("//[^/?#]*[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\U0001d400-\U0001d7ff]")
+# A Greek or Russian letter right next to a plain one in a site's name is there to
+# look like it: no honest name mixes them.
+_MIXED_NAME = re.compile("[a-z][\u0370-\u03ff\u0400-\u052f]|[\u0370-\u03ff\u0400-\u052f][a-z]")
 
 # Microsoft's link wrapper: learn.microsoft.com/defender-office-365/safe-links-about
 SAFE_LINKS = ".safelinks.protection.outlook.com"
@@ -238,7 +268,7 @@ SOCIAL_SITES = frozenset((
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly",
-    "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "tiny.cc",
+    "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "tiny.cc", "share.google",
 }
 
 # Places anyone can put a page or a short link on. One bad page there says
@@ -248,7 +278,7 @@ SHARED_HOSTS = SHORTENERS | SOCIAL_SITES | {
     # Documents, forms, files and bills
     "icloud.com", "docusign.com", "docusign.net", "paypal.com",
     "docs.google.com", "drive.google.com", "sites.google.com", "forms.gle", *_ANYONES_PAGES,
-    "share.google", "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
+    "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
     "dropbox.com", "box.com", "wetransfer.com", "we.tl", "mega.nz", "mediafire.com",
     "sendspace.com", "limewire.com", "scribd.com", "issuu.com", "pastebin.com",
     "docsend.com", "evernote.com", "notion.so", "notion.site", "canva.com", "canva.site",
@@ -337,8 +367,15 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
     return (brand, legit_domain, used_character_substitution)."""
     if _is_or_under(domain, _ALL_LEGIT) or _is_or_under(domain, _BRAND_ASSETS):
         return None
-    label = domain.rsplit(".", 1)[0]
+    label, _, ending = domain.rpartition(".")
+    name = label.split(".")[0]
+    if _OTHER_TRADE.fullmatch(name):
+        return None
+    only_a_part = (_PART_OF_A_NAME.search(name) and not _ABOUT_AN_ACCOUNT.search(name)
+                   and ending not in _CHEAPEST)
     for brand, legit in BRANDS.items():
+        if only_a_part and brand in _EVERYDAY_WORDS:
+            continue
         m = BRAND_PATTERNS[brand].search(domain)
         if m:
             return brand, legit[0], m.group(0) != brand
@@ -354,7 +391,7 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
 # Endings anybody can buy for next to nothing, and no government uses.
 _NO_GOVERNMENT = frozenset(
     "cc info biz click top xyz icu vip cam rest buzz work support loan live life link online app club shop site store "
-    "help one page pro world today win bond cfd sbs cyou lol ink fun ltd digital services center website space tech "
+    "help one page pro world today win bond xin cfd sbs cyou lol ink fun ltd digital services center website space tech "
     "tk ml ga cf gq pw ws".split())
 _GOV, _COUNTRY = r"gov(?:t|ernment)?", r"(?:us|usa|uk|au|aus|nz|ca|canada|ie|ireland|in|india|sg)"
 # There the word alone is enough: "gov-tax.cc", "nswgovpay.info".
@@ -374,6 +411,45 @@ def _poses_as_government(domain: str) -> bool:
                 or _HYPHEN_FOR_DOT.search(domain))
 
 
+# Government sites. A name ending in one of these belongs to that government.
+GOVERNMENT = ("gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "ontario.ca",
+              "gouv.qc.ca", "quebec.ca", "gov.bc.ca", "alberta.ca", "ottawa.ca",
+              "toronto.ca", "montreal.ca", "gouv.fr")
+_COUNTRIES = {site[-2:] for site in _GOOGLE if site[-3] == "."} | {"eu", "uk", "us"}
+_OFFICIAL = re.compile(r"(?:^|\.)(?:(?:gov|govt|gc|gob|gouv|gub|go|gv|nic)\.(?:[a-z]{2}\.)?[a-z]{2}|nhs\.uk|europa\.eu)$|"
+                       r"[^.]\.(?:co|com|org|net|ac)\.(?:uk|au|nz|za|sg|hk|jp|kr|tw|br|mx)$")
+_ADDRESS = re.compile(r"\.(?:com|net|org|gov|ca|uk|eu|au|nz|fr|de|nl|ie|ch|scot|wales)$")
+# Hardly any honest site has these, and nearly every fake toll or parcel site does.
+_CHEAPEST = SUSPICIOUS_TLDS | {"xin", "cfd", "sbs", "cyou", "win", "bond", "vip", "cc", "lol"}
+# Any site can have these in front of its name.
+_ANY_SITES = frozenset(
+    "www www1 www2 www3 ww m web mail email webmail e go my app apps api cdn img images static click link links shop "
+    "store blog news help support docs portal login signin account accounts secure pay track tracking info status "
+    "forum community jobs careers events dev test staging beta demo client clients en fr de es us ca uk eu".split())
+
+
+def _copied_start(host: str, domain: str) -> str:
+    """The address a site pretends to be: "gov.uk" for gov.uk-refund.top and
+    "usps.com" for usps.com-parcel.xin. On a phone only that start is seen."""
+    if len(host) > 253:      # no site has a longer name
+        return ""
+    if shared := domain in _SHARED_SITES:       # there the name in front is the site's own
+        domain = ".".join(host.split(".")[-2 - domain.count("."):])
+    before = host[:-len(domain) - 1].split(".")
+    ending, hyphen, _ = domain.split(".")[0].partition("-")
+    while before and before[0] in _ANY_SITES:
+        del before[0]
+    if not hyphen or not ending or not before or "" in before or domain in REAL_SITES:
+        return ""
+    start = ".".join([*before, ending])
+    if (is_legit_brand_domain(start) or ending != "gov" and _is_or_under(start, GOVERNMENT)
+            or ending in _COUNTRIES and _OFFICIAL.search(start)):
+        return "" if shared and re.fullmatch(r"[a-z]+(?:-[a-z]+)+-\d", domain.split(".")[0]) else start    # ca-central-1
+    # Any other address. A real site can have such a name in front too, like
+    # abo.com-magazin.de, but not with an ending like these.
+    return start if not shared and domain.rsplit(".", 1)[-1] in _CHEAPEST and _ADDRESS.search(start) else ""
+
+
 def _defang_host(host: str) -> str:
     parts = host.rsplit(".", 1)
     return "[.]".join(parts) if len(parts) == 2 else host
@@ -389,7 +465,8 @@ _PLAIN = ("com", "net", "org", "info", "biz", "ca", "au", "fr", "de", "uk", "nz"
           "xyz", "icu", "vip", "cc", "tk", "ml", "ga", "cf", "pm", "ly", "gov")
 _WORDLIKE = ("co", "me", "in", "is", "it", "to", "us", "so", "my", "id", "be", "at", "am",
              "do", "gs", "rs", "live", "link", "online", "app", "club", "shop", "top",
-             "site", "store", "click", "support", "help", "one", "page", "pro", "io")
+             "site", "store", "click", "support", "help", "one", "page", "pro", "io",
+             "xin", "cfd", "sbs", "cyou")
 _NAME = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
 # "Follow the steps here: name.online", at the end of a line.
 _POINTS_AT_LINK = re.compile(r"(?:[:>]|\b(?:visit|via|at|on|to|here|tap|click|open|use|using|see))[ \t]*$", re.I)
@@ -401,9 +478,10 @@ BARE_LINK_RE = re.compile(
 
 def _meant_as_link(text: str, match: re.Match) -> bool:
     """Whether "name.online" is an address, and not a missing space after a full
-    stop. Its last part has to be more than two letters: "ok.so" is never one."""
+    stop. Its last part has to be more than two letters: "ok.so" is never one.
+    And no name: "Talk to Dr.Xin"."""
     name, ending = match.group(1).lower().rsplit(".", 1)
-    if len(ending) < 3:
+    if len(ending) < 3 or ending == "xin":
         return False
     if re.search(r"\d", name) and len(re.findall(r"[a-z]", name)) >= 3:
         return True
@@ -461,7 +539,7 @@ def _levenshtein(a: str, b: str) -> int:
 
 def _registered_domain(host: str) -> str:
     """Crude eTLD+1, good enough without a public-suffix dependency."""
-    parts = host.split(".")
+    parts = host.rstrip(".").split(".")
     if len(parts) >= 3 and parts[-2] in ("co", "com", "net", "org", "gc", "gov", "ac"):
         return ".".join(parts[-3:])
     return ".".join(parts[-2:]) if len(parts) >= 2 else host
@@ -767,7 +845,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
     sent, url = url, way.end
     flags: list[str] = [GOOGLE_COPY] if way.copy else []
     parsed = _safe_urlparse(url)
-    host = (parsed.hostname or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")      # "site.top." opens site.top
     domain = _registered_domain(host)
 
     if not host:
@@ -808,7 +886,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
     if parsed.scheme == "http" and "." in host and not _PICTURE_RE.search(parsed.path):
         flags.append(PLAIN_HTTP)
 
-    if _FANCY_RE.search(url):
+    if _FANCY_RE.search(url) or _MIXED_NAME.search(host):
         flags.append("address disguised with look-alike characters")
 
     # Brand impersonation: brand string appears in the domain (possibly
@@ -820,6 +898,8 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
         if substituted:
             note += ", uses character substitution"
         flags.append(note)
+    elif start := _copied_start(host, domain):
+        flags.append(f"impersonates {start}: the address goes on after it, and the site is really {domain}")
     elif _poses_as_government(domain):
         flags.append("impersonates a government site, whose own address ends in .gov, .gov.uk, .gov.au, .govt.nz or .ca")
 

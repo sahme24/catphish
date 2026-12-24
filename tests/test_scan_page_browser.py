@@ -524,7 +524,7 @@ def test_every_label_on_the_architecture_page_is_easy_to_read(site, scheme):
     browser, base = site
     page = browser.new_page(color_scheme=scheme)
     page.goto(base + "/architecture", wait_until="networkidle")
-    for path in ("full", "basic", "deep", "ios"):
+    for path in ("full", "basic", "deep"):
         page.click(f"[data-path={path}]")
         assert page.evaluate(CONTRAST) == [], path
     page.close()

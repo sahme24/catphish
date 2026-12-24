@@ -46,19 +46,42 @@ _OPEN_IT = _any(r"\b(?:locked|frozen|suspended|disabled|blocked)\b.{0,80}\b(?:un
 
 _MY_STORY = _any(r"\bi\b")
 
+# --- Paying in gift cards, passing on a code -----------------------------------
+# Nobody you owe money takes gift cards for it. A study that pays you in them does exist.
+_IN_CARDS = (r"(?:in|with|by|using|via|through) (?:\w+ ){0,3}(?:e-?)?(?:gift ?(?:cards|vouchers|certificates)|(?:apple|itunes|steam|google play|vanilla|razer(?: gold)?) cards)\b")
+_DEBT = r"(?:fees?|fines?|tax(?:es)?|debts?|bail|bond|penalt(?:y|ies)|tolls?|customs|dut(?:y|ies)|arrears|warrant)"
+_OWED = _any(rf"\b{_DEBT}\b")
+_CARDS_FOR_IT = _any(rf"\b(?:pay|settle|clear|cover)\b[^.!?]{{0,50}}\b{_DEBT}\b[^.!?]{{0,40}}\b{_IN_CARDS}",
+                     rf"\bpay (?:\w+ ){{0,2}}[$£€₹]? ?\d[\d,.]*(?: \w+)? {_IN_CARDS}")
+_PAID_IN_CARDS = _any(rf"\b(?:pay|paid|payable|settled?|cleared?|accepted)\b(?: (?:it|this|that|now|today|only|the (?:amount|money|total))){{0,2}} {_IN_CARDS}")
+# "Send me the code": only one that says itself what it is and that it just came to your phone.
+_THE_CODE = (r"(?:the|that|your) (?:\w+ ){0,2}(?:(?:\d|four|five|six|eight)[- ]?digits?|verification|security|log-?in|confirmation|"
+             r"activation|one[- ]time|sms)(?: \w+){0,2} code\b")
+_CAME = (r"(?:(?:we|i)(?: have|'ve)?(?: just)? (?:sent|texted|messaged|e-?mailed)|you(?: have|'ve)?(?: just)? (?:got|get|received?)|"
+         r"(?:that )?(?:just |was |has been )?(?:came|arrived|sent|texted))")
+_PASS_IT_ON = _any(rf"\b(?:send|forward|give|tell|read|share|text) (?:me|us)(?: back)? {_THE_CODE}[^.!?]{{0,20}}\b{_CAME}\b",
+                   rf"\b(?:reply|respond|text|write) (?:back )?(?:to (?:me|us|this (?:text|message|number)) )?with {_THE_CODE}[^.!?]{{0,20}}\b{_CAME}\b")
+# "We never ask you to ...", "No office wants you to ...", "Scammers tell people to ...", but not "Do not ignore this: ..."
+_SAYS_NOT = _any(r"\b(?:never|not|nobody|no one|no (?:\w+ ){0,2}(?:offices?|officer|agency|government|bank|court|police|company|business)|"
+                 r"\w+n't|avoid|scam\w*|fraud\w*|fakes?|callers?)(?: (?:ever|just|asks?|asked|asking|wants?|will|would|should|tells?|telling|have|"
+                 r"has|needs?|requires?|requests?|be|you|anyone|anybody|people|us|them|to|says?|who|that|claims?|trying|gets?))*\W*$")
+_WE_PAY = _any(r"\b(?:we|we'll|will|they)\b[^.!?]{0,12}$")
+
 # --- Big companies with a number to call --------------------------------------
 # They answer in their own app. None of them texts you a number for "support".
 _BIG_NAME = (r"(?:paypal|coinbase|binance|kraken|gemini|crypto\.com|metamask|ledger|robinhood|google(?: play)?|gmail|apple|icloud|amazon|"
              r"microsoft|outlook|facebook|instagram|whats ?app|netflix|cash ?app|venmo|geek squad)")
-_FROM_BIG_NAME = _any(rf"^\W{{0,4}}{_BIG_NAME}\W{{0,2}}(?:[:;]| \d{{4,8}}\b)",
-                      rf"\byour {_BIG_NAME} (?:acc\w*|wallet|log ?-?in|password|verification|security|code|order|id|was|has)\b",
+_BIG_LABEL = _any(rf"^\W{{0,4}}{_BIG_NAME} \d{{4,8}}\b", rf"\b{_BIG_NAME}\W{{0,2}}[:;]")
+_BIG_ACCOUNT = _any(rf"\byour {_BIG_NAME} (?:acc\w*|wallet|log ?-?in|password|verification|security|code|order|id|was|has)\b",
                       rf"\b{_BIG_NAME} (?:security|verification|log ?-?in|withdrawal) code\b", rf"\bsign ?-?in to your {_BIG_NAME}\b",
                       r"\b(?:at|from) (?:the )?(?:app store|google play|itunes)\b")
 _EVENT = _any(r"\b(?:logged|log ?-?in|sign ?-?in|signed in|withdrawal|password|verification|code|otp|charged?|debited|paid)\b")
 _IF_NOT_YOU = _any(r"\bnot (?:you|done by you|made by you|authori[sz]ed)\b", r"\b(?:was|is)(?:n't| not) (?:you|correct)\b",
                    r"\b(?:did|have)(?:n't| ?not) (?:you )?(?:do|make|authori[sz]e|place|ask\w*|request\w*|approve)\b",
                    r"\bto (?:cancel|dispute)\b(?! your)", r"\bis a mistake\b")
-# "Oakville Schools IT: your Google password was changed" comes from whoever stands in front.
+# "Oakville Schools IT: your Google password was changed" comes from whoever stands in front,
+# for the accounts that a school or a workplace hands out.
+_HANDED_OUT = _any(r"\b(?:google|gmail|microsoft|outlook|apple|icloud)\b")
 _FROM_ELSEWHERE = re.compile(rf"\W{{0,4}}(?![^:]{{0,40}}\b(?:{_BIG_NAME}|\w*alert\w*|\w*secur\w*|support|help ?desk|notice|team|service|codes?|warning|"
                              r"message|verif\w*|accounts?|urgent|important|info|otp|customer|fraud|department)\b)[\w&'. -]{2,40}: ", re.I)
 # "Call Lena at" or "call the school office" is somebody you know.
@@ -111,13 +134,14 @@ _YOUR_LICENCE = _any(r"\byour (?:driver'?s? )?licen[cs]e\b.{0,60}\b(?:suspen\w*|
 # Real police and court clerks leave a number and wait. They don't set the clock
 # running on an arrest, or take money to stop one.
 _ARREST = _any(r"\bwarrant\b.{0,50}\b(?:your (?:arrest|name)|for you)\b", r"\b(?:to arrest you|you will be arrested)\b")
-_CALL_AT_ONCE = _any(rf"\b{_CALL}\b[^,!?]{{0,50}}\b{_HURRY}\b", rf"\b{_HURRY},? {_CALL}\b", r"\b(?:gift cards?|bitcoin)\b")
+_CALL_AT_ONCE = _any(rf"\b{_CALL}\b[^,!?]{{0,50}}\b{_HURRY}\b", rf"\b{_HURRY},? {_CALL}\b", r"\b(?:gift cards?|bitcoin)\b",
+                     rf"\b{_CALL}\b[^!?]{{0,50}}\bto (?:settle|avoid|stop|drop)\b")
 
 # --- Tax and benefits ----------------------------------------------------------------
 # The government never asks for bank details by text.
 _OFFICE = (r"(?:service canada|cra|canada revenue agency|irs|my ?gov|hmrc|income ?(?:dept|tax)|franchise tax board|"
            r"(?:\w+ ){0,2}department of (?:revenue|taxation|treasury|finance))")
-_FROM_OFFICE = _any(rf"^\W{{0,4}}{_OFFICE}\W{{0,2}}:")
+_FROM_OFFICE = _any(rf"\b{_OFFICE}\W{{0,2}}:")
 _STATE_MONEY = _any(rf"\b{_OFFICE}\b", r"\b(?:state benefits|ebt|snap benefits|trillium|carbon rebate|gst credit)\b")
 _GIVE_DETAILS = _any(r"\b(?:confirm\w*|provide|submit|enter|verify\w*)\b.{0,30}\b(?:bank\w*|payment|direct deposit|profile) "
                      r"(?:account )?(?:information|info|details)\b",
@@ -143,6 +167,16 @@ _CLICK_HERE = _any(r"\bclick here\b")
 _CONTACT_US = _any(r"\b(?:call|cont[ae]ct)\b")
 
 
+def _asked(for_it: re.Pattern, text: str, *unless: re.Pattern) -> bool:
+    """True if the text asks for it, and doesn't say in the same sentence that nobody should."""
+    for found in islice(for_it.finditer(text), 20):
+        said = text[max(0, found.start() - 160):found.start()]
+        said = said[max(map(said.rfind, ".!?")) + 1:]
+        if not any(words.search(said) for words in (_SAYS_NOT, *unless)):
+            return True
+    return False
+
+
 def _disguised(text: str) -> bool:
     """A word like "l0c.ked": nobody types that by accident in a notice."""
     return any(_MARK.search(m.group()) and m.group().lower().translate(_LOOKS) in _HIDDEN
@@ -162,8 +196,17 @@ def problem_findings(text: str, sent: bool, hosts: list[str], official: bool = F
         return warn("Police or court threat",
                     "It threatens you with a case or an arrest and wants you to call or pay right away. Police and courts "
                     "don't do that by text. Look up the office's number yourself and ask.", 25)
+    if _asked(_CARDS_FOR_IT, seen, _WE_PAY) or _near(_OWED, _PAID_IN_CARDS, seen, 80) and _asked(_PAID_IN_CARDS, seen, _WE_PAY):
+        return warn("Wants to be paid in gift cards",
+                    "It wants gift cards for a fee, a fine or a debt. Nobody you really owe money takes them. Once somebody has "
+                    "the numbers on the cards, the money is gone.", 25)
     if official:
         return []
+
+    if _asked(_PASS_IT_ON, seen):
+        return warn("Asks for a code sent to you",
+                    "It asks you to pass on a code. That code lets them into your account. Never share one, even with "
+                    "a friend: their account may have been taken over.", 25)
 
     if (_DEAR.search(text) and _CONTACT_US.search(text) or _CLICK_HERE.search(text)) and _disguised(text):
         return warn("Words spelled to get past filters",
@@ -200,7 +243,9 @@ def problem_findings(text: str, sent: bool, hosts: list[str], official: bool = F
                     "It says a parcel is stuck until you fix your address. Look up the parcel on the courier's own site "
                     "instead, with the number from the shop you ordered from.")
 
-    if _FROM_BIG_NAME.search(seen) and not _FROM_ELSEWHERE.match(seen) and _EVENT.search(seen) and _IF_NOT_YOU.search(seen) and _CALL_THEM.search(seen):
+    if _EVENT.search(seen) and _IF_NOT_YOU.search(seen) and _CALL_THEM.search(seen) and (
+            _BIG_LABEL.search(seen) or
+            _BIG_ACCOUNT.search(seen) and not (_FROM_ELSEWHERE.match(seen) and _HANDED_OUT.search(seen))):
         return warn("Big company with a number to call",
                     "It reports a charge or a sign-in and gives you a number to call. These companies don't text you one. "
                     "The person who answers is the scammer. Open the company's own app to check.")

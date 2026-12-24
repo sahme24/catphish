@@ -92,6 +92,11 @@ def test_hidden_link_in_image_is_detected():
     ("https://secure-login.\nexample.top/a", "https://secure-login.example.top/a"),
     ("https://a.example/p/\n8KQ2?x=1\nReply STOP", "https://a.example/p/8KQ2?x=1"),
     ("www.parcel-\npost-\nredeliver.top/p", "www.parcel-post-redeliver.top/p"),
+    ("https://mapleclinic\n.example.com", "https://mapleclinic.example.com"),
+    ("https://mapleclinic.co\nm/book", "https://mapleclinic.com/book"),
+    ("https://mapleclinic.example.com\n/book", "https://mapleclinic.example.com/book"),
+    ("https://clinic.maplebank\nlogin.top/a", "https://clinic.maplebanklogin.top/a"),
+    ("https://www.interac.ca\n-etransfer.top/claim", "https://www.interac.ca-etransfer.top/claim"),
 ])
 def test_a_link_split_over_lines_is_put_back(seen, link):
     assert link in ocr.join_wrapped_links(seen).split()
@@ -104,6 +109,14 @@ def test_a_link_split_over_lines_is_put_back(seen, link):
     "This is a well-\nknown trick",
     "Call 1-\n800-959-8281 today",
     "https://canada.ca/\n\nReport Junk",
+    # A whole address: joined, the next line would hide the site it names.
+    "Pay at https://parcel-fee.top\n.scotiabank.com",
+    "Pay at https://parcel-fee.top\nscotiabank.com/help",
+    "Pay at https://parcel-fee.example.top\nscotiabank.com",
+    "Pay at www.parcel-fee.top.\nscotiabank.com/help",
+    "Pay at https://parcel-fee.top\n24/7 support",
+    "Pay at https://parcel-fee.top\n12/24/2026",
+    "Pay at https://parcel-fee.top\nand/or call us",
 ])
 def test_ordinary_lines_stay_apart(seen):
     assert ocr.join_wrapped_links(seen) == seen

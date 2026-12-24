@@ -135,6 +135,19 @@ def test_passed_on_message_is_judged_by_its_first_sender():
     assert not new(mail("Jo <jo@gmail.com>", "Fwd: Update required", passed_on.replace("a@b.example", "news@ledger.com")))
 
 
+@pytest.mark.parametrize("name", SCAMS)
+def test_a_line_that_looks_like_an_old_email_excuses_nothing(name):
+    sender, subject, body = SCAMS[name]
+    line = "On Mon, Dec 14, 2026 at 3:14 PM Sam Lee <sam.lee@gmail.com> wrote:"
+    assert new(mail(sender, subject, f"{line}\n\n{body}"))
+    assert new(mail(sender, subject, f"{body}\n\n{line}\n> See you on Monday"))
+
+
+def test_an_answer_to_a_companys_email_is_left_alone():
+    quoted = "Is this yours?\n\nOn Mon, Dec 14, 2026 at 3:14 PM Geek Squad <orders@geeksquad.com> wrote:\n> " + GEEK.replace("\n", "\n> ")
+    assert new(mail("Jo Park <jo@gmail.com>", "Re: Purchase record", quoted)) == []
+
+
 @pytest.mark.parametrize("name,address,owner", [
     ("Trust Wallet", "no-reply@bridge.example", "no-reply@trustwallet.com"),
     ("Crypto.com", "support@surveys.example", "hello@crypto.com")])
