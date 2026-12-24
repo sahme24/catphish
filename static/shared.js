@@ -58,6 +58,19 @@ const CatPhish = {
         `<li><b>${e(s.to)}</b><span>${e(s.what)}</span></li>`).join("")}</ul>` : "");
   },
 
+  /* What was copied: {text, html, picture}. Call this first after a tap, or
+     the phone refuses, which it also does by throwing. */
+  async readCopied() {
+    let text = "", html = "", picture = null;
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find(t => /^image\/(png|jpeg|webp)$/.test(t));
+      if (item.types.includes("text/plain")) text += await (await item.getType("text/plain")).text();
+      else if (type) picture = await item.getType(type);
+      if (item.types.includes("text/html")) html += await (await item.getType("text/html")).text();
+    }
+    return { text: text.trim(), html, picture };
+  },
+
   /* Shown where the daily AI scans run out. */
   makerNote: "Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. "
     + "Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. "

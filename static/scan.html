@@ -1369,7 +1369,7 @@ async function refreshQuotaChip(){
   } catch {}
 }
 
-Promise.all([
+const pageReady = Promise.all([
   CatPhish.topbar("/scan"),
   fetch("/api/config").then(r => r.json()).catch(() => ({})),
 ]).then(async ([user, cfg]) => {
@@ -1493,20 +1493,16 @@ function emailFrom(html) {
 async function quickPaste() {
   quickNote("");
   setScanError("");
-  let text = "", html = "", picture = null;
-  try {
-    // Must be the first thing after the tap, or the phone refuses.
-    for (const item of await navigator.clipboard.read()) {
-      const type = item.types.find(t => /^image\/(png|jpeg|webp)$/.test(t));
-      if (item.types.includes("text/plain")) text += await (await item.getType("text/plain")).text();
-      else if (type) picture = await item.getType(type);
-      if (item.types.includes("text/html")) html += await (await item.getType("text/html")).text();
-    }
-  } catch {
+  await quickTake(await CatPhish.readCopied().catch(() => null));
+}
+
+/* What was copied, or null when the phone didn't let us read it. */
+async function quickTake(copied) {
+  if (!copied) {
     openTyping("Your phone didn’t let us paste. Press and hold in the box below, tap Paste, then tap Check it.");
     return;
   }
-  text = text.trim();
+  const { text, html, picture } = copied;
   if (!text && picture) { await quickPicture(picture); return; }
   if (!text) {
     quickNote("There’s nothing copied yet. Press and hold the message, tap Copy, then come back and tap Paste and check.");
@@ -1577,6 +1573,31 @@ function offerToKeep() {
   $("keepClose").onclick = done;
   tip.classList.remove("hidden");
 }
+
+/* A message from the two buttons on the home page. The tap there was the
+   go-ahead, so the check starts by itself, like it does for the same buttons
+   here. Only our own pages can leave something in this browser's store, it is
+   deleted at once, and after a minute it no longer counts. */
+(async function takeAsked() {
+  const ASKED = "asked-message";   // same name in index.html
+  const asked = new URLSearchParams(location.search).has("asked");
+  // A reload must not check it a second time.
+  if (asked) history.replaceState(null, "", "/scan");
+  if (!("caches" in window)) return;
+  let message = null, picture = null;
+  try {
+    const saved = await caches.match("/asked/message", { cacheName: ASKED });
+    message = saved ? await saved.json() : null;
+    const shot = await caches.match("/asked/picture", { cacheName: ASKED });
+    picture = shot ? await shot.blob() : null;
+    await caches.delete(ASKED);
+  } catch { return; }
+  if (!asked || !message || Date.now() - message.at > 60_000) return;
+  quickNote("One moment…");
+  await pageReady.catch(() => {});
+  quickNote("");
+  await quickTake(message.copied ? { ...message.copied, picture } : null);
+})();
 
 /* A text or screenshot shared from an Android phone. The service worker
    (static/sw.js) parked it in this browser; it is shown here, and nothing is

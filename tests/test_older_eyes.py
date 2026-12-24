@@ -194,7 +194,8 @@ def test_very_large_words_never_cut_off_the_main_button(visit, width):
     page.wait_for_timeout(200)
     seen = page.evaluate("""() => {
       const box = el => document.querySelector(el).getBoundingClientRect();
-      return {hero: box('.hero').bottom, button: box('#webScan').bottom, note: box('#heroNote').bottom,
+      const button = document.querySelector('#webScan').checkVisibility() ? '#webScan' : '#askPaste';
+      return {hero: box('.hero').bottom, button: box(button).bottom, note: box('#heroNote').bottom,
               bar: box('.navbar').bottom, title: box('.hero h1').top};
     }""")
     assert seen["button"] < seen["hero"] and seen["note"] < seen["hero"], json.dumps(seen)
