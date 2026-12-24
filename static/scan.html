@@ -64,7 +64,7 @@
   .plan-part li,.plan-clicked li,.plan-contacts li{margin:4px 0;font-size:15px;line-height:1.55;color:var(--dim);overflow-wrap:anywhere;}
   .plan-part ol li::marker,.plan-clicked li::marker{color:var(--primary);font-weight:700;}
   .plan-dont ul{list-style:none;padding-left:0;}
-  .plan-dont li{position:relative;padding-left:20px;}
+  .plan-dont li{position:relative;padding-left:max(20px,1.25em);}
   .plan-dont li::before{content:"✕";position:absolute;left:0;color:var(--red);font-weight:700;}
   .plan-clicked{margin-top:16px;border:1px solid var(--line-strong);border-radius:10px;}
   .plan-clicked summary{cursor:pointer;min-height:48px;padding:12px 16px;font-weight:600;font-size:15px;color:var(--ink);list-style:none;display:flex;align-items:center;gap:8px;}
@@ -103,7 +103,7 @@
   .form-error .btn,#quickNote .btn{display:flex;margin-top:10px;}
   #feedbackMsg a{display:inline-block;padding:6px 0;margin-left:6px;text-decoration:underline;outline-offset:1px;}
   ol.advice{margin:0;padding-left:20px;}
-  ol.advice li{margin:8px 0;font-size:15px;color:var(--dim);line-height:1.6;}
+  ol.advice li{margin:8px 0;font-size:15px;color:var(--dim);line-height:1.6;overflow-wrap:anywhere;}
   ol.advice li::marker{color:var(--primary);font-weight:700;}
 
   .finding{display:flex;gap:12px;padding:11px 0;border-bottom:1px solid var(--line);}
@@ -158,19 +158,20 @@
   .mtab{
     padding:9px 20px;font-family:var(--font-body);font-weight:600;font-size:13.5px;
     border:none;background:transparent;color:var(--dim);cursor:pointer;
-    display:inline-flex;align-items:center;gap:7px;
+    display:inline-flex;align-items:center;gap:7px;min-height:44px;
   }
   .mtab.active{background:var(--primary);color:var(--primary-ink);}
   /* The switch clips its children, so the ring is drawn inside it. */
   .mtab:focus-visible{outline-offset:-5px;border-radius:999px;}
   .mtab.active:focus-visible{outline-color:var(--primary-ink);}
   .sender-row{margin-bottom:14px;max-width:340px;}
+  #smsSender,#ownKeyInput{min-height:44px;}
 
   /* "Use your own API key": same quiet box as the guest notice. */
   .own-key{margin-top:12px;border-radius:10px;background:var(--bg-soft);
     border:1px solid var(--line);font-size:12.5px;color:var(--dim);line-height:1.55;}
   /* Collapsed to one line until someone opens it. */
-  .own-key > summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;
+  .own-key > summary{display:flex;align-items:center;gap:10px;min-height:44px;padding:10px 14px;cursor:pointer;list-style:none;
     font-size:13px;color:var(--ink);font-weight:600;}
   .own-key > summary::-webkit-details-marker{display:none;}
   .own-key > summary::before{content:"";width:6px;height:6px;border-right:1.5px solid var(--faint);border-bottom:1.5px solid var(--faint);
@@ -241,7 +242,7 @@
   .quick p{margin:8px 4px 20px;font-size:15px;line-height:1.45;color:var(--dim);text-align:center;}
   .quick .quick-more{display:flex;justify-content:center;gap:8px 28px;flex-wrap:wrap;margin:0 0 12px;}
   .quick-more button,#quickBack,#keepTip .close{border:none;background:none;color:var(--primary);font:inherit;font-size:15px;
-    min-height:44px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
+    min-width:44px;min-height:44px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
   #quickBack{align-self:flex-start;margin:-8px 0 4px;}
   #quickNote:empty{display:none;}
   #quickNote{margin:0 0 16px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);
@@ -273,7 +274,7 @@
   }
   .howto-x{
     border:none;background:transparent;color:var(--faint);cursor:pointer;
-    font-size:20px;line-height:1;padding:2px 6px;border-radius:6px;
+    font-size:20px;line-height:1;width:44px;height:44px;margin:-8px -8px -8px 0;padding:0;border-radius:6px;
   }
   .howto-x:hover{color:var(--ink);background:var(--bg-soft);}
   .demo-stage{position:relative;background:var(--bg-soft);padding:16px;}
@@ -286,7 +287,7 @@
   }
   .demo-titlebar{
     display:flex;gap:6px;align-items:center;padding:8px 12px;
-    background:#f1f3f4;border-bottom:1px solid #e0e3e7;font-size:11px;color:#80868b;
+    background:#f1f3f4;border-bottom:1px solid #e0e3e7;font-size:11px;color:#5f6368;
   }
   .demo-titlebar i{width:9px;height:9px;border-radius:50%;background:#d2d6da;}
   .demo-titlebar span{margin-left:6px;}
@@ -431,21 +432,33 @@
      it, then the reasons. No pill behind it. */
   .casebar{display:block;}
   .casebar h1{font-size:clamp(30px,3vw,40px);}
+  /* Section titles are headings, so a screen reader can jump between them. */
+  h2.panel-title{line-height:inherit;letter-spacing:inherit;}
+  #pageTitle:focus,#progressTitle:focus,#verdict:focus{outline:none;}
+  #intake input:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
+  #guestLogin,#error a,#quickNote a{text-decoration:underline;}
+  /* Taller to tap, without moving the words around it. */
+  #guestLogin{display:inline-block;padding:12px 0;margin:-12px 0;}
+  #senderPanel .panel-head a{padding:11px 0;margin:-11px 0;}
+  .skip{position:absolute;left:16px;top:-80px;z-index:90;}
+  .skip:focus{top:12px;background:var(--panel);}
+  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
   .stamp.result-stamp{display:block;margin-top:18px;padding:0;background:none;border-radius:0;}
   .result-stamp .score-txt{font-size:clamp(52px,6vw,84px);line-height:0.95;letter-spacing:-0.035em;gap:10px;}
   .result-stamp .score-txt small{color:var(--dim);font-size:17px;}
 </style>
 </head>
 <body>
-<div id="topbar"></div>
+<a class="btn skip" id="skip" href="#main">Skip to the checker</a>
+<header id="topbar"></header>
 
-<div class="wrap page">
+<main class="wrap page" id="main">
   <div class="casebar">
     <div>
-      <h1 id="pageTitle">Check a message</h1>
+      <h1 id="pageTitle" tabindex="-1">Check a message</h1>
       <span class="case-id" id="caseId"></span>
     </div>
-    <span class="stamp hidden" id="verdict"></span>
+    <span class="stamp hidden" id="verdict" role="heading" aria-level="2" tabindex="-1"></span>
   </div>
 
   <!-- Only when we took a short paste for a text message: see readsAsText(). -->
@@ -457,12 +470,12 @@
   <!-- intake -->
   <div id="intake" class="panel lift" style="margin-bottom:20px;">
     <div class="panel-head">
-      <span class="panel-title" id="intakeTitle">Paste a suspicious email</span>
+      <h2 class="panel-title" id="intakeTitle">Paste a suspicious email</h2>
       <div style="display:flex;align-items:center;gap:12px;">
         <span class="chip meta hidden" id="preQuota"></span>
-        <div class="mode-tabs">
-          <button class="mtab active" id="modeEmail" onclick="pickKind('email')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
-          <button class="mtab" id="modeSms" onclick="pickKind('sms')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
+        <div class="mode-tabs" role="group" aria-label="Kind of message">
+          <button class="mtab active" id="modeEmail" aria-pressed="true" onclick="pickKind('email')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
+          <button class="mtab" id="modeSms" aria-pressed="false" onclick="pickKind('sms')"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
         </div>
       </div>
     </div>
@@ -548,7 +561,7 @@
   <!-- live progress, shown while a scan streams over the websocket -->
   <div id="progressPanel" class="panel lift hidden" style="margin-bottom:20px;">
     <div class="panel-head">
-      <span class="panel-title">Investigating</span>
+      <h2 class="panel-title" id="progressTitle" tabindex="-1">Investigating</h2>
       <span class="chip" id="progressElapsed" style="background:var(--primary-wash);color:var(--primary);">0.0s</span>
     </div>
     <div class="panel-body">
@@ -570,17 +583,16 @@
     #slowHint{margin:0;font-size:12.5px;line-height:1.6;color:var(--dim);}
     #slowHint:not(:empty){margin-top:14px;}
     .step{
-      display:flex;align-items:center;gap:11px;padding:9px 0;
+      display:flex;flex-wrap:wrap;align-items:center;gap:0 11px;padding:9px 0;
       font-size:13.5px;color:var(--faint);
-      border-bottom:1px solid var(--line);opacity:0.45;
-      transition:opacity .2s var(--ease), color .2s var(--ease);
+      border-bottom:1px solid var(--line);
+      transition:color .2s var(--ease);
     }
     .step:last-child{border-bottom:none;}
     .step > i{
       width:16px;height:16px;border-radius:50%;flex-shrink:0;
       border:2px solid var(--line-strong);
     }
-    .step.run,.step.done,.step.skip,.step.fail{opacity:1;}
     .step.run{color:var(--ink);}
     .step.run > i{
       border-color:var(--primary);border-top-color:transparent;
@@ -590,8 +602,9 @@
     .step.done > i{border-color:var(--teal);background:var(--teal);}
     .step.skip > i{border-style:dashed;}
     .step.fail > i{border-color:var(--red);background:var(--red);}
-    .step-name{flex:1 0 auto;font-weight:500;}
+    .step-name{flex:0 0 auto;max-width:calc(100% - 27px);font-weight:500;}
     .step-note{
+      flex:1 1 0;
       font-family:'IBM Plex Mono',monospace;font-size:11.5px;color:var(--faint);
       text-align:right;
     }
@@ -653,7 +666,7 @@
          from threadline/playbooks.py, never from the AI. -->
     <div class="panel lift" id="planPanel" style="margin-bottom:20px;display:none;">
       <div class="panel-head">
-        <span class="panel-title">Your action plan</span>
+        <h2 class="panel-title">Your action plan</h2>
         <span class="chip meta" id="planType"></span>
       </div>
       <div class="panel-body" id="planBody"></div>
@@ -662,11 +675,11 @@
     <!-- Links we skipped because they look personal. Nothing here is opened
          until the person picks one: see renderAsk(). -->
     <div class="panel" id="askPanel" style="margin-bottom:20px;display:none;">
-      <div class="panel-head"><span class="panel-title" id="askTitle">Links we skipped</span></div>
+      <div class="panel-head"><h2 class="panel-title" id="askTitle">Links we skipped</h2></div>
       <div class="panel-body">
         <p id="askWhy" class="ask-why"></p>
         <ul id="askList" class="ask-list" aria-labelledby="askTitle"></ul>
-        <p id="askStatus" class="ask-status" role="status"></p>
+        <p id="askStatus" class="ask-status" role="status" tabindex="-1"></p>
       </div>
     </div>
 
@@ -674,7 +687,7 @@
          someone never hides a serious warning. -->
     <div class="panel hidden" id="senderPanel" style="margin-bottom:20px;">
       <div class="panel-head">
-        <span class="panel-title">This sender</span>
+        <h2 class="panel-title">This sender</h2>
         <a href="/history#senders" style="font-size:14px;text-decoration:underline;">Your senders</a>
       </div>
       <div class="panel-body">
@@ -714,7 +727,7 @@
           <button type="button" class="btn" data-label="legit">A real message</button>
           <button type="button" class="btn" data-label="unsure">I don't know</button>
         </div>
-        <div id="feedbackMsg" style="font-size:12.5px;color:var(--dim);margin-top:6px;"></div>
+        <div id="feedbackMsg" role="status" tabindex="-1" style="font-size:12.5px;color:var(--dim);margin-top:6px;"></div>
       </div>
     </div>
 
@@ -730,12 +743,12 @@
 
     <div class="grid">
       <div class="panel">
-        <div class="panel-head"><span class="panel-title">The message you checked</span></div>
+        <div class="panel-head"><h2 class="panel-title">The message you checked</h2></div>
         <div class="panel-body" id="rawSource"></div>
       </div>
       <div class="panel lift">
         <div class="panel-head">
-          <span class="panel-title">What we noticed</span>
+          <h2 class="panel-title">What we noticed</h2>
           <span class="chip meta" id="scoreLabel"></span>
         </div>
         <div class="panel-body" id="findings"></div>
@@ -743,15 +756,15 @@
     </div>
 
     <div class="panel" style="margin-bottom:20px;">
-      <div class="panel-head"><span class="panel-title">Path of the message</span></div>
-      <div class="chain-row" id="chain"></div>
+      <div class="panel-head"><h2 class="panel-title">Path of the message</h2></div>
+      <div class="chain-row" id="chain" role="group" aria-label="Path of the message" tabindex="0"></div>
     </div>
 
     <!-- What the links actually opened. Kept with the results, not just in
          the transient progress panel: the screenshot is the evidence. -->
     <div class="panel" id="sandboxPanel" style="margin-bottom:20px;display:none;">
       <div class="panel-head">
-        <span class="panel-title">Where the links went</span>
+        <h2 class="panel-title">Where the links went</h2>
         <span class="chip meta" id="sandboxCount"></span>
       </div>
       <div class="panel-body">
@@ -763,13 +776,13 @@
     </div>
 
     <div class="panel" id="advicePanel" style="margin-bottom:20px;">
-      <div class="panel-head"><span class="panel-title">Report it and clean up</span></div>
+      <div class="panel-head"><h2 class="panel-title">Report it and clean up</h2></div>
       <div class="panel-body"><ol class="advice" id="adviceList"></ol></div>
     </div>
 
     <div class="panel lift" id="aiPanel" style="margin-bottom:20px;display:none;">
       <div class="panel-head">
-        <span class="panel-title">Why this result</span>
+        <h2 class="panel-title">Why this result</h2>
         <span class="chip" id="aiQuota" style="background:var(--primary-wash);color:var(--primary);"></span>
       </div>
       <div class="panel-body">
@@ -782,7 +795,7 @@
           <button class="btn primary" id="aiBtn">Retry AI analysis →</button>
         </div>
         <div id="aiSummary" style="display:none;font-size:14.5px;line-height:1.8;color:var(--ink);"></div>
-        <div class="form-error" id="aiError"></div>
+        <div class="form-error" id="aiError" role="alert"></div>
       </div>
     </div>
 
@@ -792,7 +805,7 @@
          appears as it happens, so the person can see the work. -->
     <div class="panel" id="deepPanel" style="margin-bottom:20px;display:none;">
       <div class="panel-head">
-        <span class="panel-title">Deep investigation</span>
+        <h2 class="panel-title">Deep investigation</h2>
         <span class="chip" id="deepQuota" style="background:var(--primary-wash);color:var(--primary);"></span>
       </div>
       <div class="panel-body">
@@ -807,7 +820,7 @@
         </div>
         <ol class="deep-steps" id="deepSteps"></ol>
         <div class="deep-status" id="deepStatus"></div>
-        <div class="form-error" id="deepError"></div>
+        <div class="form-error" id="deepError" role="alert"></div>
       </div>
     </div>
 
@@ -830,20 +843,20 @@
       <button class="btn primary" id="exportBtn">Save the report</button>
     </div>
   </div>
-</div>
+</main>
 
 <!-- animated "how to get the raw email" walkthrough -->
 <div class="howto-overlay" id="howtoOverlay">
-  <div class="howto-modal">
+  <div class="howto-modal" role="dialog" aria-modal="true" aria-labelledby="howtoTitle">
     <div class="howto-head">
-      <span class="howto-title">Getting the full email</span>
-      <div class="mode-tabs">
+      <span class="howto-title" id="howtoTitle">Getting the full email</span>
+      <div class="mode-tabs" role="group" aria-label="Your email">
         <button class="mtab active" id="demoTabGmail">Gmail</button>
         <button class="mtab" id="demoTabOutlook">Outlook</button>
       </div>
       <button class="howto-x" id="howtoClose" aria-label="Close">&times;</button>
     </div>
-    <div class="demo-stage" id="demoStage">
+    <div class="demo-stage" id="demoStage" aria-hidden="true">
       <div class="demo-window">
         <div class="demo-titlebar"><i></i><i></i><i></i><span id="demoWinTitle">Gmail</span></div>
 
@@ -987,7 +1000,7 @@ Subject: Your package could not be delivered</span></div>
       </div>
     </div>
     <div class="howto-foot">
-      <span class="demo-caption" id="demoCaption"></span>
+      <span class="demo-caption" id="demoCaption" role="status"></span>
       <div class="demo-dots" id="demoDots"></div>
       <button class="btn ghost" id="demoReplay">Replay</button>
     </div>
@@ -1038,6 +1051,8 @@ function setKind(k){
   kind = k;
   $("modeEmail").classList.toggle("active", k === "email");
   $("modeSms").classList.toggle("active", k === "sms");
+  $("modeEmail").setAttribute("aria-pressed", String(k === "email"));
+  $("modeSms").setAttribute("aria-pressed", String(k === "sms"));
   $("intakeTitle").textContent = onPhone ? "What did you get?"
     : k === "sms" ? "Paste a suspicious text message" : "Paste a suspicious email";
   $("rawInput").placeholder = PLACEHOLDERS[k];
@@ -1442,6 +1457,7 @@ async function quickRun(k, raw, shot = null) {
   // If it didn't work, say why above the buttons, where the person is looking.
   if (!$("intake").classList.contains("hidden")) {
     $("quickNote").replaceChildren(...$("error").childNodes);
+    ($("quickNote").querySelector("button, a") || $("quickPaste")).focus({preventScroll: true});
     $("quickNote").scrollIntoView({block: "center"});
   }
   // The boxes behind the buttons are out of sight, so don't leave a copied
@@ -1861,7 +1877,7 @@ function renderAsk(status = ""){
     button.type = "button";
     button.className = "btn";
     button.textContent = "Open it anyway";
-    button.setAttribute("aria-label", `Open skipped link ${i + 1}, ${l.domain}, anyway`);
+    button.setAttribute("aria-label", `Open it anyway: link ${i + 1}, ${l.domain}`);
     button.setAttribute("aria-describedby", `askLink${i} askWhy`);
     button.onclick = () => openAnyway(i);
     item.append(words(l.domain, l.defanged, `askLink${i}`), button);
@@ -1955,6 +1971,7 @@ async function openAnyway(number){
       ? "We opened the link and found warning signs."
       : "We opened the link and saw nothing bad on the page. That's not a guarantee.";
   renderAsk(`${seen} The result above now includes it.`);
+  $("askStatus").focus({preventScroll: true});   // the pressed button is gone
 }
 
 function renderSandboxPanel(){
@@ -2284,6 +2301,9 @@ $("analyze").onclick = async () => {
   $("results").classList.add("hidden");
   resetProgress();
   $("progressPanel").classList.remove("hidden");
+  // The button that was pressed is gone, so the focus moves along with the
+  // check: here, then to the answer. A screen reader reads each one out.
+  $("progressTitle").focus();
 
   // Owned here rather than by the websocket runner: when the connection
   // dropped, the runner's timer stopped with it and the page sat on a frozen
@@ -2301,6 +2321,7 @@ $("analyze").onclick = async () => {
     sender: $("smsSender").value,
   };
 
+  let failed = false;
   try {
     let found;
     if (shotFile) {
@@ -2328,6 +2349,7 @@ $("analyze").onclick = async () => {
     render(currentCase);
     kindNote(true);
     offerToKeep();
+    $("verdict").focus();
     if (typeof currentCase.uses_left === "number") {
       $("preQuota").textContent =
         `${currentCase.uses_left} OF ${aiLimit} AI SCANS LEFT TODAY`;
@@ -2341,6 +2363,7 @@ $("analyze").onclick = async () => {
     $("intake").classList.remove("hidden");
     kindNote();
     setScanError(e.message, Boolean(e.needsAuth), e.again ? quickAgain || $("analyze").onclick : null);
+    failed = true;
   } finally {
     clearInterval(ticker);
     check.end();
@@ -2348,6 +2371,7 @@ $("analyze").onclick = async () => {
       $("slowHint").textContent = "";
       btn.disabled = false;
       btn.textContent = label;
+      if (failed) ($("error").querySelector("button, a") || btn).focus({preventScroll: true});
     }
   }
 };
@@ -2439,6 +2463,7 @@ async function submitFeedback(rating, correctLabel = "") {
       link.textContent = "Write to us";
       $("feedbackMsg").append(" Want an answer?", link);
     }
+    $("feedbackMsg").focus({preventScroll: true});   // the pressed button is gone
   } catch (e) {
     if (currentCase !== target) return;
     feedbackBusy(false);
@@ -2526,6 +2551,9 @@ function friendlyTip(c){
   box.append(title, text);
   return [box];
 }
+
+/* What the dot's colour means, for people who can't see it. */
+const FOUND = {bad: "Warning sign", warn: "Small warning sign", ok: "No problem found", info: "Note"};
 
 function render(c){
   $("intake").classList.add("hidden");
@@ -2626,6 +2654,7 @@ function render(c){
     <div class="finding">
       <div class="dot ${esc(f.severity)}"></div>
       <div class="finding-text">
+        <span class="sr-only">${FOUND[f.severity] || FOUND.info}: </span>
         <span class="label">${esc(f.title)}</span>
         <span class="detail">${esc(f.detail)}</span>
       </div>
@@ -2913,6 +2942,8 @@ $("newCase").onclick = () => {
   $("caseId").textContent = "";
   $("pageTitle").textContent = "Check a message";
   if (currentUser) refreshQuotaChip();   // today's count, and the note when it's used up
+  // Back at the top, where the next check starts.
+  $("pageTitle").focus();
 };
 
 $("scanAnother").onclick = () => {
@@ -3005,6 +3036,8 @@ function playDemo(client){
 
   $("demoTabGmail").classList.toggle("active", client === "gmail");
   $("demoTabOutlook").classList.toggle("active", client === "outlook");
+  $("demoTabGmail").setAttribute("aria-pressed", String(client === "gmail"));
+  $("demoTabOutlook").setAttribute("aria-pressed", String(client === "outlook"));
   $("demoWinTitle").textContent = cfg.title;
   $("demoGmail").style.display = client === "gmail" ? "" : "none";
   $("demoOutlook").style.display = client === "outlook" ? "" : "none";
@@ -3033,12 +3066,17 @@ function playDemo(client){
   });
 }
 
+// Behind the open box, the page can't be reached by keyboard or screen reader.
 function openHowto(){
   $("howtoOverlay").classList.add("open");
+  $("main").inert = $("topbar").inert = $("skip").inert = true;
+  $("howtoClose").focus();
   playDemo(demoState.client);
 }
 function closeHowto(){
   $("howtoOverlay").classList.remove("open");
+  $("main").inert = $("topbar").inert = $("skip").inert = false;
+  $("howToBtn").focus();
   stopDemo();
 }
 

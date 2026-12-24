@@ -172,7 +172,7 @@ const CatPhish = {
   async topbar(active, opts = {}) {
     const user = await this.me();
     const link = (href, label) =>
-      `<a href="${href}" class="${active === href ? "active" : ""}">${label}</a>`;
+      `<a href="${href}"${active === href ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
 
     const banner = localStorage.getItem("catphish-banner") === BANNER_ID ? "" : `
       <div class="announce">
@@ -208,7 +208,7 @@ const CatPhish = {
       ${banner}
       <div class="navbar${opts.overlay ? " overlay" : ""}">
         <div class="nav-inner">
-          <nav class="nav-links">${links}</nav>
+          <nav class="nav-links" aria-label="Main menu">${links}</nav>
           <a class="brand" href="/" aria-label="CatPhish home">
             ${this.logo}
             <!-- "Phish" carries the accent colour: the eye lands on the
@@ -218,8 +218,8 @@ const CatPhish = {
           </a>
           <div class="nav-right">
             ${right}
-            <button class="theme-toggle" title="Toggle theme"
-                    onclick="CatPhish.theme.toggle()"></button>
+            <button class="theme-toggle" title="Switch between dark and light"
+                    aria-label="Switch between dark and light" onclick="CatPhish.theme.toggle()"></button>
           </div>
         </div>
       </div>`;
