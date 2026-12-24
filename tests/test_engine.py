@@ -178,6 +178,22 @@ def test_report_checklist_is_filled_and_message_excerpt_defanged():
 
 # -------------------------------------------------------------------- advice
 
+def test_text_advice_is_right_in_every_country():
+    """7726 works in four of our countries. Everyone else gets the button."""
+    for verdict in ("MALICIOUS", "SUSPICIOUS", "LIKELY CLEAN"):
+        (step,) = [s for s in advice_for("sms", verdict, []) if "7726" in s]
+        for place in ("Canada", "the US", "the UK", "New Zealand"):
+            assert place in step.split("7726")[0]
+        assert 'Anywhere else, or if it wasn\'t a text' in step
+        assert '"Report" or "Block" button' in step
+
+
+def test_the_report_names_services_that_exist():
+    report = markdown_report(_scan_sample("phish-0ffice365.eml"))
+    assert "Report Fraud in the UK" in report and "Action Fraud" not in report
+    assert "Scamwatch in Australia" in report
+
+
 def test_advice_is_verdict_specific():
     assert any("7726" in s for s in advice_for("sms", "MALICIOUS", []))
     assert any("unsafe until" in s for s in advice_for("email", "SUSPICIOUS", []))
