@@ -20,7 +20,6 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
-from .passed_on import first_sent
 from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 # Government sites. A name ending in one of these belongs to that government.
@@ -1105,10 +1104,15 @@ _EXCUSE = _any(
     r"\b(?:can't|cannot|can not|unable to|not able to) (?:talk|speak|(?:take|answer|receive) (?:\w+ )?calls?)\b",
     r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b")
 
-# Where somebody else's message starts inside this one.
+# Where somebody else's message starts inside this one. Anyone can type "Forwarded message", so
+# it takes what a mail program puts there too: the lines with who wrote it and when.
+_HEAD = r"[ \t>*_]{0,8}(?:from|sent|date|subject|to|de|envoyé|objet|à)[ \t*_]{0,4}:[^\n]{0,400}"
+_HEADS = rf"(?=[^\n]{{0,8}}(?:\s{{0,8}}\n){{1,4}}{_HEAD}\n(?:[^\n]{{0,200}}\n){{0,3}}?{_HEAD})"
+_WHEN = r"[^\d\n]{0,40}(?=\d)(?=[^\n]{0,60}?(?:\b(?:19|20)\d\d\b|\d ?[:h] ?\d\d))"
 _PASSED_ON = _any(
-    r"(?<!-)-{2,} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{2,}",
-    r"\bbegin forwarded message\b", r"\bon [\s\S]{5,160}?\bwrote:", r"\ble [\s\S]{5,160}?\ba écrit ?:")
+    rf"(?<!-)-{{2,}} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{{2,}}{_HEADS}",
+    rf"\bbegin forwarded message\b{_HEADS}", rf"\bon {_WHEN}[\s\S]{{4,160}}?\bwrote:",
+    rf"\ble {_WHEN}[\s\S]{{4,160}}?\ba écrit ?:")
 _PASSED_ON_FROM = re.compile(r"[\w.+-]{1,64}@((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})", re.I)
 
 
@@ -1124,12 +1128,15 @@ def _parts(email: ParsedEmail) -> list[tuple[str, str, str]]:
     subject, body = email.subject, email.body_seen
     domain = email.from_addr.rsplit("@", 1)[-1]
     start = _PASSED_ON.search(body)
+    # Somebody who answers an email writes something. A lone "Sam wrote:" on top is no answer.
+    if start and start.group().endswith(":") and not body[:start.start()].strip():
+        start = None
     if not start:
         if re.match(r"\s*(?:fwd?|tr) ?:", subject, re.I):
             domain = ""
         return [(subject, _flat(f"{subject}\n{body}"), domain)]
     first = _PASSED_ON_FROM.search(body[start.start():start.end() + 400])
-    return [("", _flat(body[:start.start()]), domain),
+    return [(subject, _flat(body[:start.start()]), domain),
             (subject, _flat(body[start.start():]), first.group(1).lower() if first else "")]
 
 
@@ -1334,10 +1341,13 @@ def _poses_as_yours(email: ParsedEmail) -> tuple[str, bool]:
     return "", False
 
 
+_MAIL_HEADS = re.compile(rf"^{_HEAD}$|^[ \t>]{{0,8}}(?:on|le) [^\n]{{5,160}}(?:\n[^\n]{{0,80}})?(?:wrote|a écrit) ?:", re.I | re.M)
+
+
 def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
     """A warning that your mailbox or its password is about to stop working,
     from someone who doesn't run it, with a link to somewhere else."""
-    if email.forwarded or _PASSED_ON.search(email.body_seen[:20_000]):
+    if email.forwarded:
         return None
     if any(from_brand(email, BRANDS[b]) for b in ("microsoft", "google", "apple")):
         return None
@@ -1354,7 +1364,12 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
         yours and not is_shared_site(h) and any(belongs(h, BRANDS[b]) for b in ("microsoft", "google")))]
     if not hosts and not (own and email.attachments):
         return None
-    text = _flat(f"{email.subject}\n{email.body_seen[:6000]}").translate(_OTHER_ALPHABETS)
+    # People pass such emails on to ask about them, and scammers only pretend to. Either way the
+    # words are here to be read, but the lines on top of the old message can name your address.
+    body = email.body_seen
+    if len(body) > 12_000:
+        body = f"{body[:6000]}\n{body[-6000:]}"
+    text = _flat(f"{email.subject}\n{_MAIL_HEADS.sub('', body)}").translate(_OTHER_ALPHABETS)
     if own and (_BOX_TROUBLE.search(text) or _PROVIDER_NEWS.search(text) or in_full and _BOX_NOTICE.search(text)):
         return Finding(
             BAD, "Pretends to be your own email provider",
@@ -1368,7 +1383,11 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
             + (f"nothing proves it came from {sender}" if yours else f"{sender} doesn't run your email")
             + f", and it wants you to use a link to {outside[0]}. This is how scammers steal email passwords.",
             weight=25, category="content")
-    return None if first_sent(email) else _full_mailbox(email, hosts, text)
+    start = _PASSED_ON.search(body)
+    if start and body[:start.start()].strip() and not _OFFICE.search(email.from_display):
+        # A person asking about an email they got. What they wrote themselves counts.
+        text = _flat(body[:start.start()])
+    return _full_mailbox(email, hosts, text)
 
 
 # How close the two halves of a story must be in an email. Newsletters go on
