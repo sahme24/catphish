@@ -17,13 +17,21 @@ concurrency:
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
-  PHONE: iPhone 17 Pro
+  MODEL: iPhone 17 Pro
 
 jobs:
   tests:
-    name: Tests
+    name: Tests (${{ matrix.part.name }})
     runs-on: macos-26
     timeout-minutes: 30
+    # Side by side, so the whole run takes as long as its slowest part.
+    strategy:
+      fail-fast: false
+      matrix:
+        part:
+          - {name: answers and sending, run: CatPhishTests}
+          - {name: answers on a phone, run: "CatPhishUITests/AppTests/testEveryAnswerFromPastedWords CatPhishUITests/AppTests/testTheDailyLimit CatPhishUITests/AppTests/testNoConnection"}
+          - {name: easy to read, run: "CatPhishUITests/LooksTests"}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,16 +46,15 @@ jobs:
         run: ios/tools/server.sh 8791 200 && ios/tools/server.sh 8792 1
       - name: Build
         run: ios/tools/build.sh
-      - name: Tests
-        run: ios/tools/test.sh CatPhishTests
-      - name: The app on a phone
-        if: ${{ !cancelled() }}
-        run: ios/tools/test.sh CatPhishUITests/AppTests
+      - name: Wait for the phone
+        run: ios/tools/phone.sh
+      - name: Run them
+        run: ios/tools/test.sh ${{ matrix.part.run }}
       - name: Keep pictures and logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tests
+          name: tests-${{ strategy.job-index }}
           path: ${{ runner.temp }}/out
           retention-days: 5
 
@@ -69,6 +76,8 @@ jobs:
         run: ios/tools/server.sh 8791 200
       - name: Build
         run: ios/tools/build.sh
+      - name: Wait for the phone
+        run: ios/tools/phone.sh
       - name: Film
         run: ios/tools/film.sh
       - name: Keep the video
