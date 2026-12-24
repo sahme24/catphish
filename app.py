@@ -1691,6 +1691,15 @@ def _ai_ending(user, access: _ScanAccess, asked: bool, opinion, key_problem) -> 
     return outcome.AI_OFF
 
 
+def _count(*keys: str) -> None:
+    """Add to our own usage counts. The person's result is ready by now, so
+    it never waits long for this and is never lost over it."""
+    try:
+        db.bump_metric(*keys, timeout=2)
+    except sqlite3.OperationalError as e:
+        logger.warning("a scan wasn't counted: %s", e)
+
+
 def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_key,
                    sandbox_results=()) -> dict:
     """Run the same AI, score guardrails and report for all scan transports."""
@@ -1753,9 +1762,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["link_check"] = access.full
         if opinion:
             result["guest_ai_day"] = access.guest_day
-        db.bump_metric("guest_ai_scans" if opinion else "guest_basic_scans")
-        if access.signin_prompt:
-            db.bump_metric("guest_signin_prompts")
+        _count("guest_ai_scans" if opinion else "guest_basic_scans",
+               *(["guest_signin_prompts"] if access.signin_prompt else []))
         return result
 
     result["tier"] = "signed_in"
@@ -1763,9 +1771,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["own_key"] = True
         # Aggregate only: tells the owner whether anyone uses their own key,
         # and which company's keys they are. Never which model.
-        db.bump_metric("own_key_scans")
-        if not own_key.is_claude:
-            db.bump_metric("own_key_scans_" + own_key.provider)
+        _count("own_key_scans",
+               *([] if own_key.is_claude else ["own_key_scans_" + own_key.provider]))
     if key_problem:
         result["ai_key_error"] = key_problem
     if opinion and own_key is None:

@@ -179,10 +179,10 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
-def _connect() -> sqlite3.Connection:
+def _connect(timeout: float = 15.0) -> sqlite3.Connection:
     path = _db_path()
     _ensure_parent(path)
-    conn = sqlite3.connect(path, timeout=15.0)
+    conn = sqlite3.connect(path, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
@@ -1093,10 +1093,11 @@ def _bump_metric(conn, key: str) -> None:
         " ON CONFLICT(key) DO UPDATE SET value = value + 1", (key,))
 
 
-def bump_metric(key: str) -> None:
-    """Add one to an aggregate counter in `metrics` (no user or IP stored)."""
-    with _connect() as conn:
-        _bump_metric(conn, key)
+def bump_metric(*keys: str, timeout: float = 15.0) -> None:
+    """Add one to aggregate counters in `metrics` (no user or IP stored)."""
+    with _connect(timeout) as conn:
+        for key in keys:
+            _bump_metric(conn, key)
 
 
 def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str, int | None]:
