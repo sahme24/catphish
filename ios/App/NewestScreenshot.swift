@@ -21,6 +21,9 @@ final class NewestScreenshot {
     /// Set by the shortcut: show the last screenshot, however old it is.
     var isWanted = false
     private var isLooking = false
+    private var hasNews = false
+    private let watcher = LibraryWatcher()
+    private var isWatching = false
 
     private let memory = UserDefaults.standard
     private static let seenKey = "seen-screenshot"
@@ -31,21 +34,30 @@ final class NewestScreenshot {
         await look()
     }
 
-    func look() async {
+    /// An iPhone saves a screenshot a few seconds after taking it, when its small
+    /// preview goes away. So this also runs when something new arrives, and then
+    /// (`isNews`) it doesn't take away what is already on the screen.
+    func look(isNews: Bool = false) async {
         let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         canAsk = access == .notDetermined
         if canAsk, isWanted { return await ask() }
-        guard access == .authorized || access == .limited, !isLooking else { return }
+        guard access == .authorized || access == .limited else { return }
+        if !isWatching {
+            isWatching = true
+            PHPhotoLibrary.shared().register(watcher)
+        }
+        guard !isLooking else { hasNews = true; return }
         isLooking = true
         repeat {
             let anyAge = isWanted
             isWanted = false
-            await find(anyAge: anyAge)
-        } while isWanted    // the shortcut asked while we were looking
+            hasNews = false
+            await find(anyAge: anyAge, isNews: isNews)
+        } while isWanted || hasNews    // something changed while we were looking
         isLooking = false
     }
 
-    private func find(anyAge: Bool) async {
+    private func find(anyAge: Bool, isNews: Bool) async {
         let newestFirst = PHFetchOptions()
         newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         newestFirst.fetchLimit = 1
@@ -57,7 +69,7 @@ final class NewestScreenshot {
         guard let photo = PHAsset.fetchAssets(with: .image, options: newestFirst).firstObject,
               anyAge || Self.isFresh(isScreenshot: photo.mediaSubtypes.contains(.photoScreenshot), taken: photo.creationDate,
                                      isSeen: photo.localIdentifier == memory.string(forKey: Self.seenKey)) else {
-            found = nil
+            if !isNews { found = nil }
             return
         }
         if found?.id == photo.localIdentifier { return }
@@ -85,6 +97,13 @@ final class NewestScreenshot {
                 done.resume(returning: data)
             }
         }
+    }
+}
+
+/// Tells us when a picture was added to Photos.
+private final class LibraryWatcher: NSObject, PHPhotoLibraryChangeObserver {
+    func photoLibraryDidChange(_ change: PHChange) {
+        Task { @MainActor in await NewestScreenshot.shared.look(isNews: true) }
     }
 }
 

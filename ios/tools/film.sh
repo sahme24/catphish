@@ -26,16 +26,39 @@ known() {
 all=yes
 add "$pictures/refund.jpg"
 add "$pictures/bank.jpg"
+add "$pictures/toll.jpg"
 "$here/test.sh" CatPhishUITests/FilmTests/testBeforeTheFilm || all=no
 "$here/limit.sh" 30 xcrun simctl spawn "$PHONE" pluginkit -m -v -p com.apple.share-services || true
 
-# A screenshot taken just now, as when someone gets a strange text.
-python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
-add "$OUT/toll.png"
-known
+# Takes a real screenshot on the phone when a test asks for one. If the
+# Simulator's menu can't be used, a picture marked as a screenshot is added.
+newest() { sqlite3 "file:$media/../PhotoData/Photos.sqlite?mode=ro" "select count(*) from ZASSET where ZKINDSUBTYPE = 10"; }
+press() {
+  "$here/limit.sh" 30 osascript -e 'tell application "System Events" to tell process "Simulator" to click menu item "Trigger Screenshot" of menu 1 of menu bar item "Device" of menu bar 1'
+}
+"$here/limit.sh" 60 open -a Simulator --args -CurrentDeviceUDID "$PHONE" || true
+sleep 5
+"$here/limit.sh" 30 osascript -e 'tell application "System Events" to tell process "Simulator" to get name of menu items of menu 1 of menu bar item "Device" of menu bar 1' || true
+(
+  set +e
+  while sleep 0.2; do
+    [ -f "$OUT/screenshot-wanted" ] || continue
+    rm -f "$OUT/screenshot-wanted"
+    before=$(newest)
+    if press; then
+      echo "PRESSED $(date -u)"
+    else
+      python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
+      add "$OUT/toll.png"
+      sleep 3
+      [ "$(newest)" -gt "$before" ] || python "$here/mark_screenshot.py" "$media/../PhotoData/Photos.sqlite"
+    fi
+    echo done > "$OUT/screenshot-taken"
+    (sleep 15; echo "screenshots: $before before, $(newest) now"; known) &
+  done
+) & button=$!
+trap 'kill $button 2>/dev/null || true' EXIT
 "$here/test.sh" CatPhishUITests/FilmTests/testTheNewestScreenshotIsOffered || all=no
-python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
-add "$OUT/toll.png"
 
 xcrun simctl io "$PHONE" recordVideo --codec h264 --force "$OUT/film.mp4" 2> "$OUT/record.log" & camera=$!
 for _ in $(seq 300); do
