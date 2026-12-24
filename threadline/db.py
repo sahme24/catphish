@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -24,6 +25,8 @@ from pathlib import Path
 from threading import Lock
 
 from . import outcome, senders
+
+logger = logging.getLogger(__name__)
 
 SESSION_DAYS = 30
 
@@ -179,12 +182,18 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
-def _connect() -> sqlite3.Connection:
+# Without this, what somebody erases stays readable in the file until its place
+# is used again.
+_WIPE = "PRAGMA secure_delete = ON"
+
+
+def _connect(timeout: float = 15.0) -> sqlite3.Connection:
     path = _db_path()
     _ensure_parent(path)
-    conn = sqlite3.connect(path, timeout=15.0)
+    conn = sqlite3.connect(path, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(_WIPE)
     return conn
 
 
@@ -310,6 +319,21 @@ def init_db() -> None:
         conn.execute("INSERT OR IGNORE INTO settings (key, value) SELECT 'wrong_reported',"
                      " COALESCE(MAX(id), 0) FROM feedback")
     _erase_again()
+    _wipe_what_was_erased()
+
+
+def _wipe_what_was_erased() -> None:
+    """Once: clear what was erased before deleting also wiped it (_WIPE)."""
+    with closing(_connect(timeout=2.0)) as conn:
+        try:
+            if conn.execute("SELECT 1 FROM settings WHERE key = 'wiped'").fetchone():
+                return
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('wiped', ?)", (_now(),))
+            conn.commit()
+        except sqlite3.OperationalError as e:
+            logger.warning("old deletions weren't wiped, trying again at the next start: %s", e)
 
 
 # --------------------------------------------------------------------------
@@ -418,7 +442,9 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM anon_refunds WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
-        conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
+        # What each account used of the AI. The limits look back one day.
+        for table in _SHARED_BUDGETS:
+            conn.execute(f"DELETE FROM {table} WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM erased_uses WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
         # needed for the daily limit.
@@ -1093,10 +1119,11 @@ def _bump_metric(conn, key: str) -> None:
         " ON CONFLICT(key) DO UPDATE SET value = value + 1", (key,))
 
 
-def bump_metric(key: str) -> None:
-    """Add one to an aggregate counter in `metrics` (no user or IP stored)."""
-    with _connect() as conn:
-        _bump_metric(conn, key)
+def bump_metric(*keys: str, timeout: float = 15.0) -> None:
+    """Add one to aggregate counters in `metrics` (no user or IP stored)."""
+    with _connect(timeout) as conn:
+        for key in keys:
+            _bump_metric(conn, key)
 
 
 def consume_anon_quota(ip_hash: str, limit: int) -> tuple[bool, int, str, int | None]:
@@ -1149,9 +1176,9 @@ def guest_ai_available(cap: int) -> bool:
     return (row[0] if row else 0) < cap
 
 
-def reserve_guest_ai(cap: int) -> str | None:
+def reserve_guest_ai(cap: int, timeout: float = 15.0) -> str | None:
     """Charge attempts, including provider failures, separately from accounts."""
-    with _connect() as conn:
+    with _connect(timeout) as conn:
         conn.execute("BEGIN IMMEDIATE")
         day = utc_day()
         key = "guest_ai_calls:" + day

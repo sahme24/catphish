@@ -5,6 +5,7 @@ import re
 import smtplib
 import sqlite3
 import threading
+import time
 from contextlib import closing
 
 import pytest
@@ -14,6 +15,7 @@ import app as app_module
 from threadline import db, email_signin, mailer, stats
 
 guest = TestClient(app_module.app)
+RETRY_LATER = mailer._retry_later    # the fixture below turns it off
 HELP = {"topic": "support", "category": "not_working", "message": "The scan button does nothing."}
 
 
@@ -171,6 +173,84 @@ def test_a_mail_failure_keeps_the_ticket_for_the_next_try(outbox, error):
     assert db.support_queue()[0]["emailed_at"] is None
     outbox.smtp.fail = None
     assert mailer.deliver_pending() == 1 and len(outbox.sent) == 1
+
+
+def test_a_ticket_is_tried_again_until_the_mail_server_is_back(outbox, monkeypatch):
+    monkeypatch.setattr(mailer, "_retry_later", RETRY_LATER)
+    monkeypatch.setattr(mailer, "_retry", None)
+    monkeypatch.setattr(mailer, "RETRY_SECONDS", 0.05)
+    tries, working = [], smtplib.SMTP_SSL
+
+    def down_three_times(*args, **kwargs):
+        tries.append(1)
+        if len(tries) <= 3:
+            raise ConnectionRefusedError
+        return working(*args, **kwargs)
+
+    monkeypatch.setattr(smtplib, "SMTP_SSL", down_three_times)
+    db.open_ticket(db.upsert_email_user("ann@example.org")["id"], "support", "other", "Hello there, help")
+    assert mailer.deliver_pending() == 0
+    end = time.monotonic() + 10
+    while db.unsent_tickets() and time.monotonic() < end:
+        time.sleep(0.02)
+    assert len(tries) == 4 and len(outbox.sent) == 1 and not db.unsent_tickets()
+
+
+def test_a_stuck_database_neither_ends_the_tries_nor_sends_twice(outbox, monkeypatch):
+    monkeypatch.setattr(mailer, "_retry_later", RETRY_LATER)
+    monkeypatch.setattr(mailer, "_retry", None)
+    monkeypatch.setattr(mailer, "_went", set())
+    monkeypatch.setattr(mailer, "RETRY_SECONDS", 0.05)
+    db.open_ticket(db.upsert_email_user("ann@example.org")["id"], "support", "other", "Hello there, help")
+    stuck = []
+
+    def stuck_once(name):
+        real = getattr(db, name)
+
+        def call(*args):
+            if name not in stuck:
+                stuck.append(name)
+                raise sqlite3.OperationalError("database is locked")
+            return real(*args)
+
+        monkeypatch.setattr(db, name, call)
+
+    stuck_once("unsent_tickets")
+    stuck_once("mark_ticket_emailed")
+    assert mailer.deliver_pending() == 0
+    end = time.monotonic() + 10
+    while (len(stuck) < 2 or db.unsent_tickets()) and time.monotonic() < end:
+        time.sleep(0.02)
+    assert len(outbox.sent) == 1 and not db.unsent_tickets()
+
+
+def test_a_slow_mail_server_gets_time_to_answer(outbox, monkeypatch):
+    """It may have the email already, and a second try would send it twice."""
+    waits, working = [], smtplib.SMTP_SSL
+    monkeypatch.setattr(smtplib, "SMTP_SSL", lambda *args, **kwargs: waits.append(kwargs["timeout"]) or working())
+    db.open_ticket(db.upsert_email_user("ann@example.org")["id"], "support", "other", "Hello there, help")
+    assert mailer.deliver_pending() == 1 and waits == [120]
+
+
+def test_the_waits_between_tries_grow_and_stay_bounded(monkeypatch):
+    waits = []
+
+    class Timer(threading.Thread):
+        def __init__(self, interval, function):
+            super().__init__()
+            self.interval = interval
+            waits.append(interval)
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(threading, "Timer", Timer)
+    monkeypatch.setattr(mailer, "_retry", None)
+    RETRY_LATER()
+    for _ in range(6):    # each try fails, inside the timer that made it
+        monkeypatch.setattr(threading, "current_thread", lambda: mailer._retry)
+        RETRY_LATER()
+    assert waits[:3] == [600, 1200, 2400] and set(waits[3:]) == {3600}
 
 
 def test_requests_from_before_tickets_are_moved_once_and_emailed(outbox, tmp_path):
