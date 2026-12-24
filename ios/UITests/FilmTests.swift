@@ -81,6 +81,9 @@ final class FilmTests: PhoneTest {
 
     func testFilm3TheApp() {
         openApp()
+        pause(3)
+        let other = app.buttons["Check something else"].firstMatch
+        if other.exists { other.tap() }
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
         mark("scene screenshot")
         shoot("home")
@@ -146,10 +149,19 @@ final class FilmTests: PhoneTest {
     }
 
     private func openFromHomeScreen() {
-        XCUIDevice.shared.press(.home)
-        pause(1.5)
+        // A new screenshot first opens over the whole screen. The first time only
+        // closes that, the second time goes home.
+        for _ in 0..<4 {
+            XCUIDevice.shared.press(.home)
+            mark("home pressed")
+            pause(2)
+            if photos.state != .runningForeground { break }
+        }
         let icon = phone.icons["CatPhish"].firstMatch
-        for _ in 0..<3 where !icon.isHittable { phone.swipeLeft() }
+        for _ in 0..<4 {
+            if icon.waitForExistence(timeout: 4), icon.isHittable { break }
+            phone.swipeLeft()
+        }
         mark("home screen")
         pause(1)
         tap(icon, "the CatPhish icon")
@@ -157,6 +169,7 @@ final class FilmTests: PhoneTest {
     }
 
     private func openPhotos() {
+        XCUIDevice.shared.press(.home)
         photos.launch()
         // Its welcome screens can take a while to show up, on top of the pictures.
         let welcome = ["Continue", "Get Started", "Not Now", "OK"].map { photos.buttons[$0].firstMatch }
