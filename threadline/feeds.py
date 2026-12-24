@@ -148,11 +148,11 @@ PHISHDESTROY = Source(
     "phishdestroy",
     "https://raw.githubusercontent.com/phishdestroy/destroylist/main/dns/active_domains.txt",
     _host_rows, 3 * HOUR, 20_000, _site_only)
-# 20 MB a time and it rarely changes, so once a day is plenty.
+# Every link the project has collected, from its own site: the big list in its
+# GitHub repository was taken down on 21 December 2026. 50 MB a time, and the
+# project asks for few downloads, so once a day is plenty.
 PHISHING_DATABASE = Source(
-    "phishing_database",
-    "https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/"
-    "phishing-links-ACTIVE.txt",
+    "phishing_database", "https://phish.co.za/latest/ALL-phishing-links.lst",
     _link_rows, 24 * HOUR, 100_000)
 SOURCES = (CERT, PHISHDESTROY, PHISHING_DATABASE)
 
