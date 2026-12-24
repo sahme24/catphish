@@ -590,6 +590,7 @@ def _raw_lines(msg: EmailMessage, *headers: str) -> Iterator[tuple[str, str]]:
     for name, value in msg.raw_items():
         if name.lower() in headers:
             line = _as_written(re.sub(r"[\r\n]+", "", str(value)))
+            msg.policy.used["cut"] += len(line) > _MAX_HEADER
             if len(line) > _MAX_RESULTS:
                 # The sender's signatures can make it this long. No check may end up half read, and no failure lost.
                 failed = {said[1].lower(): said[0] for said in _FAILED_RE.finditer(line)}
