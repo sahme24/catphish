@@ -22,6 +22,7 @@ from . import db
 logger = logging.getLogger(__name__)
 TIMEOUT = 20
 RETRY_SECONDS = 600
+MOST_RETRY_SECONDS = 3600
 _sending = threading.Lock()
 _retry: threading.Timer | None = None
 
@@ -136,10 +137,15 @@ def deliver_pending() -> int:
 
 
 def _retry_later() -> None:
+    """Try again after a while, and after a longer while each time that fails."""
     global _retry
-    if _retry is not None and _retry.is_alive():
+    wait = RETRY_SECONDS
+    if _retry is not None and _retry is threading.current_thread():
+        # This is that next try, and it failed too. Its timer is used up.
+        wait = min(_retry.interval * 2, MOST_RETRY_SECONDS)
+    elif _retry is not None and _retry.is_alive():
         return
-    _retry = threading.Timer(RETRY_SECONDS, deliver_pending)
+    _retry = threading.Timer(wait, deliver_pending)
     _retry.daemon = True
     _retry.start()
 
