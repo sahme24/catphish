@@ -780,7 +780,7 @@ def _you_play(text: str) -> bool:
 
 # A sentence ends at a full stop or a line break. People leave the stop out as well: "see you
 # there Mom my phone broke" goes on with a capital after a word that can end a sentence.
-_ENDS = re.compile(r"(?<=[.!?])\s+|\s*\n\s*|(?<=[^\W_]) (?=(?!I\b)[A-Z\u00c0-\u00dd][^\W\d_]*(?:'[a-z]+)?(?: ?:| [a-z\d]))")
+_ENDS = re.compile(r"(?<=[.!?])\s+|(?<!\s)\s*\n\s*|(?<=[^\W_]) (?=(?!I\b)[A-Z\u00c0-\u00dd][^\W\d_]*(?:'[a-z]+)?(?: ?:| [a-z\d]))")
 _GOES_ON = frozenset(
     "a an the my your our his her their this that these some any no of for from to at in on by with as like and or but "
     "if when than about is are was were be been has have had do did says say said saying tell told telling ask asked "
@@ -952,7 +952,7 @@ def names_itself(text: str, host: str) -> bool:
 
 
 _OTTAWA = _any(r"\b(?:service canada|canada revenue|revenue canada|cbsa|immigration canada)\b")
-_AN_ADDRESS = re.compile(r"\S+[.]\w\S*")
+_AN_ADDRESS = re.compile(r"(?<!\S)(?=\S+[.]\w)\S+")
 
 
 def _about_its_site(text: str, hosts: list[str]) -> bool:
