@@ -28,11 +28,19 @@ FROM_STRANGERS = (
     "I have your number saved in my phone, but I don't remember how we met.",
     "hi, how are you, what are you doing.",
     "Hi. Are you free on a weekend shift",
-    "Are you on WhatsApp? It is easier to chat there.",
 )
 # A picture is read with the phone's own words around the message.
 SCREENSHOT = ("6:44 AM\n\nTexting with (561) 555-0142 (SMS/MMS)\n\nUnread\n\n"
               "Are you free to chat now, real quick?\n\n6:45 AM")
+# These want something today, and the tip says "weeks later".
+WANTS_IT_NOW = (
+    "Are you on WhatsApp? It is easier to chat there.",
+    "Hi, nice to meet you! Are you on Signal? I'm never here",
+    "How are you? What are the six digits that just popped up on your phone?",
+    "Comment vas-tu? Lis-moi les chiffres que tu viens de recevoir",
+    "How are you? It's me, I changed my number",
+    "Hi, how are you? This is my new number now",
+)
 NOT_A_CHAT = (
     "482913 is your Instagram code. Don't share it.",
     "Chase Fraud: We declined $48.20 with card ending 4821 at SHELL. Was this you? Reply YES or NO.",
@@ -119,7 +127,7 @@ def test_a_line_read_for_an_i_counts_as_one():
     assert _tip("|'m Lucy. Isn't it warm today?", picture=True) == friendly.TIP
 
 
-@pytest.mark.parametrize("text", NOT_A_CHAT + NOTICES + NOT_FRIENDLY + EMAILS + LINKS)
+@pytest.mark.parametrize("text", WANTS_IT_NOW + NOT_A_CHAT + NOTICES + NOT_FRIENDLY + EMAILS + LINKS)
 def test_other_texts_get_none(text):
     assert _tip(text) is None
 

@@ -50,15 +50,17 @@ _MY_STORY = _any(r"\bi\b")
 # They answer in their own app. None of them texts you a number for "support".
 _BIG_NAME = (r"(?:paypal|coinbase|binance|kraken|gemini|crypto\.com|metamask|ledger|robinhood|google(?: play)?|gmail|apple|icloud|amazon|"
              r"microsoft|outlook|facebook|instagram|whats ?app|netflix|cash ?app|venmo|geek squad)")
-_FROM_BIG_NAME = _any(rf"^\W{{0,4}}{_BIG_NAME}\W{{0,2}}(?:[:;]| \d{{4,8}}\b)",
-                      rf"\byour {_BIG_NAME} (?:acc\w*|wallet|log ?-?in|password|verification|security|code|order|id|was|has)\b",
+_BIG_LABEL = _any(rf"^\W{{0,4}}{_BIG_NAME} \d{{4,8}}\b", rf"\b{_BIG_NAME}\W{{0,2}}[:;]")
+_BIG_ACCOUNT = _any(rf"\byour {_BIG_NAME} (?:acc\w*|wallet|log ?-?in|password|verification|security|code|order|id|was|has)\b",
                       rf"\b{_BIG_NAME} (?:security|verification|log ?-?in|withdrawal) code\b", rf"\bsign ?-?in to your {_BIG_NAME}\b",
                       r"\b(?:at|from) (?:the )?(?:app store|google play|itunes)\b")
 _EVENT = _any(r"\b(?:logged|log ?-?in|sign ?-?in|signed in|withdrawal|password|verification|code|otp|charged?|debited|paid)\b")
 _IF_NOT_YOU = _any(r"\bnot (?:you|done by you|made by you|authori[sz]ed)\b", r"\b(?:was|is)(?:n't| not) (?:you|correct)\b",
                    r"\b(?:did|have)(?:n't| ?not) (?:you )?(?:do|make|authori[sz]e|place|ask\w*|request\w*|approve)\b",
                    r"\bto (?:cancel|dispute)\b(?! your)", r"\bis a mistake\b")
-# "Oakville Schools IT: your Google password was changed" comes from whoever stands in front.
+# "Oakville Schools IT: your Google password was changed" comes from whoever stands in front,
+# for the accounts that a school or a workplace hands out.
+_HANDED_OUT = _any(r"\b(?:google|gmail|microsoft|outlook|apple|icloud)\b")
 _FROM_ELSEWHERE = re.compile(rf"\W{{0,4}}(?![^:]{{0,40}}\b(?:{_BIG_NAME}|\w*alert\w*|\w*secur\w*|support|help ?desk|notice|team|service|codes?|warning|"
                              r"message|verif\w*|accounts?|urgent|important|info|otp|customer|fraud|department)\b)[\w&'. -]{2,40}: ", re.I)
 # "Call Lena at" or "call the school office" is somebody you know.
@@ -117,7 +119,7 @@ _CALL_AT_ONCE = _any(rf"\b{_CALL}\b[^,!?]{{0,50}}\b{_HURRY}\b", rf"\b{_HURRY},? 
 # The government never asks for bank details by text.
 _OFFICE = (r"(?:service canada|cra|canada revenue agency|irs|my ?gov|hmrc|income ?(?:dept|tax)|franchise tax board|"
            r"(?:\w+ ){0,2}department of (?:revenue|taxation|treasury|finance))")
-_FROM_OFFICE = _any(rf"^\W{{0,4}}{_OFFICE}\W{{0,2}}:")
+_FROM_OFFICE = _any(rf"\b{_OFFICE}\W{{0,2}}:")
 _STATE_MONEY = _any(rf"\b{_OFFICE}\b", r"\b(?:state benefits|ebt|snap benefits|trillium|carbon rebate|gst credit)\b")
 _GIVE_DETAILS = _any(r"\b(?:confirm\w*|provide|submit|enter|verify\w*)\b.{0,30}\b(?:bank\w*|payment|direct deposit|profile) "
                      r"(?:account )?(?:information|info|details)\b",
@@ -200,7 +202,9 @@ def problem_findings(text: str, sent: bool, hosts: list[str], official: bool = F
                     "It says a parcel is stuck until you fix your address. Look up the parcel on the courier's own site "
                     "instead, with the number from the shop you ordered from.")
 
-    if _FROM_BIG_NAME.search(seen) and not _FROM_ELSEWHERE.match(seen) and _EVENT.search(seen) and _IF_NOT_YOU.search(seen) and _CALL_THEM.search(seen):
+    if _EVENT.search(seen) and _IF_NOT_YOU.search(seen) and _CALL_THEM.search(seen) and (
+            _BIG_LABEL.search(seen) or
+            _BIG_ACCOUNT.search(seen) and not (_FROM_ELSEWHERE.match(seen) and _HANDED_OUT.search(seen))):
         return warn("Big company with a number to call",
                     "It reports a charge or a sign-in and gives you a number to call. These companies don't text you one. "
                     "The person who answers is the scammer. Open the company's own app to check.")
