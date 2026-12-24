@@ -61,6 +61,7 @@ def join_wrapped_links(text: str) -> str:
 _REACH = 8
 _SHORTEST = 60
 _CONTRAST = 36
+_START = b"\x01" * 8
 _PIECES = re.compile(rb"\x01{8,}(?:\x00{1,14}\x01{4,})*")   # broken where a tail goes through
 
 
@@ -81,8 +82,12 @@ def _lines_under_words(grey) -> dict[int, list[tuple[int, int, int, int]]]:
     # A line that reaches the side of the picture must not go on in the next row.
     for edge in ((width - 15, 0, width, height), (0, 0, width, _REACH), (0, height - _REACH, width, height)):
         step.paste(0, edge)
-    data, found, looked = grey.tobytes(), {}, 0
-    for piece in _PIECES.finditer(step.tobytes()):
+    marks = step.tobytes()
+    del step                    # a large picture is a lot of memory on our small server
+    data, found, looked, at = grey.tobytes(), {}, 0, marks.find(_START)
+    while at >= 0:              # find() skips an empty page far quicker than the pattern
+        piece = _PIECES.match(marks, at)
+        at = marks.find(_START, piece.end())
         if piece.end() - piece.start() < _SHORTEST:
             continue
         looked += 1
@@ -91,13 +96,13 @@ def _lines_under_words(grey) -> dict[int, list[tuple[int, int, int, int]]]:
         row, left = divmod(piece.start(), width)
         right = left + piece.end() - piece.start()
 
-        def at(down: int) -> bytes:
+        def below(down: int) -> bytes:
             return data[(row + down) * width + left:(row + down) * width + right:3]
 
-        shade, around = _middle(at(0)), _middle(at(_REACH))
-        if abs(shade - around) >= _CONTRAST and _share(at(0), shade) >= 0.85 and \
-                all(_share(at(down), around) >= 0.6 for down in (_REACH - 2, _REACH - 1, _REACH)) and \
-                any(_share(at(-up), around) >= 0.5 for up in range(2, _REACH + 1)):
+        shade, around = _middle(below(0)), _middle(below(_REACH))
+        if abs(shade - around) >= _CONTRAST and _share(below(0), shade) >= 0.85 and \
+                all(_share(below(down), around) >= 0.6 for down in (_REACH - 2, _REACH - 1, _REACH)) and \
+                any(_share(below(-up), around) >= 0.5 for up in range(2, _REACH + 1)):
             found.setdefault(row, []).append((left, right, shade, around))
     return found
 
@@ -156,15 +161,18 @@ def _easier_to_read(img):
     as strong as black ones and no lines under links."""
     from PIL import Image, ImageChops, ImageOps, ImageStat
     if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:
-        img = img.convert("RGBA")
         page = Image.new("RGBA", img.size, "white")
-        page.alpha_composite(img)
+        page.alpha_composite(img if img.mode == "RGBA" else img.convert("RGBA"))
         img = page
-    img = img.convert("RGB")
-    grey, (red, green, blue) = img.convert("L"), img.split()
+        del page
+    if img.mode != "RGB":
+        img = img.convert("RGB")
+    grey = img.convert("L")
     dark = ImageStat.Stat(grey.resize((64, 64))).median[0] < 110
     pick = ImageChops.lighter if dark else ImageChops.darker
-    grey = Image.blend(grey, pick(pick(red, green), blue), 0.5)
+    strong = pick(pick(img.getchannel("R"), img.getchannel("G")), img.getchannel("B"))
+    grey = Image.blend(grey, strong, 0.5)
+    del img, strong
     return _without_underlines(ImageOps.invert(grey) if dark else grey)
 
 
@@ -200,8 +208,9 @@ def try_text(image_bytes: bytes) -> str | None:
             try:
                 page = _easier_to_read(img)
             except Exception:
-                page = img      # better read as it is than not at all
-            return join_wrapped_links(
-                pytesseract.image_to_string(page, timeout=10).strip())
+                page = img.copy()   # better read as it is than not at all
+        del img                     # so its memory is free while Tesseract works
+        return join_wrapped_links(
+            pytesseract.image_to_string(page, timeout=10).strip())
     except Exception:
         return None
