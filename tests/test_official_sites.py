@@ -148,7 +148,7 @@ def test_a_scam_gains_nothing_from_a_companys_other_sites():
 def test_the_added_addresses_are_the_companies_own_names():
     """A list like this must not let anything else in: no cheap ending, no shared site, no name but the company's."""
     names = {site.split(".")[0] for sites in BRANDS.values() for site in sites} | set(BRANDS)
-    listed = json.loads((Path(urlscan.__file__).parent / "own_sites.json").read_text(encoding="utf-8"))
+    listed = json.loads((Path(urlscan.__file__).parent / "patterns" / "own_sites.json").read_text(encoding="utf-8"))
     assert set(listed) <= names and sum(len(endings.split()) for endings in listed.values()) > 700
     assert [site for site in REAL_SITES if site.rsplit(".", 1)[-1] in _CHEAPEST] == ["amazon.work"]    # where Amazon's own people sign in
     for name, endings in listed.items():
