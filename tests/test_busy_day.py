@@ -579,6 +579,16 @@ def test_a_plain_scan_that_breaks_gets_plain_words(client, monkeypatch, step):
     assert _shortcut_says(reply) == ("Not checked", SCAN_TROUBLE)
 
 
+def test_the_log_says_where_a_scan_broke_and_not_what_was_in_it(client, monkeypatch, caplog):
+    def broken(raw, **kwargs):
+        return {}[raw]      # this error's own words are the whole message
+
+    monkeypatch.setattr(app_module, "scan_sms", broken)
+    assert client.post("/api/scan", json={**SMS, "raw": "My code is 4711"}).status_code == 503
+    said = "\n".join(record.getMessage() for record in caplog.records)
+    assert "scan failed: KeyError" in said and "in broken" in said and "4711" not in said
+
+
 @pytest.mark.parametrize("live", [True, False])
 def test_a_finished_guest_scan_is_shown_even_if_it_cannot_be_counted(client, monkeypatch, live):
     """The database gets stuck after the last check, when only our own count is left."""
