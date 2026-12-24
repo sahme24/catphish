@@ -63,7 +63,7 @@ def test_a_toll_text_from_nobody_we_know_gets_a_warning():
 def test_an_email_with_such_a_link_gets_the_same_warning():
     mail = ("From: Tolls <news@mailer.example>\nSubject: Balance\nContent-Type: text/html\n\n"
             '<p>Your balance is due.</p><a href="https://ezpassnj.com-abcd.xin/pay">Pay now</a>')
-    assert any("ezpassnj.com" in finding.detail and finding.weight >= 20 for finding in scan(mail, offline=True).findings)
+    assert any("impersonates ezpassnj.com: " in finding.detail and finding.weight >= 20 for finding in scan(mail, offline=True).findings)
 
 
 @pytest.mark.parametrize("url", ["https://paypal-login.top/x", "https://gov.uk-dwpqd.top/uk", "https://ezpassnj.com-abcd.xin/pay"])
