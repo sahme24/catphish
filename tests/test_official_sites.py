@@ -46,10 +46,17 @@ def test_no_official_site_is_called_a_copy():
     "google.example", "google-ca.example", "google.cam", "google.co", "google.tk", "google.ml", "g00gle.ca",
     "google-login.ca", "googie-google.ca", "my-google.co.uk",
     "amaz0n.ca", "paypal.example", "paypa1.ca", "netflix.example", "netfl1x.ca", "microsoft-365.example", "microsoft.example",
-    "fedex.example", "fedex-ca.example", "scotiabank.example", "canadapost.example", "share.google",
+    "fedex.example", "fedex-ca.example", "scotiabank.example", "canadapost.example", "share-google.example",
     "apple.example", "apple.co.example", "appie-apple.co", "dhl.example", "dhl.de.dhl-parcel.example", "my-dhl.de"])
 def test_look_alikes_are_still_caught(host):
     assert impersonates(host)
+
+
+def test_an_address_under_a_companys_own_ending_is_no_copy():
+    """Nobody else can get one there. Google's share button makes short links to any site at all."""
+    for host in ("store.google", "domains.google", "learn.microsoft", "www.dhl"):
+        assert analyze_url(f"https://{host}/x").flags == []
+    assert not impersonates("share.google") and is_shared_site("share.google") and analyze_url("https://share.google/x").flags
 
 
 def test_shared_google_pages_are_judged_as_before():

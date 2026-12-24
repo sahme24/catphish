@@ -2,6 +2,7 @@
 import pytest
 
 from threadline.scanner import scan
+from threadline.sms import scan_sms
 from threadline.urlscan import PLAIN_HTTP, analyze_url, extract_urls, match_brand
 
 
@@ -16,16 +17,39 @@ def titles(case):
 
 @pytest.mark.parametrize("domain", [
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com", "s-microsoft.com",
-    "google-analytics.com", "onedrive.com", "dhl.ca", "logistics.dhl", "amazonmusic.com", "primevideo.com"])
+    "google-analytics.com", "onedrive.com", "dhl.ca", "logistics.dhl", "amazonmusic.com", "primevideo.com",
+    "store.google", "learn.microsoft", "x.y.apple"])
 def test_a_brands_own_addresses_are_not_imitations(domain):
     assert match_brand(domain) is None
 
 
 @pytest.mark.parametrize("domain", [
     "images-amazon.example", "images-amazon.com.example", "media-amazon.co", "ssl-images-amazon.net",
-    "my-dhl.com", "dhl.example", "schemas-microsoft.com", "google-analytics.example"])
+    "my-dhl.com", "dhl.example", "schemas-microsoft.com", "google-analytics.example",
+    "google.store", "store-google.com", "apple.example", "google.com-store.example"])
 def test_lookalikes_of_them_still_are(domain):
     assert match_brand(domain)
+
+
+# A family name or a fruit, not the company.
+@pytest.mark.parametrize("name, site, body", [
+    ("Chase Plumbing", "chase-plumbing.ca", "Here is the invoice for the kitchen tap: https://{}/invoice/12"),
+    ("Apple Orchard", "apple-orchard.ca", "Your apples are ready for pickup. Pay here: https://{}/checkout"),
+    ("Ups Electric", "ups-electric.ca", "Here is your invoice for the panel work: https://{}/pay")])
+def test_a_small_company_that_shares_a_famous_name(name, site, body):
+    body = body.format(site)
+    assert scan(mail(f"{name} <office@{site}>", body), offline=True).score < 20
+    assert scan_sms(f"{name}: {body}", offline=True).score < 20
+
+
+@pytest.mark.parametrize("site", ["chase-plumbing-login.com", "apple-id-orchard.com", "chase-secure.com", "ups-delivery.com", "apple-repair.ca",
+                                  "apple-music.ca", "amazon-orders.net", "secure-apple-farm.com", "app1e-orchard.ca", "amazon.ca-tours.example"])
+def test_a_fake_that_borrows_the_name_is_still_one(site):
+    assert any("impersonates" in f for f in analyze_url(f"https://{site}/a").flags)
+
+
+def test_a_link_from_googles_share_button_is_a_short_link_and_no_fake():
+    assert analyze_url("https://share.google/aB3dE").flags == analyze_url("https://bit.ly/aB3dE").flags != []
 
 
 def test_a_namespace_is_not_a_link_but_the_same_address_in_a_link_is():
