@@ -957,9 +957,10 @@ _AN_ADDRESS = re.compile(r"\S+[.]\w\S*")
 def _about_its_site(text: str, hosts: list[str]) -> bool:
     """True if the text names the company behind a link in it. A scammer can add any
     official link, and one that has nothing to do with the text proves nothing."""
-    said = _WORD.findall(_AN_ADDRESS.sub(" ", text[:2000].lower()))
-    words = {w for w in said if len(w) > 1 and w not in _ANY_NAME}
-    joined = "".join(said)
+    said = _WORD.findall(_AN_ADDRESS.sub(" ", text[:2000]))
+    # "TD" and "RBC" are names, and the "on" in "call us on" is not one for ontario.ca.
+    words = {w.lower() for w in said if (len(w) > 3 or len(w) > 1 and w.isupper()) and w.lower() not in _ANY_NAME}
+    joined = "".join(said).lower()
 
     def named(host: str) -> bool:
         if any(_on(host, tuple(sites)) and (brand in words or len(brand) > 4 and brand.replace(" ", "") in joined)
@@ -1231,8 +1232,8 @@ def _flat(text: str) -> str:
 def _parts(email: ParsedEmail) -> list[tuple[str, str, str]]:
     """(subject, text, sender's domain) for what the sender wrote, then for the
     message they passed on, if any. A receipt a friend forwards from Gmail is
-    the shop's, so it's judged by the address it first came from, or by none
-    ("") if that isn't shown."""
+    the shop's, so it's judged by the address it first came from. If that isn't
+    shown, a note above it says that somebody passed it on: then by none ("")."""
     subject, body = email.subject, email.body_seen
     domain = email.from_addr.rsplit("@", 1)[-1]
     start = _PASSED_ON.search(body)
@@ -1243,9 +1244,11 @@ def _parts(email: ParsedEmail) -> list[tuple[str, str, str]]:
         if re.match(r"\s*(?:fwd?|tr) ?:", subject, re.I):
             domain = ""
         return [(subject, _flat(f"{subject}\n{body}"), domain)]
+    # Nothing written above it and no address in it: then the words are the sender's own.
+    unknown = "" if body[:start.start()].strip() else domain
     first = _PASSED_ON_FROM.search(body[start.start():start.end() + 400])
     return [(subject, _flat(body[:start.start()]), domain),
-            (subject, _flat(body[start.start():]), first.group(1).lower() if first else "")]
+            (subject, _flat(body[start.start():]), first.group(1).lower() if first else unknown)]
 
 
 def _named(text: str, hosts: list[str], domain: str) -> bool:
