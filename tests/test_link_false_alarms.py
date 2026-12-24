@@ -31,8 +31,17 @@ def test_lookalikes_of_them_still_are(domain):
     assert match_brand(domain)
 
 
-# A family name or a fruit, not the company.
+# A family name, a town or a fruit, not the company.
 @pytest.mark.parametrize("name, site, body", [
+    ("Chase Miller", "chase-miller.com", "Hi, it's Chase. You can pay for the lesson here: https://{}/pay"),
+    ("Chevy Chase Dental", "chevy-chase-dental.com", "Your appointment is on Tuesday. Confirm: https://www.{}/book"),
+    ("The Chase Hotel", "the-chase-hotel.co.uk", "Your booking for Friday: https://{}/booking"),
+    ("Cannock Chase Cycling", "cannock-chase-cycling.co.uk", "The spring rides are up: https://{}/rides"),
+    ("Paper Chase", "paper-chase.co.uk", "20% off cards this week https://{}/cards"),
+    ("Green Apple Books", "green-apple-books.com", "Your books are in: https://{}/shelf"),
+    ("Big Apple Pizza", "big-apple-pizza.com", "Two slices for one tonight https://{}/menu"),
+    ("Oak Pop-Ups", "oak-pop-ups.ca", "Your spot at the market is booked https://{}/market"),
+    ("Start-Ups Oakville", "start-ups.ca", "See you Tuesday https://{}/event"),
     ("Chase Plumbing", "chase-plumbing.ca", "Here is the invoice for the kitchen tap: https://{}/invoice/12"),
     ("Apple Orchard", "apple-orchard.ca", "Your apples are ready for pickup. Pay here: https://{}/checkout"),
     ("Ups Electric", "ups-electric.ca", "Here is your invoice for the panel work: https://{}/pay")])
@@ -43,7 +52,10 @@ def test_a_small_company_that_shares_a_famous_name(name, site, body):
 
 
 @pytest.mark.parametrize("site", ["chase-plumbing-login.com", "apple-id-orchard.com", "chase-secure.com", "ups-delivery.com", "apple-repair.ca",
-                                  "apple-music.ca", "amazon-orders.net", "secure-apple-farm.com", "app1e-orchard.ca", "amazon.ca-tours.example"])
+                                  "apple-music.ca", "amazon-orders.net", "secure-apple-farm.com", "app1e-orchard.ca", "amazon.ca-tours.example",
+                                  "chase-alerts.com", "chase-7261.com", "chase-v.com", "the-chase-bank.com", "chase-miller-login.com", "ch4se-miller.com",
+                                  "chase-miller.top", "red-apple-id.com", "big-apple-support.com", "pop-ups-parcel.com",
+                                  "chase-plumbing.paypal-help.com", "big-apple-netflix.com"])
 def test_a_fake_that_borrows_the_name_is_still_one(site):
     assert any("impersonates" in f for f in analyze_url(f"https://{site}/a").flags)
 
