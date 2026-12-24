@@ -92,7 +92,15 @@ _AN_ERRAND = re.compile(
     r"thank(?:s| you) for (?!your (?:kind|under|reply|patien))|closed|ferm\u00e9e?|open (?:until|from|for)|pick ?up|drop (?:by|off)|arrive[sd]?|scheduled?|booked|renews?|moved to)\b|"
     r"\b(?:it's|this is|i'm|i am|c'est|ici) (?:the|your|la|le|ton|ta|votre|l')|\b(?:landlord|superintendent|plombier|concierge)\b|\b(?:the|your) \w+ (?:is|are|will|has) (?:ready|closed|booked|confirmed|cancell?ed|on|in|at|here|now|be)\b|"
     r"\b(?:at|by|from|before|after|until|between) \d{1,2}(?::\d\d)?\b(?! (?:years?|people|friends))|\b[\u00e0a] \d{1,2} ?h\b", re.I)
-_BLOCKED = (_NOT_A_CHAT, _A_NOTICE, _AN_ERRAND, _AN_EMAIL, _HIDDEN_LINK, _NOT_FRIENDLY, _A_DEMAND, _KNOWN_NAME)
+# These want something today, so "weeks later" is wrong: the numbers that came to your phone,
+# a family member's or friend's new number, or a move to another chat app.
+_WANTS_IT_NOW = re.compile(
+    r"\b(?:numbers|digits|chiffres|num\u00e9ros)\b.{0,60}\b(?:came|come|sent|got|get|arrived?|reached|received|popped|phone|re\u00e7us?|arriv\u00e9s?|t\u00e9l\u00e9phone)\b|"
+    r"\b(?:came|sent|got|arrived|reached|received|re\u00e7u|arriv\u00e9)\b.{0,60}\b(?:numbers|digits|chiffres)\b|"
+    r"\b(?:read|forward|tell|give|dis|donne|lis|transf\u00e8re)[- ](?:it |them |that |les |le )?(?:to )?(?:me|moi)\b|"
+    r"\b(?:new|different|temporary|other|nouveau|autre) (?:\w+ )?(?:number|num\u00e9ro|phone|t\u00e9l\u00e9phone)\b|\bchang\w+ (?:de |my |of )?(?:numbers?|num\u00e9ro)\b|"
+    r"\b(?:whats ?app|telegram|signal|wechat|viber|snapchat|snap|discord|messenger|skype|kik|imo|zangi)\b|\bon line\b", re.I)
+_BLOCKED = (_WANTS_IT_NOW, _NOT_A_CHAT, _A_NOTICE, _AN_ERRAND, _AN_EMAIL, _HIDDEN_LINK, _NOT_FRIENDLY, _A_DEMAND, _KNOWN_NAME)
 
 
 def tip_for(case) -> dict | None:
@@ -106,8 +114,7 @@ def tip_for(case) -> dict | None:
     if len(text) > _LONGEST or _EMAIL_LINES.search(text):
         return None     # before the spaces go, or a long gap could hide an ending that was cut
     text = " ".join(text.replace("\u2019", "'").replace("|", "I").split())
-    # Moving the chat to WhatsApp is part of it, so that name doesn't count.
-    text = _PHONE.sub(" ", re.sub(r"\bwhats ?app\b", " ", text, flags=re.I))
+    text = _PHONE.sub(" ", text)
     if not _AN_OPENER.search(text) or any(p.search(text) for p in _BLOCKED):
         return None
     return dict(TIP)
