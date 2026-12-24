@@ -46,6 +46,27 @@ _OPEN_IT = _any(r"\b(?:locked|frozen|suspended|disabled|blocked)\b.{0,80}\b(?:un
 
 _MY_STORY = _any(r"\bi\b")
 
+# --- Paying in gift cards, passing on a code -----------------------------------
+# Nobody you owe money takes gift cards for it. A study that pays you in them does exist.
+_IN_CARDS = (r"(?:in|with|by|using|via|through) (?:\w+ ){0,3}(?:e-?)?(?:gift ?(?:cards|vouchers|certificates)|(?:apple|itunes|steam|google play|vanilla|razer(?: gold)?) cards)\b")
+_DEBT = r"(?:fees?|fines?|tax(?:es)?|debts?|bail|bond|penalt(?:y|ies)|tolls?|customs|dut(?:y|ies)|arrears|warrant)"
+_OWED = _any(rf"\b{_DEBT}\b")
+_CARDS_FOR_IT = _any(rf"\b(?:pay|settle|clear|cover)\b[^.!?]{{0,50}}\b{_DEBT}\b[^.!?]{{0,40}}\b{_IN_CARDS}",
+                     rf"\bpay (?:\w+ ){{0,2}}[$£€₹]? ?\d[\d,.]*(?: \w+)? {_IN_CARDS}")
+_PAID_IN_CARDS = _any(rf"\b(?:pay|paid|payable|settled?|cleared?|accepted)\b(?: (?:it|this|that|now|today|only|the (?:amount|money|total))){{0,2}} {_IN_CARDS}")
+# "Send me the code": only one that says itself what it is and that it just came to your phone.
+_THE_CODE = (r"(?:the|that|your) (?:\w+ ){0,2}(?:(?:\d|four|five|six|eight)[- ]?digits?|verification|security|log-?in|confirmation|"
+             r"activation|one[- ]time|sms)(?: \w+){0,2} code\b")
+_CAME = (r"(?:(?:we|i)(?: have|'ve)?(?: just)? (?:sent|texted|messaged|e-?mailed)|you(?: have|'ve)?(?: just)? (?:got|get|received?)|"
+         r"(?:that )?(?:just |was |has been )?(?:came|arrived|sent|texted))")
+_PASS_IT_ON = _any(rf"\b(?:send|forward|give|tell|read|share|text) (?:me|us)(?: back)? {_THE_CODE}[^.!?]{{0,20}}\b{_CAME}\b",
+                   rf"\b(?:reply|respond|text|write) (?:back )?(?:to (?:me|us|this (?:text|message|number)) )?with {_THE_CODE}[^.!?]{{0,20}}\b{_CAME}\b")
+# "We never ask you to ...", "No office wants you to ...", "Scammers tell people to ...", but not "Do not ignore this: ..."
+_SAYS_NOT = _any(r"\b(?:never|not|nobody|no one|no (?:\w+ ){0,2}(?:offices?|officer|agency|government|bank|court|police|company|business)|"
+                 r"\w+n't|avoid|scam\w*|fraud\w*|fakes?|callers?)(?: (?:ever|just|asks?|asked|asking|wants?|will|would|should|tells?|telling|have|"
+                 r"has|needs?|requires?|requests?|be|you|anyone|anybody|people|us|them|to|says?|who|that|claims?|trying|gets?))*\W*$")
+_WE_PAY = _any(r"\b(?:we|we'll|will|they)\b[^.!?]{0,12}$")
+
 # --- Big companies with a number to call --------------------------------------
 # They answer in their own app. None of them texts you a number for "support".
 _BIG_NAME = (r"(?:paypal|coinbase|binance|kraken|gemini|crypto\.com|metamask|ledger|robinhood|google(?: play)?|gmail|apple|icloud|amazon|"
@@ -146,6 +167,16 @@ _CLICK_HERE = _any(r"\bclick here\b")
 _CONTACT_US = _any(r"\b(?:call|cont[ae]ct)\b")
 
 
+def _asked(for_it: re.Pattern, text: str, *unless: re.Pattern) -> bool:
+    """True if the text asks for it, and doesn't say in the same sentence that nobody should."""
+    for found in islice(for_it.finditer(text), 20):
+        said = text[max(0, found.start() - 160):found.start()]
+        said = said[max(map(said.rfind, ".!?")) + 1:]
+        if not any(words.search(said) for words in (_SAYS_NOT, *unless)):
+            return True
+    return False
+
+
 def _disguised(text: str) -> bool:
     """A word like "l0c.ked": nobody types that by accident in a notice."""
     return any(_MARK.search(m.group()) and m.group().lower().translate(_LOOKS) in _HIDDEN
@@ -165,8 +196,17 @@ def problem_findings(text: str, sent: bool, hosts: list[str], official: bool = F
         return warn("Police or court threat",
                     "It threatens you with a case or an arrest and wants you to call or pay right away. Police and courts "
                     "don't do that by text. Look up the office's number yourself and ask.", 25)
+    if _asked(_CARDS_FOR_IT, seen, _WE_PAY) or _near(_OWED, _PAID_IN_CARDS, seen, 80) and _asked(_PAID_IN_CARDS, seen, _WE_PAY):
+        return warn("Wants to be paid in gift cards",
+                    "It wants gift cards for a fee, a fine or a debt. Nobody you really owe money takes them. Once somebody has "
+                    "the numbers on the cards, the money is gone.", 25)
     if official:
         return []
+
+    if _asked(_PASS_IT_ON, seen):
+        return warn("Asks for a code sent to you",
+                    "It asks you to pass on a code. That code lets them into your account. Never share one, even with "
+                    "a friend: their account may have been taken over.", 25)
 
     if (_DEAR.search(text) and _CONTACT_US.search(text) or _CLICK_HERE.search(text)) and _disguised(text):
         return warn("Words spelled to get past filters",

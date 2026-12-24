@@ -503,7 +503,7 @@ _SEND_NOW = _any(r"\b(?:send|transfer|lend|deposit)\b.{0,60}\d.{0,140}\b(?:bsb|a
 _ERRAND = _any(r"\bgift ?cards?\b.{0,160}\b(?:scratch|codes?|reimburse\w*|irs|arrest\w*|warrant)\b",
                r"\b(?:can|could|would|will|need|want) you\b.{0,120}\bgift ?cards?\b.{0,160}\b(?:staff|clients?|employees?)\b",
                r"\bi(?:'d| would| do| really)? (?:need|want|like)\b.{0,80}\bgift ?cards?\b.{0,160}\b(?:staff|clients?|employees?)\b",
-               r"\birs\b.{0,200}\bgift ?cards?\b", r"\b(?:staffs?|employees?|clients?)\b.{0,200}\bstore run\b",
+               r"\birs\b(?!.{0,30}\b(?:never|not|\w+n't) (?:\w+ ){0,2}(?:ask|accept|take|want|demand|request|require)).{0,200}\bgift ?cards?\b", r"\b(?:staffs?|employees?|clients?)\b.{0,200}\bstore run\b",
                r"\b(?:staffs?|employees?|clients?)\b.{0,200}\b(?:buy|purchas\w*|grab|need|surpris\w*|"
                r"get (?:me|us|them|some|a few|\d+))\b.{0,60}\bgift ?cards?\b",
                r"\bavailable (?:at the moment|right now)\b.{0,60}\b(?:task|errand)\b",
