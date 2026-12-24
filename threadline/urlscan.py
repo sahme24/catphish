@@ -121,13 +121,14 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "vanguard": ("vanguard.com", "vanguard.ca", "vanguard.co.uk", "vanguard.com.au"),
 }
 
+# Endings a company runs itself, like store.google. Nobody else can get an address there.
+OWN_ENDINGS = frozenset("amazon apple chase dhl fedex google microsoft netflix ups".split())
 # Addresses a brand uses for its own pictures, fonts and statistics. Real mail
-# from it is full of them, and nobody else can register or use one. `dhl` is the
-# company's own ending. They only stop a link being called an imitation: they
-# never prove who sent a message.
+# from it is full of them, and nobody else can register or use one. They only stop
+# a link being called an imitation: they never prove who sent a message.
 _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
-    "s-microsoft.com", "onedrive.com", "google-analytics.com", "dhl", "paypal.me",
+    "s-microsoft.com", "onedrive.com", "google-analytics.com", "paypal.me", *OWN_ENDINGS,
 }
 # Real sites that a company on the list above runs next to its main ones, and one
 # courier whose name is close to Interac's. Exact names that are known for certain,
@@ -150,6 +151,15 @@ ANYONES_PAGE = "a page there can be made by anyone"
 # a borrowed page on some town's gov.br site is still worth a warning.
 _SUFFIXES = {"gov.br", "gouv.fr"}
 
+# A company name that is also an everyday word or a family name, with a trade or a
+# place behind it: apple-orchard.ca, chase-plumbing.ca. Only words no fake site
+# uses, so nothing like "music", "repair", "store" or "delivery".
+OTHER_TRADE = (
+    r"(?:apple|amazon|chase|ups)(?:[ -](?:and|orchards?|farms?|trees?|cider|valley|hills?|river|basin|rain ?forest|adventures?|tours|"
+    r"plumbing|electric(?:al)?|heating|roofing|landscaping|excavating|carpentry|construction|masonry|paving|painting|flooring|fencing|"
+    r"drywall|welding|towing|dental|dentistry|veterinary|chiropractic|physiotherapy|daycare|preschool|church|barbers?|barbershop|salon|"
+    r"bakery|cafe|catering|restaurant|pizza|grill|brewery|winery|vineyards?|florist|nursery|kennels?|lodge|campground|hockey|soccer|yoga))+")
+_OTHER_TRADE = re.compile(OTHER_TRADE)
 # Real names one or two letters from a brand, so never a typo of it.
 _OTHER_NAMES = {"trevor", "tresor", "easypark", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
                 "banesco", "behance", "case", "ficbook", "getflex", "inera", "inter", "interfax",
@@ -242,7 +252,7 @@ SOCIAL_SITES = frozenset((
 
 SHORTENERS = {
     "bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly",
-    "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "tiny.cc",
+    "rebrand.ly", "cutt.ly", "rb.gy", "shorturl.at", "tiny.cc", "share.google",
 }
 
 # Places anyone can put a page or a short link on. One bad page there says
@@ -252,7 +262,7 @@ SHARED_HOSTS = SHORTENERS | SOCIAL_SITES | {
     # Documents, forms, files and bills
     "icloud.com", "docusign.com", "docusign.net", "paypal.com",
     "docs.google.com", "drive.google.com", "sites.google.com", "forms.gle", *_ANYONES_PAGES,
-    "share.google", "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
+    "forms.office.com", "sharepoint.com", "onedrive.live.com", "1drv.ms",
     "dropbox.com", "box.com", "wetransfer.com", "we.tl", "mega.nz", "mediafire.com",
     "sendspace.com", "limewire.com", "scribd.com", "issuu.com", "pastebin.com",
     "docsend.com", "evernote.com", "notion.so", "notion.site", "canva.com", "canva.site",
@@ -342,6 +352,8 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
     if _is_or_under(domain, _ALL_LEGIT) or _is_or_under(domain, _BRAND_ASSETS):
         return None
     label = domain.rsplit(".", 1)[0]
+    if _OTHER_TRADE.fullmatch(label.split(".")[0]):
+        return None
     for brand, legit in BRANDS.items():
         m = BRAND_PATTERNS[brand].search(domain)
         if m:
