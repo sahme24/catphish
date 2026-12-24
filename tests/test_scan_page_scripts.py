@@ -27,7 +27,7 @@ def _rule(path):
 
 def test_only_the_pages_own_scripts_are_named():
     rule, page = _rule("/scan")
-    written = re.findall(r"<script>(.*?)</script>", page, re.S)
+    written = [code.split("</script>")[0] for code in page.split("<script>")[1:]]
     want = {"'sha256-" + base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() + "'" for code in written}
     assert len(want) == 2 and set(rule["script-src"].split()) == {"'self'"} | want
     # Every script is found: no other spelling of the tag, and none inside a comment.
