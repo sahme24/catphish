@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
@@ -323,6 +323,30 @@ def _age_finding(domain: str) -> Finding | None:
                    category="reputation")
 
 
+AGES_LOOKED_UP = 5      # websites per message
+
+
+def ages_of(sites: list, seconds: float) -> list[Finding]:
+    """How new these websites are, for each one we hear about in time."""
+    pool = ThreadPoolExecutor(max_workers=AGES_LOOKED_UP)
+    jobs = [pool.submit(_age_finding, site) for site in sites]
+    done = wait(jobs, seconds).done
+    pool.shutdown(wait=False, cancel_futures=True)
+    return [job.result() for job in jobs if job in done and not job.exception() and job.result()]
+
+
+def count_twins_once(findings: list) -> None:
+    """A new shop often buys two addresses, maplecafe.ca and maplecafe.com, and
+    one leads to the other. That they are new is one sign then, not two."""
+    counted = set()
+    for finding in sorted(findings, key=lambda finding: -finding.weight):
+        if finding.weight and finding.category == "reputation" and " was registered " in finding.detail:
+            name = finding.detail.split(".")[0]
+            if name in counted:
+                finding.weight = 0
+            counted.add(name)
+
+
 def _redirect_job(link: str, already_aged: list, kind: str = "email",
                   landed_links: list | None = None) -> list[Finding]:
     """Trace one link, then check how old the site it lands on is.
@@ -413,7 +437,7 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
     # run them all concurrently: worst case drops from the SUM of the slow
     # calls to the single slowest one. Results keep deterministic order.
     # Each task carries the name of the service it asks.
-    tasks: list = [(outcome.RDAP, lambda d=d: _age_finding(d)) for d in domains[:5]]
+    tasks: list = [(outcome.RDAP, lambda d=d: _age_finding(d)) for d in domains[:AGES_LOOKED_UP]]
     if vt_key:
         tasks += [(outcome.VIRUSTOTAL, lambda d=d: _virustotal_domain(d, vt_key))
                   for d in domains[:4]]
@@ -525,4 +549,5 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
         findings.append(Finding(INFO, "Some providers skipped",
                                 f"No API key configured for: {', '.join(skipped)}. "
                                 "Add keys to .env to enable.", category="reputation"))
+    count_twins_once(findings)
     return findings
