@@ -1,0 +1,119 @@
+{
+ "outcome": {
+  "key": "nothing_found",
+  "label": "Nothing found by our checks",
+  "advice": "The AI review didn't run on this one, and our checks alone miss some scams. That's not a guarantee. If it asks for money or a password, check another way first.",
+  "tone": "neutral",
+  "case_score": 0
+ },
+ "verdict_label": "Nothing found by our checks",
+ "findings": [
+  {
+   "severity": "info",
+   "title": "Sender not provided",
+   "detail": "No sender number was given, so number heuristics skipped.",
+   "weight": 0,
+   "category": "sender"
+  },
+  {
+   "severity": "info",
+   "title": "No links present",
+   "detail": "The message body contains no URLs.",
+   "weight": 0,
+   "category": "url"
+  },
+  {
+   "severity": "info",
+   "title": "Some providers skipped",
+   "detail": "No API key configured for: VirusTotal, AbuseIPDB, URLhaus. Add keys to .env to enable.",
+   "weight": 0,
+   "category": "reputation"
+  }
+ ],
+ "checks": [
+  {
+   "name": "Sender",
+   "status": "skipped",
+   "detail": "No number or address was given."
+  },
+  {
+   "name": "Wording",
+   "status": "done",
+   "detail": "No pressure or requests for private details found."
+  },
+  {
+   "name": "Links",
+   "status": "skipped",
+   "detail": "None in this message."
+  },
+  {
+   "name": "Scam and abuse lists",
+   "status": "skipped",
+   "detail": "There was no link or file to look up."
+  },
+  {
+   "name": "Known scam messages",
+   "status": "done",
+   "detail": "Not a close copy of any scam message we know."
+  },
+  {
+   "name": "Word model (Bayes)",
+   "status": "skipped",
+   "detail": "Not set up on this server."
+  },
+  {
+   "name": "AI review",
+   "status": "skipped",
+   "detail": "This server has no AI set up."
+  }
+ ],
+ "action_plan": {
+  "scam_type": "family",
+  "scam_label": "Family emergency message",
+  "headings": {
+   "next_steps": "What to do in the next 5 minutes",
+   "dont": "What NOT to do",
+   "if_clicked": "If you already clicked, replied or paid",
+   "contacts": "Who to contact",
+   "wants": "If this were a scam, it would want you to"
+  },
+  "wants": "Make you think a loved one is in trouble on a new number, so you send money fast.",
+  "next_steps": [
+   "Stop. Take a breath before you send anything.",
+   "Call your family member on the number you already have saved.",
+   "If you can't reach them, call another family member who would know."
+  ],
+  "dont": [
+   "Don't send money to a new number or a new bank account.",
+   "Don't trust a voice note or call alone. Voices can be faked.",
+   "Don't keep it secret, even if they ask you to."
+  ],
+  "if_clicked": [
+   "If you sent money, call your bank's fraud line now on the number on the back of your card. Ask them to stop the payment.",
+   "Block the new number.",
+   "Never share a one-time code. No real company will ask you to read one out or type it in for them.",
+   "Report it to your local fraud reporting service or the police. Search for the official site yourself."
+  ],
+  "contacts": [
+   {
+    "who": "Your family member",
+    "how": "Call the number you already have saved for them."
+   },
+   {
+    "who": "Your bank, if you sent money",
+    "how": "Call the number on the back of your card."
+   },
+   {
+    "who": "Your local fraud reporting service",
+    "how": "Search for your country's official fraud reporting site yourself. Don't use links from the message."
+   }
+  ],
+  "verify": "If in doubt, call your family member on the number you already have saved. Or ask something only they would know. Never use the new number in this message."
+ },
+ "verification_step": "If in doubt, call your family member on the number you already have saved. Or ask something only they would know. Never use the new number in this message.",
+ "recommendations": [
+  "If it does turn out to be fake, report it: in Canada, the US, the UK or New Zealand, forward a text to 7726 for free. Anywhere else, or if it wasn't a text, use the app's \"Report\" or \"Block\" button."
+ ],
+ "anon_scans_left": 0,
+ "kind": "sms"
+}

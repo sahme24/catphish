@@ -1,0 +1,93 @@
+name: iPhone app
+
+# Only for work on the app. Standard runners, no secrets, no signing.
+on:
+  push:
+    branches: [feat/iphone-app]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  PHONE: iPhone 17 Pro
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Get ready
+        run: ios/tools/ready.sh
+      - name: Start two CatPhish servers
+        run: ios/tools/server.sh 8791 200 && ios/tools/server.sh 8792 1
+      - name: Build
+        run: ios/tools/build.sh
+      - name: Tests
+        run: ios/tools/test.sh CatPhishTests
+      - name: The app on a phone
+        if: ${{ !cancelled() }}
+        run: ios/tools/test.sh CatPhishUITests/AppTests
+      - name: Keep pictures and logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tests
+          path: ${{ runner.temp }}/out
+          retention-days: 5
+
+  film:
+    name: Video
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Get ready
+        run: ios/tools/ready.sh
+      - name: Start a CatPhish server
+        run: ios/tools/server.sh 8791 200
+      - name: Build
+        run: ios/tools/build.sh
+      - name: Film
+        run: ios/tools/film.sh
+      - name: Keep the video
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: video
+          path: ${{ runner.temp }}/out
+          retention-days: 5
+
+  release:
+    name: Release build
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Same words as the website
+        run: python3 ios/tools/same_words.py
+      - name: Build it and look inside
+        run: ios/tools/release.sh

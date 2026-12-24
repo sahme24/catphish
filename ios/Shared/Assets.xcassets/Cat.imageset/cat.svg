@@ -1,0 +1,16 @@
+<!-- CatPhish mark: symmetrical continuous monoline lynx head with forked ear tips. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <g stroke="#FF8B2B" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Crown and inner ear curves flaring into outer ear tips -->
+    <path d="M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4"/>
+    <!-- Upper ear tufts sweeping down outer ears, across brow, and down nose bridge -->
+    <path d="M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4"/>
+    <path d="M46.2 7.8 Q47.0 10.2 47.4 12.6 C48.8 18.2 48.6 23.8 46.6 28.4 C42.8 29.4 39.2 30.8 37.8 33.4 C37.4 35.8 37.4 39.2 37.4 42.4"/>
+    <!-- Symmetrical cheeks sweeping into crossed muzzle and nose sides -->
+    <path d="M17.4 28.4 C14.6 32.0 12.6 35.6 12.8 39.4 C13.0 42.8 16.2 44.6 19.2 46.4 C21.6 47.8 23.6 50.6 26.6 50.2 C28.8 49.9 30.5 48.4 32.0 46.8 C34.2 44.6 36.2 43.4 37.4 42.4"/>
+    <path d="M46.6 28.4 C49.4 32.0 51.4 35.6 51.2 39.4 C51.0 42.8 47.8 44.6 44.8 46.4 C42.4 47.8 40.4 50.6 37.4 50.2 C35.2 49.9 33.5 48.4 32.0 46.8 C29.8 44.6 27.8 43.4 26.6 42.4"/>
+    <!-- Nose top bridge and rounded chin -->
+    <path d="M26.6 42.2 Q32 40.8 37.4 42.2"/>
+    <path d="M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4"/>
+  </g>
+</svg>
