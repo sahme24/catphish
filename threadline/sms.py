@@ -65,7 +65,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
 # "TD Garden", or a shop that says how it ships or how you can pay.
 _NOT_THE_BRAND = re.compile(
     rf"\b{OTHER_TRADE}\b|"
-    r"\b\w+-ups\b|\bups (?:and downs|battery|backup)\b|"
+    r"\b\w+-ups\b|\bups (?:and downs|battery|backup)\b|\b(?:big|green|golden|red|little|crab|candy|wild|sweet)[ -]apple\b|"
     r"\bapple (?:health(?: \(medicaid\))?(?= (?:coverage|plan|renewal))|trees?|pick(?:ing|ers?)|orchards?|pies?|cider|valley|farms?|"
     r"pay receipt)\b|\btd garden\b|\bamazon (?:rain ?forest|river|basin)\b|\bnational bank holiday\b|"
     r"\b(?:by|with|via) interac(?: e-?transfer)? (?:at the|in)\b|"
