@@ -35,10 +35,16 @@ def test_an_ordinary_line_does_not_free_a_scam_letter(line, where):
 
 
 def test_a_line_in_the_middle_does_not_free_a_scam_letter():
-    for line in ("Do not send bitcoin.", "On Friday at the market Kim wrote:", "Manage your preferences"):
+    for line in ("Do not send bitcoin.", "On Friday at the market Kim wrote:", "Manage your preferences", SMALL_TALK * 60):
         for name, (sender, body, _) in LETTERS.items():
             first, rest = body.split(". ", 1)
             assert score(sender, f"{first}.\n\n{line}\n\n{rest}") >= SUSPICIOUS_AT, (line, name)
+
+
+@pytest.mark.parametrize("line", ["Could you feed the fish?", "Are you free on Sunday at 2 pm?"])
+def test_a_friendly_question_does_not_excuse_a_stranger_who_wants_your_number_or_a_transfer(line):
+    for name in ("a discreet request", "send me your number", "wire before noon"):
+        assert score(SCAMS[name][0], SCAMS[name][1] + " " + line) >= SUSPICIOUS_AT, name
 
 
 def test_a_warning_without_a_full_stop_takes_no_words_of_the_letter_with_it():
