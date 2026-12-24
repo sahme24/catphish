@@ -38,7 +38,7 @@ import idna
 
 from . import outcome, playbooks
 from .models import INFO, OK, WARN
-from .parser import _FREE_TEXT_RE, ParsedEmail, _find_source, _person, read_message
+from .parser import ParsedEmail, _find_source, _person, _unquoted, _without_notes, read_message
 from .redirects import CROSS_DOMAIN_TITLE
 from .urlscan import PLAIN_HTTP
 
@@ -152,9 +152,7 @@ _SERVICES = (_google, _microsoft, _yahoo)
 def _plain(value: str) -> str:
     """A header without comments and quoted words, which can hold words the
     sender chose. "" when it can't be read for certain."""
-    value = " ".join(value[:10_000].split())
-    for _ in range(5):
-        value = _FREE_TEXT_RE.sub(" ", value)
+    value = _without_notes(_unquoted(" ".join(value[:10_000].split())), " ")
     return "" if re.search(r'[()"\\]', value) else value
 
 
