@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from test_scan_page_browser import PHONE, SHOT, TEXT, result, scan_page, site  # noqa: F401  (three of them are fixtures)
+from threadline import db
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 IPHONE = ("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 "
@@ -33,6 +34,16 @@ def _sent(page):
     return [message["raw"] for message in page.evaluate("sent")]
 
 
+def _pick(page):
+    with page.expect_file_chooser() as chooser:
+        page.tap("#askShot")
+    chooser.value.set_files(SHOT)
+
+
+def _kept(page):
+    return page.evaluate("caches.has('asked-message')")
+
+
 @pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
 def test_a_copied_message_is_checked_with_one_tap(home, agent):
     page = home("done", agent=agent)
@@ -53,9 +64,7 @@ def test_a_screenshot_is_checked_as_soon_as_it_is_picked(home, result):  # noqa:
         seen.append(route.request.post_data_buffer)
         route.fulfill(json=result)
     page.route("**/api/scan/image", answer)
-    with page.expect_file_chooser() as chooser:
-        page.tap("#askShot")
-    chooser.value.set_files(SHOT)
+    _pick(page)
     page.locator("#results").wait_for()
     assert len(seen) == 1 and SHOT["buffer"] in seen[0] and b"image/png" in seen[0]
 
@@ -69,8 +78,25 @@ def test_a_copied_email_keeps_the_address_behind_its_button(home):
     assert raw.startswith("Content-Type: text/html") and "https://mail.example/keep" in raw
 
 
+def test_a_signed_in_person_is_checked_with_their_own_key(home, site):  # noqa: F811
+    """The check waits until the page knows who is asking."""
+    page, key = home("done"), "sk-ant-" + "k" * 30
+    user = db.upsert_google_user("one-tap@example.com", "Tester", "one-tap")
+    page.context.add_cookies([{"name": "__session", "value": db.create_session(user["id"]), "url": site[1]}])
+    page.evaluate("([slot, key]) => localStorage.setItem(slot, key)", [f"catphish-anthropic-key:{user['id']}", key])
+    page.add_init_script("""const ask = window.fetch; window.fetch = async (...what) => {
+      if (what[0] === "/api/me") await new Promise(done => setTimeout(done, 500));
+      return ask(...what); }""")
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert [(m["raw"], m.get("anthropic_key")) for m in page.evaluate("sent")] == [(TEXT, key)]
+
+
 def test_nothing_copied_yet_is_said_right_there(home):
     page = home("done")
+    # A screen reader only reads new words out in a box that was already there.
+    assert page.locator("#askNote").evaluate("e => getComputedStyle(e).display") != "none"
     page.evaluate("navigator.clipboard.writeText('')")
     page.tap("#askPaste")
     page.get_by_text("There’s nothing copied yet.").wait_for()
@@ -101,8 +127,9 @@ LEAVE = """async ([text, age]) => {
 }"""
 
 
-@pytest.mark.parametrize("path, age", [("/scan", 0), ("/scan?asked=1", 61_000), ("/scan?asked=1", None)],
-                         ids=["another way in", "too old", "nothing there"])
+@pytest.mark.parametrize("path, age", [
+    ("/scan", 0), ("/scan?asked=1", 61_000), ("/scan?asked=1", -86_400_000), ("/scan?asked=1", None)],
+    ids=["another way in", "too old", "clock set back", "nothing there"])
 def test_only_a_fresh_tap_starts_a_check(home, site, path, age):  # noqa: F811
     page = home("done")
     if age is not None:
@@ -110,43 +137,151 @@ def test_only_a_fresh_tap_starts_a_check(home, site, path, age):  # noqa: F811
     page.goto(site[1] + path, wait_until="networkidle")
     page.wait_for_timeout(300)
     assert _sent(page) == [] and page.locator("#quickPaste").is_visible()
-    assert page.evaluate("caches.has('asked-message')") is False
-    assert page.url.endswith("/scan")
+    assert not _kept(page) and page.url.endswith("/scan")
+    assert ("didn’t come along" in page.locator("#quickNote").inner_text()) == ("asked" in path)
 
 
-def test_a_browser_that_keeps_nothing_still_gets_to_the_buttons(home):
+@pytest.mark.parametrize("how", ["offline", "server down"])
+@pytest.mark.parametrize("what", ["words", "picture"])
+def test_a_lost_connection_keeps_nothing_and_says_so(home, site, how, what):  # noqa: F811
+    page = home("done")
+    _copy(page, plain=TEXT)
+    if how == "offline":
+        page.context.set_offline(True)
+    else:
+        page.route(site[1] + "/scan", lambda route: route.fulfill(status=502, body="Bad gateway"))
+    _pick(page) if what == "picture" else page.tap("#askPaste")
+    page.get_by_text("We can’t reach CatPhish right now.").wait_for()
+    assert page.url == site[1] + "/" and not _kept(page)
+    page.context.set_offline(False)
+    page.unroute(site[1] + "/scan")
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert _sent(page) == [TEXT]
+
+
+@pytest.mark.parametrize("path", ["/", "/privacy", "back"])
+def test_a_copy_that_never_arrived_is_thrown_away_by_the_next_page(home, site, path):  # noqa: F811
+    """The connection can still be lost between the look and the leap."""
+    page = home("done")
+    page.evaluate(LEAVE, [TEXT, 0])
+    assert _kept(page)
+    if path == "back":    # the page the browser had put aside
+        page.evaluate("dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}))")
+    else:
+        page.goto(site[1] + path, wait_until="networkidle")
+    page.wait_for_timeout(200)
+    assert not _kept(page)
+
+
+def test_a_scan_page_that_never_opens_is_given_up_on(home, site):  # noqa: F811
+    page, asked = home("done"), []
+    page.add_init_script("""const wait = window.setTimeout;
+      window.setTimeout = (run, ms, ...more) => wait(run, ms === 15000 ? 700 : ms, ...more);""")
+    page.reload(wait_until="networkidle")
+    _copy(page, plain=TEXT)
+    page.route(site[1] + "/scan?asked=1", asked.append)    # it answers the look, then hangs
+    page.evaluate("document.getElementById('askPaste').click()")
+    page.wait_for_timeout(1500)
+    [held] = asked
+    held.fulfill(status=204)    # no page to go to, so this one stays
+    assert page.locator("#askNote").inner_text().startswith("We can’t reach CatPhish right now.")
+    assert page.url == site[1] + "/" and not _kept(page)
+
+
+@pytest.mark.parametrize("what", ["words", "picture"])
+def test_a_browser_that_keeps_nothing_says_so_beside_the_same_buttons(home, what):
     page = home("done")
     page.add_init_script("Object.defineProperty(window, 'caches', {get() { throw new DOMException('no', 'SecurityError'); }})")
     page.reload(wait_until="networkidle")
     _copy(page, plain=TEXT)
-    page.tap("#askPaste")
-    page.locator("#quickPaste").wait_for()
+    _pick(page) if what == "picture" else page.tap("#askPaste")
+    page.get_by_text("Your message didn’t come along.").wait_for()
     assert page.url.endswith("/scan") and _sent(page) == []
+    page.tap("#quickPaste")
+    page.locator("#results").wait_for()
+    assert _sent(page) == [TEXT]
+
+
+def test_no_room_for_a_picture_leaves_nothing_behind(home):
+    page = home("done")
+    page.evaluate("""() => { const put = Cache.prototype.put; Cache.prototype.put = function (key, value) {
+      return key === "/asked/message" ? Promise.reject(new DOMException("full", "QuotaExceededError")) : put.call(this, key, value); }}""")
+    _pick(page)
+    page.get_by_text("Your message didn’t come along.").wait_for()
+    assert not _kept(page)
+
+
+SMALL_PRINT = ["We don’t save your message.", "An AI company and link-checking services may see parts of it.",
+               "We may open its links, which can alert the sender.", "By checking you agree to the terms."]
+PHONES = [(320, 460), (360, 560), (375, 548), (390, 664), (393, 659), (412, 839), (667, 331)]
+
+
+@pytest.mark.parametrize("path, note, buttons", [
+    ("/", "#askTerms", ["#askShot", "#askPaste"]), ("/scan", "#quickTerms", ["#quickPaste", "#quickShot"]),
+    ("/scan typing", "#quickTerms", ["#analyze"])])
+def test_what_happens_to_a_message_is_read_before_any_button(home, site, path, note, buttons):  # noqa: F811
+    """The server counts on it for people without an account, so words under the
+    buttons are not enough: on a small screen they could go unseen."""
+    page = home("done")
+    page.goto(site[1] + path.split()[0], wait_until="networkidle")
+    if "typing" in path:
+        page.tap("#quickType")
+    words = page.locator(note)
+    assert all(line in words.inner_text() for line in SMALL_PRINT)
+    assert [link.get_attribute("href") for link in words.locator("a").all()] == ["/terms", "/privacy"]
+    for width, height in PHONES:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(60)
+        page.evaluate("scrollTo(0, 0)")
+        box = words.bounding_box()
+        tops = [page.locator(name).bounding_box() for name in buttons]
+        assert box["y"] + box["height"] <= min(top["y"] for top in tops), (width, height)
+        if path == "/" and height > 540:    # a whole phone: all of it on the first screen
+            assert max(top["y"] + top["height"] for top in tops) <= height, (width, height)
+            assert min(top["height"] for top in tops) >= 56
 
 
 @pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
-def test_both_buttons_are_on_the_first_screen_of_a_small_phone(home, agent):
-    page = home("done", agent=agent, height=667)
-    for name in ("#askShot", "#askPaste"):
-        box = page.locator(name).bounding_box()
-        assert box["y"] + box["height"] <= 667 and box["height"] >= 56, (name, box)
+def test_the_front_page_of_a_phone(home, agent):
+    page = home("done", agent=agent)
     assert not page.locator("#webScan").is_visible()
-    note = page.locator("#heroNote")
-    assert "AI provider" in note.inner_text()
-    assert [link.get_attribute("href") for link in note.locator("a").all()] == ["/terms", "/privacy"]
+    assert "3 free AI scans a day without an account." in page.locator("#heroNote").inner_text()
+    for width, height in [*PHONES, (768, 1024)]:    # no words on the drawing's lit windows
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(60)
+        note, art = page.locator("#heroNote").bounding_box(), page.locator(".hero-art").bounding_box()
+        assert width == 844 or note["y"] + note["height"] <= art["y"], (width, height)
 
 
-@pytest.mark.parametrize("width, height", [(320, 568), (393, 659), (768, 1024)])
-def test_the_small_print_can_be_read(home, width, height):
-    """The drawing with its lit windows starts below it, and on an ordinary
-    iPhone it is all on the first screen."""
-    page = home("done")
-    page.set_viewport_size({"width": width, "height": height})
-    page.wait_for_timeout(100)
-    note, art = page.locator("#heroNote").bounding_box(), page.locator(".hero-art").bounding_box()
-    end = note["y"] + note["height"]
-    assert end <= art["y"], (end, art)
-    assert end <= height or width == 320, end
+def test_without_scripts_no_button_is_dead(site):  # noqa: F811
+    browser, base = site
+    context = browser.new_context(user_agent=IPHONE, viewport={"width": 375, "height": 667}, java_script_enabled=False)
+    page = context.new_page()
+    page.goto(base + "/")
+    assert not page.locator("#askShot").is_visible() and not page.locator("#askPaste").is_visible()
+    assert page.locator("#webScan").is_visible()
+    context.close()
+
+
+def test_a_computer_has_no_gap_where_the_phone_buttons_are(site):  # noqa: F811
+    browser, base = site
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    page.goto(base + "/")
+    for part in ("#askTerms", "#askShot", "#askPaste", "#askNote"):
+        assert page.locator(part).evaluate("e => e.getClientRects().length") == 0, part
+    assert page.locator("#heroCtas").bounding_box()["height"] < 70   # one row of buttons
+    page.close()
+
+
+def test_every_page_asks_for_the_same_version_of_the_shared_files():
+    """Browsers once kept these for days. The number changes on every page when
+    one of the files does, so a page never runs with an older one."""
+    asked = {}
+    for page in [*STATIC.rglob("*.html"), STATIC / "shared.js"]:
+        for name, version in re.findall(r"/static/(theme\.css|shared\.js|favicon\.svg)\?v=(\d+)", page.read_text(encoding="utf-8")):
+            asked.setdefault(version, set()).add(f"{page.name}: {name}")
+    assert len(asked) == 1, asked
 
 
 def test_the_buttons_do_not_move_when_the_letters_arrive():

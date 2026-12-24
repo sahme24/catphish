@@ -6,13 +6,13 @@
 <title>Scan a message · CatPhish AI</title>
 <meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. 3 free AI scans a day without an account.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#14100C">
 <link rel="stylesheet" href="/static/fonts/plex-mono.css?v=20261223">
 <meta name="apple-mobile-web-app-title" content="CatPhish">
-<link rel="stylesheet" href="/static/theme.css?v=20261219">
+<link rel="stylesheet" href="/static/theme.css?v=20261224">
 <script>
 /* Phones and tablets get the two-button form (#quick). Same test as the
    landing page, and set here so the other form never flashes up first. */
@@ -223,7 +223,7 @@
      phone can do: paste what was copied, or pick a screenshot. Each button
      starts the check itself. The ordinary form takes its place on request
      (.typing), or when a message was shared in (.shared). */
-  .quick,#quickBack{display:none;}
+  .quick,#quickBack,#quickTerms{display:none;}
   html[data-device="phone"] .quick{display:block;}
   html[data-device="phone"] #intake.typing:not(.shared) #quickBack{display:block;}
   html[data-device="phone"] #intake .panel-body{display:flex;flex-direction:column;}
@@ -240,6 +240,10 @@
   .quick .btn{width:100%;min-height:60px;font-size:20px;gap:12px;display:flex;align-items:center;justify-content:center;}
   .quick .btn svg{flex-shrink:0;}
   .quick p{margin:8px 4px 20px;font-size:15px;line-height:1.45;color:var(--dim);text-align:center;}
+  /* What happens to a message comes before the button that sends it. */
+  html[data-device="phone"] #quickTerms{display:block;margin:0 0 16px;font-size:15px;line-height:1.45;color:var(--dim);}
+  #quickTerms a{color:inherit;text-decoration:underline;text-underline-offset:3px;}
+  html[data-device="phone"] #hintTerms{display:none;}   /* the same words again */
   .quick .quick-more{display:flex;justify-content:center;gap:8px 28px;flex-wrap:wrap;margin:0 0 12px;}
   .quick-more button,#quickBack,#keepTip .close{border:none;background:none;color:var(--primary);font:inherit;font-size:15px;
     min-width:44px;min-height:44px;padding:0 4px;cursor:pointer;text-decoration:underline;text-underline-offset:3px;}
@@ -482,6 +486,7 @@
     <div class="panel-body">
       <!-- Phones only: see quickPaste() and quickShot(). -->
       <button type="button" id="quickBack">Back</button>
+      <p id="quickTerms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></p>
       <div id="quickNote" role="status"></div>
       <div class="quick" id="quick">
         <button type="button" class="btn primary" id="quickPaste"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15"/><rect x="9" y="3" width="6" height="3.5" rx="1"/></svg>Paste and check</button>
@@ -518,7 +523,7 @@
       <textarea id="rawInput" spellcheck="false" aria-labelledby="intakeTitle" aria-describedby="scanPrivacy"></textarea>
       <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to our AI provider for review. Signed-in reviews use our AI provider or, with your own API key, the company that key belongs to. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
       <div class="intake-row">
-        <span class="intake-hint">Remove secrets before scanning. By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span>
+        <span class="intake-hint">Remove secrets before scanning. <span id="hintTerms">By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span></span>
         <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the full email?</button>
         <button class="btn ghost" id="loadPhish">Scam example</button>
         <button class="btn ghost" id="loadClean">Normal example</button>
@@ -1007,8 +1012,8 @@ Subject: Your package could not be delivered</span></div>
   </div>
 </div>
 
-<script src="/static/shared.js?v=20261219"></script>
-<script src="/static/local-time.js?v=20261219"></script>
+<script src="/static/shared.js?v=20261224"></script>
+<script src="/static/local-time.js?v=20261224"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1576,27 +1581,22 @@ function offerToKeep() {
 
 /* A message from the two buttons on the home page. The tap there was the
    go-ahead, so the check starts by itself, like it does for the same buttons
-   here. Only our own pages can leave something in this browser's store, it is
-   deleted at once, and after a minute it no longer counts. */
+   here. */
 (async function takeAsked() {
-  const ASKED = "asked-message";   // same name in index.html
   const asked = new URLSearchParams(location.search).has("asked");
   // A reload must not check it a second time.
   if (asked) history.replaceState(null, "", "/scan");
-  if (!("caches" in window)) return;
-  let message = null, picture = null;
-  try {
-    const saved = await caches.match("/asked/message", { cacheName: ASKED });
-    message = saved ? await saved.json() : null;
-    const shot = await caches.match("/asked/picture", { cacheName: ASKED });
-    picture = shot ? await shot.blob() : null;
-    await caches.delete(ASKED);
-  } catch { return; }
-  if (!asked || !message || Date.now() - message.at > 60_000) return;
+  const message = await CatPhish.asked.take();
+  if (!asked) return;
+  if (!message) {
+    quickNote("Your message didn’t come along. Tap the button once more here.");
+    return;
+  }
   quickNote("One moment…");
-  await pageReady.catch(() => {});
+  await pageReady.catch(() => {});   // knows who is signed in, and their own key
   quickNote("");
-  await quickTake(message.copied ? { ...message.copied, picture } : null);
+  const { copied, picture } = message;
+  await quickTake(copied ? { ...copied, picture } : null);
 })();
 
 /* A text or screenshot shared from an Android phone. The service worker
