@@ -15,7 +15,7 @@ from .advice import advice_for
 from .clickfix import message_finding
 from .content import content_findings
 from .disguise import disguise_findings, reveal
-from .excerpt import excerpt
+from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .playbooks import classify
@@ -227,6 +227,11 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
     return chain
 
 
+# Far more than any real text has.
+_MOST_LETTERS = 100_000
+_MOST_LINKS = 200
+
+
 def scan_sms(text: str, sender: str = "", offline: bool = False,
              enrich=None, on_progress=None, from_picture: bool = False) -> Case:
     """Investigate a text message. `enrich(sender, urls) -> list[Finding]`
@@ -243,7 +248,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     if on_progress:
         on_progress("parse_started", {})
 
-    text, sender = tidy((text, sender))
+    cut = len(text) > _MOST_LETTERS
+    text, sender = tidy((start_and_end(text, _MOST_LETTERS), sender))
     text = rejoin_post_link(unwrap_safe_links(refang(text.strip())))
     # A phone's header around the message isn't part of its words. The links,
     # and everything that is shown or kept, still come from the whole picture.
@@ -252,8 +258,9 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         message = words_of_sender(message)
     if sender.strip():
         seen_sender = ""
-    links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
-    urls = [analyze_url(link) for link in dict.fromkeys(links)]
+    links = list(dict.fromkeys([m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)))
+    cut = cut or len(links) > _MOST_LINKS
+    urls = [analyze_url(link) for link in start_and_end(links, _MOST_LINKS)]
 
     if on_progress:
         on_progress("urls_extracted", {
@@ -286,6 +293,11 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
             text_story_findings(words, hosts, official, own) or _newer_stories(words, hosts, official, own)
+    if cut:
+        findings.append(Finding(
+            WARN, "We couldn't read all of this text",
+            "It is far longer than any real text message, so we read the start and the end. "
+            "Check the part you're unsure about by itself.", weight=20, category="content"))
     findings += _url_findings(urls)
     activity: list[dict] = []
     findings += reputation_findings("", urls, offline=offline, kind="sms",

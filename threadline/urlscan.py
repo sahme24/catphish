@@ -351,6 +351,29 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
     return None
 
 
+# Endings anybody can buy for next to nothing, and no government uses.
+_NO_GOVERNMENT = frozenset(
+    "cc info biz click top xyz icu vip cam rest buzz work support loan live life link online app club shop site store "
+    "help one page pro world today win bond cfd sbs cyou lol ink fun ltd digital services center website space tech "
+    "tk ml ga cf gq pw ws".split())
+_GOV, _COUNTRY = r"gov(?:t|ernment)?", r"(?:us|usa|uk|au|aus|nz|ca|canada|ie|ireland|in|india|sg)"
+# There the word alone is enough: "gov-tax.cc", "nswgovpay.info".
+_SAYS_GOVERNMENT = re.compile(rf"(?:^|-)(?:my|new)?{_GOV}(?:-|$|{_COUNTRY}(?:-|$))|"
+                              rf"(?:^|-)(?:{_COUNTRY}|nsw|vic|qld|ny)gov[a-z]{{0,12}}(?:-|$)")
+# Towns and counties do use com and org, like denvergov.org. A country's name next to it is not theirs.
+_GOVERNMENT_OF = re.compile(rf"(?:^|-)(?:my)?{_GOV}-?{_COUNTRY}(?:-|$)|(?:^|-){_COUNTRY}-?{_GOV}(?:-|$)")
+# "tax-gov.uk" isn't "tax.gov.uk".
+_HYPHEN_FOR_DOT = re.compile(r"-(?:gov\.(?:uk|au|ie|us|in|sg)|govt\.nz|gc\.ca)$")
+
+
+def _poses_as_government(domain: str) -> bool:
+    """True for an address that says it is a government's and isn't."""
+    name, _, ending = domain.partition(".")
+    return bool(ending in _NO_GOVERNMENT and _SAYS_GOVERNMENT.search(name)
+                or ending in ("com", "net", "org", "co") and "-" in name and _GOVERNMENT_OF.search(name)
+                or _HYPHEN_FOR_DOT.search(domain))
+
+
 def _defang_host(host: str) -> str:
     parts = host.rsplit(".", 1)
     return "[.]".join(parts) if len(parts) == 2 else host
@@ -368,19 +391,37 @@ _WORDLIKE = ("co", "me", "in", "is", "it", "to", "us", "so", "my", "id", "be", "
              "do", "gs", "rs", "live", "link", "online", "app", "club", "shop", "top",
              "site", "store", "click", "support", "help", "one", "page", "pro", "io")
 _NAME = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
+# "Follow the steps here: name.online", at the end of a line.
+_POINTS_AT_LINK = re.compile(r"(?:[:>]|\b(?:visit|via|at|on|to|here|tap|click|open|use|using|see))[ \t]*$", re.I)
+_ENDS_LINE = re.compile(r"[ \t]*[.!]?[ \t]*(?:\n|$)")
 BARE_LINK_RE = re.compile(
     rf"(?<![\w@./:-])({_NAME}(?:{'|'.join(_PLAIN + _WORDLIKE)}))(?![\w@-]|\.\w)(/[^\s<>\"')\]]*)?",
     re.I)
+
+
+def _meant_as_link(text: str, match: re.Match) -> bool:
+    """Whether "name.online" is an address, and not a missing space after a full
+    stop. Its last part has to be more than two letters: "ok.so" is never one."""
+    name, ending = match.group(1).lower().rsplit(".", 1)
+    if len(ending) < 3:
+        return False
+    if re.search(r"\d", name) and len(re.findall(r"[a-z]", name)) >= 3:
+        return True
+    if not _ENDS_LINE.match(text, match.end()):
+        return False
+    before = text[max(0, match.start() - 40):match.start()].rsplit("\n", 1)[-1]
+    return not before.strip() or bool(_POINTS_AT_LINK.search(before))
 
 
 def bare_links(text: str) -> list[str]:
     """Web addresses with no http in front, as https links. Phones make these
     tappable, so scam texts often leave it out."""
     found = []
-    for match in BARE_LINK_RE.finditer(URL_RE.sub(" ", text)):
+    text = URL_RE.sub(" ", text)
+    for match in BARE_LINK_RE.finditer(text):
         name, path = match.group(1).lower(), match.group(2) or ""
         ending = name.rsplit(".", 1)[1]
-        if ending in _WORDLIKE and not (path or "-" in name or name.startswith("www.")):
+        if ending in _WORDLIKE and not (path or "-" in name or name.startswith("www.") or _meant_as_link(text, match)):
             continue
         found.append(f"https://{name}{path}".rstrip(".,;:!?"))
     return list(dict.fromkeys(found))
@@ -779,6 +820,8 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
         if substituted:
             note += ", uses character substitution"
         flags.append(note)
+    elif _poses_as_government(domain):
+        flags.append("impersonates a government site, whose own address ends in .gov, .gov.uk, .gov.au, .govt.nz or .ca")
 
     if shown := _other_site(domain, anchor_text):
         flags.append(f"link text shows {shown} but points to {domain}")
