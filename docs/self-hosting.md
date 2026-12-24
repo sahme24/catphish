@@ -99,7 +99,7 @@ People you choose can send a screenshot, or the words, of a weird message to a p
 ```
 CATPHISH_TEXT_KEY_ID=...            # the API key and its secret
 CATPHISH_TEXT_KEY_SECRET=...
-CATPHISH_TEXT_WEBHOOK_SECRET=...    # a long random one you make up
+CATPHISH_TEXT_WEBHOOK_SECRET=...    # a random one you make up, 16 characters or more
 CATPHISH_TEXT_NUMBER=+15125550100   # your line
 CATPHISH_TEXT_ALLOWED=+16135550123  # who may use it, with commas
 # CATPHISH_TEXT_DAILY_LIMIT=10      # checks a day for each person
@@ -108,7 +108,7 @@ CATPHISH_TEXT_ALLOWED=+16135550123  # who may use it, with commas
 
 Set `REPORTIT_PUBLIC_URL` too (or `OAUTH_REDIRECT_URL`), so the line can pick up the contact card. Then add a webhook for received messages that points to `https://your-site/api/text/sendblue`, with the same secret, and choose the signature over the raw body. A request without that signature is refused.
 
-Somebody who isn't on the list gets no answer. Answers never hold a link. The messages and pictures aren't saved or logged here. If you run a reverse proxy other than the bundled Caddy, keep the `sb-signing-secret` header out of its log: it holds your webhook secret.
+Somebody who isn't on the list gets no answer. Answers never hold a link. The messages and pictures aren't saved or logged here. If you run a reverse proxy other than the bundled Caddy, keep the `sb-signing-secret` header out of all its logs, also the one for errors: it holds your webhook secret.
 
 ## Link sandbox
 

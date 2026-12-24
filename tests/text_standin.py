@@ -46,7 +46,7 @@ class Sendblue:
 
     def __init__(self, folder):
         self.sent, self.typed, self.files, self.refuse = [], [], {}, []
-        self.redirect = ""
+        self.redirect, self.fetched = "", []
         them = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -77,7 +77,8 @@ class Sendblue:
 
             def do_GET(self):
                 name = self.path.rsplit("/", 1)[-1]
-                if them.redirect:
+                them.fetched.append(name)
+                if them.redirect and name != them.redirect.rsplit("/", 1)[-1]:
                     return self._reply(302, b"", Location=them.redirect)
                 if name not in them.files:
                     return self._reply(404)

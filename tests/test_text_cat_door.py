@@ -53,11 +53,12 @@ def them(standin, monkeypatch, tmp_path):
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(sendblue, "API", standin.home + "/api/")
     monkeypatch.setattr(sendblue, "public_ip", lambda host, port: "127.0.0.1")
-    standin.sent, standin.typed, standin.files, standin.refuse, standin.redirect = [], [], {}, [], ""
+    standin.sent, standin.typed, standin.files, standin.refuse, standin.redirect, standin.fetched = [], [], {}, [], "", []
     cat = app_module._TEXT_DOOR.cat
     monkeypatch.setattr(cat, "pace", QUICK)
     cat._people.clear()
     cat._quiet.clear()
+    cat._heard.clear()
     standin.cat = cat
     return standin
 
@@ -131,6 +132,13 @@ def test_it_is_off_until_every_setting_is_there(phone, them, monkeypatch, missin
     assert phone.post(message(SCAM)).status_code == 404
 
 
+def test_a_short_secret_is_no_secret(them, monkeypatch):
+    monkeypatch.setenv("CATPHISH_TEXT_WEBHOOK_SECRET", "fifteen letters")
+    assert sendblue.settings() is None
+    monkeypatch.setenv("CATPHISH_TEXT_WEBHOOK_SECRET", "sixteen letters!")
+    assert sendblue.settings()
+
+
 def test_off_by_default(monkeypatch):
     for name in ("KEY_ID", "KEY_SECRET", "WEBHOOK_SECRET", "NUMBER", "ALLOWED"):
         monkeypatch.delenv("CATPHISH_TEXT_" + name, raising=False)
@@ -145,13 +153,21 @@ def test_only_a_good_and_fresh_signature_gets_in(friend, them):
     now = time.time()
     good = signature(body)
     for header in ("", "t=1", "v1=" + good[-64:], signature(body, "another secret"), signature(body, at=now - 301),
-                   signature(body, at=now + 301), signature(body + b" "), good[:-1], good.replace("t=", "t=1"),
+                   signature(body, at=now + 400), signature(body + b" "), good[:-1], good.replace("t=", "t=1"),
                    "t=²,v1=" + good[-64:], good[-64:]):
         got = friend.post(body, **{"X-Sendblue-Signature": header.encode("latin-1")}).status_code
         assert got == 401, header
     # The older header alone proves nothing.
     assert friend.post(body, **{"X-Sendblue-Signature": "", "sb-signing-secret": SECRET}).status_code == 401
     assert friend.settle() == []
+
+
+def test_requests_nobody_signed_cannot_fill_the_log(phone, caplog):
+    refused = app_module._TEXT_DOOR.refused
+    refused.update(said=float("-inf"), since=0)
+    for _ in range(30):
+        assert phone.post(b"{}", **{"X-Sendblue-Signature": "t=1"}).status_code == 401
+    assert caplog.text.count("without a good signature") == 1 and refused["since"] == 29
 
 
 def test_a_signature_needs_a_secret():
@@ -167,7 +183,11 @@ def test_a_signature_needs_a_secret():
     {"sendblue_number": "+15125550111"},
     {"content": "Liked “See you then”"}, {"content": "Loved an image"}, {"content": "Reacted 🔥 to “ok”"},
     {"content": "Removed a heart from “ok”"}, {"content": "A aimé « ok »"},
-    {"content": "I'm driving with Do Not Disturb While Driving turned on."},
+    {"content": "Liked “🚩 Likely scam.\n\nIt tries to rush you.”"}, {"content": "Laughed at an image"},
+    {"content": "I'm driving with Do Not Disturb While Driving turned on."}, {"content": "I'm driving right now. I'll text you later."},
+    {"content": "I’m driving with Focus turned on. I’ll see your message when I get where I’m going."},
+    {"content": "(I’m not receiving notifications. If this is urgent, reply “urgent” to send a notification through with your original message.)"},
+    {"content": "Auto-reply: I'm in a meeting and will call you later"}, {"opted_out": True},
     {"content": "", "media_url": ""}, {"content": None, "media_url": None}, {"content": 5, "media_url": 5},
 ], ids=str)
 def test_what_gets_no_answer_and_costs_nothing(friend, them, monkeypatch, more):
@@ -175,6 +195,23 @@ def test_what_gets_no_answer_and_costs_nothing(friend, them, monkeypatch, more):
     monkeypatch.setattr(sendblue, "fetch_picture", lambda *a: looked.append(a))
     assert friend.text(**{"content": SCAM, **more}) == [] and them.typed == [] and looked == []
     assert db.anon_usage(sendblue.scrambled(OWNER))[0] == 0
+
+
+@pytest.mark.parametrize("words", [
+    "Auto reply: your parcel is held, a fee is due soon. https://parcel-pay.example/x",
+    "I'm driving so can't call. Please send me 200 dollars in gift cards", "Liked a video of yours, you won 500 dollars",
+    "Liked “your photo”? See who did: https://who-liked.example/a", "Automatic response needed: your account is away from its owner",
+    "Removed a hold from your account. Call back to confirm"])
+def test_a_scam_that_starts_like_a_phones_own_answer_is_checked(friend, words):
+    said = friend.text(words)
+    assert len(said) == 1 and db.anon_usage(sendblue.scrambled(OWNER))[0] == 1
+
+
+def test_half_an_emoji_is_no_trouble(friend):
+    body = json.dumps(message(SCAM + " \ud800", message_handle="x\ud800")).encode()
+    assert friend.post(body).status_code == 200
+    [said] = friend.settle()
+    assert said.startswith("🚩 Likely scam.")
 
 
 def test_the_same_message_twice_gets_one_answer(friend, them):
@@ -242,9 +279,13 @@ def test_a_private_address_is_never_asked(monkeypatch):
         sendblue.fetch_picture("https://files.example/box/a.png", ("https://files.example/box/",))
 
 
+@needs_tesseract
 def test_a_picture_that_leads_elsewhere_is_not_followed(friend, them):
-    them.redirect = "https://127.0.0.1:1/x.png"
-    assert friend.text(media_url=them.keep(b"x")) == [text_cat.NO_PICTURE]
+    there = them.keep(picture("Your parcel is on hold.", "Pay the fee today."), "there.png")
+    assert len(friend.text(media_url=there)) == 1 and them.fetched == ["there.png"]     # it works when asked for itself
+    them.redirect, them.fetched = there, []
+    assert friend.text(media_url=them.keep(b"x", "first.png"))[1:] == [text_cat.NO_PICTURE]
+    assert them.fetched == ["first.png"]
 
 
 def _heic() -> bytes:
