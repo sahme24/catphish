@@ -20,6 +20,7 @@ os.environ.setdefault("THREADLINE_DB", os.path.join(tempfile.mkdtemp(), "test.db
 
 import app as app_module  # noqa: E402
 from threadline import db  # noqa: E402
+from threadline.admission import WorkBudget  # noqa: E402
 
 sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
@@ -104,7 +105,10 @@ def site():
 
 @pytest.fixture(scope="module")
 def result():
-    reply = TestClient(app_module.app).post("/api/scan", json={"raw": TEXT, "kind": "sms", "offline": True})
+    with pytest.MonkeyPatch.context() as mine:      # the files before this one may have used up the free checks
+        mine.setattr(app_module, "_ANON_DAILY_LIMIT", 99)
+        mine.setattr(app_module.app.state, "work_budget", WorkBudget())
+        reply = TestClient(app_module.app).post("/api/scan", json={"raw": TEXT, "kind": "sms", "offline": True})
     assert reply.status_code == 200
     return reply.json()
 

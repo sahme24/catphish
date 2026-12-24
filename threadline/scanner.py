@@ -13,7 +13,7 @@ from .clickfix import message_finding
 from .content import UNKNOWN, _patterns, content_findings, detect_language
 from .disguise import disguise_findings, plain_letters, reveal
 from .excerpt import excerpt, start_and_end
-from .imposters import imposter_findings
+from .imposters import ease_a_sloppy_setup, forged_address, imposter_findings
 from .injection import injection_findings
 from .letters import letter_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
@@ -321,10 +321,11 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     # The rules read the words as a person sees them. What is shown and kept stays as it came.
     seen = replace(email, from_display=plain_letters(email.from_display), subject=plain_letters(email.subject),
                    body_seen=plain_letters(email.body_seen))
-    findings = auth_findings(seen)
+    findings = auth_findings(seen) + forged_address(seen)
     posing = any(f.category == "domain" and f.severity == BAD for f in findings)
     doubted = any(f.category in ("auth", "domain") and f.severity in (BAD, WARN) and f.weight
                   for f in findings)
+    findings = ease_a_sloppy_setup(seen, findings)      # says little alone, but still counts beside a scam's words
     hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
     # A logo or tracking picture isn't a place the email sends you.
     sends_to = [host for host, u in zip(hosts, urls) if not picture(_safe_urlparse(u.url).path)]

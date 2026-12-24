@@ -1593,8 +1593,6 @@ _MAIL_HEADS = re.compile(rf"^{_HEAD}$|^[ \t>]{{0,8}}(?:on|le) [^\n]{{5,160}}(?:\
 def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
     """A warning that your mailbox or its password is about to stop working,
     from someone who doesn't run it, with a link to somewhere else."""
-    if email.forwarded:
-        return None
     if any(from_brand(email, BRANDS[b]) for b in ("microsoft", "google", "apple")):
         return None
     local, _, sender = email.from_addr.lower().rpartition("@")
