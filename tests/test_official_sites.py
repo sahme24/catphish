@@ -42,7 +42,7 @@ def test_no_official_site_is_called_a_copy():
 
 
 @pytest.mark.parametrize("host", [
-    "lnterac.example", "interac.example", "ontrac.net", "ontrac.example", "ontrac.com.evil-interac.example", "interrac.com",
+    "lnterac.example", "interac.example", "ontrac.com.evil-interac.example", "interrac.com",
     "google.example", "google-ca.example", "google.cam", "google.co", "google.tk", "google.ml", "g00gle.ca",
     "google-login.ca", "googie-google.ca", "my-google.co.uk",
     "amaz0n.ca", "paypal.example", "paypa1.ca", "netflix.example", "netfl1x.ca", "microsoft-365.example", "microsoft.example",
@@ -84,8 +84,10 @@ def test_storage_anyone_can_rent_is_not_left_out():
         assert is_shared_site(case_url.domain)
 
 
-def test_a_name_built_on_a_courier_reads_as_before():
-    assert match_brand("ontrac-pay.example") is None    # no company on our list is that close
+def test_a_courier_named_a_little_like_a_company_is_no_copy_of_it():
+    for site in ("ontrac.com", "ontrac.net", "ontrac-pay.example"):
+        assert match_brand(site) is None
+    assert not warned("OnTrac", "noreply@ontrac.com", "")
 
 
 def warned(name, address, proof):
@@ -97,7 +99,7 @@ def warned(name, address, proof):
 
 
 @pytest.mark.parametrize("name, address", [
-    ("DHL", "noreply@dhl.de"), ("Google", "noreply@google.ca"), ("FedEx", "tracking@fedex.ca"), ("OnTrac", "noreply@ontrac.com")])
+    ("DHL", "noreply@dhl.de"), ("Google", "noreply@google.ca"), ("FedEx", "tracking@fedex.ca")])
 def test_a_sender_there_has_to_be_proven(name, address):
     site = address.split("@")[1]
     assert warned(name, address, "") and warned(name, address, f"fail {site}") and not warned(name, address, f"pass {site}")

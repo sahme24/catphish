@@ -9,6 +9,7 @@ import re
 import pytest
 
 from threadline.scanner import SUSPICIOUS_AT, scan
+from threadline.sms import scan_sms
 from threadline.urlscan import analyze_url, is_legit_brand_domain, match_brand
 
 CLAIM = "Sender name doesn't match the address"
@@ -242,3 +243,47 @@ def test_a_long_name_ending_in_a_government_suffix_is_quick():
 def test_real_names_one_letter_from_a_brand_are_not_lookalikes(domain):
     assert match_brand(domain) is None
     assert not any("impersonates" in f for f in analyze_url(f"https://{domain}/x").flags)
+
+
+# Real companies and projects, all on the public list of the most visited sites.
+@pytest.mark.parametrize("domain", [
+    "elliman.com", "maybank.com", "netwrix.com", "turbocad.com", "interface.com", "aubank.in", "brake.co.uk", "instarem.com",
+    "goincase.com", "integra.net", "metapack.com", "coingate.com", "easybook.com", "sedex.com", "opple.com", "asnbank.nl",
+    "paypay.ne.jp", "imazon.org.br", "amaron.com", "treezor.com", "appie.nl", "ontrac.com", "interact.org", "gointeract.io",
+    "interacty.me", "eurotax.at", "amazona.de", "amazone.de", "amazone.net", "doc2sign.com", "office360s.com", "itlook.com.br", "msoutlook.info"])
+def test_a_company_with_a_name_a_little_like_a_famous_one_is_no_fake(domain):
+    assert match_brand(domain) is None
+    text = scan_sms(f"Reminder: your invoice is due on Friday. You can pay here: https://{domain}/pay", offline=True)
+    mail = scan(make_email("Accounts", f"billing@{domain}", "Your invoice for December",
+                           f"Hello,\n\nYour invoice for December is ready: https://{domain}/invoices/4417\n\nThank you"), offline=True)
+    assert text.score < SUSPICIOUS_AT and mail.score < SUSPICIOUS_AT
+
+
+@pytest.mark.parametrize("domain, brand", [
+    ("facbook.com", "facebook"), ("faceboook.com", "facebook"), ("facebokk.com", "facebook"), ("instgram.com", "instagram"),
+    ("lnstaqramm.com", "instagram"), ("netfilx.com", "netflix"), ("netflixtv.com", "netflix"), ("paypol.com", "paypal"),
+    ("amozon.com", "amazon"), ("coiinbase.com", "coinbase"), ("coinbaseuk.com", "coinbase"), ("cuinbose.com", "coinbase"),
+    ("microsotf.com", "microsoft"), ("microsoftzp.com", "microsoft"), ("nnicrosoft.com", "microsoft"), ("interacc.com", "interac"),
+    ("lnterac.com", "interac"), ("einterac.net", "interac"), ("myinterac.ca", "interac"), ("applle.com", "apple"), ("chasee.com", "chase"), ("feddex.com", "fedex"),
+    ("metemosk.com", "metamask"), ("mateamask.com", "metamask"), ("binancezk.com", "binance"), ("linkedln.com", "linkedin"),
+    ("facbook.co.uk", "facebook"), ("nettfllix.top", "netflix"), ("netwlix.top", "netflix"), ("coimbace.xyz", "coinbase"),
+    ("amazone.shop", "amazon"), ("amazona.example", "amazon")])
+def test_a_fake_that_is_nearly_the_name_is_still_one(domain, brand):
+    assert match_brand(domain)[0] == brand
+
+
+def test_a_banks_newer_addresses_are_its_own():
+    for site in ("banco.bradesco", "seguros.bradesco", "bradescopj.com.br", "www.bradescovp.com.br"):
+        assert match_brand(site) is None
+    assert match_brand("banco-bradesco.example") and match_brand("banco.bradesco.example") and match_brand("bradescopf.com.br")
+
+
+def test_microsofts_addresses_for_its_customers_copy_nobody_and_prove_nobody():
+    """A small firm that never bought a name of its own writes from one, and so does anybody else."""
+    firm = scan(make_email("Hill Road Plumbing", "office@hillroadplumbing.onmicrosoft.com", "Tuesday",
+                           "Hi, we can come on Tuesday at 10. Does that work for you?"), offline=True)
+    assert firm.verdict == "LIKELY CLEAN" and not firm.score
+    fake = scan(make_email("Microsoft account team", "no-reply@a8f3kq.onmicrosoft.com", "Your password expires today",
+                           "Your password expires today. Keep the same password here: https://a8f3kq-portal.example/keep"), offline=True)
+    assert fake.score >= SUSPICIOUS_AT and any(f.title == CLAIM for f in fake.findings)
+    assert not is_legit_brand_domain("a8f3kq.onmicrosoft.com")
