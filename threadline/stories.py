@@ -895,11 +895,21 @@ def _on(host: str, sites: tuple[str, ...]) -> bool:
     return any(host == site or host.endswith("." + site) for site in sites)
 
 
+def anyone_can_post(host: str) -> bool:
+    """True for a real site where anyone can put up a page, also under its name
+    in another country: facebook.de is facebook.com."""
+    if _on(host, OPEN_SITES):
+        return True
+    site = _registered_domain(host)
+    return (is_legit_brand_domain(host) or is_own_site(host)) and \
+        _on(host[:len(host) - len(site)] + site.split(".")[0] + ".com", OPEN_SITES)
+
+
 def vouched_for(host: str) -> bool:
     """True for a site of a company or government we know, where only they can
     put up a page."""
     return (_official(host) or is_legit_brand_domain(host) or is_own_site(host) or _on(host, TEXT_SITES)) and \
-        not _on(host, OPEN_SITES)
+        not anyone_can_post(host)
 
 
 # Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
@@ -1087,7 +1097,7 @@ def _about_its_site(text: str, hosts: list[str]) -> bool:
             len(label) in (3, 4) and label[:-1] in first or \
             any(label.startswith(w) for w in _SHORT_NAMES & runs) or \
             any(_on(host, sites) and said.search(text) for sites, said in _ALSO_CALLED)
-    return bool(hosts) and not any(_on(h, OPEN_SITES) for h in hosts) and any(named(h) for h in hosts[:20])
+    return bool(hosts) and not any(anyone_can_post(h) for h in hosts) and any(named(h) for h in hosts[:20])
 
 
 # What a scammer who only links to a real site still needs from you.
@@ -1100,11 +1110,11 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     """A text message the way the story checks read it, and whether it sends you
     to a link we can't vouch for. None when it only links to the official sites
     of who it is about."""
-    plain = OPEN_SITES + own
-    unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
+    plain = [h for h in hosts if anyone_can_post(h) or _on(h, own)]
+    unknown = [h for h in hosts if not (h in plain or _official(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
     text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:_PIECE]
-    if hosts and not unknown and not any(_on(h, plain) for h in hosts) and (
+    if hosts and not unknown and not plain and (
             not _WANTS_YOU.search(text) or _about_its_site(text, hosts)):
         return None
     return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
@@ -1145,7 +1155,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     calm = not sent and not (_PHONE.search(text) and _BANKS_OWN.search(text)) and _calm(text)
     # Scammers write these excuses too, so each counts only in a text that leads nowhere
     # risky: no link, no number, nothing to send back.
-    leads = sent or any(_on(h, OPEN_SITES + own) for h in hosts)
+    leads = sent or any(anyone_can_post(h) or _on(h, own) for h in hosts)
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
     at_desk = nowhere and bool(_THEIR_PLACE.search(text))
     called = bool(_PHONE.search(text))
@@ -1153,7 +1163,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
         bool(_CARD_NUMBER.search(text)) or calm and not (called and _PROOF.search(text)) or
         bool(_KNOWN_CAUSE.search(text)) and (not called or bool(_THEIR_PLACE.search(text))))
     # Every link is on the sender's own site, or on one we know.
-    at_home = bool(hosts) and not sent and not any(_on(h, OPEN_SITES) for h in hosts)
+    at_home = bool(hosts) and not sent and not any(anyone_can_post(h) for h in hosts)
 
     for seen in dict.fromkeys((text, _SPLIT_WORD.sub("", text), _DIGIT_LETTER.sub(lambda m: "oleas"["01345".index(m.group())], text))):
         if not at_home and _near(_POINTS, _CLICK, seen):
