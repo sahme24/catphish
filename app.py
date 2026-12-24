@@ -60,7 +60,7 @@ from threadline.models import OK, WARN, Finding, case_from_dict, case_score
 from threadline.parser import read_message
 from threadline.privacy import guest_scan, is_sensitive_link
 from threadline.report import markdown_report
-from threadline.reputation import load_dotenv
+from threadline.reputation import AGES_LOOKED_UP, ages_of, count_twins_once, load_dotenv
 from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
 from threadline.wording import plain_opinion
@@ -1138,6 +1138,9 @@ _SANDBOX_QUEUE_WAIT_S = float(os.environ.get("REPORTIT_SANDBOX_QUEUE_WAIT_S", "1
 # Slack on top of the budget for starting and stopping the browser. If the
 # whole stage is still running after budget + this, it is abandoned.
 _SANDBOX_STAGE_GRACE_S = 20.0
+# Longest a scan waits to hear how new the websites are that its links moved on to.
+_AGES_WAIT_S = 5.0
+_A_SITE = re.compile(r"(?=.{4,253}$)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]+")
 _DETONATION_GATE = asyncio.Semaphore(_SANDBOX_BATCH_SLOTS)
 # One page can't hold up the batch for long; the budget below bounds the lot.
 _SANDBOX_TIMEOUT_MS = int(os.environ.get("REPORTIT_SANDBOX_TIMEOUT_MS", "12000"))
@@ -1977,6 +1980,8 @@ async def _detonate_case(case, offline: bool, on_result=None):
         return _ABORTED
 
     if results:
+        case.findings += await _ages_behind(case, results)
+        count_twins_once(case.findings)
         # Findings changed, so score and verdict have to be recomputed rather
         # than left at whatever the pre-sandbox pass decided.
         case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
@@ -1987,6 +1992,28 @@ async def _detonate_case(case, offline: bool, on_result=None):
         # where the link really went.
         case.chain = sandbox.chain_after_detonation(case.chain, results)
     return results
+
+
+async def _ages_behind(case, results: list) -> list:
+    """How new the websites are that a link only moves on to in a real browser.
+    The ones in the message, and where its links send everybody, were looked up
+    before."""
+    before = set(list(dict.fromkeys(url.domain for url in case.urls if url.domain))[:AGES_LOOKED_UP])
+    before.update(finding.detail.split(" ", 1)[0] for finding in case.findings if " registered " in finding.detail)
+    views = [view for res in results for view in (res.get("cross_domain") and res, res.get("second_look")) if view]
+    landed = dict.fromkeys(str(view.get("landed_on")) for view in views if not view.get("error"))
+    sites = [site for site in landed if site not in before and _A_SITE.fullmatch(site)
+             and not urlscan.is_legit_brand_domain(site) and not urlscan.is_shared_site(site)][:AGES_LOOKED_UP]
+    if not sites:
+        return []
+    try:
+        found = await admission.in_thread(ages_of, sites, _AGES_WAIT_S)
+    except Exception as e:    # it's one more hint, and the scan is worth more
+        logger.warning("no website ages (%s)", type(e).__name__)
+        found = []
+    if not any(item["what"] == outcome.RDAP and item["count"] for item in case.activity):
+        case.activity.append(outcome.activity(outcome.RDAP, len(sites), len(found)))
+    return found
 
 
 def _mark_personal(res: dict) -> None:
