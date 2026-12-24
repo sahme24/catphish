@@ -290,11 +290,11 @@ def test_a_blackmailer_who_says_it_is_no_bluff():
     assert any("Blackmail" in title for title, _ in titles("Anonymous <kx92@some-host.example>", body))
 
 
-def test_a_newsletter_is_not_a_letter():
-    body = SCAMS["easy job"][1]
-    assert letter_findings(parse_email(mail("Jobs <news@jobs.example>", "Hello", body)))
-    assert not letter_findings(parse_email(mail("Jobs <news@jobs.example>", "Hello", body + "\n\nUnsubscribe")))
-    assert not letter_findings(parse_email(mail("Jobs <news@jobs.example>", "Hello", body + "\n\n" + "Another story about work. " * 120)))
+def test_words_of_a_letter_scattered_over_a_newsletter_are_no_letter():
+    said = SCAMS["easy job"][1].split(". ")
+    apart = ". " + "Another story about the garden. " * 120
+    assert letter_findings(parse_email(mail("Jobs <news@jobs.example>", "Hello", ". ".join(said))))
+    assert not letter_findings(parse_email(mail("Jobs <news@jobs.example>", "Hello", apart.join(said))))
 
 
 HARD = ["i need you ", "can you get ", "gift card ", "my salary ", "new account ", "send the rest ", "$ 1", "1 usd ", "keys ", "check ", "i have ", "your ", "bitcoin ",

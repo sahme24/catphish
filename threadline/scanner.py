@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from . import base_models, mail_links, ocr, outcome
 from .advice import advice_for
@@ -10,7 +11,7 @@ from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings, vouched_sender
 from .clickfix import message_finding
 from .content import UNKNOWN, _patterns, content_findings, detect_language
-from .disguise import disguise_findings, reveal
+from .disguise import disguise_findings, plain_letters, reveal
 from .excerpt import excerpt, start_and_end
 from .imposters import imposter_findings
 from .injection import injection_findings
@@ -317,18 +318,21 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         on_progress("reputation_check_started", {"url_count": len(urls)})
 
     attachment_hashes = [a["sha256"] for a in email.attachments if a.get("sha256")][:5]
-    findings = auth_findings(email)
+    # The rules read the words as a person sees them. What is shown and kept stays as it came.
+    seen = replace(email, from_display=plain_letters(email.from_display), subject=plain_letters(email.subject),
+                   body_seen=plain_letters(email.body_seen))
+    findings = auth_findings(seen)
     posing = any(f.category == "domain" and f.severity == BAD for f in findings)
     doubted = any(f.category in ("auth", "domain") and f.severity in (BAD, WARN) and f.weight
                   for f in findings)
     hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
     # A logo or tracking picture isn't a place the email sends you.
     sends_to = [host for host, u in zip(hosts, urls) if not picture(_safe_urlparse(u.url).path)]
-    findings += email_story_findings(email, hosts, posing, doubted, sends_to)
+    findings += email_story_findings(seen, hosts, posing, doubted, sends_to)
     if not any(f.title == "Receipt with a number to call" for f in findings):
-        findings += imposter_findings(email, sends_to, named=any(
+        findings += imposter_findings(seen, sends_to, named=any(
             f.title == "Sender name doesn't match the address" and f.weight == 25 for f in findings))
-    findings += [f for f in letter_findings(email) if f.title not in {g.title for g in findings}]
+    findings += [f for f in letter_findings(seen) if f.title not in {g.title for g in findings}]
     if email.cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this email",

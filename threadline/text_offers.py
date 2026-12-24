@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .models import WARN, Finding
-from .stories import _JOB_STORY, _MONEY_SUM, _PRIZE_STORY, _any, _near
+from .stories import _JOB_STORY, _MONEY_SUM, _PHONE, _PRIZE_STORY, _any, _near, at_a_start
 
 _SUM = rf"(?:{_MONEY_SUM}|\b\d{{1,3}}(?:,\d{{2,3}}){{1,4}}\b)"
 
@@ -39,7 +39,7 @@ _CAME_IN = _any(rf"\b(?:a/? ?c|account|wallet|you)\b.{{0,60}}\bcredited\b.{{0,40
                 rf"{_SUM}.{{0,6}}\bcan be (?:\w+ ){{0,2}}(?:credited|processed|transferred)\b", r"\bearnings? balance\b",
                 rf"{_SUM}.{{0,25}}\bdisbursed to your\b")
 _TO_GET_IT = _any(r"\b(?:register|sign ?up|download|click)\b.{0,40}\bto (?:withdraw\b|approved?\b|receive(?: your (?:amount|money|payment)\b"
-                  r"|\W*$))", r"\bregister now\W*$", r"\bcomplete (?:the )?process\W*$", r"\bby (?:simply )?verifying your\b", r"\bpay (?:the )?(?:gst|tax)\b.{0,20}\bcharge\b")
+                  r"|\W*(?:[.!?]|$)))", r"\bregister now\W*(?:[.!?]|$)", r"\bcomplete (?:the )?process\W*(?:[.!?]|$)", r"\bby (?:simply )?verifying your\b", r"\bpay (?:the )?(?:gst|tax)\b.{0,20}\bcharge\b")
 _ACTIVATE = _any(r"\bactivate your (?:a/? ?c|account)\b")
 _ASKED_FOR = _any(r"\b(?:refund\w*|cash ?back|prize|government\w*)\b.{0,20}\bhas requested money from you\b")
 
@@ -101,16 +101,29 @@ _FAVOUR = _any(r"\b(?:get|buy|purchase|pick up)\b.{0,20}\bgift cards for (?:me|(
                r"\bneed\b.{0,20}\ba (?:quick |small |urgent )?(?:task|errand) (?:done|completed)\b"
                r"[^:]{0,30}\b(?:urgently|quickly|as soon as possible|asap|right (?:now|away))\b(?!:)")
 _HI_MOM = r"^\W{0,4}(?:(?:hi|hey|hello|hiya|\d+)\W{1,3})?(?:mu+m+y?|mo+m+y?|mam|dad+y?|nan|nana|gran(?:ny|dma|dpa|d)?)\b"
-_NEW_NUMBER = _any(_HI_MOM + r".{0,160}\b(?:(?:this is|here'?s|save|text|mes+age|using) my|(?:have|got|using|is) a) (?:new|temp\w*|different) "
-                   r"num\w*\b(?! plate| for)")
-_BROKEN_PHONE = _any(_HI_MOM + r".{0,90}\b(?:(?:phone|fone|scre+ns?|sim)\b.{0,40}\b(?:gone|won'?t|dead|broke\w*|smashed|cracked|lost)|"
-                     r"(?:dropped|broke|lost|smashed) my (?:\w+ )?phone)\b")
+# "Mom got a new number" tells somebody else about her, unless it goes on to ask for money.
+_DOES = r"(?:got|gets?|ha[sd]|have|is|are|was|were|says?|said|will|needs?|wants?|changed|gave)"
+_NOT_ABOUT_HER = rf"(?!'s| (?:(?:and|&|or) \w+ )?{_DOES}\b)"
+
+
+def _new_phone(parent: str) -> tuple[re.Pattern, re.Pattern]:
+    """(a text with a new number, one about a broken phone), to this parent."""
+    return (_any(parent + r".{0,160}\b(?:(?:this is|here'?s|save|text|mes+age|using) my|(?:have|got|using|is) a) (?:new|temp\w*|different) "
+                 r"num\w*\b(?! plate| for)"),
+            _any(parent + r".{0,90}\b(?:(?:phone|fone|scre+ns?|sim)\b.{0,40}\b(?:gone|won'?t|dead|broke\w*|smashed|cracked|lost)|"
+                 r"(?:dropped|broke|lost|smashed) my (?:\w+ )?phone)\b"))
+
+
+_NEW_NUMBER, _BROKEN_PHONE = _new_phone(_HI_MOM + _NOT_ABOUT_HER)
+_NEW_NUMBER_FOR_MONEY, _BROKEN_PHONE_FOR_MONEY = _new_phone(_HI_MOM)
 _TEXT_ME_HERE = _any(r"\b(?:text|mes+age|msg|whats ?app) me (?:here|on (?:here|this))\b", r"\bsave this\b")
-# Signs of a real person: a name, or plans for today. Neither excuses asking for money.
-_REAL_CHILD = _any(r"\b(?:it'?s|this is|i'?m) (?!me\b|dead\b|broken\b|urgent\b)[a-z]{2,14}(?:[,.!]|$)",
-                   r"\b(?!me\b)[a-z]{2,14} here\b[,.!]", r"\blove,? [a-z]{2,14}\W*$", r"\bsee (?:u|you)\b", r"\bpick me up\b", r"\bhome (?:at|by)\b",
-                   r"\b(?:at|till|until) \d", r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b")
-_SIGNED = re.compile(r"\b(?:[Oo]n [A-Z][a-z]+'?s phone\b|[Yy]our [A-Z][a-z]+\W*$)|[.!?,] ?(?!Thanks)[A-Z][a-z]{1,14}\W{0,3}(?:x+\W*)?$|\b(?:me|(?:grand)?(?:son|daughter)) [A-Z][a-z]+")
+# Signs of a real person: a name, or plans for today. Neither excuses asking for money, and
+# anyone can say "see you" next to the number you should write to.
+_SAYS_WHO = _any(r"\b(?:it'?s|this is|i'?m) (?!me\b|dead\b|broken\b|urgent\b)[a-z]{2,14}(?:[,.!]|$)",
+                 r"\b(?!me\b)[a-z]{2,14} here\b[,.!]", r"\blove,? [a-z]{2,14}\W*$")
+_PLANS = _any(r"\bsee (?:u|you)\b", r"\bpick me up\b", r"\bhome (?:at|by)\b",
+              r"\b(?:at|till|until) \d", r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b")
+_SIGNED = re.compile(r"\b(?:[Oo]n [A-Z][a-z]+'?s phone\b|[Yy]our [A-Z][a-z]+\W*$)|[.!?,] ?(?!Thanks|Hello|Bonjour|Merci)[A-Z][a-z]{1,14}\W{0,3}(?:x+\W*)?$|\b(?:me|(?:grand)?(?:son|daughter)) [A-Z][a-z]+")
 _SEND_MONEY = _any(rf"\b(?:send|transfer|lend|need|pay)\b.{{0,25}}(?:{_SUM}|\bmoney\b)")
 # "I'm in jail" with a price on it. News about somebody else's arrest asks you for nothing.
 _ARRESTED = _any(r"\b(?:i'?m|i am|i was|i got|i'?ve been|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) (?:is|was|has been|got))\b"
@@ -143,9 +156,12 @@ def _easy_job(text: str, sent: bool) -> bool:
 
 
 def _new_number(text: str, sent: bool) -> bool:
-    if not (_NEW_NUMBER.search(text) or _BROKEN_PHONE.search(text) and _TEXT_ME_HERE.search(text)):
+    for_money = bool(_SEND_MONEY.search(text))
+    number, broken = (_NEW_NUMBER_FOR_MONEY, _BROKEN_PHONE_FOR_MONEY) if for_money else (_NEW_NUMBER, _BROKEN_PHONE)
+    if not (at_a_start(number, text) or _TEXT_ME_HERE.search(text) and at_a_start(broken, text)):
         return False
-    return bool(_SEND_MONEY.search(text)) or not (_REAL_CHILD.search(text) or _SIGNED.search(text))
+    return for_money or not (
+        _SAYS_WHO.search(text) or _SIGNED.search(text) or _PLANS.search(text) and not _PHONE.search(text))
 
 
 # What it is, how to say it, how sure we are, and how to tell.

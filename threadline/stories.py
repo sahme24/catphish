@@ -20,7 +20,6 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
-from .passed_on import first_sent
 from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 # Government sites. A name ending in one of these belongs to that government.
@@ -151,6 +150,8 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     text = re.sub(r"\s+", " ", text)
     outside = sorted({h for h in hosts if h and not _official(h) and not any(
         h == d or h.endswith("." + d) for d in official)})
+    # A known site that isn't about the sender says nothing about a number next to it.
+    no_link = not hosts or not near and not outside and not _about_its_site(text, hosts)
     for key, (about, act, said) in _STORIES.items():
         if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text) and (near or not _ROAD.search(text)) or \
                 key == "prize" and not near and _you_play(text):
@@ -162,12 +163,12 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
                 "to be official. Scam texts often work this way. Open the company's or "
                 "government's own site or app yourself to check.",
                 weight=25, category="content")]
-        if key == "prize" and not hosts and _PHONE.search(text):
+        if key == "prize" and no_link and _PHONE.search(text):
             return [Finding(
                 WARN, "Common scam story with a number to call",
                 f"It talks about {said} and gives a number to call. Real prizes don't ask you "
                 "to call or pay to collect them.", weight=25, category="content")]
-    if not hosts and _PHONE.search(text):
+    if no_link and _PHONE.search(text):
         calmer = text
         if not near:
             # In a text: a booking you can cancel, a court reminder with a date, or advice about fraud.
@@ -693,6 +694,9 @@ _POSED_AS = re.compile(r"\b(?:bank\w*|credit|union|cu|fcu|cards?|cardholder|acco
                        r"subscriptions?|renewals?|orders?|purchases?|transactions?)\b", re.I)
 
 
+_BANKS_OWN = _any(r"\b(?:banks?|debit|credit card|atm|sim|kyc|wallet|social insurance|social security)\b")
+
+
 def _calm(text: str) -> bool:
     """True if a named school, clinic, shop or company writes, and nothing in
     the text hurries you. The caller checks that it has no unknown link."""
@@ -763,10 +767,82 @@ def _near(first: re.Pattern, second: re.Pattern, text: str, reach: int = 170) ->
                for hit in islice(first.finditer(text), 50))
 
 
+def _elsewhere(what: re.Pattern, text: str) -> str:
+    """The text without the sentences that say `what`: such a line excuses only itself."""
+    return " ".join(part for part in sentences(text) if not what.search(part)) if what.search(text) else text
+
+
 def _you_play(text: str) -> bool:
     """True if you entered or bought a ticket, and the text doesn't say you won."""
     return bool(_YOU_ENTERED.search(text) and not _SOMEBODY_WON.search(text) or
                 _NOT_YOU_WON.search(text) and not _YOU_WON.search(text))
+
+
+# A sentence ends at a full stop or a line break. People leave the stop out as well: "see you
+# there Mom my phone broke" goes on with a capital after a word that can end a sentence.
+_ENDS = re.compile(r"(?<=[.!?])\s+|(?<!\s)\s*\n\s*|(?<=[^\W_]) (?=(?!I\b)[A-Z\u00c0-\u00dd][^\W\d_]*(?:'[a-z]+)?(?: ?:| [a-z\d]))")
+_GOES_ON = frozenset(
+    "a an the my your our his her their this that these some any no of for from to at in on by with as like and or but "
+    "if when than about is are was were be been has have had do did says say said saying tell told telling ask asked "
+    "call calls called text texts texting named via per dear hi hey hello love through between into over under near mr "
+    "mrs ms dr st new old friend son daughter brother sister de du des la le les un une et ou au aux sur pour par avec "
+    "chez mon ma ton ta votre notre".split())
+# A name in the middle of a sentence: "grandson Leo and I".
+_A_NAME = re.compile(r"[^\W\d_]+ (?:and|or|is|has|was|will|can|et|ou|est|a|de|du)\b")
+_CAPITALS = frozenset(("AM", "PM", "PIN", "NIP", "ID", "FYI", "OK"))
+
+
+def _breaks(text: str) -> list[int]:
+    """Where each new sentence of a text starts."""
+    found = [0]
+    for hit in _ENDS.finditer(text):
+        if hit.group() == " " and text[hit.start() - 1] not in ".!?":
+            word = text[max(0, hit.start() - 24):hit.start()].rsplit(None, 1)[-1]
+            after = text[hit.end():hit.end() + 60]
+            if word.lower() in _GOES_ON or "'" in word or word[0].isupper() and word not in _CAPITALS or \
+                    _A_NAME.match(after) or _KNOWN_NAME.match(after) and not _LABEL.match(after):
+                continue
+        found.append(hit.end())
+    return found
+
+
+def sentences(text: str) -> list[str]:
+    starts = _breaks(text)
+    return [text[a:b].strip() for a, b in zip(starts, starts[1:] + [len(text)])]
+
+
+# After "Re:" or "Book Club:", but not after "the text said:".
+_LABEL_ENDS = re.compile(r"\b(\w{1,20}) ?[:;,]\s")
+_SAID = frozenset("said says saying wrote writes reads read disait dit dis ecrit ecrivait".split())
+
+
+def at_a_start(what: re.Pattern, text: str) -> bool:
+    """True if a sentence of the text starts with `what`, which begins with "^". A greeting,
+    a clock or a name in front doesn't hide it."""
+    starts = _breaks(text) + [hit.end() for hit in islice(_LABEL_ENDS.finditer(text), 40) if hit.group(1).lower() not in _SAID]
+    return any(what.search(text[start:]) for start in starts[:80])
+
+
+_PIECE = 2000
+_ENDS_READ = 4_000
+
+
+def pieces(text: str, hosts: list[str]) -> list[tuple[str, list[str]]]:
+    """A long text in overlapping pieces, each with the sites it links to. Small talk
+    before or after a scam then hides nothing. No real text is longer than the start
+    and the end that are read here."""
+    if len(text) > 2 * _ENDS_READ:
+        text = f"{text[:_ENDS_READ]}\n{text[-_ENDS_READ:]}"
+    if len(text) <= _PIECE:
+        return [(text, hosts)]
+    lowered = text.lower()
+    # A link that only shows where it goes after a detour belongs to every piece.
+    unseen = [h for h in hosts if h not in lowered]
+    found = []
+    for start in range(0, len(text) - 400, 1600):
+        piece = text[start:start + _PIECE]
+        found.append((piece, unseen + [h for h in hosts if h in piece.lower()]))
+    return found
 
 
 def _on(host: str, sites: tuple[str, ...]) -> bool:
@@ -875,16 +951,116 @@ def names_itself(text: str, host: str) -> bool:
     return len(words) <= 8 and _called(words, called)
 
 
+# Words that start a sentence and are also part of a site we know: "After 3 wrong tries" isn't Afterpay.
+_EVERYDAY = _ANY_NAME | frozenset(
+    "able after anytime base boost boots budget call care change child connect cost daily delta discover enter ever find good "
+    "green group head hello home into just key line live look make media metro miss next open over park read real regions "
+    "ring save share simple start store sure talk target them three time travel under very visible well west works world".split())
+_SMALL_WORDS = frozenset("of and the de du des la le les et".split())
+# Government sites are called after a place, and a place alone is in many texts by chance.
+# These need the name of an office: "City of Ottawa", "Ontario Health".
+_OFFICE_OF = (r"\b(?:service ?|(?:(?:city|town|region|municipality|province|government|gouvernement|ville|county) (?:of |de |du |d'|de l')(?:the )?)|"
+              r"(?:revenue?|retraite|sant[eé]|services) )")
+_ITS_OFFICE = (r" (?:(?:public|provincial|child|student|social|driver|photo|seniors?|energy|electricity|services) )?(?:health|works|police|courts?|library|"
+               r"transit|transpo|parking|water|tax|taxation|revenue|licen[cs]e|registr\w+|recreation|parks|housing|benefits?|aid|support|card|"
+               r"utilities|paramedics?|fire|by-?law|311|511)\b")
+_PLACES = {site: _any(rf"{_OFFICE_OF}{place}\b", rf"\b{place}{_ITS_OFFICE}", *also) for site, place, *also in (
+    ("ontario.ca", "ontario", r"\b(?:ohip|odsp|osap|ministry of)\b"), ("alberta.ca", "alberta", r"\b(?:aish|ministry of)\b"),
+    *((site, r"qu[eé]bec", r"\b(?:ramq|saaq|cnesst|clic ?sant[eé]|minist[eè]re)\b") for site in ("quebec.ca", "gouv.qc.ca", "ville.quebec.qc.ca")),
+    ("gov.bc.ca", r"(?:bc|b\.c\.|british columbia)", r"\b(?:msp|ministry of)\b"), ("montreal.ca", r"montr[eé]al"),
+    ("novascotia.ca", "nova scotia"), ("princeedwardisland.ca", "(?:prince edward island|pei)"), ("gnb.ca", "(?:new brunswick|nb)"),
+    ("gov.mb.ca", "manitoba"), ("gov.nl.ca", "(?:newfoundland|nl)"), ("gov.nu.ca", "nunavut"),
+    *((f"{city}.ca", city) for city in ("ottawa toronto manitoba saskatchewan yukon mississauga brampton hamilton london guelph kitchener waterloo "
+                                        "calgary edmonton vancouver surrey winnipeg regina saskatoon halifax laval gatineau").split()))}
+# Names that say little about the address.
+_ALSO_CALLED = tuple((sites, _any(said)) for sites, said in (
+    (("canada.ca", "gc.ca"), r"\b(?:service canada|canada revenue|revenue canada|cbsa|immigration canada)\b"),
+    (("gov",), r"\b(?:irs|social security|ssa|medicare|medicaid|dmv|mvd|department of|county)\b"),
+    (("gov.uk",), r"\b(?:hmrc|hm revenue|dvla|dwp|council)\b"), (("nhs.uk",), r"\bnhs\b"),
+    (("gov.au",), r"\b(?:ato|australian tax\w+|centrelink|medicare|mygov|services australia|service (?:nsw|victoria)|vicroads|council)\b"),
+    (("govt.nz",), r"\b(?:ird|inland revenue|nzta|waka kotahi|work and income|council)\b"),
+    (("bmo.com",), r"\b(?:bank of montreal|banque de montr[eé]al)\b"), (("nbc.ca",), r"\bbanque nationale\b"), (("rbc.com",), r"\bbanque royale\b"),
+    (("commbank.com.au",), r"\bcommonwealth bank\b"), (("coned.com",), r"\bcon edison\b"), (("53.com",), r"\bfifth third\b"),
+    (("mtb.com",), r"\bm&t\b"), (("stwater.co.uk",), r"\bsevern trent\b"), (("dal.ca",), r"\bdalhousie\b"), (("mun.ca",), r"\bmemorial university\b"),
+    (("wlu.ca",), r"\blaurier\b"), (("uwo.ca",), r"\bwestern university\b"), (("ahs.ca",), r"\balberta health\b")))
+_AN_ADDRESS = re.compile(r"(?<!\S)(?=\S*\w\w[.]\w\w)\S+")
+_SHORT_NAMES = frozenset("td rbc bmo cibc bc ups dhl caa aaa ymca tui rac".split())
+_KNOWN_SITES = _GOVERNMENT + _COMPANIES + TEXT_SITES + tuple(site for sites in BRANDS.values() for site in sites)
+
+
+def _names_in(text: str) -> tuple[set[str], set[str]]:
+    """What the names in a text could be in an address: "Royal Bank of Canada" as "royal" or
+    "royalbank", and by its first letters, "rbc". A name starts with a capital, if the text has any."""
+    words = list(_WORD.finditer(text))
+    said = [w.group() for w in words]
+    sender = _FROM.match(text)
+    sender = {w.lower() for w in _WORD.findall(sender[1])} if sender else set()
+    big = [w[0].isupper() or w[0].isdigit() for w in said]
+    # "YOUR CARD IS LOCKED" and "your card is locked" don't show which word is a name.
+    helps = any(big) and not all(w.isupper() or not w[0].isalpha() for w in said)
+    runs, first = set(), set()
+    for i, word in enumerate(said):
+        if helps and not big[i]:
+            continue
+        low, before = word.lower(), text[max(0, words[i].start() - 4):words[i].start()].rstrip(" ")
+        # "Your Discover card", but not "Discover who called you".
+        if low not in _EVERYDAY or low in sender or helps and before and before[-1].isalnum() and low not in _ANY_NAME:
+            runs.add(low)
+        runs.update("".join(said[i:i + more]).lower() for more in range(2, 7))
+        if helps:       # as far as the name goes: "Royal Bank: your card" is "rb"
+            letters = ""
+            for w, is_big in zip(said[i:i + 9], big[i:i + 9]):
+                if not is_big and w.lower() not in _SMALL_WORDS or len(letters) == 5:
+                    break
+                letters += w[0].lower() if is_big else ""
+                first.add(letters)
+    return runs, first
+
+
+def _site_of(host: str) -> str:
+    """The site on our lists this host belongs to."""
+    return next((site for site in _KNOWN_SITES if _on(host, (site,))), _registered_domain(host))
+
+
+def _about_its_site(text: str, hosts: list[str]) -> bool:
+    """True if the text names the company behind a link in it. A scammer can add any
+    official link, and one that has nothing to do with the text proves nothing."""
+    text = _AN_ADDRESS.sub(" ", text[:2000])
+    runs, first = _names_in(text)
+
+    def named(host: str) -> bool:
+        if place := next((said for site, said in _PLACES.items() if _on(host, (site,))), None):
+            return bool(place.search(text))
+        label = max(_site_of(host).split(".")[:-1], key=len, default="").replace("-", "")
+        if label in runs or label in first and len(label) > 1 or \
+                any(_on(host, tuple(sites)) and brand.replace(" ", "") in runs for brand, sites in BRANDS.items()):
+            return True
+        # "Enbridge" for enbridgegas.com, "Sun Life" for mysunlife.ca, "TD" for tdinsurance.com, "Royal Bank" for rbc.com.
+        return any(label[:end] in runs for end in range(4, len(label))) or \
+            any(label[start:end] in runs for start in range(1, len(label) - 4) for end in range(start + 5, len(label) + 1)) or \
+            len(label) in (3, 4) and label[:-1] in first or \
+            any(label.startswith(w) for w in _SHORT_NAMES & runs) or \
+            any(_on(host, sites) and said.search(text) for sites, said in _ALSO_CALLED)
+    return bool(hosts) and not any(_on(h, OPEN_SITES) for h in hosts) and any(named(h) for h in hosts[:20])
+
+
+# What a scammer who only links to a real site still needs from you.
+_WANTS_YOU = _any(_PHONE.pattern, r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\b(?:reply|respond|send|text|message|call|phone|ring|dial|contact|transfer|"
+                  r"whats ?app|telegram|signal|gift ?cards?|codes?|pin|password|passcode)\b")
+
+
 def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
             own: tuple[str, ...] = ()) -> tuple[str, bool] | None:
     """A text message the way the story checks read it, and whether it sends you
-    to a link we can't vouch for. None when it only links to official sites."""
+    to a link we can't vouch for. None when it only links to the official sites
+    of who it is about."""
     plain = OPEN_SITES + own
     unknown = [h for h in hosts if not (_on(h, plain) or _official(h) or _on(h, official))]
-    if hosts and not unknown and not any(_on(h, plain) for h in hosts):
-        return None
     # Long enough for any real text, short enough to stay quick.
-    text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:2000]
+    text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:_PIECE]
+    if hosts and not unknown and not any(_on(h, plain) for h in hosts) and (
+            not _WANTS_YOU.search(text) or _about_its_site(text, hosts)):
+        return None
     return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
 
 
@@ -893,6 +1069,13 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
     """At most one warning for a text message whose words tell a known scam, even
     if it has no link. A text that only links to official sites gets none.
     `own` are sites called what the sender calls itself (see names_itself)."""
+    for piece, sites in pieces(text, hosts):
+        if found := _text_story(piece, sites, official, own):
+            return found
+    return []
+
+
+def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
     start = _OPT_OUT.sub("", text[:2000])
     # A real link proves nothing about the number next to it.
     if hosts and _PHONE.search(start) and _PRESSES_HARD.search(start) and _near(_CUT_OFF, _DO_IT, start):
@@ -912,10 +1095,12 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
         return [Finding(WARN, title, detail, weight=weight, category="content")]
 
     text = _OPT_OUT.sub("", text)
-    calm = not sent and _calm(text)
+    # A name in front is easy to type. No club or clinic blocks your bank card, though.
+    calm = not sent and not (_PHONE.search(text) and _BANKS_OWN.search(text)) and _calm(text)
     # Scammers write these excuses too, so each counts only in a text that leads nowhere
     # risky: no link, no number, nothing to send back.
-    nowhere = not sent and not hosts and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
+    leads = sent or any(_on(h, OPEN_SITES + own) for h in hosts)
+    nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
     at_desk = nowhere and bool(_THEIR_PLACE.search(text))
     called = bool(_PHONE.search(text))
     told_why = at_desk or not sent and not _PRESSES.search(text) and (
@@ -996,16 +1181,16 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
         if _near(_PAID_LURE, _PAID_LINE, seen) and _CONTACT.search(seen):
             return warn("Lure to an expensive number",
                         "It wants you to call or text a number that charges by the minute or message.")
-        ways = {_LINK: sent, _REACH: sent or bool(hosts) or bool(_CONTACT.search(seen))}
+        ways = {_LINK: sent, _REACH: leads or bool(_CONTACT.search(seen))}
+        undone = _elsewhere(_DONE_DEAL, seen)
         for title, way, about, said, detail in _TEXT_STORIES:
             if title == _JOB_STORY and not sent and not _CHAT_APP.search(seen) and (
                     _YOU_APPLIED.search(seen) or _JOB_ALERT.search(seen)) or \
                     title == _PRIZE_STORY and _you_play(seen) or \
                     title == "Dating or escort offer" and not sent and _CLUB.search(seen) or \
-                    title == "Stranger with an unknown link" and _CLUB.search(seen) and not _FLIRTS.search(seen) or \
-                    title in (_PRIZE_STORY, _PARCEL_STORY) and _DONE_DEAL.search(seen):
+                    title == "Stranger with an unknown link" and _CLUB.search(seen) and not _FLIRTS.search(seen):
                 continue
-            if ways[way] and _near(about, said, seen):
+            if ways[way] and _near(about, said, undone if title in (_PRIZE_STORY, _PARCEL_STORY) else seen):
                 return warn(title, detail)
         company = _LABEL.search(seen.strip())
         if sent and company and _GO_THERE.search(seen, company.end()):
@@ -1106,10 +1291,15 @@ _EXCUSE = _any(
     r"\b(?:can't|cannot|can not|unable to|not able to) (?:talk|speak|(?:take|answer|receive) (?:\w+ )?calls?)\b",
     r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b")
 
-# Where somebody else's message starts inside this one.
+# Where somebody else's message starts inside this one. Anyone can type "Forwarded message", so
+# it takes what a mail program puts there too: the lines with who wrote it and when.
+_HEAD = r"[ \t>*_]{0,8}(?:from|sent|date|subject|to|de|envoyé|objet|à)[ \t*_]{0,4}:[^\n]{0,400}"
+_HEADS = rf"(?=[^\n]{{0,8}}(?:\s{{0,8}}\n){{1,4}}{_HEAD}\n(?:[^\n]{{0,200}}\n){{0,3}}?{_HEAD})"
+_WHEN = r"[^\d\n]{0,40}(?=\d)(?=[^\n]{0,60}?(?:\b(?:19|20)\d\d\b|\d ?[:h] ?\d\d))"
 _PASSED_ON = _any(
-    r"(?<!-)-{2,} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{2,}",
-    r"\bbegin forwarded message\b", r"\bon [\s\S]{5,160}?\bwrote:", r"\ble [\s\S]{5,160}?\ba écrit ?:")
+    rf"(?<!-)-{{2,}} ?(?:forwarded message|original message|message transféré|message d'origine) ?-{{2,}}{_HEADS}",
+    rf"\bbegin forwarded message\b{_HEADS}", rf"\bon {_WHEN}[\s\S]{{4,160}}?\bwrote:",
+    rf"\ble {_WHEN}[\s\S]{{4,160}}?\ba écrit ?:")
 _PASSED_ON_FROM = re.compile(r"[\w.+-]{1,64}@((?:[\w-]{1,63}\.){1,6}[a-z]{2,24})", re.I)
 
 
@@ -1120,26 +1310,32 @@ def _flat(text: str) -> str:
 def _parts(email: ParsedEmail) -> list[tuple[str, str, str]]:
     """(subject, text, sender's domain) for what the sender wrote, then for the
     message they passed on, if any. A receipt a friend forwards from Gmail is
-    the shop's, so it's judged by the address it first came from, or by none
-    ("") if that isn't shown."""
+    the shop's, so it's judged by the address it first came from. If that isn't
+    shown, a note above it says that somebody passed it on: then by none ("")."""
     subject, body = email.subject, email.body_seen
     domain = email.from_addr.rsplit("@", 1)[-1]
     start = _PASSED_ON.search(body)
+    # Somebody who answers an email writes something. A lone "Sam wrote:" on top is no answer.
+    if start and start.group().endswith(":") and not body[:start.start()].strip():
+        start = None
     if not start:
         if re.match(r"\s*(?:fwd?|tr) ?:", subject, re.I):
             domain = ""
         return [(subject, _flat(f"{subject}\n{body}"), domain)]
+    # Nothing written above it and no address in it: then the words are the sender's own.
+    unknown = "" if body[:start.start()].strip() else domain
     first = _PASSED_ON_FROM.search(body[start.start():start.end() + 400])
-    return [("", _flat(body[:start.start()]), domain),
-            (subject, _flat(body[start.start():]), first.group(1).lower() if first else "")]
+    return [(subject, _flat(body[:start.start()]), domain),
+            (subject, _flat(body[start.start():]), first.group(1).lower() if first else unknown)]
 
 
 def _named(text: str, hosts: list[str], domain: str) -> bool:
     """True if the message names its sender's own site or company anywhere."""
     site = _registered_domain(domain)
     name = re.sub(r"[^a-z0-9]", "", site.split(".")[0].lower())
-    return name in re.sub(r"[^a-z0-9]", "", text.lower()) or \
-        any(_registered_domain(h) == site for h in hosts)
+    # "mail" is part of every "email", so a site with an everyday name has to be written in full.
+    said = site in text.lower() if name in _ANY_NAME else name in re.sub(r"[^a-z0-9]", "", text.lower())
+    return said or any(_registered_domain(h) == site for h in hosts)
 
 
 def _ways_out(text: str) -> str:
@@ -1335,10 +1531,13 @@ def _poses_as_yours(email: ParsedEmail) -> tuple[str, bool]:
     return "", False
 
 
+_MAIL_HEADS = re.compile(rf"^{_HEAD}$|^[ \t>]{{0,8}}(?:on|le) [^\n]{{5,160}}(?:\n[^\n]{{0,80}})?(?:wrote|a écrit) ?:", re.I | re.M)
+
+
 def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
     """A warning that your mailbox or its password is about to stop working,
     from someone who doesn't run it, with a link to somewhere else."""
-    if email.forwarded or _PASSED_ON.search(email.body_seen[:20_000]):
+    if email.forwarded:
         return None
     if any(from_brand(email, BRANDS[b]) for b in ("microsoft", "google", "apple")):
         return None
@@ -1355,7 +1554,12 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
         yours and not is_shared_site(h) and any(belongs(h, BRANDS[b]) for b in ("microsoft", "google")))]
     if not hosts and not (own and email.attachments):
         return None
-    text = _flat(f"{email.subject}\n{email.body_seen[:6000]}").translate(_OTHER_ALPHABETS)
+    # People pass such emails on to ask about them, and scammers only pretend to. Either way the
+    # words are here to be read, but the lines on top of the old message can name your address.
+    body = email.body_seen
+    if len(body) > 12_000:
+        body = f"{body[:6000]}\n{body[-6000:]}"
+    text = _flat(f"{email.subject}\n{_MAIL_HEADS.sub('', body)}").translate(_OTHER_ALPHABETS)
     if own and (_BOX_TROUBLE.search(text) or _PROVIDER_NEWS.search(text) or in_full and _BOX_NOTICE.search(text)):
         return Finding(
             BAD, "Pretends to be your own email provider",
@@ -1369,7 +1573,11 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
             + (f"nothing proves it came from {sender}" if yours else f"{sender} doesn't run your email")
             + f", and it wants you to use a link to {outside[0]}. This is how scammers steal email passwords.",
             weight=25, category="content")
-    return None if first_sent(email) else _full_mailbox(email, hosts, text)
+    start = _PASSED_ON.search(body)
+    if start and body[:start.start()].strip() and not _OFFICE.search(email.from_display):
+        # A person asking about an email they got. What they wrote themselves counts.
+        text = _flat(body[:start.start()])
+    return _full_mailbox(email, hosts, text)
 
 
 # How close the two halves of a story must be in an email. Newsletters go on

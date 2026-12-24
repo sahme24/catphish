@@ -13,7 +13,7 @@ import re
 import unicodedata
 
 from .models import WARN, Finding
-from .stories import OPEN_SITES, _any, _near, _on, names_itself, vouched_for
+from .stories import OPEN_SITES, _any, _near, _on, at_a_start, names_itself, vouched_for
 from .urlscan import _registered_domain
 
 # Real sites the other lists don't have.
@@ -54,9 +54,10 @@ _LOST_LINK = _any(r"\b(?:ici|via|lien|sur|site|suivant|cliquant|https?|www)\b[^\
                   r"\b(?:cliqu\w+|appuy\w+) (?:\w+ ){0,2}(?:ici|lien|dessous)\b", r"\b(?:lien|formulaire|site) ci[- ](?:dessous|joint|apres)\b",
                   r"\b(?:via|sur|par|suivant|suivez) (?:le|ce|notre) lien\b")
 # "We never ask for this" and "never give your PIN", and not just any word about fraud.
-_ADVICE = _any(r"\b(?:demand|envoy|cliqu)\w+ jamais\b", r"\bjamais\b.{0,30}\bdemand\w*\b",
-               r"\bne (?:\w+ )?(?:donn|partag|communiqu|envoy|divulgu)\w+ jamais (?:\w+ ){0,3}(?:nip|nas|code|mot de passe|numero|renseignements?|informations?|donnees)\b",
-               r"\bfau(?:x|sse) (?:courriels?|textos?|sms|messages?|mails?)\b", r"\b(?:textos?|sms|messages?|courriels?) frauduleux\b")
+_NEVER = _any(r"\b(?:demand|envoy|cliqu)\w+ jamais\b", r"\bjamais\b.{0,30}\bdemand\w*\b",
+              r"\bne (?:\w+ )?(?:donn|partag|communiqu|envoy|divulgu)\w+ jamais (?:\w+ ){0,3}(?:nip|nas|code|mot de passe|numero|renseignements?|informations?|donnees)\b")
+# Somebody who describes such a text quotes it, so the whole sentence is theirs.
+_ABOUT_FAKES = _any(r"\b(?:fraudeur|arnaqueur)s?\b", r"\bfau(?:x|sse) (?:courriels?|textos?|sms|messages?|mails?)\b", r"\b(?:textos?|sms|messages?|courriels?) frauduleux\b")
 
 _SUM = r"(?:\d[\d .,]{0,9} ?(?:\$|€|eur\w*|dollars?|cad)|[$€] ?\d)"
 _FIX = (r"(?:verifi\w+|confirm\w+|valid\w+|reactiv\w+|debloqu\w+|deverrouill\w+|actualis\w+|mettre a jour|mettez a jour|mise a jour de vos|"
@@ -234,8 +235,9 @@ def _plain(text: str) -> str:
     return re.sub(r"\s+", " ", "".join(c for c in text if not unicodedata.combining(c))).lower()
 
 
-def _french_part(plain: str) -> str:
-    """The text without its English sentences, or nothing if the rest isn't French."""
+def _french_part(plain: str, linked: bool) -> str:
+    """The text without its English sentences and its advice about scams, or nothing if
+    the rest isn't French. `linked` says it has a link, and then advice excuses nothing."""
     kept, french, english = [], set(), set()
     # A sentence ends at a full stop, or right after a link.
     for part in re.split(r"(?<=[.!?:]) |\n", re.sub(r"(https?://\S+) ", r"\1\n", plain)):
@@ -244,6 +246,10 @@ def _french_part(plain: str) -> str:
             kept.append(part)
             french |= here
             english |= there
+    if not linked:
+        # Advice excuses its own sentence, and nothing that stands before it.
+        kept = [part[:tip.start()] if (tip := _NEVER.search(part)) else part for before, part in zip([""] + kept, kept)
+                if not _ABOUT_FAKES.search(part) and not (before.endswith(":") and _ABOUT_FAKES.search(before))]
     return " ".join(kept) if len(french) >= 3 and len(french) > 2 * len(english) else ""
 
 
@@ -265,7 +271,7 @@ def _known(host: str, plain: str) -> bool:
 
 def _new_number(plain: str, text: str) -> bool:
     here = bool(_WRITE_HERE.search(plain))
-    if not (_NEW_NUMBER.search(plain) or _BROKEN.search(plain) and (here or _BIG_SUM.search(plain))):
+    if not (at_a_start(_NEW_NUMBER, plain) or at_a_start(_BROKEN, plain) and (here or _BIG_SUM.search(plain))):
         return False
     return bool(_SEND_MONEY.search(plain)) or not (
         _REAL_CHILD.search(plain) or _SIGNED.search(text) or _WEEKDAY.search(plain) and not here)
@@ -279,7 +285,7 @@ def _asks_for_a_code(plain: str) -> bool:
 def _story(plain: str, text: str, sent: bool) -> str:
     if _new_number(plain, text):
         return "family"
-    if _near(_JAIL, _BAIL, plain) or _LAWYER.search(plain):
+    if _near(_JAIL, _BAIL, plain) or at_a_start(_LAWYER, plain):
         return "jail"
     if _asks_for_a_code(plain):
         return "code"
@@ -318,8 +324,8 @@ def french_findings(text: str, sent: bool, hosts: list[str], official: bool = Fa
     """At most one warning for a text in French. `sent` says it sends you to a
     link we can't vouch for, `hosts` are the sites it links to, `official` says
     those are all official (see stories.as_told)."""
-    plain = _french_part(_plain(text[:2000]))
-    if not plain or not hosts and _ADVICE.search(plain):
+    plain = _french_part(_plain(text[:2000]), bool(hosts))
+    if not plain:
         return []
     if hosts:
         sent = any(_anyones(host) for host in hosts) or not official and not all(_known(host, plain) for host in hosts[:50])

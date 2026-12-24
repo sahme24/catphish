@@ -22,8 +22,8 @@ from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, rejoin_post_link, story_findings,
-    text_story_findings, vouched_for,
+    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, pieces, rejoin_post_link, sentences,
+    story_findings, text_story_findings, vouched_for,
 )
 from .text_french import french_findings
 from .text_offers import offer_findings
@@ -169,32 +169,52 @@ def _lure_findings(text: str, urls) -> list[Finding]:
 # A bank or the police describing a scam: "we never ask for", "if someone says", "callers claiming".
 _WHO_WARNS = r"(?:we|police|rcmp|banks?|courts?|cra|irs|canada|government|agenc(?:y|ies)|officers?)"
 _TIP = re.compile(
-    rf"\b{_WHO_WARNS}(?: \w+){{0,2}} (?:never|not|don'?t|doesn'?t|won'?t)(?: ever| just)? (?:\w+ (?:or|to) )?"
+    rf"(?P<advice>\b{_WHO_WARNS}(?: \w+){{0,2}} (?:never|not|don'?t|doesn'?t|won'?t)(?: ever| just)? (?:\w+ (?:or|to) )?"
     r"(?:ask|say|text|call|threaten|demand|request|tell|accept|require|contact)\b|"
     r"\b(?:never|do not|don'?t) (?:enter|give|provide|share|send|pay|text)\b[^,;]{0,60}\b(?:callers?|strangers?|(?:text|phone|e-?mail)s?(?: messages?)?|"
-    r"links?)\b|"
+    r"links?)\b)|"
     r"\bif (?:someone|somebody|anyone|a caller|you (?:get|got|receive)|they)\b[^.]{0,40}\b(?:says?|claims?|asks? you|calls?|texts?|message)\b|"
     r"\b(?:callers?|scammers?|fraudsters?|(?:calls?|texts?|messages?)(?= (?:say|claim|ask)))\b.{0,20}\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
-_OPT_OUT = re.compile(r"\b(?:reply|text|send|txt)\W{1,3}(?:stop|end|quit|unsubscribe|arret)\b(?: (?:to|2) [\w -]{1,25})?[.!]?|"
+# "Never send money to strangers, your grandson was arrested": advice, then the sender's own words.
+_ADVICE_ENDS = re.compile(r"[^,;]{0,100}?(?:[,;] (?:but |and |so )?| but | and )(?=(?:(?:hi|hey|hello) )?(?:your|this is|it'?s|i'?m|i am|my|we have|we'?ve|"
+                          r"you have|you'?ve|mu+m+y?|mo+m+y?|dad+y?|gran(?:ny|dma|dpa|d)?|nana?)\b|(?:\w+ ){0,2}\w+ ?: )", re.I)
+_OPT_OUT = re.compile(r"\b(?:reply|text|send|txt)\W{1,3}(?:stop|end|quit|unsubscribe|arret)\b(?: (?:to|2) (?:opt[ -]?out|\w{1,15}))?[.!]?|"
                       r"\bmsg ?(?:&|and|/) ?data rates (?:may )?apply\b[.!]?", re.I)
-_SENTENCE_ENDS = re.compile(r"(?<=[.!?])\s+")
 _REACHES_YOU = re.compile(r"\d(?:[ ().+-]{0,2}\d){6}|https?:|www\.", re.I)
 
 
 def _own_words(text: str) -> str:
-    """The text without its opt-out line and without tips about scams. Only the
-    sentence with the tip goes, and never one that holds a number or a link."""
-    said = _SENTENCE_ENDS.split(_OPT_OUT.sub(" ", text))
-    return " ".join(part for part in said if len(part) > 300 or not _TIP.search(part) or _REACHES_YOU.search(part)).strip()
+    """The text without its opt-out line and without tips about scams. A tip goes
+    from where it starts to the end of its sentence, or to where the sender starts
+    a new one after a comma. So whatever stands before it stays, and so does a
+    sentence that holds a number or a link. Sentences that ran together get their
+    full stop back."""
+    kept = []
+    for part in sentences(_OPT_OUT.sub(" ", text)):
+        tip = None if len(part) > 300 or _REACHES_YOU.search(part) else _TIP.search(part)
+        if tip:         # what follows "scammers say" is still what the scammer says
+            over = _ADVICE_ENDS.match(part, tip.end()) if tip["advice"] else None
+            part = part[:tip.start()] + (part[over.end():] if over else "")
+        part = " ".join(part.split())
+        if kept and kept[-1][-1].isalnum() and part:
+            kept[-1] += "."
+        if part:
+            kept.append(part)
+    return " ".join(kept)
 
 
-def _newer_stories(words: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
-    read = as_told(words, hosts, official, own)
-    # An official site next to it proves nothing when the text asks you to call, reply or pay.
-    text, sent = read or as_told(words, []) or ("", False)
-    text = _own_words(text)
-    return problem_findings(text, sent, hosts, not read) or offer_findings(text, sent, hosts, not read) or \
-        french_findings(text, sent, hosts, not read)
+def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+    """`lines` is the text with its line breaks: a new line starts a new sentence."""
+    for piece, sites in pieces(lines, hosts):
+        read = as_told(piece, sites, official, own)
+        # An official site next to it proves nothing when the text asks you to call, reply or pay.
+        _, sent = read or ("", False)
+        text = _own_words(piece).replace("\u2019", "'")
+        found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
+            french_findings(text, sent, sites, not read)
+        if found:
+            return found
+    return []
 
 
 def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
@@ -290,7 +310,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
-            text_story_findings(words, hosts, official, own) or _newer_stories(words, hosts, official, own)
+            text_story_findings(words, hosts, official, own) or _newer_stories(lines, hosts, official, own)
     if cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this text",
