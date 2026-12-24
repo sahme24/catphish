@@ -145,7 +145,7 @@ _NOT_ASKING = re.compile(r"\byour?\b|\bvotre\b|\d{3}|[$€£]", re.I)
 # person tells the cat about themselves mostly hasn't.
 _OF_THE_READER = re.compile(
     r"\b(?:you|u|ur|yours?|yourself|please|pls|plz|vous|votre|vos|svp|s'il (?:vous|te) pla[iî]t)\b|"
-    r"(?:^|[.!?,;:\n]\s*|\b(?:and|then|just|now|so|or|et|puis) )(?:reply|respond|answer|send|text|call|phone|read|give|return|"
+    r"(?:^|[.!?,;:\n]\s{0,9}|\b(?:and|then|just|now|so|or|et|puis) )(?:reply|respond|answer|send|text|call|phone|read|give|return|"
     r"refund|pay|buy|click|tap|open|visit|enter|confirm|verify|use|type|vote|envoie[zs]?|envoyez|appelle[zs]?|appelez|"
     r"r[eé]pond\w*|paye[zs]?|clique[zs]?|donne[zs]?)\b", re.I)
 
@@ -169,10 +169,10 @@ _TO_FAMILY = re.compile(r"(?:(?:hi|hey|hello|allo|salut|coucou) )?(?:mom|mum|mom
                         r"maman|papa|mamie|papi)\b")
 
 _SECRET_WORDS = re.compile(
-    r"\b(?:my|the|here(?:'s| is)(?: my| the)?|mon|ma|mes)\s+(?:\w+\s+){0,2}"
+    r"\b(?:my|the|here(?:'s| is)(?: my| the)?|mon|ma|mes)\s{1,9}(?:\w+\s{1,9}){0,2}"
     r"(?:password|passcode|pass ?word|pin|cvv|cvc|sin|ssn|mot de passe|nip|(?:security |verification |login |bank )?code|"
-    r"(?:credit |debit |bank )?card(?: number)?|num[eé]ro de carte)\s*(?:is|are|was|=|:|est)?\s*[:=]?\s*(\S*\d\S*)", re.I)
-_SECRET_IS = re.compile(r"^\W*(?:my |mon )?(?:\w+ ){0,2}(?:password|passcode|pin|mot de passe|nip)\s*(?:is|=|:|est)\s*\S+\W*$", re.I)
+    r"(?:credit |debit |bank )?card(?: number)?|num[eé]ro de carte)\s{0,9}(?:is|are|was|=|:|est)?\s{0,9}[:=]?\s{0,9}(\S*\d\S*)", re.I)
+_SECRET_IS = re.compile(r"^\W*(?:my |mon )?(?:\w+ ){0,2}(?:password|passcode|pin|mot de passe|nip)\s{0,9}(?:is|=|:|est)\s{0,9}\S+(?:\s\W*)?$", re.I)
 _LONG_NUMBER = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
 _PHONE_NUMBER = re.compile(r"\+?1?[\s.-]?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}")
 # A message starts like one when somebody copies a whole email.
@@ -254,7 +254,7 @@ def is_email(words: str) -> bool:
 _AN_EMAIL = re.compile(r"[^\s@<>()\"'“”]{1,64}@[^\s@<>()\"'“”]{1,200}\.[^\s@<>()\"'“”.,;:!?]{2,63}")
 # Anything a phone could take for the name of a site: words with dots and no
 # spaces between them. "e.g." and "3.50" are not.
-_A_SITE = re.compile(r"(?<![^\W_])((?:[^\W_][\w-]{0,62}\.)+[^\W\d_][\w-]{1,62})(?::\d{1,5})?(?:/\S*)?(?![\w])")
+_A_SITE = re.compile(r"(?<![^\W_])((?:[^\W_][\w-]{0,62}\.){1,12}[^\W\d_][\w-]{1,62})(?::\d{1,5})?(?:/\S*)?(?![\w])")
 # The same in writing where some letters are put together from several signs.
 _A_DOT = re.compile(r"(?<=\S)\.(?=[^\W\d_][^\s.])")
 _A_MACHINE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:/\S*)?(?!\d)")
