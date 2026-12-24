@@ -6,6 +6,7 @@ import functools
 import io
 import re
 import threading
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -827,6 +828,15 @@ def test_a_long_why_keeps_whole_reasons():
     said = text_cat.why({**RESULT, "findings": many})
     assert "1. Reason 0." in said and "Reason 19" not in said and len(said) <= text_cat._LONGEST_WHY
     assert RESULT["action_plan"]["dont"][0][:20] in said
+
+
+@pytest.mark.parametrize("piece", ["\n", " ", "!", "my ", "my my code ", "my code  ", "a.", "my_", "0", "x@", "a-", "(", ": "])
+def test_long_odd_words_are_read_quickly(piece):
+    words, start = (piece * 20_000)[:20_000], time.process_time()
+    for read in (text_cat.wants_something, text_cat.is_secret, text_cat.hide_secrets, text_cat.only_asks, text_cat.gave_something, text_cat.plain):
+        read(words)
+        read(f"my password is {words}\nx")
+    assert time.process_time() - start < 6
 
 
 # ---- what is in a file -----------------------------------------------------------

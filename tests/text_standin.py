@@ -87,6 +87,7 @@ class Sendblue:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.certificate = _certificate(folder)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(self.certificate)
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
         self.home = f"https://127.0.0.1:{self.server.server_port}"
