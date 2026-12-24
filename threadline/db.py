@@ -418,7 +418,9 @@ def purge_stale() -> None:
         conn.execute("DELETE FROM anon_uses WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM anon_refunds WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM guest_ai_debits WHERE day < ?", (utc_day(),))
-        conn.execute("DELETE FROM ai_retries WHERE created_at < ?", (anon_cutoff,))
+        # What each account used of the AI. The limits look back one day.
+        for table in _SHARED_BUDGETS:
+            conn.execute(f"DELETE FROM {table} WHERE created_at < ?", (anon_cutoff,))
         conn.execute("DELETE FROM erased_uses WHERE created_at < ?", (anon_cutoff,))
         # The rating is worth keeping; whose network it came from is only
         # needed for the daily limit.
