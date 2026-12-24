@@ -24,6 +24,7 @@ import re
 from urllib.parse import parse_qs
 
 from .auth import FREEMAIL
+from .excerpt import start_and_end
 from .models import UrlInfo
 from .stories import _COMPANIES, _GOVERNMENT, TEXT_SITES
 from .urlscan import (
@@ -65,6 +66,9 @@ def _is_mail_link(url: str, texts: list[str], home: str) -> bool:
         return False
     return not any(n in _COMPANY_NAMES or match_brand(n + ".example") for n in (name, *parts))
 
+
+# Far more than any real email has.
+MOST_LINKS = 1000
 
 # A browser can't open any of these: there is no website in them. Not so with
 # "https:///evil.example", which it reads as https://evil.example.
@@ -144,12 +148,13 @@ def _short_link_shown(end: str, text: str, found: dict[str, list[str]]) -> bool:
 
 def read(body_text: str, pages: list[str], sender: str = "", proven: bool = False) -> list[UrlInfo]:
     """Every link in an email, judged. `sender` is the address it says it's from,
-    `proven` whether a sign-in check showed that it really is."""
+    `proven` whether a sign-in check showed that it really is. Of more than
+    MOST_LINKS, the first and the last ones."""
     found, pictures = collect_urls(body_text, *pages)
     home = sender.rsplit("@", 1)[-1].lower()
     home = "" if home in FREEMAIL or is_shared_site(home) else home
     links: list[UrlInfo] = []
-    empty: list[str] = []
+    empty = [url for url in found if _EMPTY.fullmatch(url)]
 
     def judge(url: str, way: Way, texts: list[str]) -> UrlInfo:
         # Each text is looked at, so a harmless one can't cover for one that lies.
@@ -170,11 +175,8 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
             info.flags.append(f"link text shows {_other_site(domain, lies[0], counters=True)} but goes through {COUNTER}")
         return info
 
-    for url, texts in found.items():
-        if _EMPTY.fullmatch(url):
-            empty.append(url)
-            continue
-        way = follow(url, counters=True)
+    for url in start_and_end([url for url in found if url not in empty], MOST_LINKS):
+        way, texts = follow(url, counters=True), found[url]
         first, *others = _unstick(way.end)
         info = judge(url, way if first == way.end else way._replace(end=first), texts)
         for other in others:    # two sites stuck together: one link, and both are judged
