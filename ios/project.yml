@@ -47,6 +47,7 @@ targets:
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIAppFonts: [Gabarito-Bold.ttf, Figtree-Regular.ttf, Figtree-SemiBold.ttf]
+        NSPhotoLibraryUsageDescription: So CatPhish can show your newest screenshot when you open it.
         ITSAppUsesNonExemptEncryption: false
   CatPhishShare:
     templates: [Part]

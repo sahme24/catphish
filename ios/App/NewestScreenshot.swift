@@ -1,0 +1,110 @@
+import AppIntents
+import Observation
+import Photos
+import UIKit
+
+/// The screenshot someone just took, ready to check with one tap. It is only
+/// shown here, on the phone. Nothing is read or sent before the tap.
+@MainActor @Observable
+final class NewestScreenshot {
+    struct Found: Equatable {
+        let id: String
+        let taken: Date
+        let picture: UIImage
+        let data: Data
+    }
+
+    static let shared = NewestScreenshot()
+
+    private(set) var found: Found?
+    private(set) var canAsk = PHPhotoLibrary.authorizationStatus(for: .readWrite) == .notDetermined
+    /// Set by the shortcut: show the last screenshot, however old it is.
+    var isWanted = false
+    private var isLooking = false
+
+    private let memory = UserDefaults.standard
+    private static let seenKey = "seen-screenshot"
+
+    /// Asks for access to the photos, then looks.
+    func ask() async {
+        _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        await look()
+    }
+
+    func look() async {
+        let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        canAsk = access == .notDetermined
+        if canAsk, isWanted { return await ask() }
+        guard access == .authorized || access == .limited, !isLooking else { return }
+        isLooking = true
+        repeat {
+            let anyAge = isWanted
+            isWanted = false
+            await find(anyAge: anyAge)
+        } while isWanted    // the shortcut asked while we were looking
+        isLooking = false
+    }
+
+    private func find(anyAge: Bool) async {
+        let newestFirst = PHFetchOptions()
+        newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        newestFirst.fetchLimit = 1
+        if anyAge {
+            newestFirst.predicate = NSPredicate(format: "(mediaSubtypes & %d) != 0", PHAssetMediaSubtype.photoScreenshot.rawValue)
+        }
+        guard let photo = PHAsset.fetchAssets(with: .image, options: newestFirst).firstObject,
+              anyAge || Self.isFresh(isScreenshot: photo.mediaSubtypes.contains(.photoScreenshot), taken: photo.creationDate,
+                                     isSeen: photo.localIdentifier == memory.string(forKey: Self.seenKey)) else {
+            found = nil
+            return
+        }
+        if found?.id == photo.localIdentifier { return }
+        guard let data = await Self.data(of: photo), let picture = UIImage(data: data) else { return }
+        found = Found(id: photo.localIdentifier, taken: photo.creationDate ?? .now, picture: picture, data: data)
+    }
+
+    /// Checked or waved away: don't offer the same one again.
+    func done() {
+        if let found { memory.set(found.id, forKey: Self.seenKey) }
+        found = nil
+    }
+
+    static func isFresh(isScreenshot: Bool, taken: Date?, isSeen: Bool, now: Date = .now) -> Bool {
+        guard isScreenshot, !isSeen, let taken else { return false }
+        return abs(now.timeIntervalSince(taken)) < 5 * 60
+    }
+
+    private static func data(of photo: PHAsset) async -> Data? {
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = false
+        options.deliveryMode = .highQualityFormat
+        return await withCheckedContinuation { done in
+            PHImageManager.default().requestImageDataAndOrientation(for: photo, options: options) { data, _, _, _ in
+                done.resume(returning: data)
+            }
+        }
+    }
+}
+
+/// For the Action button, Control Center, Siri and the Shortcuts app. It opens
+/// CatPhish on the last screenshot. The person still taps to check it.
+struct CheckLastScreenshot: AppIntent {
+    static let title: LocalizedStringResource = "Check my last screenshot"
+    static let description = IntentDescription("Opens CatPhish with your last screenshot, ready to check.")
+    static let openAppWhenRun = true
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        NewestScreenshot.shared.isWanted = true
+        await NewestScreenshot.shared.look()
+        return .result()
+    }
+}
+
+struct CatPhishShortcuts: AppShortcutsProvider {
+    static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: CheckLastScreenshot(),
+                    phrases: ["Check my last screenshot with \(.applicationName)"],
+                    shortTitle: "Check my last screenshot", systemImageName: "photo.badge.magnifyingglass")
+    }
+}

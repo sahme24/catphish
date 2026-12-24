@@ -2,6 +2,7 @@
 
 Checks if a text or email looks like a scam.
 
+- **One tap**: take a screenshot, open CatPhish, tap Check this screenshot. The app asks for your photos first. "Check my last screenshot" in the Shortcuts app does the same, also from the Action button.
 - **Check a screenshot**: your phone reads the picture and sends only the words.
 - **Paste a message**: copy it, tap Paste, tap Check it.
 - **Share menu**: tap Share on a picture, text or link in any app, then CatPhish.

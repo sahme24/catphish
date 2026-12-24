@@ -30,7 +30,44 @@ final class FilmTests: PhoneTest {
         app.terminate()
     }
 
+    /// Asks for the photos when the person taps for it, then shows the newest
+    /// screenshot without checking it.
+    func testTheNewestScreenshotIsOffered() {
+        openApp()
+        tap(app.buttons["ask-photos"].firstMatch, "Show my newest screenshot")
+        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = phone.alerts.buttons.matching(NSPredicate(format: "label CONTAINS 'Full Access'")).firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 30), "no question about the photos")
+        shoot("photos-question")
+        allow.tap()
+        XCTAssertTrue(app.buttons["check-newest"].waitForExistence(timeout: 60), "the screenshot isn't offered")
+        pause(3)
+        XCTAssertTrue(app.buttons["check-newest"].exists, "it was checked without a tap")
+        shoot("offer")
+        app.terminate()
+    }
+
     func testFilm() {
+        XCUIDevice.shared.press(.home)
+        pause(2)
+        mark("scene one tap")
+        let icon = XCUIApplication(bundleIdentifier: "com.apple.springboard").icons["CatPhish"].firstMatch
+        for _ in 0..<3 where !icon.isHittable { XCUIApplication(bundleIdentifier: "com.apple.springboard").swipeLeft() }
+        mark("home screen")
+        pause(1.5)
+        tap(icon, "the CatPhish icon")
+        XCTAssertTrue(app.buttons["check-newest"].waitForExistence(timeout: 60), "the screenshot isn't offered")
+        mark("offered")
+        shoot("still-1-one-tap")
+        pause(3)
+        tap(app.buttons["check-newest"].firstMatch, "Check this screenshot")
+        expect("Likely scam", in: app)
+        shoot("still-2-one-tap-answer")
+        pause(3)
+        app.swipeUp(velocity: .slow)
+        pause(2)
+        app.terminate()
+
         openPhotos()
         pause(1.5)
         mark("scene share")
@@ -38,7 +75,7 @@ final class FilmTests: PhoneTest {
         pause(2.5)
         share()
         expect("Likely scam", in: photos)
-        shoot("still-1-share")
+        shoot("still-3-share")
         pause(3.5)
         photos.scrollViews.containing(.staticText, identifier: "result").firstMatch.swipeUp(velocity: .slow)
         pause(2.5)
@@ -50,17 +87,17 @@ final class FilmTests: PhoneTest {
         openApp()
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
         mark("scene screenshot")
-        shoot("still-2-home")
+        shoot("home")
         pause(2)
         tap(app.buttons["screenshot"].firstMatch, "Check a screenshot")
         pause(2)
         tap(picture(minute: "9:35", in: app), "the picture")
         XCTAssertTrue(app.buttons["check"].waitForExistence(timeout: 60))
-        shoot("still-3-words")
+        shoot("still-4-words")
         pause(3)
         tap(app.buttons["check"].firstMatch, "Check it")
         expect("Be careful", in: app)
-        shoot("still-4-screenshot-answer")
+        shoot("still-5-screenshot-answer")
         pause(3)
         app.swipeUp(velocity: .slow)
         pause(2.5)
@@ -81,7 +118,7 @@ final class FilmTests: PhoneTest {
         pause(2)
         tap(app.buttons["check"].firstMatch, "Check it")
         expect("Nothing found", in: app)
-        shoot("still-5-calm")
+        shoot("still-6-calm")
         pause(3)
         mark("end")
     }
