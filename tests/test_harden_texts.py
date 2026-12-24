@@ -77,6 +77,7 @@ def test_a_company_with_its_own_link_and_number_stays_quiet(text):
 def test_the_link_itself_does_not_name_the_company():
     assert _about_its_site("Rogers: your bill is ready", ["www.rogers.com"])
     assert not _about_its_site("Your bill is ready https://www.rogers.com/pay", ["www.rogers.com"])
+    assert not _about_its_site("Not you? Reach our team on 613 555 0142", ["www.ontario.ca"])
     assert not _about_its_site("Google Docs: your bill is ready", ["docs.google.com"])
 
 
@@ -104,6 +105,7 @@ def test_words_under_real_forward_lines_still_count():
     heads = "---------- Forwarded message ---------\nFrom: Sam Lee <sam.lee@gmail.com>\nDate: Mon, Dec 14, 2026\nSubject: Hi\n\n"
     assert mail_score("IT Support <support@mail-desk.example>", heads + MAILBOX) >= 20
     assert mail_score("Norton Billing <nb7731@gmail.com>", heads + RECEIPT) >= 20
+    assert mail_score("Norton Billing <nb7731@gmail.com>", heads.replace(" <sam.lee@gmail.com>", "") + RECEIPT) >= 20
 
 
 def test_an_answer_to_somebodys_real_receipt_stays_quiet():
