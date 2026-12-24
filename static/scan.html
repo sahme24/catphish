@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/static/fonts/plex-mono.css?v=20261223">
 <meta name="apple-mobile-web-app-title" content="CatPhish">
 <link rel="stylesheet" href="/static/theme.css?v=20261224">
+<link rel="stylesheet" href="/static/trick.css?v=20261224">
 <script>
 /* Phones and tablets get the two-button form (#quick). Same test as the
    landing page, and set here so the other form never flashes up first. */
@@ -654,6 +655,11 @@
     <div class="panel" style="margin-bottom:20px;">
       <div id="scanCoverage" role="status" style="padding:18px 18px 4px;"></div>
       <div id="resultLimit" class="limit-note hidden" style="margin:0 18px 12px;"></div>
+      <!-- The page a scam link opens, with the trick circled: see trick.js. -->
+      <section class="trick-part hidden" id="trickPanel" aria-labelledby="trickTitle">
+        <h3 id="trickTitle">What’s behind the link</h3>
+        <div class="trick" id="trickBody"></div>
+      </section>
       <div id="checkPanel"></div>
       <!-- Shown on every result: what the verdict is, and what it isn't. -->
       <p id="resultDisclaimer" style="margin:0;padding:0 18px 16px;font-size:14px;line-height:1.5;color:var(--dim);">
@@ -1015,6 +1021,7 @@ Subject: Your package could not be delivered</span></div>
 
 <script src="/static/shared.js?v=20261224"></script>
 <script src="/static/local-time.js?v=20261224"></script>
+<script src="/static/trick.js?v=20261224"></script>
 <script>
 let currentCase = null;
 let kind = "email";
@@ -1844,6 +1851,54 @@ function buildShot(d){
   return card;
 }
 
+/* The page behind a scam link, with the trick circled. The server says what to
+   circle, and only for a page that's part of the scam. It's taken off the
+   result, so it never ends up in an export or a later request. */
+let trickCard = null;
+
+function takeTricks(c){
+  (c.sandbox || []).forEach((link, i) => {
+    if (sandboxCards[i] && c.sandbox.length === sandboxCards.length) sandboxCards[i].trick = link.trick;
+    delete link.trick;
+  });
+}
+
+/* The link as the message showed it, and what stood right in front of it. An
+   email's link can be behind any words, so there it is only called a link. */
+function inMessage(c, card){
+  if (c.kind !== "sms") return {before: c.headers.subject || "", link: "The link in this email"};
+  const text = c.body_preview || "", link = c.urls.find(u => [u.url, u.defanged].includes(card.url)) || {};
+  const [at, length] = [link.url, (link.url || "").replace(/^https?:\/\//i, ""), link.domain].filter(Boolean)
+    .map(words => [text.toLowerCase().indexOf(words.toLowerCase()), words.length]).find(([n]) => n >= 0) || [-1, 0];
+  if (at < 0) return {before: "", link: link.domain};
+  const shown = text.slice(at, at + length).replace(/^https?:\/\//i, ""), host = shown.split(/[/?#]/)[0];
+  return {before: text.slice(0, at).replace(/https?:\/\/$/i, "").replace(/\s+/g, " ").trim(),
+          link: shown.length > 44 && host.length < shown.length ? host + "/…" : shown};
+}
+
+/* The page itself may do nothing wrong, but "Nothing bad seen" right under its
+   circles would say two things at once. */
+function drawChecks(c){
+  const checks = (Array.isArray(c.checks) ? c.checks : []).map(k =>
+    !trickCard || k.name !== "Opening the links" || k.status !== "done" ? k : {...k, status: "hit",
+      detail: k.detail.replace("Nothing bad seen.", "See the fake page above.")
+        .replace(/ Small signs?, not enough to warn about: /, " Also: ")});
+  $("checkPanel").innerHTML = CatPhish.checksHtml({...c, checks});
+}
+
+function renderTrick(c){
+  const card = c.outcome && c.outcome.key === "likely_scam" && sandboxCards.find(d => d.trick && d.screenshot) || null;
+  const same = card === trickCard;
+  trickCard = card;
+  $("trickPanel").classList.toggle("hidden", !card);
+  drawChecks(c);
+  if (same) return;   // a later change to the result doesn't start it over
+  if (card) Trick.show($("trickBody"), {
+    picture: "data:image/jpeg;base64," + card.screenshot, trick: card.trick, ...inMessage(c, card),
+    broken: () => { card.trick = null; renderTrick(c); }});
+  else $("trickBody").replaceChildren();
+}
+
 /* Record a detonated link and show it live. It's re-rendered into the results
    panel afterwards so the evidence survives the progress panel being hidden. */
 function addShot(d){
@@ -2371,6 +2426,7 @@ $("analyze").onclick = async () => {
     currentCase = found;
     $("progressPanel").classList.add("hidden");
     takeOffer(currentCase);
+    takeTricks(currentCase);
     render(currentCase);
     kindNote(true);
     offerToKeep();
@@ -2594,7 +2650,6 @@ function render(c){
   lead.className = "result-lead";
   lead.textContent = (c.outcome && c.outcome.advice) || "";
   $("scanCoverage").replaceChildren(lead, ...friendlyTip(c));
-  $("checkPanel").innerHTML = CatPhish.checksHtml(c);
   limitNote("resultLimit", c.ai_status !== "limit_reached" || c.ai_opinion ? null : [
     "You've used today's AI scans, so this was a basic scan: no AI review, and no links opened."
     + aiScansBack(c.refresh_at)]);
@@ -2700,6 +2755,7 @@ function render(c){
   }).join("");
 
   renderSender(c);
+  renderTrick(c);
   renderSandboxPanel();
   renderAsk();
 }

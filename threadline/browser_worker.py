@@ -36,7 +36,7 @@ async def _batch(reader, writer):
                 visit = asyncio.ensure_future(sandbox.detonate_bounded(
                     url, timeout_ms=timeout, browser=browser, profile=profiles.PROFILES[data["profile"]],
                     referer=profiles.referer_for("email") if data["email"] else "",
-                    consented=data.get("consented") is True, until=until))
+                    consented=data.get("consented") is True, until=until, boxes=data.get("boxes") is True))
                 try:
                     await asyncio.wait({visit, next_line}, return_when=asyncio.FIRST_COMPLETED)
                     if not visit.done():
@@ -45,8 +45,8 @@ async def _batch(reader, writer):
                 finally:
                     visit.cancel()
                     await asyncio.wait({visit})
-                if len(result.get("screenshot") or "") > 550_000:
-                    result["screenshot"] = None
+                if len(result.get("screenshot") or "") > browser_rpc.MAX_SHOT:
+                    result["screenshot"], result["traps"] = None, []
                 reply = json.dumps(result).encode()
                 if len(reply) >= browser_rpc.MAX_REPLY:
                     return
