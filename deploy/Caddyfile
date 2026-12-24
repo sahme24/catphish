@@ -51,6 +51,8 @@
 				request>headers>X-Anthropic-Key delete
 				request>headers>X-Ai-Model delete
 				request>headers>X-Inbound-Secret delete
+				request>headers>Sb-Signing-Secret delete
+				request>headers>X-Sendblue-Signature delete
 				resp_headers>Location delete
 				request>uri query {
 					delete code
