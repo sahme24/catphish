@@ -1176,9 +1176,9 @@ def guest_ai_available(cap: int) -> bool:
     return (row[0] if row else 0) < cap
 
 
-def reserve_guest_ai(cap: int) -> str | None:
+def reserve_guest_ai(cap: int, timeout: float = 15.0) -> str | None:
     """Charge attempts, including provider failures, separately from accounts."""
-    with _connect() as conn:
+    with _connect(timeout) as conn:
         conn.execute("BEGIN IMMEDIATE")
         day = utc_day()
         key = "guest_ai_calls:" + day

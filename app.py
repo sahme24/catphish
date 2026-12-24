@@ -28,6 +28,7 @@ import shutil
 import sqlite3
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as StillSending
 from contextlib import asynccontextmanager
@@ -126,6 +127,12 @@ async def _say_and_close(websocket: WebSocket, message: str) -> None:
         await websocket.close()
     except (WebSocketDisconnect, RuntimeError):
         pass    # the page is gone
+
+
+def _where(e: Exception) -> str:
+    """What kind of error it was and where in our code, for the log. Never the
+    error's own words or any value: those can hold a part of someone's message."""
+    return type(e).__name__ + "\n" + "".join(traceback.format_tb(e.__traceback__))
 
 
 @app.exception_handler(sqlite3.OperationalError)
@@ -1372,7 +1379,7 @@ async def _scan_response(req, request, response, user, own_key, access):
     except (HTTPException, sqlite3.OperationalError):
         raise    # these already have their own words
     except Exception as e:
-        logger.warning("scan failed: %s", type(e).__name__)
+        logger.warning("scan failed: %s", _where(e))
         raise HTTPException(503, admission.SCAN_TROUBLE) from None
     if result is _ABORTED:
         return Response(status_code=499)    # nobody is there to read it
@@ -2360,7 +2367,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
                     on_progress=on_progress)
             case = await admission.in_thread(local_llm.review, case)
     except Exception as e:
-        logger.warning("scan failed: %s", type(e).__name__)
+        logger.warning("scan failed: %s", _where(e))
         await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
@@ -2419,7 +2426,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         await send("error", message=e.detail)
         return
     except Exception as e:
-        logger.warning("finalize failed: %s", type(e).__name__)
+        logger.warning("finalize failed: %s", _where(e))
         await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
@@ -2577,7 +2584,12 @@ def _reserve_account_ai(user_id, kind: str, limit: int) -> str | None:
 
 
 def _reserve_guest_ai() -> str | None:
-    day = db.reserve_guest_ai(_GUEST_AI_DAILY_CAP)
+    try:
+        day = db.reserve_guest_ai(_GUEST_AI_DAILY_CAP, timeout=5)
+    except sqlite3.OperationalError as e:
+        # Our own checks are done by now, so the guest gets those.
+        logger.warning("no AI review for a guest, database unavailable: %s", e)
+        return None
     if day is None and _GUEST_AI_DAILY_CAP > 0:
         mailer.tell_owner("ai_limit", who="guests")
     return day

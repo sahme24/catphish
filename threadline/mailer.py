@@ -21,10 +21,15 @@ from . import db
 
 logger = logging.getLogger(__name__)
 TIMEOUT = 20
+# For help requests, which nobody waits for. A mail server that is slow to answer
+# may have taken the email already, and a second try would send it twice.
+PATIENT = 120
 RETRY_SECONDS = 600
 MOST_RETRY_SECONDS = 3600
 _sending = threading.Lock()
 _retry: threading.Timer | None = None
+# Emailed, but our database was stuck when we came to note that down.
+_went: set[int] = set()
 
 CATEGORIES = {
     "wrong_result": "A scan result looks wrong",
@@ -94,13 +99,13 @@ def deliver_pending() -> int:
         return 0
     sent = 0
     with _sending:  # two tickets at once must not send the same one twice
-        pending = db.unsent_tickets()
-        if not pending:
-            return 0
         try:
+            pending = db.unsent_tickets()
+            if not pending:
+                return 0
             with smtplib.SMTP_SSL(os.environ.get("REPORTIT_SMTP_HOST") or "smtp.gmail.com",
                                   int(os.environ.get("REPORTIT_SMTP_PORT") or 465),
-                                  timeout=TIMEOUT,
+                                  timeout=PATIENT,
                                   # smtplib skips certificate checks without this.
                                   context=ssl.create_default_context()) as smtp:
                 smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
@@ -110,7 +115,8 @@ def deliver_pending() -> int:
                     if ticket is None:
                         continue
                     try:
-                        smtp.send_message(build(ticket))
+                        if ticket["id"] not in _went:
+                            smtp.send_message(build(ticket))
                     except smtplib.SMTPServerDisconnected:
                         raise
                     except smtplib.SMTPException as exc:
@@ -125,12 +131,14 @@ def deliver_pending() -> int:
                         logger.error("Ticket #%s couldn't be written as an email (%s). "
                                      "It is still on /stats.", ticket["id"], type(exc).__name__)
                         continue
+                    _went.add(ticket["id"])
                     db.mark_ticket_emailed(ticket["id"])
+                    _went.discard(ticket["id"])
                     sent += 1
         except smtplib.SMTPAuthenticationError:
             # Retrying a bad password only gets the mailbox locked.
             logger.error("Support email sign-in was refused. Check REPORTIT_SMTP_PASSWORD.")
-        except (OSError, ValueError, smtplib.SMTPException) as exc:
+        except (OSError, ValueError, smtplib.SMTPException, sqlite3.Error) as exc:
             logger.warning("Support email failed (%s), will retry.", type(exc).__name__)
             _retry_later()
     return sent
