@@ -453,7 +453,7 @@ def test_a_long_line_is_never_read_up_to_half_a_check(ending):
     line = f"{start}{pad}; {rest}"
     assert line[:5000].endswith(ending)
     email = parse_email(mail(f"Authentication-Results: {line}", handed()))
-    assert (email.dmarc, "paypal.com" in email.proven_domains) == ("fail", False)
+    assert email.dmarc == "fail" and not {"paypal.com"} & set(email.proven_domains)
 
 
 # ---- who may say that an email was passed on -----------------------------------
