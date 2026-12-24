@@ -71,6 +71,46 @@ const CatPhish = {
     return { text: text.trim(), html, picture };
   },
 
+  /* A message on its way from the home page's two buttons to the scan page.
+     It waits in this browser's own store, where only our pages can read it.
+     The scan page takes it and deletes it at once, and after a minute it no
+     longer counts. */
+  asked: {
+    store: "asked-message",
+
+    /* Throws when this browser keeps nothing: a private window, or no room. */
+    async leave(copied, picture) {
+      await caches.delete(this.store);
+      const store = await caches.open(this.store);
+      if (picture) await store.put("/asked/picture", new Response(picture));
+      await store.put("/asked/message", new Response(JSON.stringify(
+        { copied, picture: Boolean(picture), at: Date.now() })));
+    },
+
+    /* {copied, picture}, or null when nothing fresh is waiting. */
+    async take() {
+      try {
+        const saved = await caches.match("/asked/message", { cacheName: this.store });
+        const message = saved ? await saved.json() : null;
+        const shot = message && message.picture
+          ? await caches.match("/asked/picture", { cacheName: this.store }) : null;
+        const picture = shot ? await shot.blob() : null;
+        await caches.delete(this.store);
+        const age = message ? Date.now() - message.at : -1;
+        // Below zero when the clock was set back in the meantime.
+        if (!(age >= 0 && age <= 60_000) || (message.picture && !picture)) return null;
+        return { copied: message.copied, picture };
+      } catch {
+        await this.drop();
+        return null;
+      }
+    },
+
+    async drop() {
+      try { await caches.delete(this.store); } catch { /* it kept nothing */ }
+    },
+  },
+
   /* Shown where the daily AI scans run out. */
   makerNote: "Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. "
     + "Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. "
@@ -118,7 +158,7 @@ const CatPhish = {
      navbar, the browser tab and the phone mock-ups can never drift into
      different marks. alt is empty because the wordmark
      beside it already says "CatPhish" to a screen reader. */
-  logo: `<img class="brand-mark" src="/static/favicon.svg?v=20261219" alt="" width="34" height="34">`,
+  logo: `<img class="brand-mark" src="/static/favicon.svg?v=20261224" alt="" width="34" height="34">`,
 
   icon: {
     email: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>`,
@@ -256,6 +296,18 @@ if (/Android/i.test(navigator.userAgent) && "serviceWorker" in navigator) {
     CatPhish.installPrompt = e;
     document.dispatchEvent(new Event("catphish:installable"));
   });
+}
+
+/* A message whose scan page never opened, because the connection was lost on
+   the way, must not stay in this browser. The next page of ours that opens
+   throws it away; the scan page does so itself. */
+if (location.pathname !== "/scan") {
+  const tidy = async () => {
+    await CatPhish.asked.drop();
+    try { await caches.delete("shared-message"); } catch { /* it kept nothing */ }   // see sw.js
+  };
+  tidy();
+  window.addEventListener("pageshow", (e) => { if (e.persisted) tidy(); });
 }
 
 /* Apply saved theme as early as this script runs. Each page's <html> tag

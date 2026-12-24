@@ -34,7 +34,7 @@
 <meta name="twitter:title" content="CatPhish AI: check emails and texts for scams">
 <meta name="twitter:description" content="A free AI-assisted scam and phishing checker for ordinary people. Paste a suspicious email or text and see every reason behind the verdict.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
-<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261219">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#0A0A0A">
@@ -46,7 +46,7 @@
 <!-- The big words and the buttons under them would move when these arrive late. -->
 <link rel="preload" href="/static/fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/static/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/theme.css?v=20261219">
+<link rel="stylesheet" href="/static/theme.css?v=20261224">
 <style>
   /* Layout: the night illustration as a full-bleed hero with the nav laid
      over it, fading into the page black. Under it, one sheet of sections:
@@ -117,13 +117,19 @@
   .hero-ctas.has-install #webScan:hover { background: rgba(255,255,255,0.1); }
   /* On a phone the two ways to check a message are the page's main buttons,
      so nobody has to add anything first. */
-  html[data-device="phone"] #webScan { display: none; }
+  html[data-device="phone"] #webScan,
+  html:not([data-device="phone"]) :is(.ask, .ask-note) { display: none; }
   .hero-ctas .ask { flex: 1 1 100%; min-height: 60px; font-size: 20px; gap: 12px; display: flex; align-items: center; justify-content: center; }
   .hero-ctas .ask svg { flex-shrink: 0; }
   html[data-device="phone"] #howLink { flex: 1 1 100%; background: none; border: none; box-shadow: none; color: rgba(255,255,255,0.86); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 6px 0; }
   .ask-note { flex: 1 1 100%; margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,0.12); font-size: 16px; line-height: 1.45; }
-  .ask-note:empty { display: none; }
-  .hero-note a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+  /* Empty, it takes no room but stays on the page, so a screen reader is
+     already listening when words appear in it. */
+  .ask-note:empty { padding: 0; margin-top: -12px; background: none; }
+  /* What happens to a message comes before the buttons that send it: on a
+     small screen, words under them could go unseen. */
+  .ask-terms { margin: 0 0 18px; max-width: 34em; font-size: 15px; line-height: 1.45; color: rgba(255,255,255,0.74); }
+  .ask-terms a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
   .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.7); }
   .hero :focus-visible { outline-color: #FFFFFF; }
   /* The verdict chips never sit on the words or buttons: see heroChips(). */
@@ -144,14 +150,20 @@
     /* The header overlays the hero and on a phone it is two or three rows
        tall, so the copy starts below its worst case. */
     .hero-copy { width: auto; margin: max(168px, var(--nav, 0px) + 12px) 20px 0; }
-    /* Both buttons and what happens to the message fit on a first screen. */
     html[data-device="phone"] .hero-copy { margin-top: max(134px, var(--nav, 0px) + 24px); }
     .hero-lead { font-size: 17px; margin: 16px 0 22px; }
+    .hero-lead.for-phone { margin: 14px 0 10px; }
     .hero-fade { height: 64px; }
   }
   @media (max-width: 420px) {
     .hero h1 { font-size: 44px; }
     .hero-ctas .btn { flex: 1 1 100%; }
+  }
+  /* A short phone keeps what matters on its first screen: what happens to the
+     message, and both buttons. */
+  @media (max-width: 820px) and (max-height: 610px) {
+    .hero-lead.for-phone { display: none; }
+    .ask-terms { margin: 14px 0 14px; }
   }
 
   /* ----------------------------------------------------------- sheet */
@@ -804,6 +816,7 @@
     <h1 id="heroTitle"><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
     <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it for an answer, the reasons, and what to do next.</p>
     <p class="hero-lead for-phone">You get an answer, the reasons, and what to do next.</p>
+    <p class="ask-terms for-phone" id="askTerms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the <a href="/terms">terms</a>. <a href="/privacy">How data is used</a></p>
     <div class="hero-ctas" id="heroCtas">
       <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
       <button type="button" class="btn light lg for-phone ask" id="askShot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg>Check a screenshot</button>
@@ -1085,7 +1098,7 @@
   <div class="foot-grid">
     <div class="foot-brand">
       <a class="brand" href="/" aria-label="CatPhish home">
-        <img class="brand-mark" src="/static/favicon.svg?v=20261219" alt="" width="30" height="30">
+        <img class="brand-mark" src="/static/favicon.svg?v=20261224" alt="" width="30" height="30">
         <span class="brand-name">CatPhish</span>
       </a>
       <p>Smells phishy? Ask the cat. Phishing and smishing investigation for everyone.</p>
@@ -1121,10 +1134,10 @@
 </footer>
 
 <a href="/scan" class="btn light lg float-cta" id="floatCta" tabindex="-1" aria-hidden="true">
-  <img class="btn-icon" src="/static/favicon.svg?v=20261219" alt="">Scan a message
+  <img class="btn-icon" src="/static/favicon.svg?v=20261224" alt="">Scan a message
 </a>
 
-<script src="/static/shared.js?v=20261219"></script>
+<script src="/static/shared.js?v=20261224"></script>
 <script>
 // No redirect for signed-in visitors: the logo in the navbar points here, so
 // bouncing them to /dashboard makes the landing page unreachable once you
@@ -1661,38 +1674,57 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 })();
 
 /* The two buttons on a phone start a check with one tap. What was picked or
-   copied waits in this browser only until the scan page opens and takes it:
-   see takeAsked() in scan.html. */
+   copied goes to the scan page: see CatPhish.asked in shared.js and takeAsked()
+   in scan.html. */
 (function askButtons() {
-  const ASKED = "asked-message";   // same name in scan.html
   const file = document.getElementById("askFile"), note = document.getElementById("askNote");
+  let busy = false, timer = 0;   // busy: from the tap until the scan page opens
+  const later = (ms, then) => { clearTimeout(timer); timer = setTimeout(then, ms); };
+  const ready = (words = "") => { clearTimeout(timer); busy = false; note.textContent = words; };
+  const lost = () => {
+    CatPhish.asked.drop();
+    ready("We can’t reach CatPhish right now. Check your connection, then tap again.");
+  };
 
-  async function ask(copied, picture) {
-    let page = "/scan";   // it has the same two buttons, for a browser that can't keep anything
-    try {
-      await caches.delete(ASKED);
-      const store = await caches.open(ASKED);
-      if (picture) await store.put("/asked/picture", new Response(picture));
-      await store.put("/asked/message", new Response(JSON.stringify({ copied, at: Date.now() })));
-      page += "?asked=1";
-    } catch { /* a private window, or no room left */ }
-    location.href = page;
+  /* Nothing is kept until the scan page answers, so a lost connection can't
+     leave a message behind in this browser. */
+  const reach = () => Promise.race([
+    fetch("/scan").then(r => r.ok, () => false),
+    new Promise(done => setTimeout(done, 10_000, false)),
+  ]);
+
+  async function ask(copied, picture, reached) {
+    later(600, () => { note.textContent = "One moment…"; });
+    if (!await reached) { lost(); return; }
+    // When this browser keeps nothing, the scan page says so. It has the same
+    // two buttons.
+    await CatPhish.asked.leave(copied, picture).catch(() => {});
+    location.href = "/scan?asked=1";
+    later(15_000, lost);   // still here: that page isn't coming
   }
 
-  document.getElementById("askShot").onclick = () => file.click();
+  document.getElementById("askShot").onclick = () => { if (!busy) file.click(); };
   file.onchange = () => {
     const picked = file.files[0];
     file.value = "";   // the same picture can be picked again
-    if (picked) ask({ text: "", html: "" }, picked);
+    if (!picked || busy) return;
+    busy = true;
+    note.textContent = "";
+    ask({ text: "", html: "" }, picked, reach());
   };
   document.getElementById("askPaste").onclick = async () => {
+    if (busy) return;
+    busy = true;
     note.textContent = "";
-    const copied = await CatPhish.readCopied().catch(() => null);
-    if (!copied) { ask(null); return; }   // the scan page has a box to paste in
+    // Reading comes first: a phone only allows it straight after the tap.
+    const reading = CatPhish.readCopied().catch(() => null), reached = reach();
+    const copied = await reading;
+    if (!copied) { ask(null, null, reached); return; }   // the scan page has a box to paste in
     const { text, html, picture } = copied;
-    if (text || picture) { ask({ text, html }, text ? null : picture); return; }
-    note.textContent = "There’s nothing copied yet. Press and hold the message, tap Copy, then come back and tap Paste and check.";
+    if (text || picture) { ask({ text, html }, text ? null : picture, reached); return; }
+    ready("There’s nothing copied yet. Press and hold the message, tap Copy, then come back and tap Paste and check.");
   };
+  window.addEventListener("pageshow", (e) => { if (e.persisted) ready(); });   // back from the scan page
 })();
 
 // Choose the install action from the platform, never the viewport width.
@@ -1726,12 +1758,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   }
   // A phone needs nothing installed, so checking a message stays the main
   // button. The scan page offers the home screen icon after a first result.
-  if (!desktop) {
-    document.getElementById("heroNote").innerHTML = "Free. No account and nothing to install. Our AI provider may see parts of the message, "
-      + "and we may open the links in it. We don’t save the message. By checking you agree to the <a href=\"/terms\">terms</a>. "
-      + "<a href=\"/privacy\">How data is used</a>";
-    return;
-  }
+  if (!desktop) return;
   const firefox = /Firefox\//.test(ua);
   const chromium = /Chrome\//.test(ua) && !/OPR\//.test(ua);
   const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
