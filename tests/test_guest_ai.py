@@ -217,7 +217,8 @@ def _stream(response):
 def test_extension_consent_stream_screenshots_and_shared_limit(guest, monkeypatch):
     client, review = guest
 
-    async def visit(case, offline, on_result):
+    async def visit(case, offline, on_result, boxes):
+        assert not boxes
         assert not offline
         await on_result(None, {"_starting": 1, "_total": 1})
         shot = {"final_url": "https://example.org", "landed_on": "example.org",

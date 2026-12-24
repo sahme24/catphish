@@ -113,6 +113,15 @@ def test_open_in_sandbox_rejects_empty():
     assert raises_value_error(call_empty)
 
 
+def test_open_in_sandbox_leaves_out_what_is_only_for_the_website(monkeypatch):
+    async def visit(url, timeout_ms):
+        return {"url": url, "title": "Pay", "screenshot": None, "traps": [{"kind": "card", "box": [0.1, 0.1, 0.5, 0.1]}]}
+    monkeypatch.setattr(catphish_mcp.sandbox, "is_available", lambda: True)
+    monkeypatch.setattr(catphish_mcp.sandbox, "detonate_bounded", visit)
+    result = asyncio.run(catphish_mcp.open_in_sandbox("https://pay.example/"))
+    assert result == {"url": "https://pay.example/", "title": "Pay", "screenshot_path": None}
+
+
 def test_an_agent_on_the_other_end_gets_answers_and_reasons():
     # The whole way round with the official client. A refused call has to say
     # what was wrong, or the agent can't correct it.
