@@ -3387,6 +3387,21 @@ def page_guides() -> FileResponse:
     return FileResponse(STATIC / "guides" / "index.html")
 
 
+@app.get("/guides/unpaid-toll-text-scam")
+def page_guide_unpaid_toll() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "unpaid-toll-text-scam.html")
+
+
+@app.get("/guides/parcel-delivery-text-scam")
+def page_guide_parcel() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "parcel-delivery-text-scam.html")
+
+
+@app.get("/guides/tax-refund-text-scam")
+def page_guide_tax_refund() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "tax-refund-text-scam.html")
+
+
 @app.get("/guides/fake-cra-message")
 def page_guide_cra() -> FileResponse:
     return FileResponse(STATIC / "guides" / "fake-cra-message.html")
