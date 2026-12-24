@@ -153,6 +153,8 @@ _EMPTY_S = 3           # longer for a page that is still empty
 _COPY_S = 2            # and reading forms, files and logos for copied-page signs
 _ASKED_HOPS = 10       # visits to personal-looking addresses one "open it anyway" may make
 _LINK_GRACE_S = 20     # on top of the page timeout: settle, observe, screenshot
+_PICTURE_S = 8         # taking the picture, and
+_BOXES_S = 3           # of which: with the boxes that ask for a secret on it
 _MAX_TEXT = 2000       # any one thing we write down; a page can make its address far longer
 # Files that never change what we read on a page, and weigh a small server down.
 _NOT_NEEDED = ("media", "font")
@@ -259,6 +261,9 @@ def _blank_result() -> dict:
         "final_url": "",
         "title": "",
         "screenshot": None,
+        # Where on that picture the page asks for a secret (trick.py): at most
+        # four {"kind", "box": [left, top, width, height]}, in fractions of it.
+        "traps": [],
         "landed_on": "",
         "cross_domain": False,
         "insecure": False,
@@ -701,6 +706,408 @@ async def _observe_page(page, copies=(), out: dict | None = None) -> dict:
     return out
 
 
+# Finds the boxes that ask for a secret and says which part of the page to take
+# a picture of, so that the first of them is on it. Runs in a world of its own,
+# like _READ, and reaches everything the same long way round. It only scrolls.
+#   look   find the boxes, scroll to where the picture is taken, and return
+#          {clip, view, boxes}, or null when there is nothing to show
+#   again  where the same boxes are now, and how far they moved in between
+#   back   scroll back to where the page was
+_BOXES = r"""((step, limit, below, until) => {
+  const reader = (type, name) => {
+    const get = Object.getOwnPropertyDescriptor(type.prototype, name).get;
+    return node => node && get.call(node);
+  };
+  const tagOf = reader(Element, "localName"), shadowOf = reader(Element, "shadowRoot");
+  const parentOf = reader(Node, "parentNode"), slotOf = reader(Element, "assignedSlot"), hostOf = reader(ShadowRoot, "host");
+  const labelsOf = reader(HTMLInputElement, "labels"), textOf = reader(Node, "textContent");
+  const rectOf = el => Element.prototype.getBoundingClientRect.call(el);
+  const valueOf = (el, name) => (Element.prototype.getAttribute.call(el, name) || "").slice(0, 300);
+  const root = reader(Document, "documentElement")(document), view = visualViewport;
+  const late = () => Date.now() > until;
+  const up = el => {
+    const parent = el instanceof Element && slotOf(el) || parentOf(el);
+    return parent instanceof ShadowRoot ? hostOf(parent) : parent instanceof Element ? parent : null;
+  };
+  const go = (x, y) => window.scrollTo({left: x, top: y, behavior: "instant"});
+  // In the page's own measure, wherever it is scrolled to.
+  const placeOf = el => {
+    const r = rectOf(el);
+    return [r.x + scrollX, r.y + scrollY, r.width, r.height];
+  };
+
+  // Whether a person sees this box where the page is scrolled to now: big enough,
+  // not see-through, on the screen, and with nothing lying over it.
+  const hit = (x, y) => {
+    let el = Document.prototype.elementFromPoint.call(document, x, y);
+    for (let inner; el && (inner = shadowOf(el)); ) {
+      const next = ShadowRoot.prototype.elementFromPoint.call(inner, x, y);
+      if (!next || next === el) break;
+      el = next;
+    }
+    return el;
+  };
+  const shown = el => {
+    const r = rectOf(el);
+    if (r.width < 40 || r.height < 14) return false;
+    if (!Element.prototype.checkVisibility.call(el, {visibilityProperty: true, opacityProperty: true})) return false;
+    let opacity = 1;
+    for (let node = el; node; node = up(node)) opacity *= parseFloat(getComputedStyle(node).opacity);
+    return opacity > 0.2;
+  };
+  const uncovered = el => {
+    const r = rectOf(el), near = [up(el), up(el) && up(up(el))];
+    let seen = 0;
+    for (const [x, y] of [[.5, .5], [.25, .3], [.75, .3], [.25, .7], [.75, .7]]) {
+      const at = [r.x + r.width * x, r.y + r.height * y];
+      if (at[0] < view.offsetLeft || at[0] >= view.offsetLeft + view.width
+          || at[1] < view.offsetTop || at[1] >= view.offsetTop + view.height) continue;
+      const over = hit(...at);
+      if (!over) continue;
+      if (over === el) { seen++; continue; }
+      // A label or a small picture inside the box's own frame hides nothing.
+      const o = rectOf(over);
+      if (near.some(node => node && node !== root && Node.prototype.contains.call(node, over))
+          && o.width * o.height <= r.width * r.height * 1.2) seen++;
+    }
+    return seen >= 3;
+  };
+
+  // On a page wider than the phone, bringing a box into view can also move the
+  // screen about inside the page, and scrollTo never puts that back.
+  const home = (was, y) => {
+    for (const [el, x, y] of was.inner) Element.prototype.scrollTo.call(el, {left: x, top: y, behavior: "instant"});
+    if (Math.abs(view.offsetTop - was.top) > 0.5 || Math.abs(view.offsetLeft - was.left) > 0.5) {
+      go(was.x, 0);
+      Element.prototype.scrollIntoView.call(root, {block: "start", inline: "start", behavior: "instant"});
+    }
+    go(was.x, y);
+  };
+  if (globalThis.was && step !== "again") {
+    home(globalThis.was, globalThis.was.y);
+    globalThis.was = null;
+  }
+  if (step === "back") return true;
+  if (step === "again") {
+    const kept = globalThis.kept;
+    kept.on = false;
+    return {moved: innerWidth === kept.across ? kept.moved() : 999, covered: kept.boxes.some(b => b.inView && !(shown(b.el) && uncovered(b.el)))};
+  }
+  if (late()) return null;
+
+  const words = text => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const skip = /^(hidden|submit|button|reset|image|checkbox|radio|file|range|color|search|date|month|week|time|datetime-local|url|email)$/;
+  const says = {
+    phrase: /\b(?:recovery|seed|backup|wallet) ?phrase\b|\bmnemonic\b|\b(?:recovery|seed|wallet) words?\b|\bwords separated by\b/,
+    words: /\bsecret ?phrase\b|\b(?:12|18|24) ?words?\b/,    // of a wallet, or "tell us in 24 words or less"
+    wallet: /\b(?:wallets?|crypto\w*|seed|metamask|ledger|trezor|coins?|token|blockchain)\b/,
+    cvv: /\b(?:cvv2?|cvc2?|csc|cvn)\b|\bcard (?:security|verification) ?(?:code|number|value)?\b|\bcryptogramme\b/,
+    security: /\bsecurity code\b|\bcode de securite\b|\bcodigo de seguridad\b/,
+    ssn: /\bssn\b|\bsocial ?security\b/,
+    sin: /\bsocial ?insurance\b|\bassurance sociale\b/,
+    bank: /\biban\b|\bbank ?(?:account|acct)(?: ?(?:number|num|no))?\b/,
+    account: /\b(?:account|acct) ?(?:number|num|no)\b/,
+    code: /\botp\b|\bone ?time ?(?:pass ?)?(?:code|password|passcode|pin)\b|\b(?:sms|text message|2 ?fa|mfa|two ?factor|authenticator|log ?in|sign ?in) ?code\b/,
+    someCode: /\b(?:verification|authentication|auth|confirmation) ?code\b|\bcode de verification\b|\bcodigo de verificacion\b/,
+    sent: /\bsms|\btexted\b|\btext message\b|\bauthenticator\b|\b(?:sent|send|envoye|enviado|enviamos)\b.{0,60}\b(?:you|phone|mobile|cell|number|device|e ?mail|telephone|telefono)\b/,
+    // "Security code sent to your phone", next to a box for a card.
+    sentCode: /\bsms\b|\b(?:code|codigo)(?: \w+){0,3} (?:sent|texted|envoye|enviado)\b|\b(?:sent|texted|envoye|enviado|enviamos)(?: \w+){0,4} (?:code|codigo)\b/,
+    card: /\bcard ?(?:number|num|no|nr)\b|\bcc ?(?:number|num|no)\b|\bnumero d[eou] (?:(?:la|votre|su|tu|seu) )?(?:carte|tarjeta|cartao)\b|\bkartennummer\b/,
+    plainCard: /^card$|\b(?:credit|debit) ?card\b/,
+    password: /\bpass ?word\b|\bpasswd\b|\bpwd\b|\bmot de passe\b|\bcontrasena\b|\bpasswort\b|\bsenha\b/,
+    pin: /\bpin\b/,
+    user: /\b(?:user ?name|user ?id|usuario|utilisateur|benutzer\w*|log ?in ?id|e ?mail|(?:customer|client) ?(?:number|num|no|id))\b/,
+  };
+  const otherCard = new RegExp("\\b(?:gift|loyalty|member|membership|rewards?|points|library|health|insurance|student|sim|id|identity|phone|fuel|transit|business|report|store) ?card\\b|"
+    + "\\b(?:carte|tarjeta|cartao)(?: \\w{1,3}){0,2} (?:cadeau|fidelite|membres?|bibliotheque|sante|soleil|vitale|assurance|etudiante?|identite|sim|"
+    + "regalo|fidelidad|socio|miembro|puntos|sanitaria|salud|biblioteca|estudiante|identidad|presente|fidelidade|saude|cidadao|estudante)\\b|"
+    + "\\b(?:kunden|geschenk|gutschein|treue|punkte|mitglieds|bonus|payback|gesundheits|versicherten|bibliotheks|bucherei|studenten|sim) ?karten?(?: ?nummer)?\\b");
+  const notNumber = /\b(?:name|nom|nombre|holder|titular|owner|expir\w*|exp|mm|yy|yyyy|month|year|date|valid|type|zip|postal)\b/;
+  const membersNumber = /\b(?:member|membership|library|bibliotheque|loyalty|student|patient|employee|badge)\b/;
+  const otherCode = new RegExp("\\b(?:promo|coupon|discount|referral|voucher|postal|post|zip|area|country|invite|gift|tracking|booking|"
+    + "reservation|order|ticket|parcel|delivery|slip|school|student|class|company|corporate|agent|member|bar|product|sort)\\b");
+  // Only a piece of a number, which says far less than all of it.
+  const piece = new RegExp("\\b(?:first|last|final)(?: \\w+){0,2} (?:digits?|numbers?|characters?)\\b|\\b(?:first|last|final) ?(?:[1-9]|two|three|four|five|six)\\b|"
+    + "\\b(?:[1-9]|deux|trois|quatre|cinq|six) (?:premiers|derniers)\\b|\\b(?:premiers|derniers) (?:[1-9]|deux|trois|quatre|cinq|six|chiffres)\\b|"
+    + "\\b(?:ultim|primer|primeir|prim)[aeio]s?(?: \\w+)? (?:digitos?|cifras?|cifre|numeros?|numeri)\\b|\\b(?:letzten?|ersten?)(?: \\w+)? (?:ziffern|stellen|zahlen)\\b|"
+    + "\\b(?:ending (?:in|with)|terminad[ao] e[nm]|terminant par|endet auf)\\b|\\b(?:ssn|sin|card) ?(?:4|last ?4?)\\b");
+  // "Do you have a card? (yes/no)", "Describe it in 24 words".
+  const question = /\byes no\b|\boui non\b|\bdo you have\b|\bavez vous\b/;
+  const otherWords = /\bor (?:less|fewer)\b|\b(?:choose|create|greet|describe|tell us|about you|question|hint)\b/;
+  // The letters in a picture that tell people from robots are no secret.
+  const robot = /captcha|\brobot\b|\b(?:image|picture|img) ?code\b|\b(?:image|picture)\b.*\b(?:code|letters|characters)\b|\b(?:code|letters|characters)\b.*\b(?:image|picture)\b/;
+  const toldBy = el => valueOf(el, "placeholder") + " " + valueOf(el, "aria-label") + " "
+    + (tagOf(el) === "input" ? Array.from(labelsOf(el) || []).slice(0, 3).map(label => textOf(label).slice(0, 200)).join(" ") : "");
+  const ownWords = el => words(valueOf(el, "name") + " " + valueOf(el, "id") + " " + toldBy(el));
+  const kindOf = el => {
+    const tag = tagOf(el), type = valueOf(el, "type").toLowerCase();
+    if (tag === "input" && skip.test(type)) return "";
+    const auto = valueOf(el, "autocomplete").toLowerCase().split(/\s+/), secret = type === "password";
+    const names = words(valueOf(el, "name") + " " + valueOf(el, "id")), hint = valueOf(el, "placeholder"), told = toldBy(el);
+    const said = names + " " + words(told);
+    if ((says.phrase.test(said) && aboutWallet(said) || says.words.test(said) && says.wallet.test(said + " " + about)) && !otherWords.test(said)) return "phrase";
+    if (tag !== "input" || question.test(said)) return "";
+    if (auto.includes("cc-number")) return "card";
+    if (auto.includes("cc-csc")) return "cvv";
+    if (auto.some(token => token.startsWith("cc-"))) return "";
+    if (says.cvv.test(said)) return "cvv";
+    if (piece.test(said) || robot.test(said)) return "";
+    const longest = parseInt(valueOf(el, "maxlength"));
+    if (says.ssn.test(said)) return longest <= 4 ? "" : "ssn";
+    if (says.sin.test(said) || /\bsin\b/.test(names) || /\bSIN\b/.test(told)) return longest <= 4 ? "" : "sin";
+    if (says.bank.test(said) && !notNumber.test(said)) return "bank";
+    if (!otherCode.test(said)) {
+      if (says.code.test(said) || auto.includes("one-time-code") && !secret) return "code";
+      if (says.someCode.test(said)) return "some code";
+    }
+    if (says.security.test(said)) return "security";
+    if (!otherCard.test(said) && !membersNumber.test(words(told)) && !/\b(?:library|bibliotheque)\b/.test(about)) {
+      if (says.card.test(said)) return "card";
+      if (/^\s*(?:[\dx\u2022*#]{4}[ -]?){4}\s*$/i.test(hint)) return "card";
+      if ((says.plainCard.test(names) || says.plainCard.test(words(told))) && !notNumber.test(said)) return "card";
+    }
+    // "UserName" in a box that shows dots.
+    if (secret && says.user.test(said) && !/pass|pwd|psw|contrase|senha|clave|kennwort|parola|wachtwoord/.test(said)) return "";
+    if (says.password.test(said)) return secret ? "password" : "called password";
+    if (says.pin.test(said) && (secret || !/\bpin ?code\b|\b(?:postal|zip|area|address|city|state|map|delivery|shipping)\b/.test(said)
+        || /\b(?:card|atm|bank|debit) ?pin\b/.test(said))) return "pin";
+    if (says.account.test(said)) return "account";
+    return secret && !(longest <= 4) ? "password" : "";    // three or four hidden digits could be anything
+  };
+
+  const about = words(reader(Document, "title")(document));
+  let wallet = null;
+  const aboutWallet = said => {
+    const body = reader(Document, "body")(document);
+    wallet ??= says.wallet.test(about + " " + words((body instanceof HTMLElement ? reader(HTMLElement, "innerText")(body) : "").slice(0, 1e5)));
+    return wallet || says.wallet.test(said);
+  };
+  // The words around a box, as far up as they are still about it.
+  const around = el => {
+    let text = "";
+    for (let node = up(el), n = 0; node && node !== root && n < 5; node = up(node), n++) {
+      const more = textOf(node);
+      if (more.length > 600) break;
+      text = more;
+    }
+    return words(text);
+  };
+  const picture = Document.prototype.querySelector.call(document, "img[src*=captcha i], img[id*=captcha i], img[class*=captcha i], "
+    + "img[alt*=captcha i], img[src*=verifycode i], canvas[id*=captcha i], canvas[class*=captcha i], svg[class*=captcha i]");
+
+  // Every box with a name we know, also in parts of the page with a shadow root.
+  const trees = [document], found = [];
+  let aboutBank = false;
+  for (const tree of trees) {
+    const find = (tree === document ? Document : DocumentFragment).prototype.querySelectorAll.bind(tree);
+    for (const el of find("input, textarea")) {
+      if (late()) return null;
+      const kind = kindOf(el);
+      aboutBank ||= /\b(?:routing|transit|sort code|institution|aba|bsb|iban)\b/.test(words(valueOf(el, "name") + " "
+        + valueOf(el, "id") + " " + valueOf(el, "placeholder")));
+      const unclear = kind === "some code" || kind === "security", own = unclear ? ownWords(el) : "";
+      if (kind) found.push({el, kind, own, said: unclear ? own + " " + around(el) : ""});
+    }
+    const all = Document.prototype.createTreeWalker.call(document, tree, 1);
+    for (let el, n = 0; (el = all.nextNode()); ) {
+      if (++n % 500 === 0 && late()) return null;
+      const shadow = shadowOf(el);
+      if (shadow) trees.push(shadow);
+    }
+  }
+  const card = found.some(box => box.kind === "card"), dots = found.some(box => box.kind === "password" && shown(box.el));
+  for (const box of found) {
+    if (box.kind === "security") box.kind = card && !says.sentCode.test(box.own) ? "cvv" : "some code";
+    // Only one that was sent to you. Most others are the letters in a picture, or the number on a ticket.
+    if (box.kind === "some code") box.kind = !picture && says.sent.test(box.said) ? "code" : "";
+    if (box.kind === "account") box.kind = aboutBank ? "bank" : "";
+    if (box.kind === "called password") box.kind = dots ? "" : "password";    // the real one is next to it
+  }
+  let boxes = found.filter(box => box.kind && shown(box.el));
+  if (!boxes.length) return null;
+
+  // Boxes are looked at from the top of the page down.
+  const was = globalThis.was = {x: scrollX, y: scrollY, left: view.offsetLeft, top: view.offsetTop, inner: []};
+  go(was.x, 0);
+  const high = view.height, tallest = Math.max(high, limit / view.scale), extra = below / view.scale;
+  for (const box of boxes) box.at = placeOf(box.el);
+  boxes = boxes.sort((a, b) => a.at[1] - b.at[1] || a.at[0] - b.at[0]).slice(0, 30);
+  const inView = el => {
+    const r = rectOf(el);
+    return r.top >= view.offsetTop - 1 && r.bottom <= view.offsetTop + view.height + 1;
+  };
+  const bring = el => {
+    const place = placeOf(el);
+    go(was.x, place[1] - high * 0.6);
+    if (inView(el) && uncovered(el)) return "page";
+    // It may be in a part of the page that scrolls by itself.
+    for (let node = up(el); node && node !== root; node = up(node)) {
+      const style = getComputedStyle(node);
+      if (/auto|scroll|hidden/.test(style.overflowX + style.overflowY) && !was.inner.some(([one]) => one === node))
+        was.inner.push([node, reader(Element, "scrollLeft")(node), reader(Element, "scrollTop")(node), style.overflowY === "hidden"]);
+    }
+    Element.prototype.scrollIntoView.call(el, {block: "center", inline: "nearest", behavior: "instant"});
+    // Only up and down, and only what a person can scroll too.
+    for (const [node, x, y, fixed] of was.inner)
+      Element.prototype.scrollTo.call(node, {left: x, top: fixed ? y : reader(Element, "scrollTop")(node), behavior: "instant"});
+    go(was.x, scrollY);
+    return inView(el) && uncovered(el) ? "part" : "";
+  };
+  const back = () => home(was, 0);
+  // Chromium can't cut a piece out of a page that begins left of zero (a page
+  // from right to left that is wider than the screen), so there it is one screen.
+  // Below the first screen, or running over its edge with nothing lying there.
+  const begins = ({el, at}) => at[1] >= high || at[1] < high - 4 && at[1] + at[3] > high
+    && hit(at[0] - scrollX + at[2] / 2, view.offsetTop + (at[1] + high) / 2) === el;
+  let first = null, way = "";
+  for (const box of boxes) {
+    if (late()) break;
+    if (inView(box.el) && uncovered(box.el)) way = "top";
+    else {
+      way = bring(box.el);
+      if (way !== "part") back();
+      if (way === "page" && view.pageLeft >= 0 && box.at[1] + box.at[3] + extra <= tallest && begins(box)) way = "top";
+    }
+    if (way) { first = box; break; }
+    back();
+  }
+  if (!first) { home(was, was.y); return null; }
+  let height = high;
+  if (way === "top") {
+    const bottom = first.at[1] + first.at[3];
+    if (bottom > high) height = Math.min(bottom + extra, Math.max(high, reader(Element, "scrollHeight")(root)), tallest);
+    // The ones below the first screen have to be scrolled to before we can tell.
+    for (const box of boxes)
+      if (box !== first && !late()) {
+        const inside = box.at[1] + box.at[3] <= height;
+        box.seen = inside && (inView(box.el) ? uncovered(box.el) : box.at[1] >= high && bring(box.el) === "page");
+        back();
+      }
+  } else {
+    if (way === "page") bring(first.el);
+    for (const box of boxes) box.seen = box !== first && inView(box.el) && uncovered(box.el);
+  }
+  first.seen = true;
+
+  const left = view.pageLeft, top = view.pageTop, wide = view.width;
+  if (way === "top" && top > 0.5) { home(was, was.y); return null; }
+  const kinds = new Set(), kept = [], tidy = n => Math.round(n * 1e4) / 1e4;
+  for (const box of boxes) {
+    if (!box.seen || kinds.has(box.kind) || kept.length === 4) continue;
+    const place = placeOf(box.el);
+    const x1 = Math.max(place[0], left), x2 = Math.min(place[0] + place[2], left + wide);
+    const y1 = Math.max(place[1], top), y2 = Math.min(place[1] + place[3], top + height);
+    if (x2 - x1 < Math.max(40, place[2] * 0.6) || y2 - y1 < 14) continue;
+    const a = tidy((x1 - left) / wide), b = tidy((y1 - top) / height);
+    kinds.add(box.kind);
+    kept.push({el: box.el, kind: box.kind, place, inView: inView(box.el),
+      box: [a, b, tidy(Math.min((x2 - x1) / wide, 1 - a)), tidy(Math.min((y2 - y1) / height, 1 - b))]});
+  }
+  if (!kept.length) { home(was, was.y); return null; }
+  kept.sort((a, b) => a.box[1] - b.box[1]);
+
+  // Taking a picture gives the page a moment to move, so keep an eye on them.
+  let most = 0;
+  const across = innerWidth;
+  const moved = () => {
+    if (innerWidth === across)
+      for (const {el, place} of kept) {
+        const now = placeOf(el), shift = [view.pageLeft - left, view.pageTop - top];
+        now.forEach((n, i) => { most = Math.max(most, Math.abs(n - place[i] - (shift[i] || 0))); });
+      }
+    return most * view.scale;
+  };
+  const state = globalThis.kept = {boxes: kept, moved, across, on: true};
+  const watch = () => { if (state.on) { moved(); requestAnimationFrame(watch); } };
+  requestAnimationFrame(watch);
+  return {clip: left < 0 ? null : {x: left, y: top, width: wide, height}, scale: view.scale, tall: height > high + 0.5,
+          boxes: kept.map(({kind, box}) => ({kind, box}))};
+})"""
+_TALLEST = {"mobile": 1500, "desktop": 1400}    # of a picture, in the screen's own pixels
+_BELOW = 120        # how much of the page to show under the first box
+_MOST_MOVED = 1.5   # further than this during the picture, and it is taken again
+
+
+async def _circled(page, profile: profiles.VisitProfile) -> tuple[str, list] | None:
+    """(picture, where on it the page asks for a secret), or None when there is
+    no such box, or no picture that surely shows it in the right place."""
+    until = time.time() + _BOXES_S
+    cdp = await page.context.new_cdp_session(page)
+    looked = good = False
+    try:
+        tree = await cdp.send("Page.getFrameTree")
+        world = await cdp.send("Page.createIsolatedWorld", {"frameId": tree["frameTree"]["frame"]["id"]})
+
+        async def ask(step: str):
+            answer = await cdp.send("Runtime.evaluate", {
+                "expression": f'{_BOXES}("{step}", {_TALLEST[profile.name]}, {_BELOW}, '
+                              f"{int(min(until, time.time() + 1) * 1000)})",
+                "contextId": world["executionContextId"], "returnByValue": True, "timeout": 1000})
+            if "exceptionDetails" in answer:
+                raise PlaywrightError("reading the boxes failed")
+            return answer["result"].get("value")
+
+        quality = 60
+        try:
+            for _ in range(3):
+                plan = await ask("look")
+                if plan is None:
+                    return None
+                if not looked:
+                    # Chromium goes back to this session's own idea of the screen
+                    # after a picture, so it has to be the one the page has.
+                    await cdp.send("Emulation.setDeviceMetricsOverride", _screen(profile))
+                    looked = True
+                options = {"format": "jpeg", "quality": quality, "captureBeyondViewport": plan["tall"]}
+                if plan["clip"]:
+                    # Two pixels for each of a phone's are sharp enough.
+                    options["clip"] = {**plan["clip"],
+                                       "scale": plan["scale"] * min(1, 2 / profile.device_scale_factor)}
+                shot = (await cdp.send("Page.captureScreenshot", options))["data"]
+                after = await ask("again")
+                if after["moved"] > _MOST_MOVED or after["covered"]:
+                    continue
+                if len(shot) <= browser_rpc.MAX_SHOT:
+                    good = True
+                    return shot, browser_rpc.check_traps(plan["boxes"])
+                if quality < 60:
+                    return None
+                quality = 35
+            return None
+        finally:
+            if looked and not good:
+                await _bounded(ask("back"), 0.5, "scrolling back")
+    finally:
+        if not looked:    # or its screen goes with it. It ends when the page closes.
+            _let_go(cdp)
+
+
+def _screen(profile: profiles.VisitProfile) -> dict:
+    """The screen Playwright gave the page, for Emulation.setDeviceMetricsOverride."""
+    return {"width": profile.width, "height": profile.height, "screenWidth": profile.width, "screenHeight": profile.height,
+            "deviceScaleFactor": profile.device_scale_factor, "mobile": profile.is_mobile,
+            "screenOrientation": {"angle": 0, "type": "portraitPrimary" if profile.is_mobile else "landscapePrimary"}}
+
+
+async def _picture(page, profile: profiles.VisitProfile, has_boxes: bool) -> tuple[str | None, list]:
+    """(picture, traps). Without a box to show it is the first screen."""
+    deadline = time.monotonic() + _PICTURE_S
+    try:
+        shot = await page.screenshot(type="jpeg", quality=60, timeout=_PICTURE_S * 1000)
+    except Exception as e:
+        logger.debug("screenshot failed (%s)", type(e).__name__)
+        return None, []
+    # Only now, because it scrolls: some pages hang on that, and then there would be no picture at all.
+    if has_boxes:
+        try:
+            if found := await asyncio.wait_for(_circled(page, profile), timeout=min(_BOXES_S, deadline - time.monotonic())):
+                return found
+        except Exception as e:    # too busy, or on its way to another page
+            logger.debug("finding the boxes failed (%s)", type(e).__name__)
+    return base64.b64encode(shot).decode(), []
+
+
 def must_refuse(problem: str, via_proxy: bool) -> bool:
     """Whether the network guard must block a host, given host_problem()'s
     answer for it.
@@ -827,7 +1234,7 @@ async def browser_session():
 async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                    profile: profiles.VisitProfile | None = None,
                    proxy: ProxyConfig | None = None, referer: str = "",
-                   consented: bool = False, until: float | None = None) -> dict:
+                   consented: bool = False, until: float | None = None, boxes: bool = False) -> dict:
     """Open `url` in a disposable browser context and report what it does.
 
     Pass `browser` from `browser_session()` to share one browser across a
@@ -839,6 +1246,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     consented  the person asked us to open this one link although it looks
              personal (privacy.refuse_sensitive says what that covers)
     until    don't start the visit at or after this time (time.time())
+    boxes    take the picture where the page asks for a secret, and say where on
+             it those boxes are (`traps`). Otherwise it is the first screen.
 
     Never raises: any failure comes back as a result with `error` set, so one
     dead link can't take a scan down.
@@ -868,7 +1277,7 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                 if browser is None:
                     browser = await stack.enter_async_context(browser_session())
                 return await browser.visit(url, timeout_ms, profile, referer, result,
-                                           consented=consented, until=until)
+                                           consented=consented, until=until, boxes=boxes)
         except Exception:
             result["error"] = "unavailable"
             return result
@@ -908,6 +1317,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     host_verdicts: dict = {}
     blocked_hosts: list[str] = []
 
+    before: list = []   # what was seen by the time of the picture, if we may scroll for it
+    status = None
     started = False     # nothing has been sent to the website before this
     asked_visits = 0    # visits made because of the yes, the same address included
 
@@ -1097,12 +1508,13 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
                         # Nothing was clicked, so the page opened it on load.
                         result["inspection_tricks"] = [*result["inspection_tricks"], "popup"]
 
-                    try:
-                        shot = await page.screenshot(
-                            type="jpeg", quality=60, timeout=8000)
-                        result["screenshot"] = base64.b64encode(shot).decode()
-                    except Exception as e:
-                        logger.debug("screenshot failed (%s)", type(e).__name__)
+                    # Only a page we could read is ever circled. Scrolling can set
+                    # off more of the page, and that must not count for or against it.
+                    may_scroll = boxes and result["input_count"] > 0 and not result["bot_blocked"] and not result["unread"]
+                    if may_scroll:
+                        before = [(seen, list(seen)) for seen in (requests_seen, redirects, console_errors, blocked_hosts)]
+                        status = result["status"]
+                    result["screenshot"], result["traps"] = await _picture(page, profile, may_scroll)
 
                 except PlaywrightTimeout:
                     result["error"] = "timeout"
@@ -1131,6 +1543,10 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
         result["error"] = type(e).__name__ if started or not consented else "skipped"
         return result
 
+    if before:
+        for seen, then in before:
+            seen[:] = then
+        result["status"] = status
     final_host = (_safe_urlparse(result["final_url"] or url).hostname or "").lower()
     result["landed_on"] = _registered_domain(final_host)
     result["cross_domain"] = bool(
@@ -1194,7 +1610,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
                            profile: profiles.VisitProfile | None = None,
                            proxy: ProxyConfig | None = None,
                            referer: str = "", consented: bool = False,
-                           until: float | None = None) -> dict:
+                           until: float | None = None, boxes: bool = False) -> dict:
     """detonate() with a hard ceiling on the whole link.
 
     The page timeout only covers loading. Everything after it (settling,
@@ -1208,7 +1624,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     try:
         result = await asyncio.wait_for(
             detonate(url, timeout_ms=timeout_ms, browser=browser, profile=profile,
-                     proxy=proxy, referer=referer, consented=consented, until=until),
+                     proxy=proxy, referer=referer, consented=consented, until=until, boxes=boxes),
             timeout=limit)
         result = {**tidy(result, _MAX_TEXT), "url": url, "screenshot": result["screenshot"]}
     except asyncio.TimeoutError:
@@ -1220,7 +1636,7 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
         result["via_proxy"] = proxy is not None
     result["note"] = link_notes.note(result)
     if link_notes.hide_picture(result):
-        result["screenshot"] = None
+        result["screenshot"], result["traps"] = None, []
     return result
 
 
