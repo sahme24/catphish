@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import smtplib
 import sqlite3
 import ssl
 import threading
+import time
 from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import format_datetime
@@ -174,6 +176,9 @@ NOTICES = {
     "ai_limit": ("Today's shared AI reviews are used up",
                  "The shared daily AI reviews for {who} are used up. Scans still run, with our own "
                  "checks only, and say so. The /stats page shows today's use."),
+    "mail_limit": ("Today's email answers are used up",
+                   "People sent more emails to check than we can answer in a day. The rest get no "
+                   "answer today, so that sign-in codes still go out. It starts again tomorrow."),
     "ai_failing": ("AI reviews aren't working",
                    "Several AI reviews in a row have failed. Scans still run, with our own checks "
                    "only, and say so. The AI provider may be down, or the account out of credit."),
@@ -296,6 +301,11 @@ def send_signin_link(to: str, code: str, link: str, minutes: int) -> str:
     refused this message or recipient) or "failed" (it couldn't be reached or
     refused our login, so nothing about this message was tried). Logs only the
     kind of failure: never the address, the code or the link."""
+    return _send_now("Sign-in email", lambda: signin_message(to, code, link, minutes))
+
+
+def _send_now(what: str, write) -> str:
+    """Send the email that write() gives. See send_signin_link."""
     if not configured():
         return "failed"
     try:
@@ -304,19 +314,70 @@ def send_signin_link(to: str, code: str, link: str, minutes: int) -> str:
                               timeout=TIMEOUT,
                               context=ssl.create_default_context()) as smtp:
             smtp.login(os.environ["REPORTIT_SMTP_USER"], os.environ["REPORTIT_SMTP_PASSWORD"])
-            smtp.send_message(signin_message(to, code, link, minutes))
+            smtp.send_message(write())
         return "sent"
     except smtplib.SMTPAuthenticationError:
-        logger.error("Sign-in email: the mail server refused our login. "
-                     "Check REPORTIT_SMTP_PASSWORD.")
+        logger.error("%s: the mail server refused our login. "
+                     "Check REPORTIT_SMTP_PASSWORD.", what)
         return "failed"
     except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError) as exc:
-        logger.warning("Sign-in email failed (%s).", type(exc).__name__)
+        logger.warning("%s failed (%s).", what, type(exc).__name__)
         return "failed"
     # Before OSError: every SMTPException is an OSError too.
     except (ValueError, smtplib.SMTPException) as exc:
-        logger.warning("Sign-in email refused (%s).", type(exc).__name__)
+        logger.warning("%s refused (%s).", what, type(exc).__name__)
         return "rejected"
     except OSError as exc:  # no connection, timeout, TLS
-        logger.warning("Sign-in email failed (%s).", type(exc).__name__)
+        logger.warning("%s failed (%s).", what, type(exc).__name__)
         return "failed"
+
+
+# --------------------------------------------------------------------------
+# Answers to emails people send us to check (see mail_in.py, mail_answer.py)
+# --------------------------------------------------------------------------
+
+ANSWER_MARK = "X-CatPhish-Answer"
+_MESSAGE_ID = re.compile(r"<[!-;=?-~]{1,300}>")
+
+
+def answer_message(to: str, subject: str, answers: str, text: str, page: str,
+                   once: str = "") -> EmailMessage:
+    """An answer in the same conversation as the email with the id `answers`.
+    `once` is the same for every try at sending it, so it never goes twice."""
+    from email.utils import formatdate, make_msgid
+
+    sender = (os.environ.get("REPORTIT_FORWARD_FROM") or os.environ.get("REPORTIT_SMTP_FROM")
+              or os.environ["REPORTIT_SMTP_USER"])
+    msg = EmailMessage()
+    msg["From"] = f"CatPhish <{sender}>"
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg["Date"] = formatdate(usegmt=True)
+    msg["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2] or None)
+    if _MESSAGE_ID.fullmatch(answers):
+        msg["In-Reply-To"] = answers
+        msg["References"] = answers
+    # Robots shouldn't answer this, and we don't answer it either.
+    msg["Auto-Submitted"] = "auto-replied"
+    msg["X-Auto-Response-Suppress"] = "All"
+    msg[ANSWER_MARK] = "1"
+    if once:
+        msg["Resend-Idempotency-Key"] = once
+    msg.set_content(text)
+    msg.add_alternative(page, subtype="html")
+    return msg
+
+
+ANSWER_RETRY_SECONDS = 30
+
+
+def send_answer(to: str, subject: str, answers: str, text: str, page: str, once: str = "") -> str:
+    """Send one answer, with a second try when the mail server can't be
+    reached. Returns the same as send_signin_link."""
+    message = answer_message(to, subject, answers, text, page, once)
+    what = "An answer to a forwarded email"
+    went = _send_now(what, lambda: message)
+    if went == "failed" and once:
+        time.sleep(ANSWER_RETRY_SECONDS)
+        went = _send_now(what, lambda: message)
+    return went

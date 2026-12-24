@@ -51,10 +51,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, inbound, local_llm, mailer,
-                        microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
-                        profiles, proxy, redirects, sandbox, senders, signatures, stats, urlscan,
-                        userkey)
+from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, inbound, local_llm, mail_answer,
+                        mail_in, mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome,
+                        playbooks, profiles, proxy, redirects, sandbox, senders, signatures, stats, unwrap,
+                        urlscan, userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict, case_score
 from threadline.parser import read_message
@@ -1386,7 +1386,8 @@ async def _scan_response(req, request, response, user, own_key, access):
     return result
 
 
-async def _whole_scan(req, request, response, user, own_key, access):
+async def _checked(req, user, own_key, access):
+    """One whole check, whoever asked for it. (result, case, opened links)"""
     gone = threading.Event()
 
     def on_progress(step, data):
@@ -1414,6 +1415,12 @@ async def _whole_scan(req, request, response, user, own_key, access):
     except asyncio.CancelledError:
         gone.set()
         raise
+    return result, case, sandbox_results
+
+
+async def _whole_scan(req, request, response, user, own_key, access):
+    try:
+        result, case, sandbox_results = await _checked(req, user, own_key, access)
     except Exception:
         await admission.in_thread(_refund, access)
         raise
@@ -2154,6 +2161,128 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
         "reply": result["reply"],
         "case_id": result["case_id"],
     }
+
+
+# --------------------------------------------------------------------------
+# Forward an email, get the answer by email (see threadline/mail_in.py)
+# --------------------------------------------------------------------------
+
+_MAIL_WAITING = 20              # emails taken in and not answered yet
+_MAIL_PATIENCE_S = 900.0
+_mail_jobs: set[asyncio.Task] = set()
+_MAIL_LINE = asyncio.Lock()     # one at a time, so the website keeps its places
+
+
+@app.post("/api/inbound/resend")
+async def api_inbound_resend(request: Request) -> dict:
+    """Resend tells us an email came in. Answered at once; the check and the
+    answer by email follow on their own. Off until its settings are there."""
+    if not mail_in.is_on():
+        raise HTTPException(503, "Checking by email is not set up.")
+    body = await _small_body(request, mail_in.WEBHOOK_BYTES)
+    if body is None:
+        raise HTTPException(413, "Request body is too large.")
+    if not mail_in.is_from_resend(request.headers, body):
+        raise HTTPException(401, "Invalid signature.")
+    which = mail_in.email_id(body)
+    if which:
+        if len(_mail_jobs) >= _MAIL_WAITING:
+            raise HTTPException(503, "Busy. Please send this again later.")
+        if await asyncio.to_thread(mail_in.first_time, "email", which):
+            job = asyncio.create_task(_answer_email(which))
+            _mail_jobs.add(job)
+            job.add_done_callback(_mail_jobs.discard)
+    return {"ok": True}
+
+
+async def _answer_email(which: str) -> None:
+    """Check one email we received, and answer the person who sent it."""
+    try:
+        async with _MAIL_LINE:
+            received = await asyncio.to_thread(mail_in.look_up, which)
+            answer = received and await _email_answer(received)
+        if answer:
+            await asyncio.to_thread(
+                mailer.send_answer, received.sender, mail_answer.subject(received.subject),
+                received.message_id, *answer, once=mail_in.mark("answer", which))
+    except mail_in.NoEmail:
+        pass    # noted where it happened
+    except Exception as e:
+        logger.warning("a forwarded email got no answer: %s", _where(e))
+
+
+def _can_read(picture: bytes) -> bool:
+    return 0 < len(picture) <= _MAX_IMAGE_BYTES and _is_supported_image(picture)
+
+
+async def _email_answer(received: mail_in.Received) -> tuple[str, str] | None:
+    """The answer to an email, or None when it gets none."""
+    async with admission.background_place(app.state.work_budget, "forwarded email",
+                                          mail_in.MOST_BYTES, _MAIL_PATIENCE_S):
+        raw, whole = await admission.in_thread(mail_in.fetch, received)
+        if not await admission.in_thread(mail_in.is_a_person, raw, received):
+            return None
+        if received.message_id and not await admission.in_thread(
+                mail_in.first_time, "message", received.sender + received.message_id):
+            return None
+        found = await admission.in_thread(unwrap.find, raw, _can_read) if whole else unwrap.Found()
+        del raw
+        if found.ours:
+            return None
+        claimed = await admission.in_thread(mail_in.claim, received.sender, _ANON_DAILY_LIMIT,
+                                            mail_in.CHECK if found.kind else mail_in.HELP)
+        if claimed == mail_in.FULL:
+            mailer.tell_owner("mail_limit")
+            return None
+        if claimed == mail_in.LIMIT:
+            return mail_answer.for_help(mail_answer.LIMIT)
+        if claimed == mail_in.HELP:
+            return mail_answer.for_help(
+                mail_answer.TOO_BIG if not whole else
+                mail_answer.NO_WORDS if found.has_pictures else
+                mail_answer.FILE if found.unread else mail_answer.EMPTY)
+        if not claimed:
+            return None
+        try:
+            answer = await _checked_email(found)
+            trouble = mail_answer.NO_WORDS
+        except Exception as e:
+            logger.warning("scan failed: %s", _where(e))
+            answer, trouble = None, mail_answer.TROUBLE
+        if answer is None and await admission.in_thread(mail_in.instead, received.sender):
+            answer = mail_answer.for_help(trouble)
+        return answer
+
+
+async def _checked_email(found: unwrap.Found) -> tuple[str, str] | None:
+    """The check a guest gets on the website, for what somebody emailed us.
+    None when their picture holds no words."""
+    raw, kind, what = found.raw, found.kind, "We checked the message you forwarded."
+    if kind == unwrap.PICTURE:
+        said = [await admission.in_thread(ocr.try_text, picture) for picture in found.pictures]
+        words = "\n\n".join(filter(str.strip, filter(None, said)))
+        if words.strip():
+            # A picture can also be the logo under a message they pasted.
+            what = ("We checked your words and the words in your picture." if raw
+                    else "We checked the words in your picture.")
+            raw = f"{raw}\n\n{words}".strip()
+        elif raw:
+            kind = unwrap.TEXT
+        else:
+            return None
+    if kind == unwrap.TEXT:
+        what = "We checked the words you sent us."
+    if found.more:
+        what += " You sent more than one email, and we only checked the first."
+    if found.unread:
+        what += " We did not open the attached file."
+    # Screenshots and short messages are read as texts, as on the website.
+    text = kind == unwrap.PICTURE or kind == unwrap.TEXT and len(raw) <= unwrap.SHORT
+    access = _ScanAccess(ai.is_configured(), full=True, screenshot=kind == unwrap.PICTURE)
+    result, _, _ = await _checked(
+        ScanRequest.model_construct(raw=raw, kind="sms" if text else "email", sender="", offline=False),
+        None, None, access)
+    return mail_answer.for_result(result, what)
 
 
 _EXTENSIONS = ("chrome-extension://", "moz-extension://", "safari-web-extension://")

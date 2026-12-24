@@ -451,8 +451,9 @@ def purge_stale() -> None:
         conn.execute("UPDATE feedback SET ip_hash = '' WHERE created_at < ?"
                      " AND ip_hash != ''", (anon_cutoff,))
     # Email sign-in codes past their 15 minutes, and its day of send counts.
-    from . import email_signin
+    from . import email_signin, mail_in
     email_signin.purge()
+    mail_in.purge()
 
 
 # --------------------------------------------------------------------------
