@@ -234,7 +234,7 @@ _WALLET_THREAT = _any(
     r"\b(?:lose access to|suspension of|suspend|close|block|freeze)\b[^.!?]{0,20}\b(?:your|unverified|all) wallets?\b")
 _WALLET_CHECK = _any(r"\b(?:verif\w+|unverified|validat\w+|authenticat\w+|re-?activat\w+|synchroni[sz]\w+|kyc)\b")
 # Pages anyone can put up in a minute, and never where a real payment waits.
-_QUICK_PAGE = _any(r"\b(?:[\w-]+\.)?(?:pages\.dev|graph\.org|telegra\.ph|forms\.yandex\.(?:com|ru)|workers\.dev|forms\.gle)\b")
+_QUICK_PAGE = _any(r"\b(?:pages\.dev|graph\.org|telegra\.ph|forms\.yandex\.(?:com|ru)|workers\.dev|forms\.gle)\b")
 _MONEY_SLIPPED_IN = _any(r"\+ ?[$£€] ?\d[\d.,]* ?(?:➡|👉|>>|=>|→)", r"\bwithdraw(?:al)?\b[^!?]{0,40}\bfunds\b")
 _EASY_MONEY = _any(r"\b(?:first payment within|get money|online work)\b", r"\bdaily payments from\b",
                    r"\bearn (?:up to )?[$£€] ?\d[\d,.]* (?:a|per|every) (?:day|hour|week)\b")

@@ -4,6 +4,8 @@ Every test that opens a file points REPORTIT_DB_PATH at tmp_path, so the
 repo's real threadline.db is never touched.
 """
 
+import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from threadline import db
@@ -146,3 +148,78 @@ def test_a_refunded_guest_scan_is_given_back(tmp_path, monkeypatch):
     db.refund_anon_use(row)          # twice gives back only once
     db.refund_anon_use(None)
     assert db.anon_usage("ip")[0] == 1
+
+
+def test_records_of_ai_use_are_cleared_once_no_limit_needs_them(tmp_path, monkeypatch):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "uses.db"))
+    db.init_db()
+    user = db.upsert_email_user("ann@example.org")["id"]
+    now = datetime.now(timezone.utc)
+    with db._connect() as conn:
+        for table in ("ai_uses", "ai_retries", "deep_uses"):
+            conn.executemany(f"INSERT INTO {table} (user_id, created_at) VALUES (?, ?)",
+                             [(user, (now - timedelta(hours=h)).isoformat()) for h in (1, 23, 49, 900)])
+    db.purge_stale()
+    with db._connect() as conn:
+        assert [conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+                for t in ("ai_uses", "ai_retries", "deep_uses")] == [2, 2, 2]
+    # The limits still count the last day.
+    assert db.deep_usage(user)[0] == 2 and db.has_retryable_scan(user)
+
+
+def test_what_is_erased_is_gone_from_the_file_too(tmp_path, monkeypatch):
+    # A row that is only deleted stays readable for anyone who gets the file.
+    path = tmp_path / "erase.db"
+    monkeypatch.setenv("THREADLINE_DB", str(path))
+    monkeypatch.delenv("REPORTIT_DB_PATH", raising=False)
+    db.init_db()
+    user = db.upsert_google_user("wipe-me@example.org", "Wipe Me", "sub-wipe")
+    assert db.record_feedback_if_allowed("AB12", "MALICIOUS", "sms", "wrong", "note-wipe-me", "signed_in",
+                                         "hash", 5, user["id"])
+
+    def in_file(words):
+        with db._connect() as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return words.encode() in path.read_bytes()
+
+    assert in_file("wipe-me@example.org") and in_file("note-wipe-me")
+    assert db.delete_account(user["id"])
+    assert not in_file("wipe-me@example.org") and not in_file("note-wipe-me")
+
+
+def test_what_was_erased_before_is_cleared_once(tmp_path, monkeypatch):
+    path = tmp_path / "before.db"
+    monkeypatch.setenv("THREADLINE_DB", str(path))
+    monkeypatch.delenv("REPORTIT_DB_PATH", raising=False)
+    db.init_db()
+    with sqlite3.connect(path) as conn:    # the way it was done until now
+        conn.execute("PRAGMA secure_delete = OFF")
+        conn.execute("DELETE FROM settings WHERE key = 'wiped'")
+        conn.execute("INSERT INTO settings (key, value) VALUES ('old', 'left-behind-text')")
+        conn.commit()
+        conn.execute("DELETE FROM settings WHERE key = 'old'")
+        conn.commit()
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    assert b"left-behind-text" in path.read_bytes()
+    db.init_db()
+    assert b"left-behind-text" not in path.read_bytes()
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM settings WHERE key = 'wiped'").fetchone()[0] == 1
+
+
+def test_a_busy_database_does_not_stop_the_start(tmp_path, monkeypatch):
+    path = tmp_path / "busy.db"
+    monkeypatch.setenv("THREADLINE_DB", str(path))
+    monkeypatch.delenv("REPORTIT_DB_PATH", raising=False)
+    db.init_db()
+    with db._connect() as conn:
+        conn.execute("DELETE FROM settings WHERE key = 'wiped'")
+    reader = sqlite3.connect(path, isolation_level=None)
+    reader.execute("BEGIN IMMEDIATE")    # someone else is writing
+    try:
+        db._wipe_what_was_erased()       # no error, and tried again next time
+    finally:
+        reader.execute("ROLLBACK")
+        reader.close()
+    with db._connect() as conn:
+        assert not conn.execute("SELECT 1 FROM settings WHERE key = 'wiped'").fetchone()

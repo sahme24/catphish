@@ -48,7 +48,7 @@ _MASK = "[redacted]"
 
 # user:password@ inside any URL. A backstop for text that carries a proxy URL
 # the config no longer knows about (say, an env var changed mid-run).
-_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s:]+:[^/@\s]*@")
+_URL_USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]{0,30}://)[^/@\s:]+:[^/@\s]*@")
 
 
 @dataclass(frozen=True)
