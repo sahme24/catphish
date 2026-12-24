@@ -41,7 +41,8 @@ def join_wrapped_links(text: str) -> str:
         more = bool(_HAS_DOMAIN.match(rest.rstrip(".,;:!?)")))
         if is_link:
             more = more or first.endswith("-") or bool(
-                re.search(r"[/=&?%_]", rest)
+                re.match(r"\.[a-z]", rest, re.I)      # no sentence starts with a dot
+                or re.search(r"[/=&?%_]", rest)
                 or first[-1] in "/=&?%_" and re.search(r"\d", rest))
         return first + rest if more else match.group(0)
 
@@ -51,6 +52,120 @@ def join_wrapped_links(text: str) -> str:
             break
         text = joined
     return text
+
+
+# ---- a picture made easier to read -----------------------------------------
+
+# Phones draw a line under a link. Reading a picture then took a letter with a
+# tail for another one, or skipped the link, so the wrong site was checked.
+_REACH = 8
+_SHORTEST = 60
+_CONTRAST = 36
+_PIECES = re.compile(rb"\x01{8,}(?:\x00{1,14}\x01{4,})*")   # broken where a tail goes through
+
+
+def _middle(values: bytes) -> int:
+    return sorted(values)[len(values) // 2]
+
+
+def _share(values: bytes, of: int) -> float:
+    return sum(abs(v - of) <= 28 for v in values) / len(values)
+
+
+def _lines_under_words(grey) -> dict[int, list[tuple[int, int, int, int]]]:
+    """{row: [(left, right, its shade, the shade around it)]} of every thin
+    line with clear space under it."""
+    from PIL import ImageChops
+    width, height = grey.size
+    step = ImageChops.difference(grey, ImageChops.offset(grey, 0, -_REACH)).point(lambda d: d >= _CONTRAST)
+    # A line that reaches the side of the picture must not go on in the next row.
+    for edge in ((width - 15, 0, width, height), (0, 0, width, _REACH), (0, height - _REACH, width, height)):
+        step.paste(0, edge)
+    data, found, looked = grey.tobytes(), {}, 0
+    for piece in _PIECES.finditer(step.tobytes()):
+        if piece.end() - piece.start() < _SHORTEST:
+            continue
+        looked += 1
+        if looked > 4000:
+            return {}
+        row, left = divmod(piece.start(), width)
+        right = left + piece.end() - piece.start()
+
+        def at(down: int) -> bytes:
+            return data[(row + down) * width + left:(row + down) * width + right:3]
+
+        shade, around = _middle(at(0)), _middle(at(_REACH))
+        if abs(shade - around) >= _CONTRAST and _share(at(0), shade) >= 0.85 and \
+                all(_share(at(down), around) >= 0.6 for down in (_REACH - 2, _REACH - 1, _REACH)) and \
+                any(_share(at(-up), around) >= 0.5 for up in range(2, _REACH + 1)):
+            found.setdefault(row, []).append((left, right, shade, around))
+    return found
+
+
+def _without_underlines(grey):
+    """The picture without the lines under its links. The tail of a letter that
+    reaches into a line stays."""
+    width, height = grey.size
+    if width <= _SHORTEST or height <= 3 * _REACH:
+        return grey
+    rows = _lines_under_words(grey)
+    if not rows:
+        return grey
+    clean, done, room = grey.copy(), set(), 40_000
+    old, new = grey.load(), clean.load()
+
+    def beside(row: int, left: int, right: int) -> bool:
+        return any(a < right and b > left for a, b, *_ in rows.get(row, ()))
+
+    for row, lines in rows.items():
+        for left, right, shade, around in lines:
+            top = bottom = row
+            while row - top < _REACH and beside(top - 1, left, right):
+                top -= 1
+            while bottom - row < _REACH and beside(bottom + 1, left, right):
+                bottom += 1
+            if bottom - top >= _REACH - 2 or (top, left, right) in done:
+                continue
+            done.add((top, left, right))
+            room -= right - left
+            if room < 0:
+                return grey
+            if any(_share(bytes(old[x, y] for x in range(left, right)), shade) > 0.4 for y in (top - 2, bottom + 2)):
+                continue                # the bar of a letter, not a line of its own
+
+            def drawn(x: int, y: int) -> bool:
+                return abs(old[x, y] - shade) < abs(old[x, y] - around)
+
+            x, stop, middle = max(0, left - 2), min(width, right + 2), (top + bottom) // 2
+            while x < stop:
+                end, on = x + 1, drawn(x, middle)
+                while end < stop and drawn(end, middle) == on:
+                    end += 1            # one piece of the line, or the space beside a letter
+                tail = [drawn(at, top - 2) for at in range(x, end)]
+                if not (on and end - x < 40 and any(tail)):
+                    for at in range(x, end):
+                        if not tail[at - x]:
+                            for y in range(top - 1, bottom + 2):
+                                new[at, y] = around
+                x = end
+    return clean
+
+
+def _easier_to_read(img):
+    """The picture in grey, as dark words on a light page, with coloured words
+    as strong as black ones and no lines under links."""
+    from PIL import Image, ImageChops, ImageOps, ImageStat
+    if img.mode in ("RGBA", "LA", "PA") or "transparency" in img.info:
+        img = img.convert("RGBA")
+        page = Image.new("RGBA", img.size, "white")
+        page.alpha_composite(img)
+        img = page
+    img = img.convert("RGB")
+    grey, (red, green, blue) = img.convert("L"), img.split()
+    dark = ImageStat.Stat(grey.resize((64, 64))).median[0] < 110
+    pick = ImageChops.lighter if dark else ImageChops.darker
+    grey = Image.blend(grey, pick(pick(red, green), blue), 0.5)
+    return _without_underlines(ImageOps.invert(grey) if dark else grey)
 
 
 @lru_cache(maxsize=1)
@@ -82,7 +197,11 @@ def try_text(image_bytes: bytes) -> str | None:
         with Image.open(io.BytesIO(image_bytes)) as img:
             if img.width * img.height > _MAX_PIXELS:
                 return None
+            try:
+                page = _easier_to_read(img)
+            except Exception:
+                page = img      # better read as it is than not at all
             return join_wrapped_links(
-                pytesseract.image_to_string(img, timeout=10).strip())
+                pytesseract.image_to_string(page, timeout=10).strip())
     except Exception:
         return None

@@ -28,7 +28,7 @@ from .stories import (
 from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
-from .text_sender import from_abroad, poses_as_office, split_picture
+from .text_sender import from_abroad, poses_as_office, split_picture, words_of_sender
 from .urlscan import (
     URL_RE, _safe_urlparse, analyze_url, bare_links, refang, unwrap_safe_links,
 )
@@ -248,6 +248,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # A phone's header around the message isn't part of its words. The links,
     # and everything that is shown or kept, still come from the whole picture.
     seen_sender, message = split_picture(text) if from_picture else ("", text)
+    if from_picture:
+        message = words_of_sender(message)
     if sender.strip():
         seen_sender = ""
     links = [m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)
