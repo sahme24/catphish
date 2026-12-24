@@ -35,12 +35,13 @@ final class FilmTests: PhoneTest {
     func testTheNewestScreenshotIsOffered() {
         openApp()
         tap(app.buttons["ask-photos"].firstMatch, "Show my newest screenshot")
-        let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         let allow = phone.alerts.buttons.matching(NSPredicate(format: "label CONTAINS 'Full Access'")).firstMatch
         XCTAssertTrue(allow.waitForExistence(timeout: 30), "no question about the photos")
         shoot("photos-question")
         allow.tap()
-        XCTAssertTrue(app.buttons["check-newest"].waitForExistence(timeout: 60), "the screenshot isn't offered")
+        XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
+        takeAScreenshotOfTheText()
+        openFromHomeScreen()
         pause(3)
         XCTAssertTrue(app.buttons["check-newest"].exists, "it was checked without a tap")
         shoot("offer")
@@ -48,15 +49,8 @@ final class FilmTests: PhoneTest {
     }
 
     func testFilm1OneTap() {
-        XCUIDevice.shared.press(.home)
-        pause(2)
-        mark("scene one tap")
-        let icon = XCUIApplication(bundleIdentifier: "com.apple.springboard").icons["CatPhish"].firstMatch
-        for _ in 0..<3 where !icon.isHittable { XCUIApplication(bundleIdentifier: "com.apple.springboard").swipeLeft() }
-        mark("home screen")
-        pause(1.5)
-        tap(icon, "the CatPhish icon")
-        XCTAssertTrue(app.buttons["check-newest"].waitForExistence(timeout: 60), "the screenshot isn't offered")
+        takeAScreenshotOfTheText()
+        openFromHomeScreen()
         mark("offered")
         shoot("still-1-one-tap")
         pause(3)
@@ -127,6 +121,41 @@ final class FilmTests: PhoneTest {
         mark("end")
     }
 
+    private var phone: XCUIApplication { XCUIApplication(bundleIdentifier: "com.apple.springboard") }
+
+    /// A strange text fills the screen. tools/film.sh takes the screenshot, the
+    /// way the two side buttons do.
+    private func takeAScreenshotOfTheText() {
+        openPhotos()
+        openPicture(minute: "9:38")
+        pause(1.5)
+        // One tap in the middle hides everything around the picture.
+        phone.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)).tap()
+        pause(1.5)
+        mark("scene one tap")
+        pause(3)
+        guard let out else { return }
+        let answer = out.appending(path: "screenshot-taken")
+        try? FileManager.default.removeItem(at: answer)
+        mark("screenshot wanted")
+        write("please", "screenshot-wanted")
+        for _ in 0..<240 where !FileManager.default.fileExists(atPath: answer.path) { pause(0.5) }
+        mark("screenshot taken")
+        pause(1.5)
+        shoot("screenshot-taken-screen")
+    }
+
+    private func openFromHomeScreen() {
+        XCUIDevice.shared.press(.home)
+        pause(1.5)
+        let icon = phone.icons["CatPhish"].firstMatch
+        for _ in 0..<3 where !icon.isHittable { phone.swipeLeft() }
+        mark("home screen")
+        pause(1)
+        tap(icon, "the CatPhish icon")
+        XCTAssertTrue(app.buttons["check-newest"].waitForExistence(timeout: 60), "the screenshot isn't offered")
+    }
+
     private func openPhotos() {
         photos.launch()
         // Its welcome screens can take a while to show up, on top of the pictures.
@@ -134,7 +163,6 @@ final class FilmTests: PhoneTest {
         let ours = picture(minute: "9:32", in: photos)
         var calm = 0
         for _ in 0..<30 where calm < 3 {
-            let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let no = phone.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
             if let button = ([no] + welcome).first(where: \.exists) {
                 button.tap()
@@ -165,7 +193,7 @@ final class FilmTests: PhoneTest {
     private func touch(_ element: XCUIElement, _ what: String) {
         let spot = element.frame
         mark("tap \(what) \(spot.midX) \(spot.midY)")
-        XCUIApplication(bundleIdentifier: "com.apple.springboard").coordinate(withNormalizedOffset: .zero)
+        phone.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: spot.midX, dy: spot.midY)).tap()
     }
 

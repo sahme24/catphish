@@ -5,7 +5,7 @@ import XCTest
 class PhoneTest: XCTestCase {
     let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
     let app = XCUIApplication()
-    private let out = ProcessInfo.processInfo.environment["OUT"].map(URL.init(fileURLWithPath:))
+    let out = ProcessInfo.processInfo.environment["OUT"].map(URL.init(fileURLWithPath:))
 
     override func setUp() {
         continueAfterFailure = false

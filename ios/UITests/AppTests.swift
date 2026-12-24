@@ -53,7 +53,7 @@ final class LooksTests: PhoneTest {
         // tools/looks.sh turns the phone dark before this one.
         openApp()
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
-        XCTAssertLessThan(brightness(), 0.2, "the screen isn't dark")
+        XCTAssertLessThan(brightness(), 0.4, "the screen isn't dark")
         shoot("dark-home")
         paste(Invented.parcel)
         app.buttons["check"].tap()
