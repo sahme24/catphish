@@ -20,12 +20,7 @@ from .auth import _OFFICE_WORDS, FREEMAIL, belongs, from_brand
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, INFO, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import BRANDS, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
-
-# Government sites. A name ending in one of these belongs to that government.
-_GOVERNMENT = ("gov", "gov.uk", "gov.au", "govt.nz", "gc.ca", "canada.ca", "ontario.ca",
-               "gouv.qc.ca", "quebec.ca", "gov.bc.ca", "alberta.ca", "ottawa.ca",
-               "toronto.ca", "montreal.ca", "gouv.fr")
+from .urlscan import BRANDS, GOVERNMENT, _registered_domain, is_legit_brand_domain, is_shared_site, match_brand
 
 # Companies that really do text people links about parcels, bills and accounts.
 _COMPANIES = ("amzn.to", "intelcom.ca", "canpar.com", "evri.com", "dpd.co.uk", "royalmail.com",
@@ -122,13 +117,18 @@ _CALL_STORIES = (
      "trouble with the government or the police"),
 )
 
-_PHONE = re.compile(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){8,13}(?!\d)")
+# With dots in it, a number needs a phone number's own shape (613.555.0142, 06.12.34.56.78),
+# so a price, a date or a computer's address never counts.
+_DOTTED = (r"(?<![\w.$£€¥-])(?<![$£€¥] )(?:\+1[ .-]?\(?[2-9]\d\d\)?[ .-]{0,2}[2-9]\d\d[ .-]\d{4}|"
+           r"(?:1[ .-])?\([2-9]\d\d\)[ .-]?[2-9]\d\d[ .-]\d{4}|(?:1\.)?[2-9]\d\d\.[2-9]\d\d\.\d{4}|"
+           r"(?:\+33[ .]?[1-9]|0[1-9])(?:\.\d\d){4})(?!\w|\.\d|-\w)")
+_PHONE = re.compile(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){8,13}(?!\d)|" + _DOTTED)
 # Overdue books have fines too.
 _LIBRARY = _any(r"\blibrary\b", r"\bbiblioth[eè]que\b")
 
 
 def _official(host: str) -> bool:
-    real = _GOVERNMENT + _COMPANIES + tuple(d for domains in BRANDS.values() for d in domains)
+    real = GOVERNMENT + _COMPANIES + tuple(d for domains in BRANDS.values() for d in domains)
     return any(host == d or host.endswith("." + d) for d in real)
 
 
@@ -466,7 +466,7 @@ _KNOWN_NAME = _any(rf"\b{_COMPANY}\b", r"\b(?:" + "|".join(sorted(BRANDS)).repla
                    r"\b(?:cra|irs|hmrc|ato|dvla|dmv|nhs|cbsa|ssa|usps|gov|government|service (?:canada|ontario)|revenue|"
                    r"tax|police|rcmp|opp|court|customs|immigration|border|passports?|ministry|department|"
                    r"social security|medicare|centrelink|mygov|interac|visa|mastercard|google|outlook)\b")
-_CONTACT = _any(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){7,13}(?!\d)", r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\bwhats ?app\b",
+_CONTACT = _any(r"(?<!\d)\+?\d(?:[ ()-]{0,2}\d){7,13}(?!\d)", _DOTTED, r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\bwhats ?app\b",
                 r"\btelegram\b", r"\b(?:wa|t)\.me\b", r"\b(?:submit|send|fill)\b.{0,20}\bdetails?\b",
                 r"\bcontact (?:us|me)\b", r"\bhelp ?line\b", r"\bregi?s?tration (?:charges?|fees?|charg\w+)\b",
                 r"\b(?:send|text|txt|sms|reply)\b.{0,30}\bto:? ?\d{4,6}\b",
@@ -1029,7 +1029,7 @@ _ALSO_CALLED = tuple((sites, _any(said)) for sites, said in (
     (("wlu.ca",), r"\blaurier\b"), (("uwo.ca",), r"\bwestern university\b"), (("ahs.ca",), r"\balberta health\b")))
 _AN_ADDRESS = re.compile(r"(?<!\S)(?=\S*\w\w[.]\w\w)\S+")
 _SHORT_NAMES = frozenset("td rbc bmo cibc bc ups dhl caa aaa ymca tui rac".split())
-_KNOWN_SITES = _GOVERNMENT + _COMPANIES + TEXT_SITES + tuple(site for sites in BRANDS.values() for site in sites)
+_KNOWN_SITES = GOVERNMENT + _COMPANIES + TEXT_SITES + tuple(site for sites in BRANDS.values() for site in sites)
 
 
 def _names_in(text: str) -> tuple[set[str], set[str]]:

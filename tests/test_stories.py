@@ -55,6 +55,34 @@ def test_a_prize_with_a_number_to_call():
         "WINNER! You have been selected for a £900 prize. To claim call 090 6170 1461")
 
 
+CALL = "Common scam story with a number to call"
+
+
+@pytest.mark.parametrize("number", [
+    "613-555-0142", "613.555.0142", "+1 613.555.0142", "+1.613.555.0142", "(613) 555.0142", "+1613.555.0142.", "+1613.555 0142",
+    "1.800.555.0142",
+])
+def test_a_number_with_dots_is_a_number_too(number):
+    assert CALL in titles(f"A payment of USD 461.14 has been processed. If you did not authorize it, "
+                          f"please contact us at {number} to cancel")
+
+
+def test_french_numbers_with_dots():
+    from threadline.stories import _PHONE
+    assert all(_PHONE.search(t) for t in ("Appelez le 06.12.34.56.78", "Appelez le +33 6.12.34.56.78."))
+
+
+@pytest.mark.parametrize("text", [
+    "192.168.100.100", "10.20.30.4000", "24.12.2026", "12.345.678", "1.234.567.890", "$250.000.0000",
+    "3.12.0.1", "978.123.4567.8", "part 613.555.0142.77", "x613.555.0142", "613.555.0142-A", "250100. 2026",
+    "USD 250000.0000", "€ 250.500.0000", "EUR 250.500 2026", "INV-613.555.0142",
+])
+def test_addresses_prices_and_dates_are_not_phone_numbers(text):
+    from threadline.stories import _PHONE
+    assert not _PHONE.search(text)
+    assert CALL not in titles(f"Your payment of $20 to stop at {text} was received")
+
+
 def test_the_warning_alone_is_not_likely_scam():
     case = scan_sms("Your parcel is held. Update your address https://post.example/a", "",
                     offline=True)
