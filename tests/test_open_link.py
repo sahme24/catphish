@@ -5,6 +5,7 @@ import asyncio
 import copy
 import json
 import random
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -196,6 +197,123 @@ def test_nothing_opens_without_a_yes_and_once_after_it(site):
     second = _open(client, data["open_links"], 1).json()
     assert [s["url"] for s in second["case"]["sandbox"] if s.get("by_request")] == [PERSONAL, OTHER]
     assert review.call_count == 1    # the scan's own review, and no other
+
+
+# ---- a page that sends people on by itself --------------------------------
+
+PLAIN = {"raw": "From: a@shop.example\nSubject: Hi\n\nYour parcel: https://parcel-help.example/track"}
+MOVED = {"cross_domain": True, "landed_on": "fee-desk.example", "final_url": "https://fee-desk.example/"}
+
+
+@pytest.fixture
+def ages(site, monkeypatch):
+    """A made-up register: which sites it was asked about, and how old they are."""
+    client, browser, _ = site
+    _sign_in(client, "a@example.org")
+    asked, known = [], {"fee-desk.example": 2}
+
+    def answer(domain):
+        asked.append(domain)
+        return known.get(domain)
+    monkeypatch.setattr("threadline.reputation.domain_age_days", answer)
+    return client, browser, asked
+
+
+def test_how_new_a_site_is_that_only_a_browser_gets_to(ages):
+    client, browser, asked = ages
+    before = _scan(client, **PLAIN)
+    assert set(browser.visits) == {("https://parcel-help.example/track", False)} and asked == []
+    browser.answer = MOVED
+    after = _scan(client, **PLAIN)
+    assert asked == ["fee-desk.example"]
+    assert "fee-desk.example was registered 2 day(s) ago." in [f["detail"] for f in after["findings"]]
+    assert after["score"] >= 20 > before["score"]      # "Be careful", though the AI saw nothing
+
+
+def test_every_visitor_and_every_link_counts(ages, monkeypatch):
+    """The second visitor may be sent somewhere else, a page on a shared site
+    takes nobody's place, and a site far down in the message is new to us too."""
+    client, browser, asked = ages
+    links = [f"https://shop{n}.example/a" for n in range(7)]
+    lands = dict(zip(links, ["maple.github.io", "harbor.myshopify.com", "pay-desk.example", "shop6.example", "shop0.example"]))
+
+    async def visit(url, profile=None, **kwargs):
+        lands_on = lands.get(url, "") if not (first := url in seen) else "second-desk.example" * (url == links[4])
+        seen.add(url)
+        site = ".".join(lands_on.split(".")[-2:]) or url.split("/")[2]
+        return page(url, landed_on=site, cross_domain=site != url.split("/")[2], profile="desktop" if first else "phone")
+    seen = set()
+    monkeypatch.setattr(app_module.sandbox, "detonate_bounded", visit)
+    monkeypatch.setattr(app_module, "_CLOAKING_MAX_URLS", 5)
+    _scan(client, raw="From: a@shop.example\nSubject: Hi\n\n" + "\n".join(links))
+    assert sorted(asked) == ["pay-desk.example", "second-desk.example", "shop6.example"]
+
+
+def test_a_register_we_ask_is_on_the_list_of_who_was_asked(ages):
+    client, browser, asked = ages
+    browser.answer = MOVED
+    result = _scan(client, raw="From: a@shop.example\nSubject: Hi\n\nYour parcel: https://203.0.113.9/track")
+    assert asked == ["fee-desk.example"]
+    assert any("register" in row["to"] for row in result["left_device"])
+    asked.clear()
+    browser.answer = {"landed_on": "203.0.113.9"}
+    result = _scan(client, raw="From: a@shop.example\nSubject: Hi\n\nYour parcel: https://203.0.113.9/track")
+    assert asked == [] and not any("register" in row["to"] for row in result["left_device"])
+
+
+@pytest.mark.parametrize("landed", ["paypal.com", "parcel-help.example", "", "..", "x", "a/../b.example", "a b.example",
+                                    "203.0.113.9", "b\u00fccher.example", "a." * 200 + "example"])
+def test_no_register_is_asked_about_these(ages, landed):
+    client, browser, asked = ages
+    browser.answer = {**MOVED, "landed_on": landed}
+    assert _scan(client, **PLAIN)["score"] is not None
+    assert asked == []
+
+
+def test_nobody_is_asked_twice_or_when_nothing_was_opened(ages, monkeypatch):
+    client, browser, asked = ages
+    browser.answer = {**MOVED, "error": "timeout"}
+    _scan(client, **PLAIN)
+    browser.answer = MOVED
+    _scan(client, **PLAIN, offline=True)
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [
+        Finding("bad", "Newly registered domain", "fee-desk.example was registered 2 day(s) ago.", 25, "reputation")])
+    said = [f["detail"] for f in _scan(client, **PLAIN)["findings"]]
+    assert asked == [] and said.count("fee-desk.example was registered 2 day(s) ago.") == 1
+
+
+def test_a_slow_register_holds_nobody_up(monkeypatch):
+    done, asked = threading.Event(), []
+    monkeypatch.setattr(app_module, "_AGES_WAIT_S", 0.5)
+    monkeypatch.setattr("threadline.reputation.domain_age_days", lambda domain: asked.append(domain) or done.wait(20))
+
+    async def wait():
+        started = time.monotonic()
+        found = await app_module._ages_behind(scanner.scan(PLAIN["raw"], offline=True), [page("https://parcel-help.example/track", **MOVED)])
+        took = time.monotonic() - started
+        done.set()
+        return found, took
+    found, took = asyncio.run(wait())
+    assert found == [] and took < 5 and asked == ["fee-desk.example"]
+
+
+def test_a_failed_age_lookup_never_costs_the_result(ages, monkeypatch):
+    client, browser, _ = ages
+    browser.answer = MOVED
+
+    def broken(*args):
+        raise RuntimeError("can't start new thread")
+    monkeypatch.setattr(app_module, "ages_of", broken)
+    assert _scan(client, **PLAIN)["outcome"]
+
+
+def test_a_new_shops_second_address_counts_once(ages, monkeypatch):
+    client, browser, _ = ages
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [
+        Finding("bad", "Newly registered domain", "fee-desk.test was registered 2 day(s) ago.", 25, "reputation")])
+    browser.answer = MOVED
+    found = {f["detail"].split(" ")[0]: f["weight"] for f in _scan(client, **PLAIN)["findings"] if " registered " in f["detail"]}
+    assert found == {"fee-desk.test": 25, "fee-desk.example": 0}
 
 
 def test_a_bad_page_raises_the_result_and_the_history(site):
