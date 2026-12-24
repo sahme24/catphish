@@ -1,13 +1,18 @@
 """A real company's own site is never called a copy of another company."""
 
+import json
+from pathlib import Path
 from urllib.parse import quote
 
 import pytest
 
+from threadline import urlscan
 from threadline.scanner import scan
+from threadline.sms import scan_sms
 from threadline.stories import _COMPANIES, OPEN_SITES, TEXT_SITES
 from threadline.urlscan import (
-    _BRAND_ASSETS, _GOOGLE, ANYONES_PAGE, BRANDS, NAME_ONLY, REAL_SITES, analyze_url, is_shared_site, match_brand,
+    _ABOUT_THEM, _BRAND_ASSETS, _CHEAPEST, _GOOGLE, ANYONES_PAGE, BRANDS, NAME_ONLY, REAL_SITES, analyze_url, is_own_site,
+    is_shared_site, match_brand,
 )
 
 # Sites people in Canada see every day: the big names' country sites, and the
@@ -27,7 +32,7 @@ SEEN_HERE = """
     rogers.com bell.ca bellmts.ca bellaliant.ca virginplus.ca luckymobile.ca telus.com koodomobile.com publicmobile.ca fido.ca
     chatrwireless.com freedommobile.ca videotron.com fizz.ca shaw.ca sasktel.com cogeco.ca eastlink.ca teksavvy.com
 """.split()
-OFFICIAL = {*TEXT_SITES, *_COMPANIES, *OPEN_SITES, *_BRAND_ASSETS, *REAL_SITES, *_GOOGLE, *SEEN_HERE,
+OFFICIAL = {*TEXT_SITES, *_COMPANIES, *OPEN_SITES, *_BRAND_ASSETS, *REAL_SITES, *_GOOGLE, *_ABOUT_THEM, *SEEN_HERE,
             *(site for names in (BRANDS, NAME_ONLY) for sites in names.values() for site in sites)}
 
 
@@ -43,11 +48,13 @@ def test_no_official_site_is_called_a_copy():
 
 @pytest.mark.parametrize("host", [
     "lnterac.example", "interac.example", "ontrac.com.evil-interac.example", "interrac.com",
-    "google.example", "google-ca.example", "google.cam", "google.co", "google.tk", "google.ml", "g00gle.ca",
+    "google.example", "google-ca.example", "google.cam", "google.tk", "google.ml", "g00gle.ca",
     "google-login.ca", "googie-google.ca", "my-google.co.uk",
     "amaz0n.ca", "paypal.example", "paypa1.ca", "netflix.example", "netfl1x.ca", "microsoft-365.example", "microsoft.example",
     "fedex.example", "fedex-ca.example", "scotiabank.example", "canadapost.example", "share-google.example",
-    "apple.example", "apple.co.example", "appie-apple.co", "dhl.example", "dhl.de.dhl-parcel.example", "my-dhl.de"])
+    "apple.example", "apple.co.example", "appie-apple.co", "dhl.example", "dhl.de.dhl-parcel.example", "my-dhl.de",
+    "apple-news.example", "netflix.top", "netflix.gr", "metamask.example", "paypal.cc", "whats-on-netflix.example",
+    "cra.example", "cra.top", "cra-refund.org", "paypal.gov.cc", "ups-edu.example"])
 def test_look_alikes_are_still_caught(host):
     assert impersonates(host)
 
@@ -65,14 +72,60 @@ def test_shared_google_pages_are_judged_as_before():
 
 
 def test_pages_anyone_can_make_on_a_real_site_keep_a_sign():
-    """The company is real, the page isn't its own. Nor is anything on the last three."""
+    """The company is real, the page isn't its own. Nor is anything on the last two."""
     for host in ("sway.cloud.microsoft", "forms.cloud.microsoft", "loop.cloud.microsoft"):
         assert analyze_url(f"https://{host}/abc").flags == [ANYONES_PAGE] and is_shared_site(host)
         case = scan(f"From: A <a@mail.example>\n\nPlease look: https://{host}/abc", offline=True)
         assert max(f.weight for f in case.findings if f.category == "url") == 20
     assert analyze_url("https://teams.cloud.microsoft/abc").flags == []
-    for host in ("apple.news", "aax-eu.amazon-adsystem.com", "community.paypal-community.com"):
+    for host in ("aax-eu.amazon-adsystem.com", "community.paypal-community.com"):
         assert impersonates(host)
+        assert not is_own_site(host)
+
+
+# What people send each other all day, a company's own address in another country, and sites about a company.
+EVERYDAY = """
+    apple.news/AbC4dEf5GhIjKlMnOpQrS maps.apple/p/AbC4dEf5 apple.co/3XyZ store.google/ca/product/pixel amazon.eu/dp/B0ABC
+    netflix.ca/title/8001 paypal.co.uk/myaccount turbotax.ca/continue quickbooks.ca/reports chase.co.uk/cards
+    google.org/programs jobs-ups.com/interview mercadolibre.cl/compras linkedin.de/in/someone facebook.ca/events/12
+    metamask.com/download binance.th/en hdfc.bank.in/cards zelle.com/faq atoz.amazon.work/shifts paypal-ads.com/start
+    9to5google.com/2026/12/pixel-update whats-on-netflix.com/news/january rmoutlook.com/local-news/canmore
+""".split()
+
+
+@pytest.mark.parametrize("link", EVERYDAY)
+def test_everyday_links_get_no_warning(link):
+    for text in ("Look at this https://{} haha", "Hey, here's the link for tonight: https://{} See you there!",
+                 "New on Netflix, Apple and UPS this week: https://{}"):
+        assert scan_sms(text.format(link), offline=True).score == 0
+    mail = scan(f"From: Dana Hill <dana@mail.example>\nTo: you@home.example\nSubject: Have a look\n\nI liked this one: https://{link}", offline=True)
+    assert mail.score == 0
+
+
+def test_a_scam_gains_nothing_from_a_companys_other_sites():
+    """A page anybody can put up isn't one of them, and a real link next to a fake one vouches for nothing."""
+    for link in ("share.google/AbC", "sites.google.ca/view/x", "forms.cloud.microsoft/r/AbC", "netflix-ca.example/pay",
+                 "netflix.ca.example/pay", "netflix.gr/pay"):
+        text = f"Netflix: your payment failed. Update your card today or lose your account: https://{link}"
+        for case in (scan_sms(text, offline=True), scan_sms(text + " Questions? https://about.google/", offline=True)):
+            assert case.score >= 35 and any(f.title.startswith("Brand lure") for f in case.findings), link
+
+
+def test_the_added_addresses_are_the_companies_own_names():
+    """A list like this must not let anything else in: no cheap ending, no shared site, no name but the company's."""
+    names = {site.split(".")[0] for sites in BRANDS.values() for site in sites} | set(BRANDS)
+    listed = json.loads((Path(urlscan.__file__).parent / "own_sites.json").read_text(encoding="utf-8"))
+    assert set(listed) <= names and sum(len(endings.split()) for endings in listed.values()) > 700
+    assert [site for site in REAL_SITES if site.rsplit(".", 1)[-1] in _CHEAPEST] == ["amazon.work"]    # where Amazon's own people sign in
+    for name, endings in listed.items():
+        assert endings.split() == sorted(set(endings.split()))
+        for ending in endings.split():
+            assert is_own_site(f"www.{name}.{ending}") and ending.rsplit(".", 1)[-1] not in _CHEAPEST
+
+
+def test_names_nobody_can_buy_copy_nobody():
+    for site in ("ups.edu", "cra.gov.qa", "trezor.gov.rs", "docusign.mil", "cra.org", "cra.cz"):
+        assert match_brand(site) is None
 
 
 def test_storage_anyone_can_rent_is_not_left_out():
