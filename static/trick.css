@@ -1,0 +1,111 @@
+/* "What's behind the link": the page a scam link opens, with the trick circled.
+   See trick.js. */
+.trick-part { padding: 0 18px 12px; }
+.trick-part h3 { margin: 20px 0 4px; color: var(--ink); font: 700 22px/1.25 var(--font-display); letter-spacing: -0.01em; }
+.trick .tk-lead { margin: 0 0 14px; color: var(--dim); font-size: 16px; line-height: 1.45; }
+.tk-stage {
+  position: relative; overflow: hidden; border-radius: 12px; background: #FFFFFF;
+  border: 1px solid var(--line-strong); isolation: isolate; max-width: 620px; break-inside: avoid;
+}
+.tk-bar { position: relative; z-index: 2; background: #E4E4E4; padding: 12px; transition: box-shadow 0.3s; }
+.tk-bar.over { box-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }    /* the page goes on above */
+.tk-address {
+  display: block; padding: 11px 12px; border-radius: 9px; background: #FFFFFF; color: #5F5F5F;
+  font-size: 16px; line-height: 1.3; overflow-wrap: anywhere;
+}
+.tk-address b { color: #0F0F0F; font-weight: 700; }
+.tk-address:not(:last-child) { padding-right: 34px; }    /* room for the number */
+.tk-view { position: relative; overflow: hidden; }
+.tk-pic { position: relative; transform-origin: 0 0; }
+.tk-pic img { display: block; width: 100%; height: auto; }
+
+/* The circles. Red on a white edge, so they show on any page. */
+.tk-ring { position: absolute; z-index: 1; pointer-events: none; }
+.tk-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.tk-ring rect { fill: none; x: 2px; y: 2px; width: calc(100% - 4px); height: calc(100% - 4px); rx: 11px; }
+.tk-ring .tk-edge { stroke: #FFFFFF; stroke-width: 8; }
+.tk-ring .tk-line { stroke: #E5261A; stroke-width: 4; }
+.tk-bar .tk-ring { inset: 6px; }
+.tk-pic .tk-ring rect { rx: 6px; }
+.tk-pic .tk-edge { stroke-width: 7; }
+.tk-no {
+  display: inline-block; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #E5261A;
+  color: #FFFFFF; font: 800 16px/28px var(--font-body); text-align: center; font-style: normal;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+.tk-ring .tk-no { position: absolute; right: calc(-1 * var(--out, 14px)); top: calc(50% - 14px); box-shadow: 0 0 0 2px #FFFFFF; }
+.tk-bar .tk-ring .tk-no { right: -4px; top: -4px; }
+
+.tk-seen { max-width: 620px; min-width: 0; }
+.tk-list { list-style: none; margin: 0; padding: 0; max-width: 620px; }
+.tk-list li {
+  break-inside: avoid;
+  display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line);
+  color: var(--ink); font-size: 17px; line-height: 1.45;
+}
+.tk-list li:first-child { border-top: 0; }
+.tk-note { margin: 10px 0 0; max-width: 620px; color: var(--faint); font-size: 14px; line-height: 1.45; }
+.tk-again {
+  display: block; min-height: 44px; margin-left: auto; padding: 0 4px; border: 0; background: none; color: var(--primary); cursor: pointer;
+  font: 600 15px/1 var(--font-body); text-decoration: underline; text-underline-offset: 3px;
+}
+
+/* A page made for phones stays phone-sized, and where there is room the
+   sentences stand beside the picture. */
+.trick.tk-phone .tk-seen { max-width: 390px; }
+@media (min-width: 860px) {
+  .trick { display: grid; grid-template-columns: minmax(0, 620px) minmax(230px, 1fr); column-gap: 34px; }
+  .trick.tk-phone { grid-template-columns: 390px minmax(230px, 1fr); }
+  .trick .tk-lead { grid-column: 1 / -1; }
+}
+
+/* The replay. Everything it needs is already on the page, so without it, or
+   with less motion asked for, the circles simply stand there. */
+.tk-start {
+  position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center;
+  padding: 20px 18px 26%; background: #F4F4F4; transition: transform 0.55s cubic-bezier(0.5, 0, 0.2, 1);
+}
+.tk-start p {
+  margin: 0; max-width: 96%; padding: 14px 16px; border-radius: 20px 20px 20px 6px; background: #E1E1E6;
+  color: #0F0F0F; font-size: 17px; line-height: 1.42; overflow-wrap: anywhere;
+}
+/* The link gets a line of its own with room at its end, so the paw never lies on a word. */
+.tk-start b {
+  display: block; margin: 10px -4px 0; padding: 10px 52px 10px 12px; border-radius: 12px; background: #FFFFFF;
+  color: #0B57D0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; transition: background-color 0.15s;
+}
+.tk-start b:first-child { margin-top: 0; }
+.tk-start.tapped b { background: #D3E0F7; }
+.tk-start.open { transform: translateY(-101%); }
+.tk-typed {
+  position: absolute; display: flex; align-items: center; box-sizing: border-box; padding: 0 3%; overflow: hidden;
+  color: #0F0F0F; font-family: var(--font-body); letter-spacing: 0.02em; white-space: nowrap;
+}
+.tk-paw {
+  position: absolute; z-index: 5; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
+  transition: transform 0.8s cubic-bezier(0.45, 0, 0.15, 1);
+}
+.tk-paw svg { position: absolute; left: -48px; top: -20px; width: 96px; height: 480px; transform-origin: 48px 20px; transform: rotate(-14deg); transition: transform 0.14s; filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.28)); }
+.tk-paw.down svg { transform: rotate(-14deg) scale(0.9); }
+.tk-paw::before {
+  content: ""; position: absolute; left: -34px; top: -34px; width: 68px; height: 68px; border-radius: 50%;
+  border: 3px solid var(--cat); background: rgba(255, 139, 43, 0.28); opacity: 0;
+}
+.tk-paw.down::before { animation: tkTap 0.6s ease-out; }
+@keyframes tkTap { from { transform: scale(0.2); opacity: 1; } to { transform: scale(1.1); opacity: 0; } }
+.tk-stage.playing .tk-ring { visibility: hidden; }
+.tk-stage.playing .tk-ring.drawn { visibility: visible; }
+.tk-stage.playing .tk-ring.drawn rect { stroke-dasharray: 1; animation: tkDraw 0.6s cubic-bezier(0.5, 0, 0.3, 1) both; }
+.tk-stage.playing .tk-ring.drawn .tk-no { animation: tkPop 0.35s 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+@keyframes tkDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes tkPop { from { transform: scale(0); } to { transform: scale(1); } }
+.tk-pic.gliding { transition: transform 0.9s cubic-bezier(0.45, 0, 0.15, 1); }
+.tk-list li { transition: background-color 0.3s, box-shadow 0.3s; }
+.tk-list li.now { background: var(--red-wash); box-shadow: -10px 0 0 var(--red-wash), 10px 0 0 var(--red-wash); }
+/* On a phone the later sentences are below the screen, so the one it is about comes right under the picture. */
+@media (max-width: 859px) {
+  .tk-playing .tk-list { display: flex; flex-direction: column; }
+  .tk-playing .tk-list li.now { order: -1; border-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .tk-again, .tk-note { display: none; } .tk-list { margin-top: 16px; } }
+@media print { .tk-again { display: none; } }
