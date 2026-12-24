@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import os
 import re
 import secrets
@@ -24,6 +25,8 @@ from pathlib import Path
 from threading import Lock
 
 from . import outcome, senders
+
+logger = logging.getLogger(__name__)
 
 SESSION_DAYS = 30
 
@@ -179,12 +182,18 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
+# Without this, what somebody erases stays readable in the file until its place
+# is used again.
+_WIPE = "PRAGMA secure_delete = ON"
+
+
 def _connect(timeout: float = 15.0) -> sqlite3.Connection:
     path = _db_path()
     _ensure_parent(path)
     conn = sqlite3.connect(path, timeout=timeout)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(_WIPE)
     return conn
 
 
@@ -310,6 +319,21 @@ def init_db() -> None:
         conn.execute("INSERT OR IGNORE INTO settings (key, value) SELECT 'wrong_reported',"
                      " COALESCE(MAX(id), 0) FROM feedback")
     _erase_again()
+    _wipe_what_was_erased()
+
+
+def _wipe_what_was_erased() -> None:
+    """Once: clear what was erased before deleting also wiped it (_WIPE)."""
+    with closing(_connect(timeout=2.0)) as conn:
+        try:
+            if conn.execute("SELECT 1 FROM settings WHERE key = 'wiped'").fetchone():
+                return
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('wiped', ?)", (_now(),))
+            conn.commit()
+        except sqlite3.OperationalError as e:
+            logger.warning("old deletions weren't wiped, trying again at the next start: %s", e)
 
 
 # --------------------------------------------------------------------------
