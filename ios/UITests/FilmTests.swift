@@ -47,7 +47,7 @@ final class FilmTests: PhoneTest {
         app.terminate()
     }
 
-    func testFilm() {
+    func testFilm1OneTap() {
         XCUIDevice.shared.press(.home)
         pause(2)
         mark("scene one tap")
@@ -66,8 +66,10 @@ final class FilmTests: PhoneTest {
         pause(3)
         app.swipeUp(velocity: .slow)
         pause(2)
-        app.terminate()
+        mark("end one tap")
+    }
 
+    func testFilm2Share() {
         openPhotos()
         pause(1.5)
         mark("scene share")
@@ -80,10 +82,10 @@ final class FilmTests: PhoneTest {
         photos.scrollViews.containing(.staticText, identifier: "result").firstMatch.swipeUp(velocity: .slow)
         pause(2.5)
         tap(photos.buttons["Close"].firstMatch, "Close")
-        pause(1)
+        mark("end share")
+    }
 
-        XCUIDevice.shared.press(.home)
-        pause(1)
+    func testFilm3TheApp() {
         openApp()
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
         mark("scene screenshot")
@@ -91,7 +93,9 @@ final class FilmTests: PhoneTest {
         pause(2)
         tap(app.buttons["screenshot"].firstMatch, "Check a screenshot")
         pause(2)
-        tap(picture(minute: "9:35", in: app), "the picture")
+        let bank = picture(minute: "9:35", in: app)
+        XCTAssertTrue(bank.waitForExistence(timeout: 40), "no pictures to choose from")
+        touch(bank, "the picture")
         XCTAssertTrue(app.buttons["check"].waitForExistence(timeout: 60))
         shoot("still-4-words")
         pause(3)
@@ -128,12 +132,15 @@ final class FilmTests: PhoneTest {
         // Its welcome screens can take a while to show up, on top of the pictures.
         let welcome = ["Continue", "Get Started", "Not Now", "OK"].map { photos.buttons[$0].firstMatch }
         let ours = picture(minute: "9:32", in: photos)
-        for _ in 0..<30 {
-            if let button = welcome.first(where: \.exists) {
+        var calm = 0
+        for _ in 0..<30 where calm < 3 {
+            let phone = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            let no = phone.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+            if let button = ([no] + welcome).first(where: \.exists) {
                 button.tap()
-                pause(1.5)
-            } else if ours.exists, ours.isHittable {
-                return
+                calm = 0
+            } else if ours.exists {
+                calm += 1
             }
             pause(1)
         }
@@ -141,13 +148,22 @@ final class FilmTests: PhoneTest {
 
     /// Our two pictures carry different times, and Photos reads them out.
     private func picture(minute: String, in tree: XCUIApplication) -> XCUIElement {
-        tree.images.matching(NSPredicate(format: "label CONTAINS %@", minute)).firstMatch
+        tree.images.matching(NSPredicate(format: "label CONTAINS %@", ", " + minute)).firstMatch
     }
 
     private func openPicture(minute: String) {
         let ours = picture(minute: minute, in: photos)
         XCTAssertTrue(ours.waitForExistence(timeout: 40), "no picture from \(minute)")
-        tap(ours, "the picture")
+        touch(ours, "the picture")
+        XCTAssertTrue(photos.buttons["Share"].waitForExistence(timeout: 20), "the picture didn't open")
+    }
+
+    /// Photos says its pictures can't be tapped, so tap the place where one is.
+    private func touch(_ element: XCUIElement, _ what: String) {
+        let spot = element.frame
+        mark("tap \(what) \(spot.midX) \(spot.midY)")
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: spot.midX, dy: spot.midY)).tap()
     }
 
     private func share() {
