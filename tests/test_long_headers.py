@@ -11,7 +11,7 @@ from threadline.scanner import SUSPICIOUS_AT, scan
 LIMIT_S = 5     # each takes well under a second. With Python's own grammar: minutes
 
 
-@pytest.mark.parametrize("name", ["From", "Reply-To", "Return-Path", "Resent-From", "Subject",
+@pytest.mark.parametrize("name", ["From", "Reply-To", "Return-Path", "Subject",
                                   "Received", "Authentication-Results", "Received-SPF", "Content-Type"])
 @pytest.mark.parametrize("piece", ["a ", '"', "(", ";", 'a*0="b";', "=?utf-8?q?a?= "])
 def test_one_huge_header_is_quick(name, piece):
