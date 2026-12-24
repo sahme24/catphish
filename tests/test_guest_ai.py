@@ -1,5 +1,6 @@
 """Guest reviews, cross-transport quota and same-browser sign-in."""
 
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
@@ -47,6 +48,18 @@ def login(client, monkeypatch, email="review@example.org"):
         "state": start_sign_in(client), "code": "test"}, follow_redirects=False)
     assert response.headers["location"] == "/dashboard"
     return client.get("/api/my/stats").json()["ai_uses_left"]
+
+
+def test_a_stuck_database_costs_a_guest_only_the_ai_review(guest, monkeypatch):
+    client, review = guest
+
+    def stuck(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(db, "reserve_guest_ai", stuck)
+    reply = client.post("/api/scan", json=PAYLOAD)
+    assert reply.status_code == 200 and reply.json()["verdict_label"]
+    assert reply.json()["ai_status"] != "included" and not review.called
 
 
 def test_cookie_carried_once_and_only_for_this_browser(guest, monkeypatch):

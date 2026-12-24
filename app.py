@@ -28,6 +28,7 @@ import shutil
 import sqlite3
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as StillSending
 from contextlib import asynccontextmanager
@@ -126,6 +127,12 @@ async def _say_and_close(websocket: WebSocket, message: str) -> None:
         await websocket.close()
     except (WebSocketDisconnect, RuntimeError):
         pass    # the page is gone
+
+
+def _where(e: Exception) -> str:
+    """What kind of error it was and where in our code, for the log. Never the
+    error's own words or any value: those can hold a part of someone's message."""
+    return type(e).__name__ + "\n" + "".join(traceback.format_tb(e.__traceback__))
 
 
 @app.exception_handler(sqlite3.OperationalError)
@@ -1366,8 +1373,14 @@ async def _scan_response(req, request, response, user, own_key, access):
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
                                req.offline, user, own_key, access, True)
 
-    result = await _while_connected(
-        request.receive, _whole_scan(req, request, response, user, own_key, access))
+    try:
+        result = await _while_connected(
+            request.receive, _whole_scan(req, request, response, user, own_key, access))
+    except (HTTPException, sqlite3.OperationalError):
+        raise    # these already have their own words
+    except Exception as e:
+        logger.warning("scan failed: %s", _where(e))
+        raise HTTPException(503, admission.SCAN_TROUBLE) from None
     if result is _ABORTED:
         return Response(status_code=499)    # nobody is there to read it
     return result
@@ -1426,6 +1439,9 @@ async def api_scan_image(request: Request, response: Response,
     Same tier rules and response shape as /api/scan, so scan.html renders it
     with no special cases. The raw image is never stored.
     """
+    # Pictures come from our own page, our extension, or a program.
+    if not _from_our_site(request) and not request.headers["origin"].startswith(_EXTENSIONS):
+        raise HTTPException(403, "Upload the screenshot on the CatPhish website.")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > _MAX_IMAGE_BODY_BYTES:
         raise HTTPException(status_code=413, detail=_IMAGE_TOO_LARGE)
@@ -1691,6 +1707,15 @@ def _ai_ending(user, access: _ScanAccess, asked: bool, opinion, key_problem) -> 
     return outcome.AI_OFF
 
 
+def _count(*keys: str) -> None:
+    """Add to our own usage counts. The person's result is ready by now, so
+    it never waits long for this and is never lost over it."""
+    try:
+        db.bump_metric(*keys, timeout=2)
+    except sqlite3.OperationalError as e:
+        logger.warning("a scan wasn't counted: %s", e)
+
+
 def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_key,
                    sandbox_results=()) -> dict:
     """Run the same AI, score guardrails and report for all scan transports."""
@@ -1753,9 +1778,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["link_check"] = access.full
         if opinion:
             result["guest_ai_day"] = access.guest_day
-        db.bump_metric("guest_ai_scans" if opinion else "guest_basic_scans")
-        if access.signin_prompt:
-            db.bump_metric("guest_signin_prompts")
+        _count("guest_ai_scans" if opinion else "guest_basic_scans",
+               *(["guest_signin_prompts"] if access.signin_prompt else []))
         return result
 
     result["tier"] = "signed_in"
@@ -1763,9 +1787,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result["own_key"] = True
         # Aggregate only: tells the owner whether anyone uses their own key,
         # and which company's keys they are. Never which model.
-        db.bump_metric("own_key_scans")
-        if not own_key.is_claude:
-            db.bump_metric("own_key_scans_" + own_key.provider)
+        _count("own_key_scans",
+               *([] if own_key.is_claude else ["own_key_scans_" + own_key.provider]))
     if key_problem:
         result["ai_key_error"] = key_problem
     if opinion and own_key is None:
@@ -2133,11 +2156,14 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
     }
 
 
-def _from_our_site(websocket: WebSocket) -> bool:
-    """Whether our own page opened this connection. Programs that aren't
-    browsers name no site and are let in. So is everyone on a self-hosted copy
-    that hasn't said where it lives (OAUTH_REDIRECT_URL)."""
-    origin = websocket.headers.get("origin", "")
+_EXTENSIONS = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
+
+
+def _from_our_site(connection) -> bool:
+    """Whether our own page opened this connection or sent this request.
+    Programs that aren't browsers name no site and are let in. So is everyone
+    on a self-hosted copy that hasn't said where it lives (OAUTH_REDIRECT_URL)."""
+    origin = connection.headers.get("origin", "")
     if not _CANONICAL_HOST or not origin:
         return True
     ours = {f"https://{_CANONICAL_HOST}"}
@@ -2341,7 +2367,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
                     on_progress=on_progress)
             case = await admission.in_thread(local_llm.review, case)
     except Exception as e:
-        logger.warning("scan failed: %s", type(e).__name__)
+        logger.warning("scan failed: %s", _where(e))
         await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
@@ -2400,7 +2426,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         await send("error", message=e.detail)
         return
     except Exception as e:
-        logger.warning("finalize failed: %s", type(e).__name__)
+        logger.warning("finalize failed: %s", _where(e))
         await admission.in_thread(_refund, access)
         await send("error", message=admission.SCAN_TROUBLE)
         return
@@ -2558,7 +2584,12 @@ def _reserve_account_ai(user_id, kind: str, limit: int) -> str | None:
 
 
 def _reserve_guest_ai() -> str | None:
-    day = db.reserve_guest_ai(_GUEST_AI_DAILY_CAP)
+    try:
+        day = db.reserve_guest_ai(_GUEST_AI_DAILY_CAP, timeout=5)
+    except sqlite3.OperationalError as e:
+        # Our own checks are done by now, so the guest gets those.
+        logger.warning("no AI review for a guest, database unavailable: %s", e)
+        return None
     if day is None and _GUEST_AI_DAILY_CAP > 0:
         mailer.tell_owner("ai_limit", who="guests")
     return day
