@@ -26,6 +26,9 @@ final class Checker {
     private var fromPicture = false
     private var attempt = (message: "", id: "")
     private var work: Task<Void, Never>?
+    /// Goes up with every new start, so a picture that is still being read when
+    /// someone goes back is forgotten.
+    private var turn = 0
 
     init(client: ScanClient = ScanClient(), memory: UserDefaults = .standard) {
         self.client = client
@@ -36,26 +39,42 @@ final class Checker {
     var hasWords: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func take(text: String) {
+        turn += 1
         fromPicture = false
         message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if hasWords { step = .ready } else { startOver(saying: Said.nothingCopied) }
     }
 
     func take(picture: @escaping () async throws -> Data?) async {
+        _ = await read(picture, turn: beginReading())
+    }
+
+    /// One tap from a picture to the answer.
+    func checkNow(picture: Data) {
+        // Straight away, so the first screen doesn't show for a moment.
+        let mine = beginReading()
+        Task { if await read({ picture }, turn: mine) { check() } }
+    }
+
+    private func beginReading() -> Int {
+        turn += 1
         note = ""
         step = .reading
         fromPicture = true
         message = ""
-        if let data = try? await picture(), let words = try? await PictureReader.words(in: data) {
-            message = words
-        }
-        if hasWords { step = .ready } else { startOver(saying: Said.noWordsInPicture) }
+        return turn
     }
 
-    /// One tap from a picture to the answer.
-    func checkNow(picture: Data) async {
-        await take(picture: { picture })
-        if step == .ready { check() }
+    /// True when the words are there and nobody went back in the meantime.
+    private func read(_ picture: () async throws -> Data?, turn mine: Int) async -> Bool {
+        guard turn == mine else { return false }
+        var words = ""
+        if let data = try? await picture() { words = (try? await PictureReader.words(in: data)) ?? "" }
+        guard turn == mine else { return false }
+        message = words
+        guard hasWords else { startOver(saying: Said.noWordsInPicture); return false }
+        step = .ready
+        return true
     }
 
     func check() {
@@ -85,6 +104,7 @@ final class Checker {
 
     func startOver(saying note: String = "") {
         work?.cancel()
+        turn += 1
         self.note = note
         message = ""
         step = .start

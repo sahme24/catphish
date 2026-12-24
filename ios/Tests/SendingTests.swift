@@ -99,11 +99,27 @@ final class CheckerTests: XCTestCase {
         Stub.answers = [.success((200, scam))]
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "refund", withExtension: "jpg"))
         let checker = checker()
-        await checker.checkNow(picture: try Data(contentsOf: url))
+        checker.checkNow(picture: try Data(contentsOf: url))
+        XCTAssertEqual(checker.step, .reading)
+        for _ in 0..<1000 where checker.step == .reading { try await Task.sleep(for: .milliseconds(20)) }
         try await finish(checker)
         guard case .answer(let answer) = checker.step else { return XCTFail("\(checker.step)") }
         XCTAssertEqual(answer.tone, .bad)
         XCTAssertEqual(Stub.tries, 1)
+    }
+
+    func testGoingBackWhileThePictureIsReadSendsNothing() async throws {
+        Stub.answers = []
+        let before = Stub.tries
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "refund", withExtension: "jpg"))
+        let checker = checker()
+        checker.checkNow(picture: try Data(contentsOf: url))
+        try await Task.sleep(for: .milliseconds(50))
+        checker.startOver()
+        try await Task.sleep(for: .seconds(6))
+        XCTAssertEqual(checker.step, .start)
+        XCTAssertEqual(checker.message, "")
+        XCTAssertEqual(Stub.tries, before)
     }
 
     func testOnlyAFreshScreenshotIsOffered() {
