@@ -21,11 +21,26 @@ client = TestClient(app_module.app)
 SITE = "https://catphishai.com"
 GUIDES = ("/guides/fake-cra-message", "/guides/407-etr-text-scam",
           "/guides/interac-e-transfer-scam")
-PAGES = ("/guides", *GUIDES)
+# Written for several countries at once, so they report to several places.
+ABROAD = ("/guides/unpaid-toll-text-scam", "/guides/parcel-delivery-text-scam",
+          "/guides/tax-refund-text-scam")
+PAGES = ("/guides", *GUIDES, *ABROAD)
 
 OFFICIAL = {"www.canada.ca", "www.getcybersafe.gc.ca", "reportcyberandfraud.canada.ca",
             "antifraudcentre-centreantifraude.ca", "www.407etr.com", "newsroom.407etr.com",
-            "www.interac.ca"}
+            "www.interac.ca",
+            # Reporting and help, by country.
+            "consumer.ftc.gov", "reportfraud.ftc.gov", "www.ic3.gov", "www.identitytheft.gov",
+            "www.gov.uk", "www.ncsc.gov.uk", "www.reportfraud.police.uk",
+            "www.scamwatch.gov.au", "www.dia.govt.nz", "www.police.govt.nz", "www.garda.ie",
+            # Tolls. eFlow itself sends people to Netcraft.
+            "e-zpassgroup.org", "www.linkt.com.au", "www.eflow.ie", "report.netcraft.com",
+            # Parcels.
+            "www.uspis.gov", "www.royalmail.com", "www.evri.com", "auspost.com.au",
+            "www.nzpost.co.nz", "www.anpost.com", "www.canadapost-postescanada.ca",
+            # Tax and government accounts.
+            "www.irs.gov", "www.ssa.gov", "oig.ssa.gov", "www.servicesaustralia.gov.au",
+            "www.ato.gov.au", "www.ird.govt.nz", "www.revenue.ie"}
 # Copied from the official pages the guides link to, 16 December 2026. Check the
 # official page again before changing one.
 CONTACTS = {
@@ -35,6 +50,18 @@ CONTACTS = {
     "tel:+1-888-407-0407",  # 407 ETR
     "mailto:information@407etr.com",
     "mailto:phishing@interac.ca",
+    # From here on, copied on 23 December 2026.
+    "tel:1800595160",  # IDCARE, Australia
+    "tel:0800121068",  # IDCARE, New Zealand
+    "tel:1800941126",  # Services Australia, scams and identity theft
+    "tel:1800008540",  # ATO, scams
+    "mailto:spam@uspis.gov",
+    "mailto:reportascam@royalmail.com",
+    "mailto:scams@auspost.com.au",
+    "mailto:phishing@irs.gov",
+    "mailto:phishing@hmrc.gov.uk",
+    "mailto:reportascam@servicesaustralia.gov.au",
+    "mailto:ReportScams@ato.gov.au",
 }
 
 
@@ -109,7 +136,7 @@ def test_links_go_to_official_places_or_this_site(path):
             assert link.scheme == "https" and link.hostname in OFFICIAL, href
 
 
-@pytest.mark.parametrize("path", GUIDES)
+@pytest.mark.parametrize("path", GUIDES + ABROAD)
 def test_the_example_is_labelled_and_cannot_be_opened(path):
     page = _Page(_get(path))
     assert page.examples == 1
@@ -130,6 +157,23 @@ def test_guides_are_honest_about_catphish_and_say_where_to_report(path):
     assert not re.search(r"\b(charity|registered)\b", text, re.I)
     assert {"https://reportcyberandfraud.canada.ca/", "tel:+1-888-495-8501"} <= set(_Page(source).links)
     assert "was read on 16 December 2026" in text
+
+
+@pytest.mark.parametrize("path", ABROAD)
+def test_the_guides_for_many_countries_cover_each_one(path):
+    source = _get(path)
+    text = " ".join(re.sub(r"<[^>]+>", " ", source).split())
+    assert "a free, not-for-profit, open-source project" in text
+    assert "It isn't a guarantee" in text and "It has no connection to" in text
+    rows = dict(re.findall(r'<th scope="row">([^<]+)<.*?</th>\s*<td>(.*?)</td>', source, re.S))
+    assert list(rows) == ["Canada", "United States", "United Kingdom", "Australia",
+                          "New Zealand", "Ireland"]
+    # Official pages in Australia and Ireland don't name 7726.
+    assert {c for c, how in rows.items() if "7726" in how} == {
+        "Canada", "United States", "United Kingdom", "New Zealand"}
+    assert "Report Fraud" in rows["United Kingdom"] and "101 in Scotland" in rows["United Kingdom"]
+    assert "Garda" in rows["Ireland"]
+    assert 'class="smudge"' in source
 
 
 def test_a_made_up_guide_is_not_found():
