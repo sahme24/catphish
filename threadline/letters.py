@@ -35,7 +35,8 @@ _WARNS_YOU = _any(r"\b(?:fraud|scam|phishing) (?:warning|alert|awareness)\b",
                   r"(?:^|(?<=[.!?:;\"'\n])|(?<=[.!?:;\"'\n] ))(?:it|this|that)(?:'s| is) (?:just |only |all )?a (?:bluff|hoax|scam)\b",
                   r"\bthere (?:is|was) no (?:video|recording|footage)\b")
 # Such a warning also repeats what the scammer says. "Scammers say they filmed you",
-_RETOLD = _any(r"\b(?:scammers?|fraudsters?|criminals?|thieves|crooks|impostors?|imposters?|blackmailers?|extortionists?)\b", r"\b(?:police|victims?)\b[^.!?\n]{0,20}\b(?:say|warn|advise|report|describe|lost|are told)\b",
+_RETOLD = _any(r"\b(?:scammers?|fraudsters?|criminals?|thieves|crooks|impostors?|imposters?|blackmailers?|extortionists?)\b",
+               r"\b(?:police|victims?)\b[^.!?\n]{0,20}\b(?:say|warn|advise|report|describe|lost|are told)\b",
                r"\b(?:e-?mails?|messages?|letters?|texts?|senders?|callers?|they|he|she|it|someone|somebody)\b[^.!?\n]{0,30}"
                r"\b(?:says?|saying|claim(?:s|ing)?|threaten(?:s|ing)?|pretend(?:s|ing)?|demand(?:s|ing)?)\b")
 # and: the email says "I filmed you".
