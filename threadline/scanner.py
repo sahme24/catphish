@@ -11,7 +11,7 @@ from .auth import URGENCY_PHRASES, auth_findings, vouched_sender
 from .clickfix import message_finding
 from .content import UNKNOWN, _patterns, content_findings, detect_language
 from .disguise import disguise_findings, reveal
-from .excerpt import excerpt
+from .excerpt import excerpt, start_and_end
 from .imposters import imposter_findings
 from .injection import injection_findings
 from .letters import letter_findings
@@ -264,6 +264,10 @@ def _also_findings(also: str, found: list[Finding]) -> list[Finding]:
     return added
 
 
+# Far more than any real email has.
+_MOST_LETTERS = 300_000
+
+
 def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None) -> Case:
     """Run a full investigation. `enrich(email, urls) -> list[Finding]` lets the
     caller add context the engine can't know (e.g. instance scan history).
@@ -276,8 +280,11 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     email = parse_email(raw)
 
     for part in ("body_text", "body_seen", "body_hidden", "body_also"):
-        setattr(email, part, unwrap_safe_links(getattr(email, part)))
+        said = getattr(email, part)
+        email.cut = email.cut or len(said) > _MOST_LETTERS
+        setattr(email, part, unwrap_safe_links(start_and_end(said, _MOST_LETTERS)))
     urls = mail_links.read(email.body_text, email.pages, email.from_addr, vouched_sender(email))
+    email.cut = email.cut or len(urls) >= mail_links.MOST_LINKS
 
     if on_progress:
         on_progress("urls_extracted", {

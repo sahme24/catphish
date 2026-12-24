@@ -568,6 +568,52 @@ def test_not_being_able_to_tell_who_is_calling_gets_plain_words(client, monkeypa
     assert client.get("/api/me", headers={"accept": "text/html"}).text == TROUBLE
 
 
+@pytest.mark.parametrize("step", ["scan_sms", "_finalize_case", "_offer_links"])
+def test_a_plain_scan_that_breaks_gets_plain_words(client, monkeypatch, step):
+    def broken(*args, **kwargs):
+        raise KeyError("sender")
+
+    monkeypatch.setattr(app_module, step, broken)
+    reply = client.post("/api/scan", json=SMS)
+    assert reply.status_code == 503 and reply.json()["detail"] == SCAN_TROUBLE
+    assert _shortcut_says(reply) == ("Not checked", SCAN_TROUBLE)
+
+
+def test_the_log_says_where_a_scan_broke_and_not_what_was_in_it(client, monkeypatch, caplog):
+    def broken(raw, **kwargs):
+        return {}[raw]      # this error's own words are the whole message
+
+    monkeypatch.setattr(app_module, "scan_sms", broken)
+    assert client.post("/api/scan", json={**SMS, "raw": "My code is 4711"}).status_code == 503
+    said = "\n".join(record.getMessage() for record in caplog.records)
+    assert "scan failed: KeyError" in said and "in broken" in said and "4711" not in said
+
+
+@pytest.mark.parametrize("live", [True, False])
+def test_a_finished_guest_scan_is_shown_even_if_it_cannot_be_counted(client, monkeypatch, live):
+    """The database gets stuck after the last check, when only our own count is left."""
+    real = app_module._shown_result
+    holder = sqlite3.connect(os.environ["REPORTIT_DB_PATH"], isolation_level=None, check_same_thread=False)
+
+    def shown(*args, **kwargs):
+        holder.execute("BEGIN IMMEDIATE")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(app_module, "_shown_result", shown)
+    began = time.monotonic()
+    if live:
+        with client.websocket_connect("/ws/scan") as ws:
+            ws.send_json(SMS)
+            while (event := ws.receive_json())["type"] not in ("scan_complete", "error"):
+                pass
+        assert event["type"] == "scan_complete" and event["data"]["verdict_label"]
+    else:
+        reply = client.post("/api/scan", json=SMS)
+        assert reply.status_code == 200 and reply.json()["anon_scans_left"] == 2
+    assert time.monotonic() - began < 8
+    holder.close()
+
+
 @pytest.mark.parametrize("step", ["scan_sms", "_finalize_case"])
 def test_a_failed_scan_never_shows_a_programming_name(client, monkeypatch, step):
     def broken(*args, **kwargs):
@@ -687,3 +733,30 @@ def test_the_extension_still_scans(client, monkeypatch, origin):
         "origin": origin, "x-catphish-guest-ai": "extension-v4", "accept": "application/x-ndjson"})
     assert reply.status_code == 200
     assert json.loads(reply.text.splitlines()[-1])["type"] == "scan_complete"
+
+
+@pytest.mark.parametrize("home,origin,works", [
+    ("https://example.org", "https://example.org", True),
+    ("https://example.org", None, True),
+    ("https://example.org", "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo", True),
+    ("https://example.org", "moz-extension://1b2c3d4e-0000-4000-8000-000000000000", True),
+    ("https://scan.home.example:8443", "https://scan.home.example:8443", True),
+    (None, "http://192.168.1.20:8000", True),
+    ("https://example.org", "https://other.example", False),
+    ("https://example.org", "null", False),
+])
+def test_pictures_are_sent_from_our_own_page(client, monkeypatch, home, origin, works):
+    from urllib.parse import urlparse
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", urlparse(home).hostname if home else None)
+    if home:
+        monkeypatch.setenv("OAUTH_REDIRECT_URL", home + "/auth/google/callback")
+    else:
+        monkeypatch.delenv("OAUTH_REDIRECT_URL", raising=False)
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: SMS["raw"])
+    client.headers["x-forwarded-host"] = urlparse(home).hostname if home else "testserver"
+    reply = client.post("/api/scan/image", files={"file": ("a.png", b"\x89PNG\r\n\x1a\n" + bytes(32),
+                                                                 "image/png")},
+                        headers={"origin": origin} if origin else {})
+    left = client.get("/api/config").json()["anon_scans_left"]
+    assert (reply.status_code, left) == ((200, 2) if works else (403, 3))
