@@ -23,7 +23,7 @@ from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
     _KNOWN_NAME, OPEN_SITES, TEXT_SITES, as_told, names_itself, pieces, rejoin_post_link, sentences,
-    story_findings, text_story_findings, vouched_for,
+    story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_french import french_findings
 from .text_offers import offer_findings
@@ -310,7 +310,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         findings += story_findings(words, hosts, official + OPEN_SITES + own) or \
-            text_story_findings(words, hosts, official, own) or _newer_stories(lines, hosts, official, own)
+            text_story_findings(words, hosts, official, own) or \
+            next(filter(None, (_newer_stories(told, hosts, official, own) for told in unwrap(lines, from_picture))), [])
     if cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this text",

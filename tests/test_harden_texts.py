@@ -1,5 +1,6 @@
 """One ordinary line next to a scam must not take its warning away, and the honest twins stay quiet."""
 
+import textwrap
 import time
 
 import pytest
@@ -8,7 +9,7 @@ from test_email_stories import email
 from threadline import friendly
 from threadline.scanner import scan
 from threadline.sms import _own_words, scan_sms
-from threadline.stories import _PASSED_ON, _about_its_site, at_a_start, pieces, sentences
+from threadline.stories import _PASSED_ON, _about_its_site, at_a_start, pieces, sentences, unwrap
 from threadline.text_offers import _NEW_NUMBER
 
 BAIL = "This is attorney Lee Birch. Your nephew has been arrested. Bail is $6,000, tell nobody"
@@ -229,6 +230,57 @@ def test_where_a_sentence_starts():
     assert not at_a_start(_NEW_NUMBER, "I told mom this is my new number")
 
 
+# --- Lines a phone broke because they were full -------------------------------------------------
+
+def on_a_phone(text, width):
+    return "\n".join(textwrap.wrap(text, width, break_long_words=False, break_on_hyphens=False))
+
+
+@pytest.mark.parametrize("width", [26, 30, 34, 42, 60])
+@pytest.mark.parametrize("scam", [
+    BAIL, PAYPAL, BROKEN, CARD, DRAW, CUSTOMS,
+    "Your Coinbase withdrawal code is: 516209. Please do not share this code with anyone. If you have not requested this, please "
+    "call: (613) 555-0142 REF: CB7032",
+    "There is a warrant for your arrest. Call 613 555 0142 to settle it.",
+    "Your grandson has been arrested. To post bail call attorney James at 613-555-0199",
+    "I'm in a meeting can't take calls, I need you to pick up some Apple gift cards",
+    "Hi mom, my phone broke, this is my new number. Can you send $900 today? www.canada.ca",
+    "Maman, j'ai cassé mon téléphone, voici mon nouveau numéro. Écris-moi sur WhatsApp 438-555-0142",
+])
+def test_a_scam_keeps_its_warning_on_a_phone(scam, width):
+    seen = on_a_phone(scam, width)
+    assert score(seen) == score(scam) >= 20
+    picture = f"10:21\n\niMessage\nToday 1:13 PM\n\n{seen}\n\nThe sender is not in your contact list.\n\nReport Junk"
+    assert scan_sms(picture, offline=True, from_picture=True).score >= 20
+
+
+@pytest.mark.parametrize("width", [26, 30, 34, 42, 60])
+@pytest.mark.parametrize("text", [
+    "Oak Bank fraud tip: police will never say a warrant is out for your arrest or ask you to pay in bitcoin.",
+    "The CRA will never text to say you will be arrested or ask for gift cards.",
+    "CRA reminder: we will never threaten that you will be arrested. If you get such a call, hang up and call us right away.",
+    "Service Canada: Do not provide your banking information to callers. We will never text you for it.",
+    "Police warning: a caller may say your grandson has been arrested and ask you to send $5000 for bail. Do not pay.",
+    "Did you get one of those calls saying you will be arrested? Mom got one asking for bitcoin, so be careful",
+    "hey dad this is my new number, tell mom too. practice is till 6",
+    "Votre ordinateur est bloqué par le filtre de l'école; appelez le soutien au 514-555-0100",
+])
+def test_a_real_warning_stays_quiet_on_a_phone(text, width):
+    seen = on_a_phone(text, width)
+    assert score(text) < 20 and score(seen) < 20
+    assert scan_sms(seen, offline=True, from_picture=True).score < 20
+
+
+def test_which_lines_a_phone_broke():
+    assert unwrap("There is a warrant for your\narrest. Call 613 555 0142 to\nsettle it.\nBye") == [
+        "There is a warrant for your arrest. Call 613 555 0142 to settle it.\nBye"]
+    # Two lines that may each end there are read both ways, and a long line was typed.
+    assert unwrap("Mum this is my new number\nsee you at dinner") == [
+        "Mum this is my new number see you at dinner", "Mum this is my new number\nsee you at dinner"]
+    assert unwrap(f"{BAIL}\nsee you at dinner") == [f"{BAIL}\nsee you at dinner"]
+    assert unwrap("") == [""] and unwrap(" \n\n \n") == [""]
+
+
 # --- 6. The friendly tip ------------------------------------------------------------------
 
 @pytest.mark.parametrize("text", [
@@ -249,10 +301,10 @@ def test_a_friendly_hello_still_gets_it():
 # --- Speed ----------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("part", ["never share ", "See you Mom ", "A a ", "Mom, ", "re: ", "a.\n", "reply stop to ", "we never ", "k7m2.info ",
-                                  "never share links, ", "never pay a caller, a ", "On 1 ", "on 1:11 ", "le 2026 ", "-- forwarded message --\n", "--forwarded message--\nfrom: a\n", "from: a\n"])
+                                  "never share links, ", "a\n", "to pay\n", ".\"\n", "' ", "never pay a caller, a ", "On 1 ", "on 1:11 ", "le 2026 ", "-- forwarded message --\n", "--forwarded message--\nfrom: a\n", "from: a\n"])
 def test_long_repeated_text_stays_fast(part):
     text = (part * (200_000 // len(part) + 1))[:200_000]
-    for run in (lambda: _own_words(text), lambda: sentences(text), lambda: at_a_start(_NEW_NUMBER, text), lambda: _PASSED_ON.search(text)):
+    for run in (lambda: _own_words(text), lambda: sentences(text), lambda: at_a_start(_NEW_NUMBER, text), lambda: _PASSED_ON.search(text), lambda: unwrap(text)):
         start = time.thread_time()
         run()
         assert time.thread_time() - start < 2     # At most a few tenths on a laptop.
