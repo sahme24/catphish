@@ -5,6 +5,8 @@ final class FilmTests: PhoneTest {
     /// Not filmed: Photos' welcome screens and the first share, which asks to agree.
     func testBeforeTheFilm() {
         openPhotos()
+        pause(5)
+        openPhotos()
         write(photos.debugDescription, "photos-grid.txt")
         openPicture(minute: "9:32")
         write(photos.debugDescription, "photos-picture.txt")
@@ -86,10 +88,17 @@ final class FilmTests: PhoneTest {
 
     private func openPhotos() {
         photos.launch()
+        // Its welcome screens can take a while to show up, on top of the pictures.
         let welcome = ["Continue", "Get Started", "Not Now", "OK"].map { photos.buttons[$0].firstMatch }
-        for _ in 0..<4 {
-            guard let button = first(of: welcome, wait: 4) else { break }
-            button.tap()
+        let ours = picture(minute: "9:32", in: photos)
+        for _ in 0..<30 {
+            if let button = welcome.first(where: \.exists) {
+                button.tap()
+                pause(1.5)
+            } else if ours.exists, ours.isHittable {
+                return
+            }
+            pause(1)
         }
     }
 

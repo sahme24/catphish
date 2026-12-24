@@ -50,15 +50,26 @@ final class AppTests: PhoneTest {
 /// The same screens in the dark, with very large text, and through Apple's own checks.
 final class LooksTests: PhoneTest {
     func testDark() {
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        openApp()
+        openApp(["-AppleInterfaceStyle", "Dark"])
         XCTAssertTrue(app.buttons["screenshot"].waitForExistence(timeout: 30))
+        XCTAssertLessThan(brightness(), 0.2, "the screen isn't dark")
         shoot("dark-home")
         paste(Invented.parcel)
         app.buttons["check"].tap()
         expect("Likely scam", in: app)
         shoot("dark-scam")
+    }
+
+    /// 0 is black, 1 is white, for the screen as a whole.
+    private func brightness() -> CGFloat {
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let one = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        one?.interpolationQuality = .medium
+        if let screen = XCUIScreen.main.screenshot().image.cgImage {
+            one?.draw(screen, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return CGFloat(Int(pixel[0]) + Int(pixel[1]) + Int(pixel[2])) / 765
     }
 
     func testVeryLargeText() {
@@ -105,11 +116,13 @@ final class AccessibilityTests: PhoneTest {
                 do {
                     try app.performAccessibilityAudit(for: type) { issue in
                         print("AUDIT \(screen), \(kind): \(issue.compactDescription) | \(issue.element?.label.prefix(80) ?? "?") \(issue.element?.frame ?? .zero)")
-                        return true    // counted below, so one run lists them all
+                        // Read out as "Result: Likely scam", so Apple expects more words
+                        // on the screen than there are. The pictures show it whole.
+                        return kind == "cut off" && issue.element?.label.hasPrefix("Result: ") == true
                     }
                     print("AUDIT \(screen), \(kind): done")
                     break
-                } catch where attempt < 3 {
+                } catch let slow as NSError where slow.code == -56 && attempt < 3 {
                     print("AUDIT \(screen), \(kind): slow, once more")
                 }
             }

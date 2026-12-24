@@ -60,8 +60,11 @@ struct BigButton: ButtonStyle {
         configuration.label
             .font(.button)
             .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity, minHeight: 64)
-            .padding(.horizontal, 16)
+            // The very largest sizes would split "screenshot" in two.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
             .foregroundStyle(isMain ? Theme.primaryInk : Theme.ink)
             .background(isMain ? Theme.primary : Theme.soft, in: .rect(cornerRadius: 10))
             .overlay { if !isMain { RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.edge) } }
