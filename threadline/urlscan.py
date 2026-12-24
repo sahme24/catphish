@@ -8,6 +8,7 @@ import json
 import re
 from collections import Counter
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -50,7 +51,7 @@ BRANDS: dict[str, tuple[str, ...]] = {
     "coinbase": ("coinbase.com",),
     "407etr": ("407etr.com",),
     "trezor": ("trezor.io",),
-    "metamask": ("metamask.io", "consensys.io", "consensys.net"),
+    "metamask": ("metamask.io", "metamask.com", "consensys.io", "consensys.net", "consensys.com"),
     "binance": ("binance.com", "binance.us"),
     "ellipal": ("ellipal.com",),
     "hodlhodl": ("hodlhodl.com",),
@@ -62,9 +63,9 @@ BRANDS: dict[str, tuple[str, ...]] = {
                     "mercadopago.com.mx", "mercadolibre.com", "mercadolivre.com.br"),
     "mercadolibre": ("mercadolibre.com", "mercadolibre.com.ar", "mercadolibre.com.mx",
                      "mercadopago.com"),
-    "mercadolivre": ("mercadolivre.com.br", "mercadopago.com.br"),
+    "mercadolivre": ("mercadolivre.com.br", "mercadolivre.com", "mercadopago.com.br"),
     "nubank": ("nubank.com.br", "nu.com.mx"),
-    "bradesco": ("bradesco.com.br",),
+    "bradesco": ("bradesco.com.br", "bradescopj.com.br", "bradescovp.com.br"),
     "easybank": ("easybank.at",),
     "tfbank": ("tfbank.se", "tfbank.de", "tfbank.fi", "tfbank.no"),
 }
@@ -118,11 +119,11 @@ NAME_ONLY: dict[str, tuple[str, ...]] = {
     "sharepoint": ("sharepointonline.com", "sharepoint.com", "microsoft.com"),
     "capitalone": ("capitalone.com", "capitalone.ca", "capitalone.co.uk"),
     "schwab": ("schwab.com",),
-    "vanguard": ("vanguard.com", "vanguard.ca", "vanguard.co.uk", "vanguard.com.au"),
+    "vanguard": ("vanguard.com", "vanguard.ca", "vanguard.co.uk", "vanguardinvestor.co.uk", "vanguard.com.au"),
 }
 
 # Endings a company runs itself, like store.google. Nobody else can get an address there.
-OWN_ENDINGS = frozenset("amazon apple chase dhl fedex google microsoft netflix ups".split())
+OWN_ENDINGS = frozenset("amazon apple bradesco chase dhl fedex google microsoft netflix ups".split())
 # Addresses a brand uses for its own pictures, fonts and statistics. Real mail
 # from it is full of them, and nobody else can register or use one. They only stop
 # a link being called an imitation: they never prove who sent a message.
@@ -130,19 +131,41 @@ _BRAND_ASSETS = {
     "images-amazon.com", "ssl-images-amazon.com", "media-amazon.com",
     "s-microsoft.com", "onedrive.com", "google-analytics.com", "paypal.me", *OWN_ENDINGS,
 }
-# Real sites that a company on the list above runs next to its main ones, and one
-# courier whose name is close to Interac's. Exact names that are known for certain,
-# never a pattern: google.co and google.cam are not here. A link to one is no
-# imitation. A sender's address is easy to forge, so an email from one has to be
-# proven first (see auth.py). Google's country sites are added below.
+# Real sites that a company on the list above runs next to its main ones. Exact
+# names that are known for certain, never a pattern: google.cam is not here. A link
+# to one is no imitation. A sender's address is easy to forge, so an email from one
+# has to be proven first (see auth.py). Google's country sites are added below.
 REAL_SITES = {
-    "apple.co", "apple.com.cn", "cdn-apple.com", "amazon.cn", "amazon.jobs", "amazon.science",
+    "apple.co", "apple.com.cn", "apple.news", "cdn-apple.com", "amazon.cn", "amazon.jobs", "amazon.science", "amazon.work",
     "cloud.microsoft", "microsoft365.com", "netflix.shop", "facebook.net",
     "dhl.de", "dhl.co.uk", "dhl.fr", "dhl.it", "dhl.es", "dhl.nl", "dhl.pl", "fedex.ca",
     "postescanada-canadapost.ca", "scotiabank.com.mx", "scotiabank.cl", "scotiabank.com.pe",
-    "about.google", "blog.google", "ontrac.com",
+    "about.google", "blog.google",
+    "jobs-ups.com", "ups-scs.com", "ups-mi.net", "dhl-usa.com", "dhl24.com.pl", "amazon-corp.com", "amazon-presse.de",
+    "payments-amazon.com", "assoc-amazon.com", "assoc-amazon.co.uk", "assoc-amazon.fr", "assoc-amazon.jp",
+    "associates-amazon.com", "thehub-amazon.com", "apple-studies.com", "paypal-ads.com", "paypal-corp.com", "paypal-mktg.com",
+    "paypal-status.com", "paypal-survey.com", "facebook-hardware.com", "facebook-newsroom.com", "facebook-studio.com",
+    "instagram-brand.com", "instagram-engineering.com", "instagram-help.com", "instagram-press.com", "instagram-press.net",
     "ca-cib.com",       # a bank, so canada.ca-cib.com copies nobody
 }
+# And their names in other countries, like paypal.de. Each was looked up in December
+# 2026: the country's register, the site's certificate, its name servers or the
+# company's own page says whose it is. A name nobody could prove isn't here.
+REAL_SITES |= {f"{name}.{ending}" for name, endings in
+               json.loads(Path(__file__).with_name("own_sites.json").read_text(encoding="utf-8")).items()
+               for ending in endings.split()}
+# Sites about a company, or that only share its letters: news, fans, a newspaper,
+# a mover called Apple, makers of UPS batteries, the CRA of another country. They
+# copy nobody, but no company vouches for them either.
+_ABOUT_THEM = frozenset(
+    "9to5google.com europe-v-facebook.org whats-on-netflix.com best-of-netflix.com netflix-codes.com nestflix.fun "
+    "howto-outlook.com pres-outlook.org rmoutlook.com microsoft-news.com apple-history.com apple2history.org "
+    "apple-hikkoshi.net lens-apple.jp so-ups.ru infosec-ups.com ups-mag.ru cra.org cra.cz cra.ir".split())
+# Microsoft's mailboxes in other countries. An address there copies nobody, and
+# anybody can have one, so it says nothing about who wrote.
+_MAILBOXES = frozenset(f"outlook.{ending}" for ending in (
+    "at be bg cl cn co co.cr co.id co.il co.nz co.th com.ar com.au com.br com.es com.gr com.pe com.py com.tr com.ua com.vn cz de dk "
+    "fr hu ie in it jp kr lv mx my ph pk pt ro sa sg si sk").split())
 # Places on them where anyone can put a page.
 _ANYONES_PAGES = {"sway.cloud.microsoft", "forms.cloud.microsoft", "loop.cloud.microsoft"}
 ANYONES_PAGE = "a page there can be made by anyone"
@@ -176,10 +199,20 @@ _ABOUT_AN_ACCOUNT = re.compile(
     r"support|survey|suspen|system|team|tech|ticket|token|track|transact|transfer|trust|unlock|updat|upgrad|urgent|user|valid|"
     r"verif|wallet|warn|zelle|(?:^|-)(?:apps?|code|com|fee|fix|id|key|llc|my|net|new|os|sms|ssl|tax|text|us|usa|view|web|wire)(?:-|$)")
 _EVERYDAY_WORDS = ("apple", "chase", "ups")
-# Real names one or two letters from a brand, so never a typo of it.
-_OTHER_NAMES = {"trevor", "tresor", "easypark", "finance", "finanze", "balance", "ellipse", "tdbank", "tbank",
-                "banesco", "behance", "case", "ficbook", "getflex", "inera", "inter", "interfax",
-                "interia", "internic", "linkin", "metabase", "onelook", "yousign"}
+# Only schools, armies and governments get these endings: ups.edu, cra.gov.qa.
+_NOT_FOR_SALE = re.compile(r"\.(?:edu|mil|gov\.[a-z]{2})$")
+# Everyday words and first names a letter or two from a company's name, so never a
+# typo of it.
+_OTHER_NAMES = {
+    "apples", "applet", "balance", "case", "chaser", "chasse", "finance", "finanze", "phase", "tremor", "tresor", "trevor",
+    # Real companies whose name a fake could use as well, so only their own address.
+    "amaron.com", "amazona.de", "amazone.co.uk", "amazone.com", "amazone.de", "amazone.fr", "amazone.net", "appie.com",
+    "appie.nl", "chbase.com", "chiase.org", "cinebase.com", "coinboss.com", "doc2sign.com", "ficbook.group", "ficbook.net",
+    "goole.co.uk", "hodhodli.com", "imazon.org.br", "interact.eu", "interact.sh", "interax.io", "interfc.id", "interk.com.br",
+    "interpc.pl", "interq.or.jp", "intrac.ee", "intraco.co.id", "isybank.com", "macrosoft.pl", "metamark.co.uk",
+    "msoutlook.info", "nbank.de", "netclix.com", "netclix.net", "nurbank.kz", "office360s.com", "ontrac.com", "paypak.com.pk",
+    "paypay.com", "paypay.ne.jp", "quirkbooks.com", "setflix.co.kr", "tbank.global", "tbank.hu", "tbank.ru", "treezor.com",
+}
 
 SUSPICIOUS_TLDS = {
     "zip", "mov", "top", "xyz", "icu", "click", "link", "cam", "rest", "buzz",
@@ -331,9 +364,11 @@ SHARED_HOSTS = SHORTENERS | SOCIAL_SITES | {
 _HOMOGLYPHS = [("0", "o"), ("1", "l"), ("3", "e"), ("5", "s"), ("7", "t"),
                ("rn", "m"), ("vv", "w"), ("cl", "d")]
 
+_SAME_LOOK, _SAME_SOUND = str.maketrans("iq", "lg"), str.maketrans("cqz", "kks", "aeiou-")
+
 # Per-character alternatives for building "brand with substitutions" regexes.
 _GLYPH_ALTS = {"o": "[o0]", "l": "[l1]", "i": "[il1]", "e": "[e3]", "s": "[s5]",
-               "t": "[t7]", "a": "[a4]", "m": "(?:m|rn)", "w": "(?:w|vv)",
+               "t": "[t7]", "a": "[a4]", "m": "(?:m|rn|nn)", "w": "(?:w|vv)",
                "d": "(?:d|cl)"}
 
 
@@ -356,36 +391,97 @@ def is_legit_brand_domain(domain: str) -> bool:
     return _is_or_under(domain, _ALL_LEGIT)
 
 
+def is_own_site(host: str) -> bool:
+    """True for a site only the company can put up a page on. Says nothing about
+    who sent a message."""
+    site = _registered_domain(host)
+    own = site in REAL_SITES or host.rsplit(".", 1)[-1] in OWN_ENDINGS
+    return own and not is_shared_site(host) and not (site in _GOOGLE and host.split(".")[0] in _NOT_GOOGLES_OWN)
+
+
 def _is_or_under(domain: str, sites: frozenset[str] | set[str]) -> bool:
     """True for one of the sites or a subdomain of one."""
     labels = domain.split(".")
     return any(".".join(labels[i:]) in sites for i in range(max(0, len(labels) - 6), len(labels)))
 
 
+def is_about_a_company(site: str) -> bool:
+    """True for a news or fan site with a company's name in its own."""
+    return site in _ABOUT_THEM
+
+
 def match_brand(domain: str) -> tuple[str, str, bool] | None:
     """If `domain` imitates a known brand without being the real thing,
     return (brand, legit_domain, used_character_substitution)."""
-    if _is_or_under(domain, _ALL_LEGIT) or _is_or_under(domain, _BRAND_ASSETS):
+    if _is_or_under(domain, _ALL_LEGIT) or _is_or_under(domain, _BRAND_ASSETS) or \
+            domain in _ABOUT_THEM or domain in _MAILBOXES:
         return None
     label, _, ending = domain.rpartition(".")
     name = label.split(".")[0]
-    if _OTHER_TRADE.fullmatch(name):
+    if _OTHER_TRADE.fullmatch(name) or ending not in _CHEAPEST and _NOT_FOR_SALE.search(domain):
         return None
     only_a_part = (_PART_OF_A_NAME.search(name) and not _ABOUT_AN_ACCOUNT.search(name)
                    and ending not in _CHEAPEST)
+    other = name in _OTHER_NAMES or domain in _OTHER_NAMES
     for brand, legit in BRANDS.items():
         if only_a_part and brand in _EVERYDAY_WORDS:
             continue
         m = BRAND_PATTERNS[brand].search(domain)
         if m:
             return brand, legit[0], m.group(0) != brand
-        # One letter away from a name this short is a different name: usps.com
-        # isn't a fake UPS, and dol.gov isn't a fake DHL.
-        near = 1 if len(brand) <= 6 else 2
-        if len(brand) > 4 and label not in _OTHER_NAMES \
-                and abs(len(label) - len(brand)) <= near and _levenshtein(label, brand) <= near:
+        if not other and _similar(name, brand, ending in _CHEAPEST):
             return brand, legit[0], False
     return None
+
+
+# So close to ordinary words and other companies that one other letter is
+# another name: "phase", "sedex", "afbank".
+_LIKE_OTHERS = frozenset(("apple", "chase", "fedex", "nubank", "tfbank"))
+
+
+def _similar(name: str, brand: str, cheap: bool) -> bool:
+    """Whether a name is nearly this company's, the way a fake one is. Two other
+    letters make another company: Netwrix isn't Netflix, and Maybank isn't
+    easybank. Only where hardly any honest company is, is that enough."""
+    # One letter away from a name this short is a different name too: usps.com
+    # isn't a fake UPS, and dol.gov isn't a fake DHL.
+    if len(brand) < 5 or abs(len(name) - len(brand)) > 2:
+        return False
+    if cheap:
+        return _levenshtein(name, brand) <= (1 if len(brand) <= 6 else 2)
+    slip = _one_slip(name, brand)
+    if brand in _LIKE_OTHERS:
+        inside = len(name) != len(brand) and name[0] == brand[0] and name[-1] == brand[-1]     # "fdex", "appsle"
+        return name[:-1] == brand or slip and (inside or _as_seen(name) == _as_seen(brand))
+    if slip or len(brand) < 7:
+        return slip
+    # In a longer name two letters may be wrong: "netflixtv" holds all of it,
+    # "netfliks" and "metemosk" sound like it, and "lnstaqramm" looks like it.
+    return brand in name.replace("interact", "") \
+        or len(_sound(brand)) > 3 and _sound(name) == _sound(brand) and _levenshtein(name, brand) <= 2 \
+        or len(brand) > 7 and _one_slip(_as_seen(name), _as_seen(brand))
+
+
+def _once(name: str) -> str:
+    """Every letter once where it is typed twice: "faceboook" and "facebok"."""
+    return "".join(letter for letter, before in zip(name, " " + name) if letter != before)
+
+
+def _as_seen(name: str) -> str:
+    """Without what one doesn't notice in a name: "appie" and "instaqram"."""
+    return _once(_deglyph(name).replace("-", "").translate(_SAME_LOOK))
+
+
+def _sound(name: str) -> str:
+    """Only what one hears, without the vowels."""
+    return re.sub("ks|cs", "x", _once(name).replace("ph", "f")).translate(_SAME_SOUND)
+
+
+def _one_slip(a: str, b: str) -> bool:
+    """One letter added, left out or changed, or two neighbours swapped."""
+    while a and b and a[0] == b[0]:
+        a, b = a[1:], b[1:]
+    return a[1:] == b[1:] or a[1:] == b or a == b[1:] or a[:2] == b[1::-1] and a[2:] == b[2:]
 
 
 # Endings anybody can buy for next to nothing, and no government uses.
@@ -870,7 +966,8 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
 
     # Suspicious TLD
     tld = host.rsplit(".", 1)[-1]
-    if tld in SUSPICIOUS_TLDS and domain != "app.link":     # app.link opens a phone app; many shops use it
+    # app.link opens a phone app and many shops use it. Amazon's own people sign in at amazon.work.
+    if tld in SUSPICIOUS_TLDS and domain != "app.link" and domain not in REAL_SITES:
         flags.append(f"high-abuse TLD .{tld}")
 
     # Shortener
