@@ -428,7 +428,7 @@ PADDING = b"<!--" + b" " * redirects._PAGE_BYTES + b"-->"
     (b"200 OK" + HTML + b"; charset=windows-1252", b"caf\xe9" + TO_PAY, "meta"),
     (b"200 OK" + HTML + b"; charset=UTF-8", b"<script charset=gbk></script>" + TO_PAY, "meta"),
     (b"200 OK" + HTML + b"; charset=utf-8", "caf\u00e9".encode() + TO_PAY, "meta"),
-    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY), "meta"),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(TO_PAY, mtime=0), "meta"),
     (b"200 OK" + HTML + b"\r\nRefresh: 0; url=/pay", b"<p>", "header"),
     (b"404 Not Found" + HTML + b"\r\nRefresh: 0;/pay", b"", "header")])
 def test_a_redirect_in_any_page_is_followed(follow, head, body, kind):
@@ -533,7 +533,7 @@ def test_only_one_plain_content_encoding_is_taken_at_its_word(follow):
     (b"200 OK" + HTML, b"<p>Hello"),
     (b"200 OK" + HTML, b"a" * redirects._PAGE_BYTES),
     (b"200 OK" + HTML + b"\r\nContent-Length: 900", b"<p>closed early"),
-    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(b"<p>Hello")),
+    (b"200 OK" + HTML + b"\r\nContent-Encoding: gzip", gzip.compress(b"<p>Hello", mtime=0)),
     (b"200 OK" + HTML + b"\r\nContent-Encoding: identity", b"<p>Hello"),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"3\r\n<p>\r\n0\r\n\r\n"),
     (b"200 OK" + HTML + b"\r\nTransfer-Encoding: chunked", b"0003  ;a=b\r\n<p>\r\n0\r\nX: y\r\n\r\n"),
