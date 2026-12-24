@@ -725,3 +725,28 @@ def test_the_extension_still_scans(client, monkeypatch, origin):
     assert json.loads(reply.text.splitlines()[-1])["type"] == "scan_complete"
 
 
+@pytest.mark.parametrize("home,origin,works", [
+    ("https://example.org", "https://example.org", True),
+    ("https://example.org", None, True),
+    ("https://example.org", "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo", True),
+    ("https://example.org", "moz-extension://1b2c3d4e-0000-4000-8000-000000000000", True),
+    ("https://scan.home.example:8443", "https://scan.home.example:8443", True),
+    (None, "http://192.168.1.20:8000", True),
+    ("https://example.org", "https://other.example", False),
+    ("https://example.org", "null", False),
+])
+def test_pictures_are_sent_from_our_own_page(client, monkeypatch, home, origin, works):
+    from urllib.parse import urlparse
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", urlparse(home).hostname if home else None)
+    if home:
+        monkeypatch.setenv("OAUTH_REDIRECT_URL", home + "/auth/google/callback")
+    else:
+        monkeypatch.delenv("OAUTH_REDIRECT_URL", raising=False)
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: SMS["raw"])
+    client.headers["x-forwarded-host"] = urlparse(home).hostname if home else "testserver"
+    reply = client.post("/api/scan/image", files={"file": ("a.png", b"\x89PNG\r\n\x1a\n" + bytes(32),
+                                                                 "image/png")},
+                        headers={"origin": origin} if origin else {})
+    left = client.get("/api/config").json()["anon_scans_left"]
+    assert (reply.status_code, left) == ((200, 2) if works else (403, 3))

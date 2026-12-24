@@ -1432,6 +1432,9 @@ async def api_scan_image(request: Request, response: Response,
     Same tier rules and response shape as /api/scan, so scan.html renders it
     with no special cases. The raw image is never stored.
     """
+    # Pictures come from our own page, our extension, or a program.
+    if not _from_our_site(request) and not request.headers["origin"].startswith(_EXTENSIONS):
+        raise HTTPException(403, "Upload the screenshot on the CatPhish website.")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > _MAX_IMAGE_BODY_BYTES:
         raise HTTPException(status_code=413, detail=_IMAGE_TOO_LARGE)
@@ -2146,11 +2149,14 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
     }
 
 
-def _from_our_site(websocket: WebSocket) -> bool:
-    """Whether our own page opened this connection. Programs that aren't
-    browsers name no site and are let in. So is everyone on a self-hosted copy
-    that hasn't said where it lives (OAUTH_REDIRECT_URL)."""
-    origin = websocket.headers.get("origin", "")
+_EXTENSIONS = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
+
+
+def _from_our_site(connection) -> bool:
+    """Whether our own page opened this connection or sent this request.
+    Programs that aren't browsers name no site and are let in. So is everyone
+    on a self-hosted copy that hasn't said where it lives (OAUTH_REDIRECT_URL)."""
+    origin = connection.headers.get("origin", "")
     if not _CANONICAL_HOST or not origin:
         return True
     ours = {f"https://{_CANONICAL_HOST}"}
