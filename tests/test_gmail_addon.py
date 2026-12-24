@@ -1,0 +1,337 @@
+"""The two addresses behind the "Check this email" button in Gmail. Tokens are
+signed with a key made here, so nothing touches the network."""
+
+import json
+import logging
+import threading
+import time
+from unittest.mock import Mock
+
+import jwt
+import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
+
+import app as app_module
+from threadline import db, gmail_addon, scanner
+
+OURS = "1234567890-ours.apps.googleusercontent.com"
+CHECK, ANSWER = "/api/gmail/check", "/api/gmail/answer"
+SCAM = (app_module.SAMPLES / "phish-0ffice365.eml").read_bytes()
+HONEST = (app_module.SAMPLES / "clean-notification.eml").read_bytes()
+
+
+def _key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+GOOGLE, SOMEBODY = _key(), _key()
+
+
+def _keys():
+    """Google's published keys, as Google publishes them: no issuer beside them."""
+    data = jwt.algorithms.RSAAlgorithm.to_jwk(GOOGLE.public_key(), as_dict=True)
+    return gmail_addon.google_keys(fetch=Mock(return_value={
+        "keys": [{**data, "kid": "k1", "use": "sig", "alg": "RS256"}]}))
+
+
+def token(person="1001", key=GOOGLE, kid="k1", alg="RS256", **changes):
+    now = int(time.time())
+    claims = {"iss": "https://accounts.google.com", "azp": OURS, "aud": OURS, "sub": person,
+              "iat": now - 10, "exp": now + 3600, **changes}
+    return jwt.encode({k: v for k, v in claims.items() if v is not None}, key, algorithm=alg,
+                      headers={"kid": kid})
+
+
+@pytest.fixture
+def gmail(monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "gmail.db"))
+    monkeypatch.setenv("CATPHISH_GMAIL_CLIENT_ID", OURS)
+    db.init_db()
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
+    monkeypatch.setattr(app_module, "_GMAIL_KEYS", _keys())
+    monkeypatch.setattr(app_module, "_GMAIL_WAITING", gmail_addon.Waiting())
+    with TestClient(app_module.app) as client:      # one loop, so work can go on between requests
+        yield client
+
+
+def check(client, raw=SCAM, signed=None, **headers):
+    return client.post(CHECK, content=raw, headers={
+        "Authorization": f"Bearer {signed or token()}", "Content-Type": "message/rfc822",
+        "X-CatPhish-Guest-AI": "gmail-v1", **headers})
+
+
+def collect(client, ticket, signed=None):
+    return client.post(ANSWER, content=ticket,
+                       headers={"Authorization": f"Bearer {signed or token()}"})
+
+
+# ---- who may ask -----------------------------------------------------------
+
+def test_the_button_is_off_until_it_is_turned_on(gmail, monkeypatch):
+    for value in (None, "", "  "):
+        if value is None:
+            monkeypatch.delenv("CATPHISH_GMAIL_CLIENT_ID")
+        else:
+            monkeypatch.setenv("CATPHISH_GMAIL_CLIENT_ID", value)
+        assert check(gmail).status_code == 404
+        assert check(gmail, signed=token(aud="", azp=None)).status_code == 404
+        assert collect(gmail, "x").status_code == 404
+
+
+@pytest.mark.parametrize("signed", [
+    pytest.param(lambda: "not-a-token", id="not a token"),
+    pytest.param(lambda: token(key=SOMEBODY), id="signed by somebody else"),
+    pytest.param(lambda: token(kid="k2"), id="a key Google doesn't have"),
+    pytest.param(lambda: token(exp=int(time.time()) - 600), id="expired"),
+    pytest.param(lambda: token(exp=None), id="never expires"),
+    pytest.param(lambda: token(iat=int(time.time()) + 600), id="from the future"),
+    pytest.param(lambda: token(aud="someone-elses.apps.googleusercontent.com"), id="another add-on"),
+    pytest.param(lambda: token(aud=[OURS, "someone-elses"]), id="shared with another add-on"),
+    pytest.param(lambda: token(azp="someone-elses"), id="asked for by another add-on"),
+    pytest.param(lambda: token(iss="https://accounts.google.com.evil.example"), id="another issuer"),
+    pytest.param(lambda: token(person=None), id="no account"),
+    pytest.param(lambda: token(person=""), id="empty account"),
+    pytest.param(lambda: token(key="a-shared-secret-that-is-long-enough", alg="HS256"), id="another kind of key"),
+    pytest.param(lambda: jwt.encode({"aud": OURS, "sub": "1"}, None, algorithm="none"), id="unsigned"),
+])
+def test_a_token_that_is_not_ours_gets_nothing(gmail, monkeypatch, signed, caplog):
+    scan = Mock()
+    monkeypatch.setattr(app_module, "scan", scan)
+    bad = signed()
+    with caplog.at_level(logging.INFO):
+        assert check(gmail, signed=bad).status_code == 401
+        assert collect(gmail, "x", signed=bad).status_code == 401
+    assert bad not in caplog.text
+    scan.assert_not_called()
+    with db._connect() as conn:
+        assert conn.execute("SELECT count(*) FROM anon_uses").fetchone()[0] == 0
+
+
+def test_no_token_at_all(gmail):
+    assert gmail.post(CHECK, content=SCAM).status_code == 401
+    assert gmail.post(ANSWER, content="x").status_code == 401
+    # A signed-in website visitor isn't the button either.
+    assert gmail.post(CHECK, content=SCAM, cookies={"__session": "anything"}).status_code == 401
+
+
+def test_only_get_answers_by_the_right_method(gmail):
+    assert gmail.get(CHECK).status_code == 405
+
+
+# ---- the answers -----------------------------------------------------------
+
+def test_a_scam_email(gmail):
+    reply = check(gmail)
+    assert reply.status_code == 200
+    assert reply.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in reply.headers
+    got = reply.json()
+    assert got["status"] == "done"
+    answer = got["answer"]
+    assert (answer["label"], answer["tone"]) == ("Likely scam", "bad")
+    assert answer["advice"] == "Don't click or reply. Open the company's site yourself to check."
+    assert len(answer["reasons"]) == 3 and answer["warned"]
+    assert answer["reasons"][0]["title"] == "Sender authentication failed"
+    assert 1 <= len(answer["next"]) <= 4
+    assert {"Sender", "Wording", "Links", "AI review"} <= {c["name"] for c in answer["checks"]}
+
+
+def test_an_honest_email_is_never_called_safe(gmail):
+    answer = check(gmail, HONEST).json()["answer"]
+    assert answer["label"] == "Nothing found by our checks"
+    assert not answer["warned"]
+    assert answer["reasons"][0] == {"title": "Sender",
+                                    "detail": "The mail records confirm the sender's domain."}
+    assert "guarantee" in answer["advice"]
+    assert " safe" not in json.dumps(answer).lower()
+
+
+def test_the_same_scan_as_the_website(gmail):
+    site = gmail.post("/api/scan", json={"raw": SCAM.decode()}).json()
+    answer = check(gmail).json()["answer"]
+    assert answer["label"] == site["outcome"]["label"]
+    assert [c["status"] for c in answer["checks"]] == [c["status"] for c in site["checks"]]
+
+
+def test_nothing_in_an_answer_can_be_tapped_or_turn_the_text_around():
+    result = {"outcome": {"key": "cant_confirm", "label": "Be careful", "tone": "warn",
+                          "advice": "Look out."},
+              "verification_step": "", "checks": [{"name": "Lists", "status": "done",
+                                                   "detail": "Phishing.Database has nothing."}],
+              "findings": [{"severity": "bad", "weight": 9, "title": "Link to pay.evil.example\u202e",
+                            "detail": "See https://evil.example/a or HTTP://EVIL.EXAMPLE or boss@evil.example\n"
+                                      + "x" * 900}],
+              "action_plan": {"next_steps": ["Stop."], "dont": [], "if_clicked": [], "contacts": [],
+                              "headings": {"dont": "a", "if_clicked": "b", "contacts": "c"}}}
+    answer = gmail_addon.answer(result)
+    text = json.dumps(answer, ensure_ascii=False)
+    assert "evil.example" not in text.lower() and "http:" not in text.lower() and "https:" not in text
+    assert "\u202e" not in text and "\\n" not in text
+    assert len(answer["reasons"][0]["detail"]) <= 220
+    assert "Phishing.Database" in text
+
+
+# ---- limits and what is kept -----------------------------------------------
+
+def test_limits_count_for_the_google_account_and_not_the_network(gmail):
+    limit = app_module._ANON_DAILY_LIMIT
+    for n in range(limit):
+        assert check(gmail, SCAM + b"%d" % n).status_code == 200
+    refused = check(gmail, SCAM + b"one more")
+    assert refused.status_code == 429
+    assert refused.json()["detail"]["needs_auth"] is True
+    # Somebody else, from the same Google server.
+    assert check(gmail, signed=token("2002")).status_code == 200
+    # And a visitor on the website from that network has all of theirs.
+    assert gmail.get("/api/config").json()["anon_scans_left"] == limit
+
+
+def test_the_same_email_again_is_the_same_answer_and_counts_once(gmail):
+    first = check(gmail).json()
+    for _ in range(app_module._ANON_DAILY_LIMIT + 1):
+        assert check(gmail).json() == first
+    assert collect(gmail, first["ticket"]).json() == first
+    with db._connect() as conn:
+        assert conn.execute("SELECT count(*) FROM anon_uses").fetchone()[0] == 1
+
+
+def test_nothing_about_the_email_or_the_person_is_saved(gmail, tmp_path, caplog):
+    raw = SCAM.replace(b"\n\n", b"\n\nzebra-quilt-lantern ", 1)
+    with caplog.at_level(logging.DEBUG):
+        assert check(gmail, raw, token("918273645546372819")).status_code == 200
+    saved = b"".join(p.read_bytes() for p in tmp_path.glob("gmail.db*"))
+    for word in (b"zebra-quilt-lantern", b"0ffice365", b"918273645546372819"):
+        assert word not in saved
+        assert word.decode() not in caplog.text
+    with db._connect() as conn:
+        assert conn.execute("SELECT count(*) FROM scans").fetchone()[0] == 0
+        assert conn.execute("SELECT count(*) FROM users").fetchone()[0] == 0
+        rows = conn.execute("SELECT * FROM anon_uses").fetchall()
+    assert len(rows) == 1 and set(rows[0].keys()) == {"id", "ip_hash", "created_at"}
+
+
+def test_an_answer_belongs_to_the_account_that_asked(gmail):
+    ticket = check(gmail).json()["ticket"]
+    assert collect(gmail, ticket, token("2002")).status_code == 410
+    assert collect(gmail, ticket).status_code == 200
+    for wrong in ("", "x", ticket[:-1], ticket + "0", "x" * 5000):
+        assert collect(gmail, wrong).status_code == 410
+
+
+def test_answers_are_dropped_after_a_while_and_never_pile_up():
+    now = [0.0]
+    waiting = gmail_addon.Waiting(seconds=10, most=2, clock=lambda: now[0])
+    for n in range(3):
+        waiting.put(f"t{n}", "me", Mock(name=str(n)))
+    assert waiting.get("t0", "me") is None and waiting.get("t2", "me")
+    assert waiting.get("t2", "you") is None and waiting.get(None, "me") is None
+    now[0] = 11
+    assert waiting.get("t2", "me") is None
+    assert waiting.ticket("a", b"x") != waiting.ticket("b", b"x")
+    assert waiting.ticket("a", b"x") != gmail_addon.Waiting().ticket("a", b"x")
+
+
+def test_the_ai_and_the_links_need_the_words_on_the_card(gmail, monkeypatch):
+    seen = []
+    real = app_module._admit_scan
+    monkeypatch.setattr(app_module, "_admit_scan",
+                        lambda *a, **kw: seen.append(real(*a, **kw)) or seen[-1])
+    check(gmail, SCAM + b"1")
+    check(gmail, SCAM + b"2", **{"X-CatPhish-Guest-AI": "2"})
+    assert [a.full for a in seen] == [True, False]
+    # Saying so without a token from Google opens nothing on the website.
+    gmail.post("/api/scan", json={"raw": "From: a@b.example\n\nHi"},
+               headers={"X-CatPhish-Guest-AI": "gmail-v1"})
+    assert seen[-1].full is False
+
+
+# ---- odd emails ------------------------------------------------------------
+
+def test_too_big_and_empty(gmail, monkeypatch):
+    scan = Mock()
+    monkeypatch.setattr(app_module, "scan", scan)
+    assert check(gmail, b"x" * (app_module._MAX_RAW_CHARS + 1)).status_code == 413
+    assert check(gmail, b"y" * (7 * 1024 * 1024)).status_code == 413
+    assert check(gmail, b" \r\n ").status_code == 400
+    scan.assert_not_called()
+
+
+@pytest.mark.parametrize("raw", [
+    b"From: a@b.example\r\nSubject: hi\r\n\r\n",                                  # no text
+    b"Subject: hi\r\n\r\nhello",                                                  # no sender
+    b"\xff\xfe\x00 not an email \x80",
+    b"From: me@home.example\r\nTo: you@home.example\r\nSubject: s\r\n\r\nSee you at 5.",  # own, never arrived
+    b"From: a@b.example\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\n"
+    b"Content-Type: application/pdf; name=\"bill.pdf\"\r\nContent-Disposition: attachment; "
+    b"filename=\"bill.pdf\"\r\n\r\n\r\n--x--\r\n",                                # an emptied file
+])
+def test_odd_emails_still_get_an_answer(gmail, raw):
+    reply = check(gmail, raw)
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["answer"]["label"]
+
+
+# ---- slow and failing checks -----------------------------------------------
+
+def test_a_slow_check_gives_a_ticket_and_then_the_answer(gmail, monkeypatch):
+    go = threading.Event()
+    real = app_module.scan
+    monkeypatch.setattr(app_module, "scan", lambda *a, **kw: go.wait(20) and real(*a, **kw))
+    monkeypatch.setattr(app_module, "_GMAIL_ANSWER_WAIT_S", 0.2)
+    first = check(gmail)
+    assert first.status_code == 200
+    assert set(first.json()) == {"status", "ticket"} and first.json()["status"] == "working"
+    ticket = first.json()["ticket"]
+    assert collect(gmail, ticket).json()["status"] == "working"
+    go.set()
+    monkeypatch.setattr(app_module, "_GMAIL_ANSWER_WAIT_S", 20)
+    done = collect(gmail, ticket).json()
+    assert done["status"] == "done" and done["answer"]["label"] == "Likely scam"
+
+
+def test_a_check_that_fails_says_so_and_can_be_tried_again(gmail, monkeypatch, caplog):
+    real = app_module.scan
+    monkeypatch.setattr(app_module, "scan", Mock(side_effect=ValueError("secret words of the email")))
+    assert check(gmail).status_code == 503
+    assert "secret words" not in caplog.text
+    monkeypatch.setattr(app_module, "scan", real)
+    assert check(gmail).json()["answer"]["label"] == "Likely scam"
+    with db._connect() as conn:     # the failed one was given back
+        assert conn.execute("SELECT count(*) FROM anon_uses").fetchone()[0] == 1
+
+
+def test_a_running_check_keeps_its_place(gmail, monkeypatch):
+    """However long it runs, the server knows it is busy."""
+    go = threading.Event()
+    monkeypatch.setattr(app_module, "scan", lambda *a, **kw: go.wait(20) and None)
+    monkeypatch.setattr(app_module, "_GMAIL_ANSWER_WAIT_S", 0.1)
+    check(gmail)
+    budget = app_module.app.state.work_budget
+    assert len(budget._active) == 1
+    go.set()
+    for _ in range(100):
+        if not budget._active:
+            break
+        time.sleep(0.05)
+    assert not budget._active
+
+
+def test_a_busy_server_says_so_well_within_the_time_gmail_gives(gmail, monkeypatch):
+    monkeypatch.setattr(app_module.admission, "_GMAIL_WAIT_SECONDS", 0.2)
+    budget = app_module.app.state.work_budget
+    budget._active.update({"a", "b"})
+    began = time.monotonic()
+    reply = check(gmail)
+    assert reply.status_code == 429 and "needs_auth" not in reply.json()["detail"]
+    assert time.monotonic() - began < 5
+    # Every wait of ours together leaves Google's 30 seconds some room.
+    monkeypatch.undo()
+    assert app_module.admission._GMAIL_WAIT_SECONDS + app_module._GMAIL_ANSWER_WAIT_S <= 20
+
+
+def test_a_long_reason_stops_at_the_end_of_a_sentence():
+    assert gmail_addon._line("One thing. Two things. " + "x" * 300, 220) == "One thing. Two things."
+    assert gmail_addon._line("y" * 300, 220) == "y" * 217 + "..."

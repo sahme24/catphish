@@ -52,8 +52,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, inbound, local_llm, mailer,
-                        microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
+from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, local_llm,
+                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
                         profiles, proxy, redirects, sandbox, senders, signatures, stats, urlscan,
                         userkey)
 from threadline.advice import advice_for
@@ -112,6 +112,13 @@ _CANONICAL_HOST = (
 
 
 async def _work_identity(connection):
+    if connection.url.path == _GMAIL_CHECK:
+        # Google's own servers send these, so the network says nothing about
+        # who is asking. Without a good token the request counts for its
+        # network here and is refused before any of it is read.
+        connection.state.counted_as = await asyncio.to_thread(_gmail_person, connection)
+        if connection.state.counted_as:
+            return connection.state.counted_as
     # An arbitrary cookie must not buy a new bucket. Resolve the session first.
     token = _extension_session(connection)
     user = await asyncio.to_thread(
@@ -1210,8 +1217,10 @@ def _client_ip_hash(client_host: str | None, headers) -> str:
 
 
 def _guest_ip(connection) -> str:
-    return _client_ip_hash(connection.client.host if connection.client else None,
-                           connection.headers)
+    """Who a guest's scans are counted for: their network, or the Google
+    account that tapped the button in Gmail (_work_identity)."""
+    return getattr(connection.state, "counted_as", "") or _client_ip_hash(
+        connection.client.host if connection.client else None, connection.headers)
 
 
 # Which disclosure a client showed before it sent a guest's message. The older
@@ -1219,6 +1228,8 @@ def _guest_ip(connection) -> str:
 # people who read those get exactly that. The newer ones cover every scan.
 _DISCLOSED_FIRST_SCAN = ("1", "extension-v2")
 _DISCLOSED_EVERY_SCAN = ("2", "extension-v3", "extension-v4", "shortcut-v2")
+# What the card in Gmail says above its button. Only with a good Google token.
+_DISCLOSED_IN_GMAIL = "gmail-v1"
 
 
 def _guest_ai_scans(connection) -> int:
@@ -1229,6 +1240,9 @@ def _guest_ai_scans(connection) -> int:
     marker = (connection.query_params.get("guest_ai") if isinstance(connection, WebSocket)
               else headers.get("x-catphish-guest-ai"))
     extension = origin.startswith(("chrome-extension://", "moz-extension://"))
+    if getattr(connection.state, "counted_as", "") or marker == _DISCLOSED_IN_GMAIL:
+        told = marker == _DISCLOSED_IN_GMAIL and getattr(connection.state, "counted_as", "")
+        return _ANON_DAILY_LIMIT if told else 0
     if marker in ("extension-v2", "extension-v3", "extension-v4"):
         allowed = extension or not origin
     elif extension or origin.startswith("safari-web-extension:"):
@@ -2200,6 +2214,98 @@ async def api_inbound_email(req: InboundEmailRequest, request: Request) -> dict:
         "reply": result["reply"],
         "case_id": result["case_id"],
     }
+
+
+# The "Check this email" button inside Gmail (gmail-addon/). Off until
+# CATPHISH_GMAIL_CLIENT_ID names our own button.
+_GMAIL_CHECK = "/api/gmail/check"
+# The card waits 30 seconds at most, so it hears back well before that, with
+# the answer or with a ticket for it.
+_GMAIL_ANSWER_WAIT_S = 11.0
+_GMAIL_KEYS = gmail_addon.google_keys()
+_GMAIL_WAITING = gmail_addon.Waiting()
+
+
+def _gmail_client_id() -> str:
+    return os.environ.get("CATPHISH_GMAIL_CLIENT_ID", "").strip()
+
+
+def _gmail_person(connection) -> str:
+    """The Google account that tapped the button, scrambled like a network
+    address is, or "" when the button is off or the token isn't good."""
+    scheme, _, token = connection.headers.get("authorization", "").partition(" ")
+    if not _gmail_client_id() or scheme.lower() != "bearer":
+        return ""
+    try:
+        number = gmail_addon.account(token.strip(), client_id=_gmail_client_id(), keys=_GMAIL_KEYS)
+    except microsoft_signin.SignInError as e:
+        logger.info("gmail button: refused, %s", e)
+        return ""
+    return db.scramble(hashlib.sha256(f"catphish-gmail:{number}".encode()).hexdigest()[:32])
+
+
+def _known_from_gmail(who: str) -> str:
+    if not _gmail_client_id():
+        raise HTTPException(404, "Not Found")
+    if not who:
+        raise HTTPException(401, "We couldn't confirm which Google account is asking.")
+    return who
+
+
+async def _gmail_scan(request: Request, raw: bytes, access: _ScanAccess) -> dict | None:
+    """A guest's scan, the same one the website runs, for as long as it takes.
+    None when it failed."""
+    try:
+        return gmail_addon.answer(await _whole_scan(
+            ScanRequest.model_construct(raw=raw), request, Response(), None, None, access))
+    except Exception as e:
+        logger.warning("gmail button: scan failed: %s", _where(e))
+        return None
+
+
+async def _gmail_answer(ticket: str, job: asyncio.Future) -> dict:
+    await asyncio.wait({job}, timeout=_GMAIL_ANSWER_WAIT_S)
+    if not job.done():
+        return {"status": "working", "ticket": ticket}
+    if job.cancelled() or job.result() is None:
+        _GMAIL_WAITING.forget(ticket)
+        raise HTTPException(503, admission.SCAN_TROUBLE)
+    return {"status": "done", "ticket": ticket, "answer": job.result()}
+
+
+@app.post(_GMAIL_CHECK)
+async def api_gmail_check(request: Request) -> dict:
+    """Check one whole email for the Google account that tapped the button.
+    The body is the email itself. It is checked in memory, as a guest's is, and
+    never saved. The same email from the same account within a few minutes gets
+    the same answer and doesn't count twice."""
+    who = _known_from_gmail(getattr(request.state, "counted_as", ""))
+    raw = await _small_body(request, _MAX_RAW_CHARS)
+    if raw is None:
+        raise HTTPException(413, "That email is too large to check.")
+    if not raw.strip():
+        raise HTTPException(400, "There is no email to check.")
+    ticket = _GMAIL_WAITING.ticket(who, raw)
+    job = _GMAIL_WAITING.get(ticket, who)
+    if job is None:
+        access = await asyncio.to_thread(_scan_access, request, None, None, False)
+        job = asyncio.create_task(_gmail_scan(request, raw, access))
+        admission.track(job)
+        _GMAIL_WAITING.put(ticket, who, job)
+    return await _gmail_answer(ticket, job)
+
+
+@app.post("/api/gmail/answer")
+async def api_gmail_answer(request: Request) -> dict:
+    """The answer to a check that was still running, or the same one again.
+    Only for the account that asked for it."""
+    who = _known_from_gmail(await asyncio.to_thread(_gmail_person, request))
+    body = await _small_body(request, 200) or b""
+    ticket = body.decode("ascii", "replace")
+    job = _GMAIL_WAITING.get(ticket, who)
+    if job is None:
+        raise HTTPException(410, "This answer isn't kept any more.")
+    return await _gmail_answer(ticket, job)
 
 
 _EXTENSIONS = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
