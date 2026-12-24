@@ -94,6 +94,31 @@ final class CheckerTests: XCTestCase {
         XCTAssertEqual(Stub.tries, 0)
     }
 
+    func testOneTapFromAScreenshotToTheAnswer() async throws {
+        let scam = #"{"outcome":{"key":"likely_scam","label":"Likely scam","advice":"Don't click."}}"#
+        Stub.answers = [.success((200, scam))]
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "refund", withExtension: "jpg"))
+        let checker = checker()
+        await checker.checkNow(picture: try Data(contentsOf: url))
+        try await finish(checker)
+        guard case .answer(let answer) = checker.step else { return XCTFail("\(checker.step)") }
+        XCTAssertEqual(answer.tone, .bad)
+        XCTAssertEqual(Stub.tries, 1)
+    }
+
+    func testOnlyAFreshScreenshotIsOffered() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        func offered(_ isScreenshot: Bool, _ secondsAgo: Double?, seen: Bool = false) -> Bool {
+            NewestScreenshot.isFresh(isScreenshot: isScreenshot, taken: secondsAgo.map { now.addingTimeInterval(-$0) },
+                                     isSeen: seen, now: now)
+        }
+        XCTAssertTrue(offered(true, 20))
+        XCTAssertFalse(offered(true, 3600))
+        XCTAssertFalse(offered(false, 20))
+        XCTAssertFalse(offered(true, nil))
+        XCTAssertFalse(offered(true, 20, seen: true))
+    }
+
     func testNothingCopied() {
         let checker = checker()
         checker.take(text: " \n")

@@ -1,4 +1,4 @@
-"""Draws the pictures the app and its tests use: two screenshots of invented
+"""Draws the pictures the app and its tests use: three screenshots of invented
 texts and the app's icon. Run it by hand after a change:
 
     python ios/tools/make_pictures.py
@@ -21,6 +21,8 @@ TEXTS = {
                "password within 24 hours: http://refund-claim.example/pay"),
     "bank": ("Maple Trust", "9:35", "Maple Trust Bank: your account is locked. Verify your card number and PIN now "
              "or lose access today: https://mapletrust.example"),
+    "toll": ("Toll Notices", "9:38", "FINAL NOTICE: Your unpaid toll of $6.85 is overdue. Pay today or your licence "
+             "will be suspended. Enter your card number and PIN here: http://toll-notice.example/pay"),
 }
 
 PHONE = """<style>@font-face{{font-family:F;src:url({font})}}

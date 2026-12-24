@@ -3,6 +3,7 @@ import SwiftUI
 
 struct HomeView: View {
     @Bindable var checker: Checker
+    var newest: NewestScreenshot
     @State private var picked: PhotosPickerItem?
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -19,6 +20,15 @@ struct HomeView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.wash(.warn), in: .rect(cornerRadius: 10))
                     .accessibilityIdentifier("note")
+            }
+            if newest.canAsk {
+                Panel(title: "Check with one tap") {
+                    Text("Take a screenshot of the message, then open CatPhish. Your newest screenshot is waiting here.")
+                        .font(.words)
+                    Button("Show my newest screenshot") { Task { await newest.ask() } }
+                        .buttonStyle(BigButton(isMain: false))
+                        .accessibilityIdentifier("ask-photos")
+                }
             }
             VStack(alignment: .leading, spacing: 10) {
                 PhotosPicker(selection: $picked, matching: .images) {

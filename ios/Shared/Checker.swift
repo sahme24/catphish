@@ -52,6 +52,12 @@ final class Checker {
         if hasWords { step = .ready } else { startOver(saying: Said.noWordsInPicture) }
     }
 
+    /// One tap from a picture to the answer.
+    func checkNow(picture: Data) async {
+        await take(picture: { picture })
+        if step == .ready { check() }
+    }
+
     func check() {
         guard hasWords, step != .checking else { return }
         memory.set(true, forKey: "agreed-2")

@@ -11,13 +11,20 @@ struct CatPhishApp: App {
 
 struct MainView: View {
     @Bindable var checker: Checker
+    var newest = NewestScreenshot.shared
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 Group {
-                    if checker.step == .start {
-                        HomeView(checker: checker)
+                    if checker.step == .start, let found = newest.found {
+                        OfferView(found: found, hasAgreed: checker.hasAgreed, check: {
+                            newest.done()
+                            Task { await checker.checkNow(picture: found.data) }
+                        }, skip: newest.done)
+                    } else if checker.step == .start {
+                        HomeView(checker: checker, newest: newest)
                     } else {
                         CheckView(checker: checker, ending: ("Check another message", { checker.startOver() }))
                     }
@@ -42,11 +49,23 @@ struct MainView: View {
             .navigationBarTitleDisplayMode(.inline)
         }
         .tint(Theme.ink)
+        .onChange(of: phase, initial: true) { _, now in
+            if now == .active { Task { await newest.look() } }
+        }
+        // A new screenshot takes the place of an old answer, never of a
+        // message someone is still looking at or checking.
+        .onChange(of: newest.found?.id) { _, id in
+            guard id != nil else { return }
+            switch checker.step {
+            case .answer, .problem: checker.startOver()
+            default: break
+            }
+        }
     }
 
     private var place: Int {
         switch checker.step {
-        case .start: 0
+        case .start: newest.found == nil ? 0 : 6
         case .reading: 1
         case .ready: 2
         case .checking: 3

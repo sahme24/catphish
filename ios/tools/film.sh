@@ -2,16 +2,26 @@
 # Records the video: Photos, the Share menu, the app.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
+pictures="$here/../UITests/Pictures"
+
 # Photos can take a while to wake up on a phone that has just started.
-for picture in "$here"/../UITests/Pictures/*.jpg; do
+add() {
   for try in 1 2 3; do
-    "$here/limit.sh" 180 xcrun simctl addmedia "$PHONE" "$picture" && break
+    "$here/limit.sh" 180 xcrun simctl addmedia "$PHONE" "$1" && return
     echo "Photos did not answer (try $try)"
-    xcrun simctl launch "$PHONE" com.apple.mobileslideshow || true
-    [ "$try" = 3 ] && exit 1
   done
-done
+  return 1
+}
+add "$pictures/refund.jpg"
+add "$pictures/bank.jpg"
 "$here/test.sh" CatPhishUITests/FilmTests/testBeforeTheFilm
+
+# A screenshot taken just now, as when someone gets a strange text.
+python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
+add "$OUT/toll.png"
+"$here/test.sh" CatPhishUITests/FilmTests/testTheNewestScreenshotIsOffered
+python "$here/screenshot.py" "$pictures/toll.jpg" "$OUT/toll.png"
+add "$OUT/toll.png"
 
 xcrun simctl io "$PHONE" recordVideo --codec h264 --force "$OUT/film.mp4" 2> "$OUT/record.log" & camera=$!
 for _ in $(seq 300); do
