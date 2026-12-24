@@ -223,8 +223,8 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
 def _own_scripts(page: Path, changed: int) -> str:
     """The rule for a page that runs only our own files and the scripts written in
     that page, each named by its fingerprint. `changed` is the file's time."""
-    scripts = re.findall(r"<script>(.*?)</script>", page.read_text(encoding="utf-8"), re.S)
-    prints = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() + "'"
+    _, *scripts = page.read_text(encoding="utf-8").split("<script>")
+    prints = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.split("</script>")[0].encode()).digest()).decode() + "'"
                       for code in scripts)
     return _CSP.replace("script-src 'self' 'unsafe-inline'", f"script-src 'self' {prints}".rstrip())
 
