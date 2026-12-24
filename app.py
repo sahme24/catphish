@@ -1366,8 +1366,14 @@ async def _scan_response(req, request, response, user, own_key, access):
         return _event_response(_stream_scan, req.raw, req.kind, req.sender,
                                req.offline, user, own_key, access, True)
 
-    result = await _while_connected(
-        request.receive, _whole_scan(req, request, response, user, own_key, access))
+    try:
+        result = await _while_connected(
+            request.receive, _whole_scan(req, request, response, user, own_key, access))
+    except (HTTPException, sqlite3.OperationalError):
+        raise    # these already have their own words
+    except Exception as e:
+        logger.warning("scan failed: %s", type(e).__name__)
+        raise HTTPException(503, admission.SCAN_TROUBLE) from None
     if result is _ABORTED:
         return Response(status_code=499)    # nobody is there to read it
     return result
