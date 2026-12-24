@@ -13,7 +13,7 @@ import re
 import unicodedata
 
 from .models import WARN, Finding
-from .stories import OPEN_SITES, _any, _near, _on, at_a_start, names_itself, vouched_for
+from .stories import _any, _near, _on, anyone_can_post, at_a_start, names_itself, vouched_for
 from .urlscan import _registered_domain
 
 # Real sites the other lists don't have.
@@ -28,7 +28,7 @@ _SITES = (
 )
 # Anyone can put up a page here, or send you on to one, so a link there says
 # nothing about who wrote the text.
-_ANYONES = OPEN_SITES + (
+_ANYONES = (
     "linktr.ee", "pagesperso.orange.fr", "monsite.orange.fr", "perso.sfr.fr", "leboncoin.fr",
 )
 # The town has to be the one the text names: "Ville de Granby: ..., ville.granby.qc.ca".
@@ -254,7 +254,7 @@ def _french_part(plain: str, linked: bool) -> str:
 
 
 def _anyones(host: str) -> bool:
-    return _on(host, _ANYONES) or host in ("google.com", "www.google.com")
+    return anyone_can_post(host) or _on(host, _ANYONES) or host in ("google.com", "www.google.com")
 
 
 def _known(host: str, plain: str) -> bool:

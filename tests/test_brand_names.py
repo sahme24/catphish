@@ -9,6 +9,7 @@ import re
 import pytest
 
 from threadline.scanner import SUSPICIOUS_AT, scan
+from threadline.sms import scan_sms
 from threadline.urlscan import analyze_url, is_legit_brand_domain, match_brand
 
 CLAIM = "Sender name doesn't match the address"
@@ -242,3 +243,55 @@ def test_a_long_name_ending_in_a_government_suffix_is_quick():
 def test_real_names_one_letter_from_a_brand_are_not_lookalikes(domain):
     assert match_brand(domain) is None
     assert not any("impersonates" in f for f in analyze_url(f"https://{domain}/x").flags)
+
+
+# Real companies and projects, all on the public list of the most visited sites.
+@pytest.mark.parametrize("domain", [
+    "elliman.com", "maybank.com", "netwrix.com", "turbocad.com", "interface.com", "aubank.in", "brake.co.uk", "instarem.com",
+    "goincase.com", "integra.net", "metapack.com", "coingate.com", "easybook.com", "sedex.com", "opple.com", "asnbank.nl",
+    "paypay.ne.jp", "imazon.org.br", "amaron.com", "treezor.com", "appie.nl", "ontrac.com", "interact.eu", "gointeract.io",
+    "interacty.me", "eurotax.at", "amazona.de", "amazone.de", "amazone.net", "doc2sign.com", "office360s.com", "itlook.com.br",
+    "msoutlook.info", "interpc.pl", "interax.io", "interact.sh", "intraco.co.id", "metamark.co.uk", "cinebase.com", "goole.co.uk",
+    "interq.or.jp", "ficbook.net", "setflix.co.kr", "tbank.ru", "nbank.de", "chbase.com", "neutrik.com", "nutricia.com", "oceanbase.com", "paypay.com", "paypak.com.pk", "netclix.com", "chaser.com", "pypl.com", "isybank.com", "coinboss.com"])
+def test_a_company_with_a_name_a_little_like_a_famous_one_is_no_fake(domain):
+    assert match_brand(domain) is None
+    text = scan_sms(f"Reminder: your invoice is due on Friday. You can pay here: https://{domain}/pay", offline=True)
+    mail = scan(make_email("Accounts", f"billing@{domain}", "Your invoice for December",
+                           f"Hello,\n\nYour invoice for December is ready: https://{domain}/invoices/4417\n\nThank you"), offline=True)
+    assert text.score < SUSPICIOUS_AT and mail.score < SUSPICIOUS_AT
+
+
+@pytest.mark.parametrize("domain, brand", [
+    ("facbook.com", "facebook"), ("faceboook.com", "facebook"), ("facebokk.com", "facebook"), ("instgram.com", "instagram"),
+    ("lnstaqramm.com", "instagram"), ("netfilx.com", "netflix"), ("netflixtv.com", "netflix"), ("paypol.com", "paypal"),
+    ("amozon.com", "amazon"), ("coiinbase.com", "coinbase"), ("coinbaseuk.com", "coinbase"), ("cuinbose.com", "coinbase"),
+    ("microsotf.com", "microsoft"), ("microsoftzp.com", "microsoft"), ("nnicrosoft.com", "microsoft"), ("interacc.com", "interac"),
+    ("lnterac.com", "interac"), ("einterac.net", "interac"), ("myinterac.ca", "interac"), ("applle.com", "apple"), ("chasee.com", "chase"), ("feddex.com", "fedex"),
+    ("metemosk.com", "metamask"), ("mateamask.com", "metamask"), ("binancezk.com", "binance"), ("linkedln.com", "linkedin"),
+    ("facbook.co.uk", "facebook"), ("nettfllix.top", "netflix"), ("netwlix.top", "netflix"), ("coimbace.xyz", "coinbase"),
+    ("amazone.shop", "amazon"), ("amazona.example", "amazon"), ("netfliks.com", "netflix"), ("netflics.com", "netflix"),
+    ("intreac.com", "interac"), ("inetrac.ca", "interac"), ("interak.com", "interac"), ("interec.ca", "interac"),
+    ("fedexs.net", "fedex"), ("fedx.com", "fedex"), ("fdex.ca", "fedex"), ("aple.com", "apple"), ("appsle.top", "apple"), ("ch0ase.com", "chase"),
+    ("applel.live", "apple"), ("payal.info", "paypal"), ("interact.top", "interac"), ("intrac.ca", "interac"), ("interax.net", "interac"),
+    ("metamark.io", "metamask"), ("setflix.top", "netflix"), ("nnicrosoft-login.example", "microsoft"), ("coinboss.info", "coinbase"), ("paypay.ca", "paypal"), ("amazone.ca", "amazon"), ("netclix.live", "netflix")])
+def test_a_fake_that_is_nearly_the_name_is_still_one(domain, brand):
+    assert match_brand(domain)[0] == brand
+
+
+def test_a_banks_newer_addresses_are_its_own():
+    for site in ("banco.bradesco", "seguros.bradesco", "bradescopj.com.br", "www.bradescovp.com.br"):
+        assert match_brand(site) is None
+    assert match_brand("banco-bradesco.example") and match_brand("banco.bradesco.example") and match_brand("bradescopf.com.br")
+
+
+def test_a_free_starter_address_at_microsoft_keeps_its_warning():
+    """Anybody can open one with any name in front, and many scam emails come from there."""
+    case = scan(make_email("Riverside Bank Alerts", "alerts@riversidebank.onmicrosoft.com", "A new message for you",
+                           "You have a new secure message from the bank. Please read it today."), offline=True)
+    assert case.score >= SUSPICIOUS_AT
+
+
+def test_a_company_that_moved_is_no_copy_of_itself():
+    """metamask.io sends its own visitors on to metamask.com."""
+    assert match_brand("metamask.com") is None and is_legit_brand_domain("support.metamask.com")
+    assert match_brand("metamask.example") and match_brand("metamask-com.example")
