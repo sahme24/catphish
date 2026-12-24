@@ -4,7 +4,7 @@
 
 - [How it works](./how-it-works.md): what gets checked, how the verdict is reached, and what CatPhish keeps.
 - [Browser extension](../extension/README.md): scanning straight from Gmail or Outlook.
-- [iPhone shortcut](./iphone-shortcut.md): how it works and how to build your own.
+- [iPhone shortcut](./iphone-shortcut.md): for people who already added it. The website no longer needs it.
 - [Privacy policy](https://catphishai.com/privacy)
 
 ## Running your own
