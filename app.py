@@ -116,7 +116,7 @@ async def _work_identity(connection):
         # Google's own servers send these, so the network says nothing about
         # who is asking. Without a good token the request counts for its
         # network here and is refused before any of it is read.
-        connection.state.counted_as = await asyncio.to_thread(_gmail_person, connection)
+        connection.state.counted_as = await _who_tapped(connection)
         if connection.state.counted_as:
             return connection.state.counted_as
     # An arbitrary cookie must not buy a new bucket. Resolve the session first.
@@ -2252,6 +2252,9 @@ _GMAIL_CHECK = "/api/gmail/check"
 _GMAIL_ANSWER_WAIT_S = 11.0
 _GMAIL_KEYS = gmail_addon.google_keys()
 _GMAIL_WAITING = gmail_addon.Waiting()
+# Asking Google for its keys can take seconds. Only taps in Gmail wait for that, never a scan.
+_GMAIL_THREADS = ThreadPoolExecutor(2, thread_name_prefix="gmail")
+_GMAIL_TICKET_WAIT_S = 5.0
 
 
 def _gmail_client_id() -> str:
@@ -2270,6 +2273,10 @@ def _gmail_person(connection) -> str:
         logger.info("gmail button: refused, %s", e)
         return ""
     return db.scramble(hashlib.sha256(f"catphish-gmail:{number}".encode()).hexdigest()[:32])
+
+
+async def _who_tapped(connection) -> str:
+    return await asyncio.get_running_loop().run_in_executor(_GMAIL_THREADS, _gmail_person, connection)
 
 
 def _known_from_gmail(who: str) -> str:
@@ -2327,8 +2334,11 @@ async def api_gmail_check(request: Request) -> dict:
 async def api_gmail_answer(request: Request) -> dict:
     """The answer to a check that was still running, or the same one again.
     Only for the account that asked for it."""
-    who = _known_from_gmail(await asyncio.to_thread(_gmail_person, request))
-    body = await _small_body(request, 200) or b""
+    who = _known_from_gmail(await _who_tapped(request))
+    try:
+        body = await asyncio.wait_for(_small_body(request, 200), _GMAIL_TICKET_WAIT_S) or b""
+    except TimeoutError:
+        raise HTTPException(408, "The request took too long to arrive.") from None
     ticket = body.decode("ascii", "replace")
     job = _GMAIL_WAITING.get(ticket, who)
     if job is None:

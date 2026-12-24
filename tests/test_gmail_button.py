@@ -212,6 +212,11 @@ def test_an_email_gmail_will_not_give_sends_nothing():
     assert made["sent"] == [] and words(last(made)).startswith("We couldn't read this email")
 
 
+def test_a_second_tap_never_says_that_nothing_is_being_checked():
+    said = words(last(run(CHECK_IT, replies=[{"status": 429, "body": {}}])))
+    assert "we may still be checking this email" in said and "We haven't checked" not in said
+
+
 def test_an_answer_that_is_gone_offers_a_new_check():
     made = run(CHECK_IT, WHOLE, CHECK_IT, replies=[done(), {"status": 410, "body": {}}, done()])
     assert buttons(made["steps"][2]["card"]) == [CHECK_IT]
@@ -229,37 +234,68 @@ def test_an_email_the_person_wrote():
     assert "wrote yourself" in words(last(run(CHECK_IT, raw=fake, replies=[done()])))
 
 
-def big(size, body='<a href="https://parcels.example/pay">Pay</a>', disposition="attachment"):
-    return ("Received: from mail.example\r\nFrom: a@b.example\r\nSubject: Invoice\r\n"
-            "Content-Type: multipart/mixed;\r\n boundary=\"x+(1)\"\r\n\r\nskip me\r\n--x+(1)\r\n"
-            "Content-Type: multipart/alternative; boundary=inner\r\n\r\n--inner\r\n\r\nPlain words\r\n--inner\r\n"
-            f"Content-Type: text/html; name=body.html\r\n\r\n{body}\r\n--inner--\r\n--x+(1)\r\n"
-            f"Content-Type: application/pdf; name=\"bill.pdf\"\r\nContent-Disposition: {disposition};\r\n"
-            f" filename=\"bill.pdf\"\r\n\r\n{'QUJD' * (size // 4)}\r\n--x+(1)--\r\n")
+def big(body="", head="", size=2_000_000):
+    """An email with a large file in it, as it arrived."""
+    return ("Received: from mail.example\r\nFrom: a@b.example\r\nSubject: Invoice\r\n" + head
+            + "MIME-Version: 1.0\r\nContent-Type: multipart/mixed;\r\n boundary=\"x+(1)\"\r\n\r\n--x+(1)\r\n"
+            f"Content-Type: text/html\r\n\r\n{body}\r\n--x+(1)\r\n"
+            "Content-Type: application/pdf; name=\"bill.pdf\"\r\nContent-Disposition: attachment\r\n\r\n"
+            f"{'QUJD' * (size // 4)}\r\n--x+(1)--\r\n")
 
 
-@pytest.mark.parametrize("disposition", ["attachment", "inline"])
-def test_a_very_large_email_goes_without_its_files_and_the_card_says_so(disposition):
-    made = run(CHECK_IT, raw=big(2_000_000, disposition=disposition), replies=[done()])
-    went = message_from_string(made["sent"][0]["options"]["payload"], policy=policy.default)
-    assert len(made["sent"][0]["options"]["payload"]) < 2_000
-    assert went["Subject"] == "Invoice" and went["Received"]
-    parts = [p for p in went.walk() if not p.is_multipart()]
-    assert [p.get_content_type() for p in parts] == ["text/plain", "text/html", "application/pdf"]
-    assert "Plain words" in parts[0].get_content() and "parcels.example/pay" in parts[1].get_content()
-    assert parts[2].get_filename() == "bill.pdf" and not parts[2].get_payload().strip()
-    assert "We didn't look inside them" in words(last(made))
+def went(made):
+    return message_from_string(made["sent"][0]["options"]["payload"], policy=policy.default)
+
+
+PAY = {"plain": "Pay here", "html": '<p>Pay <a href="https://parcels.example/pay">here</a></p>' * 40}
+
+
+def test_a_very_large_email_goes_as_the_words_gmail_shows_and_the_card_says_so():
+    made = run(CHECK_IT, replies=[done()], email={"raw": big(), "files": ["bill.pdf", "Bel\u00e4ge 'neu'.pdf.exe"], **PAY})
+    sent = went(made)
+    assert len(made["sent"][0]["options"]["payload"]) < 6_000
+    assert (sent["Subject"], sent["Received"]) == ("Invoice", "from mail.example")
+    parts = [p for p in sent.walk() if not p.is_multipart()]
+    assert [p.get_content_type() for p in parts] == ["text/plain", "text/html"] + ["application/octet-stream"] * 2
+    assert parts[0].get_content().strip() == "Pay here" and parts[1].get_content().strip() == PAY["html"]
+    assert [p.get_filename() for p in parts[2:]] == ["bill.pdf", "Bel\u00e4ge 'neu'.pdf.exe"]
+    assert not any(p.get_payload(decode=True).strip() for p in parts[2:])
+    assert "we only read its words. We didn't look at its attached files or pictures" in words(last(made))
+
+
+@pytest.mark.parametrize("head", [
+    "Content-Type: text\r\n", "content-type: application/xhtml+xml\r\n", "Content-Disposition: attachment\r\n",
+    "Content-Transfer-Encoding: base64\r\n", "X-A: 1\rContent-Type: image/png\rX-B: 2\r\n", "X-A: 1\r\r\n",
+    "this line is no header\r\n", "Content-Type : image/png\r\n", "Content-Type: multipart/mixed;\r\n\tboundary=words\r\n",
+])
+def test_however_a_large_email_is_packed_its_words_are_read(head):
+    raw = big(head=head + "Reply-To: c@d.example,\r\n e@f.example\r\n")
+    sent = went(run(CHECK_IT, replies=[done()], email={"raw": raw, **PAY}))
+    assert sent.get_body(("html",)).get_content().strip() == PAY["html"]
+    assert sent.get_body(("plain",)).get_content().strip() == "Pay here"
+    assert (sent["From"], sent["Reply-To"], sent["Subject"]) == ("a@b.example", "c@d.example, e@f.example", "Invoice")
+
+
+@pytest.mark.parametrize("email", [{"raw": big()}, {"raw": big(), "plain": " \r\n", "html": "\n"}, {"no_raw": True}])
+def test_an_email_that_shows_no_words_gets_no_answer(email):
+    made = run(CHECK_IT, email={"files": ["bill.pdf"], **email})
+    assert made["sent"] == [] and words(last(made)).startswith("There is nothing to check here")
+
+
+def test_the_words_are_read_even_when_the_file_names_are_not_given():
+    sent = went(run(CHECK_IT, replies=[done()], email={"raw": big(), "no_files": True, **PAY}))
+    assert sent.get_body(("html",)).get_content().strip() == PAY["html"] and not list(sent.iter_attachments())
 
 
 def test_an_ordinary_attachment_goes_along():
-    raw = big(200_000)
+    raw = big("Hello", size=200_000)
     made = run(CHECK_IT, raw=raw, replies=[done()])
     assert made["sent"][0]["options"]["payload"] == raw
-    assert "left out" not in words(last(made))
+    assert "very large" not in words(last(made))
 
 
 def test_too_much_text_is_not_sent_at_all():
-    made = run(CHECK_IT, raw=big(8, body="word " * 400_000))
+    made = run(CHECK_IT, email={"raw": big(), "plain": "x", "html": "word " * 400_000})
     assert made["sent"] == [] and words(last(made)).startswith("This email is too long")
 
 
@@ -267,11 +303,17 @@ def test_when_gmail_only_gives_the_parts():
     made = run(CHECK_IT, replies=[done()], email={
         "no_raw": True, "plain": "Payez ici: caf\u00e9 \U0001f431", "html": "<p>Payez</p>" * 40,
         "headers": {"From": "a@b.example", "Subject": "Bonjour\r\nX-Injected: 1", "Message-ID": "<1@b.example>"}})
-    went = message_from_string(made["sent"][0]["options"]["payload"], policy=policy.default)
-    assert went["From"] == "a@b.example" and went["X-Injected"] is None
-    assert went.get_body(("plain",)).get_content().strip() == "Payez ici: caf\u00e9 \U0001f431"
-    assert went.get_body(("html",)).get_content().strip() == "<p>Payez</p>" * 40
+    sent = went(made)
+    assert sent["From"] == "a@b.example" and sent["X-Injected"] is None
+    assert sent.get_body(("plain",)).get_content().strip() == "Payez ici: caf\u00e9 \U0001f431"
+    assert sent.get_body(("html",)).get_content().strip() == "<p>Payez</p>" * 40
     assert "Gmail only gave us a part of this email" in words(last(made))
+
+
+@pytest.mark.parametrize("email", [{"no_raw": True}, {"raw": big()}])
+def test_the_same_email_makes_the_same_request_again(email):
+    first, second = [run(CHECK_IT, replies=[done()], email={**email, **PAY})["sent"][0]["options"]["payload"] for _ in range(2)]
+    assert first == second
 
 
 # ---- the button and the real server together -------------------------------

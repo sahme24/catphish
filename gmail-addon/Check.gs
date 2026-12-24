@@ -33,6 +33,7 @@ function checkEmail(e) {
   } catch (_) {
     return show(problemCard('unread'));
   }
+  if (!email.raw) return show(problemCard('empty'));
   if (email.raw.length > MOST) return show(problemCard('too_big'));
   return show(ask('check', email.raw, { note: email.note }));
 }
@@ -100,7 +101,7 @@ function problemIn(status, reply) {
 // ---- reading the open email ----------------------------------------------
 
 /** The email that is open, as it arrived, headers and all. `note` says what
- *  the person should know about what was sent. */
+ *  the person should know about what was sent. No `raw`: Gmail shows no words. */
 function openEmail(e) {
   GmailApp.setCurrentMessageAccessToken(e.gmail.accessToken);
   const message = GmailApp.getMessageById(e.gmail.messageId);
@@ -110,59 +111,73 @@ function openEmail(e) {
   } catch (_) {
     // Then the parts Gmail does give are put together below.
   }
-  if (!raw) return { raw: fromParts(message), note: 'part' };
-  if (raw.length > MOST) return { raw: withoutFiles(raw, 0), note: 'no_files' };
-  const head = raw.slice(0, endOfHeaders(raw).at);
+  // The same email makes the same request, so a second tap finds the first check.
+  const mark = 'catphish-' + String(e.gmail.messageId).replace(/[^\w-]/g, '');
+  if (!raw) return { raw: fromParts(message, someHeaders(message), mark), note: 'part' };
+  const head = raw.slice(0, endOfHeaders(raw));
+  if (raw.length > MOST) return { raw: fromParts(message, allHeaders(head), mark), note: 'no_files' };
   // Every email that arrived carries one of these lines, whoever wrote it.
   return { raw: raw, note: /^(?:x-)?received[ \t]*:|^delivered-to[ \t]*:/im.test(head) ? '' : 'own' };
 }
 
-/** Where the headers of an email, or of one part of it, end. */
-function endOfHeaders(text) {
-  const start = /^\r?\n/.exec(text);
-  if (start) return { at: 0, gap: start[0].length };
-  const found = /\r?\n\r?\n/.exec(text);
-  return found ? { at: found.index, gap: found[0].length } : { at: text.length, gap: 0 };
+/** Where the headers of an email end. */
+function endOfHeaders(raw) {
+  if (/^\r?\n/.test(raw)) return 0;
+  const found = /\r?\n\r?\n/.exec(raw);
+  return found ? found.index : raw.length;
 }
 
-/** The same email with every attached file and picture emptied. Their names stay. */
-function withoutFiles(text, depth) {
-  const end = endOfHeaders(text);
-  const top = text.slice(0, end.at + end.gap);
-  const body = text.slice(end.at + end.gap);
-  const lines = text.slice(0, end.at).replace(/\r?\n[ \t]+/g, ' ');
-  const kind = (/^content-type[ \t]*:[ \t]*([^\s;]+)/im.exec(lines) || ['', 'text/plain'])[1].toLowerCase();
-  const mark = /^content-type[ \t]*:.*?\bboundary[ \t]*=[ \t]*(?:"([^"]+)"|([^\s;]+))/im.exec(lines);
-  if (kind.indexOf('multipart/') === 0 && mark && depth < 10) {
-    const line = (mark[1] || mark[2]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const pieces = body.split(new RegExp('((?:^|\\r?\\n)--' + line + '(?:--)?[ \\t]*(?=\\r?\\n|$))'));
-    // Text before the first mark, then mark, part, mark, part.
-    return top + pieces.slice(1).map(function (piece, i) {
-      if (i % 2 === 0) return piece;
-      const first = (/^\r?\n/.exec(piece) || [''])[0];
-      return first + withoutFiles(piece.slice(first.length), depth + 1);
-    }).join('');
-  }
-  const file = /^content-disposition[ \t]*:[ \t]*attachment\b/im.test(lines);
-  return !file && (kind === 'text/plain' || kind === 'text/html') ? text : top;
-}
-
-/** An email built from the parts Gmail gives, when it won't give the whole. */
-function fromParts(message) {
-  const lines = [];
-  ['Return-Path', 'Received-SPF', 'Authentication-Results', 'From', 'Reply-To', 'To', 'Subject',
-    'Date', 'Message-ID', 'List-Unsubscribe'].forEach(function (name) {
-    const value = String(message.getHeader(name) || '').replace(/\s+/g, ' ').trim();
-    if (value) lines.push(name + ': ' + value);
+/** The headers of an email that is put together again, line by line. What said
+ *  how its own parts were packed is left out, and so is a line that is no
+ *  header: a program that reads the email could take it for the first words. */
+function allHeaders(head) {
+  let keep = false;
+  return head.split(/\r\n|\r|\n/).filter(function (line) {
+    if (!/^[ \t]/.test(line)) keep = /^[!-9;-~]+:/.test(line) && !/^(?:content-|mime-version:)/i.test(line);
+    return keep;
   });
-  const mark = 'catphish-' + Utilities.getUuid();
-  lines.push('MIME-Version: 1.0', 'Content-Type: multipart/alternative; boundary="' + mark + '"', '');
-  [['text/plain', message.getPlainBody()], ['text/html', message.getBody()]].forEach(function (part) {
-    lines.push('--' + mark, 'Content-Type: ' + part[0] + '; charset=UTF-8',
+}
+
+/** The headers Gmail gives one by one, when it won't give the whole email. */
+function someHeaders(message) {
+  return ['Return-Path', 'Received-SPF', 'Authentication-Results', 'From', 'Reply-To', 'To', 'Subject',
+    'Date', 'Message-ID', 'List-Unsubscribe'].map(function (name) {
+    const value = String(message.getHeader(name) || '').replace(/\s+/g, ' ').trim();
+    return value && name + ': ' + value;
+  }).filter(Boolean);
+}
+
+/** An email put together from its headers and the words Gmail itself shows, so
+ *  none of them is missed. Attached files go along by name only. "" without words. */
+function fromParts(message, headers, mark) {
+  const words = [['text/plain', message.getPlainBody() || ''], ['text/html', message.getBody() || '']];
+  if (!words.some(function (part) { return part[1].trim(); })) return '';
+  const lines = ['MIME-Version: 1.0', 'Content-Type: multipart/mixed; boundary="' + mark + '"'].concat(headers,
+    '', '--' + mark, 'Content-Type: multipart/alternative; boundary="words-' + mark + '"', '');
+  words.forEach(function (part) {
+    lines.push('--words-' + mark, 'Content-Type: ' + part[0] + '; charset=UTF-8',
       'Content-Transfer-Encoding: base64', '',
-      Utilities.base64Encode(part[1] || '', Utilities.Charset.UTF_8).replace(/.{76}/g, '$&\r\n'));
+      Utilities.base64Encode(part[1], Utilities.Charset.UTF_8).replace(/.{76}/g, '$&\r\n'));
+  });
+  lines.push('--words-' + mark + '--');
+  fileNames(message).forEach(function (name) {
+    lines.push('--' + mark, 'Content-Type: application/octet-stream',
+      "Content-Disposition: attachment; filename*=UTF-8''" + name, '', '');
   });
   return lines.concat('--' + mark + '--', '').join('\r\n');
+}
+
+/** The names of the attached files, ready for a header. */
+function fileNames(message) {
+  try {
+    return message.getAttachments({ includeInlineImages: false }).slice(0, 50).map(function (file) {
+      return encodeURIComponent(file.getName() || 'file').replace(/['()*]/g, function (sign) {
+        return '%' + sign.charCodeAt(0).toString(16);
+      });
+    });
+  } catch (_) {
+    return [];      // the card says that nobody looked at the files
+  }
 }
 
 // ---- setting up ----------------------------------------------------------

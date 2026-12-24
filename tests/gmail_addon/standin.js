@@ -115,6 +115,12 @@ const message = {
   getHeader(name) { calls.push('getHeader'); return (email.headers || {})[name] || ''; },
   getPlainBody() { calls.push('getPlainBody'); return email.plain || ''; },
   getBody() { calls.push('getBody'); return email.html || ''; },
+  getAttachments(options) {
+    calls.push('getAttachments');
+    need(Object.keys(options || {}).every((name) => ['includeInlineImages', 'includeAttachments'].includes(name)), 'unknown option');
+    if (email.no_files) throw new Error('Specified permissions are not sufficient');
+    return (email.files || []).map((name) => ({ getName: () => name }));
+  },
 };
 const GmailApp = {
   setCurrentMessageAccessToken(token) {
@@ -171,7 +177,6 @@ function real(url, options) {
 
 const Utilities = {
   Charset: { UTF_8: 'UTF_8' },
-  getUuid: () => '00000000-0000-4000-8000-000000000000',
   base64Encode(value, charset) { need(charset === 'UTF_8', 'say which letters'); return Buffer.from(value, 'utf8').toString('base64'); },
   base64DecodeWebSafe: (value) => [...Buffer.from(value, 'base64url')],
   newBlob: (bytes) => ({ getDataAsString: () => Buffer.from(bytes).toString('utf8') }),
