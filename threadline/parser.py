@@ -15,7 +15,7 @@ import re
 import unicodedata
 import secrets
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from email.feedparser import FeedParser
 from email.parser import BytesHeaderParser
@@ -567,8 +567,7 @@ class ParsedEmail:
     raw: bytes = b""
 
 
-_AUTH_RE = re.compile(r"\b(spf|dkim|dmarc)\s*=\s*([a-z]+)", re.I)
-_CLIENT_IP_RE = re.compile(r"client-ip[=\s]+([0-9a-f.:]+)", re.I)
+_CLIENT_IP_RE = re.compile(r"(?<![^\s;])client-ip[=\s]+([0-9a-f.:]+)", re.I)
 _SENDER_IP_RE = re.compile(r"sender IP(?: is)?\s+([0-9a-f.:]+)", re.I)
 _PERMITTED_IP_RE = re.compile(r"\bdesignates\s+([0-9a-f.:]+)\s+as\s+permitted\b", re.I)
 _RECEIVED_IP_RE = re.compile(r"[\[\(]([0-9]{1,3}(?:\.[0-9]{1,3}){3})[\]\)]")
@@ -583,40 +582,106 @@ def _is_public_ip(value: str) -> bool:
     return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast)
 
 
-def _results_of(line: str) -> str:
-    """Whose sign-in results a line holds: the end of the server's name. Microsoft can leave it out."""
+def _raw_lines(msg: EmailMessage, *headers: str) -> Iterator[tuple[str, str]]:
+    """These headers as they stand, each in one line. Words in coded letters are the sender's, and
+    could turn into results."""
+    for name, value in msg.raw_items():
+        if name.lower() in headers:
+            yield name.lower(), _as_written(re.sub(r"[\r\n]+", "", str(value)))[:_MAX_RESULTS]
+
+
+_QUOTES_RE = re.compile(rf'\\.|{_QUOTED}"')
+_ONE_WORD_RE = re.compile(r'"([^\s;()"\\]++)"')
+_SIGNS = {"spf", "dkim", "dmarc"}
+_CHECK_RE = re.compile(r"\s*+(spf|dkim|dmarc|arc|compauth)\s*+=\s*+([a-z]++)", re.I)
+_FAILED = ("fail", "softfail", "permerror")
+_FAILED_RE = re.compile(rf"(?:^|;)\s*+(spf|dkim|dmarc)\s*+=\s*+({'|'.join(_FAILED)})\b", re.I)
+_FOR_RE = re.compile(r"(?<!\S)(header\.(?:d|i|from)|smtp\.mailfrom)\s*+=\s*+([^\s;]++)", re.I)
+
+
+def _unquoted(line: str) -> str:
+    """Quoted text can hold words the sender chose, such as an address that spells out "dkim=pass".
+    Only single words stay."""
+    return _QUOTES_RE.sub(lambda said: said[0] if said[0][0] != '"' else word[1] if (word := _ONE_WORD_RE.fullmatch(said[0])) else "?", line)
+
+
+def _checks(line: str) -> list[tuple[str, str, str]]:
+    """The checks in one line of sign-in results: which one, how it went, and all it says. Each has
+    a part of its own, and starts it. After half a note or half a quote nobody can tell whose words it holds."""
+    plain = _without_notes(_unquoted(line), " ") if line.count("(") < 100 else ""       # no mailbox writes that many notes
+    checks = [(said[1].lower(), said[2].lower(), part) for part in re.split(r'[("]', plain, maxsplit=1)[0].split(";")
+              if (said := _CHECK_RE.match(part))]
+    # Nobody adds a failure to their own email, so one counts wherever it stands.
+    seen = {check for check, _, _ in checks}
+    return checks + [(check.lower(), outcome.lower(), "") for check, outcome in _FAILED_RE.findall(line)
+                     if check.lower() == "dmarc" or check.lower() not in seen]
+
+
+def _site(value: str) -> str:
+    """The domain in a value, spelled as computers do: bücher.example is xn--bcher-kva.example."""
+    site = value.rpartition("@")[2].strip("<>.,").lower()
+    try:
+        return site if site.isascii() else site.encode("idna").decode()
+    except UnicodeError:
+        return site
+
+
+def _is_part_of(site: str, other: str) -> bool:
+    """True if they are the same, or one belongs to the other: mail.shop.example and shop.example."""
+    return site == other or "." in site and other.endswith("." + site) or "." in other and site.endswith("." + other)
+
+
+def _server(line: str) -> str:
+    """The server that wrote a line of results. Microsoft can leave its name out."""
     first = (line.split(";")[0].split() or [""])[0].lower()
-    return "" if "=" in first else ".".join(first.split(".")[-2:])
+    return "" if "=" in first else first
+
+
+def _results_of(line: str) -> str:
+    """Whose results a line holds: the end of the server's name."""
+    return ".".join(_server(line).split(".")[-2:])
 
 
 def _own_results(msg: EmailMessage) -> list[str]:
-    """The sign-in results of the mailbox an email arrived in, the newest first. Some write a line
-    for each check. Only these count: what stands below the line that says how the email came in
-    was in it before, and the sender may have written it."""
-    own = []
-    for name, value in msg.raw_items():
-        name = name.lower()
-        if name == "received" and own:
+    """The sign-in results of the mailbox an email arrived in, the newest first. Only these count:
+    what stands below the line that says how the email came in was in it before, and the sender may
+    have written it. Some mailboxes write a line for each check, and the sender's own can stand
+    right below. So each check counts once, and nothing after a line that holds several."""
+    own, seen, top, read = [], set(), True, 0
+    for name, line in _raw_lines(msg, "received", "authentication-results", "arc-authentication-results"):
+        if name == "arc-authentication-results":
+            if top:         # above all else, where only the mailbox can write: Zoho puts its results there
+                return [re.sub(r"\s*i\s*=\s*\d+\s*;", "", line, count=1)]
+            continue
+        top = False
+        if own and (name == "received" or _results_of(line) != _results_of(own[0])):
             break
-        if name == "authentication-results":
-            line = str(msg.policy.header_fetch_parse(name, value))[:_MAX_RESULTS]
-            if own and _results_of(line) != _results_of(own[0]):
-                break
+        if name == "received":
+            continue
+        checks = {check for check, _, _ in _checks(line)}
+        if not checks & seen:
             own.append(line)
+            seen |= checks
+        read += 1
+        if len(checks & _SIGNS) > 1 or read == 20 or _results_of(line) == "google.com":
+            break
     return own
 
 
-def _auth_results(msg: EmailMessage, own: list[str]) -> dict[str, str]:
+def _auth_results(msg: EmailMessage, own: list[str], sender: str) -> dict[str, str]:
     """The mailbox's Authentication-Results / Received-SPF headers in one view."""
     results = {"spf": "unknown", "dkim": "unknown", "dmarc": "unknown"}
     details = {"spf": "", "dkim": "", "dmarc": ""}
 
     for header in own:
-        for mech, outcome in _AUTH_RE.findall(header):
-            mech = mech.lower()
-            if results.get(mech) in ("unknown", "none"):
-                results[mech] = outcome.lower()
-                details[mech] = header.strip()
+        for check, outcome, part in _checks(header):
+            if check not in results:
+                continue
+            if check == "dmarc" and outcome == "pass" and not _for_the_sender(part, sender):
+                outcome = "fail"        # it passed for another address than the one people see
+            if results[check] in ("unknown", "none") or check == "dmarc" and results[check] == "pass" and outcome in _FAILED:
+                results[check] = outcome
+                details[check] = header.strip()
 
     received_spf = msg.get("Received-SPF", "").strip()
     if received_spf and results["spf"] == "unknown":
@@ -628,24 +693,36 @@ def _auth_results(msg: EmailMessage, own: list[str]) -> dict[str, str]:
     return {**results, **{f"{k}_detail": v for k, v in details.items()}}
 
 
-# Comments and quoted text can hold words the sender chose, such as an address
-# that spells out "dkim=pass".
-_FREE_TEXT_RE = re.compile(r'\([^()]*\)|"[^"]*"')
-_PASSED_RE = re.compile(r"\s*(?:spf|dkim|dmarc)\s*=\s*pass\b", re.I)
-_PROVEN_RE = re.compile(r"\b(?:header\.(?:d|i|from)|smtp\.mailfrom)\s*=\s*(?:[^\s;@]*@)?"
-                        r"([a-z0-9.-]+)", re.I)
+def _named(part: str) -> list[tuple[str, str]]:
+    """The domains a check was about: where it says so, and which."""
+    return [(what.lower(), site) for what, value in _FOR_RE.findall(part) if re.fullmatch(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)+", site := _site(value))]
+
+
+def _for_the_sender(part: str, sender: str) -> bool:
+    """True unless a check names another address than the one in "From"."""
+    named = [site for what, site in _named(part) if what == "header.from"]
+    return not named or not sender or any(_is_part_of(site, _site(sender)) for site in named)
 
 
 def _proven_in(line: str) -> list[str]:
     """The domains that SPF, DKIM or DMARC passed for, in one line of results."""
-    return [d.lower().strip(".") for part in _FREE_TEXT_RE.sub(" ", line).split(";") if _PASSED_RE.match(part)
-            for d in _PROVEN_RE.findall(part)]
+    checks = _checks(line)
+    counts = _SIGNS - {check for check, outcome, _ in checks if check == "dmarc" and outcome in _FAILED}
+    return [site for check, outcome, part in checks if outcome == "pass" and check in counts for _, site in _named(part)]
+
+
+# These mailboxes split their results over several lines, and always write all of them.
+_IN_SEVERAL_LINES = ("icloud.com", "protonmail.ch", "messagingengine.com")
+
+
+def _surely_own(own: list[str]) -> list[str]:
+    """The lines nobody but the mailbox can have written: the newest one, mostly."""
+    return own if own and _results_of(own[0]) in _IN_SEVERAL_LINES else own[:1]
 
 
 def _proven_domains(own: list[str]) -> tuple[str, ...]:
-    """The domains that SPF, DKIM or DMARC passed for. Only the newest line counts: the mailbox
-    surely wrote that one."""
-    return tuple(dict.fromkeys(_proven_in(own[0]))) if own else ()
+    """The domains that SPF, DKIM or DMARC passed for."""
+    return tuple(dict.fromkeys(site for line in _surely_own(own) for site in _proven_in(line)))
 
 
 # ---- emails that another mailbox passed on ----------------------------------
@@ -656,30 +733,33 @@ def _proven_domains(own: list[str]) -> tuple[str, ...]:
 
 # They seal what they saw when an email came in.
 _SEALERS = ("google.com", "microsoft.com", "pphosted.com")
-_ARC_PASS_RE = re.compile(r"(?:^|;)\s*arc\s*=\s*pass\b", re.I)
 # Microsoft's own words for "a service we trust passed it on".
-_TRUSTED_SEAL_RE = re.compile(r"\bcompauth\s*=\s*pass\s+reason\s*=\s*130\b", re.I)
+_TRUSTED_SEAL_RE = re.compile(r"\s*compauth\s*=\s*pass\s+reason\s*=\s*130\b", re.I)
 # Gmail looks up the name of the server that hands it an email, and puts a dot behind it.
 _HANDED_TO_GMAIL_RE = re.compile(r"from \S+ \(([a-z0-9.-]{1,253})\. \[[0-9a-f.:]+\]\) by mx\.google\.com ", re.I)
-_OUTLOOK_HOP_RE = re.compile(r"from .{1,300}? by [a-z0-9.-]{1,200}\.outlook\.com ", re.I)
+# From one of Outlook's own machines to another. An email from anywhere else shows that address here,
+# and one written in Outlook itself didn't come by mail.
+_OUTLOOK = r"[a-z0-9.-]{1,200}\.(?:outlook\.com|outlook\.office365\.com|exchangelabs\.com)"
+_OUTLOOK_HOP_RE = re.compile(
+    rf"from {_OUTLOOK} \(\[?(?:2603:10[9a-d]6:|2a01:111:e400:|::1\b|fe80:|10\.)[0-9a-f:.%]{{0,60}}\]?\) "
+    rf"by {_OUTLOOK} \([^()]{{0,80}}\) with Microsoft SMTP Server ", re.I)
 
 
 def _saw_it_pass(line: str, sender: str) -> bool:
     """True if these results prove the address in "From"."""
-    return any(d == sender or d.endswith("." + sender) or "." in d and sender.endswith("." + d)
-               for d in _proven_in(line))
+    return any(_is_part_of(site, _site(sender)) for site in _proven_in(line))
 
 
 def _sealed(msg: EmailMessage, own: list[str], sender: str) -> str:
-    """What the first service noted, if only services we know passed it on and the mailbox found
-    their seals unbroken."""
-    if not own or not _ARC_PASS_RE.search(_FREE_TEXT_RE.sub(" ", own[0])):
+    """What the first service noted, if only services we know, or the mailbox itself, passed it on and
+    the mailbox found their seals unbroken."""
+    if not any((check, outcome) == ("arc", "pass") for line in _surely_own(own) for check, outcome, _ in _checks(line)):
         return ""
-    by = [dict(tag.strip().partition("=")[::2] for tag in str(seal)[:_MAX_RESULTS].split(";")).get("d", "").strip().lower()
-          for seal in msg.get_all("ARC-Seal", [])]
-    first = [line for line in (str(v)[:_MAX_RESULTS] for v in msg.get_all("ARC-Authentication-Results", []))
-             if re.match(r"\s*i\s*=\s*1\s*;", line)]
-    known = by and all(any(d == s or d.endswith("." + s) for s in _SEALERS) for d in by)
+    by = [dict(tag.strip().partition("=")[::2] for tag in seal.split(";")).get("d", "").strip().lower()
+          for _, seal in _raw_lines(msg, "arc-seal")]
+    first = [line for _, line in _raw_lines(msg, "arc-authentication-results") if re.match(r"\s*i\s*=\s*1\s*;", line)]
+    known = by and all(any(site == s or site.endswith("." + s) for s in _SEALERS) or "." in site and _server(own[0]).endswith("." + site)
+                       for site in by)
     return first[0] if known and len(first) == 1 and _saw_it_pass(first[0], sender) else ""
 
 
@@ -687,8 +767,8 @@ def _outlook_to_gmail(msg: EmailMessage, sender: str) -> str:
     """Outlook.com puts no seal on what it passes on. Gmail notes that Microsoft's server handed the
     email over, and below that come Microsoft's own lines, with what it saw. "" if that isn't so."""
     handed = hops = 0
-    for name, value in msg.raw_items():
-        name, line = name.lower(), " ".join(str(value)[:_MAX_RESULTS].split())
+    for name, line in _raw_lines(msg, "received", "authentication-results"):
+        line = " ".join(line.split())
         if name == "received" and not handed:
             found = _HANDED_TO_GMAIL_RE.match(line)
             if found and found[1].lower().endswith(".outbound.protection.outlook.com"):
@@ -699,7 +779,7 @@ def _outlook_to_gmail(msg: EmailMessage, sender: str) -> str:
             if not _OUTLOOK_HOP_RE.match(line):
                 return ""
             hops += 1
-        elif name == "authentication-results" and hops:
+        elif hops:
             return line if _saw_it_pass(line, sender) else ""
     return ""
 
@@ -708,7 +788,7 @@ def _passed_on(msg: EmailMessage, own: list[str], sender: str) -> tuple[bool, st
     """Whether another mailbox passed this email on after the sender's checks had passed there,
     and what it noted then, when that is still in the email."""
     noted = _sealed(msg, own, sender) or _outlook_to_gmail(msg, sender)
-    return bool(noted or own and _TRUSTED_SEAL_RE.search(_FREE_TEXT_RE.sub(" ", own[0]))), noted
+    return bool(noted or any(_TRUSTED_SEAL_RE.match(part) for line in own[:1] for _, _, part in _checks(line))), noted
 
 
 def _sender_ip(msg: EmailMessage, own: list[str], noted: str) -> str:
@@ -722,10 +802,12 @@ def _sender_ip(msg: EmailMessage, own: list[str], noted: str) -> str:
     Then what our own mailbox noted, then the earliest Received hop that
     carries a public address.
     """
-    for header in (noted, msg.get("Received-SPF", ""), *own):
-        m = _CLIENT_IP_RE.search(header) or _SENDER_IP_RE.search(header) or _PERMITTED_IP_RE.search(header)
-        if m and _is_public_ip(m.group(1)):
-            return m.group(1)
+    for header in (noted, *[line for _, line in _raw_lines(msg, "received-spf")][:1], *own):
+        # The address the sender chose can spell out one of these too: it's in quotes then, or stands before "designates".
+        said = _unquoted(header)
+        found = _CLIENT_IP_RE.findall(_without_notes(said, " "))[:1] or _SENDER_IP_RE.findall(said)[:1] or _PERMITTED_IP_RE.findall(said)[-1:]
+        if found and _is_public_ip(found[0]):
+            return found[0]
 
     originating = msg.get("X-Originating-IP", "").strip("[] ")
     if _is_public_ip(originating):
@@ -1164,11 +1246,11 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
     msg.policy.used["read"] += min(max(0, work - _WORK_FREE), msg.policy.most_read - _WORDS_KEPT)
 
     from_display, from_addr = _person(msg, "from")
-    own = _own_results(msg)
-    auth = _auth_results(msg, own)
+    own, sender = _own_results(msg), from_addr.rpartition("@")[2].lower()
+    auth = _auth_results(msg, own, sender)
     passed_on, noted = False, ""
-    if any(auth[check] in ("fail", "softfail", "permerror") for check in ("spf", "dkim", "dmarc")):
-        passed_on, noted = _passed_on(msg, own, from_addr.rpartition("@")[2].lower())
+    if any(auth[check] in _FAILED for check in ("spf", "dkim", "dmarc")):
+        passed_on, noted = _passed_on(msg, own, sender)
     texts, pages, hidden, also, links = [], [], [], [], []
     seen = "\n\n".join(filter(None, (_read_parts(email, texts, pages, hidden, also, links)[1] for email in emails)))
     if not (seen + "".join(pages)).strip():
