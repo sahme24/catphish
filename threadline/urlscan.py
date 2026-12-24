@@ -152,7 +152,7 @@ REAL_SITES = {
 # 2026: the country's register, the site's certificate, its name servers or the
 # company's own page says whose it is. A name nobody could prove isn't here.
 REAL_SITES |= {f"{name}.{ending}" for name, endings in
-               json.loads(Path(__file__).with_name("own_sites.json").read_text(encoding="utf-8")).items()
+               json.loads((Path(__file__).with_name("patterns") / "own_sites.json").read_text(encoding="utf-8")).items()
                for ending in endings.split()}
 # Sites about a company, or that only share its letters: news, fans, a newspaper,
 # a mover called Apple, makers of UPS batteries, the CRA of another country. They
