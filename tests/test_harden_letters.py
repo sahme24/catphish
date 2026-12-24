@@ -83,10 +83,44 @@ def test_a_copy_of_the_letter_under_a_warning_is_a_doubt_and_no_verdict():
     assert score(*SCAMS["not a scammer"][:2]) >= MALICIOUS_AT
 
 
+# --- newsletters and long emails tell many stories --------------------------------
+
+NEWS = {
+    "jobs": "Campus digest. Jobs: library helper, earn $100 per day, flexible hours, no experience needed, part time. The chess club is on Telegram and WhatsApp.",
+    "loans": "We offer loans from 5,000 to 50,000 CAD at 8% interest rate. Apply online, checking your rate changes nothing, and there is never an upfront fee.",
+    "travel": "A reader writes: we were robbed in Rome and were stuck for days. The hotel wanted money, so my sister had to wire cash.",
+}
+
+
+@pytest.mark.parametrize("name", NEWS)
+def test_a_newsletter_from_its_own_address_is_quiet_and_from_a_free_one_is_not(name):
+    body = NEWS[name] + "\n\nUnsubscribe | Manage preferences"
+    assert score("Oak News <news@oaknews.example>", body) < SUSPICIOUS_AT <= score("Oak News <oaknews7731@gmail.com>", body)
+
+
+def test_the_last_line_of_a_newsletter_excuses_no_threat_and_no_gift_cards():
+    for name in ("video of you", "gift cards from the boss"):
+        assert score("Oak News <news@oaknews.example>", SCAMS[name][1] + "\n\nUnsubscribe") >= SUSPICIOUS_AT, name
+
+
+def test_a_long_email_that_catches_up_is_no_vague_favour():
+    asks = ("Are you available? I have a small task for you.", "I'm in a meeting and can't talk.")
+    apart, together = f"\n\n{SMALL_TALK * 12}\n\n".join(asks), " ".join(asks)
+    for sender in ("Kim <kim@oakbakery.example>", "Kim <kim.oak@gmail.com>"):
+        assert score(sender, apart) < SUSPICIOUS_AT <= score(sender, together)
+
+
+def test_your_own_company_may_show_you_such_a_letter():
+    training = "Scam awareness month. Here is a typical letter.\n\n" + SCAMS["not a scammer"][1]
+    own, other = "IT <it@home.example>", "IT <it@anon.example>"         # it is sent to sam@home.example
+    assert scan(mail(own, "Hello", training), offline=True).score < SUSPICIOUS_AT <= scan(mail(other, "Hello", training), offline=True).score
+    assert scan(mail(own, "Hello", SCAMS["not a scammer"][1]), offline=True).score >= SUSPICIOUS_AT
+
+
 # --- letters nobody can see, or drawn in another style ---------------------------
 
 UNSEEN = {"soft hyphen": "\u00ad", "joiner": "\u034f", "hangul filler": "\u3164", "variation selector": "\ufe0f", "more selectors": "\U000e0103",
-          "tag": "\U000e0041", "khmer": "\u17b5", "music": "\U0001d175"}
+          "tag": "\U000e0041", "khmer": "\u17b5", "music": "\U0001d175", "delete": "\x7f", "control": "\x01", "late control": "\x9d", "empty braille": "\u2800"}
 
 
 def split(text, unseen):
@@ -124,6 +158,11 @@ def test_soft_hyphens_are_no_disguise_but_other_unseen_letters_are():
     news = "Our news\u00adletter: garden\u00ading, neigh\u00adbours and the communi\u00adty"
     assert reveal(news) == ("Our newsletter: gardening, neighbours and the community", [])
     assert reveal(news.replace("\u00ad", "\u034f"))[1] and reveal(news.replace("\u00ad", "\u00ad\u200b"))[1]
+
+
+def test_quotes_from_the_wrong_alphabet_are_no_disguise():
+    # Old mail programs name one alphabet and write another, and then every apostrophe comes out as a control character.
+    assert reveal("It\x92s ready, don\x92t wait \x96 thanks") == ("Its ready, dont wait  thanks", [])
 
 
 @pytest.mark.parametrize("text", ["Crédit à l’été, déjà vu", "मुझे कल फ़ोन करें", "您的包裹，请付款！", "مرحبا، كيف حالك؟", "10 m² at 20 ℃, 5 ½ ™"])

@@ -113,7 +113,8 @@ _YOUR_LICENCE = _any(r"\byour (?:driver'?s? )?licen[cs]e\b.{0,60}\b(?:suspen\w*|
 # Real police and court clerks leave a number and wait. They don't set the clock
 # running on an arrest, or take money to stop one.
 _ARREST = _any(r"\bwarrant\b.{0,50}\b(?:your (?:arrest|name)|for you)\b", r"\b(?:to arrest you|you will be arrested)\b")
-_CALL_AT_ONCE = _any(rf"\b{_CALL}\b[^,!?]{{0,50}}\b{_HURRY}\b", rf"\b{_HURRY},? {_CALL}\b", r"\b(?:gift cards?|bitcoin)\b")
+_CALL_AT_ONCE = _any(rf"\b{_CALL}\b[^,!?]{{0,50}}\b{_HURRY}\b", rf"\b{_HURRY},? {_CALL}\b", r"\b(?:gift cards?|bitcoin)\b",
+                     rf"\b{_CALL}\b[^!?]{{0,50}}\bto (?:settle|avoid|stop|drop)\b")
 
 # --- Tax and benefits ----------------------------------------------------------------
 # The government never asks for bank details by text.
