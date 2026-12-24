@@ -88,7 +88,11 @@ struct Agreement: View {
 
 /// Our own sentences with links to pages of the website in them.
 func linked(_ markdown: String) -> AttributedString {
-    (try? AttributedString(markdown: markdown, baseURL: Server.live)) ?? AttributedString(markdown)
+    var text = (try? AttributedString(markdown: markdown, baseURL: Server.live)) ?? AttributedString(markdown)
+    for run in text.runs where run.link != nil {
+        text[run.range].underlineStyle = .single
+    }
+    return text
 }
 
 struct ProblemView: View {
@@ -205,7 +209,7 @@ struct AnswerView: View {
         } else if let plan = answer.plan {
             Panel(title: answer.heading("next_steps", "What to do in the next 5 minutes")) {
                 Steps(steps: plan.next_steps, isNumbered: true)
-                (Text("Check safely: ").bold() + Text(plan.verify)).font(.words)
+                (Text("Check safely: ").font(.strongWords) + Text(plan.verify)).font(.words)
             }
             Panel(title: answer.heading("dont", "What NOT to do")) { Steps(steps: plan.dont) }
             More(title: answer.heading("if_clicked", "If you already clicked, replied or paid")) {
@@ -213,7 +217,7 @@ struct AnswerView: View {
             }
             More(title: answer.heading("contacts", "Who to contact")) {
                 ForEach(Array(plan.contacts.enumerated()), id: \.offset) { _, contact in
-                    (Text("\(contact.who): ").bold() + Text(contact.how)).font(.words)
+                    (Text("\(contact.who): ").font(.strongWords) + Text(contact.how)).font(.words)
                 }
             }
         } else if !answer.verificationStep.isEmpty {

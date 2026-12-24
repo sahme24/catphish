@@ -44,13 +44,13 @@ enum Theme {
 
 /// The website's fonts. All of them grow with the text size set on the phone.
 extension Font {
-    static let huge = Font.custom("Gabarito", size: 40, relativeTo: .largeTitle).weight(.bold)
-    static let headline1 = Font.custom("Gabarito", size: 32, relativeTo: .title).weight(.bold)
-    static let headline2 = Font.custom("Gabarito", size: 22, relativeTo: .title2).weight(.bold)
-    static let words = Font.custom("Figtree", size: 18, relativeTo: .body)
-    static let strongWords = Font.custom("Figtree", size: 18, relativeTo: .body).weight(.semibold)
-    static let button = Font.custom("Figtree", size: 20, relativeTo: .body).weight(.semibold)
-    static let small = Font.custom("Figtree", size: 15, relativeTo: .subheadline)
+    static let huge = Font.custom("Gabarito-Bold", size: 40, relativeTo: .largeTitle)
+    static let headline1 = Font.custom("Gabarito-Bold", size: 32, relativeTo: .title)
+    static let headline2 = Font.custom("Gabarito-Bold", size: 22, relativeTo: .title2)
+    static let words = Font.custom("Figtree-Regular", size: 18, relativeTo: .body)
+    static let strongWords = Font.custom("Figtree-SemiBold", size: 18, relativeTo: .body)
+    static let button = Font.custom("Figtree-SemiBold", size: 20, relativeTo: .body)
+    static let small = Font.custom("Figtree-Regular", size: 15, relativeTo: .subheadline)
 }
 
 struct BigButton: ButtonStyle {
