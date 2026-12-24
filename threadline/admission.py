@@ -19,6 +19,7 @@ import sqlite3
 import sys
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from contextvars import ContextVar, copy_context
 from hashlib import blake2b
 from threading import Lock
@@ -43,6 +44,7 @@ _HELD_BYTES = 75 * 1024 * 1024
 # of their request has been read yet.
 _ROOM_SECONDS = 5
 _DOOR_WAITERS = 50
+_AGAIN_SECONDS = 5    # work nobody waits for asks for a place this often
 # Chrome stops an extension whose request has no answer after 30 seconds, so
 # the extension's streamed requests leave the line before that.
 _STREAM_WAIT_SECONDS = 20
@@ -209,6 +211,32 @@ class WorkBudget:
             return self.leave(who)
         self._ending.add(who)
         next(iter(running)).add_done_callback(lambda _: self.leave_after(who, running))
+
+
+@asynccontextmanager
+async def background_place(budget, who, size, patience):
+    """A place for work that nobody is connected and waiting for. It stands in
+    the same line as everyone else, again and again for `patience` seconds.
+    Raises TimeoutError when there never was a place."""
+    until = time.monotonic() + patience
+    nobody = asyncio.get_running_loop().create_future()     # nobody can leave
+    while True:
+        reason = await budget.knock(who, size, budget.wait_s)
+        if reason is None:
+            reason = await budget.enter(who, size, budget.wait_s, lambda: nobody)
+            if reason is None:
+                break
+            budget.leave(who)
+        if time.monotonic() >= until:
+            raise TimeoutError
+        await asyncio.sleep(_AGAIN_SECONDS)
+    running = set()
+    token = _running.set(running)
+    try:
+        yield
+    finally:
+        _running.reset(token)
+        budget.leave_after(who, running)
 
 
 class Attempts:

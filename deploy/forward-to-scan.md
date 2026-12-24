@@ -11,6 +11,10 @@ reasons, says what to do next, and always ends by saying that
 *Nothing found* is not a guarantee. URLs and email addresses in
 the reply are defanged.
 
+There are two ways to run it. With Resend, the app does everything itself: see
+[Built in, with Resend](#built-in-with-resend). With another mail provider, use
+the endpoint and a small relay of your own, described first.
+
 ## Enable the endpoint
 
 In the app's `.env`:
@@ -129,36 +133,52 @@ await fetch(`${CATPHISH_URL}/api/inbound/email`, {
 Postmark cannot add a custom `X-Inbound-Secret` header, so the relay is
 required (HTTP Basic auth in the webhook URL does not replace it).
 
-## Resend Inbound
+## Built in, with Resend
 
-1. Verify a domain (a subdomain such as `inbound.yourdomain` is best) and
-   enable **Receiving** for it.
-2. Add the MX record Resend shows on the domain page. The value is
-   account/region-specific, e.g. `10 inbound-smtp.us-east-1.amazonaws.com` or
-   `10 receive.forge.rmta.net`. Then wait for it to verify.
-3. Create a webhook for the `email.received` event pointing at your relay.
-4. Resend's webhook carries metadata only. The relay fetches the content,
-   downloads the raw file, then base64-encodes it:
+No relay is needed. Resend tells the app that an email arrived, the app reads
+it, checks the message, and emails the answer back to the person who sent it.
+They can forward an email, paste a message into a new one, or attach a
+screenshot. They see the same three answers as on the website, and
+get the same checks as a guest there, AI included when it is set up.
 
-```js
-// event.data.email_id from the email.received webhook
-const mail = await fetch(
-  `https://api.resend.com/emails/receiving/${event.data.email_id}`,
-  { headers: { Authorization: `Bearer ${RESEND_API_KEY}` } }).then(r => r.json());
-const raw = await fetch(mail.raw.download_url).then(r => r.arrayBuffer());
-await fetch(`${CATPHISH_URL}/api/inbound/email`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json",
-             "X-Inbound-Secret": INBOUND_SHARED_SECRET },
-  body: JSON.stringify({ raw: Buffer.from(raw).toString("base64"),
-                         encoding: "base64" }),
-});
+1. In Resend, open **Emails → Receiving** and copy your receiving address (it
+   ends in `.resend.app`). You need no domain for this.
+2. Add a webhook for `email.received` that points to
+   `https://yourdomain/api/inbound/resend`, and copy its signing secret.
+3. Make an API key that can read received mail. A key that can only send is
+   not enough.
+4. Fill in the app's `.env` and restart:
+
+```bash
+REPORTIT_RESEND_WEBHOOK_SECRET=whsec_...
+REPORTIT_RESEND_READ_KEY=re_...
+REPORTIT_FORWARD_TO=name@example.resend.app
+REPORTIT_FORWARD_ONLY=you@example.com        # who gets an answer
+# the REPORTIT_SMTP_* settings send the answers
 ```
 
-Verify Resend's Svix signature in the relay before doing any work, and keep
-the Resend API key server-side.
+If any of these is missing, the route is off and returns 503. Start with only
+your own address in `REPORTIT_FORWARD_ONLY`. The word `everyone` opens it to
+all.
 
-## Operational notes
+Good to know:
+
+- People only get an answer when their own mail provider vouches for the
+  address they wrote from. Anyone else gets silence, so nobody can make the
+  app write to a stranger.
+- Automatic mail, mailing lists and bounces are never answered.
+- The app does not keep the email. Resend keeps its own copy of received and
+  sent mail for a while, and offers no way to delete one sooner. Say so in
+  your privacy page.
+- Resend counts received and sent mail together. If sign-in emails go through
+  the same account, a public address can use up what they need. Receive with a
+  separate account before you open it to everyone, and put that account's key
+  in `REPORTIT_RESEND_READ_KEY`.
+- To use an address on your own domain, forward it to the receiving address
+  and list both in `REPORTIT_FORWARD_TO`, or give Resend a subdomain. Do not
+  replace the MX records of a domain that already gets mail.
+
+## Operational notes for the relay
 
 - Point the shared secret at a long random value and rotate it by updating
   both the app `.env` and the relay.

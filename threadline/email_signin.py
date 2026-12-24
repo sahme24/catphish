@@ -289,6 +289,16 @@ class Issued(NamedTuple):
     wait: int = 0  # seconds before another code can be asked for
 
 
+def sent_today() -> int:
+    """How many sign-in emails went out since midnight UTC."""
+    conn = _connect()
+    try:
+        return conn.execute("SELECT COUNT(*) FROM email_signin_sends WHERE created_at >= ?",
+                            (db.utc_day(),)).fetchone()[0]
+    finally:
+        conn.close()
+
+
 def cooldown(sends: int) -> int:
     """Seconds to wait after the `sends`-th send of the hour (1, 2, ...)."""
     return RESEND_SECONDS * 2 ** max(0, sends - 1) if sends > 0 else 0
