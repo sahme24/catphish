@@ -38,7 +38,10 @@ def google_keys(fetch: Callable[[str], dict] = _fetch_json) -> KeySet:
     """Google's signing keys, cached the way Microsoft's are. Google doesn't
     write the issuer beside each key, so it's added here."""
     def with_issuer(url: str) -> dict:
-        document = fetch(url)
+        try:
+            document = fetch(url)
+        except Exception:
+            document = fetch(url)       # once more: without keys every tap is refused for minutes
         return {"keys": [{**key, "issuer": ISSUERS[0]} for key in document.get("keys", [])]}
     return KeySet(CERTS_URL, fetch=with_issuer)
 
@@ -81,19 +84,28 @@ def account(token: str, *, client_id: str, keys: KeySet) -> str:
 
 _REASONS = 3
 _DETAIL = 220
-# The dots in a website's address without http, such as shop.example. A list we
-# name, Phishing.Database, isn't one.
-_ADDRESS_DOT = re.compile(r"(?<=[\w-])\.(?=[a-z][a-z0-9-]|[A-Z][A-Z0-9-])")
+# The dots in a website's address without http, such as shop.example.
+_ADDRESS_DOT = re.compile(r"(?<=[\w-])\.(?=[^\W\d_][\w-])")
+_NUMBER_ADDRESS = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+_A_LIST = "Phishing.Database"       # we name it, and it isn't a site
+_PHONE = re.compile(r"(?<![\w$€£.,-])(?!\d{4}-\d\d-\d\d\b)\+?\(?\d(?:[ ().\u2010-\u2015-]{0,3}\d){6,14}(?!\w)")
+# Letters and dots of double width, and other dots, work like the usual ones.
+_WIDE = re.compile(r"[\uff01-\uff5e\u3002\uff61\u2024]")
 
 
-def _line(text, limit: int = 600) -> str:
+def _line(text, limit: int = 600, ours: bool = False) -> str:
     """One line for the card. Nothing in it can be tapped as a link or an
-    address, and no character is hidden or turns the text around."""
+    address, and no character is hidden or turns the text around. A phone number
+    is left out, unless the words are `ours`: then it's one we give ourselves."""
     text = " ".join("".join(
         c if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn") else " "
         for c in str(text or "")).split())
+    text = _WIDE.sub(lambda m: unicodedata.normalize("NFKC", m.group()).replace("\u3002", "."), text)
     text = re.sub(r"(?i)\bhttp(?=s?:)", "hxxp", defang_contacts(text))
-    text = _ADDRESS_DOT.sub("[.]", text)
+    text = _ADDRESS_DOT.sub("[.]", _NUMBER_ADDRESS.sub(r"\1[.]\2[.]\3[.]\4", text))
+    text = text.replace(_A_LIST.replace(".", "[.]"), _A_LIST)
+    if not ours:
+        text = _PHONE.sub("[number]", text)
     if len(text) <= limit:
         return text
     # Stop at the end of a sentence when there is one.
@@ -120,16 +132,16 @@ def answer(result: dict) -> dict:
     return {
         "label": shown["label"],
         "tone": shown["tone"],
-        "advice": _line(shown["advice"]),
+        "advice": _line(shown["advice"], ours=True),
         "warned": any(f.get("severity") in ("bad", "warn") for f in result.get("findings") or []),
         "reasons": _reasons(result),
-        "next": [_line(result["verification_step"])] if nothing
-        else [_line(step) for step in plan["next_steps"]],
+        "next": [_line(result["verification_step"], ours=True)] if nothing
+        else [_line(step, ours=True) for step in plan["next_steps"]],
         "ai": _line((result.get("ai_opinion") or {}).get("summary"), 1200),
         "checks": [{"name": _line(c["name"]), "status": c["status"], "detail": _line(c["detail"])}
                    for c in result["checks"]],
         "plan": [{"heading": _line(plan["headings"][part]),
-                  "lines": [_line(line) for line in lines]}
+                  "lines": [_line(line, ours=True) for line in lines]}
                  for part, lines in (
                      ("dont", plan["dont"]), ("if_clicked", plan["if_clicked"]),
                      ("contacts", [f"{c['who']}: {c['how']}" for c in plan["contacts"]]))],
@@ -137,6 +149,9 @@ def answer(result: dict) -> dict:
 
 
 # ---- answers waiting to be picked up ---------------------------------------
+
+_LATER_S = 1.0
+
 
 class Waiting:
     """Checks that are running, and answers for a few minutes after. Held in
@@ -160,6 +175,8 @@ class Waiting:
         while len(self._jobs) >= self.most:
             del self._jobs[next(iter(self._jobs))]
         self._jobs[ticket] = (self._clock(), who, job)
+        # Also when nobody taps the button again.
+        job.get_loop().call_later(self.seconds + _LATER_S, self._tidy)
 
     def get(self, ticket, who: str) -> asyncio.Future | None:
         """The check with this ticket, for the person it belongs to only."""

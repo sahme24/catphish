@@ -5,14 +5,15 @@ const COLORS = { bad: '#C9271B', warn: '#8A5A00', ok: '#13773A' };
 const DONT = "Until you know more, don't click its links, don't reply and don't pay.";
 const NOT_CHECKED = "We haven't checked this email. " + DONT;
 const NOTES = {
-  no_files: "This email is very large, so we left out its attached files. We didn't look inside them.",
+  no_files: "This email is very large, so we only read its words. We didn't look at its attached files or pictures.",
   part: "Gmail only gave us a part of this email, so some checks couldn't run.",
   own: "This looks like an email you wrote yourself, so there is no other sender to check.",
 };
 
 const PROBLEMS = {
   no_more_today: ["You've used today's checks", 'You can check more emails tomorrow. ' + NOT_CHECKED],
-  busy: ['CatPhish is busy', 'Wait a minute, then try again. ' + NOT_CHECKED, 'Try again'],
+  busy: ['CatPhish is busy', 'If you just tapped, we may still be checking this email. Wait a minute, then tap again. '
+    + DONT, 'Try again'],
   who: ["Google didn't tell us who is asking", 'Close this email, open it again and tap the button once more. '
     + NOT_CHECKED, 'Try again'],
   unread: ["We couldn't read this email", 'Close it, open it again and tap the button once more. '

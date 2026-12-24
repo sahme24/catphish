@@ -1,6 +1,7 @@
 """The two addresses behind the "Check this email" button in Gmail. Tokens are
 signed with a key made here, so nothing touches the network."""
 
+import asyncio
 import json
 import logging
 import threading
@@ -174,6 +175,26 @@ def test_nothing_in_an_answer_can_be_tapped_or_turn_the_text_around():
     assert "Phishing.Database" in text
 
 
+@pytest.mark.parametrize("written, shown", [
+    ("Fix-PayPal.Com", "Fix-PayPal[.]Com"), ("evil.cOm", "evil[.]cOm"), ("www.Evil.Com/a", "www[.]Evil[.]Com/a"),
+    ("SECURE-PAY.Net", "SECURE-PAY[.]Net"), ("evil.\u0440\u0444", "evil[.]\u0440\u0444"), ("evil\u3002com", "evil[.]com"),
+    ("evil\uff0ecom", "evil[.]com"), ("evil\uff61com", "evil[.]com"), ("\uff45\uff56\uff49\uff4c.com", "evil[.]com"),
+    ("192.168.10.20/login", "192[.]168[.]10[.]20/login"), ("a@evil.Com", "a[at]evil[.]Com"),
+    ("Call 1-800-555-0199 now", "Call [number] now"), ("+1 (888) 555 0123", "[number]"), ("(613)555-0142.", "[number]."),
+    # These stay as they are.
+    ("Phishing.Database", "Phishing.Database"), ("e.g. $3.50 at 5.30 p.m.", "e.g. $3.50 at 5.30 p.m."),
+    ("Seen 2026-12-24 and 12 of 3400 lists", "Seen 2026-12-24 and 12 of 3400 lists"), ("Order 1234567", "Order [number]"),
+])
+def test_words_from_outside_cannot_become_a_link_or_a_call(written, shown):
+    assert gmail_addon._line(written) == shown
+
+
+def test_the_numbers_we_give_ourselves_stay(gmail):
+    assert gmail_addon._line("Call 1-888-495-8501.", ours=True) == "Call 1-888-495-8501."
+    plan = json.dumps(check(gmail).json()["answer"]["plan"] + check(gmail).json()["answer"]["next"])
+    assert "[number]" not in plan
+
+
 # ---- limits and what is kept -----------------------------------------------
 
 def test_limits_count_for_the_google_account_and_not_the_network(gmail):
@@ -232,6 +253,17 @@ def test_answers_are_dropped_after_a_while_and_never_pile_up():
     assert waiting.get("t2", "me") is None
     assert waiting.ticket("a", b"x") != waiting.ticket("b", b"x")
     assert waiting.ticket("a", b"x") != gmail_addon.Waiting().ticket("a", b"x")
+
+
+def test_an_answer_leaves_memory_by_itself(gmail, monkeypatch):
+    waiting = gmail_addon.Waiting(seconds=0.2)
+    monkeypatch.setattr(app_module, "_GMAIL_WAITING", waiting)
+    monkeypatch.setattr(gmail_addon, "_LATER_S", 0.05)
+    assert check(gmail).status_code == 200 and len(waiting._jobs) == 1
+    until = time.monotonic() + 10
+    while waiting._jobs and time.monotonic() < until:       # nobody asks for anything
+        time.sleep(0.05)
+    assert not waiting._jobs
 
 
 def test_the_ai_and_the_links_need_the_words_on_the_card(gmail, monkeypatch):
@@ -317,6 +349,79 @@ def test_a_running_check_keeps_its_place(gmail, monkeypatch):
             break
         time.sleep(0.05)
     assert not budget._active
+
+
+def test_a_running_check_keeps_its_place_until_its_very_end(gmail, monkeypatch):
+    """Also between the parts of it that run in a thread of their own."""
+    go = threading.Event()
+
+    async def slow(request, raw, access):
+        while not go.is_set():
+            await asyncio.sleep(0.01)
+
+    monkeypatch.setattr(app_module, "_gmail_scan", slow)
+    monkeypatch.setattr(app_module, "_GMAIL_ANSWER_WAIT_S", 0.1)
+    assert check(gmail).json()["status"] == "working"
+    budget = app_module.app.state.work_budget
+    assert len(budget._active) == 1
+    go.set()
+    until = time.monotonic() + 10
+    while budget._active and time.monotonic() < until:
+        time.sleep(0.02)
+    assert not budget._active
+
+
+def test_a_slow_answer_from_google_holds_up_nobody_else(gmail, monkeypatch):
+    """Many taps wait for Google's keys, and a visitor's scan goes on."""
+    go = threading.Event()
+    monkeypatch.setattr(app_module, "_gmail_person", lambda connection: go.wait(20) and "")
+    taps = [threading.Thread(target=check, args=(gmail,), daemon=True) for _ in range(40)]
+    for tap in taps:
+        tap.start()
+    time.sleep(0.5)
+    began = time.monotonic()
+    try:
+        assert gmail.post("/api/scan", json={"raw": "From: a@b.example\n\nHi"}).status_code == 200
+        assert time.monotonic() - began < 5
+    finally:
+        go.set()
+        for tap in taps:
+            tap.join(20)
+
+
+def test_googles_keys_are_asked_for_twice_before_giving_up():
+    good = {"keys": [{**jwt.algorithms.RSAAlgorithm.to_jwk(GOOGLE.public_key(), as_dict=True), "kid": "k1", "use": "sig"}]}
+    fetch = Mock(side_effect=[OSError("slow"), good])
+    assert gmail_addon.account(token(), client_id=OURS, keys=gmail_addon.google_keys(fetch=fetch)) == "1001"
+    down = Mock(side_effect=OSError("down"))
+    with pytest.raises(gmail_addon.SignInError):
+        gmail_addon.account(token(), client_id=OURS, keys=gmail_addon.google_keys(fetch=down))
+    assert (fetch.call_count, down.call_count) == (2, 2)
+
+
+def test_a_ticket_that_never_arrives_is_not_waited_for(gmail, monkeypatch):
+    async def never(request, limit):
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(app_module, "_GMAIL_TICKET_WAIT_S", 0.1)
+    monkeypatch.setattr(app_module, "_small_body", never)
+    began = time.monotonic()
+    assert collect(gmail, "x").status_code == 408
+    assert time.monotonic() - began < 10
+
+
+def test_a_ticket_is_read_only_so_far(gmail, monkeypatch):
+    """A body far longer than any ticket is refused without being kept."""
+    asked = []
+    real = app_module._small_body
+
+    async def seen(request, limit):
+        asked.append(limit)
+        return await real(request, limit)
+
+    monkeypatch.setattr(app_module, "_small_body", seen)
+    assert collect(gmail, "x" * 3_000_000).status_code == 410
+    assert asked == [200]
 
 
 def test_a_busy_server_says_so_well_within_the_time_gmail_gives(gmail, monkeypatch):
