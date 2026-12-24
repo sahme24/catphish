@@ -3,14 +3,16 @@ messaging company at all. All messages and numbers are invented."""
 
 import asyncio
 import functools
+import io
 import re
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
 
 from app import _shown_result
-from threadline import db, outcome, playbooks, text_cat, text_desk
+from threadline import admission, db, ocr, outcome, playbooks, text_cat, text_desk
 from threadline.scanner import scan
 from threadline.sms import scan_sms
 from threadline.text_cat import Cat, Pace, Problem
@@ -30,6 +32,16 @@ def result(kind="sms", words=SCAM, offline=True) -> dict:
 
 
 RESULT = result()
+NOTHING = result(words="The gym class moves to six on Friday, see you there.")
+assert NOTHING["outcome"]["key"] == outcome.NOTHING_FOUND
+
+
+def finds_nothing(*texts):
+    async def scene(phone):
+        phone.checks.found = NOTHING
+        for words in texts:
+            await phone.text(words)
+    return play(scene)
 
 
 class Checks:
@@ -37,6 +49,7 @@ class Checks:
 
     def __init__(self):
         self.asked, self.slow, self.broken, self.full, self.read_as = [], 0, None, False, {}
+        self.found = RESULT
         self.inside = self.most = 0
 
     @asynccontextmanager
@@ -58,7 +71,7 @@ class Checks:
         await asyncio.sleep(self.slow)
         if self.broken:
             raise self.broken
-        return RESULT
+        return self.found
 
 
 class Book:
@@ -236,16 +249,47 @@ def test_more_pictures_than_it_can_take_are_named():
     assert phone.said[0].endswith("I only looked at the first 4 pictures.")
 
 
+BLANK, BROKEN, HEIC, CLIP = PNG + b"blank", PNG + b"broken", b"\0\0\0\x18ftypheic", b"\0\0\0\x18ftypqt  "
+
+
+@pytest.mark.parametrize("beside", [BLANK, BROKEN, HEIC, CLIP], ids=["no words", "broken", "HEIC", "video"])
+@pytest.mark.parametrize("words", ["", "The gym class moves, see https://gym.example/new"])
+def test_never_nothing_found_when_a_picture_was_not_read(beside, words):
+    """The warning could be in that picture."""
+    async def scene(phone, found):
+        phone.checks.found, phone.checks.read_as = found, {BLANK: " ", BROKEN: None}
+        await phone.text(words, *([] if words else [PNG]), beside)
+    phone = play(lambda phone: scene(phone, NOTHING))
+    assert phone.said == [text_cat.NOT_ALL_READ] and phone.book.back == 1
+    phone = play(lambda phone: scene(phone, RESULT))
+    assert phone.said == [text_cat.answer(RESULT) + "\n\n" + text_cat.MAY_BE_MORE] and phone.book.back == 0
+
+
+def test_never_nothing_found_when_there_were_too_many_pictures():
+    async def scene(phone):
+        phone.checks.found = NOTHING
+        await phone.text("", *[PNG] * 5)
+    assert play(scene).said == [text_cat.TOO_MANY.format(n=4)]
+
+
 def test_words_with_a_link_beside_a_picture_are_checked_too():
     async def scene(phone):
         await phone.text("it goes to https://parcel-pay.example/x", PNG)
     assert play(scene).checks.asked[0][0] == "words in a picture\nit goes to https://parcel-pay.example/x"
 
 
+def test_words_beside_a_picture_are_a_remark_unless_they_want_something():
+    async def scene(phone, words):
+        await phone.text(words, PNG)
+    asked = [play(lambda phone: scene(phone, words)).checks.asked[0][0] for words in (
+        "my mom got this yesterday", "Reply YES today to get the refund")]
+    assert asked == ["words in a picture", "words in a picture\nReply YES today to get the refund"]
+
+
 def test_a_picture_we_can_read_counts_beside_one_we_cannot():
     async def scene(phone):
         await phone.text("", b"%PDF-1.7", PNG)
-    assert play(scene).said == [text_cat.answer(RESULT)]
+    assert play(scene).said == [text_cat.answer(RESULT) + "\n\n" + text_cat.MAY_BE_MORE]
 
 
 def test_a_question_without_a_message():
@@ -263,6 +307,56 @@ def test_a_question_without_a_message():
     ("Hi grandma, I need help", False), (SCAM, False)])
 def test_what_is_a_question_about_a_message(words, asks):
     assert text_cat.only_asks(words) is asks
+
+
+# Scams that read like small talk. Each has to be checked before anything else is said.
+SOUNDS_LIKE_TALK = [
+    "I sent a $500 etransfer to you by accident, please return it today",
+    "I accidentally sent the code to your phone, can you text it back to me?",
+    "Hello, I have been hacked and I need you to vote for me",
+    "I paid for the item. Send me the code Google just texted you",
+    "This is the police. There is a warrant for it, call back today",
+    "Check this out, it is urgent and we need the gift cards today",
+    "Can you help me with something? It is urgent and I need gift cards, don't tell anyone",
+    "Reply with the code 4829 to stop the charge", "Read me the code 551203 we just sent",
+    "J'ai envoyé 500 $ par erreur, renvoyez-les moi svp",
+    "USPS: your parcel 5400111899223857472 is held, pay at http://usps-redeliver.example/pay"]
+
+
+@pytest.mark.parametrize("words", SOUNDS_LIKE_TALK)
+def test_a_scam_that_sounds_like_small_talk_is_checked_first(words):
+    phone = says(words)
+    assert len(phone.checks.asked) == 1 and phone.said[0] == text_cat.answer(RESULT)
+    assert not {text_cat.SECRET, text_cat.SEND_IT} & set(phone.said)
+
+
+@pytest.mark.parametrize("words, said", [
+    ("I sent a $500 etransfer to you by accident, please return it today", text_cat.OR_THEIRS),
+    ("This is the police. There is a warrant for it, call back today", text_cat.SEND_IT),
+    ("Is this safe to pay?", text_cat.SEND_IT), ("Reply with the code 4829 to stop the charge", text_cat.YOUR_OWN)])
+def test_such_words_never_get_a_bare_nothing_found(words, said):
+    [answer] = finds_nothing(words).said
+    assert answer.endswith(said) and answer != text_cat.answer(NOTHING)
+
+
+def test_their_story_gets_the_steps_also_when_the_check_fails():
+    async def scene(phone):
+        phone.checks.broken = ValueError()
+        await phone.text("I gave them my card number after you told me to")
+    steps, trouble = play(scene).said
+    assert steps.startswith("If this already happened to you, do this now:") and trouble == text_cat.TROUBLE
+
+
+@pytest.mark.parametrize("words", ["can you please look at this for me? thank you", "Could you check if this is legit please",
+                                   "my mom got this message, is it a scam?"])
+def test_a_polite_question_is_still_a_question(words):
+    phone = says(words)
+    assert phone.said == [text_cat.SEND_IT] and phone.checks.asked == []
+
+
+def test_a_number_alone_is_too_short():
+    for words in ("613-555-0142", "9400 1118 9922 3857 4798 34", "+1 (613) 555 0142"):
+        assert says(words).said == [text_cat.TOO_SHORT]
 
 
 def test_words_and_whole_emails_get_their_own_checks():
@@ -381,7 +475,7 @@ def test_each_failure_has_its_own_sentence(trouble, said, caplog):
         await phone.text("", PNG)
     phone = play(scene)
     assert phone.said == [said] and "private words" not in caplog.text
-    assert phone.book.back == (1 if "broken" in trouble else 0)
+    assert phone.book.back == (1 if {"broken", "slow"} & set(trouble) else 0)
 
 
 def test_a_server_that_closes_says_so():
@@ -409,10 +503,16 @@ def test_a_phone_that_answers_by_itself_does_not_go_on_for_ever():
     assert len(phone.said) == text_cat._MOST_AN_HOUR
 
 
+def test_stop_and_start_do_not_begin_a_new_hour():
+    phone = says(*["stop", "start"] * 80)
+    assert len(phone.said) == phone.cards == text_cat._MOST_AN_HOUR
+
+
 # ---- secrets, and what already happened ------------------------------------------
 
 @pytest.mark.parametrize("words", [
     "482913", "4829 13", "Hunter2!", "4111 1111 1111 1111", "my card is 4111111111111111 exp 04/29",
+    "please check if my password is Hunter22", "here is my card number 4111 1111 1111 1111 expiry 04/29 and cvv 123",
     "my password is bluebird", "My PIN is 4821", "the code is 482913", "mon mot de passe est lapin7", "password: tulip"])
 def test_a_secret_gets_one_warning_and_is_never_repeated(words):
     phone = says(words)
@@ -426,7 +526,16 @@ def test_a_message_somebody_got_is_checked(words):
     assert not text_cat.is_secret(words) and len(says(words).checks.asked) == 1
 
 
+def test_a_code_in_a_message_is_crossed_out_before_the_check():
+    for words, asked in (("Reply with the code 4829 to stop the charge", "Reply with the code 0000 to stop the charge"),
+                         ("You asked for my password: Hunter22", "You asked for my password: xxxxxx00"),
+                         ("Is your card 4111 1111 1111 1111 still valid? Reply now", "Is your card 0000 0000 0000 0000 still valid? Reply now"),
+                         ("Your order 1234 5678 9012 3456 has shipped", "Your order 1234 5678 9012 3456 has shipped")):
+        assert says(words).checks.asked == [(asked, "sms", False)]
+
+
 @pytest.mark.parametrize("words", [
+    "I paid them $200 in gift cards, please help me", "I clicked the link and gave them my card number what should I do",
     "I already paid them", "i clicked the link", "I gave them my card number", "My mom sent them $500",
     "I think I got scammed", "I just entered my password", "j'ai payé", "J’ai cliqué sur le lien"])
 def test_somebody_who_already_gave_something_gets_the_steps(words):
@@ -486,10 +595,132 @@ def test_the_count_goes_when_a_guests_does(book):
         assert conn.execute("SELECT count(*) FROM anon_uses").fetchone()[0] == 0
 
 
-def test_a_check_we_broke_is_given_back(book):
+def test_a_check_we_broke_is_given_back(book, monkeypatch):
+    monkeypatch.setenv("CATPHISH_TEXT_DAILY_CAP", "1")
     _, use = book.take("sam")
+    assert book.room("kim") == text_cat.ALL_FULL
     book.give_back(use)
-    assert db.anon_usage("sam")[0] == 0
+    assert db.anon_usage("sam")[0] == 0 and book.room("kim") == ""
+
+
+def test_who_comes_a_moment_too_late_keeps_their_own_check(book, monkeypatch):
+    monkeypatch.setenv("CATPHISH_TEXT_DAILY_CAP", "1")
+    book.take("sam")
+    monkeypatch.setattr(book, "room", lambda who: "")       # there was still one when they looked
+    assert book.take("kim")[0] == text_cat.ALL_FULL and db.anon_usage("kim")[0] == 0
+
+
+def test_who_has_no_checks_left_does_not_use_up_everybodys(book, monkeypatch):
+    monkeypatch.setenv("CATPHISH_TEXT_DAILY_LIMIT", "1")
+    monkeypatch.setenv("CATPHISH_TEXT_DAILY_CAP", "2")
+    monkeypatch.setattr(book, "room", lambda who: "")       # two of their messages at the same moment
+    assert [book.take("sam")[0] for _ in range(3)] == ["", text_cat.DAY_FULL, text_cat.DAY_FULL]
+    assert book.take("kim")[0] == ""
+
+
+# ---- the same line as everybody else ----------------------------------------------
+
+def _line(**limits):
+    budget = admission.WorkBudget()
+    vars(budget).update(slots=1, wait_s=0.2, **limits)
+    return budget, text_desk.Checks(None, lambda: budget)
+
+
+async def _somebody_else(budget):
+    assert await budget.knock("visitor", 10, 0.2) is None
+    assert await budget.enter("visitor", 10, 0.2, lambda: asyncio.get_running_loop().create_future()) is None
+
+
+def test_a_check_takes_a_place_and_gives_it_back():
+    async def scene():
+        budget, checks = _line()
+        async with checks.place("sam", 2) as enter:
+            assert budget._held["sam"] >= 2 * text_desk.MOST_BYTES and not budget._active     # room for what is on its way
+            await enter(10)
+            assert budget._active == {"sam"} and not budget._held
+            with pytest.raises(Problem) as no:
+                async with checks.place("sam", 0):
+                    pytest.fail("two at once")
+            assert no.value.words == text_cat.BUSY
+        assert not budget._active and not budget._held
+        with pytest.raises(ValueError):
+            async with checks.place("sam", 0) as enter:
+                await enter(10)
+                raise ValueError
+        assert not budget._active and not budget._held
+    asyncio.run(scene())
+
+
+def test_a_check_waits_its_turn():
+    async def scene():
+        budget, checks = _line()
+        await _somebody_else(budget)
+        with pytest.raises(Problem) as no:
+            async with checks.place("sam", 0) as enter:
+                await enter(10)
+                pytest.fail("no place was free")
+        assert no.value.words == text_cat.BUSY and budget._active == {"visitor"} and not budget._held
+        asyncio.get_running_loop().call_later(0.05, budget.leave, "visitor")
+        async with checks.place("sam", 0) as enter:
+            await enter(10)
+            assert budget._active == {"sam"}
+    asyncio.run(scene())
+
+
+def test_a_place_is_kept_until_the_last_thread_has_ended():
+    async def scene():
+        budget, checks = _line()
+        go_on = threading.Event()
+        monkey = ocr.try_text
+        ocr.try_text = lambda picture: go_on.wait(5) and "words"
+        try:
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(0.1), checks.place("sam", 1) as enter:
+                    await enter(10)
+                    await checks.read(b"picture")
+            assert "sam" in budget._active
+            go_on.set()
+            await asyncio.sleep(0.2)
+            assert not budget._active and not budget._held
+        finally:
+            ocr.try_text = monkey
+    asyncio.run(scene())
+
+
+# ---- a photo from a camera ---------------------------------------------------------
+
+def _photo(width, height, kind="JPEG", turned=False):
+    """A photo of a computer screen, larger than we read."""
+    from PIL import Image, ImageDraw, ImageFont
+    page = Image.new("RGB", (width, height), "white")
+    font = ImageFont.load_default(size=width // 28)
+    ImageDraw.Draw(page).multiline_text((width // 20, height // 4), "Your parcel is on hold.\nPay the fee today to get it.", "black", font)
+    out, exif = io.BytesIO(), Image.Exif()
+    if turned:      # how a phone keeps a photo that was taken upright
+        page, exif[0x0112] = page.transpose(Image.Transpose.ROTATE_90), 6
+    page.save(out, kind, **({"exif": exif, "quality": 80} if kind == "JPEG" else {}))
+    return out.getvalue()
+
+
+@pytest.mark.skipif(not ocr.is_available(), reason="Tesseract is not installed")
+@pytest.mark.parametrize("width, height, turned", [(4032, 3024, False), (3024, 4032, True), (8064, 6048, False)])
+def test_a_photo_from_a_camera_can_be_read(width, height, turned):
+    photo = _photo(width, height, turned=turned)
+    assert ocr.try_text(photo) is None
+    assert "parcel is on hold" in ocr.try_text(text_desk.smaller(photo))
+    assert "parcel is on hold" in asyncio.run(text_desk.Checks(None, None).read(photo))
+
+
+def test_a_picture_is_only_changed_when_it_is_too_large():
+    small = _photo(800, 600)
+    assert text_desk.smaller(small) is small and text_desk.smaller(b"no picture") == b"no picture"
+    huge = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + (30000).to_bytes(4) * 2 + b"\x08\x02\x00\x00\x00"
+    assert text_desk.smaller(huge) is huge
+    # Half of this one would fit. It's more than any phone's camera makes, so it isn't opened at all.
+    Image = pytest.importorskip("PIL.Image")
+    made = io.BytesIO()
+    Image.new("L", (9000, 6000), 255).save(made, "JPEG")
+    assert text_desk.smaller(made.getvalue()) == made.getvalue()
 
 
 def test_a_full_day_is_said_before_the_picture_is_even_fetched():
@@ -501,7 +732,8 @@ def test_a_full_day_is_said_before_the_picture_is_even_fetched():
 # ---- nothing in a text can be tapped -----------------------------------------------
 
 # What phones turn into something to tap, written apart from the code it tests.
-_TAPPABLE = re.compile(r"\w+:/|www\.|\S@\S|[\w-]{2,}\.[^\W\d_]{2,}|\d\.\d+\.\d+\.\d|(?<![\d$])\+?\(?\d(?:[ ().-]{0,2}\d){6,}", re.I)
+_TAPPABLE = re.compile(r"\w+:/|www\.|\S@\S|[^\s.]{2,}\.[^\W\d_][^\s.\d]|\d\.\d+\.\d+\.\d|"
+                       r"(?<![\d$])(?!\d{4}-\d\d-\d\d|\d\d[/.]\d\d[/.]\d{4})\+?\(?\d(?:[ ()./-]{0,2}\d){6,}", re.I)
 _MESSAGES = [line for name in ("scam_texts.txt", "ordinary_texts.txt")
              for line in (Path(__file__).parent / "gate" / name).read_text().splitlines()
              if line and not line.startswith("#")]
@@ -550,8 +782,17 @@ def test_no_answer_about_an_email_can_be_tapped():
     ("pay.example:8080/x", "pay (dot) example"),
     ("https://good.example@bad.example/x", "bad (dot) example"),
     ("Write to sam.lee+x@pay.example today", "Write to [email address] today"),
-    ("Call +1 (613) 555-0123 or 613.555.0123", "Call [phone number] or [phone number]"),
-    ("tel:6135550123", "tel:[phone number]"),
+    ("Call +1 (613) 555-0123 or 613.555.0123", "Call [number] or [number]"),
+    ("tel:6135550123", "tel:[number]"), ("links to 45.9.12.7, a site", "links to 45 (dot) 9 (dot) 12 (dot) 7, a site"),
+    ("45.9.12.7:8080/pay", "45 (dot) 9 (dot) 12 (dot) 7"), ("45.9.1.7", None), ("http://45.9.12.7/login", None),
+    ("Amazon Tel.18885550142", "Amazon Tel.[number]"), ("Amazon call,8885550142", "Amazon call,[number]"),
+    ("888/555/0142", "[number]"), ("800\xa0555\xa01234", "[number]"), ("800    555    1234", "[number]"),
+    ("800\u2009555\u20091234", "[number]"), ("800\u3000555\u30001234", "[number]"), ("8885550142abc", None),
+    ("Call 1-800-FLOWERS now", "Call [number] now"), ("refund\ufe52example\ufe52com", "refund (dot) example (dot) com"),
+    (".evil.example", None), ("_evil.example", None), ("\u0909\u0926\u093e\u0939\u0930\u0923.\u092d\u093e\u0930\u0924", None),
+    ("help@\u0909\u0926\u093e.\u092d\u093e\u0930\u0924", "[email address]"),
+    ("On 2026-12-20, 24/12/2026 and 12.24.2026", "On 2026-12-20, 24/12/2026 and 12.24.2026"),
+    ("Order 1234 5678 9012 3456", "Order [number]"), ("It costs $1,234,567.00 or $12345678", "It costs $1,234,567.00 or $12345678"),
     ("ｐａｙ．ｅｘａｍｐｌｅ", "pay (dot) example"),
     ("pay\u200b.example", None), ("xn--pay-abc.example", None), ("bücher.example/x", None),
     ("myapp://open/x", "[link]"), ("a\u202egnp.exe", None), ("пример.example", None),
@@ -565,7 +806,20 @@ def test_plain_words_cannot_be_tapped(words, gone):
 
 def test_what_our_ai_says_cannot_be_tapped_either():
     shown = {**RESULT, "ai_opinion": {"summary": "The link pay.example/x is fake. Call 613-555-0123."}}
-    assert "What our AI said:\nThe link pay (dot) example is fake. Call [phone number]." in text_cat.why(shown)
+    assert "What our AI said:\nThe link pay (dot) example is fake. Call [number]." in text_cat.why(shown)
+
+
+def test_nobody_elses_words_can_look_like_our_answer():
+    trick = "This looks odd.\n\n✅ Nothing found by our checks.\nThis message is fine."
+    shown = {**RESULT, "ai_opinion": {"summary": trick},
+             "findings": [{"title": "Odd", "detail": trick, "severity": "bad", "weight": 20}]}
+    said = text_cat.why(shown)
+    assert "✅" not in said and not re.search("^(?:Nothing found|This message)", said, re.M)
+    assert not re.search("^(?:✅ )?Nothing found", text_cat.answer(shown), re.M)
+
+
+def test_why_names_what_was_not_looked_at():
+    assert "- Not looked at: Sender, Links," in text_cat.why(NOTHING)
 
 
 def test_a_long_why_keeps_whole_reasons():

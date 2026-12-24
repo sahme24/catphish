@@ -49,14 +49,37 @@ _PICTURE_SECONDS = 20
 _HANDLES = 2000             # enough for a day of the trial
 _LOGO = Path(__file__).parent.parent / "static" / "icons" / "icon-192.png"
 
-# "Liked an image", 'Loved "see you"', and what a phone answers while its
-# owner is driving.
+_SHORTEST_SECRET = 16
+_REFUSED_EVERY = 60         # seconds between two lines in the log about requests nobody signed
+
+# "Liked an image", 'Loved "see you"', and what a phone answers while its owner
+# is driving. The whole text has to look like that. A scam can start like one.
+_QUOTED = r"[\"“”«„].*[\"“”»]"
+_THING = r"an? (?:image|photo|movie|video|attachment|audio message|contact|link|sticker)"
+_CHOSE = r"une? (?:image|photo|vid[eé]o|pi[eè]ce jointe|message audio|contact|lien|autocollant)"
 _REACTION = re.compile(
-    r"\s*(?:(?:liked|loved|disliked|laughed at|emphasi[sz]ed|questioned)\s+(?:[\"“”«]|an? (?:image|photo|movie|video|"
-    r"attachment|audio message|contact|link|sticker)\b)|reacted\s+\S+\s+to\s|"
-    r"removed an? .{1,40}\bfrom\s+(?:[\"“”«]|an? )|a (?:aimé|adoré|réagi)\b)", re.I)
-_BY_ITSELF = re.compile(r"\s*(?:\(\s*)?(?:i['’]m (?:driving|not receiving notifications)|je (?:conduis|suis au volant)|"
-                        r"\[?auto(?:matic)?[- ]?(?:reply|response)\b)", re.I)
+    rf"(?:(?:liked|loved|disliked|laughed at|emphasi[sz]ed|questioned) (?:{_QUOTED}|{_THING})"
+    rf"|reacted \S{{1,20}} to (?:{_QUOTED}|{_THING})|removed an? [\w ]{{1,30}} from (?:{_QUOTED}|{_THING})"
+    rf"|(?:a (?:aimé|adoré|ri de|mis l['’]accent sur|remis en question|réagi \S{{1,20}} à)|n['’]a pas aimé) (?:{_QUOTED}|{_CHOSE}))",
+    re.I | re.S)
+# What an iPhone sends while its owner is driving or busy, word for word.
+_BUSY_PHONE = re.compile(
+    r"\(?(?:i['’]m driving with [\w ]{2,40} turned on\. i['’]ll see your message when i get where i['’]m going"
+    r"|i['’]m not receiving notifications\. if this is urgent, reply [\"“]?urgent[\"”]? to send a notification through "
+    r"with your original message)\.?\)?", re.I)
+# Other phones and other languages. These are a guess, so not when the text wants something.
+_BY_ITSELF = re.compile(
+    r"\(?(?:(?:i['’]m driving|je (?:conduis|suis au volant))\b[^\d]{0,120}"
+    r"|\[?auto(?:matic)?[- ]?(?:reply|response)\b[^\d]{0,120}\b(?:driving|away|busy|meeting|vacation|holiday|sleeping|later|soon)\b[^\d]{0,40})", re.I)
+_WANTS = re.compile(r"\b(?:send|pay|gift|cards?|money|codes?|click|tap|parcels?|packages?|accounts?|bank|refund|envoye[zr]|paye[zr])\b|"
+                    r"[$€£]|https?:|www\.", re.I)
+
+
+def _from_the_phone(content: str) -> bool:
+    """A reaction, or an answer the phone gave by itself. Neither is for the cat."""
+    content = " ".join(content.split())
+    return bool(_REACTION.fullmatch(content) or _BUSY_PHONE.fullmatch(content)
+                or _BY_ITSELF.fullmatch(content) and not _WANTS.search(content))
 
 
 def number(text) -> str:
@@ -93,7 +116,7 @@ def settings() -> Settings | None:
     allowed = frozenset(filter(None, map(number, re.split(r"[,;\n]", given("ALLOWED")))))
     line = number(given("NUMBER"))
     needed = (given("KEY_ID"), given("KEY_SECRET"), given("WEBHOOK_SECRET"))
-    if not (all(needed) and line and allowed):
+    if not (all(needed) and line and allowed) or len(needed[2]) < _SHORTEST_SECRET:
         return None
     site = ""
     for name in ("REPORTIT_PUBLIC_URL", "OAUTH_REDIRECT_URL"):
@@ -296,6 +319,7 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
     cat = text_cat.Cat(checks, book, pace)
     router.cat = cat
     router.working = working = set()
+    router.refused = refused = {"said": float("-inf"), "since": 0}
     seen: OrderedDict[str, None] = OrderedDict()
     turns: dict[str, asyncio.Lock] = {}     # one for each number that's allowed
 
@@ -314,19 +338,22 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
             raise HTTPException(404, "Not Found")
         body = await _body(request)
         if not signed(ours.secret, request.headers.get("x-sendblue-signature", ""), body):
-            logger.warning("text the cat: a request without a good signature was refused")
+            refused["since"] += 1       # anybody can send these, so they can't fill the log
+            if time.monotonic() - refused["said"] >= _REFUSED_EVERY:
+                logger.warning("text the cat: %d requests without a good signature were refused", refused["since"])
+                refused.update(said=time.monotonic(), since=0)
             raise HTTPException(401, "Not signed.")
         try:
             message = json.loads(body)
         except (ValueError, RecursionError):
             raise HTTPException(400, "Not readable.") from None
         if isinstance(message, dict) and (who := _asker(message, ours)) \
-                and is_new(hashlib.sha256(str(message["message_handle"]).encode()).hexdigest()):
+                and is_new(hashlib.sha256(_whole(message["message_handle"]).encode()).hexdigest()):
             urls = _attachments(message)
-            words = message.get("content")
+            words = _whole(message.get("content"))
             talk = _Talk(ours, who, turns.setdefault(who, asyncio.Lock()))
             fetches = [functools.partial(asyncio.to_thread, fetch_picture, url, ours.media) for url in urls]
-            job = asyncio.create_task(cat.hear(scrambled(who), words if isinstance(words, str) else "", fetches, talk))
+            job = asyncio.create_task(cat.hear(scrambled(who), words, fetches, talk))
             working.add(job)
             job.add_done_callback(working.discard)
         # They hear the same whatever happens next, and at once: they send it
@@ -342,6 +369,11 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
                         headers={"X-Robots-Tag": "noindex"})
 
     return router
+
+
+def _whole(text) -> str:
+    """Words we can write down. Half of an emoji becomes a question mark."""
+    return text.encode("utf-8", "replace").decode() if isinstance(text, str) else ""
 
 
 def _attachments(message: dict) -> list[str]:
@@ -360,9 +392,10 @@ def _asker(message: dict, ours: Settings) -> str:
             or message.get("is_outbound") is not False
             or str(message.get("status") or "RECEIVED").upper() != "RECEIVED"
             or str(message.get("message_type") or "message").lower() != "message"
+            or message.get("opted_out") is True
             or message.get("group_id") or isinstance(people, list) and len(people) > 2
             or number(message.get("sendblue_number") or message.get("to_number") or ours.line) != ours.line
             or not isinstance(message.get("message_handle"), str) or not message["message_handle"]
-            or _REACTION.match(content) or _BY_ITSELF.match(content)):
+            or _from_the_phone(content)):
         return ""
     return who

@@ -72,11 +72,20 @@ DAY_FULL = "That's all I can check for you today. Ask me again tomorrow. " + UNT
 ALL_FULL = "I've checked all the messages I can today. Ask me again tomorrow. " + UNTIL_THEN
 TO_BE_CAREFUL = "Still, to be careful"
 FIRST_PICTURES = "I only looked at the first {n} pictures."
+MAY_BE_MORE = "I couldn't read every picture you sent, so there may be more."
+# Never "nothing found" when a part wasn't read. The warning could be in that part.
+NOT_ALL_READ = ("I couldn't read every picture you sent, so I can't give you an answer yet. Send me each one again "
+                "as a screenshot, cut down to the message. " + UNTIL_THEN)
+TOO_MANY = ("I can only look at {n} pictures at once, so I can't give you an answer yet. Send me only the ones "
+            "that show the message. " + UNTIL_THEN)
+YOUR_OWN = "If that code, password or card number is your own, never send it to anybody, me included."
+OR_THEIRS = ("If somebody sent you these words, I found no warning signs in them, but that's no guarantee. "
+             "Check with that person another way before you do anything.")
 
 FIXED = (HELLO, SAVE_ME, HELP, LOOKING, WELCOME, SEND_IT, ANSWERED, TOO_SHORT, SECRET, NO_WHY,
          WHY_HINT, VOICE, VIDEO, CONTACT, PHOTO_TYPE, FILE, NO_WORDS, UNREADABLE,
          TOO_BIG, NO_PICTURE, TOO_LONG, BUSY, SLOW, TROUBLE, RESTART, DAY_FULL, ALL_FULL,
-         TO_BE_CAREFUL, FIRST_PICTURES)
+         TO_BE_CAREFUL, FIRST_PICTURES, MAY_BE_MORE, NOT_ALL_READ, TOO_MANY, YOUR_OWN, OR_THEIRS)
 
 
 # ---- what a person can write to the cat ------------------------------------
@@ -115,8 +124,35 @@ _ASKS = _only(
 _ABOUT_IT = re.compile(
     r"\b(?:real|legit\w*|scam\w*|fake|safe|true|spam|fraud\w*|phish\w*|genuine|trust\w*|check|look|think|thoughts|"
     r"this|it|that|vrai\w*|arnaque\w*|faux|fausse|fiable|fraude|ça|ceci|cela)\b", re.I)
-_TO_THE_CAT = re.compile(r"\b(?:can|could|would|will|do) (?:you|u) (?=(?:please |pls )?(?:check|look|think|tell|see|help|know)\b)", re.I)
+_TO_THE_CAT = re.compile(r"\b(?:(?:can|could|would|will|do) (?:you|u) |please |pls )"
+                         r"(?=(?:please |pls )?(?:check|look|think|tell me|see|help|know)\b)|\bthank (?:you|u)\b", re.I)
+# All the words of a plain question to the cat. With any other word in it, the text may
+# be a scam that only starts like one: "This is the police. There is a warrant for it".
+_QUESTION_WORDS = frozenset(
+    "a about again all an and any are at be been bogus but came can cat catphish check could dad daughter did do does email ever "
+    "fake family father for fraud fraudulent friend from funny genuine get getting give go good got grandma grandpa had has have he "
+    "hello help her here hey hi him his hmm how husband i if in is it its just kitty know legit legitimate like look looking "
+    "looks m mail maybe me message mine mom mother mum my neighbour neighbor no not of off ok okay on one opinion or our out phish "
+    "phishing photo picture please pls real really received right s safe same scam scammer screenshot see seem seems she should "
+    "so son spam still sure suspicious t take tell text that the them there these they thing think this those thoughts to today "
+    "trust true um us was we weird were what whats which wife with would wrong yes yesterday "
+    "allo arnaque arnaques bonjour c ce ceci cela ces cette courriel d de du elle est et fausse faux fiable fille fils fraude il "
+    "j je l la le les ma maman mari me mere mère mes mon ou oui papa pas pere père peux peut pour que qu qui regarde reçu salut "
+    "si suis sur ton tu un une verifie vérifie verifier vérifier vrai vraie ça ai texto message svp".split())
 _NOT_ASKING = re.compile(r"\byour?\b|\bvotre\b|\d{3}|[$€£]", re.I)
+
+# Words that want something from the reader. A message somebody got has them, and what a
+# person tells the cat about themselves mostly hasn't.
+_OF_THE_READER = re.compile(
+    r"\b(?:you|u|ur|yours?|yourself|please|pls|plz|vous|votre|vos|svp|s'il (?:vous|te) pla[iî]t)\b|"
+    r"(?:^|[.!?,;:\n]\s*|\b(?:and|then|just|now|so|or|et|puis) )(?:reply|respond|answer|send|text|call|phone|read|give|return|"
+    r"refund|pay|buy|click|tap|open|visit|enter|confirm|verify|use|type|vote|envoie[zs]?|envoyez|appelle[zs]?|appelez|"
+    r"r[eé]pond\w*|paye[zs]?|clique[zs]?|donne[zs]?)\b", re.I)
+
+
+def wants_something(words: str) -> bool:
+    return bool(_OF_THE_READER.search(_TO_THE_CAT.sub(" ", words.replace("’", "'"))))
+
 
 # Somebody telling the cat what already happened to them.
 _GAVE = re.compile(
@@ -135,9 +171,10 @@ _TO_FAMILY = re.compile(r"(?:(?:hi|hey|hello|allo|salut|coucou) )?(?:mom|mum|mom
 _SECRET_WORDS = re.compile(
     r"\b(?:my|the|here(?:'s| is)(?: my| the)?|mon|ma|mes)\s+(?:\w+\s+){0,2}"
     r"(?:password|passcode|pass ?word|pin|cvv|cvc|sin|ssn|mot de passe|nip|(?:security |verification |login |bank )?code|"
-    r"(?:credit |debit |bank )?card(?: number)?|num[eé]ro de carte)\s*(?:is|are|was|=|:|est)?\s*[:=]?\s*\S*\d", re.I)
+    r"(?:credit |debit |bank )?card(?: number)?|num[eé]ro de carte)\s*(?:is|are|was|=|:|est)?\s*[:=]?\s*(\S*\d\S*)", re.I)
 _SECRET_IS = re.compile(r"^\W*(?:my |mon )?(?:\w+ ){0,2}(?:password|passcode|pin|mot de passe|nip)\s*(?:is|=|:|est)\s*\S+\W*$", re.I)
-_LONG_NUMBER = re.compile(r"\d(?:[ -]?\d){12,18}")
+_LONG_NUMBER = re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")
+_PHONE_NUMBER = re.compile(r"\+?1?[\s.-]?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}")
 # A message starts like one when somebody copies a whole email.
 _EMAIL_HEADER = re.compile(
     r"^(?:from|subject|received|reply-to|return-path|delivered-to|message-id|mime-version|content-type|"
@@ -148,40 +185,61 @@ def _has_link(words: str) -> bool:
     return bool(URL_RE.search(words) or bare_links(words))
 
 
-def has_card_number(words: str) -> bool:
-    for run in _LONG_NUMBER.findall(words):
-        digits = [int(c) for c in reversed(run) if c.isdigit()]
-        doubled = (d if i % 2 == 0 else d * 2 - 9 * (d > 4) for i, d in enumerate(digits))
-        if sum(doubled) % 10 == 0:
-            return True
-    return False
+def _is_card(run: str) -> bool:
+    """A number built like the one on a bank card. A parcel's or an order's rarely is."""
+    digits = [int(c) for c in reversed(run) if c.isdigit()]
+    doubled = (d if i % 2 == 0 else d * 2 - 9 * (d > 4) for i, d in enumerate(digits))
+    return 13 <= len(digits) <= 19 and 2 <= digits[-1] <= 6 and sum(doubled) % 10 == 0
 
 
 def is_secret(words: str) -> bool:
-    """A password, a code or a card number, sent as such. A text that came with
-    a code in it is a message somebody received, so that gets checked."""
+    """A password, a code or a card number, sent as such, with little else. A text
+    that came with a code in it, or wants one, is a message somebody received, so
+    that gets checked."""
     words = words.strip()
-    if has_card_number(words):
-        return True
+    if _has_link(words) or _PHONE_NUMBER.fullmatch(words):
+        return False
     if not re.search(r"\s", words):
-        return bool(re.search(r"\d", words)) and len(words) >= 4 and not _has_link(words)
+        return bool(re.search(r"\d", words)) and len(words) >= 4
     if re.fullmatch(r"[\d\s-]{4,12}", words):
         return True
-    return len(words) <= 120 and not _has_link(words) and bool(
-        _SECRET_WORDS.search(words) or _SECRET_IS.match(words))
-
-
-def only_asks(words: str) -> bool:
-    """"Is this real?" and the like: a question about a message, not one."""
-    words = words.strip()
-    if re.fullmatch(r"[?!.\s]+", words):
+    if wants_something(words):
+        return False
+    rest = _LONG_NUMBER.sub(lambda m: " " if _is_card(m.group()) else m.group(), words)
+    if rest != words and len(rest.split()) <= 12:
         return True
-    *before, last = words.split("\n")
+    return len(words) <= 120 and bool(_SECRET_WORDS.search(words) or _SECRET_IS.match(words))
+
+
+def hide_secrets(words: str) -> str:
+    """The same words, with what could be a card number, a code or a password
+    crossed out. The check doesn't need it."""
+    def crossed(text: str) -> str:
+        return re.sub(r"\d", "0", re.sub(r"[^\W\d_]", "x", text))
+
+    words = _LONG_NUMBER.sub(lambda m: crossed(m.group()) if _is_card(m.group()) else m.group(), words)
+    return _SECRET_WORDS.sub(lambda m: m.group()[:m.start(1) - m.start()] + crossed(m.group(1)), words)
+
+
+def could_ask(words: str) -> bool:
+    """A text that may be a question about a message, and may be a message."""
+    *before, last = words.strip().split("\n")
     return (len(words) <= 90 and not _has_link(words) and not _NOT_ASKING.search(_TO_THE_CAT.sub("", words))
             and all(_HELLO.fullmatch(_bare(line)) for line in before) and bool(_ASKS.fullmatch(_bare(last))) and bool(_ABOUT_IT.search(words)))
 
 
+def only_asks(words: str) -> bool:
+    """"Is this real?" and the like: surely a question about a message, not one."""
+    words = words.strip()
+    if re.fullmatch(r"[?!.\s]+", words):
+        return True
+    return could_ask(words) and all(w in _QUESTION_WORDS for w in _bare(_TO_THE_CAT.sub("", words)).split())
+
+
 def gave_something(words: str) -> bool:
+    """Somebody's own story of what already happened. When it also wants something
+    from the reader (wants_something), a scammer may have written it: "I sent $500
+    to you by accident, please return it"."""
     words = words.replace("’", "'")
     return (len(words) <= _GAVE_LONGEST and not _has_link(words) and bool(_GAVE.search(words))
             and not _TO_FAMILY.match(_bare(words)))
@@ -193,12 +251,18 @@ def is_email(words: str) -> bool:
 
 # ---- how an answer is written ----------------------------------------------
 
-_AN_EMAIL = re.compile(r"[\w.+%-]{1,64}@((?:[\w-]{1,63}(?:\.|\[\.\])){1,6}[a-z]{2,24})", re.I)
+_AN_EMAIL = re.compile(r"[^\s@<>()\"'“”]{1,64}@[^\s@<>()\"'“”]{1,200}\.[^\s@<>()\"'“”.,;:!?]{2,63}")
 # Anything a phone could take for the name of a site: words with dots and no
 # spaces between them. "e.g." and "3.50" are not.
-_A_SITE = re.compile(r"(?<![\w.])((?:[^\W_][\w-]{0,62}\.)+[^\W\d_][\w-]{1,62})(?::\d{1,5})?(?:/\S*)?(?![\w])")
-_A_NUMBER = re.compile(r"(?<![\w$€£.,])\+?\(?\d(?:[ ().\u2010-\u2015-]{0,3}\d){6,14}(?!\w)")
+_A_SITE = re.compile(r"(?<![^\W_])((?:[^\W_][\w-]{0,62}\.)+[^\W\d_][\w-]{1,62})(?::\d{1,5})?(?:/\S*)?(?![\w])")
+# The same in writing where some letters are put together from several signs.
+_A_DOT = re.compile(r"(?<=\S)\.(?=[^\W\d_][^\s.])")
+_A_MACHINE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:/\S*)?(?!\d)")
+_A_NUMBER = re.compile(r"(?<![\d$€£])(?!\d{4}-\d\d-\d\d(?!\d))(?!\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d))"
+                       r"\+?\(?\d(?:[ ()./\u2010-\u2015-]{0,3}\d){6,18}(?!\d)")
+_A_WORD_NUMBER = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?[A-Z][A-Z0-9-]{5,10}(?!\w)")
 _DEFANGED = re.compile(r"\[\.\]|\(\.\)|\[dot\]", re.I)
+_OUR_MARKS = re.compile("[🚩⚠✅☑✔❌❎\ufe0f]")
 
 
 def _spoken(host: str) -> str:
@@ -214,28 +278,39 @@ def _just_the_site(match: re.Match) -> str:
     return _spoken(host) + end if "." in host else "[link]" + end
 
 
+def _tidy(text: str) -> str:
+    return "\n".join(" ".join(line.split()) for line in text.split("\n")).strip()
+
+
 def plain(text) -> str:
     """Words for a text message. Nothing in them can be tapped: a site is
     written with (dot), and an email address or a phone number is left out. No
     character is hidden or turns the text around."""
-    text = "".join(c if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn") else " "
-                   for c in str(text or ""))
-    # Full-width letters and dots look like an address to a phone too.
-    text = re.sub(r"[\uff01-\uff5e\u3002\uff61\u2024]", lambda m: unicodedata.normalize("NFKC", m.group()).replace("。", "."), text)
+    # Letters, dots and spaces of other widths look like the usual ones to a phone too.
+    text = unicodedata.normalize("NFKC", str(text or ""))
+    text = "".join(c if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn") else " " for c in text)
+    text = _tidy(re.sub(r"[\u3002\u06d4]", ".", text))
     text = _DEFANGED.sub(".", refang(text)).replace("Phishing.Database", "Phishing Database")    # a list, not a site
     text = URL_RE.sub(_just_the_site, text)
     text = re.sub(r"\b\w{2,12}://\S*", "[link]", text)
     text = _AN_EMAIL.sub("[email address]", text)
+    text = _A_MACHINE.sub(lambda m: _spoken(m.group(1)), text)
     text = BARE_LINK_RE.sub(lambda m: _spoken(m.group(1)), text)
     text = _A_SITE.sub(lambda m: _spoken(m.group(1)), text)
-    text = _A_NUMBER.sub("[phone number]", text)
-    text = text.replace("\u2014", ",").replace("\u2013", "-")
-    return "\n".join(" ".join(line.split()) for line in text.split("\n")).strip()
+    text = _A_DOT.sub(" (dot) ", text)
+    text = _A_WORD_NUMBER.sub("[number]", _A_NUMBER.sub("[number]", text))
+    return _tidy(text.replace("\u2014", ",").replace("\u2013", "-"))
+
+
+def _one_line(text) -> str:
+    """Somebody else's words, or our AI's. They can't start a line of their own
+    or use our marks, so they never look like our answer."""
+    return " ".join(_OUR_MARKS.sub("", str(text or "")).split())
 
 
 def _first_sentence(text: str, limit: int = 170) -> str:
     """The first sentence, when it's short enough for one look."""
-    text = " ".join(str(text or "").split())
+    text = _one_line(text)
     end = re.search(r"[.!?][\"”']?(?=\s+[A-Z\"“])", text)
     text = text[:end.end()] if end else text
     return text if len(text) <= limit else ""
@@ -291,11 +366,13 @@ def why(result: dict) -> str:
     none, and what not to do."""
     signs = _signs(result)
     if signs:
-        lines = ["What I found:"] + [f"{n}. {f.get('title')}. {f.get('detail') or ''}" for n, f in enumerate(signs, 1)]
+        lines = ["What I found:"] + [f"{n}. {_one_line(f.get('title'))}. {_one_line(f.get('detail'))}" for n, f in enumerate(signs, 1)]
     else:
-        lines = ["What I looked at:"] + [f"- {c['name']}: {c['detail']}" for c in result["checks"]
+        lines = ["What I looked at:"] + [f"- {c['name']}: {_one_line(c['detail'])}" for c in result["checks"]
                                          if c["status"] != outcome.SKIPPED]
-    if summary := (result.get("ai_opinion") or {}).get("summary"):
+        if skipped := [c["name"] for c in result["checks"] if c["status"] == outcome.SKIPPED]:
+            lines.append("- Not looked at: " + ", ".join(skipped) + ".")
+    if summary := _one_line((result.get("ai_opinion") or {}).get("summary")):
         lines += ["", "What our AI said:", summary]
     plan = result["action_plan"]
     lines += ["", (plan["headings"]["dont"] if signs else TO_BE_CAREFUL) + ":"] + ["- " + line for line in plan["dont"]]
@@ -306,11 +383,12 @@ def why(result: dict) -> str:
     return "\n".join(lines)[:_LONGEST_WHY * 2]
 
 
-def steps(scam_type: str) -> str:
+def steps(scam_type: str, sure: bool = True) -> str:
     """What to do for somebody who already paid, clicked or gave something."""
     plan = playbooks.action_plan(scam_type, playbooks.MALICIOUS)
     lines = [f"{n}. {step}" for n, step in enumerate(plan["if_clicked"], 1)]
-    return plain("\n".join(["I'm sorry that happened. Do this now:", *lines]))
+    return plain("\n".join(["I'm sorry that happened. Do this now:" if sure
+                            else "If this already happened to you, do this now:", *lines]))
 
 
 # ---- what somebody sent ----------------------------------------------------
@@ -405,13 +483,13 @@ class _Question:
     last: float
     words: list[str] = field(default_factory=list)
     pictures: list[Fetch] = field(default_factory=list)
+    advice: list[str] = field(default_factory=list)     # for somebody who may have paid, also when the check fails
 
 
 @dataclass
 class _Person:
     asking: _Question | None = None
     job: asyncio.Task | None = None
-    heard: list[float] = field(default_factory=list)
     why: str = ""
     scam_type: str = ""
     forget: asyncio.TimerHandle | None = None
@@ -426,6 +504,7 @@ class Cat:
         self.checks, self.book, self.pace = checks, book, pace or Pace()
         self._people: dict[str, _Person] = {}
         self._quiet: set[str] = set()       # said STOP, also when that couldn't be written down
+        self._heard: dict[str, list[float]] = {}    # when, in the last hour. STOP doesn't start it again.
         # Two messages that arrive together are heard one after the other.
         self._turns: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
@@ -458,9 +537,9 @@ class Cat:
             self._quiet.add(who)
             return
         self._quiet.discard(who)
+        heard = self._heard[who] = [t for t in self._heard.get(who, ()) if now - t < 3600] + [now]
         person = self._people.setdefault(who, _Person())
-        person.heard = [t for t in person.heard if now - t < 3600] + [now]
-        if len(person.heard) > _MOST_AN_HOUR:
+        if len(heard) > _MOST_AN_HOUR:
             logger.info("text the cat: one phone sends too much, not answering for now")
             return
         greeted = not pictures and _HELLO.fullmatch(bare)
@@ -487,7 +566,7 @@ class Cat:
             return WELCOME
         if is_secret(words):
             return SECRET
-        if gave_something(words):
+        if gave_something(words) and not wants_something(words):
             return steps(person.scam_type or playbooks.classify(words))
         return ""
 
@@ -528,7 +607,7 @@ class Cat:
 
     async def _answer(self, who: str, person: _Person) -> None:
         clock, pace = asyncio.get_running_loop().time, self.pace
-        first = person.asking
+        first = question = person.asking
         talk, began = first.talk, first.began
         done = asyncio.Event()
         company = asyncio.create_task(self._keep_company(talk, began, done))
@@ -540,9 +619,9 @@ class Cat:
             async with asyncio.timeout(pace.longest):
                 said = await self._look(who, person, question)
         except Problem as problem:
-            said = [problem.words]
+            said = [*question.advice, problem.words]
         except TimeoutError:
-            said = [SLOW]
+            said = [*question.advice, SLOW]
         except asyncio.CancelledError:
             person.asking = None
             company.cancel()
@@ -551,7 +630,7 @@ class Cat:
             raise
         except Exception as e:
             logger.warning("text the cat: a check failed: %s", type(e).__name__)
-            said = [TROUBLE]
+            said = [*question.advice, TROUBLE]
         finally:
             done.set()
         # So "I'm looking at it" never arrives after the answer.
@@ -577,7 +656,7 @@ class Cat:
                 said.append(SECRET)
             elif _WHY.fullmatch(_bare(words)):
                 wants_why = True
-            elif only_asks(words) or question.pictures and not (_has_link(words) or len(words) > 160):
+            elif only_asks(words) or question.pictures and not (_has_link(words) or len(words) > 160 or wants_something(words)):
                 comments.append(words)      # about the picture, not a message
             else:
                 messages.append(words)
@@ -588,21 +667,33 @@ class Cat:
                 return [*said, person.why or NO_WHY]
             return said or [ANSWERED if person.why else SEND_IT]
         words = "\n".join(messages)
-        if not question.pictures and len(words.split()) < 2 and not _has_link(words):
+        if not question.pictures and not _has_link(words) and (len(words.split()) < 2 or not re.search(r"[^\W\d_]{2}", words)):
             return [*said, TOO_SHORT]
+        # Words that may be the person's own, or a scam that sounds like it, are
+        # checked first. Only when nothing was found are they taken for small talk.
+        if any(map(gave_something, messages)):
+            question.advice = [steps(person.scam_type or playbooks.classify(words), sure=False)]
+        hidden = hide_secrets(words)
         if len(words) > _MOST_WORDS:
             raise Problem(TOO_LONG)
         if full := await asyncio.to_thread(self.book.room, who):
-            return [*said, full]
+            return [*said, *question.advice, full]
         for words_first in said:        # what to do now can't wait for a check
             await question.talk.say(words_first)
-        result = await self._check(who, question.pictures, words)
+        result, missed = await self._check(who, question.pictures, hidden)
+        if result["outcome"]["key"] == outcome.NOTHING_FOUND:
+            if question.advice:
+                return ["\n\n".join([*question.advice, OR_THEIRS])]
+            if not question.pictures and all(map(could_ask, messages)):
+                return [ANSWERED if person.why else SEND_IT]
+            if hidden != words:
+                missed = YOUR_OWN
         person.why, person.scam_type = why(result), result["action_plan"]["scam_type"]
         self._remember(who, person)
-        extra = [FIRST_PICTURES.format(n=MOST_PICTURES)] if len(question.pictures) > MOST_PICTURES else []
-        return ["\n\n".join([answer(result), *extra])]
+        return ["\n\n".join(filter(None, [answer(result), missed])), *question.advice]
 
-    async def _check(self, who: str, pictures: list[Fetch], words: str) -> dict:
+    async def _check(self, who: str, pictures: list[Fetch], words: str) -> tuple[dict, str]:
+        """The result, and what to add when not every picture was read."""
         async with self.checks.place(who, len(pictures[:MOST_PICTURES])) as enter:
             files = [await fetch() for fetch in pictures[:MOST_PICTURES]]
             kinds = [attachment_kind(data) for data in files]
@@ -613,7 +704,8 @@ class Cat:
             read = []
             while files:
                 read.append(await self.checks.read(files.pop(0)))
-            seen = "\n".join(text for text in read if text and text.strip())
+            seen = "\n".join(texts := [text for text in read if text and text.strip()])
+            unread = len(kinds) - len(texts)
             if not seen and not words:
                 raise Problem(UNREADABLE if None in read else NO_WORDS)
             # Only now is there something to check, so only now does it count.
@@ -622,10 +714,15 @@ class Cat:
                 raise Problem(full)
             try:
                 if seen:
-                    return await self.checks.check("\n".join(filter(None, (seen, words))), "sms", True)
-                return await self.checks.check(words, "email" if is_email(words) else "sms", False)
-            except Exception:
-                await asyncio.to_thread(self.book.give_back, use)
+                    result = await self.checks.check("\n".join(filter(None, (seen, words))), "sms", True)
+                else:
+                    result = await self.checks.check(words, "email" if is_email(words) else "sms", False)
+                missed = MAY_BE_MORE if unread else FIRST_PICTURES.format(n=MOST_PICTURES) if len(pictures) > MOST_PICTURES else ""
+                if missed and result["outcome"]["key"] == outcome.NOTHING_FOUND:
+                    raise Problem(NOT_ALL_READ if unread else TOO_MANY.format(n=MOST_PICTURES))
+                return result, missed
+            except BaseException:       # out of time, too: they got no answer
+                await asyncio.shield(asyncio.to_thread(self.book.give_back, use))
                 raise
 
     def _remember(self, who: str, person: _Person) -> None:
