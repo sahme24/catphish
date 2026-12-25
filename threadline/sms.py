@@ -249,7 +249,7 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
     chain = [ChainNode("Sender", sender_sub, sender_sev)]
 
     lure_sev = BAD if by_cat("domain", BAD) else \
-        WARN if by_cat("content", WARN) else OK
+        WARN if by_cat("content", WARN) or by_cat("content", BAD) else OK
     chain.append(ChainNode("Lure", "brand impersonation" if lure_sev == BAD
                            else "pressure tactics" if lure_sev == WARN
                            else "plain text", lure_sev))
