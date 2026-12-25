@@ -778,6 +778,11 @@ _BY_FINDING = {
     "Crypto that isn't yours": "crypto",
     "Wants you to verify a crypto wallet": "crypto",
     "Says it hacked you": GENERIC,
+    "Wants to get into your computer": "bank",
+    "Says your device is infected": "bank",
+    "Asks for your ID and bank details": "account",
+    "Wants your email password to show you something": "account",
+    "Wants you to pay outside the site": "bank",
 }
 
 

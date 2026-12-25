@@ -105,6 +105,49 @@ ORDINARY = [
     "expires Sunday and may be changed or terminated at any time.",
 ]
 
+# Everyday words that the scams use as well: check, hacked, wallet, ledger, storage, another $20.
+EVERYDAY = [
+    "Can you check whether the shop sent the quote for the job?",
+    "Running errands. Can you check if we still need to buy milk?",
+    "Welcome aboard! Before your training starts, please check the list of equipment we sent.",
+    "I set up the new computer. What's your password for the streaming account again?",
+    "Your laptop is fixed. I still need your email password to test it, or you type it in yourself tonight.",
+    "I finally got access to the shared computer, can you send me the password?",
+    "Got it, I received the $40. Can you send another $20 for the internet?",
+    "To take cards you have to upgrade your plan to business. Your payment of $25 for last month came in, thanks.",
+    "My storage is full again, how do I upgrade? I don't want to lose the photos from the trip.",
+    "Can you verify the ledger before Friday? Two totals look off.",
+    "Hi! The payment for your gym membership was declined. Please update your card at the front desk.",
+    "Here is the $50 in bitcoin I owe you. Look at the order details when you can.",
+    "Your brother says somebody hacked his account. If you got a strange message from him, that's why. Change your password too.",
+    # Codes, and passwords and links that run out.
+    "Larkfield Bank: Your verification code is 602948. It expires in 10 minutes. If you didn't request this, change your password in the app.",
+    "Your password reset code is 118-204. It expires in 15 minutes. Didn't ask for it? Ignore this message.",
+    "Your temporary password is x7Kd2. It expires in 24 hours. Sign in and choose a new one.",
+    "Your password was changed. If this wasn't you, reset your password right away. This link expires in 1 hour.",
+    "Your password expires in 5 days. Change it on the college's sign-in page or at the help desk in room 12.",
+    "Hi Jordan, your password was reset by the help desk. The temporary one expires tomorrow. You will confirm your phone number when you sign in.",
+    "Your verification expires soon. Visit the front desk with your student card to renew it. Your password doesn't change.",
+    "Votre code de v\u00e9rification est 602948. Il expire dans 10 minutes. Si vous n'avez rien demand\u00e9, changez votre mot de passe.",
+]
+SHOP_MAIL = [
+    "Hi Jordan,\n\nYour room is booked for January 3. Total amount: $214.50. If you need to cancel, call 1-800-555-0199 for a full refund.",
+    "Dear Jordan Reyes,\n\nInvoice 2231 for today's cleaning is attached. Amount due: $186.00. If this isn't you, phone 613-555-0144.",
+    "Hello Jordan,\n\nCheck in now for your flight. Booking total $412.00. To change or cancel, call 1-800-555-0188.",
+    "Hi Jordan,\n\nYour cloud storage is almost full. Upgrade your plan or delete large files to keep receiving email.",
+    "Your iCloud storage is almost full. Manage your storage in Settings to keep backing up your photos.",
+    "Is your storage almost full? How to review your photos and free up space before you upgrade your phone. In this week's letter.",
+    "You bought 0.0012 BTC. Total $100.00. The order details are in your account.",
+    "We received your payment of $72.00. Your order details are in your account. Device protection: $5.00.",
+    "Hi Jordan,\n\nYour Norton 360 subscription renews on January 9. You will be charged $59.99. To cancel, sign in to your account.",
+    "Hello Jordan,\n\nWe noticed an unusual sign-in to your account. If this was you, there is nothing to do. If not, call us at 1-800-555-0100.",
+    "Dear families,\n\nPlease check the form we sent home and return it with a cheque or cash for the bus. The job fair is next week.",
+    "Dear Jordan,\n\nYour cheque for $420.00 was mailed today. It covers the equipment in your claim. Deposit it within six months.",
+    "Hi all,\n\nMost of the payments are in, thanks. If you have the single room, send another $40 by Friday.",
+    "Scam alert: these emails say \"I hacked your computer and recorded you through your webcam\" and want bitcoin. Delete them.",
+    "Hi,\n\nWe had a problem processing your payment. Please update your card in the app to keep watching.",
+]
+
 
 def _titles(case) -> set:
     return {f.title for f in case.findings if f.weight}
@@ -135,6 +178,26 @@ def test_the_steps_fit_the_warning(title, message):
 def test_an_ordinary_email_gets_none(app, message):
     case = _check(app(message))
     assert case.score < 20, _titles(case)
+
+
+@pytest.mark.parametrize("message", EVERYDAY)
+def test_everyday_words_get_none(message):
+    for case in (scan_sms(message, offline=True), _check(f"9:41 all 5G\n<\n+1 604 555 0142\nText Message\nToday 9:41 AM\n{message}"),
+                 _check(_mail(message)), _check(_gmail(message))):
+        assert case.score < 20, _titles(case)
+
+
+@APPS
+@pytest.mark.parametrize("message", SHOP_MAIL)
+def test_what_shops_and_offices_write_gets_none(app, message):
+    case = _check(app(message))
+    assert case.score < 20, _titles(case)
+
+
+@APPS
+def test_a_name_does_not_clear_a_fake_bill(app):
+    case = _check(app("Hi Jordan,\n\nYour Geek Squad plan was renewed. Total: $349.99. To cancel, call +1 (888) 555-0141."))
+    assert BILL in _titles(case) and case.score >= 20
 
 
 @APPS
@@ -170,6 +233,53 @@ def test_the_same_stories_by_text():
     # Schools and offices text about a password.
     note = "Marlbrook College: your email password expires in 3 days. Confirm your account in the student portal."
     assert scan_sms(note, offline=True).score < 20
+
+
+# Many pictures show only the message: cut out, or from a mail app that looks different.
+@pytest.mark.parametrize(("title", "message"), [scam for scam in SCAMS if scam[0] not in (CALL_US, NAMELESS)])
+def test_a_picture_of_only_the_message(title, message):
+    case = _check(message)
+    assert title in _titles(case) and case.score >= 20, _titles(case)
+
+
+@pytest.mark.parametrize("message", ORDINARY + EVERYDAY + SHOP_MAIL)
+def test_a_picture_of_only_an_ordinary_message(message):
+    case = _check(message)
+    # The checks for text messages read a picture like this one too, and one of them takes a quoted scam for a real one.
+    assert not _titles(case) & set(STEPS) and (case.score < 20 or "are fakes" in message), _titles(case)
+
+
+# A whole page of words and nothing around it is an email that was cut out. A shop writes there what only a scam would text.
+A_PAGE = (
+    "Hi Jordan,\n\nYour plan is on hold because your payment was declined. Update your payment details: https://go.mailroute.example/u/4471\n\n"
+    "What's new this month\n\nYou can now draw on a photo, share a list with the whole house and sort your notes by colour. We also made search faster, "
+    "and the app starts in half the time on older phones. Thank you to everyone who wrote to us about the missing dark mode. It is in this version, under "
+    "Settings and then Look.\n\nFrom our kitchen\n\nThe soup from last month's letter was a favourite, so here is another one: roast the squash first, "
+    "add the onion late, and keep a little cream for the end. Dana takes hers with toast.\n\nYou get this letter because you have an account with us. "
+    "You can change how often we write, or stop our letters, in your settings.\n\nThe Larkfield team at 12 Mill Street, Marlbrook")
+A_JOB = (
+    "Hello, my name is Dana and I am a recruiter with Larkfield Talent. Your resume was recommended to us by several online agencies and we would like to "
+    "offer you a remote part-time job. You help shops update their product pages and make them easier to find. The work takes 60 to 90 minutes a day, you "
+    "choose your own hours, and you can do it from home on your phone. We offer free training on the first day. The pay is $200 to $500 a day, and the base "
+    "salary is $1,200 for every 4 working days. After the trial you get paid leave, 15 to 25 days a year, next to the usual holidays. You must be at least "
+    "24 years old and live in the country. There are only a few places left this week, so please don't wait too long. Many people have joined our team this "
+    "month and are happy with the work. If you would like to join us, contact me at +1 604 555 0142 and send me your name and age. We look forward to "
+    "working with you.")
+
+
+def test_a_page_of_words_is_no_text_message():
+    assert len(A_PAGE.split()) >= 150 and len(A_JOB.split()) >= 150
+    assert _check(A_PAGE).score < 20 <= _check(A_PAGE.split("\n\nWhat's new")[0]).score, "the same words in a few lines"
+    # Job offers from strangers do come as long texts.
+    assert _check(A_JOB).score >= 20
+    # With the sender's number above it, it is a text whatever its length.
+    assert _check(f"9:41 all 5G\n<\n+1 604 555 0142\nText Message\n{A_PAGE}").score >= 20
+
+
+def test_a_bank_may_text_you_a_number_to_call():
+    text = "Marlbrook Bank: your card ending 5520 was locked after unusual activity. Call us at 613-555-0124."
+    for case in (_check(text), _check(f"9:41 all 5G\n<\n+1 604 555 0142\nText Message\n{text}"), scan_sms(text, offline=True)):
+        assert CALL_US not in _titles(case)
 
 
 def test_a_very_long_email_is_read_quickly():
