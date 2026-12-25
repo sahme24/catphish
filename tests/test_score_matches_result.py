@@ -19,6 +19,8 @@ from threadline.privacy import is_sensitive_link
 from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
 from threadline.sms import scan_sms
 
+from quick_db import no_disk_wait
+
 ROOT = Path(__file__).resolve().parent
 RANK = {"nothing_found": 0, "cant_confirm": 1, "likely_scam": 2}
 
@@ -55,8 +57,9 @@ def _ai(score):
 
 
 @pytest.fixture
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "agree.db"))
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
