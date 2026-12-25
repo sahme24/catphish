@@ -11,7 +11,7 @@ uvicorn>=0.30
 # ASGI directly and does NOT catch this -- it only shows up over a real socket.
 websockets>=17.4
 requests>=2.34.2
-anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
+anthropic>=2.23.0   # server-side refusal fallbacks (fallbacks=[...])
 pillow>=10.0
 # Checks the signature on Microsoft sign-in tokens against Microsoft's published
 # keys. [crypto] brings cryptography, which RS256 needs.
