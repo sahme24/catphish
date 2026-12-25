@@ -88,7 +88,15 @@ jobs:
         run: |
           mapfile -t files < <(find tests -name 'test_*.py' | LC_ALL=C sort | awk -v p="$PART" 'NR % 3 == p - 1')
           test "${#files[@]}" -gt 0
-          python -m pytest -q "${files[@]}"
+          python -m pytest -q --junitxml="$RUNNER_TEMP/times.xml" "${files[@]}"
+
+      # How long each test file took, to share the files out evenly.
+      - name: Upload the test times
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-times-${{ matrix.part }}
+          path: ${{ runner.temp }}/times.xml
 
   extension:
     name: Extension (${{ matrix.check }})
