@@ -105,7 +105,14 @@ PACKED = base64.b64encode(b"ann@mail.test").decode()
     ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/?n=Ann%20Example"}, False),
     ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?step=1&n=Anna"}, False),
     ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#Anna"}, False),
+    ("https://bit.ly/3abc", {"final_url": f"https://parcel-fee.top/?n={base64.b64encode(b'Ann Example!').decode()}"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/?n=QW5uIEV4YW1wbGU="}, False),     # "Ann Example", with a "=" at the end
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?QW5uYQ=="}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#QW5uIEV4YW1wbGU="}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#QW5uIEV4YW1wbGU%3D"}, False),
     ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?step=1&p=ca"}, True),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?email=&step=2#"}, True),
+    ("https://parcel-fee.top/track&trace", {}, True),
     # Packed, with a few letters set before or behind it, or in another alphabet.
     (f"https://parcel-fee.top/id-{PACKED.rstrip('=')}", {}, False),
     (f"https://parcel-fee.top/u_{PACKED.rstrip('=')}", {}, False),

@@ -347,8 +347,8 @@ def test_a_new_check_takes_the_old_picture_away(show, scam):  # noqa: F811
 def test_its_styles_touch_nothing_else_on_the_page():
     """Everybody's page loads them, and other parts of it have names like "warn" too."""
     styles = re.sub(r"/\*.*?\*/", "", open("static/trick.css", encoding="utf-8").read(), flags=re.S)
-    rules = re.findall(r"([^{}]+)\{", re.sub(r"@keyframes[^{]+\{(?:[^{}]+\{[^{}]*\}\s*)+\}", "", styles))
-    names = [one.strip() for rule in rules if not rule.strip().startswith("@") for one in rule.split(",")]
+    rules = [piece.rpartition("}")[2].strip() for piece in styles.split("{")[:-1]]
+    names = [one.strip() for rule in rules if not re.match("@|from|to|[0-9]+%", rule) for one in rule.split(",")]
     ours = re.compile(r"(?:\.trick|\.tk-|\.warncard|\.warn-|#warnBody)")
     assert len(names) > 60 and [name for name in names if not ours.match(name)] == []
     page = open("static/scan.html", encoding="utf-8").read()
