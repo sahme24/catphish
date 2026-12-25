@@ -224,7 +224,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
             french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text, sites) or \
-            classic_findings(text, sent, sites)
+            classic_findings(text)
         if found:
             return found
     return []
