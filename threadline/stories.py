@@ -236,6 +236,9 @@ _DO_IT = _any(r"\b(?:send|text|give|provide|reply with|tell us) (?:us )?(?:your|
               r"\b(?:customer care|help ?line|office|officer|call|support)\b.{0,25}\d[\d ()+-]{5}")
 # How to stop the texts says nothing about the rest, and "stop" is no threat there.
 _OPT_OUT = _any(r"\b(?:reply|text|txt|send) stop\b")
+# "Verify your email to activate your account. The link will expire in 3 days": only the link ends there.
+_LINK_ENDS = _any(r"\b(?:the|this|that|your|a) (?:[\w-]{1,15} ){0,2}(?:link|code|invitation|invite|url|button|token|offer|coupon|voucher|discount)s?\b(?: \w{1,12}){0,3}? "
+                  r"(?:expires?|(?:is |are |be )?valid(?:(?: [\w-]{1,12}){1,5}? and (?:will |then |it )?expires?)?|(?:will|is|are|has|have|going|set|about)\b(?: \w{1,8}){0,3}? (?:expired?|expiring))\b")
 _TOP_UP = _any(r"\b(?:recharge|top ?-?up|prepaid)\b")
 _CALL_FAST = _any(r"\b(?:urgent(?:ly)?|immediately|asap|at once)\W{1,3}(?:call|ring|phone|contact)\b.{0,50}\d[\d ()+-]{6}",
                   r"\b(?:call|ring|phone|contact)\b(?: us| our)?\W{1,3}(?:urgently|immediately|asap|at once)\b.{0,50}\d[\d ()+-]{6}",
@@ -1180,7 +1183,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     def warn(title: str, detail: str, weight: int = 20) -> list[Finding]:
         return [Finding(WARN, title, detail, weight=weight, category="content")]
 
-    text = _OPT_OUT.sub("", text)
+    text = _LINK_ENDS.sub(" ", _OPT_OUT.sub("", text))
     # A name in front is easy to type. No club or clinic blocks your bank card, though.
     calm = not sent and not (_PHONE.search(text) and _BANKS_OWN.search(text)) and _calm(text)
     # Scammers write these excuses too, so each counts only in a text that leads nowhere
