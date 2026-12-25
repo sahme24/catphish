@@ -593,7 +593,7 @@ _CALL = (r"\b(?:call|dial|phone|reach|contact|ring|appelez|contactez|composez|ra
 _BANKS = (r"\b(?:credit union|wells fargo|bank of america|bofa|chase (?:bank|fraud|alert|customer|card)|citibank|"
           r"capital one|hsbc|lloyds|barclays|natwest|santander|monzo|revolut|rbc|cibc|bmo|td (?:bank|canada|alert)|"
           r"scotiabank|tangerine|desjardins|interac|banque|bnp|credit agricole|societe generale|caisse d'epargne|"
-          r"commbank|westpac|nab alert|zelle|venmo|cash ?app)\b|\bbank\b.{0,20}\b(?:alert|fraud|notice)\b")
+          r"commbank|westpac|nab alert|zelle|venmo|cash ?app)\b|(?<!food )(?<!blood )\bbank\b.{0,20}\b(?:alert|fraud|notice)\b")
 _OFFICE = (r"\b(?:department of (?:revenue|treasury|taxation|motor vehicles|safety)|motor vehicles?|[a-z]{0,2}dmv|dvla|"
            r"taxation office|revenue (?:agency|service)|mygov|hmrc|dwp|centrelink|department for work and pensions|"
            r"(?:superior|district|county|traffic) court|revenu quebec|agence du revenu|service canada|saaq|ramq|"
@@ -677,7 +677,7 @@ _STORIES: tuple[tuple[str, tuple[str, ...]], ...] = (
               r"disabled|deactivated|limited|restricted)\b|\bblocked your (?:\w+ )?card\b|"
               r"\bbank\b.{0,60}\b(?:blocked|suspended|locked|frozen|disabled|limited|restricted) your (?:access|account)\b|\bbank\b.{0,60}\baccount\b.{0,30}"
               r"\b(?:blocked|suspended|locked|frozen|disabled|limited)\b",)),
-    ("bank", (r"\bvotre carte (?:bancaire|de (?:debit|credit)|bleue|visa|mastercard)?\b|\bconseiller bancaire\b",
+    ("bank", (r"\bvotre carte(?! (?:de (?:bibliotheque|membre|fidelite|transport)|cadeau))\b|\bconseiller bancaire\b",
               r"\b(?:bloque\w*|suspendu\w*|inhabituel\w*|frauduleu\w*|desactive\w*|limite\w*|opposition)\b")),
     # Something about a parcel you may be waiting for.
     ("parcel", (r"\b(?:parcel|package|shipment|deliver(?:y|ed|ing)?|colis|livraison|livre)\b",
@@ -775,14 +775,15 @@ def _story(text: str) -> str:
     return next((key for key, wanted in _STORY_RX if all(rx.search(start) for rx in wanted)), "")
 
 
-def classify(text: str, findings=()) -> str:
+def classify(text: str, findings=(), kept: str = GENERIC) -> str:
     """The plan that fits a message best, or "generic" when none clearly does.
-    `findings` are what the checks saw in it. This picks words to read and
-    nothing else: no score or result comes from it."""
+    `findings` are what the checks saw in it, `kept` what the scan made of the
+    whole message with disguised letters put right. This picks words to read
+    and nothing else: no score or result comes from it."""
     told = _story(text)
     if told:
         return told
-    told = known_story(text)
+    told = kept if kept != GENERIC else known_story(text)
     if told != GENERIC:
         return told
     return next((_BY_FINDING[f.title] for f in findings if f.title in _BY_FINDING), GENERIC)
