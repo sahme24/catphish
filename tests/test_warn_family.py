@@ -266,8 +266,8 @@ def test_boxes_far_apart_are_all_on_the_picture(show, scam, width, height, boxes
 
 
 def test_a_very_long_address_is_cut_once_and_keeps_its_end(show, scam):  # noqa: F811
-    site = "a" * 80 + "-customer-service-and-billing-of-the-company.example"
-    scam["sandbox"][1]["trick"].update(address="www." + site, site=site)
+    long = "a" * 80 + "-customer-service-and-billing-of-the-company.example"
+    scam["sandbox"][1]["trick"].update(address="www." + long, site=long)
     page = show(scam)
     page.locator(".warn-button").wait_for()
     drawn = page.evaluate("""async () => {
