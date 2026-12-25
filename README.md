@@ -9,10 +9,11 @@
 <p align="center"><strong>Smells phishy? Ask the cat.</strong><br />A free scam and phishing checker for email and texts, with every reason shown.</p>
 
 <p align="center">
+  <a href="https://catphishai.com"><strong>Check a message</strong></a> ·
   <a href="https://chromewebstore.google.com/detail/odannfdijmddamkgnfgodpklipcpimoo"><strong>Chrome and Brave</strong></a> ·
   <a href="https://addons.mozilla.org/firefox/addon/catphish-ai-scam-email-checker/"><strong>Firefox</strong></a> ·
   <a href="https://catphishai.com/iphone">On your iPhone</a> ·
-  <a href="https://catphishai.com/scan">Website</a> ·
+  <a href="https://catphishai.com/guides">Scam guides</a> ·
   <a href="./docs/README.md">Docs</a> ·
   <a href="./docs/self-hosting.md">Run your own</a> ·
   <a href="./.github/ISSUE_TEMPLATE/wrong_verdict.yml">Report a wrong verdict</a>
@@ -24,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="./.github/readme/hero.png" width="100%" alt="The CatPhish home page at night: a cat in a lit apartment window casts a glowing fishing line toward the water, beside the headline 'Open an email. Click the cat.', a line explaining that the cat sits in the corner of every email in Gmail and Outlook on the web, and two buttons, 'Scan a message' and 'See how it works'." />
+  <img src="./.github/readme/hero.png" width="100%" alt="The CatPhish home page at night: a cat in a lit apartment window casts a glowing fishing line toward the water, beside the headline 'Open an email. Click the cat.', a line explaining that the cat sits in the corner of every email in Gmail and Outlook on the web, and two buttons, 'Add to Chrome' and 'Scan a message'." />
 </p>
 
 Everyone gets phishing emails and scam texts. Companies have a security team to look at them. Everyone else has a spam folder and a gut feeling.
@@ -40,11 +41,36 @@ CatPhish is a free, not-for-profit, open-source project. Show it a message you'r
 - **A clear answer.** Every check ends in one of three results: **Likely scam**, **Be careful** or **Nothing found**. CatPhish never calls a message safe. *Nothing found* means our checks found no warning signs, not that the message is guaranteed to be real.
 - **Every reason shown.** Under the answer, *What we checked* explains in plain words what looked wrong and what looked fine, so you learn to spot the next one yourself.
 - **What to do next.** Results come with a short plan for the kind of scam it looks like (bank, parcel, tax, invoice, password, job, family emergency, crypto): what not to do, how to check safely, and what to do if you already clicked.
-- **In Gmail and Outlook.** The browser extension for Chrome, Brave and Firefox puts a small CatPhish button on the email you have open. One click checks it and shows the result right beside the message. The toolbar button checks a pasted email, text, link or screenshot.
+- **A look behind the link.** CatPhish can open a link in a separate browser on our server and show you a picture of the page, so you don't have to tap it yourself.
 - **On your phone.** Open [catphishai.com](https://catphishai.com) and tap **Check a screenshot** or **Paste and check**. The check starts right away, with nothing to install. On Android you can also share a text or screenshot to CatPhish.
+- **In Gmail and Outlook.** The browser extension for Chrome, Brave and Firefox puts a small CatPhish button on the email you have open. One click checks it and shows the result right beside the message. The toolbar button checks a pasted email, text, link or screenshot.
 - **On the website.** Paste an email or a text, or upload a screenshot, at [catphishai.com](https://catphishai.com).
-- **Free to start.** No account needed. A free account gives you more checks each day and keeps your history. You can also add your own API key (Claude, OpenAI or Google) on the website and check as much as your key allows.
+- **Short guides.** [Is this message real?](https://catphishai.com/guides) covers road tolls, parcels, tax offices and Interac e-Transfers. The facts come from official pages, and each guide links to them.
+- **Free to start.** 3 AI checks a day without an account, 10 with a free one, which also keeps your history. You can add your own API key (Claude, OpenAI or Google) on the website and check as much as your key allows.
 - **Private by design.** Your message is checked and then thrown away. CatPhish keeps the result, never the message. See the [privacy policy](https://catphishai.com/privacy).
+
+## On your phone
+
+Copy the message, open [catphishai.com](https://catphishai.com) and tap **Paste and check**. Or pick a screenshot. There's nothing to install.
+
+<p align="center">
+  <img src="./.github/readme/phone-ask.png" width="270" alt="catphishai.com on a phone. The headline says 'Copy a message. Ask the cat.' Below it are two large buttons, 'Check a screenshot' and 'Paste and check'." />
+  &nbsp;&nbsp;
+  <img src="./.github/readme/phone-answer.png" width="270" alt="The answer to a made-up parcel text on a phone: 'Likely scam. Don't click or reply. Open the company's site yourself to check.' Below it is the list of what was checked, with a red cross at the wording." />
+</p>
+
+## How well does it work?
+
+We test it on thousands of real messages and publish the misses too. Measured on 23 December 2026, with the AI review:
+
+| Real messages | Result |
+| --- | --- |
+| Phishing emails from public collections, 2022 to 2025 | **97.2%** caught (480 of 494) |
+| Scam texts that people posted on Reddit | **80.3%** caught (294 of 366) |
+| Ordinary emails from a public collection | **0.5%** wrongly flagged (2 of 371) |
+| Genuine texts that looked odd enough to ask Reddit about | **39.0%** wrongly flagged (41 of 105) |
+
+That last row is the weak spot: CatPhish is too careful with genuine debt collectors and bank alerts. [How we tested](./docs/benchmark.md) has every number, and what each one can't tell you.
 
 ## The daily limit
 
@@ -54,7 +80,7 @@ If you like CatPhish, I'd appreciate a star on this repository. It helps other p
 
 ## Try it
 
-Open **[CatPhish](https://catphishai.com)**, paste the message, and click **Scan**. For the most complete check of an email, paste its full original: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how. Or install the extension and check emails right where you read them.
+On a phone, open **[catphishai.com](https://catphishai.com)** and tap **Check a screenshot** or **Paste and check**. On a computer, paste the message on the [scan page](https://catphishai.com/scan) and click **Scan**. For the most complete check of an email, paste its full original: in Gmail that's **⋮ → Show original**, and in Outlook it's **View → View message source**. The scan page shows you how. Or install the extension and check emails right where you read them.
 
 You can also try it on the built-in samples, or from the terminal:
 
@@ -78,7 +104,7 @@ Every key is optional except Google sign-in. [Self-hosting](./docs/self-hosting.
 
 ## Documentation
 
-- **Using it:** [Browser extension](./extension/README.md) · [How it works](./docs/how-it-works.md) · [Privacy policy](https://catphishai.com/privacy)
+- **Using it:** [Scam guides](https://catphishai.com/guides) · [Browser extension](./extension/README.md) · [How it works](./docs/how-it-works.md) · [How well it works](./docs/benchmark.md) · [Privacy policy](https://catphishai.com/privacy)
 - **Running it:** [Self-hosting](./docs/self-hosting.md) · [VM deploy with Docker and Caddy](./deploy/README.md) · [Forward-to-scan email](./deploy/forward-to-scan.md)
 - **Project:** [CONTRIBUTING.md](./CONTRIBUTING.md) · [SECURITY.md](./SECURITY.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)
 
