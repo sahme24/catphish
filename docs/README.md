@@ -2,7 +2,10 @@
 
 ## Using CatPhish
 
+- [Check a message](https://catphishai.com): on a phone it's two buttons, **Check a screenshot** and **Paste and check**.
+- [Scam guides](https://catphishai.com/guides): road tolls, parcels, tax offices and Interac e-Transfers, with facts from official pages.
 - [How it works](./how-it-works.md): what gets checked, how the verdict is reached, and what CatPhish keeps.
+- [How well it works](./benchmark.md): results on thousands of real messages, weak spots included.
 - [Browser extension](../extension/README.md): scanning straight from Gmail or Outlook.
 - [iPhone shortcut](./iphone-shortcut.md): for people who already added it. The website no longer needs it.
 - [Privacy policy](https://catphishai.com/privacy)
