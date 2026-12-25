@@ -87,7 +87,7 @@ def _same_password(text: str) -> list[Finding]:
 
 
 # Reading a picture takes a capital I that stands alone for an upright line: "| have access to your device".
-_AN_I = re.compile(r"(?<![^\s\"'(])\|(?=['\u2019]?(?: [a-z]|[a-z]))")
+_AN_I = re.compile(r"(?<![^\s\"'(])\|(?=['\u2019]?\s?[a-z])")
 
 
 def email_findings(message: str) -> list[Finding]:

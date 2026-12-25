@@ -37,6 +37,9 @@ LETTERS = {
         "I'm travelling in Spain and my bag was stolen with my phone, passport and cards. The hotel won't\nlet me leave until I "
         "pay the bill. Could you lend me $1,200? I will pay you back as soon as I get home. The quickest way is a money transfer. "
         "I can only be reached by email."),
+    "Rental you can't visit": (         # an I at the end of a line, too
+        "Thank you for your interest in the apartment. |\nam currently out of the country, so | can't show it to you. Send the "
+        "first month and the deposit\nby e-transfer and | will mail you the keys."),
 }
 SAME_PASSWORD = (
     "Your mailbox password expires today. To keep the same password, click the button below and sign in.",
