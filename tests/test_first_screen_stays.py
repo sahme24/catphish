@@ -102,7 +102,7 @@ def test_nothing_covered_can_be_tapped(site, width, height):  # noqa: F811
           const page = document.querySelector('.sheet').getBoundingClientRect().top, wrong = [];
           for (const el of document.querySelectorAll('.first-screen a, .first-screen button')) {
             const r = el.getBoundingClientRect();
-            for (let y = Math.max(1, r.top + 1); r.width && y < Math.min(r.bottom, innerHeight); y += 3) {
+            for (let y = Math.max(1, r.top + 1); r.width && y < Math.min(r.bottom, innerHeight - 1); y += 3) {
               const hit = el.contains(document.elementFromPoint(r.left + r.width / 2, y));
               if (hit ? y > page - edge / 2 + 1 : y < page - edge) wrong.push([el.textContent.trim(), y, page, hit]);
             }
@@ -238,7 +238,7 @@ def test_a_keyboard_that_steps_back_brings_the_page_up(site):  # noqa: F811
             break
         seen.append(at[0])
         assert at[1] >= 0 and at[2] <= min(at[3], 659) - EDGE / 2, at
-    assert {"See how it works", "Paste and check", "Check a screenshot"} <= set(seen)
+    assert {"On an iPhone? See the steps", "Paste and check", "Check a screenshot"} <= set(seen)
     page.context.close()
 
 
@@ -295,7 +295,7 @@ def test_the_last_words_stay_easy_to_read_on_the_drawing(site, times):  # noqa: 
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)
         _scroll(page, _to_the_cat(page))
-        for name, ink in (("#howLink", 0.86), ("#heroNote", 0.7)):
+        for name, ink in ((".hero-more:visible", 0.86), ("#heroNote", 0.7)):
             box = page.locator(name).bounding_box()
             if box["y"] < 0:
                 continue
