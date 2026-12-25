@@ -188,10 +188,11 @@
      then. --first is its height, from firstScreen(). Two layers moving over
      each other are too much for some people, so not with less motion. */
   @media (max-width: 820px) and (prefers-reduced-motion: no-preference) {
-    html[data-device="phone"] .first { position: sticky; z-index: 0; top: min(0px, 100vh - var(--first, 9999px)); }
+    html[data-device="phone"] .first-screen { position: sticky; z-index: 0; top: min(0px, 100vh - var(--first, 9999px)); }
     @supports (height: 1svh) {
-      html[data-device="phone"] .first { top: min(0px, 100svh - var(--first, 9999px)); }
+      html[data-device="phone"] .first-screen { top: min(0px, 100svh - var(--first, 9999px)); }
     }
+    html[data-device="phone"] .first-screen.passed { position: relative; top: auto; }
   }
   .hero-art.covered { visibility: hidden; }
   .hero-art.covered * { animation-play-state: paused !important; }
@@ -518,7 +519,7 @@
 </head>
 <body>
 <!-- The header and the hero together: on a phone they stay in place. -->
-<div class="first">
+<div class="first-screen">
 <header id="topbar"></header>
 
 <!-- ================================================================ hero -->
@@ -1213,37 +1214,71 @@ if (reduceMotion) {
 }
 
 /* On a phone the first screen stays in place and the page slides over it (see
-   .first above). It never leaves the window, so this works out what is covered:
-   the drawing rests a little after it is out of sight, and a keyboard that steps
-   back to a covered link brings the page back up. `covers(el)` is for others. */
+   .first-screen above). It never leaves the window, so this works out what can
+   be seen: the drawing rests a little after it is out of sight, and a keyboard
+   that steps back to a covered link brings the page back up. `hides(el)` is for
+   others. */
 const firstScreen = (function () {
-  const first = document.querySelector(".first"), sheet = document.querySelector(".sheet"), art = document.querySelector(".hero-art");
-  const stays = () => getComputedStyle(first).position === "sticky";
-  const covers = (el, spare = 0) => stays() && sheet.getBoundingClientRect().top + spare <= el.getBoundingClientRect().top;
+  const first = document.querySelector(".first-screen"), sheet = document.querySelector(".sheet"), art = document.querySelector(".hero-art");
+  const top = el => el.getBoundingClientRect().top;
+  const stays = () => getComputedStyle(first).position !== "static";
+  const hides = (el, spare = 0) => {
+    const box = el.getBoundingClientRect();
+    return stays() && Math.min(top(sheet), box.bottom) + spare <= Math.max(box.top, 0);
+  };
   const watchers = [];
-  let queued = false;
+  const root = document.documentElement;
+  let queued = false, tall = "", seen = [], byHand = -1e4;
+  for (const way of ["touchmove", "wheel", "keydown"]) addEventListener(way, () => { byHand = performance.now(); }, { passive: true });
+
+  /* Two things move the first screen: its height, and that it goes back to its
+     own place once the page is well past it, so that a search in the page can
+     scroll to its words. While it can be seen it doesn't move by itself: a
+     message under a button would pull that button away from the finger. Then
+     this waits until it is covered or back at the top, and after a search until
+     somebody scrolls. */
+  function settle(now) {
+    const page = top(sheet), was = top(first), passed = first.classList.contains("passed");
+    const past = page < -innerHeight / 4, height = first.offsetHeight + "px";
+    if (past === passed && height === tall) return;
+    const set = (away, size) => { first.classList.toggle("passed", away); first.style.setProperty("--first", size); };
+    set(past, height);
+    const seenOrSought = page > 0 || passed && performance.now() - byHand > 3000;
+    if (!now && seenOrSought && Math.abs(top(first) - was) > 1) set(passed, tall);
+    else tall = height;
+  }
   function look() {
     queued = false;
-    const covered = covers(art, 200);
+    settle();
+    const covered = hides(art, 200);
     if (covered !== art.classList.contains("covered")) {
       art.classList.toggle("covered", covered);
       if (!reduceMotion) covered ? art.pauseAnimations() : art.unpauseAnimations();
     }
+    seen = [root.clientWidth, top(sheet), scrollY];
     watchers.forEach(run => run());
   }
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(look); } };
-  const measure = () => { first.style.setProperty("--first", first.offsetHeight + "px"); soon(); };
-  measure();
+  settle(true);
+  soon();
   addEventListener("scroll", soon, { passive: true });
-  addEventListener("resize", measure);
-  if ("ResizeObserver" in window) new ResizeObserver(measure).observe(first);
+  addEventListener("resize", () => {
+    const [wide, page, y] = seen;
+    if (wide !== root.clientWidth) {
+      // The phone was turned. Browsers that hold on to what is at the top of the window find the first screen there, and lose the page.
+      if (stays() && page > 0) scrollTo({ top: y, behavior: "instant" });
+      settle(true);
+    }
+    soon();
+  });
+  if ("ResizeObserver" in window) new ResizeObserver(() => { settle(document.readyState !== "complete"); soon(); }).observe(first);
   first.addEventListener("focusin", e => {
     // The browser takes a covered link for a visible one and stays where it is.
     const box = e.target.getBoundingClientRect();
-    if (!stays() || !e.target.matches(":focus-visible") || box.top >= 0 && box.bottom < sheet.getBoundingClientRect().top - 28) return;
-    scrollTo({ top: box.bottom - first.getBoundingClientRect().top + 80 - innerHeight, behavior: "instant" });
+    if (!stays() || !e.target.matches(":focus-visible") || box.top >= 0 && box.bottom < top(sheet) - 28) return;
+    scrollTo({ top: box.bottom - top(first) + 80 - innerHeight, behavior: "instant" });
   });
-  return { stays, covers, watch(run) { watchers.push(run); run(); } };
+  return { stays, hides, watch(run) { watchers.push(run); run(); } };
 })();
 
 /* The verdict chips float in the empty sky beside the catch. In a short or
@@ -1724,7 +1759,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   const buttons = document.getElementById("heroCtas");
   const hero = () => { if (heroVisible === (above || covered)) { heroVisible = !heroVisible; update(); } };
   new IntersectionObserver(es => { above = !es[0].isIntersecting; hero(); }, { rootMargin: "0px 0px 100000px 0px" }).observe(buttons);
-  firstScreen.watch(() => { covered = firstScreen.covers(buttons); hero(); });
+  firstScreen.watch(() => { covered = firstScreen.hides(buttons); hero(); });
   // It would sit on top of the example's own button.
   new IntersectionObserver(es => { demoVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("phoneDemo"));
