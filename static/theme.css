@@ -167,10 +167,6 @@ p{text-wrap:pretty;}
    case numbers -- needs fixed-width digits, or the numerals jitter
    sideways between rows and the column stops looking like a column. */
 .num,.score,.chip,td,th,.mono{font-variant-numeric:tabular-nums;}
-.microlabel{
-  font-size:13px;font-weight:600;
-  color:var(--dim);
-}
 .mono{font-family:'IBM Plex Mono',monospace;font-feature-settings:"tnum" 1;}
 
 /* ------------------------------------------------------- announcement bar */
@@ -333,11 +329,6 @@ p{text-wrap:pretty;}
   color:var(--ink);
 }
 .panel-body{padding:18px;}
-.icon-chip{
-  width:40px;height:40px;border-radius:10px;background:var(--primary-wash);
-  display:flex;align-items:center;justify-content:center;font-size:18px;
-  color:var(--primary);flex-shrink:0;
-}
 
 /* --------------------------------------------------------------- verdict */
 @keyframes stampIn{from{transform:scale(0.92);opacity:0;}to{transform:scale(1);opacity:1;}}
@@ -379,10 +370,6 @@ p{text-wrap:pretty;}
 .chip.warn{background:var(--amber-wash);color:var(--amber);}
 .chip.ok{background:var(--teal-wash);color:var(--teal);}
 .chip.neutral{background:var(--bg-soft);color:var(--dim);}
-.badge-new{
-  background:var(--mint-bg);color:var(--mint-ink);
-  font-size:12px;font-weight:600;padding:3px 9px;border-radius:6px;
-}
 
 /* ----------------------------------------------------------------- forms */
 input[type=text],input[type=email],input[type=password],textarea{
@@ -436,12 +423,7 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   padding:30px 0 44px;margin-top:72px;
   font-size:13.5px;color:var(--faint);
 }
-.footer .footer-row{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;}
 .footer a{color:var(--dim);font-weight:600;}
-.footer-copyright{
-  margin-top:18px;padding-top:18px;border-top:1px solid var(--line);
-  font-size:12.5px;color:var(--faint);
-}
 
 @media (max-width:720px){
   /* A panel header is a title plus controls on one row. On a narrow
