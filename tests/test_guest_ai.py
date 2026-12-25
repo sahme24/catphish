@@ -12,12 +12,15 @@ from fastapi.testclient import TestClient
 import app as app_module
 from threadline import db, scanner, stats
 
+from quick_db import no_disk_wait
+
 PAYLOAD = {"raw": "From: customer@example.org\n\nPlease check the invoice."}
 
 
 @pytest.fixture
-def guest(monkeypatch, tmp_path):
+def guest(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "guest.db"))
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
