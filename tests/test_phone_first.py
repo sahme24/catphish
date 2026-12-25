@@ -314,11 +314,11 @@ def test_the_front_page_of_a_phone(home, agent):
     page = home("done", agent=agent)
     assert not page.locator("#webScan").is_visible()
     assert "3 free AI scans a day without an account." in page.locator("#heroNote").inner_text()
-    for width, height in [*PHONES, (768, 1024)]:    # no words on the drawing's lit windows
+    for width, height in [*PHONES, (768, 1024)]:    # no words on the cat's window
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)
-        note, art = page.locator("#heroNote").bounding_box(), page.locator(".hero-art").bounding_box()
-        assert width == 844 or note["y"] + note["height"] <= art["y"], (width, height)
+        note, cat = page.locator("#heroNote").bounding_box(), page.locator('.hero-art rect[y="480"]').first.bounding_box()
+        assert note["y"] + note["height"] <= cat["y"] + 0.5, (width, height)
 
 
 def test_without_scripts_no_button_is_dead(site):  # noqa: F811
