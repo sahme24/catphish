@@ -12,6 +12,7 @@ from test_scan_page_browser import result, scan_page, site  # noqa: F401  (all t
 from test_trick_page import BOXES, HOST, _link, _trick, scam, show  # noqa: F401  (two of them are fixtures)
 
 WIDE, TALL, FOOT = 1080, 1350, 134
+PHONE = (780, 1688)         # a phone's page as we photograph it: two dots for each one of its screen
 WORDS = "I got a message with a link to this page. If you get one too, don’t open the link."
 # What the phone's Share menu would get. `fail` is what goes wrong in it.
 MENU = """fail => {
@@ -65,7 +66,7 @@ def test_one_tap_hands_one_picture_to_the_share_menu_and_nothing_leaves_the_page
     button = page.locator("#warnBody .warn-button")
     assert button.inner_text().strip() == "Warn your family"
     assert page.locator(f"#{button.get_attribute('aria-describedby')}").inner_text() == \
-        "You choose who gets this picture. Check that your name or email isn’t on it."
+        "Nothing is sent until you choose who. First look at the page above: is your name, email or phone number on it?"
     page.wait_for_load_state("networkidle")
     asked = []
     page.on("request", lambda request: asked.append(request.url))
@@ -170,6 +171,17 @@ def test_a_second_tap_while_the_menu_opens_changes_nothing(show, scam):  # noqa:
     page.get_by_role("button", name="Save the picture").wait_for()
 
 
+def test_the_button_comes_first_for_a_keyboard_and_a_screen_reader(show, scam):  # noqa: F811
+    for width in (320, 393):
+        page = show(scam, width=width)
+        page.locator(".warn-button").wait_for()
+        order = page.evaluate("[...document.querySelectorAll('#warnBody button')].map(one => one.className.split(' ').pop())")
+        assert order == ["warn-button", "warn-see"]
+        button, picture = page.locator(".warn-button").bounding_box(), page.locator(".warn-see").bounding_box()
+        # On a small phone it stands above the picture, or else to its right.
+        assert button["y"] + button["height"] <= picture["y"] if width == 320 else button["x"] >= picture["x"] + picture["width"]
+
+
 @pytest.mark.parametrize("menu", ["none", "refuses"])
 def test_without_a_share_menu_the_picture_is_there_to_save(show, scam, menu, tmp_path):  # noqa: F811
     page = show(scam, width=1280, height=900)
@@ -179,6 +191,8 @@ def test_without_a_share_menu_the_picture_is_there_to_save(show, scam, menu, tmp
     else:
         _tapped(page, "NotAllowedError")
     page.get_by_role("button", name="Save the picture").wait_for()
+    copy = page.get_by_role("button", name="Copy the picture").count()
+    assert page.locator(".warn-status").inner_text() == f"Sharing isn’t possible here. {'Copy or save' if copy else 'Save'} the picture instead."
     assert page.evaluate("async () => { const i = document.querySelector('.warn-see img'); await i.decode(); return [i.naturalWidth, i.naturalHeight]; }") == [WIDE, TALL]
     assert page.locator(".warn-button").is_hidden()
     assert page.evaluate("document.activeElement.closest('.warn-row') !== null")
@@ -210,7 +224,7 @@ def test_copying_says_what_to_do_next_or_what_else_to_try(show, scam):  # noqa: 
     assert page.evaluate("window.copied") == [["image/png", True]] * 2
 
 
-@pytest.mark.parametrize("width, height", [(390, 844), (1280, 800)], ids=["phone", "computer"])
+@pytest.mark.parametrize("width, height", [(390, 844), PHONE, (1280, 800)], ids=["small photo", "phone", "computer"])
 def test_each_ring_is_around_its_own_box(show, scam, width, height):  # noqa: F811
     card, code = (width // 2 - 150, 300, 300, 44), (width // 2 - 150, 400, 120, 44)
     trick = _trick()
@@ -231,10 +245,11 @@ def test_each_ring_is_around_its_own_box(show, scam, width, height):  # noqa: F8
 @pytest.mark.parametrize("width, height, boxes", [
     (390, 1500, {"#1030E0": (24, 300, 330, 44), "#10A030": (24, 1420, 330, 44)}),
     (390, 1500, {"#1030E0": (24, 20, 330, 44), "#10A030": (24, 900, 330, 44)}),
+    (780, 3000, {"#1030E0": (48, 600, 660, 88), "#10A030": (48, 2840, 660, 88)}),
     (1366, 1400, {"#1030E0": (473, 220, 420, 46), "#10A030": (473, 860, 420, 46)}),
     (1366, 1400, {"#1030E0": (40, 30, 420, 46), "#10A030": (900, 1330, 420, 46)}),
     (1280, 800, {"#1030E0": (40, 700, 420, 46), "#10A030": (820, 720, 420, 46)}),
-], ids=["phone", "phone, first at the top", "computer", "computer, in two corners", "computer, side by side"])
+], ids=["phone", "phone, first at the top", "phone, two dots for one", "computer", "computer, in two corners", "computer, side by side"])
 def test_boxes_far_apart_are_all_on_the_picture(show, scam, width, height, boxes):  # noqa: F811
     """A sentence about a circle nobody can see would only confuse."""
     trick = _trick()
@@ -265,6 +280,22 @@ def test_boxes_far_apart_are_all_on_the_picture(show, scam, width, height, boxes
             assert _red(*drawn.getpixel((round(at[0]), round(at[1])))), at
 
 
+@pytest.mark.parametrize("width, height", [PHONE, (1170, 2532)])
+def test_a_phones_page_keeps_its_whole_width(show, scam, width, height):  # noqa: F811
+    """One narrow box would otherwise pull it so near that its words are cut on both sides."""
+    trick = {**_trick(), "marks": [{"on": "cvv", "text": "This box asks for the code on the back of your card.", "box": [0.06, 0.3, 0.2, 0.03]}]}
+    scam["sandbox"][1]["trick"] = trick
+    edges = {"#1030E0": (0, 0, width // 20, height), "#10A030": (width - width // 20, 0, width // 20, height)}
+    scam["sandbox_screenshots"][0]["screenshot"] = _coloured(width, height, edges)
+    page = show(scam)
+    drawn = _drawn(_tapped(page)[0]["data"])
+    blue, green = _where(drawn, lambda r, g, b: b > 170 and r < 80 and g < 100), _where(drawn, lambda r, g, b: g > 120 and r < 70 and b < 100)
+    assert blue[0] < 64 and 480 < green[2] < 504        # both edges of the page, with the sentences to their right
+    assert "tk-phone" in page.locator("#trickBody").get_attribute("class")
+    view, picture = page.locator(".tk-view").bounding_box(), page.locator(".tk-pic img").bounding_box()
+    assert picture["width"] == pytest.approx(view["width"], abs=1)
+
+
 def test_a_very_long_address_is_cut_once_and_keeps_its_end(show, scam):  # noqa: F811
     long = "a" * 80 + "-customer-service-and-billing-of-the-company.example"
     scam["sandbox"][1]["trick"].update(address="www." + long, site=long)
@@ -289,7 +320,7 @@ SENTENCES = [
 ]
 
 
-@pytest.mark.parametrize("width, height", [(390, 844), (1280, 800)], ids=["phone", "computer"])
+@pytest.mark.parametrize("width, height", [PHONE, (1170, 2532), (1280, 800)], ids=["phone", "phone, three dots for one", "computer"])
 @pytest.mark.parametrize("said", SENTENCES, ids=["short", "long", "very long"])
 def test_all_words_stay_in_their_place(show, scam, said, width, height):  # noqa: F811
     trick = _trick(width, height if height > 900 else 900)
@@ -311,6 +342,17 @@ def test_a_new_check_takes_the_old_picture_away(show, scam):  # noqa: F811
     page.locator(".warn-button").wait_for()
     page.evaluate("() => { sandboxCards.forEach(link => { link.trick = null; }); renderTrick(currentCase); }")
     assert page.locator("#warnBody *").count() == 0
+
+
+def test_its_styles_touch_nothing_else_on_the_page():
+    """Everybody's page loads them, and other parts of it have names like "warn" too."""
+    styles = re.sub(r"/\*.*?\*/", "", open("static/trick.css", encoding="utf-8").read(), flags=re.S)
+    rules = re.findall(r"([^{}]+)\{", re.sub(r"@keyframes[^{]+\{(?:[^{}]+\{[^{}]*\}\s*)+\}", "", styles))
+    names = [one.strip() for rule in rules if not rule.strip().startswith("@") for one in rule.split(",")]
+    ours = re.compile(r"(?:\.trick|\.tk-|\.warncard|\.warn-|#warnBody)")
+    assert len(names) > 60 and [name for name in names if not ours.match(name)] == []
+    page = open("static/scan.html", encoding="utf-8").read()
+    assert not re.search(r'class="[^"]*\b(?:warncard|warn-(?:see|side|button|row|note|status))\b', page)
 
 
 def test_the_words_on_it_name_our_site_and_no_dashes():
