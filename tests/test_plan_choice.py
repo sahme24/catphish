@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+import app
 from threadline import playbooks
 from threadline.models import WARN, Finding, case_from_dict
 from threadline.scanner import scan
@@ -48,6 +49,9 @@ def test_the_plan_is_about_the_story_told(text, plan):
     "Your order 5518 has shipped. Total $48.20. Questions? Call 613 555 0142",
     "Mom, can you bring my new phone charger to soccer?",
     "Can you deposit the check for the school supplies today?",
+    "Food bank alert: we are limited to 2 bags per family this week.",
+    "Blood bank notice: your donation appointment is confirmed.",
+    "Votre carte de bibliothèque est limitée à 10 livres.",
     "Hydro: the outage on your street is fixed. Call 613 555 0142 if you still have no power.",
 ])
 def test_no_story_we_have_a_plan_for_gets_the_general_one(text):
@@ -77,9 +81,42 @@ def test_every_finding_with_a_plan_exists():
 def test_the_ai_pick_is_kept():
     case = scan_sms("Your cloud storage is full and your photos will be deleted.", offline=True)
     assert case.plan_type() == "account"
-    case.scam_type, case.rules_verdict = "bank", case.verdict
+    case.scam_type = case.ai_plan = "bank"
     assert case.plan_type() == "bank"
     assert case_from_dict(case.to_dict()).plan_type() == "bank"
+
+
+@pytest.mark.parametrize("text", [
+    "I filmed you through your webcam. Send $900 in bitcoin to my wallet or your contacts get the video.",
+    "You won the lottery! Your bank transaction of $900,000 is on hold. Call 613 555 0142 and pay the tax.",
+])
+def test_an_ai_review_that_names_no_plan_changes_none(text):
+    case = scan_sms(text, offline=True)
+    before = case.plan_type()
+    app._apply_ai_scam_type(case, {"scam_type": "other"})
+    case.rules_verdict = case.verdict           # an AI has read it, or a visit to its link changed the result
+    assert case.plan_type() == case_from_dict(case.to_dict()).plan_type() == before == playbooks.GENERIC
+
+
+def test_a_plan_the_ai_names_goes_first():
+    case = scan_sms("Your cloud storage is full and your photos will be deleted.", offline=True)
+    app._apply_ai_scam_type(case, {"scam_type": "invoice"})
+    assert case.plan_type() == case_from_dict(case.to_dict()).plan_type() == "invoice"
+
+
+@pytest.mark.parametrize(("text", "plan"), [
+    ("Your b\u200ban\u200bk transact\u200bion of $900 is pending. Your bank account was used. Verify now.", "bank"),
+    ("DHL: your p\u0430rcel is on hold. P\u0430y the custоms fee to get your p\u0430ckage delivery.", "parcel"),
+])
+def test_disguised_letters_keep_the_plan(text, plan):
+    assert scan_sms(text, offline=True).plan_type() == plan
+
+
+def test_a_story_in_the_middle_of_a_long_email():
+    around = "Thank you for being with us this year. We wrote down a few things about our work. " * 25
+    raw = (f"From: Post <post@fern.example>\r\nTo: you@home.example\r\nSubject: A note\r\n\r\n{around}\r\nYour parcel is on hold at the "
+           f"depot. Pay the customs fee so your package can be delivered.\r\n{around}\r\n")
+    assert scan(raw.encode(), offline=True).plan_type() == "parcel"
 
 
 def test_a_picture_of_a_message_gets_the_same_plan():
