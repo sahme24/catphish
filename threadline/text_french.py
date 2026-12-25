@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from itertools import islice
 
 from .models import WARN, Finding
 from .stories import _any, _near, _on, anyone_can_post, at_a_start, names_itself, vouched_for
@@ -99,6 +100,17 @@ _YOUR_DETAILS = _any(r"\b(?:actualis\w+|mettre a jour|mettez a jour|confirm\w+|v
                      r"(?:personnelles|bancaires|de (?:facturation|paiement))\b", r"\b(?:liez|associez|ajoutez) votre (?:compte|carte) bancaire\b",
                      r"\babonnement\b.{0,30}\bexpire\w*\b.{0,30}\breactivez\b", r"\b(?:page|compte)\b.{0,10}\bsera (?:supprimee?|desactivee?)\b")
 
+# --- "If this wasn't you, cancel it here"
+_MOVED = _any(r"\b(?:virements?|paiements?|transactions?|transferts?|achats?|prelevements?|retraits?|debits?|operations?|commandes?|beneficiaires?|connexions?|appareils?|"
+              r"mots? de passe|numeros?|cartes?|comptes?)\b")
+_NOT_ME = _any(r"\b(?:n'?|c'?)?(?:est|etait|etes|etiez|es) pas (?:de )?(?:vous|toi)\b(?! qui\b)", r"(?:^|[.!?:;,(-]) ?pas (?:vous|toi) ?\?",
+               r"\bpas (?:a l'?origine|l'?(?:auteur|initiat)\w*)\b",
+               r"\b(?:n'?)?(?:avez|as|aviez|avais) pas (?:vous-meme |toi-meme )?(?:autoris|fait|demand|effectu|initi|valid|pass|ajout|realis|approuv|reconnu)\w*\b",
+               r"\bne (?:l[ea]s? )?reconna(?:issez|is) pas\b", r"\bnon (?:autoris|reconnu)\w*\b", r"\b(?:sans votre (?:accord|autorisation)|a votre insu)\b")
+_UNDO_IT = _any(r"\b(?:annul|bloqu|refus|stopp|arret|contest|securis|rejet|supprim|signal|verifi|cliqu)(?:ez|er|e)\b", r"\b(?:faites|faire|former) opposition\b")
+# "If this wasn't you, ignore this message" asks for nothing.
+_IGNORE = _any(r"(?<!n')\bignore[rz]?\b(?! pas)")
+
 # --- Refunds and prizes
 _REFUND = _any(r"\b(?:rembours|indemnis)\w+\b", r"\b(?:surfactur\w+|trop[- ]percu|acquittement|preleve en double|debitee? deux fois|paye en double)\b",
                rf"\bvous doit {_SUM}", rf"\b(?:virement|{_SUM})\b.{{0,40}}\b(?:en attente|credites?)\b")
@@ -150,7 +162,10 @@ _JOB_SIGNS = (
     _any(rf"{_SUM}.{{0,12}}\b(?:par|/) ?(?:jour|semaine)\b", rf"{_SUM} ?/ ?(?:jour|semaine|j)\b", r"\bpaye\w* (?:chaque jour|quotidien\w*)\b|\bpaie quotidienne\b"),
     _any(r"\b(?:facile|simple|sans experience|aucune experience|flexible)s?\b"),
     _any(r"\b(?:votre (?:profil|cv)|vos coordonnees)\b.{0,50}\b(?:plateformes?|recommand\w+|agences?|retenu|remarque)\b"),
+    _any(r"\b(?:whats ?app|telegram)\b"),
 )
+# Care, cooking or a delivery at somebody's home isn't work from your own.
+_AT_THEIR_HOME = _any(r"\b(?:soins?|aides?|gard\w+|menages?|services?|cours|coiffure|infirmi\w+|repas|livr\w+|tutorat|entretien|reparations?|visites?)\b(?: [\w'-]+){0,3} a domicile\b")
 
 # --- Said by people who pose as your bank, the police, a helper or your boss
 _SECRET = _any(r"\b(?:repondez|envoyez|donnez|donner|communiquez|confirmez|si vous me donnez)[- ](?:(?:moi|nous|ici|avec|par texto|le|la|votre|ton|numero|de|"
@@ -191,6 +206,9 @@ _NOTES = {
     "cut": ("Threat to cut you off",
             "It says an account, bill or phone line needs fixing now, through a link that isn't a site we know. Don't use the "
             "link. Open the company's own app or call the number on your card or bill.", 20),
+    "undo": ("\"Wasn't you?\" with an unknown link",
+             "It reports a change or payment you may not know about, and its link isn't a site we know to be official. Open the "
+             "company's own app to check.", 20),
     "refund": ("Refund with an unknown link",
                "It offers you money back if you click, and its link isn't a site we know to be official. Real refunds go back to "
                "your card or account by themselves.", 20),
@@ -293,6 +311,17 @@ def _asks_for_a_code(plain: str) -> bool:
     return _near(_CODE, _CODE_WHY, asked, 120) or bool(_READ_CODE.search(asked))
 
 
+def _not_me(plain: str) -> bool:
+    """A payment or a change that may not be yours, and a link to undo it."""
+    for doubt in islice(_NOT_ME.finditer(plain), 20):
+        before = re.split(r"[.!?]", plain[max(0, doubt.start() - 80):doubt.start()])[-1]
+        after = plain[doubt.end():doubt.end() + 80]
+        if (_UNDO_IT.search(before) or _UNDO_IT.search(after)) and not _IGNORE.search(after) and \
+                _MOVED.search(plain, max(0, doubt.start() - 160), doubt.end() + 60):
+            return True
+    return False
+
+
 def _story(plain: str, text: str, sent: bool) -> str:
     if _new_number(plain, text):
         return "family"
@@ -311,13 +340,15 @@ def _story(plain: str, text: str, sent: bool) -> str:
         return "invest"
     if _near(_WON, _PRIZE_FEE, plain, 120):
         return "prize"
-    if _JOB.search(plain) and _REMOTE.search(plain) and _ANSWER.search(plain) and not _REAL_JOB.search(plain) and \
+    if _JOB.search(plain) and _REMOTE.search(_AT_THEIR_HOME.sub(" ", plain)) and _ANSWER.search(plain) and not _REAL_JOB.search(plain) and \
             sum(bool(sign.search(plain)) for sign in _JOB_SIGNS) >= 2 and any(sign.search(plain) for sign in _JOB_SIGNS[1::2]):
         return "job"
     if trick := french_trick(plain):
         return trick
     if not sent:
         return ""
+    if _not_me(plain):
+        return "undo"
     if _near(_TICKET, _TICKET_ASK, plain, 120):
         return "ticket"
     if _near(_PARCEL, _FEE, plain, 120) or _near(_PARCEL, _PARCEL_STUCK, plain, 120) and _near(_PARCEL, _FIX_DELIVERY, plain, 120):
