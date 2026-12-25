@@ -1,0 +1,251 @@
+"""Scam texts that need no link. Somebody wants a code that came to your phone, money
+"sent by mistake", gift cards or a vote, or says a rich person hands out money.
+
+Friends, shops and banks write about the same things. So each check needs what only
+the scammer asks for, next to how the text explains it. Read after the older checks,
+so there is one warning at most."""
+
+from __future__ import annotations
+
+import re
+
+from .models import WARN, Finding
+from .stories import _MONEY_SUM, FROM_THEM, PLACE_CODE, _any, _near, sentences
+
+# "I'll send it back" and "he's going to send it" ask you for nothing.
+_NOT_I = "".join(rf"(?<!\b{who} )" for who in (
+    "i'll", "i will", "i can", "i", "we'll", "we will", "we can", "we", "let me", "me to", "will", "will be", "to be", "gonna", "going to", "wants to",
+    "supposed to", "forgot to", "able to", "not", "they", "he'll", "she'll", "they'll")) + r"(?<!n't )"
+_GIVE = r"(?:text|send|read|give|tell|forward|pass|share|shoot|ping|pop|quote|paste|copy|dm|message|msg|screen ?shot)"
+
+# --- A code that reached your phone, and somebody who wants to hear it.
+_CODE = (r"(?:(?:pass|net)?codes?|otps?|(?<!drop a )(?<!drop the )(?<!location )pins?|(?<!last )(?:\d|four|five|six|eight)[ -]?(?:digits?|numbers|figures)|"
+         r"(?<!last )(?<!last \d )(?<!last four )digits|(?:verif\w+|recovery|reset|log-?in|sign-?in|google voice) (?:numbers?|texts?|links?|messages?|msgs?|things?)|"
+         r"verification(?= (?:went|came|is coming|was sent|got sent)\b))")
+_A_CODE = _any(rf"\b{_CODE}\b")
+_IT_CAME = _any(
+    rf"\b(?:i'?ll|will|gonna|going to|let me|to|i can) (?:send|text) (?:you |u |over )?(?:a|an|the|one) (?:[\w-]+ ){{0,3}}?{_CODE}\b",
+    r"\b(?:just|we|i|i've|we've|it|they|and) (?:just |have |already |now )?(?:sent|texted|issued)\b", r"\bsending\b",
+    r"\b(?:sent|texted|issued|smsed|sends?|texts?|texting)(?! (?:me|us)\b) (?:\w+ ){0,3}?(?:to )?(?:you|u|ur|your)\b", r"\bwent to (?:your|ur) (?:number|phone|cell|mobile)\b",
+    r"\b(?:you|u|you'll|ull|youll|you've)(?: \w+){0,2} (?:get|got|gets|receive|received)\b", r"\bdid (?:you|u) get\b",
+    r"\b(?:it|code|link|text|digits) (?:[\w']+ )?(?:comes?|came|arrives?|arrived|lands?|landed|pops up)\b",
+    r"\b(?:arriving|coming) (?:\w+ )?(?:shortly|now|through|thru|soon)\b", r"\bon (?:your|ur) (?:phone|mobile|cell)\b")
+_BACK_TO_THEM = _any(
+    rf"\b(?:reply|respond|answer|text|message|msg)\b(?: \w+){{0,4}},? (?:with|followed by|and|plus) (?:\w+[ -]){{0,3}}?{_CODE}\b",
+    rf"{_NOT_I}\b{_GIVE} (?:[\w-]+ ){{0,4}}?(?:back|to (?:me|us))\b",
+    rf"{_NOT_I}\b{_GIVE} (?:me|us)\b(?! (?:when|if|once|where|how|whether|about|after|before)\b)(?: [\w-]+){{0,4}}? (?:{_CODE}|screen ?shot|ss)\b",
+    rf"{_NOT_I}\b{_GIVE} (?:me|us) (?:it|that|them)\b", rf"{_NOT_I}\b{_GIVE} (?:it|that|them) (?:over|here|across)\b",
+    rf"{_NOT_I}\b{_GIVE} (?:me|us) (?:back )?what (?:you|u) (?:get|got|see|receive)\b",
+    rf"\b(?:can|could|would|will|pls|plz|please|just) (?:you |u )?{_GIVE} (?:the|that|ur|your|this) (?:[\w-]+ ){{0,3}}?{_CODE}\b(?! to (?!me|us|our))",
+    r"\bto our (?:\w+ )?(?:agent|team|officer|advis[eo]r|representative|specialist)\b", r"\bsend (?:a |the )?(?:screen ?shot|ss)\b", r"\bscreen ?shot it\b",
+    r"\bwhat(?:'s| is| does| are|s) (?:the code|the digits|they|the numbers?|it say)\b")
+# A bank that wants its code back "to stop the payment".
+_ANSWER_WITH_IT = _any(rf"\b(?:reply|respond|answer|text|message|msg|send)\b(?: [\w-]+){{0,4}}?,? (?:with|followed by|and|plus|back) (?:\w+[ -]){{0,3}}?{_CODE}\b")
+_FOR_THE_BANK = _any(r"\b(?:bank\w*|cards?|payments?|transfers?|transactions?|purchases?|charges?|spend|fraud\w*|payee|debit|wire)\b")
+_TO_STOP_IT = _any(r"\b(?:stop|cancel|block|reverse|secure|protect|refund|dispute|decline|freeze|remove|halt|lock)\b", r"\bfraud\w*\b",
+                   r"\b(?:unauthori[sz]ed|suspicious|unusual)\b")
+# Said by whoever sends you a real code.
+_NEVER = _any(r"\b(?:never|nobody|no ?one|won'?t|will not|don'?t|do not|doesn'?t|if any ?(?:one|body)|not be asked|careful|"
+              r"scam(?:mer)?s? (?:that|who|is|are|text))\b")
+# The code of a door or a sale lets nobody into your account, and a family shares one television.
+_HARMLESS = _any(
+    r"\b(?:door|gate|wi-?fi|entry|entrance|lock ?box|padlock|garage|building|buzzer|alarm|access|parking|promo\w*|discount|coupon|voucher|class|"
+    r"meeting|zoom|room|zip|post(?:al)?|area|dress|qr|bar|pick-?up|referral|locker|key|colou?r|dial(?:ling)?|country|source|tv|cheat|error|unit|"
+    r"sort|student|school|router|tickets?|gym|pool|game|party|join|player|clan|safe|storage|bike ?lock|team(?: app)?|club) codes?\b", r"\bparking (?:app|meter|garage)\b", r"\bschool portal\b",
+    PLACE_CODE,       # "the code for the front door", "the code on the router"
+    r"\b(?:fortnite|roblox|minecraft|nintendo|pok[e\u00e9]mon|animal crossing|(?:on|the|my|your|ur) switch|kahoot|among us)\b",
+    r"\b(?:netflix|disney|hulu|prime video|crave|hbo|paramount|spotify|roku|apple tv|youtube tv|plex|dazn|on the (?:\w+ )?(?:tv|telly|roku|fire ?stick))\b",
+    r"\b(?:at|to|with) (?:the|our|your) (?:\w+ ){0,2}(?:counter|desk|door|till|store|gate|window|entrance|driver|courier|cashier|host|hostess|clinic|"
+    r"delivery (?:person|agent|associate|guy))\b")
+# "Did you get the booking code from the hotel? Send it to me" is your partner. "We sent you a booking code" is not.
+_A_BOOKING = _any(r"\b(?:booking|reservation|collection) codes?\b")
+# "I put you down as my recovery friend."
+_MY_ACCOUNT = _any(r"\b(?:insta\w*|ig|facebook|fb|messenger|snap\w*|tik ?tok|telegram|whats ?app|twitter|discord|e-?mail|gmail|icloud|account|profile)\b")
+_LET_ME_IN = _any(r"\b(?:recovery|trusted) (?:friend|contact|person|helper|buddy)s?\b", r"\bfriend code\b", r"\btop friends\b",
+                  r"\b(?:picked|chose|listed|put|used) (?:you|u|ur|your)\b.{0,40}\b(?:recover\w*|log ?in|back in)\b")
+_LINK_OR_CODE = _any(r"\b(?:codes?|links?|digits)\b")
+_NEW_PHONE = _any(r"\b(?:changed|new|lost my) (?:phones?|mobiles?|cells?|numbers?|sim)\b", r"\bget back in(?:to)?\b(?! (?:the|town|shape|bed|line|time)\b)")
+_A_NUMBER_COMES = _any(r"\b(?:a|the|some) (?:\w+ )?(?:numbers?|text|message|msg|sms)\b.{0,20}\b(?:ping|come|land|pop up|arrive|go) (?:\w+ )?(?:to|on|through to|in on) (?:you|u|your|ur)\b")
+_LINK_TO_ME = _any(rf"{_NOT_I}\b{_GIVE} (?:me|us) (?:the|that|whatever) (?:\w+ )?link\b")
+
+# --- Money "sent by mistake". What came may be fake or stolen, and what goes back is your own.
+_WRONG = (r"(?:by (?:mistake|accident|error)|ac+ident?(?:al|ial)?l?e?y|mistakenly|in error|wrong (?:\w+ ){0,2}?(?:person|people|number|account|contact|profile|"
+          r"digit|letter|tag|name|payid|handle|e-?mail|one|guy|girl|\w+ picture)|(?:letter|digit|number|name) wrong|wrongly|finger slipped|it went to you)")
+_TWICE = r"(?:doubled|twice|too much)"
+_TOO_MUCH = rf"(?:instead of|when we agreed|{_TWICE})"
+_A_SUM = re.compile(r"(?:[$\u00a3\u20ac] ?|\b)(\d{1,3}(?:,\d{3}){1,3}|\d{1,7})(?:\.\d{1,2})?\b(?! ?(?:am|pm|th|st|nd|rd|:|%))", re.I)
+_PAID = (r"(?<!\byou )(?<!\bu )(?<!\byou've )(?<!\byou only )(?:sent?|transfer\w*|e-?transfer\w*|paid|payed|payment|deposit\w*|wired|zell?ed|venmo(?:e)?d|"
+         r"cash ?app(?:ed)?|pay ?id'?d|overpaid|autodeposit\w*|pushed|credited|landed)")
+_PAID_WRONG = _any(rf"\b{_PAID}\b.{{0,80}}\b(?:{_WRONG}|{_TOO_MUCH})\b", rf"\b{_WRONG}\b.{{0,60}}\b{_PAID}\b",
+                   rf"\bshould(?:'ve| have) received\b.{{0,60}}\b{_WRONG}\b")
+_BY_MISTAKE, _PAID_TWICE = _any(_WRONG), _any(rf"\b{_TWICE}\b")
+# "Dad, I sent you $200 instead of my savings" is a child.
+_FAMILY = re.compile(r"\W{0,3}(?:(?:hi|hey|hello|oops|ok|sorry)\W{1,3})?(?:dad|daddy|mum|mom|mommy|mummy|nan|grandma|grandpa|babe|hun|honey|love)\b", re.I)
+# "I paid for both of us by accident" is a friend at the till.
+_SHARED = _any(r"\b(?:both|all) of us\b", r"\bfor (?:everyone|everybody|the (?:group|table))\b", r"\bthe (?:whole )?(?:bill|tab)\b", r"\byour (?:half|share|part)\b")
+# A tax or benefit office may really have paid too much, and it takes the money back its own way.
+_AN_OFFICE = _any(r"\b(?:cra|hmrc|irs|dwp|centrelink|service canada|services australia|social security|universal credit|(?:housing|child) benefit|tax credits?|student (?:loans?|aid))\b")
+_BY_APP = _any(r"\b(?:zelle|venmo|cash ?app|e-?transfer|interac|pay ?id|paypal|gift ?cards?|crypto|bitcoin|western union|moneygram|wire)\b")
+_GOODS = _any(r"\bwrong (?:size|item|colou?r|order|product|parcel|package|model|part|shade|style|shoes?|book|dress|shirt)\b", r"\b(?:return|shipping|prepaid|with the) label\b")
+_SOME_MONEY = _any(_MONEY_SUM, r"\b\d{2,5} ?(?:dollars?|bucks|euros?|pounds|quid)\b",
+                   r"\b(?:zelle|venmo|cash ?app|e-?transfer|interac|pay ?id|bizum|monzo|revolut)\b", r"\b(?:the|my|that) (?:money|funds|payment)\b",
+                   r"\b(?:sent?|transfer\w*|paid|deposit\w*) (?:you |u )?\d{2,5}\b")
+_MOVE = r"(?:send|transfer|give|pay|e-?transfer|zelle|venmo|cash ?app|paypal|wire|flick|ping|pop|shoot|bounce|chuck|forward)"
+_RETURN_IT = _any(rf"{_NOT_I}\b{_MOVE}\b.{{0,50}}\bback\b",
+                  rf"{_NOT_I}\b{_MOVE}\b.{{0,24}}\b(?:extra|difference|rest|overpayment|excess|balance|remainder)\b",
+                  rf"{_NOT_I}\b(?:{_MOVE}|return)\b.{{0,60}}\bkeep\b.{{0,24}}(?:\d|\b(?:extra|rest|change)\b)",
+                  rf"{_NOT_I}\b(?:return (?:it|that|this|(?:the|my) (?:money|funds|payment|amount|cash|rest|extra))|refund (?:me|it|that|my|the))\b",
+                  rf"{_NOT_I}\breturn (?:\w+ )?{_MONEY_SUM}", rf"{_NOT_I}\breverse (?:it|this|that|(?:the|my) (?:\w+ )?(?:money|funds|payment|transfer|transaction))\b")
+
+# --- Gift cards for somebody you can't call, or who wants it kept quiet.
+_CARD = _any(r"\b(?:gift|steam|apple|google ?play|itunes|amazon|razer(?: gold)?|target|walmart|sephora|nordstrom|vanilla|xbox|play ?station|psn|ebay|visa|"
+             r"prepaid|paysafe|neosurf|best ?buy|one ?4 ?all)(?: gift)? ?(?:cards?|vouchers?)\b",
+             rf"{_MONEY_SUM}[\d,.]* (?:(?:worth )?of|in) (?:itunes|steam|google ?play|razer|paysafe)\b")
+_SEVERAL = _any(r"\b(?:cards|vouchers)\b")
+_BUY = _any(r"\b(?:can|could|would|will|want|need) (?:you|u|ya)\b", r"\bi(?:'d| would)? (?:need|want|like)\b", r"\bneed (?:you )?to\b", r"\band need\b",
+            r"(?:^|[,.!?;:] ?|\b(?:pls|plz|please|just|and|so) )(?:grab|get|buy|pick up|purchase)\b")
+_BACKS = _any(r"\b(?:send|text|give|share|forward|show|e-?mail|whats ?app|read|snap|pics?|pictures?|photos?|scratch\w*)\b.{0,40}\b(?:backs?|pins?|codes?|numbers)\b",
+              r"\b(?:pics?|pictures?|photos?) of (?:the (?!receipt)|them|it|each|both)\b")
+# Who the cards are for when nobody is lying.
+_AN_OCCASION = _any(r"\b(?:teachers?|coach(?:es)?|bus drivers?|crossing guards?|day ?care|nursery|raffle|birthday|bday|b-?day|part(?:y|ies)|shower|wedding|secret santa|christmas|xmas|"
+                    r"retirement|leaving do|graduation|(?:for|from) (?:the )?(?:kids?|girls|boys|mum|mom|dad|nan|gran\w*|both of us)|pta)\b")
+_HUSH = _any(r"\b(?:don'?t|do not) (?:tell|let|mention|say)\b.{0,20}\b(?:any ?(?:one|body|thing)|the (?:others|team|staff|office))\b",
+             r"\bbetween (?:us|you and (?:me|i))\b", r"\bconfidential\w*\b", r"\bkeep (?:it|this) (?:\w+ )?(?:quiet|secret|private|to yourself)\b", r"\bsay nothing\b")
+_A_SURPRISE = _any(r"\b(?:don'?t|do not) (?:tell|let|mention|say)\b", r"\bsurprise\b")
+_CANT_TALK = _any(r"\bin a (?:\w+ )?(?:meeting|conference)\b",
+                  r"\b(?:can(?:'?t| ?not)|don'?t|couldn'?t) (?:really )?(?:talk|speak|call|ring|phone|take (?:\w+ )?calls?|pick up)\b",
+                  r"\b(?:mic|speaker)\b.{0,16}\b(?:broken?|busted|stopped|not working|gone)\b", r"\b(?:dropped|lost|broke|cracked) my phone\b")
+
+# --- "Vote for me" is how a friend's stolen account asks for yours.
+_VOTE = _any(r"\bvot(?:e|es|ing)\b")
+# The code or link comes to your phone first. "Send me the link and I'll vote" is a friend.
+_SHOWN = rf"(?:{_CODE}|links?|screen ?shots?|ss)"
+_A_LINK = _any(rf"\b{_SHOWN}\b")
+_VOTE_ASK = _any(rf"{_NOT_I}\b{_GIVE} (?:it |that |me |us )?(?:back )?(?:to (?:me|us) )?(?:the|your|ur|that|a|whatever) (?:\w+ ){{0,2}}?{_SHOWN}\b"
+                 r"(?! (?:(?:to|with) (?!me|us)|and i'?(?:ll|m)|so i can vote|(?:when|once|after) (?:you|u)))",
+                 rf"\b{_SHOWN}\b.{{0,60}}{_NOT_I}\b{_GIVE} (?:it |that |them )?(?:back|to (?:me|us)|me|us)\b")
+_VOTED = _any(r"\b(?:did|have) (?:you|u) voted?\b", r"\b(?:when|once|after) (?:you|u)(?:'ve| have|ve)? voted\b")
+# No real vote needs your WhatsApp, or a code you hand to somebody else.
+_CONTEST = _any(r"\b(?:vot(?:e|es|ing)|polls?|contests?|competitions?|finalists?)\b")
+_CODE_TO_ME = _any(rf"{_NOT_I}\b{_GIVE} (?:me |us )?(?:back )?(?:to me )?(?:the|that) (?:[\w-]+ ){{0,2}}?(?:codes?|digits|numbers)\b(?!,? (?:so i\b|and i'?ll\b|for (?:the|your|this)\b))",
+                   rf"{_NOT_I}\bsend me (?:a|the) (?:screen ?shot|ss)\b(?! (?:of|to|for|so|and)\b)",
+                   rf"\b(?:get|receive) an? (?:\w+ )?(?:number|code|text) on (?:your|ur) (?:phone|mobile|cell)\b.{{0,40}}{_NOT_I}\b{_GIVE} (?:it (?:to )?me|me (?:it|that))\b")
+_WITH_YOUR_ACCOUNT = _any(r"\b(?:sign|log) ?in (?:with|through|via|using) (?:your |ur )?(?:whats ?app|telegram)\b", r"\bcode (?:from|on|in) (?:your |ur )?(?:whats ?app|telegram)\b")
+
+# --- Nobody rich hands out money by text. A charity thanks you for yours.
+_LUCKY = _any(r"(?:[$\u00a3\u20ac] ?\d{1,3}(?:[,. ]\d{3}){1,4}|[$\u00a3\u20ac] ?\d{4,9}|\b\d{1,3}(?:[,.]\d{3}){1,4}|\b\d{1,4}(?:\.\d)? ?(?:k|m|mil|million|thousand))\b",
+              r"\b(?:selected|chosen|picked|lucky|random\w*|strangers?|followers|individuals|winners?|beneficiar\w+|less privileged|widow|cancer|lottery|jackpot|powerball)\b")
+_A_CHARITY = _any(r"\b(?:thanks|thank you|thx|ty|cheers) for (?:\w+ )?(?:donat|giv|gift)\w*\b", r"\bin lieu of\b", r"\b(?:tax )?receipts?\b", r"\b(?:food|coat|toy|blood|book) (?:drive|bank)\b",
+                  r"\b(?:from|of) every sale\b", r"\b(?:shelter|hospice)\b", r"\b(?:like|want|wish|able) to (?:donate|give)\b")
+_HANDOUT = _any(rf"\b(?:giv(?:e|es|ing) ?(?:away|out)?|gift(?:s|ing)|bless(?:es|ing)?|donat(?:e|es|ing)|hand(?:s|ing) out)\b.{{0,60}}(?:{_MONEY_SUM}|\b(?:money|cash)\b)")
+_MY_AGENT = _any(r"\b(?:text|message|msg|contact|whats ?app|call|e-?mail|write(?: to)?|dm|reach(?: out to)?) (?:my (?:\w+ ){0,2}?(?:associate|agent|assistant|manager|"
+                 r"attorney|lawyer|secretary|accountant|guy|pa|coordinator)|our (?:\w+ )?agent)\b",
+                 r"\b(?:send|text|give|dm|message|reply with) (?:me |us )?(?:your|ur) (?:full )?(?:name|address|details|bank\w*|account)\b",
+                 r"\b(?:reply|text|send|say)\W{1,3}(?:claim|yes|amen|blessed)\b")
+# "You were picked for $50,000", and the widow who has nobody else.
+_YOU_WERE_PICKED = _any(r"\b(?:you(?:'ve| have|'re| are)?(?: been)?|(?:your|ur) (?:\w+ )?number(?: was| is| has been)?) (?:selected|chosen|picked|entitled)\b")
+_NO_HEIRS = _any(r"\b(?:widow(?:er)?|cancer|dying|terminal\w*|late (?:husband|wife)|no (?:children|kids|heirs?))\b", r"\bgod (?:led|told|sent|guided)\b")
+_FORTUNE = _any(r"[$\u00a3\u20ac] ?\d{1,3}(?:[.,]\d{1,2})? ?(?:m|mil|million)\b", r"\b\d{1,3}(?:\.\d)? million\b", r"[$\u00a3\u20ac] ?\d{1,3}(?:,\d{3}){2}\b", r"[$\u00a3\u20ac] ?\d{3},\d{3}\b")
+_TO_YOU = _any(r"\b(?:leave|donate|give|will|share|bequeath|hand)\b.{0,60}\b(?:to|with) (?:you|a (?:\w+ )?(?:person|soul|heart|stranger)|some ?(?:one|body))\b")
+_TEN_THOUSAND = _any(r"[$\u00a3\u20ac] ?(?:\d{2,3}(?:,\d{3})+|\d{5,7}|\d{2,3} ?k)\b", r"\b\d{2,3},\d{3} (?:dollars|pounds|euros)\b")
+# A school, a club or a draw picks people too.
+_A_DRAW = _any(r"\b(?:scholarships?|bursar(?:y|ies)|grants?|raffles?|draws?|tickets?|appli(?:ed|cations?)|essay|school|college|university|rotary|club|enter(?:ed)?|entr(?:y|ies)|"
+               r"no purchase|data rates|t&cs?|terms|jury|interview|position|job|role|salary)\b")
+
+
+# --- An arrest told by text. The older check wants a phone number beside it.
+_ARREST = _any(r"\bwarrants?\b.{0,30}\b(?:for|against|on|in|under|has|with|bears) (?:your (?:arrest|name|sin|ssn)|you)\b",
+               r"\b(?:officers?|police|deput(?:y|ies)|agents?|sheriff)\b.{0,60}\b(?:arrest|detain) you\b")
+_ANSWER_US = _any(r"\bcall (?:me |us )?back\b", r"\b(?:on|via|through)\W{1,3}(?:whats ?app|telegram|signal)\b", r"\bpress \d\b", r"\bover the phone\b", r"\breply (?:to this|now|immediately|asap|within)\b")
+_ABOUT_IT = _any(r"\b(?:legal aid|your lawyer|(?:court|your|a|next|the) (?:hearing|court date)|lol|joking|jk|haha|movie|episode|season|game|lawn|unpaid library)\b")
+
+
+def _arrest_by_text(text: str) -> bool:
+    return _near(_ARREST, _ANSWER_US, text, 160) and not _ABOUT_IT.search(text)
+
+
+def _wants_your_code(text: str) -> bool:
+    text = " ".join(said for said in sentences(text) if not _NEVER.search(said))
+    if _HARMLESS.search(text) or _A_BOOKING.search(text) and not FROM_THEM.search(text):
+        return False
+    if _near(_A_CODE, _IT_CAME, text, 90) and _near(_A_CODE, _BACK_TO_THEM, text, 90):
+        return True
+    if _near(_ANSWER_WITH_IT, _TO_STOP_IT, text) and _FOR_THE_BANK.search(text):
+        return True
+    if _NEW_PHONE.search(text) and _near(_A_NUMBER_COMES, _BACK_TO_THEM, text, 60):
+        return True
+    return bool(_MY_ACCOUNT.search(text)) and _near(_LET_ME_IN, _LINK_OR_CODE, text) and (
+        _near(_LINK_OR_CODE, _BACK_TO_THEM, text, 90) or bool(_LINK_TO_ME.search(text)))
+
+
+def _large(text: str, least: int) -> bool:
+    """No sum, or one that is worth a scammer's time. Friends sort out a pizza by themselves."""
+    sums = [int(found[1].replace(",", "")) for found in _A_SUM.finditer(text)]
+    return not sums or max(sums) >= least
+
+
+def _money_back(text: str) -> bool:
+    if _GOODS.search(text) or _AN_OFFICE.search(text) and not _BY_APP.search(text):
+        return False
+    return bool(_SOME_MONEY.search(text)) and not _SHARED.search(text) and not _FAMILY.match(text) and _near(_PAID_WRONG, _RETURN_IT, text) and \
+        _large(text, 40 if _BY_MISTAKE.search(text) and not _PAID_TWICE.search(text) else 100)
+
+
+def _cards_kept_quiet(text: str) -> bool:
+    if not _near(_BUY, _CARD, text, 90):
+        return False
+    if _AN_OCCASION.search(text) and not (_BACKS.search(text) and _SEVERAL.search(text)):
+        return False
+    if _HUSH.search(text) or _CANT_TALK.search(text):
+        return bool(_SEVERAL.search(text) or _BACKS.search(text))
+    return bool(_A_SURPRISE.search(text) and _BACKS.search(text))
+
+
+def _wants_your_vote(text: str) -> bool:
+    text = " ".join(said for said in sentences(text) if not _NEVER.search(said))
+    if _VOTED.search(text) or _HARMLESS.search(text):
+        return False
+    return _near(_VOTE, _VOTE_ASK, text, 200) and _near(_A_LINK, _IT_CAME, text, 90) or \
+        _near(_CONTEST, _CODE_TO_ME, text, 200) or _near(_CONTEST, _WITH_YOUR_ACCOUNT, text, 200)
+
+
+def _money_for_nothing(text: str) -> bool:
+    if _A_CHARITY.search(text):
+        return False
+    if _near(_HANDOUT, _MY_AGENT, text, 260) and _LUCKY.search(text) and not (_A_DRAW.search(text) and not _TEN_THOUSAND.search(text)):
+        return True
+    if _near(_YOU_WERE_PICKED, _TEN_THOUSAND, text, 90) and _MY_AGENT.search(text) and not _A_DRAW.search(text):
+        return True
+    return bool(_NO_HEIRS.search(text) and _FORTUNE.search(text) and _TO_YOU.search(text))
+
+
+_TRICKS = (
+    ("Asks for a code sent to you",
+     "It asks you to pass on a code or link. That can let them into your account. Never share one, even with "
+     "a friend: their account may have been taken over.", 25, _wants_your_code),
+    ("Asks for your vote with a code or link",
+     "Votes like this are a way to take over accounts. Never pass on a code or link you were sent, even to a "
+     "friend: their account may have been taken over.", 20, _wants_your_vote),
+    ("Money sent to you by mistake",
+     "It says money reached you by mistake and asks for it back. That money can be fake or stolen, and what you "
+     "send back is your own. Look in your bank's own app, and let the bank return it.", 20, _money_back),
+    ("Boss or agency asking for gift cards or a favour",
+     "It asks for gift cards or a quick errand, the way scammers do when they pose as a boss or an "
+     "agency. Check with the person another way.", 25, _cards_kept_quiet),
+    ("Large sum of money from a stranger",
+     "It promises you a large sum of money. Nobody gives that away by text, and the next step is a fee. If it names a real "
+     "office, look up its number yourself and ask.", 25,
+     _money_for_nothing),
+    ("Police or court threat",
+     "It threatens you with an arrest and wants an answer right away. Police and courts don't do that by text. Look up "
+     "the office's number yourself and ask.", 25, _arrest_by_text),
+)
+
+
+def trick_findings(text: str) -> list[Finding]:
+    """At most one warning. None of these needs a link, so an official one excuses nothing."""
+    text = text[:4000]
+    for title, detail, weight, told in _TRICKS:
+        if told(text):
+            return [Finding(WARN, title, detail, weight=weight, category="content")]
+    return []

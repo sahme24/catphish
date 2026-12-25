@@ -167,7 +167,7 @@ def _new_number(text: str, sent: bool) -> bool:
 # What it is, how to say it, how sure we are, and how to tell.
 _OFFERS = (
     ("Asks for a code sent to you",
-     "It asks you to pass on a code. That code lets them into your account. Never share one, even with a friend: their "
+     "It asks you to pass on a code. That code can let them into your account. Never share one, even with a friend: their "
      "account may have been taken over.", 25,
      lambda text, sent: bool(_HAND_OVER.search(text)) or _close(_CODE_LURE, _PASS_IT_ON, text)),
     (_PRIZE_STORY,
