@@ -193,9 +193,12 @@
       html[data-device="phone"] .first-screen { top: min(0px, 100svh - var(--first, 9999px)); }
     }
     html[data-device="phone"] .first-screen.passed { position: relative; top: auto; }
+    /* A message under the buttons moves the page down, like anywhere else.
+       Browsers would rather keep the page and hide the message under it. */
+    html[data-device="phone"] .first-screen:not(.covered) ~ * { overflow-anchor: none; }
   }
-  .hero-art.covered { visibility: hidden; }
-  .hero-art.covered * { animation-play-state: paused !important; }
+  .first-screen.covered .hero-art { visibility: hidden; }
+  .first-screen.covered .hero-art * { animation-play-state: paused !important; }
   @media (max-width: 420px) {
     .hero h1 { font-size: 44px; }
     .hero-ctas .btn { flex: 1 1 100%; }
@@ -1216,8 +1219,8 @@ if (reduceMotion) {
 /* On a phone the first screen stays in place and the page slides over it (see
    .first-screen above). It never leaves the window, so this works out what can
    be seen: the drawing rests a little after it is out of sight, and a keyboard
-   that steps back to a covered link brings the page back up. `hides(el)` is for
-   others. */
+   that steps back to a covered link brings the page back up. `hides(el)` and
+   `uncover(el)` are for others. */
 const firstScreen = (function () {
   const first = document.querySelector(".first-screen"), sheet = document.querySelector(".sheet"), art = document.querySelector(".hero-art");
   const top = el => el.getBoundingClientRect().top;
@@ -1228,57 +1231,75 @@ const firstScreen = (function () {
   };
   const watchers = [];
   const root = document.documentElement;
-  let queued = false, tall = "", seen = [], byHand = -1e4;
-  for (const way of ["touchmove", "wheel", "keydown"]) addEventListener(way, () => { byHand = performance.now(); }, { passive: true });
+  let queued = false, tall = 0, seen = [], turned = [], resting = 0;
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(look); } };
 
-  /* Two things move the first screen: its height, and that it goes back to its
-     own place once the page is well past it, so that a search in the page can
-     scroll to its words. While it can be seen it doesn't move by itself: a
-     message under a button would pull that button away from the finger. Then
-     this waits until it is covered or back at the top, and after a search until
-     somebody scrolls. */
+  /* It has two places: it stays in the window, or it stands where it belongs in
+     the page ("passed"), where a search in the page can scroll to its words. It
+     goes there when the page rests well past it, and stays in the window again
+     as soon as somebody scrolls. Neither can be seen. */
+  const stand = passed => first.classList.toggle("passed", passed);
+  const scrolls = () => { turned = []; if (top(sheet) <= 0) stand(false); soon(); };
+  for (const way of ["touchmove", "wheel"]) addEventListener(way, scrolls, { passive: true });
+  addEventListener("keydown", e => { if ([" ", "ArrowUp", "PageUp", "Home"].includes(e.key)) scrolls(); });
+  addEventListener("popstate", () => stand(false));   // back to where it was
+
+  /* While it can be seen it doesn't move by itself. A message under a button
+     makes it taller and would pull that button away from the finger, so it goes
+     along with the next scroll, or waits until it is covered or at the top. */
   function settle(now) {
-    const page = top(sheet), was = top(first), passed = first.classList.contains("passed");
-    const past = page < -innerHeight / 4, height = first.offsetHeight + "px";
-    if (past === passed && height === tall) return;
-    const set = (away, size) => { first.classList.toggle("passed", away); first.style.setProperty("--first", size); };
-    set(past, height);
-    const seenOrSought = page > 0 || passed && performance.now() - byHand > 3000;
-    if (!now && seenOrSought && Math.abs(top(first) - was) > 1) set(passed, tall);
-    else tall = height;
+    const was = top(first), before = tall, height = first.offsetHeight, missing = height - tall;
+    const hidden = top(sheet) <= 0, passed = first.classList.contains("passed");
+    if (!missing && (hidden || !passed)) return;
+    const set = (away, size) => { stand(away); first.style.setProperty("--first", (tall = size) + "px"); };
+    set(passed && hidden, height);
+    if (now || hidden || Math.abs(top(first) - was) <= 1) return;
+    const went = scrollY - seen[2], along = went * missing > 0 ? Math.sign(went) * Math.min(Math.abs(went), Math.abs(missing)) : 0;
+    set(passed, passed ? height : before + along);
   }
   function look() {
     queued = false;
     settle();
     const covered = hides(art, 200);
-    if (covered !== art.classList.contains("covered")) {
-      art.classList.toggle("covered", covered);
+    if (covered !== first.classList.contains("covered")) {
+      first.classList.toggle("covered", covered);
       if (!reduceMotion) covered ? art.pauseAnimations() : art.unpauseAnimations();
     }
-    seen = [root.clientWidth, top(sheet), scrollY];
+    seen = [root.clientWidth, top(sheet), scrollY, stays()];
+    clearTimeout(resting);
+    resting = setTimeout(() => { if (top(sheet) < -innerHeight / 4) stand(true); }, 100);
     watchers.forEach(run => run());
   }
-  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(look); } };
   settle(true);
   soon();
   addEventListener("scroll", soon, { passive: true });
   addEventListener("resize", () => {
-    const [wide, page, y] = seen;
-    if (wide !== root.clientWidth) {
-      // The phone was turned. Browsers that hold on to what is at the top of the window find the first screen there, and lose the page.
-      if (stays() && page > 0) scrollTo({ top: y, behavior: "instant" });
+    const [wide, page, y, stayed] = seen;
+    if (wide !== root.clientWidth && (stayed || stays())) {
+      // The phone was turned. Browsers hold on to what is at the top of the
+      // window, and that is the first screen. So the page keeps its place
+      // here, and turned back it is where it was if nobody scrolled.
+      const [then, place] = turned, near = y > 0 && !first.classList.contains("passed");
+      const away = near ? scrollY + top(sheet) - page : y > 0 && scrollY;
+      scrollTo({ top: then === root.clientWidth ? place : away, behavior: "instant" });
+      turned = [wide, y];
       settle(true);
     }
     soon();
   });
-  if ("ResizeObserver" in window) new ResizeObserver(() => { settle(document.readyState !== "complete"); soon(); }).observe(first);
+  if ("ResizeObserver" in window) new ResizeObserver(() => { if (document.readyState !== "complete") settle(true); soon(); }).observe(first);
   first.addEventListener("focusin", e => {
     // The browser takes a covered link for a visible one and stays where it is.
     const box = e.target.getBoundingClientRect();
     if (!stays() || !e.target.matches(":focus-visible") || box.top >= 0 && box.bottom < top(sheet) - 28) return;
     scrollTo({ top: box.bottom - top(first) + 80 - innerHeight, behavior: "instant" });
   });
-  return { stays, hides, watch(run) { watchers.push(run); run(); } };
+  // The page makes room for something it covers, as far as it has to.
+  const uncover = el => {
+    const under = el.getBoundingClientRect().bottom + 56 - top(sheet);
+    if (stays() && under > 0) scrollBy({ top: -under });
+  };
+  return { stays, hides, uncover, watch(run) { watchers.push(run); run(); } };
 })();
 
 /* The verdict chips float in the empty sky beside the catch. In a short or
@@ -1809,7 +1830,8 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   const file = document.getElementById("askFile"), note = document.getElementById("askNote");
   let busy = false, timer = 0;   // busy: from the tap until the scan page opens
   const later = (ms, then) => { clearTimeout(timer); timer = setTimeout(then, ms); };
-  const ready = (words = "") => { clearTimeout(timer); busy = false; note.textContent = words; };
+  const say = words => { note.textContent = words; if (words) firstScreen.uncover(note); };
+  const ready = (words = "") => { clearTimeout(timer); busy = false; say(words); };
   const lost = () => {
     CatPhish.asked.drop();
     ready("We can’t reach CatPhish right now. Check your connection, then tap again.");
@@ -1823,7 +1845,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   ]);
 
   async function ask(copied, picture, reached) {
-    later(600, () => { note.textContent = "One moment…"; });
+    later(600, () => say("One moment…"));
     if (!await reached) { lost(); return; }
     // When this browser keeps nothing, the scan page says so. It has the same
     // two buttons.
