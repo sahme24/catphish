@@ -375,15 +375,15 @@ def test_it_plays_by_itself_until_the_first_touch(site):  # noqa: F811
     page.context.close()
 
 
-@pytest.mark.parametrize("width", [320, 360, 390])
-def test_the_finger_never_covers_a_word(site, width):  # noqa: F811
-    """Not even the words a tap brings: they come once the finger has lifted."""
+@pytest.mark.parametrize("width", [320, 360, 390, 768])
+def test_the_paw_never_covers_a_word(site, width):  # noqa: F811
+    """Not even the words a tap brings: they come once the paw is gone."""
     browser, base = site
     page = _phone(browser, base, width=width)
     page.evaluate(WORDS_UNDER)
     page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     until(page, "presses >= 4")
-    assert page.evaluate("under") == []
+    assert page.evaluate("under") == [] and page.evaluate("there") > 0
     page.context.close()
 
 
@@ -398,22 +398,21 @@ def test_it_goes_on_from_an_open_message_after_scrolling_away(site):  # noqa: F8
     browser, base = site
     page = _playing(browser, base)
     page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
-    # Not "the finger is gone": it also lifts by itself after every tap.
+    # Not "the paw is gone": it also pulls back by itself after every tap.
     page.locator("#phoneDemo:not(.playing)").wait_for(state="attached")
     page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     # Back to the list first, so it never presses a row nobody can see.
-    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')", UNDER_FINGER) == ["phoneBack"]
+    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')", UNDER_PAW) == ["phoneBack"]
     page.locator("#phoneList").wait_for(state="visible")
     page.locator("#phoneMessage .subject").wait_for(state="visible")
     assert page.problems == []
     page.context.close()
 
 
-# The buttons under the middle of the finger. It may sit just past a short one.
-UNDER_FINGER = """[...document.querySelectorAll('#phoneDemo button')].filter(button => {
-  const f = document.querySelector('#phoneDemo .ghost i').getBoundingClientRect(), b = button.getBoundingClientRect();
-  const x = f.left + f.width / 2, y = f.top + f.height / 2;
-  return b.width && x > b.left && x < b.right + f.width && y > b.top && y < b.bottom;
+# The buttons under the tip of the paw. It may sit just past a short one.
+UNDER_PAW = """[...document.querySelectorAll('#phoneDemo button')].filter(button => {
+  const { left: x, top: y } = document.querySelector('#phoneDemo .ghost').getBoundingClientRect(), b = button.getBoundingClientRect();
+  return b.width && x > b.left && x < b.right + 48 && y > b.top && y < b.bottom;
 }).map(button => button.id || button.querySelector('b').textContent)"""
 
 

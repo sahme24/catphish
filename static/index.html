@@ -323,19 +323,17 @@
   .cat-badge:disabled { cursor: default; }
   .cat-badge .lynx { width: 28px; height: 28px; }
   /* Both examples play by themselves while they are on screen: see demoGuide().
-     The cursor is drawn over the example and never takes a click. */
+     The cat's paw is drawn over the example and never takes a click. */
   .inbox button, .back { position: relative; }
   .ghost {
     position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
     opacity: 0; transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.3s;
   }
-  .ghost.finger { transition-duration: 0.75s, 0.15s; }
   .ghost.on { opacity: 1; }
-  .ghost svg { position: absolute; left: -5px; top: -4px; width: 42px; height: 42px; overflow: visible; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35)); transform-origin: 5px 4px; transition: transform 0.12s; }
-  .ghost.finger i { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border: 2px solid #FFFFFF; border-radius: 50%; background: rgba(15, 15, 15, 0.38); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); transition: transform 0.12s; }
+  .ghost svg { position: absolute; left: -26px; top: -16px; width: 52px; height: 1400px; transform-origin: 26px 16px; rotate: var(--lean); transition: scale 0.12s; }
   .ghost::before { content: ""; position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border: 3px solid var(--cat); border-radius: 50%; background: rgba(255, 140, 43, 0.3); opacity: 0; }
-  .ghost.down::before { animation: ringOut 0.6s ease-out; }
-  .ghost.down svg, .ghost.down i { transform: scale(0.8); }
+  .ghost.down::before { animation: ringOut 0.45s ease-out; }
+  .ghost.down svg { scale: 0.88; }
   @keyframes ringOut { from { transform: scale(0.15); opacity: 1; } to { transform: scale(1); opacity: 0; } }
   .inbox button.near { background: #F0F0F0; }
   .cat-badge.near { background: #FF9C49; }
@@ -491,6 +489,7 @@
     .mail { grid-template-columns: minmax(0, 1fr); }
     .mail.reading .inbox, .mail:not(.reading) .reader { display: none; }
     .inbox { border-right: 0; }
+    #demo .inbox .line { padding-right: 56px; }
     .back { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 -12px 24px; padding: 8px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
     .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   }
@@ -1382,16 +1381,23 @@ function demoMark(kind) {
   return svg;
 }
 
-/* Each example plays by itself while it is on screen: a cursor (a fingertip
-   on phones) glides to the next step and clicks it. The visitor's first real
-   move, touch or key ends that, and a round pulse then marks the next step
-   until their first answer. `play(hand)` is the script, `next()` the button
-   that comes next, and `look(x, y)` turns the cat's eyes. */
-function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, look = () => {} }) {
+/* The cat's arm, seen from above. The spot it taps with is at 48, 30. The
+   drawing has the proportions of its box in the CSS, or it would sit elsewhere. */
+const CAT_PAW = `<svg viewBox="0 0 96 2585">
+  <path d="M27 2590V86C13 79 7 64 10 49c2-13 13-19 23-15C37 20 59 20 63 34c10-4 21 2 23 15 3 15-3 30-17 37v2504z" fill="#FF8C2B" stroke="#0F0F0F" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M33 34c-2 6-2 12 0 18M63 34c2 6 2 12 0 18" fill="none" stroke="#0F0F0F" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M37 126V2585M59 141V2585" fill="none" stroke="#C25E0C" stroke-width="16" stroke-dasharray="5 25"/></svg>`;
+
+/* Each example plays by itself while it is on screen: the cat's paw reaches
+   for the next step and taps it. The visitor's first real move, touch or key
+   ends that, and a round pulse then marks the next step until their first
+   answer. `play(hand)` is the script, `next()` the button that comes next, and
+   `look(x, y)` turns the cat's eyes. */
+function demoGuide(stage, { finger, beside = () => false, play, next, stopped, look = () => {} }) {
   const STOP = Symbol("stopped");
-  const ghost = demoMake("span", "", finger ? "ghost finger" : "ghost");
+  const ghost = demoMake("span", "", "ghost");
   ghost.setAttribute("aria-hidden", "true");
-  ghost.innerHTML = finger ? "<i></i>" : '<svg viewBox="0 0 24 24"><path d="M3 2l16 9.5-6.8 1.7L8.6 20z" fill="#0F0F0F" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  ghost.innerHTML = CAT_PAW;
   stage.append(ghost);
   let turn = 0, playing = false, onScreen = false, theirs = false, finished = false, again;
 
@@ -1405,6 +1411,57 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     const box = stage.getBoundingClientRect();
     look(box.left + x, box.top + y);
   }
+  // Back along its own arm until the paw is out of sight. `now`: without the
+  // way there, to reach in from that side next.
+  function pullBack({ x, y, lean }, now) {
+    ghost.style.transitionDuration = now ? "0s" : "0.35s";
+    moveTo(lean ? lean < 0 ? stage.clientWidth + 40 : -40 : x, lean ? y : stage.clientHeight + 40);
+    ghost.getBoundingClientRect();
+    ghost.style.transitionDuration = "";
+  }
+  // The spots to tap, best ones first, and where the arm comes from: `lean` is
+  // -90 for the right, 90 for the left and 0 for below. A row is tapped under
+  // its time, in its lower corner, or in the gap beside it, a button beside its
+  // words.
+  function* spots(el) {
+    const r = el.getBoundingClientRect(), time = el.querySelector("time");
+    if (time) {
+      const t = time.getBoundingClientRect();
+      if (beside()) yield [r.right + 6, r.top + r.height / 2, 0];
+      for (const x of [t.left - 38, r.right - 34]) for (let y = t.bottom + 10; y < r.bottom - 10; y += 2) yield [x, y, -90];
+      return;
+    }
+    const all = document.createRange();
+    all.selectNodeContents(el);
+    const words = all.getBoundingClientRect(), y = r.top + r.height / 2, end = finger ? r.width * 0.12 : 11;
+    yield [Math.max(words.right + 14, r.right - end), y, -90];
+    yield [Math.min(words.left - 14, r.left + end), y, 90];
+    for (let x = r.right - end; x > r.left; x -= 8) yield [x, r.bottom - 8, 0];
+  }
+  // The first of them where the paw and its arm lie on no words, in the
+  // coordinates of the stage. With very large text there may be none.
+  function reach(el) {
+    const words = [], texts = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode, line = document.createRange(), shown = text.parentElement.getBoundingClientRect(), style = getComputedStyle(text.parentElement);
+      if (!text.data.trim() || style.visibility === "hidden") continue;
+      line.selectNodeContents(text);
+      // Words that are cut off have a box as well.
+      for (const { left, top, right, bottom } of line.getClientRects())
+        if (top < shown.bottom - 4) words.push({ left, top, bottom, right: Math.min(right, shown.right - parseFloat(style.paddingRight)) });
+    }
+    const box = stage.getBoundingClientRect();
+    for (const [x, y, lean] of spots(el)) {
+      const under = words.some(w => {
+        // How far it is along the arm, and across it. The paw comes the whole
+        // way, so all of it has to be as wide as the paw.
+        const far = lean ? lean < 0 ? w.right - x : x - w.left : w.bottom - y;
+        const [one, other] = lean ? [w.top - y, w.bottom - y] : [w.left - x, w.right - x];
+        return far > -8 && one < 24 && other > -24;
+      });
+      if (!under) return { x: x - box.left, y: y - box.top, lean };
+    }
+  }
   async function start() {
     clearTimeout(again);
     if (playing || theirs || !onScreen || reduceMotion) return;
@@ -1416,48 +1473,30 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
       await new Promise(go => setTimeout(go, ms));
       if (mine !== turn) throw STOP;
     };
+    // A slow phone can be behind the clock, so ask the paw itself.
+    const arrived = () => Promise.all(ghost.getAnimations().map(move => move.finished)).catch(() => {});
     const hand = {
       wait,
-      // Always beside the words: in the gap before a row's time, or on the
-      // bare end of a button.
       async press(el) {
-        const box = stage.getBoundingClientRect(), time = el.querySelector("time"), r = (time || el).getBoundingClientRect();
-        ghost.classList.add("on");
-        // An arrow hangs from its tip, a finger sits around it.
-        if (time) moveTo(r.left - box.left - (finger ? 30 : 38), r.top - box.top + (finger ? r.height : 2));
-        else {
-          const words = document.createRange();
-          words.selectNodeContents(el);
-          const end = words.getBoundingClientRect().right + (finger ? 28 : 3), bare = r.right - (finger ? r.width * 0.12 : 11), roomy = bare > end;
-          moveTo((roomy ? bare : end) - box.left, r.top - box.top + r.height * (finger ? 0.7 : roomy ? 0.6 : 0));
+        const spot = reach(el);
+        ghost.classList.toggle("on", !!spot);
+        if (spot) {
+          ghost.style.setProperty("--lean", spot.lean + "deg");
+          pullBack(spot, true);
+          moveTo(spot.x, spot.y);
         }
         await wait(800);
+        await arrived();
+        await wait(0);
         el.classList.add("near");
         ghost.classList.add("down");
-        setTimeout(() => ghost.classList.remove("down"), 620);
-        await wait(finger ? 350 : 200).finally(() => el.classList.remove("near"));
-        // A finger lifts before anything changes, so it never covers the new
-        // words. In a narrow window an arrow has to do the same.
-        if (lifts()) { ghost.classList.remove("on"); await wait(finger ? 170 : 320); }
-      },
-      // Out of the way, so the answer can be read. Very large text can fill
-      // that spot too, and then the cursor leaves until its next click.
-      rest() {
-        const box = stage.getBoundingClientRect(), x = stage.clientWidth * 0.46, y = stage.clientHeight * 0.92;
-        const words = [0, 24].some(more => {
-          const under = document.elementFromPoint(box.left + x + more, box.top + y + more);
-          return under && [...under.childNodes].some(node => node.nodeType === 3 && node.data.trim());
-        });
-        if (words) ghost.classList.remove("on");
-        else moveTo(x, y);
+        await wait(450).finally(() => { el.classList.remove("near"); ghost.classList.remove("down"); });
+        // It is gone before anything changes, so it never lies on new words.
+        if (spot) { pullBack(spot); await arrived(); }
+        await wait(spot ? 0 : 360);
       },
     };
     try {
-      ghost.style.transition = "none";
-      moveTo(stage.clientWidth * 0.55, stage.clientHeight * 0.8);
-      ghost.getBoundingClientRect();
-      ghost.style.transition = "";
-      ghost.classList.add("on");
       await wait(400);
       for (let round = 0; round < 2; round++) await play(hand);
       stop();
@@ -1607,7 +1646,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 
   const eyes = $("demoEyes");
   guide = demoGuide($("demo"), {
-    lifts: () => innerWidth < 660,
+    beside: () => !onePane.matches,
     async play(hand) {
       // Nobody asked for these answers, so a screen reader stays quiet.
       card.setAttribute("aria-live", "off");
@@ -1618,9 +1657,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
         await hand.wait(700);
         await hand.press(cat);
         show("checking");
-        await hand.wait(300);
-        hand.rest();
-        await hand.wait(600);
+        await hand.wait(900);
         answer();
         await hand.wait(3200);
       }
