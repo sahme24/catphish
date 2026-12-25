@@ -179,7 +179,8 @@ _SAY = {
 }
 JOB_TITLES = frozenset(title for title, _ in _SAY.values())
 # Other checks that already say it.
-_SAID_ALREADY = frozenset(("Job offer from a stranger", "Job offer with easy daily pay", "Easy job on a chat app", "Job that sends you a check first"))
+_SAID_ALREADY = frozenset(("Job offer from a stranger", "Job offer with easy daily pay", "Easy job on a chat app", "Job that sends you a check first",
+                           "Job offer that wants your other email address"))
 
 
 def _say(story: str, sure: bool = False) -> list[Finding]:
