@@ -72,7 +72,7 @@ def test_a_link_right_above_an_email_is_read(above):
 
 
 @pytest.mark.parametrize("first, what, read", [
-    ("Resent-From: Sam <sam@home.example>\n", "forwarded", True),
+    ("Reply-To: Sam <sam@home.example>\n", "reply_to", "sam@home.example"),
     ('Content-Disposition: attachment; filename="bill.pdf.js"\n', "attachments", "bill.pdf.js"),
     (':: a\nContent-Disposition: attachment; filename="bill.pdf.js"\n', "attachments", "bill.pdf.js"),
     ("List-Unsubscribe: <http://192.0.2.55/stop>\n", "body_text", ""),

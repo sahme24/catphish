@@ -566,7 +566,7 @@ _WORDLIKE = ("co", "me", "in", "is", "it", "to", "us", "so", "my", "id", "be", "
 _NAME = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+"
 # "Follow the steps here: name.online", at the end of a line.
 _POINTS_AT_LINK = re.compile(r"(?:[:>]|\b(?:visit|via|at|on|to|here|tap|click|open|use|using|see))[ \t]*$", re.I)
-_ENDS_LINE = re.compile(r"[ \t]*[.!]?[ \t]*(?:\n|$)")
+_ENDS_LINE = re.compile(r"[ \t]*(?:[.!][ \t]*)?(?:\n|$)")
 BARE_LINK_RE = re.compile(
     rf"(?<![\w@./:-])({_NAME}(?:{'|'.join(_PLAIN + _WORDLIKE)}))(?![\w@-]|\.\w)(/[^\s<>\"')\]]*)?",
     re.I)
