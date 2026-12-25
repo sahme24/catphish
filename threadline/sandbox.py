@@ -1640,10 +1640,6 @@ async def detonate_bounded(url: str, timeout_ms: int = 30000, browser=None,
     return result
 
 
-# Back-compat alias for the original name.
-sandbox_analyze_url = detonate
-
-
 _LEVEL_RANK = {"malicious": 3, "suspicious": 2, "unverified": 1, "none": 0}
 
 
