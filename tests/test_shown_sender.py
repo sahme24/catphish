@@ -103,6 +103,9 @@ def test_an_address_never_makes_a_warning_smaller(message):
     "Sent today at 5:00 to warn that your mailbox is locked.\nVerify your email account to restore access.",
     "Date: Today at 5:00 your mailbox is locked.\nClick below to keep it.",
     "To jordan@homepost.example, your mailbox is locked.\nClick below to keep it.",
+    "DATE: MAILBOX SUSPENDED.\nClick below to keep it.",
+    "TO: MAILBOX LOCKED.\nClick below to restore your mailbox.",
+    "CC: FINAL NOTICE.\nYour mailbox is suspended. Click below to restore it.",
 ])
 def test_a_first_line_that_looks_like_the_app(message):
     for app in (_gmail, _web, _outlook):
@@ -173,6 +176,30 @@ def test_the_company_s_own_link_at_the_end_hides_nothing():
     fine = "Your receipt is ready. Sign in at https://www.paypal.com/activity\nPicture by https://larkfield.example/photos"
     case = scan_sms(head + fine, offline=True, from_picture=True)
     assert case.score < 20 and not [f for f in case.findings if f.title.startswith("Brand lure")]
+
+
+@pytest.mark.parametrize("message", [
+    "Your PayPal account is limited. {}\nPrivacy: https://www.paypal.com/privacy",
+    "Your PayPal account is limited. {}\nUpdate your email preferences at https://www.paypal.com/prefs",
+    "Your PayPal account is limited. {}\nReview our privacy policy at https://www.paypal.com/privacy",
+    "Your PayPal account is limited. {}\nCancel notifications at https://www.paypal.com/unsub",
+    "Help center: https://www.paypal.com/help\nYour PayPal account is limited. {}",
+    "Sign in at https://www.paypal.com/login or {}",
+])
+@pytest.mark.parametrize("wish", [
+    "Please sign in at https://accountdesk.example/login", "Complete verification at https://accountdesk.example/a",
+    "Cliquez ici pour v\u00e9rifier votre identit\u00e9 : https://accountdesk.example/verif",
+])
+def test_the_result_blames_the_right_link(message, wish):
+    """Whatever stands around it, the strange link gets the blame and PayPal's own never does."""
+    case = scan_sms(f"9:41\n< Inbox\nPayPal 9:41 AM\nTo: Jordan Reyes >\n\nNotice\n{message.format(wish)}", offline=True, from_picture=True)
+    assert {f.title: f.weight for f in case.findings if f.weight}['Brand lure: "PayPal"'] == 30
+    steps = {node.label: (node.sub, node.severity) for node in case.chain}
+    assert steps["Link"] == ("accountdesk.example", "bad"), steps
+    marked = [mark for mark in case.highlights if "://" in mark]
+    assert marked and all("accountdesk.example" in mark for mark in marked)
+    checks = {c["name"]: c["status"] for c in outcome.check_list(case, outcome.Run(screenshot=True))}
+    assert checks["Links"] == "hit"
 
 
 def test_one_strange_site_in_the_address_and_in_the_link():

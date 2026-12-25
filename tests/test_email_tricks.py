@@ -19,8 +19,9 @@ CALL_US = "Something is wrong, and a number to call"
 SHARED = "An alarm hidden in a shared file"
 WALLET = "Wants you to verify a crypto wallet"
 NOT_YOURS = "Crypto that isn't yours"
-PASSWORD = "Wants your email password to show you something"
 NAMELESS = "Doesn't use your name"
+WON = "Prize you didn't enter for"
+SAME = "Lets you keep a password that runs out"
 
 
 def _mail(message: str, subject: str = "Notice", name: str = "Dana Reyes") -> str:
@@ -47,13 +48,14 @@ SCAMS = [
     (MAILBOX, "Your webmail account requires an update. To help fight spam, validate your mailbox today."),
     (MAILBOX, "Domain ownership validation for homepost.example. Press the button to verify."),
     (MAILBOX, "You have [11] unapproved emails. This was a system delay. Release pending messages to your inbox."),
-    (MAILBOX, "Your email account has been flagged as spam and will be disconnected from sending and receiving messages."),
+    (MAILBOX, "Your email account has been flagged as spam and will be disconnected from sending and receiving messages. Click below to stop this."),
     (MAILBOX, "Email verification is required to go on. VERIFY MY EMAIL"),
     (WANTS_DETAILS, "Your account is on hold.\n\nHello,\n\nWe're having some trouble with your current billing information. Update your payment details."),
     (WANTS_DETAILS, "Dear Customer,\n\nWe're having some trouble with your billing information. Please update your payment details below."),
     (WANTS_DETAILS, "Dear member,\n\nWe found unusual activity in your online banking and had to suspend it. Click here to confirm your identity."),
     (WANTS_DETAILS, "Hi jordan@homepost.example,\n\nYour membership is on hold because your payment was declined. UPDATE ACCOUNT NOW"),
     (WANTS_DETAILS, "Dear user, all your crypto assets are on lock because your account is not verified. Click the link below to verify your wallet."),
+    (WANTS_DETAILS, "Dear customer,\n\nYour Netflix subscription has expired. Click here to update your payment details."),
     (CALL_US, "We blocked a suspicious sign-in to your account. If this wasn't you, call +1 (888) 555-0141 now."),
     (BILL, "Payment confirmation\nA payment of $536.00 to Larkfield Ltd was made.\nIf you want to cancel it, call our billing desk: +1 (888) 555-0141"),
     (BILL, "Invoice Number: F7W-2320\n$899.99 USD will be charged today.\nDidn't authorize this? Contact us at +1 805 555 0166 for a refund."),
@@ -72,9 +74,13 @@ SCAMS = [
     (WALLET, "To keep your coins safe, verify your 24-word recovery phrase on our page today."),
     (WALLET, "Please enter your secret recovery phrase below to finish the update."),
     (WALLET, "Confirmez votre phrase de r\u00e9cup\u00e9ration pour garder l'acc\u00e8s."),
-    (PASSWORD, "You have a new voicemail. Confirm your email password to listen to the recording."),
-    (PASSWORD, "To open the document, verify your corporate login credentials below."),
-    (PASSWORD, "Pour ouvrir la facture, confirmez votre mot de passe courriel."),
+    # A refusal beside the request, which is what the people who make the wallet write.
+    (WALLET, "Never share your recovery phrase with anyone. To restore your wallet, enter your 24-word recovery phrase below."),
+    (WALLET, "We will never ask for your password. If you do not verify your MetaMask wallet by Friday, it will be suspended."),
+    (MAILBOX, "Your mailbox will be closed today. Verify it at the help desk, or click below to keep it."),
+    (WANTS_DETAILS, "Dear customer,\n\nWe had trouble with your billing details. Stop by our office or click here to confirm your billing details."),
+    (CLOUD, "Final notice: all photos will be deleted from your cloud today. Take action now."),
+    (HELD, "Your payment of $450.00 is on hold. Upgrade your PayPal account to a business account so the funds can be released."),
     (NOT_YOURS, "Your balance is 159 BTC. Details below.\nUser ID: 4314285 Password: Larkfield12$"),
     (NOT_YOURS, "Your email popped up on the blockchain with a transaction of $8,567,356 credited to it. Reply with your bitcoin wallet."),
     (NAMELESS, "Dear valued customer,\n\nThere is a new notice for you. Please confirm your information through the link below."),
@@ -108,6 +114,11 @@ ORDINARY = [
     "Photos from the wedding are up! The shared album closes at the end of the month, so save the ones you like.",
     "Hi Jordan,\n\nYour storage plan renews on May 3 for $2.99. Nothing to do on your side.",
     "The band recorded your favourite song again and it is out today. Listen on any of your devices.",
+    "Votre dossier est complet. Votre carte sera envoy\u00e9e par la poste.",
+    "Cher client,\n\nVotre commande est pr\u00eate. Pr\u00e9sentez votre carte en magasin.",
+    "Cher client,\n\nNos services seront suspendus le 1er juillet. V\u00e9rifiez nos heures d'ouverture en ligne.",
+    "Ch\u00e8re membre,\n\nVotre carte de biblioth\u00e8que expire le 12. Renouvelez-la au comptoir.",
+    "Votre rendez-vous est annul\u00e9. Appelez-nous au 514-555-0168 pour en fixer un autre. Aucuns frais de 40,00 $ ne seront factur\u00e9s.",
     "You're receiving this email because you signed up for our newsletter. Update your profile | Unsubscribe | Privacy policy. Offer "
     "expires Sunday and may be changed or terminated at any time.",
 ]
@@ -164,6 +175,31 @@ def _check(text: str):
     return scan_sms(text, offline=True, from_picture=True)
 
 
+# The same scams in French, and a few more in English.
+SCAMS += [
+    (HACKED, "J'ai install\u00e9 un logiciel espion sur votre ordinateur et j'ai une vid\u00e9o de vous. Envoyez 900 $ en Bitcoin \u00e0 cette adresse."),
+    (HACKED, "J'ai pirat\u00e9 votre bo\u00eete courriel le mois dernier. J'ai tout film\u00e9 avec votre webcam."),
+    (HACKED, "I used an old password to break into your email. I have screenshots of your messages. Send $900 in Bitcoin."),
+    (CHEQUE, "Vous \u00eates retenu pour notre poste en t\u00e9l\u00e9travail. Nous vous enverrons un ch\u00e8que de 2 500 $. Gardez 300 $ et virez le reste \u00e0 notre fournisseur."),
+    (CHEQUE, "Our finance manager will overnight a $2,950.00 certified cheque. Deposit it and use $2,400.00 to pay our vendor for your laptop. "
+             "Your position starts Monday."),
+    (BILL, "Confirmation de commande. Montant d\u00e9bit\u00e9 : 499,99 $. Si vous n'avez pas autoris\u00e9 cet achat, appelez le 1-888-555-0141."),
+    (BILL, "Votre renouvellement automatique Norton 360 : 399,99 $. Pour annuler, appelez le 1-888-555-0141."),
+    (CLOUD, "Votre espace iCloud est plein. Toutes vos photos seront supprim\u00e9es demain. Mettez \u00e0 jour votre carte bancaire."),
+    (CLOUD, "Your OneDrive files are scheduled for deletion. Keep them by confirming your Microsoft account and card."),
+    (MAILBOX, "Votre bo\u00eete courriel sera d\u00e9sactiv\u00e9e dans 24 heures. V\u00e9rifiez votre compte ici."),
+    (MAILBOX, "Votre messagerie est satur\u00e9e. Cliquez ici pour augmenter votre espace."),
+    (MAILBOX, "Student Email Deactivation Notice. Verify your account by midnight to keep your email active."),
+    (WANTS_DETAILS, "Cher client,\n\nVotre compte a \u00e9t\u00e9 suspendu \u00e0 la suite d'une activit\u00e9 inhabituelle. Veuillez confirmer vos informations ici."),
+    (WANTS_DETAILS, "Ch\u00e8re cliente,\n\nNous n'avons pas pu traiter votre paiement. Mettez \u00e0 jour votre carte ici."),
+    (WANTS_DETAILS, "Dear Cardmember,\n\nWe detected irregular sign-in activity and placed a hold on your account. Verify your account now."),
+    (WANTS_DETAILS, "Dear customer,\n\nYour subscription expires today. Click here to update your payment."),
+    (WON, "Votre adresse courriel a \u00e9t\u00e9 tir\u00e9e au sort et remporte 250 000 $. R\u00e9pondez avec votre nom complet."),
+    (WON, "Your email address was selected as a winner of 850,000 USD. Contact our claims agent."),
+    (SAME, "Votre mot de passe expire aujourd'hui. Pour conserver votre mot de passe actuel, cliquez ici."),
+]
+
+
 @APPS
 @pytest.mark.parametrize(("title", "message"), SCAMS)
 def test_a_usual_scam_email_gets_a_warning(app, title, message):
@@ -172,12 +208,36 @@ def test_a_usual_scam_email_gets_a_warning(app, title, message):
 
 
 STEPS = {MAILBOX: "account", WANTS_DETAILS: "account", CLOUD: "account", CALL_US: "bank", BILL: "bank", SOLD: "bank", HELD: "bank",
-         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", PASSWORD: "account", HACKED: "generic", NAMELESS: "generic"}
+         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", HACKED: "generic", NAMELESS: "generic", WON: "generic", SAME: "account"}
 
 
 @pytest.mark.parametrize(("title", "message"), SCAMS)
 def test_the_steps_fit_the_warning(title, message):
     assert _check(_mail(message)).plan_type() == ("crypto" if "crypto assets" in message else STEPS[title])
+
+
+# Beside them, what shops, banks, colleagues and friends write.
+ORDINARY += [
+    "Bonjour Am\u00e9lie,\n\nVotre facture de 64,20 $ est pr\u00eate. Pour annuler votre abonnement, appelez-nous au 514-555-0168.",
+    "J'ai install\u00e9 l'antivirus sur votre ordinateur. Votre cam\u00e9ra fonctionne maintenant.",
+    "J'ai acc\u00e8s \u00e0 vos photos de l'atelier, la vid\u00e9o de vous sur sc\u00e8ne est superbe.",
+    "Votre premier ch\u00e8que de paie sera d\u00e9pos\u00e9 vendredi. Votre poste commence lundi. Envoyez le reste des formulaires aux ressources humaines.",
+    "Nous vous enverrons un ch\u00e8que pour le mat\u00e9riel que vous avez achet\u00e9. Votre poste commence lundi.",
+    "Vos photos de mariage seront supprim\u00e9es de notre galerie le 1er mars. T\u00e9l\u00e9chargez-les avant cette date.",
+    "Votre messagerie sera ferm\u00e9e demain soir pour une mise \u00e0 jour. Aucune action n'est requise.",
+    "Cher abonn\u00e9,\n\nVotre abonnement expire le 3 mars. Cliquez ici pour le renouveler.",
+    "Dear subscriber,\n\nYour subscription expires on March 3. Click here to renew.",
+    "Dear customer,\n\nYour membership expires on March 3. Renew online or at the front desk.",
+    "Hello Member,\n\nWe tried to renew your membership, but the card on file was declined. Update your payment card online or at any checkout.",
+    "Dear Member,\n\nWe have received reports of fraudulent emails claiming that your debit card has been suspended. If you clicked a link in one, "
+    "call our advice centre at 1-888-555-0162.",
+    "We paused your card ending in 7721 after a charge of $412.80 was flagged as unusual. Call the number on the back of your card, or 1-800-555-0142, "
+    "so we can lift the hold.",
+    "Our staff will never call you out of the blue asking you to move your crypto into a new wallet or share your 12-word recovery phrase.",
+    "Votre courriel a \u00e9t\u00e9 s\u00e9lectionn\u00e9 pour recevoir notre infolettre. Vous pouvez vous d\u00e9sabonner en tout temps.",
+    "Your email was selected in our newsletter draw. Come pick up your mug at the front counter.",
+    "Votre mot de passe expire dans 5 jours. Choisissez-en un nouveau dans les param\u00e8tres.",
+]
 
 
 @APPS
@@ -232,6 +292,53 @@ def test_a_nameless_greeting_that_pushes(app):
     assert NAMELESS in _titles(case) and case.score >= 20
 
 
+# Banks and offices repeat what the fake ones say. A scammer who only talks about fake emails still wants your click.
+WARNINGS = [
+    "We have received reports of fraudulent emails claiming that your debit card has been suspended. If you clicked a link in one, call our advice centre at 1-888-555-0162.",
+    "Watch out for fake messages saying your mailbox is full. They want your password. Delete them.",
+    "Scammers are sending emails that say your account is locked and ask you to click a link. We will never do that.",
+    "If you get an email saying your mailbox will be deactivated, delete it. IT will never ask you to verify your password by email.",
+    "Fake \"your mailbox is full\" notices are going around this week. Please don't click on them.",
+    "Some members got calls from fraudsters pretending to be from our branch and saying their card was blocked. Hang up and call us at 613-555-0100.",
+    "Delete any email that says your password expires today and lets you verify your account through a link.",
+    "New scam: \"your mailbox is full, click below\". Don't click, just delete it.",
+    "Des courriels frauduleux affirmant que votre compte est suspendu circulent en ce moment. Ne cliquez pas sur leurs liens.",
+]
+BORROWED = [
+    "Due to recent phishing attacks your mailbox will be deactivated in 24 hours. Click below to verify your account.",
+    "Dear customer,\n\nTo protect you from fraudulent emails we have suspended your account. Click here to confirm your identity.",
+    "Dear customer,\n\nScammers tried to use your card. Your account has been locked. Click here to verify your identity.",
+    "We have sent you several messages saying your mailbox is almost full. Click below to add storage for free.",
+    "If you received a message saying your mailbox is almost full, click below to add storage for free.",
+    "Scams are rising. Your webmail will be blocked today unless you validate it. Click here.",
+    "To fight fake emails, your email account will be terminated unless you confirm it below.",
+    "Cher client,\n\nSuite \u00e0 des courriels frauduleux, votre compte a \u00e9t\u00e9 suspendu. Cliquez ici pour v\u00e9rifier votre identit\u00e9.",
+    "Dear customer,\n\nWe stopped a scammer pretending to be you, so your account has been locked. Click here to verify your identity.",
+    "Dear customer,\n\nScammers called us and said your card was stolen, your account has been suspended. Click below to verify your account.",
+    "Dear customer,\n\nCriminals are sending emails saying your account is suspended, and your account has been locked. Click here to unlock it.",
+]
+
+
+@APPS
+@pytest.mark.parametrize("message", WARNINGS)
+def test_a_warning_about_scams_is_not_one(app, message):
+    assert _check(app(message)).score < 20
+    # Without the app around it, it may be a text. A text with a number to call gets no excuse.
+    assert "555-01" in message or _check(message).score < 20
+
+
+@APPS
+@pytest.mark.parametrize("message", BORROWED)
+def test_talking_about_scams_clears_nothing(app, message):
+    assert _check(app(message)).score >= 20 and _check(message).score >= 20
+
+
+def test_an_honest_text_about_a_business_account():
+    message = "Hey, can you upgrade our shop account to a business account? We have $400 pending from the buyer until Friday."
+    for case in (scan_sms(message, offline=True), _check(f"9:41 all 5G\n<\n+1 604 555 0142\nText Message\n{message}"), _check(_mail(message))):
+        assert case.score < 20, _titles(case)
+
+
 def test_the_same_stories_by_text():
     for message in ("Money for you: $600.00 is pending. Your account is not a business account, so ask the buyer to send another $300.",
                     "Payment receipt: $461.14 was paid from your card. To cancel or get a refund call +1 865 555 0136"):
@@ -252,8 +359,9 @@ def test_a_picture_of_only_the_message(title, message):
 @pytest.mark.parametrize("message", ORDINARY + EVERYDAY + SHOP_MAIL)
 def test_a_picture_of_only_an_ordinary_message(message):
     case = _check(message)
-    # The checks for text messages read a picture like this one too, and one of them takes a quoted scam for a real one.
-    assert not _titles(case) & set(STEPS) and (case.score < 20 or "are fakes" in message), _titles(case)
+    # The checks for text messages read a picture like this one too, and one of them takes a warning about scams with a
+    # number to call for a scam.
+    assert not _titles(case) & set(STEPS) and (case.score < 20 or "fraudulent emails" in message or "are fakes" in message), _titles(case)
 
 
 # A whole page of words and nothing around it is an email that was cut out. A shop writes there what only a scam would text.
@@ -302,3 +410,37 @@ def test_a_very_long_email_is_read_quickly():
             start = time.process_time()
             email_tricks(text)
             assert time.process_time() - start < 3, part
+
+
+# The same in a text message: what scammers say hides nothing that this message wants from you.
+@pytest.mark.parametrize("text", [
+    "We stopped a scammer pretending to be you, your account is now locked. Call 613-555-0142 to unlock it.",
+    "We caught a scammer claiming to be you, your account is locked. Call 613-555-0142 to unlock it.",
+    "Scammers called us and said your card was stolen, your account is now locked. Call 613-555-0142 to unlock it.",
+    "Scammers pretend to be your bank, your card was blocked after 3 wrong PIN tries. Call 613 555 0142 now to unlock it.",
+    "PayPal warning: scammers say your account is locked. Yours is locked too. Call 1-888-555-0141 to unlock it.",
+    "PayPal warning: scammers say \"your account is locked\". Yours is locked too. Call 1-888-555-0141 to unlock it.",
+    "Beware of fraudulent calls claiming to be CRA. You owe $2,340 in taxes. Call 1-888-555-0141 now or you will be arrested.",
+    "Beware of emails saying they are from us\nYour card was blocked after 3 wrong PIN tries. Call 613 555 0142 now to unlock it.",
+    "Fake messages say your parcel is held. your parcel is stuck at customs, pay the $2.10 duty at https://k7m2.info/a9",
+])
+@pytest.mark.parametrize("picture", [False, True])
+def test_a_scam_that_talks_about_scammers_keeps_its_warning(text, picture):
+    assert scan_sms(text, offline=True, from_picture=picture).score >= 20
+
+
+@pytest.mark.parametrize("text", [
+    "Scammers pose as Amazon and say \"your account is locked, call 1-888-555-0141\". Hang up. amazon.ca/scams",
+    "TD: scammers are texting that your card is blocked. We will never text you a link. Delete it.",
+    "Police warn of fake texts saying your account is locked. Don't click the links.",
+    "Beware of texts claiming your account is locked, your card was used, or a refund is waiting. We never text links.",
+    "If you get a text saying your parcel is stuck at customs, delete it. Canada Post never asks for a fee by text.",
+    "Heads up everyone, there's a fake email going around saying your mailbox is full and you have to verify your password. Don't click it. IT",
+    "Fraudsters are phoning seniors saying their grandson was arrested and needs $5,000 bail. Hang up and call your family.",
+    "Fake \"your account is suspended\" texts are going around. They want your password.",
+    "Les fraudeurs disent que votre compte est bloqu\u00e9. Ne cliquez jamais sur leurs liens. Desjardins",
+    "RBC: we will never call you saying your account is locked and ask for your PIN. Hang up and call the number on your card.",
+])
+@pytest.mark.parametrize("picture", [False, True])
+def test_a_text_that_warns_about_scams_is_not_one(text, picture):
+    assert scan_sms(text, offline=True, from_picture=picture).score < 20

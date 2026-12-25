@@ -100,6 +100,68 @@ ENGLISH = [
     "You can pay up to $100 of your order with gift cards.",
     "Hi Jordan,\n\nWelcome to the team! For payroll, please send your SIN and your bank details to our office, or bring them on Monday.",
     "Welcome, Jordan!\n\nBefore your first payday, enter your bank routing number and your date of birth in the payroll app.",
+    # Work, school and clubs: ledgers, passcodes, mailboxes, cloud folders and cheques.
+    "Hi team, please update the ledger account before Friday so we can close the spring fundraiser books.",
+    "Could you verify your general ledger account numbers with the treasurer before Tuesday's board meeting?",
+    "Note from accounting: your department ledger account is temporarily restricted during year-end close.",
+    "Monthly safety newsletter: remember that support staff will never ask you to verify your MetaMask wallet or sync your Ledger device.",
+    "When moving to your new phone, enter your recovery phrase in Proton Pass on your own device to restore your encrypted notes.",
+    "To unlock the school archive on the lab machine, type your recovery key phrase into the local backup utility.",
+    "For English class, please submit a 12-word key phrase summarizing chapter four by Thursday.",
+    "Please send your 12-word catch phrase for the community garden banner before we print it.",
+    "To open the contract in SharePoint, please re-enter your Microsoft 365 password when the office app prompts you.",
+    "To view the signed proposal on the internal staff portal, please re-enter your work password after the 15-minute session timeout.",
+    "To download the quarterly spreadsheet from the campus drive, authenticate with your corporate credentials on the university VPN.",
+    "Please re-enter your work password to access the encrypted PDF statement in the company document vault.",
+    "To listen to your office voicemail on the new desk phone app, verify your corporate credentials in the IT settings screen.",
+    "Your summer intern email account will be deactivated on August 31. Please accept the offboarding checklist from HR before your last day.",
+    "Sorry for the delay: we had issues receiving incoming emails during this morning's office power outage. Everything is working again.",
+    "Scheduled IT maintenance delayed incoming emails on the campus server by twenty minutes this afternoon. No action is needed.",
+    "Hi everyone, our club mailbox is almost full after the photo contest. Please bring slides on a USB stick tomorrow instead.",
+    "Welcome to Oakwood College! New students must validate your email account in person at the IT desk in Room 204 during orientation.",
+    "Condo board notice: your mailbox is locked while the contractor replaces the lobby hinges. Please contact reception to continue "
+    "receiving mail.",
+    "Your temporary email password expires on Friday. Once you confirm your identity at the HR desk, they will issue a permanent one.",
+    "Hi Mom, my work mailbox is full from all the vacation videos! I'll clear some space tonight and call you after dinner.",
+    "Reminder from IT: graduating students' OneDrive files will be deleted on July 1. Action required: download anything you want to keep "
+    "before then.",
+    "Notice to all parents: Google Drive photos from the spring concert will be removed on May 30 to avoid privacy issues. Please save any "
+    "pictures you want.",
+    "Cloud storage notice: storage capacity is reached on the clinic server. Urgent: please move last year's scan backups to the local "
+    "archive drive.",
+    "Reminder for lab teachers: iCloud backups on the shared classroom iPads will be erased during Friday's reset. Please take action before 4 PM.",
+    "Hi! I mailed a cheque today to cover the piano lessons for Maya and buy the music materials before Saturday's recital.",
+    "Thanks for signing up with our private coach! Please send a cheque by Friday to pay for the swim equipment and lessons for the spring term.",
+    "Our private tutor asked us to mail a check this week to cover the workbook materials for the fall semester.",
+    "Thanks for taking on the role as bake-sale coordinator! The PTA will give you a cheque on Monday to buy groceries and paper supplies "
+    "for Saturday's fair.",
+    "Thanks for helping with the youth camp role! Grandma sent a cheque to help cover the camp errands and craft supplies.",
+    "Good news from IT: our annual password expiration policy is retired next month. You can keep your existing password and nothing needs "
+    "to change.",
+    "Your staff password no longer expires every 90 days. You can keep your current password as long as it is at least 12 characters.",
+    "Your building door passcode expires at the end of June. Please use your current passcode on the side gate through June 30.",
+    "When changing your expired password in Settings, the form will ask you to confirm your old password first before picking a new one.",
+    "Reminder: your temporary lab passcode runs out at 5 PM. Before 5 PM, use the existing passcode at the front keypad.",
+    "Reminder: your dental cleaning is Thursday at 2 PM. To confirm or cancel your visit, visit https://oakdental.example/visits before Wednesday.",
+    "Two library books are due tomorrow. Renew your items at https://citylibrary.example/account to avoid a late fee.",
+    "May rent is due on the 1st. You can pay online at https://oakwoodapts.example/tenant or drop a cheque in the lobby box.",
+    "Your book order is ready for pickup. Review your receipt at https://cedarbooks.example/orders or show this email at the counter.",
+    "Dear member, please update your emergency contact information at the front desk before summer camp begins.",
+    "Dear friend, please confirm your email address with the reunion committee so we know where to send the photos.",
+    "Hello,\n\nWe had trouble with your billing details for last week's catering tray. Please confirm your billing details when you stop by "
+    "the bakery.",
+    "Hello everyone, there was an issue processing the team's membership payment today. Please call the clubhouse at 613-555-0142 so we can "
+    "sort it out.",
+    # What a colleague writes about mail.
+    "The team's old mailbox has been disabled. Please update your address book.",
+    "The info mailbox has been deactivated. Please use our contact form from now on.",
+    "The shared mailbox is locked while Dana moves the folders. We'll unlock it at 3 PM.",
+    "Hi all, the support mailbox is restricted to HR staff from Monday. Please log in with your HR account if you need it.",
+    "Our mail server will be blocked for two hours tonight while we upgrade it.",
+    "Your office 365 account expires on Dec 31 because your contract ends. Please update your personal files before that.",
+    "I accidentally deleted the email account of the new hire. Can you restore it?",
+    "Incoming emails were delayed this morning. The problem is fixed and all messages have been delivered.",
+    "Our email domain is changing in January. The old domain will be closed in June. Please update your contacts.",
 ]
 FRENCH = [
     "J'ai reçu le chèque du propriétaire. Gardez 40 $ pour la peinture et envoyez le reste à Camille quand vous aurez le temps.",
@@ -123,6 +185,9 @@ FRENCH = [
     "N'envoyez jamais votre numéro de carte ou votre NIP par courriel. Présentez cette carte au guichet pour obtenir un nouveau NIP.",
     "Le chèque est arrivé. Tu peux garder les clés du local jusqu'à vendredi. Marie les reprendra après la réunion.",
     "Peux-tu confirmer le nombre de personnes pour le souper? On garde la petite salle si vous êtes moins de dix.",
+    "Pour consulter le contrat sur l'intranet du bureau, veuillez confirmer votre mot de passe professionnel après l'expiration de la session.",
+    "Avis aux parents : les photos sur Google Drive de la sortie scolaire seront supprimées vendredi pour protéger la vie privée. "
+    "Sauvegardez vos souvenirs avant jeudi.",
 ]
 
 
