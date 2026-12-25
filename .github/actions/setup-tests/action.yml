@@ -10,7 +10,8 @@ runs:
         python-version: "3.12"
 
     # A new machine image, Python, dependency list or change to this file means
-    # a fresh install.
+    # a fresh install, and so does a new week, so the system packages never fall
+    # far behind.
     - name: Name the cache
       id: name
       shell: bash
@@ -18,7 +19,7 @@ runs:
         PYTHON: ${{ steps.python.outputs.python-version }}
         FILES: ${{ hashFiles('requirements.txt', 'requirements-dev.txt', '.github/actions/setup-tests/action.yml') }}
       run: |
-        echo "key=test-setup-$ImageOS-$ImageVersion-$PYTHON-$FILES" >> "$GITHUB_OUTPUT"
+        echo "key=test-setup-$ImageOS-$ImageVersion-$PYTHON-$FILES-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
 
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       id: cache

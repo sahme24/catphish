@@ -12,8 +12,8 @@ permissions:
 # A new push to a pull request stops the checks of the push before it. Runs on
 # main never stop each other.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: true
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Only after a merge: if the pull request's own run already passed on exactly
@@ -71,6 +71,7 @@ jobs:
       - name: Upload the scorecard
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: scorecard
           path: ${{ runner.temp }}/scorecard.json
 
@@ -86,6 +87,7 @@ jobs:
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: tested-tree-${{ env.TESTED_TREE }}
           path: ${{ runner.temp }}/tested-tree
           retention-days: 2
@@ -123,6 +125,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: test-times-${{ matrix.part }}
           path: ${{ runner.temp }}/times.xml
 
@@ -281,6 +284,7 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: image
           path: ${{ runner.temp }}/image.tar
           retention-days: 1
@@ -342,13 +346,11 @@ jobs:
           DIGEST: ${{ needs.docker-build.outputs.digest }}
         run: |
           docker load -i "$RUNNER_TEMP/image.tar"
-          for tag in "$GITHUB_SHA" latest; do
-            docker tag reportit:test "$IMAGE:$tag"
-            docker push "$IMAGE:$tag"
-            pushed=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{.Manifest.Digest}}')
-            echo "$tag is $pushed, built $DIGEST"
-            test "$pushed" = "$DIGEST"
-          done
+          docker tag reportit:test "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:$GITHUB_SHA"
+          pushed=$(docker buildx imagetools inspect "$IMAGE:$GITHUB_SHA" --format '{{.Manifest.Digest}}')
+          echo "$GITHUB_SHA is $pushed, built $DIGEST"
+          test "$pushed" = "$DIGEST"
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
       - name: Install cosign
@@ -387,8 +389,27 @@ jobs:
           done
           exit 1
 
+      # "latest" moves only to a signed image, and only while this commit is still
+      # the newest on main, so a run that ends late can't take it back.
+      - name: Point latest at the signed image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)
+          if [ "$newest" != "$GITHUB_SHA" ]; then
+            echo "$GITHUB_REF_NAME has moved on to $newest; that run moves latest"
+            exit 0
+          fi
+          docker tag reportit:test "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          pushed=$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{.Manifest.Digest}}')
+          echo "latest is $pushed, signed $DIGEST"
+          test "$pushed" = "$DIGEST" || echo "::warning::latest points at $pushed, a newer run may have moved it"
+
       - name: Upload SBOM artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          overwrite: true
           name: sbom-cyclonedx
           path: sbom.cdx.json
