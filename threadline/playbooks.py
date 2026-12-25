@@ -768,9 +768,6 @@ _BY_FINDING = {
     "Says your SIM or number was copied": "account",
     "Someone posing as a government office": "tax",
     "Crypto payout that wants a fee first": "crypto",
-    # No plan fits these better than the general one.
-    "Loan that wants a fee first": GENERIC,
-    "Cancelled insurance with an unknown link": GENERIC,
 }
 # Blackmail and threats. None of the plans fits, whatever else is in it.
 _THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to share private pictures",

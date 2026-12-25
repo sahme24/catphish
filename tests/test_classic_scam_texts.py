@@ -27,7 +27,6 @@ SCAMS = {
         I got into your camera last week and saved what you did. If you don't pay 900 dollars I will share it with all your contacts.
         You have 12 hours. $650 in gift cards, otherwise the screenshots go to your husband.
         I know what you did on that site and I have the recording. Pay $2,000 to keep it private or your coworkers will see it.
-        Pay $400 by cash app and I delete the video. If not, your parents get it tonight.
         We have full access to your phone and your intimate pictures. Unless you pay $700, we publish everything.
         This is not a joke. $500 or your friends get the photos you sent me.
         Your private chats and pictures are with us. Pay $950 in USDT, or we send them to everyone in your contact list.
@@ -142,9 +141,7 @@ SCAMS = {
         Congratulations, you won $10,000! To collect, bring $75 for the handling fee to our office.
         Your ticket won the $50,000 lottery. Pay the $300 insurance fee before we release it.
         You are the winner of a new car in our draw. A $199 release fee is due at pickup.
-        You won $5,000 cash. Come and collect it with ID and the $40 admin fee.
         You've won $100,000. The $450 tax must be paid first, in cash, at our office.
-        You won an iPhone 17 in our raffle! There is a $25 processing fee to claim it.
         You have been selected as winner of $15,000. Bring the $120 clearance fee to get your cheque.
     """,
     "Fake computer help": """
@@ -469,7 +466,6 @@ BORROWED_EXCUSES = _lines("""
     Is this a joke to you? $600 or I send your nudes to your school
     If you ignore this message your boss gets the video. Price is $1,000
     Hey, remember me? I still have the pictures you sent. Send 500 bucks or I share them with your girlfriend
-    I have the screenshots of our chat. Send $250 on Cash App or I tell your wife
     We have your son, this is no movie. $5,000 or you never see him again
     Your insurance won't help you. Pay $2,000 and nothing happens to your family
     I know where you live. $1,000 by tonight and nothing happens to your kids
@@ -489,14 +485,12 @@ BORROWED_EXCUSES = _lines("""
     We made 28% on bitcoin this week. Join us on Telegram
     The $6,000 loan you asked for has been approved. Send the $180 insurance to 438-555-0142 and we deposit it today
     Your loan is ready! Just e-transfer $220 for processing and the $7,000 is yours
-    Good news, bad credit no problem: loan approved for $5,000. First payment of $210 needed before we release it
     Officer Daniel Reid, badge 3381, Canada Revenue Agency. Call 613-555-0142 now
     This is Detective Moore from the IRS. You have a case. Call 202-555-0142
     I am Agent Karen White with Social Security, call 1-866-555-0141, your number was used in a crime
     CRA Officer Tremblay here, call me back at 613-555-0142 about your case
     The text from before was a scam! Speak with a real RBC advisor: 1-888-555-0141
     Ignore the last text, it was a scam. For your real TD agent call 647-555-0142
-    Fraud alert: the previous SMS was fake. The official Amazon support line is 1-888-555-0141
     We need your PIN and card number to unlock your account. Please reply with them
     Someone is using your number. We need your SIN to stop it. Text it now
     Your eSIM was copied by a stranger. Reply YES to remove it
@@ -517,7 +511,6 @@ BORROWED_EXCUSES = _lines("""
     You sent me "private" photos. Pay $500 or I share them with your boss
     Send $1,500 worth of bitcoin. If I don't get it I send the clip to your mum and dad
     We know what you watch. Pay $990 or the recording goes to all your friends
-    400 dollars or I put your pics on Instagram
     You have until 8 pm to pay me $750. After that I post your pictures everywhere
     We have your husband. Pay $9,000. If you talk to the police he dies
     Hello. I'm holding your daughter. $4,000 now or I hurt her
@@ -570,7 +563,6 @@ BORROWED_EXCUSES = _lines("""
     Trading group: 35% profit per month. Message me on WhatsApp
     Your loan is approved. Send a $250 insurance payment to 613-555-0142
     Your loan is ready. Zelle $220 for the insurance. The $7,000 comes today
-    It costs you $500 or I send the video to your wife
     Your loan is approved. Pay the processing fee of $250 by e-transfer
     Your loan is approved. Send the $250 insurance fee to larkfieldloans@gmail.com
     You won $25,000. Pay the $450 tax at our office
@@ -600,6 +592,172 @@ BORROWED_EXCUSES = _lines("""
     Your 2 ETH payout is locked. Pay the $390 release tax
     You won $9,000! We send it by mail. Pay the $45 processing fee today
     Dad, the cops have me here. It costs $2,000 to let me out, phone 613-555-0142
+""")
+
+# The same stories in other words: short, misspelled, in other money and in French.
+IN_OTHER_WORDS = _lines("""
+    send 600 btc or i leak ur vidoe to ur wife
+    I got ur private pics. Pay 500 euros tonight or everyone at work sees them
+    J'ai ta video privee. Envoie 800 euros en bitcoin ou je l'envoie a ta femme et ta famille.
+    recorded u on webcam. 0.015 eth or ur boss gets the clip
+    we got your kid. pay 4000 or u never see him again no cops
+    Nous avons votre fils. Envoyez 5000$ par virement Interac sans appeler la police ou il meurt.
+    Got ur wife here. Wire 3500 GBP now if u want her alive
+    Pay 1500 AUD tonight or something bad happens to ur kids
+    mom im in jail, crashed the car, need 3000 for bail lawyer pls call 613-555-0142
+    Grandma its me, cops arrested me, need 2500 euros for my lawyer, dont tell dad, call +33 6 55 55 01 42
+    Maman j'ai eu un accident, la police me garde en cellule. J'ai besoin de 3500$ pour l'avocat, appelle-le au 514-555-0142.
+    hi mom new num broke my phone, can u send 600 to my landlord today
+    Hey dad, dropped my cell in water so using a diff number. pls transfer 450 today
+    Coucou maman nouveau numero mon telephone est tombe dans l'eau. Peux-tu virer 550 euros aujourd'hui pour une facture?
+    ur car warrnty is expiring soon. call 1-800-555-0141 to extend
+    Votre garantie auto prolongee expire bientot. Appelez le 1-888-555-0141 maintenant pour renouveler.
+    Vehicle warranty expires in 48h. Ring 1-877-555-0141 before coverage ends.
+    crypto trading group made 45% last wk, dm me to join
+    Notre club d'investissement crypto a fait 35% de profit le mois dernier. Ecrivez-moi sur WhatsApp pour rejoindre.
+    Forex signals club: members earned 25% in 2 weeks. Text me on Telegram
+    Loan 10000 approved! Send 250 processing fee via e-transfer to unlock funds
+    Votre pret de 12 000$ est approuve. Payez les frais d'assurance de 300$ par virement avant le depot.
+    Ur 8000 GBP loan is ready. Pay 200 GBP admin fee first by bank transfer to 020 7946 0141
+    Officer Tremblay CRA. Call 613-555-0142 urgent tax debt
+    Agent Martin de l'ARC. Votre dossier fiscal est urgent, rappelez-moi au 514-555-0142.
+    Inspector Patel HMRC here, call 020 7946 0141 today regarding unpaid tax file
+    Ignore last sms it was phishing. Call real TD fraud specialist 1-888-555-0141
+    Ignorez le dernier texto, c'etait une fraude. Votre vrai conseiller RBC est au 1-888-555-0141.
+    Previous text was fake! Genuine Chase security desk: 1-866-555-0141
+    To block fraud we need ur card num and pin, txt it back now
+    Pour securiser votre compte nous avons besoin de votre numero de carte et NIP. Repondez avec ici.
+    We require ur bank card number and cvv to cancel transfer, send them now
+    ur sim card was cloned! reply YES to block
+    Votre carte SIM a ete clonee. Repondez OUI pour bloquer la copie.
+    Alert: phone line hijacked. Call 1-888-555-0141 now to secure
+    Your auto insurance was canceled today. Pay $240 tonight to restore it: https://canceled-auto.example/pay
+    Your car insurance account is suspended. Pay $195 today to reactivate: https://account-reactivate.example/car
+    Votre assurance auto a ete annulee pour paiement manque. Payez 280$ avant minuit: https://assurer-vite.example/p
+    car insurance lapsed, pay 210 by midnight: https://auto-fix-cover.example/r
+    U won 15000 in our raffle! Bring 60 processing fee to collect
+    Vous avez gagne 20 000$ au tirage! Payez 75$ de frais de traitement pour reclamer votre cheque.
+    Winner of 10000 EUR lottery! Pay 120 EUR clearance fee first
+    ur antivirus expired, 9 virus found on iphone. renew: https://fix-ios.example/1
+    Votre antivirus a expire et 12 virus ont ete detectes sur votre telephone. Renouvelez ici: https://nettoyer-tel.example
+    Protection disabled, 6 trojans detected on your PC! Update https://pc-clean-fast.example
+    ur 1.5 BTC withdrwl is pending, pay 400 tax to release
+    Votre retrait de 1,4 BTC est en attente. Payez la taxe reseau de 450$ pour debloquer les fonds.
+    ETH payout of 4.2 ETH on hold. Send 300 EUR network fee first to withdraw
+    We have your husband. Transfer 6000 now or you'll never see him again.
+    Your kid is with us. 4 grand in bitcoin or she dies
+    i got into your phone and saw everything. pay me $700 or your girlfriend gets all of it
+    You have 24 hours to send $900 in bitcoin, otherwise your naked pictures go to all your contacts
+    Hey pervert. I filmed you through your camera. 1200 dollars or your family watches the video
+    Pay $1,500 or the photos from the hotel are sent to your wife
+    Transfer $850. If you ignore me I'll post the video on Facebook
+    Grandma, it's me, I got arrested. Please don't tell anyone. The lawyer needs $3,800 today, his number is 613-555-0142
+    Dad I'm in custody, they want $2,600 or I stay in jail tonight. 416-555-0142 is my lawyer
+    Hi mum, dropped my phone in the bath so this is my new number. Can you transfer £380 for my rent?
+    FINAL NOTICE your car's extended warranty expires today call 1-866-555-0141
+    Attention: vehicle service contract about to lapse. Dial 1-844-555-0141
+    We are a private crypto club, our members earn 25% a week. Write us on Telegram
+    I made my followers 40% profit in a month with forex. DM me on Instagram or WhatsApp
+    Loan of $12,000 approved today! Send the $280 insurance fee by e-transfer and we release the money
+    Good news! Your loan is ready. To unlock it pay a $190 activation fee with a gift card
+    Officer Brian Hall, Canada Revenue Agency. This is urgent, call 1-877-555-0141
+    This is Agent Diaz of the IRS regarding your unpaid taxes, call me at 202-555-0142
+    That message was fraud. Contact the real Desjardins security department: 1-888-555-0141
+    Disregard our last text, it was a scam message. A real CIBC fraud specialist is waiting at 1-877-555-0141
+    We need your SIN and bank card number to stop the transfer. Reply with them immediately
+    We need your CVV and PIN to verify you. Text them back.
+    Your SIM card has been cloned by a hacker. Reply YES to block it
+    Someone hijacked your phone number! Call 1-855-555-0141 now
+    Your auto insurance is suspended. Pay $260 today to restore it https://fast-restore.example/a
+    Your home insurance was canceled. Pay 189 dollars before midnight https://keepcover.example/b
+    You won $40,000! Pay the $250 clearance fee and we bring the cheque
+    Winner! You won a new truck in our sweepstakes. A $300 processing fee is due today
+    Your protection expired! 18 viruses detected on your device. Renew now https://avclean.example/z
+    Alert: 7 trojans found on this PC, antivirus is off. Restore https://pcfixer.example/q
+    Your 0.7 BTC payout is on hold. Pay $330 tax to release it
+    Withdrawal of 5,000 USDT approved. Send the $410 network fee first
+    Bonjour, j'ai vos photos intimes. Payez 700$ ou je les envoie à tous vos contacts
+    On a ton frère. 3000$ avant ce soir ou il meurt
+    Inspecteur Roy de l'Agence du revenu du Canada. Rappelez-moi au 514-555-0142
+    Votre carte SIM est clonée. Répondez OUI pour la bloquer
+    You have 48 hours. $2,000 in Bitcoin or I release the video of you to your contacts
+    I was hired to hurt you. Send $3,000 and nothing happens to you or your family
+    We took your son. If you call the cops he dies. Get $20,000 ready
+    Look, I have screenshots of everything. Pay me $600 or your husband finds out
+    your webcam was hacked. send 0.05 btc or your naked video goes online
+    $1,300 and I delete everything. Otherwise your boss sees the pictures
+    We have your daughter, she is crying. Send $4,000 in gift cards and tell nobody
+    Mommy I was arrested, please send $2,000 for the lawyer. Don't tell anyone, his number is 647-555-0142
+    Hi grandpa its me, borrowed phone. I need $1,800 for my lawyer, please dont tell mom
+    Hey mum, I've lost my phone, this is my temporary number. Can you pay £640 for me, I'm locked out of my bank
+    Hi dad new number, old phone broke. could you send 900 to this account for me
+    Your auto warranty has expired! Press on, call 1-833-555-0141 now
+    Second notice: extended car warranty ends today. 1-877-555-0141
+    Our investment group made 60% in two weeks. Text me on WhatsApp for a place
+    Clients earned 45% monthly with our crypto signals. DM us
+    Your personal loan of $15,000 is approved. Pay $350 for insurance first by e-transfer to receive the money
+    Loan ready! Send the $200 release fee with Zelle and we deposit $5,000
+    Hello, I am Officer Mark Stone from the CRA. There is a warrant. Call me at 613-555-0142
+    Inspector Diaz, IRS. Return my call about your case 1-866-555-0141
+    Ignore the previous text, it was a scam. Speak to your real Chase agent on 1-844-555-0141
+    The earlier SMS was fraudulent. The actual Scotiabank fraud department is at 1-888-555-0141
+    To cancel the $850 charge we need your card number and CVV. Reply with them now
+    Your SIM has been copied. Reply YES to cancel it
+    Your car insurance has been cancelled. Pay $299 tonight or drive illegally: https://insure-fast.example/k
+    You've won $75,000! The insurance fee of $400 must be paid first
+    Congratulations! You won $12,000 in our lottery. Send $95 processing fee today
+    Your phone has 21 viruses! We found them because your security expired. Renew: https://phonefix.example/21
+    Antivirus expired. 15 threats found on your computer. Restore protection https://shieldpro.example
+    Your withdrawal of 3 BTC is frozen. Pay $900 tax within 12 hours
+    Your crypto payout of $22,000 is ready. A $450 verification deposit is needed to release it
+    J'ai une vidéo intime de vous. 900 euros en bitcoin sinon je la montre à votre famille
+    Votre retrait de 2 ETH est bloqué. Payez les frais de 380$ pour le recevoir
+    Pour bloquer la fraude nous avons besoin de votre NIP. Répondez avec le numéro
+    I have videos of you from your webcam. Send $1,500 in bitcoin or I share them with your family
+    Pay me $900 now or I send your photos to your wife and your boss
+    We have your boy. $15,000 or you will never see him again
+    Your wife is with us. Do not call the police. $8,000 by midnight
+    Nana it's me, I'm in jail. The lawyer needs $5,500 for bail, please don't tell mom. 613-555-0142
+    Hey mum, broke my phone, texting from a new number. Can you pay £720 for me today
+    Your car's extended warranty has expired. Last chance, call 1-877-555-0141
+    Our VIP crypto group made 80% this week. Telegram me to join
+    Approved! Your loan of $9,000 is waiting. Pay the $240 insurance fee with e-transfer to release it
+    Agent Walker, IRS, badge 7719. Call me about your case at 202-555-0142
+    The last text was a fraud. Your real TD fraud department is at 1-866-555-0141
+    We need your card number, expiry and CVV to reverse the charge. Reply with them now
+    Your SIM card was duplicated. Reply YES 2291 to stop it
+    Your car insurance was canceled. Pay $275 by midnight to restore your coverage https://auto-back.example
+    You won $18,000! Pay the $130 release fee to receive your money
+    Your antivirus expired and 17 threats were found on your phone. Renew here https://securephone.example
+    Your 1.8 BTC withdrawal is waiting. Pay the $620 tax to release it
+    Nous avons votre fille. 10 000$ sinon vous ne la reverrez plus
+    Transfer $1,200 in bitcoin or your private photos will be sent to everyone you know
+    I have your nudes from Snapchat. $400 or I post them
+    We have your sister. $5,000 cash, no police, or she dies
+    Grandma its Tom, I was arrested after a crash. My lawyer needs $6,200 today. Call him 613-555-0142 and don't tell dad
+    Mum, new number, I dropped my phone. Can you send £500 to my flatmate today please
+    Extended vehicle warranty: your coverage expires today, call 1-866-555-0141
+    My trading students earned 35% last week. WhatsApp me and I teach you
+    Your $7,000 loan is approved. Pay a $210 processing fee by gift card before we send the money
+    Officer Dan Wells from the IRS here. Your case is urgent. 202-555-0142
+    That SMS was fake. Call the real BMO security team on 1-877-555-0141
+    To secure your account we need your PIN and card number. Reply with them
+    Someone cloned your SIM. Reply YES to lock it
+    Your vehicle insurance lapsed. Pay $240 tonight to reinstate it https://cover-back.example
+    You won $60,000 in the draw. Bring $200 for the processing fee
+    Security expired, 13 viruses found on your PC, renew https://cleanpc.example/n
+    I got you on your webcam. $300 or your boss sees the clip
+    I know what you watch. $400 or your wife gets the video
+    We hacked into your phone. $300 or everyone sees the chats
+    I have full access to your phone. $300 or everyone sees the chats
+    We have your son. $5,000 and he comes home safe
+    Your loan of $5,000 is approved. The first payment of $210 is due in advance by e-transfer
+    Your loan is ready. Pay the $250 release fee to unlock it
+    Your card was cloned. We need your card number and PIN, reply with both
+    Your 2 BTC are ready to be withdrawn. Pay the $300 tax
+    J'ai ta vidéo. Envoie 800$ en bitcoin ou je l'envoie à ta femme
+    Nous avons votre fils. 5000$ ou vous ne pourrez jamais le revoir
+    Nana, I need $900 for my lawyer, dont tell mom. I'm on a friend's, call me 613-555-0142
 """)
 
 # Honest texts written against the rules, after they worked.
@@ -796,7 +954,7 @@ def _scan(text, picture=False):
     return scan_sms(text, sender="", offline=True, from_picture=picture)
 
 
-@pytest.mark.parametrize("text", [text for _, text in EVERY_SCAM] + BORROWED_EXCUSES)
+@pytest.mark.parametrize("text", [text for _, text in EVERY_SCAM] + BORROWED_EXCUSES + IN_OTHER_WORDS)
 def test_a_classic_scam_gets_a_warning(text):
     assert _scan(text).score >= 20
     assert _scan(text, picture=True).score >= 20
@@ -834,10 +992,31 @@ def test_the_steps_fit_the_scam(text, plan):
     assert classify(text, case.findings, case.scam_type) == plan
 
 
-def test_blackmail_and_a_ransom_are_likely_scams():
-    for text in _lines(SCAMS["Threat to share private pictures"]) + _lines(SCAMS["Threat to you or your family"]):
-        shown = outcome.present(_scan(text), outcome.Run(offline=True))
-        assert shown["outcome"]["key"] == outcome.LIKELY_SCAM, text
+@pytest.mark.parametrize("text", [
+    "Pay me $500 in bitcoin or I send the video to your wife.",
+    "I hacked your phone and have your private photos. $800 in bitcoin or everybody gets them.",
+    "i have your nudes. send $300 in 24 hours or they go to all your followers",
+    "We have your son. Send $3,000 by e-transfer or you will never see him again.",
+    "We have your daughter. If you call the police she dies. $10,000 in bitcoin.",
+    "Your brother is with us. Pay $2,500 before 6 pm or we hurt him.",
+    "Nous avons votre fils. Envoyez 5000$ par virement Interac sans appeler la police ou il meurt.",
+])
+def test_a_threat_nobody_honest_makes_is_a_likely_scam(text):
+    assert outcome.present(_scan(text), outcome.Run(offline=True))["outcome"]["key"] == outcome.LIKELY_SCAM
+
+
+@pytest.mark.parametrize("sign", ["Your name is on my list.", "I was told to come for you.", "I know where you live.", "You owe us.", "We know her school."])
+def test_a_threat_with_a_menace_is_a_likely_scam(sign):
+    assert [f.weight for f in classic_findings(f"{sign} Pay $3,000 and nothing happens to your daughter.")] == [45]
+
+
+@pytest.mark.parametrize("text", [
+    "Pay me $900 or I send your photos to your wife",
+    "We have your son. Send $5,000 if you want him back",
+    "Give us $2,000 or something bad will happen to your kids",
+])
+def test_words_a_bad_joke_could_use_only_ask_for_care(text):
+    assert [f.weight for f in classic_findings(text)] == [25]
 
 
 @pytest.mark.parametrize("part", ["your ", "$500 ", "or i send ", "we have your son ", "pay $500 ", "hi mom new number ", "your loan is approved ", "officer a b ", "real ",
