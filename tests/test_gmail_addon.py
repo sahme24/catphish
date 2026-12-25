@@ -88,8 +88,8 @@ def test_while_it_is_off_nobody_can_tell_that_it_exists(gmail, monkeypatch):
     monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 0)      # this network has used up its minute
     absent = gmail.post("/api/gmail/no-such-address", content=SCAM)
     for method in ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"):
-        for path in (CHECK, ANSWER):
-            answer = gmail.request(method, path, content=SCAM)
+        for path in (CHECK, ANSWER, CHECK + "/", ANSWER + "/", CHECK + "//", "/api/gmail/"):
+            answer = gmail.request(method, path, content=SCAM, follow_redirects=False)
             assert (answer.status_code, answer.text or absent.text) == (404, absent.text), (method, path)
 
 
@@ -129,8 +129,9 @@ def test_no_token_at_all(gmail):
     assert gmail.post(CHECK, content=SCAM, cookies={"__session": "anything"}).status_code == 401
 
 
-def test_only_get_answers_by_the_right_method(gmail):
-    assert gmail.get(CHECK).status_code == 405
+def test_only_the_two_addresses_answer_and_only_a_post(gmail):
+    assert gmail.get(CHECK).status_code == 404
+    assert gmail.post(CHECK + "/", content=SCAM, follow_redirects=False).status_code == 404
 
 
 # ---- the answers -----------------------------------------------------------
@@ -229,15 +230,28 @@ def test_nothing_in_an_answer_can_be_tapped_or_turn_the_text_around():
     ("1\u00b7833\u00b7555\u00b70199", "[number]"), ("1_833_555_0199", "[number]"), ("1\u2212833\u2212555\u22120199", "[number]"),
     ("1 ... 833 ... 555 ... 0199", "[number]"), ("1\u200b833\u200b5550199", "[number]"), ("Help8335550199now", "Help[number]now"),
     ("2012-13-45 0199", "[number]"), ("\uff11\uff18\uff13\uff135550199", "[number]"),
+    # Written like an address on the internet, a time or a sum, but each part is too big for one.
+    ("Support 1.833.555.01.99", "Support [number]"), ("833.555.01.99.pdf", "[number][.]pdf"), ("212.255.01.99", "[number]"),
+    ("1:83:35:55:01:99", "[number]"), ("1,833,555,0199", "[number]"), ("18/33/5550199", "[number]"),
     # These stay as they are.
     ("Seen 2026-12-24 at 10:30, 4 times in 12 days", "Seen 2026-12-24 at 10:30, 4 times in 12 days"),
     ("The file has 1,234,567 bytes", "The file has 1,234,567 bytes"), ("A prize of $1,250,000.00, or 2%", "A prize of $1,250,000.00, or 2%"),
     ("From 203.0.113.10, seen 2026-12-24", "From 203[.]0[.]113[.]10, seen 2026-12-24"),
     ("Phishing.Database", "Phishing.Database"), ("e.g. $3.50 at 5.30 p.m.", "e.g. $3.50 at 5.30 p.m."),
     ("Seen 2026-12-24 and 12 of 3400 lists", "Seen 2026-12-24 and 12 of 3400 lists"), ("Order 1234567", "Order [number]"),
+    ("hxxp://192.168.10[.]20/verify: links to a number", "hxxp://192[.]168[.]10[.]20/verify: links to a number"),
+    ("Dated 12/24/2026", "Dated 12/24/2026"), ("A loan of 1,250,000 USD", "A loan of 1,250,000 USD"),
+    ("Made 2026-12-24T10:30:00Z", "Made 2026-12-24T10:30:00Z"),
 ])
 def test_words_from_outside_cannot_become_a_link_or_a_call(written, shown):
     assert gmail_addon._line(written) == shown
+
+
+@pytest.mark.parametrize("text", ["1" + ",000" * 100_000, "1.2" * 100_000, "[.]1" * 100_000, "1/2/" * 100_000, "1:2" * 100_000, "$1,000" * 60_000, "9 " * 150_000])
+def test_a_very_long_number_takes_no_time(text):
+    start = time.perf_counter()
+    assert len(gmail_addon._line(text)) <= 600
+    assert time.perf_counter() - start < 1
 
 
 def test_the_numbers_we_give_ourselves_stay(gmail):

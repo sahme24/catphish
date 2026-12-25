@@ -84,16 +84,21 @@ def account(token: str, *, client_id: str, keys: KeySet) -> str:
 
 _REASONS = 3
 _DETAIL = 220
+_LONGEST = 5_000        # letters of a name or a detail we look at: a card shows a few hundred
 # The dots in a website's address without http, such as shop.example.
 _ADDRESS_DOT = re.compile(r"(?<=[\w-])\.(?=[^\W\d_][\w-])")
-_NUMBER_ADDRESS = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
+_NUMBER_ADDRESS = re.compile(r"\b(\d{1,3})(?:\.|\[\.\])(\d{1,3})(?:\.|\[\.\])(\d{1,3})(?:\.|\[\.\])(\d{1,3})\b")
 _A_LIST = "Phishing.Database"       # we name it, and it isn't a site
 # Seven digits or more with nothing but a few signs between them can be a phone number.
 _DIGITS = re.compile(r"\+?\(?\d(?:(?:\W|_){0,6}\d){6,}")
 # Dates, times, sums, sizes and internet addresses, which we write ourselves.
-_NOT_A_PHONE = re.compile(r"\b(?:19|20)\d\d-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])\b|\b\d\d?:\d\d(?::\d\d)?\b|"
-                          r"[$€£] ?\d{1,3}(?:,\d{3})+(?:\.\d\d)?(?!\W{0,3}\d)|\b\d{1,3}(?:,\d{3})+(?= bytes\b)|"
-                          r"\b\d{1,3}(?:\[\.\]\d{1,3}){3}\b")
+_THOUSANDS = r"(?<![\d,])\d{1,3}(?:,\d{3}){1,6}"
+_PART = r"(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
+_NOT_A_PHONE = re.compile(r"(?<!\d)(?:19|20)\d\d-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])(?!\d)|(?<![\d/])(?:[0-2]?\d|3[01])/(?:[0-2]?\d|3[01])/(?:19|20)\d\d(?![\d/])|"
+                          r"(?<![\d:])(?:[01]?\d|2[0-4]):[0-5]\d(?::[0-5]\d)?(?![\d:])|"
+                          r"[$€£] ?\d{1,3}(?:,\d{3}){1,6}(?:\.\d\d)?(?!\W{0,3}\d)|"
+                          rf"{_THOUSANDS}(?:\.\d\d)?(?= ?(?:bytes|usd|cad|aud|eur|gbp|dollars|euros|pounds)\b)|"
+                          rf"(?<![\d.])(?<!\[\.\]){_PART}(?:(?:\[\.\]|\.){_PART}){{3}}(?!\d|\.\d|\[\.\]\d)", re.I)
 # Letters and dots of double width, and other dots, work like the usual ones.
 _WIDE = re.compile(r"[\uff01-\uff5e\u3002\uff61\u2024]")
 
@@ -114,7 +119,7 @@ def _line(text, limit: int = 600, ours: bool = False) -> str:
     is left out, unless the words are `ours`: then it's one we give ourselves."""
     text = " ".join("".join(
         c if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn") else " "
-        for c in str(text or "")).split())
+        for c in str(text or "")[:_LONGEST]).split())
     text = _WIDE.sub(lambda m: unicodedata.normalize("NFKC", m.group()).replace("\u3002", "."), text)
     text = re.sub(r"(?i)\bhttp(?=s?:)", "hxxp", defang_contacts(text))
     text = _ADDRESS_DOT.sub("[.]", _NUMBER_ADDRESS.sub(r"\1[.]\2[.]\3[.]\4", text))

@@ -2349,6 +2349,12 @@ async def api_gmail_answer(request: Request) -> dict:
     return await _gmail_answer(ticket, job)
 
 
+@app.api_route("/api/gmail/{rest:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"], include_in_schema=False)
+async def api_gmail_nothing_else(rest: str) -> None:
+    """Without this, an address with a slash at the end is sent on to the real one."""
+    raise HTTPException(404, "Not Found")
+
+
 _EXTENSIONS = ("chrome-extension://", "moz-extension://", "safari-web-extension://")
 
 
