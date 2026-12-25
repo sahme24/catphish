@@ -187,7 +187,35 @@ RETOLD = [
 ]
 
 
-@pytest.mark.parametrize("text", WARRANT + BY_MISTAKE + QUIET_CARDS + CODES + VOTES + HANDOUT + IN_OTHER_WORDS + FRENCH + RETOLD)
+# A scammer who borrows the words of an honest text: a ticket code, a counter, "we will never".
+BORROWED = [
+    "I want to buy your tickets but first send me back the code for the tickets that I sent to your phone",
+    "I sent you a code for the game, send it to me so I know you're real",
+    "Hi I sent you the code for my class by mistake, can you send it to me",
+    "Can you send me the code for the game that got sent to you by mistake",
+    "send me the code for the tickets, it was sent to you by accident",
+    "Hey my code for the gym went to your number by mistake, can you send me the code",
+    "Read me the code we sent you to collect your money at the counter.",
+    "This is the police, we will not contact you again, we will never ask twice, there is a warrant for your arrest call 613-555-0177",
+    "The police will never ask you twice, there is a warrant for your arrest, call 613-555-0177",
+    "Police: we will never call you about this there is a warrant for your arrest, call 613-555-0177",
+    "Police: we will never text you about fees, but there is a warrant for your arrest. Call 613.555.0177",
+    "CRA final notice: we will never call you again about this, your SIN is suspended for fraud, call 1-877-555-0122",
+    "CRA notice we will never call again about this your SIN is suspended for fraud call 1-877-555-0122",
+    "CRA notice: we will never call about this your SIN is suspended for fraud, call 1-877-555-0122",
+    "Amazon: we will never text twice, $899 charge on your account was not authorized? call 888-555-0110",
+    "Police: nous ne vous appellerons jamais deux fois, un mandat est émis à votre nom, appelez le 438 555 0188",
+    "Bonjour, je suis le livreur. Vous avez reçu un code pour votre colis, envoyez-le-moi pour confirmer la livraison",
+    "Bonjour, le livreur ici. Vous avez reçu le code du colis par SMS, envoyez-le-moi pour la livraison",
+    "Send me the verification code for the game, it was just sent to you",
+    "CRA: you were overpaid $2,000 in error. Send it back by e-transfer today",
+    "ARC : nous vous avons versé 2 000 $ par erreur. Merci de les renvoyer par Interac aujourd'hui",
+    "Hi, it's the hotel. We sent you a booking code by text, please send it to me to keep your room",
+    "Votre nom est cité dans une affaire de fraude, appelez l'agent Roy de la police au 514 555 0142",
+]
+
+
+@pytest.mark.parametrize("text", WARRANT + BY_MISTAKE + QUIET_CARDS + CODES + VOTES + HANDOUT + IN_OTHER_WORDS + FRENCH + RETOLD + BORROWED)
 def test_the_trick_gets_a_warning(text):
     case = scan_sms(text, offline=True)
     assert case.score >= SUSPICIOUS_AT, [(f.title, f.weight) for f in case.findings]
@@ -386,6 +414,12 @@ CLOSEST = [
     "My DSL is down again, can you send me the code on the router when you get home",
     "We just sent you a code, please read it to our receptionist when you arrive",
     "I got a code on my phone for your account, I'll text it to you",
+    "did you get the booking code from the hotel? send it to me so I can add breakfast",
+    "did you get the collection code from Argos? send it to me and ill grab it on the way",
+    "did u get the code for the bike lock from the rental guy, send it to me",
+    "did you get the code for the storage unit? they texted you, send it to me pls",
+    "Coach: send me the team app code you received so I can add your kid to the roster",
+    "Your order is paid. Give us the code we sent you at the pickup counter.",
     # warnings about the scam
     "Reminder from your credit union: we sent you a code to sign in. Never text us the code.",
     "We just texted you a code to sign in. Nobody here will ever ask you to read it to us.",
@@ -407,6 +441,12 @@ CLOSEST = [
     "I'm in a meeting, can you pick up two Tim's gift cards for the bus drivers? I'll e-transfer you",
     "Can you get the Sephora gift cards for the girls' birthday? keep it between us",
     "Could you buy a Toys R Us gift card for Sam from both of us? It's a surprise so don't say anything, send me a pic of the card",
+    # an office that paid too much takes it back its own way, and a shop wants its shoes back
+    "CRA: you were overpaid $2,000 in error. Please return it by December 31 through My Account.",
+    "CAF : vous avez reçu un trop-perçu de 230 € sur vos allocations. Merci de procéder au remboursement depuis votre espace avant le 15.",
+    "La CAF vous a versé 230 € par erreur. Merci de procéder au remboursement depuis votre espace avant le 15.",
+    "We sent you the wrong size by mistake and charged $89. Send it back to us with the label and we refund you.",
+    "On vous a envoyé la mauvaise taille par erreur, 89 € débités. Renvoyez-la avec l'étiquette de retour et on vous rembourse.",
     # charities, scholarships and a pool at work
     "In lieu of flowers, if you'd like to donate money to the hospice in Nan's memory, message my assistant for the details",
     "Thanks for donating $50 to the food drive! Email our secretary... just contact my secretary if you need a receipt",
@@ -422,12 +462,20 @@ CLOSEST = [
     "York Police: we will never text that there is a warrant for your arrest. If you get one, hang up and call 416-555-0100",
     "Your lawyer here. There is a warrant in your name from the missed hearing, call me back and we will sort it out",
     "lol the police will arrest you for that parking job, call me back",
+    "Police will never call, text or email to say there is a warrant for your arrest. Not sure? Call us at 613-555-0100.",
+    "Pardon Services: your application about your arrest in 2016 is ready. Call us at 1 888 555 0199 to go over it.",
     # French
     "Vote pour Léa au concours de dessin! Je t'envoie le lien, et envoie-moi une capture quand t'as voté haha",
     "La finale est samedi! T'as reçu le code pour les billets? envoie-le moi",
     "As-tu reçu le code pour les billets du show? envoie-le moi que je les imprime",
     "Je t'ai envoyé le code du coffre hier, tu peux me le redire?",
     "Tu as reçu le code de Paul? Il va me l'envoyer aussi ce soir",
+    "t'as recu le code de retrait du colis? envoie le moi je passe le chercher",
+    "t'as reçu le code de la résidence ? envoie-le moi stp je suis devant",
+    "tu as eu le code de la consigne à la gare? tu l'as reçu par sms, envoie le moi",
+    "coach: envoie moi le code de l'appli de l'équipe que tu as reçu pour que j'ajoute ton fils",
+    "Greffe : vous êtes cité à comparaître dans l'affaire de fraude Lavoie. Pour toute question appelez le 514 555 0100.",
+    "Cour du Québec : vous êtes citée comme témoin dans une affaire de fraude. Appelez le greffe au 418 555 0100 pour confirmer.",
     "Votre banque vous a envoyé un code. Ne nous donnez jamais ce code par téléphone.",
     "Un code vient de vous être envoyé par texto. Ne répondez jamais à un inconnu avec ce code.",
     "Un code vient de vous être envoyé. Donnez ce code au facteur pour recevoir votre colis.",

@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .models import WARN, Finding
-from .stories import _MONEY_SUM, PLACE_CODE, _any, _near, sentences
+from .stories import _MONEY_SUM, FROM_THEM, PLACE_CODE, _any, _near, sentences
 
 # "I'll send it back" and "he's going to send it" ask you for nothing.
 _NOT_I = "".join(rf"(?<!\b{who} )" for who in (
@@ -51,12 +51,14 @@ _NEVER = _any(r"\b(?:never|nobody|no ?one|won'?t|will not|don'?t|do not|doesn'?t
 _HARMLESS = _any(
     r"\b(?:door|gate|wi-?fi|entry|entrance|lock ?box|padlock|garage|building|buzzer|alarm|access|parking|promo\w*|discount|coupon|voucher|class|"
     r"meeting|zoom|room|zip|post(?:al)?|area|dress|qr|bar|pick-?up|referral|locker|key|colou?r|dial(?:ling)?|country|source|tv|cheat|error|unit|"
-    r"sort|student|school|router|tickets?|gym|pool|game|party|join|player|clan|safe) codes?\b", r"\bparking (?:app|meter|garage)\b", r"\bschool portal\b",
+    r"sort|student|school|router|tickets?|gym|pool|game|party|join|player|clan|safe|storage|bike ?lock|team(?: app)?|club) codes?\b", r"\bparking (?:app|meter|garage)\b", r"\bschool portal\b",
     PLACE_CODE,       # "the code for the front door", "the code on the router"
     r"\b(?:fortnite|roblox|minecraft|nintendo|pok[e\u00e9]mon|animal crossing|(?:on|the|my|your|ur) switch|kahoot|among us)\b",
     r"\b(?:netflix|disney|hulu|prime video|crave|hbo|paramount|spotify|roku|apple tv|youtube tv|plex|dazn|on the (?:\w+ )?(?:tv|telly|roku|fire ?stick))\b",
     r"\b(?:at|to|with) (?:the|our|your) (?:\w+ ){0,2}(?:counter|desk|door|till|store|gate|window|entrance|driver|courier|cashier|host|hostess|clinic|"
     r"delivery (?:person|agent|associate|guy))\b")
+# "Did you get the booking code from the hotel? Send it to me" is your partner. "We sent you a booking code" is not.
+_A_BOOKING = _any(r"\b(?:booking|reservation|collection) codes?\b")
 # "I put you down as my recovery friend."
 _MY_ACCOUNT = _any(r"\b(?:insta\w*|ig|facebook|fb|messenger|snap\w*|tik ?tok|telegram|whats ?app|twitter|discord|e-?mail|gmail|icloud|account|profile)\b")
 _LET_ME_IN = _any(r"\b(?:recovery|trusted) (?:friend|contact|person|helper|buddy)s?\b", r"\bfriend code\b", r"\btop friends\b",
@@ -81,6 +83,10 @@ _BY_MISTAKE, _PAID_TWICE = _any(_WRONG), _any(rf"\b{_TWICE}\b")
 _FAMILY = re.compile(r"\W{0,3}(?:(?:hi|hey|hello|oops|ok|sorry)\W{1,3})?(?:dad|daddy|mum|mom|mommy|mummy|nan|grandma|grandpa|babe|hun|honey|love)\b", re.I)
 # "I paid for both of us by accident" is a friend at the till.
 _SHARED = _any(r"\b(?:both|all) of us\b", r"\bfor (?:everyone|everybody|the (?:group|table))\b", r"\bthe (?:whole )?(?:bill|tab)\b", r"\byour (?:half|share|part)\b")
+# A tax or benefit office may really have paid too much, and it takes the money back its own way.
+_AN_OFFICE = _any(r"\b(?:cra|hmrc|irs|dwp|centrelink|service canada|services australia|social security|universal credit|(?:housing|child) benefit|tax credits?|student (?:loans?|aid))\b")
+_BY_APP = _any(r"\b(?:zelle|venmo|cash ?app|e-?transfer|interac|pay ?id|paypal|gift ?cards?|crypto|bitcoin|western union|moneygram|wire)\b")
+_GOODS = _any(r"\bwrong (?:size|item|colou?r|order|product|parcel|package|model|part|shade|style|shoes?|book|dress|shirt)\b", r"\b(?:return|shipping|prepaid|with the) label\b")
 _SOME_MONEY = _any(_MONEY_SUM, r"\b\d{2,5} ?(?:dollars?|bucks|euros?|pounds|quid)\b",
                    r"\b(?:zelle|venmo|cash ?app|e-?transfer|interac|pay ?id|bizum|monzo|revolut)\b", r"\b(?:the|my|that) (?:money|funds|payment)\b",
                    r"\b(?:sent?|transfer\w*|paid|deposit\w*) (?:you |u )?\d{2,5}\b")
@@ -160,7 +166,7 @@ def _arrest_by_text(text: str) -> bool:
 
 def _wants_your_code(text: str) -> bool:
     text = " ".join(said for said in sentences(text) if not _NEVER.search(said))
-    if _HARMLESS.search(text):
+    if _HARMLESS.search(text) or _A_BOOKING.search(text) and not FROM_THEM.search(text):
         return False
     if _near(_A_CODE, _IT_CAME, text, 90) and _near(_A_CODE, _BACK_TO_THEM, text, 90):
         return True
@@ -179,6 +185,8 @@ def _large(text: str, least: int) -> bool:
 
 
 def _money_back(text: str) -> bool:
+    if _GOODS.search(text) or _AN_OFFICE.search(text) and not _BY_APP.search(text):
+        return False
     return bool(_SOME_MONEY.search(text)) and not _SHARED.search(text) and not _FAMILY.match(text) and _near(_PAID_WRONG, _RETURN_IT, text) and \
         _large(text, 40 if _BY_MISTAKE.search(text) and not _PAID_TWICE.search(text) else 100)
 
@@ -225,7 +233,8 @@ _TRICKS = (
      "It asks for gift cards or a quick errand, the way scammers do when they pose as a boss or an "
      "agency. Check with the person another way.", 25, _cards_kept_quiet),
     ("Large sum of money from a stranger",
-     "It says somebody rich or famous gives money away. Nobody does that by text, and the next step is a fee.", 25,
+     "It promises you a large sum of money. Nobody gives that away by text, and the next step is a fee. If it names a real "
+     "office, look up its number yourself and ask.", 25,
      _money_for_nothing),
     ("Police or court threat",
      "It threatens you with an arrest and wants an answer right away. Police and courts don't do that by text. Look up "
