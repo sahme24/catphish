@@ -1598,7 +1598,7 @@ def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> d
     shown["recommendations"] = case.recommendations
     shown.update(playbooks.presentation(
         case.verdict if key == outcome.CANT_CONFIRM else outcome.VERDICTS[key],
-        case.resolved_scam_type(), key,
+        case.plan_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
     # "Nothing found by our checks" when the AI review didn't answer.
     shown["verdict_label"] = shown["outcome"]["label"]

@@ -207,7 +207,8 @@ def test_ai_hint_picks_the_plan_but_never_writes_it():
 def test_scam_type_survives_a_round_trip_through_the_browser():
     raw = (app_module.SAMPLES / "clean-notification.eml").read_bytes()
     data = scan(raw, offline=True).to_dict()
-    data["scam_type"] = "crypto"
+    # As after an AI review, which keeps what the checks alone said.
+    data["scam_type"], data["rules_verdict"] = "crypto", data["verdict"]
     assert case_from_dict(data).to_dict()["action_plan"]["scam_type"] == "crypto"
 
 

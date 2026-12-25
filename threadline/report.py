@@ -205,7 +205,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
     lines += ["", "### Path of the Message", ""]
     lines.append(" → ".join(f"**{n.label}** ({n.sub})" for n in case.chain))
 
-    plan = action_plan(case.resolved_scam_type(), case.verdict)
+    plan = action_plan(case.plan_type(), case.verdict)
     steps = list(case.recommendations) + [plan["verify"]]
     lines += ["", "### Report It and Check Safely", ""]
     lines += [f"{i}. {step}" for i, step in enumerate(steps, 1)]
