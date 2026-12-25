@@ -14,7 +14,8 @@ import re
 from itertools import islice
 
 from .models import WARN, Finding
-from .stories import _BOX_TROUBLE, _CHARGED, _EMAIL_PHONE, _MAILBOX_FULL, _MONEY, _any, sentences, unwrap
+from .stories import _BOX_TROUBLE, _CHARGED, _EMAIL_PHONE, _MAILBOX_FULL, _MONEY, _any, names_itself, sentences, unwrap, vouched_for
+from .urlscan import _registered_domain
 
 _S = r"(?:[^.!?]|[.!?](?=\S))"      # within a sentence: the dot in an address doesn't end it
 _NEAR = 220
@@ -382,14 +383,26 @@ _SOON = _any(r"\b(?:with)?in (?:the )?(?:next |first )?(?:\d{1,2}|twelve|twenty[
 # The real Geek Squad belongs to Best Buy and says so.
 _NO_SHOP = _any(r"\bgeek ?(?:squad|tech|support|total)\b")
 _BEST_BUY = _any(r"\bbest ?buy\b")
+# "Your laptop is ready for pickup": you left it there, so you know the shop.
+_COME_GET_IT = _any(r"\bready (?:for (?:pick[ -]?up|collection)|to (?:be )?(?:pick(?:ed)?[ -]?up|collect(?:ed)?))\b", r"\bpr[e\u00eat]te? (?:pour (?:le ramassage|la cueillette)|[\u00e0a] (?:[\u00eae]tre )?(?:ramass\w+|r[e\u00e9]cup[e\u00e9]r\w+))")
+# "To cancel before renewal, visit adobe.com/account." A fake bill sends you to its number.
+_CANCEL_THERE = re.compile(r"\b(?:cancel|annuler)\b[^.!?]{0,60}?(?:https?://)?(?<![\w@.-])((?:[\w-]{1,40}\.){1,3}[a-z]{2,6})(?![\w@-])", re.I)
+
+
+def _their_own(host: str, text: str) -> bool:
+    """Whether this is the site of the company that writes. The phone's own words may stand above its name."""
+    name = re.search(rf"\b{re.escape(_registered_domain(host).partition('.')[0])}\b(?!\.)", text, re.I)
+    return vouched_for(host) or names_itself(text[name.start() if name else 0:], host)
 
 
 def _bill(text: str) -> Finding | None:
     """Shops and hotels give a number to cancel too. They know your name, and don't say it may be fraud."""
     if not (_BILL.search(text) or _CHARGED.search(text)) or not _A_SUM.search(text) or not _both(_EMAIL_PHONE, _UNDO, text, 160):
         return None
+    there = _CANCEL_THERE.search(text)
     if _SOLD.search(text) or not _by_name(text) and (
-            _nameless(text) or _both(_EMAIL_PHONE, _NOT_ME, text, 160) or _both(_EMAIL_PHONE, _DESK, text, 120)):
+            _nameless(text) or _both(_EMAIL_PHONE, _NOT_ME, text, 160) or
+            _both(_EMAIL_PHONE, _DESK, text, 120) and not (there and _their_own(there[1].lower(), text) and not _CALL_US.search(text))):
         return Finding(
             WARN, "A bill with a number to call",
             "It says you paid or will be charged, and gives a number to call if that isn't right. Scammers answer that number and ask "
@@ -398,6 +411,8 @@ def _bill(text: str) -> Finding | None:
 
 
 def _sold(text: str) -> Finding | None:
+    if _COME_GET_IT.search(text) and not _UNDO.search(text):
+        return None
     if (_BILL.search(text) or _CHARGED.search(text)) and _both(_SOLD, _A_SUM, text, 400) and not _by_name(text) and (
             _nameless(text) or any(sign.search(text) for sign in (_EMAIL_PHONE, _NOT_ME, _SOON)) or _NO_SHOP.search(text) and not _BEST_BUY.search(text)):
         return Finding(

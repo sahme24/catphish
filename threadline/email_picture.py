@@ -17,6 +17,7 @@ from itertools import islice
 from .disguise import reveal
 from .email_tricks import email_tricks, without_tales
 from .imposters import imposter_findings
+from .known_numbers import as_links
 from .letters import letter_findings
 from .models import WARN, Finding
 from .parser import ParsedEmail
@@ -134,6 +135,8 @@ def email_findings(message: str, name: str = "", address: str = "", sure: bool =
     """At most one warning about the words of an email in a screenshot. The name and the address are the sender's, if it shows
     them. `sure` is False when nothing around the words says that it is an email."""
     message = without_tales(_AN_I.sub("I", reveal(message[:20_000])[0]), by_phone=True)
+    # Whoever calls the number on a company's own site reaches that company.
+    message = as_links(message)[0]
     found = _told(message, name, address)
     if address:         # Letters can be read wrong, so an address never makes a warning smaller.
         found = [*found, *_told(message, name, "")]

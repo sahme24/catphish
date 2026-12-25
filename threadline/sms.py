@@ -20,6 +20,7 @@ from .email_picture import asked_sites, email_findings, in_an_email, name_on_top
 from .email_tricks import WANTS_DETAILS, email_tricks, nobody_greeted, without_tales
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
+from .known_numbers import as_links
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .playbooks import known_story
 from .reputation import reputation_findings
@@ -29,6 +30,7 @@ from .stories import (
     _KNOWN_NAME, OPEN_SITES, STORY_NEAR, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
     story_findings, text_story_findings, unwrap, vouched_for,
 )
+from .text_calls import call_findings
 from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
@@ -233,7 +235,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read) or trick_findings(text)
+            french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text)
         if found:
             return found
     return []
@@ -355,6 +357,9 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += lang_findings
     told: list[Finding] = []
     if not any(f.title.startswith("Brand lure") for f in findings):
+        # The number on a bank's own site is as good as a link to that site.
+        lines, theirs = as_links(lines)
+        words, hosts = " ".join(lines.split()), hosts + [site for site in theirs if site not in hosts]
         official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
             tuple(h for h in hosts if vouched_for(h))
         # More sites than a few is no ordinary text.
