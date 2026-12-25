@@ -75,6 +75,7 @@ class Case:
     highlights: list[str] = field(default_factory=list)  # substrings of the body worth marking
     recommendations: list[str] = field(default_factory=list)  # what the recipient should do now
     scam_type: str = ""    # a playbooks.PLAYBOOKS key; "" = work it out from the text
+    ai_plan: str = ""      # the plan the AI picked; "" = it picked none
     rules_verdict: str = ""  # the verdict before any AI review; "" = no AI has changed it
     activity: list[dict] = field(default_factory=list)   # lookups that ran (outcome.activity)
 
@@ -86,8 +87,19 @@ class Case:
             return playbooks.COMMAND
         if self.scam_type in playbooks.PLAYBOOKS:
             return self.scam_type
-        return playbooks.classify(
-            f"{self.headers.get('subject', '')}\n{self.body_preview}")
+        return playbooks.known_story(self._words())
+
+    def plan_type(self) -> str:
+        """The action plan to show. A plan the AI or a check picked stands;
+        otherwise the message itself chooses. resolved_scam_type() stays apart
+        from this, so a better plan never changes a result."""
+        kept = self.resolved_scam_type()
+        if kept == playbooks.COMMAND:
+            return kept
+        return self.ai_plan or playbooks.classify(self._words(), self.findings, kept)
+
+    def _words(self) -> str:
+        return f"{self.headers.get('subject', '')}\n{self.body_preview}"
 
     def to_dict(self) -> dict:
         # The stored verdict stays MALICIOUS / SUSPICIOUS / LIKELY CLEAN for
@@ -103,7 +115,7 @@ class Case:
         clean = outcome.looks_clean(self.verdict, self.rules_verdict)
         data["outcome"] = outcome.describe(key, checks, clean=clean)
         data.update(playbooks.presentation(
-            self.verdict, data["scam_type"], key, clean))
+            self.verdict, self.plan_type(), key, clean))
         data["verdict_label"] = data["outcome"]["label"]
         return data
 
@@ -194,6 +206,7 @@ def case_from_dict(data: dict) -> Case:
                 highlights=list(data.get("highlights") or []),
                 recommendations=list(data.get("recommendations") or []),
                 scam_type=str(data.get("scam_type") or ""),
+                ai_plan=(data["ai_plan"] if data.get("ai_plan") in playbooks.SCAM_TYPES else ""),
                 rules_verdict=(data["rules_verdict"]
                                if data.get("rules_verdict") in playbooks.VERDICTS else ""),
                 activity=outcome.clean_activity(data.get("activity")))
