@@ -1,6 +1,6 @@
 name: Deploy
 
-# Production deploy, gated on the full CI/CD workflow passing on main:
+# Production deploy of the commit whose CI/CD run passed on main:
 # lint + tests, gitleaks, Semgrep SAST, pip-audit, Trivy (filesystem,
 # config, image), the non-root container checks, and the signed image
 # build. Nothing reaches the VM unless that run is green.
@@ -54,7 +54,11 @@ jobs:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          # The commit whose CI/CD run passed, not whatever main is by now: a
+          # later merge may still be in its checks.
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "not a commit: $DEPLOY_SHA"; exit 1; }
           USER_NAME="${VM_USER:-azureuser}"
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
@@ -62,13 +66,20 @@ jobs:
           ssh -i ~/.ssh/deploy_key \
               -o StrictHostKeyChecking=accept-new \
               -o ServerAliveInterval=30 \
-              "$USER_NAME@$VM_HOST" 'bash -s' <<'REMOTE'
+              "$USER_NAME@$VM_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$HOME/catphish"
           git fetch --prune origin
           git checkout main
           before=$(git rev-parse HEAD)
-          git reset --hard origin/main
+          # Only a commit on main goes live, and an older one never replaces a
+          # newer one whose run happened to finish first.
+          git merge-base --is-ancestor "$DEPLOY_SHA" origin/main
+          if [ "$before" != "$DEPLOY_SHA" ] && git merge-base --is-ancestor "$DEPLOY_SHA" "$before"; then
+            echo "newer $(git rev-parse --short "$before") is already live, nothing to do"
+            exit 0
+          fi
+          git reset --hard "$DEPLOY_SHA"
           cd deploy
           docker compose --env-file ../.env up -d --build --remove-orphans
           # The Caddyfile is bind-mounted and git replaces the file rather
