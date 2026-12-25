@@ -1549,7 +1549,7 @@ def _apply_ai_scam_type(case, opinion: dict) -> None:
     "other" or missing answer keeps the keyword match."""
     hint = opinion.get("scam_type") if isinstance(opinion, dict) else None
     if hint in playbooks.SCAM_TYPES:
-        case.scam_type = hint
+        case.scam_type = case.ai_plan = hint
     else:
         case.scam_type = case.resolved_scam_type()
 
@@ -1598,7 +1598,7 @@ def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> d
     shown["recommendations"] = case.recommendations
     shown.update(playbooks.presentation(
         case.verdict if key == outcome.CANT_CONFIRM else outcome.VERDICTS[key],
-        case.resolved_scam_type(), key,
+        case.plan_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
     # "Nothing found by our checks" when the AI review didn't answer.
     shown["verdict_label"] = shown["outcome"]["label"]
@@ -3001,7 +3001,7 @@ def _case_signature(user_id, expires, evidence):
 def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
-            "language", "sandbox", "rules_verdict", "activity", "link_check",
+            "language", "sandbox", "rules_verdict", "ai_plan", "activity", "link_check",
             "from_screenshot", "ai_sent_to", "history_row", "outcome")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
