@@ -151,9 +151,9 @@ _THEIR_SITE = _any(r"\bin my account\b")
 # --- Alerts sent through an email service, and disguised words --------------------------
 # Banks don't send texts that start with FRM: and shout a number or a link.
 _MAIL_HEADS = _any(r"\b(?:frm|from)\b ?:.{0,100}\b(?:subj?|msg) ?:", r"#[\w-]{0,20}(?:locked|limited)\b")
-_BANKISH = _any(r"\b(?:bank\w*|bnk|credit|debit ?card|card-locked|debitcard-limited|\w*fargo|chase\w*)\b")
-_CALL_THIS_NOW = _any(rf"\bcall\W{{1,3}}{_NUMBER}\W{{1,4}}now\b")
-_LOCKED = _any(r"\b(?:locked|\w+-limited|frozen|suspended|hold|urgent)\b")
+_BANKISH = _any(r"\b(?:bank\w*|bnk|credit|visa|master ?card|debit ?card|card-locked|debitcard-limited|\w*fargo|chase\w*)\b")
+_CALL_THIS_NOW = _any(rf"\bcall\W{{1,3}}{_NUMBER}(?:\W{{1,4}}now\b|\W{{0,3}}$)")
+_LOCKED = _any(r"\b(?:locked|blocked|\w+-limited|frozen|suspended|hold|urgent)\b")
 
 _PIECES = re.compile(r"(?<![\w.,'`*^@$!-])[a-z][\w.,'`*^@$!]{2,18}[a-z](?!\w)", re.I)
 _MARK = re.compile(r"(?<=[a-z])[\d.,'`*^@$!_]+(?=[a-z])", re.I)
