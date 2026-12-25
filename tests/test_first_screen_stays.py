@@ -6,7 +6,8 @@ import io
 import pytest
 from PIL import Image
 
-from test_home_phone_demo import PHONES, _phone
+from test_home_phone_demo import PHONES
+from test_home_phone_demo import _phone as _open
 from test_site_pages_browser import UA, site, until  # noqa: F401  (site is a fixture)
 
 # Small and big phones, one lying on its side, and a tablet.
@@ -16,8 +17,15 @@ EDGE = 56    # how far the soft edge of the page reaches up
 WHERE = """() => {
   const box = name => { const r = document.querySelector(name).getBoundingClientRect(); return [r.top, r.bottom]; };
   return {title: box('.hero h1'), menu: box('.navbar'), cat: box('.hero-art rect[y="480"]'), first: box('.first-screen'),
-          note: box('#heroNote'), page: box('.sheet')[0], window: innerHeight};
+          note: box('#heroNote'), said: box('#askNote'), page: box('.sheet')[0], window: innerHeight};
 }"""
+
+
+def _phone(browser, base, *how, **options):
+    """The page with its own letters, which make the first screen as tall as it stays."""
+    page = _open(browser, base, *how, **options)
+    page.evaluate("document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))")
+    return page
 
 
 def _scroll(page, y):
@@ -106,10 +114,11 @@ def test_nothing_covered_can_be_tapped(site, width, height):  # noqa: F811
 
 @pytest.mark.parametrize("width, height", [(320, 568), (360, 640), (375, 667), (390, 844), (393, 793), (430, 932)])
 def test_a_message_under_the_buttons_moves_nothing_above_it(site, width, height):  # noqa: F811
-    """"There's nothing copied yet" makes the first screen taller. The button must not run away from the finger."""
+    """"There's nothing copied yet" makes the first screen taller. The button must not run away from the finger, and the
+    page lets you read it."""
     browser, base = site
     tapped = 0
-    for y in (0, 60, 200, 300):
+    for y in (0, 60, 200, 260, 320):
         page = _phone(browser, base, "iphone", width, height)
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {read: async () => [], readText: async () => ''}})")
         before, button = _where(page, y), page.locator("#askPaste").bounding_box()
@@ -121,23 +130,31 @@ def test_a_message_under_the_buttons_moves_nothing_above_it(site, width, height)
             for name in ("title", "menu"):
                 assert now[name] == pytest.approx(before[name], abs=1), (y, name)
             assert page.locator("#askPaste").bounding_box()["y"] == pytest.approx(button["y"], abs=1), y
-            # Back at the top it makes room for the message, and the whole cat can be seen again.
-            at = _where(page, _to_the_cat(page))
-            assert at["cat"][1] <= min(at["page"], at["window"]) - EDGE
+            assert now["said"][1] <= now["page"] - EDGE / 2, y
+            # Whoever scrolls on moves it with the page, never faster, and sees as much of the cat as without the message.
+            free, on, most = lambda at: min(at["page"], at["window"]) - at["cat"][1], page.evaluate("scrollY"), []  # noqa: E731
+            for more in range(10, max(210, int(now["first"][1] - now["window"]) + 70), 10):
+                page.evaluate("dispatchEvent(new Event('touchmove'))")
+                last, now = now, _where(page, on + more)
+                assert -1 <= last["title"][0] - now["title"][0] <= 11, (y, more)
+                most.append(free(now))
+            assert max(most) >= (EDGE if y == 0 else free(before)) - 11, (y, most)
         page.context.close()
     assert tapped >= 2
 
 
 @pytest.mark.parametrize("y", [0, 150, 300, 500, 700, 900])
-def test_turning_the_phone_and_back_keeps_your_place(site, y):  # noqa: F811
+@pytest.mark.parametrize("size", [(393, 793), (412, 915)])
+def test_turning_the_phone_and_back_keeps_your_place(site, size, y):  # noqa: F811
+    """A big phone on its side is as wide as a computer's window."""
     browser, base = site
-    page = _phone(browser, base, "iphone", 393, 793)
+    page = _phone(browser, base, "iphone", *size)
     start = _where(page, y)
-    for width, height in ((793, 393), (393, 793)):
+    for width, height in (size[::-1], size):
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(300)
         if width > height and 200 < start["page"] < 380:
-            assert page.evaluate(WHERE)["page"] < 393, "what you read is still in the window"
+            assert page.evaluate(WHERE)["page"] < size[0], "what you read is still in the window"
     now = page.evaluate(WHERE)
     assert now["page"] == pytest.approx(start["page"], abs=3) and now["title"] == pytest.approx(start["title"], abs=3)
     page.context.close()
@@ -148,8 +165,10 @@ def test_words_under_the_page_can_be_searched_for(site, words):  # noqa: F811
     """Whoever looks for them with the browser's own search sees them, also from further down."""
     browser, base = site
     page = _phone(browser, base, "iphone", 393, 793)
-    _scroll(page, 1500)
-    page.wait_for_timeout(100)
+    for y in (1200, 1500):
+        page.evaluate("dispatchEvent(new Event('touchmove'))")
+        _scroll(page, y)
+    page.wait_for_timeout(300)
     assert page.evaluate("words => window.find(words, false, false, true)", words)
     page.wait_for_timeout(1000)
     top, bottom, sheet = page.evaluate("""() => { const r = getSelection().getRangeAt(0).getBoundingClientRect();
@@ -170,6 +189,28 @@ def test_on_the_way_back_the_page_uncovers_it_again(site):  # noqa: F811
         if now["page"] > 0:
             assert now["title"] == pytest.approx(still["title"], abs=1) and now["cat"] == pytest.approx(still["cat"], abs=1), y
     assert now["page"] > 300
+    page.context.close()
+
+
+@pytest.mark.parametrize("way", ["one fast flick", "the button for back"])
+def test_it_is_back_in_place_however_fast_you_return(site, way):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    before = _where(page, 250)
+    if way == "one fast flick":
+        _scroll(page, 2500)
+        page.evaluate("dispatchEvent(new Event('touchmove'))")
+        _scroll(page, 250)
+    else:
+        page.evaluate("""document.querySelector('.nav-links a[href$="#faq"]').click()""")
+        until(page, "(was => was === (window.was = scrollY) && was > 2000)(window.was)")    # it has arrived
+        page.wait_for_timeout(300)
+        page.evaluate("history.back()")
+        until(page, "Math.abs(scrollY - 250) < 2")
+        page.wait_for_timeout(200)
+    now = page.evaluate(WHERE)
+    for name in ("title", "cat"):
+        assert now[name] == pytest.approx(before[name], abs=2), name
     page.context.close()
 
 
