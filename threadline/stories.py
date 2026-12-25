@@ -344,6 +344,7 @@ _REFUND_LINK = _any(r"\b(?:eligible|entitled|owed?|due|pending|confirm|claim|rec
                     r"proceed|waiting|pending)\b",
                     r"\b(?:overpaid|overcharged|overpayment|error)\b.{0,80}\b(?:refund|repayment|funds)\b",
                     r"\brefund\b.{0,60}\b(?:billing|arrived)\b", r"\b(?:has|have) been overcharged\b",
+                    r"\bget (?:your|ur) (?:[$\u00a3\u20ac] ?\d[\d,.]* )?(?:\w+ ){0,3}(?:refund|rebate|reimbursement|payout)\b",
                     # A shop that recalls something puts it on its own site.
                     r"\brecall(?:s|ed)?\b.{0,260}\brefund\b", r"\brefund\b.{0,160}\brecall(?:s|ed)?\b")
 # "ac2count", "BLo0ck", "b.a.n.k" and "par'cel": marks dropped inside a word to
@@ -470,6 +471,16 @@ _TEXT_STORIES = (
           r"details|identity|wallet|card)\b", r"\b(?:verify|secure) ?(?:here|now|at|via|below)?\W{0,4}$"),
      "It says something is wrong with an account or card, and its link isn't a site we know to be official. Open "
      "the company's own app to check."),
+    ("Account problem with an unknown link", _LINK,
+     _any(r"\b(?:cloud|storage|backup|drive)\b.{0,60}\b(?:overdue|expired?|full|unpaid|failed|past due|suspended|blocked|locked)\b"),
+     _any(r"\b(?:(?:set|scheduled|going|about|due) to|will) (?:be )?(?:permanently )?(?:erased?|deleted?|removed?|wiped?|lost)\b"),
+     "It says your files are about to be deleted, and its link isn't a site we know to be official. Open your phone's own "
+     "settings to check your storage."),
+    ("Payment to sort out with an unknown link", _LINK,
+     _any(r"\bfines? on (?:record|file)\b", r"\byou (?:still )?have (?:a|an) (?:\w+ )?fine\b"),
+     _any(r"\b(?:court|legal (?:proceedings?|action)|licen[cs]e|prosecut\w*|warrant)\b"),
+     "It says you have a fine, and its link isn't a site we know to be official. Look up the court's or the city's number "
+     "yourself and ask."),
     (_PARCEL_STORY, _LINK,
      _any(r"\b(?:parcel|package|packet|shipment|consignment|courier|post ?office|depot|item|"
           r"(?:re-?)?deliver(?:y|ed|ing)?)\b"),
@@ -594,7 +605,7 @@ TEXT_SITES = (
     "myhermes.co.uk", "dpd.com", "dpd.ie", "gls-group.eu", "parcelforce.com", "yodel.co.uk", "inpost.co.uk",
     "ontrac.com", "lasership.com", "startrack.com.au", "nzpost.co.nz", "singpost.com", "aramex.com", "bluedart.com",
     "delhivery.com", "loomis-express.com", "a.co", "flipkart.com", "myntra.com", "walmart.com", "walmart.ca",
-    "bestbuy.ca", "bestbuy.com", "costco.ca", "costco.com", "tesco.com", "argos.co.uk", "shoppersdrugmart.ca",
+    "bestbuy.ca", "bestbuy.com", "costco.ca", "costco.com", "costcobusinesscentre.ca", "theupsstore.ca", "theupsstore.com", "tesco.com", "argos.co.uk", "shoppersdrugmart.ca",
     "walgreens.com", "cvs.com", "linkt.com.au", "eflow.ie", "e-zpassny.com", "hydroone.com", "hydroottawa.com",
     "enbridgegas.com", "ticketmaster.com", "ticketmaster.ca", "opentable.com", "opentable.ca", "spotify.com",
     "airbnb.com", "booking.com", "expedia.com", "lyft.com",
@@ -705,16 +716,16 @@ TEXT_SITES = (
     "revenuquebec.ca", "mpi.mb.ca", "sgi.sk.ca", "antifraudcentre-centreantifraude.ca", "bankofcanada.ca",
     "elections.ca", "parl.ca", "elections.on.ca", "electionsquebec.qc.ca", "ontarioparks.ca", "sepaq.com",
     "educaloi.qc.ca", "legalaid.on.ca", "tribunalsontario.ca", "ontariocourts.ca", "bcassessment.ca", "mpac.ca",
-    "teranet.ca", "opp.ca", "ottawapolice.ca", "tps.ca", "vpd.ca", "calgarypolice.ca", "spvm.qc.ca", "worksafenb.ca",
+    "teranet.ca", "rcmp.ca", "snb.ca", "longueuil.quebec", "opp.ca", "ottawapolice.ca", "tps.ca", "vpd.ca", "calgarypolice.ca", "spvm.qc.ca", "worksafenb.ca",
     "wcb.mb.ca", "wcbsask.com", "publichealthontario.ca", "paytickets.ca",
     # Power, gas and water in Canada.
     "epcor.com", "enmax.com", "saskpower.com", "saskenergy.com", "hydro.mb.ca", "nspower.ca", "nbpower.com",
-    "energir.com", "maritimeelectric.com", "newfoundlandpower.com", "nlhydro.com", "directenergy.ca",
+    "energir.com", "hydro.quebec", "edf.fr", "engie.fr", "maritimeelectric.com", "newfoundlandpower.com", "nlhydro.com", "directenergy.ca",
     "directenergy.com", "justenergy.com", "atco.com", "atcoenergy.com", "londonhydro.com", "utilitieskingston.com",
     "elexiconenergy.com", "burlingtonhydro.com", "enovapower.com", "grandbridgeenergy.com", "halifaxwater.ca",
     "superiorpropane.com", "enbridgegaz.com",
     # More couriers and post offices.
-    "purolator.com", "stallion.ca", "stallionexpress.ca", "chitchats.com", "sendle.com", "pitneybowes.com",
+    "purolator.com", "postescanada.ca", "dpd.fr", "stallion.ca", "stallionexpress.ca", "chitchats.com", "sendle.com", "pitneybowes.com",
     "stamps.com", "laposte.fr", "colissimo.fr", "chronopost.fr", "mondialrelay.fr", "mondialrelay.com", "bpost.be",
     "postnl.nl", "correos.es", "poste.it", "post.ch", "postoffice.co.uk", "hermesworld.com",
     # Credit bureaus, credit unions, cards, brokers and money transfers.
@@ -734,8 +745,9 @@ TEXT_SITES = (
     "caisse-epargne.fr", "banquepopulaire.fr", "creditmutuel.fr", "cic.fr", "ing.nl", "rabobank.nl", "abnamro.nl",
     "kbc.be", "belfius.be", "bbva.es", "caixabank.es", "postfinance.ch", "ameli.fr", "caf.fr", "service-public.fr",
     "francetravail.fr", "doctolib.fr", "citizensadvice.org.uk", "tvlicensing.co.uk",
+    "reportfraud.police.uk", "actionfraud.police.uk",
     # Insurance, pharmacies and clinics.
-    "beneva.ca", "ia.ca", "equitable.ca", "empire.ca", "greenshield.com", "rbcinsurance.com", "telushealth.com",
+    "manulife.com", "ctfs.com", "amazon.jobs", "banquelaurentienne.ca", "croixbleue.ca", "societegenerale.fr", "beneva.ca", "ia.ca", "equitable.ca", "empire.ca", "greenshield.com", "rbcinsurance.com", "telushealth.com",
     "dialogue.co", "teladoc.com", "teladochealth.com", "goodrx.com", "caremark.com", "express-scripts.com",
     "optum.com", "bcbs.com", "medibank.com.au", "bupa.com.au", "medicalert.ca", "biron.com", "well.ca",
     "familiprix.com", "uniprix.com", "brunet.ca", "pocketpills.com", "cognisantmd.com", "oceanmd.com", "clicsante.ca",
@@ -743,8 +755,8 @@ TEXT_SITES = (
     # Television, music, games, phones and computers.
     "disneyplus.com", "crave.ca", "hulu.com", "hbomax.com", "paramountplus.com", "peacocktv.com", "dazn.com",
     "sling.com", "directv.com", "dish.com", "siriusxm.ca", "siriusxm.com", "audible.ca", "audible.com", "kobo.com",
-    "pcmobile.ca", "samsung.com", "dell.com", "hp.com", "lenovo.com", "asus.com", "acer.com", "sony.ca", "sony.com",
-    "lg.com", "canon.ca", "epson.ca", "epson.com", "brother.ca", "playstation.com", "xbox.com", "nintendo.com",
+    "pcmobile.ca", "bouyguestelecom.fr", "samsung.com", "dell.com", "dell.ca", "hp.com", "lenovo.com", "asus.com", "acer.com", "sony.ca", "sony.com",
+    "lg.com", "canon.ca", "canon.com", "epson.ca", "epson.com", "brother.ca", "brother-usa.com", "playstation.com", "xbox.com", "nintendo.com",
     "epicgames.com", "ea.com", "ubisoft.com", "blizzard.com", "battle.net", "minecraft.net", "avast.com", "avg.com",
     "bitdefender.com", "kaspersky.com", "kaspersky.ca", "malwarebytes.com", "eset.com", "trendmicro.com",
     "webroot.com", "norton.com", "nortonlifelock.com", "mcafee.com", "nordvpn.com", "expressvpn.com", "godaddy.com", "namecheap.com", "adp.com", "adp.ca",
@@ -752,11 +764,11 @@ TEXT_SITES = (
     "arlo.com", "wyze.com", "ecobee.com",
     # More shops and restaurants.
     "lcbo.com", "saq.com", "thebeerstore.ca", "bcliquorstores.com", "liquormarts.ca", "mynslc.com", "anbl.com",
-    "sqdc.ca", "ocs.ca", "shein.com", "temu.com", "aliexpress.com", "wish.com", "ssense.com", "simons.ca",
+    "sqdc.ca", "ocs.ca", "loto-quebec.com", "shein.com", "ssense.com", "simons.ca",
     "winners.ca", "homesense.ca", "marshalls.ca", "dollarama.com", "gianttiger.com", "memoryexpress.com",
     "canadacomputers.com", "newegg.ca", "newegg.com", "altitude-sports.com", "mec.ca", "sail.ca", "footlocker.ca",
     "footlocker.com", "jdsports.ca", "aritzia.com", "reitmans.com", "ardene.com", "garageclothing.com",
-    "bathandbodyworks.ca", "bathandbodyworks.com", "michaels.com", "mastermindtoys.com", "iga.ca", "provigo.ca",
+    "bathandbodyworks.ca", "bathandbodyworks.com", "michaels.com", "mastermindtoys.com", "iga.ca", "iga.net", "pharmaprix.ca", "provigo.ca",
     "maxi.ca", "superc.ca", "foodbasics.ca", "freshco.com", "farmboy.ca", "longos.com", "voila.ca", "zehrs.ca",
     "fortinos.ca", "independentcitymarket.ca", "yourindependentgrocer.ca", "valumart.ca", "saveonfoods.com",
     "tntsupermarket.com", "bulkbarn.ca", "nespresso.com", "dysoncanada.ca", "dyson.com", "article.com",
@@ -766,7 +778,7 @@ TEXT_SITES = (
     "autozone.com", "victoriassecret.com", "tjx.com", "tjmaxx.com", "qvc.com", "hsn.com", "bedbathandbeyond.com",
     "overstock.com", "aldi.co.uk", "aldi.us", "iceland.co.uk", "coop.co.uk", "diy.com", "wickes.co.uk",
     "hollandandbarrett.com", "coles.com.au", "woolworths.com.au", "bunnings.com.au", "kmart.com.au", "jbhifi.com.au",
-    "fnac.com", "darty.com", "cdiscount.com", "carrefour.fr", "rakuten.ca", "rakuten.com", "goodfood.ca",
+    "fnac.com", "darty.com", "carrefour.fr", "goodfood.ca",
     "harveys.ca", "swisschalet.com", "st-hubert.com", "aw.ca", "wendys.com", "burgerking.ca", "burgerking.com",
     "kfc.ca", "kfc.com", "popeyeschicken.ca", "marybrowns.com", "bostonpizza.com", "tacobell.ca", "tacobell.com",
     "secondcup.com", "7-eleven.ca", "7-eleven.com", "couche-tard.com", "circlek.com", "agl.com.au",
@@ -783,12 +795,13 @@ TEXT_SITES = (
     "calgarytransit.com", "orleansexpress.com", "megabus.com", "busbud.com", "sncf-connect.com", "eurostar.com",
     "nationalexpress.com", "ezpassnj.com", "ezpassva.com", "ezpassny.com", "paturnpike.com", "hctra.org",
     "peachpass.com", "expresstoll.com", "mygoodtogo.com", "ezdrivema.com", "getipass.com", "illinoistollway.com",
-    "impark.com", "hangtag.io", "evenko.ca", "stubhub.ca", "stubhub.com", "seatgeek.com", "vividseats.com", "axs.com",
+    "antai.fr", "impark.com", "hangtag.io", "evenko.ca", "stubhub.ca", "stubhub.com", "seatgeek.com", "vividseats.com", "axs.com",
     "livenation.com",
     # Libraries, schools, clubs and cars.
     "biblioottawalibrary.ca", "tpl.ca", "torontopubliclibrary.ca", "vpl.ca", "calgarylibrary.ca", "epl.ca", "hpl.ca",
     "banq.qc.ca", "schoolcashonline.com", "school-day.com", "powerschool.com", "aarp.org", "carp.ca", "bbb.org",
-    "scouts.ca", "girlguides.ca", "hockeycanada.ca", "legion.ca", "canadahelps.org", "ancestry.ca", "ancestry.com",
+    "aaa.com", "ama.ab.ca", "bcaa.com", "caamanitoba.com", "caaneo.ca", "caaniagara.ca", "caaquebec.com", "caask.ca",
+    "scouts.ca", "girlguides.ca", "hockeycanada.ca", "legion.ca",
     "which.co.uk", "moneysavingexpert.com", "carfax.ca", "carfax.com", "toyota.ca", "toyota.com", "honda.ca",
     "honda.com", "ford.ca", "ford.com", "gm.ca", "gm.com", "hyundaicanada.com", "hyundaiusa.com", "kia.ca", "kia.com",
     "nissan.ca", "mazda.ca", "vw.ca", "subaru.ca", "tesla.com", "bmw.ca", "mercedes-benz.ca", "mrlube.com",
@@ -815,7 +828,11 @@ OPEN_SITES = (
     "sway.cloud.microsoft", "sharepoint.com", "onedrive.live.com", "1drv.ms", "dropbox.com", "share.icloud.com",
     "script.google.com", "translate.google.com", "groups.google.com", "docusign.net", "docusign.com",
     "facebook.com", "fb.com", "fb.me", "m.me", "instagram.com",
+    # Shops with strangers' stalls, and pages people put up to collect money or to find relatives.
+    "wish.com", "aliexpress.com", "temu.com", "cdiscount.com", "rakuten.com", "rakuten.ca", "canadahelps.org", "ancestry.ca", "ancestry.com",
 )
+# The part of a company's own address where its customers write: "community.sonos.com", "forum.avast.com".
+_CUSTOMERS_WRITE = re.compile(r"(?:^|[.-])(?:\w*communit(?:y|ies)|communaute|\w*forums?|boards?|discuss(?:ions?)?|answers|wiki|groups|fundrais\w+|p2p|marketplace|classifieds)(?=[.-])")
 
 
 # A draw you bought a ticket for, before anybody won.
@@ -1070,11 +1087,16 @@ def anyone_can_post(host: str) -> bool:
         _on(host[:len(host) - len(site)] + site.split(".")[0] + ".com", OPEN_SITES)
 
 
+def is_a_forum(host: str) -> bool:
+    """True for the part of a company's address where its customers write."""
+    return bool(_CUSTOMERS_WRITE.search(host[:-len(_registered_domain(host)) or None]))
+
+
 def vouched_for(host: str) -> bool:
     """True for a site of a company or government we know, where only they can
     put up a page."""
     return (_official(host) or is_legit_brand_domain(host) or is_own_site(host) or _on(host, TEXT_SITES)) and \
-        not anyone_can_post(host)
+        not anyone_can_post(host) and not is_a_forum(host)
 
 
 # Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
@@ -1281,7 +1303,7 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     to a link we can't vouch for. None when it only links to the official sites
     of who it is about, and gives you no number or mailbox beside them."""
     plain = [h for h in hosts if anyone_can_post(h) or _on(h, own)]
-    unknown = [h for h in hosts if not (h in plain or _official(h) or _on(h, official))]
+    unknown = [h for h in hosts if not (h in plain or _official(h) and not is_a_forum(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
     text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:_PIECE]
     if hosts and not unknown and not plain and (

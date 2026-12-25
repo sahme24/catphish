@@ -31,10 +31,15 @@ def test_other_words_and_sums_are_left_alone(text):
     assert as_links(text) == (text, [])
 
 
+# Strangers can send a bill, a form or an offer from these sites, so a link there vouches for nobody.
+# The phone number is still the company's.
+ONLY_THE_NUMBER = {"adobe.com", "cash.app", "docusign.com", "dropbox.com", "etsy.com", "roblox.com", "stripe.com"}
+
+
 def test_the_list_holds_numbers_of_sites_we_vouch_for():
     assert len(LISTED) > 100
     for site, numbers in LISTED.items():
-        assert vouched_for(site), site
+        assert vouched_for(site) is not (site in ONLY_THE_NUMBER), site
         for number in numbers:
             assert number.isdigit() and 6 <= len(number) <= 12, (site, number)
             assert not number.startswith(("900", "976")) and number[3:8] != "55501", (site, number)

@@ -76,6 +76,12 @@ _STROKES = {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "�
 _REAL_ACCENTED = frozenset("""
 crédit débit détails complète illégal expiré
 """.split())
+# "Wé talked at the party ánd it wás fun to méet yóu": nobody puts marks on these.
+_SMALL_WORDS = frozenset("""
+and are at be but can do for from fun get had has have hello her here him his how is it just know like
+meet my name nice not now of on our out she so talk talked thanks that them then there they this to
+was we were what when where who with you your
+""".split())
 # Marks on this share of the letters of an English text is no language's
 # spelling. French and German carry them on a few letters in a hundred.
 _MARKED_SHARE = 0.2
@@ -125,6 +131,15 @@ def _marked_words(text: str) -> list[str]:
     return found
 
 
+def _marked_small_words(text: str) -> set[str]:
+    """The small English words written with marks on them, such as "ánd" and "yóu"."""
+    small = set()
+    for token in re.findall(r"(?:[^\W\d_]|[\u0300-\u036f]){2,8}", text):
+        if not token.isascii() and _fold(token)[0].lower() in _SMALL_WORDS:
+            small.add(_fold(token)[0].lower())
+    return small
+
+
 def _unmark(text: str) -> tuple[str, list[str]]:
     """English text with its marks taken off when they are there to disguise it."""
     folded, marked = _fold(text)
@@ -132,6 +147,8 @@ def _unmark(text: str) -> tuple[str, list[str]]:
         return text, []
     found = _marked_words(text)
     letters = sum(ch.isalpha() for ch in folded)
+    if len(_marked_small_words(text)) >= 3:
+        found.insert(0, "accent marks on small words")
     if marked >= _MOST_MARKED and marked >= _MARKED_SHARE * letters and _english(folded, 2):
         found.insert(0, "accent marks on most letters")
     return (folded, found) if found else (text, [])
