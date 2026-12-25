@@ -237,3 +237,26 @@ def test_odd_text_is_quick(piece):
     start = time.perf_counter()
     words_of_sender((piece * 20_000)[:20_000])
     assert time.perf_counter() - start < 0.2
+
+
+@needs_tesseract
+@pytest.mark.parametrize("note, stored", [(1, None), (3, "ROTATE_180"), (6, "ROTATE_90"), (8, "ROTATE_270")],
+                         ids=["upright", "upside down", "on its left", "on its right"])
+def test_a_photo_taken_with_the_phone_turned_is_read_the_right_way_up(note, stored):
+    from PIL import Image
+    with Image.open(io.BytesIO(_phone(LIGHT, "Your account is locked.", "Confirm your password here:",
+                                      "https://bluefinch.example/id"))) as img:
+        if stored:
+            img = img.transpose(getattr(Image.Transpose, stored))
+        exif, out = Image.Exif(), io.BytesIO()
+        exif[0x0112] = note         # which way is up
+        img.save(out, "JPEG", exif=exif, quality=92)
+    text = ocr.try_text(out.getvalue())
+    assert "Your account is locked" in text and "https://bluefinch.example/id" in text, text
+
+
+@needs_tesseract
+def test_a_damaged_note_about_which_way_is_up_does_not_matter(monkeypatch):
+    from PIL import ImageOps
+    monkeypatch.setattr(ImageOps, "exif_transpose", lambda *a, **k: 1 / 0)
+    assert "See you soon" in ocr.try_text(_phone(LIGHT, "See you soon"))
