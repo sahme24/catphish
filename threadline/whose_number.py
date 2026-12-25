@@ -111,9 +111,14 @@ _STARTS_AS = re.compile(rf"\W{{0,6}}(?:(?:(?:dear|hello|hi) (?:valued )?(?:sir|m
                         r" (?=(?:has|have|is|was|will|here|detected|noticed|found|blocked|stopped|flagged|received|needs?|cannot|couldn't|could not|payment|order|invoice|receipt|parcel|"
                         r"package|delivery|you|owes|vous|doit|offre|a (?:d[e\u00e9]tect\w+|bloqu\w+|re[c\u00e7]u|suspendu))\b))", re.I)
 _LABELLED = _any(rf"(?<![\w'\u2019-]){_LABEL}\W{{0,3}}[:\]>]")
+# "It's Dave from Bell Heating", "Ana from the Rogers Centre": a firm or a place with a name like theirs.
+_ANOTHER_FIRM = (r"(?: (?:and|&|home|family))? (?:heating|cooling|plumbing|hvac|electric(?:al)?|roofing|landscaping|excavating|carpentry|construction|contracting|masonry|paving|painting|flooring|fencing|drywall|welding|"
+                 r"towing|cleaning|moving|movers|motors|auto|realty|dental|dentistry|orthodontics|veterinary|chiropractic|physio\w*|daycare|preschool|school|church|barbers?|barbershop|salon|spa|bakery|cafe|catering|"
+                 r"restaurant|pizza|grill|brewery|winery|vineyards?|florist|nursery|kennels?|lodge|campground|hockey|soccer|yoga|farms?|orchards?|trees?|centre|center|arena|place|stadium|theatre|theater|photography|law|"
+                 r"family)\b(?!\W{0,2}(?:d'appels?|support|security|fraud))")
 _SAYS_IT_IS = _any(
-    rf"\b(?:this is|it'?s|i'?m|i am|my name is|here is|ici|c'est|je suis|je m'appelle)(?: (?!at\b|for\b)[\w'\u2019.-]{{1,15}},?){{0,4}} (?:(?:with|from|at|of|via|de|chez|du|from the|with the|\u00e0) )?{_LABEL}(?=\W|$)", rf"^\W{{0,4}}(?:hi|hello|bonjour)[^.!?]{{0,40}} via {_LABEL}(?=\W|$)",
-    rf"\b(?:calling|writing|reaching out|texting|appelle|[e\u00e9]cris)(?: you| to you| vous)? (?:from|on behalf of|for|de|au nom de) (?:the )?{_LABEL}\b")
+    rf"\b(?:this is|it'?s|i'?m|i am|my name is|here is|ici|c'est|je suis|je m'appelle)(?: (?!at\b|for\b)[\w'\u2019.-]{{1,15}},?){{0,4}} (?:(?:with|from|at|of|via|de|chez|du|from the|with the|\u00e0) )?{_LABEL}(?=\W|$)(?!{_ANOTHER_FIRM})", rf"^\W{{0,4}}(?:hi|hello|bonjour)[^.!?]{{0,40}} via {_LABEL}(?=\W|$)",
+    rf"\b(?:calling|writing|reaching out|texting|appelle|[e\u00e9]cris)(?: you| to you| vous)? (?:from|on behalf of|for|de|au nom de) (?:the )?{_LABEL}\b(?!{_ANOTHER_FIRM})")
 _ABOUT_YOURS = _any(rf"\b(?:your|ur) (?:recent |last |latest |new |current )?(?!visa\b|master ?card\b|amex\b){_LABEL} {_YOURS}\b",
                     rf"\bvotre (?:compte|carte|identifiant|colis|forfait|facture|service|livraison|abonnement|mot de passe|acc[e\u00e8]s|paiement) (?:(?!de |d'|chez )[\w'-]{{2,12}}\W{{1,3}})?(?:de |d'|chez |aupr[e\u00e8]s de )?{_LABEL}\b",
                     # "$76 Rogers refund waiting."
@@ -136,18 +141,29 @@ _NO_CALL = re.compile(r"(?:#|\b(?:ref\w*|case|order|commande|invoice|facture|tra
 # No company has its customers write to a free mailbox or a chat. "You sent $20 to jo@gmail.com" asks for nothing.
 _FREE_MAILBOX = r"[\w.+-]{2,40}@(?:gmail|hotmail|outlook|yahoo|proton(?:mail)?|aol|i ?cloud|live|gmx|mail|yandex)\.\w{2,3}\b"
 _A_MAILBOX = _any(rf"(?<![\w.+-]){_FREE_MAILBOX}")
-_WRITE_TO = _any(r"\b(?:e-?mail|write|contact|send|reply|respond|reach|appeal|message|text|forward|submit|claim|pay|[e\u00e9]cri(?:s|re|vez)|contacte[rz]|envoye[rz]|r[e\u00e9]pond(?:ez|re)|r[e\u00e9]clame[rz])\b")
+_WRITE_TO = _any(r"\b(?:e-?mail|write|contact|send|reply|respond|reach(?: out)?|appeal|message|text|forward|submit|claim|pay|get in touch|use our|drop (?:us )?an? (?:e-?mail|line|note|message)|direct (?:your|all)|"
+                 r"(?:must|should|ha(?:s|ve) to|needs? to|doi(?:t|vent)) (?:be |[\u00ea]tre )?(?:sent|e-?mailed|forwarded|submitted|returned|envoy\w+|transmis\w*|retourn\w+|adress\w+)|"
+                 r"[e\u00e9]cri(?:s|re|vez)|contacte[rz]|envoye[rz]|r[e\u00e9]pond(?:ez|re)|r[e\u00e9]clame[rz]|adresse[rz]|transmette[rz]|faites (?:votre|la|une) (?:\w+ )?(?:demande|r[e\u00e9]clamation|v[e\u00e9]rification))\b")
+# "rbc.security.desk@gmail.com" isn't yours, whatever the text says about it. "chase.miller@gmail.com" may be.
+_AN_OFFICE = (r"(?:fraud\w*|secu\w*|alert\w*|support|soutien|help|aide|assist\w*|customers?|clients?|clientele|care|services?|team|dept|departments?|desk|billing|payments?|paiements?|verif\w*|claims?|reclam\w*|refunds?|"
+              r"rembours\w*|disputes?|customs|douanes?|office|bureau|admin|agents?|resolutions?|recovery|accounts?|comptes?|info|contact|factur\w*|delivery|livraisons?|parcels?|colis|track\w*|unlock|releases?|"
+              r"cent(?:er|re)|official|online|bank\w*|hr|careers?|jobs?|notices?|updates?|rewards?|prizes?|tax)")
+_COMPANIES = re.sub(r" (?!\?)", " ?", re.sub(r"\(\?<![^)]*\)", "", "|".join((*NAMES.values(), *SHORT_NAMES.values(), _NO_PHONE, _WITH_OTHERS, "hydro"))))
+_IN_THEIR_NAME = re.compile(rf"(?:{_COMPANIES}) ?(?:\w+ )?{_AN_OFFICE}\b|{_AN_OFFICE} ?(?:{_COMPANIES})\b", re.I)
+# "rbc.support@gmail.com is a scam": somebody warns you.
+_IS_FAKE = re.compile(r"\W{0,3}(?:is|are|was|were|est) (?:(?:a|an|une?|total|not) )?(?:scams?|fakes?|phishing|fraud|hoax|arnaque|fraude|ours|us|real)\b", re.I)
 # "We'll send it to jo@gmail.com", "this message was sent to ...", "the contact email was changed to ...": your own mailbox, or a friend's.
 _NO_ORDER = re.compile(r"\b(?:we|i|they|(?:he|she|it)(?:['\u2019]ll| (?:will|can|may|has|was|is))|nous|on|ils|elles?|je|was|were|been|be|being|is|are|has|had|a|an|the|this|that|these|those|any|each|no|new|your|our|my|his|her|their|by|via|through|"
                        r"recovery|confirmation|backup|emergency|trusted|account|un|une|le|la|les|votre|notre|vos|nos|mon|ton|ma|ta|ce|cette|par)(?:['\u2019](?:ll|ve|d|re|s|m))?"
-                       r"(?: (?:will|would|shall|can|may|just|also|now|then|soon|have|has|only|already|[a-z]+ly|first|second|last|short|quick|separate|contact|e-?mail|confirmation))* {1,2}$", re.I)
+                       r"(?: (?:will|would|shall|can|may|just|also|now|then|soon|have|has|only|already|[a-z]+ly|first|second|last|short|quick|separate|contact|e-?mail|confirmation|following))* {1,2}$", re.I)
 _ABOUT_IT = re.compile(r"\b(?:sent|linked|registered|belong\w*|associated|changed|updated|set|added|used|envoy[e\u00e9]e?s?|li[e\u00e9]e?s?|associ[e\u00e9]e?s?)\b"
-                       r"(?: (?:to|with|at|by|via|for|as|your|the|e-?mail|address|account|mailbox|inbox|au|par|\u00e0|votre|courriel|adresse|compte)\b){0,5}\W{0,3}$", re.I)
+                       r"(?: (?:to|with|at|by|via|for|as|your|the|following|e-?mail|address|account|mailbox|inbox|au|par|\u00e0|votre|courriel|adresse|compte)\b){0,5}\W{0,3}$", re.I)
 _IN_A_CHAT = _any(r"\btelegram\b\W{0,3}(?:at |on |to |us |sur |channel )?(?:@\w{3,}|\+?\d[\d ()-]{6,}|t\.me/)", r"@\w{3,40}\W{1,3}(?:(?:on|via|sur|in|dans) )?telegram\b", r"\bt\.me/\w{3,}",
                   r"\b(?:on|via|through|over|use|using|our|sur)\W{1,4}signal\b\W{0,3}(?:(?:at|to|us|user(?: ?name)?|id)\W{1,3}){0,2}@?[\w-]{2,32}\.\d{2,9}\b")
 _WHATSAPP = _any(r"\bwhats ?app\b")
 # A branch, a shop or a depot has a local number of its own. These are nobody's branch.
 _FREE_CALL = re.compile(r"\+?\(?(?:1\D{0,3})?\(?8(?:00|33|44|55|66|77|88)|(?:\+?44\D{0,4}|0)(?:7|80[08]|3\d\d)|(?:\+?61\D{0,4}|0)4|1[38]00")
+_NO_FRIEND = re.compile(r"\+?\(?(?:1\D{0,3})?\(?8(?:00|33|44|55|66|77|88)|(?:\+?44\D{0,4}|0)80[08]|1[38]00")
 # "613-555-0142 was added to your account."
 _ONLY_ABOUT_IT = re.compile(r"\W{0,2}(?:was|is|are|has been|is now|a [e\u00e9]t[e\u00e9]|est)(?: \w+){0,2}? (?:used|added|linked|removed|confirmed|verified|registered|changed|active|your|ajout|li[e\u00e9]|retir|confirm|v[e\u00e9]rifi|votre)", re.I)
 _THE_ONE_ABOVE = _any(r"\b(?:number|num[e\u00e9]ro) (?:listed |shown )?(?:above|ci-dessus|at the top|en haut)\b",
@@ -172,8 +188,13 @@ def _where_you_collect(text: str, name: str) -> bool:
 _A_PARTNER = re.compile(r"\b(?:hotel|property|host|seller|shop|store|restaurant|driver|owner|landlord|vendor|h[o\u00f4]tel|h[o\u00f4]te|vendeu(?:r|se)|livreur|chauffeur)\b[^.!?]{0,40}$", re.I)
 
 
+# "Your booking is suspended for security reasons, call the host right away to keep it" isn't from the host.
+_KEEP_IT = _any(r"\b(?:secur\w*|verif\w*|suspend\w*|block\w*|locked|fraud\w*|unauthori[sz]ed|immediately|right (?:now|away)|at once|within \d+|to (?:keep|save|confirm|secure|avoid)|"
+                r"s[e\u00e9]curit[e\u00e9]|v[e\u00e9]rifi\w*|suspendu\w*|bloqu\w*|imm[e\u00e9]diatement|pour (?:garder|confirmer|conserver|[e\u00e9]viter))\b")
+
+
 def _their_partner(text: str, name: str) -> bool:
-    return bool(name and _SELLERS.search(name)) and not _NOT_TO_COLLECT.search(text) and \
+    return bool(name and _SELLERS.search(name)) and not _NOT_TO_COLLECT.search(text) and not (_TROUBLE.search(text) and _KEEP_IT.search(text)) and \
         all(not _FREE_CALL.match(number[0]) and _A_PARTNER.search(text, max(0, number.start() - 60), number.start()) for number in _strange(text))
 
 
@@ -189,9 +210,14 @@ def _strange(text: str) -> Iterator[re.Match]:
             yield number
 
 
+def _a_borrowed_box(text: str) -> bool:
+    """Whether a mailbox in it, free for anybody to open, is called after a company we know and its office."""
+    return any(_IN_THEIR_NAME.match(re.sub(r"[\W\d_]+", " ", box[0].partition("@")[0]).strip()) and not _IS_FAKE.match(text, box.end()) for box in islice(_A_MAILBOX.finditer(text), 10))
+
+
 def _elsewhere(text: str) -> bool:
     """Whether it tells you to write to a free mailbox, or to a name in a chat."""
-    if _IN_A_CHAT.search(text):
+    if _IN_A_CHAT.search(text) or _a_borrowed_box(text):
         return True
     for box in islice(_A_MAILBOX.finditer(text), 10):
         said = re.split(r"[.!?]\s", text[max(0, box.start() - 110):box.start()])[-1]
@@ -206,8 +232,8 @@ def a_strange_number(text: str) -> bool:
 
 
 # --- What it says has happened ----------------------------------------------------
-_THING = (r"(?:accounts?|acct|identity|identit[e\u00e9]|licen[cs]e|registration|permis|immatriculation|cards?|access|profile|services?(?! (?:canada|ontario|qu[e\u00e9]bec|cent(?:re|er)s?|desk|counter|station)\b)|sin|ssn|s\.i\.n|benefits?|membership|plan|subscription|banking|payments?|funds?|money|savings|sim|transfers?|log-?in|password|wallet|id|line|"
-          r"computer|device|phone|parcel|package|shipment|delivery|refund|deposit|e-?transfer|cheques?|balance|bill|tickets?|points|reservation|payouts?|withdrawals?|permit|visa|licen[cs]e plate|plates?|items?|"
+_THING = (r"(?:accounts?|acct|i ?cloud(?! (?:drive|photos?|music|links?|calendar|folder|album)\b)|identity|identit[e\u00e9]|licen[cs]e|registration|permis|immatriculation|cards?|access|profile|services?(?! (?:canada|ontario|qu[e\u00e9]bec|cent(?:re|er)s?|desk|counter|station)\b)|sin|ssn|s\.i\.n|benefits?|membership|plan|subscription|banking|payments?|funds?|money|savings|sim|transfers?|log-?in|password|wallet|id|line|"
+          r"computer|device|phone|parcel|package|shipment|delivery|refund|deposit|e-?transfer|cheques?|balance|bill|tickets?|points|reservation|bookings?|payouts?|withdrawals?|permit|visa|licen[cs]e plate|plates?|items?|"
           r"comptes?|cartes?|acc[e\u00e8]s ?d?|profil|plaque|nas|prestations|forfait|abonnement|paiements?|fonds|argent|virements?|mot de passe|identifiant|ligne|ordinateur|appareil|t[e\u00e9]l[e\u00e9]phone|colis|livraison|"
           r"remboursement|d[e\u00e9]p[o\u00f4]t|ch[e\u00e8]ques?|solde|courant|[e\u00e9]lectricit[e\u00e9])")
 _WRONG = (r"(?:block\w*|lock(?:ed|out|ing)|suspen\w*|frozen|freez\w*|froze|limited|restrict\w*|disabl\w*|deactivat\w*|on hold|held|compromis\w*|hack\w*|breach\w*|at risk|(?:not|isn'?t) safe|unsafe|flagged|"
@@ -289,6 +315,28 @@ _A_VISIT = _any(r"\b(?:appointments?|rendez-?vous|rdv|surveys?|sondages?|intervi
                 r"research|opinion|avis sur|reach (?:him|her)|(?:stops?|minutes?|mins?) away|driver is (?:outside|here|nearby|at)|devant (?:chez vous|la porte)|joignez-l[ea]|"
                 r"\$ ?\d+(?:\.\d\d)? ?(?:/|per|a) ?mo(?:nth)?\b|add a line|upgrades?|save (?:up to|on|\$)|sales?|deals?|black friday|boxing (?:day|week)|pre-?order|trade-?in|switch to|next phone|prochain t[e\u00e9]l[e\u00e9]phone|soldes|promotions?)\b")
 
+# "Rogers: your bill is overdue, call 647-555-0129 to pay." These send one bill from one desk. A bank's branch or an insurer's agent has a number of its own.
+_ONE_BILL = re.compile("|".join(rf"(?<!\w)(?:{NAMES[site]})(?!\w)" for site in (
+    "rogers.com", "bell.ca", "telus.com", "fido.ca", "virginplus.ca", "freedommobile.ca", "videotron.com", "cogeco.ca", "chatrwireless.com", "shaw.ca", "koodomobile.com", "luckymobile.ca",
+    "verizon.com", "att.com", "t-mobile.com", "spectrum.com", "xfinity.com", "directv.com", "dish.com", "optus.com.au", "telstra.com.au", "o2.co.uk", "vodafone.co.uk", "virginmedia.com",
+    "hydroone.com", "hydroquebec.com", "enbridgegas.com", "torontohydro.com", "hydroottawa.com", "bchydro.com", "fortisbc.com", "epcor.com", "enmax.com", "alectrautilities.com", "nbpower.com", "saskpower.com",
+    "hydro.mb.ca", "energir.com", "nspower.ca", "pge.com", "coned.com", "duke-energy.com", "britishgas.co.uk", "edfenergy.com", "eonnext.com", "octopus.energy", "scottishpower.co.uk", "ovoenergy.com",
+    "thameswater.co.uk", "sunpass.com", "txtag.org", "illinoistollway.com", "bayareafastrak.org", "e-zpassny.com", "ezdrivema.com", "linkt.com.au")), re.I)
+_A_BILL = r"(?:bills?|balances?|accounts?|acct|invoices?|payments?|amounts?|factures?|soldes?|comptes?|paiements?)"
+_OWING = _any(rf"\b{_A_BILL}\b[^.!?]{{0,40}}\b(?:overdue|past due|unpaid|in arrears|(?:not|never) (?:been )?(?:received|paid)|missed|owing|a debt|impay[e\u00e9]\w*|en retard|en souffrance|non (?:pay|re[c\u00e7]u)[e\u00e9]?\w*|pas (?:\w+ )?(?:pay[e\u00e9]|re[c\u00e7]u)\w*)\b",
+              rf"\b(?:overdue|past due|unpaid|outstanding|missed|late)\b[^.!?]{{0,20}}\b{_A_BILL}\b", r"\bnon-?pa(?:y|ie)ment\b", r"\byou (?:still )?owe\b", r"\bvous (?:nous )?devez \$? ?\d")
+_CALL_IT = re.compile(rf"\b(?<!\bfor )(?<!you )(?<!we )(?<!we'll )(?<!i'll ){_CALL}\b[^.!?]{{0,50}}$", re.I)
+_PAY_IT_TO = re.compile(r"\b(?:pay|send|submit|e-?transfer|payez|envoyez|virez|transf[e\u00e9]rez)\b[^.!?]{0,60}\b(?:to|at|au|[\u00e0a])\W{0,3}$", re.I)
+_E_TRANSFER = _any(r"\b(?:e-?transfer|interac|virement)\b")
+
+
+def _wants_it_paid_there(text: str, name: str) -> bool:
+    """Whether a company that sends one bill from one desk wants it settled over a number that isn't its own."""
+    if not _ONE_BILL.search(name) or _COLLECTOR.search(text):
+        return False
+    before = [text[max(0, number.start() - 90):number.start()] for number in _strange(text)]
+    return bool(_E_TRANSFER.search(text)) and any(map(_PAY_IT_TO.search, before)) or bool(_OWING.search(text)) and any(map(_CALL_IT.search, before))
+
 
 def _nobodys_branch(text: str, name: str) -> bool:
     return not _SELLERS.search(name) and any(_ONE_DESK.search(name) or _FREE_CALL.match(number[0]) or _WHATSAPP.search(text, max(0, number.start() - 60), number.end() + 40) for number in _strange(text))
@@ -304,8 +352,20 @@ _PICK_IT_UP = re.compile(r"\b(?:being )?(?:held|hold(?:ing)?|on hold|waiting)\b(
 _NO_END = re.compile(r"(?<=\b[^\W\d_])\.(?=\s)|(?<=\w)\.(?=\w)|\.(?=\d)")
 
 
+# The power or the line goes off for that, never your card, your sign-in or your parcel.
+_THE_LINES = _any(r"\b(?:services?|internet|power|electricity|water|gas|network|wi-?fi|tv|lines?|phone|device|courant|[e\u00e9]lectricit[e\u00e9]|eau|gaz|r[e\u00e9]seau|lignes?|t[e\u00e9]l[e\u00e9]phone|appareil)\b")
+
+
+# "Call 1-877-555-0190 from 9 am to 5 pm to confirm": the hours of whoever answers, and they want something of you.
+_THEIR_HOURS = re.compile(rf"\b{_CALL}\b[^.!?]{{0,120}}", re.I)
+_SO_THAT = re.compile(rf"\b{_CALL}\b[^.!?]{{0,60}}?(?:\b(?:to|and|pour|et) (?!(?:learn|ask|find out|hear|know|en savoir|poser|\d)\b)|\b(?:right away|immediately|now|at once|imm[e\u00e9]diatement|maintenant)\b)", re.I)
+
+
 def _planned_work(text: str) -> bool:
-    return bool(_AT_WORK.search(text) and _FOR_HOURS.search(text)) and not _PAY_TO_STOP.search(text)
+    """A crew has a local number. The company's own free number we know, so any other one may only be there for questions."""
+    if not _AT_WORK.search(text) or _PAY_TO_STOP.search(text) or not _FOR_HOURS.search(_THEIR_HOURS.sub(" ", text)):
+        return False
+    return not any(_FREE_CALL.match(number[0]) for number in _strange(text)) or not _SO_THAT.search(text)
 
 
 def _happened(text: str) -> bool:
@@ -315,21 +375,21 @@ def _happened(text: str) -> bool:
     text = _PICK_IT_UP.sub(" ", text)
     if _WENT_THROUGH.search(text) and _TO_STOP_IT.search(text):
         return True
-    if _planned_work(text):
-        return False
-    return any(story.search(text) for story in (_TROUBLE, _NEW_THING, _COULD_NOT, _PROBLEM, _STORAGE, _CUT_OFF, _HELD_PARCEL, _FLIGHT, _LAW, _ANSWER, _A_CODE, _RULES, _BUG)) or \
+    trouble = _TROUBLE.search(_THE_LINES.sub(" ", text)) if _planned_work(text) else _TROUBLE.search(text) or _CUT_OFF.search(text)
+    return bool(trouble) or any(story.search(text) for story in (_NEW_THING, _COULD_NOT, _PROBLEM, _STORAGE, _HELD_PARCEL, _FLIGHT, _LAW, _ANSWER, _A_CODE, _RULES, _BUG)) or \
         bool(_SUM.search(text) and (_SPENT.search(text) and _NOT_YOU.search(text) or _NOT_PAID.search(text) or _IT_RENEWS.search(text)))
 
 
 # "... Call 613-555-0142. Larkfield Heating": signed at the end.
-_SIGNED_BELOW = re.compile(r"[\d.!?)] ?[-\u2013\u2014~]? ?(?!(?:Today|Now|Tonight|Urgent|Call|Text|Reply|Thanks|Merci|Ref|Final)\b)(?:[A-Z\u00c0-\u00dd][\w'&.-]*,? ){0,3}[A-Z\u00c0-\u00dd][\w'&.-]+\W*$")
+_SIGNED_BELOW = re.compile(r"[\d.!?)] ?[-\u2013\u2014~]? ?(?!(?:Today|Now|Tonight|Urgent|Call|Text|Reply|Thanks|Merci|Ref|Final|Cheers|Regards|Best(?! Buy)|Sincerely|Cordialement)\b)(?:[A-Z\u00c0-\u00dd][\w'&.-]*,? ){0,3}[A-Z\u00c0-\u00dd][\w'&.-]+\W*$")
 _SIGNED_AT = re.compile(r"\b(?:[Tt]hanks|[Tt]hank you|[Cc]heers|[Rr]egards|[Bb]est|[Ss]incerely|[Mm]erci|[Cc]ordialement)\b[,!.]{0,2} ?[A-Z\u00c0-\u00dd][\w'-]+,? (?:at|from|with|of|de|du|chez)\W{1,3}(?:the )?"
                         r"(?P<firm>[A-Z\u00c0-\u00dd][\w'&. -]{2,40})\W*$")
 _SAYS_WHO = _any(r"\b(?:this is|it'?s|i'?m|i am|my name is|here is|ici|c'est|je suis)\b[^.!?]{1,40}?\b(?:from|at|with|of|de|du|des|chez)\b(?P<who>[^.!?,:;\n]{0,40})")
 # "Vehicle Service Dept" and "Student Aid Center" sound like an office and name nobody.
 _OFFICE = _ANY_NAME | frozenset("borrower borrowers auto automobile car motor vehicle vehicles warranty warranties garantie garanties student students aid aide loan forgiveness energy power savings saving program programs programme "
                                 "programmes processing enrollment lending lender lenders approval approvals approved final last second third attempt of for and the our les des aux de du pr\u00eat pr\u00eats pret prets "
-                                "\u00e9tudiant \u00e9tudiants etudiant etudiants v\u00e9hicule v\u00e9hicules vehicule vehicules centre bureau national nationale dernier derni\u00e8re avis rappel \u00e9nergie energie".split())
+                                "\u00e9tudiant \u00e9tudiants etudiant etudiants v\u00e9hicule v\u00e9hicules vehicule vehicules centre bureau national nationale dernier derni\u00e8re avis rappel \u00e9nergie energie "
+                                "care extended coverage plan plans solutions group division collection collections debt debts recovery litigation judicial recouvrement".split())
 
 
 def _names_nobody(words: str) -> bool:
@@ -378,6 +438,11 @@ def _its_name(text: str) -> tuple[str, str]:
     return "", text if _CALL_THEM.search(text) or _ABOUT_YOURS.search(text) and not _somebody_else(text) and not _FAMILY.search(text) else ""
 
 
+def _a_friend(text: str) -> bool:
+    """Whether somebody you know wants to be called back. No friend of yours has a toll-free number."""
+    return bool(_FAMILY.search(text)) and not any(_NO_FRIEND.match(number[0]) for number in islice(_PHONE.finditer(text), 10))
+
+
 def means_the_sender(text: str) -> bool:
     """"Call the number above", "call me back on this number"."""
     return any(not _NOT_THAT.search(text, max(0, said.start() - 40), said.start()) for said in islice(_THE_ONE_ABOVE.finditer(text), 5))
@@ -399,15 +464,17 @@ def not_their_number(text: str, hosts: Iterable[str] = ()) -> bool:
     if not told:
         # Nobody signs it, and the only company in it is the one its link goes to.
         theirs = [host for host in islice(hosts, 5) if vouched_for(host)]
-        return bool(theirs) and not _somebody_else(text) and not _FAMILY.search(text) and _nobodys_branch(text, "") and \
+        return bool(theirs) and not _somebody_else(text) and not _a_friend(text) and _nobodys_branch(text, "") and \
             (_happened(text) or any(map(numbers_known, theirs)) and bool(_OF_YOURS.search(text)) and not _A_VISIT.search(text))
     if not name and _ACCOUNT_THERE.search(told) and _nobodys_branch(told, "") and not _A_VISIT.search(told) and not _COLLECTOR.search(told):
         return True
-    if name and not _FAMILY.search(told) and (_elsewhere(told) or _nobodys_branch(told, name) and _OF_YOURS.search(told) and not _A_VISIT.search(told) and not _planned_work(told)):
+    if _wants_it_paid_there(told, name or _ABOUT_YOURS.search(told) and told or ""):
+        return True
+    if name and _a_borrowed_box(told) or name and not _a_friend(told) and (_elsewhere(told) or _nobodys_branch(told, name) and _OF_YOURS.search(told) and not _A_VISIT.search(told) and not _planned_work(told)):
         return True
     return (a_strange_number(told) and not _where_you_collect(told, name) and not _their_partner(told, name) or bool(_elsewhere(told))) and _happened(told)
 
 
 def writes_elsewhere(text: str) -> bool:
     """Whether it tells such a story and wants the answer in a free mailbox or on Telegram."""
-    return bool(_elsewhere(text)) and not _FAMILY.search(text) and _happened(text)
+    return _a_borrowed_box(text) or bool(_elsewhere(text)) and not _FAMILY.search(text) and _happened(text)

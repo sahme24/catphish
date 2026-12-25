@@ -8,6 +8,7 @@ so there is one warning at most."""
 from __future__ import annotations
 
 import re
+from itertools import islice
 
 from .models import WARN, Finding
 from .stories import _MONEY_SUM, FROM_THEM, PLACE_CODE, _any, _near, sentences
@@ -242,37 +243,50 @@ _A_STORY = _any(r"\b(?:movies?|films?|episodes?|season \d|series|chapters?|novel
                 # "There's a scam where they say a hitman was hired to kill you": somebody who warns you.
                 r"\b(?:scams?|hoax)\b[^.!?]{0,20}\b(?:where they|going (?:a?round|about))\b", r"\bscammers?\b[^.!?]{0,30}\b(?:say|claim|text|send|pretend|threaten|call)\w*\b",
                 r"\bfake (?:texts?|messages?|calls?|e-?mails?|threats?)\b[^.!?]{0,30}\b(?:going (?:a?round|about)|say\w*|claim\w*)\b")
+# "This is not one of those scams going around", "don't think this is a movie": then it isn't about one.
+_NO_STORY = re.compile(r"(?:\b(?:this|it|that)(?:(?:'s| is| was)? (?:not|no)|(?: is| was)?n'?t|(?:'s| is| was)? never)|\bain'?t|\bdon'?t (?:think|believe) (?:that )?(?:this|it|that)(?: is|'s)?|\bdo not (?:think|believe) (?:that )?(?:this|it|that)(?: is|'s)?|\bnot)"
+                       r"(?: (?:just|only|some|another|one|of|those|these|the|a|an|any|like|from|in|your|no|kind|sort|usual|stupid|dumb|cheap|random))* {1,2}$", re.I)
 # "This is no movie. I was paid to kill you" tells no story.
 _FROM_ME = _any(r"\b(?:paid|hired|sent|ordered|contracted|offered) (?:me|us)\b", r"\bpay (?:me|us)\b", r"\b(?:my|our) (?:men|guys|boys|people|girl(?:s|'s|s')?|workers?|e?scorts?|boss|bosses|client)\b",
                 r"\b(?:i|we)(?: \w+){0,2} (?:hired|paid|sent|ordered|contracted|offered) to\b", r"\b(?:i|we)(?:'ll|'m| am| are| will| can| could| know| have)(?: \w+){0,3} (?:kill|find|hurt|visit|watching|spare|where you|handle)\b")
 # "Send $900 or my men visit your family tonight." Among friends it's twenty dollars and a "lol".
 _YOURS = r"your (?:family|kids?|children|wife|husband|mothers?|mom|mum|parents|daughters?|sons?)\b(?!['\u2019])"
 _MY_MEN = r"\b(?:my|our) (?:men|guys|boys|people)\b(?:(?!n't|n\u2019t|\bnot\b|\bcannot\b)[^.!?]){0,20}\b"
+_HURTS = r"(?: (?!not\b|never\b)\w+)? (?:kill|hurt|harm|murder)\b[^.!?]{0,20}\b"
 _YOUR_FAMILY = _any(rf"{_MY_MEN}(?:com(?:e|es|ing)|go|goes|going) after\b[^.!?]{{0,12}}\b{_YOURS}",
-                    rf"\b(?:i|we)(?:'ll| will| am going to|'m going to| are going to| can)(?: (?!not\b|never\b)\w+)? (?:kill|hurt|harm|murder)\b[^.!?]{{0,20}}\b(?:{_YOURS}|you and your\b)")
+                    rf"\b(?:i|we)(?:'ll| will| am going to|'m going to| are going to| can){_HURTS}(?:{_YOURS}|you and your\b)",
+                    rf"\b(?:my|our) (?:boss(?:es)?|client|crew|brothers?|friends?|men|guys|boys|people) (?:will|(?:is|are) going to|can|wants? to){_HURTS}(?:{_YOURS}|you and your\b)")
 # A mover's men visit your parents too, but not as an "or else".
 _YOUR_DOOR = _any(rf"{_MY_MEN}(?:visit|com(?:e|es|ing) (?:for|to)|go(?:es|ing)? to|find|get)\b[^.!?]{{0,12}}\b{_YOURS}")
-_OTHERWISE = _any(r"\bor (?:else )?(?:my|our) (?:men|guys|boys|people)\b", r"\bif you (?:don'?t|do not|refuse to|won'?t) (?:pay|send|transfer|give|answer|call)\b", r"\bor else\b",
+_OTHERWISE = _any(r"\bor (?:else )?(?:my|our) (?:men|guys|boys|people)\b", r"\bif you (?:don'?t|do not|refuse to|won'?t) (?:pay|send|transfer|give)\b", r"\bor else\b",
                   r"\byou have (?:only )?\d{1,2} (?:hours?|hrs|minutes?|mins)\b")
 _A_RANSOM = _any(r"[$\u00a3\u20ac] ?\d{3,}|[$\u00a3\u20ac] ?\d{1,3}[, ]\d{3}", r"\b\d{3,6} ?(?:dollars?|usd|cad|euros?|pounds)\b", r"\b(?:bitcoins?|btc|crypto|gift ?cards?)\b")
+# Whoever wants this money in crypto or gift cards is no friend and no mover.
+_HIDDEN_MONEY = _any(r"\b(?:bitcoins?|btc|crypto\w*|usdt|ethereum|gift ?cards?)\b")
+_OR_WE = _any(r"\bor (?:i|we|they)(?:'ll| will|'re| are|'m| am) (?!not\b)")
+_YOUR_HOUSE = _any(r"\b(?:i|we|they|my (?:men|guys|boys|people))(?:'ll| will|'re| are|'m| am)? (?:(?:come|comes|coming|go|going|show up|visit|visiting|drive|driving)|(?:be|send\w*) [^.!?]{0,20}?)(?: (?:over|up|right|straight|to|at|by|for|see))* your (?:family(?:['\u2019]?s)?|parents?['\u2019]?|kids?['\u2019]?|mother'?s|wife'?s|\w+ )? ?(?:house|home|place|door|address|school)\b")
 _LAUGHS = _any(r"\b(?:lo+l|lmao|(?:ha){2,}h?|jk|just kidding)\b", r"[\U0001f602\U0001f923\U0001f606\U0001f61c]")
 # "She is only 15 and you texted her. Call me before I go to the police."
 _A_MINOR = _any(r"\b(?:daughter|son|child|kid|niece|sister|girl|boy)\b[^.!?]{0,60}\b(?:under-?age|a minor|1[2-7] ?(?:years?|yrs?|yo|y/o))\b",
-                r"\b(?:she|he)(?:'s| is)(?: only| just)? (?:under-?age|a minor|1[2-7]\b)")
+                r"\b(?:she|he)(?:'s| is)(?: only| just)? (?:under-?age|a minor|1[2-7]\b)", r"\b(?:daughter|son|child|kid|niece|sister|girl|boy) (?:\w+ )?(?:is|who is|just turned) (?:only |just |barely )?1[2-7]\b")
 _BLAMES_YOU = _any(r"\b(?:have|get|getting|see) you (?:arrested|locked up|charged|put away)\b", r"\bcharges against you\b", r"\bdealing with you\b", r"\byou had (?:her|him) send\b",
                    r"\byou (?:\w+ )?(?:sent|texted|messaged|contacted|talk(?:ed|ing) to|chatt(?:ed|ing) with)\b[^.!?]{0,20}\b(?:her|him|my (?:\w+ )?(?:daughter|son|child|kid))\b")
 _THE_LAW = _any(r"\b(?:police|law enforcement|arrested|charges|courts?|detective|sheriff|locked up)\b")
 _TALK_TO_ME = _any(r"\b(?:call|contact|text|message|answer|reach) (?:me|us)\b", r"\b(?:we|you) (?:need|have) to (?:talk|speak)\b")
 # A worried parent writes "I want to talk before I call the police". The scammer gives you minutes, or a price.
 _OR_ELSE_NOW = _any(r"\b(?:press(?:ing)? charges|charges against|arrest(?:ed)?|locked up|put away|warrant|unless|or else|immediately|asap|right (?:now|away)|dealing with you)\b",
-                    r"\b(?:call|contact|text|message|answer|reach) (?:me|us)\b[^.!?]{0,20}\b(?:now|before (?:i|we))\b", r"\b(?:pay|money|settle|compensat\w*|lawyer)\b")
+                    r"\b(?:call|contact|text|message|answer|reach) (?:me|us)\b[^.!?]{0,20}\b(?:now|before (?:i|we))\b", r"\b(?:pay|money|settle|compensat\w*|lawyer)\b",
+                    r"\b(?:going|taking|heading|driving|bringing|on my way|reporting|handing)\b[^.!?]{0,40}\b(?:police|sheriff|cops|station|detective|court)\b[^.!?]{0,25}\b(?:today|tonight|now|tomorrow|in (?:\d+|an?|a few) (?:min\w*|hours?))\b",
+                    r"\b(?:i|we)(?:'ve| have)? (?:got |have |saved |kept )?(?:all |every )?(?:of )?(?:the|your) (?:\w+ )?(?:chats?|messages|texts|screen ?shots|pictures|photos|pics|videos)\b")
 
 
 def _threatens_you(text: str) -> bool:
-    if _A_STORY.search(text) and not _FROM_ME.search(text):
+    if not _FROM_ME.search(text) and any(not _NO_STORY.search(text, max(0, told.start() - 80), told.start()) for told in islice(_A_STORY.finditer(text), 10)):
         return False
+    hidden = _HIDDEN_MONEY.search(text)
+    otherwise = _OTHERWISE.search(text) or hidden and _OR_WE.search(text)
     return bool(_FOR_HIRE.search(text) and _TO_BE_SPARED.search(text) or _GANG.search(text) and _HARM.search(text) and _SETTLE.search(text) or
-                (_YOUR_FAMILY.search(text) or _YOUR_DOOR.search(text) and _OTHERWISE.search(text)) and _A_RANSOM.search(text) and not _LAUGHS.search(text))
+                (_YOUR_FAMILY.search(text) or otherwise and (_YOUR_DOOR.search(text) or hidden and _YOUR_HOUSE.search(text))) and _A_RANSOM.search(text) and (hidden or not _LAUGHS.search(text)))
 
 
 def _angry_parent(text: str) -> bool:
@@ -284,7 +298,9 @@ _SUGAR = _any(r"\bsugar ?(?:bab(?:y|ies)|daddy|momm[ay]|mama|mummy|boy|girl)\b")
 _ALLOWANCE = _any(r"\ballowance\b", r"\b(?:pay|cover|help with|take care of) (?:\w+ )?(?:your|ur) (?:\w+ )?bills\b", r"\bhelp with bills\b", r"\bspoil you\b")
 _I_OFFER = _any(r"\b(?:i|i'm|im|i'll|i'd|we)\b")
 # A joke among friends names no terms.
-_ITS_TERMS = _any(r"\b(?:allowance|weekly|monthly|bi-?weekly|(?:per|a|every|each) (?:week|month))\b", r"[$\u00a3\u20ac] ?\d", r"\b(?:looking|search\w*) for\b|\bseeking\b|\bin need of\b|\b(?:need|want) (?:a|an|one)\b")
+_ITS_TERMS = _any(r"\b(?:allowance|weekly|monthly|bi-?weekly|(?:per|a|every|each) (?:week|month))\b", r"[$\u00a3\u20ac] ?\d", r"\b(?:looking|search\w*) for\b|\bseeking\b|\bin need of\b",
+                  # "I need a rich sugar daddy to pay for these groceries" is the joke.
+                  r"\b(?:need|want) (?:a|an|one)\b(?!(?: \w+){0,2} sugar ?(?:daddy|momm|mama|mummy))", r"\b(?:do|would|will|can) you (?:\w+ )?(?:need|want) (?:a|an)\b", r"\b(?:be|become|as) (?:your|ur|my) (?:\w+ )?sugar\b")
 _I_REPORTED = _any(r"\bi\b[^.!?]{0,20}\b(?:ac+ident?(?:al|ial)?l?e?y|mistakenly|by (?:accident|mistake))\b[^.!?]{0,12}\breport\w*\b[^.!?]{0,25}\b(?:accounts?|profile|steam|discord)\b",
                    r"\bi\b[^.!?]{0,20}\breported\b[^.!?]{0,30}\b(?:account|profile)\b[^.!?]{0,40}\b(?:by (?:accident|mistake)|accidentally|mistakenly)\b")
 _PLAYED_ON = _any(r"\b(?:steam|discord|roblox|epic|valorant|play ?station|psn|xbox|instagram|facebook|tik ?tok)\b")
@@ -294,6 +310,8 @@ _ASK_THE_ADMIN = _any(r"\b(?:add|talk to|contact|message|explain|speak (?:to|wit
 _SLIPPED = _any(r"\b(?:meant|wanted|trying|tried|going) to (?:mute|block|hide|like|follow|reply|pin|share|copy|add)\b", r"\b(?:server|group|channel|guild|clan|parents)(?:'s|')? (?:mods?|moderators?|admins?|owner)\b")
 _OR_LOSE_IT = _any(r"\b(?:bann?(?:ed)?|suspend\w*|terminat\w*|locked|disabled|deleted?|blocked|removed|lose (?:your|the|it))\b",
                    r"\badd (?:him|her|them|(?:the|this|my) (?:[\w-]+ ){0,2}(?:admin\w*|moderator|support|agent|friend))\b")
+# Steam's own people don't talk to players who report each other.
+_ITS_STAFF = _any(r"\b(?:steam|valve|discord|roblox|epic(?: games)?|riot|play ?station|psn|xbox|instagram|facebook|meta|tik ?tok)(?:'s)? (?:\w+ )?(?:admins?|administrators?|support|employees?|staff|agents?|managers?|officials?|representatives?)\b")
 _HAS_YOUR_PHONE = _any(r"\b(?:bought|purchased|have|got|found|sold|buy)\b[^.!?]{0,60}\b(?:i ?phone|i ?pad|apple|mobile|android|device|phone)\b", r"\byour (?:\w+ ){0,3}(?:i ?phone|i ?pad|device|phone)\b[^.!?]{0,40}\b(?:sold|bought|auction\w*|dealer)\b")
 _LET_IT_GO = _any(r"\b(?:remove|delete|erase|unlink|unlock)\b[^.!?]{0,40}\b(?:device|i ?phone|phone|it|apple id|i ?cloud|account)\b")
 _OR_ELSE = _any(r"\b(?:leak\w*|expos\w*|black market|dark web|hackers?|auction\w*)\b")
@@ -306,7 +324,7 @@ def _sugar(text: str) -> bool:
 
 def _reported_by_mistake(text: str) -> bool:
     return bool(_I_REPORTED.search(text) and _PLAYED_ON.search(text) and _ASK_THE_ADMIN.search(text) and
-                (not _SLIPPED.search(text) or _OR_LOSE_IT.search(text)))
+                (not _SLIPPED.search(text) or _OR_LOSE_IT.search(text) or _ITS_STAFF.search(text)))
 
 
 def _lost_phone(text: str) -> bool:
