@@ -155,7 +155,7 @@ _IS_FAKE = re.compile(r"\W{0,3}(?:is|are|was|were|est) (?:(?:a|an|une?|total|not
 # "We'll send it to jo@gmail.com", "this message was sent to ...", "the contact email was changed to ...": your own mailbox, or a friend's.
 _NO_ORDER = re.compile(r"\b(?:we|i|they|(?:he|she|it)(?:['\u2019]ll| (?:will|can|may|has|was|is))|nous|on|ils|elles?|je|was|were|been|be|being|is|are|has|had|a|an|the|this|that|these|those|any|each|no|new|your|our|my|his|her|their|by|via|through|"
                        r"recovery|confirmation|backup|emergency|trusted|account|un|une|le|la|les|votre|notre|vos|nos|mon|ton|ma|ta|ce|cette|par)(?:['\u2019](?:ll|ve|d|re|s|m))?"
-                       r"(?: (?:will|would|shall|can|may|just|also|now|then|soon|have|has|only|already|[a-z]+ly|first|second|last|short|quick|separate|contact|e-?mail|confirmation|following))* {1,2}$", re.I)
+                       r"(?: (?:will|would|shall|can|may|just|also|now|then|soon|have|has|already|[a-z]+ly|first|second|last|short|quick|separate|contact|e-?mail|confirmation|following))* {1,2}$", re.I)
 _ABOUT_IT = re.compile(r"\b(?:sent|linked|registered|belong\w*|associated|changed|updated|set|added|used|envoy[e\u00e9]e?s?|li[e\u00e9]e?s?|associ[e\u00e9]e?s?)\b"
                        r"(?: (?:to|with|at|by|via|for|as|your|the|following|e-?mail|address|account|mailbox|inbox|au|par|\u00e0|votre|courriel|adresse|compte)\b){0,5}\W{0,3}$", re.I)
 _IN_A_CHAT = _any(r"\btelegram\b\W{0,3}(?:at |on |to |us |sur |channel )?(?:@\w{3,}|\+?\d[\d ()-]{6,}|t\.me/)", r"@\w{3,40}\W{1,3}(?:(?:on|via|sur|in|dans) )?telegram\b", r"\bt\.me/\w{3,}",
