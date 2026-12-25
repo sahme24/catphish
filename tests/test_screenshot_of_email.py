@@ -241,6 +241,14 @@ def test_an_address_that_holds_another_one():
     assert asked_sites(words, ["larkcove.example", "www.paypal.com", "greencairn.example"]) == ["larkcove.example", "greencairn.example"]
 
 
+def test_a_link_shown_without_https():
+    """A picture shows the address the way the mail app writes it, often with no https in front."""
+    words = "We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed. larkcove-desk.example/login Reply Forward"
+    assert asked_sites(words, ["larkcove-desk.example"]) == ["larkcove-desk.example"]
+    # Not inside somebody's address, and not in the small print.
+    assert asked_sites("Questions? Write to help@larkcove.example or see larkcove.example/privacy", ["larkcove.example"]) == []
+
+
 def test_texts_are_judged_as_before():
     """Not a picture, or a picture of a text: the checks for emails stay out of it."""
     for message in (*LETTERS.values(), *SAME_PASSWORD, *A_CARD_FOR_YOU, *BOOKED):

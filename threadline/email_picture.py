@@ -209,17 +209,25 @@ def _told_to_use(before: str, after: str) -> bool:
     return bool(behind) and not _SMALL_PRINT.search(before[-60:]) and not _SMALL_PRINT.search(after[:behind.end() + 40])
 
 
+def _links_in(words: str, sites: list[str]):
+    """The links written out in `words`. A picture often shows one with no http or www in front: "marlbrook.example/login"."""
+    bare = sorted({site.lower() for site in sites if site}, key=len, reverse=True)
+    if not bare:
+        return _LINK.finditer(words)
+    return re.finditer(rf"{_LINK.pattern}|(?<![\w@./:-])(?P<bare>{'|'.join(map(re.escape, bare))})(?![\w@-]|\.\w)(?:/[^\s<>\"')\]]{{0,2000}})?", words, re.I)
+
+
 def asked_sites(words: str, sites: list[str]) -> list[str]:
     """Those of the `sites` whose link is written out right beside what the email wants you to do."""
     words, asked, last, said = words[:20_000], [], 0, False
-    links = list(islice(_LINK.finditer(words), 200))
+    links = list(islice(_links_in(words, sites), 200))
     for link, following in zip(links, [*links[1:], None]):
         # An address can hold any word, so the words of the one before don't count.
         before = words[max(last, link.start() - 260):link.start()]
         after = words[link.end():min(link.end() + 200, following.start() if following else len(words))]
         # "Sign in at https://... or https://...": the second one as well.
         said = _told_to_use(before, after) or said and len(before) <= 25 and not re.search(r"[.!?]\s", before) and not _SMALL_PRINT.search(before)
-        last, host, whole = link.end(), link["host"].lower(), link.group().lower()
+        last, host, whole = link.end(), (link["host"] or link["bare"]).lower(), link.group().lower()
         if said:
             asked += [site for site in sites if site and host in (site, f"www.{site}")] or [site for site in sites if site and site in whole]
     return list(dict.fromkeys(asked))
