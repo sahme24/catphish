@@ -16,6 +16,7 @@
     (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0);
   document.documentElement.dataset.device = mobile ? "phone" : "desktop";
   if (/Android/i.test(ua)) document.documentElement.dataset.os = "android";
+  else if (/iPhone|iPod/.test(ua)) document.documentElement.dataset.os = "iphone";
 })();
 </script>
 <title>CatPhish AI: check emails and texts for scams</title>
@@ -58,7 +59,9 @@
   html:not([data-device="desktop"]) .for-desktop,
   html[data-device="desktop"] .for-phone { display: none !important; }
   html:not([data-os="android"]) .for-android,
-  html[data-os="android"] .not-android { display: none !important; }
+  html[data-os="android"] .not-android,
+  html:not([data-os="iphone"]) .for-iphone,
+  html[data-os="iphone"] .not-iphone { display: none !important; }
   .lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ------------------------------------------------------------ hero */
@@ -121,7 +124,7 @@
   html:not([data-device="phone"]) :is(.ask, .ask-note) { display: none; }
   .hero-ctas .ask { flex: 1 1 100%; min-height: 60px; font-size: 20px; gap: 12px; display: flex; align-items: center; justify-content: center; }
   .hero-ctas .ask svg { flex-shrink: 0; }
-  html[data-device="phone"] #howLink { flex: 1 1 100%; background: none; border: none; box-shadow: none; color: rgba(255,255,255,0.86); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 6px 0; }
+  html[data-device="phone"] .hero-more { flex: 1 1 100%; background: none; border: none; box-shadow: none; color: rgba(255,255,255,0.86); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 6px 0; }
   .ask-note { flex: 1 1 100%; margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,0.12); font-size: 16px; line-height: 1.45; }
   /* Empty, it takes no room but stays on the page, so a screen reader is
      already listening when words appear in it. */
@@ -153,17 +156,20 @@
     html[data-device="phone"] .hero-copy { margin-top: max(134px, var(--nav, 0px) + 24px); }
     .hero-lead { font-size: 17px; margin: 16px 0 22px; }
     .hero-lead.for-phone { margin: 14px 0 10px; }
+    .hero-lead b { display: block; color: #FFFFFF; font-size: 20px; font-weight: 600; }
     .hero-fade { height: 64px; }
   }
   @media (max-width: 420px) {
     .hero h1 { font-size: 44px; }
     .hero-ctas .btn { flex: 1 1 100%; }
   }
-  /* A short phone keeps what matters on its first screen: what happens to the
-     message, and both buttons. */
+  /* A short phone keeps what matters on its first screen: what it is for, what
+     happens to the message, and both buttons. */
   @media (max-width: 820px) and (max-height: 610px) {
-    .hero-lead.for-phone { display: none; }
-    .ask-terms { margin: 14px 0 14px; }
+    .hero-lead.for-phone { margin: 4px 0 2px; line-height: 1.3; }
+    .hero-lead b { font-size: 18px; }
+    .hero-lead.for-phone span { display: none; }
+    .ask-terms { margin: 0 0 8px; }
   }
 
   /* ----------------------------------------------------------- sheet */
@@ -322,7 +328,9 @@
   .pocket .inbox li + li { border-top: 1px solid #E8E8E8; }
   .pocket .inbox button { align-content: center; padding: 16px; border: 0; font-size: 15px; touch-action: manipulation; }
   .pocket .inbox b { font-size: 16px; }
+  .pocket .inbox .about { color: #0F0F0F; font-size: 15px; font-weight: 600; }
   .pocket .inbox .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .pocket .inbox .about + .preview { -webkit-line-clamp: 1; overflow-wrap: anywhere; }
   .pocket .back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px 0 10px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
   .pocket .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .pocket .message { max-width: none; padding: 4px 16px 20px; }
@@ -815,7 +823,7 @@
   <div class="hero-copy">
     <h1 id="heroTitle"><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
     <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it for an answer, the reasons, and what to do next.</p>
-    <p class="hero-lead for-phone">You get an answer, the reasons, and what to do next.</p>
+    <p class="hero-lead for-phone"><b>For texts, emails and chats.</b> <span>You get an answer, the reasons, and what to do next.</span></p>
     <p class="ask-terms for-phone" id="askTerms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the <a href="/terms">terms</a>. <a href="/privacy">How data is used</a></p>
     <div class="hero-ctas" id="heroCtas">
       <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
@@ -824,7 +832,8 @@
       <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
       <p class="ask-note" id="askNote" role="status"></p>
       <input type="file" id="askFile" accept="image/png,image/jpeg,image/webp" hidden aria-label="Choose a screenshot">
-      <a id="howLink" href="#how" class="btn on-dark lg">See how it works</a>
+      <a id="howLink" href="#how" class="btn on-dark lg hero-more not-iphone">See how it works</a>
+      <a href="/iphone" class="btn on-dark lg hero-more for-iphone">On an iPhone? See the steps</a>
     </div>
     <script>
     /* On a slow connection the two buttons can be tapped before the rest of the
@@ -840,7 +849,7 @@
       addEventListener("load", () => { if (note.textContent && both[0].onclick === tapped) tapped(); });
     })();
     </script>
-    <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. 3 free AI scans a day without an account.</p>
+    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams. </span>3 free AI scans a day without an account.</p>
   </div>
 </section>
 
@@ -957,8 +966,8 @@
         </div>
       </div>
       <div class="next" id="phoneAsk" hidden>
-        <button type="button" class="btn lg dark" id="phoneCheck"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15"/><rect x="9" y="3" width="6" height="3.5" rx="1"/></svg><span>Paste and check</span></button>
-        <p>For a real message, copy it first, then tap this button in CatPhish.</p>
+        <button type="button" class="btn lg dark" id="phoneCheck"><span>Check it</span></button>
+        <p>For a real message, take a screenshot, then tap Check a screenshot in CatPhish.</p>
       </div>
       <div class="next" id="phoneNext" hidden>
         <div class="pair">
@@ -1491,25 +1500,26 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 
 /* The example for phones: pick a message, check it, read the answer. Written
    here like the inbox above, so nothing is scanned and nothing leaves the
-   page. Every answer is the one the real check gives for that text with the
-   AI review off; tests/test_home_phone_demo.py runs them. `link` is the part
+   page. Every answer is the one the real check gives for that message with the
+   AI review off; tests/test_home_phone_demo.py and test_drawn_answers.py run
+   them. The one with a `subject` is an email, the others are texts. `link` is the part
    before and after a smudge, so no address anyone could own is printed. */
 (function pocketDemo() {
   if (document.documentElement.dataset.device !== "phone") return;
   const MESSAGES = [
-    { from: "(555) 013-4477", face: "#", time: "10:32",
+    { from: "Marlbrook Bank", address: "alerts@marlbrook-help.example", time: "10:32", subject: "Your account is locked",
+      body: "We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed.",
+      link: ["marlbrook-", ".click/login"], tone: "bad", answer: "Likely scam",
+      advice: "Don't click or reply. Open the company's site yourself to check.",
+      rows: [["x", "Wording", "Rushes you and asks for your password."],
+        ["x", "Common scam", "An account problem with a link to a site we don't know."],
+        ["x", "Links", "The address ends in .click, which scammers often use."]] },
+    { from: "(555) 013-4477", face: "#", time: "8:15",
       body: "Your parcel is on hold. Pay the $1.99 redelivery fee within 24 hours or it goes back to the sender.",
       link: ["parcel-", ".click/pay"], tone: "bad", answer: "Likely scam",
       advice: "Don't click or reply. Open the company's site yourself to check.",
       rows: [["x", "Wording", "Pushes you to pay within 24 hours."],
         ["x", "Common scam", "A parcel problem with a link to a site we don't know."],
-        ["x", "Links", "The address ends in .click, which scammers often use."]] },
-    { from: "Marlbrook Bank", time: "8:15",
-      body: "We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed.",
-      link: ["mar1brook-", ".click/login"], tone: "bad", answer: "Likely scam",
-      advice: "Don't click or reply. Open the company's site yourself to check.",
-      rows: [["x", "Wording", "Rushes you and asks for your password."],
-        ["x", "Common scam", "An account problem with a link to a site we don't know."],
         ["x", "Links", "The address ends in .click, which scammers often use."]] },
     { from: "Maya Chen", time: "Mon",
       body: "Are we still on for lunch on Saturday? I booked the table for 12:30, and Leo is coming too.",
@@ -1533,7 +1543,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     reader.hidden = $("phoneAsk").hidden = view !== "message";
     card.hidden = $("phoneNext").hidden = view !== "answer";
     check.removeAttribute("aria-disabled");
-    check.querySelector("span").textContent = "Paste and check";
+    check.querySelector("span").textContent = "Check it";
     $("phoneSay").textContent = "";
     if (guide) guide.mark();
     if (!focus) return;
@@ -1546,10 +1556,11 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     const from = make("div", "", "from"), who = make("div"), face = make("i", m.face || m.from[0]);
     face.setAttribute("aria-hidden", "true");
     who.append(make("b", m.from));
+    if (m.address) who.append(make("br"), make("span", m.address));
     from.append(face, who);
-    const subject = make("h4", "Text message", "subject");
+    const subject = make("h4", m.subject || "Text message", "subject");
     subject.tabIndex = -1;
-    const words = make("p", m.body, "bubble");
+    const words = make("p", m.body, m.subject ? "" : "bubble");
     if (m.link) {
       const link = make("span", "", "link"), smudge = make("span", "", "smudge");
       smudge.setAttribute("role", "img");
@@ -1563,7 +1574,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   function answer(tapped = true) {
     const m = MESSAGES[open];
     card.className = "result-card " + m.tone;
-    card.querySelector(".about").textContent = "Text from " + m.from;
+    card.querySelector(".about").textContent = (m.subject ? "Email from " : "Text from ") + m.from;
     card.querySelector(".answer").textContent = m.answer;
     card.querySelector(".do").textContent = m.advice;
     card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
@@ -1583,8 +1594,8 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   list.append(...MESSAGES.map((m, i) => {
     const li = make("li"), button = make("button");
     button.type = "button";
-    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", "Text message", "line first"), " ",
-      make("span", m.body, "line preview"));
+    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", m.subject ? "Email" : "Text message", "line first"), " ",
+      ...(m.subject ? [make("span", m.subject, "line about"), " "] : []), make("span", m.body, "line preview"));
     button.addEventListener("click", () => read(i));
     li.append(button);
     return li;
