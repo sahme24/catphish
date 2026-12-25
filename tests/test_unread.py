@@ -41,11 +41,17 @@ LOCKED = {
     "pasted PGP": _email(f"Content-Type: text/plain\n\n{PGP}"),
     "cut off": _email(f"Content-Type: text/plain\n\n-----BEGIN PGP MESSAGE-----\n\n{NONSENSE}"),
 }
+_WEB = '<img src="https://example.org/a.png" {}>'
 WEB_PICTURE = {
     "picture": '<a href="https://example.org/a"><img src="https://example.org/a.png" width="600"></a>',
     "address without https": "<img src='//example.org/a.png'>",
     "background": '<table background="https://example.org/a.png"><tr><td height="600">&nbsp;</td></tr></table>',
     "background in the style": '<div style="background-image: url(https://example.org/a.png)">&nbsp;</div>',
+    "no border": _WEB.format('style="border-width:0"'),
+    "smallest size": _WEB.format('style="min-height:0;max-width:2in"'),
+    "size in inches": _WEB.format('style="height:2.5in"'),
+    "invisible signs": "\u034f \u200c \u034f\ufe0f" + _WEB.format('width="600"'),
+    "hidden words": '<div style="display:none">A note about your order</div>' + _WEB.format('width="600"'),
 }
 FILE = _email('Content-Type: multipart/mixed; boundary="b"\n\n--b\nContent-Type: text/plain\n\n\n'
               '--b\nContent-Type: application/pdf; name="notes.pdf"\nContent-Disposition: attachment; filename="notes.pdf"\n\n%PDF-1.4\n--b--\n')
@@ -72,7 +78,7 @@ def _says(shown: dict, words: str) -> None:
     assert shown["outcome"]["tone"] == "neutral"
     assert words in shown["outcome"]["advice"] and words in _check(shown, "Reading the email")["detail"]
     assert _check(shown, "Reading the email")["status"] == outcome.FAILED
-    assert _check(shown, "Wording") == {"name": "Wording", "status": outcome.SKIPPED, "detail": "There were no words we could read."}
+    assert not _check(shown, "Wording") and len(shown["checks"]) <= 11
 
 
 @pytest.mark.parametrize("raw", LOCKED.values(), ids=LOCKED)
@@ -89,6 +95,10 @@ def test_a_picture_from_a_website_asks_for_a_screenshot(page):
 
 def test_a_file_without_a_word_is_never_nothing_found():
     _says(_shown(FILE), "It has no words, only a file, and we never open files.")
+
+
+def test_a_picture_written_into_the_email_came_with_it():
+    _says(_shown(_html('<img src="data:image/png;base64,iVBORw0//8A">')), "It's only a picture, and we couldn't read any words in it.")
 
 
 @pytest.mark.parametrize("read", ["", None, "@ 3"], ids=["no words", "not read", "odd signs"])
@@ -112,7 +122,15 @@ def test_a_picture_we_did_read_counts_as_read(monkeypatch):
     _email("Content-Type: text/plain\n\nhttps://example.org/notes\n"),
     _email(f"Content-Type: text/plain\n\nHere is the key we talked about.\n\n{PGP}"),
     _email("Content-Type: text/plain\n\n明日の会議は中止です。\n"),
-], ids=["only a subject", "a dot that counts readers", "words and a picture", "only a link", "words and a locked part", "Japanese"])
+    _html('<img src="https://example.org/open.gif" style="width:1px;height:1px">'),
+    FILE.replace("text/plain\n\n\n", "text/plain; charset=utf-8\n\nहाँ, मैं हूँ।\n"),
+    FILE.replace("text/plain\n\n\n", "text/plain; charset=utf-8\n\nمَرْحَبًا\n"),
+    FILE.replace("text/plain\n\n\n", "text/plain; charset=utf-8\n\n好\n"),
+    FILE.replace("text/plain\n\n\n", "text/plain\n\nVersion: 2\n"),
+    _email("Content-Type: text/plain\n\nVersion: 2\n"),
+    FILE.replace("notes.pdf", "smime.p7s").replace("application/pdf", "application/pkcs7-signature"),
+], ids=["only a subject", "a dot that counts readers", "words and a picture", "only a link", "words and a locked part", "Japanese",
+        "a dot by its style", "Hindi", "Arabic", "one Chinese sign", "a short note and a file", "a short note", "only a signature"])
 def test_an_email_we_read_keeps_its_answer(raw):
     shown = _shown(raw)
     assert shown["outcome"]["label"] == outcome.CHECKS_ONLY and not _check(shown, "Reading the email")

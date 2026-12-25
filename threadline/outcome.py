@@ -402,12 +402,12 @@ def _reading(case) -> dict | None:
     return _check(READING, FAILED, _NOT_READ[why][0]) if why else None
 
 
-def _wording(case, run: Run) -> dict:
+def _wording(case, run: Run) -> dict | None:
     hits = _warnings(case, "content")
     if hits:
         return _check("Wording", HIT, _titles(hits))
     if _reading(case):
-        return _check("Wording", SKIPPED, "There were no words we could read.")
+        return None         # that line says it already, and the extension shows twelve
     if _has(case, "Language not covered"):
         if run.ai == AI_DONE:
             return _check("Wording", SKIPPED,
