@@ -148,6 +148,18 @@ def test_off_by_default(monkeypatch):
     assert client.get("/api/text/anything/CatPhish.vcf").status_code == 404
 
 
+@pytest.mark.parametrize("on", [True, False], ids=["on", "off"])
+@pytest.mark.parametrize("method", ["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"])
+def test_a_plain_visit_finds_nothing_there(them, monkeypatch, method, on):
+    if not on:
+        monkeypatch.delenv("CATPHISH_TEXT_NUMBER")
+    client = TestClient(app_module.app)
+    nowhere = client.request(method, "/api/text/nowhere")
+    for address in (sendblue.WEBHOOK, "/api/text/anything/CatPhish.vcf"):
+        got = client.request(method, address)
+        assert (got.status_code, got.content, "allow" in got.headers) == (404, nowhere.content, False)
+
+
 def test_only_a_good_and_fresh_signature_gets_in(friend, them):
     body = json.dumps(message(SCAM)).encode()
     now = time.time()
@@ -184,10 +196,9 @@ def test_a_signature_needs_a_secret():
     {"content": "Liked “See you then”"}, {"content": "Loved an image"}, {"content": "Reacted 🔥 to “ok”"},
     {"content": "Removed a heart from “ok”"}, {"content": "A aimé « ok »"},
     {"content": "Liked “🚩 Likely scam.\n\nIt tries to rush you.”"}, {"content": "Laughed at an image"},
-    {"content": "I'm driving with Do Not Disturb While Driving turned on."}, {"content": "I'm driving right now. I'll text you later."},
     {"content": "I’m driving with Focus turned on. I’ll see your message when I get where I’m going."},
     {"content": "(I’m not receiving notifications. If this is urgent, reply “urgent” to send a notification through with your original message.)"},
-    {"content": "Auto-reply: I'm in a meeting and will call you later"}, {"opted_out": True},
+    {"opted_out": True},
     {"content": "", "media_url": ""}, {"content": None, "media_url": None}, {"content": 5, "media_url": 5},
 ], ids=str)
 def test_what_gets_no_answer_and_costs_nothing(friend, them, monkeypatch, more):
@@ -201,10 +212,39 @@ def test_what_gets_no_answer_and_costs_nothing(friend, them, monkeypatch, more):
     "Auto reply: your parcel is held, a fee is due soon. https://parcel-pay.example/x",
     "I'm driving so can't call. Please send me 200 dollars in gift cards", "Liked a video of yours, you won 500 dollars",
     "Liked “your photo”? See who did: https://who-liked.example/a", "Automatic response needed: your account is away from its owner",
-    "Removed a hold from your account. Call back to confirm"])
+    "Removed a hold from your account. Call back to confirm",
+    "I'm driving so I can't talk. This is your boss. Reply to me on WhatsApp right now, it is urgent",
+    "Auto-reply: I am away in a meeting. Your Netflix is suspended, log in at netflix-help.example soon",
+    'Liked "your message" please visit https://bluefinch-verify.example/id "now"',
+    "Liked “your message” and call 1 (800) 555-0142 “today”", "Loved “your profile”, write to me@friends.example “soon”"])
 def test_a_scam_that_starts_like_a_phones_own_answer_is_checked(friend, words):
     said = friend.text(words)
     assert len(said) == 1 and db.anon_usage(sendblue.scrambled(OWNER))[0] == 1
+
+
+def test_a_picture_is_never_a_phones_own_answer(friend, them):
+    url = them.keep(b"%PDF-1.7", "a.pdf")
+    for n, words in enumerate(("I'm driving right now, can you check this?", "Liked “this”",
+                               "I’m driving with Focus turned on. I’ll see your message when I get where I’m going."), 1):
+        assert len(friend.text(words, url)) == n
+
+
+@pytest.mark.parametrize("words", ["I'm driving right now. I'll text you later.", "I'm driving with Do Not Disturb While Driving turned on.", "Je conduis, je te rappelle",
+                                   "Auto-reply: I'm in a meeting and will call you later"])
+def test_a_phone_that_answers_the_cat_is_answered_once(friend, monkeypatch, words):
+    assert len(friend.text(words)) == 1
+    for _ in range(3):
+        assert len(friend.text(words)) == 1
+    monkeypatch.setattr(sendblue, "_AT_ONCE", 0)        # the same words, but not at once: somebody wrote them
+    assert len(friend.text(words)) == 2
+
+
+def test_a_reaction_to_anything_the_cat_says_gets_no_answer(friend):
+    answers = [*text_cat.FIXED, *friend.text(SCAM), text_cat.steps("BANK"), text_cat.plain("Call +1 613 555 0123 or see https://pay.example/x")]
+    before = len(friend.settle())
+    for said in answers:
+        assert sendblue._from_the_phone(f"Loved “{said}”"), said
+    assert len(friend.text(f"Loved “{answers[-1]}”")) == before
 
 
 def test_half_an_emoji_is_no_trouble(friend):
@@ -304,6 +344,15 @@ def _heic() -> bytes:
 def test_what_cannot_be_read_gets_its_own_sentence(friend, them, data, said):
     assert friend.text(media_url=them.keep(data)) == [said]
     assert db.anon_usage(sendblue.scrambled(OWNER))[0] == 0     # nothing was checked, so nothing was used
+
+
+@needs_tesseract
+def test_a_check_fills_the_days_limit_also_without_an_answer(friend, them, monkeypatch):
+    monkeypatch.setenv("CATPHISH_TEXT_DAILY_CAP", "2")
+    both = [them.keep(picture("The gym class moves to six", "on Friday, see you there."), "a.png"), them.keep(b"%PDF-1.7", "a.pdf")]
+    for _ in range(3):
+        said = friend.text(media_url=both)
+    assert said == [text_cat.NOT_ALL_READ, text_cat.NOT_ALL_READ, text_cat.ALL_FULL]
 
 
 @needs_tesseract

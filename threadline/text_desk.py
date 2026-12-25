@@ -111,7 +111,9 @@ class Book:
         return "", use
 
     def give_back(self, use: object) -> None:
-        db.refund_anon_use(use)
+        """Once a day for each person, like a guest's: a check that fails can still have cost something."""
+        if not db.refund_anon_use(use):
+            return
         with db._connect() as conn:
             conn.execute("UPDATE metrics SET value = value - 1 WHERE key = ? AND value > 0", (_COUNT + db.utc_day(),))
 
