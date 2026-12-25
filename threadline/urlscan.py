@@ -7,6 +7,7 @@ import html
 import json
 import re
 from collections import Counter
+from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import NamedTuple
@@ -439,6 +440,7 @@ def match_brand(domain: str) -> tuple[str, str, bool] | None:
 _LIKE_OTHERS = frozenset(("apple", "chase", "fedex", "nubank", "tfbank"))
 
 
+@lru_cache(maxsize=4096)    # a newsletter links to the same site many times
 def _similar(name: str, brand: str, cheap: bool) -> bool:
     """Whether a name is nearly this company's, the way a fake one is. Two other
     letters make another company: Netwrix isn't Netflix, and Maybank isn't
@@ -467,11 +469,13 @@ def _once(name: str) -> str:
     return "".join(letter for letter, before in zip(name, " " + name) if letter != before)
 
 
+@lru_cache(maxsize=1024)    # the same few names come back all the time
 def _as_seen(name: str) -> str:
     """Without what one doesn't notice in a name: "appie" and "instaqram"."""
     return _once(_deglyph(name).replace("-", "").translate(_SAME_LOOK))
 
 
+@lru_cache(maxsize=1024)
 def _sound(name: str) -> str:
     """Only what one hears, without the vowels."""
     return re.sub("ks|cs", "x", _once(name).replace("ph", "f")).translate(_SAME_SOUND)
