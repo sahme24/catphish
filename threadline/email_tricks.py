@@ -382,7 +382,8 @@ _DESK = _any(r"\b(?:billing|refund|cancell?ation|dispute|fraud) (?:desk|departme
 _SOON = _any(r"\b(?:with)?in (?:the )?(?:next |first )?(?:\d{1,2}|twelve|twenty[- ]four|forty[- ]eight)(?: ?(?:-|to) ?\d{1,2})? ?(?:hours?|hrs?)\b")
 # The real Geek Squad belongs to Best Buy and says so.
 _NO_SHOP = _any(r"\bgeek ?(?:squad|tech|support|total)\b")
-_BEST_BUY = _any(r"\bbest ?buy\b")
+# Or Geek Squad's own number, which stands here as a link to its site.
+_BEST_BUY = _any(r"\bbest ?buy\b", r"\bwww\.(?:geeksquad|bestbuy)\.\w{2,3}/tel\b")
 # "Your laptop is ready for pickup": you left it there, so you know the shop.
 _COME_GET_IT = _any(r"\bready (?:for (?:pick[ -]?up|collection)|to (?:be )?(?:pick(?:ed)?[ -]?up|collect(?:ed)?))\b", r"\bpr[e\u00eat]te? (?:pour (?:le ramassage|la cueillette)|[\u00e0a] (?:[\u00eae]tre )?(?:ramass\w+|r[e\u00e9]cup[e\u00e9]r\w+))")
 # "To cancel before renewal, visit adobe.com/account." A fake bill sends you to its number.

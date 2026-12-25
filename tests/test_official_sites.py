@@ -237,3 +237,27 @@ def test_known_sites_are_written_once_and_nobody_can_post_there():
     assert len(TEXT_SITES) == len(set(TEXT_SITES)) and all(site == site.lower().strip("./") for site in TEXT_SITES)
     assert not set(TEXT_SITES) & set(OPEN_SITES)
     assert not [site for site in TEXT_SITES if anyone_can_post(site)]
+
+
+# Forums, stalls and fundraising pages on well-known sites are written by strangers.
+@pytest.mark.parametrize("host", ["community.sonos.com", "eu.community.samsung.com", "forums.garmin.com", "forum.avast.com", "answers.microsoft.com", "discussions.apple.com",
+                                  "forums.moneysavingexpert.com", "community.aarp.org", "www.canadahelps.org", "www.wish.com", "www.cdiscount.com", "www.ancestry.com"])
+def test_a_page_strangers_write_does_not_speak_for_the_company(host):
+    assert not vouched_for(host)
+    assert scan_sms(f"Your account is suspended, verify your identity now https://{host}/verify", offline=True).score >= 20
+
+
+@pytest.mark.parametrize("text", [
+    "Sonos Community: your question has a new answer. https://community.sonos.com/t/8841",
+    "Look at this thread, same problem as ours: https://community.roku.com/t5/x",
+    "Hi! I'm running 10 km for the food bank, can you chip in? https://www.canadahelps.org/en/pages/dana-runs/",
+    "AliExpress: your order 8190 has shipped. Track it: https://www.aliexpress.com/track/8190",
+    "Ancestry: your DNA results are in! https://www.ancestry.ca/dna",
+])
+def test_an_everyday_link_to_such_a_page_is_fine(text):
+    assert scan_sms(text, offline=True).score < 20
+
+
+@pytest.mark.parametrize("host", ["www.sonos.com", "quebec.communauto.com", "www.discover.com", "www.canada.ca", "epay.boardofhealth.canada.ca"])
+def test_a_name_that_only_looks_like_a_forum_is_none(host):
+    assert vouched_for(host)
