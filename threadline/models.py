@@ -86,8 +86,19 @@ class Case:
             return playbooks.COMMAND
         if self.scam_type in playbooks.PLAYBOOKS:
             return self.scam_type
-        return playbooks.classify(
-            f"{self.headers.get('subject', '')}\n{self.body_preview}")
+        return playbooks.known_story(self._words())
+
+    def plan_type(self) -> str:
+        """The action plan to show. A plan the AI or a check picked stands;
+        otherwise the message itself chooses. resolved_scam_type() stays apart
+        from this, so a better plan never changes a result."""
+        kept = self.resolved_scam_type()
+        if kept == playbooks.COMMAND or self.rules_verdict and kept != playbooks.GENERIC:
+            return kept
+        return playbooks.classify(self._words(), self.findings)
+
+    def _words(self) -> str:
+        return f"{self.headers.get('subject', '')}\n{self.body_preview}"
 
     def to_dict(self) -> dict:
         # The stored verdict stays MALICIOUS / SUSPICIOUS / LIKELY CLEAN for
@@ -103,7 +114,7 @@ class Case:
         clean = outcome.looks_clean(self.verdict, self.rules_verdict)
         data["outcome"] = outcome.describe(key, checks, clean=clean)
         data.update(playbooks.presentation(
-            self.verdict, data["scam_type"], key, clean))
+            self.verdict, self.plan_type(), key, clean))
         data["verdict_label"] = data["outcome"]["label"]
         return data
 
