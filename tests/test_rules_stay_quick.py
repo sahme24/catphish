@@ -16,7 +16,22 @@ _ODD = ("0-", "a", "a.", "1,", " ", "\n", "<", '"', "a@b.", "your ")
 # These only ever read a short piece of a message, or words we wrote ourselves.
 _SHORT_INPUT = {"clickfix._REMOTE", "friendly._EMAIL_LINES", "htmltext._LINES", "mail_offers._RANDOM", "ocr._HAS_DOMAIN",
                 "stories._DAY_PAY", "text_sender._SPEAKS", "wording._DASH", "wording._QUOTED"}
-_SOURCES = {path.stem: path.read_text() for path in pathlib.Path(threadline.__file__).parent.glob("*.py")}
+
+
+def _calls(source: str) -> dict[str, set[str]]:
+    """What a source does with every name in it: {"_LINK": {"search", "sub"}}."""
+    calls: dict[str, set[str]] = {}
+    for name, done in re.findall(r"\b(\w+)\.(\w+)\(", source):
+        calls.setdefault(name, set()).add(done)
+    return calls
+
+
+# Read once for all rules, each module by itself and then all of them together.
+_CALLS = {path.stem: _calls(path.read_text()) for path in pathlib.Path(threadline.__file__).parent.glob("*.py")}
+_ANYWHERE: dict[str, set[str]] = {}
+for _module in _CALLS.values():
+    for _name, _done in _module.items():
+        _ANYWHERE.setdefault(_name, set()).update(_done)
 
 
 def _patterns(value, name):
@@ -29,8 +44,8 @@ def _patterns(value, name):
 
 def _how_used(module: str, name: str) -> str:
     """"match" for a rule that only looks at the start of a text, else "search"."""
-    for source in (_SOURCES[module], "\n".join(_SOURCES.values())):
-        if uses := set(re.findall(rf"\b{name}\.(\w+)\(", source)):
+    for calls in (_CALLS[module], _ANYWHERE):
+        if uses := calls.get(name):
             return "match" if uses <= {"match", "fullmatch"} else "search"
     return "search"
 

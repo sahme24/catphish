@@ -61,6 +61,8 @@ _TOKEN_RE = re.compile(
     r"(?<![\w@./:|-])[^\W_]{1,20}(?:\|[^\W_]{1,20}){0,3}(?![\w@/|]|[.:-]\w)")
 _SWAPS = (str.maketrans("0I1|", "olll"), str.maketrans("0I1|l", "oiiii"),
           str.maketrans("01|", "oii"))
+# A plain word without any of these reads the same after every swap.
+_SWAPPED = frozenset("0I1|l")
 _MAX_CHARS = 50_000
 
 # Accent marks put on English letters so "bítcoin" and "ḁccount" slip past the
@@ -156,10 +158,11 @@ def _unmark(text: str) -> tuple[str, list[str]]:
 
 def _repair(token: str) -> str | None:
     """The word this one is dressed up as, or None."""
-    if not 4 <= len(token) <= 20 or token.lower() in _WORDS:
+    if not 4 <= len(token) <= 20 or token.isascii() and _SWAPPED.isdisjoint(token) or token.lower() in _WORDS:
         return None
+    latin = token.translate(_OTHER_ALPHABETS)
     for swap in _SWAPS:
-        word = token.translate(_OTHER_ALPHABETS).translate(swap).lower()
+        word = latin.translate(swap).lower()
         if word in _WORDS:
             return word
     return None
