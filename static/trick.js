@@ -91,7 +91,7 @@ const Trick = (() => {
     /* A phone page fills the width. A computer page is drawn larger, around its
        boxes, because at this size nobody could read it. */
     function fit() {
-      const shape = img.naturalHeight / img.naturalWidth, phone = img.naturalWidth < 700;
+      const shape = img.naturalHeight / img.naturalWidth, phone = img.naturalWidth < 1200;
       host.classList.toggle("tk-phone", phone);
       const width = view.clientWidth;
       if (!width || !shape) return;

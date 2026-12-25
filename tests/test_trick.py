@@ -101,6 +101,24 @@ PACKED = base64.b64encode(b"ann@mail.test").decode()
     ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/", "redirects": [
         {"from": "https://bit.ly/3abc", "to": "https://parcel-fee.top/?u=ann@mail.test", "status": 302}]}, False),
     ("https://parcel-fee.top/ca", {"by_request": True}, False),             # it looked personal, or it wouldn't have been asked for
+    # The first link says nothing, a later stop does.
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/?n=Ann%20Example"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?step=1&n=Anna"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#Anna"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?step=1&p=ca"}, True),
+    # Packed, with a few letters set before or behind it, or in another alphabet.
+    (f"https://parcel-fee.top/id-{PACKED.rstrip('=')}", {}, False),
+    (f"https://parcel-fee.top/u_{PACKED.rstrip('=')}", {}, False),
+    (f"https://parcel-fee.top/{PACKED.rstrip('=')}_1", {}, False),
+    (f"https://parcel-fee.top/{base64.urlsafe_b64encode('renée@mail.test'.encode()).decode().rstrip('=')}", {}, False),
+    (f"https://parcel-fee.top/{b'ann@mail.test'.hex()}", {}, False),
+    # A phone number, however it is written.
+    ("https://parcel-fee.top/416_555_0123", {}, False),
+    ("https://parcel-fee.top/+1+416+555+0123", {}, False),
+    ("https://parcel-fee.top/416/555/0123", {}, False),
+    ("https://parcel-fee.top/416--555--0123", {}, False),
+    ("https://parcel-fee.top/(416)%20555-0123", {}, False),
+    ("https://parcel-fee.top/2026/12/customs-clearance-payment/step-2", {}, True),
 ])
 def test_a_page_that_may_name_the_person_is_never_offered_for_sending(url, changes, share):
     """A page can print what its link carried, and then it stands on the picture for the family."""

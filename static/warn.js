@@ -120,9 +120,10 @@ const Warn = (() => {
     pen.fillText(last, x + one, middle + size * 0.34);
   }
 
-  /* A photo taken with a phone's screen. It can be as long as it is wide on a
-     computer too, so its shape says nothing. */
-  const fromPhone = img => img.naturalWidth < 700;
+  /* A photo taken with a phone's screen: two or three dots for each one of its
+     390, so up to 1170 wide. A computer's is 1366. It can be as long as it is
+     wide on a computer too, so its shape says nothing. */
+  const fromPhone = img => img.naturalWidth < 1200;
 
   /* The part of the page with its boxes, x, y, w and h saying where it goes. A
      phone's page keeps its width, a computer's is drawn larger. When the boxes
@@ -293,10 +294,10 @@ const Warn = (() => {
   }
 
   function put(host, made, address) {
-    const card = el("div", "warn"), see = el("button", "warn-see"), side = el("div", "warn-side");
+    const card = el("div", "warncard"), see = el("button", "warn-see"), side = el("div", "warn-side");
     const img = el("img"), size = el("span", "", "See it larger");
     const button = el("button", "btn primary lg warn-button"), row = el("div", "warn-row"), status = el("p", "warn-status");
-    const note = el("p", "warn-note", "You choose who gets this picture. Check that your name or email isn’t on it.");
+    const note = el("p", "warn-note", "Nothing is sent until you choose who. First look at the page above: is your name, email or phone number on it?");
     see.type = button.type = "button";
     see.onclick = () => { size.textContent = card.classList.toggle("big") ? "Make it smaller" : "See it larger"; };
     img.src = address;
@@ -308,7 +309,7 @@ const Warn = (() => {
     button.setAttribute("aria-describedby", note.id);
     status.setAttribute("role", "status");
     side.append(button, row, note, status);
-    card.append(see, side);
+    card.append(side, see);          // the button comes first for a keyboard and a screen reader too
     host.replaceChildren(card);
 
     const canShare = () => {
@@ -342,6 +343,7 @@ const Warn = (() => {
         row.prepend(take);
       }
       button.hidden = true;
+      status.textContent = `Sharing isn’t possible here. ${row.children.length > 1 ? "Copy or save" : "Save"} the picture instead.`;
       row.firstChild.focus();
     }
     let opened = -Infinity;

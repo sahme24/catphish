@@ -60,8 +60,9 @@ BOXES = {
     "phrase": ("This box asks for your recovery phrase. With it they can empty your wallet.", "recovery phrase"),
 }
 # What names a person in an address: an email address, or a number as long as a phone's or a booking's.
-_SOMEBODY = re.compile(r"@|%40|\d(?:[-. ]?\d){6}")
+_SOMEBODY = re.compile(r"@|%40|\d(?:[-. _+()]{0,3}\d){6}|\d{3}/\d{3}/\d{4}")
 _CODED = re.compile(r"[A-Za-z0-9_+-]{12,}")
+_BEHIND = re.compile(r"[?#&;]")
 NOT_THEIRS = "This isn’t {whose} address. The real one ends in {real}."
 GOES_ON = "This address starts like {start}, but the site is really {site}."
 WENT_ELSEWHERE = "The link said {shown}, but it goes here."
@@ -487,30 +488,43 @@ def take(results) -> list:
     return [result.pop("traps", None) or [] for result in results]
 
 
+def _unpacked(word: str) -> list:
+    """What a packed piece of an address says, with or without a few letters
+    set before or behind it ("id-", "_1")."""
+    said = []
+    for piece in {word, *re.split("[-_]", word), word.partition("-")[2], word.partition("_")[2], word.rpartition("-")[0], word.rpartition("_")[0]}:
+        if len(piece) < 12:
+            continue
+        for unpack in (lambda: base64.urlsafe_b64decode(piece.replace("+", "-") + "==="), lambda: bytes.fromhex(piece)):
+            try:
+                said.append(unpack().decode())
+            except ValueError:
+                pass
+    return said
+
+
 def _names_somebody(url: str) -> bool:
     """Whether there is an email address or a long number in it, also a packed one."""
     host = _safe_urlparse(url).hostname or ""
     rest = unquote(url.partition("://")[2])
     if _NUMBERS.fullmatch(host):
         rest = rest.partition("/")[2]      # a site without a name
-    if _SOMEBODY.search(rest):
-        return True
-    for word in _CODED.findall(rest):
-        try:
-            if _SOMEBODY.search(base64.urlsafe_b64decode(word.replace("+", "-") + "===").decode("ascii")):
-                return True
-        except ValueError:
-            pass
-    return False
+    return any(_SOMEBODY.search(words) for words in (rest, *(said for word in _CODED.findall(rest) for said in _unpacked(word))))
+
+
+def _brings_words(url: str) -> bool:
+    """Whether more than a short sign like "step=2" stands behind its "?" or "#"."""
+    signs = _BEHIND.split(url)[1:]
+    return any(len(unquote(sign.rpartition("=")[2])) > 3 for sign in signs)
 
 
 def _names_nobody(result: dict) -> bool:
     """Whether the link brought nothing along that its page could print, such as
-    the person's email address. A link that was only opened because the person
-    asked for it looked personal to begin with."""
+    the person's name or email address, on any stop of its way. A link that was
+    only opened because the person asked for it looked personal to begin with."""
     link = str(result.get("url") or "")
-    seen = [link, result.get("final_url"), *(hop.get("to") for hop in result.get("redirects") or [])]
-    return bool(link) and not (result.get("by_request") or "?" in link or "#" in link or any(_names_somebody(str(url or "")) for url in seen))
+    way = [str(url or "") for url in (*(hop.get("to") for hop in result.get("redirects") or []), result.get("final_url"))]
+    return bool(link) and not (result.get("by_request") or "?" in link or "#" in link or any(map(_brings_words, way)) or any(map(_names_somebody, (link, *way))))
 
 
 def for_page(case, result: dict, traps: list, ended: str, picture: bool = True) -> dict | None:
