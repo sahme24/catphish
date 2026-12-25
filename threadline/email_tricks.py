@@ -16,6 +16,7 @@ from itertools import islice
 from .models import WARN, Finding
 from .stories import _BOX_TROUBLE, _CHARGED, _EMAIL_PHONE, _MAILBOX_FULL, _MONEY, _any, names_itself, sentences, unwrap, vouched_for
 from .urlscan import _registered_domain
+from .whose_number import _FREE_CALL
 
 _S = r"(?:[^.!?]|[.!?](?=\S))"      # within a sentence: the dot in an address doesn't end it
 _NEAR = 220
@@ -386,13 +387,20 @@ _YOUR_OWN_CARD = _any(r"\b(?:number|phone) (?:printed |listed |shown )?(?:on|at)
 # A gym, a pharmacy or a library writes that a payment failed or a card has run out, and gives its number. The fake ones
 # say that somebody got in, or that your account is locked, and then they are the bank, PayPal or "Windows support".
 _ODD = r"(?:un ?usual|suspicious|strange|abnormal|un ?authori[sz]ed|fraudulent|unrecogni[sz]ed) (?:or \w+ )?(?:\w+ ){0,3}"
-_BREAK_IN = _any(rf"\b{_ODD}(?:activit(?:y|ies)|log-?ins?|sign-?ins?|access|attempts?)\b", r"\bactivity in your account that seems\b",
-                 r"\b(?:computer|pc|laptop|device|network|ip address)\b[^.!?]{0,60}\b(?:virus\w*|infected|hacked|malware|trojan)\b")
+_BREAK_IN = _any(rf"\b{_ODD}(?:activit(?:y|ies)|log-?ins?|sign-?ins?|access|attempts?)\b", r"\bactivity in your account that seems\b")
+_INFECTED = _any(r"\byour (?:\w{1,12} ){0,2}(?:computer|pc|laptop|mac|device|network|ip address)\b[^.!?]{0,60}\b(?:virus\w*|(?<!not )infected|hacked|malware|trojan)\b")
+_AT_RISK = _any(r"\b(?:computer|pc|laptop|device|network|files)\b[^.!?]{0,60}\b(?:at risk|blocked|locked|compromised)\b")
+# A repair shop, a school or the desk at work writes about a computer it has seen. It has a local number and names no big company.
+_SEEN_IT = _any(
+    r"\b(?:we|i)(?:'ve| have)? (?:removed|cleaned|deleted|fixed|repaired)\b", r"\b(?:you )?(?:dropped (?:it )?off|left with us|brought in)\b", r"\bafter (?:collection|pick-?up)\b",
+    r"\b(?:internal|school|campus|library|staff|university|college|company|it) (?:help ?desk|office|desk|service desk|department|team)\b")
+_BIG_TECH = _any(r"\b(?:microsoft|windows|apple|google|norton|mc ?afee|geek ?squad|defender|certified)\b")
+_RUSHED = _any(r"\b(?:immediately|right away|at once|as soon as possible|asap|urgent\w*|within \d{1,2} (?:hours?|minutes?)|(?:call|contact|dial|phone|ring)(?: (?:us|me|our \w{2,15}))? (?:now|today))\b")
 _ALARM = _any(
     rf"\b{_ODD}(?:transactions?|charges?|purchases?|payments?)\b",
     rf"\b(?:your|ur|the|this) (?:[\w.@'-]{{1,40}} ){{0,4}}{_ACCOUNT}\b[^.!?]{{0,60}}\b(?:suspen\w*|locked|on lock|restrict\w*|limited|on hold|disabled?|block\w*|frozen|de-?activat\w*|compromised|at risk)\b",
     rf"\b(?:suspend(?:ed)?|suspension of|lock(?:ed)?|restrict(?:ed)?|limit(?:ed)?|disabled?|block(?:ed)?|frozen?|froze|de-?activated?) (?:\w+ ){{0,2}}(?:your|ur) (?:[\w.'-]{{1,20}} ){{0,4}}{_ACCOUNT}\b",
-    r"\bdid(?:n't| not) (?:authori[sz]e|request|make|place|approve|set up|initiate)\b", r"\b(?:computer|pc|laptop|device|network|files)\b[^.!?]{0,60}\b(?:at risk|blocked|locked|compromised)\b",
+    r"\bdid(?:n't| not) (?:authori[sz]e|request|make|place|approve|set up|initiate)\b",
     # A hotel and a car rental hold a sum on your card. A fake bank "placed a hold on your card".
     r"\b(?:placed?|puts?) (?:a|an) (?:[\w-]{1,15} ){0,2}(?:hold|block|freeze|lock|restriction) on (?:your|ur|the) (?:[\w.'-]{1,20} ){0,4}(?:cards?|accounts?|visa|master ?card|banking|profile)\b",
     r"\b(?:blocked|stopped|held|paused|flagged) (?:a|an|this|the|your) (?:[\w-]{1,15} ){0,2}(?:purchase|charge|payment|transaction|transfer|withdrawal)\b",
@@ -405,8 +413,16 @@ _THEY_SAY_THEY_ARE = _any(
     r"technicians?|tech(?:nical)? support|support (?:team|desk|line|cent(?:er|re))|computer|network)\b")
 
 
+def _computer_trouble(text: str) -> bool:
+    big = _BIG_TECH.search(text) or any(_FREE_CALL.match(number[0]) for number in islice(_EMAIL_PHONE.finditer(text), 5))
+    if not big and _SEEN_IT.search(text):
+        return False
+    return bool(_both(_INFECTED, _CALL_US, text, 200) and (big or _RUSHED.search(text)) or
+                _both(_AT_RISK, _CALL_US, text, 200) and _THEY_SAY_THEY_ARE.search(text))
+
+
 def _trouble_line(text: str) -> Finding | None:
-    if not (_both(_BREAK_IN, _CALL_US, text, 200) or _both(_ALARM, _CALL_US, text, 200) and _THEY_SAY_THEY_ARE.search(text)) or \
+    if not (_both(_BREAK_IN, _CALL_US, text, 200) or _both(_ALARM, _CALL_US, text, 200) and _THEY_SAY_THEY_ARE.search(text) or _computer_trouble(text)) or \
             _by_name(text) or _YOUR_OWN_CARD.search(text) or _COME_GET_IT.search(text):
         return None
     return Finding(
@@ -774,8 +790,17 @@ _IN_CARDS = _any(
     r"\b(?:en|par|avec) (?:des? |une? )?(?:cartes?[- ]cadeaux?|cartes (?:apple|steam|google play|amazon|itunes)|bitcoins?|crypto\w*|usdt)\b(?! et (?:recevez|obtenez))")
 
 
+# A present for the children or a prize for the raffle. A scammer wants more, wants it himself or for a sad story, and needs the codes.
+_FOR_WHOM = (r"(?:kids?|children|boys|girls|twins|sisters?|brothers?|mom|mum|dad|parents|grand\w{2,9}|cousins?|nieces?|nephews?|teachers?|coach\w{0,3}|winners?|raffle|draw|prize)\b")
+_A_PRESENT = _any(rf"\$ ?\d{{1,2}}(?![\d,.]\d) in gift ?cards? (?:to|for) (?:the |your |our )(?:\w{{1,12}} )?{_FOR_WHOM}",
+                  r"\$ ?\d{1,2}(?![\d,.]\d) in gift ?cards? for \w{2,15}['\u2019]s birthday\b",
+                  r"(?<![\d,.])\d{1,2} ?\$ en cartes?[- ]cadeaux? (?:[\u00e0a] (?:ta|ton|tes|votre|vos)|aux|pour (?:les|le|la|ta|ton|tes|votre|vos)) (?:s(?:\u0153|oe)urs?|fr[\u00e8e]res?|enfants|parents|grands-parents|cousine?s?|ni[\u00e8e]ces?|neveux?|profs?|enseignante?s?|tirage|tombola)\b")
+_NO_PRESENT = _any(r"\b(?:back|re-?imburs\w*|rembours\w*|scratch\w*|gratte\w*|codes?|pictures?|photos?|meeting|r[\u00e9e]union|travel\w*|voyage|hospital|h[\u00f4o]pital|orphan\w*|orphelin\w*|sick|malades?|patients?|cancer|veterans?|"
+                   r"secret|surprise|can(?:'t|not) (?:talk|call)|asap|urgent\w*|now|today|aujourd'hui|immediately|vite)\b")
+
+
 def _in_cards(text: str) -> Finding | None:
-    if not _asked_of_you(_IN_CARDS, text):
+    if not _asked_of_you(_IN_CARDS, text) or _A_PRESENT.search(text) and not _NO_PRESENT.search(text):
         return None
     return Finding(
         WARN, "Wants money in gift cards or crypto",
