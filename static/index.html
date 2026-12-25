@@ -215,6 +215,12 @@
     .hero-lead.for-phone span { display: none; }
     .ask-terms { margin: 0 0 8px; }
   }
+  /* On an iPhone, Safari's bar lies over the last 80px or so of the window.
+     While the news bar is open, the second sentence under the title makes room
+     for it, so the cat stays above Safari's bar. */
+  @media (max-width: 820px) and (max-height: 860px) {
+    html[data-os="iphone"] body:has(.announce) .hero-lead.for-phone span { display: none; }
+  }
 
   /* ----------------------------------------------------------- sheet */
   .sheet { padding: 40px var(--side) 40px; }
@@ -1240,18 +1246,20 @@ const firstScreen = (function () {
   };
   const watchers = [];
   const root = document.documentElement;
-  let queued = false, tall = 0, seen = [], turned = [], resting = 0;
+  let queued = false, tall = 0, seen = [], turned = [], resting = 0, back = false;
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(look); } };
 
   /* It has two places: it stays in the window, or it stands where it belongs in
      the page ("passed"), where a search in the page can scroll to its words. It
-     goes there when the page rests well past it, and stays in the window again
+     goes there when the page rests over all of it, and stays in the window again
      as soon as somebody scrolls. Neither can be seen. */
   const stand = passed => first.classList.toggle("passed", passed);
-  const scrolls = () => { turned = []; if (top(sheet) <= 0) stand(false); soon(); };
+  const scrolls = () => { turned = []; back = false; if (top(sheet) <= 0) stand(false); soon(); };
   for (const way of ["touchmove", "wheel"]) addEventListener(way, scrolls, { passive: true });
   addEventListener("keydown", e => { if ([" ", "ArrowUp", "PageUp", "Home"].includes(e.key)) scrolls(); });
-  addEventListener("popstate", () => stand(false));   // back to where it was
+  // Back to where it was. Some browsers take their time to scroll there, so it
+  // doesn't stand aside again on the way, not before somebody scrolls.
+  addEventListener("popstate", () => { stand(false); back = true; });
 
   /* While it can be seen it doesn't move by itself. A message under a button
      makes it taller and would pull that button away from the finger, so it goes
@@ -1276,7 +1284,7 @@ const firstScreen = (function () {
     }
     seen = [root.clientWidth, top(sheet), scrollY, stays()];
     clearTimeout(resting);
-    resting = setTimeout(() => { if (top(sheet) < -innerHeight / 4) stand(true); }, 100);
+    resting = setTimeout(() => { if (!back && top(sheet) <= 0) stand(true); }, 100);
     watchers.forEach(run => run());
   }
   settle(true);
@@ -1325,6 +1333,9 @@ const firstScreen = (function () {
     // The bar at the top lies over the hero, and is taller with larger text.
     const bar = document.querySelector("#topbar .navbar");
     if (bar) hero.style.setProperty("--nav", bar.offsetHeight + "px");
+    // The news bar above it is taller on a phone, where it is easier to press.
+    const news = document.querySelector("#topbar .announce");
+    if (document.documentElement.dataset.device === "phone") hero.style.setProperty("--bar", (news ? news.offsetHeight : 0) + "px");
     hero.classList.remove("chips-off");
     const words = [...document.querySelectorAll(
       ".hero-copy h1 span, .hero-copy p, .hero-copy a, #topbar a, #topbar button")]
@@ -1347,6 +1358,7 @@ const firstScreen = (function () {
     const watch = new ResizeObserver(soon);
     watch.observe(hero);
     watch.observe(document.querySelector(".hero-copy"));
+    watch.observe(document.querySelector("#topbar"));   // the news bar comes and goes
   }
 })();
 
