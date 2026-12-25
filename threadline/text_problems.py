@@ -205,7 +205,7 @@ def problem_findings(text: str, sent: bool, hosts: list[str], official: bool = F
 
     if _asked(_PASS_IT_ON, seen):
         return warn("Asks for a code sent to you",
-                    "It asks you to pass on a code. That code lets them into your account. Never share one, even with "
+                    "It asks you to pass on a code. That code can let them into your account. Never share one, even with "
                     "a friend: their account may have been taken over.", 25)
 
     if (_DEAR.search(text) and _CONTACT_US.search(text) or _CLICK_HERE.search(text)) and _disguised(text):
