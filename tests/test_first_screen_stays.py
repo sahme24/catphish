@@ -152,20 +152,27 @@ def test_turning_the_phone_and_back_keeps_your_place(site, size, y):  # noqa: F8
     start = _where(page, y)
     for width, height in (size[::-1], size):
         page.set_viewport_size({"width": width, "height": height})
+        until(page, f"innerWidth === {width}")    # a busy computer takes its time to turn
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
         page.wait_for_timeout(300)
         if width > height and 200 < start["page"] < 380:
             assert page.evaluate(WHERE)["page"] < size[0], "what you read is still in the window"
     now = page.evaluate(WHERE)
-    assert now["page"] == pytest.approx(start["page"], abs=3) and now["title"] == pytest.approx(start["title"], abs=3)
+    assert now["page"] == pytest.approx(start["page"], abs=3)
+    if start["page"] > 0:    # under the page the title can't be seen, and it may stand aside there
+        assert now["title"] == pytest.approx(start["title"], abs=3)
     page.context.close()
 
 
+@pytest.mark.parametrize("further", [False, True])
 @pytest.mark.parametrize("words", ["3 free AI scans", "Paste and check"])
-def test_words_under_the_page_can_be_searched_for(site, words):  # noqa: F811
-    """Whoever looks for them with the browser's own search sees them, also from further down."""
+def test_words_under_the_page_can_be_searched_for(site, words, further):  # noqa: F811
+    """Whoever looks for them with the browser's own search sees them, as soon as the page lies over
+    all of the first screen, and from further down."""
     browser, base = site
     page = _phone(browser, base, "iphone", 393, 793)
-    for y in (1200, 1500):
+    first = page.evaluate("document.querySelector('.first-screen').offsetHeight")
+    for y in ((1200, 1500) if further else (first + 60,)):
         page.evaluate("dispatchEvent(new Event('touchmove'))")
         _scroll(page, y)
     page.wait_for_timeout(300)
@@ -192,7 +199,7 @@ def test_on_the_way_back_the_page_uncovers_it_again(site):  # noqa: F811
     page.context.close()
 
 
-@pytest.mark.parametrize("way", ["one fast flick", "the button for back"])
+@pytest.mark.parametrize("way", ["one fast flick", "the button for back", "a slow way back"])
 def test_it_is_back_in_place_however_fast_you_return(site, way):  # noqa: F811
     browser, base = site
     page = _phone(browser, base, "iphone", 393, 793)
@@ -201,6 +208,15 @@ def test_it_is_back_in_place_however_fast_you_return(site, way):  # noqa: F811
         _scroll(page, 2500)
         page.evaluate("dispatchEvent(new Event('touchmove'))")
         _scroll(page, 250)
+    elif way == "a slow way back":
+        # Some browsers take their time to scroll back, and on a busy phone the page rests on the way.
+        _scroll(page, 6000)
+        page.wait_for_timeout(300)
+        page.evaluate("dispatchEvent(new PopStateEvent('popstate'))")
+        _scroll(page, 3000)
+        page.wait_for_timeout(300)
+        _scroll(page, 250)
+        page.wait_for_timeout(200)
     else:
         page.evaluate("""document.querySelector('.nav-links a[href$="#faq"]').click()""")
         until(page, "(was => was === (window.was = scrollY) && was > 2000)(window.was)")    # it has arrived
@@ -211,6 +227,31 @@ def test_it_is_back_in_place_however_fast_you_return(site, way):  # noqa: F811
     now = page.evaluate(WHERE)
     for name in ("title", "cat"):
         assert now[name] == pytest.approx(before[name], abs=2), name
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(393, 793), (390, 797), (402, 812), (430, 873)])
+def test_the_news_leaves_the_cat_above_safaris_bar(site, width, height):  # noqa: F811
+    """On an iPhone Safari's bar lies over the last 80px or so of the window. The news at the top doesn't
+    push the cat down under it: the cat's window is where it is without the news, and the first screen
+    fits in the window. Only an iPhone gives up the second sentence under the title for it."""
+    browser, base = site
+    seen = {}
+    for news in (True, False):
+        page = _phone(browser, base, "iphone", width, height)
+        sentence = page.locator(".hero-lead.for-phone span")
+        assert page.locator(".announce").count() == 1
+        if not news:
+            page.evaluate("document.querySelector('.announce .dismiss').click()")
+            page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        seen[news] = at = _where(page, 0)
+        assert at["first"][1] <= height + 0.5, news
+        assert sentence.is_visible() is (not news or height > 860)
+        page.context.close()
+    assert seen[True]["cat"] == pytest.approx(seen[False]["cat"], abs=1)
+    assert seen[True]["cat"][1] <= height - 75
+    page = _phone(browser, base, "android", width, height)
+    assert page.locator(".hero-lead.for-phone span").is_visible()
     page.context.close()
 
 
