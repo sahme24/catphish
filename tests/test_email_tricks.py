@@ -121,6 +121,15 @@ def test_a_usual_scam_email_gets_a_warning(app, title, message):
     assert title in _titles(case) and case.score >= 20, _titles(case)
 
 
+STEPS = {MAILBOX: "account", WANTS_DETAILS: "account", CLOUD: "account", CALL_US: "bank", BILL: "bank", SOLD: "bank", HELD: "bank",
+         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", HACKED: "generic", NAMELESS: "generic"}
+
+
+@pytest.mark.parametrize(("title", "message"), SCAMS)
+def test_the_steps_fit_the_warning(title, message):
+    assert _check(_mail(message)).plan_type() == ("crypto" if "crypto assets" in message else STEPS[title])
+
+
 @APPS
 @pytest.mark.parametrize("message", ORDINARY)
 def test_an_ordinary_email_gets_none(app, message):

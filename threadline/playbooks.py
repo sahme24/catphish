@@ -765,6 +765,19 @@ _BY_FINDING = {
     "Asks for a code sent to you": "account",
     "Full mailbox, and a link to sign in": "account",
     "Says your mailbox is about to stop working": "account",
+    # What an email in a picture is after (email_tricks.py).
+    "Says something is wrong with your mailbox": "account",
+    "Wants you to confirm your details": "account",
+    "Says your cloud storage is ending": "account",
+    "Something is wrong, and a number to call": "bank",
+    "A bill with a number to call": "bank",
+    "A bill for computer protection or crypto": "bank",
+    "Money that waits until you do something": "bank",
+    "An alarm hidden in a shared file": "bank",
+    "A job that starts with a cheque": "job",
+    "Crypto that isn't yours": "crypto",
+    "Wants you to verify a crypto wallet": "crypto",
+    "Says it hacked you": GENERIC,
 }
 
 
