@@ -13,7 +13,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from .stories import vouched_for
+from .stories import _MONEY_SUM, vouched_for
 
 _NUMBERS_OF = json.loads((Path(__file__).with_name("patterns") / "own_numbers.json").read_text(encoding="utf-8"))
 _SITES_OF: dict[str, list[str]] = {}
@@ -33,20 +33,34 @@ _MARK = "www.{}/tel"
 CALLS = r"\bwww\.[\w.-]{4,60}/tel\b"
 
 
-# "You sent $60 to 613-555-0142", "the prepaid plan on 613-555-0142": who you paid, or your own line.
-# "Send your payment to 613-555-0142" is another matter.
+# "You sent $60 to 613-555-0142", "your transfer to 613-555-0142 was declined", "the prepaid plan on 613-555-0142": who you
+# paid, or your own line. "Send your payment to 613-555-0142" is an order, so the text has to say what became of the money.
 _ABOUT_THE_SUM = (r"(?: (?:of|for|with|via|by|in|was|is|has been|sent|made|usd|cad|gbp|aud|eur|interac|zelle|venmo|money|payment|e-?transfer|transfer|de|du|d'|par|pour|"
                   r"a \u00e9t\u00e9|[$\u00a3\u20ac]? ?\d[\d.,]{0,9}(?: ?[$\u00a3\u20ac])?(?: (?:usd|cad))?),?){0,6}?")
-# "I need $2,000 today, e-transfer to 613-555-0142."
-_NO_ORDER = "".join(f"(?<!{before})" for before in (", ", "\\. ", "! ", " and ", "please ", "pls ", " you ", "just ", "then ", " to ", "now "))
-_NOT_TO_CALL = re.compile(rf"((?<!send )(?<!make )(?<!text )(?<!send your )(?<!make your )(?<!text your )(?<!send the )(?<!envoyez )(?<!votre )(?<!send a )(?<!send an )(?<!make a )(?<!make an )(?<!envoyez un )(?<!faites un )(?<!-)\b"
-                          rf"(?:{_NO_ORDER}(?:e-?transfer|transfer|deposit)|payments?|(?:e-?transfer|transfer|deposit)s|refunds?|sent|paid|paiements?|virements?|envoy\u00e9)\b"
-                          rf"{_ABOUT_THE_SUM} (?:to|\u00e0|au)|\bvotre (?:paiement|virement)\b{_ABOUT_THE_SUM} (?:\u00e0|au)|\b(?:plan|forfait) (?:on|sur|du)|\b(?:transfer|transfert|porting) (?:of|de|du))(\W{{0,3}}){_NUMBER.pattern}", re.I)
+_THE_MONEY = r"\b(?:e-?transfers?|transfers?|deposits?|payments?|refunds?|paiements?|virements?)\b"
+_BECAME = (r"(?:sent|deposited|accepted|completed?|processed|posted|refunded|returned|declined|cancell?ed|rejected|refused|blocked|stopped|held|on hold|pending|scheduled|successful|delivered|received|reversed|expired|"
+           r"fail(?:ed|s)?|w[eo]nt? through|go through|on its way|arrived?|waiting|d[e\u00e9]pos[e\u00e9]e?|accept[e\u00e9]e?|annul[e\u00e9]e?|refus[e\u00e9]e?|effectu[e\u00e9]e?|envoy[e\u00e9]e?|trait[e\u00e9]e?|"
+           r"re\u00e7ue?|en attente|pr[e\u00e9]vue?|rembours[e\u00e9]e?|bloqu[e\u00e9]e?|[e\u00e9]chou[e\u00e9]e?|expir[e\u00e9]e?|programm[e\u00e9]e?)\b")
+_THEN = (r"(?=\)?,?(?: (?:for|of|de|pour) [$\u00a3\u20ac]? ?\d[\d.,]*(?: ?[$\u00a3\u20ac])?)?(?: (?:with|via|by|through|par|avec) [a-z-]{3,12})?,?(?: (?:from|on|de|le) (?:[^\W\d_]+ ?){1,3}\d{0,2})?"
+         rf"(?: (?:was|were|is|are|has|have|been|being|now|just|also|still|already|not|be|will|did|could|cannot|can't|couldn't|didn't|wasn't|isn't|hasn't|a|\u00e9t\u00e9|est|sera|n'a|pas|pu|\u00eatre)){{0,5}} {_BECAME})")
+_NOT_TO_CALL = re.compile(rf"(?:(?P<sent>(?<!must be )(?<!ould be )(?<! to be )(?<!can be )(?<!\u00eatre )\b(?:sent|paid|transferred|deposited|wired|envoy\u00e9|vir\u00e9|vers\u00e9)\b{_ABOUT_THE_SUM} (?:to|\u00e0|au)|"
+                          rf"\b{_BECAME} (?:(?:your|a|an|the|votre|un|le) )?(?:{_MONEY_SUM} )?{_THE_MONEY}{_ABOUT_THE_SUM} (?:to|\u00e0|au)|"
+                          rf"\b(?:plan|forfait) (?:on|sur|du)|\b(?:transfer|transfert|porting) (?:of|de|du))|(?P<money>{_THE_MONEY}{_ABOUT_THE_SUM} (?:to|\u00e0|au)))(?P<gap>\W{{0,3}})(?P<number>{_NUMBER.pattern})", re.I)
+_WENT = re.compile(_THEN, re.I)
+_WAS_SENT = re.compile(r"\b(?:was|has been|a \u00e9t\u00e9|sent|made)\b", re.I)
+_TOLL_FREE = re.compile(rf"\+?1?\W{{0,3}}{_FREE}")
+
+
+def _nobody_to_call(match: re.Match) -> str:
+    # Nobody gets a transfer on a toll-free number.
+    if _TOLL_FREE.match(match["number"]) or match["money"] and not (_WENT.match(match.string, match.end()) or _WAS_SENT.search(match["money"])):
+        return match[0]
+    return f"{match['sent'] or match['money']}{match['gap']} them"
 
 
 def without_payees(text: str) -> str:
     """The text without the number of somebody you paid. Nobody asks you to call it."""
-    return _NOT_TO_CALL.sub(r"\1 them", text)
+    return _NOT_TO_CALL.sub(_nobody_to_call, text)
 
 
 def _dialled(match: re.Match) -> str:

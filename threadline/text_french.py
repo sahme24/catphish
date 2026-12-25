@@ -444,7 +444,7 @@ def _a_number_to_call(plain: str) -> str:
 
 
 def _story(plain: str, text: str, sent: bool) -> str:
-    if _new_number(plain, text) or _PHONE_BROKE.search(plain) and _I_NEED_MONEY.search(plain) and _CALL_IT.search(plain):
+    if _new_number(plain, text) or _PHONE_BROKE.search(plain) and _I_NEED_MONEY.search(plain) and _CALL_IT.search(plain) and not _REAL_CHILD.search(plain):
         return "family"
     if _near(_JAIL, _BAIL, plain) or at_a_start(_LAWYER, plain) or _A_NUMBER.search(plain) and at_a_start(_LAWYER_SECRET, plain):
         return "jail"
