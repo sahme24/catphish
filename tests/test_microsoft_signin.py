@@ -17,6 +17,8 @@ import app as app_module
 from threadline import db, mailer
 from threadline import microsoft_signin as ms
 
+from quick_db import no_disk_wait
+
 CLIENT_ID = "11111111-2222-3333-4444-555555555555"
 TENANT = "72f988bf-86f1-41af-91ab-2d7cd011db47"
 PERSONAL = "9188040d-6c67-4c5b-b112-36a304b66dad"
@@ -184,12 +186,13 @@ def test_pkce_pair():
 # ------------------------------------------------------------- the routes
 
 @pytest.fixture
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "ms.db"))
     monkeypatch.setenv("MICROSOFT_CLIENT_ID", CLIENT_ID)
     monkeypatch.setenv("MICROSOFT_CLIENT_SECRET", "secret")
     monkeypatch.delenv("OAUTH_REDIRECT_URL", raising=False)
     monkeypatch.delenv("MICROSOFT_REDIRECT_URL", raising=False)
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     monkeypatch.setattr(app_module, "_ms_keys", _key_set(_jwk(SIGNER, "k1")))
     return TestClient(app_module.app, base_url="https://testserver")
