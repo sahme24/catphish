@@ -440,12 +440,18 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         sizes["guest limit"] = height(view)
         view.evaluate("""async () => {
           await chrome.storage.local.set({scanConsent: CatPhishPrivacy.version, account: {token: 'x'.repeat(43)}});
-          await chrome.storage.session.set({recentScans: [{id: 'a', label: 'Your parcel', verdict: 'malicious'}]}); }""")
+          await chrome.storage.session.set({recentScans: [{id: 'a', label: 'Your parcel', verdict: 'malicious'},
+            {id: 'b', label: 'Outlook message', verdict: 'clean', answer: "We couldn't read this email", checksOnly: true}]}); }""")
         view.reload()
         sizes["signed in with recent scans"] = height(view)
         check(f"popup start screens fit in 600px with room to spare ({scheme})",
               max(sizes.values()) <= 590 and view.locator("#account").is_visible()
               and view.locator("#recent").is_visible(), sizes)
+        view.locator("#recent summary").click()
+        rows = view.locator("#recentList li")
+        check(f"popup lists recent scans with the answer they got ({scheme})",
+              "Likely scam" in rows.nth(0).inner_text() and "We couldn't read this email" in rows.nth(1).inner_text()
+              and view.evaluate("document.documentElement.scrollWidth <= innerWidth"), view.locator("#recentList").inner_text())
         view.evaluate("""async () => { await chrome.storage.local.remove(['scanConsent', 'account']);
           await chrome.storage.session.remove('recentScans'); }""")
         view.goto(base + "/warning/warning.html?from=https%3A%2F%2Fexample.com%2F")

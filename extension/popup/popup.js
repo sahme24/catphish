@@ -212,7 +212,7 @@ async function loadRecentScans() {
   recentList.replaceChildren();
   for (const item of recentScans.slice(0, 4)) {
     const row = node("li");
-    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict, checksOnly: item.checksOnly }));
+    row.append(node("span", item.label, "recent-label"), badge({ verdict: item.verdict, label: item.answer, checksOnly: item.checksOnly }));
     recentList.append(row);
   }
   recent.hidden = !recentList.children.length;

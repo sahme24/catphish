@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import replace
 
-from . import base_models, mail_links, ocr, outcome
+from . import base_models, mail_links, ocr, outcome, unread
 from .advice import advice_for
 from .attachments import analyze_attachments
 from .auth import URGENCY_PHRASES, auth_findings, vouched_sender
@@ -19,7 +19,7 @@ from .letters import letter_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
 from .parser import ParsedEmail, parse_email
-from .playbooks import classify
+from .playbooks import known_story
 from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
@@ -102,12 +102,13 @@ def _pressure_in_picture(text: str) -> list[str]:
             and re.search(r"(?<!\w)" + re.sub(r"[À-ɏ]", r"\\S{0,2}", p), words)]
 
 
-def _image_findings(email: ParsedEmail,
-                    activity: list | None = None) -> tuple[list[Finding], list[UrlInfo]]:
+def _image_findings(email: ParsedEmail, activity: list | None = None,
+                    said: list | None = None) -> tuple[list[Finding], list[UrlInfo]]:
     """OCR attached/inline images and analyze whatever text hides in them.
     Returns the findings plus any URLs recovered from the images so they
     join the normal URL/reputation pipeline. `activity` gets a note of how
-    many images were there and how many could be read (see outcome.py)."""
+    many images were there and how many could be read (see outcome.py), and
+    `said` the words in them."""
     findings: list[Finding] = []
     urls: list[UrlInfo] = []
     if not email.images:
@@ -131,6 +132,8 @@ def _image_findings(email: ParsedEmail,
             read += 1
         if not text:
             continue
+        if said is not None:
+            said.append(text)
         if command := message_finding(text, "image"):
             findings.append(command)
         found = [analyze_url(m.rstrip(".,;"))
@@ -291,7 +294,10 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     # OCR any images and merge recovered URLs into the main pipeline so
     # they get the same heuristics + reputation checks as body links.
     activity: list[dict] = []
-    image_findings, image_urls = _image_findings(email, activity)
+    in_pictures: list[str] = []
+    image_findings, image_urls = _image_findings(email, activity, in_pictures)
+    if reason := unread.why(email, unread.words_in(" ".join(in_pictures))):
+        activity.append(outcome.activity(reason, 1, 0))
     seen_urls = {u.url for u in urls}
     urls += [u for u in image_urls if u.url not in seen_urls]
 
@@ -393,6 +399,6 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         language=language,
         highlights=highlights,
         recommendations=advice_for("email", verdict, findings),
-        scam_type=classify(f"{email.subject}\n{email.body_seen}"),
+        scam_type=known_story(f"{email.subject}\n{email.body_seen}"),
         activity=activity,
     )

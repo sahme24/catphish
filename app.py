@@ -1566,7 +1566,7 @@ def _apply_ai_scam_type(case, opinion: dict) -> None:
     "other" or missing answer keeps the keyword match."""
     hint = opinion.get("scam_type") if isinstance(opinion, dict) else None
     if hint in playbooks.SCAM_TYPES:
-        case.scam_type = hint
+        case.scam_type = case.ai_plan = hint
     else:
         case.scam_type = case.resolved_scam_type()
 
@@ -1615,7 +1615,7 @@ def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> d
     shown["recommendations"] = case.recommendations
     shown.update(playbooks.presentation(
         case.verdict if key == outcome.CANT_CONFIRM else outcome.VERDICTS[key],
-        case.resolved_scam_type(), key,
+        case.plan_type(), key,
         outcome.looks_clean(case.verdict, case.rules_verdict)))
     # "Nothing found by our checks" when the AI review didn't answer.
     shown["verdict_label"] = shown["outcome"]["label"]
@@ -3000,7 +3000,7 @@ def api_explain(req: ExplainRequest, request: Request,
     db.update_scan_result(user["id"], row, case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
                           req.case.get("links_opened"),
-                          checks_only=presented["outcome"].get("tone") == "neutral", view=view,
+                          checks_only=outcome.grey(presented["outcome"]), view=view,
                           seen=("", 0) if req.case.get("ai_opinion") else _result_sent(req.case))
     presented = _as_kept(user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
@@ -3120,7 +3120,7 @@ def _case_signature(user_id, expires, evidence):
 def _investigation_ticket(user_id, result):
     keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
             "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
-            "language", "sandbox", "rules_verdict", "activity", "link_check",
+            "language", "sandbox", "rules_verdict", "ai_plan", "activity", "link_check",
             "from_screenshot", "ai_sent_to", "history_row", "outcome")
     case = {k: result[k] for k in keys if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
@@ -3285,7 +3285,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         await admission.in_thread(
             db.update_scan_result, user["id"], row, case.case_id, case.verdict,
             case.confidence, case.score, presented["outcome"]["key"], opened,
-            checks_only=presented["outcome"].get("tone") == "neutral", view=view, seen=seen)
+            checks_only=outcome.grey(presented["outcome"]), view=view, seen=seen)
     else:
         # It broke off, but a page it had opened counts against the message.
         # That changes the result, so it is shown and not only an error.
