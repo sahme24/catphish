@@ -445,3 +445,11 @@ def test_long_texts_stay_quick():
         start = time.perf_counter()
         not_their_number(below_the_header(text[:4000]))
         assert time.perf_counter() - start < 0.5, part
+
+
+def test_the_same_word_over_and_over_stays_quick():
+    for word in ("only ", "really ", "just ", "also ", "e-mail ", "now "):
+        text = "RBC: your card is locked. " + ("we " + word * (87 // len(word)) + "- email sent to jo.hill@gmail.com ") * 10
+        start = time.perf_counter()
+        not_their_number(text)
+        assert time.perf_counter() - start < 0.5, word
