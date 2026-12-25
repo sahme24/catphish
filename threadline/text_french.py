@@ -496,15 +496,16 @@ def _story(plain: str, text: str, sent: bool) -> str:
     return ""
 
 
-def french_findings(text: str, sent: bool, hosts: list[str], official: bool = False) -> list[Finding]:
+def french_findings(text: str, sent: bool, hosts: list[str], official: bool = False, own: tuple[str, ...] = ()) -> list[Finding]:
     """At most one warning for a text in French. `sent` says it sends you to a
     link we can't vouch for, `hosts` are the sites it links to, `official` says
-    those are all official (see stories.as_told)."""
+    those are all official (see stories.as_told), `own` are called what the sender
+    of an email calls itself."""
     plain = _french_part(_plain(text[:2000]), bool(hosts))
     if not plain:
         return []
     if hosts:
-        sent = any(_anyones(host) for host in hosts) or not official and not all(_known(host, plain) for host in hosts[:50])
+        sent = any(_anyones(host) for host in hosts) or not official and not all(host in own or _known(host, plain) for host in hosts[:50])
     else:
         sent = sent or bool(_LOST_LINK.search(plain))
     name = _story(plain, unicodedata.normalize("NFC", text[:2000]), sent)

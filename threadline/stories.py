@@ -152,6 +152,9 @@ def _told(about: re.Pattern, act: re.Pattern, text: str, near: int) -> bool:
                for hit in islice(about.finditer(text), 500))
 
 
+_WON_IT = _any(r"\b(?:w[o0]n|winner|prize|unclaimed|lottery|jackpot|beneficiary|bequest|inheritance|compensation|atm card|millions?|gagn[e\u00e9]|gagnant|loterie|h[e\u00e9]ritage)\b",
+               r"\b(?:cash|money|funds?|gift cards?|vouchers?|payout|cheque|check(?! (?:out|in|on|your|the|if|that|whether|for)\b))\b[^.!?]{0,40}\b(?:waiting|is yours|on hold|ready (?:to|for) (?:be )?(?:claim\w*|collect\w*|releas\w*|deliver\w*|send|sent|pick\w*))\b")
+
 # Only in texts, because emails write about these in other ways.
 _MORE_CALL_STORIES = (
     (_any(r"\b(?:purchase|order|charge[ds]?|payment|transaction|(?:e-?)?transfer|subscription)\b", r"[$\u00a3\u20ac] ?\d[\d.,]* (?:at|to|from) \w"),
@@ -184,6 +187,9 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     # A known site says nothing about a number next to it.
     no_link = not hosts or not near and not outside
     for key, (about, act, said) in _STORIES.items():
+        # An email that says "cash" and "call us" somewhere is about no prize yet.
+        if key == "prize" and near and not outside:
+            about = _WON_IT
         if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text) and (near or not _ROAD.search(text)) or \
                 key == "prize" and not near and _you_play(text):
             continue
@@ -396,7 +402,7 @@ _TEXT_STORIES = (
      "It offers dates or company from a stranger. These lead to upfront fees or blackmail."),
     ("Government message with an unknown link", _LINK,
      _any(r"\b(?:irs|hmrc|cra|ato|dvla|dmv|nhs|gov ?-?uk|my ?-?gov|service ?gov|medicare|cent(?:re|er)link|"
-          r"service canada|inland revenue|income[ _-]?tax|revenue (?:agency|service|authority)|government|"
+          r"service canada|inland revenue|income[ _-]?tax|revenue (?:agency|service|authority)|government(?!(?:[ -]issued)? (?:photo )?(?:ids?|identification)\b)|"
           r"department of (?:health|labou?r)|dept\.? of labou?r|unemployment|social security|ministry|customs|"
           r"immigration|sars|energy bills? support)\b"),
      _any(r"\b(?:refund|rebate|payment|reimbursement|relief|grant|eligible|entitled|granted|apply|claim|error|"
@@ -430,7 +436,7 @@ _TEXT_STORIES = (
     ("Easy money offer", _REACH,
      _any(r"\b(?:invest\w*|trading|forex|crypto\w*|bitcoin|btc|usdt|stock (?:tips|market|group)|intraday|option|"
           r"commission)\b"),
-     _any(r"\b(?:daily|guaranteed|risk[- ]free|double|sure ?shot|per day|earn|profits?|returns?)\b.{0,60}(?:\d|"
+     _any(r"\b(?:daily|guaranteed|risk[- ]free|double|sure ?shot|per day|earn|profits?|(?<!tax )returns?)\b.{0,60}(?:\d|"
           r"\b(?:join|group|whats ?app|telegram|now)\b)",
           r"\b(?:join|group)\b.{0,60}\b(?:whats ?app|telegram|free|vip)\b"),
      "It promises easy profit from an investment or trading group. These groups take the money you put in."),
@@ -1158,14 +1164,24 @@ _BAIT_NAME = frozenset(
     "deliveries courier couriers customs redelivery shipping shipment refund refunds rebate rebates claim claims "
     "grant grants benefit benefits relief tax taxes lottery lotto prize prizes reward rewards winner winners "
     "sweepstakes crypto bitcoin coin coins wallet cash loan loans dating debt collection collections recovery job jobs hiring recruitment "
-    "recruiting verify verification security alert alerts".split())
+    "recruiting verify verification security alert alerts "
+    "colis livraison livraisons remboursement remboursements amende amendes stationnement p\u00e9age p\u00e9ages douane douanes imp\u00f4t imp\u00f4ts loterie gagnant gagnants prix "
+    "pr\u00eat pr\u00eats subvention subventions recrutement emploi emplois v\u00e9rification s\u00e9curit\u00e9 alerte alertes".split())
 # "City of Ottawa", "The Oak Gym": words before the name.
 _BEFORE_NAME = frozenset("the city town ville village county region municipality district university universite "
                          "college of de du la le les".split())
+# What kind of place it is stands before its name or after it: "Gym Le Tremplin", "ironworks-gym.com".
+_KIND_OF_PLACE = frozenset(
+    "gym fitness club studio shop store boutique atelier clinic clinique dental pharmacy pharmacie salon garage restaurant cafe caf\u00e9 bakery boulangerie "
+    "librairie bookshop books design theatre th\u00e9\u00e2tre church \u00e9glise paroisse school \u00e9cole garderie daycare hotel h\u00f4tel auberge farm ferme museum mus\u00e9e "
+    "library association coop accounting law realty insurance assurances group cpa lawyers avocats notaire notaires dentistry vet physio yoga academy camp plumbing optical".split())
 
 
 # The names of every site on the lists: "uniuni" for uniuni.com.
 _LISTED_NAMES = frozenset(site.split(".")[0].replace("-", "") for site in _COMPANIES + TEXT_SITES + OPEN_SITES)
+
+
+_SHORT_FORM = {"saint": "st", "sainte": "ste", "mount": "mt", "and": "n"}
 
 
 def _called(words: list[str], name: str) -> bool:
@@ -1173,7 +1189,7 @@ def _called(words: list[str], name: str) -> bool:
     for Calgary Public Library. The first real word has to be in it, and one that
     not everybody uses."""
     def rest(i: int, name: str, own: bool, started: bool) -> bool:
-        if not name:
+        if not name or name in _KIND_OF_PLACE:
             return own
         if i == len(words):
             return False
@@ -1181,8 +1197,12 @@ def _called(words: list[str], name: str) -> bool:
         if name.startswith(word) and rest(i + 1, name[len(word):], own or len(word) > 1 and
                                           word not in _ANY_NAME and word not in _BEFORE_NAME, True):
             return True
-        return (started or word in _BEFORE_NAME) and rest(i + 1, name, own, started)
-    return rest(0, name, False, False)
+        if (short := _SHORT_FORM.get(word)) and name.startswith(short) and rest(i + 1, name[len(short):], own, True):
+            return True
+        return (started or word in _BEFORE_NAME or word in _KIND_OF_PLACE) and rest(i + 1, name, own, started)
+    # "Steven Patel, CPA" at patel-accounting.com: a last name, and what he does.
+    return rest(0, name, False, False) or len(words) > 1 and len(words[1]) > 3 and words[1] not in _ANY_NAME and \
+        name.startswith(words[1]) and name[len(words[1]):] in _KIND_OF_PLACE
 
 
 def names_itself(text: str, host: str) -> bool:
@@ -1378,7 +1398,9 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
     at_desk = nowhere and bool(_THEIR_PLACE.search(text))
     called = bool(_PHONE.search(text))
-    told_why = at_desk or not sent and not _PRESSES.search(text) and (
+    # In an email, a gym whose only way out is its own site: "Your card has expired, you can update it here."
+    at_its_own = whole and not called and bool(hosts) and all(_on(h, own) for h in hosts)
+    told_why = at_desk or at_its_own or not sent and not _PRESSES.search(text) and (
         bool(_CARD_NUMBER.search(text)) or calm and not (called and _PROOF.search(text)) or
         bool(_KNOWN_CAUSE.search(text)) and (not called or bool(_THEIR_PLACE.search(text))))
     # Every link is on the sender's own site, or on one we know.

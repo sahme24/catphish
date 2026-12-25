@@ -16,12 +16,15 @@ from .advice import advice_for
 from .clickfix import message_finding
 from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
-from .email_picture import asked_sites, calls_the_company, email_findings, in_an_email, name_on_top, only_sends_a_card, without_app, words_of_email
-from .email_tricks import WANTS_DETAILS, email_tricks, nobody_greeted, without_tales
+from .email_picture import (
+    asked_sites, calls_the_company, email_findings, fetch_it_yourself, in_an_email, name_on_top, only_sends_a_card, without_app, without_buttons, words_of_email,
+)
+from .email_tricks import WANTS_DETAILS, about_scams, email_tricks, nobody_greeted, without_promises, without_tales
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
 from .known_numbers import as_links, in_digits, without_payees
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
+from .own_site import own_sites
 from .playbooks import known_story
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
@@ -86,6 +89,11 @@ _NOT_THE_BRAND = re.compile(
     r"(?:,|\b(?:for|in|from|with|using|and|or)) apple mail\b|"
     r"\b(?:on|in|through|with|your|via) (?:the )?cra my (?:account|business account)\b|\b(?:because|since|the way|how|what|that|as) (?:the )?cra (?:treats?|considers?|taxes|counts|sees|calls|defines|asks for)\b", re.I)
 
+# The company is what the message is about: "you received an Interac e-Transfer, deposit it here". A credit union that only lists its limits is not.
+_DEAL = (r"\b(?:receiv\w+|sent|deposit\w*|accept|claim|waiting|pending|expir\w+|refund\w*|order|purchase|charged|account|parcel|package|delivery|on hold|verif\w+|"
+         r"locked|suspended|limited|declined|failed|re[c\u00e7]u|attente|d[e\u00e9]p[o\u00f4]t|colis|compte)\b")
+_A_BRAND = rf"\b(?:{'|'.join(map(re.escape, LURE_BRANDS))})\b"
+_ABOUT_THE_BRAND = re.compile(rf"{_A_BRAND}[^.!?]{{0,80}}{_DEAL}|{_DEAL}[^.!?]{{0,80}}{_A_BRAND}", re.I)
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
@@ -242,7 +250,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text, sites, whole)
+            french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole)
         if found:
             return found
     return []
@@ -341,9 +349,12 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     lines, disguised = reveal(message)
     # A picture of a text shows a sender or a few lines. A page of words and nothing around it is mostly an email.
     long = bool(letter) or from_picture and not (seen_sender or sender.strip()) and len(lines.split()) >= _A_PAGE
-    lines = without_tales(lines, from_picture, short=not long)
+    if letter:
+        lines = without_buttons(lines)
+    everything, lines = lines, without_tales(lines, from_picture, short=not long)
     words = " ".join(lines.split())
-    language, lang_findings, matched_phrases = content_findings(words, kind="email" if long else "sms", style=not long)
+    language, by_words, matched_phrases = content_findings(without_promises(words) if long else words, kind="email" if long else "sms", style=not long)
+    lang_findings = list(by_words)
     if not from_picture:
         lang_findings += disguise_findings(disguised)
     lang_findings += injection_findings(text)
@@ -356,19 +367,25 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
     hosts = [_host(u) for u in urls]
+    # A text starts with who it is from. An email has that above its words, and at the end.
+    named = own_sites(shown.name or name_on_top(text) if letter else "", words, message, hosts) if long else ()
     # In an email the link that counts is the one it wants you to use, and not the others at the end.
     asked = asked_sites(words, hosts[:50]) if long else []
     # GitHub's page for your password is its own, though strangers have pages there too.
     account_pages = tuple(h for h in dict.fromkeys(hosts) if h and all(is_account_page(u.goes_to or u.url) for u in urls if _host(u) == h))
     strange = [h for h in asked if not vouched_for(h) and h not in account_pages]
+    # Whoever explains scams uses their words.
+    explains = long and not strange and about_scams(everything, lines)
+    if explains:
+        lang_findings, matched_phrases = [f for f in lang_findings if f not in by_words], []
     if letter:
         findings += links_elsewhere(shown.name or name_on_top(text), shown.address, strange or asked or [h for h in hosts if h]) or \
-            strange and _lure_findings(f"{shown.name} {words}", [u for u in urls if _host(u) in strange])
+            strange and (_ABOUT_THE_BRAND.search(words) or not set(strange) <= set(named)) and _lure_findings(f"{shown.name} {words}", [u for u in urls if _host(u) in strange]) or []
     else:
         findings += _lure_findings(words, urls)
     findings += lang_findings
     told: list[Finding] = []
-    if not any(f.title.startswith("Brand lure") for f in findings):
+    if not explains and not any(f.title.startswith("Brand lure") for f in findings):
         # The number on a bank's own site is as good as a link to that site, and proves nothing about another number beside it.
         with_links, theirs = as_links(lines)
         if theirs and not a_strange_number(with_links):
@@ -382,13 +399,15 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         official = tuple(site for site in TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains)
                          if not any(h.endswith("." + site) for h in forums)) + tuple(h for h in hosts if vouched_for(h)) + account_pages
         # More sites than a few is no ordinary text.
-        own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
+        own = named if long else tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
 
         told = story_findings(words, hosts, official + shared + own, near=STORY_NEAR if long else 0) or \
             text_story_findings(words, hosts, official, own, whole=long) or \
             next(filter(None, (_newer_stories(part, hosts, official, own, long) for part in unwrap(lines, from_picture))), [])
         if letter and told and told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
+            told = []
+        if long and fetch_it_yourself(told, words, hosts):
             told = []
         if long:
             told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter), asked=bool(strange), words=words)
@@ -403,8 +422,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         if mail and mail[0].weight >= sum(f.weight for f in told):
             told = mail
     findings += told
-    if letter and not any(f.title == WANTS_DETAILS for f in told):
-        findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings), calls_the_company(words)),) if f]
+    if letter and not explains and not any(f.title == WANTS_DETAILS for f in told):
+        findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings), calls_the_company(words), not told),) if f]
     if shown and shown.address:
         findings += shown_sender_findings(*shown)
     if cut:

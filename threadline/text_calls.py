@@ -51,12 +51,17 @@ _AT_THEIR_PLACE = re.compile(r"[^.!?]{0,40}\b(?:through|via|on|in|using|at|insid
 _THEY_DO = re.compile(r"\b(?:(?:we|i|they)(?:['\u2019]ll)?|(?:he|she|it)(?:['\u2019]ll| (?:will|can|may|has to)))(?: (?:will|just|now|also|can|may|then|soon|only|always|have to))* {1,2}$", re.I)
 
 
+# "Do not reply to this email or send your SIN." After a comma it may want something after all: "Do not wait, send ..."
+_NOT_THAT_EITHER = re.compile(r"\b(?:(?:do|please do|must|should) not|(?:do|must|should)n['\u2019]?t|never|ne) (?!(?:wait|delay|ignore|hesitate|miss|lose|attend|ignore|tarde)\w*\b)[^,;:.!?]{2,60} (?:or|nor|ou|ni) (?:\w+ ){0,2}$", re.I)
+
+
 def _wants_a_secret(text: str) -> bool:
     for found in islice(_WANTS_SECRET.finditer(text), 10):
         said = text[max(0, found.start() - 160):found.start()]
         if _THEY_DO.search(said):
             continue
-        if not _SAYS_NOT.search(said[max(map(said.rfind, ".!?")) + 1:]) and not _AT_THEIR_PLACE.match(text, found.end()):
+        sentence = said[max(map(said.rfind, ".!?")) + 1:]
+        if not _SAYS_NOT.search(sentence) and not _NOT_THAT_EITHER.search(sentence) and not _AT_THEIR_PLACE.match(text, found.end()):
             return True
     return False
 
