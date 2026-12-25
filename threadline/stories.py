@@ -1136,10 +1136,11 @@ _WANTS_YOU = _any(_PHONE.pattern, r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\b(?:reply
 
 
 def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
-            own: tuple[str, ...] = ()) -> tuple[str, bool] | None:
+            own: tuple[str, ...] = (), whole: bool = False) -> tuple[str, bool] | None:
     """A text message the way the story checks read it, and whether it sends you
     to a link we can't vouch for. None when it only links to the official sites
-    of who it is about."""
+    of who it is about. `whole` says no link got lost at the end: many ordinary
+    emails end with "click here"."""
     plain = [h for h in hosts if anyone_can_post(h) or _on(h, own)]
     unknown = [h for h in hosts if not (h in plain or _official(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
@@ -1147,21 +1148,21 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     if hosts and not unknown and not plain and (
             not _WANTS_YOU.search(text) or _about_its_site(text, hosts)):
         return None
-    return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
+    return text, bool(unknown if hosts else not whole and _LOST_LINK.search(text.rstrip()))
 
 
 def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
-                        own: tuple[str, ...] = ()) -> list[Finding]:
+                        own: tuple[str, ...] = (), whole: bool = False) -> list[Finding]:
     """At most one warning for a text message whose words tell a known scam, even
     if it has no link. A text that only links to official sites gets none.
     `own` are sites called what the sender calls itself (see names_itself)."""
     for piece, sites in pieces(text, hosts):
-        if found := _text_story(piece, sites, official, own):
+        if found := _text_story(piece, sites, official, own, whole):
             return found
     return []
 
 
-def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...], whole: bool) -> list[Finding]:
     start = _OPT_OUT.sub("", text[:2000])
     # A real link proves nothing about the number next to it.
     if hosts and _PHONE.search(start) and _PRESSES_HARD.search(start) and _near(_CUT_OFF, _DO_IT, start):
@@ -1172,7 +1173,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
                         "It reports a payment and hurries you to call the number in the text. Call the number on the "
                         "back of your card instead. The link can be real while the number isn't.",
                         weight=20, category="content")]
-    read = as_told(text, hosts, official, own)
+    read = as_told(text, hosts, official, own, whole)
     if read is None:
         return []
     text, sent = read
@@ -1668,7 +1669,7 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
 
 # How close the two halves of a story must be in an email. Newsletters go on
 # for pages and can put the words together by chance.
-_STORY_NEAR = 150
+STORY_NEAR = 150
 
 
 def _scam_story(email: ParsedEmail, hosts: list[str], posing: bool, doubted: bool) -> Finding | None:
@@ -1689,7 +1690,7 @@ def _scam_story(email: ParsedEmail, hosts: list[str], posing: bool, doubted: boo
     if proven and not sure:
         return None
     text = _flat(f"{email.subject}\n{email.body_seen}")
-    story = story_findings(text, outside, near=_STORY_NEAR)
+    story = story_findings(text, outside, near=STORY_NEAR)
     if not story:
         return None
     detail = story[0].detail.replace("Scam texts often", "Scam emails often")
