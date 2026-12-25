@@ -34,7 +34,7 @@ def _trick(width=390, height=900):
     for mark in marks[1:]:
         left, top, wide, high = BOXES[mark["on"]]
         mark["box"] = [left / width, top / height, wide / width, high / height]
-    return {"address": HOST, "site": "uk-refund.example", "marks": marks}
+    return {"address": HOST, "site": "uk-refund.example", "marks": marks, "share": True}
 
 
 def _link(**more):
@@ -108,7 +108,7 @@ def test_it_stands_right_under_the_verdict_and_says_what_is_wrong(show, scam):
     assert [item.inner_text().split("\n")[-1] for item in panel.locator("li").all()] == [m["text"] for m in _trick()["marks"]]
     assert panel.locator("li b").all_inner_texts() == ["gov.uk", "card number"]
     assert panel.locator(".tk-address").inner_text() == HOST and panel.locator(".tk-address b").inner_text() == "uk-refund.example"
-    assert panel.locator("img").get_attribute("alt") == "The page behind the link"     # its address stands right above it
+    assert panel.locator(".tk-pic img").get_attribute("alt") == "The page behind the link"     # its address stands right above it
     order = page.evaluate("['scanCoverage', 'trickPanel', 'checkPanel', 'planPanel'].map(id => document.getElementById(id).getBoundingClientRect().top)")
     assert order == sorted(order)
 
@@ -288,3 +288,23 @@ def test_a_computers_page_is_shown_around_its_box(show, scam):
         assert ring[0] >= stage[0] - 1 and ring[0] + ring[2] <= stage[0] + stage[2] + 1
         assert ring[1] >= stage[1] and ring[1] + ring[3] <= stage[1] + stage[3]
         assert ring[2] >= 150 and at["wide"] <= 0
+
+
+@pytest.mark.parametrize("width", [393, 1280])
+def test_boxes_in_two_columns_of_a_computers_page_are_both_in_sight(show, scam, width):
+    """The page is as long as it is wide, and still a computer's."""
+    wide = Image.new("RGB", (1366, 1400), "#FFFFFF")
+    out = io.BytesIO()
+    wide.save(out, "JPEG")
+    boxes = {"card": (60, 300, 380, 48), "password": (930, 700, 380, 48)}
+    scam["sandbox"][1]["trick"] = {**_trick(), "marks": [
+        {"on": on, "text": "This box asks for something.", "box": [x / 1366, y / 1400, w / 1366, h / 1400]} for on, (x, y, w, h) in boxes.items()]}
+    scam["sandbox_screenshots"][0]["screenshot"] = base64.b64encode(out.getvalue()).decode()
+    page = show(scam, width=width)
+    page.locator("#trickPanel").scroll_into_view_if_needed()
+    at = page.evaluate(PLACES)
+    stage = at["stage"]
+    assert len(at["rings"]) == 2 and at["wide"] <= 0
+    for ring in at["rings"]:
+        assert ring[0] >= stage[0] - 1 and ring[0] + ring[2] <= stage[0] + stage[2] + 1
+        assert ring[1] >= stage[1] and ring[1] + ring[3] <= stage[1] + stage[3]

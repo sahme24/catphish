@@ -24,6 +24,7 @@ phone numbers, agency names or spellings that only fit one country.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 from . import outcome
 
@@ -569,12 +570,11 @@ _COMPILED = {k: [(re.compile(p), w) for p, w in v] for k, v in _SIGNALS.items()}
 _MIN_SCORE = 2
 
 
-def classify(text: str) -> str:
-    """Best-matching scam type for a message's text, or "generic".
+def known_story(text: str) -> str:
+    """The first, narrow reading of a message's text: a scam type or "generic".
 
-    Deterministic keyword scoring. Ties go to the type listed first in
-    SCAM_TYPES; there's no ranking subtlety worth more than that, and the
-    AI's pick (when one ran) takes priority anyway (see resolve_type)."""
+    Kept as it is: more than the plan depends on it. The plan people read comes
+    from classify(). Ties go to the type listed first in SCAM_TYPES."""
     lowered = str(text or "").lower().replace("\u2019", "'")
     best, best_score = GENERIC, 0
     for key in SCAM_TYPES:
@@ -582,6 +582,215 @@ def classify(text: str) -> str:
         if score > best_score:
             best, best_score = key, score
     return best if best_score >= _MIN_SCORE else GENERIC
+
+
+# What each kind of scam talks about, the most particular stories first.
+# Patterns run on lowercase text without accents, on one line.
+_MONEY = (r"(?:[$\u00a3\u20ac] ?\d|\b(?:usd|cad|aud|gbp|eur) ?\$?\d|"
+          r"\d ?(?:[$\u00a3\u20ac]|(?:usd|cad|aud|gbp|eur|dollars|euros)\b))")
+_CALL = (r"\b(?:call|dial|phone|reach|contact|ring|appelez|contactez|composez|rappelez)\b.{0,60}\d{3}|"
+         r"\bhelp-?desk\b|\bsupport (?:contact|no|number)\b")
+_BANKS = (r"\b(?:credit union|wells fargo|bank of america|bofa|chase (?:bank|fraud|alert|customer|card)|citibank|"
+          r"capital one|hsbc|lloyds|barclays|natwest|santander|monzo|revolut|rbc|cibc|bmo|td (?:bank|canada|alert)|"
+          r"scotiabank|tangerine|desjardins|interac|banque|bnp|credit agricole|societe generale|caisse d'epargne|"
+          r"commbank|westpac|nab alert|zelle|venmo|cash ?app)\b|(?<!food )(?<!blood )\bbank\b.{0,20}\b(?:alert|fraud|notice)\b")
+_OFFICE = (r"\b(?:department of (?:revenue|treasury|taxation|motor vehicles|safety)|motor vehicles?|[a-z]{0,2}dmv|dvla|"
+           r"taxation office|revenue (?:agency|service)|mygov|hmrc|dwp|centrelink|department for work and pensions|"
+           r"(?:superior|district|county|traffic) court|revenu quebec|agence du revenu|service canada|saaq|ramq|"
+           r"impots|assurance maladie|carte vitale|antai|caf(?= ?:| vous))\b")
+_NOT_ME = (r"n't (?:you|do|authori[sz]e|recogni[sz]e|place|make|request|approve|ask|initiate)\b|"
+           r"\bnot (?:you|do|done|authori[sz]ed?|recogni[sz]ed?|initiated|make|made|request(?:ed)?|asked|order)\b|"
+           r"\b(?:unauthori[sz]ed|unexpected|a mistake|not yours|pas (?:vous|a l'origine|autorise\w*|demande\w*))\b")
+_CLOSE = r"(?:daughter|son|grandson|granddaughter|child|fils|fille|petit-fils|petite-fille)"
+_STORIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    # Blackmail and threats. None of the plans fits, whatever else is in it.
+    (GENERIC, (r"\bvideo of you\b|\b(?:recorded|filmed|hacked|tracking|malware|trojan|pirate|filme)\b",
+               r"\b(?:videos?|photos|camera|webcam|contacts|secrets)\b",
+               r"\bvideo of you\b|\b(?:i|we|je|j'ai|nous) (?:\w+ ){0,3}(?:recorded|filmed|hacked|own|gained|started|installed|access|have|pirate|filme)\b",
+               r"\b(?:send|pay|bitcoin|btc|envoie|paie|payez|passwords?)\b")),
+    # A supplier who wants to be paid somewhere else.
+    ("invoice", (r"\b(?:bank|banking|remittance) (?:account )?(?:details|information|info|instructions)\b.{0,30}\b(?:changed|updated)\b|"
+                 r"\b(?:our|the|my) (?:new|updated) (?:bank|banking|remittance) (?:account|details|information)\b|"
+                 r"\b(?:changed|switched|moved) (?:our |to a new )?banks?\b|\bchange de banque\b|\bnouvelles? coordonnees bancaires\b|"
+                 r"\bnouveau (?:rib|compte bancaire)\b|\brib a change\b",
+                 r"\b(?:pay\w*|invoices?|transfers?|remit\w*|factures?|virements?|reglements?)\b")),
+    # A parent or child who writes from another phone.
+    ("family", (r"\b(?:mom|mum|mam|dad|grandma|grandpa|gran|nan|aunt(?:ie)?|uncle|maman|papa|mamie|papi)\b",
+                r"\bnew (?:number|phone)\b(?! (?:case|charger|plan))|\bwork phone\b|\b(?:lost|broke|dropped|smashed|cracked) my (?:\w+ )?phone\b|"
+                r"\bphone (?:is |got )?(?:broken?|lost|smashed|damaged)\b|"
+                r"\bnouveau (?:numero|telephone)\b|\bchange de numero\b|"
+                r"\btelephone (?:est |a ete )?(?:casse|tombe|perdu|mort)\b|\b(?:casse|perdu) mon (?:telephone|portable)\b")),
+    # The same, by somebody who can't get at their own bank.
+    ("family", (r"\b(?:don't have|lost|broke) my (?:\w+ )?phone\b", r"\b(?:pay|rent|bill|transfer)\b",
+                r"\bbanking app\b|\b(?:can't|cannot) (?:pay|do the (?:transaction|transfer|payment))\b")),
+    ("family", (rf"\b(?:your|votre|ton|ta) {_CLOSE}\b.{{0,60}}\b(?:police|jail|arrested|accident|hospital|bail|prison|arrete)\b",
+                r"\b(?:pay|send|bail|money|cash|payez|envoyez|caution|argent)\b")),
+    # A prize or a handout. The general plan fits it best.
+    (GENERIC, (r"\b(?:giving away (?:money|cash|\$)|jackpot|lottery|sweepstakes?|lucky (?:draw|winner)|you(?:'ve| have)? won|"
+               r"vous avez gagne|tirage au sort|gros lot)\b",)),
+    # Work nobody asked for.
+    ("job", (r"\b(?:recruit\w*|hiring|human resources|hr (?:team|department|platforms?|representative)|vacanc\w+|jobs?|"
+             r"job opening|freelance|open roles?|position|recrut\w+|embauch\w+|emploi|poste)\b",
+             r"\b(?:remote|work(?:ing)?[- ](?:from|at)[- ]home|part[- ]?time|per day|daily (?:pay|salary|income)|"
+             r"(?:your|our) (?:profile|background|resume|cv)|(?:looking|open) for work|job (?:openings?|vacancies)|"
+             r"for (?:our|this|the) (?:[\w-]+ ){0,4}(?:position|role)|great fit|hiring process|be hired|"
+             r"offer (?:you )?(?:of employment|a job)|has (?:an?|open) (?:job|position)|have (?:an?|open) (?:job|position)s?(?! interview)|"
+             r"teletravail|a domicile|temps partiel|par jour|votre (?:profil|cv|candidature))\b")),
+    ("job", (r"\b(?:looking for|open for|interested in|cherchez) (?:an? |du |un )?(?:new )?(?:work|job|travail|emploi)\b",)),
+    ("job", (r"[$\u00a3\u20ac] ?\d[\d,.]* ?(?:/|an?\b|per\b) ?(?:hr|hour|day|week)\b",
+             r"\b(?:from home|from your phone|remote\w*|telegram|signal|whats ?app|interview)\b")),
+    ("job", (r"\bdeposit the (?:check|cheque)\b|\b(?:check|cheque)\b.{0,60}\bdeposit\b",
+             r"\b(?:errands|assignment|equipment|position|work with me)\b")),
+    ("job", (r"\b(?:mystery|secret) shoppers?\b|\b(?:you're|you are) hired\b|\b(?:training|starter) kit\b|"
+             r"\b(?:simple|easy|online) (?:\w+ )?tasks?\b.{0,60}\b(?:minutes|hours?|daily)\b|"
+             r"\bde l'heure\b.{0,60}\b(?:experience|telegram|whats ?app|chez vous)\b",)),
+    ("job", (r"\b(?:open role|(?:the|this|your) position)\b",
+             r"\b(?:our .{0,30}team|hiring|check .{0,60}deposit|deposit .{0,20}check|interview|background)\b")),
+    # Fines, tolls, taxes and benefits.
+    ("tax", (r"\b(?:unpaid|outstanding|overdue|evasion|violation|avoid|due) .{0,40}\btolls?\b|"
+             r"\btolls?\b.{0,40}\b(?:unpaid|outstanding|overdue|evasion|violation|notice|payment|invoice|balance)\b|"
+             r"\b(?:parking|traffic|speeding|school zone).{0,40}\b(?:tickets?|violations?|infractions?|fines?|fees|invoice|penalty)\b|"
+             r"\bunpaid ticket\b|\bfines?\b.{0,80}\bcourt\b|\b(?:pay|settle) (?:the|your) (?:\w+ )?fines?\b.{0,60}\b(?:here|link|securely|before)\b|"
+             r"\b(?:amende|contravention|infraction|peage)s?\b.{0,120}\b(?:pay\w+|regl\w+|penalites|majoration|impaye\w*)\b",
+             r"\b(?:pay|paid|payment|unpaid|settled?|outstanding|charged|licen[cs]e|legal|court|pay(?:ez|er)|regl\w+)\b")),
+    ("tax", (r"\b(?:highway|bridge|motorway|turnpike|autoroute|number plate|licen[cs]e plate|your plate)\b",
+             r"\b(?:you owe|unpaid|without paying|overdue|impaye\w*)\b", r"\b(?:pay|settle|payez|reglez)\b")),
+    ("tax", (_OFFICE, r"\b(?:refund|rebate|pay|unpaid|outstanding|fines?|penalt\w+|suspen\w+|verify|confirm|update|"
+             r"eligible|not (?:submitted|received)|remboursement|pay(?:er|ez)|regl(?:er|ez)|"
+             r"confirme[rz]|mett\w+ a jour)\b")),
+    ("tax", (r"\b(?:tax (?:compliance|relief|resolution|debt)|penalty relief|(?:food|snap|ebt) (?:benefits? )?card|benefits card|"
+             r"remboursement d'impots?)\b",)),
+    # The police or a court that wants you to call or pay.
+    ("tax", (r"\b(?:warrant|mandat)\b.{0,40}\b(?:arrest\w*|your name|for you|contre vous)\b|\bjury duty\b.{0,60}\bwarrant\b|"
+             r"\b(?:be|being|etre) (?:arrested|arrete)\b.{0,80}\b(?:unless|within|today|si vous)\b",
+             r"\b(?:call|phone|contact|pay|appelez|rappelez|payez)\b")),
+    # A charge you don't know, with a number to call or a yes to send.
+    ("bank", (_MONEY, r"\b(?:payment|transaction|charged?|purchase|order(?:ed)?|debited|deducted|billed|subscription|"
+              r"(?:card|you) (?:was |were )?(?:used|paid)|(?:visa|mastercard) was used|utilisee|transfer|paiement|achat|debite|virement|declined|sent to|attempt)\b",
+              _NOT_ME + r"|\b(?:did you|was (?:this|it) you|if this was|(?<!stop )to (?:cancel|deny|confirm|discontinue|dispute)|"
+              r"cancel your (?:order|plan)|was refunded|pour annuler)\b",
+              _CALL + r"|https?:|\b(?:reply|answer) (?:with )?(?:yes|no|y|n|1|help)\b|\bhead to\b|\bvisit\b|\bsupport\b|\bapple pay\b|\bdu? .{0,20}banque\b")),
+    ("bank", (_BANKS, r"\b(?:alerts?|fraud|blocked|suspended|declined|on hold|held|pending|unusual|limited|locked|"
+              r"restrict\w+|verif\w+|confirm\w*|upgrade|extra payment|additional payment|suspendue?|bloquee?|"
+              r"inhabituel\w*|new sign|to accept|stop working|new device|nouvel appareil)\b")),
+    ("bank", (r"\byour (?:\w+ )?(?:card|savings|online banking|net ?banking|bank account)\b.{0,60}\b(?:blocked|suspended|locked|frozen|"
+              r"disabled|deactivated|limited|restricted)\b|\bblocked your (?:\w+ )?card\b|"
+              r"\bbank\b.{0,60}\b(?:blocked|suspended|locked|frozen|disabled|limited|restricted) your (?:access|account)\b|\bbank\b.{0,60}\baccount\b.{0,30}"
+              r"\b(?:blocked|suspended|locked|frozen|disabled|limited)\b",)),
+    ("bank", (r"\bvotre carte(?! (?:de (?:bibliotheque|membre|fidelite|transport)|cadeau))\b|\bconseiller bancaire\b",
+              r"\b(?:bloque\w*|suspendu\w*|inhabituel\w*|frauduleu\w*|desactive\w*|limite\w*|opposition)\b")),
+    # Something about a parcel you may be waiting for.
+    ("parcel", (r"\b(?:parcel|package|shipment|deliver(?:y|ed|ing)?|colis|livraison|livre)\b",
+                r"\b(?:re-?schedul\w+|re-?deliver\w*|delivery (?:attempt|fee)|(?:shipping|customs) fees?|"
+                r"(?:wrong|incorrect|incomplete|invalid) (?:\w+ )?(?:address|number)|address\w* discrepanc\w+|on hold|(?:being|is|was) held|"
+                r"deliver\w* failed|failed deliver\w*|livraison echouee|"
+                r"order could ?n(?:'|o)t be delivered|new delivery (?:date|time)|"
+                r"frais de (?:livraison|douane|port)|adresse (?:\w+ )?(?:incorrecte|incomplete|erronee)|"
+                r"returned to (?:our|the) depot|find your (?:house|address)|(?:fix|update) (?:the|your) (?:\w+ )?address|douane|"
+                r"(?:nouvelle|reprogramme[rz]) (?:la |une |votre )?livraison|n'a pas pu etre livre|en attente)\b")),
+    ("parcel", (r"\b(?:purolator|dhl|fedex|ups|usps|royal mail|canada post|postes canada|evri|dpd|an post|auspost|chronopost|colissimo|"
+                r"mondial relay|la poste|courier|livreur|colis)\b",
+                r"\b(?:missed you|find your (?:house|address)|(?:fix|update) (?:the|your) (?:\w+ )?address|another (?:time|day)|customs (?:payment|charge|duty)|release fee|creneau|point relais|"
+                r"boite aux lettres|pas pu etre (?:livre|remis|distribue))\b")),
+    # A wallet, a windfall in coins or a sure profit.
+    ("crypto", (r"\b(?:airdrop|usdt|crypto assets|crypto ?monnaies?|bitcoin|ethereum|trading|placement|investi\w*)\b",
+                r"\b(?:claim|balance|wallet|solde|rendements?|benefices?|gains?|garanti\w*)\b")),
+    ("crypto", (r"\b(?:trade|trading|trader|signals|invest|investing|investment|investissez|forex)\b",
+                r"\d ?%|\b(?:profits?|returns?|per week|par (?:jour|semaine|mois)|double your)\b",
+                r"\b(?:teach|join|guaranteed|earn|made me|start with|group|robot|gagnez|garanti\w*|whats ?app|telegram)\b")),
+    ("crypto", (r"\b(?:trust ?wallet|metamask|ledger|trezor|phantom|(?:crypto|digital) (?:\w+ )?wallet)\b",
+                r"\b(?:verif\w+|validate|sync\w*|locked|suspended|restricted|lost|update|restore)\b")),
+    # Your sign-in, a code or your storage.
+    ("account", (r"\b(?:withdrawal|verification|security|sign-?in|log-?in|otp|confirmation|recovery) (?:otp )?code\b|"
+                 r"\b(?:otp|code) (?:is the otp )?(?:for your|to confirm)|\buse code\b|\bcode de (?:verification|securite|connexion|retrait)\b",
+                 _NOT_ME, _CALL)),
+    ("account", (r"\b(?:send|receive|get) (?:you )?(?:a|the) (?:verification )?code\b", r"\b(?:log|sign|get back) in\b|\btrusted contacts?\b")),
+    ("account", (r"\b(?:new|unrecogni[sz]ed|unusual|unknown|recent|different) (?:[\w+]+ ){0,3}(?:sign|log)-?[ -]?in\b|"
+                 r"\blogged in from a\b|\bregistered on a new device\b|\bnew device .{0,30}added\b|\bcard was added\b|\baccessed from a different\b|"
+                 r"\bconnexion (?:inhabituelle|suspecte)\b|\bnouvelle connexion\b",)),
+    ("account", (r"\b(?:your|votre) (?:[\w+&-]+ ){0,3}(?:account|id|e-?mail(?: address)?|mailbox|membership|subscription|compte|"
+                 r"boite mail|abonnement|password|page|mot de passe)\b.{0,60}\b(?:blocked|disabled|deactivated|suspended|locked|limited|"
+                 r"closed|changed|removed|deleted|expire[sd]?|at risk|needs to be updated|is being accessed|re-?login|"
+                 r"bloque|suspendu|desactive|limite|expire|verrouille|supprime|annule)\b",)),
+    ("account", (r"\b(?:instagram|facebook|whats ?app|tiktok|snapchat|google|gmail|microsoft|outlook|apple|icloud|amazon|paypal|netflix|"
+                 r"disney|spotify|linkedin)\b",
+                 r"\b(?:confirm (?:it's|that it's) you|(?:was|is)n't you|wasn't done by you|(?:n'est|n'etait) pas vous|nouvel appareil|"
+                 r"update your (?:billing|payment)|lose (?:your|access)|(?:could|did)n't renew|paiement a (?:echoue|ete refuse))\b")),
+    ("account", (r"\b(?:e-?mail|mailbox|photo|icloud)\b", r"\bstorage\b", r"\b(?:full|limit|upgrade|9\d ?%)")),
+    ("account", (r"\bcloud\b", r"\b(?:storage|stockage|folder|photos|stored|data)\b",
+                 r"\b(?:full|plein|sature|expired?|overdue|disabled|blocked|erased?|delet\w+|risk|running out|requires|"
+                 r"action|deletion|supprime\w*)\b")),
+    ("account", (r"\b(?:reset|remove|change|reinitialise\w*|modifie\w*) .{0,30}\b(?:password|2-step|mot de passe)\b|"
+                 r"\b(?:verification|security) settings were changed\b|\bremove (?:2-step|two-step)\b|"
+                 r"\baccess your mailbox\b|\bpayment method (?:has |have |may have |did ?n't )?(?:expired|go through|failed)\b|"
+                 r"\bapple id\b.{0,60}\b(?:verify|used|billed|charged)\b|\bdevice\b.{0,20}\blocated\b",)),
+)
+_STORY_RX = [(key, [re.compile(p) for p in patterns]) for key, patterns in _STORIES]
+# A story is told at the start. The rest of a long letter is about other things.
+_STORY_LETTERS = 3000
+
+# A finding that already names the story settles it when the words don't.
+_BY_FINDING = {
+    "Parcel with an unknown link": "parcel",
+    "Parcel with a wrong address": "parcel",
+    "Parcel that needs something from you": "parcel",
+    "Unpaid toll or ticket": "tax",
+    "Threat of arrest or seizure": "tax",
+    "Ticket or court notice by text": "tax",
+    "Tax refund to claim": "tax",
+    "Government message with an unknown link": "tax",
+    "Benefit or tax money on hold": "tax",
+    "Court notice from an unknown sender": "tax",
+    "Government statement from an unknown sender": "tax",
+    "Job offer from a stranger": "job",
+    "Job offer with easy daily pay": "job",
+    "Easy job on a chat app": "job",
+    "Job that sends you a check first": "job",
+    "Job offer that wants your other email address": "job",
+    "Family member with a new number": "family",
+    "Someone stuck who needs money": "family",
+    "Someone in trouble who needs money": "family",
+    "Paid to put a sticker on your car": "job",
+    "Easy money offer": "crypto",
+    "Promise of easy profit": "crypto",
+    "Investment tip with sure profits": "crypto",
+    "Crypto wallet message from an unknown sender": "crypto",
+    "New bank details": "invoice",
+    "New bank details and pressure to pay": "invoice",
+    "Asks to change where a salary goes": "invoice",
+    "Someone posing as your bank": "bank",
+    "Hurries you to call a number about a payment": "bank",
+    "Asks for a code sent to you": "account",
+    "Asks for your PIN or a secret number": "bank",
+    "Full mailbox, and a link to sign in": "account",
+    "Says your mailbox is about to stop working": "account",
+    "Your account, reported by mistake": "account",
+}
+# Blackmail and threats. None of the plans fits, whatever else is in it.
+_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to you or your family"))
+
+
+def _story(text: str) -> str:
+    """The story the words tell, GENERIC when no plan fits it, "" when we don't know it."""
+    start = unicodedata.normalize("NFKD", str(text or "")[:_STORY_LETTERS].lower().replace("\u2019", "'"))
+    start = " ".join("".join(c for c in start if not unicodedata.combining(c)).split())
+    return next((key for key, wanted in _STORY_RX if all(rx.search(start) for rx in wanted)), "")
+
+
+def classify(text: str, findings=(), kept: str = GENERIC) -> str:
+    """The plan that fits a message best, or "generic" when none clearly does.
+    `findings` are what the checks saw in it, `kept` what the scan made of the
+    whole message with disguised letters put right. This picks words to read
+    and nothing else: no score or result comes from it."""
+    if any(f.title in _THREATS for f in findings):
+        return GENERIC
+    told = _story(text)
+    if told:
+        return told
+    told = kept if kept != GENERIC else known_story(text)
+    if told != GENERIC:
+        return told
+    return next((_BY_FINDING[f.title] for f in findings if f.title in _BY_FINDING), GENERIC)
 
 
 def resolve_type(text: str, ai_hint: object = None) -> str:
