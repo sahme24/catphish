@@ -152,6 +152,27 @@ def _told(about: re.Pattern, act: re.Pattern, text: str, near: int) -> bool:
                for hit in islice(about.finditer(text), 500))
 
 
+# Only in texts, because emails write about these in other ways.
+_MORE_CALL_STORIES = (
+    (_any(r"\b(?:purchase|order|charge[ds]?|payment|transaction|(?:e-?)?transfer|subscription)\b", r"[$\u00a3\u20ac] ?\d[\d.,]* (?:at|to|from) \w"),
+     _any(r"\bdid you\b.{0,60}?[$\u00a3\u20ac] ?\d.{0,60}?\?.{0,3}\bif not\b", r"\bto (?:decline|reverse|refuse)\b",
+          r"\b(?:did|have) ?(?:n'?t|not) (?:order|buy|bought|send|sent|approve|sign up)\b"),
+     "a payment you may not know about"),
+    (_any(r"\bjury (?:duty|service)\b"), _any(r"\bpay\b.{0,30}(?:\bfine|[$\u00a3\u20ac] ?\d)", r"\b(?:warrant|arrest\w*)\b"), "trouble with the government or the police"),
+    (_any(r"\b(?:drugs|narcotics|illegal\w*|money laundering|crimes?|criminal|seized)\b"),
+     _any(r"\b(?:in|under|with|to) your (?:name|address|identity|sin|ssn)\b"), "trouble with the government or the police"),
+)
+# "To stop these texts, reply STOP" is about the texts, not about a payment.
+_NO_MORE_TEXTS = re.compile(r"\b(?:to|and) (?:stop|cancel|end|quit|opt[- ]?out(?: of| from)?|unsubscribe(?: from)?)(?: (?:receiving|getting|these|this|our|all|any|further|future|such|sms|text|"
+                            r"marketing|promotional|more|automated|the)){0,4} (?:texts?|messages?|msgs?|sms|alerts?|reminders?|notifications?|updates?)\b|"
+                            r"\b(?:reply|text|txt|send)\W{1,3}(?:stop|end|quit|unsubscribe)\b(?: (?:to|2) (?:opt[ -]?out|cancel|stop|end|quit|unsubscribe)\b(?! \w))?", re.I)
+# "Three people were arrested. If you have video, call Detective Hill."
+_OTHERS_HELD = _any(r"\b(?:(?:people|men|women|persons|suspects|teens|drivers|others) (?:were|have been|are)|(?:a|one|the|another) (?:man|woman|person|suspect|teen(?:ager)?|driver) (?:was|has been|is)) (?:\w+ )?(?:arrested|charged)\b")
+# "Your order is ready. To cancel, call ...": no sum, and nobody says that it isn't yours.
+_AN_ORDER = _any(r"\b(?:your|the|this) (?:\w+ ){0,3}order\b", r"\border (?:#|no\b|number|\d)")
+_A_PAYMENT = _any(r"\b(?:purchase|charge[ds]?|payment|transaction|transfer|subscription|not you|unauthori[sz]ed|dispute|(?:did|do) ?(?:n'?t|not))\b", r"[$\u00a3\u20ac] ?\d")
+
+
 def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
                    near: int = 0) -> list[Finding]:
     """At most one warning. `hosts` are the sites the message links to, and
@@ -160,8 +181,8 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     text = re.sub(r"\s+", " ", text)
     outside = sorted({h for h in hosts if h and not _official(h) and not any(
         h == d or h.endswith("." + d) for d in official)})
-    # A known site that isn't about the sender says nothing about a number next to it.
-    no_link = not hosts or not near and not outside and not _about_its_site(text, hosts)
+    # A known site says nothing about a number next to it.
+    no_link = not hosts or not near and not outside
     for key, (about, act, said) in _STORIES.items():
         if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text) and (near or not _ROAD.search(text)) or \
                 key == "prize" and not near and _you_play(text):
@@ -179,14 +200,17 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
                 f"It talks about {said} and gives a number to call. Real prizes don't ask you "
                 "to call or pay to collect them.", weight=25, category="content")]
     if no_link and _PHONE.search(text):
-        calmer = text
+        calmer, stories = text, _CALL_STORIES
         if not near:
+            stories += _MORE_CALL_STORIES
             # In a text: a booking you can cancel, a court reminder with a date, or advice about fraud.
             if _BOOKING.search(text) and (_calm(text) or not re.search(r"[$£€] ?\d", text)) or \
                     _DATED_HEARING.search(text) and not _COURT_PRESSES.search(text):
                 return []
-            calmer = _FRAUD_ADVICE.sub("", text)
-        for about, act, said in _CALL_STORIES:
+            calmer = _OTHERS_HELD.sub(" ", _NO_MORE_TEXTS.sub(" ", _FRAUD_ADVICE.sub("", text)))
+            if _AN_ORDER.search(calmer) and not _A_PAYMENT.search(calmer):
+                stories = stories[1:]       # the first one is about payments
+        for about, act, said in stories:
             if about.search(calmer) and act.search(calmer):
                 instead = "Call the number on your card or the official website instead." if "payment" in said else \
                     "Look up that office's number yourself and call it instead."
@@ -208,11 +232,14 @@ _SERVICE = (r"(?:a/?c(?:count)?s?|ac+ounts?|cards?|sim(?: ?card)?|(?:mobile )?nu
             r"credit union|linkt|e-?tag)")
 _CUT = (r"(?:blo[ck]{1,3}(?:ed|s)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled?|restricted|"
         r"limited|locked|frozen?|freezed?|expired?|closed?|on hold|dis-?conn?ected?|(?<!to )stop(?:ped)?|red flagged|"
-        r"compromised|banned|inoperative|cancel(?:l?ed)?|dormant)")
+        r"compromised|banned|inoperative|(?<!to )cancel(?:l?ed)?|dormant)")
 _WAS_CUT = (r"(?:block(?:ed)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled|restricted|limited|locked|"
             r"frozen|expired?|closed?|on hold|dis-?connected|stop(?:ped)?|red flagged|compromised)")
-_CUT_OFF = _any(rf"\b{_SERVICE}\b.{{0,45}}\b(?:has|have|had|is|are|was|were|been|will|would|to|get|"
-                rf"be)\b.{{0,30}}\b{_CUT}\b", r"\bhad to (?:stop|block|suspend|lock|freeze)\b.{0,20}\byour\b",
+# "Service Canada: our offices are closed on Monday" closes nothing of yours.
+_IS = r"(?:has|have|had|is|are|was|were|been|will|would|to|get|be)"
+_CUT_OFF = _any(rf"\b{_SERVICE}\b.{{0,45}}\b{_IS}\b.{{0,30}}\b{_CUT.replace('closed?|', '')}\b",
+                rf"\b(?:(?:your|ur) (?:\w+ ){{0,3}}?{_SERVICE}|a/?c(?:count)?s?|ac+ounts?|cards?|profile|wallet)\b.{{0,45}}\b{_IS}\b.{{0,30}}\bclosed?\b(?! (?:on|until|for|this|between) )",
+                r"\bhad to (?:stop|block|suspend|lock|freeze)\b.{0,20}\byour\b",
                 rf"(?<!\bto )\b{_WAS_CUT}\b.{{0,20}}\byour .{{0,25}}\b{_SERVICE}\b",
                 r"\byour (?:\w+ ){0,2}(?:electricity|power|gas|water|hydro|energy)\b.{0,60}\b(?:dis-?conn?ect\w*|"
                 r"cut(?: ?off)?|shut ?off|terminated?)\b",
@@ -235,7 +262,8 @@ _DO_IT = _any(r"\b(?:send|text|give|provide|reply with|tell us) (?:us )?(?:your|
               r"\bverify (?:now|yourself|below)\b",
               r"\b(?:customer care|help ?line|office|officer|call|support)\b.{0,25}\d[\d ()+-]{5}")
 # How to stop the texts says nothing about the rest, and "stop" is no threat there.
-_OPT_OUT = _any(r"\b(?:reply|text|txt|send) stop\b")
+# "Reply YES, or NO to block the card": the bank asks you, it threatens nothing.
+_OPT_OUT = _any(r"\b(?:reply|text|txt|send) stop\b", r"\b(?:reply|text|press|answer|respond)\b[^.!?]{0,60}\b(?:no|n|2)\W{0,2} (?:if [^.!?,]{0,25},? )?to (?:block|freeze|lock|stop|cancel|decline) (?:the|your|this|it)\b(?: card)?")
 # "Verify your email to activate your account. The link will expire in 3 days": only the link ends there.
 _LINK_ENDS = _any(r"\b(?:the|this|that|your|a) (?:[\w-]{1,15} ){0,2}(?:link|code|invitation|invite|url|button|token|offer|coupon|voucher|discount)s?\b(?: \w{1,12}){0,3}? "
                   r"(?:expires?|(?:is |are |be )?valid(?:(?: [\w-]{1,12}){1,5}? and (?:will |then |it )?expires?)?|(?:will|is|are|has|have|going|set|about)\b(?: \w{1,8}){0,3}? (?:expired?|expiring))\b")
@@ -315,7 +343,9 @@ _REFUND_LINK = _any(r"\b(?:eligible|entitled|owed?|due|pending|confirm|claim|rec
                     r"\b(?:refund|rebate|reimbursement)\b.{0,60}\b(?:claim|accept|collect|deposit(?:ed)?|receive|"
                     r"proceed|waiting|pending)\b",
                     r"\b(?:overpaid|overcharged|overpayment|error)\b.{0,80}\b(?:refund|repayment|funds)\b",
-                    r"\brefund\b.{0,60}\b(?:billing|arrived)\b", r"\b(?:has|have) been overcharged\b")
+                    r"\brefund\b.{0,60}\b(?:billing|arrived)\b", r"\b(?:has|have) been overcharged\b",
+                    # A shop that recalls something puts it on its own site.
+                    r"\brecall(?:s|ed)?\b.{0,260}\brefund\b", r"\brefund\b.{0,160}\brecall(?:s|ed)?\b")
 # "ac2count", "BLo0ck", "b.a.n.k" and "par'cel": marks dropped inside a word to
 # get past filters.
 _SPLIT_WORD = re.compile(r"(?<=[a-z])[0-9'\"`*_.,-]{1,2}(?=[a-z])|(?<=\b[a-z]) (?=[a-z]\b)", re.I)
@@ -387,7 +417,7 @@ _TEXT_STORIES = (
           r"(?:1st|2nd|3rd|4th|first|second|third) (?:place|prize)|(?:lucky )?winner|free gift|"
           r"(?:our|the|a) draw)\b", r"\bcongrat\w*\b(?!.{0,120}\b(?:loan|credit card|pre-?approved)\b)"),
      _any(r"\b(?:prize|gift|reward|voucher|cash|award|draw|bonus|lottery|iphone|samsung|car|lakhs?|crores?|million|"
-          r"giveaway|funds?|points|camera|holiday)\b", _MONEY_SUM),
+          r"giveaway|funds?|points|camera|holiday|tv|television|laptop|macbook|ipad|airpods|play ?station|ps5|trip|cruise)\b", _MONEY_SUM),
      "It says you won or were picked for something you didn't enter. The next step is a fee or your bank details."),
     (_JOB_STORY, _REACH,
      _any(r"\b(?:jobs?|j0b|hiring|workers?|vacanc(?:y|ies)|interview|salary|wages?|work(?:ing)? (?:from|at) home|"
@@ -671,6 +701,103 @@ TEXT_SITES = (
     "ymcagta.org", "landmarkcinemas.com", "odeon.co.uk", "myvue.com", "cineworld.co.uk", "amctheatres.com",
     "adt.com", "ring.com", "vivint.com", "minto.com", "capreit.ca", "servicemaster.ca", "rotorooter.com",
     "mrrooter.com", "mrrooter.ca",
+    # Provinces, agencies, courts, police and elections in Canada.
+    "revenuquebec.ca", "mpi.mb.ca", "sgi.sk.ca", "antifraudcentre-centreantifraude.ca", "bankofcanada.ca",
+    "elections.ca", "parl.ca", "elections.on.ca", "electionsquebec.qc.ca", "ontarioparks.ca", "sepaq.com",
+    "educaloi.qc.ca", "legalaid.on.ca", "tribunalsontario.ca", "ontariocourts.ca", "bcassessment.ca", "mpac.ca",
+    "teranet.ca", "opp.ca", "ottawapolice.ca", "tps.ca", "vpd.ca", "calgarypolice.ca", "spvm.qc.ca", "worksafenb.ca",
+    "wcb.mb.ca", "wcbsask.com", "publichealthontario.ca", "paytickets.ca",
+    # Power, gas and water in Canada.
+    "epcor.com", "enmax.com", "saskpower.com", "saskenergy.com", "hydro.mb.ca", "nspower.ca", "nbpower.com",
+    "energir.com", "maritimeelectric.com", "newfoundlandpower.com", "nlhydro.com", "directenergy.ca",
+    "directenergy.com", "justenergy.com", "atco.com", "atcoenergy.com", "londonhydro.com", "utilitieskingston.com",
+    "elexiconenergy.com", "burlingtonhydro.com", "enovapower.com", "grandbridgeenergy.com", "halifaxwater.ca",
+    "superiorpropane.com", "enbridgegaz.com",
+    # More couriers and post offices.
+    "purolator.com", "stallion.ca", "stallionexpress.ca", "chitchats.com", "sendle.com", "pitneybowes.com",
+    "stamps.com", "laposte.fr", "colissimo.fr", "chronopost.fr", "mondialrelay.fr", "mondialrelay.com", "bpost.be",
+    "postnl.nl", "correos.es", "poste.it", "post.ch", "postoffice.co.uk", "hermesworld.com",
+    # Credit bureaus, credit unions, cards, brokers and money transfers.
+    "equifax.ca", "equifax.com", "equifax.co.uk", "transunion.ca", "transunion.com", "transunion.co.uk",
+    "experian.com", "experian.co.uk", "clearscore.com", "borrowell.com", "creditkarma.ca", "alterna.ca", "atb.com",
+    "servus.ca", "conexus.ca", "affinitycu.ca", "firstontario.com", "duca.com", "libro.ca", "innovationcu.ca",
+    "scu.mb.ca", "acu.ca", "accesscu.ca", "prospera.ca", "northerncu.com", "yncu.com", "uni.ca", "kawarthacu.com",
+    "rogersbank.com", "brimfinancial.com", "mbna.ca", "etrade.com", "robinhood.com", "qtrade.ca", "marcus.com",
+    "visa.ca", "visa.com", "mastercard.ca", "mastercard.com", "mastercard.us", "americanexpress.ca", "amex.ca",
+    "dinersclub.com", "unionpayintl.com", "cdic.ca", "moneymart.ca", "fairstone.ca", "easyfinancial.com", "westernunion.com", "moneygram.com", "remitly.com",
+    "payoneer.com", "bitbuy.ca", "shakepay.com", "ndax.io", "newton.co", "affirm.com", "sezzle.com", "hrblock.ca",
+    "hrblock.com", "ufile.ca", "nelnet.com", "mohela.com", "id.me",
+    # Banks and offices abroad.
+    "barclays.com", "barclaycard.co.uk", "halifax-online.co.uk", "bankofscotland.co.uk", "virginmoney.com",
+    "permanenttsb.ie", "creditunion.ie", "bankwest.com.au", "suncorp.com.au", "macquarie.com", "macquarie.com.au",
+    "westpac.co.nz", "labanquepostale.fr", "credit-agricole.fr", "sg.fr", "lcl.fr", "boursobank.com",
+    "caisse-epargne.fr", "banquepopulaire.fr", "creditmutuel.fr", "cic.fr", "ing.nl", "rabobank.nl", "abnamro.nl",
+    "kbc.be", "belfius.be", "bbva.es", "caixabank.es", "postfinance.ch", "ameli.fr", "caf.fr", "service-public.fr",
+    "francetravail.fr", "doctolib.fr", "citizensadvice.org.uk", "tvlicensing.co.uk",
+    # Insurance, pharmacies and clinics.
+    "beneva.ca", "ia.ca", "equitable.ca", "empire.ca", "greenshield.com", "rbcinsurance.com", "telushealth.com",
+    "dialogue.co", "teladoc.com", "teladochealth.com", "goodrx.com", "caremark.com", "express-scripts.com",
+    "optum.com", "bcbs.com", "medibank.com.au", "bupa.com.au", "medicalert.ca", "biron.com", "well.ca",
+    "familiprix.com", "uniprix.com", "brunet.ca", "pocketpills.com", "cognisantmd.com", "oceanmd.com", "clicsante.ca",
+    "bonjour-sante.ca", "kidshelpphone.ca",
+    # Television, music, games, phones and computers.
+    "disneyplus.com", "crave.ca", "hulu.com", "hbomax.com", "paramountplus.com", "peacocktv.com", "dazn.com",
+    "sling.com", "directv.com", "dish.com", "siriusxm.ca", "siriusxm.com", "audible.ca", "audible.com", "kobo.com",
+    "pcmobile.ca", "samsung.com", "dell.com", "hp.com", "lenovo.com", "asus.com", "acer.com", "sony.ca", "sony.com",
+    "lg.com", "canon.ca", "epson.ca", "epson.com", "brother.ca", "playstation.com", "xbox.com", "nintendo.com",
+    "epicgames.com", "ea.com", "ubisoft.com", "blizzard.com", "battle.net", "minecraft.net", "avast.com", "avg.com",
+    "bitdefender.com", "kaspersky.com", "kaspersky.ca", "malwarebytes.com", "eset.com", "trendmicro.com",
+    "webroot.com", "norton.com", "nortonlifelock.com", "mcafee.com", "nordvpn.com", "expressvpn.com", "godaddy.com", "namecheap.com", "adp.com", "adp.ca",
+    "dayforce.com", "paychex.com", "garmin.com", "fitbit.com", "sonos.com", "roku.com", "netgear.com", "tp-link.com",
+    "arlo.com", "wyze.com", "ecobee.com",
+    # More shops and restaurants.
+    "lcbo.com", "saq.com", "thebeerstore.ca", "bcliquorstores.com", "liquormarts.ca", "mynslc.com", "anbl.com",
+    "sqdc.ca", "ocs.ca", "shein.com", "temu.com", "aliexpress.com", "wish.com", "ssense.com", "simons.ca",
+    "winners.ca", "homesense.ca", "marshalls.ca", "dollarama.com", "gianttiger.com", "memoryexpress.com",
+    "canadacomputers.com", "newegg.ca", "newegg.com", "altitude-sports.com", "mec.ca", "sail.ca", "footlocker.ca",
+    "footlocker.com", "jdsports.ca", "aritzia.com", "reitmans.com", "ardene.com", "garageclothing.com",
+    "bathandbodyworks.ca", "bathandbodyworks.com", "michaels.com", "mastermindtoys.com", "iga.ca", "provigo.ca",
+    "maxi.ca", "superc.ca", "foodbasics.ca", "freshco.com", "farmboy.ca", "longos.com", "voila.ca", "zehrs.ca",
+    "fortinos.ca", "independentcitymarket.ca", "yourindependentgrocer.ca", "valumart.ca", "saveonfoods.com",
+    "tntsupermarket.com", "bulkbarn.ca", "nespresso.com", "dysoncanada.ca", "dyson.com", "article.com",
+    "sleepcountry.ca", "dormezvous.com", "endy.com", "princessauto.com", "homehardware.ca", "bmr.ca", "clearly.ca",
+    "warbyparker.com", "lenscrafters.ca", "lenscrafters.com", "newlook.ca", "samsclub.com", "bjs.com",
+    "dollartree.com", "dollargeneral.com", "acehardware.com", "harborfreight.com", "tractorsupply.com",
+    "autozone.com", "victoriassecret.com", "tjx.com", "tjmaxx.com", "qvc.com", "hsn.com", "bedbathandbeyond.com",
+    "overstock.com", "aldi.co.uk", "aldi.us", "iceland.co.uk", "coop.co.uk", "diy.com", "wickes.co.uk",
+    "hollandandbarrett.com", "coles.com.au", "woolworths.com.au", "bunnings.com.au", "kmart.com.au", "jbhifi.com.au",
+    "fnac.com", "darty.com", "cdiscount.com", "carrefour.fr", "rakuten.ca", "rakuten.com", "goodfood.ca",
+    "harveys.ca", "swisschalet.com", "st-hubert.com", "aw.ca", "wendys.com", "burgerking.ca", "burgerking.com",
+    "kfc.ca", "kfc.com", "popeyeschicken.ca", "marybrowns.com", "bostonpizza.com", "tacobell.ca", "tacobell.com",
+    "secondcup.com", "7-eleven.ca", "7-eleven.com", "couche-tard.com", "circlek.com", "agl.com.au",
+    "energyaustralia.com.au", "electricireland.ie", "bordgaisenergy.ie", "utilita.co.uk",
+    # More travel, transit, tolls, parking, points and tickets.
+    "expedia.ca", "kayak.com", "trip.com", "agoda.com", "sunwing.ca", "aircanadavacations.com",
+    "westjetvacations.com", "flightcentre.ca", "airfrance.com", "airfrance.fr", "lufthansa.com", "klm.com",
+    "emirates.com", "qatarairways.com", "turkishairlines.com", "icelandair.com", "aerlingus.com",
+    "virginatlantic.com", "qantas.com", "jetstar.com", "virginaustralia.com", "airnewzealand.com",
+    "airnewzealand.co.nz", "accor.com", "bestwestern.com", "choicehotels.com", "wyndhamhotels.com", "premierinn.com",
+    "evo.ca", "bixi.com", "torontopearson.com", "admtl.com", "yvr.ca", "aeroplan.com", "airmiles.ca",
+    "bluerewards.ca", "petro-canada.ca", "esso.ca", "shell.ca", "stm.info", "exo.quebec", "rtcquebec.ca",
+    "rtl-longueuil.qc.ca", "stlaval.ca", "sto.ca", "yrt.ca", "grt.ca", "bctransit.com", "compasscard.ca",
+    "calgarytransit.com", "orleansexpress.com", "megabus.com", "busbud.com", "sncf-connect.com", "eurostar.com",
+    "nationalexpress.com", "ezpassnj.com", "ezpassva.com", "ezpassny.com", "paturnpike.com", "hctra.org",
+    "peachpass.com", "expresstoll.com", "mygoodtogo.com", "ezdrivema.com", "getipass.com", "illinoistollway.com",
+    "impark.com", "hangtag.io", "evenko.ca", "stubhub.ca", "stubhub.com", "seatgeek.com", "vividseats.com", "axs.com",
+    "livenation.com",
+    # Libraries, schools, clubs and cars.
+    "biblioottawalibrary.ca", "tpl.ca", "torontopubliclibrary.ca", "vpl.ca", "calgarylibrary.ca", "epl.ca", "hpl.ca",
+    "banq.qc.ca", "schoolcashonline.com", "school-day.com", "powerschool.com", "aarp.org", "carp.ca", "bbb.org",
+    "scouts.ca", "girlguides.ca", "hockeycanada.ca", "legion.ca", "canadahelps.org", "ancestry.ca", "ancestry.com",
+    "which.co.uk", "moneysavingexpert.com", "carfax.ca", "carfax.com", "toyota.ca", "toyota.com", "honda.ca",
+    "honda.com", "ford.ca", "ford.com", "gm.ca", "gm.com", "hyundaicanada.com", "hyundaiusa.com", "kia.ca", "kia.com",
+    "nissan.ca", "mazda.ca", "vw.ca", "subaru.ca", "tesla.com", "bmw.ca", "mercedes-benz.ca", "mrlube.com",
+    "kaltire.com",
+    # Newspapers and broadcasters: people pass on their articles about scams.
+    "cbc.ca", "radio-canada.ca", "ctvnews.ca", "globalnews.ca", "tvanouvelles.ca", "theglobeandmail.com",
+    "thestar.com", "nationalpost.com", "ottawacitizen.com", "montrealgazette.com", "lapresse.ca", "ledevoir.com",
+    "journaldemontreal.com", "tsn.ca", "sportsnet.ca", "bbc.co.uk", "bbc.com", "theguardian.com", "nytimes.com",
+    "washingtonpost.com", "wsj.com", "usatoday.com",
 )
 # Real sites where anyone can put up a page, a chat or a request for money. A
 # link there is nothing odd, but it doesn't vouch for what the text says.
@@ -697,10 +824,14 @@ _YOU_ENTERED = _any(r"\b(?:tickets?|entry|entries)\b.{0,50}\b(?:confirmed|receiv
                     r"\b(?:tickets?|entry|entries|lottery) (?:payment|subscription)\b")
 _YOU_WON = _any(r"\byou(?:'ve| have| are|r (?:\w+ ){1,3}(?:has|was|is))? (?:\w+ )?(?:w[o0]n|selected|chosen|picked|awarded)\b",
                 r"\bcongrat\w*\b", r"\bclaim\b")
-_NOT_YOU_WON = _any(r"\bwe w[o0]n\b", r"\bwe'?ll (?:call|text|announce|draw) the winners?\b")
+_NOT_YOU_WON = _any(r"\b(?:i|we|he|she|they|(?:my|our) \w+)(?:'ve| have| has)?(?: just| finally)? w[o0]n\b", r"\bwe'?ll (?:call|text|announce|draw) the winners?\b")
 _SOMEBODY_WON = _any(r"\bw[o0]n\b", r"\bwinner\b", r"\b(?:selected|chosen|picked|awarded)\b")
 # "4 new jobs match your search" from a job board you signed up with offers you nothing.
 _JOB_ALERT = _any(r"\bjobs? (?:that )?match(?:es)?\b")
+# "Your interview for benefits": an office that looks at your file offers no work.
+_YOUR_FILE = _any(r"\b(?:your|the) (?:\w+ ){0,2}(?:case|file|claim|benefits)\b.{0,60}\b(?:reviews?|interview|eligib\w+)\b",
+                  r"\binterview\b.{0,60}\b(?:(?:your|for|of) (?:\w+ )?benefits|your (?:case|file|claim)|for a review)\b",
+                  r"\b(?:selected|chosen) your (?:case|file|claim)\b", r"\b(?:ei|snap|medicaid|benefits?|disability) interview\b")
 _CHAT_APP = _any(r"\bwhats ?app\b", r"\btelegram\b", r"\bwa\.me\b", r"\bt\.me\b", r"\bsignal app\b")
 # An answer about a job you went after yourself.
 _YOU_APPLIED = _any(r"\b(?:following|after|since|from|about|regarding) (?:your|our) (?:\w+ )?(?:interview|application|call|"
@@ -766,7 +897,8 @@ _BOOKING = _any(r"\bcancel (?:your|this|the) (?:booking|reservation|appointment|
 _PAID_OUT = _any(r"\b(?:refund|rebate|return)\b.{0,30}\b(?:was|were|has been|have been|is) (?:\w+ )?(?:deposited|mailed|sent|"
                  r"paid|issued)\b")
 _CLAIM_IT = _any(r"\b(?:click|link|form|claim|submit|follow|accept|confirm|https?|www)\b")
-_DATED_HEARING = _any(r"\b(?:hearing|jury (?:duty|service)|court date|trial)\b.{0,20}\b(?:on|starts?|begins?|is|from)\b.{0,16}\d")
+_DATED_HEARING = _any(r"\b(?:hearing|jury (?:duty|service)|court date|trial)\b.{0,20}\b(?:on|starts?|begins?|is|from)\b.{0,16}\d",
+                      r"\bcourt\b.{0,120}\b(?:court)?room \w?\d")
 _COURT_PRESSES = _any(r"\b(?:your arrest|arrested|missed|failed|pay|fines?|bond|bail|final|avoid|immediat\w*|urgent\w*|has been issued|"
                       r"was issued|is a warrant)\b")
 # "We will never text you about a warrant" is the police warning you of these texts. "We will never call
@@ -834,7 +966,7 @@ def _breaks(text: str) -> list[int]:
         if hit.group() == " " and text[hit.start() - 1] not in ".!?":
             word = text[max(0, hit.start() - 24):hit.start()].rsplit(None, 1)[-1]
             after = text[hit.end():hit.end() + 60]
-            if word.lower() in _GOES_ON or "'" in word or word[0].isupper() and word not in _CAPITALS or \
+            if word.lower() in _GOES_ON or "'" in word or word[-1].isdigit() and after[:3] in ("AM ", "PM ") or word[0].isupper() and word not in _CAPITALS or \
                     _A_NAME.match(after) or _KNOWN_NAME.match(after) and not _LABEL.match(after):
                 continue
         found.append(hit.end())
@@ -1138,17 +1270,22 @@ _WANTS_YOU = _any(_PHONE.pattern, r"[\w.+-]{1,40}@[\w-]{1,40}\.\w", r"\b(?:reply
                   r"whats ?app|telegram|signal|gift ?cards?|codes?|pin|password|passcode)\b")
 
 
+# A number, a chat app or somebody's free mailbox: none of that is on the site the link goes to.
+_PAST_THE_SITE = _any(_PHONE.pattern, r"\b(?:whats ?app|telegram)\b",
+                      r"[\w.+-]{1,40}@(?:gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|aol|icloud|proton|protonmail|gmx|mail)\.[a-z]{2,3}\b")
+
+
 def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
             own: tuple[str, ...] = ()) -> tuple[str, bool] | None:
     """A text message the way the story checks read it, and whether it sends you
     to a link we can't vouch for. None when it only links to the official sites
-    of who it is about."""
+    of who it is about, and gives you no number or mailbox beside them."""
     plain = [h for h in hosts if anyone_can_post(h) or _on(h, own)]
     unknown = [h for h in hosts if not (h in plain or _official(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
     text = re.sub(r"\s+", " ", text[:20_000].replace("\u2019", "'"))[:_PIECE]
     if hosts and not unknown and not plain and (
-            not _WANTS_YOU.search(text) or _about_its_site(text, hosts)):
+            not _WANTS_YOU.search(text) or _about_its_site(text, hosts) and not _PAST_THE_SITE.search(_OPT_OUT.sub(" ", text))):
         return None
     return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
 
@@ -1164,8 +1301,18 @@ def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] =
     return []
 
 
+# A clinic, a library or a gym tells you when its card has run out. The office that prints health cards writes a letter.
+_CARD_RAN_OUT = _any(r"\b(?:health|ohip|library|member(?:ship)?|student|loyalty|gym|club|transit|presto|staff|photo|id|key) (?:id )?(?:cards?|pass)\b(?: (?:on|in) (?:file|our \w+))? "
+                     r"(?:(?:has|have|is|was|will) )?(?:just |now |about to |already )?expir(?:e[ds]?|ing)\b")
+_ITS_NAMES = r"(?:service ?ontario|ohip|ramq|msp|medicare|medicaid|nhs|health canada|ministry|government)"
+_THE_OFFICE = _any(rf"^\W{{0,3}}(?:the )?(?:\w+ )?{_ITS_NAMES}\b", rf"\b{_ITS_NAMES}\b[^.!?:]{{0,20}}:")
+
+
 def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
     start = _OPT_OUT.sub("", text[:2000])
+    not_the_office = not _THE_OFFICE.search(start)
+    if not_the_office:
+        start = _CARD_RAN_OUT.sub(" ", start)
     # A real link proves nothing about the number next to it.
     if hosts and _PHONE.search(start) and _PRESSES_HARD.search(start) and _near(_CUT_OFF, _DO_IT, start):
         return _cut_off_warning()
@@ -1184,6 +1331,8 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
         return [Finding(WARN, title, detail, weight=weight, category="content")]
 
     text = _LINK_ENDS.sub(" ", _OPT_OUT.sub("", text))
+    if not_the_office and not sent:
+        text = _CARD_RAN_OUT.sub(" ", text)
     # A name in front is easy to type. No club or clinic blocks your bank card, though.
     calm = not sent and not (_PHONE.search(text) and _BANKS_OWN.search(text)) and _calm(text)
     # Scammers write these excuses too, so each counts only in a text that leads nowhere
@@ -1276,7 +1425,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
         undone = _elsewhere(_DONE_DEAL, seen)
         for title, way, about, said, detail in _TEXT_STORIES:
             if title == _JOB_STORY and not sent and not _CHAT_APP.search(seen) and (
-                    _YOU_APPLIED.search(seen) or _JOB_ALERT.search(seen)) or \
+                    _YOU_APPLIED.search(seen) or _JOB_ALERT.search(seen) or _YOUR_FILE.search(seen) and not _MONEY.search(seen)) or \
                     title == _PRIZE_STORY and _you_play(seen) or \
                     title == "Dating or escort offer" and not sent and _CLUB.search(seen) or \
                     title == "Stranger with an unknown link" and _CLUB.search(seen) and not _FLIRTS.search(seen):
