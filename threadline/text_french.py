@@ -14,6 +14,7 @@ import unicodedata
 
 from .models import WARN, Finding
 from .stories import _any, _near, _on, anyone_can_post, at_a_start, names_itself, vouched_for
+from .text_french_tricks import french_trick
 from .urlscan import _registered_domain
 
 # Real sites the other lists don't have.
@@ -46,6 +47,7 @@ _LISTED = frozenset(_registered_domain(site).split(".")[0] for site in _SITES)
 _FRENCH = re.compile(r"\b(?:vous|votre|vos|veuillez|nous|notre|une|avec|dans|cette|ces|est|sont|etes|avez|bonjour|merci|salut|allo|coucou|"
                      r"je|tu|ton|mon|ma|mes|moi|au|aux|le|la|les|des|du|de|sur|pour|par|pas|que|qui|et|ou|ete|suite|colis|frais|"
                      r"facture|maman|papa|carte|lien|jour|compte|paiement|livraison|remboursement|dernier|derniere|avant|sous|sera|ce|cher|chere|dossier|ici|doit|depot|[a-z]{3,}ez|"
+                     r"jai|tai|cest|peu[xt]|svp|stp|dsl|envoye|envoie|mais|pcq|aussi|"
                      r"[cdjlmnqst]'\w+)\b")
 _ENGLISH = re.compile(r"\b(?:the|your|you|please|is|are|was|to|and|of|with|will|this|that|have|has|we|our|for|from|it|be|in|an|my|me|"
                       r"if|not)\b")
@@ -201,7 +203,7 @@ _NOTES = {
              "It says somebody close to you is under arrest and needs money now. Scammers use this on grandparents. Don't answer. "
              "Call that person on the number you already have.", 25),
     "code": ("Asks for a code sent to you",
-             "It asks you to pass on a code. That code lets them into your account. Never share one.", 25),
+             "It asks you to pass on a code. That code can let them into your account. Never share one.", 25),
     "job": ("Job offer from a stranger",
             "It offers you easy work you didn't ask for and wants you to answer. Look the company up yourself before you send any "
             "details, and never pay to get a job.", 20),
@@ -213,13 +215,21 @@ _NOTES = {
              "of your card.", 25),
     "warrant": ("Threat of arrest or seizure",
                 "It says you will be arrested or lose your things unless you call or pay now. Police and courts don't do that by "
-                "text. Don't use the number in it.", 25),
+                "text. Look up the office's number yourself and ask.", 25),
     "support": ("Fake computer help",
                 "It says your device has a problem and wants you to call or let someone in. Don't call and don't install anything. "
                 "Ask somebody you know to look at it.", 25),
     "cards": ("Asks you to buy gift cards",
-              "Somebody you may know asks for gift cards and says they can't talk. Call that person on the number you already have "
-              "before you buy anything.", 20),
+              "Somebody you may know asks for gift cards, and can't talk or wants it kept quiet. Call that person on the number you "
+              "already have before you buy anything.", 20),
+    "mistake": ("Money sent to you by mistake",
+                "It says money reached you by mistake and asks for it back. That money can be fake or stolen, and what you send back is "
+                "your own. Look in your bank's own app, and let the bank return it.", 20),
+    "vote": ("Asks for your vote with a code or link",
+             "Votes like this are a way to take over accounts. Never pass on a code or link you were sent, even to a friend: their "
+             "account may have been taken over.", 20),
+    "handout": ("Large sum of money from a stranger",
+                "It says somebody rich or famous gives money away. Nobody does that by text, and the next step is a fee.", 25),
     "invest": ("Promise of easy profit",
                "It promises profit from trading or crypto, or wants money before you can take yours out. Real investments never "
                "guarantee a gain. Don't send money.", 20),
@@ -303,6 +313,8 @@ def _story(plain: str, text: str, sent: bool) -> str:
     if _JOB.search(plain) and _REMOTE.search(plain) and _ANSWER.search(plain) and not _REAL_JOB.search(plain) and \
             sum(bool(sign.search(plain)) for sign in _JOB_SIGNS) >= 2 and any(sign.search(plain) for sign in _JOB_SIGNS[1::2]):
         return "job"
+    if trick := french_trick(plain):
+        return trick
     if not sent:
         return ""
     if _near(_TICKET, _TICKET_ASK, plain, 120):
