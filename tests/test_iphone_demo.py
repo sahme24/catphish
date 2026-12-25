@@ -42,10 +42,11 @@ PROBLEMS = """() => {
   const out = [];
   for (const el of document.querySelectorAll('.demo label, .demo button')) {
     const r = el.getBoundingClientRect();
-    if (r.width && (r.width < 44 || r.height < 44)) out.push(`small: ${el.textContent.trim()}`);
+    if (r.width && !el.closest('.art') && (r.width < 44 || r.height < 44)) out.push(`small: ${el.textContent.trim()}`);
   }
   for (const el of document.querySelectorAll('main *')) {
-    if (el.closest('.phone, svg') || el.matches('input') || !el.clientWidth) continue;
+    // The drawn phone's side buttons stick out of it on purpose.
+    if (el.closest('.art, svg') || el.matches('input') || !el.clientWidth) continue;
     if (el.scrollWidth > el.clientWidth + 1) out.push(`cut off: ${el.className || el.tagName}`);
   }
   if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');
@@ -73,7 +74,7 @@ def _shown(page):
 def test_each_choice_shows_its_own_steps(site, width, motion):  # noqa: F811
     page = _open(*site, width=width, reduced_motion=motion)
     for name, kind in CHOICES.items():
-        page.locator("label", has_text=name).tap()
+        page.get_by_role("radio", name=name).tap()
         assert page.get_by_role("radio", name=name).is_checked()
         assert _shown(page) == [kind, kind]
         assert page.evaluate(PROBLEMS) == []
@@ -105,7 +106,7 @@ def test_the_choices_work_from_a_keyboard_and_have_a_name(site):  # noqa: F811
 
 def test_the_choices_work_without_scripts(site):  # noqa: F811
     page = _open(*site, java_script_enabled=False)
-    page.locator("label", has_text="An email in Mail").tap()
+    page.get_by_role("radio", name="An email in Mail").tap()
     assert page.locator(".phone.of-mail").is_visible() and not page.locator(".phone.of-text").is_visible()
     assert page.locator(".frame .cap").count() == 3 and not page.locator(".demo-ctrl").is_visible()
     page.context.close()
@@ -114,6 +115,6 @@ def test_the_choices_work_without_scripts(site):  # noqa: F811
 def test_another_choice_starts_from_its_first_step(site):  # noqa: F811
     page = _open(*site)
     page.locator("#demo-dots button").nth(2).tap()
-    page.locator("label", has_text="An email in Gmail").tap()
+    page.get_by_role("radio", name="An email in Gmail").tap()
     assert page.locator(".frame").first.evaluate("el => el.classList.contains('is-on')")
     page.context.close()
