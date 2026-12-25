@@ -173,7 +173,6 @@ _CLEARLY = re.compile(
     r"gave it|(?:gave|sent|told) (?:them|him|her|over|my))\b|"
     r"\b(?:and|then|so|even|also) (?:paid it|(?:gave|paid|told) (?:them|him|her) (?:my|the|our|over|\$?\d))|"
     r"\bj(?:'|e (?:leur|lui) )ai (?:déjà |deja )?(?:payé|paye|cliqué|clique|donné|donne|entré|entre)\b", re.I)
-_STORY_LONGEST = 1500
 # What only a victim says. A scammer has no use for it.
 _VICTIM = re.compile(
     rf"{_WHO} (?:clicked|tapped|fell for|(?:entered|typed) (?:in )?(?:my|our)|(?:paid|gave|told) them|sent them (?:my|money|\$?\d))\b|"
@@ -224,7 +223,7 @@ def is_secret(words: str) -> bool:
         return bool(re.search(r"\d", words)) and len(words) >= 4
     if re.fullmatch(r"[\d\s-]{4,12}", words):
         return True
-    if wants_something(words):
+    if wants_something(_PLEA.sub(" ", words)):
         return False
     rest = _LONG_NUMBER.sub(lambda m: " " if _is_card(m.group()) else m.group(), words)
     if rest != words and len(rest.split()) <= 12:
@@ -260,8 +259,8 @@ def only_asks(words: str) -> bool:
 def gave_something(words: str) -> bool:
     """Somebody may be telling us that they already paid, clicked or gave
     something. A scammer can write that too (surely_theirs)."""
-    words = words.replace("’", "'")
-    if len(words) > _STORY_LONGEST or is_email(words) or _TO_FAMILY.match(_bare(words)):
+    words = _EMAIL_HEADER.split(words[:_MOST_WORDS].replace("’", "'"), maxsplit=1)[0]     # not what an email under it says
+    if _TO_FAMILY.match(_bare(words)):
         return False
     return bool((_GAVE if len(words) <= _GAVE_LONGEST and not _has_link(words) else _CLEARLY).search(words))
 
@@ -410,9 +409,9 @@ def why(result: dict) -> str:
     none, and what not to do."""
     signs = _signs(result)
     if signs:
-        lines = ["What I found:"] + [f"{n}. {_one_line(f.get('title'))}. {_one_line(f.get('detail'))}" for n, f in enumerate(signs, 1)]
+        lines = ["What I found in the last message I checked:"] + [f"{n}. {_one_line(f.get('title'))}. {_one_line(f.get('detail'))}" for n, f in enumerate(signs, 1)]
     else:
-        lines = ["What I looked at:"] + [f"- {c['name']}: {_one_line(c['detail'])}" for c in result["checks"]
+        lines = ["What I looked at in the last message I checked:"] + [f"- {c['name']}: {_one_line(c['detail'])}" for c in result["checks"]
                                          if c["status"] != outcome.SKIPPED]
         if skipped := [c["name"] for c in result["checks"] if c["status"] == outcome.SKIPPED]:
             lines.append("- Not looked at: " + ", ".join(skipped) + ".")
@@ -535,7 +534,7 @@ class _Person:
     job: asyncio.Task | None = None
     why: str = ""
     scam_type: str = ""
-    has_steps: bool = False     # got the first steps, and no answer about a message since then
+    steps_at: float = 0.0       # when they got the first steps, until the answer about a message sent then or later
     forget: asyncio.TimerHandle | None = None
     stopped: bool = False
 
@@ -585,6 +584,8 @@ class Cat:
             await asyncio.to_thread(self.book.note, who, "met")
         heard = self._heard[who] = [t for t in self._heard.get(who, ()) if now - t < 3600] + [now]
         person = self._people.setdefault(who, _Person())
+        if person.forget is None:
+            self._remember(who, person)
         if len(heard) > _MOST_AN_HOUR:
             logger.info("text the cat: one phone sends too much, not answering for now")
             return
@@ -598,12 +599,11 @@ class Cat:
             if started or greeted:
                 return
         if gave_something(words):       # what to do now can't wait for a check
-            sure = surely_theirs(words)
+            sure, person.steps_at = surely_theirs(words), now
             await talk.say(steps(person.scam_type or playbooks.classify(words), sure))
-            person.has_steps = True
-            if person.forget is None:
-                self._remember(who, person)
-            if sure and not (pictures or _has_link(words) or is_secret(words)):
+            if sure and not (pictures or _has_link(words) or is_email(words)):
+                if is_secret(words) or hide_secrets(words) != words:
+                    await talk.say(SECRET)
                 return
         if is_secret(words):
             await talk.say(SECRET)
@@ -733,7 +733,9 @@ class Cat:
         if nothing and may_ask:
             return [ANSWERED, *[person.why] * wants_why] if person.why else [SEND_IT]
         person.why, person.scam_type = why(result), result["action_plan"]["scam_type"]
-        had_steps, person.has_steps = person.has_steps, False
+        had_steps = person.steps_at > 0
+        if question.last >= person.steps_at:
+            person.steps_at = 0.0
         self._remember(who, person)
         parts = [answer(result), missed]
         if nothing and had_steps and not (question.pictures or _has_link(words)) and any(map(gave_something, messages)):
@@ -780,15 +782,19 @@ class Cat:
                 raise Problem(NOT_ALL_READ if unread else TOO_MANY.format(n=MOST_PICTURES))     # checked, so it counts
             return result, missed
 
-    def _remember(self, who: str, person: _Person) -> None:
+    def _remember(self, who: str, person: _Person, seconds: float = 0) -> None:
         """Keep what WHY needs, and the person's place here, for an hour."""
         if person.forget:
             person.forget.cancel()
         if self._people.get(who) is person:
-            person.forget = asyncio.get_running_loop().call_later(self.pace.remember, self._forget, who, person)
+            person.forget = asyncio.get_running_loop().call_later(seconds or self.pace.remember, self._forget, who, person)
 
     def _forget(self, who: str, person: _Person) -> None:
-        person.why, person.scam_type, person.has_steps = "", "", False
-        person.forget = None
+        person.why, person.scam_type, person.forget = "", "", None
+        if person.steps_at:     # these came later than what WHY needed, so they have their own hour
+            left = person.steps_at + self.pace.remember - asyncio.get_running_loop().time()
+            if left > 0:
+                return self._remember(who, person, left)
+            person.steps_at = 0.0
         if self._people.get(who) is person and not person.job and not person.asking:
             del self._people[who]
