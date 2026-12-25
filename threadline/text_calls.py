@@ -30,9 +30,12 @@ _BY_MESSAGE = (rf"(?:\bby (?:text|reply\w*|message|sms|e-?mail|whats ?app|return
                r"\bin (?:your|a) (?:reply|answer|text|message)\b|\bto [\w.+-]{1,40}@[\w-]{1,40}\.\w)")
 _PHOTO = r"(?:photos?|pictures?|pics?|copy|copies|scans?|images?|screen ?shots?)"
 _BANK_CARD = r"(?:credit|debit|bank|visa|master ?card|payment) cards?\b(?! (?:readers?|terminals?|machines?|holders?|sleeves?|slots?)\b)"
+# "Text me your Netflix password" is a friend. Nobody's friend needs the PIN of your card.
+_BANK_SECRET = (r"(?:[\w-]{1,15},? (?:and |& |or )?(?:your )?){0,4}?(?:(?:card|debit|credit|bank|atm) pin\b|card (?:numbers?|details|info\w*),? (?:and|&|or) (?:your |the )?(?:pin|cvv|pass ?word)\b|cvv2?\b|cvc\b|"
+                r"(?:pin,? (?:and|&|or) (?:your |the )?)?(?:online |mobile )?bank(?:ing)? (?:pass ?words?|pass ?codes?|pin|credentials|log-?in)\b)")
 _WANTS_SECRET = _any(
-    rf"\b(?:reply|respond|answer|write|text|message)(?: back)?(?: to)?(?: (?:this|us|our)(?: (?:text|message|sms|number))?| here| now| directly)?,? with (?:your|ur|the) {_SECRET}",
-    rf"\b{_SEND} us(?: back)? (?:your|ur) {_SECRET}", rf"\b{_SEND}(?: back)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?{_BY_MESSAGE}",
+    rf"\b(?:reply|respond|answer|write|text|message)(?: back)?(?: to)?(?: (?:this|us|our|me)(?: (?:text|message|sms|number|e-?mail|mail))?| here| now| directly)?,? with (?:your|ur|the) {_SECRET}",
+    rf"\b{_SEND} us(?: back)? (?:your|ur) {_SECRET}", rf"\b{_SEND} me(?: back)? (?:your|ur) {_BANK_SECRET}", rf"\b{_SEND}(?: back)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?{_BY_MESSAGE}",
     rf"\b(?:we|i)(?:'ll| will)? (?:just |only |also |still |now )?(?:need|require|want) (?:your|ur) {_SECRET}(?:,? (?:right )?here\b(?! (?:at|in|on|with|by|for)\b)|"
     r"[^.!?]{0,30}?\b(?:by (?:text|reply\w*|message|sms|whats ?app|return)|in (?:your|a) (?:reply|answer|text|message)|to this (?:number|chat|text))\b)",
     rf"\b(?:confirm|verify)(?:ing)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?\bby (?:text|reply\w*|message|sms|whats ?app)\b",
@@ -518,8 +521,8 @@ _CALLS = (
 
 
 # An ordinary email names many numbers: a local office, a sales desk, a line for each country. And it is long enough to talk about
-# a PIN and about a call by chance.
-_ONLY_IN_TEXTS = (not_their_number, _wants_a_secret, _wants_it_on_the_call)
+# a PIN and about a call by chance. To want them in your answer is no chance.
+_ONLY_IN_TEXTS = (not_their_number, _wants_it_on_the_call)
 
 
 # The same without a phone number in it.

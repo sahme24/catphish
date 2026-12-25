@@ -178,9 +178,11 @@ _JOB_SIGNS = (
 _AT_THEIR_HOME = _any(r"\b(?:soins?|aides?|gard\w+|menages?|services?|cours|coiffure|infirmi\w+|repas|livr\w+|tutorat|entretien|reparations?|visites?)\b(?: [\w'-]+){0,3} a domicile\b")
 
 # --- Said by people who pose as your bank, the police, a helper or your boss
-_SECRET = _any(r"\b(?:repondez|envoyez|donnez|(?<!doit )(?<!devra )donner|communiquez|confirmez|si vous me donnez)[- ](?:(?:moi|nous|ici|avec|par texto|le|la|votre|ton|numero|de|"
+# "Veuillez repondre a ce courriel avec ...".
+_PLEASE = r"(?:veuillez|merci de|priere de|vous devez|svp|s'il vous plait) (?:nous )?(?:repondre|envoyer|donner|communiquer|transmettre|fournir)(?: (?:directement )?(?:a ce|au|par|dans ce) (?:courriel|message|mail|texto|e-mail))?"
+_SECRET = _any(rf"\b(?:repondez(?: a ce (?:courriel|message|mail|texto|e-mail))?|{_PLEASE}|envoyez|donnez|(?<!doit )(?<!devra )donner|communiquez|confirmez|si vous me donnez)[- ](?:(?:moi|nous|ici|avec|par texto|le|la|votre|ton|numero|de|"
                r"client|et|carte)[ ,]{1,2}){1,8}(?:nip|nas|mot de passe|numero d'assurance sociale|code que vous venez)\b(?!.{0,60}\bpas par\b)")
-_CARD_NUMBER = _any(r"\b(?:repondez|envoyez|textez|donnez|communiquez|confirmez|inscrivez|transmettez|ecrivez)[- ](?:(?:moi|nous|ici|avec|par|texto|le|la|votre|vos|une|photo|de|numero|nom|tout|suite|vite|maintenant|immediatement|rapidement)[ ,]{1,2}){0,7}"
+_CARD_NUMBER = _any(rf"\b(?:repondez(?: a ce (?:courriel|message|mail|texto|e-mail))?|{_PLEASE}|envoyez|textez|donnez|communiquez|confirmez|inscrivez|transmettez|ecrivez)[- ](?:(?:moi|nous|ici|avec|par|texto|le|la|votre|vos|une|photo|de|numero|nom|tout|suite|vite|maintenant|immediatement|rapidement)[ ,]{{1,2}}){{0,7}}"
                     r"(?:numeros? de (?:votre |la )?carte|cvv|cryptogramme|(?:coordonnees|informations?|donnees|renseignements|infos) bancaires?|carte (?:de credit|de debit|bancaire))\b"
                     r"(?![-. ]{1,2}(?:sante|soleil|opus|d'assurance|vitale|de membre|membre|d'?abonne\w*|de bibliotheque|(?:de )?fidelite|d'?etudiant)|.{0,60}\b(?:pas par|portail|site|application|succursale)\b)")
 _CARD_PHOTO = _any(r"\b(?:photos?|copies?|images?)\b.{0,30}\b(?:recto|verso|deux cotes|avant|arriere|dos)\b(?:(?!\bma\b).){0,30}\bcartes? (?:de credit|de debit|bancaires?|visa|mastercard)\b")

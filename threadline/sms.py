@@ -16,7 +16,7 @@ from .advice import advice_for
 from .clickfix import message_finding
 from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
-from .email_picture import asked_sites, email_findings, in_an_email, name_on_top, only_sends_a_card, without_app, words_of_email
+from .email_picture import asked_sites, calls_the_company, email_findings, in_an_email, name_on_top, only_sends_a_card, without_app, words_of_email
 from .email_tricks import WANTS_DETAILS, email_tricks, nobody_greeted, without_tales
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
@@ -27,7 +27,7 @@ from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .shown_sender import MISMATCH, links_elsewhere, sender_in_picture, shown_sender_findings
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, STORY_NEAR, TEXT_SITES, anyone_can_post, as_told, is_a_forum, names_itself, pieces, rejoin_post_link,
+    _KNOWN_NAME, OPEN_SITES, STORY_NEAR, TEXT_SITES, anyone_can_post, as_told, is_a_forum, is_account_page, names_itself, pieces, rejoin_post_link,
     sentences, story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_calls import call_findings
@@ -78,7 +78,13 @@ _NOT_THE_BRAND = re.compile(
     r"pay receipt)\b|\btd garden\b|\bamazon (?:rain ?forest|river|basin)\b|\bnational bank holiday\b|"
     r"\b(?:by|with|via) interac(?: e-?transfer)? (?:at the|in)\b|"
     r"\bwe (?:ship|send|mail)\w* (?:\w+ ){0,3}(?:with|by|via|through|using) (?:canada post|ups|usps|fedex|dhl|purolator)\b|"
-    r"\b(?:ships|shipped) (?:by|via|with) (?:canada post|ups|usps|fedex|dhl|purolator)\b", re.I)
+    r"\b(?:ships|shipped) (?:by|via|with) (?:canada post|ups|usps|fedex|dhl|purolator)\b|"
+    # An insurer that has "mailed your cheque today via Canada Post".
+    r"\b(?:ch(?:e|\u00e8)ques?|letter|lettre|documents?|forms?|t4s?|statements?)\b(?:[^.!?]|[.!?](?=\S)){0,120}\b(?:mailed|posted|sent|envoy\u00e9e?s?|post\u00e9e?s?|exp\u00e9di\u00e9e?s?)\b[^.!?]{0,30}\b(?:by|via|with|through|par) "
+    r"(?:canada post|postes canada|usps|royal mail)\b|"
+    # An accountant or a school that mentions the tax office.
+    r"(?:,|\b(?:for|in|from|with|using|and|or)) apple mail\b|"
+    r"\b(?:on|in|through|with|your|via) (?:the )?cra my (?:account|business account)\b|\b(?:because|since|the way|how|what|that|as) (?:the )?cra (?:treats?|considers?|taxes|counts|sees|calls|defines|asks for)\b", re.I)
 
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
@@ -352,10 +358,12 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     hosts = [_host(u) for u in urls]
     # In an email the link that counts is the one it wants you to use, and not the others at the end.
     asked = asked_sites(words, hosts[:50]) if long else []
-    strange = [h for h in asked if not vouched_for(h)]
+    # GitHub's page for your password is its own, though strangers have pages there too.
+    account_pages = tuple(h for h in dict.fromkeys(hosts) if h and all(is_account_page(u.goes_to or u.url) for u in urls if _host(u) == h))
+    strange = [h for h in asked if not vouched_for(h) and h not in account_pages]
     if letter:
         findings += links_elsewhere(shown.name or name_on_top(text), shown.address, strange or asked or [h for h in hosts if h]) or \
-            strange and _lure_findings(words, [u for u in urls if _host(u) in strange])
+            strange and _lure_findings(f"{shown.name} {words}", [u for u in urls if _host(u) in strange])
     else:
         findings += _lure_findings(words, urls)
     findings += lang_findings
@@ -372,7 +380,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         # What stands in a company's forum is not the company's word.
         forums = tuple(h for h in hosts if is_a_forum(h))
         official = tuple(site for site in TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains)
-                         if not any(h.endswith("." + site) for h in forums)) + tuple(h for h in hosts if vouched_for(h))
+                         if not any(h.endswith("." + site) for h in forums)) + tuple(h for h in hosts if vouched_for(h)) + account_pages
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
@@ -383,7 +391,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         if letter and told and told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
             told = []
         if long:
-            told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter), asked=bool(strange))
+            told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter), asked=bool(strange), words=words)
         if letter:
             mail = email_findings(letter, shown.name, shown.address)
         elif from_picture and not (seen_sender or sender.strip()):
@@ -396,7 +404,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
             told = mail
     findings += told
     if letter and not any(f.title == WANTS_DETAILS for f in told):
-        findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings)),) if f]
+        findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings), calls_the_company(words)),) if f]
     if shown and shown.address:
         findings += shown_sender_findings(*shown)
     if cut:

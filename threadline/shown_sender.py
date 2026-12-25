@@ -196,9 +196,15 @@ _STORY_WORDS = frozenset(
     "subscription subscriptions suspended virus warning abonnement expire renouvellement".split())
 
 
+# "Karen Holt via SharePoint": the service sends it, whatever stands before.
+_VIA = re.compile(r"^.{1,60} (?:via|using|on) (?=(?:microsoft )?(?:share ?point|one ?drive)(?: online)?$)")
+# Microsoft makes both and has no other sites for them, so a site with the word in its name isn't theirs.
+_NOWHERE_ELSE = frozenset(("sharepoint", "onedrive"))
+
+
 def _company(name: str) -> str:
     """The company a sender's whole name says it is, or ""."""
-    plain = _words(name)
+    plain = _VIA.sub("", _words(name))
     for pattern, key in _table():
         rest, found = pattern.subn(" ", plain)
         words = set(rest.split())
@@ -217,8 +223,8 @@ def _could_be(site: str, key: str, ends: tuple[str, ...]) -> bool:
     """True if the address can be the company's, or only looks different because a letter was read wrong."""
     own = _registered_domain(site)
     names = {key, *ADDRESS_NAMES.get(key, ()), *(end.split(".")[0] for end in ends)}
-    return any(site == end or site.endswith("." + end) or _levenshtein(own, _registered_domain(end)) <= 2 for end in ends) or \
-        own in OWN_SITES or any(name.replace("-", "") in site.replace("-", "") for name in names if len(name) > 2)
+    return any(site == end or site.endswith("." + end) or _levenshtein(own, _registered_domain(end)) <= 2 for end in ends) or own in OWN_SITES or \
+        key not in _NOWHERE_ELSE and any(name.replace("-", "") in site.replace("-", "") for name in names if len(name) > 2)
 
 
 # Theirs too, but on no other list. The last one sends Intelcom's delivery notes.

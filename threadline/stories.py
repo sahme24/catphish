@@ -1102,6 +1102,17 @@ def vouched_for(host: str) -> bool:
         not anyone_can_post(host) and not is_a_forum(host)
 
 
+# GitHub and GitLab carry strangers' pages, but these are for your own account there. Not "login/oauth" and "login/device":
+# they are GitHub's too, and hand your account to an app or to somebody else's computer.
+_ACCOUNT_PAGE = re.compile(r"(?:https?://)?(?:www\.)?(?:github\.com/(?:(?:password_reset|settings|sessions)(?![\w.-])|login/?(?:[?#]|$)|users/[\w-]{1,39}/emails/)|"
+                           r"gitlab\.com/users/(?:password|confirmation|sign_in|unlock)(?![\w.-]))", re.I)
+
+
+def is_account_page(url: str) -> bool:
+    """Whether a link goes to the page of your own account on a site where strangers can put up pages too."""
+    return bool(_ACCOUNT_PAGE.match(url))
+
+
 # Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
 # The French address has the names the other way round. Their certificate names both, and each half.
 _POST_LINK = re.compile(r"(?<!\S)((?:https?://)?(?:www\.)?(?:canadapost-(?=\s+postes)|postescanada-(?=\s+canadapost)))"
