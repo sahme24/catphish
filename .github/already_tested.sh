@@ -3,8 +3,8 @@
 # files? Prints found=true only when all of this holds, else found=false, and
 # then every test runs again:
 #   - this commit is the merge of a pull request from this repository,
-#   - a whole CI/CD run of that pull request's last commit passed, and ended in
-#     the last 24 hours,
+#   - a whole CI/CD run of that pull request's last commit passed, and started
+#     in the last 24 hours,
 #   - that run tested the same tree as this commit. A tree is git's fingerprint
 #     of every file, this workflow included. If main moved on in between, the
 #     tree differs.
@@ -20,7 +20,7 @@ heads=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
 for head in $heads; do
   runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head" \
     | jq -r --arg since "$since" --arg repo "$GITHUB_REPOSITORY" \
-        '.workflow_runs[] | select(.conclusion == "success" and .updated_at > $since and .head_repository.full_name == $repo) | .id')
+        '.workflow_runs[] | select(.status == "completed" and .conclusion == "success" and .created_at > $since and .head_repository.full_name == $repo) | .id')
   for run in $runs; do
     same=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=tested-tree-$tree" | jq -r '.total_count')
     if [ "${same:-0}" -gt 0 ] 2>/dev/null; then
