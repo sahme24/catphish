@@ -29,6 +29,7 @@ from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
 from .text_sender import from_abroad, poses_as_office, split_picture, words_of_sender
+from .text_tricks import trick_findings
 from .urlscan import (
     OTHER_TRADE, URL_RE, _safe_urlparse, analyze_url, bare_links, is_about_a_company, refang, unwrap_safe_links,
 )
@@ -177,11 +178,15 @@ _TIP = re.compile(
     r"\b(?:never|do not|don'?t) (?:enter|give|provide|share|send|pay|text)\b[^,;]{0,60}\b(?:callers?|strangers?|(?:text|phone|e-?mail)s?(?: messages?)?|"
     r"links?)\b)|"
     r"\bif (?:someone|somebody|anyone|a caller|you (?:get|got|receive)|they)\b[^.]{0,40}\b(?:says?|claims?|asks? you|calls?|texts?|message)\b|"
-    r"\b(?:callers?|scammers?|fraudsters?|(?:calls?|texts?|messages?)(?= (?:say|claim|ask)))\b.{0,20}\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
+    # "Text CLAIM to 555..." is what a scammer says, not a tip about texts.
+    r"\b(?:callers?|scammers?|fraudsters?|(?:calls|texts|messages)(?= (?:say|claim|ask))|(?:call|text|message)(?= (?:say|claim|ask)(?:s|ing)\b))\b.{0,20}"
+    r"\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
 # "Never send money to strangers, your grandson was arrested": advice, then the sender's own words.
 _ADVICE_ENDS = re.compile(r"[^,;]{0,100}?(?:[,;] (?:but |and |so )?| but | and )(?=(?:(?:hi|hey|hello) )?(?:your|this is|it'?s|i'?m|i am|my|we have|we'?ve|"
                           r"you have|you'?ve|mu+m+y?|mo+m+y?|dad+y?|gran(?:ny|dma|dpa|d)?|nana?)\b|(?:\w+ ){0,2}\w+ ?: )", re.I)
-_OPT_OUT = re.compile(r"\b(?:reply|text|send|txt)\W{1,3}(?:stop|end|quit|unsubscribe|arret)\b(?: (?:to|2) (?:opt[ -]?out|\w{1,15}))?[.!]?|"
+# "Reply STOP and the code we sent you" is no way out.
+_OPT_OUT = re.compile(r"\b(?:reply|text|send|txt)\W{1,3}(?:stop|end|quit|unsubscribe|arret)\b(?! (?:and|with|plus|followed by) (?:[\w-]+ ){0,4}?"
+                      r"(?:\w*codes?|digits|pin|otp)\b)(?: (?:to|2) (?:opt[ -]?out|\w{1,15}))?[.!]?|"
                       r"\bmsg ?(?:&|and|/) ?data rates (?:may )?apply\b[.!]?", re.I)
 _REACHES_YOU = re.compile(r"\d(?:[ ().+-]{0,2}\d){6}|https?:|www\.", re.I)
 
@@ -214,7 +219,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read)
+            french_findings(text, sent, sites, not read) or trick_findings(text)
         if found:
             return found
     return []

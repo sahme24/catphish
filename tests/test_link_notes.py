@@ -227,28 +227,9 @@ def test_a_page_with_any_fields_or_frames_keeps_its_picture_and_title(status, fi
 
 
 def test_reading_a_page_counts_every_visible_field():
-    if not sandbox._PLAYWRIGHT_AVAILABLE:
-        pytest.skip("playwright isn't installed here")
-    html = ("<form><input type=email name=e><input type=tel><textarea></textarea>"
-            "<select><option>ON</option></select><input type=hidden name=t>"
-            "<input type=submit><input style='display:none'></form><iframe></iframe>")
-
-    async def run():
-        async with sandbox.async_playwright() as playwright:
-            try:
-                browser = await playwright.chromium.launch()
-            except sandbox.PlaywrightError:
-                return None
-            try:
-                tab = await browser.new_page()
-                await tab.set_content(html)
-                return await sandbox._observe_page(tab)
-            finally:
-                await browser.close()
-
-    seen = asyncio.run(run())
-    if seen is None:
-        pytest.skip("Chromium isn't installed here")
+    seen = _observe("<form><input type=email name=e><input type=tel><textarea></textarea>"
+                    "<select><option>ON</option></select><input type=hidden name=t>"
+                    "<input type=submit><input style='display:none'></form><iframe></iframe>")
     assert seen["input_count"] == 4 and seen["iframe_count"] == 1
 
 
@@ -284,6 +265,7 @@ def test_other_fields_or_a_frame_with_room_still_keep_the_picture(fields):
 
 
 def _observe(html):
+    """What we read on a page. Most of these hold no words, and a page without any would get a few more seconds."""
     async def run():
         if not sandbox._PLAYWRIGHT_AVAILABLE:
             return None
@@ -299,7 +281,9 @@ def _observe(html):
             finally:
                 await browser.close()
 
-    seen = asyncio.run(run())
+    with pytest.MonkeyPatch.context() as mine:
+        mine.setattr(sandbox, "_EMPTY_S", 0)
+        seen = asyncio.run(run())
     if seen is None:
         pytest.skip("Chromium isn't installed here")
     return seen

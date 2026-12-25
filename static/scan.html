@@ -1745,9 +1745,6 @@ function showWait(check, seconds) {
   if ($("slowHint").textContent !== words) $("slowHint").textContent = words;   // read out once
 }
 
-const STEP_LABEL = {parse: "parse", urls: "urls", rep: "rep",
-                    sandbox: "sandbox", ai: "ai"};
-
 function stepEl(name){ return document.querySelector(`.step[data-step="${name}"]`); }
 
 function setStep(name, state, note){

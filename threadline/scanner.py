@@ -164,11 +164,6 @@ def _image_findings(email: ParsedEmail,
     return findings, urls
 
 
-def _attachment_findings(attachments: list[dict],
-                         blobs: list[dict] | None = None) -> list[Finding]:
-    return analyze_attachments(attachments, blobs)
-
-
 # Shared with outcome.py and ai.score_floor, so they all agree.
 MALICIOUS_AT = outcome.MALICIOUS_AT
 SUSPICIOUS_AT = outcome.SUSPICIOUS_AT
