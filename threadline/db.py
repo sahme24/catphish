@@ -1200,9 +1200,6 @@ def feedback_usage(ip_hash: str) -> int:
     return row["c"] if row else 0
 
 
-CONFIRMED_LABELS = ("phish", "legit", "unsure")
-
-
 def confirmed_label(verdict: str, rating: str, correct_label: str = "",
                     result: str = "") -> str:
     """What a rating says the message really was: phish, legit, or ''.

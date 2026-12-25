@@ -100,10 +100,12 @@ def test_sender_ip_prefers_authenticated_origin_over_relay():
     shared ESP IP (Microsoft 365, Google, etc.) that says nothing about
     who actually sent the message."""
     raw = b"""\
-Authentication-Results: mx.google.com; dkim=neutral (body hash did not verify); spf=softfail (google.com: domain of transitioning bounce@example.com does not designate 2a01:111:f403:c105::5 as permitted sender)
-Authentication-Results: spf=pass (sender IP is 172.82.216.13) smtp.mailfrom=canadapost-postescanada.ca; dkim=pass (signature was verified) header.d=canadapost-postescanada.ca; dmarc=pass action=none
+Received: from ab1.outbound.protection.outlook.com (mail-ab1.outbound.protection.outlook.com. [2a01:111:f403:c105::5]) by mx.google.com with ESMTPS id a1; Fri, 10 Jul 2026 10:20:40 -0700
 Received-SPF: softfail (google.com: domain of transitioning bounce@example.com does not designate 2a01:111:f403:c105::5 as permitted sender) client-ip=2a01:111:f403:c105::5;
+Authentication-Results: mx.google.com; dkim=neutral (body hash did not verify); spf=softfail (google.com: domain of transitioning bounce@example.com does not designate 2a01:111:f403:c105::5 as permitted sender)
+Received: from ab1.prod.outlook.com (2603:10b6::1) by cd2.prod.outlook.com (2603:10b6::2) with Microsoft SMTP Server; Fri, 10 Jul 2026 17:20:38 +0000
 Resent-From: <someone@hotmail.com>
+Authentication-Results: spf=pass (sender IP is 172.82.216.13) smtp.mailfrom=canadapost-postescanada.ca; dkim=pass (signature was verified) header.d=canadapost-postescanada.ca; dmarc=pass action=none
 From: "Postes Canada" <notify@canadapost-postescanada.ca>
 Subject: Test
 Date: Fri, 10 Jul 2026 19:20:36 +0200

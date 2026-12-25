@@ -9,6 +9,7 @@ import re
 import shutil
 import subprocess
 import sys
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -79,3 +80,28 @@ def test_it_starts_with_nothing_but_the_files_it_is_given(tmp_path, stage, modul
                          cwd=tmp_path, env=env, capture_output=True, text=True, timeout=60)
     assert ran.returncode == 0, ran.stderr[-600:]
     assert ran.stdout.startswith(str(tmp_path)), "it has to read the copies, not our own folder"
+
+
+def _installed() -> set[str]:
+    """The packages the image installs, and what they bring along."""
+    text = (ROOT / "deploy" / "Dockerfile.browser").read_text().replace("\\\n", " ")
+    todo = re.search(r"pip install --no-cache-dir -c \S+ ([^&\n]+)", text)[1].split()
+    found = set()
+    while todo:
+        name = todo.pop().lower().replace("_", "-")
+        if name not in found:
+            found.add(name)
+            todo += [re.match(r"[\w.-]+", need)[0] for need in metadata.requires(name) or [] if "extra ==" not in need]
+    return found
+
+
+def test_the_browser_image_installs_every_package_its_files_need():
+    whose, installed = metadata.packages_distributions(), _installed()
+    missing = set()
+    for module in _copied_modules():
+        for node in ast.parse((PKG / f"{module}.py").read_text()).body:
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                [node.module] if isinstance(node, ast.ImportFrom) and not node.level else []
+            missing |= {(module, name) for name in names if (top := name.split(".")[0]) not in sys.stdlib_module_names
+                        and not installed & {owner.lower().replace("_", "-") for owner in whose.get(top, [])}}
+    assert not missing, f"add to the pip install line in deploy/Dockerfile.browser: {sorted(missing)}"

@@ -117,6 +117,14 @@ _CALL_STORIES = (
           r"border services|immigration|police|court)\b"),
      _any(r"\b(suspend\w*|warrant|arrest\w*|legal action|lawsuit|deport\w*|blocked|fraud\w*)\b"),
      "trouble with the government or the police"),
+    # Whoever it says it is from: nobody is told of their own arrest by text.
+    (_any(r"\bwarrants?\b.{0,30}\b(?:for|against|on|in|under|has|with|bears) (?:your (?:immediate )?(?:arrest|name|sin|ssn|social)|you)\b",
+          r"\barrest (?:warrant|order)\b", r"\byour (?:immediate )?arrest\b(?! (?:in (?:19|20)\d\d|records?|reports?|history)\b)",
+          r"\b(?<!attend )(?<!hearing )(?<!court )(?<!date )(?<!appear )you(?:'ll| will| may| might| could| can)? (?:\w+ ){0,3}(?:arrested|jailed|taken into custody)\b(?! in (?:19|20)\d\d)",
+          r"\b(?:officers?|police|deput(?:y|ies)|agents?|sheriff)\b.{0,60}\b(?:arrest|detain) you\b",
+          r"\b(?:avoid|prevent|stop) (?:being |getting )?(?:arrest\w*|jail\w*)\b"),
+     _any(r"\b(?:call|phone|contact|ring|reach|dial)\b"),
+     "an arrest"),
 )
 
 # With dots in it, a number needs a phone number's own shape (613.555.0142, 06.12.34.56.78),
@@ -180,11 +188,12 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
             calmer = _FRAUD_ADVICE.sub("", text)
         for about, act, said in _CALL_STORIES:
             if about.search(calmer) and act.search(calmer):
+                instead = "Call the number on your card or the official website instead." if "payment" in said else \
+                    "Look up that office's number yourself and call it instead."
                 return [Finding(
                     WARN, "Common scam story with a number to call",
                     f"It talks about {said} and gives a number to call. Scammers answer numbers "
-                    "like that. Call the number on your card or the official website instead.",
-                    weight=20, category="content")]
+                    f"like that. {instead}", weight=20, category="content")]
     return []
 
 
@@ -510,6 +519,20 @@ _ERRAND = _any(r"\bgift ?cards?\b.{0,160}\b(?:scratch|codes?|reimburse\w*|irs|ar
                r"get (?:me|us|them|some|a few|\d+))\b.{0,60}\bgift ?cards?\b",
                r"\bavailable (?:at the moment|right now)\b.{0,60}\b(?:task|errand)\b",
                r"\btask for you\b.{0,40}\bavailable\b")
+# The code of a door or a game lets nobody into your account.
+PLACE_CODE = (r"\bcodes? (?:is )?(?:for|to|on|of|off) (?:the|our|your|my|this|that|a) (?:[\w-]+ ){0,2}?(?:doors?|gates?|gym|pool|garage|building|lobby|cottage|cabin|"
+              r"airbnb|flat|safe|lockers?|lock ?box|storage|bike|wi-?fi|router|modem|alarm|elevator|lift|washroom|bathroom|toilet|laundry|parking|car ?park|shed|clubhouse|"
+              r"tickets?|show|concert|gig|match|game|class|meeting|quiz|kahoot)\b")
+_PLACE_CODE = _any(PLACE_CODE)
+_YOUR_CODE = _any(r"\b(?:verif\w+|security|log-?in|sign-?in|(?:6|six)[- ]digits?|whats ?app|instagram|facebook|bank\w*)\b")
+# "The code for the tickets that I sent to your phone" is no ticket code, whatever they call it.
+FROM_THEM = _any(r"\b(?:i|we)(?:'ve|'m|'re)?(?: (?:have|had|just|already|only|am|are|accident\w*|mistakenly))* (?:sent|send|sending|text|texted|texting)\b",
+                 r"\bby (?:mistake|accident|error)\b", r"\b(?:accident\w*|mistakenly)\b", r"\b(?:to|on) (?:your|ur) (?:phone|number|cell|mobile)\b")
+# Said at a counter or a door, where nobody far away can use it.
+# "Tell me the code or your parcel stays at the desk" is somebody far away.
+_IN_PERSON = _any(r"\b(?:give|show|tell|read)\b(?:(?! (?:so|or|then|and|before|until|otherwise)\b)[^.,!?]){0,60} at (?:the|our) (?:\w+ ){0,2}"
+                  r"(?:counter|desk|door|till|store|gate|window|entrance)\b")
+_MONEY_WAITS = _any(r"\b(?:collect|claim|release|receive|get|unlock|pay|cancel) (?:\w+ ){0,3}?(?:money|cash|refund\w*|funds?|prizes?|payments?|payout|winnings|rewards?|fines?)\b")
 _REOPEN = _any(r"\b(?:reply|respond)\b.{0,25}\b(?:y|yes|1|ok)\b.{0,60}\b(?:exit|close|re-?open|open(?! (?:your|the) (?:\w+ ){0,2}(?:locker|gate|door)\b)|activate|"
                r"copy)\b.{0,60}\b(?:link|message|text|sms|safari|browser)\b")
 _ROAD = _any(r"\b(?:tolls?(?![ -]?free)|expressway|motorway|parking|speeding|traffic|linkt|e-?z ?-?pass|sun ?pass|road)\b")
@@ -743,7 +766,14 @@ _CLAIM_IT = _any(r"\b(?:click|link|form|claim|submit|follow|accept|confirm|https
 _DATED_HEARING = _any(r"\b(?:hearing|jury (?:duty|service)|court date|trial)\b.{0,20}\b(?:on|starts?|begins?|is|from)\b.{0,16}\d")
 _COURT_PRESSES = _any(r"\b(?:your arrest|arrested|missed|failed|pay|fines?|bond|bail|final|avoid|immediat\w*|urgent\w*|has been issued|"
                       r"was issued|is a warrant)\b")
-_FRAUD_ADVICE = _any(r"\b(?:beware of|report(?:ing)?|your) (?:\w+ )?fraud(?: report)?\b(?! (?:unit|case|department|alert))")
+# "We will never text you about a warrant" is the police warning you of these texts. "We will never call
+# again, your SIN is suspended" is not: advice ends at its own comma, and has no news and no number in it.
+_NEVER_DO = r"(?:text|call|phone|contact|ask|e-?mail|demand|threaten)"
+_TO_ITS_END = (r"(?:(?!\d{2,3}[ .-]?\d{2,3}[ .-]?\d{2}|\b(?:but|mais)\b|(?<!that )(?<!say )(?<!saying )(?<!you )(?<!claim )(?<!claiming )"
+               r"\b(?:there(?:'s| is)|your \w+ (?:is|was|has)|you (?:have|are|owe))\b)[^.!?,;]){0,160}(?=[.!?,;](?!\d)| (?:but|mais)\b|\s*$)")
+_FRAUD_ADVICE = _any(r"\b(?:beware of|report(?:ing)?|your) (?:\w+ )?fraud(?: report)?\b(?! (?:unit|case|department|alert))",
+                     rf"\b(?:will|would|does|do) never {_NEVER_DO}\b(?:(?:,? (?:or|and)|,) {_NEVER_DO}\b)*(?! (?:you |u )?(?:again|twice|back|another|a second))" + _TO_ITS_END,
+                     r"\b(?:appel|contact|demand|envo|\u00e9cri|ecri)\w* jamais\b(?! (?:plus|encore|deux fois))" + _TO_ITS_END)
 _TAX_HELPER = _any(r"\bso (?:we|i) can file\b", r"\b(?:link|form) in (?:our|my) (?:e-?mail|portal|office)\b",
                    r"\bfile (?:it|your return) for you\b")
 _PARENT_WRITES = _any(r"\b(?:it'?s|this is) (?:your )?(?:mum|mom|dad|mama|papa)\b")
@@ -1205,9 +1235,11 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
             return warn("Large sum of money from a stranger",
                         "It offers you a share of a very large sum. Nobody gives money away by text, and the next "
                         "step is a fee.", 25)
-        if _CODE_ASK.search(seen) or _CODE_BACK.search(seen):
+        if (_CODE_ASK.search(seen) or _CODE_BACK.search(seen)) and \
+                not (_IN_PERSON.search(seen) and not _MONEY_WAITS.search(seen)) and \
+                not (_PLACE_CODE.search(seen) and not _YOUR_CODE.search(seen) and not FROM_THEM.search(seen)):
             return warn("Asks for a code sent to you",
-                        "It asks you to pass on a code. That code lets them into your account. Never share one, even with "
+                        "It asks you to pass on a code. That code can let them into your account. Never share one, even with "
                         "a friend: their account may have been taken over.", 25)
         sign_up = _SIGN_UP.search(seen) and not _FOR_MONEY.search(seen)
         if not sign_up and _WHO_ODD.search(seen) and any(_WHO_ODD.search(m.group()) and _WHO_SEND.search(
@@ -1593,8 +1625,6 @@ _MAIL_HEADS = re.compile(rf"^{_HEAD}$|^[ \t>]{{0,8}}(?:on|le) [^\n]{{5,160}}(?:\
 def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
     """A warning that your mailbox or its password is about to stop working,
     from someone who doesn't run it, with a link to somewhere else."""
-    if email.forwarded:
-        return None
     if any(from_brand(email, BRANDS[b]) for b in ("microsoft", "google", "apple")):
         return None
     local, _, sender = email.from_addr.lower().rpartition("@")

@@ -130,7 +130,7 @@ ORDINARY = {
     "real USPS": email("USPS <auto@usps.com>", "Delivered", "Your item was delivered.", passed("usps.com")),
     "RBC through a mailing service": email(
         "RBC Royal Bank <rbc@mail.sender-service.example>", "Your monthly update", "Here is the news.",
-        passed("rbc.com")),
+        passed("rbc.com").replace("header.from=rbc.com", "header.from=mail.sender-service.example")),
 }
 
 
