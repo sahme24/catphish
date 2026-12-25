@@ -62,7 +62,6 @@ BOXES = {
 # What names a person in an address: an email address, or a number as long as a phone's or a booking's.
 _SOMEBODY = re.compile(r"@|%40|\d(?:[-. _+()]{0,3}\d){6}|\d{3}/\d{3}/\d{4}")
 _CODED = re.compile(r"[A-Za-z0-9_+-]{12,}")
-_BEHIND = re.compile(r"[?#&;]")
 NOT_THEIRS = "This isn’t {whose} address. The real one ends in {real}."
 GOES_ON = "This address starts like {start}, but the site is really {site}."
 WENT_ELSEWHERE = "The link said {shown}, but it goes here."
@@ -514,8 +513,10 @@ def _names_somebody(url: str) -> bool:
 
 def _brings_words(url: str) -> bool:
     """Whether more than a short sign like "step=2" stands behind its "?" or "#"."""
-    signs = _BEHIND.split(url)[1:]
-    return any(len(unquote(sign.rpartition("=")[2])) > 3 for sign in signs)
+    _, *behind = re.split("[?#]", url, maxsplit=1)
+    # "email=" says nothing, but a packed word can end in "=" too.
+    signs = [sign.rstrip("=") for sign in re.split("[?#&;]", "".join(behind)) if not re.fullmatch("[a-z_]*=", sign)]
+    return any(len(unquote(sign.partition("=")[2] or sign)) > 3 for sign in signs)
 
 
 def _names_nobody(result: dict) -> bool:
