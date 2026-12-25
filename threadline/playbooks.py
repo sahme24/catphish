@@ -776,9 +776,10 @@ _BY_FINDING = {
     "A job that starts with a cheque": "job",
     "Crypto that isn't yours": "crypto",
     "Wants you to verify a crypto wallet": "crypto",
+    "Your account, reported by mistake": "account",
 }
-# Blackmail. None of the plans fits, whatever else is in it.
-_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Says it hacked you"))
+# Blackmail and threats. None of the plans fits, whatever else is in it.
+_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to you or your family", "Says it hacked you"))
 
 
 def _story(text: str) -> str:

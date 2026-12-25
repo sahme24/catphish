@@ -107,7 +107,7 @@ _MOVED = _any(r"\b(?:virements?|paiements?|transactions?|transferts?|achats?|pre
 _NOT_ME = _any(r"\b(?:n'?|c'?)?(?:est|etait|etes|etiez|es) pas (?:de )?(?:vous|toi)\b(?! qui\b)", r"(?:^|[.!?:;,(-]) ?pas (?:vous|toi) ?\?",
                r"\bpas (?:a l'?origine|l'?(?:auteur|initiat)\w*)\b",
                r"\b(?:n'?)?(?:avez|as|aviez|avais) pas (?:vous-meme |toi-meme )?(?:autoris|fait|demand|effectu|initi|valid|pass|ajout|realis|approuv|reconnu)\w*\b",
-               r"(?:^|[.!?:;,(/$\u20ac-]) ?pas (?:votre|ton|de vous|de toi)\b[^.!?]{0,20}\?", r"\bne (?:l[ea]s? )?reconna(?:issez|is) pas\b", r"\bnon (?:autoris|reconnu)\w*\b", r"\b(?:sans votre (?:accord|autorisation)|a votre insu)\b")
+               r"(?:^|[.!?:;,(/$\u20ac-]) ?pas (?:votre|ton|de vous|de toi)\b[^.!?]{0,20}\?", r"\bne (?:l[ea]s? )?reconna(?:issez|is) pas\b", r"\bpour (?:confirm|autoris|valid|accept|approuv)er\b\W{0,3}sinon\b", r"\bnon (?:autoris|reconnu)\w*\b", r"\b(?:sans votre (?:accord|autorisation)|a votre insu)\b")
 _UNDO_IT = _any(r"\b(?:annul|bloqu|refus|stopp|arret|contest|securis|rejet|supprim|signal|verifi|cliqu)(?:ez|er|e)\b", r"\b(?:faites|faire|former) opposition\b")
 # "If this wasn't you, ignore this message" asks for nothing.
 _IGNORE = _any(r"(?<!n')\bignore[rz]?\b(?! pas)")
@@ -117,20 +117,20 @@ _REFUND = _any(r"\b(?:rembours|indemnis)\w+\b", r"\b(?:surfactur\w+|trop[- ]perc
                rf"\bvous doit {_SUM}", rf"\b(?:virement|{_SUM})\b.{{0,40}}\b(?:en attente|credites?)\b")
 _REFUND_ASK = _any(r"\b(?:formulaire|reclam\w+|confirm\w+|identifi\w+|enregistr\w+|cliqu\w+|en attente|depos(?:er|ez|e le)|recuperez|accept(?:er|ez)|"
                    r"demande via|disponible|rendez-vous (?:\w+ )?sur|suivre|eligibles?)\b")
-_WON = _any(r"\b(?:felicitations?|tiree?s? au sort|gagnante?|(?:avez|as|a) (?:ete )?(?:gagne|selectionnee?|choisie?)|jeu concours|votre prix de \d[\d ,]{0,8})\b")
+_WON = _any(r"\b(?:felicitations?|tiree?s? au sort|gagnante?|(?:avez|as|a) (?:ete )?(?:gagn(?:e|er|ez)|selectionnee?|choisie?)|jeu concours|votre prix de \d[\d ,]{0,8})\b")
 _PRIZE = _any(r"\b(?:reclam\w+|cliqu\w+|cadeaux?|votre (?:lot|prix)|smartphone|iphone|carte-cadeau|carte de \d{2,4})\b")
 
 # --- These need no link: they ask you to answer, call or pay.
 _KIN = r"(?:maman|mamman|papa|mamie|mamy|papi|papy|grand[- ]?(?:maman|papa|mere|pere))"
 _HI_KIN = rf"^\W{{0,4}}(?:(?:re|hey|hi|salut|allo|coucou|bonjour|bonsoir|cc|slt)\W{{1,3}})?(?:c'est moi\W{{1,3}})?{_KIN}\b"
 _NEW_NUMBER = _any(_HI_KIN + r".{0,160}\b(?:(?:voici|c'est|c|j'ai|enregistre|note|sur) (?:mon |un |ce )?(?:nouveau|autre) num\w*|"
-                   r"(?:j'ai|je) chang\w+ de num\w*|num\w* (?:temporaire|provisoire))\b", _HI_KIN + r"[^.!?]{0,20}[,.!:] ?(?:mon )?nouveau num\w*\b")
+                   r"(?:j'ai|je) chang\w+ de num\w*|num\w* (?:temporaire|provisoire))\b", _HI_KIN + r"[^.!?]{0,20}[,.!:] ?(?:mon )?nouveau num\w*\b", _HI_KIN + r".{0,160}\bmon (?:nouveau|autre) num\w* (?:est|c'est|:)")
 _BROKEN = _any(_HI_KIN + r".{0,120}\b(?:telephone|tel|cell?|cellulaire|portable|ecran|sim)\b.{0,30}\b(?:cass\w+|bris\w+|perdu|vole|mort|tombe|"
                r"fonctionne plus|marche plus|hs|noye)\b", _HI_KIN + r".{0,80}\b(?:cass\w+|bris\w+|perdu|echappe) mon (?:\w+ )?"
                r"(?:telephone|tel|cell?|cellulaire|portable|ecran)\b")
-_WRITE_HERE = _any(r"\b(?:ecris|texte|reponds?|contacte|envoie|parle)[- ]moi\b.{0,30}\b(?:ici|whats ?app|ce num\w*|nouveau num\w*)\b",
+_WRITE_HERE = _any(r"\b(?:ecris|texte|reponds?|contacte|envoie|parle)[- ]moi\b.{0,30}\b(?:ici|whats ?app|ce num\w*|nouveau num\w*|la(?=\W*(?:$|[.!?,])))\b",
                    r"\b(?:ecrire|envoyer|texter|repondre|message)\b.{0,20}\b(?:ici|whats ?app|ce num\w*|nouveau num\w*)\b")
-_REAL_CHILD = _any(r"\bc'est (?!moi\b|mon\b|urgent\b|important\b|mort\b|casse\b|un\b|le\b|ta\b|ton\b)[a-z]{2,14}\b", r"\b(?:petite?|fils|fille) [a-z]{2,14}\b[,.!]",
+_REAL_CHILD = _any(r"\bc'est (?!(?:moi|mon|urgent|important|mort|casse|un|une|le|la|les|ta|ton|tes|ma|mes|ce|ca|presse|pressant|grave|tres|trop|vraiment|super|pour|pas|plus|bien|bon|fini|correct|ok|juste|que|quoi|brise|perdu|vole)\b)[a-z]{2,14}\b", r"\b(?:petite?|fils|fille) [a-z]{2,14}\b[,.!]",
                    r"\b(?:on se voit|j'arrive|venir me chercher|a la maison|souper)\b",
                    r"\bnum\w* (?:du|de la|de l'|pour|au)\b")
 _WEEKDAY = re.compile(r"\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b")
@@ -142,7 +142,12 @@ _BIG_SUM = _any(r"\b(?:virement|envo\w+|payer|facture|urgen\w+)\b.{0,60}\d{3}",
 _JAIL = _any(r"\bla police (?:me|m'a|nous) (?:\w+ )?(?:garde|retient|retenue?|detient|gardee?)\b", r"\b(?:en prison|garde a vue|en detention|en cellule|menott\w+|(?:suis|ete|est|fait) (?:en etat d'arrestation|arretee?|arreter))\b")
 _BAIL = _any(r"\bil (?:me |nous )?faut (?:payer )?\d", r"\b(?:caution|avocat)\b.{0,60}\d{3}", r"\d{3}.{0,60}\b(?:caution|avocat)\b",
              r"\b(?:dis|dites|parle|parlez)\b.{0,6}\b(?:rien|pas)\b.{0,20}\b(?:maman|papa|parents|personne|famille)\b")
-_LAWYER = _any(_HI_KIN + r".{0,160}\b(?:avocat|poste de police|commissariat)\b.{0,60}\bcaution\b")
+_LAWYER = _any(_HI_KIN + r".{0,160}\b(?:avocat|poste de police|commissariat)\b.{0,60}\bcaution\b(?! (?:de|du|pour) (?:l'|la |le |mon |notre )?(?:appart\w*|appartement|loyer|logement|location|auto|chalet))")
+# This one has to come with a number: a grandchild who only tells you about it will call you.
+_LAWYER_SECRET = _any(_HI_KIN + r".{0,160}\b(?:avocat|police|commissariat)\b.{0,80}\b(?:dis|dites|parle|parlez)\b.{0,8}\b(?:rien|pas|personne)\b.{0,25}\b(?:maman|papa|parents|personne|famille)\b",
+                      _HI_KIN + r".{0,160}\b(?:dis|dites|parle|parlez)\b.{0,8}\b(?:rien|pas|personne)\b.{0,25}\b(?:maman|papa|parents|personne|famille)\b.{0,80}\b(?:avocat|police|commissariat)\b",
+                      _HI_KIN + r".{0,160}\bn'en (?:parle|parlez|dis|dites)\b.{0,8}\bpersonne\b.{0,60}\b(?:avocat|police|commissariat)\b",
+                      _HI_KIN + r".{0,160}\b(?:avocat|police|commissariat)\b.{0,80}\bn'en (?:parle|parlez|dis|dites)\b.{0,8}\bpersonne\b")
 _CODE = _any(r"\b(?:donne|envoie|envoye|renvoie|transfere|communique|partage|texte)(?:z|r)?[- ](?:le[- ])?(?:moi|nous)\b.{0,30}\bcode\b",
              r"\b(?:me|nous) (?:le )?(?:donner|envoyer|renvoyer|transferer|communiquer|transmettre)\b.{0,30}\bcode\b",
              r"\bcode\b.{0,60}\b(?:(?:donne|envoie|renvoie|transfere|communique|texte)z?[- ](?:le[- ])?(?:moi|nous)|me le (?:donner|envoyer|"
@@ -169,22 +174,25 @@ _JOB_SIGNS = (
 _AT_THEIR_HOME = _any(r"\b(?:soins?|aides?|gard\w+|menages?|services?|cours|coiffure|infirmi\w+|repas|livr\w+|tutorat|entretien|reparations?|visites?)\b(?: [\w'-]+){0,3} a domicile\b")
 
 # --- Said by people who pose as your bank, the police, a helper or your boss
-_SECRET = _any(r"\b(?:repondez|envoyez|donnez|donner|communiquez|confirmez|si vous me donnez)[- ](?:(?:moi|nous|ici|avec|par texto|le|la|votre|ton|numero|de|"
+_SECRET = _any(r"\b(?:repondez|envoyez|donnez|(?<!doit )(?<!devra )donner|communiquez|confirmez|si vous me donnez)[- ](?:(?:moi|nous|ici|avec|par texto|le|la|votre|ton|numero|de|"
                r"client|et|carte)[ ,]{1,2}){1,8}(?:nip|nas|mot de passe|numero d'assurance sociale|code que vous venez)\b(?!.{0,60}\bpas par\b)")
 _CARD_NUMBER = _any(r"\b(?:repondez|envoyez|textez|donnez|communiquez|confirmez|inscrivez|transmettez|ecrivez)[- ](?:(?:moi|nous|ici|avec|par|texto|le|la|votre|vos|une|photo|de|numero|nom|tout|suite|vite|maintenant|immediatement|rapidement)[ ,]{1,2}){0,7}"
                     r"(?:numeros? de (?:votre |la )?carte|cvv|cryptogramme|(?:coordonnees|informations?|donnees|renseignements|infos) bancaires?|carte (?:de credit|de debit|bancaire))\b"
-                    r"(?! (?:sante|soleil|d'assurance|vitale|de membre|de bibliotheque|(?:de )?fidelite|d'?etudiant)|.{0,60}\b(?:pas par|portail|site|application|succursale)\b)")
+                    r"(?![-. ]{1,2}(?:sante|soleil|opus|d'assurance|vitale|de membre|membre|d'?abonne\w*|de bibliotheque|(?:de )?fidelite|d'?etudiant)|.{0,60}\b(?:pas par|portail|site|application|succursale)\b)")
 _CARD_PHOTO = _any(r"\b(?:photos?|copies?|images?)\b.{0,30}\b(?:recto|verso|deux cotes|avant|arriere|dos)\b(?:(?!\bma\b).){0,30}\bcartes? (?:de credit|de debit|bancaires?|visa|mastercard)\b")
 _READ_CODE = _any(r"\b(?:lisez|dites|dictez|donnez|communiquez)[- ](?:moi|nous)[- ](?:le|votre|vos) codes?\b.{0,30}\b(?:recevoir|recu|envoye\w*|unique|(?:de )?verification|\d chiffres)\b",
                   r"\bcode\b.{0,50}\b(?:lisez|lis|redis|redites|dites|dictez|repetez)[- ](?:le|moi)[- ](?:le|moi)\b")
-_COURIER = _any(r"\bcarte\b.{0,60}\b(?:coursier|agent|livreur|employe)\b.{0,60}\b(?:recuperer|chercher|ramasser|prendre)\b.{0,80}\b(?:nip|enveloppe)\b",
-                r"\b(?:transfer|vir|depos)(?:ez|er) (?:votre|vos|tout votre|le) (?:\w+ )?(?:solde|fonds|argent|epargnes?|economies)\b.{0,30}"
-                r"\bcompte (?:securise|protege(?! contre)|de securite|temporaire)\b")
+_COURIER = _any(r"\bcartes? (?:bancaires?|de (?:credit|debit|guichet|banque)|visa|mastercard)\b.{0,90}\b(?:messager|coursier|agente?|livreur|employee?|chauffeur|representante?)\b.{0,50}\b(?:la|les) (?:chercher|ramasser|recuperer|prendre|reprendre)\b",
+                r"\b(?:messager|coursier|agente?|livreur|employee?|chauffeur|representante?)\b.{0,50}\b(?:chercher|ramasser|recuperer|prendre|reprendre) (?:votre|vos|la|les) (?:\w+ )?cartes? (?:bancaires?|de (?:credit|debit|guichet|banque)|visa|mastercard)\b",
+                r"\bcarte\b.{0,60}\b(?:coursier|agent|livreur|employe)\b.{0,60}\b(?:recuperer|chercher|ramasser|prendre)\b.{0,80}\b(?:nip|enveloppe)\b")
+_AT_YOUR_DOOR = _any(r"\b(?:chez vous|[\u00e0a] (?:votre|ton) (?:domicile|porte|adresse|maison|logement|appartement|residence)|nip|enveloppe|compromise?s?|clonee?s?|copiee?s?|expiree?s?|bloquee?s?|fraud\w*|remplac\w+|enquete|detrui\w+|piratee?s?|pour votre (?:securite|protection))\b")
+_TO_A_SAFE_ACCOUNT = _any(r"\b(?:transfer|vir|depos)(?:ez|er) (?:votre|vos|tout votre|le) (?:\w+ )?(?:solde|fonds|argent|epargnes?|economies)\b.{0,30}"
+                          r"\bcompte (?:securise|protege(?! contre)|de securite|temporaire)\b")
 _WARRANT = _any(r"\bmandat (?:d'arret|d'arrestation|d'amener)?.{0,20}\b(?:a votre nom|contre vous|emis)\b", r"\bsaisie de vos (?:biens|meubles|comptes?|salaires?)\b",
                 r"\bvous (?:serez|allez etre) arretee?\b")
 _CALL_NOW = _any(r"\b(?:appelez|rappelez|contactez|virement|payez|reglez|composez)\b.{0,100}")
 # A number to call about a blocked account, a payment or a refund, with or without a link beside it.
-_CALL_IT = _any(r"\b(?:(?:appel|rappel|telephon|compos|contact|joign)\w+|textez|parlez|(?:payez|reglez|payer|regler)\b[^!?.]{0,40}\bau)\b[^!?]{0,60}?\+?\(?\d(?:[ ().-]{0,2}\d){8,13}(?!\d)")
+_CALL_IT = _any(r"\b(?:(?:appel|rappel|telephon|compos|contact|joign|signal)\w+|textez|parlez|opposition\b\W{0,3}(?=\+?\d)|(?:payez|reglez|payer|regler)\b[^!?.]{0,40}\bau)\b[^!?]{0,60}?\+?\(?\d(?:[ ().-]{0,2}\d){8,13}(?!\d)")
 _YOUR_LINE = _any(r"\bvotre (?:\w+ ){0,2}?(?:courant|electricite|gaz|chauffage|eau|permis|immatriculation|nas|numero d'assurance sociale|ligne|forfait)\b")
 _STOPS = _any(r"\b(?:sera|va etre|seront|est|a ete|etre) (?:\w+ )?(?:coupee?s?|debranchee?s?|interrompue?s?|suspendue?s?|annulee?s?|bloquee?s?)\b")
 _TO_FIX_IT = _any(r"\b(?:pour|afin de|et|ou) (?:(?:le|la|les|l'|en|y)[ ]?)?(?:debloqu|reactiv|retabl|verifi|confirm|evit|payer|payez|regl|regularis|conserv|gard|recuper|activ|securis|annul|deverrouill)\w*",
@@ -194,7 +202,10 @@ _WHY_CUT = _any(r"\b(?:a votre demande|comme (?:demande|convenu)|vous (?:avez|no
                 r"travaux|entretien|maintenance|vacances|chalet|voyage)\b")
 _A_PAYMENT = _any(r"\b(?:virements?|paiements?|transactions?|transferts?|achats?|preleve\w*|retraits?|debits?|debitee?s?|commandes?|renouvel\w+)\b")
 # What whoever answers will ask for. A campsite wants your card too, but nobody needs it to give you money.
-_PASS_READY = _any(r"\b(?:avec|ayez|gardez) (?:votre|vos) (?:\w+ ){0,3}?(?:nip|mots? de passe|codes? (?:secret|de securite))\b.{0,15}\b(?:en main|sous la main|pret\w*|a portee)\b")
+_PASS_READY = _any(r"\b(?:avec|ayez|gardez) (?:votre|vos) (?:\w+ ){0,3}?(?:nip|mots? de passe|codes? (?:secret|de securite))\b.{0,15}\b(?:en main|sous la main|pret\w*|a portee)\b", r"\bayez (?:votre|vos) (?:\w+ ){0,3}?(?:nip|mots? de passe)\b.{0,8}\bet (?:appel|compos|telephon)\w*")
+# Nobody at a bank or an office may hear these. A voicemail box and a door have a code of their own.
+_TELL_THEM = _any(r"\b(?:avec|donnez|fournissez|communiquez|transmettez|dites|confirmez|precisez|(?:appelez|composez|telephonez)\b[^.!?]{0,60}\b(?:entrez|tapez|saisissez))(?:[- ](?:nous|moi|lui|leur|l'agente?|a l'agente?))? (?:votre|vos) (?:(?!wi-?fi|porte)[\w-]+ ){0,6}?(?:nip|mots? de passe|cvv|cryptogramme)\b")
+_OWN_CODE = _any(r"\b(?:boite vocale|messagerie vocale|wi-?fi|porte|entree|casier|reunion|conference|routeur|garage)\b")
 _CARD_READY = _any(r"\b(?:avec|ayez|gardez|preparez|fournissez|donnez) (?:votre|vos|le numero de votre) (?:\w+ (?:et|ou) (?:votre |vos )?)?(?:cartes? (?:de credit|de debit|bancaires?|visa|mastercard)|numeros? de (?:votre )?carte|nas|"
                    r"(?:coordonnees|informations?|infos) bancaires?|specimen de cheque)\b")
 _FOR_MONEY = _any(r"\b(?:rembours\w*|indemnis\w*|compensation|credit de|vous (?:est|sont) dus?|gagne\w*|douanes?|dedouan\w*|saisie?s?|expediteur|penalite)\b")
@@ -207,7 +218,7 @@ _PRESSED = _any(rf"\b(?:votre|vos|vous)\b[^.!?]{{0,80}}\b{_THREAT}\b", rf"\b{_TH
 _BUG = r"(?:virus|logiciels? (?:espions?|malveillants?)|infectee?s?)"
 _YOUR_DEVICE = r"(?:(?:votre|vos) (?:\w+ )?(?:ordinateur|telephone|appareil|portable|cellulaire|iphone|ipad|pc|mac|tablette|windows|photos|donnees)|i ?cloud)"
 _VIRUS = _any(rf"\b{_BUG}\b.{{0,80}}\b{_YOUR_DEVICE}\b", rf"\b{_YOUR_DEVICE}\b.{{0,80}}\b{_BUG}\b")
-_THEIR_DESK = _any(r"\b(?:apple|icloud|microsoft|windows|google|android)\b", r"\b(?:support|soutien|service|assistance) techniques?\b", r"\ba distance\b")
+_THEIR_DESK = _any(r"\b(?:apple|icloud|microsoft|windows|google|android)\b", r"\b(?:support|soutien|service|assistance) techniques?\b", r"\ba distance\b", r"\b(?:un|notre|nos|le) techniciens?\b")
 _CLEANED = _any(r"\b(?:enlevee?s?|supprimee?s?|retiree?s?|nettoyee?s?|pret|prete|venir le chercher)\b")
 _CALL_ME = _any(r"\b(?:r?appelle|texte|ecris)[- ]moi\b")
 _CUT_IN_MINUTES = _any(r"\b(?:coupe\w*|coupure|debranch\w+|suspend\w*|interromp\w+)\b.{0,50}\b(?:dans|d'ici) (?:les )?\d{1,3} ?(?:min\w*|h(?:eures?)?)\b")
@@ -229,6 +240,24 @@ _LIKES = _any(r"\b(?:aimer|liker|noter|evaluer|visionner|regarder) des (?:videos
 _SHAME = _any(r"\b(?:enregistre\w*|filme\w*|videos?|photos?|webcam|camera)\b.{0,120}\bsinon\b.{0,40}\b(?:amis|contacts|famille|proches|abonnes)\b"
               r".{0,30}\b(?:recoi\w+|recevr\w+|verr\w+|tout)\b")
 _PRIZE_FEE = _any(r"\b(?:payez|reglez|juste|seulement|contre)\b.{0,60}\b(?:frais(?! (?:d'inscription|de scolarite|au ))|port|pour (?:le |la |les )?recevoir)\b")
+# "Écrivez votre nom et votre banque à lot.gagnant@gmail.com."
+_PRIZE_FOR_BANK = _any(r"\b(?:envo\w+|donn\w+|ecri\w+|transmet\w+|confirm\w+|texte\w*)\b.{0,40}\b(?:banque|iban|rib|(?:compte|carte|coordonnees|informations?) bancaires?)\b")
+_BIG_PRIZE_BY_MAIL = _any(r"(?:\b\d{1,3}[ .,]\d{3}|\b\d{4,}|\bmillions?)\b.{0,160}\b(?:envo\w+|ecri\w+|repond\w+|contact\w+|reclam\w+)\b.{0,60}@(?:gmail|hotmail|outlook|yahoo)\.\w{2,3}\b")
+_DEBTS = _any(r"\b(?:redui\w+|reduction|effac\w+|elimin\w+|diminu\w+|annul\w+|couper)\b.{0,50}\bdettes?\b", r"\bdettes?\b.{0,50}\b(?:reduites?|reduction|effacees?|eliminees?|diminuees?|annulees?|coupees?)\b")
+_YOU_QUALIFY = _any(r"\bvous\b[^.!?]{0,30}\b(?:admissibles?|eligibles?|qualifi\w+|selectionnee?|approuvee?)\b", r"\bdossiers? (?:montrent|indiquent)\b")
+_YOUR_DEBT = _any(r"\b(?:vos|votre)\b[^.!?]{0,30}\bdettes?\b", r"\bdettes? (?:de cartes?|fiscales?|d'impots?|de credit)\b")
+_HOW_MUCH = _any(r"\d{2} ?%", r"\bmoitie\b", _SUM)
+_COUNSEL = _any(r"\b(?:syndic|conseill\w+|rendez-vous|rencontre|comme convenu|vous avez demande\w*|votre demande)\b")
+_YOUR_AD = _any(r"\b(?:toujours|encore) (?:disponible|a vendre|en vente)\b", r"\bdisponible ?\?", r"\bvotre annonce\b")
+_SENDS_HIM = _any(r"\b(?:mon|un|le|notre) (?:demenageur|transporteur|agent|livreur|coursier|chauffeur)\b")
+_PAYS_EXTRA = _any(r"\bje\b[^.!?]{0,50}\b(?:supplement|en plus|extra)\b", r"\b(?:cheque (?:certifie|de banque)|traite bancaire)\b")
+# "Mauvais num\u00e9ro! Vous avez l'air gentil, mon WhatsApp est le ..."
+_WRONG = _any(r"\bmauvais(?:e)? (?:num\w*|personne|contact)\b", r"\btrompee? de (?:num\w*|personne)\b")
+_MY_CHAT = _any(r"\b(?:telegram|whats ?app|wechat|snapchat|instagram)\b\W{0,3}(?:(?:est|c'est|le|sur|au|mon|id|num\w*)\W{1,3}){0,3}(?:@\w{4,}|\+?\(?\d[\d ()-]{8,})")
+_SAYS_HELLO = _any(r"\b(?:je suis|je m'appelle|moi c'est|mon nom est)\b", r"\bvous (?:avez l'air|semblez|etes) (?:\w+ )?(?:gentille?|sympa\w*|aimable)\b", r"\b(?:amis?|connaissance|destin|discuter|bavarder)\b")
+# "Vous avez gagn\u00e9 un iPhone chez Costco! T\u00e9l\u00e9phonez au 1-833-..." The school's own draw has a local number.
+_YOU_WON = _any(r"\bvous (?:avez|etes) (?:ete )?(?:gagn\w+|tiree?s? au sort|selectionnee?|choisie?)\b[^.!?]{0,60}\b(?:iphone|smartphone|ipad|samsung|voyage|croisiere|voiture|carte-cadeau|carte cadeau|\d{3,})\b")
+_FREE_LINE = _any(r"(?<![\d.-])(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]{0,2}\d{3}[ .-]?\d{4}(?!\d)")
 _FREE = _any(r"\bgratuite?s?\b.{0,60}\b(?:juste|seulement|sauf|uniquement|que) (?:payer |regler )?les frais (?:d'envoi|de port|de livraison|d'expedition)\b")
 
 _NOTES = {
@@ -293,6 +322,15 @@ _NOTES = {
     "vote": ("Asks for your vote with a code or link",
              "Votes like this are a way to take over accounts. Never pass on a code or link you were sent, even to a friend: their "
              "account may have been taken over.", 20),
+    "debt": ("Debt help you didn't ask for",
+             "It says you qualify to have a debt cut. Companies that text this to strangers often take high fees first, and some only want "
+             "your details. For honest help, look up a non-profit credit counsellor yourself.", 20),
+    "buyer": ("Buyer who pays extra and sends somebody",
+              "A buyer who hasn't seen it, pays more than you ask and sends a mover or an agent is a known trick. The cheque or transfer is "
+              "fake, and you pay the mover with your own money. Hand over nothing before the money is really yours.", 20),
+    "stranger": ("Stranger who keeps chatting",
+                 "It starts as a wrong number and then wants to get to know you. Scammers begin this way and talk about money weeks "
+                 "later. You don't have to answer.", 20),
     "handout": ("Large sum of money from a stranger",
                 "It promises you a large sum of money. Nobody gives that away by text, and the next step is a fee. If it names a real "
                 "office, look up its number yourself and ask.", 25),
@@ -372,8 +410,9 @@ def _not_me(plain: str) -> bool:
 def _a_number_to_call(plain: str) -> str:
     called = _A_NUMBER.search(plain)
     # Nobody may ask for these, not even on the bank's own number.
+    ready = _PASS_READY.search(plain)
     if (called or _THEIR_NUMBER.search(plain)) and (
-            _PASS_READY.search(plain) or _CARD_READY.search(plain) and _FOR_MONEY.search(plain) and _HURRY.search(plain)):
+            ready and (called or "passe" in ready[0]) or called and _TELL_THEM.search(plain) and not _OWN_CODE.search(plain) and not _NEVER.search(plain) or _CARD_READY.search(plain) and _FOR_MONEY.search(plain) and _HURRY.search(plain)):
         return "secret"
     if called:
         if _GUARD_BRAND.search(plain) and not _CALL_ME.search(plain) and re.search(_SUM, plain) and _A_PAYMENT.search(plain) and _MONEY_BACK.search(plain):
@@ -403,21 +442,30 @@ def _a_number_to_call(plain: str) -> str:
 def _story(plain: str, text: str, sent: bool) -> str:
     if _new_number(plain, text):
         return "family"
-    if _near(_JAIL, _BAIL, plain) or at_a_start(_LAWYER, plain):
+    if _near(_JAIL, _BAIL, plain) or at_a_start(_LAWYER, plain) or _A_NUMBER.search(plain) and at_a_start(_LAWYER_SECRET, plain):
         return "jail"
     if _asks_for_a_code(plain):
         return "code"
-    for name, check in (("secret", _SECRET), ("secret", _CARD_NUMBER), ("secret", _CARD_PHOTO), ("card", _COURIER), ("support", _INFECTED), ("shame", _SHAME), ("job", _LIKES)):
+    for name, check in (("secret", _SECRET), ("secret", _CARD_NUMBER), ("secret", _CARD_PHOTO), ("card", _TO_A_SAFE_ACCOUNT), ("support", _INFECTED), ("shame", _SHAME), ("job", _LIKES)):
         if check.search(plain):
             return name
+    if _COURIER.search(plain) and _AT_YOUR_DOOR.search(plain):
+        return "card"
     if _near(_WARRANT, _CALL_NOW, plain, 160):
         return "warrant"
     if _near(_CARDS, _CARD_CODES, plain, 120) and _BUY.search(plain):
         return "cards"
     if _near(_PROFIT, _TRADING, plain, 120) and _TO_YOU.search(plain):
         return "invest"
-    if _near(_WON, _PRIZE_FEE, plain, 120):
+    if _near(_WON, _PRIZE_FEE, plain, 120) or _near(_WON, _PRIZE_FOR_BANK, plain, 160) or _near(_WON, _BIG_PRIZE_BY_MAIL, plain, 60) or \
+            _near(_YOU_WON, _CALL_IT, plain, 80) and _FREE_LINE.search(plain):
         return "prize"
+    if _DEBTS.search(plain) and _YOUR_DEBT.search(plain) and _YOU_QUALIFY.search(plain) and _HOW_MUCH.search(plain) and _A_NUMBER.search(plain) and not _COUNSEL.search(plain):
+        return "debt"
+    if _YOUR_AD.search(plain) and _SENDS_HIM.search(plain) and _PAYS_EXTRA.search(plain):
+        return "buyer"
+    if _WRONG.search(plain) and _MY_CHAT.search(plain) and _SAYS_HELLO.search(plain):
+        return "stranger"
     if _JOB.search(plain) and _REMOTE.search(_AT_THEIR_HOME.sub(" ", plain)) and _ANSWER.search(plain) and not _REAL_JOB.search(plain) and \
             sum(bool(sign.search(plain)) for sign in _JOB_SIGNS) >= 2 and any(sign.search(plain) for sign in _JOB_SIGNS[1::2]):
         return "job"

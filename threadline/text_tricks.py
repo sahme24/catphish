@@ -66,6 +66,10 @@ _LET_ME_IN = _any(r"\b(?:recovery|trusted) (?:friend|contact|person|helper|buddy
 _LINK_OR_CODE = _any(r"\b(?:codes?|links?|digits)\b")
 _NEW_PHONE = _any(r"\b(?:changed|new|lost my) (?:phones?|mobiles?|cells?|numbers?|sim)\b", r"\bget back in(?:to)?\b(?! (?:the|town|shape|bed|line|time)\b)")
 _A_NUMBER_COMES = _any(r"\b(?:a|the|some) (?:\w+ )?(?:numbers?|text|message|msg|sms)\b.{0,20}\b(?:ping|come|land|pop up|arrive|go) (?:\w+ )?(?:to|on|through to|in on) (?:you|u|your|ur)\b")
+# "It wants a friend who gets the code so I can get back in. Can I add you?"
+_LOCKED_OUT = _any(r"\bget (?:me )?back in(?:to)?\b", r"\b(?:log|sign|let me) (?:back )?in(?:to)?\b", r"\block(?:ed|s) (?:me )?out\b")
+_THE_CODE_COMES = _any(r"\b(?:receive|get) (?:the|a|my) (?:\w+ )?(?:codes?|links?)\b")
+_ADD_YOU = _any(r"\bcan i (?:please )?(?:add|put|pick|choose|use) (?:you|u)\b")
 _LINK_TO_ME = _any(rf"{_NOT_I}\b{_GIVE} (?:me|us) (?:the|that|whatever) (?:\w+ )?link\b")
 
 # --- Money "sent by mistake". What came may be fake or stolen, and what goes back is your own.
@@ -155,7 +159,8 @@ _A_DRAW = _any(r"\b(?:scholarships?|bursar(?:y|ies)|grants?|raffles?|draws?|tick
 
 # --- An arrest told by text. The older check wants a phone number beside it.
 _ARREST = _any(r"\bwarrants?\b.{0,30}\b(?:for|against|on|in|under|has|with|bears) (?:your (?:arrest|name|sin|ssn)|you)\b",
-               r"\b(?:officers?|police|deput(?:y|ies)|agents?|sheriff)\b.{0,60}\b(?:arrest|detain) you\b")
+               r"\b(?:officers?|police|deput(?:y|ies)|agents?|sheriff)\b.{0,60}\b(?:arrest|detain) you\b",
+               r"\b(?:will|'ll|going to|gonna|about to) (?:be |get )?arrested by (?:the )?(?:fbi|cia|interpol|rcmp|police|irs|homeland security)\b")
 _ANSWER_US = _any(r"\bcall (?:me |us )?back\b", r"\b(?:on|via|through)\W{1,3}(?:whats ?app|telegram|signal)\b", r"\bpress \d\b", r"\bover the phone\b", r"\breply (?:to this|now|immediately|asap|within)\b")
 _ABOUT_IT = _any(r"\b(?:legal aid|your lawyer|(?:court|your|a|next|the) (?:hearing|court date)|lol|joking|jk|haha|movie|episode|season|game|lawn|unpaid library)\b")
 
@@ -173,6 +178,8 @@ def _wants_your_code(text: str) -> bool:
     if _near(_ANSWER_WITH_IT, _TO_STOP_IT, text) and _FOR_THE_BANK.search(text):
         return True
     if _NEW_PHONE.search(text) and _near(_A_NUMBER_COMES, _BACK_TO_THEM, text, 60):
+        return True
+    if _MY_ACCOUNT.search(text) and _LOCKED_OUT.search(text) and _THE_CODE_COMES.search(text) and _ADD_YOU.search(text):
         return True
     return bool(_MY_ACCOUNT.search(text)) and _near(_LET_ME_IN, _LINK_OR_CODE, text) and (
         _near(_LINK_OR_CODE, _BACK_TO_THEM, text, 90) or bool(_LINK_TO_ME.search(text)))
@@ -219,7 +226,71 @@ def _money_for_nothing(text: str) -> bool:
     return bool(_NO_HEIRS.search(text) and _FORTUNE.search(text) and _TO_YOU.search(text))
 
 
+# --- "You wasted my girls' time. Pay the fine, or I send my guys." These go to thousands of people.
+_GANG = _any(r"\bcartels?\b", r"\b(?:brothel|mafia|hit ?man)\b", r"\be?scort (?:agency|house|service|business|site|girls?)\b", r"\b(?:my|our) e?scorts?\b",
+             r"\bon behalf of the organi[sz]ation\b", r"\b(?:girls|women|escorts) (?:who |that )?work(?:ing)? for (?:me|us)\b",
+             r"\b(?:my|our) (?:girl(?:s|'s|s')?|workers?)\b[^.!?]{0,30}\b(?:time|lose|lost|wast\w*|clients|games)\b",
+             r"\b(?:wast\w*|lose|lost|playing|mess\w*)\b[^.!?]{0,40}\b(?:my|our) (?:girls?|workers?)\b")
+_HARM = _any(r"\bkill (?:you|u)\b", r"\bblood(?:shed)?\b", r"\b(?:send|sending) (?:my|our) (?:\w+ )?(?:guys|men|people|boys)\b", r"\bmy (?:men|guys|boys)\b[^.!?]{0,20}\b(?:visit|come|find|go)\b",
+             r"\b(?:find|go(?:ing)? (?:to|for|after)|com(?:e|ing) (?:for|to|after)|visit|know)\b[^.!?]{0,20}\b(?:your (?:address|house|home|door|family)|where you live|each one of your)\b",
+             r"\bhandle (?:this|it) in person\b", r"\bagainst you and your family\b", r"\bhurt you\b", r"\bserious trouble\b")
+_SETTLE = _any(r"\b(?:pay|paid|payment|fined?|compensation|money|cooperate|bitcoin)\b", r"[$\u00a3\u20ac] ?\d", r"\b(?:solve|resolve[ds]?)\b", r"\bcall me\b")
+_FOR_HIRE = _any(r"\b(?:paid|hired|ordered|contracted|sent|offered)\b[^.!?]{0,25}\bto (?:kill|murder|eliminate|assassinate|execute) (?:you|u)\b", r"\b(?:contract|hit|price) on (?:you|your (?:head|life))\b")
+_TO_BE_SPARED = _any(r"\b(?:pay|spared?|bitcoin|btc|money|e-?mail me|contact me|hours|hrs)\b", r"[$\u00a3\u20ac] ?\d")
+_A_STORY = _any(r"\b(?:movies?|films?|episodes?|season \d|series|chapters?|novels?|book club|netflix|narcos)\b")
+# "She is only 15 and you texted her. Call me before I go to the police."
+_A_MINOR = _any(r"\b(?:daughter|son|child|kid|niece|sister|girl|boy)\b[^.!?]{0,60}\b(?:under-?age|a minor|1[2-7] ?(?:years?|yrs?|yo|y/o))\b",
+                r"\b(?:she|he)(?:'s| is)(?: only| just)? (?:under-?age|a minor|1[2-7]\b)")
+_BLAMES_YOU = _any(r"\b(?:have|get|getting|see) you (?:arrested|locked up|charged|put away)\b", r"\bcharges against you\b", r"\bdealing with you\b", r"\byou had (?:her|him) send\b",
+                   r"\byou (?:\w+ )?(?:sent|texted|messaged|contacted|talk(?:ed|ing) to|chatt(?:ed|ing) with)\b[^.!?]{0,20}\b(?:her|him|my (?:\w+ )?(?:daughter|son|child|kid))\b")
+_THE_LAW = _any(r"\b(?:police|law enforcement|arrested|charges|courts?|detective|sheriff|locked up)\b")
+_TALK_TO_ME = _any(r"\b(?:call|contact|text|message|answer|reach) (?:me|us)\b", r"\b(?:we|you) (?:need|have) to (?:talk|speak)\b")
+
+
+def _threatens_you(text: str) -> bool:
+    if _A_STORY.search(text):
+        return False
+    return bool(_FOR_HIRE.search(text) and _TO_BE_SPARED.search(text) or _GANG.search(text) and _HARM.search(text) and _SETTLE.search(text))
+
+
+def _angry_parent(text: str) -> bool:
+    return bool(_A_MINOR.search(text) and _BLAMES_YOU.search(text) and _THE_LAW.search(text) and _TALK_TO_ME.search(text))
+
+
+# --- Pocket money from a stranger, a fake admin, a stolen phone, and an app that hides who writes.
+_SUGAR = _any(r"\bsugar ?(?:bab(?:y|ies)|daddy|momm[ay]|mama|mummy|boy|girl)\b")
+_ALLOWANCE = _any(r"\ballowance\b", r"\b(?:pay|cover|help with|take care of) (?:\w+ )?(?:your|ur) (?:\w+ )?bills\b", r"\bhelp with bills\b", r"\bspoil you\b")
+_I_OFFER = _any(r"\b(?:i|i'm|im|i'll|i'd|we)\b")
+_I_REPORTED = _any(r"\bi\b[^.!?]{0,20}\b(?:ac+ident?(?:al|ial)?l?e?y|mistakenly|by (?:accident|mistake))\b[^.!?]{0,12}\breport\w*\b[^.!?]{0,25}\b(?:accounts?|profile|steam|discord)\b",
+                   r"\bi\b[^.!?]{0,20}\breported\b[^.!?]{0,30}\b(?:account|profile)\b[^.!?]{0,40}\b(?:by (?:accident|mistake)|accidentally|mistakenly)\b")
+_PLAYED_ON = _any(r"\b(?:steam|discord|roblox|epic|valorant|play ?station|psn|xbox|instagram|facebook|tik ?tok)\b")
+_ASK_THE_ADMIN = _any(r"\b(?:add|talk to|contact|message|explain|speak (?:to|with)|reach|help me)\b[^.!?]{0,40}\b(?:admin\w*|moderator|support|staff|agent)\b",
+                      r"\b(?:admin\w*|moderator|support|agent)\b[^.!?]{0,30}\b(?:add|contact|message) (?:him|her|them)\b")
+_HAS_YOUR_PHONE = _any(r"\b(?:bought|purchased|have|got|found|sold|buy)\b[^.!?]{0,60}\b(?:i ?phone|i ?pad|apple|mobile|android|device|phone)\b", r"\byour (?:\w+ ){0,3}(?:i ?phone|i ?pad|device|phone)\b[^.!?]{0,40}\b(?:sold|bought|auction\w*|dealer)\b")
+_LET_IT_GO = _any(r"\b(?:remove|delete|erase|unlink|unlock)\b[^.!?]{0,40}\b(?:device|i ?phone|phone|it|apple id|i ?cloud|account)\b")
+_OR_ELSE = _any(r"\b(?:leak\w*|expos\w*|black market|dark web|hackers?|auction\w*)\b")
+_HIDDEN_APP = _any(r"\b(?:your|add|download|install|continue|conversation|private|safe|secure|move|chat(?:ting)?)\b[^.!?]{0,60}\bzangi\b", r"\bzangi\b[^.!?]{0,60}\b(?:number|id|private|safe|secure|download)\b")
+
+
+def _sugar(text: str) -> bool:
+    return bool(_SUGAR.search(text) and _ALLOWANCE.search(text) and _I_OFFER.search(text))
+
+
+def _reported_by_mistake(text: str) -> bool:
+    return bool(_I_REPORTED.search(text) and _PLAYED_ON.search(text) and _ASK_THE_ADMIN.search(text))
+
+
+def _lost_phone(text: str) -> bool:
+    return bool(_HAS_YOUR_PHONE.search(text) and _LET_IT_GO.search(text) and _OR_ELSE.search(text))
+
+
 _TRICKS = (
+    ("Threat to you or your family",
+     "It threatens to hurt you unless you pay or answer. Criminals send these same words to thousands of people, sometimes with an "
+     "address or a name they found online. Don't pay and don't answer. Block the number, and call the police if you feel in danger.", 45, _threatens_you),
+    ("Threat to you or your family",
+     "It says you wrote to a child and threatens you with the police unless you call. Scammers pose as an angry parent and then ask "
+     "for money. Don't call and don't pay. If you're unsure, ask the police yourself.", 25, _angry_parent),
     ("Asks for a code sent to you",
      "It asks you to pass on a code or link. That can let them into your account. Never share one, even with "
      "a friend: their account may have been taken over.", 25, _wants_your_code),
@@ -239,6 +310,18 @@ _TRICKS = (
     ("Police or court threat",
      "It threatens you with an arrest and wants an answer right away. Police and courts don't do that by text. Look up "
      "the office's number yourself and ask.", 25, _arrest_by_text),
+    ("Large sum of money from a stranger",
+     "It offers you an allowance for your company. The first payment is fake, and then they want a fee, a gift card or part of it "
+     "back. Don't answer, and never give your bank details.", 25, _sugar),
+    ("Your account, reported by mistake",
+     "It says your account was reported by mistake and sends you to an admin. Games and apps don't sort out reports in a chat. The "
+     "admin is the scammer and wants your login or your money. Don't add them.", 25, _reported_by_mistake),
+    ("Wants a lost phone taken off your account",
+     "It wants you to remove your phone from your account. That lock keeps a stolen phone useless and your data safe. Leave it "
+     "locked and marked as lost, and tell the police.", 25, _lost_phone),
+    ("Stranger who keeps chatting",
+     "It wants to move the chat to an app that hides who is writing. Scammers begin this way and talk about money later. You "
+     "don't have to answer.", 20, lambda text: bool(_HIDDEN_APP.search(text))),
 )
 
 
