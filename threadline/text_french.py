@@ -128,6 +128,10 @@ _NEW_NUMBER = _any(_HI_KIN + r".{0,160}\b(?:(?:voici|c'est|c|j'ai|enregistre|not
 _BROKEN = _any(_HI_KIN + r".{0,120}\b(?:telephone|tel|cell?|cellulaire|portable|ecran|sim)\b.{0,30}\b(?:cass\w+|bris\w+|perdu|vole|mort|tombe|"
                r"fonctionne plus|marche plus|hs|noye)\b", _HI_KIN + r".{0,80}\b(?:cass\w+|bris\w+|perdu|echappe) mon (?:\w+ )?"
                r"(?:telephone|tel|cell?|cellulaire|portable|ecran)\b")
+# "C'est moi, j'ai \u00e9chapp\u00e9 mon t\u00e9l\u00e9phone dans l'eau. Appelle au 438-..., j'ai besoin d'un virement."
+_PHONE_BROKE = _any(r"\b(?:cass\w+|bris\w+|perdu|echappe|noye) mon (?:\w+ )?(?:telephone|tel|cell?|cellulaire|portable)\b",
+                    r"\bmon (?:telephone|tel|cell?|cellulaire|portable)\b.{0,30}\b(?:cass\w+|bris\w+|vole|mort|tombe|noye|fonctionne plus|marche plus)\b")
+_I_NEED_MONEY = _any(rf"\b(?:besoin|peux[- ]tu|pourrais[- ]tu|envoie|prete|avance)\b.{{0,40}}(?:\b(?:virement|interac|argent)\b|{_SUM})")
 _WRITE_HERE = _any(r"\b(?:ecris|texte|reponds?|contacte|envoie|parle)[- ]moi\b.{0,30}\b(?:ici|whats ?app|ce num\w*|nouveau num\w*|la(?=\W*(?:$|[.!?,])))\b",
                    r"\b(?:ecrire|envoyer|texter|repondre|message)\b.{0,20}\b(?:ici|whats ?app|ce num\w*|nouveau num\w*)\b")
 _REAL_CHILD = _any(r"\bc'est (?!(?:moi|mon|urgent|important|mort|casse|un|une|le|la|les|ta|ton|tes|ma|mes|ce|ca|presse|pressant|grave|tres|trop|vraiment|super|pour|pas|plus|bien|bon|fini|correct|ok|juste|que|quoi|brise|perdu|vole)\b)[a-z]{2,14}\b", r"\b(?:petite?|fils|fille) [a-z]{2,14}\b[,.!]",
@@ -193,7 +197,7 @@ _WARRANT = _any(r"\bmandat (?:d'arret|d'arrestation|d'amener)?.{0,20}\b(?:a votr
 _CALL_NOW = _any(r"\b(?:appelez|rappelez|contactez|virement|payez|reglez|composez)\b.{0,100}")
 # A number to call about a blocked account, a payment or a refund, with or without a link beside it.
 _CALL_IT = _any(r"\b(?:(?:appel|rappel|telephon|compos|contact|joign|signal)\w+|textez|parlez|opposition\b\W{0,3}(?=\+?\d)|(?:payez|reglez|payer|regler)\b[^!?.]{0,40}\bau)\b[^!?]{0,60}?\+?\(?\d(?:[ ().-]{0,2}\d){8,13}(?!\d)")
-_YOUR_LINE = _any(r"\bvotre (?:\w+ ){0,2}?(?:courant|electricite|gaz|chauffage|eau|permis|immatriculation|nas|numero d'assurance sociale|ligne|forfait)\b")
+_YOUR_LINE = _any(r"\bvotre (?:\w+ ){0,2}?(?:carte (?:sante|soleil|d'assurance maladie)|courant|electricite|gaz|chauffage|eau|permis|immatriculation|nas|numero d'assurance sociale|ligne|forfait)\b")
 _STOPS = _any(r"\b(?:sera|va etre|seront|est|a ete|etre) (?:\w+ )?(?:coupee?s?|debranchee?s?|interrompue?s?|suspendue?s?|annulee?s?|bloquee?s?)\b")
 _TO_FIX_IT = _any(r"\b(?:pour|afin de|et|ou) (?:(?:le|la|les|l'|en|y)[ ]?)?(?:debloqu|reactiv|retabl|verifi|confirm|evit|payer|payez|regl|regularis|conserv|gard|recuper|activ|securis|annul|deverrouill)\w*",
                   r"\b(?:immediatement|maintenant|tout de suite|au plus vite|sans tarder|sans delai|d'urgence|urgent)\b")
@@ -440,7 +444,7 @@ def _a_number_to_call(plain: str) -> str:
 
 
 def _story(plain: str, text: str, sent: bool) -> str:
-    if _new_number(plain, text):
+    if _new_number(plain, text) or _PHONE_BROKE.search(plain) and _I_NEED_MONEY.search(plain) and _CALL_IT.search(plain):
         return "family"
     if _near(_JAIL, _BAIL, plain) or at_a_start(_LAWYER, plain) or _A_NUMBER.search(plain) and at_a_start(_LAWYER_SECRET, plain):
         return "jail"

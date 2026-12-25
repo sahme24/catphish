@@ -177,7 +177,7 @@ def reveal(text: str) -> tuple[str, list[str]]:
     found: list[str] = []
     if len(_SPLIT_WORD_RE.findall(text[:_MAX_CHARS])) >= 3:
         found.append("invisible characters inside words")
-    text = plain_letters(text)
+    text = unicodedata.normalize("NFC", plain_letters(text))
     head, rest = text[:_MAX_CHARS], text[_MAX_CHARS:]
     head, marked = _unmark(head)
     found += marked

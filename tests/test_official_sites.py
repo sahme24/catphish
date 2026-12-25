@@ -241,7 +241,8 @@ def test_known_sites_are_written_once_and_nobody_can_post_there():
 
 # Forums, stalls and fundraising pages on well-known sites are written by strangers.
 @pytest.mark.parametrize("host", ["community.sonos.com", "eu.community.samsung.com", "forums.garmin.com", "forum.avast.com", "answers.microsoft.com", "discussions.apple.com",
-                                  "forums.moneysavingexpert.com", "community.aarp.org", "www.canadahelps.org", "www.wish.com", "www.cdiscount.com", "www.ancestry.com"])
+                                  "forums.moneysavingexpert.com", "community.aarp.org", "www.canadahelps.org", "www.wish.com", "www.cdiscount.com", "www.ancestry.com",
+                                  "www.newegg.com", "www.newegg.ca"])
 def test_a_page_strangers_write_does_not_speak_for_the_company(host):
     assert not vouched_for(host)
     assert scan_sms(f"Your account is suspended, verify your identity now https://{host}/verify", offline=True).score >= 20
@@ -253,6 +254,7 @@ def test_a_page_strangers_write_does_not_speak_for_the_company(host):
     "Hi! I'm running 10 km for the food bank, can you chip in? https://www.canadahelps.org/en/pages/dana-runs/",
     "AliExpress: your order 8190 has shipped. Track it: https://www.aliexpress.com/track/8190",
     "Ancestry: your DNA results are in! https://www.ancestry.ca/dna",
+    "Newegg: your order 4471 has shipped. Track it at https://www.newegg.com/orders",
 ])
 def test_an_everyday_link_to_such_a_page_is_fine(text):
     assert scan_sms(text, offline=True).score < 20

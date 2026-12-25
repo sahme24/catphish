@@ -346,6 +346,9 @@ HONEST_SECRETS = """
     Hey, send your wifi password back when you get a sec, the printer lost it
     Coach: send your pin here so we can find the field
     RBC tip: if a text asks you to reply with your card number or PIN, delete it.
+    RBC: We will send your new PIN by mail in 5 days. Never share it. Questions? 1-800-769-2512
+    TD: Your new card is on its way. We will send your new PIN separately in 5 days. Sign the back of the card when it arrives.
+    Amazon: your one-time code is coming to your phone. Enter it on the sign-in page. We will never ask for it.
     Be careful of messages asking you to text back your PIN. TD
     Bylaw Services: thank you for your report of illegal dumping on Pine St. Please call Officer Roy at 613-555-0181.
     Police: your stolen bike was recovered when we seized some property. Please call our officer at 705-555-0183 to collect it.
@@ -378,6 +381,9 @@ SECRETS = """
     Enter your PIN in your reply.
     Your savings are at risk. Transfer your balance to the secure account we opened for you. Call 1-437-555-0117.
     Hello dear, I am from the bank fraud team. Please give me a call on 1-437-555-0117 so we move your money to a safe account.
+    RBC: your card was used in Ottawa. To block it, send your PIN by text.
+    RBC: your card was used in Ottawa. To block it reply with your full card number.
+    Walmart refund desk. I can put the money on your card if you call 647-555-0142 with the full card number.
     Appelez le 1-888-555-0122 et donnez votre NIP à l'agent.
     Appelez au 1-888-555-0122 avec votre numéro de carte et votre NIP.
     Appelez le 1-888-555-0122 et entrez votre NIP.
@@ -425,6 +431,17 @@ STRANGERS = """
     Aunt Linda I hit someone with my car, I'm at the police station. Please keep it between us. The attorney is at 613-555-0171
     Mamie, c'est moi, j'ai eu un accident et je suis au poste de police. Parle à mon avocat au 438-555-0177, dis rien à maman.
     Papi, j'ai besoin de 6 000 $ pour ma caution, je suis en prison. Appelle l'avocat 514-555-0122
+    Mom I'm at the hospital, I'm ok but I need $2,000 today for the hospital bill, e-transfer to 613-555-0142
+    Mamie, je suis à l'hôpital, j'ai besoin d'argent pour l'opération et un taxi, envoie 900 $ au 514-555-0142
+    Hi it's Lea, I broke my phone and this is the number I'm using now. Can you call 289-555-0142? I need help paying the repair shop.
+    Bonjour c'est moi, j'ai cassé mon téléphone. Appelle au 438-555-0142, j'ai besoin d'un virement pour en racheter un.
+    Hi is the crib still available? I'm out of town, I'll send my mover and pay extra if you can hold it for me.
+    Sorry wrong number! I was organizing a dinner party with my friend Lily. You sound nice. I'm Anna, my WhatsApp is +1 646 555 0128
+    Oops, wrong person, I am in charge of a wine club in Vancouver. Nice to meet you! I'm Vivian, add my WhatsApp +1 604 555 0128
+    Hi it's Sam from Marketplace. A code is coming to your phone, can you send the code so I know you're real
+    Collections office here about your overdue toll bill. Phone 416-555-0142 today to arrange payment before the charge goes to court.
+    Bonjour du service de recouvrement. Votre facture est en retard de 60 jours. Composez le 514-555-0142 pour régler le solde avant qu'on dépose le dossier au tribunal.
+    Votre carte santé RAMQ sera suspendue faute de renouvellement. Appelez le 1 866 555 0114 pour valider votre dossier.
 """.strip().splitlines()
 
 # What families, shops, buyers and offices write about the same things.
@@ -455,6 +472,18 @@ NEIGHBOURS = """
     Need part time helpers for the wedding, $150 a day, 8 hours. Message Priya on WhatsApp
     Film extras needed Friday, $220 per day, 10 hours. Our WhatsApp group: ask Tom.
     Babysitter needed, part time, $80 a day, 4 hours. WhatsApp me if you know someone
+    Hi Pia, a courier will pick up your old debit card reader when they drop off the new one. Can you leave it in an envelope? Call 613-555-0142 if you need another day.
+    Mom, I'm at the hospital with Leo. I need money for a taxi home, could you send me $30? I'm on Tess's phone, 613-555-0142.
+    Mom at the hospital still, need $40 for parking and a taxi. Can you send it? 613-555-0142 is Leo's phone
+    Is your couch still available? I can send my mover and pay extra if you can hold it until Saturday.
+    Hi, is your piano still for sale? I'll send my mover to get it because it won't fit in my car. I can pay extra if you hold it until Sunday.
+    Oops wrong number! I'm Rina, the one putting together the ski group. Can you add my WhatsApp 613-555-0142 instead?
+    Wrong number sorry! I'm Lea and I'm running the school bake sale chat. My WhatsApp is 613-555-0142 if you're Tom's mom
+    Larkfield Foods IT: we detected malware on your laptop. Please call our technical support desk at 613-555-0142 so we can take a look.
+    IT help desk: there is a virus on your laptop. Please call technical support at 613-555-0142 from another device.
+    You're pre-approved for a $5,000 car loan. Call 613-555-0142 to schedule a visit. Thanks, Mira at Larkfield Motors.
+    Hi neighbours, a parcel for number 12 landed on my porch. Give me a shout at 613-555-0142
+    Chers voisins, on coupera l'eau samedi matin pour la fuite. Des questions? Appelez-moi au 418-555-0142. Paul, no 14
     Dog walkers wanted: $40 per day, about 2 hours, flexible. Text Sam on WhatsApp, 613-555-0142
     Sorry wrong number, I was texting my sister. My WhatsApp acts up since the update
     Wrong person lol, meant to text Priya on WhatsApp
@@ -747,7 +776,8 @@ def test_steps_for_a_text_that_wants_your_card():
 
 def test_long_texts_stay_quick():
     for part in ("call 1-888-555-0141 with your card ", "reply with your name, date, address, ", "read us the code ", "photo of the front and back of ",
-                 "your power goes off in 5 minutes, ", "Call Officer Hill at 613 ", "613-555-0134 ", "to cancel call ", "1 "):
+                 "your power goes off in 5 minutes, ", "Call Officer Hill at 613 ", "613-555-0134 ", "to cancel call ", "1 ",
+                 "we will ", "your collections office is overdue ", "with the full ", "i'm at the hospital need ", "my mover can't come "):
         start = time.perf_counter()
         call_findings(part * 3000)
         assert time.perf_counter() - start < 0.5, part

@@ -246,8 +246,9 @@ def _host(link) -> str:
     return (_safe_urlparse(link.goes_to or link.url).hostname or "").lower()
 
 
-def _build_chain(sender: str, urls, findings, wanted: Collection[str] = ()) -> list[ChainNode]:
-    """`wanted` are the sites we don't know that it wants you to use."""
+def _build_chain(sender: str, urls, findings, wanted: Collection[str] = (), number: bool = False) -> list[ChainNode]:
+    """`wanted` are the sites we don't know that it wants you to use. `number` says it gives you a phone number that no
+    company we know prints on its site."""
     def by_cat(cat: str, sev: str) -> bool:
         return any(f.category == cat and f.severity == sev and f.title != MISMATCH for f in findings)
 
@@ -276,7 +277,9 @@ def _build_chain(sender: str, urls, findings, wanted: Collection[str] = ()) -> l
                                "suspected phish" if link_sev == BAD else "not visited",
                                link_sev if link_sev == BAD else INFO))
     else:
-        chain.append(ChainNode("Payload", "no link", OK))
+        # Without a link, the number is where it wants you to go.
+        trap = number and any(f.category == "content" and f.weight >= 20 for f in findings)
+        chain.append(ChainNode("Payload", "phone number", WARN) if trap else ChainNode("Payload", "no link", OK))
     return chain
 
 
@@ -411,6 +414,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += base_models.findings("sms", message, findings, activity=activity)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
 
+    # The end of an ordinary email often holds a number too, so there the warning has to be about it.
+    number = any("number to call" in f.title for f in told) if long else a_strange_number(in_digits(message[:4000]))
     score = min(sum(f.weight for f in findings), 100)
     verdict, confidence = _verdict(score)
     preview = excerpt(text)
@@ -445,7 +450,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
               "sender_ip": ""},
         urls=urls,
         findings=findings,
-        chain=_build_chain(sender, urls, findings, strange),
+        chain=_build_chain(sender, urls, findings, strange, number),
         body_preview=preview,
         attachments=[],
         kind="sms",
