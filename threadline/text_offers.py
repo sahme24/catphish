@@ -147,6 +147,8 @@ _MY_CHAT = _any(r"\b(?:telegram|whats ?app|wechat|snapchat|instagram|line (?:app
 # "I'm Rina, the one putting together the ski group." Not "I'm in charge of a wine club, nice to meet you".
 _RUNS = r"(?:putting together|organi[sz]ing|running|coordinating|in charge of|setting up)"
 _ORGANISES = _any(rf"\b(?:the (?:one|person|mom|mum|dad|parent|coach)|who(?:'s| is)|i'?m|i am) {_RUNS} (?:the|our)\b[^.!?]{{0,25}}\b(?:group|team|club|class|party|choir|league|event|fundraiser|committee|trip|chat|car ?pool|sale)\b")
+# He wants the people of that group to write, not whoever reads this.
+_WHO_JOINS = _any(r"\bif you(?:r| are|'re| were| want| wanted| meant| still| need|'d like)\b", r"\bour (?:whats ?app|group|chat|signal|telegram)\b(?! (?:is|:)? ?@)", r"\b(?:the|our) (?:\w+ )?(?:group|team|club|class)(?:'s)? (?:chat|whats ?app)\b")
 _SAYS_HELLO = _any(r"\b(?:i'?m|i am|my name is|call me)\s+(?!(?:not|so|sorry|the|a|an|at|in|on|your|just|still|looking|texting|here|with|from|leo'?s)\b)[a-z]{2,14}\b", r"\byou (?:seem|sound|look)\b", r"\b(?:make|be|new) friends?\b", r"\b(?:fate|destiny|get to know|chat with you|nice to meet)\b")
 
 
@@ -239,7 +241,7 @@ _OFFERS = (
          _close(_AT_THE_STATION, _TO_GET_OUT, text) and bool(_BAIL.search(text)))),
     ("Stranger who keeps chatting",
      "It starts as a wrong number and then wants to get to know you. Scammers begin this way and talk about money weeks "
-     "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text) or _WRONG.search(text) and _MY_CHAT.search(text) and _SAYS_HELLO.search(text) and not _ORGANISES.search(text))),
+     "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text) or _WRONG.search(text) and _MY_CHAT.search(text) and _SAYS_HELLO.search(text) and not (_ORGANISES.search(text) and _WHO_JOINS.search(text)))),
 )
 
 

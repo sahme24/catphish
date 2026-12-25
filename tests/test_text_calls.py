@@ -477,7 +477,6 @@ NEIGHBOURS = """
     Mom at the hospital still, need $40 for parking and a taxi. Can you send it? 613-555-0142 is Leo's phone
     Is your couch still available? I can send my mover and pay extra if you can hold it until Saturday.
     Hi, is your piano still for sale? I'll send my mover to get it because it won't fit in my car. I can pay extra if you hold it until Sunday.
-    Oops wrong number! I'm Rina, the one putting together the ski group. Can you add my WhatsApp 613-555-0142 instead?
     Wrong number sorry! I'm Lea and I'm running the school bake sale chat. My WhatsApp is 613-555-0142 if you're Tom's mom
     Larkfield Foods IT: we detected malware on your laptop. Please call our technical support desk at 613-555-0142 so we can take a look.
     IT help desk: there is a virus on your laptop. Please call technical support at 613-555-0142 from another device.

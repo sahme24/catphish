@@ -745,6 +745,9 @@ TEXT_SITES = (
     "caisse-epargne.fr", "banquepopulaire.fr", "creditmutuel.fr", "cic.fr", "ing.nl", "rabobank.nl", "abnamro.nl",
     "kbc.be", "belfius.be", "bbva.es", "caixabank.es", "postfinance.ch", "ameli.fr", "caf.fr", "service-public.fr",
     "francetravail.fr", "doctolib.fr", "citizensadvice.org.uk", "tvlicensing.co.uk",
+    # Who to turn to with a complaint or a debt.
+    "obsi.ca", "ccts-cprst.ca", "giocanada.org", "financial-ombudsman.org.uk", "stepchange.org",
+    "nationaldebtline.org", "afca.org.au", "ndh.org.au",
     "reportfraud.police.uk", "actionfraud.police.uk",
     # Insurance, pharmacies and clinics.
     "manulife.com", "ctfs.com", "amazon.jobs", "banquelaurentienne.ca", "croixbleue.ca", "societegenerale.fr", "beneva.ca", "ia.ca", "equitable.ca", "empire.ca", "greenshield.com", "rbcinsurance.com", "telushealth.com",
