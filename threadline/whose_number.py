@@ -115,7 +115,7 @@ _SAYS_IT_IS = _any(
     rf"\b(?:this is|it'?s|i'?m|i am|my name is|here is|ici|c'est|je suis|je m'appelle)(?: (?!at\b|for\b)[\w'\u2019.-]{{1,15}},?){{0,4}} (?:(?:with|from|at|of|via|de|chez|du|from the|with the|\u00e0) )?{_LABEL}(?=\W|$)", rf"^\W{{0,4}}(?:hi|hello|bonjour)[^.!?]{{0,40}} via {_LABEL}(?=\W|$)",
     rf"\b(?:calling|writing|reaching out|texting|appelle|[e\u00e9]cris)(?: you| to you| vous)? (?:from|on behalf of|for|de|au nom de) (?:the )?{_LABEL}\b")
 _ABOUT_YOURS = _any(rf"\b(?:your|ur) (?:recent |last |latest |new |current )?(?!visa\b|master ?card\b|amex\b){_LABEL} {_YOURS}\b",
-                    rf"\bvotre (?:compte|carte|identifiant|colis|forfait|facture|service|livraison|abonnement|mot de passe|acc[e\u00e8]s|paiement) (?:de |d'|chez |aupr[e\u00e8]s de )?{_LABEL}\b",
+                    rf"\bvotre (?:compte|carte|identifiant|colis|forfait|facture|service|livraison|abonnement|mot de passe|acc[e\u00e8]s|paiement) (?:(?!de |d'|chez )[\w'-]{{2,12}}\W{{1,3}})?(?:de |d'|chez |aupr[e\u00e8]s de )?{_LABEL}\b",
                     # "$76 Rogers refund waiting."
                     rf"(?<![\w'\u2019-]){_NAME} (?:refund|rebate|credit|rewards?|cash ?back|gift cards?|compensation|account|bill|remboursement|cr[e\u00e9]dit)\b[^.!?]{{0,30}}\b(?:waiting|pending|ready|on hold|expir\w*|overdue|locked|suspended|en attente|attend\w*)\b")
 # A parcel, a flight or an order can be a seller's or an agent's to write about. An account can't.
@@ -125,7 +125,8 @@ _COLLECTOR = _any(r"\b(?:collections?|collectors?|recovery|recouvrement|receivab
 _CALL = (r"(?:call(?:s|ing)?|contact(?:ing)?|dial|phon(?:e|ing)|ring|reach|speak (?:to|with)|talk to|get in touch with|text|message|whats ?app|help ?line|hot ?line|appel(?:ez|er|le)|rappel(?:ez|er)|"
          r"contact(?:ez|er)|compos(?:ez|er)|joign(?:ez)|joindre|t[e\u00e9]l[e\u00e9]phon(?:ez|er)|communiqu(?:ez|er) avec|[e\u00e9]cri(?:vez|re) [\u00e0a])")
 _CALL_THEM = _any(rf"\b{_CALL} (?:(?:the|our|your|le|la|les|notre|votre) ){{0,2}}{_LABEL}\b(?=[^.!?]{{0,30}}\d)")
-_FAMILY = _any(r"\b(?:call|text|ring|phone|message|e-?mail) me\b", r"\b(?:appelle|[e\u00e9]cris|texte)[- ]?moi\b")
+_FAMILY = _any(r"\b(?:call|text|ring|phone|message|e-?mail) me\b", r"\bgive me a (?:shout|call|ring|buzz|bell|text)\b", r"\b(?:r?appelle|r?appelez|[e\u00e9]cris|[e\u00e9]crivez|texte|textez|t[e\u00e9]l[e\u00e9]phonez?|joins|joignez)[- ]?moi\b",
+               r"\b(?:donne|passe)z?[- ]moi un (?:coup de fil|appel)\b")
 
 # A phone number, and not the number of an order or your own.
 _PHONE = re.compile(r"(?<![\w.,/$\u00a3\u20ac#-])(?:\+\d{1,3}[ ().\u00a0\u2010-\u2015/-]{0,3}(?:\d[ ().\u00a0\u2010-\u2015/-]{0,3}){6,12}\d|(?:1[ .\u00a0\u2010-\u2015-]{0,2})?\(?[2-9]\d\d\)?[ .\u00a0\u2010-\u2015/-]{0,3}[2-9]\d\d[ .\u00a0\u2010-\u2015-]{0,2}\d{4}|"
@@ -134,9 +135,16 @@ _NO_CALL = re.compile(r"(?:#|\b(?:ref\w*|case|order|commande|invoice|facture|tra
                       r"your (?:new )?(?:phone |mobile |cell )?number|votre (?:nouveau )?num[e\u00e9]ro|(?:your|this|votre|cette) (?:\w+ )?(?:line|ligne)|from|for|to your|(?:changed|updated|set|switched|registered) to|user ?name|log ?-?in|id)\b)\W{0,3}(?:no\b\.?|number|num[e\u00e9]ro|id|is(?: now)?|est|in|:)?\W{0,3}$", re.I)
 # No company has its customers write to a free mailbox or a chat. "You sent $20 to jo@gmail.com" asks for nothing.
 _FREE_MAILBOX = r"[\w.+-]{2,40}@(?:gmail|hotmail|outlook|yahoo|proton(?:mail)?|aol|i ?cloud|live|gmx|mail|yandex)\.\w{2,3}\b"
-_ELSEWHERE = _any(rf"\b(?:(?<!your )(?<!the )(?<!new )(?<!this )(?<!recovery )(?<!an )e-?mail|write|contact|send|reply|respond|reach|appeal|message|text|forward|submit|claim|pay|[e\u00e9]cri(?:s|re|vez)|contacte[rz]|envoye[rz]|"
-                  rf"r[e\u00e9]pond(?:ez|re)|r[e\u00e9]clame[rz])\b[^.!?]{{0,90}}?(?<![\w.+-]){_FREE_MAILBOX}",
-                  r"\btelegram\b\W{0,3}(?:at |on |to |us |sur |channel )?(?:@\w{3,}|\+?\d[\d ()-]{6,}|t\.me/)", r"@\w{3,40}\W{1,3}(?:(?:on|via|sur|in|dans) )?telegram\b", r"\bt\.me/\w{3,}")
+_A_MAILBOX = _any(rf"(?<![\w.+-]){_FREE_MAILBOX}")
+_WRITE_TO = _any(r"\b(?:e-?mail|write|contact|send|reply|respond|reach|appeal|message|text|forward|submit|claim|pay|[e\u00e9]cri(?:s|re|vez)|contacte[rz]|envoye[rz]|r[e\u00e9]pond(?:ez|re)|r[e\u00e9]clame[rz])\b")
+# "We'll send it to jo@gmail.com", "this message was sent to ...", "the contact email was changed to ...": your own mailbox, or a friend's.
+_NO_ORDER = re.compile(r"\b(?:we|i|they|(?:he|she|it)(?:['\u2019]ll| (?:will|can|may|has|was|is))|nous|on|ils|elles?|je|was|were|been|be|being|is|are|has|had|a|an|the|this|that|these|those|any|each|no|new|your|our|my|his|her|their|by|via|through|"
+                       r"recovery|confirmation|backup|emergency|trusted|account|un|une|le|la|les|votre|notre|vos|nos|mon|ton|ma|ta|ce|cette|par)(?:['\u2019](?:ll|ve|d|re|s|m))?"
+                       r"(?: (?:will|would|shall|can|may|just|also|now|then|soon|have|has|only|already|[a-z]+ly|first|second|last|short|quick|separate|contact|e-?mail|confirmation))* {1,2}$", re.I)
+_ABOUT_IT = re.compile(r"\b(?:sent|linked|registered|belong\w*|associated|changed|updated|set|added|used|envoy[e\u00e9]e?s?|li[e\u00e9]e?s?|associ[e\u00e9]e?s?)\b"
+                       r"(?: (?:to|with|at|by|via|for|as|your|the|e-?mail|address|account|mailbox|inbox|au|par|\u00e0|votre|courriel|adresse|compte)\b){0,5}\W{0,3}$", re.I)
+_IN_A_CHAT = _any(r"\btelegram\b\W{0,3}(?:at |on |to |us |sur |channel )?(?:@\w{3,}|\+?\d[\d ()-]{6,}|t\.me/)", r"@\w{3,40}\W{1,3}(?:(?:on|via|sur|in|dans) )?telegram\b", r"\bt\.me/\w{3,}",
+                  r"\b(?:on|via|through|over|use|using|our|sur)\W{1,4}signal\b\W{0,3}(?:(?:at|to|us|user(?: ?name)?|id)\W{1,3}){0,2}@?[\w-]{2,32}\.\d{2,9}\b")
 _WHATSAPP = _any(r"\bwhats ?app\b")
 # A branch, a shop or a depot has a local number of its own. These are nobody's branch.
 _FREE_CALL = re.compile(r"\+?\(?(?:1\D{0,3})?\(?8(?:00|33|44|55|66|77|88)|(?:\+?44\D{0,4}|0)(?:7|80[08]|3\d\d)|(?:\+?61\D{0,4}|0)4|1[38]00")
@@ -160,6 +168,15 @@ def _where_you_collect(text: str, name: str) -> bool:
         all(not _FREE_CALL.match(number[0]) and _A_PLACE.search(text, max(0, number.start() - 80), number.start()) for number in _strange(text))
 
 
+# On these sites you deal with a hotel, a host or a seller, and each has a number of its own.
+_A_PARTNER = re.compile(r"\b(?:hotel|property|host|seller|shop|store|restaurant|driver|owner|landlord|vendor|h[o\u00f4]tel|h[o\u00f4]te|vendeu(?:r|se)|livreur|chauffeur)\b[^.!?]{0,40}$", re.I)
+
+
+def _their_partner(text: str, name: str) -> bool:
+    return bool(name and _SELLERS.search(name)) and not _NOT_TO_COLLECT.search(text) and \
+        all(not _FREE_CALL.match(number[0]) and _A_PARTNER.search(text, max(0, number.start() - 60), number.start()) for number in _strange(text))
+
+
 # The number above the text is the sender's: "+1 (602) 873-3036. iMessage. Today 11:46 AM".
 _THE_SENDER = re.compile(r"\W{0,6}(?:\w{1,3}\W{1,3}){0,2}(?:i?messages?\b|text message|sms\b|rcs\b|mms\b|texto\b|(?:(?:today|yesterday|aujourd'hui|hier|(?:mon|tues|wednes|thurs|fri|satur|sun)day),? (?:at |[\u00e0a] )?)?\d{1,2}[:.h]\d\d|"
                          r"new message|add contact|report spam|contact\b)", re.I)
@@ -170,6 +187,17 @@ def _strange(text: str) -> Iterator[re.Match]:
         if not (site_of(number[0]) or _NO_CALL.search(text, max(0, number.start() - 45), number.start()) or _ONLY_ABOUT_IT.match(text, number.end()) or
                 number.start() < 160 and _THE_SENDER.match(text, number.end())):
             yield number
+
+
+def _elsewhere(text: str) -> bool:
+    """Whether it tells you to write to a free mailbox, or to a name in a chat."""
+    if _IN_A_CHAT.search(text):
+        return True
+    for box in islice(_A_MAILBOX.finditer(text), 10):
+        said = re.split(r"[.!?]\s", text[max(0, box.start() - 110):box.start()])[-1]
+        if any(not _NO_ORDER.search(said, 0, verb.start()) and not _ABOUT_IT.search(said, verb.end()) for verb in _WRITE_TO.finditer(said)):
+            return True
+    return False
 
 
 def a_strange_number(text: str) -> bool:
@@ -204,16 +232,24 @@ _NEW_THING = _any(r"\b(?:new|unknown|another|unrecogni[sz]ed) (?:\w+ )?(?:payee|
                   r"\bnew (?:\w+ )?(?:account|loan|credit card|line of credit)\b[^.!?]{0,30}\b(?:opened|in your name|applied)\b", r"\b(?:someone|somebody) (?:just |has |have )?(?:opened|applied|requested|ordered|used|added|changed)\b", r"\b(?:someone|somebody|quelqu'un)\b[^.!?]{0,25}\b(?:using|utilise)\b",
                   r"\b(?:payee|device|recipient|sign-?in|log-?in|password|pin|sim|e-?mail|phone number) (?:\w+ )?(?:was|were|has been|have been) (?:\w+ )?(?:added|changed|reset|registered|linked|requested|updated)\b",
                   r"\bdid you (?:just |recently )?(?:attempt|make|authori[sz]e|try|request|send|sign|log|approve|place|order|buy|spend|transfer|add|change)\b", r"\b(?:signed|logged) in(?:to)?\b[^.!?]{0,40}\b(?:from|in|on|at)\b",
-                  r"\b(?:nouvel(?:le)?|nouveau) (?:\w+ )?(?:b[e\u00e9]n[e\u00e9]ficiaire|appareil|connexion|destinataire)\b", r"\bconnexion\b[^.!?]{0,40}\b(?:d[e\u00e9]tect\w+|depuis|de|[\u00e0a])\b", r"\bavez-vous (?:\w+ )?(?:fait|effectu\w*|autoris\w*|demand\w*|envoy\w*)\b")
+                  r"\b(?:nouvel(?:le)?|nouveau) (?:\w+ )?(?:b[e\u00e9]n[e\u00e9]ficiaire|appareil|connexion|destinataire)\b",
+                  r"\b(?:changement|modification|transfert|[e\u00e9]change|portabilit[e\u00e9]) (?:de |du |d')(?:votre |ton |la |le )?(?:carte sim|sim|num[e\u00e9]ro|mot de passe|nip)\b[^.!?]{0,40}\b(?:demand\w+|effectu\w+|enregistr\w+|fait|faite|pr[e\u00e9]vue?|en cours)\b", r"\bconnexion\b[^.!?]{0,40}\b(?:d[e\u00e9]tect\w+|depuis|de|[\u00e0a])\b", r"\bavez-vous (?:\w+ )?(?:fait|effectu\w*|autoris\w*|demand\w*|envoy\w*)\b")
 _SUM = _any(_MONEY_SUM, r"\b\d[\d ,.]{0,12} ?\$")
 _SPENT = _any(r"\b(?:charged?|debited|sent|paid|payment|purchase|orders?|ordered|renew\w*|invoice|receipt|transfer|wire|taken|withdr\w*|transaction|subscription|billed|bought|deducted|approved|"
               r"factur\w*|d[e\u00e9]bit\w*|pay[e\u00e9]\w*|paiement|achat|commande|renouvel\w*|virement|retraits?|retir[e\u00e9]\w*|re[c\u00e7]u|abonnement|pr[e\u00e9]lev\w*)\b")
 _NOT_YOU = _any(r"\b(?:not|wasn'?t|isn'?t|if this (?:was|is) not) (?:you|yours|authori[sz]ed)\b", r"\b(?:did|have) ?(?:n'?t|not) (?:\w+ )?(?:do|make|made|place|order\w*|buy|bought|authori[sz]\w*|request\w*|approve\w*|recogni[sz]\w*|submit\w*|start\w*|ask|initiat\w*)\b",
-               r"\bdo(?:n'?t| not) recogni[sz]e\b", r"\bunrecogni[sz]ed\b", r"\bif (?:there (?:is|has been)|this is|it is|it's) (?:a |any )?(?:mistake|error|in error)\b", r"\bto discontinue\b", r"\b(?:cancel|dispute|stop|annuler|contester) ?\?", r"\b(?:to|and|or|want to) (?:cancel|dispute|stop|decline|reverse|refund|reject|block|report)\b(?! (?:these|this|receiving|getting|all|any|future|our|more)? ?(?:sms|texts?|messages?|alerts?|reminders?|notifications?|updates?)\b)", r"\bif not\b", r"\b(?:refund|dispute|cancell?ation|fraud) (?:line|desk|team|department|dept|help)\b",
+               r"\bdo(?:n'?t| not) recogni[sz]e\b", r"\bunrecogni[sz]ed\b", r"\bdo you recogni[sz]e\b", r"\bif in (?:any )?doubt\b", r"\breconnaissez\b", r"\ben cas de doute\b", r"\bif (?:there (?:is|has been)|this is|it is|it's) (?:a |any )?(?:mistake|error|in error)\b", r"\bto discontinue\b", r"\b(?:cancel|dispute|stop|annuler|contester) ?\?", r"\b(?:to|and|or|want to) (?:cancel|dispute|stop|decline|reverse|refund|reject|block|report)\b(?! (?:these|this|receiving|getting|all|any|future|our|more)? ?(?:sms|texts?|messages?|alerts?|reminders?|notifications?|updates?)\b)", r"\bif not\b", r"\b(?:refund|dispute|cancell?ation|fraud) (?:line|desk|team|department|dept|help)\b",
                r"\bfor (?:(?:a|your|the) )?refunds?\b", r"\b(?:ce n'est|n'est-ce|si ce n'[e\u00e9]tait|si vous n'[e\u00ea]tes|vous n'avez) pas\b", r"\bpas vous\b", r"\bpour (?:annuler|contester|refuser|signaler|arr[e\u00ea]ter)\b")
-_CUT_OFF = _any(r"\b(?:disconnect\w*|shut(?:ting)?[- ]?off|cut(?:ting)? off|turn(?:ed|ing)? off|interrupt\w*|d[e\u00e9]branch\w*|coup(?:er|[e\u00e9]e?|ure)|interromp\w*)\b[^.!?]{0,60}\b(?:today|tonight|now|tomorrow|this (?:morning|afternoon|evening)|(?:with)?in|unpaid|"
+_WENT_THROUGH = _any(r"\b(?:order|purchase|payment|subscription|renewal)\b[^.!?]{0,40}\b(?:went through|(?:was|is|has been) (?:placed|confirmed|processed|approved|charged|completed))\b")
+_TO_STOP_IT = _any(r"\bto (?:stop|cancel|undo|reverse|halt|prevent|block) (?:it|this|the (?:order|payment|charge|shipment|purchase|delivery|renewal))\b")
+_CUT_OFF = _any(r"\b(?:disconnect\w*|shut(?:ting)?[- ]?off|cut(?:ting)? off|(?:be|being|get|gets|is) cut|turn(?:ed|ing)? off|interrupt\w*|d[e\u00e9]branch\w*|coup(?:er|[e\u00e9]e?|ure)|interromp\w*)\b[^.!?]{0,60}\b(?:today|tonight|now|tomorrow|this (?:morning|afternoon|evening)|(?:with)?in|unpaid|"
                 r"overdue|balance|non[- ]pay\w*|aujourd'hui|demain|ce soir|dans|impay[e\u00e9]\w*|solde)\b",
                 r"\b(?:unpaid|overdue|balance|non[- ]pay\w*|impay[e\u00e9]\w*|solde|technician|today|technicien|aujourd'hui)\b[^.!?]{0,60}\b(?:disconnect\w*|shut(?:ting)?[- ]?off|cut(?:ting)? off|turn(?:ed|ing)? off|d[e\u00e9]branch\w*|coup(?:er|[e\u00e9]e?|ure))\b")
+# "Your power will be off from 9 to 12 while we replace a pole": work on the lines, for a few hours. Nobody has to pay to stop it.
+_AT_WORK = _any(r"\b(?:repairs?|maintenance|upgrad\w*|planned|scheduled (?:work|outage)|crews?|contractors?|replac\w+|construction|pipes?|poles?|meters?|work(?:ing)? on|travaux|entretien|r[e\u00e9]parations?|[e\u00e9]quipes?|compteurs?|remplac\w+|chantier|pr[e\u00e9]vue)\b")
+_FOR_HOURS = _any(r"\b\d{1,2}(?::\d\d)? ?(?:[ap]\.?m\.?)? ?(?:to|and|until|-|\u2013) ?\d{1,2}\b", r"\bfor (?:up to |about )?(?:\d{1,3}|an?|two|three|a few) (?:min|hour|hr)", r"\b\d{1,2} ?h(?: ?\d\d)? ?(?:[\u00e0a]|et|-|\u2013) ?\d", r"\bpendant (?:environ )?\d")
+_PAY_TO_STOP = _any(r"\b(?:unpaid|overdue|past due|balance|pay\w*|bill\w*|owe\w*|owing|fees?|fines?|debts?|e-?transfer|account|arrears|(?:to|and) (?:stop|avoid|prevent|cancel) (?:this|it|the)|disconnect\w*|"
+                    r"impay[e\u00e9]\w*|solde|factur\w*|frais|dettes?|compte|d[e\u00e9]branch\w*|(?:pour|et) (?:[e\u00e9]viter|arr[e\u00ea]ter|annuler))\b")
 _FOR_YOU = _any(r"\b(?:e-?transfer|transfer|deposit|virement)\b[^.!?]{0,40}\b(?:is|are|est) (?:\w+ )?(?:waiting|pending|on hold|en attente)\b", r"\b(?:refund|rebate|credit|cash ?back|compensation|prize|gift card|voucher|reward|payout|settlement|overpayment|allowance|grant|bonus|relief|benefit)\b[^.!?]{0,60}\b(?:waiting|pending|claim|unclaimed|reserved|receive|collect|owed|due|available|expires?|approved|ready|eligible|for you)\b",
                 r"\b(?:waiting|pending|claim|unclaimed|reserved|receive|collect|owed|eligible for|entitled to|won|selected for|offer\w*)\b[^.!?]{0,60}\b(?:refund|rebate|credit|cash ?back|compensation|prize|gift card|voucher|reward|payout|settlement|discount)\b",
                 r"\b(?:\d{1,2} ?%|half(?: price)?|percent) (?:off|discount)\b", r"\b(?:lower|cut|reduce) your (?:\w+ )?(?:bill|rate|plan)\b",
@@ -222,7 +258,7 @@ _FOR_YOU = _any(r"\b(?:e-?transfer|transfer|deposit|virement)\b[^.!?]{0,40}\b(?:
                 r"\b(?:you(?:'ve| have)? (?:just )?won|vous avez gagn\w*|gagnante?s?)\b[^.!?]{0,40}\d",
                 # "The $4,200 you lost has been recovered."
                 r"(?:\$ ?\d[\d,.]*|\d ?\$|\b(?:money|funds?|crypto|bitcoins?|losses|argent|fonds))[^.!?]{0,40}\b(?:recovered|retrieved|traced|recouvr\w+|r[e\u00e9]cup[e\u00e9]r[e\u00e9]\w*)\b")
-_HELD_PARCEL = _any(r"\b(?:parcel|package|packet|shipment|item|colis|paquet|envoi)\b[^.!?]{0,60}\b(?:held|hold|customs|fees?|dut(?:y|ies)|returned|incomplete|wrong address|missing|clearance|brokerage|seized|retenu\w*|douan\w*|frais|adresse incompl[e\u00e8]te|bloqu\w*|saisi\w*)\b",
+_HELD_PARCEL = _any(r"\b(?:parcel|package|packet|shipment|item|colis|paquet|envoi)\b[^.!?]{0,60}\b(?:held|hold|customs|fees?|dut(?:y|ies)|returned|incomplete|wrong address|missing|clearance|brokerage|seized|retenu\w*|douan\w*|frais|adresse incompl[e\u00e8]te|bloqu\w*|saisi\w*|repart(?:ira)?|renvoy[e\u00e9]\w*|retourn[e\u00e9]\w*)\b",
                     r"\b(?:customs|border|fees?|douan\w*|frais)\b[^.!?]{0,60}\b(?:parcel|package|packet|shipment|item|colis|paquet|envoi)\b",
                     r"\b(?:customs|clearance|import|douan\w*) (?:fees?|dut(?:y|ies)|charges?|frais)\b", r"\bfrais de (?:douane|livraison|d[e\u00e9]douanement)\b")
 _FLIGHT = _any(r"\b(?:flight|vol|booking|reservation|r[e\u00e9]servation|itinerary)\b(?:\W{1,3}[a-z]{2} ?\d{1,4})?[^.!?]{0,60}\b(?:cancel\w*|delay\w*|chang\w*|re-?schedul\w*|annul\w*|retard\w*|modifi\w*)\b",
@@ -239,7 +275,7 @@ _BUG = _any(r"\b(?:virus\w*|malware|spyware|trojans?|ransomware|logiciels? malve
 _GOODS = (rf"(?:{_THING}|points?|miles|milles|tickets?|billets?|r[e\u00e9]servation|booking|orders?|commandes?|invoice|facture|bills?|payouts?|withdrawals?|retraits?|postage|tolls?|p[e\u00e9]ages?|fines?|amendes?|"
           r"contraventions?|tax(?:es)?|imp[o\u00f4]ts?|rebates?|grants?|credits?|cr[e\u00e9]dits?|rewards?|r[e\u00e9]compenses?|vehicle|v[e\u00e9]hicule|pass|passport|passeport|transaction|purchase|achat|debt|dette|"
           r"listing|page|channel|email|mailbox|adress|address|adresse|name|nom|date of birth|date de naissance|post ?codes?|code postal|codes?|loan|pr[e\u00ea]t)")
-_PAPERS = frozenset("confirm receipt invoice order bill statement transaction payment purchase recu facture commande confirmation questions question info call today first second third last attempt premier deuxieme troisieme dernier derni\u00e8re deuxi\u00e8me troisi\u00e8me final finale rappel avis".split())
+_PAPERS = frozenset("confirm receipt invoice order bill statement transaction payment purchase recu facture commande confirmation questions question info call today first second third last attempt premier deuxieme troisieme dernier derni\u00e8re deuxi\u00e8me troisi\u00e8me final finale rappel avis bureau service centre livraison de des du d la le les et".split())
 _OF_YOURS = _any(rf"\b(?:your|ur|votre|vos|ton|ta|tes)\b(?: [\w'+-]{{1,15}}){{0,4}} {_GOODS}\b",
                  r"\b(?:you(?:'re| are| may be| could be)?|vous (?:[e\u00ea]tes|pourriez [e\u00ea]tre)) (?:now )?(?:eligible|entitled|qualif\w+|approved|pre-?approved|admissible|[e\u00e9]ligible)\b[^.!?]{0,40}\b(?:cards?|cartes?|benefits?|prestations?|coverage|programs?|programmes?|loan|pr[e\u00ea]t)\b")
 # An agent, a crew or a survey has a number of its own, on no website.
@@ -268,17 +304,27 @@ _PICK_IT_UP = re.compile(r"\b(?:being )?(?:held|hold(?:ing)?|on hold|waiting)\b(
 _NO_END = re.compile(r"(?<=\b[^\W\d_])\.(?=\s)|(?<=\w)\.(?=\w)|\.(?=\d)")
 
 
+def _planned_work(text: str) -> bool:
+    return bool(_AT_WORK.search(text) and _FOR_HOURS.search(text)) and not _PAY_TO_STOP.search(text)
+
+
 def _happened(text: str) -> bool:
     text = _NO_END.sub("", text)
     if _FOR_YOU.search(text):
         return True
     text = _PICK_IT_UP.sub(" ", text)
+    if _WENT_THROUGH.search(text) and _TO_STOP_IT.search(text):
+        return True
+    if _planned_work(text):
+        return False
     return any(story.search(text) for story in (_TROUBLE, _NEW_THING, _COULD_NOT, _PROBLEM, _STORAGE, _CUT_OFF, _HELD_PARCEL, _FLIGHT, _LAW, _ANSWER, _A_CODE, _RULES, _BUG)) or \
         bool(_SUM.search(text) and (_SPENT.search(text) and _NOT_YOU.search(text) or _NOT_PAID.search(text) or _IT_RENEWS.search(text)))
 
 
 # "... Call 613-555-0142. Larkfield Heating": signed at the end.
 _SIGNED_BELOW = re.compile(r"[\d.!?)] ?[-\u2013\u2014~]? ?(?!(?:Today|Now|Tonight|Urgent|Call|Text|Reply|Thanks|Merci|Ref|Final)\b)(?:[A-Z\u00c0-\u00dd][\w'&.-]*,? ){0,3}[A-Z\u00c0-\u00dd][\w'&.-]+\W*$")
+_SIGNED_AT = re.compile(r"\b(?:[Tt]hanks|[Tt]hank you|[Cc]heers|[Rr]egards|[Bb]est|[Ss]incerely|[Mm]erci|[Cc]ordialement)\b[,!.]{0,2} ?[A-Z\u00c0-\u00dd][\w'-]+,? (?:at|from|with|of|de|du|chez)\W{1,3}(?:the )?"
+                        r"(?P<firm>[A-Z\u00c0-\u00dd][\w'&. -]{2,40})\W*$")
 _SAYS_WHO = _any(r"\b(?:this is|it'?s|i'?m|i am|my name is|here is|ici|c'est|je suis)\b[^.!?]{1,40}?\b(?:from|at|with|of|de|du|des|chez)\b(?P<who>[^.!?,:;\n]{0,40})")
 # "Vehicle Service Dept" and "Student Aid Center" sound like an office and name nobody.
 _OFFICE = _ANY_NAME | frozenset("borrower borrowers auto automobile car motor vehicle vehicles warranty warranties garantie garanties student students aid aide loan forgiveness energy power savings saving program programs programme "
@@ -293,9 +339,11 @@ def _names_nobody(words: str) -> bool:
 def who_signs(text: str) -> str:
     """Who a text says it is from: "" for nobody, "office" for something that only sounds like an office
     ("Warranty Department"), "name" for anybody with a name of their own."""
-    label, said = _FROM.match(text), _SAYS_WHO.search(text)
-    if _FAMILY.search(text) or _SIGNED_BELOW.search(text) or label and _WHOSE.search(label[1]) or \
-            label and not _names_nobody(label[1]) and _somebody_else(text) or said and not _names_nobody(said["who"]):
+    label, said, signed = _FROM.match(text), _SAYS_WHO.search(text), _SIGNED_AT.search(text)
+    before = label and (_WHOSE.search(label[1]) or not _names_nobody(label[1]) and _somebody_else(text))
+    # "Thanks, Dana at Maple Dental". Not beside a free number, call centres sign like that too.
+    after = signed and not _names_nobody(signed["firm"]) and not any(_FREE_CALL.match(number[0]) for number in islice(_PHONE.finditer(text), 10))
+    if _FAMILY.search(text) or _SIGNED_BELOW.search(text) or before or after or said and not _names_nobody(said["who"]):
         return "name"
     return "office" if said or label and _somebody_else(text) else ""
 
@@ -355,11 +403,11 @@ def not_their_number(text: str, hosts: Iterable[str] = ()) -> bool:
             (_happened(text) or any(map(numbers_known, theirs)) and bool(_OF_YOURS.search(text)) and not _A_VISIT.search(text))
     if not name and _ACCOUNT_THERE.search(told) and _nobodys_branch(told, "") and not _A_VISIT.search(told) and not _COLLECTOR.search(told):
         return True
-    if name and not _FAMILY.search(told) and (_ELSEWHERE.search(told) or _nobodys_branch(told, name) and _OF_YOURS.search(told) and not _A_VISIT.search(told)):
+    if name and not _FAMILY.search(told) and (_elsewhere(told) or _nobodys_branch(told, name) and _OF_YOURS.search(told) and not _A_VISIT.search(told) and not _planned_work(told)):
         return True
-    return (a_strange_number(told) and not _where_you_collect(told, name) or bool(_ELSEWHERE.search(told))) and _happened(told)
+    return (a_strange_number(told) and not _where_you_collect(told, name) and not _their_partner(told, name) or bool(_elsewhere(told))) and _happened(told)
 
 
 def writes_elsewhere(text: str) -> bool:
     """Whether it tells such a story and wants the answer in a free mailbox or on Telegram."""
-    return bool(_ELSEWHERE.search(text)) and not _FAMILY.search(text) and _happened(text)
+    return bool(_elsewhere(text)) and not _FAMILY.search(text) and _happened(text)

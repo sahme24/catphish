@@ -21,7 +21,7 @@ from .whose_number import _FREE_CALL, _FREE_MAILBOX, below_the_header, not_their
 _OTHER_CARD = (r"(?!(?:wi-?fi|health|library|member\w*|student|loyalty|points?|rewards?|gift|transit|presto|fuel|club|id|care|insurance|staff|time|store|"
                r"score|business(?! bank)|medical|medicare|ohip|benefits?|key|punch|trading|report|air ?miles|optimum|scene|costco|order|pick-?up|locker|door|gate|last)\b)")
 _SECRET = (rf"(?:{_OTHER_CARD}[\w-]{{1,20}}(?:,|\W?s)? (?:and |& |or |your )?){{0,8}}?(?:card (?:numbers?|no\b|details?|info\w*)|cvv2?\b|cvc\b|"
-           r"pin\b(?! (?:drop|location)|[^.!?]{0,12}\b(?:so|and|when|if)\b[^.!?]{0,20}\b(?:find (?:the|you|it|us)|meet|pick you))|pass ?words?\b|social (?:insurance|security)\b|(?:sin|ssn)\b|(?:online )?bank(?:ing)? (?:account )?(?:details?|info\w*|log-?in|numbers?|password)|"
+           r"pin\b(?! (?:drop|location)|[^.!?]{0,12}\b(?:so|and|when|if)\b[^.!?]{0,20}\b(?:find (?:the|you|it|us)|meet|pick you))|pass ?words?\b(?! (?:reset|manager|hint|change))|social (?:insurance|security)\b|(?:sin|ssn)\b|(?:online )?bank(?:ing)? (?:account )?(?:details?|info\w*|log-?in|numbers?|password)|"
            r"(?:credit|debit|bank) card\b)")
 # For what nobody may ask, it doesn't matter whose number it is.
 _ANY_NUMBER = rf"(?:{_NUMBER}|{CALLS})"
@@ -29,7 +29,7 @@ _SEND = r"(?:text|send|message|sms|give|tell|whats ?app|e-?mail|forward|provide|
 _BY_MESSAGE = (rf"(?:\bby (?:text|reply\w*|message|sms|e-?mail|whats ?app|return)\b|\bto (?:us|this (?:number|chat|text)|{_ANY_NUMBER})|\b(?:here|back)\b|"
                r"\bin (?:your|a) (?:reply|answer|text|message)\b|\bto [\w.+-]{1,40}@[\w-]{1,40}\.\w)")
 _PHOTO = r"(?:photos?|pictures?|pics?|copy|copies|scans?|images?|screen ?shots?)"
-_BANK_CARD = r"(?:credit|debit|bank|visa|master ?card|payment) cards?"
+_BANK_CARD = r"(?:credit|debit|bank|visa|master ?card|payment) cards?\b(?! (?:readers?|terminals?|machines?|holders?|sleeves?|slots?)\b)"
 _WANTS_SECRET = _any(
     rf"\b(?:reply|respond|answer|write|text|message)(?: back)?(?: to)?(?: (?:this|us|our)(?: (?:text|message|sms|number))?| here| now| directly)?,? with (?:your|ur|the) {_SECRET}",
     rf"\b{_SEND} us(?: back)? (?:your|ur) {_SECRET}", rf"\b{_SEND}(?: back)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?{_BY_MESSAGE}",
@@ -42,9 +42,15 @@ _WANTS_SECRET = _any(
 _AT_THEIR_PLACE = re.compile(r"[^.!?]{0,40}\b(?:through|via|on|in|using|at|inside) (?:the|our|your) (?:\w+ ){0,2}(?:portal|app|site|website|account|form|page|branch|store|desk|office)\b", re.I)
 
 
+# "We will send your new PIN by text": they send it to you. "To block it, reply with your PIN" is an order.
+_THEY_DO = re.compile(r"\b(?:(?:we|i|they)(?:['\u2019]ll)?|(?:he|she|it)(?:['\u2019]ll| (?:will|can|may|has to)))(?: (?:will|just|now|also|can|may|then|soon|only|always|have to))* {1,2}$", re.I)
+
+
 def _wants_a_secret(text: str) -> bool:
     for found in islice(_WANTS_SECRET.finditer(text), 10):
         said = text[max(0, found.start() - 160):found.start()]
+        if _THEY_DO.search(said):
+            continue
         if not _SAYS_NOT.search(said[max(map(said.rfind, ".!?")) + 1:]) and not _AT_THEIR_PLACE.match(text, found.end()):
             return True
     return False
@@ -65,6 +71,8 @@ _CARD_READY = _any(rf"\b(?:with|have|keep|provide|supply|give(?: us)?) (?:your|u
                    r"social (?:insurance|security)\b|bank(?:ing)? (?:\w+ )?(?:details|info\w*|numbers?)|routing (?:details|numbers?))")
 _TO_YOU = _any(r"\b(?:refund|rebate|payout|pay-out|owed|compensation|settlement|reimburse\w*|voucher|prize|you(?:'ve)? won|winner|cash ?back|inheritance|benefits?|grant|stimulus|credit is)\b")
 _HELD_BACK = _any(r"\b(?:customs|clearance|border|seiz\w*|levy|returns? to (?:the )?sender|sent back|disconnect\w*|shut ?off|cut off|offline|warrant|arrest\w*|penalt(?:y|ies))\b")
+# To give you money, nobody needs the whole number of your card.
+_WHOLE_CARD = _any(r"\b(?:with|give|tell|read|provide|have|confirm|need)\b[^.!?]{0,25}\b(?:your|the) (?:full|entire|complete|whole|16[- ]digit|long) (?:\w+ )?card number\b")
 _VOID_CHEQUE = _any(rf"\b{_PHOTO}\b[^.!?]{{0,20}}\bvoid(?:ed)? che(?:que|ck)\b")
 # "Read us the 6-digit code." Not the one that is printed on your invoice.
 _READ_IT_OUT = _any(r"\b(?:read(?: out| back)?(?: (?:them|him|her))?|(?:read|tell|give|repeat)(?: out| back)? (?:us|me|our (?:\w+ ){0,2}\w+|the (?:agent|advis[eo]r|officer|operator|team))) (?:the|your|that|any) (?:[\w-]{1,15} ){0,3}?"
@@ -113,6 +121,8 @@ def _wants_it_on_the_call(text: str) -> bool:
         return True
     soon, paid = _AT_ONCE.search(text), _TO_YOU.search(text)
     held = _HELD_BACK.search(text)
+    if paid and _STRANGE_NUMBER.search(text) and _not_told(_WHOLE_CARD, text):
+        return True
     if _not_told(_PASS_READY, text) and (soon or paid or held or _ODD.search(text)):
         return True
     return bool((_not_told(_CARD_READY, text) or _VOID_CHEQUE.search(text)) and (paid and (soon or _TODAY.search(text)) or held and soon) and
@@ -135,6 +145,10 @@ _SENDS_ERRORS = _any(rf"\b{_YOUR_DEVICE}\b[^.!?]{{0,20}}\bsending (?:\w+ )?(?:er
 _MAKER = _any(r"\b(?:dell|hp|lenovo|acer|asus|toshiba|apple|microsoft|windows|geek squad)\b")
 _CLEANED = _any(r"\b(?:removed|gone|cleaned|clean again|ready (?:for|to be) pick\w*|picked up)\b", r"\bapprove (?:the|our|a) (?:\$\d{1,3} )?(?:clean-?up|repair|fix|quote|estimate)\b")
 _THEIR_DESK = _any(r"\b(?:apple|microsoft|windows|icloud|google|android)\b", r"\btech(?:nical|nician)?s? (?:support|desk|team|department)\b", r"\bremote(?:ly)?\b")
+# The desk at work finds a virus too, and it has a local number. The maker never writes about one.
+_MAKER_WRITES = _any(r"^\W{0,4}(?:(?:from|alert|urgent|warning|notice)\W{1,3})?(?:apple|microsoft|windows|google|android|i ?cloud|mac|i ?phone|samsung)\b(?: [\w-]+){0,3}?\W{0,2}[:;-]",
+                     r"\b(?:apple|microsoft|windows|google|i ?cloud|android|mac|samsung)(?:'s)? (?:(?:certified|technical|tech|customer|live|online|device) )*(?:support|security|care|team|technicians?|engineers?|help ?(?:desk|line)|experts?|agents?)\b",
+                     r"\b(?:call|contact|phone|ring|dial) (?:\w+ )?(?:apple|microsoft|windows|google|android)\b")
 _CUT_IN_MINUTES = _any(r"\b(?:shut(?:s|ting)?[- ]?(?:off|down)|cut(?:s|ting)?(?: off)?|disconnect\w*|go(?:es|ing)? off(?:line)?|turn(?:s|ed|ing)? off|switch(?:ed|ing)? off)\b[^.!?]{0,60}\b"
                        r"(?:(?:with)?in (?:the next )?(?:\d{1,3}|an?|one|two|thirty|sixty) ?(?:min(?:ute)?s?|h(?:ou)?rs?)|(?:at )?\d{1,2}(?::\d\d)? ?[ap]\.?m\.? today|today (?:at|by) \d)\b")
 _NOT_PAID = _any(r"\b(?:unpaid|overdue|past due|arrears|rejected|bounced|missed payments?|last payment|outstanding|owing)\b")
@@ -149,8 +163,10 @@ def _officer_calls(text: str) -> bool:
 
 
 def _virus_calls(text: str) -> bool:
-    return bool(not _CALL_ME.search(text) and _CALL_IT.search(text) and not _CLEANED.search(text) and
-                (_not_told(_VIRUS, text) and _THEIR_DESK.search(text) or _not_told(_SENDS_ERRORS, text) and _MAKER.search(text)))
+    if _CALL_ME.search(text) or not _CALL_IT.search(text) or _CLEANED.search(text):
+        return False
+    return bool(_not_told(_SENDS_ERRORS, text) and _MAKER.search(text) or
+                _not_told(_VIRUS, text) and (_MAKER_WRITES.search(text) or _TOLL_FREE.search(text) and _THEIR_DESK.search(text)))
 
 
 def _cut_in_minutes(text: str) -> bool:
@@ -231,8 +247,9 @@ def _safe_account(text: str) -> bool:
 # --- Money that goes to somebody new ----------------------------------------------
 _PHONE_BROKE = _any(r"\b(?:phone|cell|mobile|screen|sim|fone)\b[^.!?]{0,40}\b(?:died|dead|broke\w*|smashed|cracked|lost|stolen|sink|toilet|water|laundry|washing machine|won'?t turn on|not working|is gone)\b",
                     r"\b(?:broke|lost|dropped|smashed|cracked) my (?:\w+ )?(?:phone|cell|mobile|fone)\b")
-_REACH_ME_HERE = _any(rf"\b(?:text|whats ?app|message|msg|call|reach|add) me\b[^.!?]{{0,25}}?{_NUMBER}", rf"\b(?:new|temp\w*|other|different|spare) (?:number|phone|cell|sim)\b[^.!?]{{0,25}}?{_NUMBER}")
-_PAY_FOR_ME = _any(r"\b(?:need|help|can|could|would|pls|please)\b[^.!?]{0,40}\b(?:pay\w*|send|transfer|cover|lend|loan|e-?transfer|zelle|venmo)\b[^.!?]{0,40}\b(?:bills?|rent|money|plumber|invoice|fee|deposit|landlord|someone|for me|til+|until|back)\b",
+_REACH_ME_HERE = _any(rf"\b(?:text|whats ?app|message|msg|call|reach|add) me\b[^.!?]{{0,25}}?{_NUMBER}", rf"\b(?:new|temp\w*|other|different|spare) (?:number|phone|cell|sim)\b[^.!?]{{0,25}}?{_NUMBER}",
+                      rf"\bthis is the (?:number|phone|one) (?:i'?m|i am) (?:using|on)\b[^!?]{{0,60}}?{_NUMBER}")
+_PAY_FOR_ME = _any(r"\b(?:need|help|can|could|would|pls|please)\b[^.!?]{0,40}\b(?:pay\w*|send|transfer|cover|lend|loan|e-?transfer|zelle|venmo)\b[^.!?]{0,40}\b(?:bills?|rent|money|plumber|invoice|fee|deposit|landlord|someone|for me|til+|until|back|repairs?|repair (?:shop|man|guy))\b",
                    r"\b(?:bank(?:ing)?|money|card) (?:app )?(?:works?|is back|working)\b")
 
 
@@ -270,6 +287,17 @@ def _papers_by_phone(text: str) -> bool:
     return bool(_COURT_PAPERS.search(text) and _SETTLE_IT.search(text) and _CALL_IT.search(text) and not _JURY.search(text) and not _HI_DANA.match(text))
 
 
+# "This is the collections office. Your bill is overdue. Phone today, before it goes to court." A real one says who it works for.
+_COLLECTS = _any(r"\b(?:collections?|debt recovery|recovery|debt) (?:office|department|dept|agency|unit|desk|service|team|agent|officer)\b", r"\b(?:service|bureau|agence) (?:de |des |du )?(?:recouvrement|collections?)\b")
+_LATE = _any(r"\b(?:overdue|unpaid|past due|outstanding|en retard|impay[e\u00e9]\w*|en souffrance)\b")
+_TO_COURT = _any(r"\b(?:court|lawsuit|legal (?:action|department)|credit (?:bureau|file|report|score|rating)|garnish\w*|bailiffs?|tribunal|huissiers?|poursuites?|la cour|dossier de cr[e\u00e9]dit)\b")
+
+
+def _nameless_collector(text: str) -> bool:
+    return bool(_COLLECTS.search(text) and _LATE.search(text) and _TO_COURT.search(text) and _STRANGE_NUMBER.search(text) and not _CALL_ME.search(text) and
+                not _HI_DANA.match(text) and who_signs(text) != "name")
+
+
 # --- "Grandma, I had an accident. Call my lawyer, and don't tell mom." -------------------------
 _KIN_WRITES = _any(r"^\W{0,4}(?:(?:hi|hey|hello|please|ok|oh)\W{1,3})?(?:mu+m+y?|mo+m+y?|dad+y?|nan|nana|nanny|gran(?:ny|dma|dpa|d)?|grand(?:mother|father)|papa|pops?|aunt(?:ie|y)?|uncle)\b",
                    r"\bit'?s (?:me|your (?:grand)?(?:son|daughter|child|niece|nephew))\b")
@@ -285,12 +313,17 @@ _FOR_FUN = _any(r"\b(?:lol|(?:ha){2,}\w*|mock|open house|fundrais\w*|charity|mon
 _IN_HOSPITAL = _any(r"\b(?:hospital|emergency room|the er|h[o\u00f4]pital|l'urgence)\b")
 _SENDS_MONEY = _any(r"\b(?:need|send|wire|e-?transfer|borrow|besoin|envoi\w*|envoy\w*|pr[e\u00ea]te\w*|vire\w*)\b[^.!?]{0,40}(?:\$ ?\d{3}|\b\d[ ,]?\d{3}\b|\b\d{3,} ?\$|\bmoney\b|\bcash\b|d'argent\b|\bargent\b)")
 _KIN_FR = _any(r"^\W{0,4}(?:(?:salut|bonjour|all[o\u00f4]|coucou)\W{1,3})?(?:maman|papa|mamie|papi|papy|grand-?(?:maman|papa|m[e\u00e8]re|p[e\u00e8]re))\b")
-_FINE = _any(r"\b(?:is|i'?m|he'?s|she'?s|we'?re|all) (?:\w+ )?(?:ok(?:ay)?|fine|good|well)\b", r"\b(?:tout va bien|rien de grave|parking|stationnement)\b")
+# "She is fine. Can you send $20 for the taxi?"
+_FINE = _any(r"\b(?:is|i'?m|he'?s|she'?s|we'?re|all) (?:\w+ )?(?:ok(?:ay)?|fine|good|well)\b", r"\b(?:tout va bien|rien de grave|parking|stationnement)\b",
+             r"\b(?:taxi|cab|uber|lyft|bus|(?:a|the|my) ride (?:home|back)|snacks?|lunch|dinner|coffee|food|meals?|charger|vending|gas money|autobus|m[e\u00e9]tro|collation|caf[e\u00e9]|repas|chargeur)\b")
+
+
+_NOT_SMALL = _any(r"[$\u00a3\u20ac] ?\d{3}", r"[$\u00a3\u20ac] ?\d{1,3}[ ,]\d{3}\b", r"\b\d{3,} ?(?:[$\u20ac]|dollars|bucks)", r"(?<![-.\d)$])(?<!\d )\b[1-9]\d{2,4}\b(?!\)|[-. ]?\d)", r"\b(?:surger\w+|operation|op[e\u00e9]ration|treatment|traitement|medical bills?|hospital bills?)\b")
 
 
 def _kin_in_hospital(text: str) -> bool:
     return bool((_KIN_WRITES.search(text) or _KIN_FR.search(text)) and _IN_HOSPITAL.search(text) and _SENDS_MONEY.search(text) and _STRANGE_NUMBER.search(text) and
-                not _FINE.search(text) and not _FOR_FUN.search(text))
+                (not _FINE.search(text) or _NOT_SMALL.search(text)) and not _FOR_FUN.search(text))
 
 
 def _kin_in_court(text: str) -> bool:
@@ -333,6 +366,7 @@ _BILL = r"(?:electric(?:ity)?|energy|hydro|power|gas|interest|credit cards?|insu
 _CHEAPER = _any(rf"\b(?:(?:lock in|lower|cut|reduce|slash)\b|save (?:up to )?\d\d ?%)[^.!?]{{0,20}}\b(?:your|a) (?:\w+ )?(?:{_BILL} )?(?:rates?|bills?|interest)\b",
                 rf"\b(?:lower|cut|reduce|slash) the {_BILL} rate\b", rf"\byour {_BILL} (?:rates?|bills?) can be (?:cut|lowered|reduced|slashed)\b", rf"\byour {_BILL} rates? (?:is|are) going up\b",
                 rf"\b(?:baissez|r[e\u00e9]duisez|coupez|(?:[e\u00e9]conomisez|[e\u00e9]pargnez) \d\d ?% sur) (?:votre|vos) (?:factures?|taux)(?: (?:d'|de |du ){_BILL})?\b")
+_COME_AND_SEE = _any(r"\b(?:schedule|book|arrange|set up) (?:a|your) (?:visit|test drive|viewing)\b")
 _YOU_ASKED = _any(r"\b(?:your application|application|applied|you (?:asked|requested)|your request|as (?:discussed|agreed)|mortgage|this repair|the city|members?|pay ?stubs?|form|come (?:and |by |in |see |pick |get )|visit us|drop by|the branch|"
                   r"votre demande|vous avez demand[e\u00e9]|hypoth[e\u00e8]\w*|comme convenu|formulaire|passez|venez|la succursale)\b")
 
@@ -349,7 +383,7 @@ def _cold_offer(text: str) -> bool:
     free_call = any(_FREE_CALL.match(number[0]) for number in numbers)
     if free_call and not signed and _BY_THE_MONTH.search(text) and not _CALL_ME.search(text):
         return True
-    if not numbers or signed == "name" or signed and not free_call or _YOU_ASKED.search(text) or _HI_DANA.match(text):
+    if not numbers or signed == "name" or not free_call and (signed or _COME_AND_SEE.search(text)) or _YOU_ASKED.search(text) or _HI_DANA.match(text):
         return False
     return bool(_YOUR_WARRANTY.search(text) and _RUNS_OUT.search(text) or _STUDENT_LOAN.search(text) and _LET_OFF.search(text) and _YOU_MAY.search(text) or
                 _PRE_APPROVED.search(text) and _A_LOAN.search(text) and _ANYBODY_GETS_IT.search(text) or free_call and _CHEAPER.search(text) or
@@ -364,8 +398,15 @@ _PAYS_EXTRA = _any(r"\b(?:pay\w*|add|send\w*|give|include)\b[^.!?]{0,30}\b(?:ext
                    r"\b(?:certified|cashier'?s|bank) (?:che(?:que|ck)|draft)\b")
 
 
+# A neighbour sends a mover too. This buyer can't come himself, pays by cheque or an app, or gives you the mover's money as well.
+_HIS_WAY = _any(r"\bche(?:que|ck)\b|\b(?:bank|cashier'?s) draft\b|\b(?:paypal|zelle|cash ?app|venmo|wire)\b",
+                r"\b(?:out of (?:town|state|province|the country)|abroad|overseas|offshore|at sea|on (?:a )?(?:business|duty|deployment)|deployed|travell?ing|work schedule|busy|hearing impaired|deaf)\b",
+                r"\b(?:can'?t|cannot|can not|unable to|won'?t be able to|not be able to) (?:\w+ )?(?:come|be there|make it|see it|view|inspect|meet|pick)\b",
+                rf"\b(?:pay|include|add|send|cover|give)\w*\b[^.!?]{{0,40}}\b(?:for|to) (?:the|my|your) (?:\w+ )?{_THEIR_MAN}\b", rf"\b{_THEIR_MAN}(?:'?s)? (?:fees?|charges?|costs?|money|payment)\b")
+
+
 def _buyer_sends_a_man(text: str) -> bool:
-    return bool(_YOUR_AD.search(text) and _SENDS_HIM.search(text) and _PAYS_EXTRA.search(text))
+    return bool(_YOUR_AD.search(text) and _SENDS_HIM.search(text) and _PAYS_EXTRA.search(text) and _HIS_WAY.search(text))
 
 
 # --- "Two bedrooms, $900. I'm abroad, the keys come by courier after the deposit." --------------
@@ -457,6 +498,9 @@ _CALLS = (
     ("Court notice from an unknown sender",
      "It says court papers are on their way and gives you a number to settle it. Courts write letters and never settle a case by "
      "phone. Look up the court's number yourself.", 20, _papers_by_phone),
+    ("Court notice from an unknown sender",
+     "It says a bill is overdue and goes to court, but not which company it is about. A real collector tells you who it works for. "
+     "Don't pay by phone. Ask the company you may owe, on the number on your bill.", 20, _nameless_collector),
 )
 
 

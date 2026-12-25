@@ -144,6 +144,9 @@ _WRONG_NUMBER = _any(r"\bwrong (?:number|area code)\b.{0,250}\b(?:you(?:'re| are
 _WRONG = _any(r"\bwrong (?:number|person|contact)\b")
 # "I'm Lily, find me on WhatsApp +1 646 ..." With no address in it, it's a friend with two phones.
 _MY_CHAT = _any(r"\b(?:telegram|whats ?app|wechat|snapchat|instagram|line (?:app|id)|signal app)\b\W{0,3}(?:(?:is|at|on|id|user ?name|number|under|mine|it'?s)\W{1,3}){0,3}(?:@?(?=\w*[\d_])\w{5,}|@\w{4,}|\+?\(?\d[\d ()-]{8,})")
+# "I'm Rina, the one putting together the ski group." Not "I'm in charge of a wine club, nice to meet you".
+_RUNS = r"(?:putting together|organi[sz]ing|running|coordinating|in charge of|setting up)"
+_ORGANISES = _any(rf"\b(?:the (?:one|person|mom|mum|dad|parent|coach)|who(?:'s| is)|i'?m|i am) {_RUNS} (?:the|our)\b[^.!?]{{0,25}}\b(?:group|team|club|class|party|choir|league|event|fundraiser|committee|trip|chat|car ?pool|sale)\b")
 _SAYS_HELLO = _any(r"\b(?:i'?m|i am|my name is|call me)\s+(?!(?:not|so|sorry|the|a|an|at|in|on|your|just|still|looking|texting|here|with|from|leo'?s)\b)[a-z]{2,14}\b", r"\byou (?:seem|sound|look)\b", r"\b(?:make|be|new) friends?\b", r"\b(?:fate|destiny|get to know|chat with you|nice to meet)\b")
 
 
@@ -236,7 +239,7 @@ _OFFERS = (
          _close(_AT_THE_STATION, _TO_GET_OUT, text) and bool(_BAIL.search(text)))),
     ("Stranger who keeps chatting",
      "It starts as a wrong number and then wants to get to know you. Scammers begin this way and talk about money weeks "
-     "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text) or _WRONG.search(text) and _MY_CHAT.search(text) and _SAYS_HELLO.search(text))),
+     "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text) or _WRONG.search(text) and _MY_CHAT.search(text) and _SAYS_HELLO.search(text) and not _ORGANISES.search(text))),
 )
 
 

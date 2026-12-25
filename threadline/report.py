@@ -35,10 +35,9 @@ def _impersonated_org(case: Case) -> str:
 
 
 def _urgency_language(case: Case) -> str:
-    for f in case.findings:
-        if f.category == "content" and "urgency" in f.title.lower():
-            return f.detail
-    return "None detected by the scan; note anything you noticed yourself."
+    said = [f.detail if "urgency" in f.title.lower() else f"{f.title}." for f in case.findings
+            if f.category == "content" and ("urgency" in f.title.lower() or f.title.startswith(("Threat", "Blackmail", "Says it hacked you")))]
+    return " ".join(said) or "None detected by the scan; note anything you noticed yourself."
 
 
 # Findings of these kinds have a sentence of their own below.

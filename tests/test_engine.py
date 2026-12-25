@@ -201,6 +201,15 @@ def test_the_report_of_an_ordinary_message_notes_nothing():
     assert "No automated red flags matched" in _noted(case) and "Urgency and pressure" not in _noted(case)
 
 
+def test_the_report_names_a_threat():
+    def pressed(text):
+        return next(line for line in markdown_report(scan_sms(text, offline=True)).splitlines() if "Urgency or threat language" in line)
+
+    assert "Threat to you or your family" in pressed("I know where you live. Send $900 in bitcoin or my men visit your family tonight.")
+    assert "Threat to cut you off" in pressed("PayPal: your account is locked. Call 1-888-555-0141 now to unlock it. https://www.paypal.com")
+    assert "None detected" in pressed("Hi Dana, the plumber comes at 9 tomorrow. Can you let them in?")
+
+
 # -------------------------------------------------------------------- advice
 
 def test_text_advice_is_right_in_every_country():

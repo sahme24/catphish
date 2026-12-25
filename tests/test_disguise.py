@@ -78,7 +78,12 @@ def test_letters_mixed_up_while_reading_a_picture_prove_nothing():
     assert TITLE not in titles(scan_sms(text, "", offline=True, from_picture=True))
 
 
-@pytest.mark.parametrize("piece", ["a|", "0I1", "a​b", "bl0ck ", "a" * 30 + "@"])
+def test_a_letter_and_its_mark_are_one_letter():
+    text = "Votre re\u0301servation a\u0300 l'ho\u0302tel est confirme\u0301e. A\u0300 biento\u0302t!"
+    assert reveal(text) == ("Votre r\u00e9servation \u00e0 l'h\u00f4tel est confirm\u00e9e. \u00c0 bient\u00f4t!", [])
+
+
+@pytest.mark.parametrize("piece", ["a|", "0I1", "a​b", "bl0ck ", "a" * 30 + "@", "a\u0301", "a\u0301nd "])
 def test_long_hostile_text_stays_fast(piece):
     start = time.perf_counter()
     reveal(piece * 100_000)

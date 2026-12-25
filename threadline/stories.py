@@ -766,7 +766,7 @@ TEXT_SITES = (
     "lcbo.com", "saq.com", "thebeerstore.ca", "bcliquorstores.com", "liquormarts.ca", "mynslc.com", "anbl.com",
     "sqdc.ca", "ocs.ca", "loto-quebec.com", "shein.com", "ssense.com", "simons.ca",
     "winners.ca", "homesense.ca", "marshalls.ca", "dollarama.com", "gianttiger.com", "memoryexpress.com",
-    "canadacomputers.com", "newegg.ca", "newegg.com", "altitude-sports.com", "mec.ca", "sail.ca", "footlocker.ca",
+    "canadacomputers.com", "altitude-sports.com", "mec.ca", "sail.ca", "footlocker.ca",
     "footlocker.com", "jdsports.ca", "aritzia.com", "reitmans.com", "ardene.com", "garageclothing.com",
     "bathandbodyworks.ca", "bathandbodyworks.com", "michaels.com", "mastermindtoys.com", "iga.ca", "iga.net", "pharmaprix.ca", "provigo.ca",
     "maxi.ca", "superc.ca", "foodbasics.ca", "freshco.com", "farmboy.ca", "longos.com", "voila.ca", "zehrs.ca",
@@ -829,7 +829,7 @@ OPEN_SITES = (
     "script.google.com", "translate.google.com", "groups.google.com", "docusign.net", "docusign.com",
     "facebook.com", "fb.com", "fb.me", "m.me", "instagram.com",
     # Shops with strangers' stalls, and pages people put up to collect money or to find relatives.
-    "wish.com", "aliexpress.com", "temu.com", "cdiscount.com", "rakuten.com", "rakuten.ca", "canadahelps.org", "ancestry.ca", "ancestry.com",
+    "wish.com", "aliexpress.com", "temu.com", "newegg.com", "newegg.ca", "cdiscount.com", "rakuten.com", "rakuten.ca", "canadahelps.org", "ancestry.ca", "ancestry.com",
 )
 # The part of a company's own address where its customers write: "community.sonos.com", "forum.avast.com".
 _CUSTOMERS_WRITE = re.compile(r"(?:^|[.-])(?:\w*communit(?:y|ies)|communaute|\w*forums?|boards?|discuss(?:ions?)?|answers|wiki|groups|fundrais\w+|p2p|marketplace|classifieds)(?=[.-])")
