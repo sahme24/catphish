@@ -102,6 +102,9 @@ Promise.all(answers).then(all => fetch('/report?' + encodeURIComponent(JSON.stri
 }
 
 
+# These keep the browser busy on purpose, so each gets it for itself.
+ALONE = ("/busy-form", "/long-title", "/long-name", "/huge-name", "/long-text", "/long-start", "/long-source", "/hidden-pile",
+         "/many-hosts")
 _ID = "a1b2c3d4-e5f6-4789-8012-3456789abcde"
 # A box, and what it asks for. The way scam pages and real sign-in pages write it.
 BOXES = {
@@ -182,8 +185,7 @@ def visits():
     """Every page's result, the headers each visitor sent, and the version."""
     if not sandbox._PLAYWRIGHT_AVAILABLE:
         pytest.skip("playwright isn't installed here")
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Server)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    servers = []
     patch = pytest.MonkeyPatch()
     patch.setattr(sandbox, "_WORKER", True)    # as on the live site
     patch.setattr(sandbox, "public_address", lambda host: True)
@@ -198,15 +200,27 @@ def visits():
             version, headers, results = browser.version, {}, {}
 
             async def visit(path, profile=profiles.DESKTOP):
-                return await sandbox.detonate(f"http://localhost:{server.server_port}{path}", 8000,
-                                              browser=browser, profile=profile)
+                """What we saw, and what the page asked its server for. Each visit gets a server of its own."""
+                own = type("Own", (_Server,), {"seen": []})
+                servers.append(server := ThreadingHTTPServer(("127.0.0.1", 0), own))
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                result = await sandbox.detonate(f"http://localhost:{server.server_port}{path}", 8000,
+                                                browser=browser, profile=profile)
+                return result, own.seen
+
             for profile in (profiles.DESKTOP, profiles.MOBILE):
-                _Server.seen = []
-                await visit("/go", profile)
-                headers[profile.name] = [hit for hit in _Server.seen if hit[0] != "/favicon.ico"]
-            for path in (*PAGES, "/go"):
-                _Server.seen = []
-                results[path] = {**await visit(path), "asked_for": {hit[0] for hit in _Server.seen}}
+                headers[profile.name] = [hit for hit in (await visit("/go", profile))[1] if hit[0] != "/favicon.ico"]
+
+            some = asyncio.Semaphore(4)
+
+            async def keep(path):
+                async with some:
+                    result, hits = await visit(path)
+                    results[path] = {**result, "asked_for": {hit[0] for hit in hits}}
+
+            await asyncio.gather(*(keep(path) for path in (*PAGES, "/go") if path not in ALONE))
+            for path in ALONE:
+                await keep(path)
             page = await browser.new_page()
             for box in BOXES:
                 await page.set_content(f"{WORDS}<input {box}>")
@@ -221,10 +235,10 @@ def visits():
             # With no time to look through all of the boxes, or all of the source.
             read = sandbox._READ
             patch.setattr(sandbox, "_READ", read.replace("late(4000)", "true"))
-            results["no time"] = await visit("/many-hosts")
-            results["no time for its parts"] = await visit("/shadow")
+            results["no time"], _ = await visit("/many-hosts")
+            results["no time for its parts"], _ = await visit("/shadow")
             patch.setattr(sandbox, "_READ", read.replace("late(2000)", "true"))
-            results["no time for the source"] = await visit("/ordinary")
+            results["no time for the source"], _ = await visit("/ordinary")
             await browser.close()
             return results, headers, version
 
@@ -232,8 +246,9 @@ def visits():
         found = asyncio.run(run())
     finally:
         patch.undo()
-        server.shutdown()
-        server.server_close()
+        for server in servers:
+            server.shutdown()
+            server.server_close()
     if found is None:
         pytest.skip("Chromium isn't installed here")
     return found

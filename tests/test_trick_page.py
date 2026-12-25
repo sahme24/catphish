@@ -58,9 +58,12 @@ def scam(result):  # noqa: F811
 
 @pytest.fixture
 def show(scan_page):  # noqa: F811
-    def go(case, text=TEXT, calm=True, width=393, height=760, **options):
+    def go(case, text=TEXT, calm=True, width=393, height=760, clock=False, **options):
         page = scan_page("refuse", answers=[{"json": case}], viewport={"width": width, "height": height},
                          reduced_motion="reduce" if calm else "no-preference", **options)
+        if clock:       # from now on time only passes when the test says so
+            page.clock.install()
+            page.clock.pause_at(page.evaluate("Date.now()") + 1000)
         page.broken = []
         page.on("pageerror", lambda error: page.broken.append(str(error)))
         page.fill("#rawInput", text)
@@ -180,8 +183,17 @@ def test_it_never_goes_into_an_export_or_a_later_request(show, scam):
     assert json.loads(kept)["sandbox"][1]["landed_on"] == HOST
 
 
+def _until(page, there, most=40):
+    """Turns the page's clock on until something is there, so nobody waits for a replay in real time."""
+    for _ in range(most * 5):
+        if page.locator(there).count():
+            return
+        page.clock.run_for(200)
+    raise AssertionError(f"{most} seconds went by without {there}")
+
+
 def test_the_replay_starts_once_it_is_seen_and_ends_as_it_began(show, scam):
-    page = show(scam, calm=False)
+    page = show(scam, calm=False, clock=True)
     page.wait_for_timeout(300)
     assert page.locator(".tk-stage.playing").count() == 0       # still below the first screen
     page.locator(".tk-stage").evaluate("e => e.scrollIntoView({block: 'center'})")
@@ -192,11 +204,11 @@ def test_the_replay_starts_once_it_is_seen_and_ends_as_it_began(show, scam):
     assert len(said) < 200
     for hidden in (".tk-start", ".tk-paw"):
         assert page.locator(hidden).get_attribute("aria-hidden") == "true"
-    page.locator(".tk-typed").wait_for()
-    page.locator(".tk-stage:not(.playing)").wait_for(timeout=25_000)
+    _until(page, ".tk-typed")
+    _until(page, ".tk-stage:not(.playing)", most=25)
     assert page.locator(".tk-start, .tk-paw, .tk-typed").count() == 0
     assert page.locator(".tk-ring").count() == 3 and page.locator(".tk-list .now").count() == 0
-    page.wait_for_timeout(500)
+    page.clock.run_for(5000)
     assert page.locator(".tk-stage.playing").count() == 0       # only once by itself
     page.get_by_role("button", name="Play it again").click()
     page.locator(".tk-stage.playing").wait_for()
@@ -213,14 +225,14 @@ def test_the_replay_starts_once_it_is_seen_and_ends_as_it_began(show, scam):
 @pytest.mark.parametrize("width, height", [(360, 640), (390, 760), (430, 932), (1280, 800)])
 def test_the_sentence_it_is_about_is_on_the_screen(show, scam, width, height):
     """With the picture at the top of the screen, as somebody reading along has it."""
-    page = show(scam, calm=False, width=width, height=height)
+    page = show(scam, calm=False, width=width, height=height, clock=True)
     page.locator(".tk-stage").evaluate("e => scrollBy({top: e.getBoundingClientRect().top - 60, behavior: 'instant'})")
+    page.locator(".tk-stage.playing").wait_for()
     for number in "123":
-        now = page.locator(".tk-list .now", has=page.locator(".tk-no", has_text=number))
-        now.wait_for(timeout=15_000)
-        top, bottom = now.evaluate("e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; }")
+        _until(page, f".tk-list .now .tk-no:text-is('{number}')", most=15)
+        top, bottom = page.locator(".tk-list .now").evaluate("e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; }")
         assert top > 0 and bottom <= height, number
-    page.locator(".tk-stage:not(.playing)").wait_for(timeout=15_000)
+    _until(page, ".tk-stage:not(.playing)", most=15)
     order = page.evaluate("[...document.querySelectorAll('.tk-list li')].map(e => e.getBoundingClientRect().top)")
     assert order == sorted(order) and not page.broken
 
