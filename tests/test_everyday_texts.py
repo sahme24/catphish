@@ -448,6 +448,29 @@ EVERYDAY = {
         Payez la facture de 650 $, sinon nous publions les vidéos sans la musique pour tout le monde.
         Attention, une fraude circule: nous avons votre fille, payez 5000 $ ou vous ne la reverrez jamais. Ne payez pas.
     """,
+    "asking about a loan text": """
+        Hey mom, someone texted me saying my $5,000 loan is approved and I need to pay a $200 insurance fee by e-transfer to get the money, is this a scam?
+        Your loan is approved. Pay the $250 insurance fee by e-transfer to get the money. Is this real?
+        I got a text that says my loan is approved and I must pay a $300 processing fee first to release the funds
+        On m'écrit: votre prêt est approuvé, payez les frais de dossier de 150 $ avant le versement. C'est une arnaque?
+    """,
+    "warning others about a scam": """
+        IT Security Notice: phishing emails are targeting staff claiming pay $500 in bitcoin or we will send private videos to your colleagues. Do not reply and forward them to infosec.
+        Neighbourhood alert: scammers are calling parents claiming we have your daughter, send $2,000 or you will never see her again. Stay calm and call your child.
+        Hackers are writing to students, saying pay $800 or your family sees your nudes. Tell a teacher.
+        Seniors are getting calls saying we have your grandson, send $4,000 or he dies. Hang up.
+        People here got texts claiming we have your grandson, send $4,000 or he dies. Delete them.
+        Watch for emails demanding $900 in bitcoin or everyone sees your nudes.
+        Fraudsters text people saying your loan is approved, pay a $200 insurance fee by e-transfer to get the money. Delete it.
+        Attention maman, des arnaqueurs appellent les parents en disant nous avons votre fils, envoyez 2000 $ ou il va mourir. Raccroche tout de suite si tu reçois ça.
+        Des fraudeurs envoient des courriels et prétendent: j'ai vos photos intimes, payez 700 $ ou je les envoie à votre famille
+        Les escrocs écrivent aux étudiants, disant votre prêt est approuvé, payez les frais de dossier de 150 $ avant le versement
+        De faux textos affirment ceci, nous avons votre fille, payez 5000 $ ou vous ne la reverrez jamais
+    """,
+    "a French laugh": """
+        mdr Paul rembourse-moi les 200 $ du chalet sinon je montre les photos privées à tous tes amis!
+        Envoie 100 $ de bière ou je partage la vidéo privée du karaoké avec tout le monde mdrrr
+    """,
 }
 
 # Older checks warn about these honest texts. The ones for classic scams must not add to it.

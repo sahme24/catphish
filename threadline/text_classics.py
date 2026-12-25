@@ -43,7 +43,7 @@ def _asks(text: str, least: int) -> bool:
     return max(_amounts(text), default=0) >= least
 
 
-_SMILES = _any(_LAUGHS.pattern, r"\b(?:kidding|messing|joking|teasing)\b", r"(?<![\w:])[:;=][-']?[)DPp3](?!\w)", r"\bxd\b", r"[\U0001f600-\U0001f60b\U0001f60e\U0001f61b-\U0001f61d\U0001f642\U0001f643\U0001f92a\U0001f973]")
+_SMILES = _any(_LAUGHS.pattern, r"\b(?:kidding|messing|joking|teasing|mdr+)\b", r"(?<![\w:])[:;=][-']?[)DPp3](?!\w)", r"\bxd\b", r"[\U0001f600-\U0001f60b\U0001f60e\U0001f61b-\U0001f61d\U0001f642\U0001f643\U0001f92a\U0001f973]")
 _NO_JOKE = _any(r"\b(?:not|no|isn'?t|think|is this) (?:\w+ ){0,3}?(?:joke|joking|kidding|messing|teasing)\b")
 
 
@@ -57,6 +57,11 @@ _PASSED_ON = _any(r"(?<!\byou )\b(?:texted|sent|wrote|messaged)(?: to)? (?:me|us
                   r"\b(?:it|this|that)(?:'?s| is) (?:just )?an? (?:scam|hoax),? right\W*\?\W*$", r"\bis (?:it|this|that)(?: \w+)? (?:an? )?(?:scam|hoax|fake|real|legit)\b[^.!?]{0,12}\?\W*$")
 # The threat somebody got, between quotes in their own words.
 _QUOTED = re.compile(r"[\"\u201c\u00ab][^\"\u201d\u00bb]{15,}[\"\u201d\u00bb]")
+# "Scammers are calling parents claiming we have your son ...": a warning about the scam, up to the end of that sentence.
+_SAYING = r"\b(?:claim(?:s|ing)?|say(?:s|ing)?|tell(?:s|ing)?|demand(?:s|ing)?|threaten(?:s|ing)?)\b"
+_RETOLD = _any(rf"(?<!\bwe are )(?<!\bwe're )(?<!\bi am a )(?<!\bi'm a )\b(?:scammers?|fraudsters?|con artists?|phishing|(?:scam|fake|fraudulent) (?:calls?|texts?|e-?mails?|messages?)|(?:criminals|hackers|crooks|thieves)(?= (?:are|have|keep|who|now|call|text|e-?mail|claim|say|tell|demand|threaten)))\b{_IN}{{0,60}}?{_SAYING}{_IN}*",
+               rf"(?<!\bmy )(?<!\bour )\b(?:calls|texts|e-?mails|messages|callers)\b{_IN}{{0,25}}?\b(?:claim|say|demand|threaten)ing\b{_IN}*",
+               rf"(?<!\bsommes des )\b(?:arnaqueurs?|fraudeurs?|escrocs?|faux (?:appels?|textos?|courriels?|messages?)|hame[c\u00e7]onnage)\b{_IN}{{0,60}}?\b(?:dis(?:ant|ent)|pr[e\u00e9]tend(?:ant|ent)|affirm(?:ant|ent)|r[e\u00e9]clam(?:ant|ent)|demand(?:ant|ent)|mena(?:\u00e7ant|cent)|[e\u00e9]criv(?:ant|ent))\b{_IN}*")
 _ON_STAGE = _any(r"\b(?:theat(?:re|er)|rehears\w+|scene \d+|your lines)\b")
 
 
@@ -163,7 +168,9 @@ _AT_THE_DESK = _any(r"\b(?:dealer\w*|car loan|motors?|honda|toyota|ford|kia|hyun
 
 
 def _fee_before_the_loan(text: str) -> int:
-    return 25 if _LOAN_READY.search(text) and _FEE_FIRST.search(text) and _TO_A_STRANGER.search(text) and not _AT_THE_DESK.search(text) and who_signs(text) != "name" else 0
+    if _PASSED_ON.search(text) or _AT_THE_DESK.search(text) or who_signs(text) == "name":
+        return 0
+    return 25 if _LOAN_READY.search(text) and _FEE_FIRST.search(text) and _TO_A_STRANGER.search(text) else 0
 
 
 # --- The same in French, where only the scammer says it ------------------------------------------
@@ -220,6 +227,7 @@ _SHORT_WORDS = re.compile(rf"\b(?:{'|'.join(_SHORT)})\b", re.I)
 def classic_findings(text: str) -> list[Finding]:
     """At most one warning."""
     text = _SHORT_WORDS.sub(lambda word: _SHORT[word[0].lower()], _CUT_COIN.sub(r"\1 ", text[:4000]))
+    text = _RETOLD.sub(" ", text)
     rest = _QUOTED.sub(" ", text)
     if len(rest.split()) > 2:
         text = rest
