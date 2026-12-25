@@ -1999,7 +1999,7 @@ function answerLost(link){
   const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
     + "reached this page. Scan the message again.";
   const c = currentCase;
-  if (c.outcome && c.outcome.key === "nothing_found") {
+  if (c.outcome && c.outcome.key === "nothing_found" && c.outcome.tone !== "neutral") {
     c.outcome.label = c.verdict_label = "Nothing found by our checks";
   }
   if (c.outcome) c.outcome.advice = note;
