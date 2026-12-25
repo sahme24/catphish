@@ -7,13 +7,14 @@ Every test file is in exactly one part. A file with no time yet counts as an
 average one, so a new test always runs.
 """
 import json
+import re
 import sys
-import xml.etree.ElementTree as ET
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TIMES = Path(__file__).with_name("test_times.json")
+CASE = re.compile(r'<testcase classname="([\w.]+)" name="[^"]*" time="([\d.]+)"')
 
 
 def test_files() -> list[str]:
@@ -36,12 +37,11 @@ def read_times(reports: list[str]) -> dict[str, float]:
     by_module = {f.removesuffix(".py").replace("/", "."): f for f in test_files()}
     times: defaultdict[str, float] = defaultdict(float)
     for report in reports:
-        for case in ET.parse(report).iter("testcase"):
-            name = case.get("classname", "")
+        for name, seconds in CASE.findall(Path(report).read_text(encoding="utf-8")):
             while name and name not in by_module:   # a test class sits below its module
                 name = name.rpartition(".")[0]
             if name:
-                times[by_module[name]] += float(case.get("time", 0))
+                times[by_module[name]] += float(seconds)
     return {f: round(t, 1) for f, t in sorted(times.items())}
 
 
