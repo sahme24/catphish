@@ -19,7 +19,7 @@ from .letters import letter_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
 from .parser import ParsedEmail, parse_email
-from .playbooks import classify
+from .playbooks import known_story
 from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
@@ -392,6 +392,6 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         language=language,
         highlights=highlights,
         recommendations=advice_for("email", verdict, findings),
-        scam_type=classify(f"{email.subject}\n{email.body_seen}"),
+        scam_type=known_story(f"{email.subject}\n{email.body_seen}"),
         activity=activity,
     )
