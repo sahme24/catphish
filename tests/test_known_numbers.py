@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from threadline import known_numbers
-from threadline.known_numbers import as_links, in_digits, site_of
+from threadline.known_numbers import as_links, in_digits, site_of, without_payees
 from threadline.sms import scan_sms
 from threadline.stories import vouched_for
 
@@ -67,6 +67,27 @@ SCAMS = """
     PayPal: your account is locked. Call 1-888-PAY-SAFE now to unlock it. https://www.paypal.com
     RBC : appelez le 1-800-769-2555 et ayez votre mot de passe en main. rbc.com
 """.strip().splitlines()
+
+
+@pytest.mark.parametrize("text,site", [
+    ("Experian: your dispute is closed. Questions? Call 1-800-685-1111.", "experian.com"), ("Synchrony: your dispute is closed. Questions? Call 1-800-685-1111.", "synchrony.com"),
+    ("Medicare: your card is in the mail. Questions? 1-800-633-4227", "medicare.gov"), ("Aetna: your card is in the mail. Questions? 1-800-633-4227", "aetna.com"),
+])
+def test_a_number_on_several_sites_belongs_to_the_company_in_the_text(text, site):
+    assert as_links(text)[1] == [site]
+
+
+def test_a_crisis_line_on_a_school_page_is_the_crisis_line():
+    assert site_of("1-800-668-6868") == "kidshelpphone.ca"
+
+
+@pytest.mark.parametrize("text,kept", [
+    ("TD: Your e-Transfer to 613-555-0142 was cancelled.", False), ("RBC: transfer to 613-555-0142 completed. $60.00", False), ("You sent $60 to 613-555-0142.", False),
+    ("I need $900 today, e-transfer to 613-555-0142", True), ("Can you send an e-transfer to 613-555-0142", True), ("Please transfer to 613-555-0142", True),
+    ("Your power is off. E-transfer $284 to 613-555-0142.", True),
+])
+def test_who_you_paid_is_no_number_to_call(text, kept):
+    assert ("613-555-0142" in without_payees(text)) is kept
 
 
 @pytest.mark.parametrize("text", GENUINE)

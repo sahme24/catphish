@@ -24,6 +24,13 @@ SCAMS = _lines("""
     Threat to you or your family | You contacted girls who work for me on that site and never paid. I know where you live. Send $900 now or my men visit your family tonight
     Threat to you or your family | This is Emma's father. She is 15 years old and you sent her pictures. My wife wants to press charges. Call me now before I go to the police 832-555-0142
     Threat to you or your family | My daughter is a minor and you texted her. I am at the police station, they will have you arrested today unless you contact me immediately
+    Threat to you or your family | This is not a movie. I was paid to kill you. Send $5000 in bitcoin and you live
+    Threat to you or your family | Don't think this is a fake message. I was hired to kill you. I have been watching you for two weeks. Pay 0.4 bitcoin.
+    Threat to you or your family | I was hired to kill you. They say you cheated them. Pay me $5000 and I let you live.
+    Threat to you or your family | I know where your kids go to school. Send $900 now or my men visit your family tonight
+    Threat to you or your family | We are going to hurt your daughter. 5000 dollars in bitcoin before midnight or you never see her again
+    Threat to you or your family | You have until 8 PM. After that my people go after your wife. $3500 by Zelle.
+    Your account, reported by mistake | hi, i reported your discord account by accident, i thought you scammed my friend. can you message the discord support staff on this username so they close the report? support_mia
     Police or court threat | We have all your information. Don't play smart. Reach out to us on telegram or you're going to be arrested by the FBI
     Large sum of money from a stranger | Hello dear, I need a sugar baby who would be my online companion for a weekly allowance of $500. Text back if interested
     Large sum of money from a stranger | Hi sweetheart, I'm looking for a sugar baby to spoil. I'll pay your bills and give you a $3000 weekly allowance through CashApp
@@ -121,6 +128,18 @@ HONEST = _lines("""
     Book club: chapter 9, the boss tells him to pay the fine or blood will be spilled. What did you think?
     Ottawa Police: two people were shot near Elgin. If you have video, call 613-236-1222. Do not approach anyone.
     If you hurt yourself or feel unsafe, call or text 988 any time.
+    Did you see the police notice? There's a scam where they say a hitman was hired to kill you and they want money. Call me if you get it, 613-555-0142.
+    Neighbours: there's a hoax going around, a cartel wants a fine or your family pays in blood. Ignore it and block the number
+    In the last episode of Narcos the cartel sends his men and there is blood everywhere, he had to pay the fine lol
+    I'll kill you and your brother if you don't pay me back the $20 lol
+    My guys will come to your house tomorrow at 8 to fix the roof. Please send the $900 deposit now.
+    Our people will visit your parents on Monday for the home care. The fee is $120 a visit. Larkfield Care
+    If you don't pay the $120 fee by Friday, our people can't visit your parents on Monday. Larkfield Care
+    My men can get your mom's piano on Friday, it's $350 for the stairs. Joe's Movers
+    I will not hurt your son, he's fighting in the junior group. The tournament is $100. Coach Lee
+    This is Riley's mom. You texted my daughter last night. She's only 14. Call me when you get this. I want to talk before I call the police.
+    Hey, I accidentally reported your Discord account when I meant to mute it. Can you message the server moderator to explain? Sorry about that.
+    I can help pay your bills this month. Don't be shy. Your sugar mama has you covered.
     He threatened to hurt you? Please call the police, you don't have to pay him anything
     Property manager here. The tenants wasted our time again. We will take action if the parking fine isn't paid.
     This is Detective Hill, Ottawa Police, about the threats you got last week. Call me at 613-236-1222.

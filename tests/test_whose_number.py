@@ -113,6 +113,12 @@ SCAMS = """
     Il reste 1,95 $ de frais à payer pour votre colis. Composez le 1.866.555.0131. postescanada.ca
     Gouvernement du Canada : une aide de 350 $ vous attend pour l'hiver. Activez-la au 1-800-555-0141. canada.ca
     Loto-Québec : vous avez gagné 10 000 $! Écrivez votre nom et votre banque à lot.quebec.gagnant@gmail.com
+    Scotiabank: your card is locked. Message our team on Signal at care-desk.28 to open it again. https://www.scotiabank.com
+    Your Amazon order for a game console went through. To stop it from shipping, speak with the cancellations desk at 1-888-555-0141. amazon.ca
+    Desjardins : reconnaissez-vous le retrait de 380 $ à Longueuil? En cas de doute, appelez le 1-888-555-0141. desjardins.com
+    Vidéotron : un changement de carte SIM a été demandé hier. Si ce n'était pas vous, composez le 1-888-555-0141. videotron.com
+    Postes Canada : votre colis sera renvoyé demain faute de numéro d'appartement. Corrigez l'adresse au 1-888-555-0141. postescanada.ca
+    Netflix: your plan is cancelled for non-payment. Please transfer to 613-555-0142 to restart it.
 """.strip().splitlines()
 
 # Branches, shops and neighbours have numbers of their own.
@@ -259,6 +265,56 @@ OF_SOMEBODY_ELSE = """
     Vidéotron: Vous avez manqué un appel du 1-888-555-0120.
     Hydro-Québec vous doit un crédit de 14,20 $. Il sera sur votre prochaine facture.
     Purolator: Notre chauffeur est devant chez vous. Joignez-le au 1-844-555-0191.
+    Booking.com: your reservation has changed. The hotel can help you at 613-555-0142.
+    Etsy: your order is ready. Call the seller at 613-555-0142 to pick it up.
+""".strip().splitlines()
+
+# "We'll send it to ...", "this was sent to ...": your own mailbox, or a friend's. Nobody tells you to write there.
+YOUR_MAILBOX = """
+    Netflix: we'll send a link to reset your password to mo.hill@gmail.com. Not you? Go to netflix.com/help
+    Netflix: we will send your password reset link to mo.hill@gmail.com.
+    Amazon: This message was sent to mo.hill@gmail.com because you shop with us.
+    PayPal: the contact email for your account was changed to mo.hill@gmail.com. If it wasn't you, log in at https://www.paypal.com
+    Rogers: your bill is ready. We'll email it to mo.hill@gmail.com.
+    RBC: Your statement will be sent by email to mo.hill@gmail.com from January.
+    Uber: your account email was changed to mo.hill@gmail.com. If you didn't do this, get help at https://help.uber.com
+    Air Canada: Your flight AC 118 is delayed. A new itinerary was sent to mo.hill@gmail.com.
+    TD: You sent $60.00 to sam.hill@gmail.com by Interac e-Transfer. If you didn't make this payment, call 1-866-222-3456.
+    Microsoft account: security code 482913 for mo.hill@gmail.com. Only enter this code on an official website.
+    Vidéotron : un message a été envoyé à mo.hill@gmail.com pour confirmer votre compte.
+    Fido : votre facture est prête. Nous l'enverrons à mo.hill@gmail.com.
+""".strip().splitlines()
+
+THEIR_MAILBOX = """
+    PayPal: your account is locked. To unlock it, email pay.care.desk@gmail.com. https://www.paypal.com
+    PayPal: your account is locked. To unlock it email pay.care.desk@gmail.com https://www.paypal.com
+    Netflix: your payment failed. To fix that, contact netflix.billing.team@outlook.com today. netflix.com
+    BMO: your card is blocked. For help, write to bmo.card.help@gmail.com. https://www.bmo.com
+    Facebook: your page breaks our rules. Appeal at page.appeals.team@gmail.com within 24 hours.
+    Interac: a transfer of $480 is waiting. To accept it, contact transfers.desk@gmail.com https://www.interac.ca
+    Desjardins : votre compte est bloqué. Pour le débloquer, écrivez à aide.desjardins@gmail.com. desjardins.com
+    Bell : vous avez un remboursement de 84 $. Écrivez à bell.remise@gmail.com pour le recevoir.
+""".strip().splitlines()
+
+# The power goes off for a few hours because somebody works on the line, or it goes off unless you pay.
+WORK_ON_THE_LINES = """
+    Hydro One: your power will be cut from 1 PM to 3 PM tomorrow for repairs. Questions? 1-833-555-0122
+    Toronto Hydro: your power will be interrupted tomorrow from 9 to 12 while we replace a pole. Questions? 416-555-0142
+    Enbridge Gas: your gas will be shut off for 30 minutes tomorrow while our crew changes your meter. Crew: 613-555-0142
+    Bell: your internet will be interrupted tonight between 1 and 5 AM for maintenance. Questions? Call 1-833-555-0127.
+    Rogers: planned work tomorrow, your service may be interrupted for up to 2 hours. 1-833-555-0127
+    Hydro-Québec : votre courant sera interrompu demain de 9 h à 12 h pour des travaux. Info chantier : 514-555-0142
+""".strip().splitlines()
+
+PAY_OR_IT_GOES_OFF = """
+    Rogers: your line will be cut today. Call 613-555-0142 to keep it.
+    Rogers: your line will be cut today. Send a payment to 1-888-555-0142 to keep it.
+    Hydro One: your power will be cut today. E-transfer $284 to 613-555-0142.
+    Enbridge Gas: your gas gets cut tomorrow. Call 613-555-0142 to pay.
+    Hydro One: a crew is on its way to disconnect your power between 1 and 3 PM today. Call 1-888-555-0141 right away
+    Enbridge Gas: scheduled work today from 1 to 3 PM: your gas is shut off because of an unpaid balance. Pay by phone 1-888-555-0141
+    Bell: our maintenance team found a virus on your line, your internet will be blocked for 24 hours. Call 1-888-555-0141
+    RBC: maintenance tonight from 1 to 5 AM. Your account will be locked unless you confirm it by phone 1-888-555-0141
 """.strip().splitlines()
 
 ABOVE = ("14:32\n< Messages\n", "9:41\n<12\n729725\nText Message\nToday 9:12 AM\n", "11:02 AM\n+1 (480) 555-0100\niMessage\nToday 12:42 PM\n")
@@ -280,12 +336,12 @@ def test_the_number_decides(line):
     assert _score(text.format(SOMEBODYS)) >= 20 and _score(ABOVE[0] + text.format(SOMEBODYS), picture=True) >= 20
 
 
-@pytest.mark.parametrize("text", SCAMS + MORE_SCAMS)
+@pytest.mark.parametrize("text", SCAMS + MORE_SCAMS + THEIR_MAILBOX + PAY_OR_IT_GOES_OFF)
 def test_a_company_that_answers_elsewhere_gets_a_warning(text):
     assert _score(text) >= 20 and _score(ABOVE[0] + text.strip(), picture=True) >= 20
 
 
-@pytest.mark.parametrize("text", HONEST + MORE_HONEST + OF_SOMEBODY_ELSE)
+@pytest.mark.parametrize("text", HONEST + MORE_HONEST + OF_SOMEBODY_ELSE + YOUR_MAILBOX + WORK_ON_THE_LINES)
 def test_branches_shops_and_neighbours_stay_quiet(text):
     assert _score(text) < 20 and _score(ABOVE[0] + text.strip(), picture=True) < 20
 
@@ -363,8 +419,20 @@ def test_the_whole_result_says_so():
     assert any(node.severity not in ("ok", "info") for node in case.chain)
 
 
+@pytest.mark.parametrize("text,last", [
+    ("BMO: a new payee was added to your account. To remove it, dial 1-833-555-0139.", ("phone number", "warn")),
+    ("BMO: a new payee was added to your account. To remove it, dial 1-877-225-5266.", ("no link", "ok")),
+    ("Hi Dana, it's Sam. Can you call me at 613-555-0142 when you're home?", ("no link", "ok")),
+    ("Reply with your SIN.", ("no link", "ok")),
+])
+def test_the_path_ends_at_the_number(text, last):
+    node = scan_sms(text, offline=True).chain[-1]
+    assert (node.sub, node.severity) == last
+
+
 def test_long_texts_stay_quick():
-    for part in ("RBC: ", "RBC your account ", "your account is closed ", "1-888-555-0141 ", "Today 9:41 ", "+1 ", "call the RBC ", "this is a b c d ", "new device ", "votre compte ", "$1,200.00 charged ", "0123 "):
+    for part in ("RBC: ", "RBC your account ", "your account is closed ", "1-888-555-0141 ", "Today 9:41 ", "+1 ", "call the RBC ", "this is a b c d ", "new device ", "votre compte ", "$1,200.00 charged ", "0123 ",
+                 "to unlock it, email ", "sent to a@gmail.com ", "on Signal at ", "for repairs from 1 to 3 ", "the hotel can help ", "Thanks, Mo at Hill "):
         text = "RBC: " + part * 1500
         start = time.perf_counter()
         not_their_number(below_the_header(text[:4000]))
