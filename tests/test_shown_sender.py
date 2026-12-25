@@ -47,7 +47,7 @@ def test_the_sender_is_read(app):
 
 @APPS
 @pytest.mark.parametrize(("name", "address"), [
-    ("MoonPay", "noreply@larkfield.example"), ("Zelle Pay", "alerts@marlbrook.example"), ("USPS Support", "info@larkfield.example"),
+    ("MoonPay", "noreply@larkfield.example"), ("Zelle Pay", "zelle.alerts@gmail.com"), ("USPS Support", "info@larkfield.example"),
     ("Microsoft account team", "help@marlbrook.example"), ("ChatGPT", "billing@larkfield.example"), ("Netflix", "netflix-help@gmail.com"),
 ])
 def test_a_company_name_over_a_strange_address(app, name, address):
@@ -66,6 +66,79 @@ def test_a_company_name_over_a_strange_address(app, name, address):
 ])
 def test_a_name_that_fits_gets_no_warning(app, name, address):
     assert not [f for f in shown_sender_findings(*sender_in_picture(app(name, address))) if f.weight]
+
+
+@APPS
+@pytest.mark.parametrize(("name", "address"), [
+    ("Canada Post", "donotreply@canadapost.postescanada.ca"), ("Zelle", "alerts@ealerts.bankofamerica.com"), ("Zelle", "notes@larkfieldcu.example"),
+    ("Microsoft OneDrive", "photos@mail.onedrive.com"), ("Microsoft Edge", "news@engage.windows.com"),
+])
+def test_other_addresses_a_company_writes_from(app, name, address):
+    assert MISMATCH not in _titles(app(name, address))
+
+
+# The same words, with and without the sender's address in the picture.
+LETTERS = [
+    "Thank you for your interest in the apartment. I am out of the country, so I can't show it to you. Send the first month and the deposit "
+    "by e-transfer and I will mail you the keys.\nUnsubscribe",
+    "jordan@homepost.example has exceeded its mailbox quota and will be deactivated today.\nClick below to keep your mailbox.",
+    "Dear customer, your account is locked. Learn more\nVerify your account now or it will be closed. Sign in below.",
+    "Your account is suspended today 5:00\nDear customer, verify your account. Sign in below.",
+    "We have a remote job for you, $300 a day. Reply YES to learn more.",
+]
+
+
+@pytest.mark.parametrize("message", LETTERS)
+def test_an_address_never_makes_a_warning_smaller(message):
+    hidden = scan_sms(f"9:41\n<\nA note Inbox\nRental desk 3 hours ago\nto me v\n{message}\nReply Reply all Forward", offline=True, from_picture=True)
+    assert hidden.score >= 20
+    for app in (_gmail, _web, _outlook):
+        shown = scan_sms(app("Rental desk", "desk@larkfield.example", message=message), offline=True, from_picture=True)
+        assert sender_in_picture(app("Rental desk", "desk@larkfield.example", message=message)).address and shown.score >= hidden.score
+
+
+@pytest.mark.parametrize("text", [
+    "9:41\n<\nSam\nToday 9:30 AM\nHow do I pay you back?\nMy PayPal\nsam@larkfield.example\nToday 9:41 AM\nThanks!",
+    "9:41\n<\nSam\nToday 9:30 AM\nWhat email is the account under?\nNetflix\nsam@larkfield.example\nYesterday I changed it",
+    "9:41\n< Contacts\nEdit\nPayPal Sam\nsam@larkfield.example\nMonday\nmobile +1 613 555 0100",
+    "9:41\n<\nSam\nMy PayPal\nsam@larkfield.example\nWed, Dec 24 at 9:41 AM\nThanks!",
+])
+def test_an_address_in_a_chat_is_not_a_sender(text):
+    assert sender_in_picture(text).address == "" and MISMATCH not in _titles(text)
+
+
+def test_outlook_without_a_line_for_you():
+    text = "Important update\nNetflix\nx81@larkfield.example\nWednesday 15 October, 11:20am\nPlease see below."
+    assert MISMATCH in _titles(text)
+
+
+def test_a_wrong_name_says_nothing_about_a_good_link():
+    case = scan_sms(_web("PayPal", "billing@larkfield.example", message="Your receipt is ready at https://www.paypal.com/activity"),
+                    offline=True, from_picture=True)
+    assert MISMATCH in {f.title for f in case.findings}
+    steps = {node.label: (node.sub, node.severity) for node in case.chain}
+    assert steps["Sender"][0] == "name doesn't fit" and steps["Lure"][0] != "brand impersonation"
+    assert steps["Link"] == ("paypal.com", "ok") and steps["Landing Page"][0] == "not visited"
+    assert not [h for h in case.highlights if "paypal.com" in h]
+
+
+LINKED = "Your account is limited. Visit https://{}/login to use it again."
+
+
+@pytest.mark.parametrize("app", [
+    lambda name, message: f"9:41\n< Inbox\n{name} 9:41 AM\nTo: Jordan Reyes >\nA note\n{message}",
+    lambda name, message: f"9:41\n<\nA note Inbox\n{name} 3 hours ago\nto me v\n{message}\nReply Reply all Forward",
+    lambda name, message: _outlook(name, "x81@marlbrook.example", message=message),
+], ids=["Mail", "Gmail", "Outlook"])
+def test_a_company_whose_link_goes_elsewhere(app):
+    case = scan_sms(app("PayPal", LINKED.format("larkfield.example")), offline=True, from_picture=True)
+    assert 'Brand lure: "PayPal"' in {f.title for f in case.findings} and case.score >= 20
+    checks = {c["name"]: c["status"] for c in outcome.check_list(case, outcome.Run(screenshot=True))}
+    assert checks["Links"] == "hit" and next(n for n in case.chain if n.label == "Link").severity == "bad"
+    # Its own link, a shop that names it, and a person.
+    for name, link in (("PayPal", "www.paypal.com"), ("Cedar Shop", "cedarshop.example"), ("Dana Reyes", "larkfield.example")):
+        case = scan_sms(app(name, f"Thanks for paying with PayPal. See https://{link}/order"), offline=True, from_picture=True)
+        assert not [f for f in case.findings if f.title.startswith("Brand lure")]
 
 
 def _checked(text: str, from_picture: bool = True) -> dict:

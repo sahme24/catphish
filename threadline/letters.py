@@ -209,10 +209,10 @@ _OWNER_AWAY = _any(r"\b(?:i|we)(?:'m|'re|'ve| am| are| was| were| have)?\b[^.!?]
 _KEYS_COME = _any(
     # only after you paid
     r"\b(?:once|after|when|as soon as)\b[^.!?]{0,60}\b(?:pay\w*|paid|send|sent|deposit|transfer\w*|receive\w*)\b[^.!?]{0,90}\b(?:mail|courier|ship|send|"
-    r"post|deliver)\b[^.!?]{0,40}\bkeys?\b",
+    r"post|deliver|fed ?ex|overnight)\b[^.!?]{0,40}\bkeys?\b",
     r"\b(?:pay|send|transfer|wire)\b[^.!?]{0,60}\b(?:deposit|rent|month)\b[^.!?]{0,60}\b(?:i|we)(?:'ll| will)\b[^.!?]{0,15}\b(?:mail|courier|ship|send|"
-    r"post|deliver)\b[^.!?]{0,40}\bkeys?\b",
-    r"\b(?:i|we)(?:'ll| will)\b[^.!?]{0,15}\b(?:mail|courier|ship|send|post|deliver)\b[^.!?]{0,40}\bkeys?\b[^.!?]{0,60}\b(?:once|after|when|as soon as)\b"
+    r"post|deliver|fed ?ex|overnight)\b[^.!?]{0,40}\bkeys?\b",
+    r"\b(?:i|we)(?:'ll| will)\b[^.!?]{0,15}\b(?:mail|courier|ship|send|post|deliver|fed ?ex|overnight)\b[^.!?]{0,40}\bkeys?\b[^.!?]{0,60}\b(?:once|after|when|as soon as)\b"
     r"[^.!?]{0,40}\b(?:pay\w*|paid|send|sent|deposit|transfer\w*|receive\w*)\b")
 _PIANO = _any(r"\b(?:piano|violin|cello|guitar|yamaha|steinway|instrument)\b")
 _FREE = _any(r"\b(?:giv(?:e|ing)|gift(?:ing)?|donat\w+)\b[^.!?]{0,80}\b(?:away|out|to (?:a|any|someone|anyone)|free)\b",

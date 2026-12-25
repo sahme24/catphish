@@ -15,7 +15,7 @@ from .advice import advice_for
 from .clickfix import message_finding
 from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
-from .email_picture import email_findings, in_an_email, only_sends_a_card, words_of_email
+from .email_picture import email_findings, in_an_email, name_on_top, only_sends_a_card, without_app, words_of_email
 from .email_tricks import WANTS_DETAILS, email_tricks, nobody_greeted
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
@@ -23,7 +23,7 @@ from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, 
 from .playbooks import known_story
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
-from .shown_sender import MISMATCH, sender_in_picture, shown_sender_findings
+from .shown_sender import MISMATCH, links_elsewhere, sender_in_picture, shown_sender_findings
 from .stories import (
     _KNOWN_NAME, OPEN_SITES, STORY_NEAR, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
     story_findings, text_story_findings, unwrap, vouched_for,
@@ -240,7 +240,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
 
 def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
     def by_cat(cat: str, sev: str) -> bool:
-        return any(f.category == cat and f.severity == sev for f in findings)
+        return any(f.category == cat and f.severity == sev and f.title != MISMATCH for f in findings)
 
     sender_sev = WARN if by_cat("sender", WARN) else INFO
     sender_sub = "gateway/number" if sender_sev == WARN else (sender[:16] or "unknown")
@@ -275,6 +275,9 @@ _MOST_LETTERS = 100_000
 _MOST_LINKS = 200
 
 
+_A_PAGE = 150       # words
+
+
 def scan_sms(text: str, sender: str = "", offline: bool = False,
              enrich=None, on_progress=None, from_picture: bool = False) -> Case:
     """Investigate a text message. `enrich(sender, urls) -> list[Finding]`
@@ -299,7 +302,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     seen_sender, message = split_picture(text) if from_picture else ("", text)
     shown = sender_in_picture(text) if from_picture and not seen_sender else None
     # In a picture of an open email its own words count, not the "View security details" of the app around them.
-    letter = shown and (shown.letter or words_of_email(text)) or ""
+    letter = shown and (without_app(shown.letter) or words_of_email(text)) or ""
     if from_picture:
         message = letter or words_of_sender(message)
     if sender.strip():
@@ -318,7 +321,9 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # info requests, authority claims) from the config-driven layer.
     words, disguised = reveal(message)
     lines, words = words, " ".join(words.split())
-    language, lang_findings, matched_phrases = content_findings(words, kind="email" if letter else "sms", style=not letter)
+    # A picture of a text shows a sender or a few lines. A page of words and nothing around it is mostly an email.
+    long = bool(letter) or from_picture and not (seen_sender or sender.strip()) and len(words.split()) >= _A_PAGE
+    language, lang_findings, matched_phrases = content_findings(words, kind="email" if long else "sms", style=not long)
     if not from_picture:
         lang_findings += disguise_findings(disguised)
     lang_findings += injection_findings(text)
@@ -330,26 +335,29 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings = [_email_sender(shown.address)] if letter and not sender.strip() else \
         _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
-    # A shop's email names its courier and its bank, and links to neither.
-    findings += [] if letter else _lure_findings(words, urls)
+    hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
+    findings += links_elsewhere(shown.name or name_on_top(text), shown.address, [h for h in hosts if h]) if letter else _lure_findings(words, urls)
     findings += lang_findings
     told: list[Finding] = []
     if not any(f.title.startswith("Brand lure") for f in findings):
-        hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
         official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
             tuple(h for h in hosts if vouched_for(h))
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
 
-        told = story_findings(words, hosts, official + shared + own, near=STORY_NEAR if letter else 0) or \
-            text_story_findings(words, hosts, official, own, whole=bool(letter)) or \
-            next(filter(None, (_newer_stories(part, hosts, official, own, bool(letter)) for part in unwrap(lines, from_picture))), [])
+        told = story_findings(words, hosts, official + shared + own, near=STORY_NEAR if long else 0) or \
+            text_story_findings(words, hosts, official, own, whole=long) or \
+            next(filter(None, (_newer_stories(part, hosts, official, own, long) for part in unwrap(lines, from_picture))), [])
         if letter and told and told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
             told = []
+        if long:
+            told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter))
         if letter:
-            told = in_an_email(told)
             mail = email_findings(letter, shown.name, shown.address)
+        elif from_picture and not (seen_sender or sender.strip()):
+            # Many pictures of an email show nothing around it that says so.
+            mail = email_findings(message, sure=False)
         else:
             mail = [f for f in (email_tricks(words, by_email=False),) if f]
         # One story, one warning: the one that says most.
@@ -386,7 +394,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     highlights += [b for b in LURE_BRANDS
                    if re.search(rf"\b{re.escape(b)}\b", lowered)]
     # A brand lure makes the link itself the payload, so mark every link then.
-    lure_fired = any(f.category == "domain" and f.severity == BAD
+    # A name that doesn't fit the sender's address says nothing about the links.
+    lure_fired = any(f.category == "domain" and f.severity == BAD and f.title != MISMATCH
                      for f in findings)
     highlights += [u.url for u in urls if u.flags or lure_fired]
 

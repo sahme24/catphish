@@ -19,7 +19,8 @@ from .imposters import imposter_findings
 from .letters import letter_findings
 from .models import WARN, Finding
 from .parser import ParsedEmail
-from .stories import _any, _flat, email_story_findings
+from .stories import _JOB_STORY, _STORIES, _any, _flat, email_story_findings
+from .urlscan import _registered_domain
 
 _TOP = 16           # lines: a long subject takes four or five of them
 _FOOT = 220         # characters: the buttons under an email
@@ -31,12 +32,32 @@ _BOX = r"(?:(?:all )?inbox(?:es)?|bo[i\u00ee]te de r[e\u00e9]ception|r[e\u00e9]c
 _BACK = re.compile(rf"\W{{0,4}}{_BOX}\b{_NOISE}", re.I)
 _TO = re.compile(r"\W{0,3}(?:to|[\u00e0a]) ?: ?[^\d\n:@]{2,50}[>\u00bb\u203a]\W{0,3}", re.I)
 _NEW_TEXT = re.compile(r"\W{0,3}(?:new|nouveau) (?:i?message|texte)\b\W{0,3}(?:cancel|annuler)?\W{0,3}", re.I)
-# Gmail: "to me" under the sender, "Inbox" beside the subject, and three buttons at the end.
-_TO_ME = re.compile(r"(?:\W{0,3}\w{0,3}\W{1,3})?(?:to ?me|[\u00e0a] ?moi)\b(?:\W{0,3}\w{0,2}){0,4}\W{0,3}", re.I)
+# Gmail: "to me" under the sender, "Inbox" beside the subject, and three buttons at the end. Outlook: "To: You".
+_TO_ME = re.compile(r"(?:\W{0,3}\w{0,3}\W{1,3})?(?:to ?me|[\u00e0a] ?moi|(?:to|[\u00e0a]) ?:? ?(?:you|vous))\b(?:\W{0,3}\w{0,2}){0,4}\W{0,3}", re.I)
 _LABEL = re.compile(rf"[^\n]{{0,120}}\b{_BOX}\b\W{{0,3}}(?:\w{{1,2}}\W{{0,2}}){{0,2}}", re.I)
 _BUTTONS = re.compile(r"[^\w\n]{0,4}(?:\w{1,2}[^\w\n]{1,3})?(?:(?:reply|reply all|forward|r[e\u00e9]pondre|r[e\u00e9]pondre [\u00e0a] tous|"
                       r"transf[e\u00e9]rer)\b[^\w\n]{0,4}(?:\w{1,2}[^\w\n]{1,3})?){1,3}", re.I)
 _LAST = (re.compile(r"\breply all\b|\br[e\u00e9]pondre [\u00e0a] tous\b", re.I), re.compile(r"\bforward\b|\btransf[e\u00e9]rer\b", re.I))
+
+
+# "PayPal 9:41 AM" and "PayPal 3 hours ago": the name, and when it came.
+_SENT_AT = re.compile(r"\W{0,9}\b(?:\d{1,2}[:.h]\d\d\b.*|\d{1,2} ?(?:h|hours?|m|min(?:ute)?s?|d|days?|heures?|jours?)(?: ago)?\b.*|yesterday\b.*|hier\b.*|il y a\b.*|"
+                      r"(?:mon|tues|wednes|thurs|fri|satur|sun)day\b.*|(?:jan|feb|f[e\u00e9]v|mar|apr|avr|ma[iy]|jun|juin|jul|juil|aug|ao[u\u00fb]|sep|oct|nov|d[e\u00e9]c)[a-z\u00fb\u00e9]{0,6}\.? \d{1,2}\b.*|"
+                      r"\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?\b.*)$", re.I)
+
+
+def name_on_top(text: str) -> str:
+    """The sender's name in a screenshot of an open email: the line above "To: you" or "to me". "" when it isn't clear."""
+    lines = [line for raw in text.split("\n") if (line := " ".join(raw.split()))][:_TOP]
+    to = next((at for at, line in enumerate(lines) if _TO.fullmatch(line) or _TO_ME.fullmatch(line)), 0)
+    if not to or not words_of_email(text):
+        return ""
+    return re.sub(r"^\W+|\W+$", "", _SENT_AT.sub("", lines[to - 1][:200]))[:80]
+
+
+def without_app(letter: str) -> str:
+    """An email's words without those of the app around them, once it's clear that it is one."""
+    return words_of_email(letter) or letter
 
 
 def words_of_email(text: str) -> str:
@@ -93,32 +114,48 @@ def _same_password(text: str) -> list[Finding]:
 _AN_I = re.compile(r"(?<![^\s\"'(])\|(?=['\u2019]?\s?[a-z])")
 
 
-def email_findings(message: str, name: str = "", address: str = "") -> list[Finding]:
-    """At most one warning about the words of an email in a screenshot. The name and the address are the sender's, if it shows them."""
-    message = _AN_I.sub("I", reveal(message[:20_000])[0])
+def _told(message: str, name: str, address: str) -> list[Finding]:
     letter = ParsedEmail(from_display=name, from_addr=address.lower(), reply_to="", return_path="", subject="", date="", sender_ip="",
                          spf="unknown", dkim="unknown", dmarc="unknown", spf_detail="", dkim_detail="", dmarc_detail="",
                          body_text=message, pages=(), body_seen=message)
-    found = letter_findings(letter) or email_story_findings(letter, [], False) or imposter_findings(letter, [])
+    return letter_findings(letter) or email_story_findings(letter, [], False) or imposter_findings(letter, [])
+
+
+def email_findings(message: str, name: str = "", address: str = "", sure: bool = True) -> list[Finding]:
+    """At most one warning about the words of an email in a screenshot. The name and the address are the sender's, if it shows
+    them. `sure` is False when nothing around the words says that it is an email."""
+    message = _AN_I.sub("I", reveal(message[:20_000])[0])
+    found = _told(message, name, address)
+    if address:         # Letters can be read wrong, so an address never makes a warning smaller.
+        found = [*found, *_told(message, name, "")]
     words = _flat(message)
-    said = [f for f in (*found, *_same_password(words), email_tricks(words)) if f and f.weight]
+    said = [f for f in (*found, *_same_password(words), email_tricks(words, sure=sure)) if f and f.weight]
     return sorted(said, key=lambda f: -f.weight)[:1]
 
 
 # Shops and newsletters say these things in most of their emails, and an email is long enough to
 # hold both halves of a story by chance. The first ones prove nothing there, the others a little.
 _ONLY_IN_TEXTS = frozenset((
-    "Account problem with an unknown link", "\"Wasn't you?\" with an unknown link", "Job offer from a stranger"))
+    "Account problem with an unknown link", "\"Wasn't you?\" with an unknown link", _JOB_STORY))
 _LITTLE = frozenset((
     "Common scam story with a link", "Threat to cut you off", "Prize you didn't enter for", "Parcel with an unknown link"))
+# Few ordinary emails tell these two next to a strange link.
+_STILL_COUNT = tuple(f"It talks about {_STORIES[key][2]} " for key in ("parcel", "refund"))
+# "irs-rebate-portal.example": shops hardly ever have such a name, and scam sites often do.
+_MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in|auth|claim|refund|rebate|sync|updat|account|support|confirm|release|recover|unlock|billing|payment|portal|"
+                      r"service|alert|wallet|renew|reward|bonus|deliver|parcel|track))")
 
 
-def in_an_email(told: list[Finding]) -> list[Finding]:
-    """What a story made for text messages is worth in an email."""
-    if not told or told[0].title in _ONLY_IN_TEXTS:
-        return []
-    if told[0].title not in _LITTLE:
+def in_an_email(told: list[Finding], sites: list[str], sure: bool = True) -> list[Finding]:
+    """What a story made for text messages is worth in an email. `sites` are the ones its links go to.
+    `sure` is False when it could be a long text message, and those do offer jobs."""
+    if not told or told[0].title not in _LITTLE | _ONLY_IN_TEXTS or told[0].detail.startswith(_STILL_COUNT) or \
+            any(_MADE_UP.match(_registered_domain(site).rsplit(".", 1)[0]) for site in sites):
         return told
+    if not sure and told[0].title == _JOB_STORY:
+        return told
+    if told[0].title in _ONLY_IN_TEXTS:
+        return []
     detail = told[0].detail.replace("Scam texts often", "Scam emails often")
     return [replace(told[0], weight=10, detail=f"{detail} Real companies write about this too, so on its own it is only a small sign.")]
 
