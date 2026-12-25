@@ -8,6 +8,10 @@ A Google Workspace add-on. It puts one button under an open email, on a computer
 
 Opening an email reads nothing and sends nothing. After the tap, that one email goes to `https://catphishai.com/api/gmail/check`. The script stores nothing and logs nothing.
 
+A very large email goes without its attached files, and the card says so.
+
+A check that takes long answers later: the card gets a **Show the answer** button. The answer waits in the server's memory for a few minutes and nowhere else. If the server restarts in that time, the answer is gone, the card says so, and that check still counts.
+
 ## Permissions, and why each one
 
 | Permission | Why |

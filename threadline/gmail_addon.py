@@ -88,9 +88,24 @@ _DETAIL = 220
 _ADDRESS_DOT = re.compile(r"(?<=[\w-])\.(?=[^\W\d_][\w-])")
 _NUMBER_ADDRESS = re.compile(r"\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b")
 _A_LIST = "Phishing.Database"       # we name it, and it isn't a site
-_PHONE = re.compile(r"(?<![\w$€£.,-])(?!\d{4}-\d\d-\d\d\b)\+?\(?\d(?:[ ().\u2010-\u2015-]{0,3}\d){6,14}(?!\w)")
+# Seven digits or more with nothing but a few signs between them can be a phone number.
+_DIGITS = re.compile(r"\+?\(?\d(?:(?:\W|_){0,6}\d){6,}")
+# Dates, times, sums, sizes and internet addresses, which we write ourselves.
+_NOT_A_PHONE = re.compile(r"\b(?:19|20)\d\d-(?:0\d|1[0-2])-(?:[0-2]\d|3[01])\b|\b\d\d?:\d\d(?::\d\d)?\b|"
+                          r"[$€£] ?\d{1,3}(?:,\d{3})+(?:\.\d\d)?(?!\W{0,3}\d)|\b\d{1,3}(?:,\d{3})+(?= bytes\b)|"
+                          r"\b\d{1,3}(?:\[\.\]\d{1,3}){3}\b")
 # Letters and dots of double width, and other dots, work like the usual ones.
 _WIDE = re.compile(r"[\uff01-\uff5e\u3002\uff61\u2024]")
+
+
+def _no_phone(found: re.Match) -> str:
+    """A run of digits, or "[number]" when what's left of it without dates and the like can be called."""
+    start, end = found.span()
+    rest = list(found.group())
+    for known in _NOT_A_PHONE.finditer(found.string, max(0, start - 9), end + 9):
+        at = slice(max(known.start() - start, 0), max(known.end() - start, 0))
+        rest[at] = " " * len(rest[at])
+    return "[number]" if sum(c.isdigit() for c in rest) >= 7 else found.group()
 
 
 def _line(text, limit: int = 600, ours: bool = False) -> str:
@@ -105,7 +120,7 @@ def _line(text, limit: int = 600, ours: bool = False) -> str:
     text = _ADDRESS_DOT.sub("[.]", _NUMBER_ADDRESS.sub(r"\1[.]\2[.]\3[.]\4", text))
     text = text.replace(_A_LIST.replace(".", "[.]"), _A_LIST)
     if not ours:
-        text = _PHONE.sub("[number]", text)
+        text = _DIGITS.sub(_no_phone, text)
     if len(text) <= limit:
         return text
     # Stop at the end of a sentence when there is one.
@@ -124,9 +139,20 @@ def _reasons(result: dict) -> list[dict]:
             for title, detail in found[:_REASONS]]
 
 
-def answer(result: dict) -> dict:
+def _of_the_words(check: dict) -> dict:
+    """What a check may say when the button could only send the words of an
+    email. It knew the files by name, and nothing saw all of it."""
+    if check["name"] == "Attachments" and check["detail"].startswith("Nothing unusual in "):
+        return {**check, "status": outcome.SKIPPED, "detail": "We only saw the names of the files, not what's in them."}
+    return {**check, "detail": re.sub(r"the whole email(?:, headers included,)?", "only the words of this email", check["detail"])}
+
+
+def answer(result: dict, words_only: bool = False) -> dict:
     """The part of a scan result the card shows, in the website's own words.
-    None of the email itself is in it, apart from what a warning sign names."""
+    None of the email itself is in it, apart from what a warning sign names.
+    `words_only` says the button couldn't send the whole email."""
+    if words_only:
+        result = {**result, "checks": [_of_the_words(check) for check in result["checks"]]}
     shown, plan = result["outcome"], result["action_plan"]
     nothing = shown["key"] == outcome.NOTHING_FOUND
     return {

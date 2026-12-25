@@ -10,8 +10,8 @@
 const CATPHISH = 'https://catphishai.com/api/gmail/';
 // Gmail gives a tap 30 seconds. Reading a big email takes a few of them.
 const WAIT_SECONDS = 22;
-// CatPhish takes emails up to 1.5 MB.
-const MOST = 1400000;
+// The most bytes CatPhish takes for one email.
+const MOST = 1500000;
 
 // ---- taps ----------------------------------------------------------------
 
@@ -34,20 +34,20 @@ function checkEmail(e) {
     return show(problemCard('unread'));
   }
   if (!email.raw) return show(problemCard('empty'));
-  if (email.raw.length > MOST) return show(problemCard('too_big'));
-  return show(ask('check', email.raw, { note: email.note }));
+  if (bytesIn(email.raw) > MOST) return show(problemCard('too_big'));
+  return show(ask('check', email.raw, email.note));
 }
 
 /** "Show the answer", for a check that took longer. */
 function showAnswer(e) {
   const from = e.parameters || {};
-  return show(ask('answer', from.ticket, from));
+  return show(ask('answer', from.ticket, from.note));
 }
 
 /** "See the whole result". The back arrow returns to the short one. */
 function showWhole(e) {
   const from = e.parameters || {};
-  return push(ask('answer', from.ticket, from, true));
+  return push(ask('answer', from.ticket, from.note, true));
 }
 
 function show(card) {
@@ -64,37 +64,39 @@ function navigate(navigation) {
 
 // ---- asking CatPhish -----------------------------------------------------
 
-/** Sends one request and gives back the card that fits the reply. */
-function ask(what, payload, from, whole) {
-  const again = what === 'answer' ? from : {};
+/** Sends one request and gives back the card that fits the reply. `note` says
+ *  what the person should know about what was sent (openEmail). */
+function ask(what, payload, note, whole) {
   let status, reply;
   try {
     const signed = ScriptApp.getIdentityToken();
-    if (!signed) return problemCard('who', again);
+    if (!signed) return problemCard('who');
+    const headers = { Authorization: 'Bearer ' + signed, 'X-CatPhish-Guest-AI': 'gmail-v1' };
+    if (what === 'check' && (note === 'part' || note === 'no_files')) headers['X-CatPhish-Part'] = 'words';
     const response = UrlFetchApp.fetch(CATPHISH + what, {
       method: 'post',
       contentType: what === 'check' ? 'message/rfc822' : 'text/plain',
       payload: payload,
-      headers: { Authorization: 'Bearer ' + signed, 'X-CatPhish-Guest-AI': 'gmail-v1' },
+      headers: headers,
       followRedirects: false,
       muteHttpExceptions: true,
       timeoutSeconds: WAIT_SECONDS,
     });
     status = response.getResponseCode();
     reply = JSON.parse(response.getContentText());
-    if (status === 200 && reply.status === 'working') return waitingCard(reply.ticket, from.note);
+    if (status === 200 && reply.status === 'working') return waitingCard(reply.ticket, note);
     if (status === 200 && reply.status === 'done') {
-      return whole ? wholeCard(reply.answer) : resultCard(reply.answer, reply.ticket, from.note);
+      return whole ? wholeCard(reply.answer, note) : resultCard(reply.answer, reply.ticket, note);
     }
   } catch (_) {
     // No connection, no reply in time, or a reply that isn't ours.
-    return problemCard('unfinished', again);
+    return problemCard('unfinished');
   }
-  return problemCard(problemIn(status, reply), again);
+  return problemCard(problemIn(status, reply));
 }
 
 function problemIn(status, reply) {
-  if (status === 429) return reply.detail && reply.detail.needs_auth ? 'no_more_today' : 'busy';
+  if (status === 429) return reply && reply.detail && reply.detail.needs_auth ? 'no_more_today' : 'busy';
   return { 400: 'empty', 401: 'who', 404: 'off', 410: 'gone', 413: 'too_big' }[status] || 'unfinished';
 }
 
@@ -115,9 +117,20 @@ function openEmail(e) {
   const mark = 'catphish-' + String(e.gmail.messageId).replace(/[^\w-]/g, '');
   if (!raw) return { raw: fromParts(message, someHeaders(message), mark), note: 'part' };
   const head = raw.slice(0, endOfHeaders(raw));
-  if (raw.length > MOST) return { raw: fromParts(message, allHeaders(head), mark), note: 'no_files' };
+  if (bytesIn(raw) > MOST) return { raw: fromParts(message, allHeaders(head), mark), note: 'no_files' };
   // Every email that arrived carries one of these lines, whoever wrote it.
   return { raw: raw, note: /^(?:x-)?received[ \t]*:|^delivered-to[ \t]*:/im.test(head) ? '' : 'own' };
+}
+
+/** How many bytes a text is on its way to CatPhish. A letter that isn't plain
+ *  English takes two or three. */
+function bytesIn(text) {
+  let bytes = text.length;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code > 127) bytes += code > 2047 ? 2 : 1;
+  }
+  return bytes;
 }
 
 /** Where the headers of an email end. */

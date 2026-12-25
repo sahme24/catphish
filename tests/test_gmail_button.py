@@ -165,9 +165,11 @@ def test_a_slow_check_has_one_button_that_shows_the_answer():
     assert [r["options"]["payload"] for r in made["sent"]] == [RAW, "t1", "t1"]
 
 
-def test_losing_the_connection_while_waiting_does_not_lose_the_check():
-    made = run(CHECK_IT, SHOW_IT, AGAIN, replies=[WORKING, {"offline": True}, done()])
-    assert [r["options"]["payload"] for r in made["sent"]] == [RAW, "t1", "t1"]
+@pytest.mark.parametrize("lost", [{"offline": True}, {"status": 503, "body": {"detail": "x"}}, {"status": 502, "body": "<html>"}])
+def test_trying_again_while_waiting_asks_with_the_email_itself(lost):
+    """A check still running answers the same email, and one that failed is gone, ticket and all."""
+    made = run(CHECK_IT, SHOW_IT, AGAIN, replies=[WORKING, lost, done()])
+    assert [r["options"]["payload"] for r in made["sent"]] == [RAW, "t1", RAW]
     assert "Looks like a scam" in words(last(made))
 
 
@@ -184,6 +186,8 @@ def test_losing_the_connection_while_waiting_does_not_lose_the_check():
     ({"status": 429, "body": {"detail": {"needs_auth": True}}}, "You've used today's checks", []),
     ({"status": 429, "body": {"detail": {"message": "busy"}}}, "CatPhish is busy", [AGAIN]),
     ({"status": 429, "body": {}}, "CatPhish is busy", [AGAIN]),
+    ({"status": 429, "body": "null"}, "CatPhish is busy", [AGAIN]),
+    ({"status": 503, "body": "null"}, "We couldn't finish the check", [AGAIN]),
     ({"status": 401, "body": {}}, "Google didn't tell us who is asking", [AGAIN]),
     ({"status": 404, "body": {}}, "Checking from Gmail is switched off", []),
     ({"status": 413, "body": {}}, "This email is too long for us", []),
@@ -308,6 +312,30 @@ def test_when_gmail_only_gives_the_parts():
     assert sent.get_body(("plain",)).get_content().strip() == "Payez ici: caf\u00e9 \U0001f431"
     assert sent.get_body(("html",)).get_content().strip() == "<p>Payez</p>" * 40
     assert "Gmail only gave us a part of this email" in words(last(made))
+
+
+@pytest.mark.parametrize("email, note", [({"raw": big()}, "We didn't look at its attached files or pictures"),
+                                         ({"no_raw": True}, "Gmail only gave us a part of this email")])
+def test_every_card_and_the_server_know_when_something_was_left_out(email, note):
+    made = run(CHECK_IT, SHOW_IT, WHOLE, replies=[WORKING, done(), done()], email={**email, **PAY})
+    assert made["sent"][0]["options"]["headers"]["X-CatPhish-Part"] == "words"
+    assert note in words(made["steps"][2]["card"]) and note in words(last(made))
+    whole = run(CHECK_IT, WHOLE, replies=[done(), done()])
+    assert "X-CatPhish-Part" not in whole["sent"][0]["options"]["headers"] and note not in words(last(whole))
+
+
+def test_the_size_is_counted_the_way_the_server_counts():
+    limit = int(re.search(r"const MOST = (\d+);", (BUTTON / "Check.gs").read_text())[1])
+    assert limit == app_module._MAX_RAW_CHARS
+    head = "Received: from mail.example\r\nFrom: a@b.example\r\n\r\n"
+    for letter in ("a", "\u00e9", "\u8bf7", "\U0001f431"):
+        room = (limit - len(head)) // len(letter.encode())
+        for more, whole in ((0, True), (9, False)):
+            raw = head + letter * (room + more)
+            made = run(CHECK_IT, replies=[done()], email={"raw": raw, **PAY})
+            sent = made["sent"][0]["options"]["payload"]
+            # A sign outside the usual letters counts as six bytes instead of four, which is on the safe side.
+            assert len(sent.encode()) <= limit and (sent == raw) == (whole and len(letter.encode()) < 4), letter
 
 
 @pytest.mark.parametrize("email", [{"no_raw": True}, {"raw": big()}])

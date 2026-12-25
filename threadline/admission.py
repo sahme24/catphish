@@ -271,9 +271,10 @@ class Attempts:
 class WorkGuard:
     """Apply the same limits before parsing HTTP uploads and WebSocket scans."""
 
-    def __init__(self, app, identity):
+    def __init__(self, app, identity, switched_off=lambda path: False):
         self.app = app
         self.identity = identity
+        self.switched_off = switched_off    # an address nobody can use yet has nothing to limit
 
     async def __call__(self, scope, receive, send):
         websocket = scope["type"] == "websocket"
@@ -282,7 +283,7 @@ class WorkGuard:
 
         connection = HTTPConnection(scope)
         path = scope["path"]
-        if path not in _PATHS:
+        if path not in _PATHS or self.switched_off(path):
             return await self.app(scope, receive, send)
         budget = connection.app.state.work_budget
         try:
