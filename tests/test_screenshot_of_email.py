@@ -149,6 +149,52 @@ def test_a_picture_of_a_text_is_not_an_email(text):
     assert words_of_email(text) == ""
 
 
+# The link is written out, right where the email wants you to do something.
+WRITTEN_LINK = (
+    "Your bank account is locked. Verify your identity at https://greencairn.example to restore access.",
+    "Your account will be suspended in 24 hours. Click here now to verify your account: https://larkcove.example/check",
+    "New login from a different device. If this wasn't you, review account activity at https://maplefield.example/login",
+    "Your card was declined. Confirm your card information and try again. https://paymentsdesk.example",
+    "Your Netflix payment was declined. Update your card at https://www.billingdesk.example/renew",
+    "Your account is limited. Visit https://accountdesk.example/login to restore access.",
+    "Congratulations, you have won a $500 prize. Claim your reward now at https://prizedesk.example",
+    "Your mobile service will be disconnected today. Pay now to keep your account active: https://phonedesk.example",
+    "Votre compte est bloqu\u00e9. V\u00e9rifiez votre identit\u00e9 imm\u00e9diatement sur https://accesclient.example",
+    "You have an unpaid toll of $6.99. Pay now at https://roadsdesk.example to avoid a $50 late fee.",
+)
+# Shops write about payments and prizes all day, and their emails are full of other links.
+OTHER_LINK = (
+    "We couldn't process the payment for your account. You can change your card in the app. Our opening hours are at https://larkfield.example/hours",
+    "We couldn't process the payment for your account. Visit our help pages at https://larkfield.example/help",
+    "Spin the wheel and win a prize in our shop this week. The rules are here: https://larkfield.example/rules",
+)
+
+
+@APPS
+@pytest.mark.parametrize("message", WRITTEN_LINK)
+def test_a_link_right_behind_what_it_wants_you_to_do(app, message):
+    case = _check(app(message))
+    assert case.score >= 20, _titles(case)
+
+
+@APPS
+@pytest.mark.parametrize("message", OTHER_LINK)
+def test_any_other_link_beside_a_story_says_little(app, message):
+    case = _check(app(message))
+    assert case.score < 20, _titles(case)
+
+
+@APPS
+def test_which_story_and_which_link_it_is(app):
+    def score(message: str) -> int:
+        return _check(app(message)).score
+
+    assert score("Your parcel is on hold because the address is incomplete. You can change it on our page: https://larkfield.example/a") >= 20
+    # A name that was made up for this.
+    trouble = "We couldn't process the payment for your account. See the details on our page: https://{}/a"
+    assert score(trouble.format("larkfield.example")) < 20 <= score(trouble.format("account-billing-larkfield.example"))
+
+
 def test_texts_are_judged_as_before():
     """Not a picture, or a picture of a text: the checks for emails stay out of it."""
     for message in (*LETTERS.values(), *SAME_PASSWORD, *A_CARD_FOR_YOU, *BOOKED):
@@ -159,7 +205,7 @@ def test_texts_are_judged_as_before():
 
 
 def test_a_very_long_picture_is_read_quickly():
-    for part in ("to me Inbox ", "keep my same password expires ", "| " * 9, "gift card ", "to cancel or change appointment "):
+    for part in ("your account is suspended verify https://a.example ", "visit https://www.a.example and ", "to me Inbox ", "keep my same password expires ", "| " * 9, "gift card ", "to cancel or change appointment "):
         text = _mail(part * (60_000 // len(part)))
         start = time.process_time()
         _check(text)

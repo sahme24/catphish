@@ -15,7 +15,7 @@ from .advice import advice_for
 from .clickfix import message_finding
 from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
-from .email_picture import email_findings, in_an_email, name_on_top, only_sends_a_card, without_app, words_of_email
+from .email_picture import asked_sites, email_findings, in_an_email, name_on_top, only_sends_a_card, without_app, words_of_email
 from .email_tricks import WANTS_DETAILS, email_tricks, nobody_greeted
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
@@ -336,7 +336,9 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
     hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
-    findings += links_elsewhere(shown.name or name_on_top(text), shown.address, [h for h in hosts if h]) if letter else _lure_findings(words, urls)
+    # In an email the link that counts is the one it wants you to use, and not the others at the end.
+    asked = asked_sites(words, hosts[:50]) if long else []
+    findings += links_elsewhere(shown.name or name_on_top(text), shown.address, asked or [h for h in hosts if h]) if letter else _lure_findings(words, urls)
     findings += lang_findings
     told: list[Finding] = []
     if not any(f.title.startswith("Brand lure") for f in findings):
@@ -352,7 +354,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         if letter and told and told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
             told = []
         if long:
-            told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter))
+            told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter), asked=any(not vouched_for(h) for h in asked))
         if letter:
             mail = email_findings(letter, shown.name, shown.address)
         elif from_picture and not (seen_sender or sender.strip()):

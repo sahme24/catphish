@@ -13,7 +13,6 @@ from __future__ import annotations
 import re
 from itertools import islice
 
-from .email_asks import email_asks
 from .models import WARN, Finding
 from .stories import _ABOUT_IT, _BOX_TROUBLE, _CHARGED, _EMAIL_PHONE, _MAILBOX_FULL, _MONEY, _any
 
@@ -25,6 +24,10 @@ def _both(first: re.Pattern, second: re.Pattern, text: str, reach: int = _NEAR) 
     """The first of `first` with one of `second` close to it."""
     return next((hit for hit in islice(first.finditer(text), 60)
                  if second.search(text, max(0, hit.start() - reach), hit.end() + reach)), None)
+
+
+# "We won't send", "Never enter": what follows is said not to happen.
+_NOT_THIS = re.compile(r"(?:\b(?:never|not|no|nobody|without|jamais|ne|pas)\b|n't\b)[^.!?]{0,60}$", re.I)
 
 
 # ---- your mailbox ------------------------------------------------------------
@@ -109,12 +112,18 @@ def _tidy_up(text: str) -> bool:
     return bool(_TIDY_UP.search(text) or _GOOGLE_SAYS.search(text)) and not _THROUGH_IT.search(text)
 
 
+# The one in the hall, with a key.
+_IN_THE_HALL = _any(r"\b(?:parcels?|packages?|lockers?|building|lobby|letter carrier|mail ?box key|canada post|postal|flyers|colis|concierge|cl[e\u00e9] de (?:la |votre )?bo[i\u00ee]te)\b")
+
+
 def _mailbox(text: str) -> Finding | None:
     # "Keep using your current password" is told by itself, with the ways people say it without a trick.
     hit = next((hit for hit in islice(_BOX_TROUBLE.finditer(text), 20) if not hit.group().lower().startswith("keep")), None) or \
         next(filter(None, (rule.search(text) for rule in (_MAILBOX_FULL, _WAITING, _LOST_MAIL, _ADDRESS_ENDS, _OWNER, _BOX_NEEDS))), None) or \
         _both(_BOX_ENDS, _KEEP_IT, text, 150) or _both(_PASSWORD_ENDS, _PROVE_IT, text, 150)
     if not hit or _ABOUT_IT.search(text, max(0, hit.start() - 120), hit.end() + 12) or _CAME_BACK.search(text, max(0, hit.start() - 200), hit.end() + 200) or _tidy_up(text):
+        return None
+    if _IN_THE_HALL.search(text, max(0, hit.start() - 120), hit.end() + 120) and not _THROUGH_IT.search(text):
         return None
     return Finding(
         WARN, "Says something is wrong with your mailbox",
@@ -350,11 +359,14 @@ _CLOUD_FULL = _any(
 _A_CLOUD = _any(r"\b(?:i ?cloud|cloud|google (?:drive|one|photos)|one ?drive|stockage)\b")
 _WHOSE_CLOUD = _any(r"\b(?:i ?cloud|google|one ?drive|microsoft|drop ?box|apple|samsung|amazon|adobe|proton|mega|pcloud|backblaze|carbonite)\b")
 _ACT_NOW = _any(r"\b(?:urgent\w*|warning|final (?:notice|warning|reminder)|last (?:notice|warning|reminder|chance)|action (?:is )?(?:required|needed)|act now|take action|do something|immediate\w*|"
-                r"critical|alert|your attention|payment (?:information|method|failed|declined|details)|update your|upgrade (?:now|your)|v[e\u00e9]rifiez|dernier avis|prevent|avoid)\b")
+                r"critical|alert|your attention|payment (?:information|method|failed|declined|details)|update (?:your |my )?(?:payment|billing|card|plan|account|subscription)|"
+                r"upgrade (?:now|your)|v[e\u00e9]rifiez|dernier avis|prevent|avoid)\b")
+# A colleague writes "our cloud storage is almost full, please move the old videos".
+_OUR_CLOUD = _any(r"\b(?:our|the (?:shared|team|family|company)|notre) (?:\w+ ){0,2}(?:cloud|drive|storage|stockage)\b", r"\bshared (?:folders?|drive|album)\b", r"\bdossiers partag[e\u00e9]s\b")
 
 
 def _cloud(text: str) -> Finding | None:
-    if not _A_CLOUD.search(text) or _by_name(text) or not (
+    if not _A_CLOUD.search(text) or _by_name(text) or _OUR_CLOUD.search(text) or not (
             _both(_CLOUD_GONE, _ACT_NOW, text) or not _WHOSE_CLOUD.search(text) and _both(_CLOUD_FULL, _ACT_NOW, text)):
         return None
     return Finding(
@@ -377,7 +389,8 @@ _WORK = _any(r"\b(?:selected to work|work(?:ing)? (?:with|for) me|the (?:positio
 
 
 def _cheque(text: str) -> Finding | None:
-    if not _both(_CHEQUE, _SPENT, text, 250) or not _both(_CHEQUE, _WORK, text, 400):
+    hit = _both(_CHEQUE, _SPENT, text, 250)
+    if not hit or not _both(_CHEQUE, _WORK, text, 400) or _NOT_THIS.search(text, max(0, hit.start() - 60), hit.start()):
         return None
     return Finding(
         WARN, "A job that starts with a cheque",
@@ -419,13 +432,49 @@ _NEVER_HAD = _any(
     r"\byour (?:device|computer|phone|e-?mail|account)\b.{0,80}\b(?:earned|mined|credited|popped up|funded)\b.{0,80}(?:\b[\d.,]+ ?(?:btc|bitcoins?)\b|[$\u20ac\u00a3] ?\d{1,3}(?:,\d{3})+|\b\d{1,3}(?:,\d{3})+\b)")
 
 
+# "Verify your 24-word recovery phrase." A caption can have 12 words too, so it has to be the phrase of a wallet.
+_SECRET_WORDS = (r"(?:(?:seed|secret|recovery|mnemonic)(?: (?:recovery|secret|seed|backup|pass))? ?(?:phrase|words)|(?:12|18|24|twelve|twenty[- ]four)[- ]words? (?:\w+ ){0,2}(?:phrase|key)|"
+                 r"phrase (?:secr[e\u00e8]te )?de r[e\u00e9]cup[e\u00e9]ration)")
+_GIVE_WORDS = _any(rf"\b(?:enter|verify|confirm|provide|submit|type|validate|share|send|give|synchroni[sz]e|sync|entrez|saisissez|confirmez|v[e\u00e9]rifiez)\b[^.!?]{{0,40}}\b{_SECRET_WORDS}\b")
+# The people who make the wallet say never to do it, right beside it.
+_SAID_NEVER = _any(r"\b(?:never|nobody|no one|won't|will not|do not|don't|jamais|personne ne)\b[^.!?]{0,60}\b(?:ask\w*|share|enter|give|type|send|need|partage\w*|demand\w*|donne\w*)\b", r"\bon (?:your|the) (?:ledger|trezor|device|wallet) itself\b")
+
+
 def _wallet(text: str) -> Finding | None:
     if _PROVE_WALLET.search(text):
         return Finding(
             WARN, "Wants you to verify a crypto wallet",
             "MetaMask, Ledger and other wallets have no accounts to verify or suspend. Emails like this want your secret words, and whoever "
             "has those has your money. Never type them into a page.", weight=30, category="content")
+    asked = _GIVE_WORDS.search(text)
+    if asked and not _SAID_NEVER.search(text, max(0, asked.start() - 200), asked.end() + 200) and not _ABOUT_IT.search(text, max(0, asked.start() - 120), asked.end() + 12):
+        return Finding(
+            WARN, "Wants you to verify a crypto wallet",
+            "It asks for the secret words of a crypto wallet. Whoever has those has your money, and no company ever needs them. "
+            "Never type them into a page.", weight=40, category="content")
     return None
+
+
+# ---- your password, to see a file ---------------------------------------------------------------
+
+_FILE = (r"(?:files?|documents?|pdf|spreadsheet|voice ?mail|(?:voice|audio|vocal|secure|encrypted) messages?|message vocal\w*|fax|recording|invoice|attachment|statement|contract|proposal|"
+         r"enregistrement|fichier|facture|contrat|pi[e\u00e8]ce jointe)")
+_OPEN_IT = (r"(?:view|open|access|read|download|listen|hear|play|unlock|review|retrieve|see|release|sign|[e\u00e9]couter|ouvrir|voir|lire|t[e\u00e9]l[e\u00e9]charger|consulter|d[e\u00e9]verrouiller|signer)")
+_MAIL_PASS = (r"(?:(?:e-?mail|web ?mail|mail ?box|outlook|work|corporate|company|business|office ?365|microsoft(?: ?365)?|domain) (?:[\w&-]+ ){0,3}(?:pass ?word|credentials)|"
+              r"mot de passe (?:de (?:votre )?)?(?:courriel|messagerie|bo[i\u00ee]te|professionnel)\w*)")
+_PROVE = r"(?:verify|confirm|validate|authenticate|re-?enter|confirmez|v[e\u00e9]rifiez|validez)"
+_PASS_FOR_IT = _any(rf"\b{_PROVE}\b[^.!?]{{0,30}}\b{_MAIL_PASS}\b[^.!?]{{0,40}}\b{_OPEN_IT}\b[^.!?]{{0,60}}\b{_FILE}\b",
+                    rf"\b(?:to|pour) {_OPEN_IT}\b[^.!?]{{0,60}}\b{_FILE}\b[^.!?]{{0,40}}\b{_PROVE}\b[^.!?]{{0,30}}\b{_MAIL_PASS}\b")
+
+
+def _pass_for_a_file(text: str) -> Finding | None:
+    hit = _PASS_FOR_IT.search(text)
+    if not hit or _NOT_THIS.search(text, max(0, hit.start() - 60), hit.start()) or _ABOUT_IT.search(text, max(0, hit.start() - 120), hit.end() + 12):
+        return None
+    return Finding(
+        WARN, "Wants your email password to show you something",
+        "A real file or message opens in the app you already use. This one wants your email or work password first, which is how "
+        "scammers get into mailboxes. Ask the sender another way.", weight=25, category="content")
 
 
 def _not_yours(text: str) -> Finding | None:
@@ -443,8 +492,7 @@ def email_tricks(text: str, by_email: bool = True, sure: bool = True) -> Finding
     a picture that may show either: banks do write "call this number" in a text."""
     rules = (_held_money, _not_yours)
     if by_email:
-        rules += (_hacked, _shared_file, _cheque, _wallet, _account, _bill, _sold, _cloud, _mailbox)
+        rules += (_hacked, _shared_file, _cheque, _wallet, _account, _bill, _sold, _cloud, _mailbox, _pass_for_a_file)
     if by_email and sure:
         rules += (_trouble_line,)
-    asked = email_asks(text, _by_name(text)) if by_email else []
-    return max((*(f for rule in rules if (f := rule(text))), *asked), key=lambda f: f.weight, default=None)
+    return max((f for rule in rules if (f := rule(text))), key=lambda f: f.weight, default=None)

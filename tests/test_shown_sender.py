@@ -97,6 +97,28 @@ def test_an_address_never_makes_a_warning_smaller(message):
         assert sender_in_picture(app("Rental desk", "desk@larkfield.example", message=message)).address and shown.score >= hidden.score
 
 
+# The first line of the email can start like a line of the app.
+@pytest.mark.parametrize("message", [
+    "To: keep your account, verify your webmail now.\nContinue below.",
+    "Sent today at 5:00 to warn that your mailbox is locked.\nVerify your email account to restore access.",
+    "Date: Today at 5:00 your mailbox is locked.\nClick below to keep it.",
+    "To jordan@homepost.example, your mailbox is locked.\nClick below to keep it.",
+])
+def test_a_first_line_that_looks_like_the_app(message):
+    for app in (_gmail, _web, _outlook):
+        case = scan_sms(app("Mail Admin", "admin@larkfield.example", message=message), offline=True, from_picture=True)
+        assert case.score >= 20, {f.title: f.weight for f in case.findings if f.weight}
+
+
+@pytest.mark.parametrize("line", [
+    "To: Jordan, Dana and 3 others", "To Jordan Reyes jordan@homepost.example", "Date: December 22, 2025, 9:14 AM", "Cc: Dana Reyes", "Sent: Monday, December 22, 2025 9:14 AM",
+])
+def test_the_lines_of_the_app_are_left_out(line):
+    text = f"9:41\n<\nLunch Inbox\nDana Reyes 9:41 AM\nto me v\nFrom Dana Reyes dana@larkfield.example\n{line}\nTo jordan@homepost.example\nSee you at noon."
+    letter = sender_in_picture(text).letter
+    assert "See you at noon." in letter and line not in letter
+
+
 @pytest.mark.parametrize("text", [
     "9:41\n<\nSam\nToday 9:30 AM\nHow do I pay you back?\nMy PayPal\nsam@larkfield.example\nToday 9:41 AM\nThanks!",
     "9:41\n<\nSam\nToday 9:30 AM\nWhat email is the account under?\nNetflix\nsam@larkfield.example\nYesterday I changed it",
@@ -119,7 +141,7 @@ def test_a_wrong_name_says_nothing_about_a_good_link():
     steps = {node.label: (node.sub, node.severity) for node in case.chain}
     assert steps["Sender"][0] == "name doesn't fit" and steps["Lure"][0] != "brand impersonation"
     assert steps["Link"] == ("paypal.com", "ok") and steps["Landing Page"][0] == "not visited"
-    assert not [h for h in case.highlights if "paypal.com" in h]
+    assert case.highlights == []
 
 
 LINKED = "Your account is limited. Visit https://{}/login to use it again."
@@ -139,6 +161,27 @@ def test_a_company_whose_link_goes_elsewhere(app):
     for name, link in (("PayPal", "www.paypal.com"), ("Cedar Shop", "cedarshop.example"), ("Dana Reyes", "larkfield.example")):
         case = scan_sms(app(name, f"Thanks for paying with PayPal. See https://{link}/order"), offline=True, from_picture=True)
         assert not [f for f in case.findings if f.title.startswith("Brand lure")]
+
+
+def test_the_company_s_own_link_at_the_end_hides_nothing():
+    """Copied footers link to the real company. What counts is the link the email wants you to use."""
+    head = "9:41\n< Inbox\nPayPal 9:41 AM\nTo: Jordan Reyes >\n\nNotice\n"
+    message = "Your PayPal account is limited. Sign in at https://accountdesk.example/login\nPrivacy: https://www.paypal.com/privacy"
+    case = scan_sms(head + message, offline=True, from_picture=True)
+    assert case.score >= 20
+    # PayPal's own link, and one that the email only mentions.
+    fine = "Your receipt is ready. Sign in at https://www.paypal.com/activity\nPicture by https://larkfield.example/photos"
+    case = scan_sms(head + fine, offline=True, from_picture=True)
+    assert case.score < 20 and not [f for f in case.findings if f.title.startswith("Brand lure")]
+
+
+def test_one_strange_site_in_the_address_and_in_the_link():
+    text = "9:41\n< Inbox\nFrom: PayPal <billing@accountdesk.example>\nTo: Jordan Reyes >\n\nNotice\nSign in at https://accountdesk.example/login"
+    case = scan_sms(text, offline=True, from_picture=True)
+    weights = {f.title: f.weight for f in case.findings if f.weight}
+    assert weights == {MISMATCH: 25, 'Brand lure: "PayPal"': 5}, "the same thing counts once"
+    checks = _checked(text)
+    assert checks["Sender"][0] == checks["Links"][0] == "hit"
 
 
 def _checked(text: str, from_picture: bool = True) -> dict:
