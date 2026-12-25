@@ -229,7 +229,8 @@ _NOTES = {
              "Votes like this are a way to take over accounts. Never pass on a code or link you were sent, even to a friend: their "
              "account may have been taken over.", 20),
     "handout": ("Large sum of money from a stranger",
-                "It says somebody rich or famous gives money away. Nobody does that by text, and the next step is a fee.", 25),
+                "It promises you a large sum of money. Nobody gives that away by text, and the next step is a fee. If it names a real "
+                "office, look up its number yourself and ask.", 25),
     "invest": ("Promise of easy profit",
                "It promises profit from trading or crypto, or wants money before you can take yours out. Real investments never "
                "guarantee a gain. Don't send money.", 20),

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from .stories import _any, _near
+from .stories import _TO_ITS_END, _any, _near
 
 _SUM = r"(?:\d[\d .,]{0,9} ?(?:\$|€|e\b|eur\w*|dollars?|cad|balles|piasses?)|[$€] ?\d)"
 _CAN_YOU = (r"(?:peu[xt]? tu|tu p(?:eu)?[xt]|tu peu|pouvez vous|vous pouvez|pourrai[st] tu|tu pourrai[st]|pourriez vous|vous pourriez|merci de|veuillez|faudrait|il faut|svp|stp|priere de|"
@@ -43,12 +43,14 @@ _NEVER = _any(r"\bjamais\b", r"\b(?:ne|n|le|la|les) (?:\w+ )?(?:donne|partage|en
               r"\b(?:pirate[re]?|arnaqu\w+|fraudeurs?|hameconnage|faux concours)\b.{0,40}\b(?:code|vote|lien)\b")
 # The code of a door or a sale lets nobody into your account, and a family shares one television.
 _HARMLESS = _any(r"\bcodes? (?:\w+ )?(?:(?:de|du|des|pour|a|au|sur) )?(?:la |le |les |notre |votre |ton |mon )?(?:porte|portail|d?entree|wi ?fi|promo\w*|rabais|reduction|postal|l?alarme|garage|barriere|"
-                 r"l?immeuble|l?interphone|cadenas|casier|cabanon|piscine|vestimentaire|couleur|chalet|d?equipe|stationnement|zoom|classe|cours|vestiaire|boite a cles?|l?ascenseur|local|reunion)\b",
+                 r"l?immeuble|l?interphone|cadenas|casier|cabanon|piscine|vestimentaire|couleur|chalet|d?equipe|stationnement|zoom|classe|cours|vestiaire|boite a cles?|l?ascenseur|local|reunion|residence|batiment|consigne|velo|antivol)\b",
                  r"\b(?:netflix|disney|crave|prime video|spotify|sur (?:la|ma|ta|notre) (?:tele|television|tv))\b",
                  r"\bcodes? (?:\w+ )?(?:du|de|des|de la|de l|pour|sur) ?(?:le |la |les |un |une |l)?(?:coffre\w*|routeur|modem|box|billets?|places|show|spectacle|concert|match|gym|frigo|camion|remise|cle|cles|eleve|scolaire|quiz|kahoot)\b",
-                 r"\bcodes? (?:amis?|eleve|etudiant|scolaire|joueur|client|famille|equipe)\b|\b(?:fortnite|roblox|minecraft|nintendo|pokemon|animal crossing|sur (?:la|ma|ta) switch|kahoot)\b",
+                 r"\bcodes? (?:de |sur )?lappli(?:cation)? (?:de |du )?(?:l |la )?l?(?:equipe|ecole|club|classe)\b", r"\bcodes? (?:amis?|eleve|etudiant|scolaire|joueur|client|famille|equipe)\b|\b(?:fortnite|roblox|minecraft|nintendo|pokemon|animal crossing|sur (?:la|ma|ta) switch|kahoot)\b",
                  r"\b(?:au|a la|a votre|a notre|a l|en|du) ?(?:livreurs?|comptoir|caisses?|caissiere?|chauffeur|receptionniste|accueil|coursier|pharmacie\w*|vendeu\w+|magasin|succursale|guichet|bureau de poste|point relais|placeur|ouvreuse)\b",
                  r"\bavec (?:mamie|papi|mamy|papy|maman|papa|grand[ -]?m\w+|grand[ -]?p\w+)\b")
+# "T'as reçu le code du colis? Envoie-le-moi, je passe le chercher" is a friend. The one who says "vous" may be a false courier.
+_PARCEL, _FORMAL = _any(r"\bcodes? (?:de retrait )?(?:du |de ton |de ta |de la |pour le |pour ton )?(?:colis|paquet|commande)\b"), _any(r"\b(?:vous|votre|vos|(?!assez\b)\w{3,}ez)\b")
 _MY_ACCOUNT = _any(r"\b(?:insta\w*|facebook|fb|messenger|snap\w*|tik ?tok|telegram|whats ?app|discord|gmail|icloud|compte|profil)\b", r"\b(?:recuper\w+|debloqu\w+|contact de confiance|amis? de confiance)\b")
 _VOTE = _any(r"\bvot(?:e|er|ez|es)\b", r"\b(?:concours|candidature|ambassad\w+)\b", r"\bbesoin de (?:ta|votre|vos|ta petite) voix\b")
 # No real vote needs your WhatsApp.
@@ -65,11 +67,15 @@ _UNOPENED = _any(r"\bsans (?:le |la |l|y |meme )?(?:ouvrir|cliquer|toucher|regar
 
 # --- Money "sent by mistake". What came may be fake or stolen, and what goes back is your own.
 _PAID = r"(?:[tl]?envoy(?:e|er)|virer?|transfere|paye|verse|regle|depose|recu|mis|virements?|virment|transfert|depot|interac|paylib|wero|lydia|paypal|paiement|versement|revolut|bizum|credite|tombes? (?:dans|sur) (?:ton|votre) compte)"
-_WRONG = (r"(?:par (?:erreur|accident|megarde|inadvertance|distraction)|(?:une|mon|cette|petite|grosse) erreur|erreur (?:de|sur|dans)|(?:une|sa|ma) (?:faute|coquille|fausse manip\w*)|fausse manip\w*|(?:de|en) trop|trop (?:eleve|cher|percu|paye)|"
+_WRONG = (r"(?:par (?:erreur|accident|megarde|inadvertance|distraction)|(?:une|mon|cette|petite|grosse) erreur|erreur (?:de|sur|dans)|(?:une|sa|ma) (?:faute|coquille|fausse manip\w*)|fausse manip\w*|(?:de|en) trop|trop (?:eleve|cher|paye)|"
           r"au lieu d|mauvais(?:e)? (?:\w+ )?(?:compte|num\w*|personne|adresse|destinataire|contact|courriel|cellulaire|montant)|tromp(?:e|ee|er|ant|es)\b|(?:lancien|un ancien|le vieux|un autre) (?:num\w*|compte|contact)|"
           r"cest (?:toi|vous) qui (?:la|las|les|lavez|lauriez|as|avez) (?:eu|recu)|n?etait pas pour (?:toi|vous)|inverse (?:un|deux|les) chiffres?|un chiffre de|doigt a glisse|cest alle (?:a|chez) (?:toi|vous)|cetait pour (?:mon|ma|mes|une? autre))")
 _MONEY_SENT = _any(_SUM, r"\b(?:envoy\w+|vire[rz]?|transfere[rz]?) \d{2,5}\b(?! (?:messages?|photos?|fois|textos?|courriels?|personnes?|invitations?)\b)")
 _PAID_WRONG = _any(rf"\b{_PAID}\b.{{0,90}}\b{_WRONG}", rf"\b{_WRONG}.{{0,70}}\b{_PAID}\b")
+# An office that paid too much takes it back its own way, and a shop wants its shoes back.
+_AN_OFFICE = _any(r"\b(?:caf|cpam|ameli|france travail|pole emploi|impots|tresor public|arc|revenu quebec|retraite quebec|rrq|ramq|cnesst|service canada|allocations?|vos prestations?|trop percus?)\b")
+_BY_APP = _any(r"\b(?:interac|wero|paylib|paypal|lydia|revolut|bizum|pcs|transcash|neosurf|cartes? cadeaux?|crypto\w*|bitcoins?|western union|moneygram)\b")
+_GOODS = _any(r"\bmauvaise? (?:taille|couleur|pointure|article|modele|produit|commande|colis)\b", r"\betiquette (?:de )?retour\b")
 # "Papa, je t'ai viré 200 € par erreur" is a child.
 _TO_FAMILY = re.compile(r"\W{0,3}(?:(?:salut|coucou|allo|oups|bonjour|cc|desolee?)\W{1,3})?(?:papa|maman|mamie|papi|mamy|papy|cherie?|mon amour|bebe)\b")
 _BY_MISTAKE = _any(r"\bpar (?:erreur|accident|megarde|inadvertance|distraction)\b", r"\b(?:mauvais(?:e)?|tromp\w+|fausse manip\w*)\b")
@@ -111,7 +117,7 @@ _THREAT = _any(r"\bmandat (?:d|contre|a votre|est|sera|emis|pret|actif)", r"\b(?
                r"\bvous (?:serez|allez etre|risquez|encourez|faites lobjet)\b.{0,40}\b(?:arrete\w*|detenue?s?|garde a vue|prison|poursuivi\w*|poursuites?|enquete|procedure|mandat|saisie|condamne\w*|expulse\w*|ordonnance)\b", r"\bvous arreter\b|\bvenir vous chercher\b",
                r"\b(?:poursuites?|procedure|enquete|action|affaire) (?:\w+ )?(?:judiciaires?|penales?|criminelles?|dexpulsion|de saisie)\b", r"\bplainte (?:a ete |est |penale )?(?:deposee )?(?:contre vous|a votre (?:encontre|nom)|vous vise)\b", r"\bdossier criminel\b",
                r"\bgel (?:de|du)\b", r"\bmanque votre comparution\b.{0,80}\b(?:mandat|arret\w+)\b", r"\bmandat\b.{0,20}\b(?:a votre nom|contre vous)\b", r"\bblanchiment\b", r"\btrafic de (?:drogue|stupefiants)\b", r"\bfraude (?:fiscale|a votre nom)\b",
-               r"\b(?:suspendu|annule|bloque|utilise|implique|compromis|apparait|associe|cite)\w*\b.{0,60}\b(?:crimes?|criminel\w*|escroquerie|fraude|infractions?|delits?|blanchiment)\b", r"\binfractions? (?:\w+ )?(?:graves?|majeures?|penales?|criminelles?)\b",
+               r"\b(?:suspendu|annule|bloque|utilise|implique|compromis|apparait|associe|cite(?!e?s? (?:a|comme|en tant)\b))\w*\b.{0,60}\b(?:crimes?|criminel\w*|escroquerie|fraude|infractions?|delits?|blanchiment)\b", r"\binfractions? (?:\w+ )?(?:graves?|majeures?|penales?|criminelles?)\b",
                r"\b(?:transmi\w+|transfere\w*|envoye\w*) (?:\w+ )?(?:au|a la|a un) (?:tribunal|justice|parquet|procureur|huissier|juge)\b", r"\bimmobilisation (?:du|de votre) vehicule\b", r"\bpassibles? (?:de |d)(?:\w+ )?(?:prison|poursuites?|arrestation|emprisonnement|incarceration)\b")
 _CALL_THEM = _any(r"\b(?:r?appel\w*|telephon\w+|contact\w+|communiqu\w+|compos\w+|joign\w+|joindre|parle\w*)\b.{0,70}(?:\b|\+)(?:\d[ .()-]{0,2}){9,13}\b",
                   r"\bcompos\w+ le \d\b", r"\b(?:contact\w+|ecri\w+|repond\w*|joign\w+)\b.{0,50}\b(?:whats ?app|telegram)\b", r"\brappelez(?: \w+)? avant qu\w*\b")
@@ -121,7 +127,7 @@ _ANSWER_NOW = _any(r"\brepond\w* (?:(?:tout de suite|vite|immediatement|rapideme
 _NEWS = _any(r"\b(?:temoins?|renseignements? sur|a ete arrete\w*|un suspect|suspects|objet perdu|retrouve\w*|jures?|benevol\w*)\b", r"\bsi vous avez (?:des |une? |ete |vu )", r"\b(?:en cas dabsence|si vous ne (?:vous )?(?:presentez|venez|comparaissez))\b", r"\b(?:fraudeurs|arnaqu\w+|escrocs|hameconnage|faux (?:policiers?|agents?|huissiers?)|(?:font|fait|faire|faisant) passer pour)\b")
 
 # "La police ne vous appellera jamais pour un mandat": the police warning you of these texts.
-_ADVICE = _any(r"\b(?:appel|contact|demand|envo|ecri|text|telephon)\w* jamais\b[^.!?]{0,90}")
+_ADVICE = _any(r"\b(?:appel|contact|demand|envo|ecri|text|telephon)\w* jamais\b(?! (?:plus|encore|deux fois))" + _TO_ITS_END)
 
 # --- Nobody rich hands out money by text.
 _BIG = r"(?:(?:\d{1,3}(?:[ .,]\d{3}){1,4}|\d{4,7}|(?:\d{1,3}|un|deux|trois|cinq|dix) (?:mille|millions?)) ?(?:de )?(?:\$|€|e\b|eur\w*|dollars?|cad|francs)|\d{1,3} millions?\b)"
@@ -168,7 +174,7 @@ def _in_one(text: str) -> str:
 
 
 def _wants_your_code(text: str) -> bool:
-    if _HARMLESS.search(text):
+    if _HARMLESS.search(text) or _PARCEL.search(text) and not _FORMAL.search(text):
         return False
     if _near(_A_CODE, _CODE_CAME, text, 90) and _near(_A_CODE, _WANTS_IT, text, 170):
         return True
@@ -190,7 +196,7 @@ def french_trick(plain: str) -> str:
     if _wants_your_code(said) or _MY_ACCOUNT.search(said) and _wants_your_link(said) or \
             _NEW_PHONE.search(said) and _NUMBER_COMES.search(said) and (_WANTS_IT.search(said) or _LINK_BACK.search(said)):
         return "code"
-    if _MONEY_SENT.search(text) and not _TO_FAMILY.match(text) and _near(_PAID_WRONG, _RETURN_IT, text, 160) and _large(text, 50 if _BY_MISTAKE.search(text) else 100):
+    if _MONEY_SENT.search(text) and not _TO_FAMILY.match(text) and not (_AN_OFFICE.search(text) and not _BY_APP.search(text)) and not _GOODS.search(text) and _near(_PAID_WRONG, _RETURN_IT, text, 160) and _large(text, 50 if _BY_MISTAKE.search(text) else 100):
         return "mistake"
     if _near(_BUY, _CARD, text, 90) and (_HUSH.search(text) or _CANT_TALK.search(text)) and (_SEVERAL.search(text) or _NUMBERS.search(text)) and \
             not (_AN_OCCASION.search(text) and not _NUMBERS.search(text)):
