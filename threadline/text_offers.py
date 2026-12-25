@@ -128,9 +128,10 @@ _SEND_MONEY = _any(rf"\b(?:send|transfer|lend|need|pay)\b.{{0,25}}(?:{_SUM}|\bmo
 # "I'm in jail" with a price on it. News about somebody else's arrest asks you for nothing.
 _ARRESTED = _any(r"\b(?:i'?m|i am|i was|i got|i'?ve been|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) (?:is|was|has been|got))\b"
                  r".{0,60}\b(?:(?:in|to) (?:police )?(?:jail|custody(?! (?:court|hearing|battle|of))|prison)|arrested|locked up|detained|"
-                 r"held by (?:the )?police)\b")
+                 r"held by (?:the )?police)\b",
+                 r"\b(?:police|cops|they|jail)\b.{0,20}\b(?:(?:wo ?n'?t|will not|refuse to) (?:release|let) me|(?:are |r |is )?(?:holding|keeping) me)\b")
 _AT_THE_STATION = _any(r"\b(?:i'?m|i am|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) is)\b.{0,30}\bpolice station\b")
-_TO_GET_OUT = _any(rf"\b(?:needs?|send|wire|e-?transfer|pay)\b.{{0,25}}(?:{_SUM}|\b\d{{1,3}}k\b|\b\d{{3,6}}\b)", rf"\bbail\b.{{0,20}}{_SUM}",
+_TO_GET_OUT = _any(rf"\b(?:needs?|send|wire|e-?transfer|pay)\b.{{0,25}}(?:{_SUM}|\b\d{{1,3}}k\b|\b\d{{3,6}}\b)", rf"\bbail\b.{{0,20}}{_SUM}", rf"\b(?:post|pay|for)\b.{{0,15}}{_SUM}.{{0,10}}\bbond\b",
                    r"\b(?:money for|post) bail\b", r"\bbail (?:money|is)\b")
 _BAIL = _any(r"\b(?:bail|gift cards?)\b")
 _IN_SECRET = _any(r"\b(?:lawyer|attorney)\b", r"\b(?:do ?n'?t tell|tell (?:nobody|no one)|between us)\b")

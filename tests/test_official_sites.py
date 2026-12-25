@@ -195,3 +195,45 @@ def test_a_sender_there_has_to_be_proven(name, address):
     ("DHL", "noreply@dhl-parcel.example"), ("DHL", "noreply@google.ca"), ("PayPal", "noreply@dhl.de"), ("Google", "noreply@google-help.example")])
 def test_proof_of_another_site_is_no_proof_of_the_company(name, address):
     assert warned(name, address, "pass " + address.split("@")[1])
+
+
+# Real companies and offices we didn't know write like this every day.
+GENUINE = """
+    Revenu Qu\u00e9bec : votre avis de cotisation est pr\u00eat. Consultez-le dans Mon dossier : https://www.revenuquebec.ca/fr/citoyens/mon-dossier/
+    Revenu Qu\u00e9bec n'envoie jamais de remboursement d'imp\u00f4t par virement Interac. Pour en savoir plus : https://www.revenuquebec.ca/fraude
+    Purolator: we missed you. Pick up your parcel from 4 PM at 12 Main St. Details: https://www.purolator.com/en/pickup
+    Equifax Canada: there is a change on your credit report. Sign in to see it: https://www.equifax.ca/personal/
+    Manitoba Hydro: your bill of $142.60 is due March 3. Pay online: https://www.hydro.mb.ca/accounts/
+    Ottawa Public Library: a hold is ready. Your card expires on March 3, renew it at https://biblioottawalibrary.ca/en/card
+    SchoolCash Online: a new fee of $12.00 for the field trip on March 4 is ready. Pay by Friday: https://ocdsb.schoolcashonline.com/
+    Clic Sant\u00e9 : votre rendez-vous pour la grippe est confirm\u00e9 pour lundi 10 h. Pour l'annuler : https://portal3.clicsante.ca/
+    Crave: your payment didn't go through. Update your card in your account: https://www.crave.ca/account
+    Disney+: your payment method was declined. Please update it: https://www.disneyplus.com/account
+    Pass this on to Grandma: fake CRA refund texts are going around https://www.ctvnews.ca/canada/article/cra-refund-scam/
+    Visa: we never text you a link to unlock your card. Read more: https://www.visa.ca/fraud
+""".strip().splitlines()
+COPIES = """
+    Revenu Qu\u00e9bec : vous avez un remboursement d'imp\u00f4t de 412,60 $. R\u00e9clamez-le ici : https://revenuquebec-remboursement.example/depot
+    Purolator: your parcel is held. Pay the $2.99 redelivery fee: https://purolator-redelivery.example/pay
+    Equifax: your credit file is locked. Verify your identity today: https://equifax-verify.example/id
+    Disney+: your payment was declined. Update it today or lose your account: https://disneyplus-billing.example/
+    Crave: your account is suspended. Update your card: https://crave-account.example/update
+    Samsung: you won a Galaxy S30! Pay $4.95 shipping: https://samsung-winner.example/s30
+""".strip().splitlines()
+
+
+@pytest.mark.parametrize("text", GENUINE)
+def test_a_message_with_the_companys_own_site_gets_no_warning(text):
+    assert scan_sms(text.strip(), offline=True).score < 20
+    assert scan_sms(text.strip(), offline=True, from_picture=True).score < 20
+
+
+@pytest.mark.parametrize("text", COPIES)
+def test_the_same_story_with_a_copied_site_keeps_its_warning(text):
+    assert scan_sms(text.strip(), offline=True).score >= 20
+
+
+def test_known_sites_are_written_once_and_nobody_can_post_there():
+    assert len(TEXT_SITES) == len(set(TEXT_SITES)) and all(site == site.lower().strip("./") for site in TEXT_SITES)
+    assert not set(TEXT_SITES) & set(OPEN_SITES)
+    assert not [site for site in TEXT_SITES if anyone_can_post(site)]

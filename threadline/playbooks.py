@@ -763,6 +763,7 @@ _BY_FINDING = {
     "Someone posing as your bank": "bank",
     "Hurries you to call a number about a payment": "bank",
     "Asks for a code sent to you": "account",
+    "Asks for your PIN or a secret number": "bank",
     "Full mailbox, and a link to sign in": "account",
     "Says your mailbox is about to stop working": "account",
 }
