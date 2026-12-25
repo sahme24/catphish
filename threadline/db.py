@@ -661,7 +661,8 @@ RESCAN_MINUTES = 30
 
 
 def _checks_only(case: dict) -> int:
-    return int((case.get("outcome") or {}).get("tone") == "neutral")
+    """0, or which grey label the person saw (outcome.grey)."""
+    return outcome.grey(case.get("outcome"))
 
 
 def _all_minor(*results) -> int:
@@ -709,9 +710,9 @@ def record_scan(user_id: int | None, case: dict, view: senders.View | None = Non
     verdict, confidence, score = case["verdict"], case["confidence"], case["score"]
     key = outcome.clean((case.get("outcome") or {}).get("key"))
     checks_only = _checks_only(case)
-    view = view or senders.View(key=key, score=score, neutral=bool(checks_only))
+    view = view or senders.View(key=key, score=score, grey=checks_only)
     key, score = view.key, view.score
-    checks_only = int(view.neutral or checks_only)
+    checks_only = view.grey or checks_only
     floor_score, floor_outcome, floor_minor, minor = 0, "", 0, int(view.minor)
     with _connect() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -750,7 +751,7 @@ def record_scan(user_id: int | None, case: dict, view: senders.View | None = Non
 
 def update_scan_result(user_id: int, row, case_id: str, verdict: str,
                        confidence: str, score: int, result: str = "",
-                       opened=0, checks_only: bool = False,
+                       opened=0, checks_only: int = 0,
                        view: senders.View | None = None, seen: tuple[str, int] = ("", 0)) -> None:
     """Rewrite the verdict of one saved scan.
 
@@ -789,7 +790,7 @@ def update_scan_result(user_id: int, row, case_id: str, verdict: str,
         conn.execute(
             "UPDATE scans SET verdict = ?, confidence = ?, score = ?, outcome = ?, checks_only = ?,"
             " list_mark = ?, minor_only = ? WHERE id = ?",
-            (verdict, confidence, score, kept, int(bool(checks_only) and clean), mark, minor, row))
+            (verdict, confidence, score, kept, int(checks_only) if clean else 0, mark, minor, row))
 
 
 def _floor(line, seen: tuple[str, int]) -> tuple[int, str, int]:
@@ -943,7 +944,7 @@ def raise_scan_result(user_id: int, row: int, verdict: str, confidence: str,
             minor = _all_minor((before["outcome"] or outcome.from_verdict(before["verdict"]),
                                 before["minor_only"]), (result, bool(view and view.minor)))
             clean = _reads_clean(key, mark, before["sender_check"], minor)
-            conn.execute("UPDATE scans SET score = ?, outcome = ?, checks_only = checks_only AND ?,"
+            conn.execute("UPDATE scans SET score = ?, outcome = ?, checks_only = checks_only * ?,"
                          " list_mark = ?, minor_only = ? WHERE id = ? AND user_id = ?",
                          (score, key, clean, mark, minor, row, user_id))
 
@@ -1288,10 +1289,10 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
         key, scan["score"] = _as_listed(scan)
         for private in ("list_mark", "sender_check", "minor_only"):
             del scan[private]
-        checks_only = scan.pop("checks_only") and key == outcome.NOTHING_FOUND
+        grey = scan.pop("checks_only") if key == outcome.NOTHING_FOUND else 0
         scan["outcome"] = key
-        scan["verdict_label"] = outcome.CHECKS_ONLY if checks_only else outcome.LABELS[key]
-        scan["tone"] = "neutral" if checks_only else outcome.TONES[key]
+        scan["verdict_label"] = outcome.grey_label(grey) if grey else outcome.LABELS[key]
+        scan["tone"] = "neutral" if grey else outcome.TONES[key]
         scans.append(scan)
     return scans
 
