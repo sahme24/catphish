@@ -13,17 +13,19 @@ import re
 from . import base_models
 from .advice import advice_for
 from .clickfix import message_finding
-from .content import content_findings
+from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
-from .email_picture import email_findings, only_sends_a_card, without_ways_to_cancel, words_of_email
+from .email_picture import email_findings, in_an_email, only_sends_a_card, words_of_email
+from .email_tricks import WANTS_DETAILS, email_tricks, nobody_greeted
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .playbooks import classify
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
+from .shown_sender import MISMATCH, sender_in_picture, shown_sender_findings
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
+    _KNOWN_NAME, OPEN_SITES, STORY_NEAR, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
     story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_french import french_findings
@@ -116,6 +118,16 @@ def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = Fal
                         "registered shortcodes, so a 10-digit sender is a smishing "
                         "hallmark.", weight=10, category="sender")]
     return [Finding(INFO, "Unrecognized sender format", sender, category="sender")]
+
+
+def _email_sender(address: str) -> Finding:
+    """What a picture of an open email can say about who sent it."""
+    if address:
+        return Finding(INFO, "The picture shows the sender's address",
+                       "We compare it with the sender's name. A picture can't prove who sent it.", category="sender")
+    return Finding(INFO, "The picture doesn't show the sender's address",
+                   "Open the sender's details in your mail app and take the picture again, and we can compare it with the name.",
+                   category="sender")
 
 
 def _about_a_big_name(words: str) -> bool:
@@ -212,10 +224,10 @@ def _own_words(text: str) -> str:
     return " ".join(kept)
 
 
-def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...], whole: bool) -> list[Finding]:
     """`lines` is the text with its line breaks: a new line starts a new sentence."""
     for piece, sites in pieces(lines, hosts):
-        read = as_told(piece, sites, official, own)
+        read = as_told(piece, sites, official, own, whole)
         # An official site next to it proves nothing when the text asks you to call, reply or pay.
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
@@ -232,6 +244,8 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
 
     sender_sev = WARN if by_cat("sender", WARN) else INFO
     sender_sub = "gateway/number" if sender_sev == WARN else (sender[:16] or "unknown")
+    if strange := next((f for f in findings if f.title == MISMATCH), None):
+        sender_sub, sender_sev = "name doesn't fit", strange.severity
     chain = [ChainNode("Sender", sender_sub, sender_sev)]
 
     lure_sev = BAD if by_cat("domain", BAD) else \
@@ -283,9 +297,11 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # A phone's header around the message isn't part of its words. The links,
     # and everything that is shown or kept, still come from the whole picture.
     seen_sender, message = split_picture(text) if from_picture else ("", text)
-    letter = words_of_email(text) if from_picture and not seen_sender else ""      # a picture of an open email
+    shown = sender_in_picture(text) if from_picture and not seen_sender else None
+    # In a picture of an open email its own words count, not the "View security details" of the app around them.
+    letter = shown and (shown.letter or words_of_email(text)) or ""
     if from_picture:
-        message = words_of_sender(message)
+        message = letter or words_of_sender(message)
     if sender.strip():
         seen_sender = ""
     links = list(dict.fromkeys([m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)))
@@ -302,7 +318,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # info requests, authority claims) from the config-driven layer.
     words, disguised = reveal(message)
     lines, words = words, " ".join(words.split())
-    language, lang_findings, matched_phrases = content_findings(words, kind="sms")
+    language, lang_findings, matched_phrases = content_findings(words, kind="email" if letter else "sms", style=not letter)
     if not from_picture:
         lang_findings += disguise_findings(disguised)
     lang_findings += injection_findings(text)
@@ -311,9 +327,11 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
 
     posing = bool(seen_sender or sender) and poses_as_office(
         lines, any(not vouched_for((_safe_urlparse(u.goes_to or u.url).hostname or "").lower()) for u in urls))
-    findings = _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
+    findings = [_email_sender(shown.address)] if letter and not sender.strip() else \
+        _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
-    findings += _lure_findings(words, urls)
+    # A shop's email names its courier and its bank, and links to neither.
+    findings += [] if letter else _lure_findings(words, urls)
     findings += lang_findings
     told: list[Finding] = []
     if not any(f.title.startswith("Brand lure") for f in findings):
@@ -324,21 +342,24 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
 
-        def tells(words: str, lines: str) -> list[Finding]:
-            return story_findings(words, hosts, official + shared + own) or \
-                text_story_findings(words, hosts, official, own) or \
-                next(filter(None, (_newer_stories(part, hosts, official, own) for part in unwrap(lines, from_picture))), [])
-
-        told = tells(words, lines)
-        if letter and told:
-            if told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
-                told = []
-            elif (rest := without_ways_to_cancel(words)) != words:
-                told = tells(rest, without_ways_to_cancel(lines))
-    # One story, one warning: the one that says most.
-    if letter and (found := email_findings(letter)) and found[0].weight >= sum(f.weight for f in told):
-        told = found
+        told = story_findings(words, hosts, official + shared + own, near=STORY_NEAR if letter else 0) or \
+            text_story_findings(words, hosts, official, own, whole=bool(letter)) or \
+            next(filter(None, (_newer_stories(part, hosts, official, own, bool(letter)) for part in unwrap(lines, from_picture))), [])
+        if letter and told and told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
+            told = []
+        if letter:
+            told = in_an_email(told)
+            mail = email_findings(letter, shown.name, shown.address)
+        else:
+            mail = [f for f in (email_tricks(words, by_email=False),) if f]
+        # One story, one warning: the one that says most.
+        if mail and mail[0].weight >= sum(f.weight for f in told):
+            told = mail
     findings += told
+    if letter and not any(f.title == WANTS_DETAILS for f in told):
+        findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings)),) if f]
+    if shown and shown.address:
+        findings += shown_sender_findings(*shown)
     if cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this text",

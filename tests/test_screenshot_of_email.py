@@ -70,6 +70,9 @@ WANTS_CARDS = (
     "Happy holidays from your team. We are short of gift cards for the raffle, what are the codes on yours? Reply here.",
     "Your e-gift card is ready. Your tax debt can be settled with a gift card, read the code to our officer.",
     "Get some gift cards for me, scratch the code off and photograph them. It never expires.",
+    "Buy gift cards worth $500 and keep the receipts. Karen collects the codes at noon.",
+    "Kindly get gift cards for the donors, then dictate the codes over the phone.",
+    "Your balance is settled once gift cards for $800 are handed in. Use the form below for the codes.",
 )
 BOOKED = (
     "This is a reminder of your appointment with Dr. Lam on Tuesday, January 5 at 10:15 a.m. Please bring your health card and "
@@ -82,6 +85,7 @@ NOT_JUST_BOOKED = (
     "Your appointment is booked for Friday. Your bank account has been suspended. To cancel or reschedule, call 1-888-555-0141.",
     "Your bank card has been blocked. An appointment is booked for you with our security team. To cancel, call 1-888-555-0141 now.",
     "An order of $899.00 for an iPhone is booked on your card. To cancel, call our fraud office at 1-888-555-0141.",
+    "Your Geek Squad visit is booked. $399.99 will be taken from your account today. To cancel, call 1-888-555-0141.",
 )
 
 

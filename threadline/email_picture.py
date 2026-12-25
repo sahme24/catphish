@@ -1,22 +1,25 @@
-"""A screenshot of an email that is open on a phone, in Apple's Mail app or in the Gmail app.
+"""A screenshot of an email that is open on a phone.
 
-The sender's address isn't in such a picture, and there is often no link either, only a
-button. So what counts is the letter itself. Rules made for emails read it here, next to
-the ones for text messages, and only for a picture that shows one of these two apps.
-Shops and clinics write things in an email that would be odd in a text. Those are left
-alone only when nothing is asked of you, since a scammer can borrow every other word.
+There is often no link in it, only a button, and most don't show the sender's address
+(shown_sender.py reads it where they do). So what counts is the letter itself. Rules made
+for emails read it here, next to the ones for text messages, and only for a picture that
+shows an email. Shops and clinics write things in an email that would be odd in a text.
+Those are left alone only when nothing is asked of you, since a scammer can borrow every
+other word.
 """
 
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from .disguise import reveal
+from .email_tricks import email_tricks
 from .imposters import imposter_findings
 from .letters import letter_findings
 from .models import WARN, Finding
 from .parser import ParsedEmail
-from .stories import _CHARGED, _any, _flat, email_story_findings
+from .stories import _any, _flat, email_story_findings
 
 _TOP = 16           # lines: a long subject takes four or five of them
 _FOOT = 220         # characters: the buttons under an email
@@ -90,15 +93,34 @@ def _same_password(text: str) -> list[Finding]:
 _AN_I = re.compile(r"(?<![^\s\"'(])\|(?=['\u2019]?\s?[a-z])")
 
 
-def email_findings(message: str) -> list[Finding]:
-    """At most one warning about the words of an email in a screenshot (see words_of_email)."""
+def email_findings(message: str, name: str = "", address: str = "") -> list[Finding]:
+    """At most one warning about the words of an email in a screenshot. The name and the address are the sender's, if it shows them."""
     message = _AN_I.sub("I", reveal(message[:20_000])[0])
-    letter = ParsedEmail(from_display="", from_addr="", reply_to="", return_path="", subject="", date="", sender_ip="",
+    letter = ParsedEmail(from_display=name, from_addr=address.lower(), reply_to="", return_path="", subject="", date="", sender_ip="",
                          spf="unknown", dkim="unknown", dmarc="unknown", spf_detail="", dkim_detail="", dmarc_detail="",
                          body_text=message, pages=(), body_seen=message)
-    # Nothing is known about the sender, so only the words of the letter count in these.
     found = letter_findings(letter) or email_story_findings(letter, [], False) or imposter_findings(letter, [])
-    return [f for f in found if f.weight][:1] or _same_password(_flat(message))
+    words = _flat(message)
+    said = [f for f in (*found, *_same_password(words), email_tricks(words)) if f and f.weight]
+    return sorted(said, key=lambda f: -f.weight)[:1]
+
+
+# Shops and newsletters say these things in most of their emails, and an email is long enough to
+# hold both halves of a story by chance. The first ones prove nothing there, the others a little.
+_ONLY_IN_TEXTS = frozenset((
+    "Account problem with an unknown link", "\"Wasn't you?\" with an unknown link", "Job offer from a stranger"))
+_LITTLE = frozenset((
+    "Common scam story with a link", "Threat to cut you off", "Prize you didn't enter for", "Parcel with an unknown link"))
+
+
+def in_an_email(told: list[Finding]) -> list[Finding]:
+    """What a story made for text messages is worth in an email."""
+    if not told or told[0].title in _ONLY_IN_TEXTS:
+        return []
+    if told[0].title not in _LITTLE:
+        return told
+    detail = told[0].detail.replace("Scam texts often", "Scam emails often")
+    return [replace(told[0], weight=10, detail=f"{detail} Real companies write about this too, so on its own it is only a small sign.")]
 
 
 # ---- what shops and clinics write in an email -------------------------------
@@ -112,20 +134,14 @@ _WANTS_CARDS = _any(
     r"employees?|vendors?|irs|arrest\w*|warrants?|fines?|bail|debts?|taxes|meeting|conference|asap|urgent\w*|quietly|surprise|"
     r"(?:get|buy|pick up|purchase|grab)(?: me| us| them)? (?:some|a few|several|the|two|three|four|five|six|ten|\d{1,2})(?: \S{1,15}){0,3} cards|"
     r"can you|could you|would you|will you|are you|i need|i want|i would|i'd|i'll|i am|i'm)\b")
-_BOOKED = _any(r"\b(?:appointments?|bookings?|reservations?|booked|check-?up|(?:your|a) visit|rendez-vous)\b")
-_A_BILL = _any(r"\b(?:orders?|purchases?|transactions?|invoices?|subscriptions?|renew\w*|refunds?|payments?|paid|withdraw\w*|transfers?)\b")
-_TO_CANCEL = re.compile(r"\b(?:(?:if you )?(?:need|want|wish|have) )?to (?:(?:change|move|reschedule|modify)(?: or |, | / |/))?cancel\b"
-                        r"(?:(?: or |, | / |/)(?:change|move|reschedule|modify))?", re.I)
+_GET_CARDS = _any(r"\b(?:get|buy|pick up|purchase|grab|procure|order|collect|go|stop|bring|find)\b[^.!?]{0,60}\bcards\b")
+_GIFT_CARD = r"(?:e-?)?gift ?cards?\b"
+_CARD_CAME = _any(
+    rf"\b(?:sent|bought|gave|got|treated) you\b[^.!?]{{0,50}}\b{_GIFT_CARD}", rf"\b(?:here(?:'s| is| are)|enjoy|redeem|you(?:'ve| have)? (?:received|redeemed|earned|got))\b[^.!?]{{0,60}}\b{_GIFT_CARD}",
+    rf"\byour (?:(?!(?:is|are|was|be|by|in|if|to|or|as|and|via|once|when|with|after|until|unless|before|through|using)\b)\S{{1,15}} ){{0,4}}{_GIFT_CARD} (?:order |balance |code |number |purchase )?(?:is|are|has|have|was|of|from|for|will)\b")
 
 
 def only_sends_a_card(message: str) -> bool:
-    """True for an email that brings or sells a gift card and asks nothing about it."""
-    return not _WANTS_CARDS.search(_flat(_AN_I.sub("I", message)))
-
-
-def without_ways_to_cancel(message: str) -> str:
-    """A reminder of an appointment without its "to cancel or reschedule", which isn't a threat
-    to cancel anything. The number to call stays. A bill keeps those words."""
-    if _BOOKED.search(message) and not _CHARGED.search(message) and not _A_BILL.search(message):
-        return _TO_CANCEL.sub("", message)
-    return message
+    """True for an email that brings you a gift card and asks nothing about it."""
+    message = _flat(_AN_I.sub("I", message))
+    return bool(_CARD_CAME.search(message)) and not _WANTS_CARDS.search(message) and not _GET_CARDS.search(message)
