@@ -15,7 +15,7 @@ EDGE = 56    # how far the soft edge of the page reaches up
 
 WHERE = """() => {
   const box = name => { const r = document.querySelector(name).getBoundingClientRect(); return [r.top, r.bottom]; };
-  return {title: box('.hero h1'), menu: box('.navbar'), cat: box('.hero-art rect[y="480"]'), first: box('.first'),
+  return {title: box('.hero h1'), menu: box('.navbar'), cat: box('.hero-art rect[y="480"]'), first: box('.first-screen'),
           note: box('#heroNote'), page: box('.sheet')[0], window: innerHeight};
 }"""
 
@@ -44,7 +44,7 @@ def _contrast(over, under):
 
 
 def _larger_words(page, times):
-    page.evaluate("""times => { const all = [...document.querySelectorAll('.first, .first *')].filter(el => !el.closest('svg'));
+    page.evaluate("""times => { const all = [...document.querySelectorAll('.first-screen, .first-screen *')].filter(el => !el.closest('svg'));
       const sizes = all.map(el => parseFloat(getComputedStyle(el).fontSize));
       all.forEach((el, i) => el.style.setProperty('font-size', sizes[i] * times + 'px', 'important')); }""", times)
     page.wait_for_timeout(100)
@@ -88,11 +88,11 @@ def test_the_whole_cat_is_seen_before_the_page_covers_it(site, width, height, ti
 def test_nothing_covered_can_be_tapped(site, width, height):  # noqa: F811
     browser, base = site
     page = _phone(browser, base, "iphone", width, height)
-    for y in range(0, page.evaluate("document.querySelector('.first').offsetHeight") + 60, 45):
+    for y in range(0, page.evaluate("document.querySelector('.first-screen').offsetHeight") + 60, 45):
         _scroll(page, y)
         assert page.evaluate("""edge => {
           const page = document.querySelector('.sheet').getBoundingClientRect().top, wrong = [];
-          for (const el of document.querySelectorAll('.first a, .first button')) {
+          for (const el of document.querySelectorAll('.first-screen a, .first-screen button')) {
             const r = el.getBoundingClientRect();
             for (let y = Math.max(1, r.top + 1); r.width && y < Math.min(r.bottom, innerHeight); y += 3) {
               const hit = el.contains(document.elementFromPoint(r.left + r.width / 2, y));
@@ -101,6 +101,84 @@ def test_nothing_covered_can_be_tapped(site, width, height):  # noqa: F811
           }
           return wrong;
         }""", EDGE) == [], y
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(320, 568), (360, 640), (375, 667), (390, 844), (393, 793), (430, 932)])
+def test_a_message_under_the_buttons_moves_nothing_above_it(site, width, height):  # noqa: F811
+    """"There's nothing copied yet" makes the first screen taller. The button must not run away from the finger."""
+    browser, base = site
+    tapped = 0
+    for y in (0, 60, 200, 300):
+        page = _phone(browser, base, "iphone", width, height)
+        page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {read: async () => [], readText: async () => ''}})")
+        before, button = _where(page, y), page.locator("#askPaste").bounding_box()
+        if button["y"] >= 0 and button["y"] + button["height"] < min(before["page"], height) - EDGE:
+            page.locator("#askPaste").evaluate("el => el.click()")
+            until(page, "document.getElementById('askNote').textContent")
+            page.wait_for_timeout(200)
+            now, tapped = page.evaluate(WHERE), tapped + 1
+            for name in ("title", "menu"):
+                assert now[name] == pytest.approx(before[name], abs=1), (y, name)
+            assert page.locator("#askPaste").bounding_box()["y"] == pytest.approx(button["y"], abs=1), y
+            # Back at the top it makes room for the message, and the whole cat can be seen again.
+            at = _where(page, _to_the_cat(page))
+            assert at["cat"][1] <= min(at["page"], at["window"]) - EDGE
+        page.context.close()
+    assert tapped >= 2
+
+
+@pytest.mark.parametrize("y", [0, 150, 300, 500, 700, 900])
+def test_turning_the_phone_and_back_keeps_your_place(site, y):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    start = _where(page, y)
+    for width, height in ((793, 393), (393, 793)):
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(300)
+        if width > height and 200 < start["page"] < 380:
+            assert page.evaluate(WHERE)["page"] < 393, "what you read is still in the window"
+    now = page.evaluate(WHERE)
+    assert now["page"] == pytest.approx(start["page"], abs=3) and now["title"] == pytest.approx(start["title"], abs=3)
+    page.context.close()
+
+
+@pytest.mark.parametrize("words", ["3 free AI scans", "Paste and check"])
+def test_words_under_the_page_can_be_searched_for(site, words):  # noqa: F811
+    """Whoever looks for them with the browser's own search sees them, also from further down."""
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    _scroll(page, 1500)
+    page.wait_for_timeout(100)
+    assert page.evaluate("words => window.find(words, false, false, true)", words)
+    page.wait_for_timeout(1000)
+    top, bottom, sheet = page.evaluate("""() => { const r = getSelection().getRangeAt(0).getBoundingClientRect();
+      return [r.top, r.bottom, document.querySelector('.sheet').getBoundingClientRect().top]; }""")
+    assert 0 <= top and bottom <= min(sheet, 793) - EDGE / 2, (top, bottom, sheet)
+    page.context.close()
+
+
+def test_on_the_way_back_the_page_uncovers_it_again(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    down = _to_the_cat(page)
+    still = _where(page, down + 100)
+    _scroll(page, 2000)
+    for y in range(1500, int(down) + 100, -120):
+        page.evaluate("dispatchEvent(new Event('touchmove'))")    # somebody scrolls there by hand
+        now = _where(page, y)
+        if now["page"] > 0:
+            assert now["title"] == pytest.approx(still["title"], abs=1) and now["cat"] == pytest.approx(still["cat"], abs=1), y
+    assert now["page"] > 300
+    page.context.close()
+
+
+def test_only_the_first_screen_stays(site):  # noqa: F811
+    """The examples further down have lines and boxes with names of their own."""
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    assert page.evaluate("[...document.querySelectorAll('.sheet, .sheet *, .site-foot *')].filter(el => getComputedStyle(el).position === 'sticky').map(el => el.className)") == []
+    assert page.evaluate("getComputedStyle(document.querySelector('.first-screen')).position") == "sticky"
     page.context.close()
 
 
@@ -114,7 +192,7 @@ def test_a_keyboard_that_steps_back_brings_the_page_up(site):  # noqa: F811
         page.keyboard.press("Shift+Tab")
         page.wait_for_timeout(40)
         at = page.evaluate("""() => { const el = document.activeElement, r = el.getBoundingClientRect();
-          return el.closest('.first') && [el.textContent.trim(), r.top, r.bottom, document.querySelector('.sheet').getBoundingClientRect().top]; }""")
+          return el.closest('.first-screen') && [el.textContent.trim(), r.top, r.bottom, document.querySelector('.sheet').getBoundingClientRect().top]; }""")
         if not at:
             break
         seen.append(at[0])
@@ -195,13 +273,13 @@ def test_a_computer_keeps_its_page(site, width):  # noqa: F811
     page.goto(base + "/", wait_until="networkidle")
     start, now = _where(page, 0), _where(page, 200)
     assert now["title"][0] == pytest.approx(start["title"][0] - 200, abs=1)
-    assert page.evaluate("""() => ['.first', '.sheet', '.site-foot'].map(name => { const s = getComputedStyle(document.querySelector(name));
+    assert page.evaluate("""() => ['.first-screen', '.sheet', '.site-foot'].map(name => { const s = getComputedStyle(document.querySelector(name));
       return [s.position, s.zIndex, getComputedStyle(document.querySelector(name), '::before').content]; })""") == [["static", "auto", "none"]] * 3
     _scroll(page, 0)
     assert page.evaluate("""() => {
       const all = [...document.querySelectorAll('body *')].filter(el => !el.closest('svg, .ghost, .catch-chip'));
       const places = () => all.map(el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
-      const before = places(), first = document.querySelector('.first'), at = all.indexOf(first);
+      const before = places(), first = document.querySelector('.first-screen'), at = all.indexOf(first);
       first.replaceWith(...first.childNodes);
       const after = places();
       return all.filter((el, i) => i !== at && before[i] !== after[i]).map(el => el.className || el.tagName);
