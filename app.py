@@ -2881,7 +2881,7 @@ def api_explain(req: ExplainRequest, request: Request,
     db.update_scan_result(user["id"], row, case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
                           req.case.get("links_opened"),
-                          checks_only=presented["outcome"].get("tone") == "neutral", view=view,
+                          checks_only=outcome.grey(presented["outcome"]), view=view,
                           seen=("", 0) if req.case.get("ai_opinion") else _result_sent(req.case))
     presented = _as_kept(user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
@@ -3166,7 +3166,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         await admission.in_thread(
             db.update_scan_result, user["id"], row, case.case_id, case.verdict,
             case.confidence, case.score, presented["outcome"]["key"], opened,
-            checks_only=presented["outcome"].get("tone") == "neutral", view=view, seen=seen)
+            checks_only=outcome.grey(presented["outcome"]), view=view, seen=seen)
     else:
         # It broke off, but a page it had opened counts against the message.
         # That changes the result, so it is shown and not only an error.

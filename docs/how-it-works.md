@@ -37,7 +37,7 @@ Each finding adds to a 0–100 risk score. What you see first is one of three pl
 
 - **Likely scam.** The score is high. Don't click or reply.
 - **Be careful.** The score is in the middle, or our own checks flagged the message and the AI lowered it.
-- **Nothing found.** The score is low and no check flagged the message. When the AI review didn't run or a check couldn't finish, it says **Nothing found by our checks**, and the advice says what didn't run.
+- **Nothing found.** The score is low and no check flagged the message. When the AI review didn't run or a check couldn't finish, it says **Nothing found by our checks**, and the advice says what didn't run. An email we couldn't read, because it's locked, only a picture or only a file, says **We couldn't read this email** and what you can do instead.
 
 The mapping is in `threadline/outcome.py`. CatPhish never calls a message "clean", and every result comes with a safe way to check it. On a scan with an AI review, the AI's verdict on the evidence becomes the case's single verdict, with a plain-English explanation. The heuristic score is one more piece of evidence it weighs. There is never a second badge that disagrees with the first.
 
