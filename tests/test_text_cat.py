@@ -407,7 +407,18 @@ def test_a_second_question_waits_for_the_first():
 def test_why_gives_the_rest():
     phone = says(SCAM, "WHY")
     assert phone.said == [text_cat.answer(RESULT), text_cat.why(RESULT)]
-    assert "What I found:" in phone.said[1] and "What NOT to do" in phone.said[1]
+    assert "What I found in the last message I checked:" in phone.said[1] and "What NOT to do" in phone.said[1]
+
+
+@pytest.mark.parametrize("shown, begins", [(RESULT, "What I found in the last message I checked:"),
+                                           (NOTHING, "What I looked at in the last message I checked:")], ids=["scam", "nothing"])
+def test_why_says_which_message_it_is_about(shown, begins):
+    async def scene(phone):
+        phone.checks.found = shown
+        for words in (SCAM, "Piano", "WHY"):
+            await phone.text(words)
+    answer, short, why = play(scene).said
+    assert short == text_cat.TOO_SHORT and why == text_cat.why(shown) and why.startswith(begins)
 
 
 def test_why_while_it_still_looks():
@@ -620,6 +631,21 @@ def test_somebody_who_already_gave_something_gets_the_steps(words):
         assert step in phone.said[0]
 
 
+def test_a_very_long_story_gets_the_steps_too():
+    words = "I already paid them. What do you recommend? " + "The bus was late, and nothing about it seemed odd at the time. " * 60
+    phone = says(words)
+    assert len(words) > 3500 and phone.said == [text_cat.steps(playbooks.classify(words))] and phone.checks.asked == []
+
+
+@pytest.mark.parametrize("email, sorry", [("Your account is locked. Please sign in.", False), ("The account was closed today.", True)])
+def test_the_story_can_stand_on_top_of_the_email(email, sorry):
+    words = "I clicked it and told them my name.\n\nFrom: Bluefinch Bank <a@bluefinch.example>\nSubject: Account\n\n" + email
+    phone = says(words)
+    assert phone.said == [text_cat.steps(playbooks.classify(words), sorry), text_cat.answer(RESULT)]
+    assert phone.checks.asked == [(words, "email", False)]
+    assert not text_cat.gave_something("From: a@shop.example\nSubject: Hello\n\nI paid them yesterday.")     # the email says that
+
+
 @pytest.mark.parametrize("words, sorry", [
     ("I clicked https://parcel-pay.example/x and paid the fee", True), ("J'ai payé 500 $, aidez-moi svp", False),
     ("I clicked the link you sent and paid", False), (LONG_STORY + ". It said: pay now or your parcel goes back", False),
@@ -636,7 +662,8 @@ def test_the_steps_never_wait_for_the_check(words, sorry):
 
 
 @pytest.mark.parametrize("words", ["I paid them with my card 4111 1111 1111 1111", "I gave them my password hunter22",
-                                   "I gave them my PIN 4821"])
+                                   "I gave them my PIN 4821", "I gave them my PIN 4821. What do you recommend?",
+                                   "I told them my PIN 4821, help me please", "Je leur ai donné mon NIP 4821, aidez-moi svp"])
 @pytest.mark.parametrize("pictures", [[], [PNG]], ids=["alone", "with a picture"])
 def test_a_story_with_a_secret_in_it_gets_the_steps_too(words, pictures):
     async def scene(phone):
@@ -645,6 +672,23 @@ def test_a_story_with_a_secret_in_it_gets_the_steps_too(words, pictures):
     phone = play(scene)
     assert phone.said == [text_cat.steps(playbooks.classify(words)), text_cat.SECRET, *[text_cat.TROUBLE] * len(pictures)]
     assert [asked[0] for asked in phone.checks.asked] == ["words in a picture"] * len(pictures)
+
+
+def test_a_secret_in_a_long_story_gets_its_warning_too():
+    words = LONG_STORY + ". They asked for my PIN 4821 and I told them"
+    assert len(words) > 300 and says(words).said == [text_cat.steps(playbooks.classify(words)), text_cat.SECRET]
+
+
+def test_the_reminder_is_on_the_answer_about_the_payment():
+    """Also when another message is still being checked. That one could be what they paid for, so it has the reminder too."""
+    async def scene(phone):
+        phone.checks.found, phone.checks.slow = NOTHING, 0.3
+        await phone.text("The piano lesson moves to Friday, see you there.", wait=False)
+        await asyncio.sleep(0.1)
+        await phone.text("I paid at https://pay.example/x")
+        await phone.text("The gym class moves to six on Friday, see you there.")
+    still = text_cat.answer(NOTHING) + "\n\n" + text_cat.STEPS_ANYWAY
+    assert play(scene).said[1:] == [still, still, text_cat.answer(NOTHING)]
 
 
 def test_nothing_found_never_undoes_the_steps():
@@ -659,13 +703,29 @@ def test_nothing_found_never_undoes_the_steps():
     assert play(lambda phone: scene(phone, ("I already paid them",), ("", PNG), ("", PNG))).said[-1] == text_cat.answer(NOTHING)
 
 
-def test_the_steps_are_forgotten_like_the_rest():
+@pytest.mark.parametrize("words", ["I already paid them", "hi", "START", "WHY", "4821", "thanks", SCAM])
+def test_everything_is_forgotten_after_a_while(words):
     async def scene(phone):
         phone.cat.pace = Pace(gather=0.01, remember=0.05)
-        await phone.text("I already paid them")
+        await phone.text(words)
         await asyncio.sleep(0.15)
         assert phone.cat._people == {}
     play(scene)
+
+
+def test_the_steps_are_remembered_for_their_own_hour():
+    """Not only until the hour of an older answer is over."""
+    async def scene(phone):
+        phone.checks.found, phone.cat.pace = NOTHING, Pace(gather=0.01, remember=0.4)
+        await phone.text("The piano lesson moves to Friday, see you there.")
+        await asyncio.sleep(0.3)
+        await phone.text("I already paid them")
+        await asyncio.sleep(0.2)
+        await phone.text("WHY")
+        await phone.text("", PNG)
+        await asyncio.sleep(0.6)
+        assert phone.cat._people == {}
+    assert play(scene).said[2:] == [text_cat.NO_WHY, text_cat.answer(NOTHING) + "\n\n" + text_cat.STEPS_ANYWAY]
 
 
 def test_the_steps_fit_the_last_message():
@@ -977,7 +1037,7 @@ def test_long_odd_words_are_read_quickly(piece):
     for read in (text_cat.wants_something, text_cat.is_secret, text_cat.hide_secrets, text_cat.only_asks, text_cat.gave_something, text_cat.plain):
         read(words)
         read(f"my password is {words}\nx")
-    for story in (words[:text_cat._STORY_LONGEST], ("I really" + words)[:text_cat._STORY_LONGEST]):
+    for story in (words, "I really" + words, "I paid them " + words):
         text_cat.gave_something(story)
         text_cat.surely_theirs(story)
     assert time.process_time() - start < 6
