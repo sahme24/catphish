@@ -6,6 +6,7 @@ import json
 import logging
 import threading
 import time
+from pathlib import Path
 from unittest.mock import Mock
 
 import jwt
@@ -14,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, gmail_addon, scanner
+from threadline import db, gmail_addon, outcome, scanner
 
 OURS = "1234567890-ours.apps.googleusercontent.com"
 CHECK, ANSWER = "/api/gmail/check", "/api/gmail/answer"
@@ -80,6 +81,16 @@ def test_the_button_is_off_until_it_is_turned_on(gmail, monkeypatch):
         assert check(gmail).status_code == 404
         assert check(gmail, signed=token(aud="", azp=None)).status_code == 404
         assert collect(gmail, "x").status_code == 404
+
+
+def test_while_it_is_off_nobody_can_tell_that_it_exists(gmail, monkeypatch):
+    monkeypatch.delenv("CATPHISH_GMAIL_CLIENT_ID")
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 0)      # this network has used up its minute
+    absent = gmail.post("/api/gmail/no-such-address", content=SCAM)
+    for method in ("GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"):
+        for path in (CHECK, ANSWER):
+            answer = gmail.request(method, path, content=SCAM)
+            assert (answer.status_code, answer.text or absent.text) == (404, absent.text), (method, path)
 
 
 @pytest.mark.parametrize("signed", [
@@ -157,6 +168,37 @@ def test_the_same_scan_as_the_website(gmail):
     assert [c["status"] for c in answer["checks"]] == [c["status"] for c in site["checks"]]
 
 
+NAMES_ONLY = (b"Received: from mail.example\r\nFrom: Dana <dana@larkfield.example>\r\nSubject: Plans\r\nMIME-Version: 1.0\r\n"
+              b'Content-Type: multipart/mixed; boundary="b"\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nHere are the plans for the hall.\r\n'
+              b"--b\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=plans.pdf\r\n\r\n\r\n--b--\r\n")
+
+
+def test_no_check_claims_a_file_that_never_arrived(gmail, monkeypatch):
+    """A very large email goes as its words and the names of its files."""
+    def checks(**headers):
+        return {c["name"]: c for c in check(gmail, NAMES_ONLY, **headers).json()["answer"]["checks"]}
+    assert checks()["Attachments"]["status"] == "done"
+    monkeypatch.setattr(app_module, "_GMAIL_WAITING", gmail_addon.Waiting())
+    assert checks(**{"X-CatPhish-Part": "words"})["Attachments"] == {
+        "name": "Attachments", "status": "skipped", "detail": "We only saw the names of the files, not what's in them."}
+
+
+@pytest.mark.parametrize("count", ["", " and put it just over its own spam line. That alone isn't enough for us, so it added nothing."])
+def test_nothing_says_it_read_the_whole_email_when_it_did_not(count):
+    """The words of outcome.py, so a change there shows up here."""
+    source = Path(outcome.__file__).read_text(encoding="utf-8")
+    assert source.count("SpamAssassin read the whole email") == 2
+    told = count or ", headers included, and didn't call it spam."
+    said = gmail_addon._of_the_words({"name": "Spam filter (SpamAssassin)", "status": "done", "detail": "SpamAssassin read the whole email" + told})
+    assert said["detail"].startswith("SpamAssassin read only the words of this email and ") and said["status"] == "done"
+
+
+def test_a_warning_about_a_file_stays_a_warning():
+    hit = {"name": "Attachments", "status": "hit", "detail": "Double-extension attachment."}
+    small = {"name": "Attachments", "status": "done", "detail": "Not enough for a warning, but worth knowing: HTML attachment."}
+    assert gmail_addon._of_the_words(hit) == hit and gmail_addon._of_the_words(small) == small
+
+
 def test_nothing_in_an_answer_can_be_tapped_or_turn_the_text_around():
     result = {"outcome": {"key": "cant_confirm", "label": "Be careful", "tone": "warn",
                           "advice": "Look out."},
@@ -181,7 +223,16 @@ def test_nothing_in_an_answer_can_be_tapped_or_turn_the_text_around():
     ("evil\uff0ecom", "evil[.]com"), ("evil\uff61com", "evil[.]com"), ("\uff45\uff56\uff49\uff4c.com", "evil[.]com"),
     ("192.168.10.20/login", "192[.]168[.]10[.]20/login"), ("a@evil.Com", "a[at]evil[.]Com"),
     ("Call 1-800-555-0199 now", "Call [number] now"), ("+1 (888) 555 0123", "[number]"), ("(613)555-0142.", "[number]."),
+    ('"PayPal Support,1-833-555-0199"', '"PayPal Support,[number]"'), ("Billing Tel.833-555-0199", "Billing Tel.[number]"),
+    ("Refund-call.1-833-555-0199.exe", "Refund-call.[number][.]exe"), ("Call_833.555.0199.pdf", "Call_[number][.]pdf"),
+    ("Support -1-800-555-0199", "Support -[number]"), ("$1-833-555-0199", "$[number]"), ("+1/833/555/0199", "[number]"),
+    ("1\u00b7833\u00b7555\u00b70199", "[number]"), ("1_833_555_0199", "[number]"), ("1\u2212833\u2212555\u22120199", "[number]"),
+    ("1 ... 833 ... 555 ... 0199", "[number]"), ("1\u200b833\u200b5550199", "[number]"), ("Help8335550199now", "Help[number]now"),
+    ("2012-13-45 0199", "[number]"), ("\uff11\uff18\uff13\uff135550199", "[number]"),
     # These stay as they are.
+    ("Seen 2026-12-24 at 10:30, 4 times in 12 days", "Seen 2026-12-24 at 10:30, 4 times in 12 days"),
+    ("The file has 1,234,567 bytes", "The file has 1,234,567 bytes"), ("A prize of $1,250,000.00, or 2%", "A prize of $1,250,000.00, or 2%"),
+    ("From 203.0.113.10, seen 2026-12-24", "From 203[.]0[.]113[.]10, seen 2026-12-24"),
     ("Phishing.Database", "Phishing.Database"), ("e.g. $3.50 at 5.30 p.m.", "e.g. $3.50 at 5.30 p.m."),
     ("Seen 2026-12-24 and 12 of 3400 lists", "Seen 2026-12-24 and 12 of 3400 lists"), ("Order 1234567", "Order [number]"),
 ])
@@ -355,7 +406,7 @@ def test_a_running_check_keeps_its_place_until_its_very_end(gmail, monkeypatch):
     """Also between the parts of it that run in a thread of their own."""
     go = threading.Event()
 
-    async def slow(request, raw, access):
+    async def slow(*_):
         while not go.is_set():
             await asyncio.sleep(0.01)
 

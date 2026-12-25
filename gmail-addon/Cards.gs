@@ -62,9 +62,9 @@ function resultCard(answer, ticket, note) {
   return card(parts);
 }
 
-function wholeCard(answer) {
+function wholeCard(answer, note) {
   const marks = { done: 'Done', hit: 'Warning sign', skipped: 'Skipped', failed: "Didn't work" };
-  const parts = [top(answer)];
+  const parts = [top(answer, note)];
   const checks = section().setHeader('What we checked');
   answer.checks.forEach(function (check) {
     checks.addWidget(words(bold(check.name + ': ' + (marks[check.status] || marks.skipped))
@@ -99,16 +99,12 @@ function waitingCard(ticket, note) {
   ]);
 }
 
-/** Something went wrong. `again` holds the ticket of a check that did start. */
-function problemCard(what, again) {
+/** Something went wrong. Trying again sends the same email. When its check is
+ *  still running or done, CatPhish gives that answer and doesn't count twice. */
+function problemCard(what) {
   const problem = PROBLEMS[what];
   const parts = section().addWidget(words(bold(problem[0]), true)).addWidget(words(problem[1]));
-  const ticket = what !== 'gone' && again && again.ticket;
-  if (problem[2]) {
-    parts.addWidget(ticket
-      ? button(problem[2], 'showAnswer', { ticket: ticket, note: again.note || '' })
-      : button(problem[2], 'checkEmail'));
-  }
+  if (problem[2]) parts.addWidget(button(problem[2], 'checkEmail'));
   return card([parts]);
 }
 

@@ -131,7 +131,8 @@ async def _work_identity(connection):
 
 
 app.state.work_budget = admission.WorkBudget()
-app.add_middleware(admission.WorkGuard, identity=_work_identity)
+app.add_middleware(admission.WorkGuard, identity=_work_identity,
+                   switched_off=lambda path: path == _GMAIL_CHECK and not _gmail_client_id())
 
 
 async def _say_and_close(websocket: WebSocket, message: str) -> None:
@@ -179,6 +180,8 @@ async def error_reply(request: Request, exc: StarletteHTTPException) -> Response
     if request.scope["type"] == "http" and request.url.path == "/api/scan":
         return JSONResponse(admission.refusal("/api/scan", exc.detail, exc.status_code),
                             exc.status_code, exc.headers)
+    if request.url.path.startswith("/api/gmail/") and not _gmail_client_id():
+        exc = StarletteHTTPException(404, "Not Found")      # whatever the method
     if (exc.status_code == 404 and request.method in ("GET", "HEAD")
             and not request.url.path.startswith("/api/")
             and "text/html" in request.headers.get("accept", "")):
@@ -2287,12 +2290,12 @@ def _known_from_gmail(who: str) -> str:
     return who
 
 
-async def _gmail_scan(request: Request, raw: bytes, access: _ScanAccess) -> dict | None:
+async def _gmail_scan(request: Request, raw: bytes, access: _ScanAccess, words_only: bool) -> dict | None:
     """A guest's scan, the same one the website runs, for as long as it takes.
     None when it failed."""
     try:
         return gmail_addon.answer(await _whole_scan(
-            ScanRequest.model_construct(raw=raw), request, Response(), None, None, access))
+            ScanRequest.model_construct(raw=raw), request, Response(), None, None, access), words_only)
     except Exception as e:
         logger.warning("gmail button: scan failed: %s", _where(e))
         return None
@@ -2324,7 +2327,7 @@ async def api_gmail_check(request: Request) -> dict:
     job = _GMAIL_WAITING.get(ticket, who)
     if job is None:
         access = await asyncio.to_thread(_scan_access, request, None, None, False)
-        job = asyncio.create_task(_gmail_scan(request, raw, access))
+        job = asyncio.create_task(_gmail_scan(request, raw, access, request.headers.get("x-catphish-part") == "words"))
         admission.track(job)
         _GMAIL_WAITING.put(ticket, who, job)
     return await _gmail_answer(ticket, job)
