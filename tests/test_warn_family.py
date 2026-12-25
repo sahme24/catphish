@@ -12,7 +12,7 @@ from test_scan_page_browser import result, scan_page, site  # noqa: F401  (all t
 from test_trick_page import BOXES, HOST, _link, _trick, scam, show  # noqa: F401  (two of them are fixtures)
 
 WIDE, TALL, FOOT = 1080, 1350, 134
-WORDS = "I got this message today. If you get it too, don’t open the link."
+WORDS = "I got a message with a link to this page. If you get one too, don’t open the link."
 # What the phone's Share menu would get. `fail` is what goes wrong in it.
 MENU = """fail => {
   window.sent = [];
@@ -64,7 +64,8 @@ def test_one_tap_hands_one_picture_to_the_share_menu_and_nothing_leaves_the_page
     page = show(scam)
     button = page.locator("#warnBody .warn-button")
     assert button.inner_text().strip() == "Warn your family"
-    assert "Nothing from your message is on it." in page.locator(".warn-note").inner_text()
+    assert page.locator(f"#{button.get_attribute('aria-describedby')}").inner_text() == \
+        "You choose who gets this picture. Check that your name or email isn’t on it."
     page.wait_for_load_state("networkidle")
     asked = []
     page.on("request", lambda request: asked.append(request.url))
@@ -72,7 +73,59 @@ def test_one_tap_hands_one_picture_to_the_share_menu_and_nothing_leaves_the_page
     assert (sent["files"], sent["name"], sent["type"], sent["text"], sent.get("url")) == (1, "scam-warning.jpg", "image/jpeg", WORDS, None)
     assert _drawn(sent["data"]).size == (WIDE, TALL)
     assert [url for url in asked if not url.startswith(("data:", "blob:"))] == []
-    assert button.is_visible() and page.locator(".warn-here *").count() == 0 and page.broken == []
+    assert button.is_visible() and page.locator(".warn-row *").count() == 0 and page.broken == []
+    # What stood beside the button is what went out, to the last bit.
+    assert page.locator(".warn-see img").get_attribute("src") == sent["data"]
+
+
+def test_the_picture_gets_larger_and_smaller_again(show, scam):  # noqa: F811
+    page = show(scam)
+    picture, size = page.locator(".warn-see img"), page.locator(".warn-see span")
+    small = picture.bounding_box()["width"]
+    assert small < 130 and size.inner_text() == "See it larger" and "likely a scam" in picture.get_attribute("alt")
+    page.click(".warn-see")
+    assert picture.bounding_box()["width"] > 300 and size.inner_text() == "Make it smaller"
+    assert page.locator(".warn-button").is_visible() and page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click(".warn-see")
+    assert picture.bounding_box()["width"] == small
+
+
+@pytest.mark.parametrize("width", [320, 393, 768, 1280])
+def test_the_button_stays_on_one_line_beside_its_picture(show, scam, width):  # noqa: F811
+    page = show(scam, width=width)
+    page.locator(".warn-button").wait_for()
+    assert page.locator(".warn-button").bounding_box()["height"] < 60
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("share", [False, None, "yes"])
+def test_a_page_that_may_name_the_person_gets_circles_and_no_button(show, scam, share):  # noqa: F811
+    scam["sandbox"][1]["trick"]["share"] = share
+    page = show(scam)
+    page.locator(".tk-stage").wait_for()
+    page.wait_for_timeout(400)
+    assert page.locator(".tk-ring").count() == 3 and page.locator("#warnBody *").count() == 0 and page.broken == []
+
+
+def test_a_picture_that_is_ready_too_late_never_shows_up(show, scam):  # noqa: F811
+    """The next check is on the screen by then."""
+    page = show(scam)
+    page.locator(".warn-button").wait_for()
+    page.evaluate("""() => {
+      const real = HTMLImageElement.prototype.decode;
+      window.drawn = 0;
+      HTMLImageElement.prototype.decode = async function () { await new Promise(go => { window.go = go; }); return real.call(this); };
+      const make = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...a) { window.drawn += 1; return make.apply(this, a); };
+      trickCard = null;
+      renderTrick(currentCase);
+    }""")
+    page.wait_for_function("() => window.go")
+    assert page.locator("#warnBody *").count() == 0
+    page.evaluate("() => { sandboxCards.forEach(link => { link.trick = null; }); renderTrick(currentCase); window.go(); }")
+    page.wait_for_function("() => window.drawn > 0")
+    page.wait_for_timeout(300)
+    assert page.locator("#warnBody *").count() == 0 and page.broken == []
 
 
 def test_it_is_only_there_with_the_circles(show, scam):  # noqa: F811
@@ -84,16 +137,37 @@ def test_it_is_only_there_with_the_circles(show, scam):  # noqa: F811
 def test_a_picture_that_cannot_be_opened_leaves_no_button(show, scam):  # noqa: F811
     scam["sandbox_screenshots"][0]["screenshot"] = "bm90IGEgcGljdHVyZQ=="
     page = show(scam)
-    page.wait_for_function("() => !document.querySelector('#warnBody *')")
-    assert page.broken == []
+    page.locator("#trickPanel").wait_for(state="hidden")
+    page.wait_for_timeout(300)
+    assert page.locator("#warnBody *").count() == 0 and page.broken == []
 
 
 def test_closing_the_menu_changes_nothing(show, scam):  # noqa: F811
     page = show(scam)
     _tapped(page, "AbortError")
     page.wait_for_timeout(200)
-    assert page.locator(".warn-button").is_visible() and page.locator(".warn-here *").count() == 0
+    assert page.locator(".warn-button").is_visible() and page.locator(".warn-row *").count() == 0
     assert page.locator(".warn-status").inner_text() == ""
+
+
+def test_a_second_tap_while_the_menu_opens_changes_nothing(show, scam):  # noqa: F811
+    """A phone refuses a second menu while the first is open. Much later the same answer means
+    that the first menu is stuck, and then the picture itself is the way out."""
+    page = show(scam)
+    page.evaluate("""() => {
+      window.asked = 0;
+      Object.defineProperty(navigator, 'canShare', {value: () => true, configurable: true});
+      Object.defineProperty(navigator, 'share', {configurable: true, value: () => {
+        window.asked += 1;
+        return window.asked === 1 ? new Promise(() => {}) : Promise.reject(new DOMException('open already', 'InvalidStateError'));
+      }});
+    }""")
+    page.dblclick(".warn-button")
+    page.wait_for_function("() => window.asked === 2")
+    assert page.is_visible(".warn-button") and page.locator(".warn-row *").count() == 0
+    page.wait_for_timeout(1600)
+    page.click(".warn-button")
+    page.get_by_role("button", name="Save the picture").wait_for()
 
 
 @pytest.mark.parametrize("menu", ["none", "refuses"])
@@ -104,10 +178,8 @@ def test_without_a_share_menu_the_picture_is_there_to_save(show, scam, menu, tmp
         page.click(".warn-button")
     else:
         _tapped(page, "NotAllowedError")
-    shown = page.locator(".warn-here img")
-    shown.wait_for()
-    assert page.evaluate("async () => { const i = document.querySelector('.warn-here img'); await i.decode(); return [i.naturalWidth, i.naturalHeight]; }") == [WIDE, TALL]
-    assert "likely a scam" in shown.get_attribute("alt")
+    page.get_by_role("button", name="Save the picture").wait_for()
+    assert page.evaluate("async () => { const i = document.querySelector('.warn-see img'); await i.decode(); return [i.naturalWidth, i.naturalHeight]; }") == [WIDE, TALL]
     assert page.locator(".warn-button").is_hidden()
     assert page.evaluate("document.activeElement.closest('.warn-row') !== null")
     with page.expect_download() as saved:
@@ -154,6 +226,60 @@ def test_each_ring_is_around_its_own_box(show, scam, width, height):  # noqa: F8
         for step in ((middle, top - 1, 0, -1), (middle, bottom + 1, 0, 1), (left - 1, (top + bottom) // 2, -1, 0)):
             x, y, across, down = step
             assert any(_red(*drawn.getpixel((x + n * across, y + n * down))) for n in range(16)), step
+
+
+@pytest.mark.parametrize("width, height, boxes", [
+    (390, 1500, {"#1030E0": (24, 300, 330, 44), "#10A030": (24, 1420, 330, 44)}),
+    (390, 1500, {"#1030E0": (24, 20, 330, 44), "#10A030": (24, 900, 330, 44)}),
+    (1366, 1400, {"#1030E0": (473, 220, 420, 46), "#10A030": (473, 860, 420, 46)}),
+    (1366, 1400, {"#1030E0": (40, 30, 420, 46), "#10A030": (900, 1330, 420, 46)}),
+    (1280, 800, {"#1030E0": (40, 700, 420, 46), "#10A030": (820, 720, 420, 46)}),
+], ids=["phone", "phone, first at the top", "computer", "computer, in two corners", "computer, side by side"])
+def test_boxes_far_apart_are_all_on_the_picture(show, scam, width, height, boxes):  # noqa: F811
+    """A sentence about a circle nobody can see would only confuse."""
+    trick = _trick()
+    for mark, (left, top, wide, high) in zip(trick["marks"][1:], boxes.values()):
+        mark["box"] = [left / width, top / height, wide / width, high / height]
+    scam["sandbox"][1]["trick"] = trick
+    scam["sandbox_screenshots"][0]["screenshot"] = _coloured(width, height, boxes)
+    page = show(scam)
+    page.locator(".warn-button").wait_for()
+    # Drawn once more, to see where the page goes and which part of the picture it has.
+    placed, view = page.evaluate("""async () => {
+      const pen = CanvasRenderingContext2D.prototype, seen = {};
+      for (const name of ['drawImage', 'rect']) {
+        const real = pen[name];
+        pen[name] = function (...given) { seen[name] = given.slice(-4); return real.apply(this, given); };
+      }
+      trickCard = null;
+      renderTrick(currentCase);
+      while (!document.querySelector('.warn-button')) await new Promise(go => setTimeout(go, 50));
+      return [seen.drawImage, seen.rect];
+    }""")
+    drawn = _drawn(_tapped(page)[0]["data"])
+    for left, top, wide, high in boxes.values():
+        x, y = placed[0] + left / width * placed[2], placed[1] + top / height * placed[3]
+        w, h = wide / width * placed[2], high / height * placed[3]
+        assert x > view[0] + 4 and x + w < view[0] + view[2] - 4 and y > view[1] + 4 and y + h < view[1] + view[3] - 4
+        for at in ((x + w / 2, y), (x + w / 2, y + h), (x, y + h / 2)):
+            assert _red(*drawn.getpixel((round(at[0]), round(at[1])))), at
+
+
+def test_a_very_long_address_is_cut_once_and_keeps_its_end(show, scam):  # noqa: F811
+    site = "a" * 80 + "-customer-service-and-billing-of-the-company.example"
+    scam["sandbox"][1]["trick"].update(address="www." + site, site=site)
+    page = show(scam)
+    page.locator(".warn-button").wait_for()
+    drawn = page.evaluate("""async () => {
+      const words = [], real = CanvasRenderingContext2D.prototype.fillText;
+      CanvasRenderingContext2D.prototype.fillText = function (said, ...at) { words.push(said); return real.call(this, said, ...at); };
+      trickCard = null;
+      renderTrick(currentCase);
+      while (!document.querySelector('.warn-button')) await new Promise(go => setTimeout(go, 50));
+      return words;
+    }""")
+    cut = [words for words in drawn if "…" in words]
+    assert len(cut) == 1 and cut[0].count("…") == 1 and cut[0].endswith("billing-of-the-company.example")
 
 
 SENTENCES = [
