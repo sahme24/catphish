@@ -377,7 +377,7 @@ class View:
     key: str = ""
     score: int = 0
     minor: bool = False
-    neutral: bool = False   # "Nothing found by our checks"
+    grey: int = 0           # which grey label it had, if any (outcome.grey)
 
 
 _FIRST = "Check with the person or company on a number you already have before you act."
@@ -394,7 +394,7 @@ _STILL = " We still show every serious warning."
 def apply(view: View, shown: dict, case, run: outcome.Run) -> dict:
     """The fields of outcome.present() with this account's lists applied."""
     own = shown["outcome"]
-    view.key, view.score, view.neutral = own["key"], shown["score"], own["tone"] == "neutral"
+    view.key, view.score, view.grey = own["key"], shown["score"], outcome.grey(own)
     view.minor = view.quiet and view.key == outcome.CANT_CONFIRM and only_minor(case, run)
     key = result_for(view.mark, view.check, view.key, view.minor)
     note, status = "", outcome.DONE
