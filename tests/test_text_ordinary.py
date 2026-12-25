@@ -386,6 +386,34 @@ Birch Walking Group: reply with your name, age and phone number to join Saturday
 """.strip().splitlines()
 
 
+# Only the link or the code runs out there, not your account.
+LINK_ENDS = [
+    "Welcome! Verify your email to activate your account. The link will expire in 3 days.",
+    "Click here to log in to your account. This link is valid for 15 minutes and will expire after one use: https://larkfield.example/in",
+    "Your documents are ready. Download them here, the link is going to expire on May 3: https://larkfield.example/d",
+    "Hi Jordan, your profile is almost ready. Sign in to add a photo. The invite link will expire tomorrow.",
+]
+ACCOUNT_ENDS = [
+    "Your account will expire today. Click the link to verify: https://k7m2-info.example/a",
+    "Your account has been suspended. Verify it with this link, the link expires in 24 hours: https://k7m2-info.example/a",
+    "The link will expire in 24 hours and your account will be closed. Click here to verify your account.",
+    "Your access will expire when the link expires. Log in now: https://k7m2-info.example/a",
+    "The link is valid until Friday and then your account will be suspended. Click the link to verify.",
+]
+
+
+@pytest.mark.parametrize("text", LINK_ENDS)
+def test_a_link_that_runs_out_is_no_threat(text):
+    for picture in (False, True):
+        assert scan_sms(text, offline=True, from_picture=picture).score < 20
+
+
+@pytest.mark.parametrize("text", ACCOUNT_ENDS)
+def test_an_account_that_runs_out_still_is(text):
+    for picture in (False, True):
+        assert scan_sms(text, offline=True, from_picture=picture).score >= 20
+
+
 @pytest.mark.parametrize("text", CLOSE_CALLS + SAYS_WHY)
 def test_a_close_call_gets_no_warning(text):
     assert not [f.title for f in scan_sms(text, offline=True).findings if f.weight >= 20]
