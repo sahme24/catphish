@@ -237,7 +237,7 @@ def test_a_large_sum_is_still_read(text, found):
 
 @pytest.mark.parametrize("text, host, own", [
     ("Oak Valley Water: your bill is late. oakvalleywater.ca", "oakvalleywater.ca", True),
-    ("Calgary Public Library: a hold is ready", "www.calgarylibrary.ca", True),
+    ("Larkfield Public Library: a hold is ready", "www.larkfieldlibrary.ca", True),
     ("Heron & Finch - your order shipped", "heron-and-finch.com", True),
     ("Oak Valley Water: your bill is late", "oakvalleywater.top", False),
     ("Oak Valley Water: your bill is late", "oakvalleywater-billing.com", False),

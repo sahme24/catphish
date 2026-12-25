@@ -59,12 +59,15 @@ _CAR = _any(rf"\b(?:pay you|(?:get|be) paid) {_SUM}.{{0,30}}\b(?:by placing|for 
 # A real employer names itself and the job. These say "our company" and a wage, or only that the work is easy.
 _HIRED_ALREADY = _any(r"\b(?:resume|applicati[o0]n|joining|selected)\b.{0,50}\bour company\b.{0,30}\b(?:salary|wages?|can get)\b.{0,12}\d")
 _REMOTE = _any(r"\b(?:remote|online(?! (?:store|shop|class|training))|work[- ](?:from|at)[- ]home)\b")
-_JOB = _any(r"\b(?:jobs?|work|resume|roles?|positions?|hiring|recruit\w*|openings?|opportunity|assistants?)\b")
+_JOB = _any(r"\b(?:jobs?|work|r[e\u00e9]sum[e\u00e9]|roles?|positions?|hiring|recruit\w*|openings?|opportunity|assistants?)\b")
 _REAL_JOB = _any(r"\binterview\b", r"\byou(?:'ve)? (?:applied|asked)\b", r"(?:\ban |/ ?)h(?:ou)?r\b", r"\d (?:a|per) year\b", r"\$ ?\d{2,3} ?k\b")
 _JOB_SIGNS = (
     _any(r"\b\d{2,3}(?: ?(?:-|\u2013|to) ?\d{2,3})? ?min(?:ute)?s?\b.{0,12}\b(?:day|daily)\b",
-         r"\b(?:1|one)(?: ?(?:-|\u2013|to) ?[\d.]{1,3})? hours? (?:a day|per day|daily|each day)\b"),
-    _any(r"\d ?(?:/ ?|a |per |each )day\b", r"\d,?\d{3} (?:a|per) week\b"),
+         r"\b(?:1|one)(?: ?(?:-|\u2013|to) ?[\d.]{1,3})? hours? (?:a day|per day|daily|each day)\b", r"\b[12](?: ?(?:-|\u2013|to) ?\d)? ?h(?:ou)?rs? ?/ ?day\b"),
+    _any(r"\d ?(?:/ ?|a |per |each )day\b", r"\d,?\d{3} (?:a|per) week\b", r"[$\u00a3\u20ac] ?\d{2,4} daily\b", r"\bfor (?:working )?\d{1,2} days\b[^.$]{0,20}[$\u00a3\u20ac] ?\d",
+         r"\bin your (?:spare|free) time\b.{0,60}[$\u00a3\u20ac] ?\d", r"\b(?:during|after) (?:the )?training\b.{0,20}\bearn\b.{0,12}[$\u00a3\u20ac] ?\d"),
+    _any(r"\b(?:supplier|merchant|product|e-?commerce) (?:orders?|listings?|data|product) (?:processing|optimi[sz]\w*|review\w*|updat\w*|entry)\b", r"\b2[2-9] ?(?:\+|years? (?:old|or older|of age|and (?:over|older)))"),
+    _any(r"\br[e\u00e9]sum[e\u00e9]\b[^.!?]{0,20}\brecommended by\b"),
     _any(r"\b(?:stress[- ]free|low[- ]effort|task[- ]based|hassle[- ]free|(?:simple|easy|light) (?:remote |online |work[- ]from[- ]home )?"
          r"(?:part[- ]time )?(?:work|job|tasks?)|(?:job|role|work|position) is (?:\w+ )?(?:simple|easy|light|straightforward))\b"),
     _any(r"\b(?:optimi[sz]\w*|refresh\w*|boost\w*|updat\w+|improv\w+)\b.{0,40}\b(?:product|listings?|merchants?|sellers?|"
@@ -109,7 +112,7 @@ _NOT_ABOUT_HER = rf"(?!'s| (?:(?:and|&|or) \w+ )?{_DOES}\b)"
 def _new_phone(parent: str) -> tuple[re.Pattern, re.Pattern]:
     """(a text with a new number, one about a broken phone), to this parent."""
     return (_any(parent + r".{0,160}\b(?:(?:this is|here'?s|save|text|mes+age|using) my|(?:have|got|using|is) a) (?:new|temp\w*|different) "
-                 r"num\w*\b(?! plate| for)"),
+                 r"(?:phone |mobile |cell )?num\w*\b(?! plate| for)"),
             _any(parent + r".{0,90}\b(?:(?:phone|fone|scre+ns?|sim)\b.{0,40}\b(?:gone|won'?t|dead|broke\w*|smashed|cracked|lost)|"
                  r"(?:dropped|broke|lost|smashed) my (?:\w+ )?phone)\b"))
 
@@ -128,15 +131,25 @@ _SEND_MONEY = _any(rf"\b(?:send|transfer|lend|need|pay)\b.{{0,25}}(?:{_SUM}|\bmo
 # "I'm in jail" with a price on it. News about somebody else's arrest asks you for nothing.
 _ARRESTED = _any(r"\b(?:i'?m|i am|i was|i got|i'?ve been|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) (?:is|was|has been|got))\b"
                  r".{0,60}\b(?:(?:in|to) (?:police )?(?:jail|custody(?! (?:court|hearing|battle|of))|prison)|arrested|locked up|detained|"
-                 r"held by (?:the )?police)\b")
+                 r"held by (?:the )?police)\b",
+                 r"\b(?:police|cops|they|jail)\b.{0,20}\b(?:(?:wo ?n'?t|will not|refuse to) (?:release|let) me|(?:are |r |is )?(?:holding|keeping) me)\b")
 _AT_THE_STATION = _any(r"\b(?:i'?m|i am|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) is)\b.{0,30}\bpolice station\b")
-_TO_GET_OUT = _any(rf"\b(?:needs?|send|wire|e-?transfer|pay)\b.{{0,25}}(?:{_SUM}|\b\d{{1,3}}k\b|\b\d{{3,6}}\b)", rf"\bbail\b.{{0,20}}{_SUM}",
+_TO_GET_OUT = _any(rf"\b(?:needs?|send|wire|e-?transfer|pay)\b.{{0,25}}(?:{_SUM}|\b\d{{1,3}}k\b|\b\d{{3,6}}\b)", rf"\bbail\b.{{0,20}}{_SUM}", rf"\b(?:post|pay|for)\b.{{0,15}}{_SUM}.{{0,10}}\bbond\b",
                    r"\b(?:money for|post) bail\b", r"\bbail (?:money|is)\b")
 _BAIL = _any(r"\b(?:bail|gift cards?)\b")
 _IN_SECRET = _any(r"\b(?:lawyer|attorney)\b", r"\b(?:do ?n'?t tell|tell (?:nobody|no one)|between us)\b")
 _FOR_FUN = _any(r"\b(?:fundrais\w*|raise|monopoly|escape room|(?:video|board) ?game)\b")
 _WRONG_NUMBER = _any(r"\bwrong (?:number|area code)\b.{0,250}\b(?:you(?:'re| are| seem| sound)|for being) (?:\w+ )?(?:kind|friendly|nice|polite)\b.{0,60}"
-                     r"\b(?:where are you from|nice to meet you, i)\b", r"\bwrong number\b.{0,250}\byour kind name\b")
+                     r"\b(?:where are you from|nice to meet you, i|(?:do you|r u|are you) (?:use|have|on) (?:whats ?app|telegram|signal|wechat|line)|(?:add|text|message) me)\b", r"\bwrong number\b.{0,250}\byour kind name\b")
+_WRONG = _any(r"\bwrong (?:number|person|contact)\b")
+# "I'm Lily, find me on WhatsApp +1 646 ..." With no address in it, it's a friend with two phones.
+_MY_CHAT = _any(r"\b(?:telegram|whats ?app|wechat|snapchat|instagram|line (?:app|id)|signal app)\b\W{0,3}(?:(?:is|at|on|id|user ?name|number|under|mine|it'?s)\W{1,3}){0,3}(?:@?(?=\w*[\d_])\w{5,}|@\w{4,}|\+?\(?\d[\d ()-]{8,})")
+# "I'm Rina, the one putting together the ski group." Not "I'm in charge of a wine club, nice to meet you".
+_RUNS = r"(?:putting together|organi[sz]ing|running|coordinating|in charge of|setting up)"
+_ORGANISES = _any(rf"\b(?:the (?:one|person|mom|mum|dad|parent|coach)|who(?:'s| is)|i'?m|i am) {_RUNS} (?:the|our)\b[^.!?]{{0,25}}\b(?:group|team|club|class|party|choir|league|event|fundraiser|committee|trip|chat|car ?pool|sale)\b")
+# He wants the people of that group to write, not whoever reads this.
+_WHO_JOINS = _any(r"\bif you(?:r| are|'re| were| want| wanted| meant| still| need|'d like)\b", r"\bour (?:whats ?app|group|chat|signal|telegram)\b(?! (?:is|:)? ?@)", r"\b(?:the|our) (?:\w+ )?(?:group|team|club|class)(?:'s)? (?:chat|whats ?app)\b")
+_SAYS_HELLO = _any(r"\b(?:i'?m|i am|my name is|call me)\s+(?!(?:not|so|sorry|the|a|an|at|in|on|your|just|still|looking|texting|here|with|from|leo'?s)\b)[a-z]{2,14}\b", r"\byou (?:seem|sound|look)\b", r"\b(?:make|be|new) friends?\b", r"\b(?:fate|destiny|get to know|chat with you|nice to meet)\b")
 
 
 def _close(first: re.Pattern, second: re.Pattern, text: str, reach: int = 170) -> bool:
@@ -144,10 +157,25 @@ def _close(first: re.Pattern, second: re.Pattern, text: str, reach: int = 170) -
     return bool(second.search(text)) and _near(first, second, text, reach)
 
 
+# "I am HR from Amazon, $300 a day, one hour, add me on WhatsApp." No company hires in a chat.
+_FROM_HR = _any(r"\b(?:hr|human resources|hiring manager|recruiter|recruitment)\b(?: \w+){0,2} (?:from|at|with|of|for)\b", r"\bpart[- ]?time (?:workers?|staff|assistants?|helpers?|employees?)\b",
+                r"\bonline (?:workers?|staff|assistants?|helpers?)\b")
+_PAID_BY_THE_DAY = _any(rf"{_SUM}.{{0,20}}\b(?:(?:a|per|each|every) day|daily)\b", rf"{_SUM} ?/ ?day\b")
+_IN_A_CHAT = _any(r"\b(?:whats ?app|telegram|wechat)\b")
+_LITTLE_WORK = _any(r"\b(?:[12]|one|two|an)(?: ?(?:-|\u2013|to) ?[23])? hours?\b", r"\b\d{1,2}(?: ?(?:-|\u2013|to) ?\d{1,2})? ?min(?:ute)?s?\b", r"\b(?:no experience|easy|simple|from (?:home|(?:your )?phone)|online)\b")
+
+
+# "I got your number from the recruitment database. May the person in charge send you the job on WhatsApp?"
+_GOT_YOUR_NUMBER = _any(r"\b(?:obtained|got|found|received|given|have) your (?:\w+ )?(?:contact|number|details|profile|resume)\b[^.!?]{0,40}\b(?:recruit\w*|database|indeed|linked ?in|platforms?|agency|job (?:board|site)s?)\b")
+_THEY_WILL_WRITE = _any(r"\b(?:person in charge|supervisor|manager|colleague|team leader|hr)\b[^.!?]{0,60}\b(?:send|contact|message|add|reach|share)\b.{0,90}\b(?:whats ?app|telegram)\b")
+
+
 def _easy_job(text: str, sent: bool) -> bool:
+    if _FROM_HR.search(text) and _PAID_BY_THE_DAY.search(text) and _IN_A_CHAT.search(text) and _LITTLE_WORK.search(text):
+        return True
     if _REAL_JOB.search(text):
         return False
-    if _HIRED_ALREADY.search(text) or _JOB_SITE.search(text):
+    if _HIRED_ALREADY.search(text) or _JOB_SITE.search(text) or _GOT_YOUR_NUMBER.search(text) and _THEY_WILL_WRITE.search(text):
         return True
     if not (_REMOTE.search(text) and _JOB.search(text)):
         return False
@@ -213,13 +241,13 @@ _OFFERS = (
          _close(_AT_THE_STATION, _TO_GET_OUT, text) and bool(_BAIL.search(text)))),
     ("Stranger who keeps chatting",
      "It starts as a wrong number and then wants to get to know you. Scammers begin this way and talk about money weeks "
-     "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text))),
+     "later. You don't have to answer.", 20, lambda text, sent: bool(_WRONG_NUMBER.search(text) or _WRONG.search(text) and _MY_CHAT.search(text) and _SAYS_HELLO.search(text) and not (_ORGANISES.search(text) and _WHO_JOINS.search(text)))),
 )
 
 
 # The ones that need no link: they ask you to answer, call or pay.
 _NEEDS_NO_LINK = ("Asks for a code sent to you", "Says it is your boss", "Family member with a new number",
-                  "Someone in trouble who needs money")
+                  "Someone in trouble who needs money", "Stranger who keeps chatting")
 
 
 def offer_findings(text: str, sent: bool, hosts: list[str], official: bool = False) -> list[Finding]:
