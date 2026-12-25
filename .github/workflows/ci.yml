@@ -93,7 +93,7 @@ jobs:
   # The test files are shared out by how long they take (.github/test_parts.py).
   # Each one runs in exactly one part.
   pytest:
-    name: Tests (part ${{ matrix.part }} of 3)
+    name: Tests (part ${{ matrix.part }} of 4)
     needs: already-tested
     if: ${{ !cancelled() && needs.already-tested.outputs.found != 'true' }}
     runs-on: ubuntu-latest
@@ -101,7 +101,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -112,7 +112,7 @@ jobs:
           REPORTIT_SANDBOX: "off"
           PART: ${{ matrix.part }}
         run: |
-          python .github/test_parts.py "$PART" 3 > "$RUNNER_TEMP/files"
+          python .github/test_parts.py "$PART" 4 > "$RUNNER_TEMP/files"
           mapfile -t files < "$RUNNER_TEMP/files"
           test "${#files[@]}" -gt 0
           # The slowest files start first.
@@ -135,7 +135,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [investigation, badge, signin, clickfix_guard]
+        check: ["investigation signin", badge, clickfix_guard]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -144,8 +144,13 @@ jobs:
       - name: Verify the extension packages against synthetic mail
         env:
           REPORTIT_SANDBOX: "off"
-          CHECK: ${{ matrix.check }}
-        run: python "extension/test/${CHECK}_check.py"
+          CHECKS: ${{ matrix.check }}
+        run: |
+          failed=0
+          for check in $CHECKS; do
+            python "extension/test/${check}_check.py" || failed=1
+          done
+          exit "$failed"
 
   # The merge rule on main requires this name. It passes only when every part
   # above passed: a failed, cancelled or skipped part fails it. The one

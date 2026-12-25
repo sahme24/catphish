@@ -1,6 +1,6 @@
 """Share the test files out so every part of the checks takes about as long.
 
-    python .github/test_parts.py 2 3             # the files of part 2 of 3, slowest first
+    python .github/test_parts.py 2 4             # the files of part 2 of 4, slowest first
     python .github/test_parts.py --update A.xml  # new times from the "test-times" files of a run
 
 Every test file is in exactly one part. A file with no time yet counts as an
