@@ -2,6 +2,7 @@
 # for how to remake requirements-dev.txt.
 -r requirements.txt
 pytest>=8.0
+pytest-xdist>=3.8   # several test files at a time, see tests/conftest.py
 httpx>=0.27      # FastAPI TestClient transport
 ruff==0.17.7
 playwright>=1.65.3  # browser test doubles and extension tests, isolated worker has its own image

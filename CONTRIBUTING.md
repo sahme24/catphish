@@ -49,7 +49,7 @@ Describe what you ran and what you saw. "Tests pass" alone isn't enough.
 
 ```bash
 pip install -r requirements-dev.txt
-ruff check . && pytest
+ruff check . && pytest              # "pytest -n 3 --dist loadfile" runs three files at a time
 python -m tools.benchmark CORPUS    # for detection changes: catch rate and false alarms, before and after
 ```
 

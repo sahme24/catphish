@@ -5,7 +5,7 @@ changing content/clickfix-*.js, warning/ or the guard code in the worker:
 
     python extension/test/clickfix_guard_check.py [screenshot_dir]
 
-Two browsers:
+Two kinds of browser:
   1. The real extension, as the store ships it. Turning the setting on really
      asks the browser for access (a test browser can't click Allow, so the
      request stays open), and turning it off must keep the extension's own
@@ -14,6 +14,9 @@ Two browsers:
      permissions. Everything else is the real code: the setting is turned on
      through storage, the worker registers the scripts, and the pages below are
      served by Playwright. Fake pages copy a harmless placeholder command.
+
+Most of the time goes into waiting to see that nothing happens, or for steps
+that show up late, so the pages are shared out over browsers side by side.
 """
 from html import escape
 import json
@@ -21,6 +24,7 @@ import shutil
 import sys
 import tempfile
 import time
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -368,35 +372,55 @@ def launch(p, profile, ext):
     return ctx, sw, sw.url.split("/")[2]
 
 
-def main():
+def as_shipped(p, work, check):
+    """The extension as shipped: the real request and the real off path."""
+    ctx, sw, ext_id = launch(p, work / "real", SOURCE)
+    check(sw.evaluate(CATPHISH), "as shipped: catphishai.com access is there")
+    check(not sw.evaluate(GUARD_ON), "as shipped: no all-sites access until asked")
+    popup = ctx.new_page()
+    popup.goto(f"chrome-extension://{ext_id}/popup/popup.html")
+    check(not popup.is_checked("#guardToggle"), "as shipped: the setting starts off")
+    popup.click("#guardToggle")
+    popup.wait_for_timeout(1000)
+    # The browser is now asking; nothing is granted until the person says yes.
+    check(not sw.evaluate(GUARD_ON), "turning it on asks first and grants nothing by itself")
+    check(sw.evaluate("chrome.scripting === undefined"), "no scripting API before the person says yes")
+    popup.evaluate("CatPhishGuard.turnOff()")
+    check(sw.evaluate(CATPHISH), "turning it off keeps catphishai.com access, so scans still work")
+    check(popup.evaluate("chrome.storage.local.get('clickfixGuard').then(x => x.clickfixGuard)") is False,
+          "turning it off saves the setting as off")
+    ctx.close()
+
+
+SHARES = ("kits", "docs", "help pages", "late steps")
+
+
+def share(part):
+    """One share of the checks, in a browser of its own. Returns what failed."""
     work = Path(tempfile.mkdtemp(prefix="catphish-guard-"))
     failures = []
 
     def check(ok, what):
-        print(("ok   " if ok else "FAIL ") + what)
+        print(("ok   " if ok else "FAIL ") + what, flush=True)
         if not ok:
             failures.append(what)
 
-    with sync_playwright() as p:
-        # 1. The extension as shipped: the real request and the real off path.
-        ctx, sw, ext_id = launch(p, work / "real", SOURCE)
-        check(sw.evaluate(CATPHISH), "as shipped: catphishai.com access is there")
-        check(not sw.evaluate(GUARD_ON), "as shipped: no all-sites access until asked")
-        popup = ctx.new_page()
-        popup.goto(f"chrome-extension://{ext_id}/popup/popup.html")
-        check(not popup.is_checked("#guardToggle"), "as shipped: the setting starts off")
-        popup.click("#guardToggle")
-        popup.wait_for_timeout(1000)
-        # The browser is now asking; nothing is granted until the person says yes.
-        check(not sw.evaluate(GUARD_ON), "turning it on asks first and grants nothing by itself")
-        check(sw.evaluate("chrome.scripting === undefined"), "no scripting API before the person says yes")
-        popup.evaluate("CatPhishGuard.turnOff()")
-        check(sw.evaluate(CATPHISH), "turning it off keeps catphishai.com access, so scans still work")
-        check(popup.evaluate("chrome.storage.local.get('clickfixGuard').then(x => x.clickfixGuard)") is False,
-              "turning it off saves the setting as off")
-        ctx.close()
+    try:
+        look_at(part, work, check)
+    except Exception as error:  # noqa: BLE001 - the other shares still get to finish
+        check(False, f"{part} stopped: {error!r}")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return failures
 
-        # 2. A copy that already holds the optional permissions.
+
+def look_at(part, work, check):
+
+    with sync_playwright() as p:
+        if part == "kits":
+            as_shipped(p, work, check)
+
+        # A copy that already holds the optional permissions.
         ext = work / "ext"
         shutil.copytree(SOURCE, ext, ignore=shutil.ignore_patterns("dist", "test", "store-assets"))
         manifest = json.loads((ext / "manifest.json").read_text())
@@ -463,6 +487,26 @@ def main():
         sw.evaluate("chrome.storage.local.set({clickfixGuard: true})")
         check(settle(lambda: len(registered()) == 2), "turning it on registers the two scripts")
 
+        for name in DOCS if part == "docs" else ():
+            tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/")
+            check(not warned, f"docs stay silent: {name}")
+            tab.close()
+        for name in SPA_DOCS if part == "help pages" else ():
+            tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/", wait=16000)
+            check(not warned, f"docs stay silent: {name}")
+            tab.close()
+        for name, (_, delay) in LATE_KITS.items():
+            if part != ("late steps" if delay > 10 else "help pages"):
+                continue
+            host = f"{name.replace(' ', '-').replace(',', '').replace('.', '-').lower()}.late.example"
+            started = time.monotonic()
+            tab, warned = visit(f"https://{host}/", wait=int((delay + 3) * 1000))
+            check(warned, f"late steps warn within 3 s of showing ({time.monotonic() - started - delay:.1f} s): {name}")
+            tab.close()
+        if part != "kits":
+            ctx.close()
+            return
+
         for name in KITS:
             url = f"https://{name.replace(' ', '-').lower()}.kit.example/"
             tab, warned = visit(url, click_frame=name in ("cross-site frame", "copier frame and steps frame"),
@@ -498,21 +542,6 @@ def main():
             tab, warned = visit(f"https://{host}/", wait=2500)
             clip = tab.evaluate("navigator.clipboard.readText()") if not warned else "(warned)"
             check(clip == expected, f"{name}: the browser got the text we read ({clip!r}), never the command")
-            tab.close()
-
-        for name in DOCS:
-            tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/")
-            check(not warned, f"docs stay silent: {name}")
-            tab.close()
-        for name in SPA_DOCS:
-            tab, warned = visit(f"https://{name.replace(' ', '-')}.docs.example/", wait=16000)
-            check(not warned, f"docs stay silent: {name}")
-            tab.close()
-        for name, (_, delay) in LATE_KITS.items():
-            host = f"{name.replace(' ', '-').replace(',', '').replace('.', '-').lower()}.late.example"
-            started = time.monotonic()
-            tab, warned = visit(f"https://{host}/", wait=int((delay + 3) * 1000))
-            check(warned, f"late steps warn within 3 s of showing ({time.monotonic() - started - delay:.1f} s): {name}")
             tab.close()
 
         # A "Leave site?" dialog holds the tab, so the warning opens next to it.
@@ -583,7 +612,11 @@ def main():
         check(not warned, "no warning once it is off")
         tab.close()
         ctx.close()
-    shutil.rmtree(work, ignore_errors=True)
+
+
+def main():
+    with ProcessPoolExecutor(len(SHARES)) as pool:
+        failures = sum(pool.map(share, SHARES), [])
     if failures:
         sys.exit(f"{len(failures)} check(s) failed")
     print("all guard checks passed")
