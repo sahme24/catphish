@@ -10,6 +10,7 @@ Promises kept here, and tested (tests/test_text_cat.py):
   phone doesn't turn it into one, and a phone number is left out.
 - It never writes first, and never leaves a question without an answer.
 - It never says that a message is safe.
+- Who already paid, clicked or gave something hears what to do before anything else.
 - Nothing about a message is saved or logged. What WHY needs stays in memory
   for an hour at most.
 """
@@ -72,20 +73,21 @@ DAY_FULL = "That's all I can check for you today. Ask me again tomorrow. " + UNT
 ALL_FULL = "I've checked all the messages I can today. Ask me again tomorrow. " + UNTIL_THEN
 TO_BE_CAREFUL = "Still, to be careful"
 FIRST_PICTURES = "I only looked at the first {n} pictures."
-MAY_BE_MORE = "I couldn't read every picture you sent, so there may be more."
+MAY_BE_MORE = "I couldn't read every picture you sent, so there may be more. Send me each one again as a screenshot, one at a time."
 # Never "nothing found" when a part wasn't read. The warning could be in that part.
 NOT_ALL_READ = ("I couldn't read every picture you sent, so I can't give you an answer yet. Send me each one again "
                 "as a screenshot, cut down to the message. " + UNTIL_THEN)
 TOO_MANY = ("I can only look at {n} pictures at once, so I can't give you an answer yet. Send me only the ones "
             "that show the message. " + UNTIL_THEN)
 YOUR_OWN = "If that code, password or card number is your own, never send it to anybody, me included."
+STEPS_ANYWAY = "If you paid or gave something, still do the steps I sent you. My checks can miss a scam."
 OR_THEIRS = ("If somebody sent you these words, I found no warning signs in them, but that's no guarantee. "
              "Check with that person another way before you do anything.")
 
 FIXED = (HELLO, SAVE_ME, HELP, LOOKING, WELCOME, SEND_IT, ANSWERED, TOO_SHORT, SECRET, NO_WHY,
          WHY_HINT, VOICE, VIDEO, CONTACT, PHOTO_TYPE, FILE, NO_WORDS, UNREADABLE,
          TOO_BIG, NO_PICTURE, TOO_LONG, BUSY, SLOW, TROUBLE, RESTART, DAY_FULL, ALL_FULL,
-         TO_BE_CAREFUL, FIRST_PICTURES, MAY_BE_MORE, NOT_ALL_READ, TOO_MANY, YOUR_OWN, OR_THEIRS)
+         TO_BE_CAREFUL, FIRST_PICTURES, MAY_BE_MORE, NOT_ALL_READ, TOO_MANY, YOUR_OWN, STEPS_ANYWAY, OR_THEIRS)
 
 
 # ---- what a person can write to the cat ------------------------------------
@@ -155,15 +157,34 @@ def wants_something(words: str) -> bool:
 
 
 # Somebody telling the cat what already happened to them.
+_WHO = (r"\b(?:i|we|my (?:mom|mum|dad|mother|father|wife|husband|partner|grand\w+|son|daughter|parents?|brother|sister|friend))"
+        r"(?:'ve| have| has| had)?(?: \w+ly| just| already| kind of)*")
 _GAVE = re.compile(
-    r"\b(?:i|we|my (?:mom|mum|dad|mother|father|wife|husband|grand\w+|son|daughter|parents?))"
-    r"(?:'ve| have| has| had)?(?: \w+ly| just| already| kind of)*"
-    r" (?:paid|clicked|tapped|opened (?:the|that|it)|fell for|got scammed|"
-    r"(?:gave|sent|told|entered|typed|put in|filled in|shared|transferred|wired|e-?transferred|bought) "
-    r"(?:them|him|her|it|in|over|my|our|the|a|some|money|gift|\$|[\d,.]+))|"
+    rf"{_WHO} (?:paid|clicked|tapped|opened (?:the|that|it)|fell for|got scammed|"
+    r"(?:gave|sent|entered|typed|put in|filled in|shared|transferred|wired|e-?transferred|bought) "
+    r"(?:them|him|her|it|in|over|my|our|the|a|some|money|gift|\$|[\d,.]+)|told (?:them|(?:him|her) (?:my|our|the|everything)))|"
     r"\bi(?:'ve| have| was| got)? ?(?:been )?(?:scammed|hacked)\b|"
-    r"\bj'ai (?:déjà |deja )?(?:payé|paye|cliqué|clique|donné|donne|envoyé|envoye|entré|entre)\b", re.I)
+    r"\bj(?:'|e (?:leur|lui) )ai (?:déjà |deja )?(?:payé|paye|cliqué|clique|donné|donne|envoyé|envoye|entré|entre)\b", re.I)
 _GAVE_LONGEST = 280
+# In a long text, or in one with a link, only what says it more clearly.
+_CLEARLY = re.compile(
+    rf"{_WHO} (?:clicked|tapped|paid|fell for|(?:got|was|been) (?:scammed|hacked)|transferred|wired|e-?transferred|"
+    r"(?:entered|typed|filled|put) (?:in |out )?(?:my|our|her|his|the|it|all|some)|bought (?:the |some |them )?gift|"
+    r"gave it|(?:gave|sent|told) (?:them|him|her|over|my))\b|"
+    r"\b(?:and|then|so|even|also) (?:paid it|(?:gave|paid|told) (?:them|him|her) (?:my|the|our|over|\$?\d))|"
+    r"\bj(?:'|e (?:leur|lui) )ai (?:déjà |deja )?(?:payé|paye|cliqué|clique|donné|donne|entré|entre)\b", re.I)
+_STORY_LONGEST = 1500
+# What only a victim says. A scammer has no use for it.
+_VICTIM = re.compile(
+    rf"{_WHO} (?:clicked|tapped|fell for|(?:entered|typed) (?:in )?(?:my|our)|(?:paid|gave|told) them|sent them (?:my|money|\$?\d))\b|"
+    r"\bj'ai (?:déjà |deja )?cliqu[eé]\b|\bje leur ai (?:\w+ )?(?:donné|donne|envoyé|envoye|payé|paye)\b", re.I)
+# A plea for help, and "we", as a company says it.
+_NOT_SURE = re.compile(r"\b(?:help|advice|aide[zr]?|we|nous)\b", re.I)
+# "Help me please" and "what do you recommend?" are said to the cat.
+_PLEA = re.compile(
+    r"\bwhat (?:do|would|can|should) (?:you|u) (?:recommend|suggest|advise|say|do|think)\b|"
+    r"\b(?:help|advice|aide[zr]?|faire|do)(?:[- ](?:me|us|moi|nous))?(?: now)?[,.!? ]{1,3}(?:please|pls|plz|svp|s'il (?:vous|te) pla[iî]t)\b|"
+    r"\b(?:plz|svp|s'il (?:vous|te) pla[iî]t)[, ]{1,3}(?=help|aide)", re.I)
 # The start of a scam that people send us, not of their own story.
 _TO_FAMILY = re.compile(r"(?:(?:hi|hey|hello|allo|salut|coucou) )?(?:mom|mum|mommy|mummy|dad|daddy|grandma|grandpa|nana|"
                         r"maman|papa|mamie|papi)\b")
@@ -237,12 +258,23 @@ def only_asks(words: str) -> bool:
 
 
 def gave_something(words: str) -> bool:
-    """Somebody's own story of what already happened. When it also wants something
-    from the reader (wants_something), a scammer may have written it: "I sent $500
-    to you by accident, please return it"."""
+    """Somebody may be telling us that they already paid, clicked or gave
+    something. A scammer can write that too (surely_theirs)."""
     words = words.replace("’", "'")
-    return (len(words) <= _GAVE_LONGEST and not _has_link(words) and bool(_GAVE.search(words))
-            and not _TO_FAMILY.match(_bare(words)))
+    if len(words) > _STORY_LONGEST or is_email(words) or _TO_FAMILY.match(_bare(words)):
+        return False
+    return bool((_GAVE if len(words) <= _GAVE_LONGEST and not _has_link(words) else _CLEARLY).search(words))
+
+
+def surely_theirs(words: str) -> bool:
+    """Whether such words are the person's own, so they hold no message to check.
+    They ask for nothing and have nothing to tap, or they ask for help in words that
+    a scammer has no use for. "I'm stuck abroad and paid with my last money, please
+    help" has none."""
+    words = words.replace("’", "'")
+    if not (_OF_THE_READER.search(words) or _NOT_SURE.search(words) or can_be_tapped(words)):
+        return True
+    return bool(_VICTIM.search(words)) and not wants_something(_PLEA.sub(" ", words))
 
 
 def is_email(words: str) -> bool:
@@ -258,11 +290,18 @@ _A_SITE = re.compile(r"(?<![^\W_])((?:[^\W_][\w-]{0,62}\.){1,12}[^\W\d_][\w-]{1,
 # The same in writing where some letters are put together from several signs.
 _A_DOT = re.compile(r"(?<=\S)\.(?=[^\W\d_][^\s.])")
 _A_MACHINE = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?::\d{1,5})?(?:/\S*)?(?!\d)")
-_A_NUMBER = re.compile(r"(?<![\d$€£])(?!\d{4}-\d\d-\d\d(?!\d))(?!\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d))"
+_A_NUMBER = re.compile(r"(?<!\d)(?!\d{4}-\d\d-\d\d(?!\d))(?!\d{1,2}[./-]\d{1,2}[./-]\d{2,4}(?!\d))"
                        r"\+?\(?\d(?:[ ()./\u2010-\u2015-]{0,3}\d){6,18}(?!\d)")
-_A_WORD_NUMBER = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?[A-Z][A-Z0-9-]{5,10}(?!\w)")
+_MONEY = re.compile(r"\d{1,9}(?:\.\d\d)?")     # behind a $. A phone number is longer.
+_A_WORD_NUMBER = re.compile(r"(?<!\w)(?:\+?1[ .-]?)?(?:\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?[A-Z][A-Z0-9-]{5,10}|"
+                            r"(?:\(8(?:00|33|44|55|66|77|88)\)[ .-]?|8(?:00|33|44|55|66|77|88)[.-])[A-Za-z][A-Za-z0-9-]{5,10})(?!\w)")
 _DEFANGED = re.compile(r"\[\.\]|\(\.\)|\[dot\]", re.I)
 _OUR_MARKS = re.compile("[🚩⚠✅☑✔❌❎\ufe0f]")
+
+
+def can_be_tapped(words: str) -> bool:
+    """A link, an email address or a phone number. The cat's own texts never have one."""
+    return _has_link(words) or bool(_AN_EMAIL.search(words) or _A_NUMBER.search(words))
 
 
 def _spoken(host: str) -> str:
@@ -276,6 +315,11 @@ def _just_the_site(match: re.Match) -> str:
     end = match.group()[len(whole):]
     host = re.sub(r"^\w+(?::|\[:\])//", "", whole).split("/")[0].split("?")[0].split("#")[0].split("@")[-1].split(":")[0]
     return _spoken(host) + end if "." in host else "[link]" + end
+
+
+def _no_number(match: re.Match) -> str:
+    money = match.string[:match.start()].endswith("$") and _MONEY.fullmatch(match.group())
+    return match.group() if money else "[number]"
 
 
 def _tidy(text: str) -> str:
@@ -292,13 +336,13 @@ def plain(text) -> str:
     text = _tidy(re.sub(r"[\u3002\u06d4]", ".", text))
     text = _DEFANGED.sub(".", refang(text)).replace("Phishing.Database", "Phishing Database")    # a list, not a site
     text = URL_RE.sub(_just_the_site, text)
-    text = re.sub(r"\b\w{2,12}://\S*", "[link]", text)
+    text = re.sub(r"[^\W_][\w+.-]{0,40}://\S*", "[link]", text)
     text = _AN_EMAIL.sub("[email address]", text)
     text = _A_MACHINE.sub(lambda m: _spoken(m.group(1)), text)
     text = BARE_LINK_RE.sub(lambda m: _spoken(m.group(1)), text)
     text = _A_SITE.sub(lambda m: _spoken(m.group(1)), text)
     text = _A_DOT.sub(" (dot) ", text)
-    text = _A_WORD_NUMBER.sub("[number]", _A_NUMBER.sub("[number]", text))
+    text = _A_WORD_NUMBER.sub("[number]", _A_NUMBER.sub(_no_number, text))
     return _tidy(text.replace("\u2014", ",").replace("\u2013", "-"))
 
 
@@ -388,7 +432,7 @@ def steps(scam_type: str, sure: bool = True) -> str:
     plan = playbooks.action_plan(scam_type, playbooks.MALICIOUS)
     lines = [f"{n}. {step}" for n, step in enumerate(plan["if_clicked"], 1)]
     return plain("\n".join(["I'm sorry that happened. Do this now:" if sure
-                            else "If this already happened to you, do this now:", *lines]))
+                            else "If you already paid, clicked or gave something, do this now:", *lines]))
 
 
 # ---- what somebody sent ----------------------------------------------------
@@ -483,7 +527,6 @@ class _Question:
     last: float
     words: list[str] = field(default_factory=list)
     pictures: list[Fetch] = field(default_factory=list)
-    advice: list[str] = field(default_factory=list)     # for somebody who may have paid, also when the check fails
 
 
 @dataclass
@@ -492,6 +535,7 @@ class _Person:
     job: asyncio.Task | None = None
     why: str = ""
     scam_type: str = ""
+    has_steps: bool = False     # got the first steps, and no answer about a message since then
     forget: asyncio.TimerHandle | None = None
     stopped: bool = False
 
@@ -537,6 +581,8 @@ class Cat:
             self._quiet.add(who)
             return
         self._quiet.discard(who)
+        if started:     # also when they sent too much to get an answer now
+            await asyncio.to_thread(self.book.note, who, "met")
         heard = self._heard[who] = [t for t in self._heard.get(who, ()) if now - t < 3600] + [now]
         person = self._people.setdefault(who, _Person())
         if len(heard) > _MOST_AN_HOUR:
@@ -545,29 +591,40 @@ class Cat:
         greeted = not pictures and _HELLO.fullmatch(bare)
         if standing != "met" or started or greeted:
             await talk.say(HELLO)
-            if standing != "met" or started:
+            if standing != "met" and not started:
                 await asyncio.to_thread(self.book.note, who, "met")
+            if standing != "met" or started:
                 await talk.card()
             if started or greeted:
                 return
+        if gave_something(words):       # what to do now can't wait for a check
+            sure = surely_theirs(words)
+            await talk.say(steps(person.scam_type or playbooks.classify(words), sure))
+            person.has_steps = True
+            if person.forget is None:
+                self._remember(who, person)
+            if sure and not (pictures or _has_link(words) or is_secret(words)):
+                return
+        if is_secret(words):
+            await talk.say(SECRET)
+            words = ""                  # it goes no further
+        if not (words or pictures):
+            return
         if not pictures and (said := self._small_talk(person, words)):
             await talk.say(said)
             return
         self._add(who, person, words, pictures, talk, now)
 
-    def _small_talk(self, person: _Person, words: str) -> str:
+    @staticmethod
+    def _small_talk(person: _Person, words: str) -> str:
         """The answer to words that need no check, or ""."""
         bare = _bare(words)
         if _HELP.fullmatch(bare):
             return HELP
-        if _WHY.fullmatch(bare):
-            return person.why or ("" if person.asking or person.job else NO_WHY)
+        if _WHY.fullmatch(bare):        # about the message we're looking at, when there is one
+            return "" if person.asking or person.job else person.why or NO_WHY
         if _THANKS.fullmatch(bare) or words and _THUMBS.fullmatch(words):
             return WELCOME
-        if is_secret(words):
-            return SECRET
-        if gave_something(words) and not wants_something(words):
-            return steps(person.scam_type or playbooks.classify(words))
         return ""
 
     # -- one question, which can arrive in several messages --
@@ -607,7 +664,7 @@ class Cat:
 
     async def _answer(self, who: str, person: _Person) -> None:
         clock, pace = asyncio.get_running_loop().time, self.pace
-        first = question = person.asking
+        first = person.asking
         talk, began = first.talk, first.began
         done = asyncio.Event()
         company = asyncio.create_task(self._keep_company(talk, began, done))
@@ -615,13 +672,13 @@ class Cat:
             # Several pictures, or a picture and then "is this real?", are one question.
             while (left := min(first.last + pace.gather, began + pace.gather_most) - clock()) > 0:
                 await asyncio.sleep(left)
-            question, person.asking = first, None
+            person.asking = None
             async with asyncio.timeout(pace.longest):
-                said = await self._look(who, person, question)
+                said = await self._look(who, person, first)
         except Problem as problem:
-            said = [*question.advice, problem.words]
+            said = [problem.words]
         except TimeoutError:
-            said = [*question.advice, SLOW]
+            said = [SLOW]
         except asyncio.CancelledError:
             person.asking = None
             company.cancel()
@@ -630,7 +687,7 @@ class Cat:
             raise
         except Exception as e:
             logger.warning("text the cat: a check failed: %s", type(e).__name__)
-            said = [*question.advice, TROUBLE]
+            said = [TROUBLE]
         finally:
             done.set()
         # So "I'm looking at it" never arrives after the answer.
@@ -650,62 +707,60 @@ class Cat:
             await talk.typing()
 
     async def _look(self, who: str, person: _Person, question: _Question) -> list[str]:
-        said, comments, messages, wants_why = [], [], [], False
+        messages, wants_why = [], False
         for words in question.words:
-            if is_secret(words):
-                said.append(SECRET)
-            elif _WHY.fullmatch(_bare(words)):
+            if _WHY.fullmatch(_bare(words)):
                 wants_why = True
-            elif only_asks(words) or question.pictures and not (_has_link(words) or len(words) > 160 or wants_something(words)):
-                comments.append(words)      # about the picture, not a message
-            else:
-                messages.append(words)
-        if question.pictures and any(gave_something(words) for words in comments):
-            said.append(steps(person.scam_type or playbooks.classify(" ".join(comments))))
+            elif not (only_asks(words) or question.pictures and not (_has_link(words) or len(words) > 160 or wants_something(words))):
+                messages.append(words)      # and what's left out is about the picture
         if not (messages or question.pictures):
-            if wants_why:
-                return [*said, person.why or NO_WHY]
-            return said or [ANSWERED if person.why else SEND_IT]
+            return [person.why or NO_WHY] if wants_why else [ANSWERED if person.why else SEND_IT]
         words = "\n".join(messages)
         if not question.pictures and not _has_link(words) and (len(words.split()) < 2 or not re.search(r"[^\W\d_]{2}", words)):
-            return [*said, TOO_SHORT]
-        # Words that may be the person's own, or a scam that sounds like it, are
-        # checked first. Only when nothing was found are they taken for small talk.
-        if any(map(gave_something, messages)):
-            question.advice = [steps(person.scam_type or playbooks.classify(words), sure=False)]
+            return [TOO_SHORT]
         hidden = hide_secrets(words)
         if len(words) > _MOST_WORDS:
             raise Problem(TOO_LONG)
         if full := await asyncio.to_thread(self.book.room, who):
-            return [*said, *question.advice, full]
-        for words_first in said:        # what to do now can't wait for a check
-            await question.talk.say(words_first)
+            return [full]
+        # Words that may be the person's own, or a scam that sounds like it, are
+        # checked first. Only when nothing was found are they taken for small talk.
+        may_ask = not question.pictures and all(map(could_ask, messages))
+        if not may_ask:
+            person.why = ""         # WHY is about this message now, also when its check fails
         result, missed = await self._check(who, question.pictures, hidden)
-        if result["outcome"]["key"] == outcome.NOTHING_FOUND:
-            if question.advice:
-                return ["\n\n".join([*question.advice, OR_THEIRS])]
-            if not question.pictures and all(map(could_ask, messages)):
-                return [ANSWERED if person.why else SEND_IT]
-            if hidden != words:
-                missed = YOUR_OWN
+        nothing = result["outcome"]["key"] == outcome.NOTHING_FOUND
+        if nothing and may_ask:
+            return [ANSWERED, *[person.why] * wants_why] if person.why else [SEND_IT]
         person.why, person.scam_type = why(result), result["action_plan"]["scam_type"]
+        had_steps, person.has_steps = person.has_steps, False
         self._remember(who, person)
-        return ["\n\n".join(filter(None, [answer(result), missed])), *question.advice]
+        parts = [answer(result), missed]
+        if nothing and had_steps and not (question.pictures or _has_link(words)) and any(map(gave_something, messages)):
+            parts = [OR_THEIRS]
+        elif nothing:
+            parts += [STEPS_ANYWAY * had_steps, YOUR_OWN * (hidden != words)]
+        return ["\n\n".join(filter(None, parts)), *[person.why] * wants_why]
 
     async def _check(self, who: str, pictures: list[Fetch], words: str) -> tuple[dict, str]:
         """The result, and what to add when not every picture was read."""
         async with self.checks.place(who, len(pictures[:MOST_PICTURES])) as enter:
-            files = [await fetch() for fetch in pictures[:MOST_PICTURES]]
+            files, lost = [], []
+            for fetch in pictures[:MOST_PICTURES]:
+                try:
+                    files.append(await fetch())
+                except Problem as problem:      # the others can still be looked at
+                    lost.append(problem)
             kinds = [attachment_kind(data) for data in files]
             files = [data for data, kind in zip(files, kinds) if kind == "picture"]
             if not files and not words:
-                raise Problem(kinds[0])
+                raise lost[0] if lost else Problem(kinds[0])
             await enter(sum(map(len, files)) + len(words))
             read = []
             while files:
                 read.append(await self.checks.read(files.pop(0)))
             seen = "\n".join(texts := [text for text in read if text and text.strip()])
-            unread = len(kinds) - len(texts)
+            unread = len(lost) + len(kinds) - len(texts)
             if not seen and not words:
                 raise Problem(UNREADABLE if None in read else NO_WORDS)
             # Only now is there something to check, so only now does it count.
@@ -717,13 +772,13 @@ class Cat:
                     result = await self.checks.check("\n".join(filter(None, (seen, words))), "sms", True)
                 else:
                     result = await self.checks.check(words, "email" if is_email(words) else "sms", False)
-                missed = MAY_BE_MORE if unread else FIRST_PICTURES.format(n=MOST_PICTURES) if len(pictures) > MOST_PICTURES else ""
-                if missed and result["outcome"]["key"] == outcome.NOTHING_FOUND:
-                    raise Problem(NOT_ALL_READ if unread else TOO_MANY.format(n=MOST_PICTURES))
-                return result, missed
             except BaseException:       # out of time, too: they got no answer
                 await asyncio.shield(asyncio.to_thread(self.book.give_back, use))
                 raise
+            missed = MAY_BE_MORE if unread else FIRST_PICTURES.format(n=MOST_PICTURES) if len(pictures) > MOST_PICTURES else ""
+            if missed and result["outcome"]["key"] == outcome.NOTHING_FOUND:
+                raise Problem(NOT_ALL_READ if unread else TOO_MANY.format(n=MOST_PICTURES))     # checked, so it counts
+            return result, missed
 
     def _remember(self, who: str, person: _Person) -> None:
         """Keep what WHY needs, and the person's place here, for an hour."""
@@ -733,7 +788,7 @@ class Cat:
             person.forget = asyncio.get_running_loop().call_later(self.pace.remember, self._forget, who, person)
 
     def _forget(self, who: str, person: _Person) -> None:
-        person.why = person.scam_type = ""
+        person.why, person.scam_type, person.has_steps = "", "", False
         person.forget = None
         if self._people.get(who) is person and not person.job and not person.asking:
             del self._people[who]

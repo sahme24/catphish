@@ -67,7 +67,8 @@ _BUSY_PHONE = re.compile(
     r"\(?(?:i['’]m driving with [\w ]{2,40} turned on\. i['’]ll see your message when i get where i['’]m going"
     r"|i['’]m not receiving notifications\. if this is urgent, reply [\"“]?urgent[\"”]? to send a notification through "
     r"with your original message)\.?\)?", re.I)
-# Other phones and other languages. These are a guess, so not when the text wants something.
+# Other phones and other languages. These are a guess, so not when the text wants
+# something, and only when the same words come back right after the cat's answer to them.
 _BY_ITSELF = re.compile(
     r"\(?(?:(?:i['’]m driving|je (?:conduis|suis au volant))\b[^\d]{0,120}"
     r"|\[?auto(?:matic)?[- ]?(?:reply|response)\b[^\d]{0,120}\b(?:driving|away|busy|meeting|vacation|holiday|sleeping|later|soon)\b[^\d]{0,40})", re.I)
@@ -75,11 +76,19 @@ _WANTS = re.compile(r"\b(?:send|pay|gift|cards?|money|codes?|click|tap|parcels?|
                     r"[$€£]|https?:|www\.", re.I)
 
 
+_AT_ONCE = 60       # seconds in which a phone answers by itself
+
+
 def _from_the_phone(content: str) -> bool:
-    """A reaction, or an answer the phone gave by itself. Neither is for the cat."""
+    """A reaction, or an iPhone's own answer. Neither is for the cat. A reaction
+    repeats what the cat said, and that never has a link or a number in it."""
     content = " ".join(content.split())
-    return bool(_REACTION.fullmatch(content) or _BUSY_PHONE.fullmatch(content)
-                or _BY_ITSELF.fullmatch(content) and not _WANTS.search(content))
+    return bool(_REACTION.fullmatch(content) and not text_cat.can_be_tapped(content) or _BUSY_PHONE.fullmatch(content))
+
+
+def _like_a_phone(content: str) -> bool:
+    content = " ".join(content.split())
+    return bool(_BY_ITSELF.fullmatch(content) and not _WANTS.search(content))
 
 
 def number(text) -> str:
@@ -264,14 +273,15 @@ def _their_reason(got) -> str:
 class _Talk:
     """The cat's side of one conversation. Texts leave one after the other."""
 
-    def __init__(self, ours: Settings, to: str, turn: asyncio.Lock):
-        self._ours, self._to, self._turn = ours, to, turn
+    def __init__(self, ours: Settings, to: str, turn: asyncio.Lock, spoke: dict[str, float]):
+        self._ours, self._to, self._turn, self._spoke = ours, to, turn, spoke
 
     async def _send(self, **what) -> None:
         async with self._turn:
             await asyncio.shield(asyncio.to_thread(
                 _post, self._ours, "send-message",
                 {"number": self._to, "from_number": self._ours.line, **what}, 3, 20))
+        self._spoke[self._to] = time.monotonic()
 
     async def say(self, words: str) -> None:
         await self._send(content=words)
@@ -322,6 +332,8 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
     router.refused = refused = {"said": float("-inf"), "since": 0}
     seen: OrderedDict[str, None] = OrderedDict()
     turns: dict[str, asyncio.Lock] = {}     # one for each number that's allowed
+    spoke: dict[str, float] = {}            # when the cat last said something to it
+    alike: dict[str, str] = {}              # its last text that a phone may have written, scrambled
 
     def is_new(handle: str) -> bool:
         if handle in seen:
@@ -330,6 +342,14 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
         while len(seen) > _HANDLES:
             seen.popitem(last=False)
         return True
+
+    def by_itself(who: str, words: str) -> bool:
+        """The same answer from a phone again. Answering that could go on for ever.
+        The first one is checked like any text: a scam can be written this way."""
+        if not _like_a_phone(words):
+            return False
+        before, alike[who] = alike.get(who), hashlib.sha256(words.encode()).hexdigest()
+        return before == alike[who] and time.monotonic() - spoke.get(who, float("-inf")) < _AT_ONCE
 
     @router.post(WEBHOOK)
     async def text_came_in(request: Request) -> dict:
@@ -351,7 +371,9 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
                 and is_new(hashlib.sha256(_whole(message["message_handle"]).encode()).hexdigest()):
             urls = _attachments(message)
             words = _whole(message.get("content"))
-            talk = _Talk(ours, who, turns.setdefault(who, asyncio.Lock()))
+            if not urls and by_itself(who, words):
+                return {"ok": True}
+            talk = _Talk(ours, who, turns.setdefault(who, asyncio.Lock()), spoke)
             fetches = [functools.partial(asyncio.to_thread, fetch_picture, url, ours.media) for url in urls]
             job = asyncio.create_task(cat.hear(scrambled(who), words, fetches, talk))
             working.add(job)
@@ -359,6 +381,12 @@ def door(checks: text_cat.Checks, book: text_cat.Book, pace: text_cat.Pace | Non
         # They hear the same whatever happens next, and at once: they send it
         # again when we take long.
         return {"ok": True}
+
+    # Any other visit hears what every address hears that isn't there.
+    @router.api_route(WEBHOOK, methods=["GET", "HEAD", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    @router.api_route(CARD, methods=["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+    async def nothing_here() -> None:
+        raise HTTPException(404, "Not Found")
 
     @router.get(CARD)
     async def card(pass_: str) -> Response:
@@ -396,6 +424,6 @@ def _asker(message: dict, ours: Settings) -> str:
             or message.get("group_id") or isinstance(people, list) and len(people) > 2
             or number(message.get("sendblue_number") or message.get("to_number") or ours.line) != ours.line
             or not isinstance(message.get("message_handle"), str) or not message["message_handle"]
-            or _from_the_phone(content)):
+            or not _attachments(message) and _from_the_phone(content)):
         return ""
     return who
