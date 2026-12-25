@@ -10,10 +10,12 @@
 #     tree differs.
 set -uo pipefail
 
-tree=6f56d01b2c6dacffe4acd27eadbe227dae21b58e
+tree=$(git rev-parse "$GITHUB_SHA^{tree}") || { echo "found=false"; exit 0; }
 since=$(date -u -d "24 hours ago" +%Y-%m-%dT%H:%M:%SZ)
 
-heads=3786a3f7d67467399363448ee2477baaec89e02e
+heads=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+  | jq -r --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+      '.[] | select(.merged_at != null and .merge_commit_sha == $sha and .head.repo.full_name == $repo) | .head.sha')
 
 for head in $heads; do
   runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=pull_request&head_sha=$head" \
