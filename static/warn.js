@@ -1,10 +1,11 @@
 /* "Warn your family": one picture of the fake page with its circles, for the
-   phone's own Share menu. It is drawn on this device, and it goes nowhere until
-   the person sends it. Nothing from their message is on it. */
+   phone's own Share menu. It is drawn on this device, stands right beside its
+   button, and goes nowhere until the person sends it. The page itself can print
+   what its link carried, so trick.py decides which pages may have the button. */
 const Warn = (() => {
   const WIDE = 1080, TALL = 1350, EDGE = 56, FOOT = 134;
   const RED = "#E5261A", INK = "#0F0F0F", NAME = "scam-warning.jpg";
-  const SAYS = "I got this message today. If you get it too, don’t open the link.";
+  const SAYS = "I got a message with a link to this page. If you get one too, don’t open the link.";
   const CAT = [
     "M11.6 11.4 Q14.4 11.4 16.6 12.6 C20.4 15.2 22.8 18.8 25.0 21.8 Q32 23.2 39.0 21.8 C41.2 18.8 43.6 15.2 47.4 12.6 Q49.6 11.4 52.4 11.4",
     "M17.8 7.8 Q17.0 10.2 16.6 12.6 C15.2 18.2 15.4 23.8 17.4 28.4 C21.2 29.4 24.8 30.8 26.2 33.4 C26.6 35.8 26.6 39.2 26.6 42.4",
@@ -108,6 +109,7 @@ const Warn = (() => {
     };
     while (long()[1] > width && size > 30) size -= 2;
     while (long()[1] > width && first.length > 1) first = "…" + first.replace(/^…/, "").slice(1);
+    if (long()[1] > width) first = "";
     while (long()[1] > width) last = "…" + last.replace(/^…/, "").slice(1);
     const [one] = long();
     pen.font = font(500, size);
@@ -118,22 +120,44 @@ const Warn = (() => {
     pen.fillText(last, x + one, middle + size * 0.34);
   }
 
+  /* A photo taken with a phone's screen. It can be as long as it is wide on a
+     computer too, so its shape says nothing. */
+  const fromPhone = img => img.naturalWidth < 700;
+
   /* The part of the page with its boxes, x, y, w and h saying where it goes. A
-     phone's page keeps its width, a computer's is drawn larger. */
+     phone's page keeps its width, a computer's is drawn larger. When the boxes
+     are too far apart for that, the page gets smaller: each sentence needs its circle. */
   function page(pen, img, marks, x, y, w, h) {
     const boxes = marks.filter(mark => mark.box).map(mark => mark.box), shape = img.naturalHeight / img.naturalWidth;
-    const left = Math.min(...boxes.map(b => b[0]), 1), right = Math.max(...boxes.map(b => b[0] + b[2]), 0);
-    const part = shape >= 1 || !boxes.length ? 1 : Math.min(1, Math.max(0.52, (right - left) * 1.3));
-    const across = w / part, tall = across * shape;
-    const aside = Math.min(across - w, Math.max(0, (left + right) / 2 * across - w / 2));
-    const top = Math.min(...boxes.map(b => b[1])) * tall, low = Math.max(...boxes.map(b => b[1] + b[3])) * tall + 44;
-    // From the top of the page when all its boxes are there, or else from above the first box.
-    const down = !boxes.length || low <= h ? 0 : Math.max(0, Math.min(tall - h, low - h, top - 90));
+    const least = (of, or) => Math.min(...boxes.map(of), or), most = (of, or) => Math.max(...boxes.map(of), or);
+    const left = least(b => b[0], 1), right = most(b => b[0] + b[2], 0), first = least(b => b[1], 1), last = most(b => b[1] + b[3], 0);
+    const above = 90, below = 44;                                       // room for what stands over the first box
+    let across = w;
+    if (boxes.length) {
+      if (!fromPhone(img)) across = w / Math.min(1, Math.max(0.52, (right - left) * 1.3));
+      across = Math.min(across, (h - above - below) / Math.max(0.01, (last - first) * shape));
+    }
+    const tall = across * shape;
+    const aside = across <= w ? (across - w) / 2 : Math.min(across - w, Math.max(0, (left + right) / 2 * across - w / 2));
+    // From the top of the page when all its boxes are there, or else as far down as the last one needs.
+    const down = boxes.length ? Math.max(0, Math.min(tall - h, last * tall + below - h)) : 0;
     pen.save();
     pen.beginPath();
     pen.rect(x, y, w, h);
     pen.clip();
+    pen.fillStyle = across < w ? "#EFEFEF" : "#FFFFFF";
+    pen.fillRect(x, y, w, h);
     pen.drawImage(img, x - aside, y - down, across, tall);
+    // Where the page goes on, it fades out instead of ending in half a line.
+    const fade = (from, to) => {
+      const veil = pen.createLinearGradient(0, from, 0, to);
+      veil.addColorStop(0, "#FFFFFF");
+      veil.addColorStop(1, "rgba(255, 255, 255, 0)");
+      pen.fillStyle = veil;
+      pen.fillRect(x - aside, Math.min(from, to), across, Math.abs(to - from));
+    };
+    if (down > 1) fade(y, y + 52);
+    if (tall - down > h + 1) fade(y + h, y + h - 40);
     marks.forEach(({ box }, i) => {
       if (!box) return;
       // On the edge of the box itself: right above it stands what it asks for.
@@ -142,7 +166,6 @@ const Warn = (() => {
       number(pen, i + 1, Math.min(x + w - 32, at[0] + at[2]), at[1] + at[3] / 2, 26);
     });
     pen.restore();
-    return tall - down;
   }
 
   function draw(img, trick) {
@@ -157,7 +180,7 @@ const Warn = (() => {
     pen.fillText("It’s likely a scam.", EDGE, 218);
 
     // The browser window: the address, and the page under it.
-    const phone = img.naturalHeight >= img.naturalWidth, x = EDGE, y = 264, w = WIDE - 2 * EDGE, bar = 158;
+    const phone = fromPhone(img), x = EDGE, y = 264, w = WIDE - 2 * EDGE, bar = 158;
     const end = TALL - FOOT - 48, marks = trick.marks, few = marks.length < 3;
     const side = phone ? 446 : w;                                        // how wide the page is drawn
     let size = few ? 42 : 38, dot = few ? 32 : 27, room, said, tall;
@@ -245,23 +268,51 @@ const Warn = (() => {
     return made;
   };
 
-  /* Puts the button into `host`. The picture is made before anybody taps, because
-     a phone only opens its Share menu right after the tap. */
-  function offer(host, { picture, trick }) {
-    const button = el("button", "btn primary lg warn-button"), note = el("p", "warn-note", "Makes a picture of the fake page to send. Nothing from your message is on it.");
-    const status = el("p", "warn-status"), here = el("div", "warn-here");
-    button.type = "button";
+  /* The very file that would be sent, as an address the page may show. */
+  const shown = file => new Promise((done, failed) => {
+    const read = new FileReader();
+    read.onload = () => done(read.result);
+    read.onerror = failed;
+    read.readAsDataURL(file);
+  });
+
+  let turn = 0;
+  /* Puts the picture and its button into `host`, as soon as the picture is ready:
+     a phone only opens its Share menu right after the tap, and what goes out is
+     what stood there. Without a page to warn about, `host` is emptied. */
+  async function offer(host, page) {
+    const mine = ++turn;
+    host.replaceChildren();
+    if (!page) return;
+    let made, address;
+    try {
+      made = await make(page.picture, page.trick);
+      address = await shown(made.file);
+    } catch { return; }          // the circles above say it all without it
+    if (mine === turn) put(host, made, address);
+  }
+
+  function put(host, made, address) {
+    const card = el("div", "warn"), see = el("button", "warn-see"), side = el("div", "warn-side");
+    const img = el("img"), size = el("span", "", "See it larger");
+    const button = el("button", "btn primary lg warn-button"), row = el("div", "warn-row"), status = el("p", "warn-status");
+    const note = el("p", "warn-note", "You choose who gets this picture. Check that your name or email isn’t on it.");
+    see.type = button.type = "button";
+    see.onclick = () => { size.textContent = card.classList.toggle("big") ? "Make it smaller" : "See it larger"; };
+    img.src = address;
+    img.alt = "The picture for your family: “Don’t tap this link. It’s likely a scam.”, with the fake page and its circles.";
+    see.append(img, size);
     button.innerHTML = SHARE;
     button.append("Warn your family");
+    note.id = "warnNote";
+    button.setAttribute("aria-describedby", note.id);
     status.setAttribute("role", "status");
-    host.replaceChildren(button, note, here, status);
-    const gone = () => { if (button.parentNode === host) host.replaceChildren(); };
-    let made = null;
-    const ready = make(picture, trick).then(one => (made = one));
-    ready.catch(gone);
+    side.append(button, row, note, status);
+    card.append(see, side);
+    host.replaceChildren(card);
 
-    const canShare = one => {
-      try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [one.file] })); } catch { return false; }
+    const canShare = () => {
+      try { return !!(navigator.share && navigator.canShare && navigator.canShare({ files: [made.file] })); } catch { return false; }
     };
     async function save() {
       const link = el("a"), url = URL.createObjectURL(made.blob);
@@ -278,36 +329,36 @@ const Warn = (() => {
         status.textContent = "Copied. Paste it into a message to your family.";
       } catch { status.textContent = "That didn’t work here. Save the picture instead."; }
     }
-    /* Where there is no Share menu: the picture itself, to copy or save. */
-    function show() {
-      const img = el("img"), row = el("div", "warn-row"), keep = el("button", "btn", "Save the picture");
-      img.src = made.canvas.toDataURL("image/jpeg", 0.92);
-      img.alt = "The warning: don’t tap this link, it’s likely a scam. The fake page with its circles, and what each one means.";
+    /* Where there is no Share menu: the same picture, to copy or save. */
+    function hand() {
+      const keep = el("button", "btn", "Save the picture");
       keep.type = "button";
       keep.onclick = save;
+      row.replaceChildren(keep);
       if (navigator.clipboard && navigator.clipboard.write && window.ClipboardItem) {
         const take = el("button", "btn primary", "Copy the picture");
         take.type = "button";
         take.onclick = copy;
-        row.append(take);
+        row.prepend(take);
       }
-      row.append(keep);
-      here.replaceChildren(img, row);
       button.hidden = true;
-      (row.firstChild).focus();
+      row.firstChild.focus();
     }
+    let opened = -Infinity;
     button.onclick = async () => {
       status.textContent = "";
-      try { if (!made) await ready; } catch { return; }
-      if (!canShare(made)) { show(); return; }
+      if (!canShare()) { hand(); return; }
+      const twice = performance.now() - opened < 1500;
+      opened = performance.now();
       try {
         await navigator.share({ files: [made.file], text: SAYS });
       } catch (why) {
-        // Closing the menu is no mistake. Anything else: hand over the picture itself.
-        if (!why || why.name !== "AbortError") show();
+        // Closing the menu is no mistake, and neither is a second tap while it opens.
+        // Anything else: hand over the picture itself.
+        const what = why && why.name;
+        if (what !== "AbortError" && !(twice && what === "InvalidStateError")) hand();
       }
     };
-    return ready;
   }
   return { offer };
 })();

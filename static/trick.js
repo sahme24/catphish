@@ -88,17 +88,18 @@ const Trick = (() => {
 
     const boxes = steps.filter(s => s.mark.box);
     let rest = 0;      // how far up the picture is moved so its last circle can be seen
-    /* A phone page fills the width. A computer page is drawn larger, around the
-       box, because at this size nobody could read it. */
+    /* A phone page fills the width. A computer page is drawn larger, around its
+       boxes, because at this size nobody could read it. */
     function fit() {
-      const shape = img.naturalHeight / img.naturalWidth;
-      host.classList.toggle("tk-phone", shape >= 1);
+      const shape = img.naturalHeight / img.naturalWidth, phone = img.naturalWidth < 700;
+      host.classList.toggle("tk-phone", phone);
       const width = view.clientWidth;
       if (!width || !shape) return;
       const first = boxes[0] && boxes[0].mark.box;
-      const part = shape >= 1 || !first ? 1 : Math.min(1, Math.max(first[2] * 1.3, width / 960));
+      const left = Math.min(...boxes.map(({ mark: { box } }) => box[0])), right = Math.max(...boxes.map(({ mark: { box } }) => box[0] + box[2]));
+      const part = phone || !first ? 1 : Math.min(1, Math.max((right - left) * 1.3, width / 960));
       const shown = width / part, tall = shown * shape;
-      const aside = part < 1 ? Math.min(shown - width, Math.max(0, (first[0] + first[2] / 2) * shown - width / 2)) : 0;
+      const aside = part < 1 ? Math.min(shown - width, Math.max(0, (left + right) / 2 * shown - width / 2)) : 0;
       const last = boxes.length ? Math.min(tall, Math.max(...boxes.map(({ mark: { box } }) => (box[1] + box[3]) * tall)) + 64) : tall;
       // The picture never slides past what stands above the first box.
       const top = first ? Math.max(0, first[1] * tall - 48) : 0;
