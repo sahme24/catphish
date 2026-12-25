@@ -15,6 +15,7 @@ from .advice import advice_for
 from .clickfix import message_finding
 from .content import content_findings
 from .disguise import disguise_findings, reveal
+from .email_picture import email_findings, only_sends_a_card, without_ways_to_cancel, words_of_email
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
@@ -282,6 +283,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # A phone's header around the message isn't part of its words. The links,
     # and everything that is shown or kept, still come from the whole picture.
     seen_sender, message = split_picture(text) if from_picture else ("", text)
+    letter = words_of_email(text) if from_picture and not seen_sender else ""      # a picture of an open email
     if from_picture:
         message = words_of_sender(message)
     if sender.strip():
@@ -313,6 +315,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += _abroad_findings(seen_sender or sender, posing)
     findings += _lure_findings(words, urls)
     findings += lang_findings
+    told: list[Finding] = []
     if not any(f.title.startswith("Brand lure") for f in findings):
         hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
         official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
@@ -320,9 +323,22 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
-        findings += story_findings(words, hosts, official + shared + own) or \
-            text_story_findings(words, hosts, official, own) or \
-            next(filter(None, (_newer_stories(told, hosts, official, own) for told in unwrap(lines, from_picture))), [])
+
+        def tells(words: str, lines: str) -> list[Finding]:
+            return story_findings(words, hosts, official + shared + own) or \
+                text_story_findings(words, hosts, official, own) or \
+                next(filter(None, (_newer_stories(part, hosts, official, own) for part in unwrap(lines, from_picture))), [])
+
+        told = tells(words, lines)
+        if letter and told:
+            if told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
+                told = []
+            elif (rest := without_ways_to_cancel(words)) != words:
+                told = tells(rest, without_ways_to_cancel(lines))
+    # One story, one warning: the one that says most.
+    if letter and (found := email_findings(letter)) and found[0].weight >= sum(f.weight for f in told):
+        told = found
+    findings += told
     if cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this text",
