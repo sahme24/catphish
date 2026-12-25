@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from threadline.advice import advice_for
-from threadline.models import BAD, OK, case_from_dict
+from threadline.models import BAD, OK, WARN, Finding, case_from_dict
 from threadline.parser import parse_email
 from threadline.report import markdown_report
 from threadline.scanner import scan
@@ -176,6 +176,29 @@ def test_report_checklist_is_filled_and_message_excerpt_defanged():
     # body; it must come out defanged like every other URL in the report.
     assert "https://0ffice365-secure.com" not in report
     assert "hxxps://0ffice365-secure[.]com" in report
+
+
+def _noted(case, **more):
+    report = markdown_report(case, **more)
+    return report[report.index("Red Flags Noted"):report.index("Spelling/grammar")]
+
+
+def test_the_report_names_what_the_words_gave_away():
+    # A warning, and right under it "No automated red flags matched".
+    case = scan_sms("I am in a meeting and need a favor. Please buy $500 in Apple gift cards and send the codes.", offline=True)
+    assert case.score >= 20
+    noted = _noted(case)
+    assert "Boss or agency asking for gift cards or a favour" in noted and "No automated red flags" not in noted
+    case.findings.append(Finding(BAD, "Landing page is a credential trap", "", weight=30, category="sandbox"))
+    assert "Landing page is a credential trap" in _noted(case)
+
+
+def test_the_report_of_an_ordinary_message_notes_nothing():
+    case = scan_sms("Hi Dana, the plumber comes at 9 tomorrow. Can you let them in?", offline=True)
+    assert "No automated red flags matched" in _noted(case)
+    # A small sign that isn't enough for a warning isn't one here either.
+    case.findings.append(Finding(WARN, "Urgency and pressure language", "", weight=5, category="content"))
+    assert "No automated red flags matched" in _noted(case) and "Urgency and pressure" not in _noted(case)
 
 
 # -------------------------------------------------------------------- advice
