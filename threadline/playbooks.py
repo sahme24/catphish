@@ -765,9 +765,16 @@ _BY_FINDING = {
     "Full mailbox, and a link to sign in": "account",
     "Says your mailbox is about to stop working": "account",
     "Your account, reported by mistake": "account",
+    "Says your SIM or number was copied": "account",
+    "Someone posing as a government office": "tax",
+    "Crypto payout that wants a fee first": "crypto",
+    # No plan fits these better than the general one.
+    "Loan that wants a fee first": GENERIC,
+    "Cancelled insurance with an unknown link": GENERIC,
 }
 # Blackmail and threats. None of the plans fits, whatever else is in it.
-_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to you or your family"))
+_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to share private pictures",
+                       "Threat to you or your family"))
 
 
 def _story(text: str) -> str:
