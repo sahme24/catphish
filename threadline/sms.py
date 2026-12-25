@@ -17,13 +17,13 @@ from .content import content_findings
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
-from .known_numbers import as_links
+from .known_numbers import as_links, in_digits, without_payees
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .playbooks import known_story
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
+    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, anyone_can_post, as_told, is_a_forum, names_itself, pieces, rejoin_post_link, sentences,
     story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_calls import call_findings
@@ -35,6 +35,7 @@ from .text_tricks import trick_findings
 from .urlscan import (
     OTHER_TRADE, URL_RE, _safe_urlparse, analyze_url, bare_links, is_about_a_company, refang, unwrap_safe_links,
 )
+from .whose_number import a_strange_number, means_the_sender
 
 # Organizations smishers impersonate BY NAME in the message text, mapped to
 # the domains they actually send from. A brand mention + a link anywhere
@@ -56,7 +57,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "netflix": ("netflix.com",),
     "apple": ("apple.com", "icloud.com"),
     "usps": ("usps.com",),
-    "ups": ("ups.com",),
+    "ups": ("ups.com", "theupsstore.ca", "theupsstore.com"),
     "fedex": ("fedex.com",),
     "dhl": ("dhl.com",),
     "purolator": ("purolator.com",),
@@ -181,7 +182,7 @@ _TIP = re.compile(
     r"links?)\b)|"
     r"\bif (?:someone|somebody|anyone|a caller|you (?:get|got|receive)|they)\b[^.]{0,40}\b(?:says?|claims?|asks? you|calls?|texts?|message)\b|"
     # "Text CLAIM to 555..." is what a scammer says, not a tip about texts.
-    r"\b(?:callers?|scammers?|fraudsters?|(?:calls|texts|messages)(?= (?:say|claim|ask))|(?:call|text|message)(?= (?:say|claim|ask)(?:s|ing)\b))\b.{0,20}"
+    r"\b(?:callers?|scammers?|fraudsters?|(?:calls|texts|messages)(?= (?:(?:that|which) )?(?:say|claim|ask))|(?:call|text|message)(?= (?:say|claim|ask)(?:s|ing)\b))\b.{0,20}"
     r"\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
 # "Never send money to strangers, your grandson was arrested": advice, then the sender's own words.
 _ADVICE_ENDS = re.compile(r"[^,;]{0,100}?(?:[,;] (?:but |and |so )?| but | and )(?=(?:(?:hi|hey|hello) )?(?:your|this is|it'?s|i'?m|i am|my|we have|we'?ve|"
@@ -221,7 +222,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text)
+            french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text, sites)
         if found:
             return found
     return []
@@ -317,11 +318,18 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += lang_findings
     if not any(f.title.startswith("Brand lure") for f in findings):
         hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
-        # The number on a bank's own site is as good as a link to that site.
-        lines, theirs = as_links(lines)
-        words, hosts = " ".join(lines.split()), hosts + [site for site in theirs if site not in hosts]
-        official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
-            tuple(h for h in hosts if vouched_for(h))
+        # The number on a bank's own site is as good as a link to that site, and proves nothing about another number beside it.
+        with_links, theirs = as_links(lines)
+        if theirs and not a_strange_number(with_links):
+            lines, hosts = with_links, hosts + [site for site in theirs if site not in hosts]
+        lines = without_payees(in_digits(lines))
+        if (seen_sender or sender) and means_the_sender(lines[:4000]):
+            lines += f"\n{seen_sender or sender}"
+        words = " ".join(lines.split())
+        # What stands in a company's forum is not the company's word.
+        forums = tuple(h for h in hosts if is_a_forum(h))
+        official = tuple(site for site in TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains)
+                         if not any(h.endswith("." + site) for h in forums)) + tuple(h for h in hosts if vouched_for(h))
         # More sites than a few is no ordinary text.
         own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
