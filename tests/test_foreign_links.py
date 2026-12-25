@@ -29,6 +29,23 @@ def test_a_missing_space_is_not_a_link(text):
     assert bare_links(text) == []
 
 
+@pytest.mark.parametrize("text", [
+    "Your order of paper towels has shipped. \u00a9 2025 Amazon.com.ca, Inc. or its affiliates.",
+    "Sold by Amazon.com.ca ULC", "Vendu par Amazon.com.ca ULC. Livraison pr\u00e9vue demain.",
+])
+def test_amazons_name_in_canada_is_not_a_link(text):
+    for from_picture in (False, True):
+        case = scan_sms(text, offline=True, from_picture=from_picture)
+        assert not case.urls and case.score == 0
+
+
+@pytest.mark.parametrize("text", [
+    "Sign in at https://amazon.com.ca/login", "amazon.com.ca/verify", "www.amazon.com.ca", "login.amazon.com.ca", "my-amazon.com.ca",
+])
+def test_an_address_that_looks_like_that_name_is_one(text):
+    assert any(url.flags for url in scan_sms(text, offline=True).urls)
+
+
 @pytest.mark.parametrize("site", [
     "dot.gov-xkw.cc", "revenue.nswgovpay.info", "ausgovfines.click", "tax.newgov-au.top", "mygovau.online",
     "gov-uk-refund.com", "my-gov-au.com", "refund-uk-gov.org", "vehicle-tax-gov.uk", "refund-govt.nz", "cra-gc.ca",

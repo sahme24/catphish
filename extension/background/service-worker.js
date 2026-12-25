@@ -858,7 +858,7 @@ chrome.runtime.onConnect.addListener(port => {
         await saveRecentScan({
           id: data.id, label: key ? (cacheKey.startsWith("outlook:") ? "Outlook message" : "Gmail message")
             : type === "SCAN_IMAGE" ? "Screenshot" : "Message",
-          verdict: data.verdict, checksOnly: Boolean(data.checksOnly), scannedAt: Date.now(),
+          verdict: data.verdict, answer: data.label, checksOnly: Boolean(data.checksOnly), scannedAt: Date.now(),
         });
         if (key && port.sender.tab?.id) await updateTabBadge(port.sender.tab.id, data.verdict,
           data.reason ? `${data.label}. ${data.reason}` : data.label);

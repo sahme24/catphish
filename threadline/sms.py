@@ -18,7 +18,7 @@ from .disguise import disguise_findings, reveal
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
-from .playbooks import classify
+from .playbooks import known_story
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
 from .stories import (
@@ -378,6 +378,6 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         language=language,
         highlights=highlights,
         recommendations=advice_for("sms", verdict, findings),
-        scam_type=classify(words),
+        scam_type=known_story(words),
         activity=activity,
     )
