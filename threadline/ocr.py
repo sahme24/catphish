@@ -15,6 +15,7 @@ from __future__ import annotations
 import io
 import os
 import re
+from contextlib import suppress
 from functools import lru_cache
 
 from .mail_links import _ENDINGS
@@ -249,7 +250,7 @@ def try_text(image_bytes: bytes) -> str | None:
         return None
     try:
         import pytesseract
-        from PIL import Image
+        from PIL import Image, ImageOps
         # Tesseract splits the work over several threads, and they spin while
         # they wait for each other. On a busy machine that turned a half second
         # read into 40 seconds. One thread is just as fast when it's calm.
@@ -259,6 +260,8 @@ def try_text(image_bytes: bytes) -> str | None:
         with Image.open(io.BytesIO(image_bytes)) as img:
             if img.width * img.height > _MAX_PIXELS:
                 return None
+            with suppress(Exception):       # a phone saves some photos on their side, with a note which way is up
+                ImageOps.exif_transpose(img, in_place=True)
             try:
                 page = _easier_to_read(img) or img.copy()
             except Exception:

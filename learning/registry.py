@@ -104,12 +104,6 @@ class Registry:
         return (json.loads((folder / _FILE[kind]).read_text(encoding="utf-8")),
                 json.loads((folder / "card.json").read_text(encoding="utf-8")))
 
-    def update_card(self, name: str, **changes) -> None:
-        folder = self.root / "versions" / name
-        card = json.loads((folder / "card.json").read_text(encoding="utf-8"))
-        card.update(changes)
-        _write(folder / "card.json", json.dumps(card, indent=1, ensure_ascii=False))
-
     # --- what is live --------------------------------------------------------
     def history(self) -> list[dict]:
         path = self.root / "history.jsonl"

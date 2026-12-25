@@ -76,8 +76,61 @@ def test_the_shape():
         {"on": "password", "box": PASSWORD["box"], "strong": "password",
          "text": "This box asks for your password. Whoever made this page can read it."},
         {"on": "card", "box": CARD["box"], "strong": "card number",
-         "text": "This box asks for your card number. Whoever made this page gets it."}]}
+         "text": "This box asks for your card number. Whoever made this page gets it."}], "share": False}
     json.dumps(got)
+
+
+PACKED = base64.b64encode(b"ann@mail.test").decode()
+
+
+@pytest.mark.parametrize("url, changes, share", [
+    ("https://parcel-fee.top/ca", {}, True),
+    ("https://parcel-fee.top/ca", {"final_url": "https://parcel-fee.top/ca/index.php?step=1"}, True),
+    ("https://parcel-fee.top/VerifyYourParcelNow", {}, True),
+    ("http://172.82.216.13/pay", {}, True),                                 # a site without a name is not a phone number
+    ("https://parcel-fee.top/ca?e=1", {}, False),
+    ("https://parcel-fee.top/ca#ann", {}, False),
+    ("https://parcel-fee.top/ann@mail.test", {}, False),
+    ("https://parcel-fee.top/ann%40mail.test", {}, False),
+    (f"https://parcel-fee.top/{PACKED}", {}, False),
+    (f"https://parcel-fee.top/go/{PACKED.rstrip('=')}/start", {}, False),
+    ("https://parcel-fee.top/416-555-0123", {}, False),
+    ("https://ann-example-4165550123.parcel-fee.top/", {}, False),
+    ("http://172.82.216.13/4165550123", {}, False),
+    ("https://bit.ly/3abc", {"final_url": f"https://parcel-fee.top/?u={PACKED}"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/", "redirects": [
+        {"from": "https://bit.ly/3abc", "to": "https://parcel-fee.top/?u=ann@mail.test", "status": 302}]}, False),
+    ("https://parcel-fee.top/ca", {"by_request": True}, False),             # it looked personal, or it wouldn't have been asked for
+    # The first link says nothing, a later stop does.
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/?n=Ann%20Example"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?step=1&n=Anna"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#Anna"}, False),
+    ("https://bit.ly/3abc", {"final_url": f"https://parcel-fee.top/?n={base64.b64encode(b'Ann Example!').decode()}"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/?n=QW5uIEV4YW1wbGU="}, False),     # "Ann Example", with a "=" at the end
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?QW5uYQ=="}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#QW5uIEV4YW1wbGU="}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/#QW5uIEV4YW1wbGU%3D"}, False),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?step=1&p=ca"}, True),
+    ("https://bit.ly/3abc", {"final_url": "https://parcel-fee.top/start?email=&step=2#"}, True),
+    ("https://parcel-fee.top/track&trace", {}, True),
+    # Packed, with a few letters set before or behind it, or in another alphabet.
+    (f"https://parcel-fee.top/id-{PACKED.rstrip('=')}", {}, False),
+    (f"https://parcel-fee.top/u_{PACKED.rstrip('=')}", {}, False),
+    (f"https://parcel-fee.top/{PACKED.rstrip('=')}_1", {}, False),
+    (f"https://parcel-fee.top/{base64.urlsafe_b64encode('renée@mail.test'.encode()).decode().rstrip('=')}", {}, False),
+    (f"https://parcel-fee.top/{b'ann@mail.test'.hex()}", {}, False),
+    # A phone number, however it is written.
+    ("https://parcel-fee.top/416_555_0123", {}, False),
+    ("https://parcel-fee.top/+1+416+555+0123", {}, False),
+    ("https://parcel-fee.top/416/555/0123", {}, False),
+    ("https://parcel-fee.top/416--555--0123", {}, False),
+    ("https://parcel-fee.top/(416)%20555-0123", {}, False),
+    ("https://parcel-fee.top/2026/12/customs-clearance-payment/step-2", {}, True),
+])
+def test_a_page_that_may_name_the_person_is_never_offered_for_sending(url, changes, share):
+    """A page can print what its link carried, and then it stands on the picture for the family."""
+    page = visit(url, changes.pop("final_url", ""), **changes)
+    assert trick._names_nobody(page) is share
 
 
 @pytest.mark.parametrize("ended", [outcome.CANT_CONFIRM, outcome.NOTHING_FOUND, "", None, "LIKELY SCAM"])

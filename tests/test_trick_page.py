@@ -34,7 +34,7 @@ def _trick(width=390, height=900):
     for mark in marks[1:]:
         left, top, wide, high = BOXES[mark["on"]]
         mark["box"] = [left / width, top / height, wide / width, high / height]
-    return {"address": HOST, "site": "uk-refund.example", "marks": marks}
+    return {"address": HOST, "site": "uk-refund.example", "marks": marks, "share": True}
 
 
 def _link(**more):
@@ -58,9 +58,12 @@ def scam(result):  # noqa: F811
 
 @pytest.fixture
 def show(scan_page):  # noqa: F811
-    def go(case, text=TEXT, calm=True, width=393, height=760, **options):
+    def go(case, text=TEXT, calm=True, width=393, height=760, clock=False, **options):
         page = scan_page("refuse", answers=[{"json": case}], viewport={"width": width, "height": height},
                          reduced_motion="reduce" if calm else "no-preference", **options)
+        if clock:       # from now on time only passes when the test says so
+            page.clock.install()
+            page.clock.pause_at(page.evaluate("Date.now()") + 1000)
         page.broken = []
         page.on("pageerror", lambda error: page.broken.append(str(error)))
         page.fill("#rawInput", text)
@@ -105,7 +108,7 @@ def test_it_stands_right_under_the_verdict_and_says_what_is_wrong(show, scam):
     assert [item.inner_text().split("\n")[-1] for item in panel.locator("li").all()] == [m["text"] for m in _trick()["marks"]]
     assert panel.locator("li b").all_inner_texts() == ["gov.uk", "card number"]
     assert panel.locator(".tk-address").inner_text() == HOST and panel.locator(".tk-address b").inner_text() == "uk-refund.example"
-    assert panel.locator("img").get_attribute("alt") == "The page behind the link"     # its address stands right above it
+    assert panel.locator(".tk-pic img").get_attribute("alt") == "The page behind the link"     # its address stands right above it
     order = page.evaluate("['scanCoverage', 'trickPanel', 'checkPanel', 'planPanel'].map(id => document.getElementById(id).getBoundingClientRect().top)")
     assert order == sorted(order)
 
@@ -180,8 +183,17 @@ def test_it_never_goes_into_an_export_or_a_later_request(show, scam):
     assert json.loads(kept)["sandbox"][1]["landed_on"] == HOST
 
 
+def _until(page, there, most=40):
+    """Turns the page's clock on until something is there, so nobody waits for a replay in real time."""
+    for _ in range(most * 5):
+        if page.locator(there).count():
+            return
+        page.clock.run_for(200)
+    raise AssertionError(f"{most} seconds went by without {there}")
+
+
 def test_the_replay_starts_once_it_is_seen_and_ends_as_it_began(show, scam):
-    page = show(scam, calm=False)
+    page = show(scam, calm=False, clock=True)
     page.wait_for_timeout(300)
     assert page.locator(".tk-stage.playing").count() == 0       # still below the first screen
     page.locator(".tk-stage").evaluate("e => e.scrollIntoView({block: 'center'})")
@@ -192,11 +204,11 @@ def test_the_replay_starts_once_it_is_seen_and_ends_as_it_began(show, scam):
     assert len(said) < 200
     for hidden in (".tk-start", ".tk-paw"):
         assert page.locator(hidden).get_attribute("aria-hidden") == "true"
-    page.locator(".tk-typed").wait_for()
-    page.locator(".tk-stage:not(.playing)").wait_for(timeout=25_000)
+    _until(page, ".tk-typed")
+    _until(page, ".tk-stage:not(.playing)", most=25)
     assert page.locator(".tk-start, .tk-paw, .tk-typed").count() == 0
     assert page.locator(".tk-ring").count() == 3 and page.locator(".tk-list .now").count() == 0
-    page.wait_for_timeout(500)
+    page.clock.run_for(5000)
     assert page.locator(".tk-stage.playing").count() == 0       # only once by itself
     page.get_by_role("button", name="Play it again").click()
     page.locator(".tk-stage.playing").wait_for()
@@ -213,14 +225,14 @@ def test_the_replay_starts_once_it_is_seen_and_ends_as_it_began(show, scam):
 @pytest.mark.parametrize("width, height", [(360, 640), (390, 760), (430, 932), (1280, 800)])
 def test_the_sentence_it_is_about_is_on_the_screen(show, scam, width, height):
     """With the picture at the top of the screen, as somebody reading along has it."""
-    page = show(scam, calm=False, width=width, height=height)
+    page = show(scam, calm=False, width=width, height=height, clock=True)
     page.locator(".tk-stage").evaluate("e => scrollBy({top: e.getBoundingClientRect().top - 60, behavior: 'instant'})")
+    page.locator(".tk-stage.playing").wait_for()
     for number in "123":
-        now = page.locator(".tk-list .now", has=page.locator(".tk-no", has_text=number))
-        now.wait_for(timeout=15_000)
-        top, bottom = now.evaluate("e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; }")
+        _until(page, f".tk-list .now .tk-no:text-is('{number}')", most=15)
+        top, bottom = page.locator(".tk-list .now").evaluate("e => { const r = e.getBoundingClientRect(); return [r.top, r.bottom]; }")
         assert top > 0 and bottom <= height, number
-    page.locator(".tk-stage:not(.playing)").wait_for(timeout=15_000)
+    _until(page, ".tk-stage:not(.playing)", most=15)
     order = page.evaluate("[...document.querySelectorAll('.tk-list li')].map(e => e.getBoundingClientRect().top)")
     assert order == sorted(order) and not page.broken
 
@@ -276,3 +288,23 @@ def test_a_computers_page_is_shown_around_its_box(show, scam):
         assert ring[0] >= stage[0] - 1 and ring[0] + ring[2] <= stage[0] + stage[2] + 1
         assert ring[1] >= stage[1] and ring[1] + ring[3] <= stage[1] + stage[3]
         assert ring[2] >= 150 and at["wide"] <= 0
+
+
+@pytest.mark.parametrize("width", [393, 1280])
+def test_boxes_in_two_columns_of_a_computers_page_are_both_in_sight(show, scam, width):
+    """The page is as long as it is wide, and still a computer's."""
+    wide = Image.new("RGB", (1366, 1400), "#FFFFFF")
+    out = io.BytesIO()
+    wide.save(out, "JPEG")
+    boxes = {"card": (60, 300, 380, 48), "password": (930, 700, 380, 48)}
+    scam["sandbox"][1]["trick"] = {**_trick(), "marks": [
+        {"on": on, "text": "This box asks for something.", "box": [x / 1366, y / 1400, w / 1366, h / 1400]} for on, (x, y, w, h) in boxes.items()]}
+    scam["sandbox_screenshots"][0]["screenshot"] = base64.b64encode(out.getvalue()).decode()
+    page = show(scam, width=width)
+    page.locator("#trickPanel").scroll_into_view_if_needed()
+    at = page.evaluate(PLACES)
+    stage = at["stage"]
+    assert len(at["rings"]) == 2 and at["wide"] <= 0
+    for ring in at["rings"]:
+        assert ring[0] >= stage[0] - 1 and ring[0] + ring[2] <= stage[0] + stage[2] + 1
+        assert ring[1] >= stage[1] and ring[1] + ring[3] <= stage[1] + stage[3]

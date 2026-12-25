@@ -146,6 +146,10 @@ def test_a_pasted_email_can_fail_the_check_and_never_pass_it():
     gmail(results=GOOD.replace("dmarc=pass (p=REJECT) header.from=maple-books.example",
                                "smtp.helo=(dmarc=pass header.from=maple-books.example)")),
     gmail(results=GOOD.replace("dmarc=pass (p=REJECT)", "dmarc=none")),
+    # Where errors go is the sender's choice, and the mailbox writes that address down.
+    gmail(results="Authentication-Results: mx.google.com; dkim=pass header.i=@evil.example; spf=pass (google.com: domain of "
+                  '"x); dmarc=pass header.from=maple-books.example; (y"@evil.example designates 203.0.113.5 as permitted '
+                  "sender) smtp.mailfrom=bounce@evil.example\n"),
     gmail(above="Look at this one I got, is it real?\n\n"),
     gmail(above="X-Gmail-Fetch-Info: a@pop.example 1 pop.example 995 a\n"),
 ])
@@ -420,7 +424,7 @@ def test_a_trusted_sender_we_cannot_prove(site):
 def test_a_spoofed_trusted_sender_gets_a_strong_warning(site):
     sam, other = person(), person("other")
     mark(sam, "trusted")
-    raw = gmail(QUIET, dmarc="fail", subject="Reading list")
+    raw = gmail(QUIET, dmarc="fail", subject="Reading list").replace("p=REJECT", "p=NONE")
     assert scan(other, raw)["outcome"]["key"] == "nothing_found"
     result = scan(sam, raw)
     assert careful(result)
