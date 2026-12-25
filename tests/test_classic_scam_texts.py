@@ -200,6 +200,10 @@ BORROWED_EXCUSES = _lines("""
 
 # A smile, "help me" or "don't think this is a scam" takes nothing back.
 NO_EXCUSE = _lines("""
+    Scammers say a lot of things. I have your nudes. $700 or your mom sees them
+    We are hackers saying it once: pay $900 or we send your private photos to your family
+    We have your son. Send $5,000 or he dies. The police only tell you these calls are fake
+    J'ai tes photos intimes. Envoie 700 euros sinon je les envoie à ta famille mdr
     i have your nudes. $700 or your mom sees them lol
     I recorded you through your webcam. $700 or your boss sees the clip :)
     I hacked your phone. $800 or your wife sees the messages :)
