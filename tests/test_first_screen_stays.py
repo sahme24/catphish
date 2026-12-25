@@ -1,0 +1,222 @@
+"""On a phone the first screen of the home page stays in place, cat and all, and
+the rest of the page slides over it."""
+
+import io
+
+import pytest
+from PIL import Image
+
+from test_home_phone_demo import PHONES, _phone
+from test_site_pages_browser import UA, site, until  # noqa: F401  (site is a fixture)
+
+# Small and big phones, one lying on its side, and a tablet.
+SIZES = [(320, 460), (320, 568), (375, 553), (393, 659), (393, 793), (430, 932), (667, 331), (768, 1024)]
+EDGE = 56    # how far the soft edge of the page reaches up
+
+WHERE = """() => {
+  const box = name => { const r = document.querySelector(name).getBoundingClientRect(); return [r.top, r.bottom]; };
+  return {title: box('.hero h1'), menu: box('.navbar'), cat: box('.hero-art rect[y="480"]'), first: box('.first'),
+          note: box('#heroNote'), page: box('.sheet')[0], window: innerHeight};
+}"""
+
+
+def _scroll(page, y):
+    page.evaluate("""y => { scrollTo({top: y, behavior: 'instant'});
+      return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))); }""", y)
+
+
+def _where(page, y):
+    _scroll(page, y)
+    return page.evaluate(WHERE)
+
+
+def _to_the_cat(page):
+    """How far to scroll until the end of the first screen is in the window."""
+    at = _where(page, 0)
+    return max(0, at["first"][1] - at["window"])
+
+
+def _contrast(over, under):
+    """How well two colours stand apart, 4.5 being enough for small words."""
+    light = [sum(share * (c / 3294.6 if c <= 10 else ((c / 255 + 0.055) / 1.055) ** 2.4)
+                 for share, c in zip((0.2126, 0.7152, 0.0722), colour)) for colour in (over, under)]
+    return (max(light) + 0.05) / (min(light) + 0.05)
+
+
+def _larger_words(page, times):
+    page.evaluate("""times => { const all = [...document.querySelectorAll('.first, .first *')].filter(el => !el.closest('svg'));
+      const sizes = all.map(el => parseFloat(getComputedStyle(el).fontSize));
+      all.forEach((el, i) => el.style.setProperty('font-size', sizes[i] * times + 'px', 'important')); }""", times)
+    page.wait_for_timeout(100)
+
+
+@pytest.mark.parametrize("device", PHONES)
+def test_the_page_slides_over_a_first_screen_that_stays(site, device):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, device, 393, 793)
+    down = _to_the_cat(page)
+    still = _where(page, down)
+    assert still["menu"][0] >= -40    # the menu is there, at most the news above it is gone
+    for more in (90, 300, 700):
+        now = _where(page, down + more)
+        assert now["page"] == pytest.approx(still["page"] - more, abs=1)
+        for name in ("title", "menu", "cat", "note"):
+            assert now[name] == pytest.approx(still[name], abs=1), (name, more)
+    assert page.problems == []
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, height, times", [*((*size, 1) for size in SIZES), (393, 793, 1.3), (375, 553, 1.5), (393, 659, 2)])
+def test_the_whole_cat_is_seen_before_the_page_covers_it(site, width, height, times):  # noqa: F811
+    """A window shorter than the first screen scrolls on until the cat is in it."""
+    browser, base = site
+    page = _phone(browser, base, "iphone", width, height)
+    if times > 1:
+        _larger_words(page, times)
+    down = _to_the_cat(page)
+    at = _where(page, down)
+    assert at["cat"][0] >= at["note"][1] - 0.5, "the words end above the cat's window"
+    assert 0 <= at["cat"][0] and at["cat"][1] <= min(at["page"], at["window"]) - EDGE
+    # No empty strip between the two on the way.
+    for y in range(0, int(down) + 500, 60):
+        at = _where(page, y)
+        assert at["first"][1] >= min(at["page"], at["window"]) - 1, y
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(320, 568), (393, 793), (667, 331)])
+def test_nothing_covered_can_be_tapped(site, width, height):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", width, height)
+    for y in range(0, page.evaluate("document.querySelector('.first').offsetHeight") + 60, 45):
+        _scroll(page, y)
+        assert page.evaluate("""edge => {
+          const page = document.querySelector('.sheet').getBoundingClientRect().top, wrong = [];
+          for (const el of document.querySelectorAll('.first a, .first button')) {
+            const r = el.getBoundingClientRect();
+            for (let y = Math.max(1, r.top + 1); r.width && y < Math.min(r.bottom, innerHeight); y += 3) {
+              const hit = el.contains(document.elementFromPoint(r.left + r.width / 2, y));
+              if (hit ? y > page - edge / 2 + 1 : y < page - edge) wrong.push([el.textContent.trim(), y, page, hit]);
+            }
+          }
+          return wrong;
+        }""", EDGE) == [], y
+    page.context.close()
+
+
+def test_a_keyboard_that_steps_back_brings_the_page_up(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 659)
+    _scroll(page, 900)
+    page.locator(".sheet a:visible, .sheet button:visible").first.focus()
+    seen = []
+    for _ in range(30):
+        page.keyboard.press("Shift+Tab")
+        page.wait_for_timeout(40)
+        at = page.evaluate("""() => { const el = document.activeElement, r = el.getBoundingClientRect();
+          return el.closest('.first') && [el.textContent.trim(), r.top, r.bottom, document.querySelector('.sheet').getBoundingClientRect().top]; }""")
+        if not at:
+            break
+        seen.append(at[0])
+        assert at[1] >= 0 and at[2] <= min(at[3], 659) - EDGE / 2, at
+    assert {"See how it works", "Paste and check", "Check a screenshot"} <= set(seen)
+    page.context.close()
+
+
+def test_the_drawing_rests_while_the_page_covers_it(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    rests = """() => { const art = document.querySelector('.hero-art');
+      return [art.animationsPaused(), getComputedStyle(art).visibility, getComputedStyle(art.querySelector('.cat-tail')).animationPlayState]; }"""
+    moves = [False, "visible", "running"]
+    assert page.evaluate(rests) == moves
+    _scroll(page, 1500)
+    assert page.evaluate(rests) == [True, "hidden", "paused"]
+    # It is back before the page uncovers its first line.
+    _scroll(page, 0)
+    down = _to_the_cat(page)
+    art = page.evaluate("document.querySelector('.hero-art').getBoundingClientRect().height")
+    _scroll(page, down + art)
+    assert page.evaluate(rests) == moves
+    page.context.close()
+
+
+def test_the_floating_button_comes_and_goes(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    hidden = "document.getElementById('floatCta').getAttribute('aria-hidden') === 'true'"
+    until(page, hidden)
+    page.locator("#answers").evaluate("el => el.scrollIntoView({block: 'start', behavior: 'instant'})")
+    until(page, f"!({hidden})")
+    _scroll(page, 0)
+    until(page, hidden)
+    page.context.close()
+
+
+def test_less_motion_scrolls_as_one_page(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 659, reduced_motion="reduce")
+    start = _where(page, 0)
+    for y in (200, 900, 0):
+        now = _where(page, y)
+        assert now["title"][0] == pytest.approx(start["title"][0] - y, abs=1)
+        assert page.evaluate("(a => [a.animationsPaused(), a.getCurrentTime(), getComputedStyle(a).visibility])"
+                             "(document.querySelector('.hero-art'))") == [True, pytest.approx(3.4, abs=0.01), "visible"]
+    page.context.close()
+
+
+@pytest.mark.parametrize("times", [0, 1.5, 3, 5])
+def test_the_last_words_stay_easy_to_read_on_the_drawing(site, times):  # noqa: F811
+    """What the drawing shows behind them, the lit windows too, is dark."""
+    browser, base = site
+    page = _phone(browser, base, "iphone", 393, 793)
+    page.evaluate("t => { const art = document.querySelector('.hero-art'); art.pauseAnimations(); art.setCurrentTime(t); }", times)
+    page.add_style_tag(content=".hero-copy, .hero-copy * { color: transparent !important; text-decoration-color: transparent !important; }")
+    for width, height in SIZES:
+        page.set_viewport_size({"width": width, "height": height})
+        page.wait_for_timeout(60)
+        _scroll(page, _to_the_cat(page))
+        for name, ink in (("#howLink", 0.86), ("#heroNote", 0.7)):
+            box = page.locator(name).bounding_box()
+            if box["y"] < 0:
+                continue
+            picture = Image.open(io.BytesIO(page.screenshot(clip=box))).convert("RGB")
+            behind = max((colour for _, colour in picture.getcolors(1 << 24)), key=sum)
+            words = [255 * ink + part * (1 - ink) for part in behind]
+            assert _contrast(words, behind) >= 6, (name, width, height, behind)
+    page.context.close()
+
+
+@pytest.mark.parametrize("width", [500, 800, 1280])
+def test_a_computer_keeps_its_page(site, width):  # noqa: F811
+    """Also in a narrow window. The box around the first screen changes nothing there."""
+    browser, base = site
+    page = browser.new_page(viewport={"width": width, "height": 720}, user_agent=UA["chrome"], reduced_motion="no-preference")
+    page.goto(base + "/", wait_until="networkidle")
+    start, now = _where(page, 0), _where(page, 200)
+    assert now["title"][0] == pytest.approx(start["title"][0] - 200, abs=1)
+    assert page.evaluate("""() => ['.first', '.sheet', '.site-foot'].map(name => { const s = getComputedStyle(document.querySelector(name));
+      return [s.position, s.zIndex, getComputedStyle(document.querySelector(name), '::before').content]; })""") == [["static", "auto", "none"]] * 3
+    _scroll(page, 0)
+    assert page.evaluate("""() => {
+      const all = [...document.querySelectorAll('body *')].filter(el => !el.closest('svg, .ghost, .catch-chip'));
+      const places = () => all.map(el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round).join(' '); });
+      const before = places(), first = document.querySelector('.first'), at = all.indexOf(first);
+      first.replaceWith(...first.childNodes);
+      const after = places();
+      return all.filter((el, i) => i !== at && before[i] !== after[i]).map(el => el.className || el.tagName);
+    }""") == []
+    page.close()
+
+
+def test_without_scripts_the_page_scrolls_as_one(site):  # noqa: F811
+    browser, base = site
+    context = browser.new_context(user_agent=PHONES["iphone"], viewport={"width": 393, "height": 659}, java_script_enabled=False)
+    page = context.new_page()
+    page.goto(base + "/")
+    top = page.locator(".hero h1").bounding_box()["y"]
+    page.mouse.move(200, 300)
+    page.mouse.wheel(0, 200)
+    page.wait_for_timeout(700)
+    assert page.locator(".hero h1").bounding_box()["y"] < top - 100
+    context.close()
