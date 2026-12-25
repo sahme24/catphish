@@ -228,7 +228,8 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
     return []
 
 
-def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
+def _build_chain(sender: str, urls, findings, number: bool = False) -> list[ChainNode]:
+    """`number` says it gives you a phone number that no company we know prints on its site."""
     def by_cat(cat: str, sev: str) -> bool:
         return any(f.category == cat and f.severity == sev for f in findings)
 
@@ -254,7 +255,9 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
                                "suspected phish" if link_sev == BAD else "not visited",
                                link_sev if link_sev == BAD else INFO))
     else:
-        chain.append(ChainNode("Payload", "no link", OK))
+        # Without a link, the number is where it wants you to go.
+        trap = number and any(f.category == "content" and f.weight >= 20 for f in findings)
+        chain.append(ChainNode("Payload", "phone number", WARN) if trap else ChainNode("Payload", "no link", OK))
     return chain
 
 
@@ -384,7 +387,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
               "sender_ip": ""},
         urls=urls,
         findings=findings,
-        chain=_build_chain(sender, urls, findings),
+        chain=_build_chain(sender, urls, findings, a_strange_number(in_digits(message[:4000]))),
         body_preview=preview,
         attachments=[],
         kind="sms",
