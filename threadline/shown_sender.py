@@ -35,7 +35,7 @@ _DETAILS = re.compile(rf"(?:{_ICONS}(?:(?:standard encryption|chiffrement standa
                       rf"learn more|copy address|(?:hide|show|view|see) (?:details|more)|(?:signed|mailed)[ -]by\b.{{0,60}})){{1,3}}{_ICONS}", re.I)
 _MONTH = (r"(?:jan(?:uary|vier)?|f[e\u00e9]v(?:rier)?|feb(?:ruary)?|mar(?:ch|s)?|a[pv]r(?:il)?|ma[iy]|june?|juin|jul(?:y)?|juil(?:let)?|aug(?:ust)?|ao[u\u00fb]t|sep(?:t(?:ember|embre)?)?|"
           r"oct(?:ober|obre)?|nov(?:ember|embre)?|d[e\u00e9]c(?:ember|embre)?)")
-_DATE_LINE = re.compile(rf"(?:\W{{0,3}}(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?|(?:lun|mar|mercre|jeu|vendre|same)(?:di)?|dimanche|{_MONTH}|today|yesterday|hier|aujourd.hui|at|on|le|"
+_DATE_LINE = re.compile(rf"(?:\W{{0,3}}(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?|(?:lun|mercre|jeu|vendre|same)(?:di)?|mardi|dimanche|{_MONTH}|today|yesterday|hier|aujourd.hui|at|on|le|"
                         r"\u00e0|[ap]\.? ?m\.?|\d{1,4}(?:st|nd|rd|th|h\d{0,2})?|h(?:ou)?rs?|hours? ago|min(?:ute)?s?|days?|ago)(?!\w)){1,12}\W{0,4}(?:\w{1,2}\W{0,3}){0,3}", re.I)
 _OWN_LINE = re.compile(rf"\W{{0,4}}(?:[^@<\n]{{1,60}}<\s?)?{_ADDRESS.pattern}\W{{0,4}}", re.I)
 # Outlook: "Wednesday 15 October, 11:20am". A chat writes "Wed, Oct 15 at 11:20" or "Wednesday" between two messages.
