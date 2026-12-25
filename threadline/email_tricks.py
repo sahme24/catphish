@@ -124,7 +124,8 @@ _KEEP_IT = _any(
     r"upgrade|renew|restore|unlock|continue (?:using|to use|to access|with|same)|"
     r"keep (?:using|same|my|your|current|the same)|retain|avoid|prevent|stay|remain|cancel (?:the |this |de-?activation|request)|increase|free up|"
     r"add (?:more )?storage|use free|clean ?up|proceed|resolve|fix|rectify|log ?in|sign ?in|click|re-?set|accept|"
-    r"(?:v[e\u00e9]rifi|confirm|valid|r[e\u00e9]activ|cliqu|augment|conserv|[e\u00e9]vit)(?:e[rz]|ant)|mett(?:ez|re) [\u00e0a] (?:jour|niveau)|(?:connectez|identifiez)-vous)\b")
+    r"(?:v[e\u00e9]rifi|confirm|valid|r[e\u00e9]activ|cliqu|augment|conserv|[e\u00e9]vit|lib[e\u00e9]r|r[e\u00e9]cup[e\u00e9]r|d[e\u00e9]bloqu)(?:e[rz]|ant)|mett(?:ez|re) [\u00e0a] (?:jour|niveau)|"
+    r"(?:connectez|identifiez)-vous)\b")
 # "jose@shop.example has stopped receiving", "Access to jo@shop.example will be closed".
 _ADDRESS_ENDS = _any(
     rf"(?<!to )(?<!\S)[\w.+'\"(<-]{{1,40}}@[\w-]{{1,40}}\.[a-z.]{{2,20}}\b['\u2019\")> ]{{0,4}} ?(?:e-?mail|mail ?box|account|password|has|have|is|will|storage|quota|are|was)\b"
@@ -141,6 +142,8 @@ _OWNER = _any(rf"\b(?:confirm|verify|validate|prove)\b{_S}{{0,30}}\bownership\b{
 _BOX_NEEDS = _any(
     r"\b(?:re-?)?(?:validate|verify|confirm|authenticate|updated?|upgrade|re-?activate|secure) (?:your|the|this|ur) (?:[\w.@'-]{1,40} ){0,2}"
     r"(?:mail ?box|web ?mail(?: ?box| account)?|(?:e-?)?mail account)\b",
+    r"\b(?:users?|staff|students|employees|members|customers|everyone) (?:must|need to|have to|should|are (?:required|asked|advised) to)\b[^.!?]{0,40}\b(?:re-?)?(?:validate|verify|confirm|authenticate|update|upgrade) "
+    r"their (?:[\w.@'-]{1,40} ){0,2}(?:mail ?box|web ?mail|(?:e-?)?mail account)\b",
     rf"\b(?:mail ?box|web ?mail(?: ?box| account)?|(?:e-?)?mail account)\b{_S}{{0,60}}\b(?:requires?|needs?|must be|due for)\b{_S}{{0,20}}\b(?:updat\w*|validat\w*|verif\w*|upgrad\w*|"
     r"authenticat\w*|confirm\w*)\b",
     r"\byour e-?mail (?:requires?|needs?) (?:\w+ ){0,3}(?:updat\w*|(?:re-?)?validat\w*|verif\w*|upgrad\w*|re-?activat\w*)\b",
@@ -166,13 +169,31 @@ _CAME_BACK = _any(r"\byour (?:message|e-?mail) (?:to\b|was(?:n't| not) (?:sent|d
 _TIDY_UP = _any(r"\b(?:delete|remove|archive|empty|move|sort|supprime[rz]|archive[rz]|vide[rz]|d[e\u00e9]place[rz])\b[^.!?]{0,40}\b(?:(?:old|older|large|larger|big|unneeded|unwanted|"
                 r"unused|extra|deleted|junk|project|anciens?|volumineux) (?:[\w-]+ ){0,2}(?:messages?|e-?mails?|items?|files?|attachments?|folders?|threads?|courriels?|fichiers?)|trash|junk folder|corbeille)\b")
 _GOOGLE_SAYS = _any(r"\bstorage\b.{0,60}\bgoogle drive, gmail,? and google photos\b")
-_THROUGH_IT = _any(r"\b(?:re-?)?(?:verif|validat|confirm|authenticat|activat)\w*\b", r"\b(?:click|tap|button|link|below|pass ?word|restore|retain|avoid|prevent|suspen\w*|de-?activat\w*|terminat\w*|cliquez|bouton)\b",
+# "When it is full, you won't be able to send": that is still to come, and nobody has to hurry.
+_ONCE_FULL = _any(r"\b(?:when|once|if|quand|lorsque|si)\b[^.!?]{0,60}\b(?:full|fills? up|runs? out|over (?:your |the )?(?:quota|limit)|out of (?:space|storage)|pleine?|satur[e\u00e9]e?)\b")
+# An account that is really being closed: take your mail with you.
+_TAKE_THEM = _any(r"\b(?:forward|download|move|export|copy|save|transfer|back ?up)\b (?:(?:any|all|the|your|of|important|old|personal) ){0,3}(?:them|it|everything|anything|messages?|e-?mails?|mail|contacts|files|photos?|pictures|"
+                  r"videos|documents|albums?)\b[^.!?]{0,60}\b(?:before|by|until|to (?:another|a new|your (?:own|new|personal|home)|an external|a (?:usb|hard|personal)))\b",
+                  r"\b(?:before|by|until)\b[^.!?]{0,30},? (?:please )?(?:forward|download|move|export|copy|save|back ?up)\b (?:(?:any|all|the|your|of|important|old|personal) ){0,3}(?:messages?|e-?mails?|mail|contacts|files|photos?|"
+                  r"pictures|videos|documents|everything|anything)\b",
+                  r"\b(?:t[e\u00e9]l[e\u00e9]charge[rz]|enregistre[rz]|sauvegarde[rz]|transf[e\u00e9]re[rz]|copie[rz])\b[^.!?]{0,60}\b(?:avant|d'ici|vers (?:un|une|votre))\b")
+_THROUGH_IT = _any(r"\b(?:re-?)?(?:verif|validat|confirm|authenticat|activat)\w*\b", r"\b(?:click|tap|button|link|below|pass ?word(?! resets?\b)|restore|retain|avoid|prevent|suspen\w*|de-?activat\w*|terminat\w*|cliquez|bouton)\b",
                    r"\b(?:increase|upgrade|add|extend|update)\b[^.!?]{0,30}\b(?:mail ?box|quota|storage|account|limit)\b")
 
 
 def _tidy_up(text: str) -> bool:
-    """A notice that tells you which mail to delete, and wants nothing done through the email."""
-    return bool(_TIDY_UP.search(text) or _GOOGLE_SAYS.search(text)) and not _THROUGH_IT.search(text)
+    """A notice that tells you which mail to delete or to take with you, and wants nothing done through the email."""
+    if _THROUGH_IT.search(text):
+        return False
+    return bool(_TIDY_UP.search(text) or _GOOGLE_SAYS.search(text)) or bool(_ONCE_FULL.search(text) or _TAKE_THEM.search(text)) and _only_own_links(text)
+
+
+_A_LINK = re.compile(r"(?:https?://|\bwww\.)([\w.-]{3,253})", re.I)
+
+
+def _only_own_links(text: str) -> bool:
+    """Whether every link written out goes to a known company, or to the one that writes."""
+    return all(_their_own(link[1].lower().strip("."), text) for link in islice(_A_LINK.finditer(text), 40))
 
 
 # The one in the hall, with a key.
@@ -186,7 +207,8 @@ _MY_BOX = re.compile(r"(?:\b(?:my|our|mon|notre|his|her|their|the (?:shared|supp
 _NEWSLETTER = re.compile(r"\b(?:un)?subscri(?:be|ption)", re.I)
 # The fake ones always want something: a click, or something confirmed. "Maintenance delayed incoming emails this morning" doesn't.
 _WANTS_IT = _any(r"\b(?:click|tap|button|links?|below|here|portal|attach\w*|log ?in|sign ?in|cliquez|bouton|lien|ici|ci-dessous)\b",
-                 r"\b(?:(?:re-?)?(?:verif|validat|confirm|authenticat|activat)|rectif|resol|restor|releas|retriev|review|updat|upgrad|increas|extend|fix|keep|retain|avoid|prevent|cancel|renew|v[e\u00e9]rifi)\w*\b",
+                 r"\b(?:(?:re-?)?(?:verif|validat|confirm|authenticat|activat)|rectif|resol|restor|releas|retriev|review|updat|upgrad|increas|extend|fix|keep|retain|avoid|prevent|cancel|renew|v[e\u00e9]rifi|"
+                 r"lib[e\u00e9]r(?=e[rz])|r[e\u00e9]cup[e\u00e9]r(?=e[rz])|d[e\u00e9]bloqu(?=e[rz]))\w*\b",
                  r"\b(?:add|get|claim|free|more|extra)\b[^.!?]{0,20}\b(?:storage|space|quota)\b")
 
 
@@ -276,6 +298,14 @@ _UPDATE_IT = _any(
     r"\b(?:follow|visit|use|open|through|via) (?:the |this )?(?:following |attached |secure )?(?:link|button|url|attachment)\b")
 
 
+_START_AGAIN = _any(r"\b(?:re-?start|re-?activate|re-?instate|resume|r[e\u00e9]activer) (?:your |my |the |votre |mon )?(?:membership|subscription|account|plan|services?|abonnement|compte)\b")
+
+
+def wants_an_update(text: str) -> bool:
+    """Whether it wants your account, your card or your details confirmed or updated."""
+    return bool(_UPDATE_IT.search(text) or _START_AGAIN.search(text))
+
+
 # Clubs, shops and classes write to all their members like that, and want things filled in.
 _A_CLUB = re.compile(r"\b(?:members?|friends?|team|membres?)$", re.I)
 
@@ -285,11 +315,12 @@ def _nameless(text: str, clubs: bool = False) -> bool:
     return any(clubs or not _A_CLUB.search(hit.group().strip(" .!?,")) for hit in islice(_NOBODY.finditer(text), 8))
 
 
-def nobody_greeted(text: str, pushes: bool = False) -> Finding | None:
+def nobody_greeted(text: str, pushes: bool = False, known: bool = False) -> Finding | None:
     """ "Dear customer", or your address where your name should be. A small sign, unless the email also
-    wants something confirmed, sends you to a link, or `pushes` you to be quick."""
+    wants something confirmed, sends you to a link, or `pushes` you to be quick. No sign at all when the
+    number to call is `known` to be a company's own."""
     hit = _NOBODY.search(text)
-    if not hit:
+    if known or not hit:
         return None
     said = hit.group().strip(" .!?")
     # Results are shared further than the picture is, so your own address isn't repeated.
@@ -345,15 +376,38 @@ def _account(text: str) -> Finding | None:
         "Open the company's own app or type its address yourself. If something is wrong, you will see it there.", weight=25, category="content")
 
 
-_CALL_US = _any(rf"\b(?:call|contact|dial|phone|ring|reach)\b[^.!?]{{0,60}}{_EMAIL_PHONE.pattern}")
+_CALL_US = _any(rf"\b(?:call|contact|dial|phone|ring|reach|(?:speak|talk) (?:to|with))\b[^.!?]{{0,60}}{_EMAIL_PHONE.pattern}")
 
 
 # What a real bank writes under its own number. A scammer wants you to call theirs.
 _YOUR_OWN_CARD = _any(r"\b(?:number|phone) (?:printed |listed |shown )?(?:on|at) the (?:back|front) of (?:your|the) (?:[\w'-]{1,20} ){0,3}card\b", r"\bnum[e\u00e9]ro (?:\S{1,12} )?au (?:dos|verso) de (?:votre|la) carte\b")
 
 
+# A gym, a pharmacy or a library writes that a payment failed or a card has run out, and gives its number. The fake ones
+# say that somebody got in, or that your account is locked, and then they are the bank, PayPal or "Windows support".
+_ODD = r"(?:un ?usual|suspicious|strange|abnormal|un ?authori[sz]ed|fraudulent|unrecogni[sz]ed) (?:or \w+ )?(?:\w+ ){0,3}"
+_BREAK_IN = _any(rf"\b{_ODD}(?:activit(?:y|ies)|log-?ins?|sign-?ins?|access|attempts?)\b", r"\bactivity in your account that seems\b",
+                 r"\b(?:computer|pc|laptop|device|network|ip address)\b[^.!?]{0,60}\b(?:virus\w*|infected|hacked|malware|trojan)\b")
+_ALARM = _any(
+    rf"\b{_ODD}(?:transactions?|charges?|purchases?|payments?)\b",
+    rf"\b(?:your|ur|the|this) (?:[\w.@'-]{{1,40}} ){{0,4}}{_ACCOUNT}\b[^.!?]{{0,60}}\b(?:suspen\w*|locked|on lock|restrict\w*|limited|on hold|disabled?|block\w*|frozen|de-?activat\w*|compromised|at risk)\b",
+    rf"\b(?:suspend(?:ed)?|suspension of|lock(?:ed)?|restrict(?:ed)?|limit(?:ed)?|disabled?|block(?:ed)?|frozen?|froze|de-?activated?) (?:\w+ ){{0,2}}(?:your|ur) (?:[\w.'-]{{1,20}} ){{0,4}}{_ACCOUNT}\b",
+    r"\bdid(?:n't| not) (?:authori[sz]e|request|make|place|approve|set up|initiate)\b", r"\b(?:computer|pc|laptop|device|network|files)\b[^.!?]{0,60}\b(?:at risk|blocked|locked|compromised)\b",
+    # A hotel and a car rental hold a sum on your card. A fake bank "placed a hold on your card".
+    r"\b(?:placed?|puts?) (?:a|an) (?:[\w-]{1,15} ){0,2}(?:hold|block|freeze|lock|restriction) on (?:your|ur|the) (?:[\w.'-]{1,20} ){0,4}(?:cards?|accounts?|visa|master ?card|banking|profile)\b",
+    r"\b(?:blocked|stopped|held|paused|flagged) (?:a|an|this|the|your) (?:[\w-]{1,15} ){0,2}(?:purchase|charge|payment|transaction|transfer|withdrawal)\b",
+    r"\byour (?:[\w.'-]{1,20} ){0,3}(?:visa|master ?card|amex)\b[^.!?]{0,60}\b(?:suspended|locked|restricted|on hold|disabled|blocked|frozen|de-?activated)\b",
+    r"\b(?:bloqu[e\u00e9]|gel[e\u00e9]|verrouill[e\u00e9]|suspendu) votre (?:[\w'\u2019-]{1,20} ){0,2}(?:carte|compte)\b")
+_THEY_SAY_THEY_ARE = _any(
+    r"\b(?:bank\w*|scotia\w*|rbc|bmo|cibc|td (?:bank|visa|card|account|credit|debit|canada|easyweb)|tangerine|desjardins|simplii|capital one|chase (?:card|account|bank|credit|debit)|wells fargo|citi\w{0,5}|"
+    r"credit union|caisse|visa|master ?card|amex|american express|(?:credit|debit) card|pay ?pal|amazon|apple|i ?cloud|microsoft|windows|google|netflix|norton|mc ?afee|geek ?squad|venmo|zelle|cash ?app|interac|"
+    r"coinbase|binance|facebook|social (?:security|insurance)|(?:security|fraud|anti-?fraud|billing|refund|resolution|protection) (?:team|department|dept|desk|cent(?:er|re)|unit|line|specialist|officer)|call security|"
+    r"technicians?|tech(?:nical)? support|support (?:team|desk|line|cent(?:er|re))|computer|network)\b")
+
+
 def _trouble_line(text: str) -> Finding | None:
-    if not _both(_TROUBLE, _CALL_US, text, 200) or _by_name(text) or _YOUR_OWN_CARD.search(text):
+    if not (_both(_BREAK_IN, _CALL_US, text, 200) or _both(_ALARM, _CALL_US, text, 200) and _THEY_SAY_THEY_ARE.search(text)) or \
+            _by_name(text) or _YOUR_OWN_CARD.search(text) or _COME_GET_IT.search(text):
         return None
     return Finding(
         WARN, "Something is wrong, and a number to call",
@@ -367,8 +421,11 @@ _BILL = _any(r"\b(?:invoice|receipt|order (?:no|id|number|summary|confirm\w*|det
              r"transaction (?:id|details|summary|invoice)|renewal|auto-?renew\w*|billed to|bill to|items? ordered|amount (?:paid|due|charged|debited)|total(?: amount)?|"
              r"(?:will be|was|has been|have been) (?:taken|withdrawn|debited|deducted|charged))\b",
              r"\b(?:facture|re[c\u00e7]u|montant (?:total|d[e\u00e9]bit[e\u00e9]|factur[e\u00e9]|pr[e\u00e9]lev[e\u00e9])|(?:num[e\u00e9]ro|n\u00b0|confirmation) de (?:commande|pr[e\u00e9]l[e\u00e8]vement|paiement|transaction)|"
-             r"commande confirm[e\u00e9]e|renouvellement automatique)\b")
+             r"commande confirm[e\u00e9]e|renouvellement automatique)\b",
+             # "An outgoing wire of $3,850.00 was queued. If this was made in error, call ..."
+             r"\b(?:wire|(?:e-?)?transfer|payment)\b[^!?]{0,60}\b(?:queued|scheduled|initiated|pending|in progress|on its way)\b")
 _A_SUM = _any(_MONEY.pattern, r"(?<![\d.])\d{2,4}\.\d\d(?!\d|\.\d)", r"(?<![\d,])\d{2,4},\d\d ?(?:\$|\u20ac|eur|cad)")
+_SUM = rf"(?:{_A_SUM.pattern})"
 # What these bills are for, over and over. Phone companies sell "device protection" too.
 _SOLD = _any(r"\b(?:norton(?: ?(?:lifelock|360|usa|antivirus|security))?|mc ?afee|geek ?(?:squad|tech|support|total)|(?:windows|microsoft) defender|web ?root|"
              r"(?:pc|computer) (?:care|protection|security|support)|bitcoins?|btc|ethereum)\b")
@@ -376,6 +433,7 @@ _UNDO = _any(r"\b(?:cancel\w*|refund\w*|dispute|did(?:n't| not)|not (?:you|autho
              r"\bn['\u2019](?:avez|[\u00eae]tes) pas\b")
 _NOT_ME = _any(r"\b(?:did(?:n't| not)|have(?:n't| not)|was(?:n't| not)|not|never) (?:\w+ ){0,2}(?:authori[sz]\w*|make|made|place\w*|request\w*|recogni[sz]\w*|initiat\w*|approve\w*|"
                r"order(?:ed)?|purchase\w*|by you)\b", r"\bdo(?:n't| not) recogni[sz]e\b", r"\b(?:unauthori[sz]ed|unrecogni[sz]ed|unexpected|suspicious|fraud\w*)\b",
+               r"\b(?:made|sent|placed|scheduled|set up|requested) (?:in error|by mistake)\b",
                r"\bn['\u2019]avez (?:\S{1,12} ){0,2}pas (?:\S{1,12} ){0,2}(?:autoris|effectu|pass|command|demand|reconn|fait)\w*", r"\bne reconnaissez pas\b", r"\bn['\u2019][\u00eae]tes pas [\u00e0a] l['\u2019]origine\b")
 # Who answers there, and how soon you should call.
 _DESK = _any(r"\b(?:billing|refund|cancell?ation|dispute|fraud) (?:desk|department|dept|team|support|help ?line|line|cent(?:er|re))\b", r"\b(?:help|support) ?-?(?:line|desk)\b")
@@ -390,6 +448,12 @@ _COME_GET_IT = _any(r"\bready (?:for (?:pick[ -]?up|collection)|to (?:be )?(?:pi
 _CANCEL_THERE = re.compile(r"\b(?:cancel|annuler)\b[^.!?]{0,60}?(?:https?://)?(?<![\w@.-])((?:[\w-]{1,40}\.){1,3}[a-z]{2,6})(?![\w@-])", re.I)
 
 
+# A furnace plan, a storage unit or a dentist's bill that is still open. A fake bill was paid already, or will be paid by itself.
+_STILL_OPEN = _any(r"\b(?:unpaid|past[- ]due|overdue|outstanding|(?:remains?|still|is|was|are|were) (?:due|owing)|due (?:on|by)|impay[e\u00e9]e?s?|en souffrance|solde d[u\u00fb])\b")
+_ALREADY_TAKEN = _any(r"\b(?:charged|debited|deducted|withdrawn|taken|renewed|(?:will|to) renew|auto-?renew\w*|automatic\w*|billed to|paid|purchased?|processed|confirmed|completed|approved|"
+                      r"d[e\u00e9]bit[e\u00e9]e?s?|pr[e\u00e9]lev[e\u00e9]e?s?|renouvel[e\u00e9]e?s?|pay[e\u00e9]e?s?)(?!\w)")
+
+
 def _their_own(host: str, text: str) -> bool:
     """Whether this is the site of the company that writes. The phone's own words may stand above its name."""
     name = re.search(rf"\b{re.escape(_registered_domain(host).partition('.')[0])}\b(?!\.)", text, re.I)
@@ -401,6 +465,8 @@ def _bill(text: str) -> Finding | None:
     if not (_BILL.search(text) or _CHARGED.search(text)) or not _A_SUM.search(text) or not _both(_EMAIL_PHONE, _UNDO, text, 160):
         return None
     there = _CANCEL_THERE.search(text)
+    if not _SOLD.search(text) and _STILL_OPEN.search(text) and not _ALREADY_TAKEN.search(text):
+        return None
     if _SOLD.search(text) or not _by_name(text) and (
             _nameless(text) or _both(_EMAIL_PHONE, _NOT_ME, text, 160) or
             _both(_EMAIL_PHONE, _DESK, text, 120) and not (there and _their_own(there[1].lower(), text) and not _CALL_US.search(text))):
@@ -425,23 +491,26 @@ def _sold(text: str) -> Finding | None:
 
 # ---- money that waits until you do something --------------------------------------
 
+# A payment that came for you, with its sum. A price, or money somebody asks you for, is no such thing.
+_PAID_YOU = _any(rf"\b(?:received|receiving|credit(?:ed|ing)|sent (?:to )?you|(?:payment|transfer|deposit|virement) (?:of|for|de))\b{_S}{{0,50}}{_SUM}",
+                 rf"{_SUM}{_S}{{0,60}}\b(?:sent to you|to your (?:\w+ ){{0,2}}account|waiting|pending|on[- ]hold|held)\b")
 # What no payment service says about money that is there.
 _MONEY_HELD = _any(
-    r"\bnot a business (?:user|account)\b", r"\b(?:problem|issue|trouble|unable|not able|difficult\w*) (?:in |to |with )?credit(?:ing)? (?:your|the)\b",
-    r"\blimited to receiv\w+ (?:personal )?payments?\b", r"\b(?:amount|payment|funds|money|transfer)\b[^.!?]{0,60}\b(?:above|over|exceeds?) your (?:account )?limit\b",
-    r"\b(?:buyer|sender|payer) (?:needs?|has|have|must|should|is required) to (?:send|pay|add) (?:an? |you )?(?:additional|extra|another|more|(?:usd )?[$\u20ac\u00a3] ?\d)")
-# An account for a business, or a second payment, is ordinary by itself: money has to be waiting for it.
+    r"\bnot a business (?:user|account)\b", r"\blimited to receiv\w+ (?:personal )?payments?\b",
+    r"\b(?:buyer|sender|payer) (?:(?:will )?needs?|has|have|must|should|is required) to (?:send|pay|add) (?:an? |you )?(?:additional|extra|another|more|(?:usd )?[$\u20ac\u00a3] ?\d)")
+# An account for a business, or a second payment, is ordinary by itself: the first payment has to be waiting for it.
 _FIRST_THIS = _any(
     r"\b(?:upgrade|expand|convert|switch|change)\b(?: \w+){0,3} your\b[^.!?]{0,30}\baccount\b[^.!?]{0,30}\b(?:to|into) (?:a |an )?business\b", r"\bbusiness (?:account|user|profile) (?:which|limit)\b",
+    r"\b(?:upgrade|switch|convert)\b (?:\w+ ){0,3}to (?:a |an )?business (?:account|profile|user)\b",
     r"\bsend (?:an )?(?:additional|extra)\b[^.!?]{0,30}(?:[$\u20ac\u00a3] ?\d|\b\d{2,4}\b)")
-_WAITS = _any(r"\b(?:pending|on[- ]hold|held|withheld|not (?:yet )?(?:been )?(?:credited|released)|be (?:credited|released)|(?:deposit|receive|release|credit) (?:your|the) (?:funds|money|payment)|"
-              r"until (?:the|you|this|your)|buyer|payer|refund (?:the|him|her|them|it))\b")
-_MONEY_CAME = _any(r"\b(?:received|receive|credit\w*|sent (?:you|to)|payment|deposit\w*|transfer\w*|pending|funds)\b")
+_WAITS = _any(
+    rf"\b(?:payments?|transfers?|deposits?|money|funds|amount|virement)\b{_S}{{0,60}}\b(?:pending|on[- ]hold|held|withheld|not (?:yet )?(?:been )?(?:credited|released)|be (?:credited|released)|(?:above|over|exceeds?) your (?:\w+ )?limit)\b",
+    r"\b(?:release|credit|deposit) (?:you |your |the )?(?:full |total |whole )?(?:funds|money|payment|amount|sum|transfer|(?:usd )?[$\u20ac\u00a3] ?\d)", r"\brefund (?:the (?:buyer|payer|sender)|him|her|them)\b",
+    r"\b(?:problem|issue|trouble|unable|not able|difficult\w*) (?:in |to |with )?credit(?:ing)? (?:your|the)\b")
 
 
 def _held_money(text: str) -> Finding | None:
-    if not (_both(_MONEY_HELD, _A_SUM, text, 300) and _both(_MONEY_HELD, _MONEY_CAME, text, 200) or
-            _both(_FIRST_THIS, _A_SUM, text, 300) and _both(_FIRST_THIS, _WAITS, text, 200)):
+    if not _both(_MONEY_HELD, _PAID_YOU, text, 400) and not (_both(_FIRST_THIS, _WAITS, text, 250) and _both(_FIRST_THIS, _PAID_YOU, text, 400)):
         return None
     return Finding(
         WARN, "Money that waits until you do something",
@@ -455,7 +524,8 @@ def _held_money(text: str) -> Finding | None:
 _YOUR_THINGS = r"(?:devices?|computers?|phone|laptop|system|accounts?|web ?cam|camera|e-?mail|mail ?box|browser|network|router|pc|machine)"
 _HACKED = _any(
     r"\byou(?:'ve| have) been hacked\b",
-    rf"\b(?:i|we)(?:'ve| have| had)? (?:\w+ ){{0,3}}(?:hacked|infected|compromised|cracked)\b[^.!?]{{0,60}}\b(?:you|your|{_YOUR_THINGS})\b",
+    # "I've been hacked, don't open it" is a friend.
+    rf"\b(?:i|we)(?:'ve| have| had)? (?:(?!(?:been|got|get|gotten|was|were|being)\b)\w+ ){{0,3}}(?:hacked|infected|compromised|cracked)\b[^.!?]{{0,60}}\b(?:you|your|{_YOUR_THINGS})\b",
     rf"\b(?:i|we)(?:'ve| have| had)? (?:\w+ ){{0,3}}(?:gained|got|had|have|obtained)(?: \w+){{0,2}} (?:access|control)\b[^.!?]{{0,30}}\byour (?:\w+ ){{0,2}}{_YOUR_THINGS}\b",
     r"\b(?:i|we)\b[^.!?]{0,90}\binstall(?:ed)? (?:\w+ ){0,3}(?:trojan|malware|spyware|virus|rat|key ?logger|remote (?:access|monitoring)|(?:monitoring|spy(?:ing)?|tracking) software)\b",
     rf"\b(?:i|we)\b[^.!?]{{0,90}}\b(?:broken?|break|hacked|hack) into your (?:\w+ ){{0,2}}{_YOUR_THINGS}\b",
@@ -463,18 +533,23 @@ _HACKED = _any(
     r"\bj['\u2019]ai (?:\S{1,15} ){0,2}install[e\u00e9] (?:\S{1,15} ){0,3}(?:logiciel (?:espion|malveillant)|programme (?:espion|malveillant)|virus|cheval de troie|malware|trojan)\b",
     r"\b(?:tracking|monitoring|watching|recording) (?:you\b|(?:all )?(?:of )?your (?:online |internet |browsing |every )?(?:activit\w+|move|screen))",
     rf"\byour (?:\w+ ){{0,2}}{_YOUR_THINGS} (?:is|was|has been|have been|are|were|got) (?:\w+ )?(?:hacked|infected|compromised) by (?:me|us|my|our)\b")
-# And what they hold over you.
+# "Think you have been hacked?", "what to do if you've been hacked".
+_WONDERS = re.compile(r"\b(?:if|when|whether|once|after|in case|think|signs|how (?:\w+ ){1,3}(?:know|tell))(?: that| you think| you believe)? $", re.I)
+# And what they hold over you. Your camera by itself is in the emails of schools, IT desks and alarm companies.
 _HAS_YOURS = _any(
-    r"\bi (?:now )?(?:own|have|got|copied|downloaded|saved|collected|extracted) (?:a copy of )?(?:all )?(?:of )?your (?:\w+ )?(?:photos|pictures|videos|files|contacts|data|passwords|secrets|"
-    r"messages|browsing|address book|chats?)\b",
-    r"\b(?:recorded|filmed|recording of|video of|footage of|images? of|screenshots? of) you\b", r"\b(?:web ?cam|your camera)\b",
+    r"\b(?:i|we) (?:now )?(?:own|have|got|copied|downloaded|uploaded|saved|collected|extracted) (?:a copy of )?(?:all )?(?:of )?your (?:\w+ )?(?:photos|pictures|videos|files|contacts|data|passwords|secrets|"
+    r"messages|browsing|address book|chats?|information)\b",
+    r"\b(?:recorded|filmed|recording of|videos? of|footage of|images? of|screenshots? of) you\b",
+    r"\b(?:through|via|from|using|turn(?:ed)? on|activat\w+|switch(?:ed)? on|access(?:ed)?(?: to)?|control (?:of|over)|hacked|hijacked) (?:[\w,.()]+ ){0,6}(?:your|the|my) (?:\w+ and )?(?:web ?cam|camera)\b(?! (?:system|feeds?|app))",
+    r"\baccess to (?:[\w,.()]+ ){0,6}web ?cam\b", r"\bweb ?cam (?:videos?|recordings?|footage)\b",
     r"\bwithout you (?:noticing|knowing)\b", r"\b(?:my|this|the following|to the) (?:\w+ )?(?:bitcoin|btc|crypto\w*) (?:wallet|address)\b",
-    r"\b(?:send|pay|transfer)\b[^.!?]{0,40}\b(?:bitcoins?|btc|crypto\w*)\b",
+    rf"\b(?:send|pay|transfer)\b{_S}{{0,40}}\b(?:bitcoins?|btc|crypto\w*)\b",
     r"\b(?:envoyez|payez|versez|transf[e\u00e9]rez|virez)\b[^.!?]{0,60}\b(?:bitcoins?|btc|crypto\w*)\b", r"\bvotre (?:web ?cam|cam[e\u00e9]ra)\b", r"\b(?:vid[e\u00e9]o|images?|enregistrement) de vous\b")
 
 
 def _hacked(text: str) -> Finding | None:
-    if not _both(_HACKED, _HAS_YOURS, text, 400):
+    if not any(_HAS_YOURS.search(text, max(0, hit.start() - 400), hit.end() + 400) and not _WONDERS.search(text, max(0, hit.start() - 60), hit.start())
+               for hit in islice(_HACKED.finditer(text), 60)):
         return None
     return Finding(
         WARN, "Says it hacked you",
@@ -501,19 +576,28 @@ _CLOUD_GONE = _any(
 _CLOUD_FULL = _any(
     r"\b(?:cloud|storage|drive|espace|stockage)\b[^.!?]{0,60}\b(?:(?:is|are|may be|almost|nearly|now|already) (?:almost |nearly |now )?full|running out|out of space|ran out|"
     r"(?:limit|quota|capacity) (?:reached|exceeded)|at (?:full )?capacity|needs? (?:your )?attention|(?:presque )?plein|satur\w+|insuffisant)\b")
-_A_CLOUD = _any(r"\b(?:i ?cloud|cloud|google (?:drive|one|photos)|one ?drive|stockage|infonuagique)\b")
+_A_CLOUD = _any(r"\b(?:i ?cloud|cloud|google (?:drive|one|photos|storage)|one ?drive|stockage|infonuagique)\b")
 _WHOSE_CLOUD = _any(r"\b(?:i ?cloud|google|one ?drive|microsoft|drop ?box|apple|samsung|amazon|adobe|proton|mega|pcloud|backblaze|carbonite)\b")
 _ACT_NOW = _any(r"\b(?:urgent\w*|warning|final (?:notice|warning|reminder)|last (?:notice|warning|reminder|chance)|action (?:is )?(?:required|needed)|act now|take action|do something|immediate\w*|"
                 r"critical|alert|your attention|payment (?:information|method|failed|declined|details)|update (?:your |my )?(?:payment|billing|card|plan|account|subscription)|"
                 r"upgrade (?:now|your)|v[e\u00e9]rifiez|dernier avis|prevent|avoid|extend (?:your )?storage|confirm(?:ing)? your (?:[\w-]{1,20} ){0,3}(?:accounts?|cards?|payment|identity|id)|"
                 r"d['\u2019]ici \d{1,2} ?(?:h|heures)|mise [\u00e0a] jour de votre (?:carte|paiement|mode)|(?:confirm|mett)\w* (?:[\u00e0a] jour )?votre (?:identifiant|carte|compte|mode))\b")
+# Google and Microsoft do delete what nobody has used for years, and say so. They don't want a payment or your card for it that day.
+_PAY_FOR_IT = _any(r"\b(?:payment|billing|cards?|subscription|renew\w*|upgrade|extend|claim|verify|today(?! (?:at )?\d)|tonight|tomorrow|now|within|\d{1,2} ?(?:h|hours?|hrs?)(?! ago)|paiement|facturation|carte|renouvel\w*|aujourd'hui|demain|"
+                   r"\d{1,2} ?heures?|identifiant)\b")
+# "Tell us what to remove": somebody you can talk to.
+_ASK_US = _any(r"\b(?:tell us|let us know|give us a call|talk to us|dites-nous|faites-nous savoir)\b")
 # A colleague writes "our cloud storage is almost full, please move the old videos".
 _OUR_CLOUD = _any(r"\b(?:our|the (?:shared|team|family|company)|notre) (?:\w+ ){0,2}(?:cloud|drive|storage|stockage)\b", r"\bshared (?:folders?|drive|album)\b", r"\bdossiers partag[e\u00e9]s\b")
 
 
 def _cloud(text: str) -> Finding | None:
-    if not _A_CLOUD.search(text) or _by_name(text) or _OUR_CLOUD.search(text) or not (
-            _both(_CLOUD_GONE, _ACT_NOW, text) or not _WHOSE_CLOUD.search(text) and _both(_CLOUD_FULL, _ACT_NOW, text)):
+    if not _A_CLOUD.search(text) or _by_name(text) or _OUR_CLOUD.search(text):
+        return None
+    gone, theirs = _both(_CLOUD_GONE, _ACT_NOW, text), _WHOSE_CLOUD.search(text)
+    if not gone and (theirs or _ASK_US.search(text) or not _both(_CLOUD_FULL, _ACT_NOW, text)):
+        return None
+    if gone and (theirs or _TAKE_THEM.search(text)) and not _PAY_FOR_IT.search(text):
         return None
     return Finding(
         WARN, "Says your cloud storage is ending",
@@ -526,7 +610,10 @@ def _cloud(text: str) -> Finding | None:
 # "Can you check the supplies they sent for the job?" is no cheque.
 _PAPER = (r"(?:ch[e\u00e8]ques?|(?:an?|the|this|that|your|my|his|her|first|certified|cashier'?s|bank|company|business|electronic|e-?|digital|mobile|paper) check(?![- ](?:in|out|up|list|box|mark|point)\b)|"
           r"(?<=send )checks|(?<=mail )checks|(?<=deposit )checks)")
-_CHEQUE = _any(rf"\b(?:send|sent|(?:e-?)?mail(?:ed)?|issued?|arranged?|provide|give|given|receive|get|deposit|overnight(?:ed)?|deliver(?:ed)?|expect)\b{_S}{{0,60}}\b{_PAPER}\b",
+# They send it to you. "Please send a cheque for the materials" is a contractor, and "I'll give you a cheque on Saturday" somebody you meet.
+_CHEQUE = _any(rf"\b(?:i|we|he|she|they|company|client|department|manager|hr|accountant|accounting|finance|sponsor|office|bank|team)(?:'\w{{1,2}})?(?: \w+){{0,5}} "
+               rf"(?:send|sent|(?:e-?)?mail(?:ed)?|issued?|arranged?|provided?|overnight(?:ed)?|deliver(?:ed)?|courier(?:ed)?)\b{_S}{{0,60}}\b{_PAPER}\b",
+               rf"\byou(?:'\w{{1,2}})?(?: \w+){{0,3}} (?:receive|get|expect|deposit|sent|mailed|issued)\b{_S}{{0,60}}\b{_PAPER}\b", rf"\b(?:deposit|cash|print) (?:\w+ ){{0,3}}{_PAPER}\b",
                rf"\b{_PAPER}\b[^.!?]{{0,60}}\b(?:be|been|was|is) (?:\w+ )?(?:mailed|sent|issued|delivered|deposited|shipped)\b",
                rf"\b(?:enverr\w+|envoy\w+|recevr\w+|recev\w+|exp[e\u00e9]di\w+)\b{_S}{{0,60}}\bch[e\u00e8]ques?\b")
 _SPENT = _any(r"\b(?:to|and|for|will|would|you|can|funds|money|it|used?)\b[^.!?]{0,40}\b(?:cover|purchas\w+|buy(?:ing)?|procure|order|acquire|pay for)\b[^.!?]{0,80}"
@@ -534,9 +621,29 @@ _SPENT = _any(r"\b(?:to|and|for|will|would|you|can|funds|money|it|used?)\b[^.!?]
               r"\b(?:pay|send|wire|transfer|zelle|forward)\b[^.!?]{0,40}\bto (?:our|the|a|my) (?:[\w'-]{1,20} ){0,3}(?:vendors?|suppliers?|movers?|shippers?|agents?)\b",
               r"\bpay (?:our|the|a|my) (?:[\w'-]{1,20} ){0,3}(?:vendors?|suppliers?|movers?|shippers?|agents?)\b",
               r"\b(?:virez|transf[e\u00e9]rez|versez|payez)\b[^.!?]{0,60}\b(?:fournisseurs?|le reste|la diff[e\u00e9]rence|le solde)\b", r"\benvoyez (?:\d[\d ,]{0,9} ?\$|la diff[e\u00e9]rence|le solde|le reste (?:[\u00e0a]|par))(?!\w)")
-_WORK = _any(r"\b(?:selected to work|work(?:ing)? (?:with|for) me|the (?:position|job)|hired|your (?:position|role|training|workstation|employment|first (?:task|assignment|day))|"
-             r"remote (?:work\w*|job|position|role)|personal assistant|onboarding|work[- ]from[- ]home|selected you for|"
+_WORK = _any(r"\b(?:selected to work|work(?:ing)? (?:with|for) me|the position|job (?:offer|position|description)|hired|your (?:position|role|training|workstation|employment|first day)|"
+             r"first (?:task|assignment)|as your (?:\w+ )?(?:pay|salary|wages?|commission)|(?:mystery|secret) shopp\w+|remote (?:work\w*|job|position|role)|personal assistant|onboarding|work[- ]from[- ]home|selected you for|"
              r"t[e\u00e9]l[e\u00e9]travail|votre (?:poste|embauche|profil)|notre poste|prime d['\u2019]embauche|premi[e\u00e8]re (?:t[a\u00e2]che|mission))\b")
+
+
+# Put their cheque in your account and send a part of it on.
+_YOU_DO = r"(?:^|[.!?,;:)] ?|\b(?:and|please|kindly|just|then|once|when|after|must|should|can|could|to|you) (?:you |you've |you have |we ask that you )?)"
+_PUT_IT_IN = _any(rf"{_YOU_DO}(?:deposit|cash)\b(?: \S{{1,15}}){{0,3}}? (?:{_PAPER}|it|them)\b", r"\b(?:d[e\u00e9]pose[rz]|encaisse[rz])(?:-le)?\b(?: \S{1,15}){0,3}? ?(?:ch[e\u00e8]ques?|-le)\b")
+_NO_PAPERS = r"(?! (?:of )?(?:the |your |my )?(?:\w+ )?(?:receipts?|forms?|paperwork|documents?|cop(?:y|ies)|invoices?|photos?|info\w*|pages|cheques?|checks))"
+_PASS_ON = _any(
+    rf"{_YOU_DO}(?:send|wire|transfer|forward|zelle|e-?transfer|return|refund)\b(?: \S{{1,15}}){{0,3}}? (?:remaining|remainder|rest|difference|balance|excess|overpayment|surplus|left ?over)\b{_NO_PAPERS}",
+    rf"{_YOU_DO}(?:send|wire|transfer|forward|zelle|e-?transfer)\b{_S}{{0,20}}{_SUM}{_S}{{0,40}}\bto (?:my|our|the|an?) (?:[\w'-]{{1,20}} ){{0,3}}(?:movers?|vendors?|agents?|shippers?|suppliers?|drivers?|assistant)\b",
+    r"\b(?:renvoye[rz]|envoye[rz]|vire[rz]|transf[e\u00e9]re[rz]|retourne[rz])\b[^.!?]{0,30}\b(?:la diff[e\u00e9]rence|le (?:reste|solde|surplus|restant))(?!\w)")
+
+
+def _pass_on(text: str) -> Finding | None:
+    hit = _both(_PUT_IT_IN, _PASS_ON, text, 300)
+    if not hit or not re.search(_PAPER, text, re.I) or not _asked_of_you(_PASS_ON, text) or _NOT_THIS.search(text, max(0, hit.start() - 60), hit.start()):
+        return None
+    return Finding(
+        WARN, "A cheque, and money you should send on",
+        "It wants you to put a cheque in your bank and send part of the money to somebody. The bank shows the money at first. Days later the "
+        "cheque bounces, and what you sent is gone. Don't send anything on, and don't hand over what you sell.", weight=30, category="content")
 
 
 def _cheque(text: str) -> Finding | None:
@@ -575,7 +682,9 @@ _A_WALLET = (r"(?:meta ?mask(?: wallet)?|(?:ledger|exodus|phantom|coinbase|crypt
              r"trezor(?: wallet| suite)?|wallet ?connect)")
 _CRYPTO = _any(rf"\b(?:{_A_WALLET}|wallets?|portefeuilles?|crypto\w*|coins?|tokens?|bitcoins?|ethereum|eth|usdt|nfts?|blockchain|seed phrase|ledger|exodus|phantom|coinbase|binance)\b")
 _PROVE_WALLET = _any(
-    rf"\b(?:verify|validate|synchroni[sz]e|sync|re-?activate|authenticate|confirm|secure|update|restore|connect) (?:and \w+ )?(?:your |the |ur )(?:\w+ ){{0,2}}{_A_WALLET}\b",
+    rf"\b(?:verify|validate|(?:re-?)?synchroni[sz]e|(?:re-?)?sync|re-?activate|authenticate|confirm|secure|restore) (?:and \w+ )?(?:your |the |ur )(?:\w+ ){{0,2}}{_A_WALLET}\b",
+    # The makers write "update your Ledger with the new firmware" and "connect your MetaMask wallet to Solana apps" too.
+    rf"\b(?:update|connect) (?:and \w+ )?(?:your |the |ur )(?:\w+ ){{0,2}}{_A_WALLET}\b[^.!?]{{0,80}}\b(?:avoid|prevent|los(?:e|ing)|suspen\w*|restrict\w*|within|immediately|required|mandatory|verif\w*|validat\w*|claim|air ?drop|rewards?)\b",
     rf"\byour (?:\w+ ){{0,2}}{_A_WALLET}\b[^.!?]{{0,80}}\b(?:verif\w*|un ?verified|validated?|suspend\w*|restrict\w*|kyc|synchroni\w*|re-?activat\w*|paused|blocked|limited|on (?:hold|lock))\b",
     rf"\b{_A_WALLET} (?:verification|validation|suspension|kyc)\b")
 _COIN = _any(r"\b(?:b ?t ?c|bitcoins?|usdt|ethereum|crypto\w*)\b")
@@ -586,12 +695,12 @@ _NEVER_HAD = _any(
 
 # "Verify your 24-word recovery phrase." Other apps have a recovery phrase too, and a caption can have 12 words,
 # so where it could be one of those it has to be about crypto.
-_SECRET_WORDS = r"(?:(?:seed|secret|recovery|mnemonic)(?: (?:recovery|secret|seed|backup|pass))? ?(?:phrase|words)|phrase (?:secr[e\u00e8]te )?de r[e\u00e9]cup[e\u00e9]ration)"
+_SECRET_WORDS = r"(?:(?:seed|secret|recovery|mnemonic)(?: (?:recovery|secret|seed|backup|pass))? ?(?:phrase|words)|(?:phrase|cl[e\u00e9]) (?:secr[e\u00e8]te )?de r[e\u00e9]cup[e\u00e9]ration)"
 _WALLET_WORDS = (r"(?:(?:seed|mnemonic|secret)(?: (?:recovery|secret|seed|backup|pass))? ?(?:phrase|words)|"
                  r"(?:12|18|24|twelve|twenty[- ]four)[- ]words? (?:seed|secret|recovery|mnemonic|wallet|backup) (?:\w+ )?(?:phrase|key|words))")
 _PROVE_THEM = r"(?:verify|confirm|validate|provide|submit|share|send|synchroni[sz]e|sync|confirmez|v[e\u00e9]rifiez|validez|envoyez)"
 _GIVE_WORDS = _any(rf"\b{_PROVE_THEM}\b[^.!?]{{0,40}}\b{_SECRET_WORDS}\b", rf"\b(?:{_PROVE_THEM}|enter|type|give|entrez|saisissez)\b[^.!?]{{0,40}}\b{_WALLET_WORDS}\b")
-_GIVE_SOME_WORDS = _any(rf"\b(?:{_PROVE_THEM}|enter|type|give|entrez|saisissez)\b[^.!?]{{0,40}}\b(?:{_SECRET_WORDS}|(?:12|18|24|twelve|twenty[- ]four)[- ]words? (?:phrase|key))\b")
+_GIVE_SOME_WORDS = _any(rf"\b(?:{_PROVE_THEM}|enter|type|give|entrez|saisissez)\b[^.!?]{{0,40}}\b(?:{_SECRET_WORDS}|(?:12|18|24|twelve|twenty[- ]four)[- ]words? (?:phrase|key)|(?:private|recovery) keys?|cl[e\u00e9]s? priv[e\u00e9]es?)(?!\w)")
 # "Never share", "we will never ask you to verify", "if anyone asks you to enter". Not "if you do not verify it".
 _NOT_ASKED = re.compile(r"(?:\b(?:never|nobody|no one|jamais|personne|if (?:any|some)(?:one|body)|anyone who|whoever)\b[^.!?]{0,170}|"
                         r"(?<!if you )\b(?:(?:do|does|will|would|should|must|can) ?not|(?:do|does|wo|would|should|must|ca)n't)\b(?! (?:ignore|delay|wait|miss|lose|hesitate))[^.!?]{0,80})$", re.I)
@@ -648,13 +757,109 @@ def _not_yours(text: str) -> Finding | None:
         "big balance and then asks you to pay before you can take it out.", weight=45, category="content")
 
 
-def email_tricks(text: str, by_email: bool = True, sure: bool = True) -> Finding | None:
+# ---- money in gift cards or crypto ----------------------------------------------------------------
+
+# Nobody can trace that money or get it back. Shops take it for an order, so "pay" only counts when somebody wants it for himself.
+_AS_CARDS = (r"(?:in|with|by|via|through|as|using) (?:an? |some |the )?(?:(?:\w+ ){0,2}(?:(?:e-?)?gift ?cards?|(?:steam|itunes|apple|google play|razer(?: gold)?|vanilla|amazon) (?:gift )?cards|(?:steam|itunes|google play) card)|"
+             r"bitcoins?|btc|usdt|usdc|tether|crypto\w*|ethereum|litecoin)")
+_SEND_ME = r"(?:(?:send|wire|transfer|lend|e-?transfer|zelle|give)\b(?: (?:me|us|them|him|her|over))?|pay (?:me|us|him|her|them)\b)"
+_PLEASE = (r"(?:\b(?:please|pls|plz|kindly|(?:can|could|would|will) (?:you|u)|you (?:must|should|have to|need to|will)|(?:i|we)(?:'m|'d| am| are| would| will)? (?:\w+ ){0,2}(?:need|want|ask(?:ing)?|beg(?:ging)?) (?:you |u )?to)"
+           r"(?: (?:please|kindly|just|still|quickly|also|help me and))?)")
+_IN_CARDS = _any(
+    rf"{_PLEASE} {_SEND_ME}{_S}{{0,15}}?{_SUM}{_S}{{0,50}}?\b{_AS_CARDS}\b(?! (?:to|for) (?:a friend|anyone|friends))",
+    # "Send $10 in USDC to a friend" is an advert, so without a "please" the money has to be for the writer.
+    rf"(?:^|[.!?,;:)] ?|\b(?:and|then|just|so|or) |(?<=\w )(?=(?-i:Send|Pay|Wire|Transfer|Give)\b)){_SEND_ME}{_S}{{0,15}}?(?<!up to ){_SUM}{_S}{{0,50}}?\b{_AS_CARDS}\b(?! (?:to|for) (?:an?|any|anyone|friends?|family|your|someone|anywhere|others?)\b|"
+    r" and (?:get|earn|save|receive|we)\b)",
+    r"(?<!pour )\b(?:envoy(?:er|ez|e)|vir(?:er|ez|e)|transf[e\u00e9]r(?:er|ez|e)|pr[e\u00eat]t(?:er|ez|e)|vers(?:er|ez|e))\b" + rf"{_S}{{0,30}}?{_SUM}{_S}{{0,50}}?" +
+    r"\b(?:en|par|avec) (?:des? |une? )?(?:cartes?[- ]cadeaux?|cartes (?:apple|steam|google play|amazon|itunes)|bitcoins?|crypto\w*|usdt)\b(?! et (?:recevez|obtenez))")
+
+
+def _in_cards(text: str) -> Finding | None:
+    if not _asked_of_you(_IN_CARDS, text):
+        return None
+    return Finding(
+        WARN, "Wants money in gift cards or crypto",
+        "It asks you to send a sum in gift cards or crypto. Nobody can trace that money or get it back, and that is why scammers want it. "
+        "If it seems to come from somebody you know, call them on the number you already have. If it threatens you, don't pay and don't answer.",
+        weight=30, category="content")
+
+
+# ---- a voicemail that wants your password ------------------------------------------------------------
+
+_NEW_MESSAGE = _any(
+    r"\b(?:new|missed|unheard|unread|waiting|received|have|got|audio|incoming)\b[^.!?]{0,40}\b(?:voice ?mails?|voice (?:messages?|notes?)|audio (?:messages?|files?)|(?:e-?)?fax(?:es)?|scanned (?:documents?|files?))\b",
+    r"\b(?:voice ?mails?|voice (?:messages?|notes?)|audio (?:messages?|files?)|(?:e-?)?fax(?:es)?|scanned (?:documents?|files?))\b[^.!?]{0,40}\b(?:left|received|waiting|unheard|for you|is ready|arrived|delivered)\b",
+    r"\b(?:nouve(?:au|lle)|re[c\u00e7]u\w*|laiss[e\u00e9]e?|manqu[e\u00e9]e?)\b[^.!?]{0,60}\b(?:messages? (?:vocal|vocaux|audio)|bo[i\u00ee]te vocale|messagerie vocale|t[e\u00e9]l[e\u00e9]cop\w+|fax)(?!\w)",
+    r"\b(?:messages? (?:vocal|vocaux|audio)|t[e\u00e9]l[e\u00e9]copies?|fax)\b[^.!?]{0,40}\b(?:re[c\u00e7]u\w*|en attente|laiss[e\u00e9]e?|non [e\u00e9]cout[e\u00e9]e?)(?!\w)")
+_MAIL_LOGIN = _any(
+    r"\b(?:confirm|verify|validate|enter|re-?enter|provide|use|with|using)\b[^.!?]{0,25}\b(?:e-?mail|webmail|mail ?box|office ?365|outlook)(?: (?:account|address))?(?:'s)? (?:and )?(?:log-?in|sign-?in|pass ?word|credentials)\b",
+    r"\b(?:sign|log)(?:ging|ing)?[ -]?in\b[^.!?]{0,25}\be-?mail(?: address)? (?:and|&) (?:your |the )?pass ?word\b",
+    r"\b(?:adresse )?(?:courriel|e-?mail|messagerie)\b[^.!?]{0,20}\bet (?:votre |ton |le )?mot de passe\b", r"\b(?:identifiants?|mot de passe) de (?:votre |ta )?(?:courriel|messagerie|bo[i\u00ee]te|e-?mail)\b")
+_TO_HEAR_IT = _any(r"\b(?:to|and|or|then) (?:play|listen|hear|view|open|read|see|download|access|retrieve|get)\b(?! (?:to )?(?:your )?(?:voice ?mail (?:from|on)|the (?:phone )?app))",
+                   r"\b(?:play|listen to|view|open|download|access) (?:the |your |this |it|voice|fax|message|audio|document)", r"\b(?:[e\u00e9]coute[rz]|consulte[rz]|ouvre[rz]|ouvrir|voir|t[e\u00e9]l[e\u00e9]charge[rz]|lire)\b")
+# How to set up the phones at a new job.
+_SET_UP = _any(r"\b(?:extension|set ?up|dial|choose a pin|new phone (?:system|number)|training|handbook)\b")
+
+
+def _voicemail(text: str) -> Finding | None:
+    if not _both(_NEW_MESSAGE, _MAIL_LOGIN, text, 300) or not _TO_HEAR_IT.search(text) or _SET_UP.search(text) or not _asked_of_you(_MAIL_LOGIN, text):
+        return None
+    return Finding(
+        WARN, "Wants your email password to show you a message",
+        "It says a voicemail or a fax is waiting, and that you need your email login to open it. That page keeps your password. "
+        "Real voicemail and fax services attach the message or have a login of their own. Listen to your voicemail the way you always do.",
+        weight=30, category="content")
+
+
+# ---- a virus that a stranger found ---------------------------------------------------------------------
+
+_BUG = r"(?:virus(?:es)?|spyware|malware|trojans?|ransomware|infected|infection|logiciels? (?:espions?|malveillants?)|infect[e\u00e9]e?s?)"
+_YOUR_MACHINE = (r"(?:(?:your|ur) (?:\w+ ){0,2}?(?:computer|pc|laptop|device|i?phone|i ?pad|mac(?:book)?|tablet|android|windows|system|ip address)|"
+                 r"votre (?:\w+ ){0,1}?(?:ordinateur|appareil|t[e\u00e9]l[e\u00e9]phone|cellulaire|tablette|syst[e\u00e8]me|pc|adresse ip))")
+_HAS_A_BUG = _any(rf"\b{_YOUR_MACHINE}\b[^.!?]{{0,60}}\b{_BUG}(?!\w)", rf"\b{_BUG}\b[^.!?]{{0,40}}\b(?:found|detected|d[e\u00e9]tect[e\u00e9]e?s?|trouv[e\u00e9]e?s?)\b[^.!?]{{0,20}}\b{_YOUR_MACHINE}\b")
+_CLEAN_IT = _any(r"\b(?:download|install|run|start|launch|get) (?:\S{1,15} ){0,4}?(?:cleaner|cleaning tool|clean-?up|scan|removal tool|antivirus|protection|fix|tool)\b",
+                 r"\b(?:scan|clean|remove|delete|fix) (?:it|them|the (?:virus(?:es)?|threats?|malware)|your \w+) (?:now|here|today|immediately)\b",
+                 r"\b(?:installe[rz]|t[e\u00e9]l[e\u00e9]charge[rz]|lance[rz]|supprime[rz]|nettoye[rz]) (?:\S{1,15} ){0,4}?(?:outil|nettoyage|analyse|antivirus|virus|appareil|logiciel)\b")
+_AT_WORK = _any(r"\b(?:school|work|office|staff|campus|company|student|asset|help ?desk|service ?desk|ticket|bring (?:it|your)|[e\u00e9]cole|bureau|travail|apportez)\b")
+
+
+def _virus(text: str) -> Finding | None:
+    if not _both(_HAS_A_BUG, _CLEAN_IT, text, 300) or _AT_WORK.search(text) or _by_name(text) or _only_own_links(text) and _A_LINK.search(text):
+        return None
+    return Finding(
+        WARN, "Says your device has a virus",
+        "It says there is a virus on your computer or phone and gives you something to clean it with. Nobody can see that from an email. "
+        "What it offers is often the virus. Don't install it. Use the protection you already have.", weight=30, category="content")
+
+
+# ---- a job that costs money ------------------------------------------------------------------------------
+
+_YOUR_NUMBER = _any(r"\b(?:social (?:insurance|security) (?:number|card)|s\.?i\.?n\.?|ssn|passport|photo id|driver'?s licen[cs]e|num[e\u00e9]ro d['\u2019]assurance sociale|nas|pi[e\u00e8]ce d['\u2019]identit[e\u00e9])\b")
+_PAY_FOR_THE_JOB = _any(
+    rf"\b(?:submit|pay|send|provide|transfer|make|need|requires?)\b{_S}{{0,120}}?{_SUM}{_S}{{0,30}}\b(?:screening|background(?: check)?|verification|onboarding|training|processing|registration|equipment|activation|security) (?:fee|deposit|payment|charge)\b",
+    rf"\b(?:screening|background(?: check)?|verification|onboarding|training|processing|registration|equipment|activation|security) (?:fee|deposit|payment|charge) of {_SUM}",
+    rf"\b(?:verse[rz]|paye[rz]|envoye[rz])\b{_S}{{0,60}}?{_SUM}{_S}{{0,40}}\b(?:frais|d[e\u00e9]p[o\u00f4]t) (?:de |d['\u2019])(?:v[e\u00e9]rification|dossier|formation|inscription|[e\u00e9]quipement)\b")
+_FOR_WORK = _any(r"\b(?:hiring manager|your start date|pre-?employment|employment|(?:remote|new) (?:job|position|role|\w+ role)|the position|recruit\w+|onboarding|votre (?:embauche|poste|emploi)|date d['\u2019]entr[e\u00e9]e)\b")
+_THEY_PAY = _any(r"\b(?:we (?:cover|pay|reimburse)|(?:is|are|will be) (?:reimbursed|covered)|pay you back|rembours[e\u00e9]s? (?:par|avec))\b")
+
+
+def _job_fee(text: str) -> Finding | None:
+    if not _asked_of_you(_PAY_FOR_THE_JOB, text) or not _YOUR_NUMBER.search(text) or not _FOR_WORK.search(text) or _THEY_PAY.search(text):
+        return None
+    return Finding(
+        WARN, "A job that costs money first",
+        "It wants a payment and your ID before you can start a job. Employers pay for their own checks. Look up the company yourself, "
+        "call it, and don't send your ID or any money.", weight=30, category="content")
+
+
+def email_tricks(text: str, by_email: bool = True, sure: bool = True, known: bool = False) -> Finding | None:
     """The one that says most, or None. `text` is the message in one line. A text message is short and
-    names few things, so there only the two stories count that nobody else tells. `sure` is False for
-    a picture that may show either: banks do write "call this number" in a text."""
-    rules = (_held_money, _not_yours)
+    names few things, so there only the stories count that nobody else tells. `sure` is False for a
+    picture that may show either: banks do write "call this number" in a text. `known` says that the
+    number to call is a known company's own, and a scammer needs you to call his."""
+    rules = (_held_money, _not_yours, _in_cards, _pass_on)
     if by_email:
-        rules += (_hacked, _shared_file, _address_won, _cheque, _wallet, _account, _bill, _sold, _cloud, _mailbox)
-    if by_email and sure:
-        rules += (_trouble_line,)
+        rules += (_hacked, _shared_file, _address_won, _cheque, _wallet, _job_fee, _account, _cloud, _mailbox, _virus, _voicemail)
+        if not known:
+            rules += (_bill, _sold, _trouble_line) if sure else (_bill, _sold)
     return max((f for rule in rules if (f := rule(text))), key=lambda f: f.weight, default=None)

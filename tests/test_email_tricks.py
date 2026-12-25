@@ -22,6 +22,11 @@ NOT_YOURS = "Crypto that isn't yours"
 NAMELESS = "Doesn't use your name"
 WON = "Prize you didn't enter for"
 SAME = "Lets you keep a password that runs out"
+CARDS = "Wants money in gift cards or crypto"
+PASS_ON = "A cheque, and money you should send on"
+VOICEMAIL = "Wants your email password to show you a message"
+VIRUS = "Says your device has a virus"
+JOB_FEE = "A job that costs money first"
 
 
 def _mail(message: str, subject: str = "Notice", name: str = "Dana Reyes") -> str:
@@ -197,6 +202,14 @@ SCAMS += [
     (WON, "Votre adresse courriel a \u00e9t\u00e9 tir\u00e9e au sort et remporte 250 000 $. R\u00e9pondez avec votre nom complet."),
     (WON, "Your email address was selected as a winner of 850,000 USD. Contact our claims agent."),
     (SAME, "Votre mot de passe expire aujourd'hui. Pour conserver votre mot de passe actuel, cliquez ici."),
+    (CARDS, "Your files are locked. Send $500 in Bitcoin to get them back."),
+    (CARDS, "Le paiement doit se faire aujourd'hui. Envoyez 400 $ en cartes-cadeaux Apple et gardez les re\u00e7us."),
+    (PASS_ON, "I put a cheque for $2,900 in the mail for the sofa. Deposit it and send the extra $600 to my mover by e-transfer."),
+    (VOICEMAIL, "You have a new voicemail from +1 613 555 0144. Sign in with your email and password to listen to it."),
+    (VOICEMAIL, "Vous avez re\u00e7u un nouveau message vocal. Entrez votre courriel et votre mot de passe pour l'\u00e9couter."),
+    (VIRUS, "Your phone is infected with 3 viruses. Download the cleaner now, or your contacts will be deleted."),
+    (VIRUS, "Votre appareil est infect\u00e9 par un virus. Installez l'outil de nettoyage ici."),
+    (JOB_FEE, "Before your start date in the remote role we need your Social Insurance Number, a photo ID and a $49 screening deposit. Submit $49 today."),
 ]
 
 
@@ -208,7 +221,8 @@ def test_a_usual_scam_email_gets_a_warning(app, title, message):
 
 
 STEPS = {MAILBOX: "account", WANTS_DETAILS: "account", CLOUD: "account", CALL_US: "bank", BILL: "bank", SOLD: "bank", HELD: "bank",
-         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", HACKED: "generic", NAMELESS: "generic", WON: "generic", SAME: "account"}
+         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", HACKED: "generic", NAMELESS: "generic", WON: "generic", SAME: "account",
+         CARDS: "generic", PASS_ON: "generic", VOICEMAIL: "account", VIRUS: "generic", JOB_FEE: "job"}
 
 
 @pytest.mark.parametrize(("title", "message"), SCAMS)
@@ -347,6 +361,44 @@ def test_the_same_stories_by_text():
     # Schools and offices text about a password.
     note = "Marlbrook College: your email password expires in 3 days. Confirm your account in the student portal."
     assert scan_sms(note, offline=True).score < 20
+
+
+# Somebody who wants gift cards or crypto for a ticket, a fine or a customs fee, typed in, in a text and in an email.
+PAY_IN_CARDS = [
+    "My dear, I know we have only been writing for a few weeks but I feel so close to you. I want to visit at New Year but my card is blocked while I am on the rig. Could you send $600 "
+    "for the ticket with a gift card or Bitcoin? I will pay you back as soon as I land. Please don't tell anyone, it is our surprise. All my love, Anna",
+    "Mon amour, je pense \u00e0 toi tous les jours. Je voudrais venir te voir mais ma carte est bloqu\u00e9e. Peux-tu m'envoyer 600 $ en cartes cadeaux pour le billet? N'en parle \u00e0 personne.",
+    "Hello darling, the customs people keep my box until I pay. Please send $800 in Bitcoin to them, I will pay you back when I am home.",
+    "Hi mom, I'm stuck at the airport. Can you send me $400 in Steam cards? I'll explain later.",
+    "This is Officer Daniels. To close the case today pay the $1,200 with Target gift cards.",
+    "Babe can you wire me 500 dollars in USDT, my bank app is down and rent is due tonight",
+    "Your internet will be cut off today. Pay the $300 balance with Google Play gift cards to keep it."]
+CARDS_ARE_FINE = [
+    "You can pay your $25 order with a gift card at checkout, or split it between a gift card and a credit card.",
+    "Can you send a $50 gift card to Priya for her birthday? The team chipped in.",
+    "Pay your bill with Bitcoin or by card. We accept USDT too. Invoice 4471, $120.",
+    "Hi Dana, could you order five $20 gift cards for the raffle and send the receipt to me?",
+    "I'll send you $20 in bitcoin for the pizza, what's your address?",
+    "Thanks for lunch! Can I pay you back in crypto? I owe you $30.",
+    "We'll send you a $100 gift card for each friend who signs up.",
+    "Never pay anyone with gift cards. If somebody asks you to send $500 in Bitcoin, hang up.",
+    "Your refund of $64 was sent to a gift card because the return was without a receipt."]
+
+
+def _three_ways(message):
+    return (scan_sms(message, offline=True), _check(f"9:41 all 5G\n<\n+1 604 555 0142\nText Message\n{message}"), _check(_mail(message)))
+
+
+@pytest.mark.parametrize("message", PAY_IN_CARDS)
+def test_money_in_gift_cards_or_crypto(message):
+    for case in _three_ways(message):
+        assert case.score >= 20, _titles(case)
+
+
+@pytest.mark.parametrize("message", CARDS_ARE_FINE)
+def test_an_ordinary_gift_card(message):
+    for case in _three_ways(message):
+        assert case.score < 20, _titles(case)
 
 
 # Many pictures show only the message: cut out, or from a mail app that looks different.

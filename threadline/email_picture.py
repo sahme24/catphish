@@ -15,14 +15,14 @@ from dataclasses import replace
 from itertools import islice
 
 from .disguise import reveal
-from .email_tricks import email_tricks, without_tales
+from .email_tricks import email_tricks, wants_an_update, without_tales
 from .imposters import imposter_findings
-from .known_numbers import as_links
+from .known_numbers import CALLS, as_links
 from .letters import letter_findings
 from .models import WARN, Finding
 from .parser import ParsedEmail
-from .stories import _JOB_STORY, _STORIES, _any, _flat, email_story_findings
-from .urlscan import _registered_domain
+from .stories import _CHAT_APP, _EMAIL_PHONE, _JOB_STORY, _STORIES, _any, _flat, email_story_findings, sentences, vouched_for
+from .urlscan import _registered_domain, bare_links
 
 _TOP = 16           # lines: a long subject takes four or five of them
 _FOOT = 220         # characters: the buttons under an email
@@ -141,7 +141,7 @@ def email_findings(message: str, name: str = "", address: str = "", sure: bool =
     if address:         # Letters can be read wrong, so an address never makes a warning smaller.
         found = [*found, *_told(message, name, "")]
     words = _flat(message)
-    said = [f for f in (*found, *_same_password(words), email_tricks(words, sure=sure)) if f and f.weight]
+    said = [f for f in (*found, *_same_password(words), email_tricks(words, sure=sure, known=calls_the_company(words))) if f and f.weight]
     return sorted(said, key=lambda f: -f.weight)[:1]
 
 
@@ -156,15 +156,15 @@ _LITTLE = frozenset((
 _STILL_COUNT = tuple(f"It talks about {_STORIES[key][2]} " for key in ("parcel", "refund"))
 # "irs-rebate-portal.example": shops hardly ever have such a name, and scam sites often do.
 _MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in|auth|claim|refund|rebate|sync|updat|account|support|confirm|release|recover|unlock|billing|payment|portal|"
-                      r"service|alert|wallet|renew|reward|bonus|deliver|parcel|track))")
+                      r"service|alert|wallet|renew|reward|bonus|deliver|parcel|track|share ?point|one ?drive|docu ?sign|drop ?box))")
 
 
 # "Verify your identity at https://larkfield.example": a shop puts its links behind buttons and pictures.
 _OF_YOURS = r"(?:verification|validation|payment|security|identity|account|activation|renewal|delivery|claim|log-?in|sign-?in)"
-_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
+_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|re-?set|apply|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
           rf"settle|resolve|submit|redeem|check|receive|release|unblock|fix|avoid|complete (?:\S{{1,20}} ){{0,2}}{_OF_YOURS}|action (?:is )?(?:required|needed)|"
-          r"(?:re-?)?(?:v[e\u00e9]rifi|confirm|valid|activ|renouvel|s[e\u00e9]curis|d[e\u00e9]pos|d[e\u00e9]bloqu|r[e\u00e9]cup[e\u00e9]r|r[e\u00e9]clam|annul|pay|accept|r[e\u00e9]gl)e[rz]|"
-          r"mett(?:ez|re) [\u00e0a] jour|rece(?:voir|vez)|[e\u00e9]viter|(?:connectez|identifiez)-vous|(?:se|vous) connecter)")
+          r"(?:r[e\u00e9]-?)?(?:v[e\u00e9]rifi|confirm|valid|activ|initialis|renouvel|s[e\u00e9]curis|d[e\u00e9]pos|d[e\u00e9]bloqu|r[e\u00e9]cup[e\u00e9]r|r[e\u00e9]clam|annul|pay|accept|r[e\u00e9]gl)e[rz]|"
+          r"mett(?:ez|re) [\u00e0a] jour|rece(?:voir|vez)|[e\u00e9]viter|(?:connectez|identifiez|inscrivez)-vous|(?:se|vous) connecter)")
 _VERB = re.compile(rf"\b(?:(?P<do>{_DO_IT})|(?P<press>click|tap|press|follow|clique[rz]|suive[rz])|"
                    r"(?P<see>visit|open|go to|head to|use|visite[rz]|ouvre[rz]|alle[rz]|acc[e\u00e9]de[rz]|rendez-vous))\b", re.I)
 # From the verb to the link: the rest of the sentence, and perhaps a short one more ("You have 24 hours.").
@@ -209,15 +209,40 @@ def asked_sites(words: str, sites: list[str]) -> list[str]:
     return list(dict.fromkeys(asked))
 
 
-def in_an_email(told: list[Finding], sites: list[str], sure: bool = True, asked: bool = False) -> list[Finding]:
+# Another way out of the email than a number.
+_A_BUTTON = _any(r"(?<!not )(?<!n't )(?<!cannot )(?<!never )\b(?:reply|respond|write back)\b", r"\b(?:click|tap|press|buttons?|below|attach\w*|cliquez|appuyez|bouton|ci-dessous|ci-joint\w*|pi[e\u00e8]ce jointe|r[e\u00e9]pondez)\b")
+_CALL_THERE = re.compile(rf"\b(?:call|contact|reach|dial|phone|ring|speak|talk|appelez|composez|joignez|contactez)\b[^.!?]{{0,90}}{CALLS}", re.I)
+# "Write to help@larkfield.example". The addresses in a list of messages are only the ones they came from.
+_WRITE_TO = re.compile(r"\b(?:reply|write|contact|e-?mail|send|forward|reach|message|[e\u00e9]crivez|envoyez|contactez)\b[^.!?]{0,60}?[\w.+-]{1,64}@([\w-]{1,63}(?:\.[\w-]{1,63}){1,4})", re.I)
+# The buttons of the mail app at the very end.
+_APP_BUTTONS = re.compile(r"(?:\W{0,9}\b(?:reply(?: all)?|forward|r[e\u00e9]pondre(?: [\u00e0a] tous)?|transf[e\u00e9]rer)\b(?:\W{1,3}\w{1,2}\b)?\W{0,9}){1,3}$", re.I)
+
+
+def calls_the_company(words: str) -> bool:
+    """Whether the email wants you to call a number that stands on the site of a company we know, and gives you no other way.
+    `words` has such a number written as that site (see known_numbers.py). A link that is written out proves nothing in a
+    picture: it can say one address and go to another. The number you see is the one you dial."""
+    words = words[:20_000]
+    words = words[:-_FOOT] + _APP_BUTTONS.sub(" ", words[-_FOOT:])
+    if not _CALL_THERE.search(words) or _EMAIL_PHONE.search(words) or _A_BUTTON.search(words):
+        return False
+    # "Update account now", and at the bottom the number Netflix really has: the button is what counts there.
+    if any(wants_an_update(part) for part in sentences(words) if not _CALL_THERE.search(part)):
+        return False
+    hosts = [link["host"].lower().strip(".") for link in islice(_LINK.finditer(words), 100)]
+    hosts += [link.split("/")[2].lower() for link in bare_links(words)] + [mail[1].lower() for mail in islice(_WRITE_TO.finditer(words), 50)]
+    return all(map(vouched_for, hosts))
+
+
+def in_an_email(told: list[Finding], sites: list[str], sure: bool = True, asked: bool = False, words: str = "") -> list[Finding]:
     """What a story made for text messages is worth in an email. `sites` are the ones its links go to.
     `sure` is False when it could be a long text message, and those do offer jobs. `asked` says that one
-    of these links stands right behind what the email wants you to do."""
+    of these links stands right behind what the email wants you to do. `words` is the message."""
     if not told or told[0].title not in _LITTLE | _ONLY_IN_TEXTS or told[0].detail.startswith(_STILL_COUNT) or \
             any(_MADE_UP.match(_registered_domain(site).rsplit(".", 1)[0]) for site in sites):
         return told
     if told[0].title == _JOB_STORY:
-        return [] if sure else told
+        return told if not sure or _CHAT_APP.search(words) else []      # a company answers by email
     if asked:
         return told
     if told[0].title in _ONLY_IN_TEXTS:

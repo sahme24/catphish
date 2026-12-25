@@ -777,9 +777,14 @@ _BY_FINDING = {
     "Crypto that isn't yours": "crypto",
     "Wants you to verify a crypto wallet": "crypto",
     "Your account, reported by mistake": "account",
+    "Wants your email password to show you a message": "account",
+    "A job that costs money first": "job",
 }
 # Blackmail and threats. None of the plans fits, whatever else is in it.
 _THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to you or your family", "Says it hacked you"))
+
+
+_PAID_IN_CRYPTO = "Wants money in gift cards or crypto"
 
 
 def _story(text: str) -> str:
@@ -796,10 +801,10 @@ def classify(text: str, findings=(), kept: str = GENERIC) -> str:
     and nothing else: no score or result comes from it."""
     if any(f.title in _THREATS for f in findings):
         return GENERIC
-    told = _story(text)
-    if told:
-        return told
-    told = kept if kept != GENERIC else known_story(text)
+    told = _story(text) or (kept if kept != GENERIC else known_story(text))
+    # Somebody who wants to be paid in crypto doesn't promise you a profit, so the plan about investments doesn't fit.
+    if told == "crypto" and any(f.title == _PAID_IN_CRYPTO for f in findings):
+        return GENERIC
     if told != GENERIC:
         return told
     return next((_BY_FINDING[f.title] for f in findings if f.title in _BY_FINDING), GENERIC)
