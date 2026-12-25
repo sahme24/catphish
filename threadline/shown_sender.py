@@ -12,7 +12,7 @@ import re
 from functools import lru_cache
 from typing import NamedTuple
 
-from .auth import _MONEY_WORDS, _OFFICE_WORDS, _alarm, _claimed_brand, _words
+from .auth import _MONEY_WORDS, _OFFICE_WORDS, FREEMAIL, _alarm, _claimed_brand, _words
 from .imposters import _PERSONAL
 from .models import BAD, WARN, Finding
 from .parser import ParsedEmail
@@ -236,6 +236,11 @@ def _nobody_else(site: str) -> bool:
     return site not in _PERSONAL and (vouched_for(site) or _registered_domain(site) in _ALSO_THEIRS)
 
 
+def _with_its_customers(site: str, ends: tuple[str, ...]) -> bool:
+    """Rogers and Videotron write from the site where their customers have mailboxes too. That is no wrong address."""
+    return site not in FREEMAIL and any(_registered_domain(site).split(".")[0] == end.split(".")[0] for end in ends)
+
+
 MISMATCH = "Sender name doesn't match the address"      # the same words as for a whole email, see outcome._SHOWN_SENDER
 
 
@@ -264,9 +269,9 @@ def shown_sender_findings(name: str, address: str, letter: str) -> list[Finding]
             return []
         label, ends = _real(key)
         # Zelle has no address of its own for this: thousands of banks write in its name.
-        if site not in _PERSONAL and (key == "zelle" or _could_be(site, key, ends)):
+        if site not in _PERSONAL and (key == "zelle" or _could_be(site, key, ends)) or _with_its_customers(site, ends):
             return []
-    found = Finding(BAD if weight >= 25 else WARN, MISMATCH,
+    found = Finding(BAD if weight >= 25 else WARN, MISMATCH, f'The sender is called "{name}", but anyone can get an address at {site}.' if site in ends else
                     f'The sender is called "{name}", but the address in the picture ends in {site}, not {ends[0]}.',
                     weight=weight, category="domain")
     alarm = _alarm(email, label) if weight >= 25 else None

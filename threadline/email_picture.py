@@ -54,7 +54,22 @@ def name_on_top(text: str) -> str:
     to = next((at for at, line in enumerate(lines) if _TO.fullmatch(line) or _TO_ME.fullmatch(line)), 0)
     if not to or not words_of_email(text):
         return ""
-    return re.sub(r"^\W+|\W+$", "", _SENT_AT.sub("", lines[to - 1][:200]))[:80]
+    # Outlook has the time on a line of its own between the two.
+    return next((name for line in reversed(lines[max(0, to - 2):to]) if (name := re.sub(r"^\W+|\W+$", "", _SENT_AT.sub("", line[:200]))[:80])), "")
+
+
+# "Pick it up at the counter": a raffle. A fake prize can't be fetched anywhere, and has a fee.
+_FETCH_IT = _any(
+    r"\b(?:pick (?:it|them|this|that|your \w+(?: \w+)?) up|pick up (?:it|the|your)|collect (?:it|your|the)|come (?:by|in|and get|to)|stop by|drop (?:by|in)|swing by|fetch it)\b[^.!?]{0,60}"
+    r"\b(?:counter|desk|store|shop|school|arena|rink|library|church|hall|club|gym|booth|market|cafe|caf\u00e9|office)\b",
+    r"\b(?:passe[rz]|venez|venir|r[e\u00e9]cup[e\u00e9]re[rz])\b[^.!?]{0,60}\b(?:comptoir|boutique|magasin|[e\u00e9]cole|ar[e\u00e9]na|biblioth[e\u00e8]que|[e\u00e9]glise|accueil|secr[e\u00e9]tariat|librairie|caf[e\u00e9]|gymnase|bureau)\b")
+_WITH_A_FEE = _any(r"\b(?:fees?|pay|payment|deposit|tax(?:es)?|insurance|customs|shipping|gift ?cards? (?:code|number)|wire|transfer (?:the|a|your)|bitcoin|crypto\w*|bank (?:details|account|info\w*)|card number|"
+                   r"frais(?! ni)|payer|paiement|taxes?|douanes?|livraison)\b")
+
+
+def fetch_it_yourself(told: list[Finding], words: str, sites: list[str]) -> bool:
+    """Whether the story is a prize that waits at a counter near you, with no link and no fee."""
+    return bool(told) and _STORIES["prize"][2] in told[0].detail and not sites and bool(_FETCH_IT.search(words)) and not _WITH_A_FEE.search(words)
 
 
 def without_app(letter: str) -> str:
@@ -161,14 +176,15 @@ _MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in
 
 # "Verify your identity at https://larkfield.example": a shop puts its links behind buttons and pictures.
 _OF_YOURS = r"(?:verification|validation|payment|security|identity|account|activation|renewal|delivery|claim|log-?in|sign-?in)"
-_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|re-?set|apply|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
+_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|re-?set|apply|enroll?|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
           rf"settle|resolve|submit|redeem|check|receive|release|unblock|fix|avoid|complete (?:\S{{1,20}} ){{0,2}}{_OF_YOURS}|action (?:is )?(?:required|needed)|"
           r"(?:r[e\u00e9]-?)?(?:v[e\u00e9]rifi|confirm|valid|activ|initialis|renouvel|s[e\u00e9]curis|d[e\u00e9]pos|d[e\u00e9]bloqu|r[e\u00e9]cup[e\u00e9]r|r[e\u00e9]clam|annul|pay|accept|r[e\u00e9]gl)e[rz]|"
           r"mett(?:ez|re) [\u00e0a] jour|rece(?:voir|vez)|[e\u00e9]viter|(?:connectez|identifiez|inscrivez)-vous|(?:se|vous) connecter)")
 _VERB = re.compile(rf"\b(?:(?P<do>{_DO_IT})|(?P<press>click|tap|press|follow|clique[rz]|suive[rz])|"
                    r"(?P<see>visit|open|go to|head to|use|visite[rz]|ouvre[rz]|alle[rz]|acc[e\u00e9]de[rz]|rendez-vous))\b", re.I)
 # From the verb to the link: the rest of the sentence, and perhaps a short one more ("You have 24 hours.").
-_UP_TO_IT = re.compile(r"[^.!?]{0,110}[.!?:]?\s*(?:[^.!?]{5,70}[.!?:]\s*)?(?:(?:link|lien)\s?)?[:.>\u2013-]{0,5}\s*", re.I)
+# The point in "$45.50" doesn't end it.
+_UP_TO_IT = re.compile(r"(?:[^.!?]|\.(?=\d)){0,110}[.!?:]?\s*(?:[^.!?]{5,70}[.!?:]\s*)?(?:(?:link|lien)\s?)?[:.>\u2013-]{0,5}\s*", re.I)
 # "Visit our site at ..." is in many emails, so there has to be a "to restore your access" too.
 _WHAT_FOR = re.compile(rf"[^.!?]{{0,60}}\b(?:to|and|so|or|pour|et|sinon) (?:[^\s.!?]{{1,15}} ){{0,3}}(?:{_DO_IT}|keep|stays?|continue|protect|lose|garder|r[e\u00e9]activer)\b", re.I)
 _AFTER_IT = re.compile(rf"\s*(?:[-:\u2013,.]\s*)?(?:[^.!?]{{5,70}}[.!?:]\s*)?(?:please |kindly |veuillez |to |pour )?(?:[^\s.!?]{{1,15}} ){{0,2}}{_DO_IT}\b", re.I)
@@ -218,12 +234,16 @@ _WRITE_TO = re.compile(r"\b(?:reply|write|contact|e-?mail|send|forward|reach|mes
 _APP_BUTTONS = re.compile(r"(?:\W{0,9}\b(?:reply(?: all)?|forward|r[e\u00e9]pondre(?: [\u00e0a] tous)?|transf[e\u00e9]rer)\b(?:\W{1,3}\w{1,2}\b)?\W{0,9}){1,3}$", re.I)
 
 
+def without_buttons(words: str) -> str:
+    """The words of an email without "Reply" and "Forward" at the very end, which belong to the app."""
+    return words[:-_FOOT] + _APP_BUTTONS.sub(" ", words[-_FOOT:])
+
+
 def calls_the_company(words: str) -> bool:
     """Whether the email wants you to call a number that stands on the site of a company we know, and gives you no other way.
     `words` has such a number written as that site (see known_numbers.py). A link that is written out proves nothing in a
     picture: it can say one address and go to another. The number you see is the one you dial."""
-    words = words[:20_000]
-    words = words[:-_FOOT] + _APP_BUTTONS.sub(" ", words[-_FOOT:])
+    words = without_buttons(words[:20_000])
     if not _CALL_THERE.search(words) or _EMAIL_PHONE.search(words) or _A_BUTTON.search(words):
         return False
     # "Update account now", and at the bottom the number Netflix really has: the button is what counts there.

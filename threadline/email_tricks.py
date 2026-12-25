@@ -14,7 +14,7 @@ import re
 from itertools import islice
 
 from .models import WARN, Finding
-from .stories import _BOX_TROUBLE, _CHARGED, _EMAIL_PHONE, _MAILBOX_FULL, _MONEY, _any, names_itself, sentences, unwrap, vouched_for
+from .stories import _BOX_TROUBLE, _CHARGED, _EMAIL_PHONE, _MAILBOX_FULL, _MONEY, _any, _flat, names_itself, sentences, unwrap, vouched_for
 from .urlscan import _registered_domain
 from .whose_number import _FREE_CALL
 
@@ -32,7 +32,7 @@ _SAYS = (r"(?:claim(?:s|ed|ing)?|says?|said|saying|stat(?:es?|ing)|pretend(?:s|e
          r"affirm(?:ant|ent)|indiqu(?:ant|ent)|annon[c\u00e7](?:ant|ent))\b(?! (?:to be|as|from|he|she|they|[e\u00ea]tre|\u00e0) )")
 _QUOTED = (rf"\b{_FAKES}\b[^.!?\"\u201c\u00ab]{{0,90}}[\"\u201c\u00ab][^\"\u201d\u00bb]{{3,160}}[\"\u201d\u00bb]",
            r"\b(?:fake|bogus|phishing|scam|fraudulent|faux|fausses?)(?: \w{1,15}){0,3}:? [\"\u201c\u00ab][^\"\u201d\u00bb]{3,160}[\"\u201d\u00bb]")
-_TALE = _any(*_QUOTED, rf"\b{_FAKES}\b[^.!?]{{0,90}}\b{_SAYS}[^.!?]{{0,100}}",
+_TALE = _any(*_QUOTED, r"\b(?:subject lines?|(?:lignes? d['\u2019])?objets?)(?: \w{1,15}){0,3}:? [\"'\u2018\u201c\u00ab][^.!?\"\u201d\u00bb]{0,140}", rf"\b{_FAKES}\b[^.!?]{{0,90}}\b{_SAYS}[^.!?]{{0,100}}",
              r"\b(?:fake|bogus|phishing|scam|fraudulent|faux|fausses?)(?: \w{1,15}){0,3}:? [\"'\u2018\u201c\u00ab][^.!?\"\u201d\u00bb]{0,100}",
              rf"\b(?:any|these|such|those|one|another|other|some|beware of|watch (?:out )?for|ignore|delete|if you (?:get|got|see|receive|received) (?:an?|any)) (?:[\w-]{{1,15}} ){{0,3}}{_LETTERS} "
              # "If you get an email saying your mailbox is full, click below" is one of them after all.
@@ -60,10 +60,80 @@ def without_tales(text: str, by_phone: bool = False, short: bool = False) -> str
     if not tale.search(text):
         return text
     rest = "\n".join(tale.sub(" ", part) for part in sentences(unwrap(text, by_phone)[-1]))
-    said = " ".join(rest.split()).replace("\u2019", "'")
-    asked = any(not _NOT_ASKED.search(said, max(0, hit.start() - 200), hit.start()) and not _THEY_ASK.search(said, max(0, hit.start() - 60), hit.start())
-                for hit in islice(_YOUR_TURN.finditer(said), 20))
-    return text if asked else rest
+    return text if _your_turn(rest) else rest
+
+
+def _your_turn(text: str) -> bool:
+    """Whether it wants you to click, to confirm or to unlock something, and doesn't only say who else would."""
+    said = " ".join(text.split()).replace("\u2019", "'")
+    return any(not _NOT_ASKED.search(said, max(0, hit.start() - 200), hit.start()) and not _THEY_ASK.search(said, max(0, hit.start() - 60), hit.start())
+               for hit in islice(_YOUR_TURN.finditer(said), 20))
+
+
+# What a newsletter about scams talks about. One or two of these are in many scams as well.
+_ABOUT_SCAMS = (
+    _any(r"\bscam(?:s|m\w+)?\b", r"\barnaqu\w+", r"\bescroqu\w+"), _any(r"\bphishing\b", r"\bhame[c\u00e7]onnage\b"),
+    _any(r"\bfraud(?:s|ster\w*|ulent\w*)?\b", r"\bfraud(?:es?|eurs?|uleu\w+)\b"),
+    _any(r"\b(?:fake|spoof\w*|bogus|hoax|impost[eo]rs?|impersonat\w+|voice[- ]clon\w+|faux|fausses?)\b"),
+    _any(r"\b(?:victims?|reported cases|reports? of|advisory|bulletin|awareness|red flags|warning signs|how to (?:spot|avoid|recogni[sz]e)|tips|beware|"
+         r"watch (?:out )?for|scam patterns?|victimes?|conseils|m[e\u00e9]fiez-vous|signes)\b"),
+    _any(r"\b(?:report (?:it|them|phishing|this|these|any)|hang up|do(?:n't| not) (?:click|reply|share|call|open|pay)|never (?:share|give|send|click|trust|pay|ask|collect)|"
+         r"signale[rz]|raccroche[rz]|ne (?:cliquez|partagez|donnez|r[e\u00e9]pondez)|jamais)\b"))
+_ANY_ADDRESS = re.compile(r"[\w.+-]{1,64}@([\w-]{1,63}(?:\.[\w-]{1,63}){1,4})")
+# "Forward suspicious emails to infosec@...": nobody can do much with those.
+_FORWARD_THEM = re.compile(r"\b(?:forward|send|transf[e\u00e9]re[rz]) (?:us |any |all |these |the |such |tout |les )?(?:suspicious|phishing|scam|fake|strange|courriels? (?:suspects?|frauduleux))\b[^.!?]{0,60}$", re.I)
+_FOR_VICTIMS = _any(
+    r"\b(?:compensat|restitut|indemnis)\w+", r"\byou(?:'re| are| may be| have been| could be)? (?:entitled|eligible|owed|due)\b", r"\bclaim (?:your|the|it)\b",
+    r"\b(?:recover|get back|refund|reimburse) (?:your|the|all|lost|any)\b", r"\byour (?:refund|money back|lost (?:funds|money))\b", r"\b(?:recovered|frozen) (?:funds|money)\b")
+
+
+# It explains what they ask people for. What it asks you for itself is another matter.
+_WANTS_MORE = _any(
+    r"\b(?:reply|respond|answer|write back) (?:with|to (?:this|us|me))\b", r"\b(?:sign|log)[ -]?(?:in|on|up)\b(?! (?:links?|pages?|forms?|screens?|boxe?s?|attempts?|alerts?)\b)", r"\b(?:install|download|enrol\w*|register|upload|fill (?:in|out)|submit|scan)\b",
+    r"\b(?:send|transfer|move|deposit|pay|buy|purchase|withdraw|provide|give|enter|confirm)\b (?:\w+ ){0,3}(?:your|us|me|them|it|money|funds|savings|coins?|crypto\w*|bitcoins?|cards?|cash|fee|details)\b",
+    r"\b(?:must|mandatory|obligatoire|attached|attachment|ci-joint\w*|safe account|cold wallet|processing fee)\b", r"\b(?:bc1|0x)[0-9a-z]{20,}",
+    r"\b(?:inscrivez|connectez|t[e\u00e9]l[e\u00e9]chargez|installez|remplissez|envoyez|payez|virez|fournissez|r[e\u00e9]pondez)\b")
+_THEY_TELL = re.compile(r"\b(?:ask|want|tell|told|urg|trick|pressur|invit|demand|try|request|claim|pretend|instruct|insist|incit|demand)\w*\b", re.I)
+# "... to add your card to a scammer's phone."
+_FOR_THEM = re.compile(r"\b(?:scammer|fraudster|criminal|thief|crook|impostor)(?:'s|s')", re.I)
+
+
+def _wants_more(text: str) -> bool:
+    """Whether it wants you to send, install or sign up for something, and doesn't only say what scammers want."""
+    return any(not _NOT_ASKED.search(part, 0, hit.start()) and not _THEY_TELL.search(part, 0, hit.start())
+               for part in sentences(text) if not _FOR_THEM.search(part) for hit in islice(_WANTS_MORE.finditer(part), 10))
+
+
+def about_scams(text: str, rest: str = "") -> bool:
+    """Whether this is a newsletter that explains scams. It leads nowhere: no number or mailbox to turn to, nothing to
+    answer or confirm, nothing wrong with your account, and no money for you. `rest` is the text without the words of
+    scammers it repeats (see without_tales)."""
+    text = _flat(text)
+    rest = _flat(rest) if rest else text
+    if sum(bool(sign.search(text)) for sign in _ABOUT_SCAMS) < 4 or not any(sign.search(text[:300]) for sign in _ABOUT_SCAMS[:4]):
+        return False
+    if any(not vouched_for(mail[1].lower()) and not _FORWARD_THEM.search(text, max(0, mail.start() - 120), mail.start()) for mail in islice(_ANY_ADDRESS.finditer(text), 50)):
+        return False
+    return not (_EMAIL_PHONE.search(text) or _your_turn(rest) or _wants_more(rest) or _FOR_VICTIMS.search(rest) or _TROUBLE.search(rest))
+
+
+# "We will never ask for your SIN by email" and "do not send your card number" ask for nothing.
+_PROMISE = _any(
+    r"\b(?:never|nobody|no one) (?:\w+ ){0,3}?(?:ask|request|require|call|e-?mail|text|send|share|give|provide|disclose|reply|enter|tell|contact|demand)\w*\b[^.!?;:]{0,160}",
+    r"\b(?:do not|don['\u2019]t) (?:\w+ )?(?:send|reply|respond|share|give|provide|e-?mail|text|enter|include|disclose)\b(?:[^.!?;:,]|,(?! ?(?:but|please|just|instead|simply|click|tap|verify|confirm|sign|log|use|visit|call|open)\b)){0,160}",
+    r"\b(?:ne |n['\u2019])(?:\w+ ){0,3}?\w*(?:demand|envo|enverr|partag|communiqu|donn|r[e\u00e9]pond|transmett|divulgu)\w* (?:\w+ ){0,3}?(?:jamais|pas)\b[^.!?;:]{0,160}",
+    r"\bne (?:\w+ ){0,2}jamais (?:\w+ ){0,2}(?:demander|envoyer|partager|communiquer|donner|transmettre|divulguer|r[e\u00e9]pondre)\b[^.!?;:]{0,160}")
+
+
+def without_promises(text: str) -> str:
+    """The words without \"we never ask for your SIN\". Whatever comes after them in the next sentence stays."""
+    return _PROMISE.sub(" ", text)
+
+
+# "Document No.: 198422014839" is no number to call.
+_FILED_UNDER = re.compile(
+    r"\b(?:document|order|invoice|account|reference|ref|case|ticket|tracking|claim|policy|confirmation|transaction|receipt|customer|client|member|contract|booking|reservation|"
+    r"facture|commande|dossier|r[e\u00e9]f[e\u00e9]rence|suivi|contrat|transaction)(?: ?(?:id|no|number|num|nr|n\u00b0|num[e\u00e9]ro|#))?[ .:#]{0,4}\d{9,20}(?![\d-])", re.I)
 
 
 def _both(first: re.Pattern, second: re.Pattern, text: str, reach: int = _NEAR) -> re.Match | None:
@@ -294,7 +364,7 @@ def _by_name(text: str) -> bool:
 
 _UPDATE_IT = _any(
     r"\b(?:re-?)?(?:verify|confirm|update|validate|authenticate|restore|activate|unlock|unblock|provide|submit|recover|secure) (?:and \w+ )?"
-    r"(?:your |ur |the |all |this |of |my )?(?:[\w'-]{1,20} ){0,3}(?:accounts?|identity|information|info|details?|payments?|billing|card|wallet|log-?in|membership|"
+    r"(?:your |ur |the |all |this |of |my )?(?:(?!our\b)[\w'-]{1,20} ){0,3}(?:accounts?|identity|information|info|details?|payments?|billing|card|wallet|log-?in|membership|"
     r"access|activit(?:y|ies)|profile|id|credentials|ownership|e-?mail(?: address)?)\b",
     r"\b(?:follow|visit|use|open|through|via) (?:the |this )?(?:following |attached |secure )?(?:link|button|url|attachment)\b")
 
@@ -309,6 +379,15 @@ def wants_an_update(text: str) -> bool:
 
 # Clubs, shops and classes write to all their members like that, and want things filled in.
 _A_CLUB = re.compile(r"\b(?:members?|friends?|team|membres?)$", re.I)
+_ONE_MEMBER = re.compile(r"\b(?:member|membre)$", re.I)
+_BANKING = re.compile(r"\b(?:cards?|cartes?|accounts?|comptes?|bank\w*|banque\w*|transactions?|d[e\u00e9]bit\w*|cr[e\u00e9]dit\w*|visa|mastercard|loans?)\b", re.I)
+_MEMBERSHIP = re.compile(r"\b(?:memberships?|adh[e\u00e9]sions?|abonnements?|subscriptions?)\b", re.I)
+
+
+def _club(said: str, text: str) -> bool:
+    """ "Dear members", "Hi team": a club writes like that. One "member" whose card or account it is, is the
+    customer of a credit union, unless it is about the membership itself: the gym's card on file."""
+    return bool(_A_CLUB.search(said)) and not (_ONE_MEMBER.search(said) and _BANKING.search(text) and not _MEMBERSHIP.search(text))
 
 
 def _nameless(text: str, clubs: bool = False) -> bool:
@@ -316,10 +395,10 @@ def _nameless(text: str, clubs: bool = False) -> bool:
     return any(clubs or not _A_CLUB.search(hit.group().strip(" .!?,")) for hit in islice(_NOBODY.finditer(text), 8))
 
 
-def nobody_greeted(text: str, pushes: bool = False, known: bool = False) -> Finding | None:
+def nobody_greeted(text: str, pushes: bool = False, known: bool = False, alone: bool = True) -> Finding | None:
     """ "Dear customer", or your address where your name should be. A small sign, unless the email also
-    wants something confirmed, sends you to a link, or `pushes` you to be quick. No sign at all when the
-    number to call is `known` to be a company's own."""
+    wants something confirmed, sends you to a link, or `pushes` you to be quick. Beside another warning that says
+    so (not `alone`) it stays small. No sign at all when the number to call is `known` to be a company's own."""
     hit = _NOBODY.search(text)
     if known or not hit:
         return None
@@ -327,13 +406,13 @@ def nobody_greeted(text: str, pushes: bool = False, known: bool = False) -> Find
     # Results are shared further than the picture is, so your own address isn't repeated.
     how = "It uses an email address where your name should be." if "@" in said else \
         "The place for your name is empty." if re.search(r"[,\[{(]$", said) else f'It says "{said[:40]}", not your name.'
-    if (pushes or _UPDATE_IT.search(text)) and not _A_CLUB.search(said):
+    if alone and (pushes or _UPDATE_IT.search(text)) and not _club(said, text):
         return Finding(
             WARN, "Doesn't use your name", f"{how} It also wants something from you. A company you have an account with usually "
             "knows your name. Open its app, or type its address yourself, and look there.", weight=20, category="content")
     return Finding(
         WARN, "Doesn't use your name", f"{how} A company you have an account with usually knows your name. "
-        "On its own that is only a small sign.", weight=10, category="content")
+        "On its own that is only a small sign.", weight=5 if _club(said, text) else 10, category="content")
 
 
 WANTS_DETAILS = "Wants you to confirm your details"
@@ -470,6 +549,12 @@ _ALREADY_TAKEN = _any(r"\b(?:charged|debited|deducted|withdrawn|taken|renewed|(?
                       r"d[e\u00e9]bit[e\u00e9]e?s?|pr[e\u00e9]lev[e\u00e9]e?s?|renouvel[e\u00e9]e?s?|pay[e\u00e9]e?s?)(?!\w)")
 
 
+# "Unless we hear from you 30 days before." A fake bill gives you a day.
+_LONG_AHEAD = _any(r"\b(?:hear from you|notify us|notice|notified|tell us|let us know|cancel\w*)\b[^.!?]{0,40}\b(?:[3-9]0|thirty|sixty|ninety) days? (?:before|prior|in advance|ahead)\b",
+                   r"\b(?:[3-9]0|thirty|sixty|ninety) days? (?:before|prior to) (?:the |your |this |its |that )?(?:\w+ )?(?:renewal|expir\w+|end|term|agreement|contract|anniversary)\b",
+                   r"\b(?:[3-9]0|trente|soixante) jours avant (?:le |la |l'|votre |son )?(?:renouvellement|[e\u00e9]ch[e\u00e9]ance|fin|expiration)\b")
+
+
 def _their_own(host: str, text: str) -> bool:
     """Whether this is the site of the company that writes. The phone's own words may stand above its name."""
     name = re.search(rf"\b{re.escape(_registered_domain(host).partition('.')[0])}\b(?!\.)", text, re.I)
@@ -481,7 +566,7 @@ def _bill(text: str) -> Finding | None:
     if not (_BILL.search(text) or _CHARGED.search(text)) or not _A_SUM.search(text) or not _both(_EMAIL_PHONE, _UNDO, text, 160):
         return None
     there = _CANCEL_THERE.search(text)
-    if not _SOLD.search(text) and _STILL_OPEN.search(text) and not _ALREADY_TAKEN.search(text):
+    if not _SOLD.search(text) and (_STILL_OPEN.search(text) and not _ALREADY_TAKEN.search(text) or _LONG_AHEAD.search(text) and not _SOON.search(text)):
         return None
     if _SOLD.search(text) or not _by_name(text) and (
             _nameless(text) or _both(_EMAIL_PHONE, _NOT_ME, text, 160) or
@@ -882,6 +967,7 @@ def email_tricks(text: str, by_email: bool = True, sure: bool = True, known: boo
     names few things, so there only the stories count that nobody else tells. `sure` is False for a
     picture that may show either: banks do write "call this number" in a text. `known` says that the
     number to call is a known company's own, and a scammer needs you to call his."""
+    text = _FILED_UNDER.sub(" ", text)
     rules = (_held_money, _not_yours, _in_cards, _pass_on)
     if by_email:
         rules += (_hacked, _shared_file, _address_won, _cheque, _wallet, _job_fee, _account, _cloud, _mailbox, _virus, _voicemail)
