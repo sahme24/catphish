@@ -62,6 +62,10 @@ SCAMS = {
         "Comptabilité <compta@fournisseur.example>", "Facture 118",
         "Bonjour, nous avons changé de banque. Merci de payer la facture sur le nouveau compte "
         "ci-dessous aujourd'hui.")),
+    "French bank change, no calls": (BANK, email(
+        "Comptabilité <compta@fournisseur.example>", "Changement de coordonnées bancaires",
+        "Bonjour, veuillez procéder au règlement de la facture 118 aujourd'hui vers notre nouveau compte "
+        "bancaire. Inutile d'appeler, je suis en réunion.")),
     "RBC Royal Bank": (NAME, email(
         "RBC Royal Bank <alerts@notice-mail.example>", "New message", "You have a new message.")),
     "Scotiabank": (NAME, email("Scotiabank Alerts <x@notice-mail.example>", "Notice", "Hello.")),

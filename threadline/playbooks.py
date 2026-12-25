@@ -751,8 +751,6 @@ _BY_FINDING = {
     "Someone stuck who needs money": "family",
     "Someone in trouble who needs money": "family",
     "Paid to put a sticker on your car": "job",
-    "Blackmail that wants crypto": GENERIC,
-    "Threat to share a video of you": GENERIC,
     "Easy money offer": "crypto",
     "Promise of easy profit": "crypto",
     "Investment tip with sure profits": "crypto",
@@ -777,9 +775,9 @@ _BY_FINDING = {
     "A job that starts with a cheque": "job",
     "Crypto that isn't yours": "crypto",
     "Wants you to verify a crypto wallet": "crypto",
-    "Says it hacked you": GENERIC,
-    "Wants your email password to show you something": "account",
 }
+# Blackmail. None of the plans fits, whatever else is in it.
+_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Says it hacked you"))
 
 
 def _story(text: str) -> str:
@@ -794,6 +792,8 @@ def classify(text: str, findings=(), kept: str = GENERIC) -> str:
     `findings` are what the checks saw in it, `kept` what the scan made of the
     whole message with disguised letters put right. This picks words to read
     and nothing else: no score or result comes from it."""
+    if any(f.title in _THREATS for f in findings):
+        return GENERIC
     told = _story(text)
     if told:
         return told

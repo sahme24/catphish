@@ -15,7 +15,7 @@ from dataclasses import replace
 from itertools import islice
 
 from .disguise import reveal
-from .email_tricks import email_tricks
+from .email_tricks import email_tricks, without_tales
 from .imposters import imposter_findings
 from .letters import letter_findings
 from .models import WARN, Finding
@@ -85,15 +85,19 @@ def words_of_email(text: str) -> str:
 # ---- a password that runs out, but may stay the same ------------------------
 
 _RUNS_OUT = r"(?:expir\w*|(?:due|set|up) for (?:renewal|reset)|(?:runs?|ran) out|de-?activat\w*|out of date)"
-_PASSWORD_ENDS = _any(rf"\b(?:pass ?words?|passcode|log-?in)\b.{{0,120}}\b{_RUNS_OUT}\b", rf"\b{_RUNS_OUT}\b.{{0,120}}\b(?:pass ?words?|passcode)\b")
+# Not "your password no longer expires", "the expiration policy is retired" or the passcode of a door.
+_REALLY = r"(?<!no longer )(?<!never )(?<!n't )(?<!not )"
+_NO_RULE = r"(?! (?:polic(?:y|ies)|rules?|periods?)\b)"
+_PASSWORD_ENDS = _any(rf"\b(?:pass ?words?|log-?in|mots? de passe)\b.{{0,120}}\b{_REALLY}{_RUNS_OUT}\b{_NO_RULE}", rf"\b{_REALLY}{_RUNS_OUT}\b{_NO_RULE}.{{0,120}}\b(?:pass ?words?|mots? de passe)\b")
 _KEEPS_IT = _any(r"\b(?:keep|retain|maintain|re-?use|re-?activate|activate|confirm|continue(?: \w+){0,3} (?:with|using|use)|use)"
                  r" (?:(?:my|your|the|using|to|with) ){0,3}(?:same|current|existing|old|present) (?:e-?mail |mailbox |webmail )?(?:pass ?word|passcode|credentials)\b",
                  # A button that says "Keep password", not "keep your password safe".
-                 r"\bkeep (?:my )?pass ?word\b(?! (?:safe|secret|private|secure|confidential|handy|in|to|and|for|where|out|from|reset)\b)")
+                 r"\bkeep (?:my )?pass ?word\b(?! (?:safe|secret|private|secure|confidential|handy|in|to|and|for|where|out|from|reset)\b)",
+                 r"\b(?:conserve[rz]|garde[rz]|r[e\u00e9]utilise[rz]|maint(?:enir|enez)) (?:(?:mon|votre|le|ce) )?(?:m[e\u00ea]me mot de passe|mot de passe (?:actuel|existant))\b")
 # "If you didn't ask for this, you can keep using your current password", and "until then".
 _NO_CHANGE = re.compile(r"\b(?:did(?:n't| not)|do(?:n't| not)|have(?:n't| not)|never|un ?less|if this was(?:n't| not)|no longer|cannot|can(?:'t|not)|not)\b"
                         r"[^.!?]{0,80}$", re.I)
-_TILL_THEN = re.compile(r"[^.!?]{0,30}\b(?:until|till|for now|in the meantime|(?:along|together) with|to (?:sign|log) in and|and then|when you)\b", re.I)
+_TILL_THEN = re.compile(r"[^.!?]{0,30}\b(?:until|till|for now|in the meantime|(?:along|together) with|to (?:sign|log) in and|and then|when you|first|before (?:you|picking|choosing|setting))\b", re.I)
 
 
 _FOR_NOW = re.compile(r"\b(?:for now|until then|till then|meanwhile|in the meantime|jusque-l[a\u00e0]|pour l'instant|entre-temps)\b[^.!?]{0,60}$", re.I)
@@ -129,7 +133,7 @@ def _told(message: str, name: str, address: str) -> list[Finding]:
 def email_findings(message: str, name: str = "", address: str = "", sure: bool = True) -> list[Finding]:
     """At most one warning about the words of an email in a screenshot. The name and the address are the sender's, if it shows
     them. `sure` is False when nothing around the words says that it is an email."""
-    message = _AN_I.sub("I", reveal(message[:20_000])[0])
+    message = without_tales(_AN_I.sub("I", reveal(message[:20_000])[0]), by_phone=True)
     found = _told(message, name, address)
     if address:         # Letters can be read wrong, so an address never makes a warning smaller.
         found = [*found, *_told(message, name, "")]
@@ -153,29 +157,53 @@ _MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in
 
 
 # "Verify your identity at https://larkfield.example": a shop puts its links behind buttons and pictures.
-_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock)|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|"
-          r"(?:re-?)?(?:v[e\u00e9]rifiez|confirmez|validez|activez)|payez|r[e\u00e9]glez|r[e\u00e9]cup[e\u00e9]rez|r[e\u00e9]clamez|annulez|connectez-vous|mettez)")
-_ASKED = re.compile(rf"\b{_DO_IT}\b[^.!?]{{0,90}}[.!?]?\s?$", re.I)
+_OF_YOURS = r"(?:verification|validation|payment|security|identity|account|activation|renewal|delivery|claim|log-?in|sign-?in)"
+_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
+          rf"settle|resolve|submit|redeem|check|receive|release|unblock|fix|avoid|complete (?:\S{{1,20}} ){{0,2}}{_OF_YOURS}|action (?:is )?(?:required|needed)|"
+          r"(?:re-?)?(?:v[e\u00e9]rifi|confirm|valid|activ|renouvel|s[e\u00e9]curis|d[e\u00e9]pos|d[e\u00e9]bloqu|r[e\u00e9]cup[e\u00e9]r|r[e\u00e9]clam|annul|pay|accept|r[e\u00e9]gl)e[rz]|"
+          r"mett(?:ez|re) [\u00e0a] jour|rece(?:voir|vez)|[e\u00e9]viter|(?:connectez|identifiez)-vous|(?:se|vous) connecter)")
+_VERB = re.compile(rf"\b(?:(?P<do>{_DO_IT})|(?P<press>click|tap|press|follow|clique[rz]|suive[rz])|"
+                   r"(?P<see>visit|open|go to|head to|use|visite[rz]|ouvre[rz]|alle[rz]|acc[e\u00e9]de[rz]|rendez-vous))\b", re.I)
+# From the verb to the link: the rest of the sentence, and perhaps a short one more ("You have 24 hours.").
+_UP_TO_IT = re.compile(r"[^.!?]{0,110}[.!?:]?\s*(?:[^.!?]{5,70}[.!?:]\s*)?(?:(?:link|lien)\s?)?[:.>\u2013-]{0,5}\s*", re.I)
 # "Visit our site at ..." is in many emails, so there has to be a "to restore your access" too.
-_GO_THERE = re.compile(r"\b(?:visit|open|click|tap|go to|visitez|ouvrez|cliquez|allez)\b[^.!?]{0,90}$", re.I)
-_WHAT_FOR = re.compile(rf"[^.!?]{{0,60}}\b(?:to|and|pour|et) (?:[^\s.!?]{{1,15}} ){{0,3}}(?:{_DO_IT}|avoid|keep|secure|protect|[e\u00e9]viter|garder|r[e\u00e9]activer|v[e\u00e9]rifier|confirmer|payer)\b", re.I)
-_WRITTEN_OUT = re.compile(r"(?:https?:\s?/\s?/\s?|\bwww\.)\S{0,80}$", re.I)
+_WHAT_FOR = re.compile(rf"[^.!?]{{0,60}}\b(?:to|and|so|or|pour|et|sinon) (?:[^\s.!?]{{1,15}} ){{0,3}}(?:{_DO_IT}|keep|stays?|continue|protect|lose|garder|r[e\u00e9]activer)\b", re.I)
+_AFTER_IT = re.compile(rf"\s*(?:[-:\u2013,.]\s*)?(?:[^.!?]{{5,70}}[.!?:]\s*)?(?:please |kindly |veuillez |to |pour )?(?:[^\s.!?]{{1,15}} ){{0,2}}{_DO_IT}\b", re.I)
+# The links at the end that every email has.
+_SMALL_PRINT = re.compile(r"\b(?:privacy|preferences?|unsubscrib\w*|terms|polic(?:y|ies)|notifications?|e-?mail settings|opt[- ]?out|browser|follow us|copyright|photos?|pictures?|"
+                          r"confidentialit\w*|pr[e\u00e9]f[e\u00e9]rences|d[e\u00e9]sabonn\w*|help (?:cent(?:er|re)|page|desk)|support cent(?:er|re)|contact us|questions?|faqs?|about us|learn more|more info\w*|"
+                          r"read more)\b|\u00a9", re.I)
+_LINK = re.compile(r"(?:https?:\s?/\s?/\s?|\bwww\.)(?P<host>[^\s<>\"')\]/?#:]{1,253})[^\s<>\"')\]]{0,2000}", re.I)
+
+
+def _told_to_use(before: str, after: str) -> bool:
+    """Whether the words around a link are what the email wants you to do with it."""
+    for verb in reversed(list(_VERB.finditer(before))):
+        between = before[verb.end():]
+        if not _UP_TO_IT.fullmatch(between):
+            continue
+        # "Update your email preferences at" is small print. So is "To unsubscribe, click".
+        around = between if verb["do"] else re.split(r"[.!?]\s", before[:verb.start()])[-1] + between + re.split(r"[.!?]\s", after, maxsplit=1)[0]
+        if not _SMALL_PRINT.search(around) and (not verb["see"] or _WHAT_FOR.match(after)):
+            return True
+    behind = _AFTER_IT.match(after)
+    return bool(behind) and not _SMALL_PRINT.search(before[-60:]) and not _SMALL_PRINT.search(after[:behind.end() + 40])
 
 
 def asked_sites(words: str, sites: list[str]) -> list[str]:
-    """Those of the `sites` whose link is written out right behind what the email wants you to do."""
-    words = words[:20_000]
-
-    def asked(link: re.Match) -> bool:
-        before = words[max(0, link.start() - 260):link.start()]
-        if address := _WRITTEN_OUT.search(before):
-            before = before[:address.start()]
-        elif not link.group().lower().startswith("www."):
-            return False
-        before, after = before[-160:], re.sub(r"^\S+", "", words[link.end():link.end() + 300])
-        return bool(_ASKED.search(before) or _GO_THERE.search(before) and _WHAT_FOR.match(after))
-
-    return [site for site in sites if site and any(map(asked, islice(re.finditer(re.escape(site), words, re.I), 5)))]
+    """Those of the `sites` whose link is written out right beside what the email wants you to do."""
+    words, asked, last, said = words[:20_000], [], 0, False
+    links = list(islice(_LINK.finditer(words), 200))
+    for link, following in zip(links, [*links[1:], None]):
+        # An address can hold any word, so the words of the one before don't count.
+        before = words[max(last, link.start() - 260):link.start()]
+        after = words[link.end():min(link.end() + 200, following.start() if following else len(words))]
+        # "Sign in at https://... or https://...": the second one as well.
+        said = _told_to_use(before, after) or said and len(before) <= 25 and not re.search(r"[.!?]\s", before) and not _SMALL_PRINT.search(before)
+        last, host, whole = link.end(), link["host"].lower(), link.group().lower()
+        if said:
+            asked += [site for site in sites if site and host in (site, f"www.{site}")] or [site for site in sites if site and site in whole]
+    return list(dict.fromkeys(asked))
 
 
 def in_an_email(told: list[Finding], sites: list[str], sure: bool = True, asked: bool = False) -> list[Finding]:

@@ -7,7 +7,7 @@ import time
 import pytest
 
 from threadline import ocr
-from threadline.email_picture import words_of_email
+from threadline.email_picture import asked_sites, words_of_email
 from threadline.sms import scan_sms
 from threadline.text_sender import split_picture
 
@@ -171,17 +171,48 @@ WRITTEN_LINK = (
     "Votre compte est bloqu\u00e9. V\u00e9rifiez votre identit\u00e9 imm\u00e9diatement sur https://accesclient.example",
     "You have an unpaid toll of $6.99. Pay now at https://roadsdesk.example to avoid a $50 late fee.",
 )
+# Before the link, after it, on a line of its own, with a sentence between them, and with other words for the same thing.
+MORE_LINKS = (
+    "TD alert: your online banking access is suspended. Complete verification at https://tdcheck.example/auth",
+    "Your Apple ID is locked for security reasons. Recover your account at https://applehelpdesk.example/id",
+    "New sign-in detected on your account. If this wasn't you, secure your account at https://securesign.example/check",
+    "You have received an Interac e-Transfer of $185.00. Accept your funds at https://etransferdesk.example/get",
+    "Unpaid highway toll of $5.40. Settle your balance now at http://tolldesk.example/pay to avoid a $50 penalty.",
+    "Your Netflix payment was declined. Go to http://billingdesk.example/renew now so your membership stays active.",
+    "Your bank card was blocked due to suspicious activity. Check your activity at https://carddesk.example/review",
+    "Congratulations, you have won a $500 reward! Redeem your prize at https://rewarddesk.example/win",
+    "Your account will be suspended in 24 hours. Click here to resolve this issue: https://larkcove.example/fix",
+    "Your account is restricted. Click here to avoid suspension: https://acctdesk.example/open",
+    "Your Amazon order #4412 is on hold due to billing trouble. Submit your card details at https://orderdesk.example/fix",
+    "Your account has been suspended.\nhttps://larkcove.example/check\nVerify your identity within 24 hours to unlock it.",
+    "Unpaid toll notice ($6.99): http://roadsdesk.example/toll Pay now to avoid a $50 late fee.",
+    "Your account will be suspended today. Confirm your details immediately.\nLink: https://acctdesk.example/confirm",
+    "Your card was declined. Update your payment details immediately. You have 24 hours before cancellation.\nhttps://paymentsdesk.example/card",
+    "Your account has been restricted due to unusual activity. Action required:\nhttps://securesign.example/account",
+    "Your mobile service will be disconnected today. Head to https://phonedesk.example/pay to keep your line active.",
+    "Your card was declined. See notice at https://noticehub.example/info or update your card at https://paymentsdesk.example/card",
+    "Your card was declined. If you have questions or didn't make this payment, update your card at https://paymentsdesk.example/card",
+    "Votre compte bancaire est suspendu. Cliquez ici pour v\u00e9rifier votre identit\u00e9 : https://accesclient.example/verif",
+    "Votre paiement Netflix a \u00e9chou\u00e9. Cliquez ici pour mettre \u00e0 jour votre carte : https://facturationdesk.example/carte",
+    "Votre carte bancaire a \u00e9t\u00e9 bloqu\u00e9e. Veuillez confirmer vos informations sur http://banquedesk.example/confirmer",
+    "https://accesclient.example/verif\nVotre compte est bloqu\u00e9. V\u00e9rifiez votre identit\u00e9 dans les 24 heures.",
+    "Votre service mobile sera suspendu aujourd'hui. Rendez-vous sur https://facturesclient.example/payer pour \u00e9viter la coupure.",
+    "Vous avez re\u00e7u un virement Interac de 210,00 $. D\u00e9posez les fonds sur https://virementdesk.example/depot",
+)
 # Shops write about payments and prizes all day, and their emails are full of other links.
 OTHER_LINK = (
     "We couldn't process the payment for your account. You can change your card in the app. Our opening hours are at https://larkfield.example/hours",
     "We couldn't process the payment for your account. Visit our help pages at https://larkfield.example/help",
     "Spin the wheel and win a prize in our shop this week. The rules are here: https://larkfield.example/rules",
+    "We couldn't process the payment for your account. You can change your card in the app.\nUpdate your email preferences: https://larkfield.example/prefs",
+    "We couldn't process the payment for your account. You can change your card in the app.\nTo unsubscribe, click https://larkfield.example/u",
+    "Win a prize in our shop this week.\nReview our privacy policy at https://larkfield.example/privacy",
 )
 
 
 @APPS
-@pytest.mark.parametrize("message", WRITTEN_LINK)
-def test_a_link_right_behind_what_it_wants_you_to_do(app, message):
+@pytest.mark.parametrize("message", WRITTEN_LINK + MORE_LINKS)
+def test_a_link_right_beside_what_it_wants_you_to_do(app, message):
     case = _check(app(message))
     assert case.score >= 20, _titles(case)
 
@@ -204,6 +235,12 @@ def test_which_story_and_which_link_it_is(app):
     assert score(trouble.format("larkfield.example")) < 20 <= score(trouble.format("account-billing-larkfield.example"))
 
 
+def test_an_address_that_holds_another_one():
+    """The words inside a link don't say which site it goes to."""
+    words = "Verify your account at https://larkcove.example/?from=www.paypal.com or here https://greencairn.example/a. Privacy: https://www.paypal.com/privacy"
+    assert asked_sites(words, ["larkcove.example", "www.paypal.com", "greencairn.example"]) == ["larkcove.example", "greencairn.example"]
+
+
 def test_texts_are_judged_as_before():
     """Not a picture, or a picture of a text: the checks for emails stay out of it."""
     for message in (*LETTERS.values(), *SAME_PASSWORD, *A_CARD_FOR_YOU, *BOOKED):
@@ -214,7 +251,7 @@ def test_texts_are_judged_as_before():
 
 
 def test_a_very_long_picture_is_read_quickly():
-    for part in ("your account is suspended verify https://a.example ", "visit https://www.a.example and ", "to me Inbox ", "keep my same password expires ", "| " * 9, "gift card ", "to cancel or change appointment "):
+    for part in ("your account is suspended verify https://a.example ", "visit https://www.a.example and ", "verify pay click ", "https://a.example/ verify ", "verify your. ", "to me Inbox ", "keep my same password expires ", "| " * 9, "gift card ", "to cancel or change appointment "):
         text = _mail(part * (60_000 // len(part)))
         start = time.process_time()
         _check(text)

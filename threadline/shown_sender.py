@@ -144,7 +144,9 @@ _SUBJECT = re.compile(rf"{_MARK}(?:subject|objet|re)\b", re.I)
 
 
 # "To: keep your account, verify it now." is the email, "To: Jordan, Dana and 3 others" is the app.
-_SENTENCE = re.compile(r"(?i:\b(?:your|our|is|are|was|has|have|will|please|now|keep|verify|votre|vos|notre|est|sera|veuillez)\b)|\b[a-z\u00e0-\u00ff]{3,}\b[^@]*?\b[a-z\u00e0-\u00ff]{3,}\b")
+_SENTENCE = re.compile(r"(?i:\b(?:your|our|is|are|was|has|have|will|please|now|keep|verify|account|mail ?box|e-?mail|password|payment|locked|suspend\w*|blocked|limited|closed|disabled|expire[ds]?|full|"
+                       r"final|notice|warning|urgent|alert|action|required|votre|vos|notre|est|sera|veuillez|compte|bo[i\u00ee]te|bloqu\w+|ferm[e\u00e9]\w*|avis)\b)|"
+                       r"\b[a-z\u00e0-\u00ff]{3,}\b[^@]*?\b[a-z\u00e0-\u00ff]{3,}\b")
 _NO_SENTENCE = re.compile(r"\b(?:you|and|more|others?|vous|autres?|inbox|hide|show|view|details|undisclosed|recipients)\b", re.I)
 
 

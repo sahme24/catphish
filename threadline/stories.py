@@ -1370,7 +1370,7 @@ _NOW = (r"(?:(?<!effective )immediately|(?<!effective )(?<!from )(?<!as of )toda
 _HURRY = _any(
     rf"\b{_TO_PAY}\b[^.!?]{{0,90}}\b(?:{_NOW}|as soon as possible)\b",
     rf"\b{_NOW}\b[^.!?]{{0,40}}\b(?:pay|payment|remit|transfer|wire)\b",
-    r"\b(?:pay\w*|vir\w+|vers\w+|régl\w+)\b[^.!?]{0,90}\b(?:aujourd'hui|immédiatement|d'urgence|"
+    r"\b(?:pay\w*|vir\w+|vers\w+|r[éè]gl\w+)\b[^.!?]{0,90}\b(?:aujourd'hui|immédiatement|d'urgence|"
     r"sans délai|dès que possible)",
     r"\burgente?\b[^.!?]{0,40}\b(?:paiement|virement)\b")
 # Why the old account can't be used, or why you can't check by phone.
@@ -1378,7 +1378,8 @@ _EXCUSE = _any(
     r"\b(?:old|previous|current|usual|other|our) (?:\w+ )?accounts?\b.{0,40}\b(?:audit\w*|frozen|on hold|"
     r"under (?:review|investigation)|restricted)\b",
     r"\b(?:can't|cannot|can not|unable to|not able to) (?:talk|speak|(?:take|answer|receive) (?:\w+ )?calls?)\b",
-    r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b")
+    r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b",
+    r"\binutile d'appeler\b", r"\b(?:ne (?:peux|pouvons|puis) pas|impossible de) (?:prendre|répondre aux?|recevoir) (?:d'|les |des |aux )?appels?\b")
 
 # Where somebody else's message starts inside this one. Anyone can type "Forwarded message", so
 # it takes what a mail program puts there too: the lines with who wrote it and when.
