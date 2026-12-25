@@ -19,6 +19,7 @@ CALL_US = "Something is wrong, and a number to call"
 SHARED = "An alarm hidden in a shared file"
 WALLET = "Wants you to verify a crypto wallet"
 NOT_YOURS = "Crypto that isn't yours"
+PASSWORD = "Wants your email password to show you something"
 NAMELESS = "Doesn't use your name"
 
 
@@ -68,6 +69,12 @@ SCAMS = [
     (CLOUD, "Cloud Drive\nPayment failed. Your files are at risk. Your photos will be removed on September 29. Update your payment."),
     (SHARED, "Lakeside Bank Support shared an item\nItem shared with you: \"Your Online Account Locked - Fraud Noticed - Review.pdf\""),
     (WALLET, "It looks like your Ledger wallet hasn't been verified yet. All unverified wallets will be paused on November 14. Verify here."),
+    (WALLET, "To keep your coins safe, verify your 24-word recovery phrase on our page today."),
+    (WALLET, "Please enter your secret recovery phrase below to finish the update."),
+    (WALLET, "Confirmez votre phrase de r\u00e9cup\u00e9ration pour garder l'acc\u00e8s."),
+    (PASSWORD, "You have a new voicemail. Confirm your email password to listen to the recording."),
+    (PASSWORD, "To open the document, verify your corporate login credentials below."),
+    (PASSWORD, "Pour ouvrir la facture, confirmez votre mot de passe courriel."),
     (NOT_YOURS, "Your balance is 159 BTC. Details below.\nUser ID: 4314285 Password: Larkfield12$"),
     (NOT_YOURS, "Your email popped up on the blockchain with a transaction of $8,567,356 credited to it. Reply with your bitcoin wallet."),
     (NAMELESS, "Dear valued customer,\n\nThere is a new notice for you. Please confirm your information through the link below."),
@@ -165,7 +172,7 @@ def test_a_usual_scam_email_gets_a_warning(app, title, message):
 
 
 STEPS = {MAILBOX: "account", WANTS_DETAILS: "account", CLOUD: "account", CALL_US: "bank", BILL: "bank", SOLD: "bank", HELD: "bank",
-         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", HACKED: "generic", NAMELESS: "generic"}
+         SHARED: "bank", CHEQUE: "job", WALLET: "crypto", NOT_YOURS: "crypto", PASSWORD: "account", HACKED: "generic", NAMELESS: "generic"}
 
 
 @pytest.mark.parametrize(("title", "message"), SCAMS)
@@ -251,7 +258,8 @@ def test_a_picture_of_only_an_ordinary_message(message):
 
 # A whole page of words and nothing around it is an email that was cut out. A shop writes there what only a scam would text.
 A_PAGE = (
-    "Hi Jordan,\n\nYour plan is on hold because your payment was declined. Update your payment details: https://go.mailroute.example/u/4471\n\n"
+    "Hi Jordan,\n\nYour plan is on hold because your payment was declined. You can update your payment details in the app. "
+    "Read this letter in your browser: https://go.mailroute.example/u/4471\n\n"
     "What's new this month\n\nYou can now draw on a photo, share a list with the whole house and sort your notes by colour. We also made search faster, "
     "and the app starts in half the time on older phones. Thank you to everyone who wrote to us about the missing dark mode. It is in this version, under "
     "Settings and then Look.\n\nFrom our kitchen\n\nThe soup from last month's letter was a favourite, so here is another one: roast the squash first, "
@@ -270,6 +278,9 @@ A_JOB = (
 def test_a_page_of_words_is_no_text_message():
     assert len(A_PAGE.split()) >= 150 and len(A_JOB.split()) >= 150
     assert _check(A_PAGE).score < 20 <= _check(A_PAGE.split("\n\nWhat's new")[0]).score, "the same words in a few lines"
+    # Whatever its length, the link it wants you to use counts.
+    asked = A_PAGE.replace("You can update your payment details in the app. Read this letter in your browser:", "Update your payment details:")
+    assert asked != A_PAGE and _check(asked).score >= 20
     # Job offers from strangers do come as long texts.
     assert _check(A_JOB).score >= 20
     # With the sender's number above it, it is a text whatever its length.

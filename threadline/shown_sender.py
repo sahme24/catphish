@@ -24,8 +24,9 @@ _LINES = 34         # lines of the picture that can hold the sender's details
 _ADDRESS = re.compile(r"(?P<who>[^\s<>()\[\]{}\",;:@|\u00bb\u2022]{1,64})@(?P<site>(?:[a-z0-9-]{1,63}\.){1,6}[a-z]{2,24})(?![\w@-]|\.[\w.])", re.I)
 _MARK = r"[^\w<]{0,4}"
 _FROM = re.compile(rf"{_MARK}(?:from|de|von)\b[\s:{{(]{{0,4}}(?P<rest>.*)", re.I)
-# "To jordan@...", "To: You" and "to me", but not a subject such as "A note" or "To keep your seat".
-_TO = re.compile(rf"{_MARK}(?:(?:to|[\u00e0a]|an|para)(?:\s*:|\W*$|\s*<|\s+\S{{1,64}}@)|to ?(?:me|you)\b|[\u00e0a] ?(?:moi|vous)\b|an mich\b|to [^@]{{1,60}}<)", re.I)
+# "To jordan@...", "To Jordan Reyes jordan@...", "To: You" and "to me", but not a subject such as "A note" or "To keep your seat".
+_TO = re.compile(rf"{_MARK}(?:(?:to|[\u00e0a]|an|para)(?:\s*:|\W*$|\s*<|\s+(?-i:(?:[A-Z\u00c0-\u00dd][\w.'\u2019-]{{0,20}} ){{0,4}})\S{{1,64}}@)|"
+                 r"to ?(?:me|you)\b|[\u00e0a] ?(?:moi|vous)\b|an mich\b|to [^@]{1,60}<)", re.I)
 _OTHER = re.compile(rf"{_MARK}(?:cc|bcc|cci|date|datum|fecha|sent|envoy[\u00e9e]|subject|objet|reply-?to)\b", re.I)
 _WHEN = re.compile(r"\b\d{1,2}[:.h]\d{2}\b|\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|\b(?:lun|mar|mercre|jeu|vendre|same)di\b|\b20\d\d\b|\byesterday\b", re.I)
 # What the app itself writes under the sender. Only a whole line counts: "Your account is suspended today 5:00" is the email.
@@ -142,14 +143,19 @@ def sender_in_picture(text: str) -> Shown:
 _SUBJECT = re.compile(rf"{_MARK}(?:subject|objet|re)\b", re.I)
 
 
+# "To: keep your account, verify it now." is the email, "To: Jordan, Dana and 3 others" is the app.
+_SENTENCE = re.compile(r"(?i:\b(?:your|our|is|are|was|has|have|will|please|now|keep|verify|votre|vos|notre|est|sera|veuillez)\b)|\b[a-z\u00e0-\u00ff]{3,}\b[^@]*?\b[a-z\u00e0-\u00ff]{3,}\b")
+_NO_SENTENCE = re.compile(r"\b(?:you|and|more|others?|vous|autres?|inbox|hide|show|view|details|undisclosed|recipients)\b", re.I)
+
+
 def _of_the_app(line: str) -> bool:
-    """Whether the app wrote this line under the sender, and not the sender in the email."""
+    """Whether the app wrote this whole line under the sender. One that stays by mistake does no harm."""
     if _SUBJECT.match(line):
         return False
-    if _TO.match(line):
-        return True
-    if _OTHER.match(line):
-        return bool(_ADDRESS.search(line) or _WHEN.search(line) or len(line) < 12)
+    if label := _TO.match(line) or _OTHER.match(line):
+        rest = _ADDRESS.sub(" ", line[label.start():] if "@" in label.group() else line[label.end():])
+        rest = re.sub(rf"^{_MARK}(?:to|[\u00e0a]|an|para)\b", " ", rest, flags=re.I)
+        return bool(_DATE_LINE.fullmatch(rest)) or not _SENTENCE.search(_NO_SENTENCE.sub(" ", rest))
     return bool(_DETAILS.fullmatch(line) or _DATE_LINE.fullmatch(line) or _OWN_LINE.fullmatch(line))
 
 
@@ -264,9 +270,10 @@ def links_elsewhere(name: str, address: str, hosts: list[str]) -> list[Finding]:
     courier and its bank, so only the sender's own name counts here, not the companies in the text."""
     strange = [found for host in hosts if (found := next(iter(shown_sender_findings(name, "x@" + host, "")), None))]
     sites = sorted({_registered_domain(host) for host in hosts})
-    # The same strange site in the address says it already.
-    if not hosts or len(strange) < len(hosts) or strange[0].weight < 25 or sites == [_registered_domain(address.rsplit("@", 1)[-1].lower())]:
+    if not hosts or len(strange) < len(hosts) or strange[0].weight < 25:
         return []
+    # When the address ends in the same strange site, that has been counted already.
+    known = bool(shown_sender_findings(name, address, "")) and sites == [_registered_domain(address.rsplit("@", 1)[-1].lower())]
     return [Finding(BAD, f'Brand lure: "{name[:40]}"',
                     f"The email says it is from {name[:40]}, but its link goes to {', '.join(sites[:3])}. "
-                    "A company links to its own site. Don't use the link. Type the company's address yourself.", weight=30, category="domain")]
+                    "A company links to its own site. Don't use the link. Type the company's address yourself.", weight=5 if known else 30, category="domain")]

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from itertools import islice
 
 from .disguise import reveal
 from .email_tricks import email_tricks
@@ -95,12 +96,16 @@ _NO_CHANGE = re.compile(r"\b(?:did(?:n't| not)|do(?:n't| not)|have(?:n't| not)|n
 _TILL_THEN = re.compile(r"[^.!?]{0,30}\b(?:until|till|for now|in the meantime|(?:along|together) with|to (?:sign|log) in and|and then|when you)\b", re.I)
 
 
+_FOR_NOW = re.compile(r"\b(?:for now|until then|till then|meanwhile|in the meantime|jusque-l[a\u00e0]|pour l'instant|entre-temps)\b[^.!?]{0,60}$", re.I)
+
+
 def _same_password(text: str) -> list[Finding]:
     """Who really runs your email wants a new password, never the old one again."""
     if not _PASSWORD_ENDS.search(text):
         return []
     for keep in _KEEPS_IT.finditer(text):
-        if _NO_CHANGE.search(text, max(0, keep.start() - 120), keep.start()) or _TILL_THEN.match(text, keep.end()):
+        before = max(0, keep.start() - 120)
+        if _NO_CHANGE.search(text, before, keep.start()) or _FOR_NOW.search(text, before, keep.start()) or _TILL_THEN.match(text, keep.end()):
             continue
         return [Finding(
             WARN, "Lets you keep a password that runs out",
@@ -138,7 +143,8 @@ def email_findings(message: str, name: str = "", address: str = "", sure: bool =
 _ONLY_IN_TEXTS = frozenset((
     "Account problem with an unknown link", "\"Wasn't you?\" with an unknown link", _JOB_STORY))
 _LITTLE = frozenset((
-    "Common scam story with a link", "Threat to cut you off", "Prize you didn't enter for", "Parcel with an unknown link"))
+    "Common scam story with a link", "Threat to cut you off", "Prize you didn't enter for", "Parcel with an unknown link",
+    "Payment to sort out with an unknown link", "Money on offer with an unknown link"))
 # Few ordinary emails tell these two next to a strange link.
 _STILL_COUNT = tuple(f"It talks about {_STORIES[key][2]} " for key in ("parcel", "refund"))
 # "irs-rebate-portal.example": shops hardly ever have such a name, and scam sites often do.
@@ -146,13 +152,42 @@ _MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in
                       r"service|alert|wallet|renew|reward|bonus|deliver|parcel|track))")
 
 
-def in_an_email(told: list[Finding], sites: list[str], sure: bool = True) -> list[Finding]:
+# "Verify your identity at https://larkfield.example": a shop puts its links behind buttons and pictures.
+_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock)|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|"
+          r"(?:re-?)?(?:v[e\u00e9]rifiez|confirmez|validez|activez)|payez|r[e\u00e9]glez|r[e\u00e9]cup[e\u00e9]rez|r[e\u00e9]clamez|annulez|connectez-vous|mettez)")
+_ASKED = re.compile(rf"\b{_DO_IT}\b[^.!?]{{0,90}}[.!?]?\s?$", re.I)
+# "Visit our site at ..." is in many emails, so there has to be a "to restore your access" too.
+_GO_THERE = re.compile(r"\b(?:visit|open|click|tap|go to|visitez|ouvrez|cliquez|allez)\b[^.!?]{0,90}$", re.I)
+_WHAT_FOR = re.compile(rf"[^.!?]{{0,60}}\b(?:to|and|pour|et) (?:[^\s.!?]{{1,15}} ){{0,3}}(?:{_DO_IT}|avoid|keep|secure|protect|[e\u00e9]viter|garder|r[e\u00e9]activer|v[e\u00e9]rifier|confirmer|payer)\b", re.I)
+_WRITTEN_OUT = re.compile(r"(?:https?:\s?/\s?/\s?|\bwww\.)\S{0,80}$", re.I)
+
+
+def asked_sites(words: str, sites: list[str]) -> list[str]:
+    """Those of the `sites` whose link is written out right behind what the email wants you to do."""
+    words = words[:20_000]
+
+    def asked(link: re.Match) -> bool:
+        before = words[max(0, link.start() - 260):link.start()]
+        if address := _WRITTEN_OUT.search(before):
+            before = before[:address.start()]
+        elif not link.group().lower().startswith("www."):
+            return False
+        before, after = before[-160:], re.sub(r"^\S+", "", words[link.end():link.end() + 300])
+        return bool(_ASKED.search(before) or _GO_THERE.search(before) and _WHAT_FOR.match(after))
+
+    return [site for site in sites if site and any(map(asked, islice(re.finditer(re.escape(site), words, re.I), 5)))]
+
+
+def in_an_email(told: list[Finding], sites: list[str], sure: bool = True, asked: bool = False) -> list[Finding]:
     """What a story made for text messages is worth in an email. `sites` are the ones its links go to.
-    `sure` is False when it could be a long text message, and those do offer jobs."""
+    `sure` is False when it could be a long text message, and those do offer jobs. `asked` says that one
+    of these links stands right behind what the email wants you to do."""
     if not told or told[0].title not in _LITTLE | _ONLY_IN_TEXTS or told[0].detail.startswith(_STILL_COUNT) or \
             any(_MADE_UP.match(_registered_domain(site).rsplit(".", 1)[0]) for site in sites):
         return told
-    if not sure and told[0].title == _JOB_STORY:
+    if told[0].title == _JOB_STORY:
+        return [] if sure else told
+    if asked:
         return told
     if told[0].title in _ONLY_IN_TEXTS:
         return []
