@@ -77,14 +77,28 @@ def test_a_number_on_several_sites_belongs_to_the_company_in_the_text(text, site
     assert as_links(text)[1] == [site]
 
 
-def test_a_crisis_line_on_a_school_page_is_the_crisis_line():
-    assert site_of("1-800-668-6868") == "kidshelpphone.ca"
+def test_nobody_gets_a_transfer_on_a_toll_free_number():
+    assert "1-888-555-0142" in without_payees("You sent $900 to 1-888-555-0142. Not you? Call this number.")
+
+
+@pytest.mark.parametrize("number,site", [
+    ("1-800-668-6868", "kidshelpphone.ca"), ("1-866-461-3222", "canada.ca"), ("1-888-451-4519", "obsi.ca"), ("1-877-225-0446", "giocanada.org"), ("1-888-221-1687", "ccts-cprst.ca"),
+    ("0800 023 4567", "financial-ombudsman.org.uk"), ("0800 138 1111", "stepchange.org"), ("0808 808 4000", "nationaldebtline.org"), ("1800 931 678", "afca.org.au"), ("1800 007 007", "ndh.org.au"),
+])
+def test_a_help_line_on_a_companys_page_is_still_the_help_line(number, site):
+    assert site_of(number) == site
 
 
 @pytest.mark.parametrize("text,kept", [
     ("TD: Your e-Transfer to 613-555-0142 was cancelled.", False), ("RBC: transfer to 613-555-0142 completed. $60.00", False), ("You sent $60 to 613-555-0142.", False),
     ("I need $900 today, e-transfer to 613-555-0142", True), ("Can you send an e-transfer to 613-555-0142", True), ("Please transfer to 613-555-0142", True),
     ("Your power is off. E-transfer $284 to 613-555-0142.", True),
+    # What became of the money makes it a report. Without that it is an order.
+    ("Submit payment of $320 to 613-555-0142 now.", True), ("Kindly e-transfer $185 to 613-555-0142.", True), ("Payment must be sent to 613-555-0142 today.", True),
+    ("Your payment of $320 has to be sent to 613-555-0142 by noon.", True), ("Payment to 613-555-0142 is required before 5pm.", True), ("Envoyez votre paiement de 240 $ au 613-555-0142 maintenant.", True),
+    ("Transfer $500 to 613-555-0142 your account was blocked", True), ("Votre paiement doit être envoyé au 613-555-0142 avant midi.", True),
+    ("Your transfer of $50 to 613-555-0142 couldn't be completed.", False), ("We blocked a transfer of $500 to 613-555-0142. Open the app to review it.", False),
+    ("Your payment of $60 was sent to 613-555-0142.", False), ("Desjardins : Votre virement de 75,00 $ au 613-555-0142 est en attente.", False),
 ])
 def test_who_you_paid_is_no_number_to_call(text, kept):
     assert ("613-555-0142" in without_payees(text)) is kept

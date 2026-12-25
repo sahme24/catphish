@@ -419,6 +419,14 @@ def test_the_whole_result_says_so():
     assert any(node.severity not in ("ok", "info") for node in case.chain)
 
 
+@pytest.mark.parametrize("text,title", [
+    ("PayPal: a new device was added to your account. Write to paypal.verify26@gmail.com to remove it.", "Big company with a free mailbox"),
+    ("PayPal: a new device was added to your account. Call 1-888-555-0141 to remove it.", "Big company with a number to call"),
+])
+def test_the_warning_names_what_is_in_the_text(text, title):
+    assert title in [found.title for found in scan_sms(text, offline=True).findings]
+
+
 @pytest.mark.parametrize("text,last", [
     ("BMO: a new payee was added to your account. To remove it, dial 1-833-555-0139.", ("phone number", "warn")),
     ("BMO: a new payee was added to your account. To remove it, dial 1-877-225-5266.", ("no link", "ok")),
