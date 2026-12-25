@@ -11,7 +11,7 @@ scan into what a person sees:
 
 The result always follows the score, so there is no "we don't know" answer.
 The score shown with a result always agrees with it (see fit).
-Three rules keep "Nothing found" honest:
+Four rules keep "Nothing found" honest:
 
 1. If the rules flagged the message and the AI talked the score down below
    the warning line, the result is "Be careful". Two reviewers disagreed,
@@ -22,12 +22,14 @@ Three rules keep "Nothing found" honest:
 3. If a check that matters was tried and failed, the result is "Be careful"
    when any other check saw even a small warning sign. Otherwise the label
    says "Nothing found by our checks" and the advice says we couldn't finish
-   every check.
+   every check. A check that was never part of this scan (a message with no
+   links, for example) is listed as skipped instead, and the advice says so.
+4. If an email holds no words we could read (it's locked, or only a picture or
+   a file), the label says "We couldn't read this email", whatever an AI made
+   of the subject, and the advice says why and what to do instead.
 
-"Nothing found by our checks" carries the tone "neutral", so every client
-shows it in a neutral colour, never the green of a full "Nothing found".
-   A check that was never part of this scan (a message with no links, for
-   example) is listed as skipped instead, and the advice says so.
+Those two labels carry the tone "neutral", so every client shows them in a
+neutral colour, never the green of a full "Nothing found".
 
 The list of checks, and the list of what left the device, are built from what
 this scan recorded while it ran. Nothing here is fixed text that could claim
@@ -144,9 +146,15 @@ SIGNATURES = "signatures"                # answered: long enough to compare
 SPAMASSASSIN = "spamassassin"            # the whole email
 SPAMASSASSIN_PART = "spamassassin_part"  # only part of an email: it didn't run
 BAYES = "bayes"                          # count 0: the model file couldn't be read
+# Why an email holds no words we could read (unread.py).
+LOCKED = "locked"
+WEB_PICTURE = "web_picture"              # only a picture that sits on a website
+SENT_PICTURE = "sent_picture"            # only a picture, and we found no words in it
+ONLY_FILE = "only_file"
 _ACTIVITY = (VIRUSTOTAL, URLHAUS, ABUSEIPDB, HYBRID, RDAP, REDIRECTS, IMAGES,
              CERT_POLSKA, PHISHDESTROY, PHISHING_DATABASE,
-             SIGNATURES, SPAMASSASSIN, SPAMASSASSIN_PART, BAYES)
+             SIGNATURES, SPAMASSASSIN, SPAMASSASSIN_PART, BAYES,
+             LOCKED, WEB_PICTURE, SENT_PICTURE, ONLY_FILE)
 _LISTS = ((VIRUSTOTAL, "VirusTotal"), (URLHAUS, "URLhaus"),
           (ABUSEIPDB, "AbuseIPDB"), (HYBRID, "Hybrid Analysis"))
 _SAVED_LISTS = ((CERT_POLSKA, "CERT Polska"), (PHISHDESTROY, "PhishDestroy"),
@@ -231,17 +239,46 @@ def decide(verdict: str, rules_verdict: str = "", checks=(), score: int | None =
 
 # "Nothing found" when the AI review didn't answer or a check couldn't finish.
 CHECKS_ONLY = "Nothing found by our checks"
+# "Nothing found" in an email we saw no words of.
+NOT_READ = "We couldn't read this email"
+# How history remembers them. 0 is a full "Nothing found".
+_GREY = {1: CHECKS_ONLY, 2: NOT_READ}
 
+READING = "Reading the email"
+# What stood in the way, and what the person can do.
+_NOT_READ = {
+    LOCKED: ("It's locked, so we only saw who sent it and the subject.",
+             "If you didn't expect a locked email, ask that person on a number you already have before you open it."),
+    WEB_PICTURE: ("It's only a picture from a website, and we don't load those.",
+                  "Take a screenshot of the email and check that instead."),
+    SENT_PICTURE: ("It's only a picture, and we couldn't read any words in it.",
+                   "If you see words in it, take a screenshot and check that instead."),
+    ONLY_FILE: ("It has no words, only a file, and we never open files.",
+                "Don't open a file you didn't expect. Ask that person on a number you already have."),
+}
 
 
 def from_label(label: str) -> str:
     """The result key for a label describe() gave, or "" for any other text."""
-    if label == CHECKS_ONLY:
+    if label in _GREY.values():
         return NOTHING_FOUND
     return next((k for k, text in LABELS.items() if text == label), "")
 
 
-# The colour family each client uses. "neutral" is only for CHECKS_ONLY.
+def grey(shown: dict | None) -> int:
+    """The number history keeps for the outcome of a scan (_GREY), 0 for all but the grey ones."""
+    shown = shown or {}
+    if shown.get("tone") != "neutral":
+        return 0
+    return next((n for n, label in _GREY.items() if label == shown.get("label")), 1)
+
+
+def grey_label(number: int) -> str:
+    """The label for a number grey() gave."""
+    return _GREY.get(number, CHECKS_ONLY)
+
+
+# The colour family each client uses. "neutral" is only for the labels in _GREY.
 TONES = {LIKELY_SCAM: "bad", CANT_CONFIRM: "warn", NOTHING_FOUND: "ok"}
 
 
@@ -255,6 +292,12 @@ def looks_clean(verdict: str, rules_verdict: str = "") -> bool:
     return all(from_verdict(v) == NOTHING_FOUND for v in (verdict, rules_verdict or verdict))
 
 
+def _what_to_do(checks) -> str:
+    """Why we couldn't read an email, and what the person can do instead."""
+    why = next((c["detail"] for c in checks if c["name"] == READING), "")
+    return " ".join(next((told for told in _NOT_READ.values() if told[0] == why), (why,)))
+
+
 def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) -> dict:
     """The label and advice for a result, as sent to every client. `clean`
     says the checks that ran found no warning signs."""
@@ -263,7 +306,11 @@ def describe(key: str, checks=(), lowered: bool = False, clean: bool = False) ->
     failed = [c["name"] for c in checks
               if c["status"] == FAILED or c.get("detail") == _FILTER_SILENT]
     skipped = [c["name"] for c in checks if c["status"] == SKIPPED]
-    if key == CANT_CONFIRM and lowered:
+    if key != LIKELY_SCAM and READING in failed:
+        if key == NOTHING_FOUND:
+            return {"key": key, "label": NOT_READ, "advice": _what_to_do(checks), "tone": "neutral"}
+        advice = f"{NOT_READ}. {advice}"
+    elif key == CANT_CONFIRM and lowered:
         advice = "Our checks and the AI review didn't agree. " + advice
     elif key != LIKELY_SCAM and failed:
         advice = "We couldn't finish every check. " + advice
@@ -349,10 +396,18 @@ def _sender(case) -> dict:
                   "included, so we can't confirm who sent it.")
 
 
-def _wording(case, run: Run) -> dict:
+def _reading(case) -> dict | None:
+    """Only there when it went wrong. Every other check says what it read."""
+    why = next((why for why in _NOT_READ if why in _log(case)), "")
+    return _check(READING, FAILED, _NOT_READ[why][0]) if why else None
+
+
+def _wording(case, run: Run) -> dict | None:
     hits = _warnings(case, "content")
     if hits:
         return _check("Wording", HIT, _titles(hits))
+    if _reading(case):
+        return None         # that line says it already, and the extension shows twelve
     if _has(case, "Language not covered"):
         if run.ai == AI_DONE:
             return _check("Wording", SKIPPED,
@@ -630,7 +685,7 @@ def _ai(case, run: Run) -> dict:
 def check_list(case, run: Run | None = None) -> list:
     """Every check for this scan and how it ended, in reading order."""
     run = run or Run(offline=_has(case, "Reputation checks skipped"))
-    checks = [_sender(case), _wording(case, run), _links(case, run), _opening(case, run),
+    checks = [_reading(case), _sender(case), _wording(case, run), _links(case, run), _opening(case, run),
               _lists(case, run), _known_scams(case), _spam_filter(case), _word_model(case),
               _pictures(case, run), _files(case), _ai(case, run)]
     if run.deep_steps is not None:

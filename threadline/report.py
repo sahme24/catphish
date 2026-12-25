@@ -35,13 +35,17 @@ def _impersonated_org(case: Case) -> str:
 
 
 def _urgency_language(case: Case) -> str:
-    for f in case.findings:
-        if f.category == "content" and "urgency" in f.title.lower():
-            return f.detail
-    return "None detected by the scan; note anything you noticed yourself."
+    said = [f.detail if "urgency" in f.title.lower() else f"{f.title}." for f in case.findings
+            if f.category == "content" and ("urgency" in f.title.lower() or f.title.startswith(("Threat", "Blackmail")))]
+    return " ".join(said) or "None detected by the scan; note anything you noticed yourself."
 
 
-def _red_flags(case: Case) -> list[str]:
+# Findings of these kinds have a sentence of their own below.
+_HAS_A_SENTENCE = ("domain", "url", "auth", "reputation")
+
+
+def _red_flags(case: Case, warned: bool) -> list[str]:
+    """`warned` says that the person saw a warning. A sign too small for one isn't a red flag."""
     flags = []
     if any(f.category == "domain" and f.severity in (BAD, WARN) for f in case.findings):
         flags.append("Domain or branding mismatch (sender or link domain "
@@ -54,6 +58,10 @@ def _red_flags(case: Case) -> list[str]:
         flags.append("Sender authentication failed (SPF/DKIM/DMARC)")
     if any(f.category == "reputation" and f.severity in (BAD, WARN) for f in case.findings):
         flags.append("Domain or sender IP has abuse/reputation reports")
+    if warned:
+        # What the words, the files and the page behind the link gave away.
+        flags += [f.title for f in case.findings
+                  if f.weight and f.severity in (BAD, WARN) and f.category not in _HAS_A_SENTENCE]
     if not flags:
         flags.append("No automated red flags matched; rely on your own judgment "
                      "and the notes below")
@@ -71,7 +79,7 @@ def _reporter_lines(reporter: dict | None) -> list[str]:
     ]
 
 
-def _checklist(case: Case, reporter: dict | None) -> list[str]:
+def _checklist(case: Case, reporter: dict | None, warned: bool) -> list[str]:
     platform = "Text message (SMS)" if case.kind == "sms" else "Email"
     sender = case.headers.get("from", "") or "unknown"
     date_received = case.headers.get("date", "") or _BLANK
@@ -99,7 +107,7 @@ def _checklist(case: Case, reporter: dict | None) -> list[str]:
         "## 3. Red Flags Noted",
         "",
     ]
-    lines += [f"- {flag}" for flag in _red_flags(case)]
+    lines += [f"- {flag}" for flag in _red_flags(case, warned)]
     lines += [
         f"- **Spelling/grammar errors noticed:** {_BLANK}",
         f"- **Generic greeting used (\"Dear Customer\"):** {_BLANK}",
@@ -161,7 +169,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
     ]
     if ai_summary:
         lines += ["## Why This Result", "", ai_summary, ""]
-    lines += _checklist(case, reporter)
+    lines += _checklist(case, reporter, warned=key in (outcome.LIKELY_SCAM, outcome.CANT_CONFIRM))
     lines += ["", "---", "", "## Automated Scan Details", ""]
 
     if case.kind == "sms":
@@ -205,7 +213,7 @@ def markdown_report(case: Case, reporter: dict | None = None,
     lines += ["", "### Path of the Message", ""]
     lines.append(" → ".join(f"**{n.label}** ({n.sub})" for n in case.chain))
 
-    plan = action_plan(case.resolved_scam_type(), case.verdict)
+    plan = action_plan(case.plan_type(), case.verdict)
     steps = list(case.recommendations) + [plan["verify"]]
     lines += ["", "### Report It and Check Safely", ""]
     lines += [f"{i}. {step}" for i, step in enumerate(steps, 1)]
