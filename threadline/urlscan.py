@@ -572,6 +572,11 @@ BARE_LINK_RE = re.compile(
     re.I)
 
 
+# How Amazon signs its emails and bills in Canada: "Amazon.com.ca ULC". It is only a
+# name. Nobody can have a site with this ending.
+_COMPANY_NAMES = frozenset(("amazon.com.ca",))
+
+
 def _meant_as_link(text: str, match: re.Match) -> bool:
     """Whether "name.online" is an address, and not a missing space after a full
     stop. Its last part has to be more than two letters: "ok.so" is never one.
@@ -596,6 +601,8 @@ def bare_links(text: str) -> list[str]:
         name, path = match.group(1).lower(), match.group(2) or ""
         ending = name.rsplit(".", 1)[1]
         if ending in _WORDLIKE and not (path or "-" in name or name.startswith("www.") or _meant_as_link(text, match)):
+            continue
+        if name in _COMPANY_NAMES and not path:
             continue
         found.append(f"https://{name}{path}".rstrip(".,;:!?"))
     return list(dict.fromkeys(found))
