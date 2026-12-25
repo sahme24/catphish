@@ -26,8 +26,7 @@ main { max-width: 570px; margin: auto; padding: 32px 22px 60px; }
 .brandmark { display:inline-flex; align-items:center; min-height:44px; margin:-5px 0; gap:10px; color:var(--ink); font-family:var(--font-display); font-size:22px; font-weight:600; text-decoration:none; }
 h1 { font-size: clamp(40px, 9vw, 60px); line-height: 0.98; margin: 40px 0 16px; letter-spacing: -0.035em; }
 p, li { line-height:1.55; color:var(--dim); }
-ol { padding:0 0 0 1.3em; } li { margin: 12px 0; padding-left:5px; }
-li::marker { color:var(--ink); font-weight:600; } strong { color:var(--ink); }
+strong { color:var(--ink); }
 a { text-decoration: underline; }
 .get { display:flex; align-items:center; justify-content:center; min-height:52px; background:var(--primary); color:var(--primary-ink); border-radius:var(--r-control); padding:13px; font-weight:600; margin:24px 0 12px; text-decoration:none; }
 .get:hover { background:var(--primary-hover); color:var(--primary-ink); text-decoration:none; }
@@ -36,35 +35,53 @@ footer { margin-top:28px; padding-top:20px; border-top:1px solid var(--line); di
 footer a { color: var(--dim); display:inline-flex; align-items:center; min-height:44px; }
 
 /* ------------------------------------------------ how it works
-   A drawn phone that plays each step. Without JS, or with reduced motion,
-   the same frames sit side by side as numbered stills with their captions.
-   Everything inside the screen is sized in em off the phone's width, so
-   the big player and the small stills are the same drawing. */
-.demo { margin: 36px 0 32px; scroll-margin-top: 16px; }
-.demo h2 { margin: 0 0 6px; }
-.demo .lead { margin: 0 0 16px; font-size: 15px; }
-.frames { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); gap: 24px 16px; }
-.frames > li { margin: 0; padding: 0; min-width: 0; }
-.cap { margin: 10px 0 0; font-size: 14px; line-height: 1.45; color: var(--dim); }
+   What did you get, then its three steps and a drawn phone that plays them.
+   Without JS, or with reduced motion, each step has its own still next to it.
+   Everything inside the screen is sized in em off the phone's width, so the
+   big player and the small stills are the same drawing. */
+.demo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; margin: 36px 0 0; padding: 0; border: 0; scroll-margin-top: 16px; }
+.demo > * { grid-column: 1 / -1; min-width: 0; }
+.demo legend { padding: 0; }
+.demo h2 { margin: 0; padding: 0 0 12px; }   /* padding: Safari drops a margin here */
+
+/* The choices are radio buttons, so they work from a keyboard and without JS.
+   Each one lies unseen over its own words, as big as the box you tap. */
+.demo input, .demo label { grid-row: 1; grid-column: 1; }
+#gotGmail, #gotGmail + label { grid-column: 2; }
+#gotMail, #gotMail + label { grid-column: 3; }
+.demo input { z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.demo label {
+  display: grid; place-items: center; min-height: 60px; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control);
+  color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.25; text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+  transition: background-color .2s var(--ease), color .2s var(--ease);
+}
+.demo input:hover + label { border-color: var(--ink); }
+.demo input:checked + label { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.demo input:focus-visible + label { outline: 2px solid var(--cat); outline-offset: 3px; }
+.of-text, .of-gmail, .of-mail { display: none; }
+#gotText:checked ~ * .of-text, #gotGmail:checked ~ * .of-gmail, #gotMail:checked ~ * .of-mail { display: revert; }
+
+.frames { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 24px; }
+.frames > li { display: grid; grid-template-columns: clamp(92px, 30vw, 124px) minmax(0, 1fr); gap: 16px; align-items: center; margin: 0; padding: 0; min-width: 0; }
+.cap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; margin: 0; color: var(--dim); overflow-wrap: anywhere; }
 .cap b { color: var(--ink); font-weight: 600; }
 .cap .n {
-  display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 8px 0 0; vertical-align: 1px;
-  border: 1px solid var(--line-strong); border-radius: 50%; color: var(--ink); font-size: 12px; font-weight: 600;
-  font-variant-numeric: tabular-nums; line-height: 1;
+  display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong); border-radius: 50%;
+  color: var(--ink); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
 }
 
-/* The player: one phone, one frame at a time. */
-.demo.is-playing .frames { grid-template-columns: minmax(0, 1fr); }
-.demo.is-playing .frame { grid-area: 1 / 1; visibility: hidden; }
-.demo.is-playing .frame.is-on { visibility: visible; z-index: 2; }
-.demo.is-playing .frame.was-on { visibility: visible; z-index: 1; }
-.demo.is-playing .frame.was-on .cap { visibility: hidden; }
-.demo.is-playing .frame.is-on .device { animation: demo-in .42s var(--ease) both; }
-.demo.is-playing .phone { width: min(232px, 70vw); margin: 0 auto; }
-.demo.is-playing .cap { max-width: 24em; min-height: 4.35em; margin: 16px auto 0; font-size: 16px; text-align: center; background: var(--bg); }
+/* The player: all the steps, and one phone under them that plays one at a time. */
+.demo.is-playing .frames { --pw: min(232px, 70vw); position: relative; gap: 12px; padding-bottom: calc(var(--pw) * 19 / 9 + 24px); }
+.demo.is-playing .frame { display: block; }
+.demo.is-playing .art { position: absolute; bottom: 0; left: calc(50% - var(--pw) / 2); width: var(--pw); visibility: hidden; }
+.demo.is-playing .is-on .art { visibility: visible; z-index: 2; }
+.demo.is-playing .was-on .art { visibility: visible; z-index: 1; }
+.demo.is-playing .is-on .device { animation: demo-in .42s var(--ease) both; }
+.demo.is-playing .cap .n { transition: background-color .3s var(--ease), color .3s var(--ease); }
+.demo.is-playing .is-on .cap .n { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 @keyframes demo-in { from { opacity: 0; } to { opacity: 1; } }
 
-.demo-ctrl { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; }
+.demo-ctrl { display: none; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .demo.is-playing .demo-ctrl { display: flex; }
 .dots { display: flex; }
 .dots button { width: 44px; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; display: grid; place-items: center; }
@@ -76,6 +93,7 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 }
 .demo-pause:hover { color: var(--ink); border-color: var(--line-strong); }
 .demo-pause svg { width: 12px; height: 12px; fill: currentColor; }
+.demo .alt { margin: 8px 0 0; }
 
 /* ---- the phone */
 .phone { container-type: inline-size; width: 100%; }
@@ -140,14 +158,35 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .url { flex: none; margin: 0 1em; padding: .7em; border-radius: 1.4em; background: var(--s-card); text-align: center; font-size: .92em; box-shadow: 0 0 0 1px var(--s-line); }
 
 /* 3. picking the picture: a sheet from the bottom */
-.sheet { position: relative; margin-top: auto; padding: 1.1em .9em .4em; border-radius: 1.4em 1.4em 0 0; background: var(--s-card); box-shadow: 0 -1px 0 var(--s-line); }
-.ui.on-sheet { padding: 0; }
+.sheet { position: absolute; inset: auto 0 0; z-index: 4; padding: 1.1em .9em .4em; border-radius: 1.4em 1.4em 0 0; background: var(--s-card); box-shadow: 0 -1px 0 var(--s-line); }
 .sheet .grabber { display: block; width: 3em; height: .32em; margin: -.5em auto .8em; border-radius: 1em; background: var(--s-card2); }
+.demo.is-playing .is-on .sheet { animation: demo-sheet .5s var(--ease) 2s both; }
+@keyframes demo-sheet { from { transform: translateY(100%); } to { transform: none; } }
+.demo.is-playing .is-on .sheet .tap, .demo.is-playing .is-on .sheet .tap::after { animation-delay: 2.7s; }
+.sheet .home { display: block; margin-top: 1em; }
 .sheet .s-title { text-align: center; font-weight: 600; margin-bottom: .9em; }
 .pics { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3em; }
 .pics > * { aspect-ratio: .62; border-radius: .3em; background: var(--s-card2); }
 .pics .shot { padding: .9em .4em; background: var(--s-bg); box-shadow: inset 0 0 0 1px var(--s-line); }
 .pics .shot span { display: block; height: 2.6em; border-radius: .5em .5em .5em .15em; background: var(--s-bubble); }
+
+/* 1. an email, as Gmail and as Mail show one */
+.e-bar { display: flex; align-items: center; gap: .9em; margin: 0 -.2em; padding: .3em 0 .7em; }
+.e-bar svg, .e-foot svg { width: 1.7em; height: 1.7em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.e-bar svg:first-child { margin-right: auto; }
+.e-subject { margin: .2em 0 .8em !important; font-size: 1.35em; line-height: 1.2 !important; }
+.e-subject small { display: inline-block; padding: .1em .4em; border-radius: .3em; background: var(--s-card2); font-size: .55em; vertical-align: .2em; }
+.e-from { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0 .7em; line-height: 1.25; }
+.e-from i { grid-row: span 2; display: grid; place-items: center; width: 2.6em; height: 2.6em; border-radius: 50%; background: var(--s-card2); font-style: normal; font-weight: 600; }
+.e-from small:last-child { grid-column: 2; }
+.e-body { margin-top: 1em !important; overflow-wrap: anywhere; }
+.e-body + .e-body { margin-top: .8em !important; }
+.e-body u { text-underline-offset: .15em; }
+.e-foot { flex: none; display: flex; justify-content: space-between; margin: 0 1.2em; padding: .7em .4em .2em; }
+.e-foot.two { gap: .7em; }
+.e-foot.two span { flex: 1; padding: .65em 0; border-radius: 1.4em; box-shadow: inset 0 0 0 1px var(--s-dim); text-align: center; font-size: .92em; }
+.mail .e-from { padding-bottom: .9em; box-shadow: inset 0 -1px 0 var(--s-line); }
+.mail .e-subject { margin: .8em 0 0 !important; font-weight: 700; }
 
 /* 1. the text message */
 .m-head { display: flex; flex-direction: column; align-items: center; gap: .3em; padding: .2em 0 .7em; box-shadow: inset 0 -1px 0 var(--s-line); margin: 0 -1.2em; }
@@ -155,7 +194,7 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .m-time { margin: .9em 0 .5em; text-align: center; color: var(--s-dim); font-size: .78em; }
 .bubble { max-width: 84%; padding: .6em .85em; border-radius: 1.1em 1.1em 1.1em .35em; background: var(--s-bubble); font-size: .95em; line-height: 1.3; overflow-wrap: anywhere; }
 .bubble u { text-decoration-thickness: .08em; text-underline-offset: .15em; }
-.bubble .smudge { display: inline-block; width: 2.3em; height: .62em; border-radius: .3em; background: currentColor; opacity: .5; filter: blur(.2em); }
+.smudge { display: inline-block; width: 2.3em; height: .62em; border-radius: .3em; background: currentColor; opacity: .5; filter: blur(.2em); }
 .m-input { flex: none; margin: 0 1em; padding: .55em .9em; border-radius: 1.4em; box-shadow: inset 0 0 0 1px var(--s-line); color: var(--s-dim); font-size: .9em; }
 .flash { position: absolute; inset: 0; z-index: 4; background: #FFFFFF; opacity: 0; pointer-events: none; }
 .demo.is-playing .is-on .flash { animation: demo-flash 2.2s linear 1.4s both; }
@@ -165,94 +204,114 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 @keyframes demo-side { 0% { background: #2a2a2a; } 20%, 100% { background: var(--cat); } }
 
 @media (min-width: 560px) {
-  .frames { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 20px; }
+  .demo:not(.is-playing) .frames { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 20px; }
+  .demo:not(.is-playing) .frames > li { grid-template-columns: minmax(0, 1fr); align-content: start; }
 }
 </style>
 </head>
 <body>
 <main>
 <a class="brandmark" href="/"><img width="30" height="30" alt="" src="/static/favicon.svg?v=20261224">CatPhish AI</a>
-<h1>Copy it. Paste it. Know.</h1>
-<p>Nothing to install and no account. It works for texts, emails and chats.</p>
+<h1>Check a message on your iPhone</h1>
+<p>Texts, emails and chats. Nothing to install and no account.</p>
 <a class="get" href="/scan">Check a message</a>
-<ol>
-<li>Take a screenshot of the message. Or press and hold it and tap <strong>Copy</strong>.</li>
-<li>Open CatPhish and tap <strong>Check a screenshot</strong>, or <strong>Paste and check</strong>.</li>
-<li>Read the result and what to do next.</li>
-</ol>
 
-<section class="demo" id="demo" aria-labelledby="demo-title">
-<h2 id="demo-title">See how it works</h2>
-<p class="lead">An example on iPhone. The screens are drawn, so yours may look a little different.</p>
+<fieldset class="demo" id="demo">
+<legend><h2>What did you get?</h2></legend>
+<input type="radio" name="got" id="gotText" checked><label for="gotText">A text</label>
+<input type="radio" name="got" id="gotGmail"><label for="gotGmail">An email in Gmail</label>
+<input type="radio" name="got" id="gotMail"><label for="gotMail">An email in Mail</label>
 <ol class="frames">
-  <li class="frame press" data-ms="3600">
-    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
-      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
-      <div class="ui">
-        <div class="m-head"><i></i><small>+1 (416) 555-0142</small></div>
-        <p class="m-time">Text Message · Today 10:21</p>
-        <p class="bubble">Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender: <u>parcel-<i class="smudge"></i>.click/pay</u></p>
-      </div>
-      <p class="m-input">Text Message</p>
-      <i class="home"></i>
-      <i class="flash"></i>
-    </div></div></div>
-    <p class="cap"><span class="n">1</span>Got a text that feels off? Take a screenshot: press the side button and volume up together.</p>
+  <li class="frame press" data-ms="4200">
+    <div class="art" aria-hidden="true">
+      <div class="phone of-text"><div class="device"><div class="screen">
+        <div class="sb"><span>10:32</span><i class="isl"></i><i class="bat"></i></div>
+        <div class="ui">
+          <div class="m-head"><i></i><small>+1 (416) 555-0142</small></div>
+          <p class="m-time">Text Message · Today 10:21</p>
+          <p class="bubble">Your parcel is on hold. Pay the $1.99 redelivery fee today or it goes back to the sender: <u>parcel-<i class="smudge"></i>.click/pay</u></p>
+        </div>
+        <p class="m-input">Text Message</p>
+        <i class="home"></i>
+        <i class="flash"></i>
+      </div></div></div>
+      <div class="phone of-gmail"><div class="device"><div class="screen">
+        <div class="sb"><span>10:32</span><i class="isl"></i><i class="bat"></i></div>
+        <div class="ui">
+          <div class="e-bar"><svg viewBox="0 0 24 24"><path d="M14.5 5l-7 7 7 7"/></svg><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7"/></svg><svg viewBox="0 0 24 24"><rect x="3.5" y="6" width="17" height="12.5" rx="2"/><path d="M4 7.5l8 6 8-6"/></svg></div>
+          <p class="e-subject">Your account is locked <small>Inbox</small></p>
+          <div class="e-from"><i>M</i><b>Marlbrook Bank</b><small>10:32</small><small>to me</small></div>
+          <p class="e-body">We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed.</p><p class="e-body"><u>marlbrook-<i class="smudge"></i>.click/login</u></p>
+        </div>
+        <div class="e-foot two"><span>Reply</span><span>Forward</span></div>
+        <i class="home"></i>
+        <i class="flash"></i>
+      </div></div></div>
+      <div class="phone of-mail"><div class="device"><div class="screen">
+        <div class="sb"><span>10:32</span><i class="isl"></i><i class="bat"></i></div>
+        <div class="ui mail">
+          <div class="e-bar"><svg viewBox="0 0 24 24"><path d="M14.5 5l-7 7 7 7"/></svg></div>
+          <div class="e-from"><i>M</i><b>Marlbrook Bank</b><small>10:32</small><small>To: You</small></div>
+          <p class="e-subject">Your account is locked</p>
+          <p class="e-body">We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed.</p><p class="e-body"><u>marlbrook-<i class="smudge"></i>.click/login</u></p>
+        </div>
+        <div class="e-foot"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7"/></svg><svg viewBox="0 0 24 24"><path d="M3.5 18V6.5h6l2 2.5h9v9z"/></svg><svg viewBox="0 0 24 24"><path d="M9.5 6L4 11.5 9.5 17M4.5 11.5H15a5 5 0 0 1 5 5V18"/></svg><svg viewBox="0 0 24 24"><path d="M12 5H5v14h14v-7M10 14l.6-2.8L18.5 3.5l2 2-7.8 7.8z"/></svg></div>
+        <i class="home"></i>
+        <i class="flash"></i>
+      </div></div></div>
+    </div>
+    <p class="cap"><span class="n">1</span><span>Open the <span class="of-text">text</span><span class="of-gmail">email in Gmail</span><span class="of-mail">email in Mail</span> and take a screenshot: press the side button and volume up together. If the screenshot fills the screen, tap the tick and save it to Photos.</span></p>
   </li>
-  <li class="frame" data-ms="3400">
-    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
-      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
-      <div class="ui web">
-        <p class="w-brand"><img src="/static/favicon.svg?v=20261224" alt="">CatPhish</p>
-        <p class="w-h">Copy a message.<br>Ask the cat.</p>
-        <span class="w-btn tap" style="--tx:89%">Check a screenshot</span>
-        <span class="w-btn second">Paste and check</span>
-      </div>
-      <p class="url">catphishai.com</p>
-      <i class="home"></i>
-    </div></div></div>
-    <p class="cap"><span class="n">2</span>Open <b>catphishai.com</b> and tap <b>Check a screenshot</b>.</p>
-  </li>
-  <li class="frame" data-ms="3200">
-    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
-      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
-      <div class="ui on-sheet">
+  <li class="frame" data-ms="5400">
+    <div class="art" aria-hidden="true">
+      <div class="phone"><div class="device"><div class="screen">
+        <div class="sb"><span>10:32</span><i class="isl"></i><i class="bat"></i></div>
+        <div class="ui web">
+          <p class="w-brand"><img src="/static/favicon.svg?v=20261224" alt="">CatPhish</p>
+          <p class="w-h">Copy a message.<br>Ask the cat.</p>
+          <span class="w-btn tap" style="--tx:89%">Check a screenshot</span>
+          <span class="w-btn second">Paste and check</span>
+        </div>
         <div class="sheet">
           <i class="grabber"></i>
           <p class="s-title">Photos</p>
-          <div class="pics"><i class="shot tap"><span></span></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="pics"><i class="shot tap"><span></span></i><i></i><i></i></div>
+          <i class="home"></i>
         </div>
-      </div>
-      <i class="home"></i>
-    </div></div></div>
-    <p class="cap"><span class="n">3</span>Pick the screenshot.</p>
+      </div></div></div>
+    </div>
+    <p class="cap"><span class="n">2</span><span>Open <b>catphishai.com</b>, tap <b>Check a screenshot</b> and pick it from your photos.</span></p>
   </li>
-  <li class="frame" data-ms="5600">
-    <div class="phone" aria-hidden="true"><div class="device"><div class="screen">
-      <div class="sb"><span>10:21</span><i class="isl"></i><i class="bat"></i></div>
-      <div class="ui web">
-        <p class="w-brand"><img src="/static/favicon.svg?v=20261224" alt="">CatPhish</p>
-        <p class="w-answer"><b>Likely scam</b>Don't click or reply. Open the company's site yourself to check.</p>
-        <span class="w-line"></span><span class="w-line"></span><span class="w-line short"></span>
-      </div>
-      <p class="url">catphishai.com</p>
-      <i class="home"></i>
-    </div></div></div>
-    <p class="cap"><span class="n">4</span>Read the answer, the reasons and what to do next.</p>
+  <li class="frame" data-ms="4600">
+    <div class="art" aria-hidden="true">
+      <div class="phone"><div class="device"><div class="screen">
+        <div class="sb"><span>10:32</span><i class="isl"></i><i class="bat"></i></div>
+        <div class="ui web">
+          <p class="w-brand"><img src="/static/favicon.svg?v=20261224" alt="">CatPhish</p>
+          <p class="w-answer"><b>Likely scam</b>Don't click or reply. Open the company's site yourself to check.</p>
+          <span class="w-line"></span><span class="w-line"></span><span class="w-line short"></span>
+        </div>
+        <p class="url">catphishai.com</p>
+        <i class="home"></i>
+      </div></div></div>
+    </div>
+    <p class="cap"><span class="n">3</span><span>Read the answer, the reasons and what to do next.</span></p>
   </li>
 </ol>
 <div class="demo-ctrl">
   <div class="dots" id="demo-dots"></div>
   <button type="button" class="demo-pause" id="demo-pause"><svg viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="1.5" width="3" height="9" rx="1"/><rect x="7" y="1.5" width="3" height="9" rx="1"/></svg><span>Pause</span></button>
 </div>
-</section>
+<p class="alt"><span class="of-text">Rather copy it? Press and hold the text and tap <strong>Copy</strong>.</span><span class="of-gmail of-mail">Is the email longer than the screen? Copy it: double-tap and hold the first word, drag to the end and tap <strong>Copy</strong>.</span> Then open CatPhish and tap <strong>Paste and check</strong>.</p>
+<p class="alt">The screens are drawn, so yours may look a little different. Does your iPhone have a Home button? Press that and the side button for a screenshot.</p>
+</fieldset>
 
 <h2>Keep it one tap away</h2>
 <p>On the scan page, tap your browser’s <strong>Share</strong> button, then <strong>Add to Home Screen</strong>. Next time, tap the cat.</p>
 <footer><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
 </main>
 <script>
-/* The example: a loop of steps. It plays only while it is on screen, can be
+/* The drawn phone: a loop of steps. It plays only while it is on screen, can be
    paused, and shows numbered stills instead when the visitor asks for less
    motion. */
 (function () {
@@ -325,6 +384,7 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
   } else {
     inView = true;
   }
+  demo.addEventListener("change", () => { go(0); if (playing()) replay(); });   // another kind of message starts from step 1
   still.addEventListener?.("change", mode);
   mode();
 })();
