@@ -21,8 +21,8 @@ WHAT IT CHECKS
 • An AI review of the message
 
 FREE TO USE
-• No account needed: 3 AI scans a day
-• Free account: 10 AI scans a day, then basic scans with no daily limit
+• No account needed to try it
+• A free account gives you more AI scans, then basic scans with no daily limit
 • Basic scans have no AI review and don't open links
 
 PRIVACY
