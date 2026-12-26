@@ -8,6 +8,8 @@ An Outlook add-in. It puts one button on an open email, on a computer and under 
 
 Opening Outlook, an email or the pane reads nothing. After a tap on **Check this email** in the pane, that one email is read once and sent once to `/api/scan`: the sender, Reply-To, the subject, the first 2,000 visible characters and up to 25 links. That is what the browser extension sends from Outlook. Reply-To only comes along where Outlook can say it, which is not on phones.
 
+Only what a person can see is sent. The email is laid out in a frame nobody sees, without loading anything it points to, and words and links that are hidden there (switched off, see-through, tiny, cut off, off the page or in the colour of their background) stay on the device. Words in the colour of their background are still sent when a picture we don't load, a shadow or something else behind them could make them readable. They never take more than half of the room from words that show for sure. If Outlook only gives the plain words, the pane says that the links weren't read.
+
 The request carries no cookies, so it counts as a guest's check and is never saved. The pane's own code stores nothing. Microsoft's script, which every add-in must load from Microsoft, keeps a note about the Outlook version for as long as the pane is open.
 
 ## Permission

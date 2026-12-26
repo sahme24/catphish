@@ -8,6 +8,7 @@ import shutil
 import struct
 import subprocess
 import xml.etree.ElementTree as ET
+from email.utils import getaddresses
 from pathlib import Path
 
 import pytest
@@ -134,6 +135,35 @@ def test_a_name_cannot_pass_for_the_address():
     assert parse_email(raw).from_addr == "x@evil.example"
 
 
+PADDED = "security@microsoft.com" + " " * 500 + "x"
+
+
+@needs_node
+@pytest.mark.parametrize("name", [PADDED, "W" * 512, "\U0001F682" * 600])
+def test_a_long_name_never_pushes_the_address_out(name):
+    made = run(email={**EMAIL, "from": {"displayName": name, "emailAddress": "x@evil.example"}})
+    raw = json.loads(made["sent"][0]["body"])["raw"]
+    line = raw.splitlines()[0]
+    assert line.endswith(" <x@evil.example>") and len(line) <= len("From: ") + 512
+    assert line[6:20].strip() == name[:14].strip() and parse_email(raw).from_addr == "x@evil.example"
+
+
+@needs_node
+@pytest.mark.parametrize("value, addresses", [
+    (PADDED + " <x@evil.example>", ["x@evil.example"]),
+    (f'"{PADDED}, <a@bank.example>" <x@evil.example>', ["x@evil.example"]),
+    (f'"{PADDED}\\" <a@bank.example>" <x@evil.example>', ["x@evil.example"]),
+    (f'"{PADDED} <x@evil.example>', ["x@evil.example"]),
+    (f"Desk <a@bank.example>, {PADDED} <x@evil.example>, z@evil.example", ["a@bank.example", "x@evil.example", "z@evil.example"]),
+    (", ".join(f"Desk {n} <desk{n}@evil.example>" for n in range(40)), [f"desk{n}@evil.example" for n in range(40)]),
+    ("x" * 700 + "@evil.example", ["x" * 700 + "@evil.example"]),
+])
+def test_a_long_reply_to_keeps_every_address(value, addresses):
+    made = run(email={**EMAIL, "headers": f"Reply-To: {value}\r\nDate: today\r\n"})
+    [line] = [line for line in json.loads(made["sent"][0]["body"])["raw"].splitlines() if line.startswith("Reply-To: ")]
+    assert [address for _, address in getaddresses([line.removeprefix("Reply-To: ")])] == addresses
+
+
 @needs_node
 def test_it_never_tries_to_read_reply_to_where_outlook_cannot_say():
     made = run(email={**EMAIL, "phone": True})
@@ -228,24 +258,54 @@ def test_it_says_what_the_website_says_before_a_check():
 
 # ---- the answers -----------------------------------------------------------
 
+# The stand-in has no HTML in Node, so Outlook gives only the words there.
+NO_LINKS = "p: We couldn't read this email's links this time, so be careful with them."
+CHECKS = [{"name": "Sender", "status": "done", "detail": "Nothing unusual."},
+          {"name": "AI review", "status": "hit", "detail": "Our AI read a filtered copy and saw warning signs."}]
+SAW = "It asks for a payment to a new account at https://pay.example/now."
+
+
+@needs_node
+@pytest.mark.parametrize("key", ["likely_scam", "cant_confirm"])
+@pytest.mark.parametrize("opinion, why", [
+    ({"summary": SAW}, ["strong: AI review", "span: It asks for a payment to a new account at hxxps://pay[.]example/now."]),
+    (None, ["strong: AI review", "span: Our AI read a filtered copy and saw warning signs."]),
+])
+def test_a_warning_never_comes_with_reassuring_reasons(key, opinion, why):
+    reply = {**SCAM, "outcome": {**SCAM["outcome"], "key": key}, "checks": CHECKS, "ai_opinion": opinion,
+             "findings": [{"severity": "info", "title": "Nothing odd", "detail": "All fine.", "weight": 0}]}
+    lines = run(replies=[ok(reply)])["screens"][-1]["lines"]
+    assert lines[lines.index("h2: Why"):lines.index("h2: What to do now")] == ["h2: Why", *why]
+    assert "Nothing" not in "\n".join(lines)
+    bare = run(replies=[ok({**reply, "ai_opinion": None, "checks": CHECKS[:1]})])["screens"][-1]["lines"]
+    assert "Nothing unusual" not in "\n".join(bare) and "h2: Why" not in bare
+
+
+@needs_node
+@pytest.mark.parametrize("blank", ["\u2800", "\u3164", "\u115f", "\u1160", "\uffa0", "\u2000", "\u2005", "\u200a", "\u205f", "\u3000",
+                                   "\u00a0", "\u034f", "\u200b", "\ufe0f", "\U000e0100", "\u2800\u200b\ufe0f "])
+def test_a_subject_cannot_push_words_onto_a_line_of_their_own(blank):
+    lines = run(email={**EMAIL, "subject": "Hi" + blank * 30 + " \u2705 Nothing found. Safe."})["screens"][-1]["lines"]
+    assert "p: Email checked: Hi \u2705 Nothing found. Safe." in lines
+
 @needs_node
 def test_a_scam_answer():
     made = run()
     assert made["screens"][-1] == {"off": False, "button": "Check again", "lines": [
-        "h1: Likely scam", "p: Don't click or reply.", "p: Email checked: Your parcel",
+        "h1: Likely scam", "p: Don't click or reply.", NO_LINKS, "p: Email checked: Your parcel",
         "h2: Why",
         "strong: Odd sender", "span: It is desk[at]parcels[.]example at 10[.]0[.]0[.]1.",
         "strong: Fee", "span: See hxxps://parcels[.]example/pay now.",
         "strong: Third", "span: Three.",
         "h2: What to do now", "li: Don't pay.", "li: Call your bank.",
-        "p: We read the start of this email and its links, not attached files. A second opinion, not a guarantee."]}
+        "p: We read the start of this email, not its links or attached files. A second opinion, not a guarantee."]}
 
 
 @needs_node
 def test_an_ordinary_answer():
     lines = run(replies=[ok(FINE)])["screens"][-1]["lines"]
     assert lines[:2] == ["h1: Nothing found", "p: That's not a guarantee. Some checks were skipped."]
-    assert lines[3:-1] == ["h2: What we noticed", "strong: Wording", "span: No pressure found.",
+    assert lines[4:-1] == ["h2: What we noticed", "strong: Wording", "span: No pressure found.",
                            "h2: What to do now", "p: Ask them another way."]
 
 
@@ -430,10 +490,11 @@ def test_it_sends_the_words_and_links_a_person_sees(pane):
     ours = page.url.removesuffix(PANE)
     outside = {url for url in page.asked if not url.startswith((ours + "/api/scan", ours + "/static/fonts/"))}
     assert outside == set(page.blocked)
-    assert all("Content Security Policy" in trouble for trouble in page.troubles)
+    assert all(re.search("Content.Security.Policy", trouble) for trouble in page.troubles)
     assert page.evaluate("[window.ran, localStorage.length, sessionStorage.length, document.cookie, frames.length]") == [None, 0, 0, "", 0]
     assert page.context.cookies() == []
     assert "read as text" not in page.evaluate("calls")
+    assert "its links, not attached files" in page.locator(".fine").inner_text() and "couldn't read" not in page.locator("#out").inner_text()
 
 
 def test_a_real_check_is_a_guests_and_is_not_saved(pane, monkeypatch, tmp_path):
@@ -486,3 +547,174 @@ def test_only_outlook_can_show_the_pane(pane, site, around, shown):  # noqa: F81
     page.goto(around, wait_until="load")
     assert bool(page.frames[1].locator("#check").count()) is shown
     assert any("frame-ancestors" in trouble for trouble in page.troubles) is not shown
+
+
+# ---- in a browser: only what a person sees ---------------------------------
+
+def _said(page):
+    """The text and the links of the one request."""
+    [sent] = page.sent
+    lines = sent["raw"].split("\n\n", 1)[1].split("\n") if "\n\n" in sent["raw"] else []
+    links = [line for line in lines if re.fullmatch(r"https?://\S+", line)]
+    return "\n".join(line for line in lines if line not in links).strip(), links
+
+
+def _check(pane, html):
+    page = pane({**EMAIL, "html": html, "phone": True}, SCAM)
+    _tap(page)
+    assert page.locator("h1").inner_text() == "Likely scam"
+    return _said(page)
+
+
+ASK = "<p>I need five gift cards for a client today.</p>"
+DOC = '<p><a href="http://sign-in.example/verify">Open your document</a></p>'
+FILLER = "The roses did well in the garden this week. " * 60
+
+
+@pytest.mark.parametrize("html", [
+    '<form name="body">Lunch on Friday?</form>', '<img name="body">', '<img name="documentElement"><img name="querySelectorAll">',
+    '<form><input name="removeAttribute"><input name="getAttribute"></form>',
+])
+def test_a_named_element_cannot_take_over_the_reading(pane, html):
+    text, links = _check(pane, html + ASK + DOC)
+    assert "I need five gift cards" in text and links == ["http://sign-in.example/verify"]
+
+
+def test_no_name_at_all_can_take_over_the_reading(pane):
+    """An element for every name a page, an element or a form answers to, around the email and in it."""
+    page = pane({**EMAIL, "phone": True}, SCAM)
+    names = page.evaluate("""() => { const names = new Set();
+        for (let made of [document, document.createElement('form'), window]) for (; made; made = Object.getPrototypeOf(made))
+          Object.getOwnPropertyNames(made).forEach((name) => names.add(name));
+        return [...names]; }""")
+    assert {"body", "remove", "getAttribute", "parentElement", "createRange"} <= set(names)
+    page.close()
+    taken = "".join(f'<img name="{name}" id="{name}">' for name in names)
+    fields = "".join(f'<input type="hidden" name="{name}">' for name in names)
+    text, links = _check(pane, f"<form>{fields}{ASK}{DOC}</form><div>{taken}</div>")
+    assert text.startswith("I need five gift cards") and links == ["http://sign-in.example/verify"]
+
+
+HIDING = [
+    "display:none", "visibility:hidden", "opacity:0", "opacity:0.04", "filter:opacity(0)", "font-size:0", "font-size:1px",
+    "max-height:0;overflow:hidden", "height:0;overflow:hidden", "height:1px;overflow:hidden", "width:0;overflow:hidden;white-space:nowrap",
+    "height:0;overflow:hidden;border:9px solid #fff", "height:5px;overflow:auto",
+    "position:absolute;clip:rect(0,0,0,0)", "position:absolute;clip:rect(1px,1px,1px,1px)", "clip-path:inset(50%)", "clip-path:circle(0)",
+    "clip-path:polygon(0 0,0 0,0 0)",
+    "position:absolute;left:-9999px", "position:absolute;top:-9999px", "position:absolute;left:9999px", "text-indent:-9999px",
+    "margin-left:-9999px", "transform:translateX(-9999px)", "transform:scale(0)", "transform:scale(0.01)", "letter-spacing:-1em",
+    "color:#fff", "color:#fdfdfd", "color:transparent", "color:rgba(0,0,0,0.02)", "background:#000;color:#000",
+    "background:linear-gradient(#fff,#fefefe);color:#fff", "background:#000;height:0;color:#fff", "-webkit-text-fill-color:#fff",
+    "content-visibility:hidden",
+]
+
+
+@pytest.mark.parametrize("around", [False, True])
+def test_nothing_hidden_is_sent(pane, around):
+    """Every way to hide words and links, on the element itself and on one around it."""
+    def hidden(number, style):
+        inside = f'WORDS{number} <a href="https://hidden{number}.example/" style="color:inherit">LINK{number}</a>'
+        inner = f"<div><span>{inside}</span></div>" if around else inside
+        return f'<div style="{style}">{inner}</div>'
+    text, links = _check(pane, "<p>Before.</p>" + "".join(hidden(n, style) for n, style in enumerate(HIDING)) + ASK + DOC)
+    sent = text + " ".join(links)
+    assert [style for n, style in enumerate(HIDING) if f"WORDS{n} " in sent or f"LINK{n}" in sent or f"hidden{n}." in sent] == []
+    assert text.split("\n")[0] == "Before." and "I need five gift cards" in text and links == ["http://sign-in.example/verify"]
+
+
+@pytest.mark.parametrize("html", [
+    '<body style="display:none"><style>.leak{color:red}</style><p>SECRET</p></body>',
+    '<body style="visibility:hidden"><p>SECRET</p></body>', '<details><summary>More</summary>SECRET <p>SECRET</p></details>',
+])
+def test_a_hidden_page_gives_no_words(pane, html):
+    page = pane({**EMAIL, "html": html, "phone": True}, SCAM)
+    _tap(page)
+    [sent] = page.sent
+    assert "SECRET" not in sent["raw"] and "leak" not in sent["raw"]
+
+
+@pytest.mark.parametrize("style", [
+    "font-size:0", "max-height:0;overflow:hidden;opacity:0", "color:#fff", "position:absolute;left:-9999px;width:600px", "position:absolute;top:5000px",
+    "height:18px;overflow:hidden", "background:url(https://pics.example/a.png);color:#fff",
+])
+def test_hidden_words_and_links_take_no_room(pane, style):
+    decoys = "".join(f'<a href="https://shop{n}.example/" style="color:inherit">.</a>' for n in range(30))
+    text, links = _check(pane, f'<div style="{style}">{FILLER}{decoys}</div>{ASK}{DOC}')
+    assert "I need five gift cards for a client today." in text and "http://sign-in.example/verify" in links
+    assert len(text) <= 2000 and len(links) <= 25
+
+
+@pytest.mark.parametrize("blank", ["&nbsp;", "&#847;&zwnj;&nbsp;", "&#8203;", "&#10240;", "&#12644;"])
+def test_blank_letters_take_no_room(pane, blank):
+    text, links = _check(pane, f"<p>Hello</p><div>{blank * 2500}</div>{ASK}{DOC}")
+    assert "I need five gift cards" in text and links == ["http://sign-in.example/verify"]
+
+
+@pytest.mark.parametrize("html", [
+    '<div style="background:#000"><p style="color:#fff">{}</p></div>', '<table bgcolor="#000000"><tr><td><font color="#ffffff">{}</font></td></tr></table>',
+    '<div style="opacity:0.7;color:#666">{}</div>', '<div style="float:left;font-size:9px">{}</div>',
+    '<div style="visibility:hidden"><b style="visibility:visible">{}</b></div>',
+    '<div style="height:0;overflow:hidden"><p style="position:absolute">{}</p></div>',
+    '<table background="https://pics.example/dark.png"><tr><td style="color:#fff">{}</td></tr></table>',
+    '<img src="https://pics.example/dark.png" width="600" height="90"><p style="color:#fff;position:absolute;top:10px">{}</p>',
+    '<p style="color:#fff;text-shadow:0 0 3px #000">{}</p>', '<div dir="rtl">{}</div>', '<body style="height:0;overflow:hidden">{}</body>',
+    '<div style="background:linear-gradient(90deg,#f00,#00f);-webkit-background-clip:text;color:transparent">{}</div>',
+    '<div style="height:200px;overflow:auto"><p style="height:400px">Terms</p>{}</div>', '<div style="writing-mode:vertical-rl">{}</div>',
+    '<details open><summary>More</summary>{}</details>', '<div style="position:relative;top:700px">{}</div>',
+])
+def test_what_can_be_seen_is_sent(pane, html):
+    text, links = _check(pane, html.format('Pay <a href="http://sign-in.example/verify" style="color:inherit">the fee</a> to\n day &#128666; caf&eacute;&#769;'))
+    assert text.replace("Terms", "").replace("More", "").strip() == "Pay the fee to day \U0001F69A caf\u00e9\u0301"
+    assert links == ["http://sign-in.example/verify"]
+
+
+def test_words_stay_as_a_person_reads_them(pane):
+    text, _ = _check(pane, "<p>Dear Sam,</p><p>pay<b>pal</b> and<span style='display:none'>XX</span>roid<br>two\n lines</p>"
+                           "<table><tr><td>One</td><td>Two</td></tr><tr><td>Three</td></tr></table><div>A<div>B</div>C</div>")
+    assert text == "Dear Sam,\n\npaypal android\ntwo lines\n\nOne\tTwo\nThree\nA\nB\nC"
+
+
+@pytest.mark.parametrize("style", ["display:none", "font-size:0", "float:right;font-size:0", "position:absolute;left:-999px", "opacity:0;float:left"])
+def test_a_hidden_scrap_does_not_break_a_word(pane, style):
+    scrap = f'<span style="{style}"> once <b> </b></span>'
+    assert _check(pane, f"<p>Rece{scrap}ntly we det{scrap}ected</p><p>it</p>")[0] == "Recently we detected\n\nit"
+
+
+TO = 'href="http://sign-in.example/verify"'
+PIC = 'src="https://pics.example/button.png"'
+
+
+@pytest.mark.parametrize("html", [
+    f"<a {TO}><img {PIC}></a>", f'<a {TO}><img {PIC} alt=""></a>', f'<a {TO}><img {PIC} style="width:100%;height:auto" loading="lazy"></a>',
+    f'<a {TO}><img srcset="https://pics.example/b.png 1x"></a>', f'<a {TO}><picture><source srcset="https://pics.example/b.png"><img {PIC}></picture></a>',
+    f'<a {TO}><div style="float:left">Open it</div></a>', f'<a {TO} style="display:contents">Open it</a>',
+    f'<a {TO} style="display:contents"><img {PIC}></a>', f'<a {TO}><b style="position:absolute;top:50px">Open it</b></a>',
+    f'<img {PIC} width="600" height="300"><a {TO} style="position:absolute;left:0;top:0;width:600px;height:300px"></a>',
+    f'<img usemap="#m" {PIC} width="600" height="300"><map name="m"><area shape="rect" coords="0,0,600,300" {TO}></map>',
+    f'<img usemap="#m" {PIC}><map name="m"><area shape="circle" coords="200,200,90" {TO}></map>',
+    f'<map name="m"><area shape="default" {TO}></map><img usemap="#m" {PIC}>',
+])
+def test_a_link_somebody_can_tap_is_sent(pane, html):
+    assert _check(pane, "<p>Your document is ready.</p>" + html)[1] == ["http://sign-in.example/verify"]
+
+
+def test_a_link_without_https_in_front_is_sent(pane):
+    text = '<a href="//sign-in.example/verify">One</a> <a href="/verify">Two</a> <a href="#top">Three</a> <a href=" \\\\other.example/x">Four</a>'
+    assert _check(pane, text)[1] == ["https://sign-in.example/verify", "https://other.example/x"]
+
+
+@pytest.mark.parametrize("decoy", [
+    '<a style="position:absolute;left:-9999px" href="https://shop{}.example/">.</a>', '<a style="visibility:hidden" href="https://shop{}.example/">x</a>',
+    '<a href="https://shop{}.example/"><img src="https://pics.example/p.png" width="1" height="1"></a>', '<a href="https://shop{}.example/"></a>',
+    '<a href="https://shop{}.example/">&nbsp;</a>', '<map name="m"><area coords="0,0,0,0" href="https://shop{}.example/"></map>',
+    '<map name="nowhere"><area coords="0,0,90,90" href="https://shop{}.example/"></map>',
+])
+def test_links_nobody_sees_take_no_room(pane, decoy):
+    html = '<img usemap="#m" src="https://pics.example/p.png">' + "".join(decoy.format(n) for n in range(30)) + DOC
+    assert _check(pane, html)[1] == ["http://sign-in.example/verify"]
+
+
+def test_a_very_large_email_is_read_in_time(pane):
+    rows = "".join(f'<tr><td style="color:#fff">x{n}</td><td><a href="https://shop{n}.example/">Offer {n}</a></td></tr>' for n in range(4000))
+    text, links = _check(pane, f"{ASK}<table>{rows}</table>")
+    assert text.startswith("I need five gift cards") and "x1" not in text and len(links) == 25
