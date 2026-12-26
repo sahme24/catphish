@@ -767,7 +767,8 @@ _BY_FINDING = {
     "Your account, reported by mistake": "account",
 }
 # Blackmail and threats. None of the plans fits, whatever else is in it.
-_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to you or your family"))
+_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to share private pictures",
+                       "Threat to you or your family"))
 
 
 def _story(text: str) -> str:
