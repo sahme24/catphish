@@ -23,6 +23,7 @@
   const FINGER = 24;            // px. An empty link this big is still easy to tap
   const SCREEN = 600;           // px. The height of the frame the email is laid out in
   const PICTURES_MS = 1500;
+  const MOST_COMPARED = 2e7;    // about a second's work
   // Stands in for every picture, so its place and size stay and nothing is loaded.
   const PICTURE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'/%3E";
   // Characters that show nothing. Not all of them count as spaces in JavaScript.
@@ -206,6 +207,7 @@
       : { left: 0, top: 0, right: WIDEST, bottom: Infinity };
     const places = new Map();
     const texts = [];
+    let compared = 0;
     let painted = null;         // everything with a colour or a picture, once somebody asks
 
     // First where everything is, then what shows: what lies behind words can come after them.
@@ -475,6 +477,9 @@
         .filter(({ paint }) => paint)
         .map(({ other, node, paint }) => ({ other, box: overlap(own.box(node), other.around), unknown: paint.unknown,
           colours: [paint.colour, ...(paint.shades || [])].filter((colour) => colour && colour[3] >= FAINT) }));
+      // An email made to keep us busy gets "can't be told" for the rest of its words.
+      compared += painted.length;
+      if (compared > MOST_COMPARED) return true;
       const mine = new Set();
       for (let one = at; one; one = one.above) mine.add(one);
       return painted.some(({ other, box, unknown, colours }) => holdsPoint(box, x, y) && !mine.has(other)
