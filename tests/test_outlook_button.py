@@ -2,20 +2,24 @@
 files against a stand-in for Microsoft's script (tests/outlook_addin/standin.js):
 in Node for every request and every answer, in a browser for what a person sees."""
 
+import contextlib
 import json
 import re
 import shutil
 import struct
 import subprocess
+import threading
+import time
 import xml.etree.ElementTree as ET
 from email.utils import getaddresses
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 import app as app_module
-from test_site_pages_browser import site  # noqa: F401  (a fixture)
+from test_site_pages_browser import site, sync_api  # noqa: F401  (a fixture)
 from threadline import db, scanner
 from threadline.parser import parse_email
 
@@ -162,6 +166,27 @@ def test_a_long_reply_to_keeps_every_address(value, addresses):
     made = run(email={**EMAIL, "headers": f"Reply-To: {value}\r\nDate: today\r\n"})
     [line] = [line for line in json.loads(made["sent"][0]["body"])["raw"].splitlines() if line.startswith("Reply-To: ")]
     assert [address for _, address in getaddresses([line.removeprefix("Reply-To: ")])] == addresses
+
+
+@needs_node
+@pytest.mark.parametrize("value, addresses", [
+    ("<x@evil.example> ({pad}, a@bank.example)", ["x@evil.example"]),
+    ("x@evil.example (one (two, a@bank.example) {pad}, b@bank.example)", ["x@evil.example"]),
+    (r"<x@evil.example> (\) {pad}, a@bank.example \( )", ["x@evil.example"]),
+    ('<x@evil.example> (" {pad}, a@bank.example)', ["x@evil.example"]),
+    ("({pad}, a@bank.example) Desk <x@evil.example>", ["x@evil.example"]),
+    ("<x@evil.example> ({pad}, a@bank.example", ["x@evil.example"]),                # it never ends
+    ("Desk ( {pad} <x@evil.example>", ["x@evil.example"]),
+    ('"Desk (one" <x@evil.example>, {pad} "two)" <y@evil.example>', ["x@evil.example", "y@evil.example"]),    # no comment at all
+    (r'"a\" (b" <x@evil.example> ({pad}, a@bank.example)', ["x@evil.example"]),
+    ("(" * 40000 + "<x@evil.example>", ["x@evil.example"]),
+])
+def test_an_address_in_a_comment_is_no_reply_to(value, addresses):
+    made = run(email={**EMAIL, "headers": f"Reply-To: {value.replace('{pad}', ' ' * 500)}\r\nDate: today\r\n"})
+    raw = json.loads(made["sent"][0]["body"])["raw"]
+    [line] = [line for line in raw.splitlines() if line.startswith("Reply-To: ")]
+    assert [address for _, address in getaddresses([line.removeprefix("Reply-To: ")])] == addresses
+    assert "bank" not in line and parse_email(raw).reply_to == addresses[-1]
 
 
 @needs_node
@@ -497,6 +522,76 @@ def test_it_sends_the_words_and_links_a_person_sees(pane):
     assert "its links, not attached files" in page.locator(".fine").inner_text() and "couldn't read" not in page.locator("#out").inner_text()
 
 
+def _wants_to_load(where):
+    """An email that asks for something from `where` in every way we know."""
+    def at(way):
+        return f"{where}?{way}"
+    return f"""<html><head><style>@import "{at('import')}"; @font-face{{font-family:t;src:url({at('font')})}}
+p{{font-family:t;background:url({at('background')});cursor:url({at('cursor')}),auto}} li{{list-style-image:url({at('list')})}}
+p::before{{content:url({at('before')})}} div{{-webkit-mask-image:url({at('mask')});mask-image:url({at('mask')});float:left;shape-outside:url({at('shape')})}}
+b{{filter:url({at('filter')}#a);clip-path:url({at('clip')}#a);border:1px solid;border-image:url({at('border')}) 1}}</style>
+<link rel="stylesheet" href="{at('link')}"><link rel="preload" as="image" href="{at('preload')}">
+<meta http-equiv="Content-Security-Policy" content="default-src *"></head><body background="{at('body')}">
+<p style="background-image:image-set(url({at('set')}) 1x)">Hi</p><p>Ho</p><ul><li>a</li></ul><div>d</div><b>b</b><img src="{at('img')}"><img srcset="{at('srcset')} 1x">
+<img src="{at('lazy')}" loading="lazy"><picture><source srcset="{at('source')}"><img src="{at('inner')}"></picture><video poster="{at('poster')}" src="{at('video')}" autoplay></video>
+<audio autoplay><source src="{at('audio')}"></audio><svg><style>@import "{at('svgstyle')}";</style><image href="{at('svg')}" width="9" height="9"/>
+<image xlink:href="{at('svgx')}" width="9" height="9"/><use href="{at('use')}#a"/><image width="9" height="9"><animate attributeName="href" values="{at('animate')}" dur="1s"/></image>
+<filter id="z"><feImage href="{at('fe')}"/></filter><rect filter="url(#z)" width="9" height="9" style="fill:url({at('fill')}#a)"/></svg>
+<input type="image" src="{at('input')}"><table background="{at('table')}"><tr><td background="{at('cell')}">x</td></tr></table><iframe src="{at('frame')}"></iframe>
+<object data="{at('object')}"></object><embed src="{at('embed')}"><a href="{at('a')}" ping="{at('ping')}">link</a></body></html>"""
+
+
+@pytest.mark.parametrize("ours", [True, False])
+def test_reading_the_email_loads_nothing_at_all(pane, site, monkeypatch, ours):  # noqa: F811
+    """Counted where requests leave the browser and where they arrive: at our own
+    site, and at a server that stands in for the sender's."""
+    asked, left, visits, real = [], [], set(), type(app_module.app).__call__
+
+    async def written_down(self, scope, receive, send):
+        if scope["type"] == "http":
+            asked.append((scope["method"], scope["path"], scope["query_string"].decode(), b"cookie" in dict(scope["headers"])))
+        await real(self, scope, receive, send)
+
+    class Sender(BaseHTTPRequestHandler):
+        def do_GET(self):
+            visits.add(self.path)
+            self.send_error(404)
+
+        def log_message(self, *said):
+            pass
+
+    monkeypatch.setattr(type(app_module.app), "__call__", written_down)
+    sender = ThreadingHTTPServer(("127.0.0.1", 0), Sender)
+    threading.Thread(target=sender.serve_forever, daemon=True).start()
+    html = _wants_to_load("/api/config" if ours else f"http://127.0.0.1:{sender.server_port}/x")
+    try:
+        page = pane({**EMAIL, "html": html})
+        page.context.add_cookies([{"name": "__session", "value": "someone", "url": page.url}])
+        page.wait_for_load_state("networkidle")
+        assert {path for _, path, _, _ in asked if not path.startswith("/static/")} <= {PANE, "/outlook/pane.css", "/outlook/pane.js", "/favicon.ico"}
+        page.route(re.compile(r"/api/config|/x\?"), lambda route: (left.append(route.request.url), route.continue_()))
+        asked.clear()
+        _tap(page)
+        page.wait_for_timeout(700)
+        assert left == []
+        # The answer brings letters of its own along, from the pane's own styles.
+        assert [one for one in asked if not one[1].startswith("/static/fonts/")] == [("POST", "/api/scan", "", False)] and visits == set()
+        # In a page without our rules the same email does load things, so this test would see it.
+        bare = site[0].new_page()
+        if ours:
+            bare.goto(site[1] + "/healthz")
+            bare.evaluate("(html) => { document.open(); document.write(html); document.close(); }", html)
+        else:
+            bare.set_content(html, wait_until="commit")
+        time.sleep(1)       # not the page's own clock: loading all of this crashes one Safari
+        with contextlib.suppress(sync_api.Error):
+            bare.close()
+        assert len({query for _, path, query, _ in asked if path == "/api/config"} if ours else visits) >= 10
+    finally:
+        sender.shutdown()
+        sender.server_close()
+
+
 def test_a_real_check_is_a_guests_and_is_not_saved(pane, monkeypatch, tmp_path):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "outlook.db"))
     db.init_db()
@@ -606,6 +701,13 @@ HIDING = [
     "color:#fff", "color:#fdfdfd", "color:transparent", "color:rgba(0,0,0,0.02)", "background:#000;color:#000",
     "background:linear-gradient(#fff,#fefefe);color:#fff", "background:#000;height:0;color:#fff", "-webkit-text-fill-color:#fff",
     "content-visibility:hidden",
+    "color:color(srgb 0 0 0 / 0)", "color:color(srgb 1 1 1)", "color:oklch(1 0 0)", "color:lab(100 0 0)", "color:color-mix(in srgb, #fff 99%, #000)",
+    "background:oklch(0 0 0);color:lab(0 0 0)", "background:linear-gradient(oklch(1 0 0),#fff);color:#fff",
+    "filter:brightness(1) opacity(0)", "filter:opacity(1) opacity(0)", "filter:opacity(.3) opacity(30%)", "color:#fff;text-shadow:0 0 3px #fff",
+    "clip-path:ellipse(0 0)", "clip-path:ellipse(100% 0px)", "clip-path:inset(calc(50% + 1px))", "clip-path:inset(0 0 calc(100% - 1px) 0)",
+    "clip-path:circle(closest-side at 0 0)", "clip-path:circle(1px at 0 0)", "clip-path:polygon(0 0,100% 100%,0 0)", "clip-path:path('M 0 0')",
+    "clip-path:path('M0 0L1 0L1 1Z')", "scale:0", "visibility:hidden;background:#000",
+    "position:absolute;left:-999px;height:80px;width:90px;overflow:auto",
 ]
 
 
@@ -693,6 +795,68 @@ def test_a_hidden_scrap_does_not_break_a_word(pane, style):
     assert _check(pane, f"<p>Rece{scrap}ntly we det{scrap}ected</p><p>it</p>")[0] == "Recently we detected\n\nit"
 
 
+@pytest.mark.parametrize("html", [
+    # Paint that is no background colour of an element around the words.
+    '<div style="color:#fff;box-shadow:inset 0 0 0 999px #000">{}</div>', '<div style="height:1px;box-shadow:0 0 0 900px #000"></div><div style="color:#fff">{}</div>',
+    '<style>.b{{position:relative;color:#fff}}.b::before{{content:"";position:absolute;inset:0;background:#000;z-index:-1}}</style><div class="b">{}</div>',
+    '<style>@media all{{.b{{position:relative;color:#fff}}.b:after{{content:"";position:absolute;top:0;left:0;width:100%;height:100%;background:#000;z-index:-1}}}}</style><div class="b">{}</div>',
+    '<div style="border-top:200px solid #000;height:0"></div><div style="color:#fff;margin-top:-150px">{}</div>',
+    '<div style="position:relative"><b style="position:absolute;font-size:200px;line-height:1;left:0;top:0">&#9608;&#9608;&#9608;&#9608;</b><div style="position:relative;color:#fff">{}</div></div>',
+    '<span style="background:#000;color:#000"><div>{}</div></span>', '<div style="visibility:hidden;background:#000;color:#000"><p style="visibility:visible">{}</p></div>',
+    '<style>p{{color:#fff}}p::first-line{{color:#000}}</style><p>{}</p>', '<style>:root{{color-scheme:dark}}</style><div style="color:#fff">{}</div>',
+    '<p style="color:#fff;text-shadow:0 0 3px oklch(0 0 0)">{}</p>', '<p style="color:#fff;filter:invert(1)">{}</p>',
+    # A box somebody can scroll, or one that is bigger on the screen than it says.
+    '<div style="height:80px;overflow:auto"><div style="height:120px"></div>{}</div>', '<div style="height:30px;overflow:auto"><div style="height:120px"></div>{}</div>',
+    '<div style="height:90px;overflow:hidden"><div style="height:80px;overflow:auto"><div style="height:300px"></div>{}</div></div>',
+    '<div dir="rtl" style="width:90px;overflow:auto;white-space:nowrap"><i style="display:inline-block;width:300px"></i>{}</div>',
+    '<div style="height:60px;overflow:auto;display:flex;flex-direction:column-reverse"><i style="flex:none;height:200px"></i><div style="flex:none">{}</div></div>',
+    '<div style="width:320px;overflow:hidden;transform:scale(2);transform-origin:0 0"><div style="margin-left:170px">{}</div></div>',
+    '<div style="width:320px;overflow:hidden;scale:2;transform-origin:0 0"><div style="margin-left:170px">{}</div></div>',
+    '<div style="width:600px;overflow:hidden;transform:rotate(3deg)">{}</div>',
+    '<div style="width:1700px;text-align:right">{}</div>',
+    # What a moment later looks different.
+    '<style>@keyframes in{{to{{opacity:1}}}}div{{opacity:0;animation:in 1s 2s forwards}}</style><div>{}</div>',
+])
+def test_words_a_person_may_see_are_never_dropped(pane, html):
+    text, links = _check(pane, html.format('<b style="font-weight:400">Pay <a href="http://sign-in.example/verify" style="color:inherit">the fee</a> today.</b>'))
+    assert re.sub(r"[\s\u2588]+", " ", text).strip() == "Pay the fee today." and links == ["http://sign-in.example/verify"]
+
+
+def test_accents_never_hide_words_or_take_their_place(pane):
+    text, links = _check(pane, f"<p>Hello{chr(0x345) * 2500}</p>{ASK.replace('today', 'today' + chr(0x345) * 1500)}{DOC}")
+    assert "I need five gift cards for a client today" in text and links == ["http://sign-in.example/verify"] and len(text) < 100
+    # Letters that hold accents of their own stay whole.
+    assert _check(pane, "<p>vie&#803;&#770;t \u0645\u064f\u0631\u064e\u062d\u0651\u064e\u0628\u064b\u0627 \u0e19\u0e49\u0e33</p>")[0] == (
+        "vie\u0323\u0302t \u0645\u064f\u0631\u064e\u062d\u0651\u064e\u0628\u064b\u0627 \u0e19\u0e49\u0e33")
+
+
+@pytest.mark.parametrize("around", [
+    # A background that paints nothing, or somewhere else.
+    '<div style="color:#fff;background:linear-gradient(#000,#000) 0 0/0 0 no-repeat">{}</div>',
+    '<div style="color:#fff;background:linear-gradient(#000,#000) 0 0/9px 9px no-repeat">{}</div>',
+    '<div style="background:#000;color:#fff;height:20px"><br>{}</div>', '<span style="background:#000;color:#fff"><div>{}</div></span>',
+    '<div style="visibility:hidden;background:#000;color:#fff"><div style="visibility:visible">{}</div></div>',
+    # Under something else.
+    '<div style="position:relative"><div>{}</div><div style="position:absolute;inset:0;background:#fff"></div></div>',
+    '<div style="position:relative"><div>{}</div><img src="https://pics.example/a.png" style="position:absolute;left:0;top:0;width:100%;height:100%"></div>',
+    '<style>.b{{position:relative}}.b::after{{content:"";position:absolute;inset:0;background:#fff}}</style><div class="b">{}</div>',
+    '<div style="position:relative;overflow:hidden"><div>{}</div><i style="position:absolute;left:0;top:0;width:1px;height:1px;box-shadow:0 0 0 900px #fff"></i></div>',
+    '<div style="background:#fff"><div style="position:relative;z-index:-1">{}</div></div>',
+    # Behind something that changes how it looks, or out of sight until somebody scrolls.
+    '<div style="-webkit-mask-image:linear-gradient(transparent,transparent);mask-image:linear-gradient(transparent,transparent)">{}</div>',
+    '<div style="filter:contrast(0)">{}</div>', '<div style="height:40px;overflow:auto"><p style="height:90px"></p>{}</div>',
+    '<div style="position:absolute;left:820px;top:0;width:300px">{}</div>', '<div style="line-height:0;width:300px">{}</div>', '<div style="letter-spacing:-.4em">{}</div>',
+])
+def test_what_may_be_hidden_never_pushes_out_what_shows(pane, around):
+    """All of it is sent after everything that shows for sure, in at most half of the room."""
+    decoys = around.format("Lunch notes. " * 200 + "".join(f'<a href="https://decoy{n}.example/" style="color:inherit">d{n}</a> ' for n in range(30)))
+    shown = "".join(f'<p><a href="https://shop{n}.example/">Offer {n}</a></p>' for n in range(30))
+    text, links = _check(pane, f"{decoys}{ASK}{DOC}{shown}<p>{'The roses did well. ' * 200}</p>")
+    assert "I need five gift cards for a client today." in text and "http://sign-in.example/verify" in links
+    assert len(re.findall(r"Lunch notes\. ", text)) * 13 <= 1000 and sum("decoy" in link for link in links) <= 12
+    assert len(text) > 1900 and len(links) == 25
+
+
 TO = 'href="http://sign-in.example/verify"'
 PIC = 'src="https://pics.example/button.png"'
 
@@ -706,6 +870,14 @@ PIC = 'src="https://pics.example/button.png"'
     f'<img usemap="#m" {PIC} width="600" height="300"><map name="m"><area shape="rect" coords="0,0,600,300" {TO}></map>',
     f'<img usemap="#m" {PIC}><map name="m"><area shape="circle" coords="200,200,90" {TO}></map>',
     f'<map name="m"><area shape="default" {TO}></map><img usemap="#m" {PIC}>',
+    # Whatever it looks like, a finger lands on it.
+    f'<div style="position:relative"><img {PIC} width="600" height="300"><a {TO} style="opacity:0;position:absolute;inset:0"></a></div>',
+    f'<div style="position:relative"><img {PIC} width="600" height="300"><a {TO} style="opacity:0;position:absolute;inset:0">Open</a></div>',
+    f'<img usemap="#m" {PIC} width="600" height="300" style="opacity:0"><map name="m"><area coords="0,0,600,300" {TO}></map>',
+    f'<style>a::after{{content:"";position:absolute;inset:0}}</style><div style="position:relative;height:90px;width:90px"><a {TO}></a></div>',
+    f'<a {TO}><img {PIC} width="6" height="6"></a>', f'<a {TO}><img {PIC} width="600" height="4"></a>',
+    f'<a {TO}><svg width="14" height="14"><path d="M0 0L14 0L14 14Z"/></svg></a>',
+    f'<svg width="0" height="0"><symbol id="i"><rect width="20" height="20"/></symbol></svg><a {TO}><svg width="20" height="20"><use href="#i"/></svg></a>',
 ])
 def test_a_link_somebody_can_tap_is_sent(pane, html):
     assert _check(pane, "<p>Your document is ready.</p>" + html)[1] == ["http://sign-in.example/verify"]
@@ -721,10 +893,36 @@ def test_a_link_without_https_in_front_is_sent(pane):
     '<a href="https://shop{}.example/"><img src="https://pics.example/p.png" width="1" height="1"></a>', '<a href="https://shop{}.example/"></a>',
     '<a href="https://shop{}.example/">&nbsp;</a>', '<map name="m"><area coords="0,0,0,0" href="https://shop{}.example/"></map>',
     '<map name="nowhere"><area coords="0,0,90,90" href="https://shop{}.example/"></map>',
+    '<a href="https://shop{}.example/"><svg width="6" height="6"></svg></a>', '<a href="https://shop{}.example/"><svg width="14" height="14"><rect fill="none" width="14" height="14"/></svg></a>',
+    '<a style="opacity:0;display:block;width:90px;height:90px;pointer-events:none" href="https://shop{}.example/"></a>',
+    '<a style="visibility:hidden;display:block;width:90px;height:90px" href="https://shop{}.example/">x</a>',
 ])
 def test_links_nobody_sees_take_no_room(pane, decoy):
     html = '<img usemap="#m" src="https://pics.example/p.png">' + "".join(decoy.format(n) for n in range(30)) + DOC
     assert _check(pane, html)[1] == ["http://sign-in.example/verify"]
+
+
+@pytest.mark.parametrize("decoy", [
+    '<a href="https://decoy{}.example/"><img src="https://pics.example/p.png" width="6" height="6"></a>', '<a href="https://decoy{}.example/"><svg width="30" height="30"></svg></a>',
+    '<a href="https://decoy{}.example/"><svg width="30" height="30"><rect fill="#fff" width="30" height="30"/></svg></a>',
+    '<a href="https://decoy{}.example/" style="opacity:0;display:block;width:90px;height:30px"></a>',
+    '<a href="https://decoy{}.example/" style="position:absolute;left:0;top:0"><img src="https://pics.example/p.png" width="30" height="30"></a>',
+    '<map name="m"><area coords="0,0,8,8" href="https://decoy{}.example/"></map>',
+])
+def test_links_that_may_be_hidden_never_push_out_what_shows(pane, decoy):
+    shown = "".join(f'<p><a href="https://shop{n}.example/">Offer {n}</a></p>' for n in range(24))
+    areas = "".join(re.findall("<area[^>]*>", decoy.format(n))[0] for n in range(30)) if "<area" in decoy else ""
+    html = f'<img usemap="#m" src="https://pics.example/p.png" width="90" height="90"><map name="m">{areas}</map>' if areas else "".join(decoy.format(n) for n in range(30))
+    links = _check(pane, html + DOC + shown)[1]
+    assert "http://sign-in.example/verify" in links and len(links) == 25 and sum("decoy" in link for link in links) <= 12
+
+
+def test_a_picture_or_a_drawing_somebody_sees_comes_first(pane):
+    """A finger's size is enough to be sure, and so is a drawing with a colour of its own."""
+    decoys = "".join(f'<a href="https://decoy{n}.example/"><img {PIC} width="9" height="9"></a>' for n in range(30))
+    seen = [f'<a href="https://seen{n}.example/">{what}</a>' for n, what in enumerate(
+        [f'<img {PIC} width="24" height="24">', '<svg width="30" height="30"><rect fill="#06c" width="30" height="30"/></svg>'] * 12)]
+    assert sum("seen" in link for link in _check(pane, decoys + "".join(seen))[1]) >= 13
 
 
 def test_a_very_large_email_is_read_in_time(pane):
