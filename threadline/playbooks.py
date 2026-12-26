@@ -747,6 +747,17 @@ _BY_FINDING = {
     "Easy job on a chat app": "job",
     "Job that sends you a check first": "job",
     "Job offer that wants your other email address": "job",
+    "Job offer with something to open or sign": "job",
+    "Job offer without an interview": "job",
+    "Job test that runs code on your computer": "job",
+    "Recruiter who wants your protection off": "job",
+    "Job that starts on a chat app": "job",
+    "Job that wants money first": "job",
+    "Job that has you pass on money or parcels": "job",
+    "Job that asks for your ID or bank login": "job",
+    "Job for students that wants your details": "job",
+    "Too much pay for an easy job": "job",
+    "Recruiter who doesn't name the job": "job",
     "Family member with a new number": "family",
     "Someone stuck who needs money": "family",
     "Someone in trouble who needs money": "family",
@@ -781,7 +792,8 @@ _BY_FINDING = {
     "A job that costs money first": "job",
 }
 # Blackmail and threats. None of the plans fits, whatever else is in it.
-_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to you or your family", "Says it hacked you"))
+_THREATS = frozenset(("Blackmail that wants crypto", "Threat to share a video of you", "Threat to share private pictures",
+                       "Threat to you or your family", "Says it hacked you"))
 
 
 _PAID_IN_CRYPTO = "Wants money in gift cards or crypto"

@@ -22,6 +22,7 @@ from .email_picture import (
 from .email_tricks import WANTS_DETAILS, about_scams, email_tricks, nobody_greeted, without_promises, without_tales
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
+from .job_offers import text_job_findings
 from .known_numbers import as_links, in_digits, without_payees
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .own_site import own_sites
@@ -34,6 +35,7 @@ from .stories import (
     sentences, story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_calls import call_findings
+from .text_classics import classic_findings
 from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
@@ -250,7 +252,8 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole)
+            french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole) or \
+            classic_findings(text)
         if found:
             return found
     return []
@@ -347,6 +350,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
     lines, disguised = reveal(message)
+    as_sent = lines
     # A picture of a text shows a sender or a few lines. A page of words and nothing around it is mostly an email.
     long = bool(letter) or from_picture and not (seen_sender or sender.strip()) and len(lines.split()) >= _A_PAGE
     if letter:
@@ -422,6 +426,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         if mail and mail[0].weight >= sum(f.weight for f in told):
             told = mail
     findings += told
+    findings += text_job_findings(as_sent, [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls], findings)
     if letter and not explains and not any(f.title == WANTS_DETAILS for f in told):
         findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings), calls_the_company(words), not told),) if f]
     if shown and shown.address:

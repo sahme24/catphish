@@ -10,6 +10,8 @@ import app as app_module
 from threadline import ai, db, mailer, outcome
 from threadline.models import WARN, Case, Finding
 
+from quick_db import no_disk_wait
+
 INBOX = "inbox@example.org"
 SECRET = "Dear Ann, your parcel is waiting"
 
@@ -47,7 +49,7 @@ class Now:
 
 
 @pytest.fixture(autouse=True)
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "notes.db"))
     monkeypatch.setenv("REPORTIT_SMTP_USER", "robot@example.org")
     monkeypatch.setenv("REPORTIT_SMTP_PASSWORD", "x")
@@ -57,6 +59,7 @@ def site(monkeypatch, tmp_path):
     monkeypatch.setattr(mailer, "threading", SimpleNamespace(Thread=Now))
     monkeypatch.setattr(ai, "_failed_in_a_row", 0, raising=False)
     Mail.sent, Mail.connects, Mail.logs_in = [], True, True
+    no_disk_wait(monkeypatch, request)
     db.init_db()
 
 
