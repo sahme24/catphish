@@ -12,8 +12,8 @@
 <link rel="stylesheet" href="/static/theme.css?v=20261224">
 <style>
   .policy { max-width: 68ch; margin: 0 auto; padding: 56px 24px 96px; line-height: 1.7; }
-  .policy h1 { font-size: clamp(34px, 5vw, 48px); margin: 0 0 8px; }
-  .policy h2 { font-size: 25px; margin: 44px 0 10px; }
+  .policy h1 { font-size: clamp(2.125rem, 5vw, 3rem); margin: 0 0 8px; }
+  .policy h2 { font-size: 1.5625rem; margin: 44px 0 10px; }
   .policy .date { color: var(--dim); margin: 0 0 28px; }
   .policy li { margin: 8px 0; }
   .policy .summary { padding: 16px 20px; border: 1px solid var(--line); border-radius: 12px;
@@ -22,8 +22,9 @@
 </style>
 </head>
 <body>
+<a class="btn skip" id="skip" href="#main">Skip to content</a>
 <header id="topbar"></header>
-<main class="policy">
+<main class="policy" id="main">
   <h1>Terms of use</h1>
   <p class="date">Last updated 22 December 2026. Covers the CatPhish website, the forward-to-scan
     address and the extensions for Chrome and Firefox.</p>

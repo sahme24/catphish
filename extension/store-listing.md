@@ -49,6 +49,10 @@ Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
 
+## What's new in 1.9.3
+
+- CatPhish no longer counts down your scans. It tells you when today's are used up.
+
 ## What's new in 1.9.2
 
 - Bug fixes and detection improvements.

@@ -4,7 +4,7 @@
 :root { --side: max(60px, calc((100vw - 1320px) / 2)); }
 body { font-size: var(--text-lg); line-height: var(--leading-body); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
-h1, h2, .brand, .answer, dt, .number { font-family: var(--font-display); }
+h1, h2, .brand, .answer, dt { font-family: var(--font-display); }
 h1, h2 { font-weight: var(--weight-display); }
 .lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
 .small { font-size: 14px; color: var(--dim); }
@@ -130,7 +130,6 @@ table { width: 100%; border-collapse: collapse; font-size: 16px; }
 th, td { padding: 15px 0; border-top: 1px solid var(--line); font-weight: var(--weight-body); text-align: left; }
 td { width: 29%; }
 thead th, thead td { padding-top: 0; border: 0; color: var(--dim); font-size: 14px; }
-.number { font-size: 28px; font-weight: var(--weight-display); line-height: 1; }
 .sheet .small { margin-top: 14px; }
 .sheet .small + .small { margin-top: var(--space-1); }
 

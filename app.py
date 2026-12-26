@@ -82,7 +82,7 @@ async def _lifespan(_app):
     stop_reports.set()
 
 
-app = FastAPI(title="CatPhish", version="1.9.2", lifespan=_lifespan)
+app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan)
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -3065,9 +3065,10 @@ async def _investigate(case_data, user, own_key, extension, send):
     if own_key is None:
         used, refresh_at = await admission.in_thread(db.deep_usage, user["id"])
         if used >= _DEEP_DAILY_LIMIT:
+            # How many there are is never said, only that they ran out
+            # (owner decision, 26 Dec 2026).
             await send("quota", refresh_at=refresh_at,
-                       message=f"You've used your {_DEEP_DAILY_LIMIT} deep "
-                               "investigations for today.")
+                       message="You've used today's deep investigations.")
             return
         exhausted = await admission.in_thread(
             db.reserve_paid_use, user["id"], "deep", _DEEP_DAILY_LIMIT, _SERVER_DEEP_LIMIT)
