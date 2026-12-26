@@ -29,7 +29,7 @@ from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 _PATHS = {"/api/scan", "/api/scan/image", "/api/inbound/email", "/api/explain",
-          "/api/investigate", "/api/open-link", "/ws/scan", "/ws/investigate"}
+          "/api/investigate", "/api/open-link", "/api/gmail/check", "/ws/scan", "/ws/investigate"}
 _BODY_BYTES = 6 * 1024 * 1024
 _UPLOAD_SECONDS = 30
 _SILENT_SECONDS = 5    # an upload that sends nothing for this long is dropped
@@ -46,6 +46,8 @@ _DOOR_WAITERS = 50
 # Chrome stops an extension whose request has no answer after 30 seconds, so
 # the extension's streamed requests leave the line before that.
 _STREAM_WAIT_SECONDS = 20
+# Gmail ends a tap on our button after 30 seconds, and the check needs most of those.
+_GMAIL_WAIT_SECONDS = 6
 _BUSY = "The scanner is busy. Please try again shortly."
 _LIMIT = "Too many scans. Please wait a minute before trying again."
 # While our database is stuck or the disk is full. Never names the fault.
@@ -269,9 +271,10 @@ class Attempts:
 class WorkGuard:
     """Apply the same limits before parsing HTTP uploads and WebSocket scans."""
 
-    def __init__(self, app, identity):
+    def __init__(self, app, identity, switched_off=lambda path: False):
         self.app = app
         self.identity = identity
+        self.switched_off = switched_off    # an address nobody can use yet has nothing to limit
 
     async def __call__(self, scope, receive, send):
         websocket = scope["type"] == "websocket"
@@ -280,7 +283,7 @@ class WorkGuard:
 
         connection = HTTPConnection(scope)
         path = scope["path"]
-        if path not in _PATHS:
+        if path not in _PATHS or self.switched_off(path):
             return await self.app(scope, receive, send)
         budget = connection.app.state.work_budget
         try:
@@ -290,6 +293,8 @@ class WorkGuard:
             return await _refuse(scope, receive, send, trouble(path), 503)
         streamed = connection.headers.get("accept") == "application/x-ndjson"
         wait_s = min(budget.wait_s, _STREAM_WAIT_SECONDS) if streamed else budget.wait_s
+        if path == "/api/gmail/check":
+            wait_s = min(wait_s, _GMAIL_WAIT_SECONDS)
         reserved = _BODY_BYTES if websocket else _declared(connection.headers)
         arrived = time.monotonic()
         reason = await budget.knock(who, reserved, wait_s)

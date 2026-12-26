@@ -319,7 +319,8 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
     if on_progress:
         on_progress("reputation_check_started", {"url_count": len(urls)})
 
-    attachment_hashes = [a["sha256"] for a in email.attachments if a.get("sha256")][:5]
+    # An empty file has nothing to look up. Every empty file would get the same answer.
+    attachment_hashes = [a["sha256"] for a in email.attachments if a.get("sha256") and a.get("size")][:5]
     # The rules read the words as a person sees them. What is shown and kept stays as it came.
     seen = replace(email, from_display=plain_letters(email.from_display), subject=plain_letters(email.subject),
                    body_seen=plain_letters(email.body_seen))
