@@ -365,7 +365,7 @@ def _redirect_job(link: str, already_aged: list, kind: str = "email",
         landed_links.append(link)
     found = redirects.redirect_findings(trace)
     landed = redirects.landing_domain(trace)
-    if landed != "" and landed not in already_aged:
+    if landed != "" and landed not in already_aged and not is_ip(landed):
         age = _age_finding(landed)
         if age is not None:
             found.append(age)

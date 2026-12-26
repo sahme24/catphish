@@ -981,7 +981,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
         return UrlInfo(url=sent, domain="", defanged=sent, flags=["unparseable URL"])
 
     # IP-literal target
-    if is_ip(host):
+    if _NUMBER_HOST.fullmatch(host):
         flags.append(IP_ADDRESS)
 
     # Punycode / IDN

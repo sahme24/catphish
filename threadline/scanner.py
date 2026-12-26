@@ -21,6 +21,7 @@ from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
 from .parser import ParsedEmail, parse_email
 from .playbooks import known_story
+from .public_net import public_address
 from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
@@ -29,6 +30,15 @@ from .urlscan import (
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
+
+
+def _reachable(address: str) -> bool:
+    """True for an IP address anybody on the internet can reach. Nobody can
+    collect anything at a home network's address or at the device's own."""
+    try:
+        return public_address(address)
+    except ValueError:
+        return False
 
 
 def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
@@ -46,8 +56,9 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     remaining_weight = 40  # cap the url category's total score contribution
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
-        # Words that name a site on a link to a bare number hide where it goes.
-        bare = IP_ADDRESS in flags and any(f.startswith("link text shows ") and " but points to " in f for f in flags)
+        # Words that name a site on a link to a bare number on the internet hide where it goes.
+        bare = IP_ADDRESS in flags and _reachable(domain) and any(
+            f.startswith("link text shows ") and " but points to " in f for f in flags)
         severity = BAD if bare or any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
         weight = min(20 if severity == BAD or ANYONES_PAGE in flags else 10, remaining_weight)
         remaining_weight -= weight
