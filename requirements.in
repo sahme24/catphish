@@ -4,14 +4,14 @@
 #   pip-compile --strip-extras requirements.in
 #   pip-compile --strip-extras requirements-dev.in
 # Use Python 3.12, like CI. Add --upgrade to move everything to new versions.
-fastapi>=0.165.2
-uvicorn>=0.30
+fastapi>=0.168.3
+uvicorn>=0.58.0
 # Bare uvicorn ships no WebSocket protocol implementation, so /ws/scan 404s
 # with "No supported WebSocket library detected". Starlette's TestClient talks
 # ASGI directly and does NOT catch this -- it only shows up over a real socket.
 websockets>=17.4
 requests>=2.34.2
-anthropic>=0.116   # server-side refusal fallbacks (fallbacks=[...])
+anthropic>=2.23.0   # server-side refusal fallbacks (fallbacks=[...])
 pillow>=10.0
 # Checks the signature on Microsoft sign-in tokens against Microsoft's published
 # keys. [crypto] brings cryptography, which RS256 needs.
