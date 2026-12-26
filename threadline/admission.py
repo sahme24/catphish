@@ -4,8 +4,8 @@ A place is taken only once a request has fully arrived. When every place is
 taken, a request waits in a short line instead of being turned away. A place
 is given back when the work behind it has ended, threads included.
 
-The minute window only keeps accepted requests, so even a stream of new IPs
-cannot grow it beyond the server limit. Paid daily budgets live in SQLite.
+The minute window of real work never holds more than the server limit. Paid
+daily budgets live in SQLite.
 """
 
 from __future__ import annotations
@@ -18,7 +18,8 @@ import re
 import sqlite3
 import sys
 import time
-from collections import deque
+from array import array
+from collections import OrderedDict, deque
 from contextvars import ContextVar, copy_context
 from hashlib import blake2b
 from threading import Lock
@@ -43,6 +44,8 @@ _HELD_BYTES = 75 * 1024 * 1024
 # of their request has been read yet.
 _ROOM_SECONDS = 5
 _DOOR_WAITERS = 50
+# Keeps the memory of turned-down requests small.
+_REMEMBERED = 50_000
 # Chrome stops an extension whose request has no answer after 30 seconds, so
 # the extension's streamed requests leave the line before that.
 _STREAM_WAIT_SECONDS = 20
@@ -59,6 +62,22 @@ logger = logging.getLogger(__name__)
 _running = ContextVar("running", default=None)    # what the current request still has at work
 
 
+class _Running(set):
+    """The jobs a request has at work, and what to do once its real work begins."""
+
+    def __init__(self, begin):
+        super().__init__()
+        self.begin = begin
+
+
+def work_began():
+    """The current request passed its checks. in_thread() says so by itself."""
+    running = _running.get()
+    if running is not None and running.begin:
+        begin, running.begin = running.begin, None
+        begin()
+
+
 def track(job):
     """Keep the current request's place until this task or thread has ended."""
     running = _running.get()
@@ -70,6 +89,7 @@ def track(job):
 async def in_thread(func, /, *args, **kwargs):
     """asyncio.to_thread for the work a place stands for. If the person leaves,
     the wait ends at once, but their place is kept until the thread is done."""
+    work_began()
     left = False
     context = copy_context()
 
@@ -111,6 +131,7 @@ class WorkBudget:
     exactly one place: _held while its request arrives or waits, then _active.
     A second request from the same caller doesn't get past the door until the
     first has ended, so leave() can only ever give back the caller's own place.
+    With a place, a request is first in _checking, until its real work begins.
     """
 
     def __init__(self):
@@ -124,15 +145,27 @@ class WorkBudget:
         self._line = []
         self._door = set()      # callers waiting for room, or for their last request to end
         self._ending = set()    # active callers who left while their work still runs
-        self._starts = deque()
+        self._checking = set()    # active callers whose real work hasn't begun
+        self._starts = deque()    # (when, caller) of real work
+        self._unused = OrderedDict()    # caller -> when its requests came to nothing, latest caller last
         self._lock = Lock()
 
     def _over_limit(self, who):
-        now = time.monotonic()
-        while self._starts and self._starts[0][0] <= now - 60:
+        ago = time.monotonic() - 60
+        while self._starts and self._starts[0][0] <= ago:
             self._starts.popleft()
-        return (len(self._starts) >= self.per_minute or
-                sum(key == who for _, key in self._starts) >= self.per_caller)
+        while self._unused and next(iter(self._unused.values()))[-1] <= ago:
+            self._unused.popitem(last=False)
+        own = (sum(key == who for _, key in self._starts)
+               + sum(when > ago for when in self._unused.get(who, ())))
+        return len(self._starts) >= self.per_minute or own >= self.per_caller
+
+    def _came_to_nothing(self, who):
+        now = time.monotonic()
+        times = [when for when in self._unused.pop(who, ()) if when > now - 60]
+        self._unused[who] = array("d", [*times, now])
+        if len(self._unused) > _REMEMBERED:
+            self._unused.popitem(last=False)
 
     def _admit(self, who, size):
         with self._lock:
@@ -169,8 +202,10 @@ class WorkBudget:
                 return _BUSY
             if self._over_limit(who):
                 return _LIMIT
-            self._starts.append((time.monotonic(), who))
+            if len(self._starts) + len(self._checking) >= self.per_minute:
+                return _BUSY    # the ones still being checked may leave room
             self._active.add(who)
+            self._checking.add(who)
             self._held.pop(who, None)
             return None
 
@@ -199,8 +234,17 @@ class WorkBudget:
         finally:
             self._line.remove(who)
 
-    def leave(self, who):
+    def begin(self, who):
+        """The caller's real work starts now."""
         with self._lock:
+            self._checking.discard(who)
+            self._starts.append((time.monotonic(), who))
+
+    def leave(self, who, turned_down=False):
+        with self._lock:
+            if turned_down or who in self._checking:
+                self._came_to_nothing(who)
+            self._checking.discard(who)
             self._held.pop(who, None)
             self._active.discard(who)
             self._ending.discard(who)
@@ -304,6 +348,7 @@ class WorkGuard:
             return await _refuse(scope, receive, send, reason)
         started = None    # a receive() begun early, to notice someone leaving
         uploaded = False
+        arrived_whole = turned_down = False    # turned down: answered with a no before that
 
         async def next_message():
             nonlocal started
@@ -319,7 +364,7 @@ class WorkGuard:
 
         async def first_message():
             """The caller's one message, handed on once it has a place."""
-            nonlocal uploaded
+            nonlocal uploaded, arrived_whole
             if uploaded:
                 return await next_message()
             try:
@@ -328,7 +373,7 @@ class WorkGuard:
                 return await hang_up(1008)
             if message["type"] != "websocket.receive":
                 return message
-            uploaded = True
+            uploaded = arrived_whole = True
             # A string can take more memory than the bytes it arrived as.
             size = sys.getsizeof(message.get("text") or message.get("bytes") or b"")
             reason = await budget.enter(who, size, wait_s, watch)
@@ -354,7 +399,7 @@ class WorkGuard:
         total = 0
 
         async def bounded_receive():
-            nonlocal total, uploaded
+            nonlocal total, uploaded, arrived_whole
             # The deadline is for the upload only. A streamed answer keeps
             # calling receive() to watch for a disconnect, and a long scan
             # must not be cut off when the upload deadline passes.
@@ -372,7 +417,7 @@ class WorkGuard:
             if message["type"] != "http.request":
                 uploaded = True
             elif not message.get("more_body", False):
-                uploaded = True
+                uploaded = arrived_whole = True
                 reason = await budget.enter(who, total, wait_s, watch)
                 if reason == _LEFT:
                     return await next_message()
@@ -383,14 +428,17 @@ class WorkGuard:
         stalled = False
 
         async def bounded_send(message):
-            nonlocal stalled
+            nonlocal stalled, turned_down
+            if not arrived_whole and (message["type"] == "websocket.close" or
+                                      400 <= message.get("status", 0) < 500):
+                turned_down = True
             try:
                 await asyncio.wait_for(send(message), _WRITE_SECONDS)
             except TimeoutError:
                 stalled = True
                 raise    # an OSError, which is how a closed connection looks
 
-        running = set()
+        running = _Running(lambda: budget.begin(who))
         token = _running.set(running)
         try:
             return await self.app(scope, first_message if websocket else bounded_receive, bounded_send)
@@ -402,7 +450,10 @@ class WorkGuard:
             _running.reset(token)
             if started is not None:
                 started.cancel()
-            budget.leave_after(who, running)
+            if turned_down:
+                budget.leave(who, turned_down=True)
+            else:
+                budget.leave_after(who, running)
 
 
 def _declared(headers):

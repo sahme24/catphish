@@ -760,3 +760,101 @@ def test_pictures_are_sent_from_our_own_page(client, monkeypatch, home, origin, 
                         headers={"origin": origin} if origin else {})
     left = client.get("/api/config").json()["anon_scans_left"]
     assert (reply.status_code, left) == ((200, 2) if works else (403, 3))
+
+
+# ---- a busy minute ----------------------------------------------------------
+
+def _from(address):
+    return {"X-Forwarded-For": address}
+
+
+def _over_socket(client, address, message):
+    with client.websocket_connect("/ws/scan", headers=_from(address)) as ws:
+        ws.send_json(message)
+        while (event := ws.receive_json())["type"] not in ("error", "scan_complete"):
+            pass
+        return event
+
+
+def _mistakes(client, address):
+    """Requests with nothing in them to check, ten in all."""
+    said = [client.post("/api/scan", json=body, headers=_from(address)).status_code
+            for body in ({}, {"raw": " "}, {"raw": "hi", "kind": "fax"}, {"raw": "hi", "sender": "a" * 600})]
+    said.append(client.post("/api/scan", content=b"{", headers=_from(address)).status_code)
+    said.append(client.post("/api/scan/image", files={"file": ("a.txt", b"a", "text/plain")},
+                            headers=_from(address)).status_code)
+    said.append(client.post("/api/explain", json={"case": {}}, headers=_from(address)).status_code)
+    said.append(client.post("/api/open-link", json={"ticket": {}, "link": 0},
+                            headers=_from(address)).status_code)
+    assert all(400 <= code < 500 and code != 429 for code in said), said
+    for message in ([], {"raw": ""}):
+        assert _over_socket(client, address, message)["type"] == "error"
+
+
+def test_a_first_visitor_is_served_in_a_minute_of_mistakes(client, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    for n in range(3):
+        _mistakes(client, f"192.0.2.{n + 1}")
+    answer = client.post("/api/scan", json=SMS, headers=_from("198.51.100.1"))
+    assert answer.status_code == 200, answer.json()
+    assert _over_socket(client, "198.51.100.2", SMS)["type"] == "scan_complete"
+    assert _nothing_held()
+
+
+def test_a_first_visitor_is_served_after_guests_who_are_done_for_today(client, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 0)
+    for n in range(3):
+        for _ in range(5):
+            answer = client.post("/api/scan", json=SMS, headers=_from(f"192.0.2.{n + 1}"))
+            assert answer.status_code == 429 and answer.json()["detail"]["needs_auth"]
+            assert _over_socket(client, f"192.0.2.{n + 1}", SMS)["needs_auth"]
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 3)
+    assert client.post("/api/scan", json=SMS, headers=_from("198.51.100.1")).status_code == 200
+
+
+def test_one_visitor_still_waits_after_many_tries(client, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    _mistakes(client, "192.0.2.1")
+    answer = client.post("/api/scan", json=SMS, headers=_from("192.0.2.1"))
+    assert answer.status_code == 429
+    assert "wait a minute" in answer.json()["detail"]["message"]
+
+
+@pytest.mark.parametrize("socket", [False, True])
+def test_real_scans_count_as_before(client, monkeypatch, socket):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    budget = app_module.app.state.work_budget
+    monkeypatch.setattr(budget, "per_minute", 4)
+
+    def scan(address):
+        if socket:
+            event = _over_socket(client, address, SMS)
+            return event["type"] == "scan_complete" or event["message"]
+        answer = client.post("/api/scan", json=SMS, headers=_from(address))
+        return answer.status_code == 200 or answer.json()["detail"]["message"]
+
+    for n in range(4):
+        assert scan(f"192.0.2.{n + 1}") is True
+    assert "wait a minute" in scan("198.51.100.1")
+
+    app_module.app.state.work_budget = app_module.admission.WorkBudget()
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 2)
+    assert scan("192.0.2.9") is True and scan("192.0.2.9") is True
+    assert "wait a minute" in scan("192.0.2.9")
+
+
+def test_a_scan_that_fails_and_a_picture_without_words_count(client, monkeypatch):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_minute", 2)
+    picture = {"file": ("a.png", b"\x89PNG\r\n\x1a\n" + b"0" * 20, "image/png")}
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda raw: "")
+    assert client.post("/api/scan/image", files=picture, headers=_from("192.0.2.1")).status_code == 422
+
+    def broken(*args, **kwargs):
+        raise RuntimeError
+
+    monkeypatch.setattr(app_module, "scan_sms", broken)
+    assert client.post("/api/scan", json=SMS, headers=_from("192.0.2.2")).status_code == 503
+    assert client.post("/api/scan", json=SMS, headers=_from("192.0.2.3")).status_code == 429
