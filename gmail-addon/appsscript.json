@@ -1,0 +1,35 @@
+{
+  "timeZone": "America/Toronto",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "NONE",
+  "oauthScopes": [
+    "https://www.googleapis.com/auth/gmail.addons.execute",
+    "https://www.googleapis.com/auth/gmail.addons.current.message.action",
+    "https://www.googleapis.com/auth/script.external_request",
+    "openid"
+  ],
+  "urlFetchWhitelist": [
+    "https://catphishai.com/api/gmail/"
+  ],
+  "addOns": {
+    "common": {
+      "name": "CatPhish",
+      "logoUrl": "https://catphishai.com/static/icons/icon-192.png",
+      "layoutProperties": {
+        "primaryColor": "#0F0F0F",
+        "secondaryColor": "#B4560A"
+      },
+      "homepageTrigger": {
+        "runFunction": "onHomepage"
+      }
+    },
+    "gmail": {
+      "contextualTriggers": [
+        {
+          "unconditional": {},
+          "onTriggerFunction": "onGmailMessageOpen"
+        }
+      ]
+    }
+  }
+}
