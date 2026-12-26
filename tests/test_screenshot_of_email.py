@@ -76,6 +76,10 @@ WANTS_CARDS = (
 )
 BOOKED = (
     "You have an appointment on Monday, March 1. Please bring your health card. To cancel or reschedule, call 613-555-0140.",
+    "This is a reminder of your appointment with Dr. Lam on Tuesday, January 5 at 10:15 a.m. Please bring your health card and "
+    "arrive 10 minutes early. To change or cancel, call us at 613-555-0128 at least 24 hours before.",
+    "Your vet appointment is on Tuesday at 3. Please bring the vaccine card. To move or cancel the appointment, contact us at "
+    "613-555-0118 by Monday.",
 )
 NOT_JUST_BOOKED = (
     "Your appointment is booked for Friday. Your bank account has been suspended. To cancel or reschedule, call 1-888-555-0141.",
@@ -239,10 +243,6 @@ WARNED_AS_IN_A_TEXT = (
     "We couldn't process the payment for your account. You can change your card in the app.\nTo unsubscribe, click https://larkfield.example/u",
     "Win a prize in our shop this week.\nReview our privacy policy at https://larkfield.example/privacy",
     "We couldn't process the payment for your account. See the details on our page: https://larkfield.example/a",
-    "This is a reminder of your appointment with Dr. Lam on Tuesday, January 5 at 10:15 a.m. Please bring your health card and "
-    "arrive 10 minutes early. To change or cancel, call us at 613-555-0128 at least 24 hours before.",
-    "Your vet appointment is on Tuesday at 3. Please bring the vaccine card. To move or cancel the appointment, contact us at "
-    "613-555-0118 by Monday.",
 )
 
 
