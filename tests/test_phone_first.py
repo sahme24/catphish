@@ -319,7 +319,7 @@ def test_the_front_page_of_a_phone(home, agent):
         page.wait_for_timeout(60)
         note, cat = page.locator("#heroNote").bounding_box(), page.locator('.hero-art rect[y="480"]').first.bounding_box()
         hero, shot = page.locator(".hero").bounding_box(), page.locator("#askShot").bounding_box()
-        assert hero["y"] + hero["height"] - (note["y"] + note["height"]) <= 40, (width, height)
+        assert 56 <= hero["y"] + hero["height"] - (note["y"] + note["height"]) <= 64, (width, height)  # room for the page's soft edge, no more
         assert cat["y"] < note["y"] + note["height"], (width, height)
         if width <= 600:    # on wider screens the drawing grows and its window reaches up behind the first button
             assert cat["y"] >= shot["y"] + shot["height"], (width, height)

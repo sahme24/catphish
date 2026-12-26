@@ -160,17 +160,18 @@
     .hero-fade { height: 64px; }
 
     /* On a phone the drawing lies behind the last words and adds no height
-       of its own: the words set how tall the first screen is. It keeps its
-       size up to 533px and grows with wider screens. Behind the words it is
-       darkened, so they stay easy to read. */
+       of its own: the words set how tall the first screen is. Under them is
+       only room for the page's soft edge (56px), so it never fades a word.
+       The drawing keeps its size up to 533px and grows with wider screens.
+       Behind the words it is darkened, so they stay easy to read. */
     html[data-device="phone"] .hero {
       --art: max(300px, 56.25vw);
-      min-height: 0; padding-bottom: 28px;
+      min-height: 0; padding-bottom: 60px;
     }
     html[data-device="phone"] .hero-art { height: var(--art); bottom: 0; }
     html[data-device="phone"] .hero::before {
-      background: linear-gradient(180deg, #0A0A0A calc(100% - var(--art)), rgba(10,10,10,0.7) calc(100% - var(--art) + 90px),
-        rgba(10,10,10,0.45) 100%);
+      background: linear-gradient(180deg, #0A0A0A calc(100% - var(--art)), rgba(10,10,10,0.82) calc(100% - var(--art) + 90px),
+        rgba(10,10,10,0.7) calc(100% - 60px), rgba(10,10,10,0.4) 100%);
     }
     html[data-device="phone"] .hero-fade { display: none; }
     html[data-device="phone"] .hero-copy { margin-top: max(120px, var(--nav, 0px) + 10px); }
