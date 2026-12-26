@@ -3,6 +3,8 @@
 .claude
 .env
 *.db
+**/*.db
+backups
 __pycache__
 **/__pycache__
 tests

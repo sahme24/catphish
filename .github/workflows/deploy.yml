@@ -7,9 +7,12 @@ name: Deploy
 #
 # Requires three repository secrets (Settings > Secrets and variables >
 # Actions):
-#   VM_HOST    - the VM's hostname, e.g. catphish-22592.northcentralus.cloudapp.azure.com
+#   VM_HOST    - the VM's hostname, e.g. <your-vm>.<region>.cloudapp.azure.com
 #   VM_SSH_KEY - the private key whose public half is in the VM's ~/.ssh/authorized_keys
 #   VM_USER    - optional, defaults to azureuser
+#
+# On another VM, also set the repository variable VM_HOST_KEY to its public
+# host key: what "ssh-keyscan -t ed25519 HOSTNAME" prints after the hostname.
 #
 # If the secrets are absent the job succeeds with a notice instead of
 # failing, so a repo without deploy credentials still works.
@@ -33,7 +36,11 @@ jobs:
     name: Deploy to production VM
     runs-on: ubuntu-latest
     environment: production
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     steps:
       - name: Check deploy credentials
         id: gate
@@ -54,6 +61,7 @@ jobs:
           VM_HOST: ${{ secrets.VM_HOST }}
           VM_USER: ${{ secrets.VM_USER }}
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_HOST_KEY: ${{ vars.VM_HOST_KEY || 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBc2mCLuyuicufF+UcH+GVpYJFlkrCLLtvoREXkeIY/L' }}
           # The commit whose CI/CD run passed, not whatever main is by now: a
           # later merge may still be in its checks.
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -63,8 +71,10 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "$VM_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
+          printf '%s %s\n' "$VM_HOST" "$VM_HOST_KEY" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/deploy_key \
-              -o StrictHostKeyChecking=accept-new \
+              -o StrictHostKeyChecking=yes \
+              -o HostKeyAlgorithms=ssh-ed25519 \
               -o ServerAliveInterval=30 \
               "$USER_NAME@$VM_HOST" "DEPLOY_SHA=$DEPLOY_SHA bash -s" <<'REMOTE'
           set -euo pipefail
