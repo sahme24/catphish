@@ -28,6 +28,7 @@
   const PICTURE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'/%3E";
   // Characters that show nothing. Not all of them count as spaces in JavaScript.
   const BLANK = "\\s\\p{Default_Ignorable_Code_Point}\\u2800";
+  const SHOWS = new RegExp(`[^${BLANK}]`, "u");
   const RESULTS = ["likely_scam", "cant_confirm", "nothing_found"];
   const NO_RESULT = "There is no result for this email. Until you know more, don't click its links, don't reply and don't pay.";
   const PROBLEMS = {
@@ -173,6 +174,14 @@
       .filter(([, target]) => target));
     all("*").forEach((node) => ["href", "xlink:href"].forEach((name) => own.clear(node, name)));
     const pictures = all("img[src]");
+    // Whether the email holds any words at all, shown or not.
+    const worded = all("body").some((body) => {
+      const texts = own.walker(email, body, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        if (!["style", "title"].includes(own.name(own.parent(node))) && SHOWS.test(node.data)) return true;
+      }
+      return false;
+    });
 
     const frame = document.createElement("iframe");
     frame.setAttribute("sandbox", "allow-same-origin");
@@ -190,7 +199,9 @@
       // The stand-in pictures come from this file, but a browser still takes a moment.
       await Promise.race([Promise.allSettled(pictures.map((picture) => own.loaded(picture))),
         new Promise((resolve) => setTimeout(resolve, PICTURES_MS))]);
-      return seenIn(own, inside, targets, width);
+      const seen = seenIn(own, inside, targets, width);
+      // It has words, yet none of them shows here. Outlook may show them all the same.
+      return worded && !SHOWS.test(seen.text) ? { ...seen, wordsUnread: true } : seen;
     } finally {
       frame.remove();
     }
@@ -672,12 +683,13 @@
     return steps.length ? steps : [plain(reply.verification_step)].filter(Boolean);
   }
 
-  function showAnswer({ subject, linksUnread }, reply) {
+  function showAnswer({ subject, linksUnread, wordsUnread }, reply) {
     const { label, tone, advice } = reply.outcome;
     const heading = show(plain(label), ["bad", "warn", "ok"].includes(tone) ? tone : "");
     // The website lists every check under its answer. This pane doesn't.
     add(out, "p", plain(String(advice || "").replace(", and they're listed below", "")));
     if (linksUnread) add(out, "p", "We couldn't read this email's links this time, so be careful with them.");
+    if (wordsUnread) add(out, "p", "We couldn't read this email's words, so be careful with it.");
     add(out, "p", `Email checked: ${plain(subject, 120) || "(no subject)"}`, "about");
     const reasons = reasonsIn(reply);
     if (reasons.items.length) {
@@ -695,7 +707,8 @@
       const list = steps.length > 1 ? add(out, "ol") : out;
       steps.forEach((step) => add(list, steps.length > 1 ? "li" : "p", step));
     }
-    add(out, "p", `We read the start of this email${linksUnread ? ", not its links or" : " and its links, not"} attached files. A second opinion, not a guarantee.`, "fine");
+    add(out, "p", wordsUnread ? "We read this email's sender, subject and links, not its words or attached files. A second opinion, not a guarantee."
+      : `We read the start of this email${linksUnread ? ", not its links or" : " and its links, not"} attached files. A second opinion, not a guarantee.`, "fine");
     heading.focus();
     button.textContent = "Check again";
   }
