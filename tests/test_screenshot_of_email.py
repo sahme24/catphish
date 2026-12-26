@@ -119,8 +119,31 @@ def test_a_password_that_may_stay_the_same_gets_a_warning(app, message):
     assert "Lets you keep a password that runs out" in _titles(_check(app(message)))
 
 
+# Told with a number to call and no link: somebody who speaks for your relative, and money that a fee would release.
+CALL_BACK = {
+    "Someone in trouble who needs money": (
+        "I'm writing for your grandson. He was in an accident last night and is in custody until we post a cash bond.\n"
+        "Please call the court clerk at 416-555-0164 today. His parents needn't worry."),
+    "Money waiting for you": (
+        "Your trading account closed this morning. The $2,600 gain can be withdrawn once a $280 tax deposit releases the balance.\n"
+        "Call me at 604-555-0122 before noon."),
+}
+# Their honest twins.
+HONEST_CALLS = (
+    "Your GIC of $5,000 can be withdrawn early. A $50 fee applies. Ask us at the branch or call 1-800-555-0100.",
+    "I'm representing your son. He is in custody and his bail hearing is tomorrow at 9. Call my office at 613-555-0100.",
+)
+
+
 @APPS
-@pytest.mark.parametrize("message", ORDINARY_PASSWORD + A_CARD_FOR_YOU + BOOKED)
+@pytest.mark.parametrize("title", CALL_BACK)
+def test_a_story_with_a_number_to_call(app, title):
+    case = _check(app(CALL_BACK[title]))
+    assert title in _titles(case) and case.score >= 20, _titles(case)
+
+
+@APPS
+@pytest.mark.parametrize("message", ORDINARY_PASSWORD + A_CARD_FOR_YOU + BOOKED + HONEST_CALLS)
 def test_ordinary_emails_get_none(app, message):
     case = _check(app(message))
     assert case.score < 20, _titles(case)
@@ -198,6 +221,12 @@ MORE_LINKS = (
     "https://accesclient.example/verif\nVotre compte est bloqu\u00e9. V\u00e9rifiez votre identit\u00e9 dans les 24 heures.",
     "Votre service mobile sera suspendu aujourd'hui. Rendez-vous sur https://facturesclient.example/payer pour \u00e9viter la coupure.",
     "Vous avez re\u00e7u un virement Interac de 210,00 $. D\u00e9posez les fonds sur https://virementdesk.example/depot",
+    # More words for what it wants done.
+    "Your debit card is on hold after a purchase at a fuel pump. Keep it active by acknowledging the hold here: https://cardhold.example/91",
+    "Your parcel is at the depot. A re-route to an open counter costs $1.37: https://depotdesk.example/p",
+    "Your family plan payment was returned. Undo the removal for $2.49 per member at https://planrestart.example",
+    "Import duty of CAD 2.04 is unpaid.\nMake payment https://dutydesk.example/pay",
+    "Your account was suspended after a failed payment. Reinstate your account at https://acctdesk.example/back",
 )
 # Shops write about payments and prizes all day, and their emails are full of other links.
 OTHER_LINK = (
