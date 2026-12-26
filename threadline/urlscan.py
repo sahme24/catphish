@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import html
+import ipaddress
 import json
 import re
 from collections import Counter
@@ -229,6 +230,7 @@ _INFRA_HOSTS = {"fonts.googleapis.com", "ajax.googleapis.com", "maps.googleapis.
 PLAIN_HTTP = "unencrypted http link"
 USERINFO = "contains userinfo '@', real destination hidden after the @"
 NESTED = "deeply nested subdomains"
+IP_ADDRESS = "links directly to an IP address"
 
 # Names in a page's code, such as xmlns:m="http://schemas-microsoft.com/office/".
 # They look like web addresses but nothing can open them. Only the declaration is
@@ -644,8 +646,22 @@ def _levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
+def is_ip(host: str) -> bool:
+    """True for a computer's number in place of a site's name: 192.168.10.20, or
+    2001:db8::1 (an address in brackets loses them on the way here)."""
+    if re.fullmatch(r"[0-9.]+", host):
+        return True
+    try:
+        return ipaddress.ip_address(host).version == 6
+    except ValueError:
+        return False
+
+
 def _registered_domain(host: str) -> str:
-    """Crude eTLD+1, good enough without a public-suffix dependency."""
+    """Crude eTLD+1, good enough without a public-suffix dependency. An IP
+    address is one computer, so all of it is kept."""
+    if is_ip(host.rstrip(".")):
+        return host.rstrip(".")
     parts = host.rstrip(".").split(".")
     if len(parts) >= 3 and parts[-2] in ("co", "com", "net", "org", "gc", "gov", "ac"):
         return ".".join(parts[-3:])
@@ -959,8 +975,8 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
         return UrlInfo(url=sent, domain="", defanged=sent, flags=["unparseable URL"])
 
     # IP-literal target
-    if re.fullmatch(r"[0-9.]+", host):
-        flags.append("links directly to an IP address")
+    if is_ip(host):
+        flags.append(IP_ADDRESS)
 
     # Punycode / IDN
     if host.startswith("xn--") or ".xn--" in host:
