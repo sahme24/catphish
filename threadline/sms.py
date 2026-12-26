@@ -17,6 +17,7 @@ from .content import content_findings
 from .disguise import disguise_findings, reveal
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
+from .job_offers import text_job_findings
 from .known_numbers import as_links, in_digits, without_payees
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
 from .playbooks import known_story
@@ -307,7 +308,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
     words, disguised = reveal(message)
-    lines, words = words, " ".join(words.split())
+    as_sent, lines, words = words, words, " ".join(words.split())
     language, lang_findings, matched_phrases = content_findings(words, kind="sms")
     if not from_picture:
         lang_findings += disguise_findings(disguised)
@@ -341,6 +342,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         findings += story_findings(words, hosts, official + shared + own) or \
             text_story_findings(words, hosts, official, own) or \
             next(filter(None, (_newer_stories(told, hosts, official, own) for told in unwrap(lines, from_picture))), [])
+    findings += text_job_findings(as_sent, [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls], findings)
     if cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this text",
