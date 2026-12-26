@@ -1,7 +1,17 @@
 """Who the sandbox pretends to be when it opens a link.
 
-A visit profile is one consistent set of ordinary browser settings: a desktop
-browser for a link from an email, a phone for a link from a text.
+Phishing kits "cloak": they show the real credential page only to visitors
+who look like victims, and a harmless page, a 404 or a redirect to a big
+search engine to anything that looks like a scanner. The cheap tells they
+check are the User-Agent and the sec-ch-ua headers (desktop or phone, and
+"HeadlessChrome"), navigator.webdriver, the screen size and touch support, the
+language and time zone, and the Referer. A visit profile sets all of those to
+one consistent, ordinary-looking person.
+
+Deliberately modest: no stealth plugin, no canvas or WebGL spoofing, no
+fingerprint randomisation. Those are an arms race this project can't win
+and they add heavy dependencies. The point is only to stop failing the
+checks that every kit runs, so a scan isn't fooled by the most basic cloak.
 """
 
 from __future__ import annotations

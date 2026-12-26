@@ -111,14 +111,16 @@ _HUMAN = _any(
     r"legit\w*)\b))",
     r"\b(?:humain|humano|umano|roboter|mensch)\b", r"\bun robot\b")
 
-# Other names for a check.
+# Also written by people who build or describe sign-up pages, so it counts for
+# less next to an ordinary command.
 _CHECK = _any(
     r"captcha", r"\bverification (?:step|process|id)\b",
     r"\b(?:complete|finish|pass|for) (?:the |this |these |your |a )?(?:\w+ )?"
     r"(?:verification|security check)\b",
     r"\bverify (?:to |yourself|your (?:browser|connection))")
 
-# Why a fake fix is needed.
+# Why a fake fix is needed. These are ordinary words, so on their own they only
+# ever lead to MAYBE.
 _PROBLEM = _any(
     r"\b(?:fix|repair|resolve|solve|solution|restore|errors?|problems?|issues?|fail(?:ed|ure)|"
     r"not responding|blocked|missing|out of date|outdated|not installed|can't|cannot|couldn't|"
@@ -188,7 +190,8 @@ _SHARED_SITES = {"raw.githubusercontent.com": ("/homebrew/", "/nvm-sh/", "/ohmyz
                  # Anyone at Microsoft can make an aka.ms link; only these install.
                  "aka.ms": ("/install-powershell.ps1", "/installazureclideb", "/installazurecli")}
 
-# An ordinary command or a folder in plain sight.
+# An ordinary command or a folder in plain sight, so the person isn't pasting
+# blind.
 _IN_SIGHT = _any(
     r"\b(?:ipconfig|sfc|chkdsk|dism|gpupdate|netsh|winget|brew|npm|npx|pnpm|yarn|pip3?|pipx|git|ssh|"
     r"ssh-keygen|python3?|docker|kubectl|apt|apt-get|sudo|cargo|choco|scoop|wmic|slmgr|mstsc|dxdiag|"
@@ -196,7 +199,11 @@ _IN_SIGHT = _any(
     r"\b\w+\.(?:msc|cpl|py|sh|exe|ps1)\b", r"%\w{1,30}%", r"\\\\\w", r"\b[a-z]:\\",
     r"\b[a-z][\w.-]{1,30} --?[a-z]")
 
-# Text that describes the trick instead of playing it.
+# Text that describes the trick instead of playing it. A scammer can write some
+# of these words too, so one kind next to the steps only takes the edge off, and
+# the whole text has to have two before the warning is dropped. Fake checks
+# often say "do not close the page" or "protects against malware and attackers",
+# so those don't count.
 _ABOUT = (
     _any(r"\b(?:click|file)fix\b"),
     _any(r"\b(?:fake|false|bogus) (?:re)?(?:captcha|cloudflare|human|error|browser|update|verification|"
@@ -266,6 +273,7 @@ def _judge(text: str, whole: str) -> str:
             check or _PROBLEM.search(text) or _COPIED.search(text)):
         level = MAYBE
     elif _KEYS_ONLY.search(text) and not _IN_SIGHT.search(text):
+        # The weakest reason, so any word of warning settles it.
         return NONE if any(kind.search(text) for kind in _ABOUT) else MAYBE
     else:
         return NONE
@@ -343,6 +351,7 @@ def assess_page(shown: str, markup: str = "", copied: bool = False, copied_comma
     secret = not _ANY_LAUNCHER.search(plain) and (
         copied_command or (copies and bool(_ANY_LAUNCHER.search(lowered))))
     if secret and _told_to_paste(plain):
+        # One article about the trick can quote a command in its code.
         return MAYBE if any(kind.search(plain) for kind in _ABOUT[:2]) else LIKELY
     if markup:
         waiting = _assess(_plain(_all_text(markup), _MAX_PAGE))

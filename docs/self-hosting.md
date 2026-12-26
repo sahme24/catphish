@@ -100,11 +100,9 @@ Without Tesseract, scans still work. Cases with images note that the image text 
 
 The [VM Compose deployment](../deploy/README.md#verify-browser-isolation) runs Chromium in a dedicated worker. The standalone web image and local Python server skip browser checks unless connected to that worker. Set `REPORTIT_SANDBOX=off` to disable browser checks explicitly. The separate HTTP redirect tracer uses checked public addresses and can be disabled with `REPORTIT_REDIRECTS=off`.
 
-### Visit settings
+### Cloaking resistance
 
-An email's links open as a desktop browser would and a text's links as a phone would. When time allows, a link can get a second visit as the other one. `REPORTIT_CLOAKING_MAX_URLS` sets how many links per scan can get one (2 by default), and `REPORTIT_CLOAKING=off` turns second visits off.
-
-`REPORTIT_SANDBOX_PROXY_URL`, with `REPORTIT_SANDBOX_PROXY_USER` and `REPORTIT_SANDBOX_PROXY_PASS` if it needs a login, sends the redirect tracer's visits out through an HTTP or HTTPS proxy, so they come from that address instead of your server's. These settings are for running CatPhish without the separate browser worker.
+The worker uses a desktop profile for email and a phone profile for SMS. When time allows, it can compare the results of a second visit with a different profile. `REPORTIT_CLOAKING_MAX_URLS` defaults to 2. Set `REPORTIT_CLOAKING=off` to disable second visits. Production disables external proxy settings so the gateway remains responsible for validating the final connection address.
 
 ## Docker
 
@@ -115,7 +113,7 @@ docker run -p 8080:8080 -v catphish-data:/data --env-file .env catphish
 
 Keep `/data` on a volume: it holds the SQLite database, and without the volume a rebuild wipes every account.
 
-For a real deployment with HTTPS, [deploy/README.md](../deploy/README.md) runs the app behind Caddy with Docker Compose. Pushes to `main` deploy automatically through [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) once the `VM_HOST`, `VM_USER` (your login name) and `VM_SSH_KEY` secrets are set.
+For a real deployment with HTTPS, [deploy/README.md](../deploy/README.md) runs the app behind Caddy with Docker Compose. That's how the public instance runs, on an Azure VM. Pushes to `main` deploy automatically through [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) once the `VM_HOST` and `VM_SSH_KEY` secrets are set.
 
 ## Checks before you push
 

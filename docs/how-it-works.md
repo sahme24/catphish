@@ -23,7 +23,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | History | Senders and domains that already showed up in earlier cases |
 | Texts (smishing) | Brand lures pointing at unofficial domains, gateway or full-number senders (typed in, or shown at the top of a screenshot, whose header is otherwise left out of the word checks), a Canadian or US office that texts from a number abroad, pressure language, common scam stories (a parcel, fine, refund, prize, found phone, paid buyer or account problem) with a link that is not on an official site, a payment or police story with a number to call, words disguised with look-alike letters ("parceI" with a capital i), links written without http, and every link check above |
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
-| Base models | A close copy of a known scam message (fuzzy signatures), the SpamAssassin mail filter on whole emails, and a Bayes word model when the server has one. They sit between the rules and the decision; see [base models](base-models.md) for what each one can do and how it measured |
+| Base models | A close copy of a known scam message (fuzzy signatures), the SpamAssassin mail filter on whole emails (7 points or more adds 20 points on its own), and a Bayes word model when the server has one. They sit between the rules and the decision; see [base models](base-models.md) for weights and measurements |
 
 That is a basic scan. An AI scan can include two more steps. Every guest scan on the website and in extension 1.7.1 or later is an AI scan, and so are an account's daily AI scans.
 
