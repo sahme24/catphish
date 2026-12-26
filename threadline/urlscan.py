@@ -646,11 +646,16 @@ def _levenshtein(a: str, b: str) -> int:
     return prev[-1]
 
 
+_NUMBER_HOST = re.compile(r"[0-9.]+")
+
+
 def is_ip(host: str) -> bool:
     """True for a computer's number in place of a site's name: 192.168.10.20, or
     2001:db8::1 (an address in brackets loses them on the way here)."""
-    if re.fullmatch(r"[0-9.]+", host):
+    if _NUMBER_HOST.fullmatch(host):
         return True
+    if ":" not in host:     # most hosts, and the quick way out
+        return False
     try:
         return ipaddress.ip_address(host).version == 6
     except ValueError:
@@ -660,9 +665,10 @@ def is_ip(host: str) -> bool:
 def _registered_domain(host: str) -> str:
     """Crude eTLD+1, good enough without a public-suffix dependency. An IP
     address is one computer, so all of it is kept."""
-    if is_ip(host.rstrip(".")):
-        return host.rstrip(".")
-    parts = host.rstrip(".").split(".")
+    name = host.rstrip(".")
+    if is_ip(name):
+        return name
+    parts = name.split(".")
     if len(parts) >= 3 and parts[-2] in ("co", "com", "net", "org", "gc", "gov", "ac"):
         return ".".join(parts[-3:])
     return ".".join(parts[-2:]) if len(parts) >= 2 else host
