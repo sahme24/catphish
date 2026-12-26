@@ -51,8 +51,7 @@
 <style>
   /* Layout: the night illustration as a full-bleed hero with the nav laid
      over it, fading into the page black. Under it, one sheet of sections:
-     a heading on the left, rules and tables on the right. No boxes, no
-     animation below the hero. */
+     a heading on the left, rules and tables on the right. */
 
   :root { --side: max(28px, calc((100vw - 1328px) / 2)); }
   body { background: var(--bg); font-size: 1.0625rem; line-height: 1.5; }
@@ -233,9 +232,7 @@
   .sheet h2 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
   .under { margin: 12px 0 0; color: var(--dim); max-width: 30em; }
   .sheet p { margin: 0; }
-  .sheet .copy > p + p { margin-top: 14px; }
   .small { font-size: 0.9375rem; color: var(--dim); }
-  .acts { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
 
   dl { margin: 0; }
   dl > div { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
@@ -247,203 +244,122 @@
   dd { margin: 0; color: var(--dim); }
   dl.plain dt { font-family: var(--font-body); font-size: inherit; font-weight: 600; line-height: inherit; letter-spacing: 0; }
 
-  /* How it works: a small inbox to click through, with the cat's answer next
-     to the open email. The mail is white in both themes, as most is. The
-     first email and its answer are plain HTML, so it reads without JS. */
-  .stage {
-    grid-column: 1 / -1; position: relative; overflow: hidden;
-    display: grid; grid-template: auto 1fr / minmax(0, 1fr); min-height: 40rem; border-radius: 28px; background: var(--cat); color: var(--cat-ink);
-    margin-top: 8px;
+  /* What CatPhish checks: one message goes down through the layers and each
+     says what it found. Draft: .a and .b are two drawings of the same words. */
+  .intro { align-self: start; }
+  #how { scroll-margin-top: 72px; }   /* older links to "How it works" */
+  @media (min-width: 56.3em) { .intro { position: sticky; top: 40px; } }
+  .layers { min-width: 0; --rail: 24px; }
+  .layers[data-kind="mail"] .in-text, .layers[data-kind="text"] .in-mail { display: none; }
+  .layers ol { margin: 0; padding: 0; list-style: none; }
+  .layers h3 { font-size: 1.375rem; line-height: 1.1; letter-spacing: -0.015em; }
+  .layers .what { margin-top: 4px; color: var(--dim); font-size: 1rem; line-height: 1.4; }
+  .layers .found { display: flex; gap: 10px; margin-top: 6px; font-weight: 600; line-height: 1.35; }
+  .layers .small { margin-top: 20px; }
+  .layers .small + .small { margin-top: 10px; }
+  .pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
+  .pick button {
+    min-height: 44px; padding: 0 18px; border: 1px solid var(--edge); border-radius: var(--r-control); background: none;
+    color: var(--ink); font: 600 1rem/1 var(--font-body); cursor: pointer; touch-action: manipulation;
+    transition: background-color 0.15s var(--ease), color 0.15s var(--ease);
   }
-  .stage :focus-visible { outline-color: #0F0F0F; outline-offset: -3px; }
-  /* The words push the mail down when they need more room. */
-  .stage-try { min-height: 128px; padding: 36px calc(22% + 200px) calc(1rem - 11px) 56px; }
-  .stage-try h3 { color: inherit; font-size: 1.75rem; }
-  .stage-try p { margin-top: 6px; font-weight: 500; }
-  /* Looks out from behind the mail, however low that starts. */
-  .peek { position: absolute; grid-area: 1 / 1 / 2 / 2; top: calc(100% - 94px); right: 22%; width: 176px; }
-  .peek svg { display: block; width: 100%; }
-  .mail {
-    position: relative; margin: 0 56px; border-radius: 14px 14px 0 0; overflow: hidden;
-    display: grid; grid-template-columns: 20rem minmax(0, 1fr);
-    background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.5;
-  }
-  .inbox { margin: 0; padding: 0; list-style: none; border-right: 1px solid #E8E8E8; background: #FAFAFA; }
-  .inbox button {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; padding: 16px 20px;
-    border: 0; border-bottom: 1px solid #E8E8E8; background: none; color: #5A5A5A;
-    font: 400 0.875rem/1.45 var(--font-body); text-align: left; cursor: pointer;
-    transition: background-color 0.15s var(--ease);
-  }
-  .inbox button:hover { background: #F0F0F0; }
-  .inbox button[aria-current="true"] { background: #FFFFFF; box-shadow: inset 3px 0 0 #0F0F0F; }
-  .inbox b { color: #0F0F0F; font-size: 0.9375rem; font-weight: 600; }
-  .inbox time { font-variant-numeric: tabular-nums; }
-  .inbox .line { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .inbox .line.first { color: #0F0F0F; }
-  /* The answer lies beside the words, or under them on a narrow screen. */
-  .reader { position: relative; display: grid; grid-template: 1fr / minmax(0, 1fr); min-width: 0; }
-  .reader .words { grid-area: 1 / 1; }
-  .back { display: none; }
-  /* Narrow enough that the answer card never covers the words. */
-  .message { padding: 32px; max-width: min(30rem, 100% - 22.5rem - 32px); }
-  .message p { margin: 20px 0 0; }
-  .message .subject { margin: 0 0 20px; color: #0F0F0F; font-family: var(--font-body); font-size: 1.5625rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
-  .from { display: flex; align-items: center; gap: 12px; font-size: 0.9375rem; line-height: 1.3; }
-  .from b { font-weight: 600; }
-  .from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 1.0625rem/40px var(--font-body); font-style: normal; text-align: center; }
-  .from span { color: #5A5A5A; overflow-wrap: anywhere; }
-  .pay { display: inline-block; margin-top: 22px; padding: 12px 20px; border-radius: 6px; background: #2456C9; color: #FFFFFF; font-weight: 600; }
-  .stage [hidden] { display: none; }
-  .result-card {
-    position: relative; grid-area: 1 / 1; align-self: end; justify-self: end; margin: 24px 24px 40px; width: 22.5rem;
-    padding: 18px 18px 8px; border: 1px solid #3D3D3D; border-radius: 14px;
-    background: #0A0A0A; color: #F6F6F6;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28); font-size: 0.875rem; line-height: 1.45;
-  }
-  .result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 0.8125rem; font-weight: 500; }
-  .result-card .top .lynx { width: 17px; height: 17px; color: var(--cat); }
-  .result-card .top button { position: relative; margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 1.25rem/1 Arial, sans-serif; cursor: pointer; }
-  #demo .result-card .top button::after { content: ""; position: absolute; inset: -6px; }
-  .result-card .top button:hover { color: #FFFFFF; }
-  .result-card :focus-visible { outline-color: #FFFFFF; }
-  .result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 2.75rem; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
-  .result-card.ok .answer { color: #43C774; }
-  .result-card .do { margin: 8px 0 14px; color: #A8A8A8; }
-  .result-card ul { margin: 0; padding: 0; list-style: none; }
-  .result-card li { display: grid; grid-template-columns: 1.125rem 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid #2A2A2A; }
-  .result-card li svg { width: 0.9375rem; height: 0.9375rem; margin-top: 0.1875rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .result-card li b { font-weight: 600; }
-  .result-card li span { grid-column: 2; color: #A8A8A8; font-size: 0.8125rem; }
-  .result-card .x { color: #FF6257; }
-  .result-card .y { color: #43C774; }
-  .cat-badge {
-    position: absolute; right: 24px; bottom: 28px; display: flex; align-items: center; gap: 10px;
-    height: 48px; padding: 0 18px 0 10px; border: 0; border-radius: 24px;
-    background: var(--cat); color: var(--cat-ink); font: 600 0.9375rem/1 var(--font-body); cursor: pointer;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); transition: background-color 0.15s var(--ease);
-  }
-  .cat-badge:hover { background: #FF9C49; }
-  .cat-badge:disabled { cursor: default; }
-  .cat-badge .lynx { width: 28px; height: 28px; }
-  /* Both examples play by themselves while they are on screen: see demoGuide().
-     The cat's paw is drawn over the example and never takes a click. */
-  .inbox button, .back { position: relative; }
-  .ghost {
-    position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
-    opacity: 0; transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.3s;
-  }
-  .ghost.on { opacity: 1; }
-  .ghost svg { position: absolute; left: -26px; top: -16px; width: 52px; height: 1400px; transform-origin: 26px 16px; rotate: var(--lean); transition: scale 0.12s; }
-  .ghost::before { content: ""; position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border: 3px solid var(--cat); border-radius: 50%; background: rgba(255, 140, 43, 0.3); opacity: 0; }
-  .ghost.down::before { animation: ringOut 0.45s ease-out; }
-  .ghost.down svg { scale: 0.88; }
-  @keyframes ringOut { from { transform: scale(0.15); opacity: 1; } to { transform: scale(1); opacity: 0; } }
-  .inbox button.near { background: #F0F0F0; }
-  .cat-badge.near { background: #FF9C49; }
-  #demoEyes { transition: transform 0.15s ease-out; }
-  .stage.playing #demoEyes { transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1); }
-  /* After the visitor takes over, a round pulse marks the next step. */
-  .inbox .next-step::before, .inbox .next-step::after, .back.next-step::before, .back.next-step::after {
-    content: ""; position: absolute; right: 22px; top: calc(50% - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--cat);
-  }
-  .inbox .next-step::before, .back.next-step::before { animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; }
-  .inbox .next-step .line { padding-right: 40px; }
-  .back.next-step::before, .back.next-step::after { right: -26px; }
-  .cat-badge.next-step { z-index: 1; }
-  .cat-badge.next-step::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 24px; background: var(--cat); animation: catPulse 1.5s ease-out infinite; }
-  @keyframes ping { 80%, to { transform: scale(2); opacity: 0; } }
-  @keyframes catPulse {
-    from { transform: scale(1); opacity: 1; }
-    to { transform: scale(1.15, 1.6); opacity: 0; }
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .next-step::before { animation: none !important; opacity: 0.35; }
-    .inbox .next-step::before, .back.next-step::before { transform: scale(2); }
-  }
+  .pick button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+  .pick span { margin-left: auto; color: var(--dim); font-size: 0.9375rem; }
+  .pick[hidden] { display: none; }
+  /* The message, white like the mail it is. */
+  .slip { padding: 14px 16px 16px; border-radius: 10px; background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.45; }
+  :root[data-theme="light"] .slip { border: 1px solid var(--line-strong); }
+  .slip .who { margin-bottom: 6px; line-height: 1.3; }
+  .slip .who span { color: #5A5A5A; font-size: 0.9375rem; overflow-wrap: anywhere; }
+  .slip .link { color: #2456C9; text-decoration: underline; overflow-wrap: anywhere; }
+  .smudge { display: inline-block; width: 3.2em; height: 0.72em; border-radius: 0.36em; background: currentColor; opacity: 0.55; filter: blur(3px); }
+  .mark { flex: none; display: grid; place-items: center; width: 1.375rem; height: 1.375rem; border-radius: 50%; background: var(--red); color: var(--bg); }
+  .mark svg { width: 64%; height: 64%; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+  .fine .mark { background: var(--dim); }
+  .layers .answer { color: var(--red); font-family: var(--font-display); font-size: 2.5rem; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+  .layers .answer + p { margin-top: 8px; }
+  .fish { overflow: visible; fill: var(--red); }
+  .fish .hook { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linecap: round; }
+  .fish circle { fill: var(--bg); }
 
-  /* The same demo for phones. There is no cat inside a phone's mail app, so
-     the message sits in its own white window, and the button and the answer
-     belong to CatPhish. One view at a time in one grid cell, with a height
-     that fits all three, so the page below doesn't move. */
-  .stage.pocket {
-    display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); gap: 16px;
-    min-height: 41.75rem; padding: 24px 16px 16px;
+  /* A. Under the water: the cat's line goes down with the message, through
+     water that gets darker with every layer, and comes up with the answer. */
+  .a .sheet-art { display: none; }
+  .a .top { position: relative; padding-bottom: 34px; }
+  .a .step { position: relative; display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); gap: 0 18px; padding: 18px 20px 20px; background: var(--deep); color: var(--ink); }
+  .a .step { --deep: color-mix(in srgb, var(--line) var(--d), var(--bg)); }
+  .a li:nth-child(1) { --d: 100%; } .a li:nth-child(2) { --d: 86%; } .a li:nth-child(3) { --d: 72%; } .a li:nth-child(4) { --d: 59%; }
+  .a li:nth-child(5) { --d: 46%; } .a li:nth-child(6) { --d: 34%; } .a li:nth-child(7) { --d: 22%; } .a .end { --d: 11%; }
+  .a .wave { position: absolute; left: 0; bottom: calc(100% - 1px); width: 100%; height: 9px; fill: var(--deep); }
+  .a .step:nth-child(even) .wave { transform: scaleX(-1); }
+  .a .say { grid-column: 2; }
+  .a .step::before, .a .top::after {
+    content: ""; position: absolute; z-index: 1; left: calc(20px + var(--rail) / 2 - 1px); top: -9px; bottom: 0; width: 2px; background: var(--dim);
+    transform-origin: top; transition: transform 0.6s var(--ease);
   }
-  /* Without JS nothing here would answer a tap. */
-  html:not([data-device]) .stage.pocket { display: none; }
-  .pocket .stage-try { min-height: 0; padding: 0 4px; }
-  .pocket .window { display: grid; border-radius: 14px; overflow: hidden; background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.5; }
-  .pocket .window > * { grid-area: 1 / 1; min-width: 0; }
-  .pocket .inbox { display: grid; border: 0; background: none; }
-  .pocket .inbox li { display: grid; }
-  .pocket .inbox li + li { border-top: 1px solid #E8E8E8; }
-  .pocket .inbox button { align-content: center; padding: 16px; border: 0; font-size: 0.9375rem; touch-action: manipulation; }
-  .pocket .inbox b { font-size: 1rem; }
-  .pocket .inbox .about { color: #0F0F0F; font-size: 0.9375rem; font-weight: 600; }
-  .pocket .inbox .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
-  .pocket .inbox .about + .preview { -webkit-line-clamp: 1; overflow-wrap: anywhere; }
-  .pocket .back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px 0 10px; border: 0; background: none; color: #5A5A5A; font: 500 0.9375rem/1 var(--font-body); cursor: pointer; }
-  .pocket .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .pocket .message { max-width: none; padding: 4px 16px 20px; }
-  .pocket .message .subject { margin: 0 0 16px; font-size: 1.3125rem; }
-  .pocket .message p { margin: 18px 0 0; overflow-wrap: anywhere; }
-  .pocket .message .bubble { padding: 12px 14px; border-radius: 4px 18px 18px 18px; background: #EFEFEF; }
-  .pocket .message .link { display: inline-block; color: #2456C9; text-decoration: underline; }
-  .pocket .smudge { display: inline-block; width: 3.6em; height: 0.72em; border-radius: 0.36em; background: currentColor; opacity: 0.55; filter: blur(3px); }
-  .pocket .result-card {
-    position: static; align-self: auto; justify-self: auto; margin: 0; width: auto; padding: 16px 16px 6px; border: 0; border-radius: 0; box-shadow: none; font-size: 0.9375rem;
-    animation: answerIn 0.35s var(--ease);
+  .a .top::after { top: auto; height: 34px; }
+  .a .mark { position: absolute; z-index: 2; left: calc(20px + var(--rail) / 2 - 13px); top: 16px; width: 26px; height: 26px; transition: transform 0.35s 0.25s var(--ease); }
+  .a .fine .mark { background: var(--edge); color: var(--ink); }
+  .a .end { padding: 34px 20px 28px; }
+  .a .end::before { bottom: auto; height: 45px; }
+  .a .fish { position: absolute; left: calc(20px + var(--rail) / 2 - 20px); top: 34px; width: 84px; }
+  .a .end .say { padding-left: 62px; }
+  .a .wait::before { transform: scaleY(0); }
+  .a .wait .mark { transform: scale(0); }
+  @media (max-width: 56.25em) {
+    .a ol, .a .end { margin-inline: calc(-1 * var(--side)); }
+    .a .top::after { left: calc(var(--rail) / 2 - 1px); }
   }
-  .pocket .result-card .top button { width: 44px; height: 44px; margin: -12px -12px -12px auto; font-size: 1.5rem; }
-  .pocket .result-card .about { margin: 0 0 6px; color: #A8A8A8; font-size: 0.875rem; }
-  .pocket .result-card li span { font-size: 0.875rem; }
-  .pocket .result-card .answer { font-size: 2.5rem; text-wrap: balance; overflow-wrap: anywhere; }
-  .pocket .result-card.neutral .answer { color: #F6F6F6; }
-  @keyframes answerIn { from { transform: translateY(100%); } to { transform: none; } }
-  .pocket .next { display: grid; gap: 10px; }
-  .pocket .next .btn { width: 100%; min-width: 0; padding-inline: 12px; white-space: normal; overflow-wrap: anywhere; border-color: #0F0F0F; color: #0F0F0F; touch-action: manipulation; }
-  /* :root, or the light theme's own hover colours win. */
-  :root .pocket .next .btn:not(.dark):hover { background: rgba(15, 15, 15, 0.08); color: #0F0F0F; }
-  .pocket .next .btn.dark { background: #0F0F0F; color: #FFFFFF; }
-  :root .pocket .next .btn.dark:hover { background: #2A2A2A; color: #FFFFFF; }
-  .pocket .next .btn[aria-disabled="true"] { cursor: wait; transform: none; }
-  .pocket .next :focus-visible { outline-offset: 2px; }
-  .pocket .next p { font-size: 0.9375rem; line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; }
-  .pocket .next .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr)); gap: 10px; }
-  .pocket .say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .pocket [hidden] { display: none; }
-  @media (min-width: 47.5em) {
-    /* A tablet, or a phone on its side. */
-    .stage.pocket { grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 420px); gap: 24px 40px; min-height: 32.5rem; padding: 32px; }
-    .pocket .window { grid-area: 1 / 2 / 3; }
-    .pocket .next { align-content: start; }
-    .pocket .next p { text-align: left; }
-  }
+  @media (min-width: 56.3em) { .a .top::after { left: calc(20px + var(--rail) / 2 - 1px); } }
 
-  .plan-help { margin: 10px 0 0; font-size: 0.875rem; line-height: 1.55; color: var(--dim); }
-
-  /* Questions */
-  .faq-list { border-top: 1px solid var(--line); }
-  .faq-list details { border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
-  .faq-list summary {
-    display: flex; align-items: center; justify-content: space-between; gap: 16px;
-    padding: 16px 0; cursor: pointer; list-style: none; font-weight: 600;
+  /* B. The stack: the message pulled apart into the sheets each layer reads.
+     What a layer looks at is orange. */
+  .b .wave { display: none; }
+  .b .top { position: relative; z-index: 1; }
+  .b ol { position: relative; padding-top: 22px; }
+  .b ol::before { content: ""; position: absolute; left: 65px; top: 0; bottom: -12px; border-left: 2px dashed var(--edge); }
+  .b .step { position: relative; display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 0 18px; align-items: center; }
+  .b li { min-height: 108px; padding: 0.5rem 0; }
+  .b h3 { font-size: 1.25rem; }
+  .b .what { margin-top: 2px; font-size: 0.9375rem; }
+  .b .found { gap: 8px; margin-top: 3px; line-height: 1.3; }
+  .sheet-art { width: 132px; height: 74px; overflow: visible; }
+  .sheet-art .face { fill: var(--panel); stroke: var(--edge); stroke-width: 1; }
+  .sheet-art .side { fill: var(--line); stroke: var(--edge); stroke-width: 1; }
+  .sheet-art g { fill: var(--edge); }
+  .sheet-art .lit { fill: var(--cat); }
+  .sheet-art .line { fill: none; stroke: var(--edge); stroke-width: 3; }
+  .sheet-art text { font: 700 44px var(--font-display); }
+  .sheet-art .cat { fill: none; stroke: var(--cat); stroke-width: 4.4; stroke-linecap: round; stroke-linejoin: round; }
+  .b .end { align-items: start; padding-top: 12px; }
+  .b .fish { width: 84px; margin-left: 46px; }
+  .b .fish .hook { stroke: var(--dim); }
+  .b .end .say { padding-top: 6px; }
+  /* Once, as a sheet comes into view: it settles, the part it looks at lights
+     up, and its answer appears beside it. */
+  .b .sheet-art { transition: transform 0.6s var(--ease); }
+  .b .lit, .b .cat { transition: fill 0.4s 0.3s var(--ease), stroke 0.4s 0.3s var(--ease); }
+  .b .mark { transition: transform 0.35s 0.45s var(--ease); }
+  .b .fish { transition: transform 0.7s var(--ease); }
+  .b .wait .sheet-art { transform: translateY(-16px); }
+  .b .wait .lit { fill: var(--edge); }
+  .b .wait .cat { stroke: var(--edge); }
+  .b .wait .mark { transform: scale(0); }
+  .b .wait .fish { transform: translateY(-20px); }
+  @media (max-width: 22em) {
+    .b .step { grid-template-columns: 96px minmax(0, 1fr); gap: 0 14px; }
+    .b .sheet-art { width: 96px; height: 54px; }
+    .b ol::before { left: 47px; }
+    .b .fish { width: 64px; margin-left: 33px; }
   }
-  .faq-list summary::-webkit-details-marker { display: none; }
-  .faq-list summary::after {
-    content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0;
-    border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  /* Very large letters: small sheets, so the words get the room. */
+  @media (max-width: 18em) {
+    .b .step { grid-template-columns: 56px minmax(0, 1fr); gap: 0 12px; }
+    .b .sheet-art { width: 56px; height: 32px; }
+    .b ol::before { left: 27px; }
+    .b .fish { width: 50px; margin-left: 16px; }
+    .b .found { flex-wrap: wrap; }
   }
-  .faq-list details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
-  .faq-list summary:focus-visible { outline-offset: 2px; }
-  .acc-body { padding: 0 0 18px; color: var(--dim); max-width: 44em; }
-  .acc-body p { margin: 0 0 8px; }
-
-  .note p { font-size: 1.25rem; max-width: 32em; overflow-wrap: anywhere; }
-  .closing { align-items: end; }
-  .closing .acts { margin-top: 0; justify-self: start; }
-  .closing .promise { flex-basis: 100%; margin: 0; font-size: 0.875rem; color: var(--dim); }
 
   /* --------------------------------------------------------- footer */
   .site-foot { padding: 48px var(--side) 36px; border-top: 1px solid var(--line); font-size: 0.9375rem; }
@@ -464,8 +380,8 @@
   }
 
   /* The floating button: shown once the hero's own buttons have scrolled
-     away, hidden at the plans and the closing call to action so there are
-     never two of the same button on screen. */
+     away, hidden while the picture of the checks or the footer is on screen
+     so it never covers their words. */
   .float-cta {
     position: fixed; left: 50%; bottom: 22px; z-index: 30;
     transform: translate(-50%, 200%);
@@ -479,35 +395,11 @@
   @media (max-height: 26.25em) { .float-cta { display: none; } }
   .btn-icon { width: 22px; height: 22px; object-fit: contain; display: block; }
 
-  @media (max-width: 77.5em) {
-    /* One pane at a time: the list, or the open email with a way back. */
-    .mail { grid-template-columns: minmax(0, 1fr); }
-    .mail.reading .inbox, .mail:not(.reading) .reader { display: none; }
-    .inbox { border-right: 0; }
-    #demo .inbox .line { padding-right: 56px; }
-    .back { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 -12px 24px; padding: 8px; border: 0; background: none; color: #5A5A5A; font: 500 0.9375rem/1 var(--font-body); cursor: pointer; }
-    .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  }
-  @media (max-width: 68.75em) {
-    .stage-try { padding-top: 26px; }
-  }
   @media (max-width: 56.25em) {
     :root { --side: 20px; }
     .sheet { padding: 8px var(--side) 24px; }
     .sheet > section { grid-template-columns: minmax(0, 1fr); padding: 40px 0; }
     dl > div { grid-template-columns: 1fr; gap: 4px; }
-    .note p { font-size: 1.125rem; }
-    .stage { min-height: 53.75rem; border-radius: 20px; }
-    .stage-try { padding: 24px 20px calc(1rem - 11px); }
-    .stage-try h3 { font-size: 1.5rem; }
-    .peek { display: none; }
-    .mail { margin: 0 20px; }
-    .reader { grid-template-rows: auto 1fr; }
-    .back { margin-left: 12px; }
-    .message { max-width: 30rem; padding: 22px 20px; }
-    .message .subject { font-size: 1.3125rem; }
-    .result-card { grid-area: 2 / 1; justify-self: stretch; margin: 0 16px 24px; width: auto; padding: 14px 14px 4px; }
-    .cat-badge { right: 16px; bottom: 20px; }
     .foot-grid { grid-template-columns: 1fr; }
     .foot-cols { grid-template-columns: 1fr 1fr; }
   }
@@ -867,7 +759,7 @@
       <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
       <p class="ask-note" id="askNote" role="status"></p>
       <input type="file" id="askFile" accept="image/png,image/jpeg,image/webp" hidden aria-label="Choose a screenshot">
-      <a id="howLink" href="#how" class="btn on-dark lg hero-more not-iphone">See how it works</a>
+      <a id="howLink" href="#checks" class="btn on-dark lg hero-more not-iphone">See how it works</a>
       <a href="/iphone" class="btn on-dark lg hero-more for-iphone">On an iPhone? See the steps</a>
     </div>
     <script>
@@ -884,7 +776,7 @@
       addEventListener("load", () => { if (note.textContent && both[0].onclick === tapped) tapped(); });
     })();
     </script>
-    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams. </span>No account needed.</p>
+    <p class="hero-note for-desktop" id="heroNote">Check an email, text or screenshot for scams.</p>
   </div>
 </section>
 </div>
@@ -901,122 +793,7 @@
   </symbol>
 </svg>
 
-<main class="sheet">
-  <!-- ================================================= how it works -->
-  <section id="how">
-    <div class="copy for-desktop">
-      <h2>Check an email without leaving your inbox</h2>
-      <p class="under">Add CatPhish to <span id="extWhere">your browser</span>. Open a suspicious email in Gmail
-        or Outlook, select the cat badge, and the result appears right
-        beside the message. Nothing is sent until you select it.</p>
-    </div>
-    <div class="copy for-phone for-android">
-      <h2>Got a text that feels off?</h2>
-      <p class="under">Share it to CatPhish. Take a screenshot of the text, tap Share and
-        choose CatPhish. Some message apps let you share the text itself too.
-        Nothing is sent to us until you tap Check it.</p>
-    </div>
-    <div class="copy for-phone not-android">
-      <h2>Got a message that feels off?</h2>
-      <p class="under">Take a screenshot, open this page and tap <b>Check a screenshot</b>.
-        Or copy the message and tap <b>Paste and check</b>. It works for texts,
-        emails and chats.</p>
-    </div>
-    <div class="copy for-desktop">
-      <dl class="plain">
-        <div><dt>1. Add the extension</dt><dd>It reads only the message you choose to check.</dd></div>
-        <div><dt>2. Open an email</dt><dd>In Gmail or Outlook on the web. Was it already open? Reload the tab once and the cat shows up.</dd></div>
-        <div><dt>3. Click the cat</dt><dd>You get the answer, each warning sign, and what to do next.</dd></div>
-      </dl>
-      <!-- Filled from /api/config once a store listing is live. -->
-      <div class="acts" id="extCtas">
-        <a class="btn primary lg" href="/scan">Scan a message</a>
-      </div>
-      <p class="small" style="margin-top:16px">Got it as a text? Copy it on your phone and paste it into the scanner.</p>
-    </div>
-    <div class="copy for-phone for-android">
-      <div class="install" id="install">
-        <button type="button" class="btn primary lg" id="installBtn" hidden>Add CatPhish to your phone</button>
-        <p class="install-how" id="installHow">To set it up once: in Chrome, open the &#8942; menu and choose <b>Add to Home screen</b>.</p>
-      </div>
-      <p class="small" style="margin-top:16px">Free, and there's no app to download. CatPhish can't read your
-        messages. It only sees what you share.</p>
-      <div class="acts"><a class="btn lg" href="/scan">Or copy it, then tap Paste and check</a></div>
-    </div>
-    <div class="copy for-phone not-android">
-      <div class="acts" style="margin-top:0"><a class="btn primary lg" href="/scan">Check a message</a></div>
-      <p class="small" style="margin-top:16px">To keep the cat one tap away, tap your browser's <b>Share</b> button,
-        then <b>Add to Home Screen</b>. Don't see Share? First tap the button at the left end of the address bar.</p>
-    </div>
-
-    <div class="stage for-desktop" id="demo" role="group" aria-labelledby="demoTitle">
-      <div class="stage-try">
-        <h3 id="demoTitle">Try it here</h3>
-        <p>Open an email, then select the cat. These are made-up examples, so nothing is sent.</p>
-      </div>
-      <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g id="demoEyes" fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
-      <div class="mail reading" id="demoMail">
-        <ul class="inbox" id="demoList" aria-label="Example inbox"></ul>
-        <div class="reader">
-          <div class="words">
-          <button type="button" class="back" id="demoBack"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>Inbox</button>
-          <div class="message" id="demoMessage">
-            <h4 class="subject">Your parcel is on hold</h4>
-            <div class="from"><i aria-hidden="true">P</i><div><b>Parcel Desk</b><br><span>notice@parcel-desk.example</span></div></div>
-            <p>We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender.</p>
-            <span class="pay">Pay $1.99</span>
-          </div>
-          </div>
-          <div class="result-card" id="demoCard" role="status">
-            <div class="top"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg>CatPhish<button type="button" id="demoClose" aria-label="Close the answer">&times;</button></div>
-            <p class="answer">Likely scam</p>
-            <p class="do">Don't click or reply. Open the company's site yourself to check.</p>
-            <ul>
-              <li><svg class="x" viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Sender</b><span>The address doesn't match the company it names.</span></li>
-              <li><svg class="x" viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Wording</b><span>Rushes you and asks for a small payment.</span></li>
-              <li><svg class="x" viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg><b>Links</b><span>Goes to a website made 3 days ago.</span></li>
-              <li><svg class="y" viewBox="0 0 16 16" role="img" aria-label="OK"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg><b>Scam lists</b><span>Not listed yet.</span></li>
-            </ul>
-          </div>
-          <button type="button" class="cat-badge" id="demoCat"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg><span>Check this email</span></button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Phones: pick a message, check it, read the answer. See pocketDemo(). -->
-    <div class="stage pocket for-phone" id="phoneDemo" role="group" aria-labelledby="phoneTitle">
-      <div class="stage-try">
-        <h3 id="phoneTitle">Try it here</h3>
-        <p>Tap a message, then check it. These are made-up examples, so nothing is sent.</p>
-      </div>
-      <div class="window">
-        <ul class="inbox" id="phoneList" aria-label="Example messages"></ul>
-        <div id="phoneReader" hidden>
-          <button type="button" class="back" id="phoneBack"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>All messages</button>
-          <div class="message" id="phoneMessage"></div>
-        </div>
-        <div class="result-card" id="phoneCard" role="group" aria-labelledby="phoneAnswer" hidden>
-          <div class="top"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg>CatPhish<button type="button" id="phoneClose" aria-label="Close the answer">&times;</button></div>
-          <p class="about"></p>
-          <h4 class="answer" id="phoneAnswer" tabindex="-1"></h4>
-          <p class="do"></p>
-          <ul></ul>
-        </div>
-      </div>
-      <div class="next" id="phoneAsk" hidden>
-        <button type="button" class="btn lg dark" id="phoneCheck"><span>Check it</span></button>
-        <p>For a real message, take a screenshot, then tap Check a screenshot in CatPhish.</p>
-      </div>
-      <div class="next" id="phoneNext" hidden>
-        <div class="pair">
-          <button type="button" class="btn lg" id="phoneAgain">Try another</button>
-          <a class="btn lg dark" href="/scan">Check yours</a>
-        </div>
-      </div>
-      <span class="say" id="phoneSay" role="status"></span>
-    </div>
-  </section>
-
+<main class="sheet" id="main">
   <!-- ============================================ what the answer means -->
   <section id="answers">
     <div>
@@ -1030,36 +807,102 @@
     </dl>
   </section>
 
-  <!-- ===================================== texts, links and screenshots -->
-  <section>
-    <h2>Texts, links and screenshots</h2>
-    <div class="copy">
-      <p>Paste a full email, paste a text message or a link, or upload a screenshot of one. Screenshots are read with OCR and run through the same checks. On a phone it's two buttons, <b>Paste and check</b> and <b>Check a screenshot</b>, with nothing to install.</p>
-      <div class="acts"><a class="btn lg" href="/scan">Open the scanner</a></div>
-    </div>
-  </section>
-
   <!-- ========================================================== checks -->
   <section id="checks">
-    <div>
+    <div class="intro">
+      <span id="how"></span>
       <h2>What CatPhish checks</h2>
-      <p class="under">Out of 40+ detection checks in all. Now supports Arabic, Chinese,
-        English, French, German, Hindi, Italian, Portuguese, Russian and
-        Spanish.</p>
+      <p class="under">A message goes down through these layers. Each one looks for something else, and the answer comes out at the bottom.</p>
     </div>
-    <dl class="plain">
-      <div><dt>Who really sent it</dt><dd>SPF, DKIM and DMARC tell you whether the sender's domain approved
-        this email. A fake &ldquo;bank&rdquo; usually fails all three.</dd></div>
-      <div><dt>Look-alike domains</dt><dd>A 1 for an l, an rn for an m, letters from another alphabet that
-        look identical. CatPhish compares every link against the brands
-        scammers copy most.</dd></div>
-      <div><dt>How old the domain is</dt><dd>Scam sites are usually days old. CatPhish looks up when each link's
-        domain was registered, straight from the registry.</dd></div>
-      <div><dt>Where the link really goes</dt><dd>On AI scans, CatPhish can follow redirects and open selected
-        links in an isolated browser on our server. See where the page leads,
-        a screenshot and whether it asks for a password or a card. <a href="#faq-links">What the sandbox looks at</a></dd></div>
-      <div><dt>Scam and abuse lists</dt><dd>VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</dd></div>
-    </dl>
+    <div class="layers b" id="layers" data-kind="mail">
+      <div class="top">
+        <div class="pick" role="group" aria-label="Example message" hidden>
+          <button type="button" data-kind="mail" aria-pressed="true">Email</button>
+          <button type="button" data-kind="text" aria-pressed="false">Text</button>
+          <span>Made-up example</span>
+        </div>
+        <div class="slip">
+          <p class="who in-mail"><b>TD Bank</b> <span>alerts@td-help.example</span></p>
+          <p class="who in-text"><b>+1 (555) 013-4477</b></p>
+          <p><span class="in-text">TD Bank: </span>We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed. <span class="link">tdbank-<i class="smudge" role="img" aria-label="hidden"></i>.click/login</span></p>
+        </div>
+      </div>
+      <ol>
+        <li class="step hit">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><circle class="lit" cx="24" cy="30" r="12"/><rect class="lit" x="44" y="20" width="40" height="7" rx="2"/><rect class="lit" x="44" y="33" width="28" height="7" rx="2"/><rect x="12" y="56" width="76" height="7" rx="2"/><rect x="12" y="69" width="76" height="7" rx="2"/><rect x="12" y="82" width="46" height="7" rx="2"/></g></svg>
+          <div class="say">
+            <h3>Who really sent it</h3>
+            <p class="what"><span class="in-mail">Mail records and reply-to</span><span class="in-text">The number it came from</span></p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M4 4l8 8M12 4l-8 8"/></svg></i><span><span class="in-mail">SPF, DKIM and DMARC all fail</span><span class="in-text">A full phone number, not a short code</span></span></p>
+          </div>
+        </li>
+        <li class="step hit">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><text class="lit" x="50" y="68" text-anchor="middle">rn m</text><rect x="12" y="80" width="76" height="7" rx="2"/></g></svg>
+          <div class="say">
+            <h3>Look-alike domains</h3>
+            <p class="what">Copies of names you know</p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M4 4l8 8M12 4l-8 8"/></svg></i><span>It says tdbank, but it isn’t TD’s site</span></p>
+          </div>
+        </li>
+        <li class="step hit">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><rect x="12" y="16" width="76" height="7" rx="2"/><rect class="lit" x="12" y="30" width="52" height="7" rx="2"/><rect x="12" y="44" width="76" height="7" rx="2"/><rect class="lit" x="12" y="58" width="64" height="7" rx="2"/><rect x="12" y="72" width="76" height="7" rx="2"/><rect x="12" y="86" width="38" height="7" rx="2"/></g></svg>
+          <div class="say">
+            <h3>The wording</h3>
+            <p class="what">Rush, threats, scam stories</p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M4 4l8 8M12 4l-8 8"/></svg></i><span>Wants your password within 12 hours</span></p>
+          </div>
+        </li>
+        <li class="step hit">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><rect x="12" y="12" width="76" height="12" rx="2"/><rect x="12" y="34" width="14" height="13" rx="2"/><rect x="32" y="34" width="14" height="13" rx="2"/><rect x="52" y="34" width="14" height="13" rx="2"/><rect x="72" y="34" width="14" height="13" rx="2"/><rect x="12" y="53" width="14" height="13" rx="2"/><rect x="32" y="53" width="14" height="13" rx="2"/><rect x="52" y="53" width="14" height="13" rx="2"/><rect x="72" y="53" width="14" height="13" rx="2"/><rect x="12" y="72" width="14" height="13" rx="2"/><rect x="32" y="72" width="14" height="13" rx="2"/><rect class="lit" x="52" y="72" width="14" height="13" rx="2"/><rect x="72" y="72" width="14" height="13" rx="2"/></g></svg>
+          <div class="say">
+            <h3>How old the domain is</h3>
+            <p class="what">When it was registered</p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M4 4l8 8M12 4l-8 8"/></svg></i><span>Registered 3 days ago</span></p>
+          </div>
+        </li>
+        <li class="step fine">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><rect class="lit" x="12" y="14" width="11" height="11" rx="2"/><rect x="32" y="16" width="56" height="7" rx="2"/><rect class="lit" x="12" y="34" width="11" height="11" rx="2"/><rect x="32" y="36" width="42" height="7" rx="2"/><rect class="lit" x="12" y="54" width="11" height="11" rx="2"/><rect x="32" y="56" width="50" height="7" rx="2"/><rect class="lit" x="12" y="74" width="11" height="11" rx="2"/><rect x="32" y="76" width="34" height="7" rx="2"/></g></svg>
+          <div class="say">
+            <h3>Scam and abuse lists</h3>
+            <p class="what">They never get the message</p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Nothing found"><path d="M3 8.5l3.2 3.2L13 5"/></svg></i><span>Not listed yet</span></p>
+          </div>
+        </li>
+        <li class="step hit">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><rect class="line" x="10" y="12" width="80" height="76" rx="5"/><path class="line" d="M10 28H90"/><circle cx="18" cy="20" r="2.5"/><circle cx="26" cy="20" r="2.5"/><rect x="24" y="40" width="30" height="7" rx="2"/><rect class="lit" x="24" y="52" width="52" height="12" rx="3"/><rect x="24" y="72" width="24" height="9" rx="2"/></g></svg>
+          <div class="say">
+            <h3>Where the link really goes</h3>
+            <p class="what">In a browser on our server</p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M4 4l8 8M12 4l-8 8"/></svg></i><span>A copy of TD’s sign‑in page</span></p>
+          </div>
+        </li>
+        <li class="step hit">
+          <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+          <svg class="sheet-art" viewBox="0 0 132 74" aria-hidden="true"><path class="side" d="M0 33L66 66L132 33V40L66 73L0 40Z"/><path class="face" d="M66 0L132 33L66 66L0 33Z"/><g transform="matrix(.6 .3 -.6 .3 66 3)"><svg class="cat" x="16" y="10" width="68" height="80" viewBox="8 4 48 56"><use href="#lynx"/></svg></g></svg>
+          <div class="say">
+            <h3>AI review</h3>
+            <p class="what">Reads a filtered copy</p>
+            <p class="found"><i class="mark"><svg viewBox="0 0 16 16" role="img" aria-label="Warning"><path d="M4 4l8 8M12 4l-8 8"/></svg></i><span>Posing as TD to get your password</span></p>
+          </div>
+        </li>
+      </ol>
+      <div class="end step">
+        <svg class="wave" viewBox="0 0 400 10" preserveAspectRatio="none" aria-hidden="true"><path d="M0 11V6Q25 0 50 5T100 5T150 5T200 5T250 5T300 5T350 5T400 5V11Z"/></svg>
+        <svg class="fish" viewBox="0 0 84 52" aria-hidden="true"><path class="hook" d="M20 0V20C20 34 4 34 4 23"/><path d="M12 27C24 6 50 5 63 20L81 9L76 27L81 45L63 34C50 49 24 48 12 27Z"/><path d="M40 10L52 0L55 13Z"/><circle cx="24" cy="23" r="2.6"/></svg>
+        <div class="say">
+          <p class="answer">Likely scam</p>
+          <p>Don’t click or reply. Open the company’s site yourself to check.</p>
+        </div>
+      </div>
+      <p class="small">The last two layers are part of AI scans. The browser is <a href="/faq#faq-links">isolated</a>, and the lists only get links, domains and addresses.</p>
+      <p class="small">40+ checks in all, in Arabic, Chinese, English, French, German, Hindi, Italian, Portuguese, Russian and Spanish.</p>
+    </div>
   </section>
 
   <!-- ================================================ what leaves your device -->
@@ -1077,55 +920,6 @@
     </dl>
   </section>
 
-  <!-- ======================================================= questions -->
-  <section id="faq">
-    <h2>Questions</h2>
-    <div class="faq-list">
-        <details class="acc" id="faq-source"><summary>How do I get the full email?</summary>
-          <div class="acc-body"><b>Gmail:</b> open the email, then &#8942; (menu), then &ldquo;Show original&rdquo;, and copy everything.<br>
-            <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
-            Paste it into the scanner. That's it.</div></details>
-        <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions, and profile pages on social networks. Check the result to see which pages loaded.</div></details>
-        <details class="acc" id="faq-account"><summary>Do I need an account?</summary>
-          <div class="acc-body">No. Paste a message and check it. CatPhish is a free, not-for-profit, open-source project. If you check a lot of messages in one day, it asks you to sign in to keep going, with Google or a code we email you. Signing in also keeps a history of your checks. To check as much as you like, sign in and add your own AI key (see below). If the day's AI budget for guests is used up, checks still run without the AI review and say so.</div></details>
-        <details class="acc"><summary>Do you check against threat intel?</summary>
-          <div class="acc-body">Yes. We use VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
-        <details class="acc"><summary>Can I bring my own API key?</summary>
-          <div class="acc-body">Yes, you can use Claude, OpenAI or Google. Sign in, then paste your key into the &ldquo;Bring your own API key&rdquo; box on the scanner. Your AI checks are then billed to your own account with that company, subject to server capacity and usage limits. Every AI gets the same filtered excerpt and the same safety checks, but results can differ a little. We recommend Claude, the one our own scans use. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
-        <details class="acc"><summary>Where do I get an AI key?</summary>
-          <div class="acc-body">
-          <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
-          <p class="plan-help"><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">How do I get an OpenAI key?</a> Sign in to the OpenAI platform, add credits, choose <b>Create new secret key</b>, then paste it on the scan page.</p>
-          <p class="plan-help"><a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">How do I get a Google key?</a> Sign in to Google AI Studio, choose <b>Create API key</b>, turn on billing for it, then paste it on the scan page. Free Google keys don't work here.</p>
-          </div></details>
-        <details class="acc"><summary>What doesn't it do?</summary>
-          <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs shows "Nothing found by our checks" instead, and says the AI review didn't run. Every result still tells you how to check another way.</div></details>
-        <details class="acc"><summary>How is this different from my spam filter?</summary>
-          <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
-    </div>
-  </section>
-
-  <!-- =================================================== who makes this -->
-  <section class="note">
-    <h2>Who makes this</h2>
-    <div class="copy">
-      <p>Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.</p>
-      <p>CatPhish is open source. If it saves you from a bad click, a <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener noreferrer">star on GitHub</a> makes my day.</p>
-    </div>
-  </section>
-
-  <!-- ========================================================= closing -->
-  <section class="closing" id="start">
-    <div>
-      <h2>Try it on your next suspicious message</h2>
-      <p class="under">Paste it in and get an answer before you click anything.</p>
-    </div>
-    <div class="acts">
-      <a href="/scan" class="btn primary lg">Scan a message</a>
-      <p class="promise">No account required. We don't save your message. We don't sell your data.</p>
-    </div>
-  </section>
 </main>
 
 <footer class="site-foot">
@@ -1150,7 +944,7 @@
         <a href="#checks">What it checks</a>
         <a href="/guides">Scam guides</a>
         <a href="/architecture">How scans work</a>
-        <a href="#faq">Questions</a>
+        <a href="/faq">Questions</a>
       </div>
       <div class="foot-col">
         <h3>About</h3>
@@ -1320,474 +1114,48 @@ const firstScreen = (function () {
   }
 })();
 
-// Shared by the two examples below.
-const DEMO_MARK = { x: ["Warning", "M3.5 3.5l9 9M12.5 3.5l-9 9"], y: ["OK", "M2.5 8.5l3.5 3.5 7.5-8"] };
-const demoMake = (tag, text, cls) => {
-  const el = document.createElement(tag);
-  if (text) el.textContent = text;
-  if (cls) el.className = cls;
-  return el;
-};
-function demoMark(kind) {
-  const NS = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(NS, "svg"), path = document.createElementNS(NS, "path");
-  svg.setAttribute("class", kind);
-  svg.setAttribute("viewBox", "0 0 16 16");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", DEMO_MARK[kind][0]);
-  path.setAttribute("d", DEMO_MARK[kind][1]);
-  svg.append(path);
-  return svg;
-}
+/* The picture of the checks. "Email" and "Text" show the two messages going
+   through the same layers. Each layer moves once, as it comes into view, and
+   not at all with less motion. The words are always there; only the line, the
+   marks and the drawings move. */
+(function layersPicture() {
+  const picture = document.getElementById("layers");
+  // Draft only: /?checks=a and /?checks=b show the two directions.
+  const asked = new URLSearchParams(location.search).get("checks");
+  if (asked === "a" || asked === "b") picture.className = "layers " + asked;
 
-/* The cat's arm, seen from above. The spot it taps with is at 48, 30. The
-   drawing has the proportions of its box in the CSS, or it would sit elsewhere. */
-const CAT_PAW = `<svg viewBox="0 0 96 2585">
-  <path d="M27 2590V86C13 79 7 64 10 49c2-13 13-19 23-15C37 20 59 20 63 34c10-4 21 2 23 15 3 15-3 30-17 37v2504z" fill="#FF8C2B" stroke="#0F0F0F" stroke-width="3.5" stroke-linejoin="round"/>
-  <path d="M33 34c-2 6-2 12 0 18M63 34c2 6 2 12 0 18" fill="none" stroke="#0F0F0F" stroke-width="3.5" stroke-linecap="round"/>
-  <path d="M37 126V2585M59 141V2585" fill="none" stroke="#C25E0C" stroke-width="16" stroke-dasharray="5 25"/></svg>`;
-
-/* Each example plays by itself while it is on screen: the cat's paw reaches
-   for the next step and taps it. The visitor's first real move, touch or key
-   ends that, and a round pulse then marks the next step until their first
-   answer. `play(hand)` is the script, `next()` the button that comes next, and
-   `look(x, y)` turns the cat's eyes. */
-function demoGuide(stage, { finger, beside = () => false, play, next, stopped, look = () => {} }) {
-  const STOP = Symbol("stopped");
-  const ghost = demoMake("span", "", "ghost");
-  ghost.setAttribute("aria-hidden", "true");
-  ghost.innerHTML = CAT_PAW;
-  stage.append(ghost);
-  let turn = 0, playing = false, onScreen = false, theirs = false, finished = false, again;
-
-  function mark() {
-    stage.querySelectorAll(".next-step").forEach(el => el.classList.remove("next-step"));
-    const step = !playing && !finished && next();
-    if (step) step.classList.add("next-step");
-  }
-  function moveTo(x, y) {
-    ghost.style.transform = `translate(${x}px, ${y}px)`;
-    const box = stage.getBoundingClientRect();
-    look(box.left + x, box.top + y);
-  }
-  // Back along its own arm until the paw is out of sight. `now`: without the
-  // way there, to reach in from that side next.
-  function pullBack({ x, y, lean }, now) {
-    ghost.style.transitionDuration = now ? "0s" : "0.35s";
-    moveTo(lean ? lean < 0 ? stage.clientWidth + 40 : -40 : x, lean ? y : stage.clientHeight + 40);
-    ghost.getBoundingClientRect();
-    ghost.style.transitionDuration = "";
-  }
-  // The spots to tap, best ones first, and where the arm comes from: `lean` is
-  // -90 for the right, 90 for the left and 0 for below. A row is tapped under
-  // its time, in its lower corner, or in the gap beside it, a button beside its
-  // words.
-  function* spots(el) {
-    const r = el.getBoundingClientRect(), time = el.querySelector("time");
-    if (time) {
-      const t = time.getBoundingClientRect();
-      if (beside()) yield [r.right + 6, r.top + r.height / 2, 0];
-      for (const x of [t.left - 38, r.right - 34]) for (let y = t.bottom + 10; y < r.bottom - 10; y += 2) yield [x, y, -90];
-      return;
-    }
-    const all = document.createRange();
-    all.selectNodeContents(el);
-    const words = all.getBoundingClientRect(), y = r.top + r.height / 2, end = finger ? r.width * 0.12 : 11;
-    yield [Math.max(words.right + 14, r.right - end), y, -90];
-    yield [Math.min(words.left - 14, r.left + end), y, 90];
-    for (let x = r.right - end; x > r.left; x -= 8) yield [x, r.bottom - 8, 0];
-  }
-  // The first of them where the paw and its arm lie on no words, in the
-  // coordinates of the stage. With very large text there may be none.
-  function reach(el) {
-    const words = [], texts = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
-    while (texts.nextNode()) {
-      const text = texts.currentNode, line = document.createRange(), shown = text.parentElement.getBoundingClientRect(), style = getComputedStyle(text.parentElement);
-      if (!text.data.trim() || style.visibility === "hidden") continue;
-      line.selectNodeContents(text);
-      // Words that are cut off have a box as well.
-      for (const { left, top, right, bottom } of line.getClientRects())
-        if (top < shown.bottom - 4) words.push({ left, top, bottom, right: Math.min(right, shown.right - parseFloat(style.paddingRight)) });
-    }
-    const box = stage.getBoundingClientRect();
-    for (const [x, y, lean] of spots(el)) {
-      const under = words.some(w => {
-        // How far it is along the arm, and across it. The paw comes the whole
-        // way, so all of it has to be as wide as the paw.
-        const far = lean ? lean < 0 ? w.right - x : x - w.left : w.bottom - y;
-        const [one, other] = lean ? [w.top - y, w.bottom - y] : [w.left - x, w.right - x];
-        return far > -8 && one < 24 && other > -24;
-      });
-      if (!under) return { x: x - box.left, y: y - box.top, lean };
-    }
-  }
-  async function start() {
-    clearTimeout(again);
-    if (playing || theirs || !onScreen || reduceMotion) return;
-    const mine = ++turn;
-    playing = true;
-    stage.classList.add("playing");
-    mark();
-    const wait = async ms => {
-      await new Promise(go => setTimeout(go, ms));
-      if (mine !== turn) throw STOP;
-    };
-    // A slow phone can be behind the clock, so ask the paw itself.
-    const arrived = () => Promise.all(ghost.getAnimations().map(move => move.finished)).catch(() => {});
-    const hand = {
-      wait,
-      async press(el) {
-        const spot = reach(el);
-        ghost.classList.toggle("on", !!spot);
-        if (spot) {
-          ghost.style.setProperty("--lean", spot.lean + "deg");
-          pullBack(spot, true);
-          moveTo(spot.x, spot.y);
-        }
-        await wait(800);
-        await arrived();
-        await wait(0);
-        el.classList.add("near");
-        ghost.classList.add("down");
-        await wait(450).finally(() => { el.classList.remove("near"); ghost.classList.remove("down"); });
-        // It is gone before anything changes, so it never lies on new words.
-        if (spot) { pullBack(spot); await arrived(); }
-        await wait(spot ? 0 : 360);
-      },
-    };
-    try {
-      await wait(400);
-      for (let round = 0; round < 2; round++) await play(hand);
-      stop();
-    } catch (why) { if (why !== STOP) throw why; }
-  }
-  function stop() {
-    clearTimeout(again);
-    if (!playing) return;
-    turn++;
-    playing = false;
-    stage.classList.remove("playing");
-    ghost.classList.remove("on", "down");
-    stopped();
-    mark();
-  }
-  const takeOver = () => { theirs = true; stop(); };
-  // A thumb that lands here only to scroll pauses it. A tap ends it, and so
-  // does a click that comes without a pointer, from voice control for example.
-  stage.addEventListener("pointerdown", stop, true);
-  stage.addEventListener("click", takeOver, true);
-  stage.addEventListener("focusin", takeOver);
-  // A page that scrolls under a resting mouse isn't somebody moving it.
-  stage.addEventListener("pointermove", e => {
-    if (e.pointerType !== "mouse" || !e.movementX && !e.movementY) return;
-    stop();
-    look(e.clientX, e.clientY);
+  const pick = picture.querySelector(".pick");
+  pick.hidden = false;
+  pick.addEventListener("click", e => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    picture.dataset.kind = button.dataset.kind;
+    pick.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
   });
-  stage.addEventListener("pointerleave", () => { clearTimeout(again); again = setTimeout(start, 1200); });
-  if ("IntersectionObserver" in window) {
-    new IntersectionObserver(es => {
-      const seen = es[es.length - 1].intersectionRatio;
-      if (seen >= 0.35 && !onScreen) { onScreen = true; start(); }
-      if (seen < 0.1 && onScreen) { onScreen = false; stop(); }
-    }, { threshold: [0, 0.1, 0.35] }).observe(stage);
-  }
-  return { mark, finish() { finished = true; mark(); } };
-}
 
-/* The example inbox. The emails and answers are written here: nothing is
-   scanned and nothing leaves the page. Rows are [mark, check, what it found],
-   with x for a warning and y for fine. The parcel and gift card scams got
-   the same answer from the real scanner on 22 December 2026, and
-   tests/test_drawn_answers.py runs the bank one. */
-(function exampleInbox() {
-  const MAIL = [
-    { from: "Parcel Desk", address: "notice@parcel-desk.example", time: "10:32", subject: "Your parcel is on hold",
-      body: ["We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender."],
-      button: "Pay $1.99", tone: "bad", answer: "Likely scam",
-      advice: "Don't click or reply. Open the company's site yourself to check.",
-      rows: [["x", "Sender", "The address doesn't match the company it names."],
-        ["x", "Wording", "Rushes you and asks for a small payment."],
-        ["x", "Links", "Goes to a website made 3 days ago."],
-        ["y", "Scam lists", "Not listed yet."]] },
-    { from: "Maya Chen", address: "maya@fernhillstudio.example", time: "9:47", subject: "Notes from today's meeting",
-      body: ["Here are the notes from this morning. We moved the launch to the second week of January, and Leo is updating the plan.", "Tell me if I missed anything."],
-      tone: "ok", answer: "Nothing found",
-      advice: "No warning signs. That's not a guarantee, so check another way if something feels off.",
-      rows: [["y", "Sender", "The mail records confirm the sender's domain."],
-        ["y", "Wording", "No pressure and no requests for private details."],
-        ["y", "Links", "None in this message."]] },
-    { from: "TD Bank", address: "alerts@td-b4nk.example", time: "8:15", subject: "Your account is locked",
-      body: ["We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed."],
-      button: "Confirm password", tone: "bad", answer: "Likely scam",
-      advice: "Don't click or sign in. Call the number on the back of your card.",
-      rows: [["x", "Sender", "The mail records don't back this address."],
-        ["x", "Wording", "Asks for your password and sets a deadline."],
-        ["x", "AI review", "The address has a 4 where the a in Bank should be."],
-        ["y", "Scam lists", "Not listed yet."]] },
-    { from: "Dana Wells", address: "dana.wells.office@mailbox.example", time: "7:58", subject: "Quick favour",
-      body: ["Are you at your desk? I'm in a meeting and can't talk.", "Please pick up four $100 gift cards for a client today and send me the codes. I'll pay you back."],
-      tone: "bad", answer: "Likely scam",
-      advice: "Don't reply or buy anything. Call Dana on a number you already have.",
-      rows: [["x", "Sender", "Replies go to a different address."],
-        ["x", "AI review", "Wants gift card codes, and says a call is not possible."],
-        ["y", "Links", "None in this message."]] },
-    { from: "Quillbrook Books", address: "orders@quillbrookbooks.example", time: "Mon", subject: "Your order has shipped",
-      body: ["The Winter Garden is on its way and should arrive on Thursday.", "You don't need to do anything. Your order is in your account on our site."],
-      tone: "ok", answer: "Nothing found",
-      advice: "No warning signs. That's not a guarantee, so check another way if something feels off.",
-      rows: [["y", "Sender", "The mail records confirm the sender's domain."],
-        ["y", "Wording", "No pressure and no requests for private details."],
-        ["y", "Links", "None in this message."]] },
-  ];
-  const $ = id => document.getElementById(id);
-  const mail = $("demoMail"), message = $("demoMessage"), card = $("demoCard"), cat = $("demoCat");
-  const catWords = cat.querySelector("span");
-  const onePane = window.matchMedia("(max-width: 77.5em)");
-  const make = demoMake, mark = demoMark;
-  let open = 0, timer, guide;
-  const rows = () => $("demoList").querySelectorAll("button");
-  const reading = () => mail.classList.contains("reading");
-  // Shows the cat's button, or the answer it gave.
-  function show(state) {
-    clearTimeout(timer);
-    card.hidden = state !== "answer";
-    cat.hidden = state === "answer";
-    cat.disabled = state === "checking";
-    catWords.textContent = state === "checking" ? "Checking this message\u2026" : "Check this email";
-    if (guide) guide.mark();
-  }
-  function read(index) {
-    open = index;
-    const m = MAIL[index];
-    [...rows()].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
-    const from = make("div", "", "from"), who = make("div"), face = make("i", m.from[0]);
-    face.setAttribute("aria-hidden", "true");
-    who.append(make("b", m.from), make("br"), make("span", m.address));
-    from.append(face, who);
-    message.replaceChildren(make("h4", m.subject, "subject"), from, ...m.body.map(line => make("p", line)));
-    if (m.button) message.append(make("span", m.button, "pay"));
-    mail.classList.add("reading");
-    show("unread");
-  }
-  function answer() {
-    const m = MAIL[open];
-    card.className = "result-card " + m.tone;
-    card.querySelector(".answer").textContent = m.answer;
-    card.querySelector(".do").textContent = m.advice;
-    card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
-      const li = make("li");
-      li.append(mark(kind), make("b", name), make("span", found));
-      return li;
-    }));
-    show("answer");
-  }
-
-  $("demoList").append(...MAIL.map((m, i) => {
-    const li = make("li"), button = make("button");
-    button.type = "button";
-    button.setAttribute("aria-current", String(i === 0));
-    button.append(make("b", m.from), make("time", m.time), make("span", m.subject, "line first"), make("span", m.body[0], "line"));
-    button.addEventListener("click", () => read(i));
-    li.append(button);
-    return li;
-  }));
-  cat.addEventListener("click", () => {
-    guide.finish();
-    show("checking");
-    timer = setTimeout(() => { answer(); $("demoClose").focus({ preventScroll: true }); }, reduceMotion ? 0 : 700);
-  });
-  $("demoClose").addEventListener("click", () => { show("unread"); cat.focus({ preventScroll: true }); });
-  function toList() {
-    mail.classList.remove("reading");
-    guide.mark();
-  }
-  $("demoBack").addEventListener("click", () => { toList(); rows()[open].focus({ preventScroll: true }); });
-  show("answer");   // the first email starts with its answer showing
-
-  const eyes = $("demoEyes");
-  guide = demoGuide($("demo"), {
-    beside: () => !onePane.matches,
-    async play(hand) {
-      // Nobody asked for these answers, so a screen reader stays quiet.
-      card.setAttribute("aria-live", "off");
-      for (const index of [2, 1, 3]) {
-        if (reading() && onePane.matches) { await hand.press($("demoBack")); toList(); }
-        await hand.press(rows()[index]);
-        read(index);
-        await hand.wait(700);
-        await hand.press(cat);
-        show("checking");
-        await hand.wait(900);
-        answer();
-        await hand.wait(3200);
-      }
-    },
-    // The email, the way back to the list when only one pane fits, then the cat.
-    next: () => reading() && !cat.hidden ? cat : reading() && onePane.matches ? $("demoBack") : rows()[2],
-    stopped() {
-      // Nothing changes by itself once the visitor is here.
-      if (cat.disabled) show("unread");
-      card.removeAttribute("aria-live");
-    },
-    look(x, y) {
-      const box = eyes.ownerSVGElement.getBoundingClientRect();
-      if (!box.width) return;
-      const across = x - box.left - box.width / 2, down = y - box.top - box.height * 0.75, far = Math.hypot(across, down) || 1;
-      eyes.style.transform = `translate(${across / far * 8 - 2}px, ${down / far * 5 - 5}px)`;
-    },
-  });
-  guide.mark();
-  onePane.addEventListener("change", guide.mark);
+  if (reduceMotion || !("IntersectionObserver" in window)) return;
+  const steps = picture.querySelectorAll(".step");
+  steps.forEach(step => step.classList.add("wait"));
+  const watch = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting && e.boundingClientRect.top > 0) return;
+    e.target.classList.remove("wait");
+    watch.unobserve(e.target);
+  }), { rootMargin: "0px 0px -22% 0px" });
+  steps.forEach(step => watch.observe(step));
 })();
 
-/* The example for phones: pick a message, check it, read the answer. Written
-   here like the inbox above, so nothing is scanned and nothing leaves the
-   page. Every answer is the one the real check gives for that message with the
-   AI review off; tests/test_home_phone_demo.py and test_drawn_answers.py run
-   them. The one with a `subject` is an email, the others are texts. `link` is the part
-   before and after a smudge, so no address anyone could own is printed. */
-(function pocketDemo() {
-  if (document.documentElement.dataset.device !== "phone") return;
-  const MESSAGES = [
-    { from: "TD Bank", address: "alerts@td-help.example", time: "10:32", subject: "Your account is locked",
-      body: "We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed.",
-      link: ["tdbank-", ".click/login"], tone: "bad", answer: "Likely scam",
-      advice: "Don't click or reply. Open the company's site yourself to check.",
-      rows: [["x", "Wording", "Rushes you and asks for your password."],
-        ["x", "Common scam", "An account problem with a link to a site we don't know."],
-        ["x", "Links", "The address ends in .click, which scammers often use."]] },
-    { from: "(555) 013-4477", face: "#", time: "8:15",
-      body: "Your parcel is on hold. Pay the $1.99 redelivery fee within 24 hours or it goes back to the sender.",
-      link: ["parcel-", ".click/pay"], tone: "bad", answer: "Likely scam",
-      advice: "Don't click or reply. Open the company's site yourself to check.",
-      rows: [["x", "Wording", "Pushes you to pay within 24 hours."],
-        ["x", "Common scam", "A parcel problem with a link to a site we don't know."],
-        ["x", "Links", "The address ends in .click, which scammers often use."]] },
-    { from: "Maya Chen", time: "Mon",
-      body: "Are we still on for lunch on Saturday? I booked the table for 12:30, and Leo is coming too.",
-      tone: "neutral", answer: "Nothing found by our checks",
-      advice: "The AI review didn't run on this one, and our checks alone miss some scams. That's not a guarantee. If it asks for money or a password, check another way first.",
-      rows: [["y", "Wording", "No pressure and no requests for private details."],
-        ["y", "Links", "None in this message."]] },
-  ];
-  const $ = id => document.getElementById(id);
-  const make = demoMake;
-  const list = $("phoneList"), reader = $("phoneReader"), message = $("phoneMessage"), card = $("phoneCard");
-  const check = $("phoneCheck"), windowBox = list.parentElement;
-  let open = 0, timer, guide;
-  const rows = () => list.querySelectorAll("button");
-
-  // One view at a time. After a tap, focus moves with it, and the top of the
-  // new view comes back on screen if the tap was further down.
-  function show(view, focus) {
-    clearTimeout(timer);
-    list.hidden = view !== "list";
-    reader.hidden = $("phoneAsk").hidden = view !== "message";
-    card.hidden = $("phoneNext").hidden = view !== "answer";
-    check.removeAttribute("aria-disabled");
-    check.querySelector("span").textContent = "Check it";
-    $("phoneSay").textContent = "";
-    if (guide) guide.mark();
-    if (!focus) return;
-    focus.focus({ preventScroll: true });
-    if (windowBox.getBoundingClientRect().top < 0) windowBox.parentElement.scrollIntoView({ block: "start" });
-  }
-  function read(index, tapped = true) {
-    open = index;
-    const m = MESSAGES[index];
-    const from = make("div", "", "from"), who = make("div"), face = make("i", m.face || m.from[0]);
-    face.setAttribute("aria-hidden", "true");
-    who.append(make("b", m.from));
-    if (m.address) who.append(make("br"), make("span", m.address));
-    from.append(face, who);
-    const subject = make("h4", m.subject || "Text message", "subject");
-    subject.tabIndex = -1;
-    const words = make("p", m.body, m.subject ? "" : "bubble");
-    if (m.link) {
-      const link = make("span", "", "link"), smudge = make("span", "", "smudge");
-      smudge.setAttribute("role", "img");
-      smudge.setAttribute("aria-label", "hidden");
-      link.append(m.link[0], smudge, m.link[1]);
-      words.append(" ", link);
-    }
-    message.replaceChildren(subject, from, words);
-    show("message", tapped && subject);
-  }
-  function answer(tapped = true) {
-    const m = MESSAGES[open];
-    card.className = "result-card " + m.tone;
-    card.querySelector(".about").textContent = (m.subject ? "Email from " : "Text from ") + m.from;
-    card.querySelector(".answer").textContent = m.answer;
-    card.querySelector(".do").textContent = m.advice;
-    card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
-      const li = make("li");
-      li.append(demoMark(kind), make("b", name), make("span", found));
-      return li;
-    }));
-    show("answer", tapped && $("phoneAnswer"));
-  }
-  // Not `disabled`: that would drop the keyboard's place on the page.
-  function checking() {
-    check.setAttribute("aria-disabled", "true");
-    check.querySelector("span").textContent = "Checking this message\u2026";
-  }
-  const back = () => show("list", rows()[open]);
-
-  list.append(...MESSAGES.map((m, i) => {
-    const li = make("li"), button = make("button");
-    button.type = "button";
-    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", m.subject ? "Email" : "Text message", "line first"), " ",
-      ...(m.subject ? [make("span", m.subject, "line about"), " "] : []), make("span", m.body, "line preview"));
-    button.addEventListener("click", () => read(i));
-    li.append(button);
-    return li;
-  }));
-
-  check.addEventListener("click", () => {
-    if (check.hasAttribute("aria-disabled")) return;
-    guide.finish();
-    checking();
-    $("phoneSay").textContent = "Checking this message\u2026";
-    // Always a moment, so a double tap can't land on the link that comes next.
-    timer = setTimeout(answer, 700);
-  });
-  $("phoneClose").addEventListener("click", () => show("message", check));
-  $("phoneBack").addEventListener("click", back);
-  $("phoneAgain").addEventListener("click", back);
-
-  guide = demoGuide($("phoneDemo"), {
-    finger: true,
-    async play(hand) {
-      for (const index of [0, 2, 1]) {
-        if (list.hidden) { await hand.press($(card.hidden ? "phoneBack" : "phoneAgain")); show("list"); await hand.wait(400); }
-        await hand.press(rows()[index]);
-        read(index, false);
-        await hand.wait(1100);
-        await hand.press(check);
-        checking();
-        await hand.wait(900);
-        answer(false);
-        await hand.wait(3200);
-      }
-    },
-    // The one big button needs no mark of its own.
-    next: () => list.hidden ? null : rows()[0],
-    // Nothing changes by itself once the visitor is here.
-    stopped() { if (check.hasAttribute("aria-disabled")) show("message"); },
-  });
-  guide.mark();
-})();
+// Questions moved to their own page; links to them still arrive here.
+if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
 
 /* Floating button: visible once the hero buttons have scrolled away, hidden
-   while the phone example, the closing call to action or the footer are on
-   screen. */
+   while the picture of the checks or the footer is on screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let closingVisible = false, demoVisible = false, footVisible = false;
+  let layersVisible = false, footVisible = false;
   function update() {
-    const show = !heroVisible && !closingVisible && !demoVisible && !footVisible;
+    const show = !heroVisible && !layersVisible && !footVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
@@ -1801,44 +1169,11 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
   const hero = () => { if (heroVisible === (above || covered)) { heroVisible = !heroVisible; update(); } };
   new IntersectionObserver(es => { above = !es[0].isIntersecting; hero(); }, { rootMargin: "0px 0px 100000px 0px" }).observe(buttons);
   firstScreen.watch(() => { covered = firstScreen.hides(buttons); hero(); });
-  // It would sit on top of the example's own button.
-  new IntersectionObserver(es => { demoVisible = es[0].isIntersecting; update(); })
-    .observe(document.getElementById("phoneDemo"));
-  new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
-    .observe(document.getElementById("start"));
+  new IntersectionObserver(es => { layersVisible = es[0].isIntersecting; update(); })
+    .observe(document.getElementById("layers"));
   // It would cover the last links.
   new IntersectionObserver(es => { footVisible = es[0].isIntersecting; update(); })
     .observe(document.querySelector(".site-foot"));
-})();
-
-// "Add CatPhish to your phone" (Android only). Chrome tells us when it can be
-// installed; until then, or if it was dismissed, the menu steps stay visible.
-(function () {
-  if (document.documentElement.dataset.os !== "android") return;
-  const btn = document.getElementById("installBtn");
-  const how = document.getElementById("installHow");
-  const say = (words) => { btn.hidden = true; how.textContent = words; how.hidden = false; };
-  const added = "CatPhish is on your phone. Share a screenshot and choose CatPhish.";
-  if (window.matchMedia("(display-mode: standalone)").matches) { say(added); return; }
-  if (/Firefox\//.test(navigator.userAgent)) {
-    say("Sharing needs Chrome. In Firefox, copy the text and paste it into the scanner.");
-    return;
-  }
-  const menuSteps = how.innerHTML;
-  const offer = () => { btn.hidden = false; how.hidden = true; };
-  if (CatPhish.installPrompt) offer();
-  document.addEventListener("catphish:installable", offer);
-  window.addEventListener("appinstalled", () => say(added));
-  btn.onclick = async () => {
-    const prompt = CatPhish.installPrompt;
-    if (!prompt) return;
-    CatPhish.installPrompt = null;   // each prompt works once
-    btn.hidden = true;
-    prompt.prompt();
-    const { outcome } = await prompt.userChoice;
-    if (outcome !== "accepted") { how.innerHTML = menuSteps; how.hidden = false; }
-    else say("Adding CatPhish to your phone. It can take a minute to show up in the Share menu.");
-  };
 })();
 
 /* The two buttons on a phone start a check with one tap. What was picked or
@@ -1931,16 +1266,10 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
   if (!desktop) return;
   const firefox = /Firefox\//.test(ua);
   const chromium = /Chrome\//.test(ua) && !/OPR\//.test(ua);
-  const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
   let name = /Edg\//.test(ua) ? "Edge" : "Chrome";
   if (navigator.brave?.isBrave) {
     try { if (await navigator.brave.isBrave()) name = "Brave"; } catch { /* Chrome store fallback */ }
   }
-  // Name only the browser in front of the visitor. Safari has no CatPhish
-  // extension, so it names the two that do; any other browser stays neutral.
-  document.getElementById("extWhere").textContent = firefox ? "Firefox"
-    : chromium && !/OPR\/|Vivaldi\//.test(ua) ? name
-    : safari ? "Chrome or Firefox" : "your browser";
   const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
   const links = cfg?.extension_links || {};
   const current = firefox ? links.firefox : chromium ? links.chrome : "";
@@ -1948,17 +1277,6 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
     promote("Add to " + (firefox ? "Firefox" : name), current,
       "Check suspicious mail right inside Gmail and Outlook. Only messages you choose are sent.", true);
   }
-  const available = (firefox ? ["firefox", "chrome"] : ["chrome", "firefox"]).filter(key => links[key]);
-  if (!available.length) return;
-  document.getElementById("extCtas").replaceChildren(...available.map((key, index) => {
-    const link = document.createElement("a");
-    link.className = index === 0 ? "btn primary lg" : "btn lg";
-    link.href = links[key];
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "Get the " + (key === "chrome" ? name : "Firefox") + " extension";
-    return link;
-  }));
 })();
 </script>
 </body>

@@ -3491,7 +3491,7 @@ def api_stats() -> dict:
 
 _PAGES = {"/": "index.html", "/login": "auth.html", "/scan": "scan.html",
           "/history": "history.html", "/dashboard": "dashboard.html",
-          "/privacy": "privacy.html", "/terms": "terms.html",
+          "/privacy": "privacy.html", "/terms": "terms.html", "/faq": "faq.html",
           "/stats": "stats.html"}
 
 
@@ -3621,6 +3621,11 @@ def page_privacy() -> FileResponse:
 @app.get("/terms")
 def page_terms() -> FileResponse:
     return FileResponse(STATIC / "terms.html")
+
+
+@app.get("/faq")
+def page_faq() -> FileResponse:
+    return FileResponse(STATIC / "faq.html")
 
 
 @app.get("/guides")
