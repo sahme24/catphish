@@ -24,7 +24,7 @@ CatPhish is a free, not-for-profit, open-source project.
    badge to close the card. Reopening the same message can show a cached result.
    Choose **Scan again** for a fresh assessment.
 
-You can try it without an account, and a free account gives you more AI scans
+A free account gives you more AI scans
 each day. An AI scan includes the AI review and can open links in a separate
 browser on our server. With an account, once the day's AI scans are used, basic
 scans keep going with no daily limit. A basic

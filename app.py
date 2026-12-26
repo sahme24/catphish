@@ -20,6 +20,7 @@ import functools
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import os
@@ -83,7 +84,10 @@ async def _lifespan(_app):
     stop_reports.set()
 
 
-app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan)
+# The list of addresses programs can call, for people who build on their own copy.
+_API_DOCS = os.environ.get("REPORTIT_API_DOCS", "off").strip().lower() in ("1", "true", "on", "yes")
+app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan,
+              openapi_url="/openapi.json" if _API_DOCS else None)    # /docs and /redoc need it too
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -223,10 +227,8 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         # Figtree and Gabarito come from /static/fonts (theme.css).
         "font-src 'self'; "
         "img-src 'self' data:; "
-        # ws:/wss: spelled out: 'self' is supposed to cover same-origin
-        # WebSockets under CSP3, but enough shipping browsers disagree that
-        # the streaming scanner silently fails to connect without this.
-        "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; "
+        # _for_this_site adds our own live connection.
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'none'")
 
 
@@ -249,10 +251,25 @@ _OUTLOOK_CSP = (
     _CSP.replace("script-src 'self' 'unsafe-inline'",
                  "script-src 'self' https://appsforoffice.microsoft.com/lib/1/hosted/ "
                  "https://ajax.aspnetcdn.com/ajax/3.5/MicrosoftAjax.js")
-    .replace("connect-src 'self' ws: wss:", "connect-src 'self'")
     .replace("frame-ancestors 'none'",
              "frame-ancestors https://outlook.live.com https://outlook.office.com "
              "https://outlook.office365.com https://outlook.cloud.microsoft"))
+
+
+def _for_this_site(rules: str, request: Request) -> str:
+    """The rules with our own live connection spelled out. 'self' is supposed
+    to cover it under CSP3, but enough browsers disagree that the scan page
+    could not connect without this."""
+    host = request.headers.get("host", "")
+    if _trust_proxy():    # its own word is the last one, as in _client_ip_hash
+        named = [p.strip() for p in request.headers.get("x-forwarded-host", "").split(",") if p.strip()]
+        host = named[-1] if named else host
+    if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
+        return rules
+    if _CANONICAL_HOST and host.split(":")[0].lower() != _CANONICAL_HOST:
+        return rules
+    ours = f"wss://{host}" if _is_https(request) else f"ws://{host} wss://{host}"
+    return rules.replace("connect-src 'self';", f"connect-src 'self' {ours};")
 
 
 def _is_https(request: Request) -> bool:
@@ -266,10 +283,13 @@ def _is_https(request: Request) -> bool:
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     h = response.headers
-    h.setdefault("Content-Security-Policy", _CSP)
+    rules = h.get("Content-Security-Policy", _CSP)
+    # The pane in Outlook has no live connection, so its rules stay as they are.
+    in_outlook = rules == _OUTLOOK_CSP
+    h["Content-Security-Policy"] = rules if in_outlook else _for_this_site(rules, request)
     h.setdefault("X-Content-Type-Options", "nosniff")
     # It can't name the sites that may, so the one page Outlook shows goes without.
-    if h["Content-Security-Policy"] != _OUTLOOK_CSP:
+    if not in_outlook:
         h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
@@ -1170,11 +1190,8 @@ def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, byt
 # real browser page load, so cap the count, run a few at a time, and give any
 # single page a hard deadline.
 _SANDBOX_MAX_URLS = int(os.environ.get("REPORTIT_SANDBOX_MAX_URLS", "5"))
-# 1. Measured on the 892 MB production VM, the same five links took 28.5s at
-# concurrency 1, 29.4s at 2 and 93s at 3, so a second page buys no speed. It
-# does cost stability: Chromium alone peaks near 800 MB here, and with two
-# pages open a batch would occasionally stall for minutes while the machine
-# swapped. Raise it only on a VM with several GB to spare.
+# 1. On a server with limited memory a second page buys no speed and costs
+# stability. Raise it only on a server with plenty of memory to spare.
 _SANDBOX_CONCURRENCY = int(os.environ.get("REPORTIT_SANDBOX_CONCURRENCY", "1"))
 # How many batches of links may be open at once across ALL scans. One scan's
 # browser already fills this VM, so a second person scanning at the same
@@ -1226,6 +1243,21 @@ def _trust_proxy() -> bool:
     )
 
 
+def _guest_network(ip: str) -> str:
+    """The address, or the network, a guest is counted by. One phone or home
+    can hold many IPv6 addresses. An IPv4 address must stay as it is, or the
+    counts already kept would start again."""
+    try:
+        parsed = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if parsed.version == 4:
+        return ip
+    if parsed.ipv4_mapped:
+        return str(parsed.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
+
+
 def _client_ip_hash(client_host: str | None, headers) -> str:
     ip = ""
     if _trust_proxy() and headers is not None:
@@ -1234,7 +1266,7 @@ def _client_ip_hash(client_host: str | None, headers) -> str:
         ip = xff_parts[-1] if xff_parts else ""
     if not ip:
         ip = client_host or "unknown"
-    return db.scramble(hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32])
+    return db.scramble(hashlib.sha256(f"catphish-ip:{_guest_network(ip)}".encode("utf-8")).hexdigest()[:32])
 
 
 def _guest_ip(connection) -> str:
@@ -2969,6 +3001,7 @@ def api_explain(req: ExplainRequest, request: Request,
         raise HTTPException(status_code=409, detail=open_link.STALE)
     if own_key is None:
         _reserve_ai_retry(user["id"])
+    admission.work_began()
     try:
         opinion = plain_opinion(ai.analyze_case({**req.case, "score": heuristic},
                                                 api_key=own_key))
@@ -3195,7 +3228,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     if case.score < 0 or case.score > 100:
         await fail("The case's score must be between 0 and 100.")
         return
-    if await admission.in_thread(_missed_a_link, user["id"], case_data):
+    if await asyncio.to_thread(_missed_a_link, user["id"], case_data):
         await fail(open_link.STALE)
         return
     if own_key is None and not agent.is_configured():
@@ -3206,19 +3239,20 @@ async def _investigate(case_data, user, own_key, extension, send):
     # Anthropic account. On the person's own key they pay, so it doesn't apply.
     used = 0
     if own_key is None:
-        used, refresh_at = await admission.in_thread(db.deep_usage, user["id"])
+        used, refresh_at = await asyncio.to_thread(db.deep_usage, user["id"])
         if used >= _DEEP_DAILY_LIMIT:
             # How many there are is never said, only that they ran out
             # (owner decision, 26 Dec 2026).
             await send("quota", refresh_at=refresh_at,
                        message="You've used today's deep investigations.")
             return
-        exhausted = await admission.in_thread(
+        exhausted = await asyncio.to_thread(
             db.reserve_paid_use, user["id"], "deep", _DEEP_DAILY_LIMIT, _SERVER_DEEP_LIMIT)
         if exhausted:
             await fail(_PAID_BUSY if exhausted == "server" else
                        "Your daily deep investigation allowance is used up.")
             return
+    admission.work_began()
     await send("investigation_started", max_steps=agent.MAX_TOOL_CALLS)
 
     row, opened = case_data.get("history_row"), case_data.get("links_opened")
@@ -3405,6 +3439,7 @@ async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool) -> di
         return None
     result = None
     try:
+        admission.work_began()
         (profile, through), _second = _visit_plan(kind)
         async with sandbox.browser_session() as browser:
             if time.time() < expires:
