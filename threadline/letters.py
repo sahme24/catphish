@@ -173,6 +173,10 @@ _CHECK_FOR_YOU = _any(
 _SPEND_IT = _any(rf"\b{_PAPER}\b[^.!?]{{0,60}}\b(?:buy|purchase|order|get)\b[^.!?]{{0,60}}\b(?:equipment|software|office|laptop|"
                  r"stationery)\b", r"\b(?:from|to|with) (?:our|my|the|an?) (?:\w+ )?vendors?\b(?! (?:form|team|portal|number|id)\b)",
                  r"\b(?:secret|mystery) shopp\w+", r"\b(?:send|forward|transfer|use|wire|pay|zelle)\b[^.!?]{0,20}\b(?:the rest|remaining|remainder)\b")
+# "Nobody should ask you to deposit a check": advice about the trick, not the trick. Only that sentence is left out.
+_CHECK_ADVICE = _any(
+    rf"\b(?:nobody|no one|no (?:real|honest|legit\w*|genuine|actual) (?:employer|company|recruiter|business|job)s?)\b(?: \w+){{0,3}}? "
+    rf"(?:asks?|sends?|mails?|wants?|will|would|should|is going to)\b[^.!?]{{0,60}}\b{_PAPER}", rf"\bnever (?:deposit|cash|accept)\b[^.!?]{{0,30}}\b{_PAPER}")
 _ASSISTANT = _any(r"\bassistants?\b", r"\berrands?\b")
 _OTHER_ADDRESS = _any(r"\b(?:alternat\w+|personal|private|non[- ]?(?:school|edu\w*|university|college|work)) e-?mail\b")
 
@@ -291,6 +295,11 @@ def _all(patterns, text: str) -> bool:
     return all(p.search(text) for p in patterns)
 
 
+def _without(advice: re.Pattern, text: str) -> str:
+    """The text without the sentences that warn about the trick."""
+    return " ".join(part for part in re.split(r"(?<=[.!?])\s+|\n+", text) if not advice.search(part))
+
+
 def _may_tell(story: str, low: str) -> bool:
     """Whether a text in small letters has the words this story needs."""
     return all(any(word in low for word in words) for words in _NEEDS[story])
@@ -370,7 +379,7 @@ def _easy_money(email: ParsedEmail, text: str, sender: str) -> list[Finding]:
         return _warn("Easy job on a chat app",
                      "It offers quick money for simple work and wants to move to a chat app. Jobs like this end with you "
                      "paying in, or passing on stolen money.")
-    if _may_tell("job check", low) and _all((_WORK, _CHECK_FOR_YOU, _SPEND_IT), text):
+    if _may_tell("job check", low) and _all((_WORK, _CHECK_FOR_YOU, _SPEND_IT), _without(_CHECK_ADVICE, text)):
         return _warn("Job that sends you a check first",
                      "It wants you to deposit a check and spend part of it. The check bounces days later, and you lose the "
                      "money you spent.")

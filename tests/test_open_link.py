@@ -20,6 +20,8 @@ from threadline import db, link_notes, open_link, outcome, sandbox, scanner
 from threadline.models import Finding
 from threadline.privacy import is_sensitive_link, may_ask_to_open, refuse_sensitive
 
+from quick_db import no_disk_wait
+
 PERSONAL = "https://parcel-help.example/confirm?token=abc123"
 OTHER = "https://parcel-help.example/unsubscribe?id=9"
 MESSAGE = {"raw": f"From: a@shop.example\nSubject: Hi\n\nYour parcel: {PERSONAL} or {OTHER}"}
@@ -142,8 +144,9 @@ class Browser:
 
 
 @pytest.fixture
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "open.db"))
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     browser = Browser()
     monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
