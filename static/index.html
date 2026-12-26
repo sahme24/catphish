@@ -134,6 +134,15 @@
   .ask-terms { margin: 0 0 18px; max-width: 34em; font-size: 0.9375rem; line-height: 1.45; color: rgba(255,255,255,0.74); }
   .ask-terms a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
   .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 0.9375rem; line-height: 1.5; color: rgba(255,255,255,0.7); }
+  /* On a computer the caught fish swims behind these words. A soft dark band
+     keeps them easy to read then, and can't be seen against the night sky. */
+  @media (min-width: 51.3125em) {
+    html:not([data-device="phone"]) :is(.hero-lead, .hero-note) {
+      color: rgba(255,255,255,0.86);
+      background: rgba(10,10,10,0.7); box-shadow: 0 0 22px 16px rgba(10,10,10,0.7); border-radius: 12px;
+    }
+    html:not([data-device="phone"]) .hero-note { width: fit-content; }
+  }
   .hero :focus-visible { outline-color: #FFFFFF; }
   /* The verdict chips never sit on the words or buttons: see heroChips(). */
   .hero.chips-off .catch-chip { display: none; }

@@ -2,6 +2,7 @@
 the rest of the page slides over it."""
 
 import io
+import re
 
 import pytest
 from PIL import Image
@@ -344,6 +345,28 @@ def test_the_last_words_stay_easy_to_read_on_the_drawing(site, times):  # noqa: 
             words = [255 * ink + part * (1 - ink) for part in behind]
             assert _contrast(words, behind) >= 6, (name, width, height, behind)
     page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(1024, 768), (1280, 720), (1366, 768)])
+def test_a_computer_keeps_the_small_words_easy_to_read(site, width, height):  # noqa: F811
+    """On a computer the caught fish swims behind them, at any moment of the drawing."""
+    browser, base = site
+    page = browser.new_page(viewport={"width": width, "height": height}, user_agent=UA["chrome"], reduced_motion="no-preference")
+    page.goto(base + "/", wait_until="networkidle")
+    page.evaluate("document.fonts.ready")
+    inks = {name: page.evaluate("name => getComputedStyle(document.querySelector(name)).color", name)
+            for name in (".hero-lead.for-desktop", "#heroNote")}
+    page.add_style_tag(content=".hero-copy, .hero-copy * { color: transparent !important; text-decoration-color: transparent !important; }")
+    for t in [step / 2 for step in range(36)]:    # the drawing comes round every 18 seconds
+        page.evaluate("t => { const art = document.querySelector('.hero-art'); art.pauseAnimations(); art.setCurrentTime(t); }", t)
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        for name, ink in inks.items():
+            *colour, share = ([float(part) for part in re.findall(r"[\d.]+", ink)] + [1])[:4]
+            picture = Image.open(io.BytesIO(page.screenshot(clip=page.locator(name).bounding_box()))).convert("RGB")
+            behind = max((seen for _, seen in picture.getcolors(1 << 24)), key=sum)
+            words = [c * share + part * (1 - share) for c, part in zip(colour, behind)]
+            assert _contrast(words, behind) >= 6, (name, width, height, t, behind)
+    page.close()
 
 
 @pytest.mark.parametrize("width", [500, 800, 1280])
