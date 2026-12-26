@@ -39,6 +39,7 @@ from .text_classics import classic_findings
 from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
+from .text_strangers import stranger_findings
 from .text_sender import from_abroad, poses_as_office, split_picture, words_of_sender
 from .text_tricks import trick_findings
 from .urlscan import (
@@ -253,7 +254,7 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
             french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole) or \
-            classic_findings(text)
+            classic_findings(text) or stranger_findings(text, sites)
         if found:
             return found
     return []
