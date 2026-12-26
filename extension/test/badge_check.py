@@ -48,7 +48,7 @@ ADVICE = {
 LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Be careful", "nothing_found": "Nothing found"}
 
 
-def shown(key, ai, opened, sender="Sender detail for northbay-check.example."):
+def shown(key, ai, opened, sender="Sender detail for td-check.example."):
     """The fields the server adds to every result (threadline/outcome.py)."""
     return {
         "outcome": {"key": key, "label": LABELS[key], "advice": ADVICE[key]},
@@ -70,11 +70,11 @@ RESPONSES = {
     "demo": (200, {
         "case_id": "demo", "verdict": "MALICIOUS", "score": 91, "tier": "signed_in",
         **shown("likely_scam", AI_HIT, OPENED, "The button goes to a different website."),
-        "urls": [{"domain": "northbay-check.example"}],
-        "sandbox": [{"final_url": "https://northbay-check.example/account", "landed_on": "northbay-check.example"}],
+        "urls": [{"domain": "td-check.example"}],
+        "sandbox": [{"final_url": "https://td-check.example/account", "landed_on": "td-check.example"}],
         "ai_opinion": {"summary": "The email asks for your bank password on a site outside the sender’s domain."},
         "findings": [
-            {"severity": "bad", "title": "Different website", "detail": "The button goes to northbay-check.example instead of northbay.example."},
+            {"severity": "bad", "title": "Different website", "detail": "The button goes to td-check.example instead of td-alerts.example."},
             {"severity": "bad", "title": "Password request", "detail": "The linked page asks you to sign in."},
             {"severity": "warn", "title": "Urgent deadline", "detail": "You’re given just 24 hours to respond."},
         ],
@@ -1162,7 +1162,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     preview = ctx.new_page()
     preview.set_viewport_size({"width": 560, "height": 210})
     preview.set_content("""<body style="margin:0;background:#edf3f9;font:18px system-ui;color:#1b335c">
-        <header style="padding:14px;background:#1b335c;color:white">NORTHBAY · DEMONSTRATION PAGE</header>
+        <header style="padding:14px;background:#1b335c;color:white">TD BANK · DEMONSTRATION PAGE</header>
         <main style="margin:24px"><b>Account verification</b><p>We need you to confirm your password.</p>
         <div style="padding:8px 12px;background:white;color:#61708a">Password</div></main>""")
     STATE["capture"] = base64.b64encode(preview.screenshot(type="jpeg")).decode()
@@ -1173,7 +1173,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(1400)
     check("store demo shows real result card", "Password request" in text_of(card()))
     summary = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "SUMMARY" and "Screenshot" in text_of(n))
-    check("demo capture is attached to the loaded domain", summary and "northbay-check.example" in text_of(summary))
+    check("demo capture is attached to the loaded domain", summary and "td-check.example" in text_of(summary))
     cdp.send("DOM.scrollIntoViewIfNeeded", {"backendNodeId": summary["backendNodeId"]})
     bounds = box(summary)
     page.mouse.click(bounds["left"] + 6, bounds["top"] + 9)
@@ -1182,7 +1182,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("sandbox capture renders as a JPEG with no external image request",
           capture and attrs(capture)["src"].startswith("data:image/jpeg;base64,") and box(capture))
     cache = str(sw.evaluate("chrome.storage.session.get(null)"))
-    check("inbox cache excludes the capture and full URL", "/9j/" not in cache and "northbay-check.example" not in cache)
+    check("inbox cache excludes the capture and full URL", "/9j/" not in cache and "td-check.example" not in cache)
     cdp.send("DOM.scrollIntoViewIfNeeded", {"backendNodeId": find(shadow_nodes()[1], lambda a, n: a.get("id") == "cp-title")["backendNodeId"]})
     page.wait_for_timeout(150)
     page.screenshot(path=str(SHOTS / "store-verdict.png"))
