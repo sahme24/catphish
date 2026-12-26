@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions · CatPhish AI</title>
+<meta name="description" content="How to get the full email, whether we open the links, accounts, AI keys, and who makes CatPhish.">
+<link rel="canonical" href="https://catphishai.com/faq">
+<link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
+<link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
+<link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
+<meta name="theme-color" content="#0A0A0A">
+<link rel="stylesheet" href="/static/theme.css?v=20261224">
+<style>
+  :root { --side: max(28px, calc((100vw - 1328px) / 2)); }
+  body { font-size: 1.0625rem; line-height: 1.5; }
+  .faq { max-width: 46rem; margin: 0 auto; padding: 56px 24px 64px; }
+  .faq h1 { font-size: clamp(2.125rem, 5vw, 3rem); margin: 0 0 24px; }
+  .faq h2 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); margin: 0 0 16px; }
+  .faq .note { margin-top: 56px; }
+  .note .copy > p { margin: 0; }
+  .note .copy > p + p { margin-top: 14px; }
+  .plan-help { margin: 10px 0 0; font-size: 0.875rem; line-height: 1.55; color: var(--dim); }
+
+  /* Questions */
+  .faq-list { border-top: 1px solid var(--line); }
+  .faq-list details { border-bottom: 1px solid var(--line); scroll-margin-top: 16px; }
+  .faq-list summary {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 16px 0; cursor: pointer; list-style: none; font-weight: 600;
+  }
+  .faq-list summary::-webkit-details-marker { display: none; }
+  .faq-list summary::after {
+    content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0;
+    border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
+  .faq-list details[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+  .faq-list summary:focus-visible { outline-offset: 2px; }
+  .acc-body { padding: 0 0 18px; color: var(--dim); max-width: 44em; }
+  .acc-body p { margin: 0 0 8px; }
+
+  .note p { font-size: 1.25rem; max-width: 32em; overflow-wrap: anywhere; }
+
+  /* --------------------------------------------------------- footer */
+  .site-foot { padding: 48px var(--side) 36px; border-top: 1px solid var(--line); font-size: 0.9375rem; }
+  .foot-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 32px 48px; }
+  .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
+  .foot-brand .brand { justify-self: start; }
+  .foot-brand p { color: var(--dim); margin: 12px 0 0; max-width: 28ch; }
+  .foot-col h3 { font-family: var(--font-body); font-size: 0.875rem; font-weight: 400; line-height: inherit; letter-spacing: 0; color: var(--dim); margin: 0 0 10px; }
+  .foot-col a { display: block; color: var(--ink); padding: 4px 0; }
+  .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--dim); font-size: 0.875rem; }
+  .foot-base a { color: var(--dim); }
+
+  /* Thumb-sized links on phones and touch screens. */
+  @media (max-width: 45em), (pointer: coarse) {
+    .foot-col a { padding: 11px 0; }
+    .foot-base { align-items: center; }
+    .foot-base a { display: inline-flex; align-items: center; min-height: 44px; }
+  }
+  @media (max-width: 56.25em) {
+    :root { --side: 20px; }
+    .faq { padding: 32px 20px 40px; }
+    .note p { font-size: 1.125rem; }
+    .foot-grid { grid-template-columns: 1fr; }
+    .foot-cols { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-width: 26.25em) { .foot-cols { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<a class="btn skip" id="skip" href="#main">Skip to content</a>
+<header id="topbar"></header>
+<main class="faq" id="main">
+  <section id="faq" aria-labelledby="faqTitle">
+    <h1 id="faqTitle">Questions</h1>
+    <div class="faq-list">
+        <details class="acc" id="faq-source"><summary>How do I get the full email?</summary>
+          <div class="acc-body"><b>Gmail:</b> open the email, then &#8942; (menu), then &ldquo;Show original&rdquo;, and copy everything.<br>
+            <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
+            Paste it into the scanner. That's it.</div></details>
+        <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
+          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions, and profile pages on social networks. Check the result to see which pages loaded.</div></details>
+        <details class="acc" id="faq-account"><summary>Do I need an account?</summary>
+          <div class="acc-body">No. Paste a message and check it. CatPhish is a free, not-for-profit, open-source project. If you check a lot of messages in one day, it asks you to sign in to keep going, with Google or a code we email you. Signing in also keeps a history of your checks. To check as much as you like, sign in and add your own AI key (see below). If the day's AI budget for guests is used up, checks still run without the AI review and say so.</div></details>
+        <details class="acc"><summary>Do you check against threat intel?</summary>
+          <div class="acc-body">Yes. We use VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
+        <details class="acc"><summary>Can I bring my own API key?</summary>
+          <div class="acc-body">Yes, you can use Claude, OpenAI or Google. Sign in, then paste your key into the &ldquo;Bring your own API key&rdquo; box on the scanner. Your AI checks are then billed to your own account with that company, subject to server capacity and usage limits. Every AI gets the same filtered excerpt and the same safety checks, but results can differ a little. We recommend Claude, the one our own scans use. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
+        <details class="acc"><summary>Where do I get an AI key?</summary>
+          <div class="acc-body">
+          <p class="plan-help"><a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">How do I get a Claude key?</a> Sign in to Anthropic, choose <b>Create Key</b>, copy it, then paste it on the scan page.</p>
+          <p class="plan-help"><a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer">How do I get an OpenAI key?</a> Sign in to the OpenAI platform, add credits, choose <b>Create new secret key</b>, then paste it on the scan page.</p>
+          <p class="plan-help"><a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">How do I get a Google key?</a> Sign in to Google AI Studio, choose <b>Create API key</b>, turn on billing for it, then paste it on the scan page. Free Google keys don't work here.</p>
+          </div></details>
+        <details class="acc"><summary>What doesn't it do?</summary>
+          <div class="acc-body">We look inside attachments for warning signs, but never run them. We don't do full behavioural malware analysis; for that, use Any.run or Joe Sandbox. Nothing found means the AI review and every check that ran found no warning signs. It is not a guarantee. If the AI review didn't run, a message with no warning signs shows "Nothing found by our checks" instead, and says the AI review didn't run. Every result still tells you how to check another way.</div></details>
+        <details class="acc"><summary>How is this different from my spam filter?</summary>
+          <div class="acc-body">Your email provider catches obvious spam. CatPhish is for what already got through and looks real. Your provider says &ldquo;blocked.&rdquo; We say why.</div></details>
+    </div>
+  </section>
+
+  <section class="note">
+    <h2>Who makes this</h2>
+    <div class="copy">
+      <p>Hi, I'm Salman. I build CatPhish and keep it running, and it's free for everyone. Did it get one wrong? Tell me at catphish.support@gmail.com and I'll look into it. Need more AI scans? Add your own AI key on the website and scan as much as your key allows.</p>
+      <p>CatPhish is open source. If it saves you from a bad click, a <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener noreferrer">star on GitHub</a> makes my day.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-foot">
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <a class="brand" href="/" aria-label="CatPhish home">
+        <img class="brand-mark" src="/static/favicon.svg?v=20261224" alt="" width="30" height="30">
+        <span class="brand-name">CatPhish</span>
+      </a>
+      <p>Smells phishy? Ask the cat. Phishing and smishing investigation for everyone.</p>
+    </div>
+    <div class="foot-cols">
+      <div class="foot-col">
+        <h3>Product</h3>
+        <a href="/scan">Scanner</a>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/history">Case history</a>
+        <a href="/iphone">On your iPhone</a>
+      </div>
+      <div class="foot-col">
+        <h3>Learn</h3>
+        <a href="/#checks">What it checks</a>
+        <a href="/guides">Scam guides</a>
+        <a href="/architecture">How scans work</a>
+        <a href="/faq">Questions</a>
+      </div>
+      <div class="foot-col">
+        <h3>About</h3>
+        <a href="/privacy">Privacy policy</a>
+        <a href="/terms">Terms of use</a>
+        <a href="https://github.com/sahme24/catphish" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://www.linkedin.com/in/salmanahmed18" target="_blank" rel="noopener">Built by Salman Ahmed</a>
+      </div>
+    </div>
+  </div>
+  <div class="foot-base">
+    <span>&copy; <span id="footerYear"></span> CatPhish.</span>
+    <a href="/login">Sign in</a>
+  </div>
+</footer>
+
+<script src="/static/shared.js?v=20261224"></script>
+<script>
+CatPhish.topbar("/faq");
+document.getElementById("footerYear").textContent = new Date().getFullYear();
+// A link to one question opens it.
+const openAsked = () => {
+  const asked = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+  if (asked && asked.tagName === "DETAILS") { asked.open = true; asked.scrollIntoView(); }
+};
+openAsked();
+addEventListener("hashchange", openAsked);
+</script>
+</body>
+</html>

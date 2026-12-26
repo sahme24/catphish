@@ -266,10 +266,10 @@ const CatPhish = {
       // section#why any more, and a nav link to a missing anchor just
       // silently does nothing.
       links = `
-        ${link("/#how", "How it works")}
+        ${link("/#answers", "Answers")}
         ${link("/#checks", "Checks")}
         ${link("/#trust", "Privacy")}
-        ${link("/#faq", "FAQ")}`;
+        ${link("/faq", "FAQ")}`;
       // The right side is a single quiet "Sign in"; the big
       // call to action lives in the hero and the floating pill instead.
       right = `<a href="/login" class="text-link">Sign in</a>`;
