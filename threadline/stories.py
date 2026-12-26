@@ -152,6 +152,9 @@ def _told(about: re.Pattern, act: re.Pattern, text: str, near: int) -> bool:
                for hit in islice(about.finditer(text), 500))
 
 
+_WON_IT = _any(r"\b(?:w[o0]n|winner|prize|unclaimed|lottery|jackpot|beneficiary|bequest|inheritance|compensation|atm card|millions?|gagn[e\u00e9]|gagnant|loterie|h[e\u00e9]ritage)\b",
+               r"\b(?:cash|money|funds?|gift cards?|vouchers?|payout|cheque|check(?! (?:out|in|on|your|the|if|that|whether|for)\b))\b[^.!?]{0,40}\b(?:waiting|is yours|on hold|ready (?:to|for) (?:be )?(?:claim\w*|collect\w*|releas\w*|deliver\w*|send|sent|pick\w*))\b")
+
 # Only in texts, because emails write about these in other ways.
 _MORE_CALL_STORIES = (
     (_any(r"\b(?:purchase|order|charge[ds]?|payment|transaction|(?:e-?)?transfer|subscription)\b", r"[$\u00a3\u20ac] ?\d[\d.,]* (?:at|to|from) \w"),
@@ -184,6 +187,9 @@ def story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
     # A known site says nothing about a number next to it.
     no_link = not hosts or not near and not outside
     for key, (about, act, said) in _STORIES.items():
+        # An email that says "cash" and "call us" somewhere is about no prize yet.
+        if key == "prize" and near and not outside:
+            about = _WON_IT
         if not _told(about, act, text, near) or key == "fine" and _LIBRARY.search(text) and (near or not _ROAD.search(text)) or \
                 key == "prize" and not near and _you_play(text):
             continue
@@ -429,7 +435,7 @@ _TEXT_STORIES = (
      "It offers dates or company from a stranger. These lead to upfront fees or blackmail."),
     ("Government message with an unknown link", _LINK,
      _any(r"\b(?:irs|hmrc|cra|ato|dvla|dmv|nhs|gov ?-?uk|my ?-?gov|service ?gov|medicare|cent(?:re|er)link|"
-          r"service canada|inland revenue|income[ _-]?tax|revenue (?:agency|service|authority)|government|"
+          r"service canada|inland revenue|income[ _-]?tax|revenue (?:agency|service|authority)|government(?!(?:[ -]issued)? (?:photo )?(?:ids?|identification)\b)|"
           r"department of (?:health|labou?r)|dept\.? of labou?r|unemployment|social security|ministry|customs|"
           r"immigration|sars|energy bills? support)\b"),
      _any(r"\b(?:refund|rebate|payment|reimbursement|relief|grant|eligible|entitled|granted|apply|claim|error|"
@@ -463,7 +469,7 @@ _TEXT_STORIES = (
     ("Easy money offer", _REACH,
      _any(r"\b(?:invest\w*|trading|forex|crypto\w*|bitcoin|btc|usdt|stock (?:tips|market|group)|intraday|option|"
           r"commission)\b"),
-     _any(r"\b(?:daily|guaranteed|risk[- ]free|double|sure ?shot|per day|earn|profits?|returns?)\b.{0,60}(?:\d|"
+     _any(r"\b(?:daily|guaranteed|risk[- ]free|double|sure ?shot|per day|earn|profits?|(?<!tax )returns?)\b.{0,60}(?:\d|"
           r"\b(?:join|group|whats ?app|telegram|now)\b)",
           r"\b(?:join|group)\b.{0,60}\b(?:whats ?app|telegram|free|vip)\b"),
      "It promises easy profit from an investment or trading group. These groups take the money you put in."),
@@ -1135,6 +1141,17 @@ def vouched_for(host: str) -> bool:
         not anyone_can_post(host) and not is_a_forum(host)
 
 
+# GitHub and GitLab carry strangers' pages, but these are for your own account there. Not "login/oauth" and "login/device":
+# they are GitHub's too, and hand your account to an app or to somebody else's computer.
+_ACCOUNT_PAGE = re.compile(r"(?:https?://)?(?:www\.)?(?:github\.com/(?:(?:password_reset|settings|sessions)(?![\w.-])|login/?(?:[?#]|$)|users/[\w-]{1,39}/emails/)|"
+                           r"gitlab\.com/users/(?:password|confirmation|sign_in|unlock)(?![\w.-]))", re.I)
+
+
+def is_account_page(url: str) -> bool:
+    """Whether a link goes to the page of your own account on a site where strangers can put up pages too."""
+    return bool(_ACCOUNT_PAGE.match(url))
+
+
 # Canada Post's own site, broken at its hyphen: "canadapost-" ends one line and "postescanada.ca" starts the next.
 # The French address has the names the other way round. Their certificate names both, and each half.
 _POST_LINK = re.compile(r"(?<!\S)((?:https?://)?(?:www\.)?(?:canadapost-(?=\s+postes)|postescanada-(?=\s+canadapost)))"
@@ -1180,14 +1197,24 @@ _BAIT_NAME = frozenset(
     "deliveries courier couriers customs redelivery shipping shipment refund refunds rebate rebates claim claims "
     "grant grants benefit benefits relief tax taxes lottery lotto prize prizes reward rewards winner winners "
     "sweepstakes crypto bitcoin coin coins wallet cash loan loans dating debt collection collections recovery job jobs hiring recruitment "
-    "recruiting verify verification security alert alerts".split())
+    "recruiting verify verification security alert alerts "
+    "colis livraison livraisons remboursement remboursements amende amendes stationnement p\u00e9age p\u00e9ages douane douanes imp\u00f4t imp\u00f4ts loterie gagnant gagnants prix "
+    "pr\u00eat pr\u00eats subvention subventions recrutement emploi emplois v\u00e9rification s\u00e9curit\u00e9 alerte alertes".split())
 # "City of Ottawa", "The Oak Gym": words before the name.
 _BEFORE_NAME = frozenset("the city town ville village county region municipality district university universite "
                          "college of de du la le les".split())
+# What kind of place it is stands before its name or after it: "Gym Le Tremplin", "ironworks-gym.com".
+_KIND_OF_PLACE = frozenset(
+    "gym fitness club studio shop store boutique atelier clinic clinique dental pharmacy pharmacie salon garage restaurant cafe caf\u00e9 bakery boulangerie "
+    "librairie bookshop books design theatre th\u00e9\u00e2tre church \u00e9glise paroisse school \u00e9cole garderie daycare hotel h\u00f4tel auberge farm ferme museum mus\u00e9e "
+    "library association coop accounting law realty insurance assurances group cpa lawyers avocats notaire notaires dentistry vet physio yoga academy camp plumbing optical".split())
 
 
 # The names of every site on the lists: "uniuni" for uniuni.com.
 _LISTED_NAMES = frozenset(site.split(".")[0].replace("-", "") for site in _COMPANIES + TEXT_SITES + OPEN_SITES)
+
+
+_SHORT_FORM = {"saint": "st", "sainte": "ste", "mount": "mt", "and": "n"}
 
 
 def _called(words: list[str], name: str) -> bool:
@@ -1195,7 +1222,7 @@ def _called(words: list[str], name: str) -> bool:
     for Calgary Public Library. The first real word has to be in it, and one that
     not everybody uses."""
     def rest(i: int, name: str, own: bool, started: bool) -> bool:
-        if not name:
+        if not name or name in _KIND_OF_PLACE:
             return own
         if i == len(words):
             return False
@@ -1203,8 +1230,12 @@ def _called(words: list[str], name: str) -> bool:
         if name.startswith(word) and rest(i + 1, name[len(word):], own or len(word) > 1 and
                                           word not in _ANY_NAME and word not in _BEFORE_NAME, True):
             return True
-        return (started or word in _BEFORE_NAME) and rest(i + 1, name, own, started)
-    return rest(0, name, False, False)
+        if (short := _SHORT_FORM.get(word)) and name.startswith(short) and rest(i + 1, name[len(short):], own, True):
+            return True
+        return (started or word in _BEFORE_NAME or word in _KIND_OF_PLACE) and rest(i + 1, name, own, started)
+    # "Steven Patel, CPA" at patel-accounting.com: a last name, and what he does.
+    return rest(0, name, False, False) or len(words) > 1 and len(words[1]) > 3 and words[1] not in _ANY_NAME and \
+        name.startswith(words[1]) and name[len(words[1]):] in _KIND_OF_PLACE
 
 
 def names_itself(text: str, host: str) -> bool:
@@ -1334,10 +1365,11 @@ _PAST_THE_SITE = _any(_PHONE.pattern, r"\b(?:whats ?app|telegram)\b",
 
 
 def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
-            own: tuple[str, ...] = ()) -> tuple[str, bool] | None:
+            own: tuple[str, ...] = (), whole: bool = False) -> tuple[str, bool] | None:
     """A text message the way the story checks read it, and whether it sends you
     to a link we can't vouch for. None when it only links to the official sites
-    of who it is about, and gives you no number or mailbox beside them."""
+    of who it is about, and gives you no number or mailbox beside them. `whole`
+    says no link got lost at the end: many ordinary emails end with "click here"."""
     plain = [h for h in hosts if anyone_can_post(h) or _on(h, own)]
     unknown = [h for h in hosts if not (h in plain or _official(h) and not is_a_forum(h) or _on(h, official))]
     # Long enough for any real text, short enough to stay quick.
@@ -1345,16 +1377,16 @@ def as_told(text: str, hosts: list[str], official: tuple[str, ...] = (),
     if hosts and not unknown and not plain and (
             not _WANTS_YOU.search(text) or _about_its_site(text, hosts) and not _PAST_THE_SITE.search(_OPT_OUT.sub(" ", text))):
         return None
-    return text, bool(unknown if hosts else _LOST_LINK.search(text.rstrip()))
+    return text, bool(unknown if hosts else not whole and _LOST_LINK.search(text.rstrip()))
 
 
 def text_story_findings(text: str, hosts: list[str], official: tuple[str, ...] = (),
-                        own: tuple[str, ...] = ()) -> list[Finding]:
+                        own: tuple[str, ...] = (), whole: bool = False) -> list[Finding]:
     """At most one warning for a text message whose words tell a known scam, even
     if it has no link. A text that only links to official sites gets none.
     `own` are sites called what the sender calls itself (see names_itself)."""
     for piece, sites in pieces(text, hosts):
-        if found := _text_story(piece, sites, official, own):
+        if found := _text_story(piece, sites, official, own, whole):
             return found
     return []
 
@@ -1366,7 +1398,7 @@ _ITS_NAMES = r"(?:service ?ontario|ohip|ramq|msp|medicare|medicaid|nhs|health ca
 _THE_OFFICE = _any(rf"^\W{{0,3}}(?:the )?(?:\w+ )?{_ITS_NAMES}\b", rf"\b{_ITS_NAMES}\b[^.!?:]{{0,20}}:")
 
 
-def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...], whole: bool) -> list[Finding]:
     start = _OPT_OUT.sub("", text[:2000])
     not_the_office = not _THE_OFFICE.search(start)
     if not_the_office:
@@ -1380,7 +1412,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
                         "It reports a payment and hurries you to call the number in the text. Call the number on the "
                         "back of your card instead. The link can be real while the number isn't.",
                         weight=20, category="content")]
-    read = as_told(text, hosts, official, own)
+    read = as_told(text, hosts, official, own, whole)
     if read is None:
         return []
     text, sent = read
@@ -1399,7 +1431,9 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     nowhere = not leads and not _CONTACT.search(text) and not _ELSEWHERE.search(text)
     at_desk = nowhere and bool(_THEIR_PLACE.search(text))
     called = bool(_PHONE.search(text))
-    told_why = at_desk or not sent and not _PRESSES.search(text) and (
+    # In an email, a gym whose only way out is its own site: "Your card has expired, you can update it here."
+    at_its_own = whole and not called and bool(hosts) and all(_on(h, own) for h in hosts)
+    told_why = at_desk or at_its_own or not sent and not _PRESSES.search(text) and (
         bool(_CARD_NUMBER.search(text)) or calm and not (called and _PROOF.search(text)) or
         bool(_KNOWN_CAUSE.search(text)) and (not called or bool(_THEIR_PLACE.search(text))))
     # Every link is on the sender's own site, or on one we know.
@@ -1580,7 +1614,7 @@ _NOW = (r"(?:(?<!effective )immediately|(?<!effective )(?<!from )(?<!as of )toda
 _HURRY = _any(
     rf"\b{_TO_PAY}\b[^.!?]{{0,90}}\b(?:{_NOW}|as soon as possible)\b",
     rf"\b{_NOW}\b[^.!?]{{0,40}}\b(?:pay|payment|remit|transfer|wire)\b",
-    r"\b(?:pay\w*|vir\w+|vers\w+|régl\w+)\b[^.!?]{0,90}\b(?:aujourd'hui|immédiatement|d'urgence|"
+    r"\b(?:pay\w*|vir\w+|vers\w+|r[éè]gl\w+)\b[^.!?]{0,90}\b(?:aujourd'hui|immédiatement|d'urgence|"
     r"sans délai|dès que possible)",
     r"\burgente?\b[^.!?]{0,40}\b(?:paiement|virement)\b")
 # Why the old account can't be used, or why you can't check by phone.
@@ -1588,7 +1622,8 @@ _EXCUSE = _any(
     r"\b(?:old|previous|current|usual|other|our) (?:\w+ )?accounts?\b.{0,40}\b(?:audit\w*|frozen|on hold|"
     r"under (?:review|investigation)|restricted)\b",
     r"\b(?:can't|cannot|can not|unable to|not able to) (?:talk|speak|(?:take|answer|receive) (?:\w+ )?calls?)\b",
-    r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b")
+    r"\b(?:only|just) (?:reach|contact|reply to) me (?:by|on|via) (?:this )?e-?mail\b",
+    r"\binutile d'appeler\b", r"\b(?:ne (?:peux|pouvons|puis) pas|impossible de) (?:prendre|répondre aux?|recevoir) (?:d'|les |des |aux )?appels?\b")
 
 # Where somebody else's message starts inside this one. Anyone can type "Forwarded message", so
 # it takes what a mail program puts there too: the lines with who wrote it and when.
@@ -1879,7 +1914,7 @@ def _mailbox_story(email: ParsedEmail, hosts: list[str]) -> Finding | None:
 
 # How close the two halves of a story must be in an email. Newsletters go on
 # for pages and can put the words together by chance.
-_STORY_NEAR = 150
+STORY_NEAR = 150
 
 
 def _scam_story(email: ParsedEmail, hosts: list[str], posing: bool, doubted: bool) -> Finding | None:
@@ -1900,7 +1935,7 @@ def _scam_story(email: ParsedEmail, hosts: list[str], posing: bool, doubted: boo
     if proven and not sure:
         return None
     text = _flat(f"{email.subject}\n{email.body_seen}")
-    story = story_findings(text, outside, near=_STORY_NEAR)
+    story = story_findings(text, outside, near=STORY_NEAR)
     if not story:
         return None
     detail = story[0].detail.replace("Scam texts often", "Scam emails often")

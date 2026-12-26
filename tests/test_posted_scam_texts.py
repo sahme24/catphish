@@ -53,7 +53,7 @@ SCAMS = _lines("""
     Big company with a number to call | Thank you for your recent Amz Order. You've been charged $479.34. If there has been a mistake, please call immediately 18155550193
     Big company with a number to call | You were charged $154.42 via Apple pay for a subscription from App Store. Contact apple support +1(844)555-0106 if this os unrecognized.
     Money waiting for you | PAYMENT RECEIVED Dear Customer, You have received a Zelle Business payment of $550.00 USD on 11/21. If this transaction is valid, reply YES to accept. Reply NO for help. For support call +1 (419) 555-0146.
-    Money waiting for you | VENMO Alert: you've received a payment of $935.00 USD. This payment has been withheld by our agents and is PENDING because your VENMO account is not a business account, so we can't initiate the transfer.
+    Money that waits until you do something | VENMO Alert: you've received a payment of $935.00 USD. This payment has been withheld by our agents and is PENDING because your VENMO account is not a business account, so we can't initiate the transfer.
     Alert sent in an odd way | FRM:Visa Check, SUBJ: RSODHLGHG,MSG: Notice Account-blocked Call 800-555-0131.
     Big company with a number to call | G-9711113 is your verification code to connect new device in Tokyo, Japan. If you did not request this? Reach us on +61 7 5550 7851
     Account problem with an unknown link | Hi. your Cloud folder is overdue. Data are set to erase in 24 hours. Fix today: https://cloud-keep.example/6rr6ne
