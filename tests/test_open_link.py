@@ -433,6 +433,45 @@ def test_open_link_shares_the_scan_limits():
     assert "/api/open-link" in app_module.admission._PATHS
 
 
+def test_every_kind_of_check_is_counted_once(site, monkeypatch):
+    client, browser, _ = site
+    monkeypatch.setattr(app_module.agent, "is_configured", lambda: True)
+
+    async def investigate(*args, **kwargs):
+        return {"opinion": {"risk_score": 5, "confidence": "HIGH", "summary": "Fine.", "actions": []},
+                "steps": []}
+
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+    uid = _sign_in(client, "work@example.org")
+    budget = app_module.app.state.work_budget
+    result = _scan(client)
+    assert len(budget._starts) == 1
+    assert _open(client, result["open_links"], 99).status_code == 400
+    assert client.post("/api/explain", json={"case": {}}).status_code == 400
+    assert len(budget._starts) == 1
+    assert _open(client, result["open_links"]).status_code == 200
+    assert len(budget._starts) == 2
+    assert client.post("/api/explain", json={"case": result}).status_code in (200, 409)
+
+    def look_deeper(case):
+        with client.websocket_connect("/ws/investigate") as ws:
+            ws.send_json({"case": case})
+            said = [ws.receive_json()["type"]]
+            while said[-1] not in ("error", "quota", "investigation_complete"):
+                said.append(ws.receive_json()["type"])
+            return said[-1]
+
+    other = _scan(client, raw=MESSAGE["raw"] + " Thanks.")
+    count = len(budget._starts)
+    assert client.post("/api/explain", json={"case": other}).status_code == 200
+    assert look_deeper(other) == "investigation_complete"
+    assert len(budget._starts) == count + 2
+    for _ in range(app_module._DEEP_DAILY_LIMIT):
+        db.record_deep_use(uid)
+    assert look_deeper(other) == "quota" and look_deeper({"score": 50}) == "error"
+    assert len(budget._starts) == count + 2
+
+
 # ---- found by the QA review of 2026-12-17 ---------------------------------
 
 REAL_VISIT = sandbox.detonate_bounded    # the site fixture replaces it

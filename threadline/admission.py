@@ -59,6 +59,18 @@ logger = logging.getLogger(__name__)
 _running = ContextVar("running", default=None)    # what the current request still has at work
 
 
+class _Running(set):
+    """The jobs a request has at work, and whether its real work ever began."""
+    began = False
+
+
+def work_began():
+    """The current request passed its checks. in_thread() says so by itself."""
+    running = _running.get()
+    if running is not None:
+        running.began = True
+
+
 def track(job):
     """Keep the current request's place until this task or thread has ended."""
     running = _running.get()
@@ -70,6 +82,7 @@ def track(job):
 async def in_thread(func, /, *args, **kwargs):
     """asyncio.to_thread for the work a place stands for. If the person leaves,
     the wait ends at once, but their place is kept until the thread is done."""
+    work_began()
     left = False
     context = copy_context()
 
@@ -125,14 +138,16 @@ class WorkBudget:
         self._door = set()      # callers waiting for room, or for their last request to end
         self._ending = set()    # active callers who left while their work still runs
         self._starts = deque()
+        self._unused = deque(maxlen=1000)    # requests that came to nothing
         self._lock = Lock()
 
     def _over_limit(self, who):
         now = time.monotonic()
         while self._starts and self._starts[0][0] <= now - 60:
             self._starts.popleft()
-        return (len(self._starts) >= self.per_minute or
-                sum(key == who for _, key in self._starts) >= self.per_caller)
+        own = (sum(key == who for _, key in self._starts)
+               + sum(key == who and began > now - 60 for began, key in self._unused))
+        return len(self._starts) >= self.per_minute or own >= self.per_caller
 
     def _admit(self, who, size):
         with self._lock:
@@ -199,8 +214,14 @@ class WorkBudget:
         finally:
             self._line.remove(who)
 
-    def leave(self, who):
+    def leave(self, who, unused=False):
         with self._lock:
+            if unused and who in self._active:
+                # One request per caller, so the newest start of theirs is this one.
+                start = next((s for s in reversed(self._starts) if s[1] == who), None)
+                if start:
+                    self._starts.remove(start)
+                    self._unused.append(start)
             self._held.pop(who, None)
             self._active.discard(who)
             self._ending.discard(who)
@@ -390,7 +411,7 @@ class WorkGuard:
                 stalled = True
                 raise    # an OSError, which is how a closed connection looks
 
-        running = set()
+        running = _Running()
         token = _running.set(running)
         try:
             return await self.app(scope, first_message if websocket else bounded_receive, bounded_send)
@@ -402,7 +423,10 @@ class WorkGuard:
             _running.reset(token)
             if started is not None:
                 started.cancel()
-            budget.leave_after(who, running)
+            if running or running.began:
+                budget.leave_after(who, running)
+            else:
+                budget.leave(who, unused=True)
 
 
 def _declared(headers):
