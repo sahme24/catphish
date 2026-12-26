@@ -160,3 +160,38 @@ def test_the_sign_in_page_and_the_search_words_name_no_count():
     assert "Sign in for more scans and a saved history of your checks." in login
     about = re.search(r'<meta name="description" content="([^"]+)"', (STATIC / "scan.html").read_text(encoding="utf-8"))
     assert about and not COUNT.search(about[1]) and not re.search(r"\b\d+ (AI )?scans", login)
+
+
+STATS = {"scans": 12, "email": 8, "sms": 4, "likely_scam": 3, "cant_confirm": 2, "nothing_found": 7,
+         "ai_enabled": True, "ai_limit": 10, "ai_refresh_at": "2026-12-27T00:00:00+00:00",
+         "deep_uses_left": 2, "deep_refresh_at": None, "recent": [], "instance": {}}
+
+
+@DEVICES
+@pytest.mark.parametrize("left", [7, 0], ids=["ready", "used-up"])
+def test_the_dashboard_says_whether_ai_scans_are_there_never_how_many(site, device, left):  # noqa: F811
+    browser, base = site
+    context = browser.new_context(**{"viewport": {"width": 1280, "height": 800}, **device})
+    try:
+        page = context.new_page()
+        page.route("**/api/me", lambda route: route.fulfill(json={"user": {"id": 7, "name": "Tester",
+                                                                             "email": "tester@example.com"}}))
+        page.route("**/api/my/stats", lambda route: route.fulfill(json={**STATS, "ai_uses_left": left}))
+        page.goto(base + "/dashboard", wait_until="networkidle")
+        page.wait_for_function("document.getElementById('uAi').textContent !== '-'")
+        tile = page.locator(".tile", has=page.locator("#uAi")).inner_text()
+        if left:
+            assert "Ready" in tile and "Your scans get an AI review." in tile, tile
+        else:
+            assert "Used up" in tile and "Basic checks keep running." in tile and "Back at " in tile, tile
+        assert not re.search(r"\d", re.sub(r"\b\d{1,2}:\d{2}\b", "", tile)), tile   # a clock time, never a count
+        assert "free" not in tile.lower() and not COUNT.search(page.locator("main").inner_text())
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("name", ["static/dashboard.html", "static/architecture.html", "docs/how-it-works.md"])
+def test_the_other_pages_people_read_name_no_count(name):
+    text = (STATIC.parent / name).read_text(encoding="utf-8")
+    assert not [found.group() for found in COUNT.finditer(text)]
+    assert not re.search(r"\b(\d+|three|ten) (daily )?(guest |AI )?scans|scans left today|on all \d+", text, re.I)
