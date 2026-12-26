@@ -113,7 +113,7 @@ docker run -p 8080:8080 -v catphish-data:/data --env-file .env catphish
 
 Keep `/data` on a volume: it holds the SQLite database, and without the volume a rebuild wipes every account.
 
-For a real deployment with HTTPS, [deploy/README.md](../deploy/README.md) runs the app behind Caddy with Docker Compose. That's how the public instance runs, on an Azure VM. Pushes to `main` deploy automatically through [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) once the `VM_HOST` and `VM_SSH_KEY` secrets are set.
+For a real deployment with HTTPS, [deploy/README.md](../deploy/README.md) runs the app behind Caddy with Docker Compose. That's how the public instance runs, on an Azure VM. Pushes to `main` deploy automatically through [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) once the `VM_HOST` and `VM_SSH_KEY` secrets and the `VM_HOST_KEY` variable are set.
 
 ## Checks before you push
 
