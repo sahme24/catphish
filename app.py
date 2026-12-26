@@ -2951,6 +2951,7 @@ def api_explain(req: ExplainRequest, request: Request,
         raise HTTPException(status_code=409, detail=open_link.STALE)
     if own_key is None:
         _reserve_ai_retry(user["id"])
+    admission.work_began()
     try:
         opinion = plain_opinion(ai.analyze_case({**req.case, "score": heuristic},
                                                 api_key=own_key))
@@ -3177,7 +3178,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     if case.score < 0 or case.score > 100:
         await fail("The case's score must be between 0 and 100.")
         return
-    if await admission.in_thread(_missed_a_link, user["id"], case_data):
+    if await asyncio.to_thread(_missed_a_link, user["id"], case_data):
         await fail(open_link.STALE)
         return
     if own_key is None and not agent.is_configured():
@@ -3188,19 +3189,20 @@ async def _investigate(case_data, user, own_key, extension, send):
     # Anthropic account. On the person's own key they pay, so it doesn't apply.
     used = 0
     if own_key is None:
-        used, refresh_at = await admission.in_thread(db.deep_usage, user["id"])
+        used, refresh_at = await asyncio.to_thread(db.deep_usage, user["id"])
         if used >= _DEEP_DAILY_LIMIT:
             # How many there are is never said, only that they ran out
             # (owner decision, 26 Dec 2026).
             await send("quota", refresh_at=refresh_at,
                        message="You've used today's deep investigations.")
             return
-        exhausted = await admission.in_thread(
+        exhausted = await asyncio.to_thread(
             db.reserve_paid_use, user["id"], "deep", _DEEP_DAILY_LIMIT, _SERVER_DEEP_LIMIT)
         if exhausted:
             await fail(_PAID_BUSY if exhausted == "server" else
                        "Your daily deep investigation allowance is used up.")
             return
+    admission.work_began()
     await send("investigation_started", max_steps=agent.MAX_TOOL_CALLS)
 
     row, opened = case_data.get("history_row"), case_data.get("links_opened")
@@ -3432,6 +3434,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     if problem:
         raise HTTPException(
             429 if problem in (open_link.DAILY, open_link.EVERYONE) else 409, problem)
+    admission.work_began()
     case, run = open_link.unpack(state)
     contacted = True    # unless we learn otherwise, even if this request dies
     sees = _sees_the_trick(user)
