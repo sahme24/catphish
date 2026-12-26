@@ -567,6 +567,36 @@ def test_case_numbers_keep_their_typeface(site, page_name):
     context.close()
 
 
+def _until(page, true, seconds):
+    end = time.monotonic() + seconds
+    while not page.evaluate(true) and time.monotonic() < end:
+        page.wait_for_timeout(50)
+    return page.evaluate(true)
+
+
+def test_a_real_check_shows_its_steps_live_and_only_from_here(site, monkeypatch):
+    """The page's own live connection, with nothing standing in for it."""
+    browser, base = site
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 99)
+    app_module.app.state.work_budget = WorkBudget()
+    page = browser.new_page()
+    page.add_init_script("""window.live = []; const Real = WebSocket;
+      window.WebSocket = class extends Real { constructor(...a) { super(...a);
+        this.addEventListener("message", e => live.push(JSON.parse(e.data).type)); } };""")
+    asked = []
+    page.on("request", lambda r: asked.append(r.url) if "/api/scan" in r.url else None)
+    page.goto(base + "/scan", wait_until="networkidle")
+    page.fill("#rawInput", TEXT)
+    page.click("#analyze")
+    assert _until(page, "window.live.includes('scan_complete')", 20)
+    assert page.evaluate("window.live.length") > 1 and not asked
+    page.evaluate("""window.refused = [];
+      document.addEventListener("securitypolicyviolation", e => refused.push(e.effectiveDirective));
+      try { new WebSocket("wss://elsewhere.example/"); } catch { refused.push("connect-src"); }""")
+    assert _until(page, "window.refused.includes('connect-src')", 5)
+    page.close()
+
+
 def test_the_page_rules_name_no_other_host():
     rules = TestClient(app_module.app).get("/scan").headers["Content-Security-Policy"]
     assert not re.search(r"https?://", rules)
