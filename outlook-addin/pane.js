@@ -25,11 +25,12 @@
   const ALIKE = 24;             // of 255. Two colours this close look like one
   const CLEAR = 48;             // of 255. Two colours further apart than this don't
   const FINGER = 24;            // px. A finger lands on a link this big, whatever it looks like
-  const [SHOWN, LIKELY, DOUBTFUL] = [2, 1, 0];      // how sure it is that a person sees something
+  const [SHOWN, SCROLLED, LIKELY, DOUBTFUL] = [3, 2, 1, 0];     // how sure it is that a person sees something
   const ROW = 64;               // px. The page is searched in rows this high
   const SCREEN = 600;           // px. The height of the frame the email is laid out in
   const PICTURES_MS = 1500;
   const MOST_COMPARED = 2e7;    // about a second's work
+  const MOST_ASKED = 5e4;       // points of the page, the same
   // Stands in for every picture, so its place and size stay and nothing is loaded.
   const PICTURE = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='40'/%3E";
   // Characters that show nothing. Not all of them count as spaces in JavaScript.
@@ -37,6 +38,7 @@
   const SHOWS = new RegExp(`[^${BLANK}]`, "u");
   // These and accents go on or next to another letter and take no room of their own.
   const NO_ROOM = new RegExp(`[${BLANK}\\p{M}]+`, "gu");
+  const IN_WORD = /[^\s\u2588\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303F\uFF00-\uFFEF]/u;
   const PILE = /\p{M}[\p{M}\p{Default_Ignorable_Code_Point}]{4,}/gu;
   // What the browser says of a gradient, next to its colours. Anything else in there may be a picture.
   const GRADIENT = new RegExp("[a-z-]*gradient\\(|\\b(to|at|from|in|top|left|right|bottom|center|circle|ellipse|(closest|farthest)-(side|corner)|calc|none"
@@ -136,10 +138,12 @@
     if (Array.from(value).length <= MAX_HEADER) return value;
     // A name in quotes can hold a comma or a made-up address, so it is put aside first.
     const aside = [];
-    const entries = withoutComments(value).replace(/"(?:\\.|[^"\\])*"/g, (name) => `\0${aside.push(name) - 1}\0`).split(/[,;]/).map((entry) => {
-      const inBrackets = /^([^]*)<([^<>]*)>/.exec(entry);
-      const address = inBrackets ? inBrackets[2] : (/[^\s<>()\0]+@[^\s<>()\0]+/.exec(entry) || [""])[0];
-      const name = inBrackets ? inBrackets[1].replace(/\0(\d+)\0/g, (_, at) => aside[at]) : "";
+    const entries = withoutComments(value).replace(/"(?:\\.|[^"\\])*"/g, (name) => `\0${aside.push(name) - 1}\0`)
+      .replace(/<[^<>@]*@[^<>]*>/g, "$&,").split(/[,;]/).map((entry) => {
+      // Whatever else stands around it, what looks like an address is one.
+      const [, before, inBrackets] = /^([^]*)<([^<>@]*@[^<>]*)>/.exec(entry) || [];
+      const address = inBrackets ?? (/[^\s<>()\0]+@[^\s<>()\0]+/.exec(entry) || [""])[0];
+      const name = (before || "").replace(/\0(\d+)\0/g, (_, at) => aside[at]);
       return [name.replace(/[<>",;()\\\0]/g, " ").replace(/\s+/g, " ").trim(), address.replace(/\0\d*/g, "").trim()];
     }).filter(([, address]) => address);
     if (!entries.length) return cut(value, MAX_HEADER);
@@ -178,7 +182,7 @@
     };
     return {
       all: own(Document, "querySelectorAll"), root: own(Document, "documentElement"), adopt: own(Document, "adoptNode"),
-      walker: own(Document, "createTreeWalker"), range: own(Document, "createRange"),
+      walker: own(Document, "createTreeWalker"), range: own(Document, "createRange"), make: own(Document, "createElement"),
       parent: own(Node, "parentElement"), swap: own(Node, "replaceChild"),
       name: own(Element, "localName"), read: own(Element, "getAttribute"), write: own(Element, "setAttribute"),
       clear: own(Element, "removeAttribute"), remove: own(Element, "remove"), box: own(Element, "getBoundingClientRect"),
@@ -187,6 +191,7 @@
       borderLeft: own(Element, "clientLeft"), borderTop: own(Element, "clientTop"),
       width: own(Element, "clientWidth"), height: own(Element, "clientHeight"),
       fullWidth: own(Element, "scrollWidth"), fullHeight: own(Element, "scrollHeight"),
+      atPoint: own(Document, "elementFromPoint"), first: own(Element, "prepend"),
       loaded: own(HTMLImageElement, "decode"), pictureWidth: own(HTMLImageElement, "naturalWidth"),
     };
   }
@@ -239,10 +244,11 @@
       rule.content = NO_LOADS;
       inside.head.append(rule);
       own.swap(inside, own.adopt(inside, own.root(email)), own.root(inside));
+      const helper = helperIn(own, inside);
       // The stand-in pictures come from this file, but a browser still takes a moment.
       await Promise.race([Promise.allSettled(pictures.map((picture) => own.loaded(picture))),
         new Promise((resolve) => setTimeout(resolve, PICTURES_MS))]);
-      const seen = seenIn(own, inside, targets, width);
+      const seen = seenIn(own, frame.contentWindow, targets, width, helper);
       // It has words, yet none of them shows here. Outlook may show them all the same.
       return worded && !SHOWS.test(seen.text) ? { ...seen, wordsUnread: true } : seen;
     } finally {
@@ -250,18 +256,46 @@
     }
   }
 
+  /** Our own style sheet in the email's frame. Its marks have names no email can know,
+   *  and it comes first, so its rules win from the email's. After `on`, every element
+   *  can be found by a point on it, but for the ones marked `skip`, and one marked
+   *  `whole` isn't cut to a shape. */
+  function helperIn(own, inside) {
+    const [skip, whole, drawn, sized] = ["skip", "whole", "drawn", "sized"].map((name) => `${name}-${Math.random().toString(36).slice(2)}`);
+    const sheet = own.make(inside, "style");
+    own.first(own.all(inside, "head")[0], sheet);
+    const add = (rules) => sheet.sheet.insertRule(`@layer ${skip}{${rules}}`, sheet.sheet.cssRules.length);
+    // A browser leaves out what `content-visibility: auto` holds until it comes into view, and in this frame it never does.
+    add(`[${drawn}]{content-visibility:visible!important;contain:content!important}[${sized}]{contain:strict!important}`);
+    own.all(inside, "*").forEach((node) => {
+      const looks = getComputedStyle(node);
+      if (looks.contentVisibility !== "auto") return;
+      if (/size|strict/.test(looks.contain)) own.write(node, sized, "");
+      own.write(node, drawn, "");
+      if (looks.contentVisibility === "auto") own.style(node).setProperty("content-visibility", "visible", "important");
+    });
+    let isOn = false;
+    return { skip, whole, drawn, on: () => {
+      if (!isOn) add(`*{pointer-events:auto!important;interactivity:auto!important}[${skip}]{pointer-events:none!important}[${whole}]{clip-path:none!important}`);
+      isOn = true;
+    } };
+  }
+
   /** What shows of the laid out email, line by line and link by link. Each gets a
    *  rank: SHOWN when it clearly shows, null when it is clearly hidden (then it is
    *  left out), and LIKELY or DOUBTFUL when we can't be sure: words on a picture we
    *  don't load, under something else, behind a filter. LIKELY words stand out from
-   *  every colour we know of behind them, DOUBTFUL ones don't. */
-  function seenIn(own, inside, targets, width) {
+   *  every colour we know of behind them, DOUBTFUL ones don't. SCROLLED counts as
+   *  shown too, but takes a scroll to see. */
+  function seenIn(own, view, targets, width, helper) {
+    const inside = view.document;
     const root = own.root(inside);
     own.box(root);              // Safari only knows where words are once something had it lay the email out
     const rtl = [root, ...own.all(inside, "body")].some((node) => getComputedStyle(node).direction === "rtl");
     const side = (wide) => ({ left: rtl ? width - wide : 0, top: 0, right: rtl ? width : wide, bottom: Infinity });
     // An area is always two boxes: what somebody can scroll to, and what shows before they do.
-    const page = { reach: side(WIDEST), rest: side(Math.max(width, WIDE)) };
+    // `lane` is the innermost box that scrolls, with the window it shows its content in.
+    const page = { reach: side(WIDEST), rest: side(Math.max(width, WIDE)), lane: null };
     // On a dark page of its own (color-scheme), white words may show with nothing behind them.
     const darkPage = /dark/.test(getComputedStyle(root).colorScheme || "");
     own.style(root).setProperty("color-scheme", "light", "important");
@@ -273,11 +307,11 @@
     const places = new Map();
     const texts = [];
     const pseudos = [];
-    let compared = 0;
+    let compared = 0, asked = 0;
     let painted = null;         // everything that paints, by where it is, once somebody asks
 
     // First where everything is, then what shows: what lies behind words can come after them.
-    const start = { alpha: 1, scale: 1, flat: true, ratio: [1, 1], flow: page, absolute: page, fixed: page, thick: [], layers: null, block: null,
+    const start = { alpha: 1, scale: 1, ratio: [1, 1], flow: page, absolute: page, fixed: page, thick: [], layers: null, block: null,
       holder: { box: { left: 0, top: 0 }, looks: {} } };
     const walker = own.walker(inside, root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     // What stands between two texts, as an index in GAPS, counted for every part of
@@ -306,6 +340,10 @@
 
     const range = own.range(inside);
     texts.forEach((text) => { text.boxes = boxesOf(text.node, 0, text.node.data.length); });
+    places.forEach((at) => {
+      if (at.gone || !at.shaped || !cutAway(at)) return;
+      places.forEach((other) => { if (other.number >= at.number && other.number <= at.last) other.gone = true; });
+    });
     const found = new Map();    // the links that show
     const note = (link, top, rank) => {
       const known = found.get(link) || { top, rank };
@@ -315,13 +353,14 @@
     gaps.clear();
     texts.forEach((text) => {
       const at = text.at;
+      if (at.gone) return;
       widen(at, text.gap);      // also around words that turn out to be hidden
       wordsIn(text).forEach((piece, nth) => {
         const last = pieces.length ? pieces[pieces.length - 1].at : at;
         const apart = last === at || last.block === at.block ? 0 : last.paragraph || at.paragraph ? 4 : 3;
         const between = nth ? 0 : taken(at);
         pieces.push({ ...piece, at, index: pieces.length, gap: between === 2 && apart === 3 ? 2 : Math.max(between, apart) });
-        if (at.link) note(at.link, piece.top, at.looks.pointerEvents === "none" ? Math.min(piece.rank, LIKELY) : piece.rank);
+        if (at.link) note(at.link, piece.top, at.taps === "none" ? Math.min(piece.rank, LIKELY) : piece.rank);
       });
     });
     const mapped = new Map();   // pictures with several links on them
@@ -330,7 +369,7 @@
       const box = overlap(own.box(node), at.around.reach);
       const picture = pictureRank(node, at, box);
       // A finger lands on a link whether it can be seen or not.
-      const lands = at.looks.pointerEvents !== "none" && (big(box, FINGER) || at.moving);
+      const lands = at.taps !== "none" && (big(box, FINGER) || at.moving);
       if (picture === null && !lands) return;
       const uses = at.name === "img" && own.read(node, "usemap");
       if (uses) mapped.set(uses.replace(/^[^#]*#/, ""), { box, rank: picture || DOUBTFUL });
@@ -360,13 +399,10 @@
       .forEach(({ link, rank }) => links.set(targets.get(link), Math.max(rank, links.get(targets.get(link)) || 0)));
     const told = (list) => Array.from(squeeze(list.map(({ index, gap, words }, at) => (
       GAPS[at && list[at - 1].index !== index - 1 ? Math.max(gap, 3) : gap] + words)).join("")));
-    const read = inOrder(pieces);
-    const RANKS = [SHOWN, LIKELY, DOUBTFUL];
-    const inRanks = RANKS.map((rank) => told(read.filter((piece) => piece.rank === rank)));
-    return {
-      text: share(inRanks.map((some, nth) => (nth && some.length ? ["\n", ...some] : some)), MAX_TEXT).join("").trimStart(),
-      links: share(RANKS.map((rank) => [...links.keys()].filter((url) => links.get(url) === rank)), MAX_LINKS),
-    };
+    const read = inOrder(inWholeWords(pieces));
+    const words = (...ranks) => told(read.filter((piece) => ranks.includes(piece.rank)));
+    const urls = (...ranks) => [...links.keys()].filter((url) => ranks.includes(links.get(url)));
+    return { text: share(words, MAX_TEXT, ["\n"], wholeWords).join("").trim(), links: share(urls, MAX_LINKS, [], (list, most) => list.slice(0, most)) };
 
     // ---- the parts of it: where everything is
 
@@ -382,7 +418,7 @@
       const moving = up.moving || !["none", "", undefined].includes(looks.animationName) || name === "marquee";
       // It has no box of its own: only what letters inherit counts.
       if (looks.display === "contents") {
-        const bare = { ...up, name, looks, link, shut, moving, above, node };
+        const bare = { ...up, name, looks, taps: looks.pointerEvents, shaped: false, over: null, link, shut, moving, above, node };
         drawnParts.forEach((part) => pseudoOf({ ...bare, odd: true }, null, getComputedStyle(node, part)));
         return bare;
       }
@@ -402,7 +438,7 @@
       const holdsFixed = turned.moved || filter !== "none" || set(looks.perspective) || set(looks.backdropFilter) || contained
         || /layout/.test(looks.contain || "") || /transform|filter|perspective|translate|rotate|scale/.test(looks.willChange || "");
       const holds = holdsFixed || looks.position !== "static";
-      const at = { node, name, looks, paint: null, link, shut, moving, above, ratio, afloat: up.afloat, layers: up.layers,
+      const at = { node, name, looks, taps: looks.pointerEvents, paint: null, link, shut, moving, above, ratio, afloat: up.afloat, layers: up.layers,
         around: looks.position === "fixed" ? up.fixed : looks.position === "absolute" ? up.absolute : up.flow,
         alpha: up.alpha * Number(looks.opacity) * seeThrough,
         scale: up.scale * (turned.scale || 1),
@@ -410,10 +446,6 @@
         odd: up.odd || turned.odd || Number(looks.zIndex) < 0 || !["none", ""].includes(others) || !["normal", undefined].includes(looks.mixBlendMode)
           || set(looks.maskImage || looks.webkitMaskImage) || set(looks.webkitMaskBoxImageSource),
         askew: up.askew || Boolean(turned.odd),
-        // Nothing lifts it out of the order its parts are written in: what comes later is painted on top.
-        flat: up.flat && !holds && looks.position === "static" && Number(looks.opacity) === 1 && ["none", undefined].includes(looks.cssFloat)
-          && ["0", "", undefined].includes(looks.order) && ["auto", "", undefined].includes(looks.zIndex) && !/auto|scroll|hidden|clip/.test(looks.overflowX + looks.overflowY)
-          && ["normal", undefined].includes(looks.mixBlendMode) && looks.isolation !== "isolate" && !set(looks.maskImage || looks.webkitMaskImage) && !set(looks.clipPath),
         inked: up.inked || /text/.test(looks.webkitBackgroundClip || looks.backgroundClip || ""),
         drawn: up.drawn || name === "svg",
         thick: up.thick,        // lines through and under words that are thick enough to cover them, or to stand behind them
@@ -423,8 +455,9 @@
       if (/line/.test(looks.textDecorationLine || "") && parseFloat(looks.textDecorationThickness) > 3) at.thick = [...up.thick, looks.textDecorationColor];
       at.paragraph = at.block === node ? name === "p" : up.paragraph;
 
-      const shape = shapeOf(looks, box, ratio, at.askew);
-      if (shape.odd) at.odd = true;
+      const shape = shapeOf(looks, box, ratio, at.askew, full);
+      // A browser can get a shape wrong on what it only draws once that comes into view.
+      if (shape.odd || (looks.clipPath !== "none" && own.read(node, helper.drawn) !== null)) at.odd = at.shaped = true;
       if (shape.box) at.around = meet(at.around, shape.box);
       const kept = (area) => (shape.box ? meet(area, shape.box) : area);
       at.flow = at.around;
@@ -437,6 +470,7 @@
         at.flow = meet(at.flow, cut.rest);
         // What a box can scroll to shows as long as some of the box does, wherever it lies now.
         const { left, top, right, bottom } = at.flow.reach;
+        if (cut.wide || cut.high) at.flow.lane = { window: at.flow.reach, up: at.flow.lane, deep: at.flow.lane ? at.flow.lane.deep + 1 : 1, over: null };
         at.flow.reach = { ...at.flow.reach, ...(cut.wide && right - left > SMALLEST && cut.wide), ...(cut.high && bottom - top > SMALLEST && cut.high) };
         if (holds) at.absolute = at.flow;
         if (holdsFixed) at.fixed = at.flow;
@@ -493,12 +527,15 @@
     }
 
     /** What `clip` and `clip-path` leave of an element. `odd`: we can't tell exactly. */
-    function shapeOf(looks, box, [across, along], turned) {
+    function shapeOf(looks, border, by, turned, full) {
       const path = looks.clipPath || looks.webkitClipPath || "none";
       const old = ["absolute", "fixed"].includes(looks.position) && /^rect\((.*)\)$/.exec(looks.clip || "");
       if (path === "none" && !old) return {};
       const nothing = { box: { left: 0, top: 0, right: 0, bottom: 0 } };
       const [, kind, inner, after] = /^([a-z-]+)\((.*)\)\s*([a-z-]*)$/.exec(path) || [];
+      // Of a turned element we only know the size, which still says when a shape is empty.
+      const [across, along] = turned ? [1, 1] : by;
+      const box = boxFor(after, looks, turned ? { left: 0, top: 0, width: full[0], height: full[1] } : border, [across, along]);
       // A length, in px on the screen: "10px", "50%" or "calc(50% + 1px)".
       const px = (value, size, by) => {
         const sum = (/^calc\(([^()]*)\)$/.exec(value || "") || [null, value || ""])[1].replace(/([+-]) /g, "$1").trim().split(/\s+/);
@@ -506,6 +543,7 @@
       };
       const words = (value) => value.match(/[a-z-]*\([^()]*\)|[^\s,]+/g) || [];
       const from = ({ left, top, right, bottom }) => ({ left: box.left + left, top: box.top + top, right: box.left + right, bottom: box.top + bottom });
+      const fromBorder = ({ left, top, right, bottom }) => ({ left: border.left + left, top: border.top + top, right: border.left + right, bottom: border.top + bottom });
       let area = null, odd = path !== "none";
       if (kind === "inset") {
         const [edges, corners] = inner.split(/\s*round\s*/);
@@ -543,16 +581,24 @@
           area = around(numbers.flatMap((x, nth) => (nth % 2 ? [] : [[x * across, numbers[nth + 1] * along]])));
         }
       }
-      // Of a turned element, or in one of its other boxes, the shape is somewhere else.
-      if (area && (turned || after)) area = null, odd = true;
+      if (area && !(area.right - area.left > 0.01 && area.bottom - area.top > 0.01) && !(turned && !full[0])) return nothing;
+      if (area && turned) area = null, odd = true;
       area = area && from(area);
       if (old) {
         const [top, right, bottom, left] = old[1].split(/[\s,]+/).map(parseFloat);
-        const edge = (value, by, usual) => (Number.isNaN(value) ? usual : value * by);
-        const cutBox = from({ left: edge(left, across, -Infinity), top: edge(top, along, -Infinity), right: edge(right, across, Infinity), bottom: edge(bottom, along, Infinity) });
+        const edge = (value, size, usual) => (Number.isNaN(value) ? usual : value * size);
+        const cutBox = fromBorder({ left: edge(left, by[0], -Infinity), top: edge(top, by[1], -Infinity), right: edge(right, by[0], Infinity), bottom: edge(bottom, by[1], Infinity) });
         area = area ? overlap(area, cutBox) : cutBox;
       }
       return { box: area, odd };
+    }
+
+    /** The box of an element that the numbers of a shape are counted in. */
+    function boxFor(name, looks, border, by) {
+      const ways = { "margin-box": [["margin", -1]], "padding-box": [["border", 1]], "content-box": [["border", 1], ["padding", 1]], "fill-box": [["border", 1], ["padding", 1]] }[name] || [];
+      const [top, right, bottom, left] = ["Top", "Right", "Bottom", "Left"].map((side, nth) => ways.reduce((sum, [way, sign]) => (
+        sum + sign * (parseFloat(looks[`${way}${side}${way === "border" ? "Width" : ""}`]) || 0) * by[(nth + 1) % 2]), 0));
+      return { left: border.left + left, top: border.top + top, width: border.width - left - right, height: border.height - top - bottom };
     }
 
     /** The box around some points, or null when one of them isn't known. */
@@ -585,7 +631,7 @@
         place = worded ? grown(box, parseFloat(looks.fontSize) || 0) : box;
       }
       const area = looks.position === "fixed" ? at.fixed : looks.position === "absolute" ? at.absolute : at.flow;
-      pseudos.push({ at, paint, rest: area.rest, boxes: [overlap(place, area.reach)] });
+      pseudos.push({ at, paint, lane: area.lane, boxes: [overlap(place, area.reach)] });
     }
 
     // ---- the parts of it: colours
@@ -666,14 +712,29 @@
       return { colours, unknown, vague, bare };
     }
 
+    /** Is this lane the other one, or in it? */
+    function within(lane, other) {
+      while (lane && lane.deep > (other ? other.deep : 0)) { lane = lane.up; compared++; }
+      return lane === other;
+    }
+
+    /** Where something can show, seen from a lane: a box that scrolls keeps what it holds in its window. */
+    function inLane({ box, lane: from }, lane) {
+      let area = box;
+      for (let one = from; one && !within(lane, one); one = one.up) area = overlap(area, one.window);
+      return area;
+    }
+
     /** What else paints where a line of words is: everything that isn't around the
      *  words themselves, other words included. It can lie behind them or on top. */
     function besides(node, at, line, leaf) {
       if (!painted) {
-        painted = { rows: new Map(), tall: [] };
+        painted = { all: [], rows: new Map(), tall: [] };
         const put = (one) => one.boxes.forEach((box) => {
           if (!(box.right > box.left && box.bottom > box.top)) return;
-          const item = { ...one, box }, [first, last] = [Math.floor(box.top / ROW), Math.floor(box.bottom / ROW)];
+          const item = { ...one, box };
+          painted.all.push(item);
+          const [first, last] = [Math.floor(box.top / ROW), Math.floor(box.bottom / ROW)];
           if (last - first > 40) painted.tall.push(item);
           else for (let row = first; row <= last; row++) painted.rows.get(row)?.push(item) || painted.rows.set(row, [item]);
         });
@@ -687,35 +748,98 @@
           let holder = other;
           while (/^table-column/.test(other.looks.display) && holder.above && !/table$/.test(holder.looks.display)) holder = holder.above;
           const boxes = other.looks.display === "inline" ? [...own.boxes(element)] : [own.box(holder.node)];
-          put({ other, ...paint, rest: other.around.rest, boxes: boxes.map((box) => overlap(grown(box, (paint.spill || 0) * Math.max(...other.ratio)), other.around.reach)) });
+          put({ other, by: other, ...paint, lane: other.around.lane, boxes: boxes.map((box) => overlap(grown(box, (paint.spill || 0) * Math.max(...other.ratio)), other.around.reach)) });
         });
-        pseudos.forEach(({ paint, rest, boxes }) => { if (paint) put({ ...paint, unknown: true, rest, boxes: boxes.map((box) => grown(box, paint.spill || 0)) }); });
+        pseudos.forEach(({ at: by, paint, lane, boxes }) => { if (paint && !by.gone) put({ ...paint, unknown: true, lane, boxes: boxes.map((box) => grown(box, paint.spill || 0)) }); });
         texts.forEach(({ node: words, at: other, boxes }) => {
           const colour = colourOf(other.looks.webkitTextFillColor || other.looks.color);
-          if (shows(other) && !other.shut && !(colour && colour[3] < 0.02)) put({ words, colour, shades: [], rest: other.flow.rest, plain: plainly(words, other), boxes: boxes.map((box) => overlap(grown(box, -1), other.flow.reach)) });
+          if (!other.gone && shows(other) && !other.shut && !(colour && colour[3] < 0.02)) put({ words, by: other, colour, shades: [], lane: other.flow.lane, boxes: boxes.map((box) => overlap(grown(box, -1), other.flow.reach)) });
         });
       }
       const near = new Set(painted.tall);
       const [first, last] = [Math.floor(line.top / ROW), Math.floor(line.bottom / ROW)];
       for (let row = first; row <= Math.min(last, first + 40); row++) (painted.rows.get(row) || []).forEach((one) => near.add(one));
       compared += near.size;
-      const others = [...near].filter(({ box, other, words }) => touches(box, line) && words !== node && !(other && other.number <= at.number && at.number <= other.last));
+      const lane = at.name && node ? at.flow.lane : at.around.lane;
+      const apart = ({ other, words }) => words !== (node || at) && !(other && other.number <= at.number && at.number <= other.last);
+      const others = [...near].filter((one) => touches(one.box, line) && apart(one)).map((one) => ({ ...one, box: inLane(one, lane) })).filter(({ box }) => touches(box, line));
+      // Words that take a scroll to see can end up under anything that lies over the box they scroll in.
+      if (!holds(at.flow.rest, line)) {
+        for (let one = lane; one; one = one.up) {
+          one.over = one.over || painted.all.filter((thing) => !within(thing.lane, one) && touches(inLane(thing, one.up), grown(one.window, -1)));
+          compared += one.over.length;
+          others.push(...one.over.filter(apart).map((thing) => ({ ...thing, box: line, over: true })));
+        }
+      }
       return !leaf && others.some(({ box }) => !holds(box, line)) ? null : others;
     }
 
-    /** Are these only letters in one colour, painted in the order the email has them? */
-    function plainly(words, at) {
-      return at.flat && !at.first && !at.thick.length && at.looks.textShadow === "none" && !(parseFloat(at.looks.webkitTextStrokeWidth) > 0)
-        && !/line/.test(at.looks.textDecorationLine || "") && !/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u20E3]/u.test(words.data);
+    /** Is this in one colour, or in colours we know? Letters can bring more than their own. */
+    function plain({ words, by, unknown, border, spill, colour, shades, over }) {
+      if (over || unknown || border || spill || !by || by.odd || by.moving || ![colour, ...shades].some(Boolean)) return false;
+      const looks = by.looks;
+      return !words || (!by.first && !by.inked && !by.thick.length && looks.textShadow === "none" && !(parseFloat(looks.webkitTextStrokeWidth) > 0)
+        && !/line/.test(looks.textDecorationLine || "") && ["none", "", undefined].includes(looks.textEmphasisStyle || looks.webkitTextEmphasisStyle)
+        && !/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u20E3]/u.test(words.data));
     }
 
-    /** Can this get in the way of a line of words that shows? Not when a box that
-     *  scrolls keeps it out of sight there, and not when it is an earlier text that
-     *  lies under the words and has another colour than they have. */
-    function disturbs({ box, rest, words, plain, colour }, node, at, line, ink) {
-      if (!touches(overlap(box, rest), line)) return false;
-      const under = plain && at.flat && Boolean(words.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
-      return !(under && colour && colour[3] === 1 && Math.max(...[0, 1, 2].map((i) => Math.abs(ink[i] - colour[i]))) * ink[3] > CLEAR);
+    /** Does all of this lie under an element, where the two meet? The browser knows
+     *  what it paints on top, whatever style brought it there. It has to find the
+     *  element first and the other one further down, or we aren't sure. */
+    function allUnder(others, at, box, points) {
+      return asking((top) => {
+        const mine = (node) => { const found = places.get(node); return Boolean(found) && found.number >= at.number && found.number <= (at.drawn || at.name === "img" ? at.last : at.number); };
+        if (!points.every(([x, y]) => mine(top(x, y)))) return false;
+        return others.every(({ by, box: other }) => {
+          if (by === at) return false;
+          const both = overlap(other, box), x = (both.left + both.right) / 2, y = (both.top + both.bottom) / 2;
+          if (!mine(top(x, y))) return false;
+          const known = at.over = at.over || new Set();
+          if (known.has(by)) return true;
+          const skipped = [];
+          let node = null;
+          for (let deep = 0; deep < 12 && (node = top(x, y)) && node !== by.node; deep++) { own.write(node, helper.skip, ""); skipped.push(node); }
+          skipped.forEach((one) => own.clear(one, helper.skip));
+          if (node === by.node) known.add(by);
+          return node === by.node;
+        });
+      });
+    }
+
+    /** Lets `ask` find out what lies on top at a point of the page. It scrolls there when it has to, and back. */
+    function asking(ask) {
+      helper.on();
+      const [across, down] = [view.scrollX, view.scrollY];
+      try {
+        return ask((x, y) => {
+          if (++asked > MOST_ASKED) return null;
+          const spot = () => [x - view.scrollX + across, y - view.scrollY + down];
+          const inView = ([left, high]) => [left >= 0 && left < width, high >= 0 && high < SCREEN];
+          const [beside, above] = inView(spot());
+          if (!beside || !above) view.scrollTo({ left: beside ? view.scrollX : across + x - width / 2, top: above ? view.scrollY : down + y - SCREEN / 2, behavior: "instant" });
+          return inView(spot()).every(Boolean) ? own.atPoint(inside, ...spot()) : null;
+        });
+      } finally {
+        if (view.scrollX !== across || view.scrollY !== down) view.scrollTo({ left: across, top: down, behavior: "instant" });
+      }
+    }
+
+    /** Does a shape we can't work out leave nothing of the words, links and pictures
+     *  in an element? Only when a point on them finds them without the shape, and no
+     *  point does with it. */
+    function cutAway(at) {
+      const inIt = (node) => { const found = places.get(node); return Boolean(found) && found.number >= at.number && found.number <= at.last; };
+      const boxes = texts.filter((text) => inIt(text.at.node)).flatMap((text) => text.boxes);
+      places.forEach((other, node) => { if (!other.gone && inIt(node) && (targets.has(node) || ["img", "svg"].includes(other.name))) boxes.push(own.box(node)); });
+      const spots = function* () {
+        for (const box of boxes) for (let y = box.top + 2; y < box.bottom; y += 4) for (let x = box.left + 2; x < box.right; x += 4) yield [x, y];
+      };
+      return asking((top) => {
+        const finds = () => { for (const [x, y] of spots()) if (inIt(top(x, y))) return true; return false; };
+        if (finds() || asked > MOST_ASKED) return false;
+        own.write(at.node, helper.whole, "");
+        try { return finds(); } finally { own.clear(at.node, helper.whole); }
+      });
     }
 
     /** How sure it is that these letters stand out: a rank, null, or "mixed" when that differs along the line. */
@@ -737,7 +861,15 @@
         return helped ? DOUBTFUL : null;
       }
       if (under.unknown || !under.colours.every((colour) => apart(ink, colour) > CLEAR)) return DOUBTFUL;
-      return under.vague || at.odd || extra.length || others.some((other) => disturbs(other, node, at, line, ink)) ? LIKELY : SHOWN;
+      if (at.odd || extra.length || !others.every(plain)) return LIKELY;
+      // On any mix of these colours the words stand out, when one part of it (red, green or
+      // blue) is always lighter or always darker than theirs. Then it doesn't matter where each is.
+      const colours = [...under.colours, ...others.flatMap(({ colour, shades }) => [colour, ...shades].filter(Boolean))];
+      const clear = [0, 1, 2].some((i) => [1, -1].some((way) => colours.every((colour) => (colour[i] - ink[i]) * way * ink[3] * at.alpha > CLEAR)));
+      if (!clear) return under.vague || others.length ? LIKELY : SHOWN;
+      const [wide, high] = [line.right - line.left, line.bottom - line.top];
+      const along = [0.02, 0.25, 0.5, 0.75, 0.98].map((part) => [line.left + wide * part, line.top + high / 2]);
+      return !others.length || allUnder(others, at, line, along) ? SHOWN : LIKELY;
     }
 
     // ---- the parts of it: words and pictures
@@ -794,25 +926,24 @@
         }
         const ranks = parts.map((box) => rankOf(box, false));
         if (typeof ranks[0] !== "string" && ranks.every((rank) => rank === ranks[0])) { add(words, ranks[0], parts[0].top); return; }
-        // A word that goes on past what shows before anybody scrolls stays in one piece.
-        const half = middleOf(from, to, ranks.includes("cut"), ranks.length === 1 && ranks[0] === "past");
+        const half = middleOf(from, to, ranks.includes("cut"));
         if (half) { divide(from, half, boxesOf(node, from, half)); divide(half, to, boxesOf(node, half, to)); return; }
         const last = parts.map((box) => rankOf(box, true)), shown = last.filter((rank) => rank !== null);
         add(words, !shown.length ? null : Math.min(...shown, shown.length < last.length ? DOUBTFUL : SHOWN), parts[0].top);
       }
 
       /** Where to cut: between two words, or in a word when its box cuts it too. Null: nowhere. */
-      function middleOf(from, to, inWords, whole) {
+      function middleOf(from, to, inWords) {
         let half = from + Math.ceil((to - from) / 2);
         const [before, after] = [data.slice(from, half).search(/\s\S*$/), data.slice(half, to - 1).search(/\s/)];
         if (after >= 0 && (before < 0 || after < half - from - before)) return half + after + 1;
         if (before >= 0) return from + before + 1;
-        if (whole || (!inWords && to - from <= 20)) return null;
+        if (!inWords && to - from <= 20) return null;
         if (/[\uDC00-\uDFFF]/.test(data[half])) half += half + 1 < to ? 1 : -1;
         return half > from && half < to ? half : null;
       }
 
-      /** The rank of one line, or why it has to be cut: "cut", "past" or "mixed". */
+      /** The rank of one line, or why it has to be cut: "cut" or "mixed". */
       function rankOf(box, leaf) {
         const { reach, rest } = at.flow;
         const seen = overlap(box, reach);
@@ -826,9 +957,9 @@
         if (cutOff && (middle < seen[along[0]] || middle > seen[along[1]])) return null;
         const line = lineOf(box, at);
         const resting = holds(rest, line);
-        if (!resting && touches(rest, line) && !leaf && (line[along[0]] < rest[along[0]] || line[along[1]] > rest[along[1]])) return "past";
+        if (!resting && touches(rest, line) && !leaf && (line[along[0]] < rest[along[0]] || line[along[1]] > rest[along[1]])) return "cut";
         const told = tells(node, at, overlap(line, reach), leaf);
-        return typeof told === "string" || told === null ? told : Math.min(told, resting && !crowded ? SHOWN : LIKELY);
+        return typeof told === "string" || told === null ? told : Math.min(told, crowded ? LIKELY : resting ? SHOWN : SCROLLED);
       }
     }
 
@@ -842,16 +973,18 @@
       if (shape && !["image", "use", "foreignObject"].includes(at.name) && looksEmpty(at.looks)) return null;
       const [wide, high] = [box.right - box.left, box.bottom - box.top];
       if (Math.min(wide, high) < 2 || Math.max(wide, high) <= SMALLEST) return null;
-      if (!big(overlap(box, at.around.rest), FINGER) || at.odd || at.moving || at.name === "video") return DOUBTFUL;
+      if (!big(box, FINGER) || at.odd || at.moving || at.name === "video") return DOUBTFUL;
       if (shape) {
         const ink = colourOf(at.looks.fill), under = behind(at, box, true);
         const plain = ["rect", "circle", "ellipse"].includes(at.name) && ink && Number(at.looks.fillOpacity) === 1 && !under.unknown && !under.vague;
         if (!plain || !under.colours.every((colour) => [0, 1, 2].some((i) => Math.abs(ink[i] - colour[i]) * ink[3] * at.alpha > CLEAR))) return DOUBTFUL;
       } else if (at.alpha < 0.3 || !["50% 50%", undefined].includes(at.looks.objectPosition)) return DOUBTFUL;
+      const resting = big(overlap(box, at.around.rest), FINGER) ? SHOWN : SCROLLED;
       // Under something else for half of it or more, and it may not be seen at all.
-      const covers = besides(null, at, box, true).filter(({ words }) => !words)
-        .reduce((sum, { box: other }) => { const both = overlap(other, box); return sum + (both.right - both.left) * (both.bottom - both.top); }, 0);
-      return covers * 2 >= wide * high ? LIKELY : SHOWN;
+      const others = besides(null, at, box, true).filter(({ words }) => !words);
+      const covers = others.reduce((sum, { box: other }) => { const both = overlap(other, box); return sum + (both.right - both.left) * (both.bottom - both.top); }, 0);
+      const spots = [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [box.left + wide * x, box.top + high * y]));
+      return covers * 2 < wide * high || (others.every(({ over, by }) => by && !over) && allUnder(others, at, box, spots)) ? resting : LIKELY;
     }
 
     function looksEmpty({ fill, stroke }) {
@@ -907,7 +1040,7 @@
   }
 
   /** What is left of an area inside a box. */
-  function meet({ reach, rest }, box) { return { reach: overlap(reach, box), rest: overlap(rest, box) }; }
+  function meet({ reach, rest, lane }, box) { return { reach: overlap(reach, box), rest: overlap(rest, box), lane }; }
 
   function grown(box, by) { return { left: box.left - by, top: box.top - by, right: box.right + by, bottom: box.bottom + by }; }
 
@@ -923,14 +1056,59 @@
     return past(line.left, line.right, box.left, box.right, wide) ** 2 + past(line.top, line.bottom, box.top, box.bottom, high) ** 2 > 1.1;
   }
 
-  /** What clearly shows goes first, as much of it as fits. What we can't be sure
-   *  about comes after it, in the room that is left and never in more than half of
-   *  all the room. Of the two kinds of doubt, neither can push out the other. */
-  function share([shown, likely, doubtful], most) {
-    const first = shown.slice(0, most);
-    const room = Math.min(Math.floor(most / 2), most - first.length);
-    const last = doubtful.slice(0, Math.max(Math.floor(room / 2), room - likely.length));
-    return [...first, ...likely.slice(0, room - last.length), ...last];
+  /** What clearly shows goes first, as much of it as fits. What takes a scroll to see
+   *  stands among it when all of that fits, and comes after it when it doesn't. What we
+   *  can't be sure about comes last, in the room that is left and never in more than half
+   *  of all the room. Of the two kinds of doubt, neither can push out the other. */
+  function share(ofRanks, most, between, first) {
+    const after = (list, more, room) => (list.length && more.length ? [...list, ...first([...between, ...more], room - list.length)] : first(list.length ? list : more, room));
+    const all = ofRanks(SHOWN, SCROLLED);
+    const sure = all.length <= most ? all : after(first(ofRanks(SHOWN), most), ofRanks(SCROLLED), most);
+    const [likely, doubtful] = [ofRanks(LIKELY), ofRanks(DOUBTFUL)];
+    const room = Math.max(0, Math.min(Math.floor(most / 2), most - sure.length) - 2 * between.length);
+    const last = first(doubtful, Math.max(Math.floor(room / 2), room - likely.length));
+    return after(sure, after(first(likely, room - last.length), last, most), most);
+  }
+
+  /** Do these two letters stand in one word, or in one written-out address? Not next to a
+   *  letter of a language that writes its words without spaces. */
+  function oneWord(before, after) { return IN_WORD.test(before) && IN_WORD.test(after); }
+
+  /** The first `most` letters, without a piece of a word at the end. */
+  function wholeWords(letters, most) {
+    if (letters.length <= most) return letters;
+    let end = most;
+    while (end > 0 && oneWord(letters[end - 1], letters[end])) end--;
+    // One word that takes half of the room or more is cut all the same.
+    return letters.slice(0, end * 2 > most ? end : most);
+  }
+
+  /** The same pieces, with every word in one of them. A word we aren't sure about all of is one we aren't sure about. */
+  function inWholeWords(pieces) {
+    const kept = [];
+    const joined = (one, two) => two.gap === 0 && one.rank !== two.rank && oneWord(lastOf(one.words), firstOf(two.words));
+    const lastOf = (words) => Array.from(words.slice(-2)).pop() || "", firstOf = (words) => String.fromCodePoint(words.codePointAt(0) ?? 32);
+    pieces.forEach((piece) => {
+      const next = { ...piece };
+      for (let last = kept[kept.length - 1]; last && joined(last, next); last = kept[kept.length - 1]) {
+        if (last.rank < next.rank) {
+          const letters = Array.from(next.words), end = letters.findIndex((letter, nth) => nth && !oneWord(letters[nth - 1], letter));
+          last.words += (end < 0 ? letters : letters.slice(0, end)).join("");
+          next.words = end < 0 ? "" : letters.slice(end).join("");
+          break;
+        }
+        const letters = Array.from(last.words);
+        let start = letters.length - 1;
+        while (start > 0 && oneWord(letters[start - 1], letters[start])) start--;
+        next.words = letters.slice(start).join("") + next.words;
+        next.top = Math.min(next.top, last.top);
+        last.words = letters.slice(0, start).join("");
+        if (last.words) break;
+        next.gap = kept.pop().gap;
+      }
+      if (next.words) kept.push(next);
+    });
+    return kept.map((piece, index) => ({ ...piece, index }));
   }
 
   /** The first `most` letters, never half of one: an emoji is two halves in JavaScript. */
