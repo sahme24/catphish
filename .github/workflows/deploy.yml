@@ -7,7 +7,7 @@ name: Deploy
 #
 # Requires three repository secrets (Settings > Secrets and variables >
 # Actions):
-#   VM_HOST    - the VM's hostname, e.g. catphish-22592.northcentralus.cloudapp.azure.com
+#   VM_HOST    - the VM's hostname, e.g. <your-vm>.<region>.cloudapp.azure.com
 #   VM_SSH_KEY - the private key whose public half is in the VM's ~/.ssh/authorized_keys
 #   VM_USER    - optional, defaults to azureuser
 #
