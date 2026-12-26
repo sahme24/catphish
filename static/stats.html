@@ -12,13 +12,13 @@
 <link rel="stylesheet" href="/static/theme.css?v=20261224">
 <style>
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
-  @media (max-width:900px){.tiles{grid-template-columns:1fr 1fr;}}
+  @media (max-width:56.25em){.tiles{grid-template-columns:1fr 1fr;}}
   .tile{padding:18px 20px;}
-  .tile .lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
-  .tile .num{font-family:var(--font-display);font-size:32px;font-weight:700;margin-top:4px;color:var(--ink);}
-  .tile .sub{font-size:12.5px;color:var(--faint);margin-top:2px;}
+  .tile .lab{font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
+  .tile .num{font-family:var(--font-display);font-size:2rem;font-weight:700;margin-top:4px;color:var(--ink);}
+  .tile .sub{font-size:0.78125rem;color:var(--faint);margin-top:2px;}
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;}
-  @media (max-width:900px){.grid2{grid-template-columns:1fr;}}
+  @media (max-width:56.25em){.grid2{grid-template-columns:1fr;}}
   .panel{margin-bottom:16px;}
   .grid2 .panel{margin-bottom:0;}
   .chart{position:relative;}
@@ -34,31 +34,31 @@
   .chart .hit{fill:transparent;cursor:default;}
   .chart .hit:hover + .bar,.chart .bar.on{fill:var(--primary-hover);}
   .tip{position:absolute;pointer-events:none;background:var(--bg);border:1px solid var(--line-strong);
-       border-radius:8px;padding:6px 9px;font-size:12.5px;color:var(--ink);white-space:nowrap;
+       border-radius:8px;padding:6px 9px;font-size:0.78125rem;color:var(--ink);white-space:nowrap;
        transform:translate(-50%,-100%);margin-top:-8px;opacity:0;transition:opacity .1s;}
   .tip.show{opacity:1;}
-  .tip b{font-family:var(--font-display);font-weight:700;font-size:15px;}
-  .caption{font-size:12px;color:var(--faint);margin-top:8px;}
+  .tip b{font-family:var(--font-display);font-weight:700;font-size:0.9375rem;}
+  .caption{font-size:0.75rem;color:var(--faint);margin-top:8px;}
   .rows{display:flex;flex-direction:column;gap:10px;}
-  .row{display:grid;grid-template-columns:150px 1fr 56px;align-items:center;gap:12px;font-size:13.5px;color:var(--dim);}
+  .row{display:grid;grid-template-columns:150px 1fr 56px;align-items:center;gap:12px;font-size:0.84375rem;color:var(--dim);}
   .row .track{height:10px;background:var(--bg-soft);border-radius:4px;overflow:hidden;}
   .row .fill{height:100%;border-radius:0 4px 4px 0;background:var(--primary);}
-  .row .val{text-align:right;color:var(--ink);font-family:var(--font-body);font-size:12.5px;}
+  .row .val{text-align:right;color:var(--ink);font-family:var(--font-body);font-size:0.78125rem;}
   .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px;}
-  table.t{width:100%;border-collapse:collapse;font-size:13px;}
-  table.t th{text-align:left;font-weight:600;color:var(--faint);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;padding:0 8px 8px 0;}
+  table.t{width:100%;border-collapse:collapse;font-size:0.8125rem;}
+  table.t th{text-align:left;font-weight:600;color:var(--faint);font-size:0.71875rem;text-transform:uppercase;letter-spacing:.06em;padding:0 8px 8px 0;}
   table.t td{padding:7px 8px 7px 0;border-top:1px solid var(--line);color:var(--dim);vertical-align:top;}
   table.t td.n{text-align:right;color:var(--ink);font-family:var(--font-body);}
-  .mono{font-family:var(--font-body);font-size:12.5px;}
-  @media(max-width:640px){
+  .mono{font-family:var(--font-body);font-size:0.78125rem;}
+  @media(max-width:40em){
     #supportRows,#supportRows tbody{display:block;}
     #supportRows tr{display:flex;flex-wrap:wrap;border-top:1px solid var(--line);}
     #supportRows td{border-top:0;}
   }
-  .empty{color:var(--faint);font-size:13px;}
+  .empty{color:var(--faint);font-size:0.8125rem;}
   /* Section titles are headings, so a screen reader can jump between them. */
   h2.panel-title{line-height:inherit;letter-spacing:inherit;}
-  .note{font-size:12.5px;color:var(--faint);line-height:1.55;}
+  .note{font-size:0.78125rem;color:var(--faint);line-height:1.55;}
   #gate{display:none;}
 </style>
 </head>
@@ -67,13 +67,13 @@
 
 <main class="wrap page">
   <div id="gate" class="panel"><div class="panel-body">
-    <h1 style="font-size:28px;margin-bottom:6px;">Owner only</h1>
+    <h1 style="font-size:1.75rem;margin-bottom:6px;">Owner only</h1>
     <p class="note">This page shows instance-wide usage numbers. Sign in with the owner's account to see it.</p>
   </div></div>
 
   <div id="board" style="display:none;">
     <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:20px;">
-      <h1 style="font-size:40px;">Stats</h1>
+      <h1 style="font-size:2.5rem;">Stats</h1>
       <span class="note" id="generated"></span>
     </div>
 
@@ -92,9 +92,9 @@
 
     <div class="panel tile">
       <div class="lab">Guest activity, all time</div>
-      <div id="guestActivity" style="margin-top:6px;font-size:14px;line-height:1.6;"></div>
+      <div id="guestActivity" style="margin-top:6px;font-size:0.875rem;line-height:1.6;"></div>
       <div class="lab" style="margin-top:14px;">AI reviews today</div>
-      <div id="aiToday" style="margin-top:6px;font-size:14px;line-height:1.6;"></div>
+      <div id="aiToday" style="margin-top:6px;font-size:0.875rem;line-height:1.6;"></div>
     </div>
 
     <div class="panel">
