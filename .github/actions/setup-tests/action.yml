@@ -1,0 +1,57 @@
+name: Set up the tests
+description: Python with the exact dependencies, Tesseract and the test browser, from a cache when nothing changed.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      id: python
+      with:
+        python-version: "3.12"
+
+    # A new machine image, Python, dependency list or change to this file means
+    # a fresh install, and so does a new week, so the system packages never fall
+    # far behind.
+    - name: Name the cache
+      id: name
+      shell: bash
+      env:
+        PYTHON: ${{ steps.python.outputs.python-version }}
+        FILES: ${{ hashFiles('requirements.txt', 'requirements-dev.txt', '.github/actions/setup-tests/action.yml') }}
+      run: |
+        echo "key=test-setup-$ImageOS-$ImageVersion-$PYTHON-$FILES-$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      id: cache
+      with:
+        path: |
+          ~/test-setup
+          ~/.cache/ms-playwright
+        key: ${{ steps.name.outputs.key }}
+
+    - name: Install everything (nothing cached yet)
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        mkdir -p ~/test-setup/debs
+        python -m venv ~/test-setup/venv
+        ~/test-setup/venv/bin/pip install -r requirements.txt -r requirements-dev.txt
+        sudo rm -f /var/cache/apt/archives/*.deb
+        echo 'APT::Keep-Downloaded-Packages "true";' | sudo tee /etc/apt/apt.conf.d/99keep-downloads
+        # Tesseract reads the text in screenshots.
+        sudo NEEDRESTART_SUSPEND=1 apt-get update
+        sudo NEEDRESTART_SUSPEND=1 apt-get install -y tesseract-ocr
+        ~/test-setup/venv/bin/python -m playwright install --with-deps chromium
+        cp /var/cache/apt/archives/*.deb ~/test-setup/debs/
+
+    - name: Install the system packages (from the cache)
+      if: steps.cache.outputs.cache-hit == 'true'
+      shell: bash
+      run: sudo NEEDRESTART_SUSPEND=1 dpkg -i ~/test-setup/debs/*.deb
+
+    - name: Use these versions
+      shell: bash
+      run: |
+        echo "$HOME/test-setup/venv/bin" >> "$GITHUB_PATH"
+        tesseract --version | head -1
+        ~/test-setup/venv/bin/python --version

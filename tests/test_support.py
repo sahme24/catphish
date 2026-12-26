@@ -14,6 +14,8 @@ from fastapi.testclient import TestClient
 import app as app_module
 from threadline import db, email_signin, mailer, stats
 
+from quick_db import no_disk_wait
+
 guest = TestClient(app_module.app)
 RETRY_LATER = mailer._retry_later    # the fixture below turns it off
 HELP = {"topic": "support", "category": "not_working", "message": "The scan button does nothing."}
@@ -34,7 +36,7 @@ def _client_for(email, sub):
 
 
 @pytest.fixture(autouse=True)
-def fresh(monkeypatch, tmp_path):
+def fresh(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "support.db"))
     monkeypatch.setenv("REPORTIT_ACCESS_LOG_DIR", str(tmp_path))
     monkeypatch.setenv("REPORTIT_ADMIN_EMAILS", "owner@example.org")
@@ -42,6 +44,7 @@ def fresh(monkeypatch, tmp_path):
         monkeypatch.delenv(f"REPORTIT_SMTP_{name}", raising=False)
     monkeypatch.delenv("REPORTIT_SUPPORT_EMAIL", raising=False)
     monkeypatch.setattr(mailer, "_retry_later", lambda: None)
+    no_disk_wait(monkeypatch, request)
     db.init_db()
 
 

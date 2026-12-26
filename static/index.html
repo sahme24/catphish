@@ -16,6 +16,7 @@
     (/Macintosh/.test(ua) && navigator.maxTouchPoints > 0);
   document.documentElement.dataset.device = mobile ? "phone" : "desktop";
   if (/Android/i.test(ua)) document.documentElement.dataset.os = "android";
+  else if (/iPhone|iPod/.test(ua)) document.documentElement.dataset.os = "iphone";
 })();
 </script>
 <title>CatPhish AI: check emails and texts for scams</title>
@@ -54,11 +55,13 @@
      animation below the hero. */
 
   :root { --side: max(28px, calc((100vw - 1328px) / 2)); }
-  body { background: var(--bg); font-size: 17px; line-height: 1.5; }
+  body { background: var(--bg); font-size: 1.0625rem; line-height: 1.5; }
   html:not([data-device="desktop"]) .for-desktop,
   html[data-device="desktop"] .for-phone { display: none !important; }
   html:not([data-os="android"]) .for-android,
-  html[data-os="android"] .not-android { display: none !important; }
+  html[data-os="android"] .not-android,
+  html:not([data-os="iphone"]) .for-iphone,
+  html[data-os="iphone"] .not-iphone { display: none !important; }
   .lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ------------------------------------------------------------ hero */
@@ -101,7 +104,7 @@
   }
   .hero h1 {
     color: #FFFFFF;
-    font-size: clamp(48px, 5.6vw, 84px);
+    font-size: clamp(3rem, 5.6vw, 5.25rem);
     line-height: 0.96;
     letter-spacing: -0.035em;
     margin: 0;
@@ -109,7 +112,7 @@
   .hero h1 span { display: block; }
   .hero-lead {
     margin: 22px 0 28px; max-width: 30em;
-    font-size: 19px; line-height: 1.45; color: rgba(255,255,255,0.78);
+    font-size: 1.1875rem; line-height: 1.45; color: rgba(255,255,255,0.78);
   }
   .hero-ctas { display: flex; gap: 12px; flex-wrap: wrap; }
   .hero-ctas [hidden] { display: none; }
@@ -119,23 +122,23 @@
      so nobody has to add anything first. */
   html[data-device="phone"] #webScan,
   html:not([data-device="phone"]) :is(.ask, .ask-note) { display: none; }
-  .hero-ctas .ask { flex: 1 1 100%; min-height: 60px; font-size: 20px; gap: 12px; display: flex; align-items: center; justify-content: center; }
+  .hero-ctas .ask { flex: 1 1 100%; min-height: 60px; font-size: 1.25rem; gap: 12px; display: flex; align-items: center; justify-content: center; }
   .hero-ctas .ask svg { flex-shrink: 0; }
-  html[data-device="phone"] #howLink { flex: 1 1 100%; background: none; border: none; box-shadow: none; color: rgba(255,255,255,0.86); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 6px 0; }
-  .ask-note { flex: 1 1 100%; margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,0.12); font-size: 16px; line-height: 1.45; }
+  html[data-device="phone"] .hero-more { flex: 1 1 100%; background: none; border: none; box-shadow: none; color: rgba(255,255,255,0.86); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 6px 0; }
+  .ask-note { flex: 1 1 100%; margin: 0; padding: 12px 14px; border-radius: 10px; background: rgba(255,255,255,0.12); font-size: 1rem; line-height: 1.45; }
   /* Empty, it takes no room but stays on the page, so a screen reader is
      already listening when words appear in it. */
   .ask-note:empty { align-self: flex-start; padding: 0; margin-top: -12px; background: none; }
   /* What happens to a message comes before the buttons that send it: on a
      small screen, words under them could go unseen. */
-  .ask-terms { margin: 0 0 18px; max-width: 34em; font-size: 15px; line-height: 1.45; color: rgba(255,255,255,0.74); }
+  .ask-terms { margin: 0 0 18px; max-width: 34em; font-size: 0.9375rem; line-height: 1.45; color: rgba(255,255,255,0.74); }
   .ask-terms a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
-  .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 15px; line-height: 1.5; color: rgba(255,255,255,0.7); }
+  .hero-note { margin: 18px 0 0; max-width: 32em; font-size: 0.9375rem; line-height: 1.5; color: rgba(255,255,255,0.7); }
   .hero :focus-visible { outline-color: #FFFFFF; }
   /* The verdict chips never sit on the words or buttons: see heroChips(). */
   .hero.chips-off .catch-chip { display: none; }
 
-  @media (max-width: 820px) {
+  @media (max-width: 51.25em) {
     /* On a phone there is no empty sky beside the art, so the words move
        to the top over a scrim and the art shows below them. */
     .hero { min-height: 860px; padding-bottom: 344px; }   /* the art starts below the words */
@@ -151,19 +154,72 @@
        tall, so the copy starts below its worst case. */
     .hero-copy { width: auto; margin: max(168px, var(--nav, 0px) + 12px) 20px 0; }
     html[data-device="phone"] .hero-copy { margin-top: max(134px, var(--nav, 0px) + 24px); }
-    .hero-lead { font-size: 17px; margin: 16px 0 22px; }
+    .hero-lead { font-size: 1.0625rem; margin: 16px 0 22px; }
     .hero-lead.for-phone { margin: 14px 0 10px; }
+    .hero-lead b { display: block; color: #FFFFFF; font-size: 1.25rem; font-weight: 600; }
     .hero-fade { height: 64px; }
+
+    /* On a phone the drawing lies behind the last words and adds no height
+       of its own: the words set how tall the first screen is. Under them is
+       only room for the page's soft edge (56px), so it never fades a word.
+       The drawing keeps its size up to 533px and grows with wider screens.
+       Behind the words it is darkened, so they stay easy to read. */
+    html[data-device="phone"] .hero {
+      --art: max(300px, 56.25vw);
+      min-height: 0; padding-bottom: 60px;
+    }
+    html[data-device="phone"] .hero-art { height: var(--art); bottom: 0; }
+    html[data-device="phone"] .hero::before {
+      background: linear-gradient(180deg, #0A0A0A calc(100% - var(--art)), rgba(10,10,10,0.82) calc(100% - var(--art) + 90px),
+        rgba(10,10,10,0.7) calc(100% - 60px), rgba(10,10,10,0.4) 100%);
+    }
+    html[data-device="phone"] .hero-fade { display: none; }
+    html[data-device="phone"] .hero-copy { margin-top: max(120px, var(--nav, 0px) + 10px); }
+    html[data-device="phone"] .hero-more { margin-top: -8px; }
+    html[data-device="phone"] .hero-note { margin-top: 5px; }
+
+    /* The rest of the page is one sheet that lies over it, with a soft edge.
+       The lower half of that edge takes the taps: what it hides is gone. */
+    html[data-device="phone"] :is(.sheet, .site-foot) { position: relative; z-index: 1; background: var(--bg); }
+    html[data-device="phone"] .sheet::before {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 56px;
+      background: linear-gradient(180deg, rgba(10,10,10,0), var(--bg)); pointer-events: none;
+    }
+    html[data-device="phone"] .sheet::after { content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 28px; }
   }
-  @media (max-width: 420px) {
-    .hero h1 { font-size: 44px; }
+  /* The first screen stays where it is and the page slides over it. When it is
+     taller than the window, it moves up until the cat is in view and stays
+     then. --first is its height, from firstScreen(). Two layers moving over
+     each other are too much for some people, so not with less motion. */
+  @media (max-width: 51.25em) and (prefers-reduced-motion: no-preference) {
+    html[data-device="phone"] .first-screen { position: sticky; z-index: 0; top: min(0px, 100vh - var(--first, 9999px)); }
+    @supports (height: 1svh) {
+      html[data-device="phone"] .first-screen { top: min(0px, 100svh - var(--first, 9999px)); }
+    }
+    html[data-device="phone"] .first-screen.passed { position: relative; top: auto; }
+    /* A message under the buttons moves the page down, like anywhere else.
+       Browsers would rather keep the page and hide the message under it. */
+    html[data-device="phone"] .first-screen:not(.covered) ~ * { overflow-anchor: none; }
+  }
+  .first-screen.covered .hero-art { visibility: hidden; }
+  .first-screen.covered .hero-art * { animation-play-state: paused !important; }
+  @media (max-width: 26.25em) {
+    .hero h1 { font-size: 2.75rem; }
     .hero-ctas .btn { flex: 1 1 100%; }
   }
-  /* A short phone keeps what matters on its first screen: what happens to the
-     message, and both buttons. */
-  @media (max-width: 820px) and (max-height: 610px) {
-    .hero-lead.for-phone { display: none; }
-    .ask-terms { margin: 14px 0 14px; }
+  /* A short phone keeps what matters on its first screen: what it is for, what
+     happens to the message, and both buttons. */
+  @media (max-width: 51.25em) and (max-height: 38.125em) {
+    .hero-lead.for-phone { margin: 4px 0 2px; line-height: 1.3; }
+    .hero-lead b { font-size: 1.125rem; }
+    .hero-lead.for-phone span { display: none; }
+    .ask-terms { margin: 0 0 8px; }
+  }
+  /* On an iPhone, Safari's bar lies over the last 80px or so of the window.
+     While the news bar is open, the second sentence under the title makes room
+     for it, so the cat stays above Safari's bar. */
+  @media (max-width: 51.25em) and (max-height: 53.75em) {
+    html[data-os="iphone"] body:has(.announce) .hero-lead.for-phone span { display: none; }
   }
 
   /* ----------------------------------------------------------- sheet */
@@ -174,17 +230,17 @@
     scroll-margin-top: 16px;
   }
   .sheet > section:first-child { border-top: 0; }
-  .sheet h2 { font-size: clamp(28px, 2.6vw, 36px); line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
+  .sheet h2 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
   .under { margin: 12px 0 0; color: var(--dim); max-width: 30em; }
   .sheet p { margin: 0; }
   .sheet .copy > p + p { margin-top: 14px; }
-  .small { font-size: 15px; color: var(--dim); }
+  .small { font-size: 0.9375rem; color: var(--dim); }
   .acts { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
 
   dl { margin: 0; }
   dl > div { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; padding: 16px 0; border-top: 1px solid var(--line); }
   dl > div:first-child { padding-top: 4px; border-top: 0; }
-  dt { font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
+  dt { font-family: var(--font-display); font-size: 1.875rem; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
   dt.bad { color: var(--red); }
   dt.warn { color: var(--amber); }
   dt.ok { color: var(--teal); }
@@ -196,90 +252,92 @@
      first email and its answer are plain HTML, so it reads without JS. */
   .stage {
     grid-column: 1 / -1; position: relative; overflow: hidden;
-    height: 640px; border-radius: 28px; background: var(--cat); color: var(--cat-ink);
+    display: grid; grid-template: auto 1fr / minmax(0, 1fr); min-height: 40rem; border-radius: 28px; background: var(--cat); color: var(--cat-ink);
     margin-top: 8px;
   }
   .stage :focus-visible { outline-color: #0F0F0F; outline-offset: -3px; }
-  .stage-try { position: absolute; top: 36px; left: 56px; right: calc(22% + 200px); }
-  .stage-try h3 { color: inherit; font-size: 28px; }
+  /* The words push the mail down when they need more room. */
+  .stage-try { min-height: 128px; padding: 36px calc(22% + 200px) calc(1rem - 11px) 56px; }
+  .stage-try h3 { color: inherit; font-size: 1.75rem; }
   .stage-try p { margin-top: 6px; font-weight: 500; }
-  .peek { position: absolute; top: 34px; right: 22%; width: 176px; }
+  /* Looks out from behind the mail, however low that starts. */
+  .peek { position: absolute; grid-area: 1 / 1 / 2 / 2; top: calc(100% - 94px); right: 22%; width: 176px; }
   .peek svg { display: block; width: 100%; }
   .mail {
-    position: absolute; inset: 128px 56px 0 56px; border-radius: 14px 14px 0 0; overflow: hidden;
-    display: grid; grid-template-columns: 320px minmax(0, 1fr);
-    background: #FFFFFF; color: #0F0F0F; font-size: 16px; line-height: 1.5;
+    position: relative; margin: 0 56px; border-radius: 14px 14px 0 0; overflow: hidden;
+    display: grid; grid-template-columns: 20rem minmax(0, 1fr);
+    background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.5;
   }
   .inbox { margin: 0; padding: 0; list-style: none; border-right: 1px solid #E8E8E8; background: #FAFAFA; }
   .inbox button {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; padding: 16px 20px;
     border: 0; border-bottom: 1px solid #E8E8E8; background: none; color: #5A5A5A;
-    font: 400 14px/1.45 var(--font-body); text-align: left; cursor: pointer;
+    font: 400 0.875rem/1.45 var(--font-body); text-align: left; cursor: pointer;
     transition: background-color 0.15s var(--ease);
   }
   .inbox button:hover { background: #F0F0F0; }
   .inbox button[aria-current="true"] { background: #FFFFFF; box-shadow: inset 3px 0 0 #0F0F0F; }
-  .inbox b { color: #0F0F0F; font-size: 15px; font-weight: 600; }
+  .inbox b { color: #0F0F0F; font-size: 0.9375rem; font-weight: 600; }
   .inbox time { font-variant-numeric: tabular-nums; }
   .inbox .line { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .inbox .line.first { color: #0F0F0F; }
-  .reader { position: relative; min-width: 0; }
+  /* The answer lies beside the words, or under them on a narrow screen. */
+  .reader { position: relative; display: grid; grid-template: 1fr / minmax(0, 1fr); min-width: 0; }
+  .reader .words { grid-area: 1 / 1; }
   .back { display: none; }
   /* Narrow enough that the answer card never covers the words. */
-  .message { padding: 32px; max-width: min(480px, 100% - 392px); }
+  .message { padding: 32px; max-width: min(30rem, 100% - 22.5rem - 32px); }
   .message p { margin: 20px 0 0; }
-  .message .subject { margin: 0 0 20px; color: #0F0F0F; font-family: var(--font-body); font-size: 25px; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
-  .from { display: flex; align-items: center; gap: 12px; font-size: 15px; line-height: 1.3; }
+  .message .subject { margin: 0 0 20px; color: #0F0F0F; font-family: var(--font-body); font-size: 1.5625rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+  .from { display: flex; align-items: center; gap: 12px; font-size: 0.9375rem; line-height: 1.3; }
   .from b { font-weight: 600; }
-  .from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 17px/40px var(--font-body); font-style: normal; text-align: center; }
+  .from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 1.0625rem/40px var(--font-body); font-style: normal; text-align: center; }
   .from span { color: #5A5A5A; overflow-wrap: anywhere; }
   .pay { display: inline-block; margin-top: 22px; padding: 12px 20px; border-radius: 6px; background: #2456C9; color: #FFFFFF; font-weight: 600; }
   .stage [hidden] { display: none; }
   .result-card {
-    position: absolute; right: 24px; bottom: 40px; width: 360px;
+    position: relative; grid-area: 1 / 1; align-self: end; justify-self: end; margin: 24px 24px 40px; width: 22.5rem;
     padding: 18px 18px 8px; border: 1px solid #3D3D3D; border-radius: 14px;
     background: #0A0A0A; color: #F6F6F6;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28); font-size: 14px; line-height: 1.45;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28); font-size: 0.875rem; line-height: 1.45;
   }
-  .result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 13px; font-weight: 500; }
+  .result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 0.8125rem; font-weight: 500; }
   .result-card .top .lynx { width: 17px; height: 17px; color: var(--cat); }
-  .result-card .top button { position: relative; margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 20px/1 Arial, sans-serif; cursor: pointer; }
+  .result-card .top button { position: relative; margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 1.25rem/1 Arial, sans-serif; cursor: pointer; }
   #demo .result-card .top button::after { content: ""; position: absolute; inset: -6px; }
   .result-card .top button:hover { color: #FFFFFF; }
   .result-card :focus-visible { outline-color: #FFFFFF; }
-  .result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 44px; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
+  .result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 2.75rem; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
   .result-card.ok .answer { color: #43C774; }
   .result-card .do { margin: 8px 0 14px; color: #A8A8A8; }
   .result-card ul { margin: 0; padding: 0; list-style: none; }
-  .result-card li { display: grid; grid-template-columns: 18px 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid #2A2A2A; }
-  .result-card li svg { width: 15px; height: 15px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .result-card li { display: grid; grid-template-columns: 1.125rem 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid #2A2A2A; }
+  .result-card li svg { width: 0.9375rem; height: 0.9375rem; margin-top: 0.1875rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .result-card li b { font-weight: 600; }
-  .result-card li span { grid-column: 2; color: #A8A8A8; font-size: 13px; }
+  .result-card li span { grid-column: 2; color: #A8A8A8; font-size: 0.8125rem; }
   .result-card .x { color: #FF6257; }
   .result-card .y { color: #43C774; }
   .cat-badge {
     position: absolute; right: 24px; bottom: 28px; display: flex; align-items: center; gap: 10px;
     height: 48px; padding: 0 18px 0 10px; border: 0; border-radius: 24px;
-    background: var(--cat); color: var(--cat-ink); font: 600 15px/1 var(--font-body); cursor: pointer;
+    background: var(--cat); color: var(--cat-ink); font: 600 0.9375rem/1 var(--font-body); cursor: pointer;
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); transition: background-color 0.15s var(--ease);
   }
   .cat-badge:hover { background: #FF9C49; }
   .cat-badge:disabled { cursor: default; }
   .cat-badge .lynx { width: 28px; height: 28px; }
   /* Both examples play by themselves while they are on screen: see demoGuide().
-     The cursor is drawn over the example and never takes a click. */
+     The cat's paw is drawn over the example and never takes a click. */
   .inbox button, .back { position: relative; }
   .ghost {
     position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
     opacity: 0; transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.3s;
   }
-  .ghost.finger { transition-duration: 0.75s, 0.15s; }
   .ghost.on { opacity: 1; }
-  .ghost svg { position: absolute; left: -5px; top: -4px; width: 42px; height: 42px; overflow: visible; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35)); transform-origin: 5px 4px; transition: transform 0.12s; }
-  .ghost.finger i { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border: 2px solid #FFFFFF; border-radius: 50%; background: rgba(15, 15, 15, 0.38); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); transition: transform 0.12s; }
+  .ghost svg { position: absolute; left: -26px; top: -16px; width: 52px; height: 1400px; transform-origin: 26px 16px; rotate: var(--lean); transition: scale 0.12s; }
   .ghost::before { content: ""; position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border: 3px solid var(--cat); border-radius: 50%; background: rgba(255, 140, 43, 0.3); opacity: 0; }
-  .ghost.down::before { animation: ringOut 0.6s ease-out; }
-  .ghost.down svg, .ghost.down i { transform: scale(0.8); }
+  .ghost.down::before { animation: ringOut 0.45s ease-out; }
+  .ghost.down svg { scale: 0.88; }
   @keyframes ringOut { from { transform: scale(0.15); opacity: 1; } to { transform: scale(1); opacity: 0; } }
   .inbox button.near { background: #F0F0F0; }
   .cat-badge.near { background: #FF9C49; }
@@ -310,35 +368,37 @@
      that fits all three, so the page below doesn't move. */
   .stage.pocket {
     display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); gap: 16px;
-    height: auto; min-height: 668px; padding: 24px 16px 16px;
+    min-height: 41.75rem; padding: 24px 16px 16px;
   }
   /* Without JS nothing here would answer a tap. */
   html:not([data-device]) .stage.pocket { display: none; }
-  .pocket .stage-try { position: static; padding: 0 4px; }
-  .pocket .window { display: grid; border-radius: 14px; overflow: hidden; background: #FFFFFF; color: #0F0F0F; font-size: 16px; line-height: 1.5; }
+  .pocket .stage-try { min-height: 0; padding: 0 4px; }
+  .pocket .window { display: grid; border-radius: 14px; overflow: hidden; background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.5; }
   .pocket .window > * { grid-area: 1 / 1; min-width: 0; }
   .pocket .inbox { display: grid; border: 0; background: none; }
   .pocket .inbox li { display: grid; }
   .pocket .inbox li + li { border-top: 1px solid #E8E8E8; }
-  .pocket .inbox button { align-content: center; padding: 16px; border: 0; font-size: 15px; touch-action: manipulation; }
-  .pocket .inbox b { font-size: 16px; }
+  .pocket .inbox button { align-content: center; padding: 16px; border: 0; font-size: 0.9375rem; touch-action: manipulation; }
+  .pocket .inbox b { font-size: 1rem; }
+  .pocket .inbox .about { color: #0F0F0F; font-size: 0.9375rem; font-weight: 600; }
   .pocket .inbox .preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
-  .pocket .back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px 0 10px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
+  .pocket .inbox .about + .preview { -webkit-line-clamp: 1; overflow-wrap: anywhere; }
+  .pocket .back { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; margin: 0; padding: 0 16px 0 10px; border: 0; background: none; color: #5A5A5A; font: 500 0.9375rem/1 var(--font-body); cursor: pointer; }
   .pocket .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .pocket .message { max-width: none; padding: 4px 16px 20px; }
-  .pocket .message .subject { margin: 0 0 16px; font-size: 21px; }
+  .pocket .message .subject { margin: 0 0 16px; font-size: 1.3125rem; }
   .pocket .message p { margin: 18px 0 0; overflow-wrap: anywhere; }
   .pocket .message .bubble { padding: 12px 14px; border-radius: 4px 18px 18px 18px; background: #EFEFEF; }
   .pocket .message .link { display: inline-block; color: #2456C9; text-decoration: underline; }
   .pocket .smudge { display: inline-block; width: 3.6em; height: 0.72em; border-radius: 0.36em; background: currentColor; opacity: 0.55; filter: blur(3px); }
   .pocket .result-card {
-    position: static; width: auto; padding: 16px 16px 6px; border: 0; border-radius: 0; box-shadow: none; font-size: 15px;
+    position: static; align-self: auto; justify-self: auto; margin: 0; width: auto; padding: 16px 16px 6px; border: 0; border-radius: 0; box-shadow: none; font-size: 0.9375rem;
     animation: answerIn 0.35s var(--ease);
   }
-  .pocket .result-card .top button { width: 44px; height: 44px; margin: -12px -12px -12px auto; font-size: 24px; }
-  .pocket .result-card .about { margin: 0 0 6px; color: #A8A8A8; font-size: 14px; }
-  .pocket .result-card li span { font-size: 14px; }
-  .pocket .result-card .answer { font-size: 40px; text-wrap: balance; overflow-wrap: anywhere; }
+  .pocket .result-card .top button { width: 44px; height: 44px; margin: -12px -12px -12px auto; font-size: 1.5rem; }
+  .pocket .result-card .about { margin: 0 0 6px; color: #A8A8A8; font-size: 0.875rem; }
+  .pocket .result-card li span { font-size: 0.875rem; }
+  .pocket .result-card .answer { font-size: 2.5rem; text-wrap: balance; overflow-wrap: anywhere; }
   .pocket .result-card.neutral .answer { color: #F6F6F6; }
   @keyframes answerIn { from { transform: translateY(100%); } to { transform: none; } }
   .pocket .next { display: grid; gap: 10px; }
@@ -349,28 +409,19 @@
   :root .pocket .next .btn.dark:hover { background: #2A2A2A; color: #FFFFFF; }
   .pocket .next .btn[aria-disabled="true"] { cursor: wait; transform: none; }
   .pocket .next :focus-visible { outline-offset: 2px; }
-  .pocket .next p { font-size: 15px; line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; }
+  .pocket .next p { font-size: 0.9375rem; line-height: 1.4; font-weight: 500; text-align: center; text-wrap: balance; }
   .pocket .next .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5em), 1fr)); gap: 10px; }
   .pocket .say { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .pocket [hidden] { display: none; }
-  @media (min-width: 760px) {
+  @media (min-width: 47.5em) {
     /* A tablet, or a phone on its side. */
-    .stage.pocket { grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 420px); gap: 24px 40px; min-height: 520px; padding: 32px; }
+    .stage.pocket { grid-template: auto 1fr / minmax(0, 1fr) minmax(0, 420px); gap: 24px 40px; min-height: 32.5rem; padding: 32px; }
     .pocket .window { grid-area: 1 / 2 / 3; }
     .pocket .next { align-content: start; }
     .pocket .next p { text-align: left; }
   }
 
-  /* Tables: hairlines, no boxes. */
-  .grid-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-  .grid-table th, .grid-table td { padding: 13px 12px 13px 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: top; }
-  .grid-table thead th { padding-top: 0; border: 0; color: var(--dim); font-size: 15px; }
-  .grid-table tbody th { color: var(--ink); }
-  .grid-table td { color: var(--dim); width: 24%; }
-  .grid-table .number { color: var(--ink); font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
-  .grid-table tfoot td { border-top: 0; padding-top: 8px; }
-  .grid-table tfoot .btn { width: 100%; }
-  .plan-help { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--dim); }
+  .plan-help { margin: 10px 0 0; font-size: 0.875rem; line-height: 1.55; color: var(--dim); }
 
   /* Questions */
   .faq-list { border-top: 1px solid var(--line); }
@@ -389,24 +440,24 @@
   .acc-body { padding: 0 0 18px; color: var(--dim); max-width: 44em; }
   .acc-body p { margin: 0 0 8px; }
 
-  .note p { font-size: 20px; max-width: 32em; overflow-wrap: anywhere; }
+  .note p { font-size: 1.25rem; max-width: 32em; overflow-wrap: anywhere; }
   .closing { align-items: end; }
   .closing .acts { margin-top: 0; justify-self: start; }
-  .closing .promise { flex-basis: 100%; margin: 0; font-size: 14px; color: var(--dim); }
+  .closing .promise { flex-basis: 100%; margin: 0; font-size: 0.875rem; color: var(--dim); }
 
   /* --------------------------------------------------------- footer */
-  .site-foot { padding: 48px var(--side) 36px; border-top: 1px solid var(--line); font-size: 15px; }
+  .site-foot { padding: 48px var(--side) 36px; border-top: 1px solid var(--line); font-size: 0.9375rem; }
   .foot-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 32px 48px; }
   .foot-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
   .foot-brand .brand { justify-self: start; }
   .foot-brand p { color: var(--dim); margin: 12px 0 0; max-width: 28ch; }
-  .foot-col h3 { font-family: var(--font-body); font-size: 14px; font-weight: 400; line-height: inherit; letter-spacing: 0; color: var(--dim); margin: 0 0 10px; }
+  .foot-col h3 { font-family: var(--font-body); font-size: 0.875rem; font-weight: 400; line-height: inherit; letter-spacing: 0; color: var(--dim); margin: 0 0 10px; }
   .foot-col a { display: block; color: var(--ink); padding: 4px 0; }
-  .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--dim); font-size: 14px; }
+  .foot-base { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-top: 48px; color: var(--dim); font-size: 0.875rem; }
   .foot-base a { color: var(--dim); }
 
   /* Thumb-sized links on phones and touch screens. */
-  @media (max-width: 720px), (pointer: coarse) {
+  @media (max-width: 45em), (pointer: coarse) {
     .foot-col a { padding: 11px 0; }
     .foot-base { align-items: center; }
     .foot-base a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -425,62 +476,54 @@
   .float-cta.show { transform: translate(-50%, 0); }
   :root[data-theme="light"] .float-cta { background: #0F0F0F; color: #FFFFFF; border-color: #0F0F0F; }
   /* Zoomed in, it would cover much of what is being read. */
-  @media (max-height: 420px) { .float-cta { display: none; } }
+  @media (max-height: 26.25em) { .float-cta { display: none; } }
   .btn-icon { width: 22px; height: 22px; object-fit: contain; display: block; }
 
-  @media (max-width: 1240px) {
+  @media (max-width: 77.5em) {
     /* One pane at a time: the list, or the open email with a way back. */
     .mail { grid-template-columns: minmax(0, 1fr); }
     .mail.reading .inbox, .mail:not(.reading) .reader { display: none; }
     .inbox { border-right: 0; }
-    .back { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 -12px 24px; padding: 8px; border: 0; background: none; color: #5A5A5A; font: 500 15px/1 var(--font-body); cursor: pointer; }
+    #demo .inbox .line { padding-right: 56px; }
+    .back { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 -12px 24px; padding: 8px; border: 0; background: none; color: #5A5A5A; font: 500 0.9375rem/1 var(--font-body); cursor: pointer; }
     .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   }
-  @media (max-width: 1100px) {
-    .stage-try { top: 26px; }
+  @media (max-width: 68.75em) {
+    .stage-try { padding-top: 26px; }
   }
-  @media (max-width: 900px) {
+  @media (max-width: 56.25em) {
     :root { --side: 20px; }
     .sheet { padding: 8px var(--side) 24px; }
     .sheet > section { grid-template-columns: minmax(0, 1fr); padding: 40px 0; }
     dl > div { grid-template-columns: 1fr; gap: 4px; }
-    .note p { font-size: 18px; }
-    .stage { height: 860px; border-radius: 20px; }
-    .stage-try { left: 20px; right: 20px; top: 24px; }
-    .stage-try h3 { font-size: 24px; }
+    .note p { font-size: 1.125rem; }
+    .stage { min-height: 53.75rem; border-radius: 20px; }
+    .stage-try { padding: 24px 20px calc(1rem - 11px); }
+    .stage-try h3 { font-size: 1.5rem; }
     .peek { display: none; }
-    .mail { inset: 128px 20px 0 20px; }
+    .mail { margin: 0 20px; }
+    .reader { grid-template-rows: auto 1fr; }
     .back { margin-left: 12px; }
-    .message { max-width: 480px; padding: 22px 20px; }
-    .message .subject { font-size: 21px; }
-    .result-card { right: 16px; left: 16px; width: auto; bottom: 24px; padding: 14px 14px 4px; }
+    .message { max-width: 30rem; padding: 22px 20px; }
+    .message .subject { font-size: 1.3125rem; }
+    .result-card { grid-area: 2 / 1; justify-self: stretch; margin: 0 16px 24px; width: auto; padding: 14px 14px 4px; }
     .cat-badge { right: 16px; bottom: 20px; }
     .foot-grid { grid-template-columns: 1fr; }
     .foot-cols { grid-template-columns: 1fr 1fr; }
-    /* The plans table turns into one block per row on a phone. */
-    .grid-table thead { display: none; }
-    .grid-table, .grid-table tbody, .grid-table tfoot, .grid-table tr { display: block; }
-    .grid-table tr { padding: 12px 0; border-top: 1px solid var(--line); }
-    .grid-table tbody th { display: block; padding: 0 0 6px; border: 0; font-weight: 600; }
-    .grid-table td { display: flex; justify-content: space-between; gap: 16px; width: auto; padding: 4px 0; border: 0; }
-    .grid-table td::before { content: attr(data-label); flex: none; white-space: nowrap; color: var(--dim); font-size: 15px; font-family: var(--font-body); font-weight: 400; letter-spacing: 0; }
-    .grid-table td { color: var(--ink); text-align: right; }
-    .grid-table .number { font-size: 24px; }
-    .grid-table tfoot tr { border-top: 0; display: grid; gap: 10px; }
-    .grid-table tfoot td { display: block; padding: 0; }
-    .grid-table tfoot td::before { content: none; }
-    .grid-table tfoot td:empty { display: none; }
   }
-  @media (max-width: 420px) {
+  @media (max-width: 26.25em) {
     .foot-cols { grid-template-columns: 1fr; }
   }
 </style>
 </head>
 <body>
+<a class="btn skip" id="skip" href="#hero">Skip to content</a>
+<!-- The header and the hero together: on a phone they stay in place. -->
+<div class="first-screen">
 <header id="topbar"></header>
 
 <!-- ================================================================ hero -->
-<section class="hero" aria-labelledby="heroTitle">
+<section class="hero" id="hero" aria-labelledby="heroTitle">
   <svg class="hero-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
       <style>
@@ -815,7 +858,7 @@
   <div class="hero-copy">
     <h1 id="heroTitle"><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
     <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it for an answer, the reasons, and what to do next.</p>
-    <p class="hero-lead for-phone">You get an answer, the reasons, and what to do next.</p>
+    <p class="hero-lead for-phone"><b>For texts, emails and chats.</b> <span>You get an answer, the reasons, and what to do next.</span></p>
     <p class="ask-terms for-phone" id="askTerms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the <a href="/terms">terms</a>. <a href="/privacy">How data is used</a></p>
     <div class="hero-ctas" id="heroCtas">
       <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
@@ -824,7 +867,8 @@
       <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
       <p class="ask-note" id="askNote" role="status"></p>
       <input type="file" id="askFile" accept="image/png,image/jpeg,image/webp" hidden aria-label="Choose a screenshot">
-      <a id="howLink" href="#how" class="btn on-dark lg">See how it works</a>
+      <a id="howLink" href="#how" class="btn on-dark lg hero-more not-iphone">See how it works</a>
+      <a href="/iphone" class="btn on-dark lg hero-more for-iphone">On an iPhone? See the steps</a>
     </div>
     <script>
     /* On a slow connection the two buttons can be tapped before the rest of the
@@ -840,9 +884,10 @@
       addEventListener("load", () => { if (note.textContent && both[0].onclick === tapped) tapped(); });
     })();
     </script>
-    <p class="hero-note" id="heroNote">Check an email, text or screenshot for scams. 3 free AI scans a day without an account.</p>
+    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams. </span>No account needed.</p>
   </div>
 </section>
+</div>
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <symbol id="lynx" viewBox="8 4 48 56">
@@ -901,7 +946,7 @@
     <div class="copy for-phone not-android">
       <div class="acts" style="margin-top:0"><a class="btn primary lg" href="/scan">Check a message</a></div>
       <p class="small" style="margin-top:16px">To keep the cat one tap away, tap your browser's <b>Share</b> button,
-        then <b>Add to Home Screen</b>.</p>
+        then <b>Add to Home Screen</b>. Don't see Share? First tap the button at the left end of the address bar.</p>
     </div>
 
     <div class="stage for-desktop" id="demo" role="group" aria-labelledby="demoTitle">
@@ -913,12 +958,14 @@
       <div class="mail reading" id="demoMail">
         <ul class="inbox" id="demoList" aria-label="Example inbox"></ul>
         <div class="reader">
+          <div class="words">
           <button type="button" class="back" id="demoBack"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12 4l-6 6 6 6"/></svg>Inbox</button>
           <div class="message" id="demoMessage">
             <h4 class="subject">Your parcel is on hold</h4>
             <div class="from"><i aria-hidden="true">P</i><div><b>Parcel Desk</b><br><span>notice@parcel-desk.example</span></div></div>
             <p>We tried to deliver your parcel today. Pay the $1.99 redelivery fee in the next 24 hours or it goes back to the sender.</p>
             <span class="pay">Pay $1.99</span>
+          </div>
           </div>
           <div class="result-card" id="demoCard" role="status">
             <div class="top"><svg class="lynx" viewBox="8 4 48 56" aria-hidden="true"><use href="#lynx"/></svg>CatPhish<button type="button" id="demoClose" aria-label="Close the answer">&times;</button></div>
@@ -957,8 +1004,8 @@
         </div>
       </div>
       <div class="next" id="phoneAsk" hidden>
-        <button type="button" class="btn lg dark" id="phoneCheck"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4.5H6.5A1.5 1.5 0 0 0 5 6v13.5A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H15"/><rect x="9" y="3" width="6" height="3.5" rx="1"/></svg><span>Paste and check</span></button>
-        <p>For a real message, copy it first, then tap this button in CatPhish.</p>
+        <button type="button" class="btn lg dark" id="phoneCheck"><span>Check it</span></button>
+        <p>For a real message, take a screenshot, then tap Check a screenshot in CatPhish.</p>
       </div>
       <div class="next" id="phoneNext" hidden>
         <div class="pair">
@@ -1011,35 +1058,8 @@
       <div><dt>Where the link really goes</dt><dd>On AI scans, CatPhish can follow redirects and open selected
         links in an isolated browser on our server. See where the page leads,
         a screenshot and whether it asks for a password or a card. <a href="#faq-links">What the sandbox looks at</a></dd></div>
-      <div><dt>Scam and abuse lists</dt><dd>VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</dd></div>
+      <div><dt>Scam and abuse lists</dt><dd>VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</dd></div>
     </dl>
-  </section>
-
-  <!-- ================================================ account and plans -->
-  <section id="plans">
-    <div>
-      <h2>With or without an account</h2>
-      <p class="under">CatPhish is a free, not-for-profit, open-source project.</p>
-    </div>
-    <div class="plans">
-      <table class="grid-table">
-        <thead>
-          <tr><td></td><th scope="col">No account</th><th scope="col">Free account</th><th scope="col">Your own key</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">AI scans a day</th><td class="number" data-label="No account">3</td><td class="number" data-label="Free account">10</td><td data-label="Your own key">No daily cap</td></tr>
-          <tr><th scope="row">After that</th><td data-label="No account">Sign in, or come back tomorrow</td><td data-label="Free account">Basic scans with no daily limit</td><td data-label="Your own key">AI reviews billed to your provider account</td></tr>
-          <tr><th scope="row">Safe link check, with screenshots</th><td data-label="No account">Yes</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
-          <tr><th scope="row">Saved case history</th><td data-label="No account">No</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
-          <tr><th scope="row">Sign in</th><td data-label="No account">Not needed</td><td data-label="Free account">With Google or an emailed code</td><td data-label="Your own key">With Google or an emailed code, then bring your own API key (Claude, OpenAI or Google)</td></tr>
-        </tbody>
-        <tfoot>
-          <tr><td></td><td><a href="/scan" class="btn lg">Try a free scan</a></td><td><a href="/login?next=/scan" class="btn primary lg">Sign in free</a></td><td><a href="/scan" class="btn lg">Add your key</a></td></tr>
-        </tfoot>
-      </table>
-      <p class="plan-help">A result and action plan every time. Your key stays out of server storage.</p>
-      <p class="plan-help">If the day's guest AI budget is used up, scans still run without the AI review and say so. In browser extension 1.6 and 1.7.0, guests get AI on the first scan of the day only. Limits reset at midnight UTC.</p>
-    </div>
   </section>
 
   <!-- ================================================ what leaves your device -->
@@ -1066,11 +1086,11 @@
             <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
             Paste it into the scanner. That's it.</div></details>
         <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. That covers all 3 daily guest scans on the website and in extension 1.7.1 or later, and your 10 daily AI scans with an account. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions, and profile pages on social networks. Check the result to see which pages loaded.</div></details>
-        <details class="acc"><summary>Do I need an account?</summary>
-          <div class="acc-body">No. 3 free AI scans a day without an account. 10 a day with a free account, plus saved case history. After 10 AI scans, basic scans keep going with no daily limit. If you sign in on the same day as a guest AI scan, it counts as one of your 10.</div></details>
+          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions, and profile pages on social networks. Check the result to see which pages loaded.</div></details>
+        <details class="acc" id="faq-account"><summary>Do I need an account?</summary>
+          <div class="acc-body">No. Paste a message and check it. CatPhish is a free, not-for-profit, open-source project. If you check a lot of messages in one day, it asks you to sign in to keep going, with Google or a code we email you. Signing in also keeps a history of your checks. To check as much as you like, sign in and add your own AI key (see below). If the day's AI budget for guests is used up, checks still run without the AI review and say so.</div></details>
         <details class="acc"><summary>Do you check against threat intel?</summary>
-          <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
+          <div class="acc-body">Yes. We use VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
         <details class="acc"><summary>Can I bring my own API key?</summary>
           <div class="acc-body">Yes, you can use Claude, OpenAI or Google. Sign in, then paste your key into the &ldquo;Bring your own API key&rdquo; box on the scanner. Your AI checks are then billed to your own account with that company, subject to server capacity and usage limits. Every AI gets the same filtered excerpt and the same safety checks, but results can differ a little. We recommend Claude, the one our own scans use. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
         <details class="acc"><summary>Where do I get an AI key?</summary>
@@ -1099,7 +1119,7 @@
   <section class="closing" id="start">
     <div>
       <h2>Try it on your next suspicious message</h2>
-      <p class="under">Paste it in and get an answer before you click anything. 3 free AI scans a day.</p>
+      <p class="under">Paste it in and get an answer before you click anything.</p>
     </div>
     <div class="acts">
       <a href="/scan" class="btn primary lg">Scan a message</a>
@@ -1169,6 +1189,94 @@ if (reduceMotion) {
   if (art && art.pauseAnimations) { art.pauseAnimations(); art.setCurrentTime(3.4); }
 }
 
+/* On a phone the first screen stays in place and the page slides over it (see
+   .first-screen above). It never leaves the window, so this works out what can
+   be seen: the drawing rests a little after it is out of sight, and a keyboard
+   that steps back to a covered link brings the page back up. `hides(el)` and
+   `uncover(el)` are for others. */
+const firstScreen = (function () {
+  const first = document.querySelector(".first-screen"), sheet = document.querySelector(".sheet"), art = document.querySelector(".hero-art");
+  const top = el => el.getBoundingClientRect().top;
+  const stays = () => getComputedStyle(first).position !== "static";
+  const hides = (el, spare = 0) => {
+    const box = el.getBoundingClientRect();
+    return stays() && Math.min(top(sheet), box.bottom) + spare <= Math.max(box.top, 0);
+  };
+  const watchers = [];
+  const root = document.documentElement;
+  let queued = false, tall = 0, seen = [], turned = [], resting = 0, back = false;
+  const soon = () => { if (!queued) { queued = true; requestAnimationFrame(look); } };
+
+  /* It has two places: it stays in the window, or it stands where it belongs in
+     the page ("passed"), where a search in the page can scroll to its words. It
+     goes there when the page rests over all of it, and stays in the window again
+     as soon as somebody scrolls. Neither can be seen. */
+  const stand = passed => first.classList.toggle("passed", passed);
+  const scrolls = () => { turned = []; back = false; if (top(sheet) <= 0) stand(false); soon(); };
+  for (const way of ["touchmove", "wheel"]) addEventListener(way, scrolls, { passive: true });
+  addEventListener("keydown", e => { if ([" ", "ArrowUp", "PageUp", "Home"].includes(e.key)) scrolls(); });
+  // Back to where it was. Some browsers take their time to scroll there, so it
+  // doesn't stand aside again on the way, not before somebody scrolls.
+  addEventListener("popstate", () => { stand(false); back = true; });
+
+  /* While it can be seen it doesn't move by itself. A message under a button
+     makes it taller and would pull that button away from the finger, so it goes
+     along with the next scroll, or waits until it is covered or at the top. */
+  function settle(now) {
+    const was = top(first), before = tall, height = first.offsetHeight, missing = height - tall;
+    const hidden = top(sheet) <= 0, passed = first.classList.contains("passed");
+    if (!missing && (hidden || !passed)) return;
+    const set = (away, size) => { stand(away); first.style.setProperty("--first", (tall = size) + "px"); };
+    set(passed && hidden, height);
+    if (now || hidden || Math.abs(top(first) - was) <= 1) return;
+    const went = scrollY - seen[2], along = went * missing > 0 ? Math.sign(went) * Math.min(Math.abs(went), Math.abs(missing)) : 0;
+    set(passed, passed ? height : before + along);
+  }
+  function look() {
+    queued = false;
+    settle();
+    const covered = hides(art, 200);
+    if (covered !== first.classList.contains("covered")) {
+      first.classList.toggle("covered", covered);
+      if (!reduceMotion) covered ? art.pauseAnimations() : art.unpauseAnimations();
+    }
+    seen = [root.clientWidth, top(sheet), scrollY, stays()];
+    clearTimeout(resting);
+    resting = setTimeout(() => { if (!back && top(sheet) <= 0) stand(true); }, 100);
+    watchers.forEach(run => run());
+  }
+  settle(true);
+  soon();
+  addEventListener("scroll", soon, { passive: true });
+  addEventListener("resize", () => {
+    const [wide, page, y, stayed] = seen;
+    if (wide !== root.clientWidth && (stayed || stays())) {
+      // The phone was turned. Browsers hold on to what is at the top of the
+      // window, and that is the first screen. So the page keeps its place
+      // here, and turned back it is where it was if nobody scrolled.
+      const [then, place] = turned, near = y > 0 && !first.classList.contains("passed");
+      const away = near ? scrollY + top(sheet) - page : y > 0 && scrollY;
+      scrollTo({ top: then === root.clientWidth ? place : away, behavior: "instant" });
+      turned = [wide, y];
+      settle(true);
+    }
+    soon();
+  });
+  if ("ResizeObserver" in window) new ResizeObserver(() => { if (document.readyState !== "complete") settle(true); soon(); }).observe(first);
+  first.addEventListener("focusin", e => {
+    // The browser takes a covered link for a visible one and stays where it is.
+    const box = e.target.getBoundingClientRect();
+    if (!stays() || !e.target.matches(":focus-visible") || box.top >= 0 && box.bottom < top(sheet) - 28) return;
+    scrollTo({ top: box.bottom - top(first) + 80 - innerHeight, behavior: "instant" });
+  });
+  // The page makes room for something it covers, as far as it has to.
+  const uncover = el => {
+    const under = el.getBoundingClientRect().bottom + 56 - top(sheet);
+    if (stays() && under > 0) scrollBy({ top: -under });
+  };
+  return { stays, hides, uncover, watch(run) { watchers.push(run); run(); } };
+})();
+
 /* The verdict chips float in the empty sky beside the catch. In a short or
    narrow window the hero's words and buttons reach down into that sky, so
    whenever a chip would touch them the chips are hidden. */
@@ -1183,6 +1291,9 @@ if (reduceMotion) {
     // The bar at the top lies over the hero, and is taller with larger text.
     const bar = document.querySelector("#topbar .navbar");
     if (bar) hero.style.setProperty("--nav", bar.offsetHeight + "px");
+    // The news bar above it is taller on a phone, where it is easier to press.
+    const news = document.querySelector("#topbar .announce");
+    if (document.documentElement.dataset.device === "phone") hero.style.setProperty("--bar", (news ? news.offsetHeight : 0) + "px");
     hero.classList.remove("chips-off");
     const words = [...document.querySelectorAll(
       ".hero-copy h1 span, .hero-copy p, .hero-copy a, #topbar a, #topbar button")]
@@ -1205,6 +1316,7 @@ if (reduceMotion) {
     const watch = new ResizeObserver(soon);
     watch.observe(hero);
     watch.observe(document.querySelector(".hero-copy"));
+    watch.observe(document.querySelector("#topbar"));   // the news bar comes and goes
   }
 })();
 
@@ -1228,16 +1340,23 @@ function demoMark(kind) {
   return svg;
 }
 
-/* Each example plays by itself while it is on screen: a cursor (a fingertip
-   on phones) glides to the next step and clicks it. The visitor's first real
-   move, touch or key ends that, and a round pulse then marks the next step
-   until their first answer. `play(hand)` is the script, `next()` the button
-   that comes next, and `look(x, y)` turns the cat's eyes. */
-function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, look = () => {} }) {
+/* The cat's arm, seen from above. The spot it taps with is at 48, 30. The
+   drawing has the proportions of its box in the CSS, or it would sit elsewhere. */
+const CAT_PAW = `<svg viewBox="0 0 96 2585">
+  <path d="M27 2590V86C13 79 7 64 10 49c2-13 13-19 23-15C37 20 59 20 63 34c10-4 21 2 23 15 3 15-3 30-17 37v2504z" fill="#FF8C2B" stroke="#0F0F0F" stroke-width="3.5" stroke-linejoin="round"/>
+  <path d="M33 34c-2 6-2 12 0 18M63 34c2 6 2 12 0 18" fill="none" stroke="#0F0F0F" stroke-width="3.5" stroke-linecap="round"/>
+  <path d="M37 126V2585M59 141V2585" fill="none" stroke="#C25E0C" stroke-width="16" stroke-dasharray="5 25"/></svg>`;
+
+/* Each example plays by itself while it is on screen: the cat's paw reaches
+   for the next step and taps it. The visitor's first real move, touch or key
+   ends that, and a round pulse then marks the next step until their first
+   answer. `play(hand)` is the script, `next()` the button that comes next, and
+   `look(x, y)` turns the cat's eyes. */
+function demoGuide(stage, { finger, beside = () => false, play, next, stopped, look = () => {} }) {
   const STOP = Symbol("stopped");
-  const ghost = demoMake("span", "", finger ? "ghost finger" : "ghost");
+  const ghost = demoMake("span", "", "ghost");
   ghost.setAttribute("aria-hidden", "true");
-  ghost.innerHTML = finger ? "<i></i>" : '<svg viewBox="0 0 24 24"><path d="M3 2l16 9.5-6.8 1.7L8.6 20z" fill="#0F0F0F" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  ghost.innerHTML = CAT_PAW;
   stage.append(ghost);
   let turn = 0, playing = false, onScreen = false, theirs = false, finished = false, again;
 
@@ -1251,6 +1370,57 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     const box = stage.getBoundingClientRect();
     look(box.left + x, box.top + y);
   }
+  // Back along its own arm until the paw is out of sight. `now`: without the
+  // way there, to reach in from that side next.
+  function pullBack({ x, y, lean }, now) {
+    ghost.style.transitionDuration = now ? "0s" : "0.35s";
+    moveTo(lean ? lean < 0 ? stage.clientWidth + 40 : -40 : x, lean ? y : stage.clientHeight + 40);
+    ghost.getBoundingClientRect();
+    ghost.style.transitionDuration = "";
+  }
+  // The spots to tap, best ones first, and where the arm comes from: `lean` is
+  // -90 for the right, 90 for the left and 0 for below. A row is tapped under
+  // its time, in its lower corner, or in the gap beside it, a button beside its
+  // words.
+  function* spots(el) {
+    const r = el.getBoundingClientRect(), time = el.querySelector("time");
+    if (time) {
+      const t = time.getBoundingClientRect();
+      if (beside()) yield [r.right + 6, r.top + r.height / 2, 0];
+      for (const x of [t.left - 38, r.right - 34]) for (let y = t.bottom + 10; y < r.bottom - 10; y += 2) yield [x, y, -90];
+      return;
+    }
+    const all = document.createRange();
+    all.selectNodeContents(el);
+    const words = all.getBoundingClientRect(), y = r.top + r.height / 2, end = finger ? r.width * 0.12 : 11;
+    yield [Math.max(words.right + 14, r.right - end), y, -90];
+    yield [Math.min(words.left - 14, r.left + end), y, 90];
+    for (let x = r.right - end; x > r.left; x -= 8) yield [x, r.bottom - 8, 0];
+  }
+  // The first of them where the paw and its arm lie on no words, in the
+  // coordinates of the stage. With very large text there may be none.
+  function reach(el) {
+    const words = [], texts = document.createTreeWalker(stage, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      const text = texts.currentNode, line = document.createRange(), shown = text.parentElement.getBoundingClientRect(), style = getComputedStyle(text.parentElement);
+      if (!text.data.trim() || style.visibility === "hidden") continue;
+      line.selectNodeContents(text);
+      // Words that are cut off have a box as well.
+      for (const { left, top, right, bottom } of line.getClientRects())
+        if (top < shown.bottom - 4) words.push({ left, top, bottom, right: Math.min(right, shown.right - parseFloat(style.paddingRight)) });
+    }
+    const box = stage.getBoundingClientRect();
+    for (const [x, y, lean] of spots(el)) {
+      const under = words.some(w => {
+        // How far it is along the arm, and across it. The paw comes the whole
+        // way, so all of it has to be as wide as the paw.
+        const far = lean ? lean < 0 ? w.right - x : x - w.left : w.bottom - y;
+        const [one, other] = lean ? [w.top - y, w.bottom - y] : [w.left - x, w.right - x];
+        return far > -8 && one < 24 && other > -24;
+      });
+      if (!under) return { x: x - box.left, y: y - box.top, lean };
+    }
+  }
   async function start() {
     clearTimeout(again);
     if (playing || theirs || !onScreen || reduceMotion) return;
@@ -1262,48 +1432,30 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
       await new Promise(go => setTimeout(go, ms));
       if (mine !== turn) throw STOP;
     };
+    // A slow phone can be behind the clock, so ask the paw itself.
+    const arrived = () => Promise.all(ghost.getAnimations().map(move => move.finished)).catch(() => {});
     const hand = {
       wait,
-      // Always beside the words: in the gap before a row's time, or on the
-      // bare end of a button.
       async press(el) {
-        const box = stage.getBoundingClientRect(), time = el.querySelector("time"), r = (time || el).getBoundingClientRect();
-        ghost.classList.add("on");
-        // An arrow hangs from its tip, a finger sits around it.
-        if (time) moveTo(r.left - box.left - (finger ? 30 : 38), r.top - box.top + (finger ? r.height : 2));
-        else {
-          const words = document.createRange();
-          words.selectNodeContents(el);
-          const end = words.getBoundingClientRect().right + (finger ? 28 : 3), bare = r.right - (finger ? r.width * 0.12 : 11), roomy = bare > end;
-          moveTo((roomy ? bare : end) - box.left, r.top - box.top + r.height * (finger ? 0.7 : roomy ? 0.6 : 0));
+        const spot = reach(el);
+        ghost.classList.toggle("on", !!spot);
+        if (spot) {
+          ghost.style.setProperty("--lean", spot.lean + "deg");
+          pullBack(spot, true);
+          moveTo(spot.x, spot.y);
         }
         await wait(800);
+        await arrived();
+        await wait(0);
         el.classList.add("near");
         ghost.classList.add("down");
-        setTimeout(() => ghost.classList.remove("down"), 620);
-        await wait(finger ? 350 : 200).finally(() => el.classList.remove("near"));
-        // A finger lifts before anything changes, so it never covers the new
-        // words. In a narrow window an arrow has to do the same.
-        if (lifts()) { ghost.classList.remove("on"); await wait(finger ? 170 : 320); }
-      },
-      // Out of the way, so the answer can be read. Very large text can fill
-      // that spot too, and then the cursor leaves until its next click.
-      rest() {
-        const box = stage.getBoundingClientRect(), x = stage.clientWidth * 0.46, y = stage.clientHeight * 0.92;
-        const words = [0, 24].some(more => {
-          const under = document.elementFromPoint(box.left + x + more, box.top + y + more);
-          return under && [...under.childNodes].some(node => node.nodeType === 3 && node.data.trim());
-        });
-        if (words) ghost.classList.remove("on");
-        else moveTo(x, y);
+        await wait(450).finally(() => { el.classList.remove("near"); ghost.classList.remove("down"); });
+        // It is gone before anything changes, so it never lies on new words.
+        if (spot) { pullBack(spot); await arrived(); }
+        await wait(spot ? 0 : 360);
       },
     };
     try {
-      ghost.style.transition = "none";
-      moveTo(stage.clientWidth * 0.55, stage.clientHeight * 0.8);
-      ghost.getBoundingClientRect();
-      ghost.style.transition = "";
-      ghost.classList.add("on");
       await wait(400);
       for (let round = 0; round < 2; round++) await play(hand);
       stop();
@@ -1344,8 +1496,9 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 
 /* The example inbox. The emails and answers are written here: nothing is
    scanned and nothing leaves the page. Rows are [mark, check, what it found],
-   with x for a warning and y for fine. The three scams got the same answer
-   from the real scanner on 22 December 2026. */
+   with x for a warning and y for fine. The parcel and gift card scams got
+   the same answer from the real scanner on 22 December 2026, and
+   tests/test_drawn_answers.py runs the bank one. */
 (function exampleInbox() {
   const MAIL = [
     { from: "Parcel Desk", address: "notice@parcel-desk.example", time: "10:32", subject: "Your parcel is on hold",
@@ -1363,13 +1516,13 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
       rows: [["y", "Sender", "The mail records confirm the sender's domain."],
         ["y", "Wording", "No pressure and no requests for private details."],
         ["y", "Links", "None in this message."]] },
-    { from: "Marlbrook Bank", address: "alerts@mar1brook-bank.example", time: "8:15", subject: "Your account is locked",
+    { from: "TD Bank", address: "alerts@td-b4nk.example", time: "8:15", subject: "Your account is locked",
       body: ["We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed."],
       button: "Confirm password", tone: "bad", answer: "Likely scam",
       advice: "Don't click or sign in. Call the number on the back of your card.",
       rows: [["x", "Sender", "The mail records don't back this address."],
         ["x", "Wording", "Asks for your password and sets a deadline."],
-        ["x", "AI review", "The address has a 1 where the l in Marlbrook should be."],
+        ["x", "AI review", "The address has a 4 where the a in Bank should be."],
         ["y", "Scam lists", "Not listed yet."]] },
     { from: "Dana Wells", address: "dana.wells.office@mailbox.example", time: "7:58", subject: "Quick favour",
       body: ["Are you at your desk? I'm in a meeting and can't talk.", "Please pick up four $100 gift cards for a client today and send me the codes. I'll pay you back."],
@@ -1389,7 +1542,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   const $ = id => document.getElementById(id);
   const mail = $("demoMail"), message = $("demoMessage"), card = $("demoCard"), cat = $("demoCat");
   const catWords = cat.querySelector("span");
-  const onePane = window.matchMedia("(max-width: 1240px)");
+  const onePane = window.matchMedia("(max-width: 77.5em)");
   const make = demoMake, mark = demoMark;
   let open = 0, timer, guide;
   const rows = () => $("demoList").querySelectorAll("button");
@@ -1453,7 +1606,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 
   const eyes = $("demoEyes");
   guide = demoGuide($("demo"), {
-    lifts: () => innerWidth < 660,
+    beside: () => !onePane.matches,
     async play(hand) {
       // Nobody asked for these answers, so a screen reader stays quiet.
       card.setAttribute("aria-live", "off");
@@ -1464,9 +1617,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
         await hand.wait(700);
         await hand.press(cat);
         show("checking");
-        await hand.wait(300);
-        hand.rest();
-        await hand.wait(600);
+        await hand.wait(900);
         answer();
         await hand.wait(3200);
       }
@@ -1491,25 +1642,26 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 
 /* The example for phones: pick a message, check it, read the answer. Written
    here like the inbox above, so nothing is scanned and nothing leaves the
-   page. Every answer is the one the real check gives for that text with the
-   AI review off; tests/test_home_phone_demo.py runs them. `link` is the part
+   page. Every answer is the one the real check gives for that message with the
+   AI review off; tests/test_home_phone_demo.py and test_drawn_answers.py run
+   them. The one with a `subject` is an email, the others are texts. `link` is the part
    before and after a smudge, so no address anyone could own is printed. */
 (function pocketDemo() {
   if (document.documentElement.dataset.device !== "phone") return;
   const MESSAGES = [
-    { from: "(555) 013-4477", face: "#", time: "10:32",
+    { from: "TD Bank", address: "alerts@td-help.example", time: "10:32", subject: "Your account is locked",
+      body: "We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed.",
+      link: ["tdbank-", ".click/login"], tone: "bad", answer: "Likely scam",
+      advice: "Don't click or reply. Open the company's site yourself to check.",
+      rows: [["x", "Wording", "Rushes you and asks for your password."],
+        ["x", "Common scam", "An account problem with a link to a site we don't know."],
+        ["x", "Links", "The address ends in .click, which scammers often use."]] },
+    { from: "(555) 013-4477", face: "#", time: "8:15",
       body: "Your parcel is on hold. Pay the $1.99 redelivery fee within 24 hours or it goes back to the sender.",
       link: ["parcel-", ".click/pay"], tone: "bad", answer: "Likely scam",
       advice: "Don't click or reply. Open the company's site yourself to check.",
       rows: [["x", "Wording", "Pushes you to pay within 24 hours."],
         ["x", "Common scam", "A parcel problem with a link to a site we don't know."],
-        ["x", "Links", "The address ends in .click, which scammers often use."]] },
-    { from: "Marlbrook Bank", time: "8:15",
-      body: "We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed.",
-      link: ["mar1brook-", ".click/login"], tone: "bad", answer: "Likely scam",
-      advice: "Don't click or reply. Open the company's site yourself to check.",
-      rows: [["x", "Wording", "Rushes you and asks for your password."],
-        ["x", "Common scam", "An account problem with a link to a site we don't know."],
         ["x", "Links", "The address ends in .click, which scammers often use."]] },
     { from: "Maya Chen", time: "Mon",
       body: "Are we still on for lunch on Saturday? I booked the table for 12:30, and Leo is coming too.",
@@ -1533,7 +1685,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     reader.hidden = $("phoneAsk").hidden = view !== "message";
     card.hidden = $("phoneNext").hidden = view !== "answer";
     check.removeAttribute("aria-disabled");
-    check.querySelector("span").textContent = "Paste and check";
+    check.querySelector("span").textContent = "Check it";
     $("phoneSay").textContent = "";
     if (guide) guide.mark();
     if (!focus) return;
@@ -1546,10 +1698,11 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
     const from = make("div", "", "from"), who = make("div"), face = make("i", m.face || m.from[0]);
     face.setAttribute("aria-hidden", "true");
     who.append(make("b", m.from));
+    if (m.address) who.append(make("br"), make("span", m.address));
     from.append(face, who);
-    const subject = make("h4", "Text message", "subject");
+    const subject = make("h4", m.subject || "Text message", "subject");
     subject.tabIndex = -1;
-    const words = make("p", m.body, "bubble");
+    const words = make("p", m.body, m.subject ? "" : "bubble");
     if (m.link) {
       const link = make("span", "", "link"), smudge = make("span", "", "smudge");
       smudge.setAttribute("role", "img");
@@ -1563,7 +1716,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   function answer(tapped = true) {
     const m = MESSAGES[open];
     card.className = "result-card " + m.tone;
-    card.querySelector(".about").textContent = "Text from " + m.from;
+    card.querySelector(".about").textContent = (m.subject ? "Email from " : "Text from ") + m.from;
     card.querySelector(".answer").textContent = m.answer;
     card.querySelector(".do").textContent = m.advice;
     card.querySelector("ul").replaceChildren(...m.rows.map(([kind, name, found]) => {
@@ -1583,8 +1736,8 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   list.append(...MESSAGES.map((m, i) => {
     const li = make("li"), button = make("button");
     button.type = "button";
-    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", "Text message", "line first"), " ",
-      make("span", m.body, "line preview"));
+    button.append(make("b", m.from), " ", make("time", m.time), " ", make("span", m.subject ? "Email" : "Text message", "line first"), " ",
+      ...(m.subject ? [make("span", m.subject, "line about"), " "] : []), make("span", m.body, "line preview"));
     button.addEventListener("click", () => read(i));
     li.append(button);
     return li;
@@ -1626,15 +1779,15 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
 })();
 
 /* Floating button: visible once the hero buttons have scrolled away, hidden
-   while the phone example, the plan buttons, the closing call to action or
-   the footer are on screen. */
+   while the phone example, the closing call to action or the footer are on
+   screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let closingVisible = false, plansVisible = false, demoVisible = false, footVisible = false;
+  let closingVisible = false, demoVisible = false, footVisible = false;
   function update() {
-    const show = !heroVisible && !closingVisible && !plansVisible && !demoVisible && !footVisible;
+    const show = !heroVisible && !closingVisible && !demoVisible && !footVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
@@ -1643,13 +1796,14 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   }
   // With very large words the hero's buttons can start below the screen. It
   // waits for them, so anything further down counts as not scrolled past.
-  new IntersectionObserver(es => { heroVisible = es[0].isIntersecting; update(); }, { rootMargin: "0px 0px 100000px 0px" })
-    .observe(document.getElementById("heroCtas"));
+  let above = false, covered = false;
+  const buttons = document.getElementById("heroCtas");
+  const hero = () => { if (heroVisible === (above || covered)) { heroVisible = !heroVisible; update(); } };
+  new IntersectionObserver(es => { above = !es[0].isIntersecting; hero(); }, { rootMargin: "0px 0px 100000px 0px" }).observe(buttons);
+  firstScreen.watch(() => { covered = firstScreen.hides(buttons); hero(); });
   // It would sit on top of the example's own button.
   new IntersectionObserver(es => { demoVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("phoneDemo"));
-  new IntersectionObserver(es => { plansVisible = es[0].isIntersecting; update(); })
-    .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
   // It would cover the last links.
@@ -1694,7 +1848,8 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   const file = document.getElementById("askFile"), note = document.getElementById("askNote");
   let busy = false, timer = 0;   // busy: from the tap until the scan page opens
   const later = (ms, then) => { clearTimeout(timer); timer = setTimeout(then, ms); };
-  const ready = (words = "") => { clearTimeout(timer); busy = false; note.textContent = words; };
+  const say = words => { note.textContent = words; if (words) firstScreen.uncover(note); };
+  const ready = (words = "") => { clearTimeout(timer); busy = false; say(words); };
   const lost = () => {
     CatPhish.asked.drop();
     ready("We can’t reach CatPhish right now. Check your connection, then tap again.");
@@ -1708,7 +1863,7 @@ function demoGuide(stage, { finger, lifts = () => finger, play, next, stopped, l
   ]);
 
   async function ask(copied, picture, reached) {
-    later(600, () => { note.textContent = "One moment…"; });
+    later(600, () => say("One moment…"));
     if (!await reached) { lost(); return; }
     // When this browser keeps nothing, the scan page says so. It has the same
     // two buttons.

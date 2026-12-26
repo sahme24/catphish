@@ -21,8 +21,8 @@ WHAT IT CHECKS
 • An AI review of the message
 
 FREE TO USE
-• No account needed: 3 AI scans a day
-• Free account: 10 AI scans a day, then basic scans with no daily limit
+• No account needed to try it
+• A free account gives you more AI scans, then basic scans with no daily limit
 • Basic scans have no AI review and don't open links
 
 PRIVACY
@@ -48,6 +48,10 @@ If you like CatPhish, I'd appreciate a star on GitHub.
 Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
+
+## What's new in 1.9.3
+
+- CatPhish no longer counts down your scans. It tells you when today's are used up.
 
 ## What's new in 1.9.2
 

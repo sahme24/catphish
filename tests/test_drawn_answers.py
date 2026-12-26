@@ -41,6 +41,26 @@ def test_the_iphone_example_gets_the_answer_it_shows(hidden, above):
     assert (real["label"], real["advice"]) == (label, advice)
 
 
+def drawn_emails() -> dict[str, str]:
+    """The email drawn for Gmail and for Mail, as the words on the screen."""
+    emails = {}
+    for app in ("gmail", "mail"):
+        screen = re.search(rf'<div class="phone of-{app}">(.*?)<i class="home">', IPHONE, re.S).group(1)
+        words = re.sub(r"</?u>", "", screen.replace(SMUDGE, "{hidden}"))
+        emails[app] = html.unescape(re.sub(r"\s*\n\s*", "\n", re.sub(r"<[^>]+>", "\n", words)))
+    return emails
+
+
+@pytest.mark.parametrize("hidden", ["desk", "hold", "abcd", "9f3k"])
+@pytest.mark.parametrize("app", ["gmail", "mail"])
+def test_the_drawn_emails_get_the_answer_shown(app, hidden):
+    words = drawn_emails()[app]
+    assert words.count("{hidden}") == 1 and "Your account is locked" in words and "TD Bank" in words
+    real = answer(scan_sms(words.replace("{hidden}", hidden), offline=True, from_picture=True))
+    label, advice = re.search(r'<p class="w-answer"><b>([^<]+)</b>([^<]+)</p>', IPHONE).groups()
+    assert (real["label"], real["advice"]) == (label, advice)
+
+
 def example_inbox() -> dict[str, dict]:
     """The emails in the homepage example, by sender."""
     block = INDEX.split("const MAIL = [", 1)[1].split("\n  ];", 1)[0]
@@ -76,11 +96,38 @@ def as_sent(mail: dict, passes: bool, reply_to: str = "") -> bytes:
     return message.as_bytes()
 
 
+def phone_email() -> dict:
+    """The email in the example phones get."""
+    block = INDEX.split("const MESSAGES = [", 1)[1].split("\n  ];", 1)[0]
+    item, = (one for one in re.split(r"\n    (?=\{ from:)", block) if 'subject: "' in one)
+    mail = {key: re.search(rf'\b{key}: "([^"]*)"', item).group(1)
+            for key in ("from", "address", "subject", "body", "tone", "answer", "advice")}
+    mail["link"] = re.search(r'link: \["([^"]*)", "([^"]*)"\]', item).groups()
+    return mail
+
+
+@pytest.mark.parametrize("hidden", ["x7", "northlane", "abc123"])
+@pytest.mark.parametrize("way", ["screenshot", "copied words", "whole email"])
+def test_the_phone_email_gets_the_answer_it_shows(way, hidden):
+    mail = phone_email()
+    body = f'{mail["body"]} {hidden.join(mail["link"])}'
+    if way == "whole email":
+        case = scan(as_sent({**mail, "body": [body], "button": ""}, passes=False), offline=True)
+    elif way == "screenshot":
+        seen = f'10:32\n{mail["subject"]}\n{mail["from"]}\n{mail["address"]}\n{body}'
+        case = scan_sms(seen, offline=True, from_picture=True)
+    else:
+        case = scan_sms(body, offline=True)
+    real = answer(case)
+    assert {key: mail[key] for key in ("answer", "advice", "tone")} == {
+        "answer": real["label"], "advice": real["advice"], "tone": real["tone"]}
+
+
 def test_every_example_email_is_covered_here():
-    assert set(example_inbox()) == {"Parcel Desk", "Marlbrook Bank", "Dana Wells", "Maya Chen", "Quillbrook Books"}
+    assert set(example_inbox()) == {"Parcel Desk", "TD Bank", "Dana Wells", "Maya Chen", "Quillbrook Books"}
 
 
-@pytest.mark.parametrize("sender", ["Parcel Desk", "Marlbrook Bank"])
+@pytest.mark.parametrize("sender", ["Parcel Desk", "TD Bank"])
 def test_example_scams_get_the_answer_they_show(sender):
     mail = example_inbox()[sender]
     assert answer(scan(as_sent(mail, passes=False), offline=True))["label"] == mail["answer"] == "Likely scam"

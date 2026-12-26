@@ -313,12 +313,16 @@ def test_what_happens_to_a_message_is_read_before_any_button(home, site, path, n
 def test_the_front_page_of_a_phone(home, agent):
     page = home("done", agent=agent)
     assert not page.locator("#webScan").is_visible()
-    assert "3 free AI scans a day without an account." in page.locator("#heroNote").inner_text()
-    for width, height in [*PHONES, (768, 1024)]:    # no words on the drawing's lit windows
+    assert "No account needed." in page.locator("#heroNote").inner_text()
+    for width, height in [*PHONES, (768, 1024)]:    # the drawing lies behind the words and adds no height
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)
-        note, art = page.locator("#heroNote").bounding_box(), page.locator(".hero-art").bounding_box()
-        assert width == 844 or note["y"] + note["height"] <= art["y"], (width, height)
+        note, cat = page.locator("#heroNote").bounding_box(), page.locator('.hero-art rect[y="480"]').first.bounding_box()
+        hero, shot = page.locator(".hero").bounding_box(), page.locator("#askShot").bounding_box()
+        assert 56 <= hero["y"] + hero["height"] - (note["y"] + note["height"]) <= 64, (width, height)  # room for the page's soft edge, no more
+        assert cat["y"] < note["y"] + note["height"], (width, height)
+        if width <= 600:    # on wider screens the drawing grows and its window reaches up behind the first button
+            assert cat["y"] >= shot["y"] + shot["height"], (width, height)
 
 
 def test_without_scripts_no_button_is_dead(site):  # noqa: F811
