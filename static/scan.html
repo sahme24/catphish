@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scan a message · CatPhish AI</title>
-<meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. No account needed.">
+<meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
@@ -537,7 +537,7 @@
         <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:0.75rem;">Remove</button>
       </div>
       <div id="guestNotice" class="hidden">
-        <div id="guestIntro">No account needed.</div>
+        <div id="guestIntro"></div>
         <a class="btn hidden" id="guestLogin" href="/login?next=/scan">Sign in free for more scans</a>
       </div>
       <div id="intakeLimit" class="limit-note hidden" style="margin-bottom:14px;"></div>
@@ -1168,7 +1168,7 @@ function setScanError(message, needsAuth = false, again = null) {
   const errEl = $("error");
   errEl.textContent = message || "";
   if (needsAuth) {
-    $("guestNotice").classList.add("hidden");   // it may still say no account is needed
+    $("guestNotice").classList.add("hidden");   // the sign-in button below says it all
     const a = document.createElement("a");
     a.href = "/login?next=/scan";
     a.className = "btn";
@@ -1199,12 +1199,13 @@ const GUEST_OUT = "You've used today's guest scans. Sign in free to keep scannin
    decision, 26 Dec 2026). */
 function guestNotice(left, available){
   const out = left === 0, box = $("guestNotice");
-  box.classList.remove("hidden");
+  // While a guest has scans and the AI review is there, there is nothing to say.
+  box.classList.toggle("hidden", !out && available);
   box.classList.toggle("out", out);
   box.classList.toggle("limit-note", out || !available);
   $("guestLogin").classList.toggle("hidden", !out && available);
   $("guestIntro").textContent = out ? GUEST_OUT
-    : available ? "No account needed."
+    : available ? ""
     : "Guest AI review is not available right now. You can still run basic checks.";
 }
 

@@ -313,7 +313,7 @@ def test_what_happens_to_a_message_is_read_before_any_button(home, site, path, n
 def test_the_front_page_of_a_phone(home, agent):
     page = home("done", agent=agent)
     assert not page.locator("#webScan").is_visible()
-    assert "No account needed." in page.locator("#heroNote").inner_text()
+    assert page.locator("#heroNote").inner_text().strip() == "" and "account" not in page.locator(".hero").inner_text().lower()
     for width, height in [*PHONES, (768, 1024)]:    # the drawing lies behind the words and adds no height
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)

@@ -59,7 +59,7 @@ def _counts(page):
 def test_a_guest_with_scans_left_reads_no_count(visit, device):
     page = visit(3, device=device, after=1)
     assert _counts(page) == []
-    assert page.locator("#guestNotice").inner_text().strip() == "No account needed."
+    assert not page.locator("#guestNotice").is_visible()    # while scans are left there is nothing to say
     _check(page)
     page.locator("#results").wait_for()
     assert _counts(page) == []
