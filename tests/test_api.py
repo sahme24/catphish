@@ -1,6 +1,7 @@
 """API smoke tests, run against a temp database, no network calls."""
 
 import contextlib
+import hashlib
 import os
 import re
 import subprocess
@@ -147,7 +148,38 @@ def test_guests_on_one_network_share_their_scans(monkeypatch):
     used = [scan(f"2001:db8::{n + 1}") for n in range(app_module._ANON_DAILY_LIMIT)]
     assert set(used) == {200}
     assert scan("2001:db8::ffff") == 429
+    assert scan("2001:db8:0:1::1") == 200    # the phone next door
     assert scan("2001:db8:1::1") == 200 and scan("198.51.100.1") == 200 and scan("198.51.100.2") == 200
+
+
+def test_one_address_written_two_ways_shares_its_scans(monkeypatch):
+    _clear_anon_state()
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+
+    def left(address):
+        return client.get("/api/config", headers={"X-Forwarded-For": address}).json()["anon_scans_left"]
+
+    before = left("::ffff:192.0.2.44")
+    assert client.post("/api/scan", json={"raw": "Hi, lunch at noon?", "kind": "sms", "offline": True},
+                       headers={"X-Forwarded-For": "192.0.2.44"}).status_code == 200
+    assert left("192.0.2.44") == left("::ffff:192.0.2.44") == left("::ffff:c000:22c") == before - 1
+
+
+def test_how_guests_are_counted():
+    def key(address):
+        return app_module._client_ip_hash(address, {})
+
+    def written(network):
+        return app_module.db.scramble(hashlib.sha256(f"catphish-ip:{network}".encode()).hexdigest()[:32])
+
+    # Counts already kept must still be found, so these never change.
+    for address in ("1.2.3.4", "198.51.100.7", "testclient"):
+        assert key(address) == written(address)
+    assert key(None) == written("unknown")
+    assert key("::ffff:1.2.3.4") == key("::ffff:102:304") == key("::FFFF:1.2.3.4") == written("1.2.3.4")
+    assert key("2001:db8::1") == key("2001:DB8:0:0:ffff::9") == written("2001:db8::/64")
+    assert key("2001:db8::1") != key("2001:db8:0:1::1")
+    assert key("not:an:address") == written("not:an:address")
 
 
 def test_trust_proxy_uses_rightmost_xff_against_spoofing(monkeypatch):
@@ -1274,13 +1306,39 @@ def test_the_list_of_api_addresses_is_off_unless_asked_for():
     assert "[200, 200, 200]" in asked.stdout, asked.stderr
 
 
-@pytest.mark.parametrize("headers, ours", [
-    ({"Host": "example.org", "X-Forwarded-Proto": "https"}, "'self' wss://example.org"),
-    ({"Host": "localhost:8000"}, "'self' ws://localhost:8000 wss://localhost:8000"),
-    ({"Host": "app:8080", "X-Forwarded-Host": "example.org", "X-Forwarded-Proto": "https"}, "'self' wss://example.org"),
-    ({"Host": "example.org; x"}, "'self'"),
+_LIVE = {"Host": "catphishai.com", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "catphishai.com"}
+_BEHIND = {"Host": "app:8080", "X-Forwarded-Proto": "https"}
+
+
+@pytest.mark.parametrize("proxy, home, headers, ours", [
+    ("off", None, {"Host": "example.org", "X-Forwarded-Proto": "https"}, "'self' wss://example.org"),
+    ("off", None, {"Host": "localhost:8000"}, "'self' ws://localhost:8000 wss://localhost:8000"),
+    ("off", None, {"Host": "example.org; x"}, "'self'"),
+    # The live site: Caddy passes on the address people opened.
+    ("on", "catphishai.com", _LIVE, "'self' wss://catphishai.com"),
+    ("off", "catphishai.com", _LIVE, "'self' wss://catphishai.com"),
+    ("on", None, {**_BEHIND, "X-Forwarded-Host": "example.org"}, "'self' wss://example.org"),
+    # Only a trusted proxy may say which address that was, and only its own word counts.
+    ("off", None, {"Host": "localhost:8000", "X-Forwarded-Host": "evil.example"},
+     "'self' ws://localhost:8000 wss://localhost:8000"),
+    ("off", None, {**_LIVE, "X-Forwarded-Host": "evil.example, catphishai.com"}, "'self' wss://catphishai.com"),
+    ("on", None, {**_BEHIND, "X-Forwarded-Host": "evil.example, example.org"}, "'self' wss://example.org"),
+    ("on", None, {**_LIVE, "X-Forwarded-Host": " , "}, "'self' wss://catphishai.com"),
+    # A site that knows its own name never adds another.
+    ("off", "catphishai.com", {**_LIVE, "Host": "evil.example"}, "'self'"),
+    ("on", "catphishai.com", {**_LIVE, "X-Forwarded-Host": "catphishai.com, evil.example"}, "'self'"),
 ])
 @pytest.mark.parametrize("path", ["/", "/scan", "/history"])
-def test_pages_connect_only_to_our_own_site(path, headers, ours):
-    rules = client.get(path, headers=headers).headers["Content-Security-Policy"]
-    assert re.search("connect-src ([^;]*);", rules)[1] == ours
+def test_pages_connect_only_to_our_own_site(monkeypatch, path, proxy, home, headers, ours):
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", proxy)
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", home)
+    page = client.get(path, headers=headers, follow_redirects=False)
+    assert page.status_code == 200
+    assert re.search("connect-src ([^;]*);", page.headers["Content-Security-Policy"])[1] == ours
+
+
+def test_a_page_moving_to_our_address_names_no_other_site(monkeypatch):
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "catphishai.com")
+    moved = client.get("/scan", headers={"Host": "evil.example"}, follow_redirects=False)
+    assert moved.status_code == 307 and moved.headers["location"] == "https://catphishai.com/scan"
+    assert "evil.example" not in moved.headers["Content-Security-Policy"]
