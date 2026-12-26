@@ -364,6 +364,11 @@ HONEST_SECRETS = """
     Boîte vocale : composez le 514-555-0142 et entrez votre NIP.
     Garderie Larkfield : la personne qui vient chercher Léo doit donner votre mot de passe. 514-555-0142
     Vidéotron : pour activer votre carte SIM, appelez au 1-877-512-0911 avec votre NIP de compte en main.
+    Hey, can you text me your Netflix password? Mine stopped working again.
+    Send me your pin so I can find you, I'm at the north gate.
+    Send me your hotel booking number and your door pin, I'll check you in.
+    Bibliothèque : veuillez répondre à ce message avec votre numéro de carte de membre pour renouveler vos prêts.
+    Veuillez ne jamais répondre à un courriel avec votre numéro de carte ou votre NIP. Desjardins
 """.strip().splitlines()
 
 # What no bank, shop or office asks for, with and without a company's name.
@@ -384,6 +389,11 @@ SECRETS = """
     RBC: your card was used in Ottawa. To block it, send your PIN by text.
     RBC: your card was used in Ottawa. To block it reply with your full card number.
     Walmart refund desk. I can put the money on your card if you call 647-555-0142 with the full card number.
+    To keep your account, please reply to this email with your card number and PIN.
+    I'm from the fraud team. Send me your PIN and online banking password so I can stop the charge.
+    Text me your card number and PIN and I will cancel the payment.
+    Veuillez répondre avec votre numéro de carte et votre NIP pour débloquer votre compte.
+    Merci de répondre à ce message avec votre numéro de carte de crédit et le code au dos.
     Appelez le 1-888-555-0122 et donnez votre NIP à l'agent.
     Appelez au 1-888-555-0122 avec votre numéro de carte et votre NIP.
     Appelez le 1-888-555-0122 et entrez votre NIP.

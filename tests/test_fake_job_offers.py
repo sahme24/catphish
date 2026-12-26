@@ -94,3 +94,16 @@ def test_long_messages_are_read_in_time(piece):
     def read(text):
         text_job_findings("We are hiring. Votre poste est pour vous. " + text, [])
     assert growth(read, (piece * 1000)[:900], (piece * 8000)[:7200]) < 4
+
+
+def test_advice_about_the_check_trick_is_not_the_trick():
+    """A newsletter that answers "is this normal?" names the trick without being it. And such an answer doesn't hide a real one."""
+    advice = ("Remote jobs this week. Reader question: an offer came without an interview, is that normal? Our answer: no. "
+              "Nobody should ask you to deposit a check and buy supplies from their vendor.\n\nUnsubscribe")
+    for picture in (False, True):
+        case = check(advice, picture=picture)
+        assert case.score < SUSPICIOUS_AT and not JOB_TITLES & {f.title for f in case.findings}, said(case)
+    scam = ("Congratulations, you are hired as a remote assistant. We will mail you a check. Deposit it and buy the laptop "
+            "from our vendor. Nobody should ask you for a fee, and we never will.")
+    # Read from a picture of the email, the real trick still counts.
+    assert check(scam, picture=True).score >= SUSPICIOUS_AT, said(check(scam, picture=True))

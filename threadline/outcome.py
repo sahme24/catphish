@@ -370,13 +370,23 @@ def _log(case) -> dict:
     return {item["what"]: item for item in case.activity}
 
 
+# About the sender of an email in a picture (shown_sender.py). A text's other "domain" findings belong to its link.
+_SHOWN_SENDER = "Sender name doesn't match the address"
+
+
 def _sender(case) -> dict:
     sms = case.kind == "sms"
-    # A text's "domain" findings belong to its link: see _links.
-    hits = _warnings(case, "sender") if sms else _warnings(case, "auth", "domain")
+    hits = _warnings(case, "sender") + [f for f in _warnings(case, "domain") if f.title == _SHOWN_SENDER] if sms \
+        else _warnings(case, "auth", "domain")
     if hits:
         return _check("Sender", HIT, _titles(hits))
     if sms:
+        if _has(case, "The picture shows the sender's address"):
+            return _check("Sender", DONE, "We compared the address in the picture with the name and saw nothing odd. "
+                          "A picture can't prove who sent it.")
+        if _has(case, "The picture doesn't show the sender's address"):
+            return _check("Sender", SKIPPED, "The picture doesn't show the sender's address. Open the sender's details in "
+                          "your mail app and take the picture again, and we can compare it with the name.")
         if _has(case, "Sender not provided"):
             return _check("Sender", SKIPPED, "No number or address was given.")
         return _check("Sender", DONE, "Nothing unusual about the number.")
@@ -425,8 +435,8 @@ def _links(case, run: Run) -> dict:
                       "in it can still lead somewhere, and we can't see where.")
     if not case.urls:
         return _check("Links", SKIPPED, "None in this message.")
-    # In a text the "domain" finding is about the link, not the sender.
-    hits = _warnings(case, "url", *(["domain"] if case.kind == "sms" else []))
+    # In a text the "domain" finding is about the link, unless a picture shows the sender of an email.
+    hits = [f for f in _warnings(case, "url", *(["domain"] if case.kind == "sms" else [])) if f.title != _SHOWN_SENDER]
     if hits:
         return _check("Links", HIT, _titles(hits))
     return _check("Links", DONE, _many(len(case.urls), "link") + " looked at. "

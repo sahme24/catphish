@@ -36,10 +36,13 @@ _PRIZE = _any(r"\b(?:mobile|phone|cell|sim) (?:number|no\.?) (?:has |have |was |
 _CAME_IN = _any(rf"\b(?:a/? ?c|account|wallet|you)\b.{{0,60}}\bcredited\b.{{0,40}}{_SUM}",
                 rf"{_SUM}.{{0,40}}\bcredited\b.{{0,40}}\b(?:a/? ?c|account|wallet|you)\b", rf"\baccount has {_SUM}",
                 rf"\breceived payment of {_SUM}", rf"\byour (?:\w+ )?amount\b.{{0,15}}{_SUM}.{{0,20}}\bcredited\b",
-                rf"{_SUM}.{{0,6}}\bcan be (?:\w+ ){{0,2}}(?:credited|processed|transferred)\b", r"\bearnings? balance\b",
+                rf"{_SUM}.{{0,6}}\bcan be (?:\w+ ){{0,2}}(?:credited|processed|transferred|converted|withdrawn|released|cashed out|paid out)\b", r"\bearnings? balance\b",
                 rf"{_SUM}.{{0,25}}\bdisbursed to your\b")
 _TO_GET_IT = _any(r"\b(?:register|sign ?up|download|click)\b.{0,40}\bto (?:withdraw\b|approved?\b|receive(?: your (?:amount|money|payment)\b"
-                  r"|\W*(?:[.!?]|$)))", r"\bregister now\W*(?:[.!?]|$)", r"\bcomplete (?:the )?process\W*(?:[.!?]|$)", r"\bby (?:simply )?verifying your\b", r"\bpay (?:the )?(?:gst|tax)\b.{0,20}\bcharge\b")
+                  r"|\W*(?:[.!?]|$)))", r"\bregister now\W*(?:[.!?]|$)", r"\bcomplete (?:the )?process\W*(?:[.!?]|$)", r"\bby (?:simply )?verifying your\b", r"\bpay (?:the )?(?:gst|tax)\b.{0,20}\bcharge\b",
+                  # "A $300 tax deposit releases the whole balance." A real payout has any tax taken off already.
+                  r"\b(?:tax|fee|deposit|charge|commission)\b[^.!?]{0,30}\b(?:releases?|unlocks?)\b[^.!?]{0,20}\b(?:balance|funds|gains?|profits?|winnings|earnings|payout|money)\b",
+                  r"\bpay\b[^.!?]{0,30}\b(?:tax|fee|deposit|commission)\b[^.!?]{0,30}\bto (?:release|unlock|withdraw|cash out)\b")
 _ACTIVATE = _any(r"\bactivate your (?:a/? ?c|account)\b")
 _ASKED_FOR = _any(r"\b(?:refund\w*|cash ?back|prize|government\w*)\b.{0,20}\bhas requested money from you\b")
 
@@ -132,11 +135,15 @@ _SEND_MONEY = _any(rf"\b(?:send|transfer|lend|need|pay)\b.{{0,25}}(?:{_SUM}|\bmo
 _ARRESTED = _any(r"\b(?:i'?m|i am|i was|i got|i'?ve been|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) (?:is|was|has been|got))\b"
                  r".{0,60}\b(?:(?:in|to) (?:police )?(?:jail|custody(?! (?:court|hearing|battle|of))|prison)|arrested|locked up|detained|"
                  r"held by (?:the )?police)\b",
+                 # Somebody who speaks for them: "I'm writing for your nephew. He is in custody."
+                 r"\b(?:for|about|on behalf of|represent(?:s|ing)?|regarding) your (?:grand(?:son|daughter|child|kid)|son|daughter|child|nephew|niece|brother|sister|husband|wife|cousin)\b"
+                 r".{0,80}\b(?:(?:in|to) (?:police )?(?:jail|custody(?! (?:court|hearing|battle|of))|prison)|arrested|locked up|detained|held by (?:the )?police)\b",
                  r"\b(?:police|cops|they|jail)\b.{0,20}\b(?:(?:wo ?n'?t|will not|refuse to) (?:release|let) me|(?:are |r |is )?(?:holding|keeping) me)\b")
 _AT_THE_STATION = _any(r"\b(?:i'?m|i am|your (?:(?:grand)?(?:son|daughter)|nephew|niece|brother|sister|husband|wife) is)\b.{0,30}\bpolice station\b")
 _TO_GET_OUT = _any(rf"\b(?:needs?|send|wire|e-?transfer|pay)\b.{{0,25}}(?:{_SUM}|\b\d{{1,3}}k\b|\b\d{{3,6}}\b)", rf"\bbail\b.{{0,20}}{_SUM}", rf"\b(?:post|pay|for)\b.{{0,15}}{_SUM}.{{0,10}}\bbond\b",
-                   r"\b(?:money for|post) bail\b", r"\bbail (?:money|is)\b")
-_BAIL = _any(r"\b(?:bail|gift cards?)\b")
+                   r"\b(?:money for|post) bail\b", r"\bbail (?:money|is)\b",
+                   r"\b(?:post|pay|posting|paying) (?:a |the |his |her |their )?(?:cash |bail )?bond\b")
+_BAIL = _any(r"\b(?:bail|gift cards?|(?:cash|bail|surety) bonds?)\b")
 _IN_SECRET = _any(r"\b(?:lawyer|attorney)\b", r"\b(?:do ?n'?t tell|tell (?:nobody|no one)|between us)\b")
 _FOR_FUN = _any(r"\b(?:fundrais\w*|raise|monopoly|escape room|(?:video|board) ?game)\b")
 _WRONG_NUMBER = _any(r"\bwrong (?:number|area code)\b.{0,250}\b(?:you(?:'re| are| seem| sound)|for being) (?:\w+ )?(?:kind|friendly|nice|polite)\b.{0,60}"

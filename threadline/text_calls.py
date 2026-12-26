@@ -30,9 +30,12 @@ _BY_MESSAGE = (rf"(?:\bby (?:text|reply\w*|message|sms|e-?mail|whats ?app|return
                r"\bin (?:your|a) (?:reply|answer|text|message)\b|\bto [\w.+-]{1,40}@[\w-]{1,40}\.\w)")
 _PHOTO = r"(?:photos?|pictures?|pics?|copy|copies|scans?|images?|screen ?shots?)"
 _BANK_CARD = r"(?:credit|debit|bank|visa|master ?card|payment) cards?\b(?! (?:readers?|terminals?|machines?|holders?|sleeves?|slots?)\b)"
+# "Text me your Netflix password" is a friend. Nobody's friend needs the PIN of your card.
+_BANK_SECRET = (r"(?:[\w-]{1,15},? (?:and |& |or )?(?:your )?){0,4}?(?:(?:card|debit|credit|bank|atm) pin\b|card (?:numbers?|details|info\w*),? (?:and|&|or) (?:your |the )?(?:pin|cvv|pass ?word)\b|cvv2?\b|cvc\b|"
+                r"(?:pin,? (?:and|&|or) (?:your |the )?)?(?:online |mobile )?bank(?:ing)? (?:pass ?words?|pass ?codes?|pin|credentials|log-?in)\b)")
 _WANTS_SECRET = _any(
-    rf"\b(?:reply|respond|answer|write|text|message)(?: back)?(?: to)?(?: (?:this|us|our)(?: (?:text|message|sms|number))?| here| now| directly)?,? with (?:your|ur|the) {_SECRET}",
-    rf"\b{_SEND} us(?: back)? (?:your|ur) {_SECRET}", rf"\b{_SEND}(?: back)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?{_BY_MESSAGE}",
+    rf"\b(?:reply|respond|answer|write|text|message)(?: back)?(?: to)?(?: (?:this|us|our|me)(?: (?:text|message|sms|number|e-?mail|mail))?| here| now| directly)?,? with (?:your|ur|the) {_SECRET}",
+    rf"\b{_SEND} us(?: back)? (?:your|ur) {_SECRET}", rf"\b{_SEND} me(?: back)? (?:your|ur) {_BANK_SECRET}", rf"\b{_SEND}(?: back)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?{_BY_MESSAGE}",
     rf"\b(?:we|i)(?:'ll| will)? (?:just |only |also |still |now )?(?:need|require|want) (?:your|ur) {_SECRET}(?:,? (?:right )?here\b(?! (?:at|in|on|with|by|for)\b)|"
     r"[^.!?]{0,30}?\b(?:by (?:text|reply\w*|message|sms|whats ?app|return)|in (?:your|a) (?:reply|answer|text|message)|to this (?:number|chat|text))\b)",
     rf"\b(?:confirm|verify)(?:ing)? (?:your|ur) {_SECRET}[^.!?]{{0,40}}?\bby (?:text|reply\w*|message|sms|whats ?app)\b",
@@ -48,12 +51,17 @@ _AT_THEIR_PLACE = re.compile(r"[^.!?]{0,40}\b(?:through|via|on|in|using|at|insid
 _THEY_DO = re.compile(r"\b(?:(?:we|i|they)(?:['\u2019]ll)?|(?:he|she|it)(?:['\u2019]ll| (?:will|can|may|has to)))(?: (?:will|just|now|also|can|may|then|soon|only|always|have to))* {1,2}$", re.I)
 
 
+# "Do not reply to this email or send your SIN." After a comma it may want something after all: "Do not wait, send ..."
+_NOT_THAT_EITHER = re.compile(r"\b(?:(?:do|please do|must|should) not|(?:do|must|should)n['\u2019]?t|never|ne) (?!(?:wait|delay|ignore|hesitate|miss|lose|attend|ignore|tarde)\w*\b)[^,;:.!?]{2,60} (?:or|nor|ou|ni) (?:\w+ ){0,2}$", re.I)
+
+
 def _wants_a_secret(text: str) -> bool:
     for found in islice(_WANTS_SECRET.finditer(text), 10):
         said = text[max(0, found.start() - 160):found.start()]
         if _THEY_DO.search(said):
             continue
-        if not _SAYS_NOT.search(said[max(map(said.rfind, ".!?")) + 1:]) and not _AT_THEIR_PLACE.match(text, found.end()):
+        sentence = said[max(map(said.rfind, ".!?")) + 1:]
+        if not _SAYS_NOT.search(sentence) and not _NOT_THAT_EITHER.search(sentence) and not _AT_THEIR_PLACE.match(text, found.end()):
             return True
     return False
 
@@ -517,20 +525,27 @@ _CALLS = (
 )
 
 
+# An ordinary email names many numbers: a local office, a sales desk, a line for each country. And it is long enough to talk about
+# a PIN and about a call by chance. To want them in your answer is no chance.
+_ONLY_IN_TEXTS = (not_their_number, _wants_it_on_the_call)
+
+
 # The same without a phone number in it.
 _A_FREE_MAILBOX = ("Big company with a free mailbox",
                    "It speaks for a company, but the mailbox or the chat in it isn't the company's. Companies don't answer from a free mailbox or on "
                    "Telegram. Look up the company's number yourself.")
 
 
-def call_findings(text: str, hosts: list[str] = ()) -> list[Finding]:
-    """At most one warning. A real link in the text excuses nothing."""
+def call_findings(text: str, hosts: list[str] = (), whole: bool = False) -> list[Finding]:
+    """At most one warning. A real link in the text excuses nothing. `whole` is True for the words of a whole email."""
     text = below_the_header(text[:4000])
     for title, detail, weight, told in _CALLS:
+        if whole and told in _ONLY_IN_TEXTS:
+            continue
         if told(text, hosts) if told is not_their_number else told(text):
             if told is not_their_number and not a_strange_number(text):
                 title, detail = _A_FREE_MAILBOX
             return [Finding(WARN, title, detail, weight=weight, category="content")]
-    if any(map(vouched_for, hosts)) and writes_elsewhere(text):
+    if not whole and any(map(vouched_for, hosts)) and writes_elsewhere(text):
         return [Finding(WARN, *_A_FREE_MAILBOX, weight=20, category="content")]
     return []
