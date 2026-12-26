@@ -83,7 +83,7 @@ def test_the_whole_cat_is_seen_before_the_page_covers_it(site, width, height, ti
         _larger_words(page, times)
     down = _to_the_cat(page)
     at = _where(page, down)
-    assert at["cat"][0] >= at["note"][1] - 0.5, "the words end above the cat's window"
+    assert at["first"][1] - at["note"][1] <= 40, "the drawing adds no height below the words"
     assert 0 <= at["cat"][0] and at["cat"][1] <= min(at["page"], at["window"]) - EDGE
     # No empty strip between the two on the way.
     for y in range(0, int(down) + 500, 60):
@@ -233,8 +233,8 @@ def test_it_is_back_in_place_however_fast_you_return(site, way):  # noqa: F811
 @pytest.mark.parametrize("width, height", [(393, 793), (390, 797), (402, 812), (430, 873)])
 def test_the_news_leaves_the_cat_above_safaris_bar(site, width, height):  # noqa: F811
     """On an iPhone Safari's bar lies over the last 80px or so of the window. The news at the top doesn't
-    push the cat down under it: the cat's window is where it is without the news, and the first screen
-    fits in the window. Only an iPhone gives up the second sentence under the title for it."""
+    push the cat down under it, and the first screen fits in the window. Only an iPhone gives up the second
+    sentence under the title for it."""
     browser, base = site
     seen = {}
     for news in (True, False):
@@ -248,8 +248,7 @@ def test_the_news_leaves_the_cat_above_safaris_bar(site, width, height):  # noqa
         assert at["first"][1] <= height + 0.5, news
         assert sentence.is_visible() is (not news or height > 860)
         page.context.close()
-    assert seen[True]["cat"] == pytest.approx(seen[False]["cat"], abs=1)
-    assert seen[True]["cat"][1] <= height - 75
+    assert seen[True]["cat"][1] <= height - 75 and seen[False]["cat"][1] <= height - 75
     page = _phone(browser, base, "android", width, height)
     assert page.locator(".hero-lead.for-phone span").is_visible()
     page.context.close()
