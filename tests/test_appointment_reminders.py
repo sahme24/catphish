@@ -1,0 +1,40 @@
+"""Reminders from clinics, vets and salons tell you how to change or cancel the visit. That is
+something you may do, not a threat to cut you off. All messages are invented."""
+
+import pytest
+
+from threadline.sms import scan_sms
+
+
+def _mail(message: str) -> str:
+    return f"14:32 ul >\n\n< Inbox nN vv\nLarkfield Clinic 9:41 AM\nTo: Jordan Reyes >\n\nYour appointment\n\n{message}"
+
+
+REMINDERS = (
+    "This is a reminder of your appointment with Dr. Lam on Tuesday, January 5 at 10:15 a.m. Please bring your health card and "
+    "arrive 10 minutes early. To change or cancel, call us at 613-555-0128 at least 24 hours before.",
+    "Your vet appointment is on Tuesday at 3. Please bring the vaccine card. To move or cancel the appointment, contact us at "
+    "613-555-0118 by Monday.",
+    "Larkfield Dental: see you Thursday at 2:30. Bring your insurance card. To reschedule or cancel, call 613-555-0131.",
+    "Reminder: your eye exam is Monday at 9. Please bring your health card. Need to change or cancel? Call us at 613-555-0142.",
+)
+# Scams that only borrow the reminder's words still get a warning.
+THREATS = (
+    "Your health card is suspended. To avoid cancellation, call 1-888-555-0141 now.",
+    "Your bank card has been blocked. Call us at 1-888-555-0141 to restore access today.",
+    "Your account will be cancelled today. To keep it, call 1-888-555-0141 now.",
+    "A routine security review found missing details on your bank profile. To avoid suspension of card purchases, confirm "
+    "your identity within 24 hours: https://profile-check.example/verify",
+)
+
+
+@pytest.mark.parametrize("message", REMINDERS)
+def test_a_reminder_that_says_how_to_cancel_gets_none(message):
+    for case in (scan_sms(message, offline=True), scan_sms(_mail(message), offline=True, from_picture=True)):
+        assert case.score < 20, [(f.title, f.weight) for f in case.findings if f.weight]
+
+
+@pytest.mark.parametrize("message", THREATS)
+def test_a_threat_to_cancel_still_gets_one(message):
+    case = scan_sms(message, offline=True)
+    assert case.score >= 20, [(f.title, f.weight) for f in case.findings if f.weight]
