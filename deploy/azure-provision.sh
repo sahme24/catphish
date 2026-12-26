@@ -1,8 +1,9 @@
 #!/bin/bash
-# Provisions the Azure VM that CatPhish runs on. Run once, from anywhere
-# with the Azure CLI logged in (`az login`).
+# Provisions an Azure VM to run CatPhish on. Run once, from anywhere with
+# the Azure CLI logged in (`az login`). Fill in your own values:
 #
-#   bash deploy/azure-provision.sh
+#   RG=<resource-group> LOCATION=<region> SIZE=<vm-size> ADMIN_USER=<login> \
+#     bash deploy/azure-provision.sh
 #
 # Creates: a resource group, an Ubuntu VM, an SSH key if you have none, and
 # firewall rules for 80/443. Prints the hostname to use everywhere else.
@@ -12,21 +13,24 @@
 
 set -e
 
-RG="${RG:-catphish-rg}"
+RG="${RG:?set RG to a resource group name}"
 
-# northcentralus, and the reason is two constraints stacked on top of each
-# other. Azure for Students carries a policy assignment ("Allowed resource
-# deployment regions") limiting deployments to canadacentral, centralus,
-# francecentral, northcentralus and mexicocentral -- anywhere else fails
-# with RequestDisallowedByAzure, which reads like a permissions error rather
-# than a region one. Of those, canadacentral has no unrestricted x86
-# B-series (only the ARM Standard_B*p* variants, which would need an arm64
-# image), and northcentralus does. Check both before changing this:
+# Some subscriptions limit which regions you can use, and not every region
+# has every size. To see what yours allows:
 #   az policy assignment list --query "[].parameters" -o json
-#   az vm list-skus --location <loc> --resource-type virtualMachines #     --query "[?starts_with(name,'"'"'Standard_B2'"'"')&&length(restrictions)==\`0\`].name" -o tsv
-#   az vm list-skus --location <loc> --resource-type virtualMachines \
-#     --query "[?starts_with(name,'Standard_B')&&length(restrictions)==\`0\`].name" -o tsv
-LOCATION="${LOCATION:-northcentralus}"
+#   az vm list-skus --location <region> --resource-type virtualMachines \
+#     --query "[?length(restrictions)==\`0\`].name" -o tsv
+LOCATION="${LOCATION:?set LOCATION to an Azure region}"
+
+# Any x86 size. Chromium alone peaks near 1 GB, so 2 GB of RAM or more is
+# best. azure-bootstrap.sh adds swap for smaller ones. To resize later:
+#   az vm deallocate -g <resource-group> -n <vm> && \
+#   az vm resize -g <resource-group> -n <vm> --size <vm-size> && \
+#   az vm start -g <resource-group> -n <vm>
+SIZE="${SIZE:?set SIZE to a VM size}"
+
+# The login name for SSH.
+ADMIN_USER="${ADMIN_USER:?set ADMIN_USER to a login name}"
 
 VM="${VM:-catphish}"
 # Must be unique within the region. Azure hands out
@@ -34,19 +38,6 @@ VM="${VM:-catphish}"
 # Let's Encrypt will issue for -- that's why this app needs no purchased
 # domain.
 DNS_LABEL="${DNS_LABEL:-catphish-$RANDOM}"
-
-# B2ats_v2: 2 vCPU, 1 GiB, $7.67/month -- so a $100 student credit runs ~13
-# months, which outlasts the annual renewal cycle. The 4 GiB B2als_v2 is
-# $14.89 and would run out after 6.7, leaving the site down for five months.
-# 1 GiB is tight for headless Chromium, so azure-bootstrap.sh adds swap; the
-# two cores here make that far less painful than a single-core B1s would.
-# (B1s itself is capacity-restricted in both Canadian regions.)
-#
-# If detonation proves too slow, resizing loses nothing:
-#   az vm deallocate -g $RG -n $VM && \
-#   az vm resize -g $RG -n $VM --size Standard_B2als_v2 && \
-#   az vm start -g $RG -n $VM
-SIZE="${SIZE:-Standard_B2ats_v2}"
 
 echo "==> Subscription"
 # No spaces inside --query: the CLI parses the JMESPath as one argument and
@@ -57,14 +48,12 @@ az account show --query '{name:name,user:user.name}' -o tsv
 echo "==> Resource group $RG in $LOCATION"
 # A group's region is fixed when it is created. Re-creating an existing one
 # in a different region fails with InvalidResourceGroupLocation, and worse,
-# az vm create then inherits the OLD region -- which is how a run aimed at
-# canadaeast ended up failing on canadacentral's capacity limits. Say so
-# plainly instead.
+# az vm create then inherits the OLD region. Say so plainly instead.
 EXISTING="$(az group show --name "$RG" --query location -o tsv 2>/dev/null || true)"
 if [ -n "$EXISTING" ] && [ "$EXISTING" != "$LOCATION" ]; then
   echo "ERROR: resource group $RG already exists in $EXISTING, not $LOCATION."
   echo "       Either delete it:  az group delete -n $RG --yes"
-  echo "       or use a new name: RG=catphish-rg2 bash deploy/azure-provision.sh"
+  echo "       or run this again with another name in RG"
   exit 1
 fi
 az group create --name "$RG" --location "$LOCATION" --output none
@@ -79,7 +68,7 @@ az vm create \
   --location "$LOCATION" \
   --image Ubuntu2404 \
   --size "$SIZE" \
-  --admin-username azureuser \
+  --admin-username "$ADMIN_USER" \
   --generate-ssh-keys \
   --public-ip-address-dns-name "$DNS_LABEL" \
   --public-ip-sku Standard \
@@ -100,15 +89,14 @@ echo ""
 echo "============================================================"
 echo "  Hostname : $FQDN"
 echo "  IP       : $IP"
-echo "  SSH      : ssh azureuser@$FQDN"
+echo "  SSH      : ssh $ADMIN_USER@$FQDN"
 echo "============================================================"
 echo ""
 echo "Next:"
 echo "  1. Register this OAuth redirect URI on your Google client:"
 echo "       https://$FQDN/auth/google/callback"
 echo "  2. Copy the bootstrap up and run it:"
-echo "       scp deploy/azure-bootstrap.sh azureuser@$FQDN:~"
-echo "       ssh azureuser@$FQDN 'bash azure-bootstrap.sh'"
+echo "       scp deploy/azure-bootstrap.sh $ADMIN_USER@$FQDN:~"
+echo "       ssh $ADMIN_USER@$FQDN 'bash azure-bootstrap.sh'"
 echo ""
-echo "Cost: ~\$7.67/month against the student credit."
-echo "Watch it at https://portal.azure.com > Cost Management."
+echo "Watch the cost at https://portal.azure.com > Cost Management."

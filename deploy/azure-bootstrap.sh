@@ -1,8 +1,8 @@
 #!/bin/bash
 # Runs ON the Azure VM, once, after azure-provision.sh created it.
 #
-#   scp deploy/azure-bootstrap.sh azureuser@<fqdn>:~
-#   ssh azureuser@<fqdn> 'bash azure-bootstrap.sh'
+#   scp deploy/azure-bootstrap.sh <login>@<your-host>:~
+#   ssh <login>@<your-host> 'bash azure-bootstrap.sh'
 #
 # Installs Docker, adds swap, opens the instance firewall, and clones the
 # repo. It deliberately stops before starting the app, because that needs
@@ -19,8 +19,8 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq ca-certificates curl git
 
 echo "==> Swap"
-# The B1s has 1 GB of RAM. Headless Chromium wants roughly that on its own,
-# so without swap the first detonation OOM-kills either the browser or the
+# Headless Chromium wants roughly 1 GB of RAM on its own, so on a small VM
+# without swap the first detonation OOM-kills either the browser or the
 # app. Chromium's footprint is mostly cold pages, so swap costs speed rather
 # than correctness -- and 4 GB of disk is free where more RAM is not.
 if [ ! -f /swapfile ]; then
