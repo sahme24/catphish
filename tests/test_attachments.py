@@ -11,6 +11,7 @@ from email.message import EmailMessage
 
 import pytest
 
+from threadline import scanner
 from threadline.attachments import analyze_attachments
 from threadline.models import BAD, INFO, OK, WARN
 from threadline.parser import parse_email
@@ -125,6 +126,20 @@ def test_parser_extracts_attachment_blobs_for_mime_email():
     assert parsed.attachment_blobs[0]["data"].startswith(b"%PDF-1.7")
     findings = analyze_attachments(parsed.attachments, parsed.attachment_blobs)
     assert findings[0].severity == BAD
+
+
+def test_an_empty_file_is_not_looked_up(monkeypatch):
+    msg = EmailMessage()
+    msg["From"], msg["To"], msg["Subject"] = "sender@example.com", "user@example.com", "Two files"
+    msg.set_content("See attached.")
+    for name, data in (("empty.pdf", b""), ("full.pdf", b"%PDF-1.7\nHello")):
+        msg.add_attachment(data, maintype="application", subtype="pdf", filename=name)
+    asked = []
+    monkeypatch.setattr(scanner, "reputation_findings",
+                        lambda *a, attachment_hashes=None, **kw: asked.extend(attachment_hashes) or [])
+    case = scanner.scan(msg.as_bytes().decode(), offline=True)
+    assert asked == [hashlib.sha256(b"%PDF-1.7\nHello").hexdigest()]
+    assert [a["filename"] for a in case.attachments] == ["empty.pdf", "full.pdf"]
 
 
 def test_omitted_large_blob_does_not_mismatch_positional_attachment():

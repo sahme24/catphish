@@ -39,6 +39,10 @@ Links point to `REPORTIT_PUBLIC_URL`, or to the site in `OAUTH_REDIRECT_URL`. On
 
 Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` to add **Sign in with Microsoft** for personal and work or school accounts. [Microsoft sign-in](./microsoft-sign-in.md) walks through the free app registration.
 
+## The button inside Gmail (trial, optional)
+
+Set `CATPHISH_GMAIL_CLIENT_ID` to let the add-on in [`gmail-addon/`](../gmail-addon/README.md) ask this server to check an open email. Without it, the button's two addresses don't exist. Checks from Gmail count per Google account, like a guest's, and are never saved. The add-on's two web addresses, in `Check.gs` and `appsscript.json`, must name your own server.
+
 ## AI analyst
 
 With an [Anthropic API key](https://platform.claude.com) in `.env`, guest scans and each account's daily AI scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
