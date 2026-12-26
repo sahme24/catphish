@@ -6,9 +6,11 @@ An Outlook add-in. It puts one button on an open email, on a computer and under 
 - `pane.html`, `pane.css`, `pane.js`: the pane the button opens, served at `/outlook/pane.html`.
 - `icons/`: `static/favicon.svg` in the sizes Outlook asks for.
 
-Opening Outlook, an email or the pane reads nothing. After a tap on **Check this email** in the pane, that one email is read once and sent once to `/api/scan`: the sender, Reply-To, the subject, the first 2,000 visible characters and up to 25 links. That is what the browser extension sends from Outlook. Reply-To only comes along where Outlook can say it, which is not on phones.
+Opening Outlook, an email or the pane reads nothing. After a tap on **Check this email** in the pane, that one email is read once and sent once to `/api/scan`: the sender, Reply-To, the subject, at most 2,000 characters of its words and at most 25 of its links. That is what the browser extension sends from Outlook. Reply-To only comes along where Outlook can say it, which is not on phones.
 
-Only what a person can see is sent. The email is laid out in a frame nobody sees, without loading anything it points to, and words and links that are hidden there (switched off, see-through, tiny, cut off, off the page or in the colour of their background) stay on the device. Words in the colour of their background are still sent when a picture we don't load, a shadow or something else behind them could make them readable. They never take more than half of the room from words that show for sure. If Outlook only gives the plain words, the pane says that the links weren't read.
+What is clearly hidden is never sent. The email is laid out in a frame nobody sees, and words and links that are switched off, see-through, too small to read, cut off, off the page or in the colour of their background stay on the device. The frame may load nothing at all, not from the sender and not from CatPhish's own site.
+
+What clearly shows is sent first. Sometimes the pane can't be sure: words on a picture or a gradient, under something else, behind a filter, in a box somebody has to scroll, or a link that can be tapped but not seen. Those are sent after everything that clearly shows, in at most half of the room (the 2,000 characters and the 25 links) unless the rest of it is free. If Outlook only gives the plain words, the pane says that the links weren't read.
 
 The request carries no cookies, so it counts as a guest's check and is never saved. The pane's own code stores nothing. Microsoft's script, which every add-in must load from Microsoft, keeps a note about the Outlook version for as long as the pane is open.
 
