@@ -1,0 +1,480 @@
+"""The "Check this email" button in Outlook (outlook-addin/), run from its real
+files against a stand-in for Microsoft's script (tests/outlook_addin/standin.js):
+in Node for every request and every answer, in a browser for what a person sees."""
+
+import json
+import re
+import shutil
+import struct
+import subprocess
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+import app as app_module
+from test_site_pages_browser import site  # noqa: F401  (a fixture)
+from threadline import db, scanner
+from threadline.parser import parse_email
+
+ROOT = Path(__file__).resolve().parents[1]
+ADDIN = ROOT / "outlook-addin"
+STANDIN = ROOT / "tests" / "outlook_addin" / "standin.js"
+PANE = "/outlook/pane.html"
+MANIFEST = ET.parse(ADDIN / "manifest.xml").getroot()
+METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "PROPFIND")
+needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+EMAIL = {"from": {"displayName": "Parcel Desk", "emailAddress": "desk@parcels.example"}, "subject": "Your parcel",
+         "text": "Pay the fee at https://parcels.example/pay today.",
+         "headers": "Received: from a.example\r\nTo: sam@home.example\r\nReply-To: Desk\r\n <other@mail.example>\r\nDate: today\r\n"}
+SCAM = {"outcome": {"key": "likely_scam", "label": "Likely scam", "tone": "bad", "advice": "Don't click or reply."},
+        "findings": [{"severity": "info", "title": "Small thing", "detail": "Not a sign.", "weight": 0},
+                     {"severity": "warn", "title": "Third", "detail": "Three.", "weight": 5},
+                     {"severity": "bad", "title": "Odd sender", "detail": "It is desk@parcels.example at 10.0.0.1.", "weight": 40},
+                     {"severity": "warn", "title": "Fourth", "detail": "Four.", "weight": 1},
+                     {"severity": "bad", "title": "Fee", "detail": "See https://parcels.example/pay now.", "weight": 20}],
+        "checks": [], "action_plan": {"next_steps": ["Don't pay.", "Call your bank."]}, "verification_step": "Ask them."}
+FINE = {"outcome": {"key": "nothing_found", "label": "Nothing found", "tone": "ok",
+                    "advice": "That's not a guarantee. Some checks were skipped, and they're listed below."},
+        "findings": [{"severity": "ok", "title": "Files", "detail": "None."}],
+        "checks": [{"name": "Wording", "status": "done", "detail": "No pressure found."},
+                   {"name": "Links", "status": "skipped", "detail": "None."}],
+        "action_plan": {"next_steps": ["Stop. Nothing real needs an answer this minute."]}, "verification_step": "Ask them another way."}
+USED_UP = {"detail": {"message": "You've used today's guest scans. Sign in free to keep scanning.", "needs_auth": True,
+                      "refresh_at": "2026-12-27T00:00:00+00:00"}}
+
+
+def ok(body=SCAM):
+    return {"status": 200, "body": body}
+
+
+def run(taps=1, email=EMAIL, replies=None, **given):
+    made = subprocess.run(["node", str(STANDIN)], capture_output=True, text=True, timeout=30, input=json.dumps(
+        {"taps": taps, "email": email, "replies": [ok()] if replies is None else replies, **given}))
+    assert made.returncode == 0, made.stderr
+    return json.loads(made.stdout)
+
+
+def words(made):
+    return "\n".join(made["screens"][-1]["lines"])
+
+
+# ---- before and at the tap -------------------------------------------------
+
+@needs_node
+def test_nothing_is_read_or_sent_before_the_tap():
+    made = run(taps=0)
+    assert made["calls"] == ["onReady"] and made["sent"] == [] and made["stored"] == []
+    assert made["screens"] == [{"lines": [], "button": "Check this email", "off": False}]
+
+
+@needs_node
+def test_one_tap_sends_the_open_email_once_and_only_what_we_say():
+    made = run()
+    assert made["before"] == ["onReady"]
+    [request] = made["sent"]
+    body = json.loads(request.pop("body"))
+    assert request == {"url": "/api/scan", "method": "POST", "credentials": "omit", "cache": "no-store", "redirect": "error",
+                       "headers": {"Content-Type": "application/json", "Accept": "application/json", "X-CatPhish-Guest-AI": "2"}}
+    assert body == {"kind": "email", "offline": False, "raw": (
+        "From: Parcel Desk <desk@parcels.example>\nReply-To: Desk <other@mail.example>\nSubject: Your parcel\n\n"
+        "Pay the fee at https://parcels.example/pay today.")}
+    # Everything the pane touched in Outlook, each part of the email once.
+    touched = [call for call in made["calls"] if call.startswith("context.mailbox.item.")]
+    assert sorted(set(touched)) == [f"context.mailbox.item.{part}" for part in (
+        "body", "body.getAsync", "from", "getAllInternetHeadersAsync", "itemType", "subject")]
+    assert [call for call in made["calls"] if call.startswith("read as")] == ["read as html", "read as text"]
+    assert made["stored"] == []
+
+
+@needs_node
+def test_more_taps_while_waiting_send_nothing_more():
+    made = run(whileWaiting=3)
+    assert len(made["sent"]) == 1
+    assert made["screens"][1] == {"lines": ["h1: Checking this email", "p: This can take a minute."],
+                                  "button": "Check this email", "off": True}
+    assert len(run(taps=2, replies=[ok(), ok()])["sent"]) == 2, "a tap after the answer is a new check"
+
+
+@needs_node
+@pytest.mark.parametrize("email", [
+    EMAIL, {**EMAIL, "phone": True}, {**EMAIL, "text": "word " * 900}, {**EMAIL, "from": None, "subject": ""},
+    {**EMAIL, "subject": "Hi\r\nReply-To: made@up.example"}, {**EMAIL, "text": ""},
+    {**EMAIL, "from": {"displayName": "desk@parcels.example", "emailAddress": "desk@parcels.example"}},
+])
+def test_the_request_is_the_one_the_extension_makes(email):
+    source = (ROOT / "extension" / "background" / "service-worker.js").read_text(encoding="utf-8")
+    code = "\n".join(re.search(rf"^function {name}\(.*?^}}", source, re.S | re.M).group()
+                     for name in ("cleanText", "originalEmail", "buildScanRequest"))
+    sender = email["from"] or {}
+    name, address = sender.get("displayName", ""), sender.get("emailAddress", "")
+    payload = {"sender": f"{name} <{address}>" if name != address else address, "subject": email["subject"], "links": [],
+               "replyTo": "" if email.get("phone") else "Desk <other@mail.example>", "bodySnippet": email["text"]}
+    theirs = subprocess.run(["node", "-e", code + f"\nconsole.log(JSON.stringify(buildScanRequest('SCAN_EMAIL', {json.dumps(payload)})))"],
+                            capture_output=True, text=True, check=True, timeout=30).stdout
+    [request] = run(email=email)["sent"]
+    assert json.loads(request["body"]) == json.loads(theirs)
+
+
+@needs_node
+def test_a_name_cannot_pass_for_the_address():
+    made = run(email={**EMAIL, "from": {"displayName": 'PayPal <service@paypal.com>"', "emailAddress": "x@evil.example"}})
+    raw = json.loads(made["sent"][0]["body"])["raw"]
+    assert raw.startswith("From: PayPal service@paypal.com <x@evil.example>\n")
+    assert parse_email(raw).from_addr == "x@evil.example"
+
+
+@needs_node
+def test_it_never_tries_to_read_reply_to_where_outlook_cannot_say():
+    made = run(email={**EMAIL, "phone": True})
+    assert "context.mailbox.item.getAllInternetHeadersAsync" not in made["calls"]
+    assert "Reply-To" not in made["sent"][0]["body"]
+
+
+# ---- the owner's rules -----------------------------------------------------
+
+def _code():
+    return "\n".join((ADDIN / name).read_text(encoding="utf-8") for name in ("pane.js", "pane.html"))
+
+
+FORBIDDEN = re.compile(
+    r"display\w*Form|displayDialog|\bsend(?!er)\w*\s*\(|(send|save|set\w*|prepend|append\w*|add\w*|remove\w*|close)Async|attachment"
+    r"|\bews|makeEws|restUrl|convertTo\w*Id|CallbackToken|IdentityToken|AccessToken|\bauth\b|loadCustomProperties|roamingSettings|userProfile"
+    r"|localStorage|sessionStorage|indexedDB|\.cookie|\bcaches\b|serviceWorker|innerHTML|outerHTML|insertAdjacent|\beval\b", re.I)
+
+
+def test_it_can_never_send_draft_or_change_an_email():
+    """The owner's rule: the button never sends or drafts an email. Outlook's
+    ReadItem would let an add-in open a reply window. The code never names a way to."""
+    for name in ("displayReplyForm(", "displayReplyAllFormAsync(", "displayNewMessageForm(", "item.saveAsync(", "item.sendAsync(",
+                 "subject.setAsync(", "body.setSelectedDataAsync(", "item.attachments", "makeEwsRequestAsync(", "ewsUrl",
+                 "restUrl", "getCallbackTokenAsync(", "addFileAttachmentAsync("):
+        assert FORBIDDEN.search(name), name
+    found = FORBIDDEN.search(_code())
+    assert not found, found
+    # And the other way round: these are the only parts of Outlook the code names.
+    used = set(re.findall(r"\bOffice((?:\.\w+)+)", _code())) | set(re.findall(r"\b(?:mailbox|item)((?:\.\w+)+)", _code()))
+    assert used <= {".onReady", ".context", ".context.mailbox", ".context.requirements.isSetSupported", ".AsyncResultStatus.Succeeded",
+                    ".MailboxEnums.ItemType.Message", ".CoercionType.Html", ".CoercionType.Text", ".item", ".itemType", ".subject",
+                    ".from", ".body.getAsync", ".getAllInternetHeadersAsync"}
+    assert re.findall(r"fetch\(([^,]*)", _code()) == ['"/api/scan"']
+
+
+def _all(tag):
+    return [node for node in MANIFEST.iter() if node.tag.rsplit("}", 1)[1] == tag]
+
+
+def _kinds(tag):
+    return [node.get("{http://www.w3.org/2001/XMLSchema-instance}type") for node in _all(tag)]
+
+
+def test_the_manifest_asks_only_to_read_the_open_email():
+    assert [node.text for node in _all("Permissions")] == ["ReadItem"]
+    assert _kinds("ExtensionPoint") == ["MessageReadCommandSurface", "MobileMessageReadCommandSurface"]
+    assert set(_kinds("Action")) == {"ShowTaskpane"}
+    assert [(rule.get("ItemType"), rule.get("FormType")) for rule in _all("Rule")] == [("Message", "Read")]
+    for more in ("ExtendedPermissions", "SupportsSharedFolders", "SupportsPinning", "WebApplicationInfo", "LaunchEvent",
+                 "FunctionFile", "Runtimes", "ConnectedServiceControls"):
+        assert not _all(more), more
+
+
+def test_the_manifest_puts_the_button_on_a_phone():
+    [phone] = _all("MobileFormFactor")
+    icons = [(node.get("size"), node.get("scale")) for node in phone.iter() if node.tag.endswith("}Image")]
+    assert _kinds("Control") == ["Button", "MobileButton"]
+    assert sorted(icons) == sorted((size, scale) for size in ("25", "32", "48") for scale in ("1", "2", "3"))
+
+
+def test_everything_the_manifest_points_to_is_there(monkeypatch):
+    monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", "on")
+    client = TestClient(app_module.app)
+    ids = {node.get("id"): node.get("DefaultValue") for node in MANIFEST.iter() if node.get("id") and node.get("DefaultValue")}
+    named = [node for node in MANIFEST.iter() if node.get("resid")]
+    assert named and all(node.get("resid") in ids for node in named)
+    for node in _all("Image"):
+        if node.get("size"):
+            pixels = int(node.get("size")) * int(node.get("scale") or 1)
+            assert ids[node.get("resid")].endswith(f"/icon-{pixels}.png")
+    ours = {node.get("DefaultValue") for node in MANIFEST.iter() if "/outlook/" in (node.get("DefaultValue") or "")}
+    assert len(ours) == 12
+    for url in ours:
+        reply = client.get(url.removeprefix("https://catphishai.com"))
+        assert reply.status_code == 200, url
+        if url.endswith(".png"):
+            size = int(re.search(r"(\d+)\.png", url).group(1))
+            assert struct.unpack(">II", reply.content[16:24]) == (size, size)
+
+
+def test_it_says_what_the_website_says_before_a_check():
+    def told(page, tag):
+        words = re.search(rf'<p id="{tag}">(.*?)</p>', page.read_text(encoding="utf-8")).group(1)
+        return re.sub(r"<[^>]+>", "", words)
+    ours, scan_page = told(ADDIN / "pane.html", "terms"), told(ROOT / "static" / "scan.html", "quickTerms")
+    assert scan_page == ours + " How data is used"
+    page = (ADDIN / "pane.html").read_text(encoding="utf-8")
+    assert page.index('id="terms"') < page.index('id="check"') and page.count("<button") == 1
+    assert "<a " not in page
+
+
+# ---- the answers -----------------------------------------------------------
+
+@needs_node
+def test_a_scam_answer():
+    made = run()
+    assert made["screens"][-1] == {"off": False, "button": "Check again", "lines": [
+        "h1: Likely scam", "p: Don't click or reply.", "p: Email checked: Your parcel",
+        "h2: Why",
+        "strong: Odd sender", "span: It is desk[at]parcels[.]example at 10[.]0[.]0[.]1.",
+        "strong: Fee", "span: See hxxps://parcels[.]example/pay now.",
+        "strong: Third", "span: Three.",
+        "h2: What to do now", "li: Don't pay.", "li: Call your bank.",
+        "p: We read the start of this email and its links, not attached files. A second opinion, not a guarantee."]}
+
+
+@needs_node
+def test_an_ordinary_answer():
+    lines = run(replies=[ok(FINE)])["screens"][-1]["lines"]
+    assert lines[:2] == ["h1: Nothing found", "p: That's not a guarantee. Some checks were skipped."]
+    assert lines[3:-1] == ["h2: What we noticed", "strong: Wording", "span: No pressure found.",
+                           "h2: What to do now", "p: Ask them another way."]
+
+
+@needs_node
+@pytest.mark.parametrize("title, given", [
+    ("You're offline", {"offline": True, "replies": []}),
+    ("You've used today's checks", {"replies": [{"status": 429, "body": USED_UP}]}),
+    ("CatPhish is busy", {"replies": [{"status": 429, "body": {"detail": "Too many scans."}}]}),
+    ("CatPhish is busy", {"replies": [{"status": 503, "body": {"detail": "Busy."}}]}),
+    ("This email is too large for us", {"replies": [{"status": 413, "body": {"detail": "Too large."}}]}),
+    ("There is nothing to check here", {"email": {"text": ""}, "replies": []}),
+    ("There is nothing to check here", {"replies": [{"status": 400, "body": {"detail": "Paste a message first."}}]}),
+    ("This isn't an email you received", {"email": {**EMAIL, "itemType": "appointment"}, "replies": []}),
+    ("This isn't an email you received", {"email": {**EMAIL, "subject": None}, "replies": []}),
+    ("This isn't an email you received", {"email": {**EMAIL, "none": True}, "replies": []}),
+    ("We couldn't reach Outlook", {"blocked": True, "replies": []}),
+    ("We couldn't reach Outlook", {"email": {"elsewhere": True}, "replies": []}),
+    ("We couldn't reach Outlook", {"email": {"never": True}, "replies": [], "hurry": True}),
+    ("Outlook didn't give us this email", {"email": {**EMAIL, "text": None}, "replies": []}),
+    ("Outlook didn't give us this email", {"email": {**EMAIL, "silent": True}, "replies": [], "hurry": True}),
+    ("This is taking too long", {"replies": [{"hangs": True}], "hurry": True}),
+    ("We couldn't finish the check", {"replies": [{"unreachable": True}]}),
+    ("We couldn't finish the check", {"replies": [{"status": 500, "body": "<h1>Internal Server Error</h1>"}]}),
+    ("We couldn't finish the check", {"replies": [{"status": 200, "body": "<h1>All good, safe</h1>"}]}),
+    ("We couldn't finish the check", {"replies": [{"status": 200, "body": {"verdict": "LIKELY CLEAN"}}]}),
+    ("We couldn't finish the check", {"replies": [{"status": 200, "body": {"outcome": {"key": "safe", "label": "Safe"}}}]}),
+])
+def test_every_failure_says_so_and_never_looks_like_a_result(title, given):
+    made = run(**given)
+    lines = made["screens"][-1]["lines"]
+    assert lines[0] == f"h1: {title}" and len(lines) == 3
+    assert lines[2].startswith("p: There is no result for this email. Until you know more, don't click its links")
+    assert made["screens"][-1]["button"] == "Try again" and not made["screens"][-1]["off"]
+    said = words(made)
+    assert not re.search(r"\bsafe|\bclean\b|nothing found|likely scam|be careful|all good", said, re.I)
+    assert not re.search(r"\d+ (more )?(scans?|checks?)|(scans?|checks?) left", said, re.I)
+    assert made["stored"] == [] and (made["sent"] == []) == (given["replies"] == [])
+
+
+def test_the_failures_name_no_number_of_checks():
+    assert not re.search(r"\b(\d+|three|ten) (free |more |guest )*(scans?|checks?)\b", (ADDIN / "pane.html").read_text() + (ADDIN / "README.md").read_text(), re.I)
+
+
+# ---- the server ------------------------------------------------------------
+
+@pytest.mark.parametrize("value", [None, "", "off", "0", "false"])
+def test_nothing_of_it_exists_while_it_is_off(monkeypatch, value):
+    monkeypatch.delenv("CATPHISH_OUTLOOK_BUTTON", raising=False)
+    if value is not None:
+        monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", value)
+    client = TestClient(app_module.app)
+    files = sorted(f"/outlook/{name}" for name in app_module._OUTLOOK_FILES)
+    assert PANE in files and "/outlook/manifest.xml" in files and "/outlook/README.md" not in files
+    for method in METHODS:
+        for accept in ("*/*", "text/html"):
+            absent = client.request(method, "/no-such-address", headers={"Accept": accept})
+            assert absent.status_code == 404
+            for path in ["/outlook", "/outlook/", "/outlook//", "/outlook/x", PANE + "/", *files]:
+                reply = client.request(method, path, headers={"Accept": accept}, follow_redirects=False)
+                assert (reply.status_code, reply.content) == (404, absent.content), (method, path)
+                assert {k: v for k, v in reply.headers.items() if k != "date"} == dict(absent.headers), (method, path)
+    assert "/outlook" not in client.get("/openapi.json").text
+
+
+def test_only_its_own_files_are_there_when_it_is_on(monkeypatch):
+    monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", "on")
+    client = TestClient(app_module.app)
+    for name in app_module._OUTLOOK_FILES:
+        assert client.get(f"/outlook/{name}").status_code == 200
+        for method in set(METHODS) - {"GET", "HEAD"}:
+            assert client.request(method, f"/outlook/{name}").status_code == 404
+    for path in ("/outlook", "/outlook/", PANE + "/", "/outlook/README.md", "/outlook/%2e%2e/app.py", "/outlook/icons", "/outlook//pane.html"):
+        assert client.get(path, follow_redirects=False).status_code == 404, path
+    assert client.get("/outlook/manifest.xml").headers["content-disposition"] == 'attachment; filename="CatPhish-Outlook.xml"'
+
+
+# What every page sent before the button came, written out.
+CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+       "img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; "
+       "form-action 'self'; frame-ancestors 'none'")
+
+
+def _rules(csp):
+    return {rule.split()[0]: rule.split()[1:] for rule in csp.split("; ")}
+
+
+def test_only_the_pane_can_be_shown_inside_outlook(monkeypatch):
+    monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", "on")
+    client = TestClient(app_module.app)
+    reply = client.get(PANE)
+    assert "x-frame-options" not in reply.headers
+    pane, usual = _rules(reply.headers["content-security-policy"]), _rules(CSP)
+    assert {name for name in usual if pane[name] != usual[name]} == {"script-src", "connect-src", "frame-ancestors"}
+    assert pane["script-src"] == ["'self'", "https://appsforoffice.microsoft.com/lib/1/hosted/",
+                                  "https://ajax.aspnetcdn.com/ajax/3.5/MicrosoftAjax.js"]
+    assert pane["connect-src"] == ["'self'"]
+    assert pane["frame-ancestors"] == ["https://outlook.live.com", "https://outlook.office.com",
+                                       "https://outlook.office365.com", "https://outlook.cloud.microsoft"]
+
+
+def test_every_other_page_keeps_its_headers(monkeypatch):
+    client = TestClient(app_module.app)
+    pages = ["/", "/login", "/history", "/privacy", "/terms", "/guides", "/dashboard", "/iphone", "/healthz", "/api/config",
+             "/static/theme.css", "/no-such-address", "/scan"]
+    for value in ("off", "on"):
+        monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", value)
+        for path in pages:
+            headers = client.get(path).headers
+            assert headers["x-frame-options"] == "DENY", path
+            assert "microsoft" not in headers["content-security-policy"] and "outlook" not in headers["content-security-policy"]
+            if path != "/scan":     # its scripts are named one by one
+                assert headers["content-security-policy"] == CSP, path
+            else:
+                assert headers["content-security-policy"].endswith(CSP.partition("style-src")[2])
+
+
+# ---- in a browser ----------------------------------------------------------
+
+LINKS = "".join(f'<a href="https://shop{n}.example/">Offer {n}</a> ' for n in range(30))
+RICH = f"""<html><head><style>.quiet{{display:none}} @media (min-width:1px){{.wide{{display:none}}}} .back{{display:block !important}}</style>
+<link rel="stylesheet" href="https://track.example/a.css"><meta http-equiv="refresh" content="0;url=https://track.example/go">
+<style>@import url(https://track.example/b.css); body{{background:url(https://track.example/c.png)}}</style></head>
+<body onload="parent.ran = 1"><p>Dear customer,</p><p class="quiet">hidden by its style</p><p class="wide">hidden by its width</p>
+<p style="display:none">hidden here</p><p class="back" style="display:none">shown after all</p>
+<svg><image href="https://track.example/svg.png" width="9" height="9"/></svg>
+<img src="https://track.example/pixel.png" onerror="parent.ran = 1"><script>parent.ran = 1</script>
+<a class="quiet" href="https://hidden.example/">hidden link</a> <a href="https://bank.example/login">Sign in</a>
+<a href="mailto:a@b.example">Write</a> <a href="javascript:parent.ran=1">Tap</a>{LINKS}<p>{'Long words. ' * 400}</p></body></html>"""
+
+
+@pytest.fixture
+def pane(site, monkeypatch):  # noqa: F811
+    """The pane, with an email open and the stand-in where Microsoft's script goes."""
+    monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", "on")
+    browser, base = site
+    opened = []
+
+    def show(email, reply=None, **device):
+        page = browser.new_page(**device)
+        opened.append(page)
+        page.asked, page.blocked, page.sent, page.troubles = [], [], [], []
+        page.on("request", lambda request: page.asked.append(request.url))
+        page.on("requestfailed", lambda request: page.blocked.append(request.url) if request.failure == "csp" else None)
+        page.on("console", lambda message: page.troubles.append(message.text) if message.type == "error" else None)
+        page.on("pageerror", lambda error: page.troubles.append(str(error)))
+        page.add_init_script(f"window.openEmail = {json.dumps(email)}")
+        page.route("https://**/*", lambda route: route.abort())
+        page.route("https://appsforoffice.microsoft.com/lib/1/hosted/office.js",
+                   lambda route: route.fulfill(content_type="text/javascript", body=STANDIN.read_text(encoding="utf-8")))
+        if reply is not None:
+            def answer(route):
+                page.sent.append(route.request.post_data_json)
+                route.fulfill(json=reply)
+            page.route("**/api/scan", answer)
+        page.goto(base + PANE)
+        page.locator("#check").wait_for()
+        return page
+    yield show
+    for page in opened:
+        page.close()
+
+
+def _tap(page):
+    page.locator("#check").click()
+    page.locator("#check:enabled").wait_for()
+
+
+def test_it_sends_the_words_and_links_a_person_sees(pane):
+    page = pane({**EMAIL, "html": RICH}, SCAM)
+    assert page.evaluate("calls") == ["onReady"]
+    page.asked.clear()
+    _tap(page)
+    [sent] = page.sent
+    headers, _, rest = sent["raw"].partition("\n\n")
+    assert headers.splitlines() == ["From: Parcel Desk <desk@parcels.example>", "Reply-To: Desk <other@mail.example>", "Subject: Your parcel"]
+    text, _, links = rest.rpartition("\n\n")
+    assert text.startswith("Dear customer,") and "shown after all" in text and "Sign in" in text and "hidden" not in sent["raw"]
+    assert len(text) <= 2000 < len(text) + 20
+    assert links.splitlines() == ["https://bank.example/login", *(f"https://shop{n}.example/" for n in range(24))]
+    # Nothing the email points to was loaded, nothing in it ran, and nothing stays.
+    # What its styles point to never leaves the browser: the page's own headers stop it.
+    ours = page.url.removesuffix(PANE)
+    outside = {url for url in page.asked if not url.startswith((ours + "/api/scan", ours + "/static/fonts/"))}
+    assert outside == set(page.blocked)
+    assert all("Content Security Policy" in trouble for trouble in page.troubles)
+    assert page.evaluate("[window.ran, localStorage.length, sessionStorage.length, document.cookie, frames.length]") == [None, 0, 0, "", 0]
+    assert page.context.cookies() == []
+    assert "read as text" not in page.evaluate("calls")
+
+
+def test_a_real_check_is_a_guests_and_is_not_saved(pane, monkeypatch, tmp_path):
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "outlook.db"))
+    db.init_db()
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.ai, "is_configured", lambda: False)
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 1)
+    page = pane({"from": {"displayName": "Microsoft account team", "emailAddress": "security@micros0ft-login.example"},
+                 "subject": "Your account will be closed today", "phone": True,
+                 "html": '<p>Unusual sign-in. Verify your password within 24 hours or your account will be suspended.</p>'
+                         '<a href="http://micros0ft-login.example/verify">Verify now</a>'})
+    page.context.add_cookies([{"name": "__session", "value": "someone", "url": page.url}])
+    with page.expect_request("**/api/scan") as asked:
+        _tap(page)
+    assert "cookie" not in asked.value.all_headers()
+    assert page.locator("h1").inner_text() == "Likely scam" and page.locator("#out ul li").count() == 3
+    assert page.locator("a").count() == 0
+    assert "micros0ft-login.example" not in page.locator("main").inner_text()
+    with db._connect() as conn:
+        assert conn.execute("SELECT count(*) FROM scans").fetchone()[0] == 0
+    _tap(page)
+    assert page.locator("h1").inner_text() == "You've used today's checks"
+    assert page.locator("#out p").first.inner_text().startswith("You can check more ")
+
+
+@pytest.mark.parametrize("letters", [16, 32])
+def test_it_fits_a_narrow_pane_and_large_letters(pane, letters):
+    long = {**SCAM, "findings": [{"severity": "bad", "title": "W" * 60, "detail": "https://" + "x" * 90 + ".example", "weight": 9}]}
+    page = pane({**EMAIL, "subject": "Y" * 200}, long, viewport={"width": 320, "height": 570})
+    page.add_style_tag(content=f"html{{font-size:{letters}px}}")
+    for _ in range(2):
+        wide = page.evaluate("[document.documentElement.scrollWidth, document.querySelector('#check').scrollWidth]")
+        assert wide[0] <= 320 and wide[1] <= 320
+        assert page.locator("#check").bounding_box()["height"] >= 44
+        _tap(page)
+
+
+@pytest.mark.parametrize("around, shown", [("https://outlook.live.com/mail/", True), ("https://outlook.cloud.microsoft/mail/", True),
+                                           ("https://outlook.evil.example/", False)])
+def test_only_outlook_can_show_the_pane(pane, site, around, shown):  # noqa: F811
+    page = pane(EMAIL, SCAM)
+    # Both under a name of their own: a browser keeps a website away from this computer's addresses.
+    page.route("https://catphish.example/**", lambda route: route.fulfill(
+        response=route.fetch(url=site[1] + route.request.url.removeprefix("https://catphish.example"))))
+    page.route(around, lambda route: route.fulfill(
+        content_type="text/html", body=f'<iframe src="https://catphish.example{PANE}"></iframe>'))
+    page.troubles.clear()
+    page.goto(around, wait_until="load")
+    assert bool(page.frames[1].locator("#check").count()) is shown
+    assert any("frame-ancestors" in trouble for trouble in page.troubles) is not shown

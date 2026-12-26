@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<!-- No phone turns a word on this page into something to tap. -->
+<meta name="format-detection" content="telephone=no, date=no, address=no, email=no">
+<title>CatPhish</title>
+<link rel="stylesheet" href="/static/theme.css?v=20261224">
+<link rel="stylesheet" href="/outlook/pane.css">
+<!-- Microsoft asks for its script here, before the page, and from its own site. -->
+<script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
+<script src="/outlook/pane.js" defer></script>
+</head>
+<body>
+<main>
+  <p class="brand"><img src="/static/favicon.svg?v=20261224" alt="" width="28" height="28">CatPhish</p>
+  <div id="out" role="status"></div>
+  <p id="terms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the terms.</p>
+  <p id="where">Our terms and how data is used are on the CatPhish website.</p>
+  <button type="button" class="btn primary" id="check">Check this email</button>
+  <noscript><p>This button needs JavaScript, and it's switched off here.</p></noscript>
+</main>
+</body>
+</html>
