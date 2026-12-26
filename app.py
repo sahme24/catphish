@@ -20,6 +20,7 @@ import functools
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import os
@@ -244,9 +245,13 @@ def _for_this_site(rules: str, request: Request) -> str:
     """The rules with our own live connection spelled out. 'self' is supposed
     to cover it under CSP3, but enough browsers disagree that the scan page
     could not connect without this."""
-    host = (request.headers.get("x-forwarded-host")
-            or request.headers.get("host", "")).split(",")[0].strip()
+    host = request.headers.get("host", "")
+    if _trust_proxy():    # its own word is the last one, as in _client_ip_hash
+        named = [p.strip() for p in request.headers.get("x-forwarded-host", "").split(",") if p.strip()]
+        host = named[-1] if named else host
     if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
+        return rules
+    if _CANONICAL_HOST and host.split(":")[0].lower() != _CANONICAL_HOST:
         return rules
     ours = f"wss://{host}" if _is_https(request) else f"ws://{host} wss://{host}"
     return rules.replace("connect-src 'self';", f"connect-src 'self' {ours};")
@@ -1219,6 +1224,21 @@ def _trust_proxy() -> bool:
     )
 
 
+def _guest_network(ip: str) -> str:
+    """The address, or the network, a guest is counted by. One phone or home
+    can hold many IPv6 addresses. An IPv4 address must stay as it is, or the
+    counts already kept would start again."""
+    try:
+        parsed = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if parsed.version == 4:
+        return ip
+    if parsed.ipv4_mapped:
+        return str(parsed.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
+
+
 def _client_ip_hash(client_host: str | None, headers) -> str:
     ip = ""
     if _trust_proxy() and headers is not None:
@@ -1227,9 +1247,7 @@ def _client_ip_hash(client_host: str | None, headers) -> str:
         ip = xff_parts[-1] if xff_parts else ""
     if not ip:
         ip = client_host or "unknown"
-    if ":" in ip:
-        ip = email_signin.network_key(ip)    # one home has many of these addresses
-    return db.scramble(hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32])
+    return db.scramble(hashlib.sha256(f"catphish-ip:{_guest_network(ip)}".encode("utf-8")).hexdigest()[:32])
 
 
 def _guest_ip(connection) -> str:
