@@ -108,12 +108,12 @@ def test_no_full_address_is_printed():
         before, after = message["link"]
         assert (before is None and after is None) or (before.endswith("-") and after.startswith("."))
     assert not re.search(r"[a-z0-9-]\.click", MARKUP + SCRIPT)
-    assert re.findall(r"@[\w.-]+", SCRIPT) == ["@marlbrook-help.example"]
+    assert re.findall(r"@[\w.-]+", SCRIPT) == ["@td-help.example"]
 
 
 def test_one_example_is_an_email_and_two_are_texts():
     """test_drawn_answers.py runs the email the ways a phone can send one."""
-    assert re.findall(r'from: "([^"]+)"(.*?)body:', SCRIPT, re.S)[0][0] == "Marlbrook Bank"
+    assert re.findall(r'from: "([^"]+)"(.*?)body:', SCRIPT, re.S)[0][0] == "TD Bank"
     assert ['subject: "' in top for top in re.findall(r"\{ from: (.*?)body:", SCRIPT, re.S)] == [True, False, False]
 
 
@@ -121,15 +121,15 @@ def test_the_email_looks_and_opens_like_one(site):  # noqa: F811
     browser, base = site
     page = _phone(browser, base, "iphone", reduced_motion="reduce")
     rows = page.locator("#phoneList button")
-    assert rows.first.inner_text().split("\n")[:4] == ["Marlbrook Bank", "10:32", "Email", "Your account is locked"]
+    assert rows.first.inner_text().split("\n")[:4] == ["TD Bank", "10:32", "Email", "Your account is locked"]
     assert all("Text message" in rows.nth(i).inner_text() for i in (1, 2))
     rows.first.tap()
     opened = page.locator("#phoneMessage")
     assert opened.get_by_role("heading", name="Your account is locked").is_visible()
-    assert opened.get_by_text("alerts@marlbrook-help.example").is_visible() and opened.locator(".bubble").count() == 0
+    assert opened.get_by_text("alerts@td-help.example").is_visible() and opened.locator(".bubble").count() == 0
     page.locator("#phoneCheck").tap()
     page.locator("#phoneCard").wait_for(state="visible")
-    assert page.locator("#phoneCard > .about").inner_text() == "Email from Marlbrook Bank"
+    assert page.locator("#phoneCard > .about").inner_text() == "Email from TD Bank"
     page.context.close()
 
 
@@ -218,7 +218,7 @@ def test_it_works_from_a_keyboard_and_focus_follows(site):  # noqa: F811
     assert page.evaluate(focused) == "phoneCheck" and page.locator("#phoneMessage").is_visible()
     page.keyboard.press("Shift+Tab")
     page.keyboard.press("Enter")
-    assert page.evaluate(focused).startswith("Marlbrook Bank")
+    assert page.evaluate(focused).startswith("TD Bank")
     page.context.close()
 
 
