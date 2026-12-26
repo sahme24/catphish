@@ -178,7 +178,7 @@ def exercise(directory, api, token, sample, opened, calls, seen):
         assert len(opened) == 3
         assert not page.locator(".cp-evidence").count()
         assert "error" not in page.locator("#resultBox").get_attribute("class")
-        for word in ("network", "IP", "device", "today", "a day", "tomorrow", "Wi-Fi"):
+        for word in ("network", "IP", "device", "a day", "tomorrow", "Wi-Fi", "3", "10"):
             assert word not in offer, (word, offer)
         print("PASS a fourth guest scan offers a free sign-in, with no error and no counting rules")
 
@@ -186,7 +186,7 @@ def exercise(directory, api, token, sample, opened, calls, seen):
         # click on Connect, the tab closes itself and the refused check runs
         # again on its own.
         with ctx.expect_page() as opening:
-            page.get_by_role("button", name="Sign in free").click()
+            page.get_by_role("button", name="Sign in free for more scans").click()
         signin = opening.value
         signin.wait_for_url("**/login?from=extension*")
         assert "this tab closes by itself" in signin.locator(".lead").inner_text()
