@@ -39,6 +39,10 @@ Links point to `REPORTIT_PUBLIC_URL`, or to the site in `OAUTH_REDIRECT_URL`. On
 
 Set `MICROSOFT_CLIENT_ID` and `MICROSOFT_CLIENT_SECRET` to add **Sign in with Microsoft** for personal and work or school accounts. [Microsoft sign-in](./microsoft-sign-in.md) walks through the free app registration.
 
+## The button in Outlook (trial, optional)
+
+Set `CATPHISH_OUTLOOK_BUTTON=on` to serve the add-in in [`outlook-addin/`](../outlook-addin/README.md), which puts **Check this email** on an open email in Outlook. Without it, every address under `/outlook/` answers 404. The add-in reads one email, only after the tap, and sends it to `/api/scan` as a guest's check, so nothing is saved. Outlook needs HTTPS, and every address in `manifest.xml` must name your own server.
+
 ## AI analyst
 
 With an [Anthropic API key](https://platform.claude.com) in `.env`, guest scans and each account's daily AI scans can get an AI review that weighs the evidence and sets the verdict. The AI sees a filtered excerpt and findings with links reduced to domains; it never visits anything.
