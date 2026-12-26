@@ -46,7 +46,7 @@ CatPhish is a free, not-for-profit, open-source project. Show it a message you'r
 - **In Gmail and Outlook.** The browser extension for Chrome, Brave and Firefox puts a small CatPhish button on the email you have open. One click checks it and shows the result right beside the message. The toolbar button checks a pasted email, text, link or screenshot.
 - **On the website.** Paste an email or a text, or upload a screenshot, at [catphishai.com](https://catphishai.com).
 - **Short guides.** [Is this message real?](https://catphishai.com/guides) covers road tolls, parcels, tax offices and Interac e-Transfers. The facts come from official pages, and each guide links to them.
-- **Free to start.** 3 AI checks a day without an account, 10 with a free one, which also keeps your history. You can add your own API key (Claude, OpenAI or Google) on the website and check as much as your key allows.
+- **Free to start.** No account is needed to try it. A free account gives you more checks and keeps your history. You can add your own API key (Claude, OpenAI or Google) on the website and check as much as your key allows.
 - **Private by design.** Your message is checked and then thrown away. CatPhish keeps the result, never the message. See the [privacy policy](https://catphishai.com/privacy).
 
 ## On your phone
