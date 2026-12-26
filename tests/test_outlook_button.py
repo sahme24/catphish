@@ -622,15 +622,28 @@ def test_nothing_hidden_is_sent(pane, around):
     assert text.split("\n")[0] == "Before." and "I need five gift cards" in text and links == ["http://sign-in.example/verify"]
 
 
-@pytest.mark.parametrize("html", [
-    '<body style="display:none"><style>.leak{color:red}</style><p>SECRET</p></body>',
-    '<body style="visibility:hidden"><p>SECRET</p></body>', '<details><summary>More</summary>SECRET <p>SECRET</p></details>',
+@pytest.mark.parametrize("html, unread", [
+    ('<body style="display:none"><style>.leak{color:red}</style><p>SECRET</p></body>', True),
+    ('<body style="visibility:hidden"><p>SECRET</p></body>', True), ("<style>body{opacity:0}</style><p>SECRET</p>", True),
+    ('<details><summary>More</summary>SECRET <p>SECRET</p></details>', False),
 ])
-def test_a_hidden_page_gives_no_words(pane, html):
+def test_a_hidden_page_gives_no_words(pane, html, unread):
     page = pane({**EMAIL, "html": html, "phone": True}, SCAM)
     _tap(page)
     [sent] = page.sent
     assert "SECRET" not in sent["raw"] and "leak" not in sent["raw"]
+    # Outlook may show those words all the same, so the pane never says it read them.
+    said = page.locator("#out").inner_text()
+    assert ("We couldn't read this email's words, so be careful with it." in said) is unread
+    assert ("We read this email's sender, subject and links, not its words or attached files." in said) is unread
+    assert ("We read the start of this email" in said) is not unread
+
+
+def test_an_email_of_only_pictures_has_no_words_to_miss(pane):
+    page = pane({**EMAIL, "html": f'<a {TO}><img {PIC} width="600" height="300"></a>', "phone": True}, SCAM)
+    _tap(page)
+    said = page.locator("#out").inner_text()
+    assert "couldn't read" not in said and "We read the start of this email and its links, not attached files." in said
 
 
 @pytest.mark.parametrize("style", [
