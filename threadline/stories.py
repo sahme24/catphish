@@ -239,6 +239,39 @@ _SERVICE = (r"(?:a/?c(?:count)?s?|ac+ounts?|cards?|sim(?: ?card)?|(?:mobile )?nu
 _CUT = (r"(?:blo[ck]{1,3}(?:ed|s)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled?|restricted|"
         r"limited|locked|frozen?|freezed?|expired?|closed?|on hold|dis-?conn?ected?|(?<!to )stop(?:ped)?|red flagged|"
         r"compromised|banned|inoperative|(?<!to )cancel(?:l?ed)?|dormant)")
+# A reminder of a visit that offers "To change or cancel, call us" leaves the choice to you. If the only
+# card in it is one to bring along, and it has no link, no free number to call, no sum and no word of
+# trouble, that is no threat to cut you off.
+_A_VISIT = _any(r"\b(?:appointments?|appt|booking|reservation|exam|check-?up|consultation)\b",
+                r"\b(?:your|the|a|next|this|upcoming) visits?\b",
+                r"\bsee you (?:on |at |this |next )?(?:mon|tue|wed|thu|fri|sat|sun|today|tomorrow)")
+_YOURS_TO_CANCEL = _any(r"\bto (?:\w+,? )?(?:change|changes|move|reschedule|rebook|modify|postpone|amend|update|confirm|manage)"
+                        r"(?:,? or |/ ?)(cancel)\b")
+_NOT_A_VISIT = _any(r"\b(?:charg\w*|debit\w*|bill(?:ed|ing)|fees?|pay|paid|payments?|due|overdue|unpaid|refund\w*|fines?|"
+                    r"penalt\w*|verif\w*|declin\w*|renew\w*|fail\w*|expir\w*|invalid|suspen\w*|lock\w*|block\w*|frozen|"
+                    r"freez\w*|hold|restrict\w*|disabl\w*|deactivat\w*|terminat\w*|fraud\w*|unusual|suspicious|security|"
+                    r"alert|urgent\w*|immediately|attention|arrest\w*|legal|court|police|warrant\w*|officers?|sheriff|"
+                    r"bailiff|unauthori[sz]ed|breach\w*|stolen|hack\w*|compromis\w*|payee|transfer\w*|"
+                    r"inr|usd|cad|gbp|eur|aud|rs)\b",
+                    r"\b\d+[.,]\d\d\b", r"https?://", r"\bwww\.", r"(?<![\w-])[\w-]{1,63}\.(?:com|ca|net|org|info|co|io|us|uk|xyz|top|site|"
+                    r"online|link|click|example)\b", r"(?<!\d)(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?\d{3}[ .-]?\d{4}")
+# The cards a clinic, a vet or a salon asks you to bring. Not a bank card: nobody needs it at a visit.
+_TO_BRING = (r"(?:(?:\w+ )?(?:health|insurance|benefits?|vaccin\w*|immuni[sz]ation|loyalty|ohip|ramq|medical|dental|drug|"
+             r"prescription|student|library) (?:insurance )?cards?|(?:photo )?ids?)")
+_YOURS_TO_BRING = _any(rf"\bbring (?:along )?(?:your|the|a|any) {_TO_BRING}(?:,? (?:and|or) (?:your |a |any )?{_TO_BRING})?\b")
+_A_SERVICE = _any(rf"\b{_SERVICE}\b")
+
+
+def _cut_words(text: str) -> str:
+    """What the check for a threat to cut you off reads: in a plain reminder of a visit, the "cancel" you
+    are offered is blanked, keeping every other word where it was."""
+    if not _A_VISIT.search(text) or _MONEY.search(text) or _NOT_A_VISIT.search(text):
+        return text
+    if _A_SERVICE.search(_YOURS_TO_BRING.sub(" ", text)):
+        return text
+    return _YOURS_TO_CANCEL.sub(lambda m: m.group()[:m.start(1) - m.start()] + "      " + m.group()[m.end(1) - m.start():], text)
+
+
 _WAS_CUT = (r"(?:block(?:ed)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled|restricted|limited|locked|"
             r"frozen|expired?|closed?|on hold|dis-?connected|stop(?:ped)?|red flagged|compromised)")
 # "Service Canada: our offices are closed on Monday" closes nothing of yours.
@@ -1371,7 +1404,7 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
     if not_the_office:
         start = _CARD_RAN_OUT.sub(" ", start)
     # A real link proves nothing about the number next to it.
-    if hosts and _PHONE.search(start) and _PRESSES_HARD.search(start) and _near(_CUT_OFF, _DO_IT, start):
+    if hosts and _PHONE.search(start) and _PRESSES_HARD.search(start) and _near(_CUT_OFF, _DO_IT, _cut_words(start)):
         return _cut_off_warning()
     # The bank's real link next to the scammer's own phone number.
     if _NOT_ME.search(start) and _CALL_FAST.search(start) and _PAID.search(start) and not _CARD_NUMBER.search(start):
@@ -1411,8 +1444,9 @@ def _text_story(text: str, hosts: list[str], official: tuple[str, ...], own: tup
             return warn("Points about to expire",
                         "It says your points are about to expire and gives a link to cash them in. Check your points "
                         "in the company's own app instead.")
+        cut = _cut_words(seen)
         if not told_why and (
-                _near(_CUT_OFF, _DO_IT, seen) or _near(_ID_UPDATE, _DO_IT, seen) or _DEAR_CUT.search(seen) or (sent and _CUT_OFF.search(seen) and not _TOP_UP.search(seen))):
+                _near(_CUT_OFF, _DO_IT, cut) or _near(_ID_UPDATE, _DO_IT, seen) or _DEAR_CUT.search(cut) or (sent and _CUT_OFF.search(cut) and not _TOP_UP.search(seen))):
             return _cut_off_warning()
         if not told_why and (_near(_BAD_ADDRESS, _DO_IT, seen) or _near(_BAD_ADDRESS, _FIX_ADDRESS, seen)):
             return warn("Parcel with a wrong address",
