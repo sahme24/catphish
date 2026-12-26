@@ -28,6 +28,7 @@ from .stories import (
     story_findings, text_story_findings, unwrap, vouched_for,
 )
 from .text_calls import call_findings
+from .text_classics import classic_findings
 from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
@@ -223,7 +224,8 @@ def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own:
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text, sites)
+            french_findings(text, sent, sites, not read) or trick_findings(text) or call_findings(text, sites) or \
+            classic_findings(text)
         if found:
             return found
     return []
