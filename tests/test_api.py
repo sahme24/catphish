@@ -827,6 +827,7 @@ def test_ws_investigate_enforces_its_own_daily_allowance():
             os.environ["REPORTIT_AGENT_API_KEY"] = had_key
     assert msg["type"] == "quota"
     assert msg["refresh_at"] is not None
+    assert msg["message"] == "You've used today's deep investigations."   # no number
 
 
 def test_config_says_whether_deep_investigation_is_available():
