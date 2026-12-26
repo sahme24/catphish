@@ -18,6 +18,9 @@ SCAMS = {
         "Fern Pay: you received payment of $640.00. Click and download to receive",
         "Your account has $9,000 on hold, press the button below and register to withdraw it",
         "The Fern refund team has requested money from you, please approve",
+        # Money that is there, if a tax or fee is paid first.
+        "Fern Trade: your profit of $3,400 can be withdrawn today. A $250 tax payment releases the funds. Call 647-555-0123",
+        "Your Oak Coin balance of $12,800 can be cashed out now. Pay the $400 withdrawal fee to release it, then call your adviser",
     ],
     "Refund you have to confirm": [
         "Refund verification request: check your card on our page before Friday",
@@ -61,6 +64,9 @@ SCAMS = {
         "This is attorney Mark Fern. Your grandson has been arrested after a crash. Bail is $8,000, tell nobody",
         "Nana its Leo, im in jail. please e-transfer 2,000 dollars to my lawyer, ill pay you back",
         "Your daughter is at the police station. Pay $1,200 in gift cards and she can go home",
+        # Somebody who speaks for them.
+        "This is Officer Birch. I'm calling about your grandson. He is in custody after a crash and you need to post a cash bond today",
+        "I represent your granddaughter. After the accident she is in custody. Pay the $1,800 bond at 416-555-0199 and keep this between us",
     ],
     "Business deal from a stranger": [
         "I'm a widow with no children and wish to give my funds to you for orphans. For details, contact me",
@@ -258,6 +264,9 @@ ORDINARY = [
     "Officers will visit your office on Tuesday for the fire drill.",
     "I'm interested in your dresser. Can my husband come tonight and pay cash?",
     "We owe you $40 for the tickets, send me your e-transfer email.",
+    "Your GIC of $5,000 can be withdrawn early. A $50 fee applies, ask us at the branch.",
+    "I'm representing your son. He is in custody and the bail hearing is tomorrow at 9. Call me at 613-555-0100.",
+    "Your $200 cash back can be converted to points in the Oak app. No fee.",
     "Oak Bank: a payment of $640 was sent to your account by Fern Global payroll.",
     "Fern Cafe: $5 was credited to your wallet for your birthday. Enjoy!",
     "Download our app to see your deposit slips. Oak Credit Union",

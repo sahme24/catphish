@@ -176,7 +176,7 @@ _MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in
 
 # "Verify your identity at https://larkfield.example": a shop puts its links behind buttons and pictures.
 _OF_YOURS = r"(?:verification|validation|payment|security|identity|account|activation|renewal|delivery|claim|log-?in|sign-?in)"
-_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|re-?set|apply|enroll?|claim|collect|pay|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
+_DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|re-?set|apply|enroll?|(?:re-?)?claim|collect|pay|acknowledg\w*|reinstate|undo|make (?:a |the |your )?payment|re-?route|nominate|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
           rf"settle|resolve|submit|redeem|check|receive|release|unblock|fix|avoid|complete (?:\S{{1,20}} ){{0,2}}{_OF_YOURS}|action (?:is )?(?:required|needed)|"
           r"(?:r[e\u00e9]-?)?(?:v[e\u00e9]rifi|confirm|valid|activ|initialis|renouvel|s[e\u00e9]curis|d[e\u00e9]pos|d[e\u00e9]bloqu|r[e\u00e9]cup[e\u00e9]r|r[e\u00e9]clam|annul|pay|accept|r[e\u00e9]gl)e[rz]|"
           r"mett(?:ez|re) [\u00e0a] jour|rece(?:voir|vez)|[e\u00e9]viter|(?:connectez|identifiez|inscrivez)-vous|(?:se|vous) connecter)")
