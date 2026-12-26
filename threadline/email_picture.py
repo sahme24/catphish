@@ -11,7 +11,6 @@ other word.
 from __future__ import annotations
 
 import re
-from dataclasses import replace
 from itertools import islice
 
 from .disguise import reveal
@@ -21,8 +20,8 @@ from .known_numbers import CALLS, as_links
 from .letters import letter_findings
 from .models import WARN, Finding
 from .parser import ParsedEmail
-from .stories import _CHAT_APP, _EMAIL_PHONE, _JOB_STORY, _STORIES, _any, _flat, email_story_findings, sentences, vouched_for
-from .urlscan import _registered_domain, bare_links
+from .stories import _EMAIL_PHONE, _STORIES, _any, _flat, email_story_findings, sentences, vouched_for
+from .urlscan import bare_links
 
 _TOP = 16           # lines: a long subject takes four or five of them
 _FOOT = 220         # characters: the buttons under an email
@@ -160,20 +159,6 @@ def email_findings(message: str, name: str = "", address: str = "", sure: bool =
     return sorted(said, key=lambda f: -f.weight)[:1]
 
 
-# Shops and newsletters say these things in most of their emails, and an email is long enough to
-# hold both halves of a story by chance. The first ones prove nothing there, the others a little.
-_ONLY_IN_TEXTS = frozenset((
-    "Account problem with an unknown link", "\"Wasn't you?\" with an unknown link", _JOB_STORY))
-_LITTLE = frozenset((
-    "Common scam story with a link", "Threat to cut you off", "Prize you didn't enter for", "Parcel with an unknown link",
-    "Payment to sort out with an unknown link", "Money on offer with an unknown link"))
-# Few ordinary emails tell these two next to a strange link.
-_STILL_COUNT = tuple(f"It talks about {_STORIES[key][2]} " for key in ("parcel", "refund"))
-# "irs-rebate-portal.example": shops hardly ever have such a name, and scam sites often do.
-_MADE_UP = re.compile(r"(?=.*-)(?:.*-.*-|.*(?:secur|verif|valid|log-?in|sign-?in|auth|claim|refund|rebate|sync|updat|account|support|confirm|release|recover|unlock|billing|payment|portal|"
-                      r"service|alert|wallet|renew|reward|bonus|deliver|parcel|track|share ?point|one ?drive|docu ?sign|drop ?box))")
-
-
 # "Verify your identity at https://larkfield.example": a shop puts its links behind buttons and pictures.
 _OF_YOURS = r"(?:verification|validation|payment|security|identity|account|activation|renewal|delivery|claim|log-?in|sign-?in)"
 _DO_IT = (r"(?:(?:re-?)?(?:verify|confirm|update|restore|review|validate|activate|unlock|authenticate|schedule)|re-?set|apply|enroll?|(?:re-?)?claim|collect|pay|acknowledg\w*|reinstate|undo|make (?:a |the |your )?payment|re-?route|nominate|deposit|renew|cancel|sign ?in|log ?in|recover|secure|accept|"
@@ -260,23 +245,6 @@ def calls_the_company(words: str) -> bool:
     hosts = [link["host"].lower().strip(".") for link in islice(_LINK.finditer(words), 100)]
     hosts += [link.split("/")[2].lower() for link in bare_links(words)] + [mail[1].lower() for mail in islice(_WRITE_TO.finditer(words), 50)]
     return all(map(vouched_for, hosts))
-
-
-def in_an_email(told: list[Finding], sites: list[str], sure: bool = True, asked: bool = False, words: str = "") -> list[Finding]:
-    """What a story made for text messages is worth in an email. `sites` are the ones its links go to.
-    `sure` is False when it could be a long text message, and those do offer jobs. `asked` says that one
-    of these links stands right behind what the email wants you to do. `words` is the message."""
-    if not told or told[0].title not in _LITTLE | _ONLY_IN_TEXTS or told[0].detail.startswith(_STILL_COUNT) or \
-            any(_MADE_UP.match(_registered_domain(site).rsplit(".", 1)[0]) for site in sites):
-        return told
-    if told[0].title == _JOB_STORY:
-        return told if not sure or _CHAT_APP.search(words) else []      # a company answers by email
-    if asked:
-        return told
-    if told[0].title in _ONLY_IN_TEXTS:
-        return []
-    detail = told[0].detail.replace("Scam texts often", "Scam emails often")
-    return [replace(told[0], weight=10, detail=f"{detail} Real companies write about this too, so on its own it is only a small sign.")]
 
 
 # ---- what shops and clinics write in an email -------------------------------
