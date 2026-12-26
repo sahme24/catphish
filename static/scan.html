@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scan a message · CatPhish AI</title>
-<meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. 3 free AI scans a day without an account.">
+<meta name="description" content="Paste a suspicious email or text and CatPhish AI explains every reason behind the verdict. No account needed.">
 <link rel="icon" href="/favicon.ico?v=20261216" sizes="any">
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg?v=20261224">
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
@@ -98,10 +98,13 @@
   .limit-note{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:14px;line-height:1.55;}
   .limit-note p{margin:0 0 8px;}
   .limit-note p:last-child{margin:0;}
+  #guestNotice{margin-bottom:14px;font-size:14px;line-height:1.55;}
+  #guestNotice:not(.limit-note){color:var(--dim);}
+  #guestNotice .btn{margin-top:10px;}
   .friendly-tip{margin:16px 0 8px;font-size:16px;}
   .friendly-tip strong{display:block;font-weight:600;margin-bottom:4px;}
   .kind-note{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:20px;}
-  .form-error .btn,#quickNote .btn{display:flex;margin-top:10px;}
+  .form-error .btn,#quickNote .btn{display:flex;width:fit-content;margin-top:10px;}
   #feedbackMsg a{display:inline-block;padding:6px 0;margin-left:6px;text-decoration:underline;outline-offset:1px;}
   ol.advice{margin:0;padding-left:20px;}
   ol.advice li{margin:8px 0;font-size:15px;color:var(--dim);line-height:1.6;overflow-wrap:anywhere;}
@@ -196,7 +199,7 @@
   .own-key-model select{font:inherit;padding:6px 10px;border-radius:8px;border:1px solid var(--line);
     background:var(--bg);color:var(--ink);}
 
-  /* At 375px the intake header needs ~485px for its title, quota chip
+  /* At 375px the intake header needs ~485px for its title, key chip
      and both tabs, so the tab group sat 110px past the right edge: the
      Email tab was half cut and the SMS tab was off-screen entirely,
      which also made the whole page scroll sideways. The header wraps
@@ -234,6 +237,10 @@
   html[data-device="phone"] #intake .intake-row .btn.primary{order:-1;}
   html[data-device="phone"] #intake :is(#error,#guestNotice,#intakeLimit,#scanPrivacy,#ownKeyCard){order:4;}
   html[data-device="phone"] #intake #error{order:3;}
+  /* The tabs are gone here, so without the chip nothing is left beside the title. */
+  html[data-device="phone"] #intake .panel-head > div:has(> #ownKeyChip.hidden){display:none !important;}
+  /* Out of guest scans: said before the buttons, not under them. */
+  html[data-device="phone"] #intake #guestNotice.out{order:-1;}
   html[data-device="phone"] #intake.typing .quick,
   html[data-device="phone"] #intake:not(.typing) :is(#senderRow,#shotRow,#rawInput,.intake-row .btn),
   html[data-device="phone"] #intake .mode-tabs,
@@ -442,9 +449,8 @@
   h2.panel-title{line-height:inherit;letter-spacing:inherit;}
   #pageTitle:focus,#progressTitle:focus,#verdict:focus,#aiSummary:focus,#deepStatus:focus{outline:none;}
   #intake input:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
-  #guestLogin,#error a,#quickNote a{text-decoration:underline;}
+  :is(#error,#quickNote) a:not(.btn){text-decoration:underline;}
   /* Taller to tap, without moving the words around it. */
-  #guestLogin{display:inline-block;padding:12px 0;margin:-12px 0;}
   #senderPanel .panel-head a{padding:11px 0;margin:-11px 0;}
   #skip{position:absolute;left:16px;top:-80px;z-index:90;}
   #skip:focus{top:12px;background:var(--panel);}
@@ -478,7 +484,7 @@
     <div class="panel-head">
       <h2 class="panel-title" id="intakeTitle">Paste a suspicious email</h2>
       <div style="display:flex;align-items:center;gap:12px;">
-        <span class="chip meta hidden" id="preQuota"></span>
+        <span class="chip meta hidden" id="ownKeyChip"></span>
         <div class="mode-tabs" role="group" aria-label="Kind of message">
           <button class="mtab active" id="modeEmail" aria-pressed="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
           <button class="mtab" id="modeSms" aria-pressed="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
@@ -517,9 +523,9 @@
         <span id="shotMeta" role="status" style="font-size:12.5px;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).</span>
         <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:12px;">Remove</button>
       </div>
-      <div id="guestNotice" class="hidden" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);font-size:14px;line-height:1.55;">
-        <span id="guestIntro">3 free AI scans a day, no account needed.</span>
-        <a id="guestLogin" href="/login?next=/scan">Sign in free for 10 a day.</a>
+      <div id="guestNotice" class="hidden">
+        <div id="guestIntro">No account needed.</div>
+        <a class="btn hidden" id="guestLogin" href="/login?next=/scan">Sign in free for more scans</a>
       </div>
       <div id="intakeLimit" class="limit-note hidden" style="margin-bottom:14px;"></div>
       <textarea id="rawInput" spellcheck="false" aria-labelledby="intakeTitle" aria-describedby="scanPrivacy"></textarea>
@@ -670,7 +676,7 @@
       </p>
       <div class="panel-body guest-options hidden" id="guestUpgradePanel" style="border-top:1px solid var(--line);">
         <p id="guestUpgradeMeta"></p>
-        <a class="btn" id="guestSignIn" href="/login?next=/scan">Sign in free for 10 AI scans a day</a>
+        <a class="btn" id="guestSignIn" href="/login?next=/scan">Sign in free for more scans</a>
         <button class="btn" id="scanAnother" type="button">Scan another message</button>
       </div>
     </div>
@@ -796,7 +802,6 @@
     <div class="panel lift" id="aiPanel" style="margin-bottom:20px;display:none;">
       <div class="panel-head">
         <h2 class="panel-title">Why this result</h2>
-        <span class="chip" id="aiQuota" style="background:var(--primary-wash);color:var(--primary);"></span>
       </div>
       <div class="panel-body">
         <div id="aiIntro" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
@@ -819,7 +824,6 @@
     <div class="panel" id="deepPanel" style="margin-bottom:20px;display:none;">
       <div class="panel-head">
         <h2 class="panel-title">Deep investigation</h2>
-        <span class="chip" id="deepQuota" style="background:var(--primary-wash);color:var(--primary);"></span>
       </div>
       <div class="panel-body">
         <div id="deepIntro" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
@@ -1151,12 +1155,11 @@ function setScanError(message, needsAuth = false, again = null) {
   const errEl = $("error");
   errEl.textContent = message || "";
   if (needsAuth) {
-    errEl.appendChild(document.createTextNode(" "));
+    $("guestNotice").classList.add("hidden");   // it may still say no account is needed
     const a = document.createElement("a");
     a.href = "/login?next=/scan";
-    a.textContent = "Sign in free →";
-    a.style.color = "var(--primary)";
-    a.style.fontWeight = "600";
+    a.className = "btn";
+    a.textContent = "Sign in free";
     errEl.appendChild(a);
   }
   if (again) {
@@ -1175,18 +1178,21 @@ function fmtTime(iso){
   return CatPhishTime.clock(iso);
 }
 
-let aiEnabled = false, aiLimit = 10, anonLimit = 3;
+let aiEnabled = false;
 
+const GUEST_OUT = "You've used today's guest scans. Sign in free to keep scanning.";
+
+/* How many scans are left is never said, only that they ran out (owner
+   decision, 26 Dec 2026). */
 function guestNotice(left, available){
-  $("guestNotice").classList.remove("hidden");
-  $("guestLogin").textContent = `Sign in free for ${aiLimit}${left && available ? "" : " AI scans"} a day.`;
-  $("guestIntro").textContent = !left ? "You’ve used today’s guest scans."
-    : available ? `${anonLimit} free AI scans a day, no account needed.`
+  const out = left === 0, box = $("guestNotice");
+  box.classList.remove("hidden");
+  box.classList.toggle("out", out);
+  box.classList.toggle("limit-note", out || !available);
+  $("guestLogin").classList.toggle("hidden", !out && available);
+  $("guestIntro").textContent = out ? GUEST_OUT
+    : available ? "No account needed."
     : "Guest AI review is not available right now. You can still run basic checks.";
-  $("preQuota").textContent = `GUEST · ${left} OF ${anonLimit} SCANS LEFT TODAY`;
-  $("preQuota").title = "Guest scans reset every day.";
-  $("preQuota").classList.remove("hidden");
-  limitNote("intakeLimit", left ? null : []);
 }
 
 /* The note where the daily AI scans run out. `lines` come first; null
@@ -1217,7 +1223,7 @@ function limitNote(id, lines){
 
 const aiScansBack = (iso) => iso ? ` AI scans are back at ${fmtTime(iso)}.` : "";
 
-let deepEnabled = false, deepLimit = 2, deepUsesLeft = null;
+let deepEnabled = false, deepUsesLeft = null;
 
 /* ---------------------------------------------- your own API key
    Kept only in this browser (localStorage), per signed-in account, so the
@@ -1302,10 +1308,11 @@ function renderOwnKey(){
     const which = keyOwner(key);
     showOwnKeyStatus(`Saved: ${which} key ending in ${key.slice(-4)}. Your scans use it.`, "on");
     showOwnKeyState(`Using your ${which} key`, true);
-    $("preQuota").textContent = "AI BILLED TO YOUR KEY";
-    $("preQuota").title = `AI checks are billed to your ${which === "Claude" ? "Anthropic" : which} account`;
-    $("preQuota").classList.remove("hidden");
+    $("ownKeyChip").textContent = "AI BILLED TO YOUR KEY";
+    $("ownKeyChip").title = `AI checks are billed to your ${which === "Claude" ? "Anthropic" : which} account`;
+    $("ownKeyChip").classList.remove("hidden");
   } else {
+    $("ownKeyChip").classList.add("hidden");
     showOwnKeyStatus("No key saved. It would stay in this browser and is never stored on our server.");
     showOwnKeyState("Optional");
   }
@@ -1367,22 +1374,18 @@ $("ownKeyRemove").onclick = () => {
   if (modelSlot) { try { localStorage.removeItem(modelSlot); } catch {} }
   $("ownKeyInput").value = "";
   renderOwnKey();
-  refreshQuotaChip();
+  refreshLimits();
 };
 
-async function refreshQuotaChip(){
-  if (getOwnKey()) return;   // renderOwnKey owns the chip then
-  $("preQuota").classList.add("hidden");
+async function refreshLimits(){
+  if (getOwnKey()) return;
   if (!aiEnabled && !deepEnabled) return;
   try {
     const s = await (await fetch("/api/my/stats")).json();
     if (typeof s.deep_uses_left === "number") deepUsesLeft = s.deep_uses_left;
     if (aiEnabled && typeof s.ai_uses_left === "number" && !getOwnKey()) {
-      $("preQuota").textContent = `${s.ai_uses_left} OF ${aiLimit} AI SCANS LEFT TODAY`;
-      $("preQuota").title = s.ai_refresh_at ? `Next slot frees ${fmtTime(s.ai_refresh_at)}` : "";
-      $("preQuota").classList.remove("hidden");
       limitNote("intakeLimit", s.ai_uses_left > 0 ? null : [
-        `You've used today's ${aiLimit} AI scans. You can keep scanning with the basic checks.`
+        "You've used today's AI scans. Basic checks keep running."
         + aiScansBack(s.ai_refresh_at)]);
     }
   } catch {}
@@ -1394,21 +1397,18 @@ const pageReady = Promise.all([
 ]).then(async ([user, cfg]) => {
   currentUser = user;
   aiEnabled = Boolean(cfg.ai);
-  aiLimit = cfg.ai_daily_limit || 10;
-  anonLimit = cfg.anon_daily_limit ?? 3;
   deepEnabled = Boolean(cfg.deep);
-  deepLimit = cfg.deep_daily_limit || 2;
   openRouterModels = Array.isArray(cfg.openrouter_models) ? cfg.openrouter_models : [];
 
   if (!currentUser) {
-    guestNotice(cfg.anon_scans_left ?? anonLimit, cfg.guest_ai_available);
+    guestNotice(cfg.anon_scans_left, Boolean(cfg.guest_ai_available));
     return;
   }
 
   $("guestNotice").classList.add("hidden");
   $("ownKeyCard").classList.remove("hidden");
   renderOwnKey();
-  await refreshQuotaChip();
+  await refreshLimits();
 });
 
 async function loadSample(name){
@@ -2456,11 +2456,7 @@ $("analyze").onclick = async () => {
     kindNote(true);
     offerToKeep();
     $("verdict").focus();
-    if (typeof currentCase.uses_left === "number") {
-      $("preQuota").textContent =
-        `${currentCase.uses_left} OF ${aiLimit} AI SCANS LEFT TODAY`;
-      $("preQuota").classList.remove("hidden");
-    } else if (typeof currentCase.anon_scans_left === "number") {
+    if (typeof currentCase.anon_scans_left === "number") {
       guestNotice(currentCase.anon_scans_left, currentCase.ai_status !== "unavailable");
     }
   } catch (e) {
@@ -2679,18 +2675,15 @@ function render(c){
     "You've used today's AI scans, so this was a basic scan: no AI review, and no links opened."
     + aiScansBack(c.refresh_at)]);
   if (isGuest) {
-    const left = c.anon_scans_left;
-    $("guestUpgradeMeta").textContent = left
-      ? `${left} free AI scan${left === 1 ? "" : "s"} left today without an account.`
-      : "You’ve used today’s guest scans.";
-    $("guestSignIn").textContent = `Sign in free for ${aiLimit} AI scans a day`;
-    $("scanAnother").classList.toggle("hidden", !left);
+    const out = !c.anon_scans_left;
+    $("guestUpgradeMeta").textContent = out ? GUEST_OUT : "";
+    $("guestUpgradeMeta").classList.toggle("hidden", !out);
+    $("scanAnother").classList.toggle("hidden", out);
   }
 
   // Guests can read a completed review but cannot request retries.
   $("aiPanel").style.display = c.ai_opinion
     || (!isGuest && hasAi() && !c.ai_skipped && c.ai_status !== "limit_reached") ? "" : "none";
-  $("aiQuota").classList.toggle("hidden", isGuest);
   $("aiIntro").style.display = "flex";
   $("aiSummary").style.display = "none";
   // The person's own key didn't work: say so plainly. The result below is
@@ -2701,7 +2694,7 @@ function render(c){
   if (c.ai_opinion) {
     // The AI analysis ran as part of this scan and its verdict is already
     // what c.verdict/c.confidence hold below, not a second result.
-    showAiOpinion(c.ai_opinion, c.uses_left);
+    showAiOpinion(c.ai_opinion);
   }
   if (isGuest) {
     $("deepPanel").style.display = "none";
@@ -2812,7 +2805,7 @@ function quotaMessage(refreshAt){
 /* Renders the AI's explanation of the (single) verdict already shown in
    the badge above: no separate verdict chip here, since there's only
    ever one result on the page. */
-function showAiOpinion(opinion, usesLeft){
+function showAiOpinion(opinion){
   $("aiIntro").style.display = "none";
   const box = $("aiSummary");
   box.innerHTML = `
@@ -2821,10 +2814,6 @@ function showAiOpinion(opinion, usesLeft){
       <div style="font-weight:700;font-size:13px;margin:14px 0 4px;color:var(--ink);">Specific to this case:</div>
       <ol class="advice">${opinion.actions.map(a => `<li>${esc(a)}</li>`).join("")}</ol>` : ""}`;
   box.style.display = "block";
-  if (typeof usesLeft === "number") {
-    $("aiQuota").textContent = `${usesLeft} OF ${aiLimit} AI SCANS LEFT TODAY`;
-    $("preQuota").textContent = `${usesLeft} OF ${aiLimit} AI SCANS LEFT TODAY`;
-  }
 }
 
 /* ---------------------------------------------------- deep investigation */
@@ -2852,23 +2841,12 @@ function addDeepStep(step){
   list.appendChild(li);
 }
 
-function setDeepQuota(){
-  const chip = $("deepQuota");
-  if (typeof deepUsesLeft === "number") {
-    chip.textContent = `${deepUsesLeft} OF ${deepLimit} LEFT TODAY`;
-    chip.style.display = "";
-  } else {
-    chip.style.display = "none";
-  }
-}
-
 /* Called from render(): the panel either offers an investigation or, once
    one has run, shows what the agent did. */
 function renderDeepPanel(c){
   const show = hasDeep();
   $("deepPanel").style.display = show ? "" : "none";
   if (!show) return;
-  setDeepQuota();
   $("deepError").textContent = "";
   $("deepSteps").innerHTML = "";
   if (c.investigation) {
@@ -2948,7 +2926,6 @@ $("deepBtn").onclick = () => {
       if (acting === action) addDeepStep(msg.step);
     } else if (msg.type === "quota") {
       deepUsesLeft = 0;
-      setDeepQuota();
       const when = msg.refresh_at ? ` Your next one unlocks at ${fmtTime(msg.refresh_at)}.` : "";
       fail(msg.message + when);
     } else if (msg.type === "error") {
@@ -3062,7 +3039,7 @@ $("newCase").onclick = () => {
   $("verdict").className = "stamp hidden";
   $("caseId").textContent = "";
   $("pageTitle").textContent = "Check a message";
-  if (currentUser) refreshQuotaChip();   // today's count, and the note when it's used up
+  if (currentUser) refreshLimits();   // the note, when today's are used up
   // Back at the top, where the next check starts.
   $("pageTitle").focus();
 };
