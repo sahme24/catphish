@@ -267,6 +267,12 @@ def _checked(page, result):
     page.locator("#results").wait_for()
 
 
+@pytest.mark.parametrize("path", ["/privacy", "/terms"])
+def test_the_menu_is_a_part_of_its_own(visit, path):
+    page = visit(path)
+    assert page.get_by_role("banner").count() == 1 and page.get_by_role("main").count() == 1
+
+
 def test_only_words_are_read_out(visit, monkeypatch):
     """No unnamed pictures, and no cross or triangle that is only drawn."""
     page = visit("/scan")
