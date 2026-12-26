@@ -277,7 +277,7 @@
     let painted = null;         // everything that paints, by where it is, once somebody asks
 
     // First where everything is, then what shows: what lies behind words can come after them.
-    const start = { alpha: 1, scale: 1, ratio: [1, 1], flow: page, absolute: page, fixed: page, thick: [], layers: null, block: null,
+    const start = { alpha: 1, scale: 1, flat: true, ratio: [1, 1], flow: page, absolute: page, fixed: page, thick: [], layers: null, block: null,
       holder: { box: { left: 0, top: 0 }, looks: {} } };
     const walker = own.walker(inside, root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
     // What stands between two texts, as an index in GAPS, counted for every part of
@@ -361,14 +361,11 @@
     const told = (list) => Array.from(squeeze(list.map(({ index, gap, words }, at) => (
       GAPS[at && list[at - 1].index !== index - 1 ? Math.max(gap, 3) : gap] + words)).join("")));
     const read = inOrder(pieces);
-    const letters = told(read);
     const RANKS = [SHOWN, LIKELY, DOUBTFUL];
     const inRanks = RANKS.map((rank) => told(read.filter((piece) => piece.rank === rank)));
     return {
-      text: (letters.length <= MAX_TEXT ? letters
-        : share(inRanks.map((some) => (some.length ? ["\n", ...some] : some)), MAX_TEXT + 1).slice(1)).join(""),
-      links: links.size <= MAX_LINKS ? [...links.keys()]
-        : share(RANKS.map((rank) => [...links.keys()].filter((url) => links.get(url) === rank)), MAX_LINKS),
+      text: share(inRanks.map((some, nth) => (nth && some.length ? ["\n", ...some] : some)), MAX_TEXT).join("").trimStart(),
+      links: share(RANKS.map((rank) => [...links.keys()].filter((url) => links.get(url) === rank)), MAX_LINKS),
     };
 
     // ---- the parts of it: where everything is
@@ -413,6 +410,10 @@
         odd: up.odd || turned.odd || Number(looks.zIndex) < 0 || !["none", ""].includes(others) || !["normal", undefined].includes(looks.mixBlendMode)
           || set(looks.maskImage || looks.webkitMaskImage) || set(looks.webkitMaskBoxImageSource),
         askew: up.askew || Boolean(turned.odd),
+        // Nothing lifts it out of the order its parts are written in: what comes later is painted on top.
+        flat: up.flat && !holds && looks.position === "static" && Number(looks.opacity) === 1 && ["none", undefined].includes(looks.cssFloat)
+          && ["0", "", undefined].includes(looks.order) && ["auto", "", undefined].includes(looks.zIndex) && !/auto|scroll|hidden|clip/.test(looks.overflowX + looks.overflowY)
+          && ["normal", undefined].includes(looks.mixBlendMode) && looks.isolation !== "isolate" && !set(looks.maskImage || looks.webkitMaskImage) && !set(looks.clipPath),
         inked: up.inked || /text/.test(looks.webkitBackgroundClip || looks.backgroundClip || ""),
         drawn: up.drawn || name === "svg",
         thick: up.thick,        // lines through and under words that are thick enough to cover them, or to stand behind them
@@ -584,7 +585,7 @@
         place = worded ? grown(box, parseFloat(looks.fontSize) || 0) : box;
       }
       const area = looks.position === "fixed" ? at.fixed : looks.position === "absolute" ? at.absolute : at.flow;
-      pseudos.push({ at, paint, boxes: [overlap(place, area.reach)] });
+      pseudos.push({ at, paint, rest: area.rest, boxes: [overlap(place, area.reach)] });
     }
 
     // ---- the parts of it: colours
@@ -686,12 +687,12 @@
           let holder = other;
           while (/^table-column/.test(other.looks.display) && holder.above && !/table$/.test(holder.looks.display)) holder = holder.above;
           const boxes = other.looks.display === "inline" ? [...own.boxes(element)] : [own.box(holder.node)];
-          put({ other, ...paint, boxes: boxes.map((box) => overlap(grown(box, (paint.spill || 0) * Math.max(...other.ratio)), other.around.reach)) });
+          put({ other, ...paint, rest: other.around.rest, boxes: boxes.map((box) => overlap(grown(box, (paint.spill || 0) * Math.max(...other.ratio)), other.around.reach)) });
         });
-        pseudos.forEach(({ paint, boxes }) => { if (paint) put({ ...paint, unknown: true, boxes: boxes.map((box) => grown(box, paint.spill || 0)) }); });
+        pseudos.forEach(({ paint, rest, boxes }) => { if (paint) put({ ...paint, unknown: true, rest, boxes: boxes.map((box) => grown(box, paint.spill || 0)) }); });
         texts.forEach(({ node: words, at: other, boxes }) => {
           const colour = colourOf(other.looks.webkitTextFillColor || other.looks.color);
-          if (shows(other) && !other.shut && !(colour && colour[3] < 0.02)) put({ words, colour, shades: [], boxes: boxes.map((box) => overlap(grown(box, -1), other.flow.reach)) });
+          if (shows(other) && !other.shut && !(colour && colour[3] < 0.02)) put({ words, colour, shades: [], rest: other.flow.rest, plain: plainly(words, other), boxes: boxes.map((box) => overlap(grown(box, -1), other.flow.reach)) });
         });
       }
       const near = new Set(painted.tall);
@@ -700,6 +701,21 @@
       compared += near.size;
       const others = [...near].filter(({ box, other, words }) => touches(box, line) && words !== node && !(other && other.number <= at.number && at.number <= other.last));
       return !leaf && others.some(({ box }) => !holds(box, line)) ? null : others;
+    }
+
+    /** Are these only letters in one colour, painted in the order the email has them? */
+    function plainly(words, at) {
+      return at.flat && !at.first && !at.thick.length && at.looks.textShadow === "none" && !(parseFloat(at.looks.webkitTextStrokeWidth) > 0)
+        && !/line/.test(at.looks.textDecorationLine || "") && !/[\p{Extended_Pictographic}\p{Regional_Indicator}\uFE0F\u20E3]/u.test(words.data);
+    }
+
+    /** Can this get in the way of a line of words that shows? Not when a box that
+     *  scrolls keeps it out of sight there, and not when it is an earlier text that
+     *  lies under the words and has another colour than they have. */
+    function disturbs({ box, rest, words, plain, colour }, node, at, line, ink) {
+      if (!touches(overlap(box, rest), line)) return false;
+      const under = plain && at.flat && Boolean(words.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return !(under && colour && colour[3] === 1 && Math.max(...[0, 1, 2].map((i) => Math.abs(ink[i] - colour[i]))) * ink[3] > CLEAR);
     }
 
     /** How sure it is that these letters stand out: a rank, null, or "mixed" when that differs along the line. */
@@ -721,7 +737,7 @@
         return helped ? DOUBTFUL : null;
       }
       if (under.unknown || !under.colours.every((colour) => apart(ink, colour) > CLEAR)) return DOUBTFUL;
-      return under.vague || at.odd || extra.length || others.length ? LIKELY : SHOWN;
+      return under.vague || at.odd || extra.length || others.some((other) => disturbs(other, node, at, line, ink)) ? LIKELY : SHOWN;
     }
 
     // ---- the parts of it: words and pictures
@@ -778,24 +794,25 @@
         }
         const ranks = parts.map((box) => rankOf(box, false));
         if (typeof ranks[0] !== "string" && ranks.every((rank) => rank === ranks[0])) { add(words, ranks[0], parts[0].top); return; }
-        const half = middleOf(from, to, ranks.includes("cut"));
+        // A word that goes on past what shows before anybody scrolls stays in one piece.
+        const half = middleOf(from, to, ranks.includes("cut"), ranks.length === 1 && ranks[0] === "past");
         if (half) { divide(from, half, boxesOf(node, from, half)); divide(half, to, boxesOf(node, half, to)); return; }
         const last = parts.map((box) => rankOf(box, true)), shown = last.filter((rank) => rank !== null);
         add(words, !shown.length ? null : Math.min(...shown, shown.length < last.length ? DOUBTFUL : SHOWN), parts[0].top);
       }
 
       /** Where to cut: between two words, or in a word when its box cuts it too. Null: nowhere. */
-      function middleOf(from, to, inWords) {
+      function middleOf(from, to, inWords, whole) {
         let half = from + Math.ceil((to - from) / 2);
         const [before, after] = [data.slice(from, half).search(/\s\S*$/), data.slice(half, to - 1).search(/\s/)];
         if (after >= 0 && (before < 0 || after < half - from - before)) return half + after + 1;
         if (before >= 0) return from + before + 1;
-        if (!inWords && to - from <= 20) return null;
+        if (whole || (!inWords && to - from <= 20)) return null;
         if (/[\uDC00-\uDFFF]/.test(data[half])) half += half + 1 < to ? 1 : -1;
         return half > from && half < to ? half : null;
       }
 
-      /** The rank of one line, or why it has to be cut: "cut" or "mixed". */
+      /** The rank of one line, or why it has to be cut: "cut", "past" or "mixed". */
       function rankOf(box, leaf) {
         const { reach, rest } = at.flow;
         const seen = overlap(box, reach);
@@ -809,7 +826,7 @@
         if (cutOff && (middle < seen[along[0]] || middle > seen[along[1]])) return null;
         const line = lineOf(box, at);
         const resting = holds(rest, line);
-        if (!resting && touches(rest, line) && !leaf && (line[along[0]] < rest[along[0]] || line[along[1]] > rest[along[1]])) return "cut";
+        if (!resting && touches(rest, line) && !leaf && (line[along[0]] < rest[along[0]] || line[along[1]] > rest[along[1]])) return "past";
         const told = tells(node, at, overlap(line, reach), leaf);
         return typeof told === "string" || told === null ? told : Math.min(told, resting && !crowded ? SHOWN : LIKELY);
       }
@@ -906,15 +923,14 @@
     return past(line.left, line.right, box.left, box.right, wide) ** 2 + past(line.top, line.bottom, box.top, box.bottom, high) ** 2 > 1.1;
   }
 
-  /** The first `most` of what clearly shows, then what we can't be sure about. That
-   *  gets half of the room at most, unless the rest is free, so it can't push out
-   *  what shows. Of the two kinds of doubt, neither can push out the other. */
+  /** What clearly shows goes first, as much of it as fits. What we can't be sure
+   *  about comes after it, in the room that is left and never in more than half of
+   *  all the room. Of the two kinds of doubt, neither can push out the other. */
   function share([shown, likely, doubtful], most) {
-    const both = (first, second, room) => {
-      const extra = second.slice(0, Math.max(Math.floor(room / 2), room - first.length));
-      return [...first.slice(0, room - extra.length), ...extra];
-    };
-    return both(shown, both(likely, doubtful, Math.max(Math.floor(most / 2), most - shown.length)), most);
+    const first = shown.slice(0, most);
+    const room = Math.min(Math.floor(most / 2), most - first.length);
+    const last = doubtful.slice(0, Math.max(Math.floor(room / 2), room - likely.length));
+    return [...first, ...likely.slice(0, room - last.length), ...last];
   }
 
   /** The first `most` letters, never half of one: an emoji is two halves in JavaScript. */

@@ -10,7 +10,7 @@ Opening Outlook, an email or the pane reads nothing. After a tap on **Check this
 
 What is clearly hidden is never sent. The email is laid out in a frame nobody sees, and words and links that are switched off, see-through, too small to read, cut off, off the page or in the colour of their background stay on the device. The frame may load nothing at all, not from the sender and not from CatPhish's own site.
 
-What clearly shows is sent first. Sometimes the pane can't be sure: words on a picture or a gradient, under something else, behind a filter, in a box somebody has to scroll, or a link that can be tapped but not seen. Those are sent after everything that clearly shows, in at most half of the room (the 2,000 characters and the 25 links) unless the rest of it is free. If Outlook only gives the plain words, the pane says that the links weren't read.
+What clearly shows is sent first. Sometimes the pane can't be sure: words on a picture or a gradient, under something else, behind a filter, in a box somebody has to scroll, or a link that can be tapped but not seen. Those are always sent after everything that clearly shows, in the room it leaves, and never more than 1,000 characters and 12 links of them. If Outlook only gives the plain words, the pane says that the links weren't read.
 
 The request carries no cookies, so it counts as a guest's check and is never saved. The pane's own code stores nothing. Microsoft's script, which every add-in must load from Microsoft, keeps a note about the Outlook version for as long as the pane is open.
 
