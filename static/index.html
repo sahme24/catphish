@@ -417,15 +417,6 @@
     .pocket .next p { text-align: left; }
   }
 
-  /* Tables: hairlines, no boxes. */
-  .grid-table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-  .grid-table th, .grid-table td { padding: 13px 12px 13px 0; border-top: 1px solid var(--line); font-weight: 400; text-align: left; vertical-align: top; }
-  .grid-table thead th { padding-top: 0; border: 0; color: var(--dim); font-size: 15px; }
-  .grid-table tbody th { color: var(--ink); }
-  .grid-table td { color: var(--dim); width: 24%; }
-  .grid-table .number { color: var(--ink); font-family: var(--font-display); font-size: 30px; font-weight: 700; line-height: 1; letter-spacing: -0.02em; }
-  .grid-table tfoot td { border-top: 0; padding-top: 8px; }
-  .grid-table tfoot .btn { width: 100%; }
   .plan-help { margin: 10px 0 0; font-size: 14px; line-height: 1.55; color: var(--dim); }
 
   /* Questions */
@@ -514,19 +505,6 @@
     .cat-badge { right: 16px; bottom: 20px; }
     .foot-grid { grid-template-columns: 1fr; }
     .foot-cols { grid-template-columns: 1fr 1fr; }
-    /* The plans table turns into one block per row on a phone. */
-    .grid-table thead { display: none; }
-    .grid-table, .grid-table tbody, .grid-table tfoot, .grid-table tr { display: block; }
-    .grid-table tr { padding: 12px 0; border-top: 1px solid var(--line); }
-    .grid-table tbody th { display: block; padding: 0 0 6px; border: 0; font-weight: 600; }
-    .grid-table td { display: flex; justify-content: space-between; gap: 16px; width: auto; padding: 4px 0; border: 0; }
-    .grid-table td::before { content: attr(data-label); flex: none; white-space: nowrap; color: var(--dim); font-size: 15px; font-family: var(--font-body); font-weight: 400; letter-spacing: 0; }
-    .grid-table td { color: var(--ink); text-align: right; }
-    .grid-table .number { font-size: 24px; }
-    .grid-table tfoot tr { border-top: 0; display: grid; gap: 10px; }
-    .grid-table tfoot td { display: block; padding: 0; }
-    .grid-table tfoot td::before { content: none; }
-    .grid-table tfoot td:empty { display: none; }
   }
   @media (max-width: 420px) {
     .foot-cols { grid-template-columns: 1fr; }
@@ -900,7 +878,7 @@
       addEventListener("load", () => { if (note.textContent && both[0].onclick === tapped) tapped(); });
     })();
     </script>
-    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams. </span>3 free AI scans a day without an account.</p>
+    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams. </span>No account needed.</p>
   </div>
 </section>
 </div>
@@ -962,7 +940,7 @@
     <div class="copy for-phone not-android">
       <div class="acts" style="margin-top:0"><a class="btn primary lg" href="/scan">Check a message</a></div>
       <p class="small" style="margin-top:16px">To keep the cat one tap away, tap your browser's <b>Share</b> button,
-        then <b>Add to Home Screen</b>.</p>
+        then <b>Add to Home Screen</b>. Don't see Share? First tap the button at the left end of the address bar.</p>
     </div>
 
     <div class="stage for-desktop" id="demo" role="group" aria-labelledby="demoTitle">
@@ -1072,35 +1050,8 @@
       <div><dt>Where the link really goes</dt><dd>On AI scans, CatPhish can follow redirects and open selected
         links in an isolated browser on our server. See where the page leads,
         a screenshot and whether it asks for a password or a card. <a href="#faq-links">What the sandbox looks at</a></dd></div>
-      <div><dt>Scam and abuse lists</dt><dd>VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</dd></div>
+      <div><dt>Scam and abuse lists</dt><dd>VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</dd></div>
     </dl>
-  </section>
-
-  <!-- ================================================ account and plans -->
-  <section id="plans">
-    <div>
-      <h2>With or without an account</h2>
-      <p class="under">CatPhish is a free, not-for-profit, open-source project.</p>
-    </div>
-    <div class="plans">
-      <table class="grid-table">
-        <thead>
-          <tr><td></td><th scope="col">No account</th><th scope="col">Free account</th><th scope="col">Your own key</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">AI scans a day</th><td class="number" data-label="No account">3</td><td class="number" data-label="Free account">10</td><td data-label="Your own key">No daily cap</td></tr>
-          <tr><th scope="row">After that</th><td data-label="No account">Sign in, or come back tomorrow</td><td data-label="Free account">Basic scans with no daily limit</td><td data-label="Your own key">AI reviews billed to your provider account</td></tr>
-          <tr><th scope="row">Safe link check, with screenshots</th><td data-label="No account">Yes</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
-          <tr><th scope="row">Saved case history</th><td data-label="No account">No</td><td data-label="Free account">Yes</td><td data-label="Your own key">Yes</td></tr>
-          <tr><th scope="row">Sign in</th><td data-label="No account">Not needed</td><td data-label="Free account">With Google or an emailed code</td><td data-label="Your own key">With Google or an emailed code, then bring your own API key (Claude, OpenAI or Google)</td></tr>
-        </tbody>
-        <tfoot>
-          <tr><td></td><td><a href="/scan" class="btn lg">Try a free scan</a></td><td><a href="/login?next=/scan" class="btn primary lg">Sign in free</a></td><td><a href="/scan" class="btn lg">Add your key</a></td></tr>
-        </tfoot>
-      </table>
-      <p class="plan-help">A result and action plan every time. Your key stays out of server storage.</p>
-      <p class="plan-help">If the day's guest AI budget is used up, scans still run without the AI review and say so. In browser extension 1.6 and 1.7.0, guests get AI on the first scan of the day only. Limits reset at midnight UTC.</p>
-    </div>
   </section>
 
   <!-- ================================================ what leaves your device -->
@@ -1127,11 +1078,11 @@
             <b>Outlook:</b> open the email, then &middot;&middot;&middot; (menu), then &ldquo;View&rdquo;, then &ldquo;View message source&rdquo;, and copy everything.<br>
             Paste it into the scanner. That's it.</div></details>
         <details class="acc" id="faq-links"><summary>Do you actually open the links?</summary>
-          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. That covers all 3 daily guest scans on the website and in extension 1.7.1 or later, and your 10 daily AI scans with an account. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions, and profile pages on social networks. Check the result to see which pages loaded.</div></details>
-        <details class="acc"><summary>Do I need an account?</summary>
-          <div class="acc-body">No. 3 free AI scans a day without an account. 10 a day with a free account, plus saved case history. After 10 AI scans, basic scans keep going with no daily limit. If you sign in on the same day as a guest AI scan, it counts as one of your 10.</div></details>
+          <div class="acc-body">On AI scans, yes. We can follow redirects and open selected links in a separate browser on our server, and show you a screenshot. Basic scans use the built-in checks and lookups without visiting the sites. We skip links that look like password resets or other private actions, and profile pages on social networks. Check the result to see which pages loaded.</div></details>
+        <details class="acc" id="faq-account"><summary>Do I need an account?</summary>
+          <div class="acc-body">No. Paste a message and check it. CatPhish is a free, not-for-profit, open-source project. If you check a lot of messages in one day, it asks you to sign in to keep going, with Google or a code we email you. Signing in also keeps a history of your checks. To check as much as you like, sign in and add your own AI key (see below). If the day's AI budget for guests is used up, checks still run without the AI review and say so.</div></details>
         <details class="acc"><summary>Do you check against threat intel?</summary>
-          <div class="acc-body">Yes. We use VirusTotal (free tier), AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
+          <div class="acc-body">Yes. We use VirusTotal, AbuseIPDB, URLhaus, and RDAP for domain age. They only ever get the links, domains and addresses, never the message.</div></details>
         <details class="acc"><summary>Can I bring my own API key?</summary>
           <div class="acc-body">Yes, you can use Claude, OpenAI or Google. Sign in, then paste your key into the &ldquo;Bring your own API key&rdquo; box on the scanner. Your AI checks are then billed to your own account with that company, subject to server capacity and usage limits. Every AI gets the same filtered excerpt and the same safety checks, but results can differ a little. We recommend Claude, the one our own scans use. Your browser saves the key and sends it to our server for each AI request. We do not save it on the server.</div></details>
         <details class="acc"><summary>Where do I get an AI key?</summary>
@@ -1160,7 +1111,7 @@
   <section class="closing" id="start">
     <div>
       <h2>Try it on your next suspicious message</h2>
-      <p class="under">Paste it in and get an answer before you click anything. 3 free AI scans a day.</p>
+      <p class="under">Paste it in and get an answer before you click anything.</p>
     </div>
     <div class="acts">
       <a href="/scan" class="btn primary lg">Scan a message</a>
@@ -1819,15 +1770,15 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
 })();
 
 /* Floating button: visible once the hero buttons have scrolled away, hidden
-   while the phone example, the plan buttons, the closing call to action or
-   the footer are on screen. */
+   while the phone example, the closing call to action or the footer are on
+   screen. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta");
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let closingVisible = false, plansVisible = false, demoVisible = false, footVisible = false;
+  let closingVisible = false, demoVisible = false, footVisible = false;
   function update() {
-    const show = !heroVisible && !closingVisible && !plansVisible && !demoVisible && !footVisible;
+    const show = !heroVisible && !closingVisible && !demoVisible && !footVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
@@ -1844,8 +1795,6 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
   // It would sit on top of the example's own button.
   new IntersectionObserver(es => { demoVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("phoneDemo"));
-  new IntersectionObserver(es => { plansVisible = es[0].isIntersecting; update(); })
-    .observe(document.querySelector(".plans"));
   new IntersectionObserver(es => { closingVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("start"));
   // It would cover the last links.
