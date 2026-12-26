@@ -105,9 +105,13 @@ def site():
 
 @pytest.fixture(scope="module")
 def result():
-    with pytest.MonkeyPatch.context() as mine:      # the files before this one may have used up the free checks
+    # The files before this one may have used up the free checks. A fresh work budget
+    # is set plainly, as conftest does: pytest 9.2 looks for an attribute's old value
+    # in __dict__, and Starlette keeps app.state elsewhere, so undoing a monkeypatch
+    # of it deleted the budget for every file after this one.
+    app_module.app.state.work_budget = WorkBudget()
+    with pytest.MonkeyPatch.context() as mine:
         mine.setattr(app_module, "_ANON_DAILY_LIMIT", 99)
-        mine.setattr(app_module.app.state, "work_budget", WorkBudget())
         reply = TestClient(app_module.app).post("/api/scan", json={"raw": TEXT, "kind": "sms", "offline": True})
     assert reply.status_code == 200
     return reply.json()
