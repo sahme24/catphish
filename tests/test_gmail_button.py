@@ -104,6 +104,18 @@ def test_it_asks_google_for_the_least():
     assert manifest["exceptionLogging"] == "NONE"
 
 
+def test_it_can_never_send_or_draft_an_email():
+    """The owner's rule (26 Dec 2026): the button never sends or drafts an email,
+    and never asks Google for a permission that would let it."""
+    manifest = json.loads((BUTTON / "appsscript.json").read_text())
+    assert not [scope for scope in manifest["oauthScopes"]
+                if re.search(r"compose|send|insert|modify|mail\.google\.com", scope)]
+    assert "composeTrigger" not in json.dumps(manifest)
+    code = "\n".join(path.read_text() for path in sorted(BUTTON.glob("*.gs")))
+    assert not re.search(r"\.(sendEmail|createDraft\w*|forward|reply|replyAll)\s*\(|\bMailApp\b"
+                         r"|ComposeActionResponse|UpdateDraft", code)
+
+
 # ---- the tap ---------------------------------------------------------------
 
 def test_one_tap_sends_the_open_email_once_to_catphish_only():
