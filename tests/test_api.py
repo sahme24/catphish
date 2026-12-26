@@ -2,11 +2,15 @@
 
 import contextlib
 import os
+import re
+import subprocess
+import sys
 import threading
 import tempfile
 
 os.environ["THREADLINE_DB"] = os.path.join(tempfile.mkdtemp(), "test.db")
 
+import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 import app as app_module  # noqa: E402
@@ -130,6 +134,20 @@ def test_every_guest_scan_gets_ai_then_the_daily_limit(monkeypatch):
         msg = ws.receive_json()
     assert msg["type"] == "error"
     assert msg["needs_auth"] is True
+
+
+def test_guests_on_one_network_share_their_scans(monkeypatch):
+    _clear_anon_state()
+    monkeypatch.setenv("REPORTIT_TRUST_PROXY", "on")
+
+    def scan(address):
+        return client.post("/api/scan", json={"raw": "Hi, lunch at noon?", "kind": "sms", "offline": True},
+                           headers={"X-Forwarded-For": address}).status_code
+
+    used = [scan(f"2001:db8::{n + 1}") for n in range(app_module._ANON_DAILY_LIMIT)]
+    assert set(used) == {200}
+    assert scan("2001:db8::ffff") == 429
+    assert scan("2001:db8:1::1") == 200 and scan("198.51.100.1") == 200 and scan("198.51.100.2") == 200
 
 
 def test_trust_proxy_uses_rightmost_xff_against_spoofing(monkeypatch):
@@ -1244,3 +1262,25 @@ def test_a_guest_ai_retry_is_charged_to_the_guest_budget(monkeypatch):
     monkeypatch.setattr(app_module, "_GUEST_AI_DAILY_CAP", spent() + 1)
     _stream(_guest_access(ai=True, full=True), monkeypatch)
     assert len(tries) == 1
+
+
+def test_the_list_of_api_addresses_is_off_unless_asked_for():
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, path
+    code = ("import app; from fastapi.testclient import TestClient; c = TestClient(app.app); "
+            "print([c.get(p).status_code for p in ('/docs', '/redoc', '/openapi.json')])")
+    asked = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60,
+                           cwd=app_module.STATIC.parent, env={**os.environ, "REPORTIT_API_DOCS": "on"})
+    assert "[200, 200, 200]" in asked.stdout, asked.stderr
+
+
+@pytest.mark.parametrize("headers, ours", [
+    ({"Host": "example.org", "X-Forwarded-Proto": "https"}, "'self' wss://example.org"),
+    ({"Host": "localhost:8000"}, "'self' ws://localhost:8000 wss://localhost:8000"),
+    ({"Host": "app:8080", "X-Forwarded-Host": "example.org", "X-Forwarded-Proto": "https"}, "'self' wss://example.org"),
+    ({"Host": "example.org; x"}, "'self'"),
+])
+@pytest.mark.parametrize("path", ["/", "/scan", "/history"])
+def test_pages_connect_only_to_our_own_site(path, headers, ours):
+    rules = client.get(path, headers=headers).headers["Content-Security-Policy"]
+    assert re.search("connect-src ([^;]*);", rules)[1] == ours

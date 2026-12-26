@@ -10,7 +10,8 @@ def public_address(address: str) -> bool:
         # No transition tunnels, mapped private v4 targets or NAT64 relays.
         if ip.ipv4_mapped:
             return public_address(str(ip.ipv4_mapped))
-        if ip.sixtofour or ip.teredo or ip in ipaddress.ip_network("64:ff9b::/96"):
+        if ip.sixtofour or ip.teredo or ip.is_site_local or any(
+                ip in ipaddress.ip_network(net) for net in ("64:ff9b::/96", "::/96")):
             return False
     # Azure's host virtual IP is globally numbered but not on the Internet.
     return ip.is_global and not ip.is_multicast and str(ip) != "168.63.129.16"
