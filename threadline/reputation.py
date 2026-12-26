@@ -29,7 +29,7 @@ import requests
 from . import feeds, outcome, redirects
 from .models import BAD, INFO, OK, WARN, Finding
 from .privacy import is_guest_scan, is_sensitive_link
-from .urlscan import UrlInfo
+from .urlscan import UrlInfo, is_ip
 
 TIMEOUT = 8
 _UA = {
@@ -425,7 +425,8 @@ def reputation_findings(sender_ip: str, urls: list[UrlInfo],
                                 category="reputation")]
 
     load_dotenv()
-    domains = list(dict.fromkeys(u.domain for u in urls if u.domain))
+    # A domain's age and record say nothing about an IP address.
+    domains = list(dict.fromkeys(u.domain for u in urls if u.domain and not is_ip(u.domain)))
     hashes = list(dict.fromkeys(h for h in (attachment_hashes or []) if h))[:5]
 
     vt_key = os.environ.get("VT_API_KEY", "")

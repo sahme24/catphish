@@ -25,7 +25,7 @@ from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
 from .urlscan import (
-    ANYONES_PAGE, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
+    ANYONES_PAGE, IP_ADDRESS, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
@@ -46,7 +46,9 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     remaining_weight = 40  # cap the url category's total score contribution
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
-        severity = BAD if any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
+        # Words that name a site on a link to a bare number hide where it goes.
+        bare = IP_ADDRESS in flags and any(f.startswith("link text shows ") and " but points to " in f for f in flags)
+        severity = BAD if bare or any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
         weight = min(20 if severity == BAD or ANYONES_PAGE in flags else 10, remaining_weight)
         remaining_weight -= weight
         count = f" ({len(flagged)} links to this domain)" if len(flagged) > 1 else ""
