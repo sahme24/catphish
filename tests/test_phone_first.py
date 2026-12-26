@@ -314,11 +314,15 @@ def test_the_front_page_of_a_phone(home, agent):
     page = home("done", agent=agent)
     assert not page.locator("#webScan").is_visible()
     assert "No account needed." in page.locator("#heroNote").inner_text()
-    for width, height in [*PHONES, (768, 1024)]:    # no words on the cat's window
+    for width, height in [*PHONES, (768, 1024)]:    # the drawing lies behind the words and adds no height
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)
         note, cat = page.locator("#heroNote").bounding_box(), page.locator('.hero-art rect[y="480"]').first.bounding_box()
-        assert note["y"] + note["height"] <= cat["y"] + 0.5, (width, height)
+        hero, shot = page.locator(".hero").bounding_box(), page.locator("#askShot").bounding_box()
+        assert hero["y"] + hero["height"] - (note["y"] + note["height"]) <= 40, (width, height)
+        assert cat["y"] < note["y"] + note["height"], (width, height)
+        if width <= 600:    # on wider screens the drawing grows and its window reaches up behind the first button
+            assert cat["y"] >= shot["y"] + shot["height"], (width, height)
 
 
 def test_without_scripts_no_button_is_dead(site):  # noqa: F811
