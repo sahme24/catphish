@@ -83,7 +83,7 @@ def test_the_whole_cat_is_seen_before_the_page_covers_it(site, width, height, ti
         _larger_words(page, times)
     down = _to_the_cat(page)
     at = _where(page, down)
-    assert at["first"][1] - at["note"][1] <= 40, "the drawing adds no height below the words"
+    assert EDGE <= at["first"][1] - at["note"][1] <= EDGE + 8, "under the words only the page's soft edge, which fades no word"
     assert 0 <= at["cat"][0] and at["cat"][1] <= min(at["page"], at["window"]) - EDGE
     # No empty strip between the two on the way.
     for y in range(0, int(down) + 500, 60):
@@ -118,7 +118,7 @@ def test_a_message_under_the_buttons_moves_nothing_above_it(site, width, height)
     page lets you read it."""
     browser, base = site
     tapped = 0
-    for y in (0, 60, 200, 260, 320):
+    for y in (0, 30, 100, 160, 200):
         page = _phone(browser, base, "iphone", width, height)
         page.evaluate("Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {read: async () => [], readText: async () => ''}})")
         before, button = _where(page, y), page.locator("#askPaste").bounding_box()
