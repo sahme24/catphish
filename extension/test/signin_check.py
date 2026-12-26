@@ -237,12 +237,12 @@ def exercise(directory, api, db, outcome, scanner):
                   card.wait_for("Sign in free to keep scanning"), card.text())
             page.wait_for_timeout(300)
             text = card.text()
-            check(f"{provider}: nothing about how scans are counted, no error",
-                  not re.search(r"network|IP|device|today|tomorrow|a day|didn't finish", text), text)
+            check(f"{provider}: no scan count, nothing about how scans are counted, no error",
+                  not re.search(r"network|IP|device|tomorrow|a day|\d+ (free |guest |AI )*scans?|didn't finish", text), text)
             page.screenshot(path=str(OUT / f"{provider}-1-guest-limit.png"))
             scans = db_scans(db)
             with ctx.expect_page() as opening:
-                card.click(card.button("Sign in free"))
+                card.click(card.button("Sign in free for more scans"))
             signin = opening.value
             signin.wait_for_url("**/login?from=extension*")
             signin.screenshot(path=str(OUT / f"{provider}-2-sign-in-tab.png"))
@@ -316,7 +316,7 @@ def exercise(directory, api, db, outcome, scanner):
         # Signing in again while the website is signed in: one click on
         # "Connect", then the tab closes and the scan runs again, signed in.
         with ctx.expect_page() as opening:
-            card.click(card.button("Sign in free"))
+            card.click(card.button("Sign in free for more scans"))
         connect = opening.value
         connect.wait_for_url("**/auth/extension/connect*")
         connect.screenshot(path=str(OUT / "connect-1-page.png"))
@@ -346,7 +346,7 @@ def exercise(directory, api, db, outcome, scanner):
               card.wait_for("Sign in free to keep scanning", 25), card.text())
         saved = len(db_scans(db))
         with ctx.expect_page() as opening:
-            card.click(card.button("Sign in free"))
+            card.click(card.button("Sign in free for more scans"))
         signin = opening.value
         signin.wait_for_url("**/login?from=extension*")
         signin.locator("#emailInput").fill("ada@example.org")
@@ -370,7 +370,7 @@ def exercise(directory, api, db, outcome, scanner):
               bool(waiting) and {c[0] for c in REDEEMED[asked:]} == set("wxyz"), (waiting, REDEEMED[asked:]))
         # A second click while the sign-in tab is open goes back to it.
         tabs = len(ctx.pages)
-        card.click(card.button("Sign in free"))
+        card.click(card.button("Sign in free for more scans"))
         signin.wait_for_timeout(800)
         again = worker.evaluate("chrome.storage.session.get('signin')").get("signin")
         active = worker.evaluate("id => chrome.tabs.get(id).then(t => t.active)", waiting["tabId"])
@@ -439,7 +439,7 @@ def exercise(directory, api, db, outcome, scanner):
         saved = len(db_scans(db))
         sent = len(MAIL)
         with ctx.expect_page() as opening:
-            card.click(card.button("Sign in free"))
+            card.click(card.button("Sign in free for more scans"))
         signin = opening.value
         signin.wait_for_url("**/login?from=extension*")
         signin.locator("#emailInput").fill("ada@example.org")

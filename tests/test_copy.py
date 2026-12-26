@@ -84,6 +84,16 @@ def test_extension_has_no_maker_note(name):
     assert "Salman" not in text
 
 
+def test_extension_gives_no_scan_count():
+    """People read when today's scans are used up, never how many they get."""
+    count = re.compile(r"\b(\d+|three|ten) (free |guest |AI |daily )*scans?\b|\bAI scans a day\b|\bscans? left\b", re.I)
+    assert count.search("3 free AI scans a day") and count.search("Sign in for 10 AI scans")
+    names = [n for n in _tracked() if n.startswith("extension/") and n.endswith((".js", ".html", "README.md"))
+             and not n.startswith("extension/test/")]
+    assert len(names) > 10
+    assert not {n: m.group() for n in names if (m := count.search(_joined(html.unescape(_read(n)))))}
+
+
 @pytest.mark.parametrize("name", ["README.md", "static/index.html", "extension/store-listing.md"])
 def test_says_what_the_project_is(name):
     assert "a free, not-for-profit, open-source project" in _read(name)
