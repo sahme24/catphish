@@ -44,7 +44,6 @@ WHAT IT CHECKS
 • An AI review by Claude, made by Anthropic
 
 FREE TO USE
-• No account needed to try it
 • A free account gives you more AI scans, then basic scans with no daily limit
 • Basic scans have no AI review and don't open links
 
