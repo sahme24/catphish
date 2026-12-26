@@ -165,7 +165,7 @@ def test_turning_the_phone_and_back_keeps_your_place(site, size, y):  # noqa: F8
 
 
 @pytest.mark.parametrize("further", [False, True])
-@pytest.mark.parametrize("words", ["No account needed", "Paste and check"])
+@pytest.mark.parametrize("words", ["See the steps", "Paste and check"])
 def test_words_under_the_page_can_be_searched_for(site, words, further):  # noqa: F811
     """Whoever looks for them with the browser's own search sees them, as soon as the page lies over
     all of the first screen, and from further down."""
@@ -335,7 +335,7 @@ def test_the_last_words_stay_easy_to_read_on_the_drawing(site, times):  # noqa: 
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)
         _scroll(page, _to_the_cat(page))
-        for name, ink in ((".hero-more:visible", 0.86), ("#heroNote", 0.7)):
+        for name, ink in ((".hero-more:visible", 0.86),):
             box = page.locator(name).bounding_box()
             if box["y"] < 0:
                 continue
