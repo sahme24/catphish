@@ -232,7 +232,7 @@ _SERVICE = (r"(?:a/?c(?:count)?s?|ac+ounts?|cards?|sim(?: ?card)?|(?:mobile )?nu
             r"credit union|linkt|e-?tag)")
 _CUT = (r"(?:blo[ck]{1,3}(?:ed|s)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled?|restricted|"
         r"limited|locked|frozen?|freezed?|expired?|closed?|on hold|dis-?conn?ected?|(?<!to )stop(?:ped)?|red flagged|"
-        r"compromised|banned|inoperative|(?<!to )cancel(?:l?ed)?|dormant)")
+        r"compromised|banned|inoperative|(?<!to )(?<!or )cancel(?:l?ed)?|dormant)")  # "To change or cancel, call us" is yours to choose
 _WAS_CUT = (r"(?:block(?:ed)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled|restricted|limited|locked|"
             r"frozen|expired?|closed?|on hold|dis-?connected|stop(?:ped)?|red flagged|compromised)")
 # "Service Canada: our offices are closed on Monday" closes nothing of yours.
