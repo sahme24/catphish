@@ -365,7 +365,9 @@ async function callCatPhishScanApi(type, payload, apiBase, progress, signal) {
       throw scanError("guest_limit", detail, { needsAuth: true, loginUrl, refreshAt });
     }
     if (response.status === 429) {
-      throw scanError(refreshAt ? "rate_limit" : "busy", detail, { refreshAt });
+      // In our own words: a server's text could name how many scans there are.
+      if (refreshAt) throw scanError("rate_limit", "You've used today's scans.", { refreshAt });
+      throw scanError("busy", detail);
     }
     if (response.status === 503) throw scanError("busy", detail);
     if (response.status === 413) throw scanError("too_large", detail);

@@ -45,6 +45,9 @@ ADVICE = {
     "cant_confirm": "Call the person or company on a number you already have before you act.",
     "nothing_found": "That's not a guarantee. If it asks for money or a password, check another way first.",
 }
+# "10 AI scans", "3 free scans", "a day", "scans left": nobody is told how many
+# scans they get, only when today's are used up. Links opened are no scan count.
+COUNT = re.compile(r"\b(\d+|three|ten) (free |guest |AI |daily )*scans?\b|\ba day\b|\bscans? left\b|\b\d+ left\b", re.I)
 LABELS = {"likely_scam": "Likely scam", "cant_confirm": "Be careful", "nothing_found": "Nothing found"}
 
 
@@ -392,8 +395,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         named = re.findall(r"\b(Edge|Chrome|Chromium|Firefox|Brave|Safari|Opera)\b", hello.locator("body").inner_text())
         check("welcome page names no browser, so it reads right in any of them", not named, named)
         rows = [row.inner_text().split("\t") for row in hello.locator("tbody tr").all()]
-        check("welcome page gives the daily limits", rows[:2] == [
-            ["AI scans a day", "10", "3"], ["Basic scans after that", "No daily limit", "None"]], rows)
+        check("welcome page says what an account adds", rows == [
+            ["More AI scans", "Yes", "No"], ["Basic scans with no daily limit", "Yes", "No"],
+            ["Scan history", "Yes", "No"], ["Investigate deeper", "Yes", "No"]], rows)
+        words = hello.locator("body").inner_text()
+        check("welcome page gives no scan count", "It gives you more AI scans" in words and not COUNT.search(words),
+              COUNT.search(words))
         for name, size in (("desktop", (1280, 900)), ("phone", (390, 844)), ("narrow", (320, 640))):
             hello.set_viewport_size({"width": size[0], "height": size[1]})
             check(f"welcome page fits a {name} screen", hello.evaluate("document.documentElement.scrollWidth <= innerWidth"))
@@ -676,6 +683,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("rate limit card with unlock time", "Daily scan limit reached" in t and
           ("Your next scan unlocks at " in t or "Your next scan unlocks tomorrow at " in t)
           and "at tomorrow" not in t, t)
+    check("rate limit card gives no scan count, whatever the server says",
+          "You've used today's scans." in t and not COUNT.search(t), t)
     page.screenshot(path=str(SHOTS / "4-card-rate-limit.png"))
     page.keyboard.press("Escape")
 
@@ -687,11 +696,12 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         return scan_thread(key, mode)
 
     t = fresh_scan("B", "guest")
-    check("out of guest scans: 'Sign in free to keep scanning' with one button",
-          "Sign in free to keep scanning" in t and "Sign in free" in t and "didn't finish" not in t, t)
-    counted = [w for w in ("network", "IP address", "device", "today", "tomorrow", "a day", "Wi-Fi", "More guest scans")
-               if w in t]
-    check("out of guest scans: says nothing about how scans are counted", not counted, (counted, t))
+    check("out of guest scans: asks to sign in, in the website's words, with one button",
+          "You've used today's guest scans" in t and "Sign in free to keep scanning." in t
+          and "Sign in free for more scans" in t and "didn't finish" not in t, t)
+    counted = [w for w in ("network", "IP address", "device", "tomorrow", "Wi-Fi", "More guest scans") if w in t]
+    check("out of guest scans: no scan count, and nothing about how scans are counted",
+          not counted and not COUNT.search(t), (counted, t))
     check("guest limit card has no maker's note", "CatPhish is free for everyone" not in t
           and "catphish.support@gmail.com" not in t, t)
     check("out of guest scans: no error colour on the badge", "error" not in attrs(badge()).get("class", "")
@@ -704,7 +714,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     # cookie from the extension.
     before = len(STATE["calls"])
     with ctx.expect_page() as opening:
-        click_button("Sign in free")
+        click_button("Sign in free for more scans")
     signin = opening.value
     try:
         signin.wait_for_event("close", timeout=8000)
@@ -792,7 +802,8 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     t = text_of(card())
     check("guest AI scan lists the AI review and the links", "saw no clear warning signs" in t and "Opened 1 link" in t and "View scan history" not in t, t)
     check("nothing found is never a promise", "Nothing found" in t and "That's not a guarantee" in t, t)
-    check("guest result says what an account adds", "Sign in for 10 AI scans a day" in t, t)
+    check("guest result says what an account adds, without a scan count",
+          "Sign in for more scans and deeper investigations." in t and not COUNT.search(t), t)
     page.screenshot(path=str(SHOTS / "7-card-clean.png"))
 
     page.reload()
@@ -967,6 +978,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("over the daily limit: a result and the reason, no maker's note",
           "Be careful" in t and "this was a basic scan" in t and "Basic scans keep going with no daily limit." in t
           and "AI scans are back at" in t and "CatPhish is free for everyone" not in t, t)
+    check("over the daily limit: no scan count", "You've used today's AI scans" in t and not COUNT.search(t), t)
     page.screenshot(path=str(SHOTS / "10-card-over-limit.png"))
     answer("Yes")
     check("Yes is sent at once", STATE["answers"][-1]["rating"] == "accurate" and STATE["answers"][-1]["correct_label"] == "", STATE["answers"])
@@ -1019,6 +1031,13 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     popup.locator("#recent summary").click()
     check("popup folds recent scans away until asked", popup.locator("#recentList").inner_text().split("\n")[0] == "Message"
           and "Be careful" in popup.locator("#recentList").inner_text())
+    STATE["mode"] = "guest"
+    popup.locator("#scanButton").click()
+    popup.get_by_role("button", name="Sign in free for more scans").wait_for()
+    t = popup.locator("#resultBox").inner_text()
+    check("popup, out of guest scans: asks to sign in, with no scan count",
+          "You've used today's guest scans" in t and "Sign in free to keep scanning." in t and not COUNT.search(t), t)
+    popup.screenshot(path=str(SHOTS / "12c-popup-guest-limit.png"))
     STATE["mode"] = "full"
     popup.locator("#scanButton").click()
     popup.get_by_text("saw no clear warning signs", exact=False).wait_for()
@@ -1042,13 +1061,13 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     popup.get_by_text("Consent withdrawn", exact=False).wait_for()
     popup.wait_for_timeout(950)
     check("withdrawing during a scan discards the pending result",
-          len(STATE["calls"]) == n0 + 3 and not sw.evaluate("chrome.storage.session.get(null)"))
+          len(STATE["calls"]) == n0 + 4 and not sw.evaluate("chrome.storage.session.get(null)"))
     popup.close()
     page.bring_to_front()
     page.wait_for_timeout(400)
     click_badge()
     page.wait_for_timeout(250)
-    check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 3)
+    check("Gmail asks again after popup withdrawal", "Before your first scan" in text_of(card()) and len(STATE["calls"]) == n0 + 4)
 
     # 1.8 stored consent 3, before Gmail scans sent the whole email, 1.6 and
     # 1.7.0 stored 2, for AI on the first guest scan only, and 1.5 stored 1.
