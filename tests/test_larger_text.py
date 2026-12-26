@@ -128,6 +128,21 @@ def test_the_path_of_a_message_fits_on_a_phone(visit, monkeypatch, large):  # no
     assert tops == sorted(set(tops)), "one under the other"
 
 
+@pytest.mark.parametrize("size", [24, 32])
+def test_a_result_with_a_long_link_fits_on_a_phone(visit, monkeypatch, size):  # noqa: F811
+    """A link has no spaces to break at. With larger letters it must still wrap, not widen the page."""
+    result = _answer(monkeypatch)
+    assert result["findings"]
+    result["findings"][0]["detail"] = ("Goes to https://parcel-desk-redelivery-department.example/track/"
+                                       + "a1b2c3d4e5" * 5)
+    page = visit("/scan", **ON_A_PHONE)
+    _larger_letters(page, "/scan", size)
+    page.click("#quickType")
+    _checked(page, result)
+    page.locator("#findings .finding").first.wait_for()
+    assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
+
+
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_the_edge_of_the_text_box_can_be_seen(visit, theme):  # noqa: F811
     page = visit("/scan")
