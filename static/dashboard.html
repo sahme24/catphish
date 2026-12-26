@@ -15,18 +15,18 @@
   /* Section titles are headings, so a screen reader can jump between them. */
   h2.panel-title{line-height:inherit;letter-spacing:inherit;}
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
-  @media (max-width:860px){.tiles{grid-template-columns:1fr 1fr;}}
+  @media (max-width:53.75em){.tiles{grid-template-columns:1fr 1fr;}}
   .tile{padding:20px 22px;}
-  .tile .lab{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
-  .tile .num{font-family:var(--font-display);font-size:32px;font-weight:700;margin-top:4px;}
-  .tile .sub{font-size:12.5px;color:var(--faint);margin-top:2px;}
+  .tile .lab{font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
+  .tile .num{font-family:var(--font-display);font-size:2rem;font-weight:700;margin-top:4px;}
+  .tile .sub{font-size:0.78125rem;color:var(--faint);margin-top:2px;}
   .verdict-split{display:flex;gap:16px;flex-wrap:wrap;padding:15px 18px;}
-  .split-item{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--dim);}
+  .split-item{display:flex;align-items:center;gap:8px;font-size:0.84375rem;color:var(--dim);}
   .split-item b{color:var(--ink);font-family:var(--font-display);}
   /* Languages are named, not counted: a bare "10" only prompted "which
      ten?". Plain text rather than chips, so ten labels don't outweigh the
      figures above them. */
-  .lang-list{padding:0 18px 15px;font-size:12.5px;line-height:1.7;color:var(--dim);}
+  .lang-list{padding:0 18px 15px;font-size:0.78125rem;line-height:1.7;color:var(--dim);}
   .lang-list b{color:var(--ink);font-weight:500;}
 </style>
 </head>
@@ -35,7 +35,7 @@
 
 <main class="wrap page">
   <div style="margin-bottom:22px;">
-    <h1 style="font-size:40px;">Your Dashboard</h1>
+    <h1 style="font-size:2.5rem;">Your Dashboard</h1>
   </div>
 
   <div class="tiles">

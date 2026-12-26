@@ -21,16 +21,16 @@ try { var t = localStorage.getItem("catphish-theme"); if (t) document.documentEl
 <link rel="icon" href="/static/favicon.svg?v=20261224">
 <link rel="stylesheet" href="/static/theme.css?v=20261224">
 <style>
-body { min-height: 100vh; font-size: 17px; }
-main { max-width: 570px; margin: auto; padding: 32px 22px 60px; }
-.brandmark { display:inline-flex; align-items:center; min-height:44px; margin:-5px 0; gap:10px; color:var(--ink); font-family:var(--font-display); font-size:22px; font-weight:600; text-decoration:none; }
-h1 { font-size: clamp(40px, 9vw, 60px); line-height: 0.98; margin: 40px 0 16px; letter-spacing: -0.035em; }
+body { min-height: 100vh; font-size: 1.0625rem; }
+main { max-width: 35.625rem; margin: auto; padding: 32px 22px 60px; }
+.brandmark { display:inline-flex; align-items:center; min-height:44px; margin:-5px 0; gap:10px; color:var(--ink); font-family:var(--font-display); font-size:1.375rem; font-weight:600; text-decoration:none; }
+h1 { font-size: clamp(2.5rem, 9vw, 3.75rem); line-height: 0.98; margin: 40px 0 16px; letter-spacing: -0.035em; }
 p, li { line-height:1.55; color:var(--dim); }
 strong { color:var(--ink); }
 a { text-decoration: underline; }
 .get { display:flex; align-items:center; justify-content:center; min-height:52px; background:var(--primary); color:var(--primary-ink); border-radius:var(--r-control); padding:13px; font-weight:600; margin:24px 0 12px; text-decoration:none; }
 .get:hover { background:var(--primary-hover); color:var(--primary-ink); text-decoration:none; }
-h2 { font-size: 28px; line-height: 1.1; margin: 48px 0 8px; }
+h2 { font-size: 1.75rem; line-height: 1.1; margin: 48px 0 8px; }
 footer { margin-top:28px; padding-top:20px; border-top:1px solid var(--line); display:flex; gap:20px; flex-wrap:wrap; }
 footer a { color: var(--dim); display:inline-flex; align-items:center; min-height:44px; }
 
@@ -52,7 +52,7 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .demo input { z-index: 1; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .demo label {
   display: grid; place-items: center; min-height: 60px; padding: 8px; border: 1px solid var(--line-strong); border-radius: var(--r-control);
-  color: var(--ink); font-size: 16px; font-weight: 600; line-height: 1.25; text-align: center; text-wrap: balance; overflow-wrap: anywhere;
+  color: var(--ink); font-size: 1rem; font-weight: 600; line-height: 1.25; text-align: center; text-wrap: balance; overflow-wrap: anywhere;
   transition: background-color .2s var(--ease), color .2s var(--ease);
 }
 .demo input:hover + label { border-color: var(--ink); }
@@ -66,8 +66,8 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .cap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; margin: 0; color: var(--dim); overflow-wrap: anywhere; }
 .cap b { color: var(--ink); font-weight: 600; }
 .cap .n {
-  display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong); border-radius: 50%;
-  color: var(--ink); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
+  display: grid; place-items: center; width: 1.625rem; height: 1.625rem; border: 1px solid var(--line-strong); border-radius: 50%;
+  color: var(--ink); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1;
 }
 
 /* The player: all the steps, and one phone under them that plays one at a time. */
@@ -89,7 +89,7 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .dots button[aria-current="step"]::before { width: 20px; background: var(--ink); }
 .demo-pause {
   display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 8px;
-  background: transparent; color: var(--dim); font: inherit; font-size: 14px; cursor: pointer; transition: color .2s var(--ease), border-color .2s var(--ease);
+  background: transparent; color: var(--dim); font: inherit; font-size: 0.875rem; cursor: pointer; transition: color .2s var(--ease), border-color .2s var(--ease);
 }
 .demo-pause:hover { color: var(--ink); border-color: var(--line-strong); }
 .demo-pause svg { width: 12px; height: 12px; fill: currentColor; }
@@ -203,16 +203,22 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .demo.is-playing .press.is-on .device::before, .demo.is-playing .press.is-on .device::after { animation: demo-side 2.2s linear .6s both; }
 @keyframes demo-side { 0% { background: #2a2a2a; } 20%, 100% { background: var(--cat); } }
 
-@media (min-width: 560px) {
+/* A phone with very large letters: the words get the whole width. */
+@media (max-width: 16em) {
+  .demo:not(.is-playing) .frames > li { grid-template-columns: minmax(0, 1fr); }
+  .demo:not(.is-playing) .art { width: 124px; }
+}
+@media (min-width: 35em) {
   .demo:not(.is-playing) .frames { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 20px; }
   .demo:not(.is-playing) .frames > li { grid-template-columns: minmax(0, 1fr); align-content: start; }
 }
 </style>
 </head>
 <body>
+<a class="btn skip" id="skip" href="#start">Skip to content</a>
 <main>
 <a class="brandmark" href="/"><img width="30" height="30" alt="" src="/static/favicon.svg?v=20261224">CatPhish AI</a>
-<h1>Check a message on your iPhone</h1>
+<h1 id="start">Check a message on your iPhone</h1>
 <p>Texts, emails and chats. Nothing to install and no account.</p>
 <a class="get" href="/scan">Check a message</a>
 
