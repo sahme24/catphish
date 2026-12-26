@@ -88,7 +88,7 @@
     if (html !== null) return look(html);
     const text = await given((done) => item.body.getAsync(Office.CoercionType.Text, done), OUTLOOK_MS);
     if (text === null) throw new Problem("unread");
-    return { text: text.trim().slice(0, MAX_TEXT), links: [] };
+    return { text: cut(text.trim(), MAX_TEXT), links: [] };
   }
 
   /** The words and links a person sees. The email is laid out in a frame nobody
@@ -121,12 +121,18 @@
       inside.replaceChild(inside.adoptNode(email.documentElement), inside.documentElement);
       const links = [...targets].filter(([link]) => shows(link)).map(([, target]) => webAddress(target)).filter(Boolean);
       return {
-        text: inside.body.innerText.trim().slice(0, MAX_TEXT),
+        text: cut(inside.body.innerText.trim(), MAX_TEXT),
         links: [...new Set(links)].slice(0, MAX_LINKS),
       };
     } finally {
       frame.remove();
     }
+  }
+
+  /** The first `most` letters, never half of one: an emoji is two halves in JavaScript. */
+  function cut(text, most) {
+    const letters = Array.from(text);
+    return letters.length > most ? letters.slice(0, most).join("") : text;
   }
 
   function shows(node) {
@@ -149,7 +155,7 @@
    *  (buildScanRequest in extension/background/service-worker.js). */
   function requestFor(email) {
     // A name or a subject can't add a second, made-up header.
-    const header = (value) => value.trim().slice(0, 512).replace(/[\r\n]+/g, " ");
+    const header = (value) => cut(value.trim(), 512).replace(/[\r\n]+/g, " ");
     const lines = [];
     if (email.sender) lines.push(`From: ${header(email.sender)}`);
     if (email.replyTo) lines.push(`Reply-To: ${header(email.replyTo)}`);
@@ -220,7 +226,7 @@
       .replace(/\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b/g, "$1[.]$2[.]$3[.]$4")
       .replace(/([\p{L}\p{N}_-])\.(?=\p{L}[\p{L}\p{N}-])/gu, "$1[.]")
       .replace("Phishing[.]Database", "Phishing.Database");     // a list we name, not a site
-    return text.length > most ? `${text.slice(0, most - 3).trimEnd()}...` : text;
+    return Array.from(text).length > most ? `${cut(text, most - 3).trimEnd()}...` : text;
   }
 
   function add(parent, tag, text, className) {
