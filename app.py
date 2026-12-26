@@ -3389,6 +3389,7 @@ async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool) -> di
         return None
     result = None
     try:
+        admission.work_began()
         (profile, through), _second = _visit_plan(kind)
         async with sandbox.browser_session() as browser:
             if time.time() < expires:
@@ -3434,7 +3435,6 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     if problem:
         raise HTTPException(
             429 if problem in (open_link.DAILY, open_link.EVERYONE) else 409, problem)
-    admission.work_began()
     case, run = open_link.unpack(state)
     contacted = True    # unless we learn otherwise, even if this request dies
     sees = _sees_the_trick(user)
