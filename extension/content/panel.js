@@ -64,8 +64,6 @@ globalThis.CatPhishPanel = (() => {
     return n;
   }
 
-  const LIMITS = "3 free AI scans a day without an account. 10 a day with a free account.";
-
   function clock(iso) {
     const at = new Date(iso || "");
     return Number.isNaN(at.getTime()) ? "" : at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
@@ -382,5 +380,5 @@ globalThis.CatPhishPanel = (() => {
     } catch { /* The extension was updated under this page, or fonts are off. */ }
   }
 
-  return Object.freeze({ css, LIMITS, localChecks, run, evidence, ask, rate, limitNote, fonts, sentence, when });
+  return Object.freeze({ css, localChecks, run, evidence, ask, rate, limitNote, fonts, sentence, when });
 })();
