@@ -12,7 +12,7 @@ annotated-types==0.8.0
     # via
     #   -r requirements.txt
     #   pydantic
-anthropic==2.21.0
+anthropic==2.23.0
     # via -r requirements.txt
 anyio==4.16.0
     # via
