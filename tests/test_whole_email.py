@@ -934,10 +934,10 @@ def test_an_email_is_read_once_more_only_while_there_is_time():
 def test_an_email_full_of_broken_lines_takes_little_memory():
     tracemalloc.start()
     try:
-        for email in (":\n" * 400_000, TOP + "--b0\n" + ":\n" * 400_000, TOP + ("--b0\n" + ":\n" * 100) * 7_350):
+        for email in (":\n" * 100_000, TOP + "--b0\n" + ":\n" * 100_000, TOP + ("--b0\n" + ":\n" * 100) * 1_837):
             tracemalloc.reset_peak()
             parse_email(email)
-            assert tracemalloc.get_traced_memory()[1] < 60_000_000      # Python's own way: 170 MB
+            assert tracemalloc.get_traced_memory()[1] < 15_000_000      # Python's own way: 40 and 67 MB
     finally:
         tracemalloc.stop()
 
