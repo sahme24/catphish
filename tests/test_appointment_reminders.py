@@ -17,6 +17,8 @@ REMINDERS = (
     "613-555-0118 by Monday.",
     "Larkfield Dental: see you Thursday at 2:30. Bring your insurance card. To reschedule or cancel, call 613-555-0131.",
     "Reminder: your eye exam is Monday at 9. Please bring your health card. Need to change or cancel? Call us at 613-555-0142.",
+    "Your salon booking is Friday at 4. Bring your loyalty card. To confirm or cancel, reply to this message or call 613-555-0136.",
+    "Physio on Wednesday at 8:30. Please bring your benefits card. To update or cancel your visit, call 613-555-0139.",
 )
 # Scams that only borrow the reminder's words still get a warning.
 THREATS = (
@@ -25,6 +27,7 @@ THREATS = (
     "Your account will be cancelled today. To keep it, call 1-888-555-0141 now.",
     "A routine security review found missing details on your bank profile. To avoid suspension of card purchases, confirm "
     "your identity within 24 hours: https://profile-check.example/verify",
+    "Your service will be paused or cancelled tonight. Pay the balance at https://hydro-pay.example/p",
 )
 
 
