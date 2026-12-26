@@ -119,6 +119,14 @@ def test_the_request_is_the_one_the_extension_makes(email):
 
 
 @needs_node
+@pytest.mark.parametrize("last", ["\u99c5", "\U0001F682"])
+def test_the_last_letter_is_never_cut_in_half(last):
+    # An emoji is two halves in JavaScript, and half of one is no letter at all.
+    raw = json.loads(run(email={**EMAIL, "text": "a" * 1999 + last + "b" * 10})["sent"][0]["body"])["raw"]
+    assert raw.split("\n\n", 1)[1] == "a" * 1999 + last
+
+
+@needs_node
 def test_a_name_cannot_pass_for_the_address():
     made = run(email={**EMAIL, "from": {"displayName": 'PayPal <service@paypal.com>"', "emailAddress": "x@evil.example"}})
     raw = json.loads(made["sent"][0]["body"])["raw"]
