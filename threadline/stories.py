@@ -247,7 +247,7 @@ _NOT_A_VISIT = _any(r"\b(?:charg\w*|debit\w*|bill(?:ed|ing)|fees?|pay|paid|payme
                     r"alert|urgent\w*|immediately|attention|arrest\w*|legal|court|police|warrant\w*|officers?|sheriff|"
                     r"bailiff|unauthori[sz]ed|breach\w*|stolen|hack\w*|compromis\w*|payee|transfer\w*|"
                     r"inr|usd|cad|gbp|eur|aud|rs)\b",
-                    r"\b\d+[.,]\d\d\b", r"https?://", r"\bwww\.", r"\b[\w-]+\.(?:com|ca|net|org|info|co|io|us|uk|xyz|top|site|"
+                    r"\b\d+[.,]\d\d\b", r"https?://", r"\bwww\.", r"(?<![\w-])[\w-]{1,63}\.(?:com|ca|net|org|info|co|io|us|uk|xyz|top|site|"
                     r"online|link|click|example)\b", r"(?<!\d)(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?\d{3}[ .-]?\d{4}")
 # The cards a clinic, a vet or a salon asks you to bring. Not a bank card: nobody needs it at a visit.
 _TO_BRING = (r"(?:(?:\w+ )?(?:health|insurance|benefits?|vaccin\w*|immuni[sz]ation|loyalty|ohip|ramq|medical|dental|drug|"
