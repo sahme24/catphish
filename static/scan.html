@@ -66,11 +66,11 @@
   .plan-part ol li::marker,.plan-clicked li::marker{color:var(--primary);font-weight:700;}
   .plan-dont ul{list-style:none;padding-left:0;}
   .plan-dont li{position:relative;padding-left:max(20px,1.25em);}
-  .plan-dont li::before{content:"✕";position:absolute;left:0;color:var(--red);font-weight:700;}
+  .plan-dont li::before{content:"✕";content:"✕" / "";position:absolute;left:0;color:var(--red);font-weight:700;}
   .plan-clicked{margin-top:16px;border:1px solid var(--line-strong);border-radius:10px;}
   .plan-clicked summary{cursor:pointer;min-height:48px;padding:12px 16px;font-weight:600;font-size:15px;color:var(--ink);list-style:none;display:flex;align-items:center;gap:8px;}
   .plan-clicked summary::-webkit-details-marker{display:none;}
-  .plan-clicked summary::before{content:"▸";color:var(--primary);transition:transform .15s var(--ease);}
+  .plan-clicked summary::before{content:"▸";content:"▸" / "";color:var(--primary);transition:transform .15s var(--ease);}
   .plan-clicked[open] summary::before{transform:rotate(90deg);}
   .plan-clicked summary:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:10px;}
   .plan-clicked ol{padding:0 14px 12px 34px;}
@@ -440,14 +440,14 @@
   .casebar h1{font-size:clamp(30px,3vw,40px);}
   /* Section titles are headings, so a screen reader can jump between them. */
   h2.panel-title{line-height:inherit;letter-spacing:inherit;}
-  #pageTitle:focus,#progressTitle:focus,#verdict:focus{outline:none;}
+  #pageTitle:focus,#progressTitle:focus,#verdict:focus,#aiSummary:focus,#deepStatus:focus{outline:none;}
   #intake input:focus-visible{outline:2px solid var(--ink);outline-offset:2px;}
   #guestLogin,#error a,#quickNote a{text-decoration:underline;}
   /* Taller to tap, without moving the words around it. */
   #guestLogin{display:inline-block;padding:12px 0;margin:-12px 0;}
   #senderPanel .panel-head a{padding:11px 0;margin:-11px 0;}
-  .skip{position:absolute;left:16px;top:-80px;z-index:90;}
-  .skip:focus{top:12px;background:var(--panel);}
+  #skip{position:absolute;left:16px;top:-80px;z-index:90;}
+  #skip:focus{top:12px;background:var(--panel);}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
   .stamp.result-stamp{display:block;margin-top:18px;padding:0;background:none;border-radius:0;}
   .result-stamp .score-txt{font-size:clamp(52px,6vw,84px);line-height:0.95;letter-spacing:-0.035em;gap:10px;}
@@ -480,8 +480,8 @@
       <div style="display:flex;align-items:center;gap:12px;">
         <span class="chip meta hidden" id="preQuota"></span>
         <div class="mode-tabs" role="group" aria-label="Kind of message">
-          <button class="mtab active" id="modeEmail" aria-pressed="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
-          <button class="mtab" id="modeSms" aria-pressed="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
+          <button class="mtab active" id="modeEmail" aria-pressed="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>Email</button>
+          <button class="mtab" id="modeSms" aria-pressed="false"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px;margin-right:3px;"><path d="M3 4.5 H21 V16 H9 L4.5 20 V16 H3 Z"/></svg>Text (SMS)</button>
         </div>
       </div>
     </div>
@@ -514,7 +514,7 @@
       <div class="hidden" id="shotRow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <input type="file" id="smsShot" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
         <button type="button" class="btn ghost" id="shotBtn">Upload screenshot</button>
-        <span id="shotMeta" style="font-size:12.5px;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).</span>
+        <span id="shotMeta" role="status" style="font-size:12.5px;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).</span>
         <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:12px;">Remove</button>
       </div>
       <div id="guestNotice" class="hidden" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;background:var(--primary-wash);font-size:14px;line-height:1.55;">
@@ -526,7 +526,7 @@
       <p id="scanPrivacy" style="font-size:13px;line-height:1.5;color:var(--dim);">Each guest scan can send a filtered excerpt and findings to our AI provider for review. Signed-in reviews use our AI provider or, with your own API key, the company that key belongs to. We check domains and eligible links with threat services. Scans with AI may also visit links, which can alert the sender. After your daily AI scans, basic scans do neither. We don’t save message bodies.</p>
       <div class="intake-row">
         <span class="intake-hint">Remove secrets before scanning. <span id="hintTerms">By scanning you agree to the <a href="/terms" target="_blank" rel="noopener">terms</a>. <a href="/privacy" target="_blank" rel="noopener">How data is used</a></span></span>
-        <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the full email?</button>
+        <button class="btn ghost" id="howToBtn"><svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="margin-right:5px;"><path d="M6 3.5 L20 12 L6 20.5 Z"/></svg>How do I get the full email?</button>
         <button class="btn ghost" id="loadPhish">Scam example</button>
         <button class="btn ghost" id="loadClean">Normal example</button>
         <button class="btn ghost hidden" id="loadSmish">Scam text example</button>
@@ -572,12 +572,12 @@
       <span class="chip" id="progressElapsed" style="background:var(--primary-wash);color:var(--primary);">0.0s</span>
     </div>
     <div class="panel-body">
-      <ol class="steps" id="stepList">
-        <li class="step" data-step="parse"><i></i><span class="step-name">Reading the message</span><span class="step-note"></span></li>
-        <li class="step" data-step="urls"><i></i><span class="step-name">Pulling out the links</span><span class="step-note"></span></li>
-        <li class="step" data-step="rep"><i></i><span class="step-name">Checking threat intelligence</span><span class="step-note"></span></li>
-        <li class="step" data-step="sandbox"><i></i><span class="step-name">Opening links in a sandbox</span><span class="step-note"></span></li>
-        <li class="step" data-step="ai"><i></i><span class="step-name">Writing the verdict</span><span class="step-note"></span></li>
+      <ol class="steps" id="stepList" aria-live="polite">
+        <li class="step" aria-atomic="true" data-step="parse"><i></i><span class="step-name">Reading the message</span><span class="step-note"></span></li>
+        <li class="step" aria-atomic="true" data-step="urls"><i></i><span class="step-name">Pulling out the links</span><span class="step-note"></span></li>
+        <li class="step" aria-atomic="true" data-step="rep"><i></i><span class="step-name">Checking threat intelligence</span><span class="step-note"></span></li>
+        <li class="step" aria-atomic="true" data-step="sandbox"><i></i><span class="step-name">Opening links in a sandbox</span><span class="step-note"></span></li>
+        <li class="step" aria-atomic="true" data-step="ai"><i></i><span class="step-name">Writing the verdict</span><span class="step-note"></span></li>
       </ol>
       <p id="slowHint" role="status"></p>
       <div id="shotList" class="shots"></div>
@@ -761,10 +761,10 @@
       </div>
       <div class="panel lift">
         <div class="panel-head">
-          <h2 class="panel-title">What we noticed</h2>
+          <h2 class="panel-title" id="findingsTitle">What we noticed</h2>
           <span class="chip meta" id="scoreLabel"></span>
         </div>
-        <div class="panel-body" id="findings"></div>
+        <div class="panel-body" id="findings" role="list" aria-labelledby="findingsTitle"></div>
       </div>
     </div>
 
@@ -807,7 +807,7 @@
           </span>
           <button class="btn primary" id="aiBtn">Retry AI analysis →</button>
         </div>
-        <div id="aiSummary" style="display:none;font-size:14.5px;line-height:1.8;color:var(--ink);"></div>
+        <div id="aiSummary" tabindex="-1" style="display:none;font-size:14.5px;line-height:1.8;color:var(--ink);"></div>
         <div class="form-error" id="aiError" role="alert"></div>
       </div>
     </div>
@@ -832,14 +832,14 @@
           <button class="btn primary" id="deepBtn">Investigate deeper →</button>
         </div>
         <ol class="deep-steps" id="deepSteps"></ol>
-        <div class="deep-status" id="deepStatus"></div>
+        <div class="deep-status" id="deepStatus" tabindex="-1"></div>
         <div class="form-error" id="deepError" role="alert"></div>
       </div>
     </div>
 
     <div class="panel" id="reportReadyBanner" style="margin-bottom:20px;display:none;background:var(--teal-wash);border-color:var(--teal);">
       <div class="panel-body" style="display:flex;align-items:center;gap:12px;padding:14px 18px;">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8.5 12.5 L11 15 L15.5 10"/></svg>
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--teal)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0;"><rect x="5" y="4" width="14" height="18" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><path d="M8.5 12.5 L11 15 L15.5 10"/></svg>
         <span style="font-size:13.5px;color:var(--ink);line-height:1.6;">
           <b>Your report is ready to review.</b> The report below
           includes a pre-filled checklist for your bank's fraud line or your
@@ -856,6 +856,8 @@
       <button class="btn primary" id="exportBtn">Save the report</button>
     </div>
   </div>
+  <!-- Heard, not seen: see say(). -->
+  <p class="sr-only" id="said" role="status"></p>
 </main>
 
 <!-- animated "how to get the raw email" walkthrough -->
@@ -1752,7 +1754,15 @@ function setStep(name, state, note){
   if (!el) return;
   el.classList.remove("run", "done", "skip", "fail");
   if (state) el.classList.add(state);
-  if (note !== undefined) el.querySelector(".step-note").textContent = note;
+  // The dot says it with colour; a screen reader gets the words.
+  const dot = el.querySelector("i"), said = {done: "Done", skip: "Skipped", fail: "Didn't work"}[state];
+  if (said) { dot.setAttribute("role", "img"); dot.setAttribute("aria-label", said); }
+  else { dot.removeAttribute("role"); dot.removeAttribute("aria-label"); }
+  if (state === "run") el.setAttribute("aria-current", "step");
+  else el.removeAttribute("aria-current");
+  // Written only when it changes, or "waiting in line" is read out ten times a second.
+  const out = el.querySelector(".step-note");
+  if (note !== undefined && out.textContent !== note) out.textContent = note;
 }
 
 /* Detonation results for this scan. Held here because the screenshots arrive
@@ -1978,6 +1988,17 @@ function renderAsk(status = ""){
    belongs to a result that's gone, and is dropped. */
 let acting = null;
 
+/* For screen readers only: what changes away from where the focus is. */
+function say(words){ $("said").textContent = words; }
+const sayResult = () => say($("verdict").getAttribute("aria-label"));
+
+/* A button that is switched off or taken away drops the focus. Put it on what
+   came instead, unless the person has gone on to something else. */
+function keepFocus(button, instead){
+  if (document.activeElement === document.body || document.activeElement === button)
+    instead.focus({preventScroll: true});
+}
+
 function startAction(){
   if (acting || !currentCase) return null;
   const buttons = [...$("askList").querySelectorAll("button"), $("aiBtn"), $("deepBtn")];
@@ -2014,6 +2035,8 @@ function answerLost(link){
   retireOffer();
   render(c);
   renderAsk(note);
+  sayResult();
+  $("askStatus").focus({preventScroll: true});
 }
 
 async function openAnyway(number){
@@ -2052,6 +2075,7 @@ async function openAnyway(number){
       ? "We opened the link and found warning signs."
       : "We opened the link and saw nothing bad on the page. That's not a guarantee.";
   renderAsk(`${seen} The result above now includes it.`);
+  sayResult();
   $("askStatus").focus({preventScroll: true});   // the pressed button is gone
 }
 
@@ -2732,7 +2756,7 @@ function render(c){
     (c.recommendations || []).length ? "" : "none";
 
   $("findings").innerHTML = c.findings.map(f => `
-    <div class="finding">
+    <div class="finding" role="listitem">
       <div class="dot ${esc(f.severity)}"></div>
       <div class="finding-text">
         <span class="sr-only">${FOUND[f.severity] || FOUND.info}: </span>
@@ -2871,6 +2895,9 @@ $("deepBtn").onclick = () => {
   btn.textContent = "Investigating…";
   $("deepError").textContent = "";
   $("deepSteps").innerHTML = "";
+  // Each step is read out as it happens, and not again when the page is redrawn.
+  $("deepSteps").setAttribute("aria-live", "polite");
+  say("Investigating…");
 
   const started = Date.now();
   const tick = setInterval(() => {
@@ -2892,10 +2919,13 @@ $("deepBtn").onclick = () => {
     if (settled) return;
     settled = true;
     clearInterval(tick);
+    $("deepSteps").removeAttribute("aria-live");
     if (!endAction(action)) return;
+    say("");
     $("deepStatus").textContent = "";
     $("deepError").textContent = message;
     btn.textContent = "Investigate deeper →";
+    keepFocus(btn, btn);
   };
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
@@ -2928,6 +2958,7 @@ $("deepBtn").onclick = () => {
       clearInterval(tick);
       const d = msg.data;
       if (typeof d.deep_uses_left === "number") deepUsesLeft = d.deep_uses_left;
+      $("deepSteps").removeAttribute("aria-live");
       if (!endAction(action)) return;
       // Same as the AI retry: everything on the page follows the new
       // score, so the whole case is re-rendered from the updated data.
@@ -2944,6 +2975,8 @@ $("deepBtn").onclick = () => {
       currentCase.investigation = {steps: d.steps};
       retireOffer();
       render(currentCase);
+      sayResult();
+      keepFocus(btn, $("deepStatus"));
     }
   };
   ws.onerror = () => fail("The connection dropped before the investigation finished. Try again.");
@@ -2954,6 +2987,7 @@ $("aiBtn").onclick = async () => {
   const btn = $("aiBtn"), action = startAction();
   if (!action) return;
   btn.textContent = "Analyzing…";
+  say("Analyzing…");
   $("aiError").textContent = "";
   let data = null, problem = "";
   try {
@@ -2970,8 +3004,10 @@ $("aiBtn").onclick = async () => {
   }
   if (!endAction(action)) return;
   if (problem) {
+    say("");
     $("aiError").textContent = problem;
     btn.textContent = "Retry AI analysis →";
+    keepFocus(btn, btn);
     return;
   }
   // The original scan never got an AI opinion (that's why this button
@@ -2989,6 +3025,8 @@ $("aiBtn").onclick = async () => {
   delete currentCase.ai_key_error;
   retireOffer();
   render(currentCase);
+  sayResult();
+  keepFocus(btn, $("aiSummary"));
 };
 
 function download(content, filename, type){
@@ -3012,6 +3050,7 @@ $("exportJson").onclick = () => {
 
 $("newCase").onclick = () => {
   currentCase = askOffer = acting = null;
+  say("");
   renderAsk();
   clearShot();
   resetFeedback();

@@ -20,6 +20,8 @@ from threadline import ai, db, open_link, outcome, sandbox, scanner, senders
 from threadline.models import Finding
 from threadline.parser import parse_email
 
+from quick_db import no_disk_wait
+
 SHOP = "news@maple-books.example"
 # Only minor signs, and enough of them for "Be careful".
 SALE = ("This is your final notice. Act now, immediately, before it expires within 24 hours!!!!! "
@@ -322,8 +324,9 @@ def test_minor_list_is_short_and_has_a_reason_for_each():
 # ---- the site --------------------------------------------------------------
 
 @pytest.fixture
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "senders.db"))
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
