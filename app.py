@@ -20,6 +20,7 @@ import functools
 import hashlib
 import hmac
 import html
+import ipaddress
 import json
 import logging
 import os
@@ -82,7 +83,10 @@ async def _lifespan(_app):
     stop_reports.set()
 
 
-app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan)
+# The list of addresses programs can call, for people who build on their own copy.
+_API_DOCS = os.environ.get("REPORTIT_API_DOCS", "off").strip().lower() in ("1", "true", "on", "yes")
+app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan,
+              openapi_url="/openapi.json" if _API_DOCS else None)    # /docs and /redoc need it too
 STATIC = Path(__file__).parent / "static"
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
@@ -222,10 +226,8 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         # Figtree and Gabarito come from /static/fonts (theme.css).
         "font-src 'self'; "
         "img-src 'self' data:; "
-        # ws:/wss: spelled out: 'self' is supposed to cover same-origin
-        # WebSockets under CSP3, but enough shipping browsers disagree that
-        # the streaming scanner silently fails to connect without this.
-        "connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; "
+        # _for_this_site adds our own live connection.
+        "connect-src 'self'; object-src 'none'; base-uri 'self'; "
         "form-action 'self'; frame-ancestors 'none'")
 
 
@@ -239,6 +241,22 @@ def _own_scripts(page: Path, changed: int) -> str:
     return _CSP.replace("script-src 'self' 'unsafe-inline'", f"script-src 'self' {prints}".rstrip())
 
 
+def _for_this_site(rules: str, request: Request) -> str:
+    """The rules with our own live connection spelled out. 'self' is supposed
+    to cover it under CSP3, but enough browsers disagree that the scan page
+    could not connect without this."""
+    host = request.headers.get("host", "")
+    if _trust_proxy():    # its own word is the last one, as in _client_ip_hash
+        named = [p.strip() for p in request.headers.get("x-forwarded-host", "").split(",") if p.strip()]
+        host = named[-1] if named else host
+    if not re.fullmatch(r"[A-Za-z0-9.-]+(:\d+)?", host):
+        return rules
+    if _CANONICAL_HOST and host.split(":")[0].lower() != _CANONICAL_HOST:
+        return rules
+    ours = f"wss://{host}" if _is_https(request) else f"ws://{host} wss://{host}"
+    return rules.replace("connect-src 'self';", f"connect-src 'self' {ours};")
+
+
 def _is_https(request: Request) -> bool:
     # TLS terminates at the reverse proxy (Caddy), not here, so the
     # original scheme only survives in X-Forwarded-Proto.
@@ -250,7 +268,8 @@ def _is_https(request: Request) -> bool:
 async def security_headers(request: Request, call_next):
     response = await call_next(request)
     h = response.headers
-    h.setdefault("Content-Security-Policy", _CSP)
+    h["Content-Security-Policy"] = _for_this_site(
+        h.get("Content-Security-Policy", _CSP), request)
     h.setdefault("X-Content-Type-Options", "nosniff")
     h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
@@ -1152,11 +1171,8 @@ def _parse_multipart(content_type: str, body: bytes) -> dict[str, tuple[str, byt
 # real browser page load, so cap the count, run a few at a time, and give any
 # single page a hard deadline.
 _SANDBOX_MAX_URLS = int(os.environ.get("REPORTIT_SANDBOX_MAX_URLS", "5"))
-# 1. Measured on the 892 MB production VM, the same five links took 28.5s at
-# concurrency 1, 29.4s at 2 and 93s at 3, so a second page buys no speed. It
-# does cost stability: Chromium alone peaks near 800 MB here, and with two
-# pages open a batch would occasionally stall for minutes while the machine
-# swapped. Raise it only on a VM with several GB to spare.
+# 1. On a server with limited memory a second page buys no speed and costs
+# stability. Raise it only on a server with plenty of memory to spare.
 _SANDBOX_CONCURRENCY = int(os.environ.get("REPORTIT_SANDBOX_CONCURRENCY", "1"))
 # How many batches of links may be open at once across ALL scans. One scan's
 # browser already fills this VM, so a second person scanning at the same
@@ -1208,6 +1224,21 @@ def _trust_proxy() -> bool:
     )
 
 
+def _guest_network(ip: str) -> str:
+    """The address, or the network, a guest is counted by. One phone or home
+    can hold many IPv6 addresses. An IPv4 address must stay as it is, or the
+    counts already kept would start again."""
+    try:
+        parsed = ipaddress.ip_address(ip)
+    except ValueError:
+        return ip
+    if parsed.version == 4:
+        return ip
+    if parsed.ipv4_mapped:
+        return str(parsed.ipv4_mapped)
+    return str(ipaddress.ip_network(f"{parsed}/64", strict=False))
+
+
 def _client_ip_hash(client_host: str | None, headers) -> str:
     ip = ""
     if _trust_proxy() and headers is not None:
@@ -1216,7 +1247,7 @@ def _client_ip_hash(client_host: str | None, headers) -> str:
         ip = xff_parts[-1] if xff_parts else ""
     if not ip:
         ip = client_host or "unknown"
-    return db.scramble(hashlib.sha256(f"catphish-ip:{ip}".encode("utf-8")).hexdigest()[:32])
+    return db.scramble(hashlib.sha256(f"catphish-ip:{_guest_network(ip)}".encode("utf-8")).hexdigest()[:32])
 
 
 def _guest_ip(connection) -> str:
