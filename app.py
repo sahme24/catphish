@@ -51,6 +51,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.routing import Route
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, local_llm,
                         mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
@@ -239,6 +240,21 @@ def _own_scripts(page: Path, changed: int) -> str:
     return _CSP.replace("script-src 'self' 'unsafe-inline'", f"script-src 'self' {prints}".rstrip())
 
 
+# What the pane in Outlook (outlook-addin/) needs on top, and nothing else: the
+# script Microsoft only serves itself, with the one library that script loads on
+# phones, and Outlook on the web around the page. Inline scripts are off there.
+# That library also wants eval while it loads. It stays forbidden: reading an email
+# works without it, and only the library's own error messages are missing.
+_OUTLOOK_CSP = (
+    _CSP.replace("script-src 'self' 'unsafe-inline'",
+                 "script-src 'self' https://appsforoffice.microsoft.com/lib/1/hosted/ "
+                 "https://ajax.aspnetcdn.com/ajax/3.5/MicrosoftAjax.js")
+    .replace("connect-src 'self' ws: wss:", "connect-src 'self'")
+    .replace("frame-ancestors 'none'",
+             "frame-ancestors https://outlook.live.com https://outlook.office.com "
+             "https://outlook.office365.com https://outlook.cloud.microsoft"))
+
+
 def _is_https(request: Request) -> bool:
     # TLS terminates at the reverse proxy (Caddy), not here, so the
     # original scheme only survives in X-Forwarded-Proto.
@@ -252,7 +268,9 @@ async def security_headers(request: Request, call_next):
     h = response.headers
     h.setdefault("Content-Security-Policy", _CSP)
     h.setdefault("X-Content-Type-Options", "nosniff")
-    h.setdefault("X-Frame-Options", "DENY")
+    # It can't name the sites that may, so the one page Outlook shows goes without.
+    if h["Content-Security-Policy"] != _OUTLOOK_CSP:
+        h.setdefault("X-Frame-Options", "DENY")
     h.setdefault("Referrer-Policy", "no-referrer")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     if _is_https(request):
@@ -3621,6 +3639,38 @@ def page_privacy() -> FileResponse:
 @app.get("/terms")
 def page_terms() -> FileResponse:
     return FileResponse(STATIC / "terms.html")
+
+
+# The "Check this email" button in Outlook. Off until CATPHISH_OUTLOOK_BUTTON is on.
+_OUTLOOK = Path(__file__).parent / "outlook-addin"
+_OUTLOOK_FILES = frozenset(f.relative_to(_OUTLOOK).as_posix() for f in _OUTLOOK.rglob("*")
+                           if f.suffix in (".html", ".js", ".css", ".png", ".xml"))
+
+
+def _outlook_button_on() -> bool:
+    return os.environ.get("CATPHISH_OUTLOOK_BUTTON", "off").strip().lower() in (
+        "1", "true", "on", "yes"
+    )
+
+
+class _OutlookButton:
+    """The files of the button, at /outlook/. A class, so that it answers every
+    method itself: while the button is off, or for any other address, the answer
+    is the one an address that never existed gets."""
+
+    async def __call__(self, scope, receive, send):
+        name = scope["path"].removeprefix("/outlook/")
+        if not (_outlook_button_on() and scope["method"] in ("GET", "HEAD") and name in _OUTLOOK_FILES):
+            raise StarletteHTTPException(404)
+        page = {"headers": {"Content-Security-Policy": _OUTLOOK_CSP}} if name == "pane.html" else {}
+        # Outlook only takes the manifest as a file from the computer.
+        file = {"filename": "CatPhish-Outlook.xml"} if name == "manifest.xml" else {}
+        await FileResponse(_OUTLOOK / name, **page, **file)(scope, receive, send)
+
+
+# Both, or the first is sent on to the second.
+app.router.routes += [Route(path, _OutlookButton(), include_in_schema=False)
+                      for path in ("/outlook", "/outlook/{rest:path}")]
 
 
 @app.get("/guides")

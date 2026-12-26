@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- CatPhish in Outlook. README.md says how to add it to one mailbox. Outlook on
+     phones only takes this kind of manifest. Elements have a fixed order. -->
+<OfficeApp xmlns="http://schemas.microsoft.com/office/appforoffice/1.1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xsi:type="MailApp">
+  <Id>6092d8d9-4ea8-4351-87e9-40dff1dbe6bf</Id>
+  <Version>1.0.0.0</Version>
+  <ProviderName>CatPhish</ProviderName>
+  <DefaultLocale>en-US</DefaultLocale>
+  <DisplayName DefaultValue="CatPhish"/>
+  <Description DefaultValue="Not sure about an email? Open it and tap Check this email. CatPhish reads that one email only, and only after you tap."/>
+  <IconUrl DefaultValue="https://catphishai.com/outlook/icons/icon-64.png"/>
+  <HighResolutionIconUrl DefaultValue="https://catphishai.com/outlook/icons/icon-128.png"/>
+  <SupportUrl DefaultValue="https://catphishai.com/"/>
+  <Hosts>
+    <Host Name="Mailbox"/>
+  </Hosts>
+  <Requirements>
+    <Sets>
+      <Set Name="Mailbox" MinVersion="1.3"/>
+    </Sets>
+  </Requirements>
+  <!-- FormSettings and Rule are for an Outlook too old for the buttons below. -->
+  <FormSettings>
+    <Form xsi:type="ItemRead">
+      <DesktopSettings>
+        <SourceLocation DefaultValue="https://catphishai.com/outlook/pane.html"/>
+        <RequestedHeight>450</RequestedHeight>
+      </DesktopSettings>
+    </Form>
+  </FormSettings>
+  <!-- The least that can read the open email. It can't send, save or change one. -->
+  <Permissions>ReadItem</Permissions>
+  <Rule xsi:type="ItemIs" ItemType="Message" FormType="Read"/>
+  <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides" xsi:type="VersionOverridesV1_0">
+    <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides/1.1" xsi:type="VersionOverridesV1_1">
+      <Requirements>
+        <bt:Sets DefaultMinVersion="1.3">
+          <bt:Set Name="Mailbox"/>
+        </bt:Sets>
+      </Requirements>
+      <Hosts>
+        <Host xsi:type="MailHost">
+          <DesktopFormFactor>
+            <ExtensionPoint xsi:type="MessageReadCommandSurface">
+              <OfficeTab id="TabDefault">
+                <Group id="readGroup">
+                  <Label resid="name"/>
+                  <Control xsi:type="Button" id="readButton">
+                    <Label resid="open"/>
+                    <Supertip>
+                      <Title resid="open"/>
+                      <Description resid="openTip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="icon16"/>
+                      <bt:Image size="32" resid="icon32"/>
+                      <bt:Image size="80" resid="icon80"/>
+                    </Icon>
+                    <Action xsi:type="ShowTaskpane">
+                      <SourceLocation resid="pane"/>
+                    </Action>
+                  </Control>
+                </Group>
+              </OfficeTab>
+            </ExtensionPoint>
+          </DesktopFormFactor>
+          <!-- On a phone: under the three dots of an open email. -->
+          <MobileFormFactor>
+            <ExtensionPoint xsi:type="MobileMessageReadCommandSurface">
+              <Group id="phoneGroup">
+                <Label resid="name"/>
+                <Control xsi:type="MobileButton" id="phoneButton">
+                  <Label resid="open"/>
+                  <Icon xsi:type="bt:MobileIconList">
+                    <bt:Image size="25" scale="1" resid="icon25"/>
+                    <bt:Image size="25" scale="2" resid="icon50"/>
+                    <bt:Image size="25" scale="3" resid="icon75"/>
+                    <bt:Image size="32" scale="1" resid="icon32"/>
+                    <bt:Image size="32" scale="2" resid="icon64"/>
+                    <bt:Image size="32" scale="3" resid="icon96"/>
+                    <bt:Image size="48" scale="1" resid="icon48"/>
+                    <bt:Image size="48" scale="2" resid="icon96"/>
+                    <bt:Image size="48" scale="3" resid="icon144"/>
+                  </Icon>
+                  <Action xsi:type="ShowTaskpane">
+                    <SourceLocation resid="pane"/>
+                  </Action>
+                </Control>
+              </Group>
+            </ExtensionPoint>
+          </MobileFormFactor>
+        </Host>
+      </Hosts>
+      <Resources>
+        <bt:Images>
+          <bt:Image id="icon16" DefaultValue="https://catphishai.com/outlook/icons/icon-16.png"/>
+          <bt:Image id="icon25" DefaultValue="https://catphishai.com/outlook/icons/icon-25.png"/>
+          <bt:Image id="icon32" DefaultValue="https://catphishai.com/outlook/icons/icon-32.png"/>
+          <bt:Image id="icon48" DefaultValue="https://catphishai.com/outlook/icons/icon-48.png"/>
+          <bt:Image id="icon50" DefaultValue="https://catphishai.com/outlook/icons/icon-50.png"/>
+          <bt:Image id="icon64" DefaultValue="https://catphishai.com/outlook/icons/icon-64.png"/>
+          <bt:Image id="icon75" DefaultValue="https://catphishai.com/outlook/icons/icon-75.png"/>
+          <bt:Image id="icon80" DefaultValue="https://catphishai.com/outlook/icons/icon-80.png"/>
+          <bt:Image id="icon96" DefaultValue="https://catphishai.com/outlook/icons/icon-96.png"/>
+          <bt:Image id="icon144" DefaultValue="https://catphishai.com/outlook/icons/icon-144.png"/>
+        </bt:Images>
+        <bt:Urls>
+          <bt:Url id="pane" DefaultValue="https://catphishai.com/outlook/pane.html"/>
+        </bt:Urls>
+        <bt:ShortStrings>
+          <bt:String id="name" DefaultValue="CatPhish"/>
+          <bt:String id="open" DefaultValue="Check this email"/>
+        </bt:ShortStrings>
+        <bt:LongStrings>
+          <bt:String id="openTip" DefaultValue="Opens CatPhish next to this email. Nothing is read until you tap Check this email there."/>
+        </bt:LongStrings>
+      </Resources>
+    </VersionOverrides>
+  </VersionOverrides>
+</OfficeApp>
