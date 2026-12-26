@@ -137,14 +137,14 @@ function signIn(text = "Sign in to CatPhish →", className = "auth-link sign-in
 }
 
 // A used-up guest allowance is a next step, not an error. It never says how
-// scans are counted.
+// many scans there are.
 function signInFree(auth) {
   const box = node("div", "", "signin-offer");
   box.append(
-    node("h2", auth ? "Sign in to scan" : "Sign in free to keep scanning"),
+    node("h2", auth ? "Sign in to scan" : "You've used today's guest scans"),
     node("p", auth ? "Sign in free to check this message."
-      : "You've used the free scans you get without an account. Signing in is free and takes a few seconds."),
-    signIn("Sign in free", "cta", true));
+      : "Sign in free to keep scanning."),
+    signIn(auth ? "Sign in free" : "Sign in free for more scans", "cta", true));
   resultBox.replaceChildren(box);
   resultBox.className = "notice";
   compact(true);
