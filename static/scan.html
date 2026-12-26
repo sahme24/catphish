@@ -1582,7 +1582,7 @@ function offerToKeep() {
   $("keepHow").textContent = android
     ? "Add it to your phone, and you can also share a screenshot straight to CatPhish."
       + (prompt ? "" : " Open your browser’s ⋮ menu and choose Add to Home screen.")
-    : "Tap your browser’s Share button, then Add to Home Screen. Next time, tap the cat.";
+    : "Tap your browser’s Share button, then Add to Home Screen. Don’t see Share? First tap the button at the left end of the address bar. Next time, tap the cat.";
   $("keepAdd").classList.toggle("hidden", !prompt);
   $("keepAdd").onclick = () => {
     CatPhish.installPrompt = null;   // each prompt works once

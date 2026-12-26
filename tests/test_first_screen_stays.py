@@ -165,7 +165,7 @@ def test_turning_the_phone_and_back_keeps_your_place(site, size, y):  # noqa: F8
 
 
 @pytest.mark.parametrize("further", [False, True])
-@pytest.mark.parametrize("words", ["3 free AI scans", "Paste and check"])
+@pytest.mark.parametrize("words", ["No account needed", "Paste and check"])
 def test_words_under_the_page_can_be_searched_for(site, words, further):  # noqa: F811
     """Whoever looks for them with the browser's own search sees them, as soon as the page lies over
     all of the first screen, and from further down."""
