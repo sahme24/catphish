@@ -233,21 +233,33 @@ _SERVICE = (r"(?:a/?c(?:count)?s?|ac+ounts?|cards?|sim(?: ?card)?|(?:mobile )?nu
 _CUT = (r"(?:blo[ck]{1,3}(?:ed|s)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled?|restricted|"
         r"limited|locked|frozen?|freezed?|expired?|closed?|on hold|dis-?conn?ected?|(?<!to )stop(?:ped)?|red flagged|"
         r"compromised|banned|inoperative|(?<!to )cancel(?:l?ed)?|dormant)")
-# A reminder of a visit that offers "To change or cancel, call us" leaves the choice to you. With no
-# charge in it, that is no threat to cut you off; "will be change or cancel" and "due for cancel" still are.
+# A reminder of a visit that offers "To change or cancel, call us" leaves the choice to you. If the only
+# card in it is one to bring along, and it has no link, no free number to call, no sum and no word of
+# trouble, that is no threat to cut you off.
 _A_VISIT = _any(r"\b(?:appointments?|appt|booking|reservation|exam|check-?up|consultation)\b",
                 r"\b(?:your|the|a|next|this|upcoming) visits?\b",
                 r"\bsee you (?:on |at |this |next )?(?:mon|tue|wed|thu|fri|sat|sun|today|tomorrow)")
 _YOURS_TO_CANCEL = _any(r"\bto (?:\w+,? )?(?:change|changes|move|reschedule|rebook|modify|postpone|amend|update|confirm|manage)"
-                        rf"(?:,? or |/ ?)cancel\b(?! (?:your|the|this) (?:\w+ )?{_SERVICE}\b)")
-_A_CHARGE = _any(r"\b(?:charg\w*|debit\w*|bill(?:ed|ing)|fees?)\b", r"\b\d+[.,]\d\d\b", r"\brs\.? ?\d")
+                        rf"(?:,? or |/ ?)(cancel)\b(?! (?:your|the|this|my|ur) (?:\w+ )?{_SERVICE}\b)")
+_NOT_A_VISIT = _any(r"\b(?:charg\w*|debit\w*|bill(?:ed|ing)|fees?|pay|paid|payments?|due|overdue|unpaid|refund\w*|fines?|"
+                    r"penalt\w*|verif\w*|declin\w*|renew\w*|fail\w*|expir\w*|invalid|suspen\w*|lock\w*|block\w*|frozen|"
+                    r"freez\w*|hold|restrict\w*|disabl\w*|deactivat\w*|terminat\w*|fraud\w*|unusual|suspicious|security|"
+                    r"alert|urgent\w*|immediately|attention|arrest\w*|legal|court|police|inr|usd|cad|gbp|eur|aud|rs)\b",
+                    r"\b\d+[.,]\d\d\b", r"https?://", r"\bwww\.", r"\b[\w-]+\.(?:com|ca|net|org|info|co|io|us|uk|xyz|top|site|"
+                    r"online|link|click|example)\b", r"(?<!\d)(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?\d{3}[ .-]?\d{4}")
+_YOURS_TO_BRING = _any(r"\bbring (?:along )?(?:your|the|a|any) (?:\w+ ){0,2}(?:cards?|ids?)"
+                       r"(?:,? (?:and|or) (?:your |a |any )?(?:\w+ ){0,2}(?:cards?|ids?))?\b")
+_A_SERVICE = _any(rf"\b{_SERVICE}\b")
 
 
 def _cut_words(text: str) -> str:
-    """What the check for a threat to cut you off reads: a visit you may change or cancel is left out."""
-    if _A_VISIT.search(text) and not _MONEY.search(text) and not _A_CHARGE.search(text):
-        return _YOURS_TO_CANCEL.sub(" ", text)
-    return text
+    """What the check for a threat to cut you off reads: in a plain reminder of a visit, the "cancel" you
+    are offered is blanked, keeping every other word where it was."""
+    if not _A_VISIT.search(text) or _MONEY.search(text) or _NOT_A_VISIT.search(text):
+        return text
+    if _A_SERVICE.search(_YOURS_TO_BRING.sub(" ", text)):
+        return text
+    return _YOURS_TO_CANCEL.sub(lambda m: m.group()[:m.start(1) - m.start()] + "      " + m.group()[m.end(1) - m.start():], text)
 
 
 _WAS_CUT = (r"(?:block(?:ed)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled|restricted|limited|locked|"

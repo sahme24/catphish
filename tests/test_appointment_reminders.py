@@ -38,6 +38,19 @@ THREATS = (
     "Your account will be change or cancel today. Visit https://acct-check.example/v",
     "Your reservation is confirmed and your account will be charged 499.99. To change or cancel, call 1-888-555-0141.",
     "Your account appointment is due. To change or cancel your card, call 1-888-555-0141 now.",
+    "Your reservation: your card is not verified. To confirm or cancel, call 1-888-555-0141.",
+    "Your visa appointment: your documents are not verified. To confirm or cancel, visit https://visa-check.example/c",
+    "Your appointment: your membership is set to renew today. To change or cancel, call 1-888-555-0141.",
+    "Your appointment: your profile is incomplete. To confirm or cancel, call 613-555-0141.",
+    "Your appointment: to keep your account active, to confirm or cancel call 613-555-0141.",
+)
+# Reminders that tell of a card on file that ran out keep what they get today: no warning.
+AS_TODAY = (
+    "Your appointment is Monday. Your benefits card on file has expired. Confirm by phone, or to change or cancel, bring "
+    "your new one.",
+    "Your salon booking is Friday. The card on file has expired. Please confirm by phone, or to change or cancel, ask for "
+    "your stylist.",
+    "Booking reminder: your membership is on hold. Please update us by Friday to change or cancel, or bring your new one.",
 )
 
 
@@ -51,3 +64,9 @@ def test_a_reminder_that_says_how_to_cancel_gets_none(message):
 def test_a_threat_to_cancel_still_gets_one(message):
     case = scan_sms(message, offline=True)
     assert case.score >= 20, [(f.title, f.weight) for f in case.findings if f.weight]
+
+
+@pytest.mark.parametrize("message", AS_TODAY)
+def test_a_reminder_with_trouble_in_it_stays_as_it_was(message):
+    for case in (scan_sms(message, offline=True), scan_sms(_mail(message), offline=True, from_picture=True)):
+        assert case.score < 20, [(f.title, f.weight) for f in case.findings if f.weight]
