@@ -240,15 +240,19 @@ _A_VISIT = _any(r"\b(?:appointments?|appt|booking|reservation|exam|check-?up|con
                 r"\b(?:your|the|a|next|this|upcoming) visits?\b",
                 r"\bsee you (?:on |at |this |next )?(?:mon|tue|wed|thu|fri|sat|sun|today|tomorrow)")
 _YOURS_TO_CANCEL = _any(r"\bto (?:\w+,? )?(?:change|changes|move|reschedule|rebook|modify|postpone|amend|update|confirm|manage)"
-                        rf"(?:,? or |/ ?)(cancel)\b(?! (?:your|the|this|my|ur) (?:\w+ )?{_SERVICE}\b)")
+                        r"(?:,? or |/ ?)(cancel)\b")
 _NOT_A_VISIT = _any(r"\b(?:charg\w*|debit\w*|bill(?:ed|ing)|fees?|pay|paid|payments?|due|overdue|unpaid|refund\w*|fines?|"
                     r"penalt\w*|verif\w*|declin\w*|renew\w*|fail\w*|expir\w*|invalid|suspen\w*|lock\w*|block\w*|frozen|"
                     r"freez\w*|hold|restrict\w*|disabl\w*|deactivat\w*|terminat\w*|fraud\w*|unusual|suspicious|security|"
-                    r"alert|urgent\w*|immediately|attention|arrest\w*|legal|court|police|inr|usd|cad|gbp|eur|aud|rs)\b",
+                    r"alert|urgent\w*|immediately|attention|arrest\w*|legal|court|police|warrant\w*|officers?|sheriff|"
+                    r"bailiff|unauthori[sz]ed|breach\w*|stolen|hack\w*|compromis\w*|payee|transfer\w*|"
+                    r"inr|usd|cad|gbp|eur|aud|rs)\b",
                     r"\b\d+[.,]\d\d\b", r"https?://", r"\bwww\.", r"\b[\w-]+\.(?:com|ca|net|org|info|co|io|us|uk|xyz|top|site|"
                     r"online|link|click|example)\b", r"(?<!\d)(?:\+?1[ .-]?)?\(?8(?:00|33|44|55|66|77|88)\)?[ .-]?\d{3}[ .-]?\d{4}")
-_YOURS_TO_BRING = _any(r"\bbring (?:along )?(?:your|the|a|any) (?:\w+ ){0,2}(?:cards?|ids?)"
-                       r"(?:,? (?:and|or) (?:your |a |any )?(?:\w+ ){0,2}(?:cards?|ids?))?\b")
+# The cards a clinic, a vet or a salon asks you to bring. Not a bank card: nobody needs it at a visit.
+_TO_BRING = (r"(?:(?:\w+ )?(?:health|insurance|benefits?|vaccin\w*|immuni[sz]ation|loyalty|ohip|ramq|medical|dental|drug|"
+             r"prescription|student|library) (?:insurance )?cards?|(?:photo )?ids?)")
+_YOURS_TO_BRING = _any(rf"\bbring (?:along )?(?:your|the|a|any) {_TO_BRING}(?:,? (?:and|or) (?:your |a |any )?{_TO_BRING})?\b")
 _A_SERVICE = _any(rf"\b{_SERVICE}\b")
 
 
