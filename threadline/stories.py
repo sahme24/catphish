@@ -233,16 +233,19 @@ _SERVICE = (r"(?:a/?c(?:count)?s?|ac+ounts?|cards?|sim(?: ?card)?|(?:mobile )?nu
 _CUT = (r"(?:blo[ck]{1,3}(?:ed|s)?|suspend(?:ed)?|suspension|de-?activated?|terminated?|disabled?|restricted|"
         r"limited|locked|frozen?|freezed?|expired?|closed?|on hold|dis-?conn?ected?|(?<!to )stop(?:ped)?|red flagged|"
         r"compromised|banned|inoperative|(?<!to )cancel(?:l?ed)?|dormant)")
-# A reminder of a visit that says "To change or cancel, call us" leaves the choice to you. With no
-# sum in it, that is no threat to cut you off; "verify or cancel" and "due for cancel" still are.
-_A_VISIT = _any(r"\b(?:appointments?|appt|visit|booking|reservation|exam|check-?up|consultation)\b",
+# A reminder of a visit that offers "To change or cancel, call us" leaves the choice to you. With no
+# charge in it, that is no threat to cut you off; "will be change or cancel" and "due for cancel" still are.
+_A_VISIT = _any(r"\b(?:appointments?|appt|booking|reservation|exam|check-?up|consultation)\b",
+                r"\b(?:your|the|a|next|this|upcoming) visits?\b",
                 r"\bsee you (?:on |at |this |next )?(?:mon|tue|wed|thu|fri|sat|sun|today|tomorrow)")
-_YOURS_TO_CANCEL = _any(r"\b(?:change|changes|move|reschedule|rebook|modify|postpone|amend|update|confirm|manage)(?:,? or |/ ?)cancel\b")
+_YOURS_TO_CANCEL = _any(r"\bto (?:\w+,? )?(?:change|changes|move|reschedule|rebook|modify|postpone|amend|update|confirm|manage)"
+                        rf"(?:,? or |/ ?)cancel\b(?! (?:your|the|this) (?:\w+ )?{_SERVICE}\b)")
+_A_CHARGE = _any(r"\b(?:charg\w*|debit\w*|bill(?:ed|ing)|fees?)\b", r"\b\d+[.,]\d\d\b", r"\brs\.? ?\d")
 
 
 def _cut_words(text: str) -> str:
     """What the check for a threat to cut you off reads: a visit you may change or cancel is left out."""
-    if _A_VISIT.search(text) and not _MONEY.search(text):
+    if _A_VISIT.search(text) and not _MONEY.search(text) and not _A_CHARGE.search(text):
         return _YOURS_TO_CANCEL.sub(" ", text)
     return text
 

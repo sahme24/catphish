@@ -35,6 +35,9 @@ THREATS = (
     "Your account will be charged $499.99. To change or cancel, call 1-888-555-0141.",
     "Your appointment for a passport renewal is booked. Your account will be charged $120. To change or cancel, call "
     "1-888-555-0141.",
+    "Your account will be change or cancel today. Visit https://acct-check.example/v",
+    "Your reservation is confirmed and your account will be charged 499.99. To change or cancel, call 1-888-555-0141.",
+    "Your account appointment is due. To change or cancel your card, call 1-888-555-0141 now.",
 )
 
 
