@@ -718,3 +718,12 @@ def test_a_very_large_email_is_read_in_time(pane):
     rows = "".join(f'<tr><td style="color:#fff">x{n}</td><td><a href="https://shop{n}.example/">Offer {n}</a></td></tr>' for n in range(4000))
     text, links = _check(pane, f"{ASK}<table>{rows}</table>")
     assert text.startswith("I need five gift cards") and "x1" not in text and len(links) == 25
+
+
+def test_an_email_made_to_keep_us_busy_still_gives_its_words(pane):
+    white = "".join(f'<div style="background:#fefefe"><span style="color:#fff">w{n}</span></div>' for n in range(12000))
+    page = pane({**EMAIL, "html": white + ASK + DOC, "phone": True}, SCAM)
+    page.locator("#check").click()
+    page.locator("#check:enabled").wait_for(timeout=15000)
+    text, links = _said(page)
+    assert "I need five gift cards" in text and links == ["http://sign-in.example/verify"]
