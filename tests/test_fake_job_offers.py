@@ -9,8 +9,8 @@ from threadline.playbooks import _BY_FINDING
 from threadline.scanner import SUSPICIOUS_AT, scan
 from threadline.sms import scan_sms
 
-HONEST = job_messages.HONEST_WRITTEN + job_messages.HONEST_PUBLISHED + job_messages.HONEST_LATER
-SCAMS = job_messages.SCAMS_WRITTEN + job_messages.SCAMS_PUBLISHED + job_messages.SCAMS_LATER
+HONEST = job_messages.HONEST_WRITTEN + job_messages.HONEST_PUBLISHED + job_messages.HONEST_LATER + job_messages.HONEST_ROUNDS
+SCAMS = job_messages.SCAMS_WRITTEN + job_messages.SCAMS_PUBLISHED + job_messages.SCAMS_LATER + job_messages.SCAMS_ROUNDS
 
 
 def words(message):
@@ -55,12 +55,42 @@ def test_every_warning_says_what_to_do_next():
     assert {title: _BY_FINDING.get(title) for title in JOB_TITLES} == dict.fromkeys(JOB_TITLES, "job")
 
 
+@pytest.mark.parametrize("added", ["{}\n\nUnsubscribe", "{}\n\nManage your preferences | View in browser", "We never share your data.\n\n{}",
+                                   "{}\n\nWe will never ask you for money. Beware of scammers.", "{}\n\nThey are a great team."],
+                         ids=["unsubscribe", "preferences", "never share", "never ask", "they"])
+def test_a_footer_or_a_promise_takes_nothing_back(added):
+    lost = []
+    for m in SCAMS:
+        with_it = added.format(m) if isinstance(m, str) else (m[0], m[1], added.format(m[2]))
+        if check(with_it).score < SUSPICIOUS_AT:
+            lost.append(words(m)[:60])
+    # An ad for an easy job in a newsletter looks like one of these.
+    assert len(lost) <= 0.05 * len(SCAMS), lost
+
+
+OFF = "Hi, we're hiring a developer and your interview is next. "
+
+
+@pytest.mark.parametrize("text", [
+    "Never pause or disable antivirus, or turn off Windows Defender on your laptop.", "You can't disable the antivirus.", "We will never ask you to turn off your antivirus.",
+    "Scammers ask you to turn off your antivirus.", "Please do not switch off or uninstall your antivirus.", "Ne d\u00e9sactivez jamais l'antivirus de votre portable, votre entrevue est lundi."])
+def test_being_told_to_keep_your_protection_on(text):
+    assert not text_job_findings(OFF + text, [])
+
+
+@pytest.mark.parametrize("text", [
+    "Turn off your antivirus first.", "Don't worry, just turn off Windows Defender.", "We never share your data. Disable your antivirus so they don't block it.",
+    "If Defender blocks it, click Allow.", "D\u00e9sactivez votre antivirus avant de lancer le projet pour votre entrevue."])
+def test_being_told_to_switch_your_protection_off(text):
+    assert [f.title for f in text_job_findings(OFF + text, [])] == ["Recruiter who wants your protection off"]
+
+
 PIECES = ["job offer ", "sign the offer today ", "no interview ", "clone the repo and run ", "recruiter ", "remote ", "$ 1", "$40 an hour ", "per day ",
-          "a.b.c.", "open the file ", "whatsapp ", "antivirus ", "we found your profile ", "full name, ", "we ", "your ", "x", "-", "1.", "deposit "]
+          "a.b.c.", "open the file ", "whatsapp ", "antivirus ", "we found your profile ", "full name, ", "we ", "your ", "they ask ", "we never ask ", "turn off or ", "don't ", "ch\u00e8que ", "vous ", "entrevue ", "t\u00e9l\u00e9chargez ", "d\u00e9sactivez ", "colis ", "x", "-", "1.", "deposit "]
 
 
 @pytest.mark.parametrize("piece", PIECES)
 def test_long_messages_are_read_in_time(piece):
     def read(text):
-        text_job_findings("We are hiring. " + text, [])
+        text_job_findings("We are hiring. Votre poste est pour vous. " + text, [])
     assert growth(read, (piece * 1000)[:900], (piece * 8000)[:7200]) < 4

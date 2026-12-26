@@ -3,7 +3,10 @@
 "Written" ones are invented here. "Published" ones keep the wording people, universities and hiring
 guides put online, with every name, number, address and link replaced by a made-up one.
 
-A text is a string. An email is (sender, subject, body)."""
+A text is a string. An email is (sender, subject, body). `job_messages.json` holds two later rounds,
+all invented, with many in French."""
+import json
+import pathlib
 
 
 def _lines(block):
@@ -457,3 +460,6 @@ SCAMS_LATER = [
     ('Dana Pratt <dana.pratt@novacore-talent.example>', 'AI engineer role',
      'Hi Ana,\n\nImpressive GitHub! We pay $240k and are remote first. As a first step, take a look at our agent, run it with your own API key and tell me your thoughts by tonight: https://github.com/novacore-ai/agent\n\nDana'),
 ]
+
+_ROUNDS = json.loads(pathlib.Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+HONEST_ROUNDS, SCAMS_ROUNDS = ([m if isinstance(m, str) else tuple(m) for m in _ROUNDS[kind]] for kind in ("honest", "scams"))
