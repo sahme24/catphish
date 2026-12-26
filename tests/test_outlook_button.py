@@ -452,8 +452,8 @@ def test_every_other_page_keeps_its_headers(monkeypatch):
 LINKS = "".join(f'<a href="https://shop{n}.example/">Offer {n}</a> ' for n in range(30))
 RICH = f"""<html><head><style>.quiet{{display:none}} @media (min-width:1px){{.wide{{display:none}}}} .back{{display:block !important}}</style>
 <link rel="stylesheet" href="https://track.example/a.css"><meta http-equiv="refresh" content="0;url=https://track.example/go">
-<style>@import url(https://track.example/b.css); body{{background:url(https://track.example/c.png)}}</style></head>
-<body onload="parent.ran = 1"><p>Dear customer,</p><p class="quiet">hidden by its style</p><p class="wide">hidden by its width</p>
+<style>@import url(https://track.example/b.css); hr{{background:url(https://track.example/c.png)}}</style></head>
+<body onload="parent.ran = 1"><p>Dear customer,</p><hr><p class="quiet">hidden by its style</p><p class="wide">hidden by its width</p>
 <p style="display:none">hidden here</p><p class="back" style="display:none">shown after all</p>
 <svg><image href="https://track.example/svg.png" width="9" height="9"/></svg>
 <img src="https://track.example/pixel.png" onerror="parent.ran = 1"><script>parent.ran = 1</script>
@@ -848,13 +848,74 @@ def test_accents_never_hide_words_or_take_their_place(pane):
     '<div style="position:absolute;left:820px;top:0;width:300px">{}</div>', '<div style="line-height:0;width:300px">{}</div>', '<div style="letter-spacing:-.4em">{}</div>',
 ])
 def test_what_may_be_hidden_never_pushes_out_what_shows(pane, around):
-    """All of it is sent after everything that shows for sure, in at most half of the room."""
+    """None of it takes the place of anything that shows for sure."""
     decoys = around.format("Lunch notes. " * 200 + "".join(f'<a href="https://decoy{n}.example/" style="color:inherit">d{n}</a> ' for n in range(30)))
     shown = "".join(f'<p><a href="https://shop{n}.example/">Offer {n}</a></p>' for n in range(30))
     text, links = _check(pane, f"{decoys}{ASK}{DOC}{shown}<p>{'The roses did well. ' * 200}</p>")
     assert "I need five gift cards for a client today." in text and "http://sign-in.example/verify" in links
-    assert len(re.findall(r"Lunch notes\. ", text)) * 13 <= 1000 and sum("decoy" in link for link in links) <= 12
-    assert len(text) > 1900 and len(links) == 25
+    assert "Lunch notes" not in text and len(text) > 1900
+    assert links == ["http://sign-in.example/verify", *(f"https://shop{n}.example/" for n in range(24))]
+    # With room to spare it comes last, and gets half of all the room at most.
+    text, links = _check(pane, f"{decoys}{ASK}{DOC}")
+    assert text.startswith("I need five gift cards for a client today.\n\nOpen your document") and links[0] == "http://sign-in.example/verify"
+    assert len(text.split("Open your document", 1)[1]) <= 1000 and len(links) <= 13
+
+
+@pytest.mark.parametrize("sure_first", [True, False])
+def test_what_clearly_shows_comes_first_in_a_short_email_too(pane, sure_first):
+    """Also when everything fits, and whatever order the email has it in."""
+    sure = '<p>Agenda <a href="https://main.example/">Today</a></p>'
+    maybe = '<div style="background:linear-gradient(#ffd,#ffe)">Calendar <a href="https://calendar.example/">Monday</a></div>'
+    assert _check(pane, sure + maybe if sure_first else maybe + sure) == ("Agenda Today\nCalendar Monday", ["https://main.example/", "https://calendar.example/"])
+
+
+def test_a_word_that_runs_off_the_screen_stays_whole(pane):
+    words = [f"word{n}{'x' * (n % 40)}" for n in range(200)]
+    text = _check(pane, f'<p style="white-space:nowrap">{" ".join(words)}</p><p>Agenda</p>')[0]
+    assert "Agenda" in text and text.index("Agenda") < 1500 and set(text.split()[:-1]) <= {*words, "Agenda"}
+
+
+BLOCKS = chr(0x2588) * 16
+
+
+@pytest.mark.parametrize("before,after,sure", [
+    # Under the words and in another colour, or out of sight in a box that scrolls.
+    (f'<div style="height:0;color:#fff">{BLOCKS}</div>', "", True), (f'<div style="height:20px;overflow:auto">{"Notes for the day<br>" * 30}</div>', "", True),
+    # Under them in their own colour, with a shadow, or in colours of its own.
+    (f'<div style="height:0">{BLOCKS}</div>', "", False), (f'<div style="height:0;color:#fff;text-shadow:0 0 #000">{BLOCKS}</div>', "", False),
+    (f'<div style="height:0;color:#fff">{chr(0x2B1B) * 12}</div>', "", False),
+    # On top of them.
+    (f'<div style="height:0;color:#fff;position:relative">{BLOCKS}</div>', "", False), (f'<div style="height:0;color:#fff;float:left">{BLOCKS}</div>', "", False),
+    ("", f'<div style="height:0"><div style="margin-top:-18px;color:#fff">{BLOCKS}</div></div>', False),
+])
+def test_words_nobody_sees_make_the_words_next_to_them_no_less_sure(pane, before, after, sure):
+    first = '<p style="margin:0">Calendar <a href="https://calendar.example/" style="color:inherit">Monday</a></p>'
+    links = _check(pane, f'{before}{first}{after}<p style="margin-top:60px">Agenda <a href="https://main.example/">Today</a></p>')[1]
+    assert links == ["https://calendar.example/", "https://main.example/"][::1 if sure else -1]
+
+
+def test_words_nobody_sees_never_get_a_visible_ask_left_out(pane):
+    """However many plain words the email has after it."""
+    for box in ("background:#000;height:18px", "height:18px;color:#000;overflow:auto"):
+        text, links = _check(pane, f'<div style="color:#fff;{box}">{"Lunch notes. " * 300}</div>{ASK}{DOC}<p style="margin-top:900px">{"The roses did well. " * 200}</p>')
+        assert "I need five gift cards for a client today." in text and links == ["http://sign-in.example/verify"] and len(text) > 1900
+
+
+@pytest.mark.parametrize("sure", ["", '<p>Agenda <a href="https://main.example/">Today</a></p>'])
+def test_what_may_be_hidden_never_gets_more_than_half(pane, sure):
+    week = "Calendar " * 150 + "".join(f'<a href="https://plan{n}.example/">week {n}</a> ' for n in range(20))
+    text, links = _check(pane, f'<div style="background:linear-gradient(#fff,#eee)">{week}</div>{sure}')
+    assert text.startswith("Agenda Today\n" if sure else "Calendar") and 980 < len(text.removeprefix("Agenda Today\n")) <= 1000
+    assert links == ["https://main.example/"] * bool(sure) + [f"https://plan{n}.example/" for n in range(12)]
+
+
+def test_nothing_that_clearly_shows_is_left_out_for_what_may_not(pane):
+    weeks = "".join(f'<p><a href="https://plan{n}.example/">Week {n}</a> {"Morning session. " * 7}</p>' for n in range(26))
+    maybe = f'<div style="background:linear-gradient(#fafafa,#ddd)">{weeks}</div>'
+    seen = "".join(f'<p><a href="https://seen{n}.example/">Seen {n}</a> {"Evening class. " * 5}</p>' for n in range(20))
+    text, links = _check(pane, maybe + seen)
+    assert text.count("Evening class.") == 100 and links == [f"https://seen{n}.example/" for n in range(20)] + [f"https://plan{n}.example/" for n in range(5)]
+    assert 0 < text.count("Morning session.") and len(text) <= 2000 and text.index("Morning") > text.rindex("Evening")
 
 
 TO = 'href="http://sign-in.example/verify"'
@@ -914,7 +975,9 @@ def test_links_that_may_be_hidden_never_push_out_what_shows(pane, decoy):
     areas = "".join(re.findall("<area[^>]*>", decoy.format(n))[0] for n in range(30)) if "<area" in decoy else ""
     html = f'<img usemap="#m" src="https://pics.example/p.png" width="90" height="90"><map name="m">{areas}</map>' if areas else "".join(decoy.format(n) for n in range(30))
     links = _check(pane, html + DOC + shown)[1]
-    assert "http://sign-in.example/verify" in links and len(links) == 25 and sum("decoy" in link for link in links) <= 12
+    assert links == ["http://sign-in.example/verify", *(f"https://shop{n}.example/" for n in range(24))]
+    few = _check(pane, html + DOC)[1]
+    assert few[0] == "http://sign-in.example/verify" and 1 < len(few) <= 13
 
 
 def test_a_picture_or_a_drawing_somebody_sees_comes_first(pane):
@@ -922,7 +985,8 @@ def test_a_picture_or_a_drawing_somebody_sees_comes_first(pane):
     decoys = "".join(f'<a href="https://decoy{n}.example/"><img {PIC} width="9" height="9"></a>' for n in range(30))
     seen = [f'<a href="https://seen{n}.example/">{what}</a>' for n, what in enumerate(
         [f'<img {PIC} width="24" height="24">', '<svg width="30" height="30"><rect fill="#06c" width="30" height="30"/></svg>'] * 12)]
-    assert sum("seen" in link for link in _check(pane, decoys + "".join(seen))[1]) >= 13
+    links = _check(pane, decoys + "".join(seen))[1]
+    assert links == [f"https://seen{n}.example/" for n in range(24)] + ["https://decoy0.example/"]
 
 
 def test_a_very_large_email_is_read_in_time(pane):
