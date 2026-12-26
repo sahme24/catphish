@@ -10,7 +10,7 @@ cp .env.example .env
 uvicorn app:app         # then open http://127.0.0.1:8000
 ```
 
-Everything in `.env` is optional except Google sign-in. [`.env.example`](../.env.example) documents every setting.
+Everything in `.env` is optional except Google sign-in. [`.env.example`](../.env.example) documents every setting but one for developers: `REPORTIT_API_DOCS=on` lists the API at `/openapi.json`, `/docs` and `/redoc`.
 
 ## Google sign-in
 
