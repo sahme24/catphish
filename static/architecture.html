@@ -111,8 +111,8 @@ function show(path) {
   const set = (id, value) => { document.getElementById(id).textContent = value; };
   document.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.path === path)));
   set("context", deep ? "A signed-in user chooses Investigate deeper on a fresh result." :
-    limited ? "Used after an account's 10 daily AI scans, and for later guest scans in extension 1.6 and 1.7.0." :
-    "All 3 daily guest scans on the website and in extension 1.7.1 or later, and 10 scans a day with an account. Guests on extension 1.6 or 1.7.0 get one a day. Select another path to see what changes.");
+    limited ? "Used once an account's AI scans for the day are used, and for later guest scans in extension 1.6 and 1.7.0." :
+    "Every guest scan on the website and in extension 1.7.1 or later, and an account's daily AI scans. On extension 1.6 or 1.7.0, only a guest's first scan of the day. Select another path to see what changes.");
   set("client", deep ? "An existing scan · Investigate deeper" : limited ? "Guest or signed in · Website or extension" : "Chrome or Brave · Gmail, Outlook and toolbar");
   set("input", deep ? "Reuse the case you just reviewed. No second inbox read or image upload." :
     limited ? "Submit the message you want checked. An extension user must consent before the first scan." :
