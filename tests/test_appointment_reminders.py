@@ -19,6 +19,7 @@ REMINDERS = (
     "Reminder: your eye exam is Monday at 9. Please bring your health card. Need to change or cancel? Call us at 613-555-0142.",
     "Your salon booking is Friday at 4. Bring your loyalty card. To confirm or cancel, reply to this message or call 613-555-0136.",
     "Physio on Wednesday at 8:30. Please bring your benefits card. To update or cancel your visit, call 613-555-0139.",
+    "Your appointment is on Friday at 11. Please bring your health card. To change/cancel, call us at 613-555-0128.",
 )
 # Scams that only borrow the reminder's words still get a warning.
 THREATS = (
@@ -28,6 +29,12 @@ THREATS = (
     "A routine security review found missing details on your bank profile. To avoid suspension of card purchases, confirm "
     "your identity within 24 hours: https://profile-check.example/verify",
     "Your service will be paused or cancelled tonight. Pay the balance at https://hydro-pay.example/p",
+    "Your account is due for cancel today. Call 1-888-555-0141 now.",
+    "Dear customer your account will be verify or cancel today. Call 1-888-555-0141 now.",
+    "Your Norton membership is set to renew for $399.99. To dispute or cancel, Click here: https://acct-check.example/v",
+    "Your account will be charged $499.99. To change or cancel, call 1-888-555-0141.",
+    "Your appointment for a passport renewal is booked. Your account will be charged $120. To change or cancel, call "
+    "1-888-555-0141.",
 )
 
 
