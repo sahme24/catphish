@@ -21,6 +21,8 @@ import app as app_module
 from threadline import db, mailer
 from threadline import email_signin as es
 
+from quick_db import no_disk_wait
+
 LINK = re.compile(r"https://testserver/auth/email/verify#token=([A-Za-z0-9_-]{43})")
 SUBJECT_CODE = re.compile(r"^Your CatPhish sign-in code: ([0-9]{6})$")
 
@@ -50,7 +52,7 @@ class Sink:
 
 
 @pytest.fixture
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "email.db"))
     monkeypatch.setenv("REPORTIT_SMTP_USER", "robot@example.org")
     monkeypatch.setenv("REPORTIT_SMTP_PASSWORD", "app-password")
@@ -66,6 +68,7 @@ def site(monkeypatch, tmp_path):
     monkeypatch.setattr(es, "RESEND_SECONDS", 0)
     Sink.sent = []
     Sink.fail = False
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     return TestClient(app_module.app, base_url="https://testserver")
 

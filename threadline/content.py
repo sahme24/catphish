@@ -257,6 +257,9 @@ def _anomaly_findings(text: str, lang: str) -> list[Finding]:
     return findings
 
 
+PRESSURE = "Urgency and pressure language"
+
+
 def content_findings(text: str, lang: str | None = None,
                      kind: str = "email", style: bool = True) -> tuple[str, list[Finding], list[str]]:
     """Score message content. Returns (language, findings, matched_phrases).
@@ -305,7 +308,7 @@ def content_findings(text: str, lang: str | None = None,
     if hits:
         matched += hits
         findings.append(Finding(
-            WARN, "Urgency and pressure language",
+            WARN, PRESSURE,
             "Classic pressure phrasing" + lang_note + ": "
             + ", ".join(f'"{h}"' for h in hits[:3])
             + ("…" if len(hits) > 3 else "."),
