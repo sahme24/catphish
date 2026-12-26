@@ -275,7 +275,7 @@ def _open_email(page):
 
 @pytest.mark.parametrize("width", [1000, 1280])
 def test_the_example_inbox_plays_by_itself(site, width):
-    """A cursor opens an email and selects the cat, without a word on it."""
+    """The cat's paw opens an email and selects the cat, without a word on it."""
     browser, base = site
     page = _on_screen(browser, base, viewport={"width": width, "height": 900})
     ghost = page.locator("#demo .ghost.on")
@@ -354,45 +354,57 @@ def test_the_example_stops_off_screen(site):
     page.context.close()
 
 
-# Notes every word the cursor is on, from each press until it moves on or fades.
+# Notes every word the cat's paw or its arm lies on, in every frame, and counts the taps. `there` are the frames of a tap
+# in which the paw really is where it taps.
 WORDS_UNDER = """() => {
-  const demo = [...document.querySelectorAll('.stage')].find(el => el.checkVisibility()), ghost = demo.querySelector('.ghost');
-  window.presses = 0; window.under = [];
+  const demo = [...document.querySelectorAll('.stage')].find(el => el.checkVisibility()), ghost = demo.querySelector('.ghost'), paw = ghost.querySelector('path');
+  window.presses = 0; window.under = []; window.there = 0;
+  paw.style.pointerEvents = 'fill';     // so the browser can be asked what lies at a point
   let down = false;
-  function look() {
-    const at = (ghost.querySelector('path') || ghost.querySelector('i')).getBoundingClientRect();
-    const words = document.createTreeWalker(demo, NodeFilter.SHOW_TEXT);
-    for (let node; (node = words.nextNode());) {
-      if (!node.data.trim() || !node.parentElement.checkVisibility()) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      for (const b of range.getClientRects())
-        if (b.left < at.right - 2 && b.right > at.left + 2 && b.top + 3 < at.bottom && b.bottom - 3 > at.top && !under.includes(node.data)) under.push(node.data);
-    }
-  }
-  new MutationObserver(() => {
-    const was = down;
+  (function look() {
+    const was = down, at = paw.getBoundingClientRect(), tip = ghost.getBoundingClientRect();
     down = ghost.classList.contains('down');
-    if (was || !down) return;
-    const spot = ghost.style.transform;
-    let first = true;
-    (function watch() {
-      if (ghost.style.transform !== spot || !first && getComputedStyle(ghost).opacity < 0.1) { presses++; return; }
-      first = false;
-      look();
-      requestAnimationFrame(watch);
-    })();
-  }).observe(ghost, {attributeFilter: ['class']});
+    if (was && !down) presses++;
+    if (down && document.elementFromPoint(tip.left, tip.top) === paw) there++;
+    const words = document.createTreeWalker(demo, NodeFilter.SHOW_TEXT);
+    for (let node; ghost.classList.contains('on') && (node = words.nextNode());) {
+      if (!node.data.trim() || !node.parentElement.checkVisibility() || under.includes(node.data)) continue;
+      // Without what an ellipsis cuts off.
+      const range = document.createRange(), shown = node.parentElement.getBoundingClientRect(), end = shown.right - parseFloat(getComputedStyle(node.parentElement).paddingRight);
+      range.selectNodeContents(node);
+      const lies = [...range.getClientRects()].some(b => {
+        if (b.top > shown.bottom - 4) return false;
+        for (let x = Math.max(b.left + 1, at.left); x < Math.min(b.right, end, at.right); x += 4)
+          for (const y of [b.top + 3, (b.top + b.bottom) / 2, b.bottom - 3])
+            if (y > at.top && y < at.bottom && document.elementFromPoint(x, y) === paw) return true;
+      });
+      if (lies) under.push(node.data);
+    }
+    requestAnimationFrame(look);
+  })();
 }"""
 
 
-@pytest.mark.parametrize("width", [500, 1000, 1360])
-def test_the_cursor_never_covers_a_word(site, width):
+@pytest.mark.parametrize("width", [500, 800, 1000, 1240, 1360])
+def test_the_paw_never_covers_a_word(site, width):
+    """Neither on its way in and out nor while it taps, and it taps where it says."""
     browser, base = site
     page = _on_screen(browser, base, viewport={"width": width, "height": 900})
     page.evaluate(WORDS_UNDER)
     until(page, "presses >= 4")
+    assert page.evaluate("under") == [] and page.evaluate("there") > 0
+    page.context.close()
+
+
+def test_the_paw_stays_away_when_the_words_leave_no_room(site):
+    """With very large words it may find no way in. The example plays on without it."""
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": 500, "height": 900})
+    page.add_style_tag(content="#demo .inbox .line, #demo .inbox .line * { font-size: 40px !important; line-height: 1 !important; white-space: normal !important; overflow: visible !important }")
+    page.evaluate(WORDS_UNDER)
+    until(page, "presses >= 4")
     assert page.evaluate("under") == []
+    assert page.problems == []
     page.context.close()
 
 
@@ -409,7 +421,7 @@ def test_the_cats_eyes_follow_the_mouse(site):
     page.context.close()
 
 
-def test_less_motion_means_no_moving_cursor(site):
+def test_less_motion_means_no_moving_paw(site):
     browser, base = site
     page = _on_screen(browser, base, reduced_motion="reduce")
     page.wait_for_timeout(1500)

@@ -8,26 +8,26 @@
 *{box-sizing:border-box}
 :root{color-scheme:light dark;--ink:var(--foreground,light-dark(#0F0F0F,#F6F6F6));--sub:color-mix(in srgb,var(--ink) 78%,transparent);--line:var(--border,light-dark(#E2E2E2,#3D3D3D));--tile:var(--card,light-dark(#F4F4F4,#171717));--gold:var(--chart-3,light-dark(#C25E0C,#FF8B2B));--sea:var(--chart-2,light-dark(#13773A,#43C774));--violet:var(--chart-4,light-dark(#664a9e,#cdadff));--bend:var(--radius,14px)}
 @font-face{font-family:Figtree;src:url(/static/fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
-body{margin:0;color:var(--ink);background:light-dark(#FFFFFF,#0A0A0A);font:14px/1.45 var(--font-sans,Figtree,system-ui,sans-serif)}
+body{margin:0;color:var(--ink);background:light-dark(#FFFFFF,#0A0A0A);font:0.875rem/1.45 var(--font-sans,Figtree,system-ui,sans-serif)}
 main{margin:18px auto;max-width:880px;width:calc(100% - 4px)}
 header,footer,.row,.tag,.wire,.key,button,nav{display:flex;align-items:center}
-header{gap:9px;font-size:14px;font-weight:750;letter-spacing:-.02em}
-header small{margin-left:auto;color:var(--sub);font:11px var(--font-mono,monospace);letter-spacing:.06em}
+header{gap:9px;font-size:0.875rem;font-weight:750;letter-spacing:-.02em}
+header small{margin-left:auto;color:var(--sub);font:0.6875rem var(--font-mono,monospace);letter-spacing:.06em}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header svg{color:var(--gold);width:27px;height:27px}
 nav{margin:18px 0 8px;gap:5px;flex-wrap:wrap}
-button{min-height:44px;padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:13px;cursor:pointer;border-radius:10px;font-weight:600}
+button{min-height:44px;padding:8px 13px;background:transparent;color:var(--sub);border:1px solid var(--line);font:inherit;font-size:0.8125rem;cursor:pointer;border-radius:10px;font-weight:600}
 button[aria-pressed=true]{background:var(--ink);color:var(--background,light-dark(white,#0A0A0A));border-color:transparent}
 button:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
-#context{color:var(--sub);font-size:13px;margin:9px 0 16px}
+#context{color:var(--sub);font-size:0.8125rem;margin:9px 0 16px}
 .node{position:relative;border-radius:var(--bend);padding:14px;border:1px solid var(--line);background:var(--tile);overflow-wrap:anywhere}
 .row{gap:12px}
 .row svg,.tag svg{color:var(--tone,var(--gold))}
-.node b{font-size:15px;letter-spacing:-.02em;line-height:1.25}
-.node p{margin:4px 0 0;color:var(--sub);font-size:13px;line-height:1.42}
-.tag{gap:7px;color:var(--tone,light-dark(#8A5A00,#FF8B2B));font-size:10.5px;font-weight:750;letter-spacing:.09em;text-transform:uppercase;margin-bottom:9px}
+.node b{font-size:0.9375rem;letter-spacing:-.02em;line-height:1.25}
+.node p{margin:4px 0 0;color:var(--sub);font-size:0.8125rem;line-height:1.42}
+.tag{gap:7px;color:var(--tone,light-dark(#8A5A00,#FF8B2B));font-size:0.65625rem;font-weight:750;letter-spacing:.09em;text-transform:uppercase;margin-bottom:9px}
 .tag svg{width:18px;height:18px}
-.wire{color:var(--sub);font-size:11.5px;gap:7px;justify-content:center;margin:0 auto;position:relative;height:36px}
+.wire{color:var(--sub);font-size:0.71875rem;gap:7px;justify-content:center;margin:0 auto;position:relative;height:36px}
 .wire:before{content:"";width:1.5px;height:100%;background:var(--line);position:absolute;left:50%}
 .wire:after{position:absolute;bottom:2px;left:calc(50% - 3px);width:6px;height:6px;content:"";border-bottom:1.5px solid var(--sub);border-right:1.5px solid var(--sub);transform:rotate(45deg)}
 .wire span{margin-left:calc(50% + 20px);margin-right:auto}
@@ -41,18 +41,18 @@ button:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:1
 .green{--tone:var(--sea)}
 .purple{--tone:var(--violet)}
 [data-off]{background:transparent!important;border-top-color:var(--line)!important;--tone:var(--sub)!important}
-[data-off] b{color:var(--sub);font-size:14px}
+[data-off] b{color:var(--sub);font-size:0.875rem}
 #agent{margin-top:12px;border:1px dashed var(--violet)}
 #agent[hidden]{display:none}
 #result{border-color:var(--sea);background:color-mix(in srgb,var(--sea) 6%,transparent)}
-footer{align-items:flex-start;gap:10px;color:var(--sub);font-size:12px;margin:15px 2px}
+footer{align-items:flex-start;gap:10px;color:var(--sub);font-size:0.75rem;margin:15px 2px}
 footer svg{width:17px;height:17px;flex:none}
-@media(max-width:570px){
-main{margin:10px auto}header small{font-size:10px}nav{display:grid;grid-template-columns:1fr 1fr}button{justify-content:center}
+@media(max-width:35.625em){
+main{margin:10px auto}header small{font-size:0.625rem}nav{display:grid;grid-template-columns:1fr 1fr}button{justify-content:center}
 .tier{grid-template-columns:1fr;gap:8px;border-left:1.5px solid var(--line);padding-left:14px;margin-left:11px}
 .join,.tier .node:after{display:none}
 .tier .node:before{height:1.5px;width:14px;left:-15px;top:50%}
-.node{padding:12px}.node p{font-size:12.5px}.tag{margin-bottom:4px}
+.node{padding:12px}.node p{font-size:0.78125rem}.tag{margin-bottom:4px}
 .wire{padding-left:29px;height:30px}.wire:before{left:11px}.wire:after{left:8px}.wire span{margin:0 auto 0 0}
 }
 </style>
@@ -111,8 +111,8 @@ function show(path) {
   const set = (id, value) => { document.getElementById(id).textContent = value; };
   document.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.path === path)));
   set("context", deep ? "A signed-in user chooses Investigate deeper on a fresh result." :
-    limited ? "Used after an account's 10 daily AI scans, and for later guest scans in extension 1.6 and 1.7.0." :
-    "All 3 daily guest scans on the website and in extension 1.7.1 or later, and 10 scans a day with an account. Guests on extension 1.6 or 1.7.0 get one a day. Select another path to see what changes.");
+    limited ? "Used once an account's AI scans for the day are used, and for later guest scans in extension 1.6 and 1.7.0." :
+    "Every guest scan on the website and in extension 1.7.1 or later, and an account's daily AI scans. On extension 1.6 or 1.7.0, only a guest's first scan of the day. Select another path to see what changes.");
   set("client", deep ? "An existing scan · Investigate deeper" : limited ? "Guest or signed in · Website or extension" : "Chrome or Brave · Gmail, Outlook and toolbar");
   set("input", deep ? "Reuse the case you just reviewed. No second inbox read or image upload." :
     limited ? "Submit the message you want checked. An extension user must consent before the first scan." :

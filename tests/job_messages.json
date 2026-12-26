@@ -1,0 +1,789 @@
+{
+ "honest": [
+  [
+   "maya.patel@northstardata.example.com",
+   "Quick chat about a Senior Backend role?",
+   "Hi Alex,\n\nI came across your profile on LinkedIn and liked your work on distributed Go services at your current team. We're hiring a Senior Backend Engineer here at Northstar Data (hybrid in Toronto, 2 days a week) and I think your background could be a strong match.\n\nWould you be open to a quick 15 minute intro call sometime this week? No pressure at all if the timing isn't right.\n\nBest,\nMaya Patel\nSenior Technical Recruiter, Northstar Data"
+  ],
+  "Hey Sam, this is Jordan from Cedar Labs. Saw your LinkedIn and noticed you worked with React Native. We have an opening on our mobile team, any chance you're open to a quick call tomorrow afternoon? My email is jordan@cedarlabs.example.com if you prefer email.",
+  [
+   "derek.wu@pinehurstsoft.example.com",
+   "Reaching out from Pinehurst Software",
+   "Hey there,\n\nHope your week is going well. I saw your LinkedIn profile while searching for folks with Kubernetes and Terraform experience. We are scaling our platform team (full-time, remote across Canada, comp range $145k to $165k CAD plus equity).\n\nLet me know if you'd like me to send over the job description or grab 20 mins to chat.\n\nThanks,\nDerek"
+  ],
+  "Hi, its Rachel from Beacon Health recruiting. Sorry for the cold text, I saw you applied to our Data Analyst posting last week and wanted to see if youre free for a 10 min phone screen Thursday morning?",
+  [
+   "sophie.tremblay@ateliernum.example.ca",
+   "Opportunity in Montreal: Full Stack Developer",
+   "Bonjour,\n\nJ'ai vu votre profil sur LinkedIn et votre parcours en TypeScript et Node.js a retenu mon attention. Nous cherchons actuellement un developpeur full stack pour rejoindre notre equipe a Montreal (mode hybride, 2 jours au bureau).\n\nSeriez-vous disponible pour un court appel de 15 minutes cette semaine afin que je vous presente le poste?\n\nCordialement,\nSophie Tremblay\nConseillere en acquisition de talents, Atelier Numerique"
+  ],
+  "Bonjour Marc, ici Nicolas de chez Boreal Tech. J'ai consulte votre profil LinkedIn pour un poste d'analyste QA a Quebec. Est-ce que vous seriez ouvert a jaser 10 min demain vers 14h?",
+  [
+   "claire.dubois@vervebio.example.com",
+   "Following up on my LinkedIn note",
+   "Hi Jamie,\n\nJust floating this to the top of your inbox in case my LinkedIn InMail got buried. We're still looking for a Product Designer to lead our clinical portal redesign. Happy to share more details if you're curious, or feel free to tell me to check back next year.\n\nCheers,\nClaire"
+  ],
+  "Hi Chris! Found your GitHub through a colleague who recommended you. Im hiring a staff security engineer at Kestrel Cloud. Wanna hop on a quick zoom sometime next week? No worries if youre happy where you are.",
+  [
+   "t.nguyen@ridgelinetech.example.ca",
+   "DevOps Engineer role (hybrid Ottawa)",
+   "Hello,\n\nI work on the internal recruiting team at Ridgeline Technologies. Your experience with AWS and CI/CD pipelines caught my eye on LinkedIn. We have a permanent DevOps Engineer role open in our Ottawa office.\n\nIf you are exploring new opportunities, could you send an updated resume and a few times that work for an introductory call?\n\nRegards,\nTuan Nguyen"
+  ],
+  "Hey, Liam here from Oakwood Recruiting. Saw on LinkedIn you might be open to work. We have a 6 month contract for a UX researcher with a bank downtown, pays around $65/hr. Worth a quick chat?",
+  [
+   "laura.gomez@adecco.example.ca",
+   "Adecco: Administrative Assistant Role in Mississauga",
+   "Hi Taylor,\n\nThank you for updating your profile with Adecco. We currently have a 4-month contract opening for an Administrative Assistant with one of our manufacturing clients in Mississauga ($24/hr, Monday to Friday 8:30am to 4:30pm).\n\nIf you are interested and available to start next Monday, please reply to this email or call my desk at 416-555-0142.\n\nBest regards,\nLaura Gomez\nBranch Recruiter, Adecco Canada"
+  ],
+  "Hi its Mike from Randstad Toronto. You applied to our Forklift Operator role in Brampton. Are you still looking? Shift is 7am-3:30pm, $23.50/hr. Call me back at 905-555-0188 if interested.",
+  [
+   "kevin.brooks@roberthalf.example.com",
+   "Robert Half: Senior Financial Analyst (Contract-to-Hire)",
+   "Hello Morgan,\n\nI am a Senior Recruiting Manager with Robert Half Finance & Accounting. I reviewed your resume in our database and wanted to share a Senior Financial Analyst opportunity with a mid-sized retail group in downtown Vancouver.\n\nThe role is hybrid (3 days in office) and targets $95,000 to $105,000 annually upon conversion. Do you have 15 minutes tomorrow to discuss?\n\nBest,\nKevin Brooks\nRobert Half"
+  ],
+  [
+   "julie.lavoie@randstad.example.ca",
+   "Poste temporaire - Commis comptable (Randstad Quebec)",
+   "Bonjour,\n\nSuite a votre candidature sur le site de Randstad, nous aimerions discuter avec vous d'un poste de commis comptable a Laval (contrat de 6 mois avec possibilite de permanence, 26 $/h).\n\nMerci de me confirmer vos disponibilites pour une entrevue telephonique cette semaine ou de me joindre au 514-555-0133.\n\nBonne journee,\nJulie Lavoie\nConsultante en recrutement, Randstad"
+  ],
+  "Bonjour, c'est Camille d'Adecco Montreal. Nous avons un remplacement de 3 semaines comme receptionniste au centre-ville, 22$/h. Etes-vous disponible a partir de lundi? Repondez OUI ou appelez au 514-555-0192.",
+  [
+   "nina.shah@roberthalf.example.ca",
+   "Robert Half Technology - IT Support Specialist",
+   "Hi Pat,\n\nWe spoke about six months ago when you were wrapping up your previous contract. I just got a new Tier 2 Help Desk role in Calgary (6 month contract, onsite, $32/hr) and thought of you.\n\nLet me know if you are coming off your current assignment soon.\n\nThanks,\nNina Shah\nRobert Half"
+  ],
+  "Hey Alex, Sandra from Adecco here. Just checking in, did you get a chance to submit your timesheet for last week? Payroll closes at noon today.",
+  [
+   "eric.foster@randstad.example.ca",
+   "Randstad Engineering: Mechanical Designer opening",
+   "Hi,\n\nMy name is Eric and I recruit for Randstad Engineering in Kitchener-Waterloo. Our client, an automation equipment builder, is looking for a SolidWorks Mechanical Designer.\n\nIf you would like to hear more, please reply with a good number to reach you and your general salary expectations.\n\nRegards,\nEric Foster"
+  ],
+  "Hi from Robert Half! Your interview with Apex Manufacturing is confirmed for Wed at 2pm via Zoom. Let me know if you need me to resend the prep sheet. - Devon",
+  [
+   "onboarding@adecco.example.ca",
+   "Adecco Registration Follow-Up",
+   "Hello,\n\nThanks for completing your initial interview with our Halifax branch. Before we can present your profile to hiring managers, please log into the Adecco candidate portal at https://portal.adecco.example.ca/candidate to upload two work references and review our workplace safety handbook.\n\nReach out to your recruiter if you run into any issues.\n\nAdecco Canada"
+  ],
+  [
+   "recruiting@maplecloud.example.com",
+   "Interview Invitation: Software Engineer at Maple Cloud",
+   "Hi Jordan,\n\nThanks for speaking with me earlier today! The hiring manager, Priya, would love to invite you to a 45-minute technical interview.\n\nPlease pick a time that works best for you using my Calendly link below:\nhttps://calendly.com/maplecloud-recruiting-example/45min-tech\n\nOnce you book, a Google Meet invite will be sent automatically.\n\nBest,\nHannah"
+  ],
+  [
+   "talent@harborlogistics.example.com",
+   "Schedule your first-round interview with Harbor Logistics",
+   "Dear Candidate,\n\nWe reviewed your application for the Supply Chain Coordinator position and would like to move forward with a 30-minute video interview.\n\nPlease use Microsoft Bookings to choose your slot:\nhttps://outlook.office365.com/owa/calendar/HarborTalent@harborlogistics.example.com/bookings/\n\nIf none of the listed times work, simply reply to this email with 2 or 3 alternatives.\n\nKind regards,\nHarbor Logistics Recruiting"
+  ],
+  "Hi Sam, thanks for applying to Greenleaf Dental! Dr. Patel would like to invite you for an in-person interview. Book a slot here: https://calendly.com/greenleaf-dental-example/interview or text back if you need an evening time.",
+  [
+   "rh@groupeboreal.example.ca",
+   "Invitation a une entrevue - Developpeur Java (Groupe Boreal)",
+   "Bonjour,\n\nNous avons bien recu votre candidature pour le poste de Developpeur Java et souhaitons vous rencontrer pour une premiere entrevue de 30 minutes sur Microsoft Teams.\n\nVeuillez choisir une plage horaire sur notre calendrier:\nhttps://outlook.office365.com/owa/calendar/RH@groupeboreal.example.ca/bookings/\n\nAu plaisir de discuter avec vous,\nL'equipe des ressources humaines"
+  ],
+  [
+   "ashley.k@summitpay.example.com",
+   "Next Steps: Panel Interview for Product Manager",
+   "Hi Devon,\n\nGreat news, the team really enjoyed your hiring manager screen! For the final round, we'd like to schedule three 45-minute conversations (Product Sense, Cross-Functional, and Leadership).\n\nYou can submit your availability directly on our careers scheduling page:\nhttps://careers.summitpay.example.com/schedule/interview-88412\n\nLet me know if you have any questions before then.\n\nBest,\nAshley"
+  ],
+  "Hey Taylor, this is Ben from Redbrick Studio. Wed love to set up a 20 min chat about the graphic designer role. Heres my calendly: https://calendly.com/ben-redbrick-example/20min",
+  [
+   "interviews@meridianbank.example.ca",
+   "Reminder: Your interview tomorrow at 10:00 AM EST",
+   "Hello Riley,\n\nThis is a reminder for your scheduled interview for the Commercial Credit Analyst role tomorrow, Thursday, at 10:00 AM EST.\n\nYou can join via the link on your candidate dashboard:\nhttps://careers.meridianbank.example.ca/candidate/interviews/49201\n\nPlease log in 5 minutes early to test your microphone and camera.\n\nMeridian Bank Talent Acquisition"
+  ],
+  [
+   "recrutement@assurancesnord.example.ca",
+   "Confirmation d'entrevue - Conseiller service a la clientele",
+   "Bonjour,\n\nVotre entrevue est confirmee pour mardi prochain a 13h30 avec Marie-Eve Gagnon. Voici le lien pour modifier votre rendez-vous au besoin:\nhttps://calendly.com/marie-eve-assurancesnord-example/entrevue\n\nMerci et a bientot!"
+  ],
+  "Hi Alex, sorry to move things around, our VP had an urgent client call pop up. Could you pick a new time for Friday using https://calendly.com/karen-fintech-example/30min ? Appreciate your flexibility!",
+  [
+   "hr@stonebridgeeng.example.ca",
+   "In-Person Interview Invitation - Civil Engineer (EIT)",
+   "Hi Noah,\n\nWe would like to invite you to our Edmonton office (Suite 400, 10123 Jasper Ave) for an in-person interview next Wednesday at 1:30 PM.\n\nPlease check in at reception and ask for Greg Miller. Parking in the attached parkade will be validated. Reply to confirm if this time works for you.\n\nThank you,\nStonebridge Engineering HR"
+  ],
+  [
+   "noreply@myworkday.com",
+   "Your Offer of Employment from Northstar Data (Workday)",
+   "Hello Alex,\n\nCongratulations! Northstar Data has extended an official offer of employment for the position of Senior Backend Engineer.\n\nPlease log in to your Workday Candidate Home account to review the offer letter, benefits summary, and equity grant details:\nhttps://northstardata.wd3.myworkdayjobs.com/en-US/Careers/offer/84291\n\nPlease review and sign your offer by Friday at 5:00 PM EST. Contact your recruiter Maya Patel if you have any questions."
+  ],
+  [
+   "no-reply@greenhouse.io",
+   "Offer Letter: Product Designer at Verve Bio",
+   "Hi Jamie,\n\nWe are thrilled to offer you the Product Designer position at Verve Bio! Attached is a summary of our benefits package, and your formal offer letter is ready to review and e-sign in Greenhouse:\nhttps://app.greenhouse.io/offers/example-vervebio-9931\n\nAs discussed on our call, please sign by Friday, May 15 so we can kick off your laptop order and onboarding on time.\n\nWelcome to the team!\nClaire Dubois"
+  ],
+  [
+   "offers@hire.lever.co",
+   "Official Offer from Cedar Labs",
+   "Hi Sam,\n\nIt has been a pleasure getting to know you during the interview process. Your formal offer letter for Mobile Engineer (L4) is now ready in Lever:\nhttps://hire.lever.co/offers/example-cedarlabs-5510\n\nPlease take your time reading through it and let Jordan know if you want to hop on a call to walk through the numbers. We would appreciate your signature by Friday.\n\nBest,\nCedar Labs People Team"
+  ],
+  [
+   "careers@meridianhealth.icims.com",
+   "Action Required: Review Your Employment Offer - Meridian Health",
+   "Dear Taylor,\n\nMeridian Health is pleased to extend an offer for the Clinical Coordinator role starting June 1.\n\nTo view and accept your offer letter, please sign in to the iCIMS candidate portal:\nhttps://careers-meridianhealth.icims.com/jobs/4412/offer\n\nThis offer remains open until Friday at 4:00 PM. If you need an extension over the weekend, please email your recruiter.\n\nSincerely,\nMeridian Health HR"
+  ],
+  [
+   "notifications@smartrecruiters.com",
+   "Congratulations! Your SmartRecruiters Offer from Clearpath Retail",
+   "Hi Morgan,\n\nClearpath Retail has sent you an offer for the Store Operations Analyst position.\n\nReview and electronically sign your documents here:\nhttps://my.smartrecruiters.com/offers/example-clearpath-3021\n\nPlease complete this by end of day Friday.\n\nWarm regards,\nClearpath Talent Team"
+  ],
+  [
+   "recruiting@ashbyhq.com",
+   "Your offer from Kestrel Cloud",
+   "Hey Chris,\n\nSuper excited to send this over! Here is the link to your formal offer letter for Staff Security Engineer via Ashby:\nhttps://app.ashbyhq.com/offers/example-kestrel-7740\n\nBase: $185,000 CAD, start date June 15. Let me know if you spot any typos or want to walk through the option pool details before signing by Friday.\n\nBest,\nLiam"
+  ],
+  [
+   "rh@ateliernum.example.ca",
+   "Offre d'emploi officielle - Atelier Numerique",
+   "Bonjour,\n\nC'est avec grand plaisir que nous vous transmettons notre offre d'emploi officielle pour le poste de Developpeur Full Stack chez Atelier Numerique.\n\nVous pouvez consulter et signer votre lettre d'offre directement sur notre portail:\nhttps://carrieres.ateliernum.example.ca/offres/2026-418\n\nMerci de nous retourner le document signe d'ici vendredi 17h. N'hesitez pas a m'appeler si vous avez des questions sur les avantages sociaux.\n\nCordialement,\nSophie Tremblay"
+  ],
+  [
+   "people@ridgelinetech.example.ca",
+   "Employment Offer - Ridgeline Technologies",
+   "Hi,\n\nFollowing our verbal offer earlier today, we have uploaded your formal employment agreement to our HR portal at https://people.ridgelinetech.example.ca/offers/9012.\n\nPlease sign by Friday so we can confirm your June 8 start date. Let Tuan know if you have any questions.\n\nBest,\nRidgeline People Ops"
+  ],
+  "Hey Alex! Just sent your formal offer letter over through Workday. Check your spam folder just in case. Call me if you want to go over the benefits before signing Friday! - Maya",
+  [
+   "hr@pinehurstsoft.example.com",
+   "Revised Offer Letter (updated start date)",
+   "Hi,\n\nAs requested, we updated your start date in the offer letter to July 6 and re-issued the document on Greenhouse:\nhttps://app.greenhouse.io/offers/example-pinehurst-1182\n\nEverything else remains the same. Please sign when you get a chance this week.\n\nThanks,\nDerek"
+  ],
+  [
+   "noreply@myworkday.com",
+   "Offre d'emploi via Workday - Banque Boreale",
+   "Bonjour,\n\nFelicitations! La Banque Boreale vous propose le poste d'Analyste d'affaires. Veuillez vous connecter a votre espace candidat Workday pour lire et signer votre lettre d'offre avant vendredi:\nhttps://banqueboreale.wd3.myworkdayjobs.com/fr-CA/Carrieres/offer/51209\n\nL'equipe d'acquisition de talents"
+  ],
+  "Hi Jamie, quick heads up that your Greenhouse offer link expires at 5pm Friday, let me know if you need a couple extra days to decide! - Claire",
+  [
+   "support@hackerrankforwork.com",
+   "Invitation: Northstar Data Backend Coding Assessment (HackerRank)",
+   "Hi Alex,\n\nNorthstar Data has invited you to take the Backend Engineering Coding Assessment on HackerRank.\n\nDuration: 75 minutes (2 algorithmic problems + 1 SQL query)\nDeadline: Please complete within 5 days.\n\nStart your test here:\nhttps://www.hackerrank.com/tests/example-northstar-8821\n\nYou can try the sample test first to get familiar with the editor. Good luck!"
+  ],
+  [
+   "no-reply@codesignal.com",
+   "CodeSignal General Coding Framework Invitation from SummitPay",
+   "Hello Devon,\n\nSummitPay has requested that you complete the General Coding Assessment on CodeSignal (70 minutes).\n\nAccess your invitation:\nhttps://app.codesignal.com/client-dashboard/tests/example-summit-4410\n\nIf you already have a certified CodeSignal score from the past 6 months, you can choose to share it instead of retaking the test.\n\nBest,\nCodeSignal Team"
+  ],
+  [
+   "notifications@codility.com",
+   "Codility Technical Assessment - Cedar Labs",
+   "Hi Sam,\n\nAs the next step in the interview process for Software Engineer at Cedar Labs, please complete our 60-minute Codility assessment.\n\nTest link: https://app.codility.com/c/run/example-cedar-9091\n\nNote: You do not need to download anything, everything runs in your browser. Please submit by Sunday evening.\n\nThanks,\nCedar Labs Engineering"
+  ],
+  [
+   "support@hackerrankforwork.com",
+   "Test technique HackerRank - Atelier Numerique",
+   "Bonjour,\n\nAtelier Numerique vous invite a completer un test technique de 60 minutes sur HackerRank pour le poste de Developpeur Full Stack.\n\nLien du test: https://www.hackerrank.com/tests/example-atelier-3302\n\nVous avez jusqu'a lundi prochain pour le faire. Bonne chance!"
+  ],
+  "Hi Pat, just sent over the HackerRank invite to your gmail for the Junior Dev role at Pinehurst. Let me know if it didnt arrive. You have 4 days to take it.",
+  [
+   "no-reply@codesignal.com",
+   "Reminder: Your CodeSignal Assessment Expires in 48 Hours",
+   "Hi Riley,\n\nThis is a friendly reminder that your CodeSignal assessment for Meridian Bank expires in 48 hours.\n\nResume or begin your test:\nhttps://app.codesignal.com/client-dashboard/tests/example-meridian-712\n\nIf you need an extension or accommodations, please contact your recruiter directly."
+  ],
+  [
+   "notifications@codility.com",
+   "Codility invite: Data Engineering SQL Test",
+   "Hello,\n\nRidgeline Technologies invited you to complete a 45-minute SQL and Python coding exercise on Codility.\n\nLink: https://app.codility.com/c/run/example-ridgeline-615\n\nBest of luck,\nRidgeline Recruiting"
+  ],
+  [
+   "eng-hiring@kestrelcloud.example.com",
+   "Take-Home Assignment Details (No rush, 3 hours max)",
+   "Hi Chris,\n\nInstead of a whiteboard interview, we have a small take-home prompt attached as a plain PDF (design a rate limiter API in your language of choice and write unit tests). Please send us a link to a private repo or zip of your code whenever you finish over the next week.\n\nWe do not expect you to spend more than 2 to 3 hours on it.\n\nBest,\nKestrel Engineering"
+  ],
+  [
+   "onboarding@northstardata.example.com",
+   "Welcome to Northstar Data: Complete Your Pre-Start Onboarding",
+   "Hi Alex,\n\nWe are excited for your June 1 start date! Before day one, please log into our Workday onboarding portal to complete the following required steps:\n1. Upload a copy of government-issued photo ID for payroll verification\n2. Fill out your federal and provincial TD1 tax forms\n3. Enter your void cheque / direct deposit banking details\n\nPortal link: https://northstardata.wd3.myworkdayjobs.com/onboarding/84291\n\nPlease finish these by May 25 so your first paycheck is not delayed.\n\nBest,\nNorthstar People Ops"
+  ],
+  [
+   "noreply@sterlingbackcheck.com",
+   "Action Required: Complete Your Background Check with Sterling Backcheck",
+   "Hello Jamie,\n\nVerve Bio has requested a pre-employment background check (criminal record check and employment verification) through Sterling Backcheck.\n\nTo provide your consent and submit your information securely, please visit:\nhttps://app.sterlingbackcheck.com/invite/example-verve-6632\n\nYou will need two pieces of government ID for identity verification. This invitation expires in 7 days.\n\nSterling Backcheck"
+  ],
+  [
+   "notifications@certn.co",
+   "Certn Background Check Request from Cedar Labs",
+   "Hi Sam,\n\nCedar Labs has initiated a background check as part of your offer onboarding. Please use the secure Certn link below to confirm your identity and consent:\nhttps://my.certn.co/check/example-cedar-4490\n\nThe process usually takes about 5 minutes. Note: Cedar Labs covers the full cost of this check; you will not be asked to pay anything.\n\nThe Certn Team"
+  ],
+  [
+   "payroll@maplecloud.example.com",
+   "Direct Deposit & Tax Forms - Maple Cloud",
+   "Hi Jordan,\n\nNow that you have signed your offer, please log into our BambooHR portal at https://maplecloud.bamboohr.example.com/onboarding to upload a void cheque for direct deposit, enter your SIN for payroll/T4 reporting, and sign the employee handbook.\n\nPlease do NOT email your SIN or bank details directly; submit everything only inside the portal.\n\nThanks,\nMaple Cloud Payroll"
+  ],
+  [
+   "notifications@certn.co",
+   "Verification d'antecedents Certn - Atelier Numerique",
+   "Bonjour,\n\nSuite a votre acceptation d'offre chez Atelier Numerique, veuillez completer votre verification d'antecedents sur la plateforme securisee Certn:\nhttps://my.certn.co/check/example-atelier-8812\n\nVous devrez fournir une piece d'identite valide avec photo. Aucun frais n'est demande au candidat.\n\nL'equipe Certn"
+  ],
+  [
+   "hr@harborlogistics.example.com",
+   "Onboarding Checklist: ID Verification & Payroll Setup",
+   "Dear New Hire,\n\nWelcome aboard! Please bring your passport or driver's licence on Monday morning for I-9 / work eligibility verification, or upload it ahead of time in our ADP portal (https://workforcenow.adp.example.com/onboarding).\n\nYou can also set up direct deposit and emergency contacts there before orientation starts at 9:00 AM.\n\nSee you Monday!\nHarbor Logistics HR"
+  ],
+  "Hi Alex, reminder from Northstar HR to finish your Sterling background check link we emailed Tuesday so we can clear your June 1 start date. Let me know if the link expired!",
+  [
+   "support@sterlingbackcheck.com",
+   "Sterling Backcheck: Additional Document Needed",
+   "Hello Morgan,\n\nWe are processing your background check for Clearpath Retail. To complete your employment verification for your 2022 to 2024 role, please log back into your Sterling portal (https://app.sterlingbackcheck.com/status/example-3021) and upload a redacted T4 or paystub showing your dates of employment.\n\nThank you,\nSterling Verification Team"
+  ],
+  [
+   "paie@groupeboreal.example.ca",
+   "Documents d'integration - Paie et depot direct",
+   "Bonjour,\n\nBienvenue dans l'equipe! Pour finaliser votre dossier employe avant votre entree en poste le 15 juin, connectez-vous a notre portail RH a l'adresse https://portail.groupeboreal.example.ca/accueil afin de televerser un specimen de cheque pour le depot direct et remplir les formulaires TD1 et TP-1015.3.\n\nMerci,\nService de la paie, Groupe Boreal"
+  ],
+  [
+   "it-ops@kestrelcloud.example.com",
+   "IT Equipment Shipping Confirmation - Kestrel Cloud",
+   "Hi Chris,\n\nYour MacBook Pro (16-inch) and YubiKey are ready to ship for your start date. Please confirm your mailing address in the onboarding portal (https://people.kestrelcloud.example.com/equipment) by Wednesday so FedEx delivers it before Monday.\n\nWe purchase and ship all hardware directly from our IT warehouse.\n\nBest,\nKestrel IT"
+  ],
+  "Hi Sam, Certn just sent me a note that your background check cleared! All set for Monday at 9:30am. See you at the office! - Jordan",
+  [
+   "hr@pinehurstsoft.example.com",
+   "Complete your E-Verify / Work Authorization Form",
+   "Hi,\n\nAs part of standard onboarding for your US payroll setup, please log into Rippling (https://app.rippling.example.com/onboarding/9910) to complete Section 1 of Form I-9, set up direct deposit, and pick your health insurance plan.\n\nBest,\nPinehurst People Team"
+  ],
+  [
+   "alert@indeed.com",
+   "12 new Software Developer jobs in Toronto, ON",
+   "Indeed Job Alert\n\n12 new jobs match your search: Software Developer in Toronto, ON\n\n1. Backend Developer - Northstar Data (Toronto, ON) - $120,000 - $140,000 a year\nhttps://ca.indeed.com/viewjob?jk=example1001\n\n2. Intermediate Full Stack Engineer - Maple Cloud (Hybrid) - $115,000 a year\nhttps://ca.indeed.com/viewjob?jk=example1002\n\nManage your job alerts or unsubscribe anytime in your Indeed account settings."
+  ],
+  [
+   "jobalerts-noreply@linkedin.com",
+   "Alex, 8 new jobs for 'Product Analyst' in Canada",
+   "Your job alert for Product Analyst in Canada\n\nNew jobs that match your preferences:\n- Product Analyst at SummitPay (Toronto, ON - Hybrid)\n- Senior Business Analyst at Meridian Bank (Montreal, QC)\n- Analytics Engineer at Cedar Labs (Remote)\n\nView all jobs: https://www.linkedin.com/jobs/collections/example-alert-552\n\nYou are receiving Job Alert emails from LinkedIn."
+  ],
+  "Indeed: Harbor Logistics viewed your application for Warehouse Associate. Check your messages on Indeed: https://ca.indeed.com/messages/example882. Reply STOP to opt out.",
+  [
+   "alert@indeed.com",
+   "Alerte emploi Indeed : 9 nouveaux postes d'Analyste de donnees a Montreal",
+   "Alerte emploi Indeed\n\nVoici les nouvelles offres correspondant a votre recherche a Montreal, QC:\n1. Analyste de donnees - Groupe Boreal (Hybride)\n2. Analyste BI junior - Assurances Nord (Temps plein)\n\nVoir toutes les offres: https://ca.indeed.com/jobs?q=analyste+donnees&l=Montreal&id=example204\n\nPour modifier la frequence de ces courriels, accedez a vos parametres Indeed."
+  ],
+  [
+   "jobs-noreply@linkedin.com",
+   "Your application to Cedar Labs was viewed",
+   "Hi Sam,\n\nYour application for Mobile Engineer at Cedar Labs was viewed by the hiring team.\n\nView your application status on LinkedIn:\nhttps://www.linkedin.com/jobs/view/example-3920112\n\nGood luck!"
+  ],
+  [
+   "indeedapply@indeed.com",
+   "Indeed Application Confirmed: Junior Accountant",
+   "Application Submitted\n\nYou applied for Junior Accountant at Clearpath Retail in Vancouver, BC.\n\nNext steps: The employer will review your resume and contact you if they wish to schedule an interview. Track your applications at https://ca.indeed.com/myjobs."
+  ],
+  "LinkedIn: Maya Patel sent you an InMail about a Senior Backend role at Northstar Data. Open the LinkedIn app to reply. Reply STOP to unsubscribe.",
+  [
+   "noreply@jobbank.gc.ca",
+   "Guichet-Emplois / Job Bank: Nouvelles offres correspondant a votre alerte",
+   "Bonjour,\n\n5 nouvelles offres d'emploi correspondent a votre alerte (Technicien informatique, Ottawa-Gatineau).\n\nConsultez les offres sur Guichet-Emplois:\nhttps://www.guichetemplois.gc.ca/rechercheemplois/example-4410\n\nGouvernement du Canada"
+  ],
+  [
+   "waterlooworks@uwaterloo.example.ca",
+   "WaterlooWorks: You Have Been Selected for an Interview!",
+   "Hello Student,\n\nYou have been selected for a co-op interview through WaterlooWorks:\nEmployer: Northstar Data\nJob Title: Software Developer Co-op (Fall Term)\n\nPlease log in to https://waterlooworks.uwaterloo.example.ca by 4:00 PM today to select your interview slot.\n\nCo-operative Education, University of Waterloo"
+  ],
+  [
+   "career.centre@utoronto.example.ca",
+   "U of T Career Exploration & Education: Fall Tech Career Fair",
+   "Hi Students,\n\nRegistration is now open on CLNx for the Fall Engineering & Tech Career Fair taking place October 8 at the Exam Centre.\n\nOver 65 employers will be recruiting for summer internships and new grad roles. Upload your resume and reserve a spot at https://clnx.utoronto.example.ca/events/fall-fair.\n\nCareer Exploration & Education"
+  ],
+  [
+   "stages@polymtl.example.ca",
+   "Service des stages - Nouvelle offre en genie logiciel (Polytechnique)",
+   "Bonjour,\n\nUne nouvelle offre de stage d'ete (genie logiciel, 16 semaines, remunere) chez Atelier Numerique vient d'etre publiee sur La Ruche.\n\nDate limite pour postuler: vendredi 23h59.\nConnexion: https://laruche.polymtl.example.ca/offres/7721\n\nService des stages et du placement"
+  ],
+  [
+   "careers@ubc.example.ca",
+   "UBC Career Centre: Resume Review Appointment Confirmed",
+   "Hi Jordan,\n\nYour 30-minute resume critique appointment with Career Advisor Lisa Park is confirmed for Thursday at 2:00 PM in Brock Hall Room 1030.\n\nPlease bring a printed copy or have your resume open on your laptop.\n\nUBC Centre for Student Involvement & Careers"
+  ],
+  "McGill Career Planning Service (CaPS): Reminder that your mock interview is tomorrow at 11am in Brown Building Rm 2200. Reply CANCEL if you cannot make it.",
+  [
+   "coop@sfu.example.ca",
+   "Co-op Work Permit & Job Ranking Reminder",
+   "Hello Co-op Students,\n\nRankings for Cycle 1 interviews open tomorrow at 10:00 AM and close Thursday at 2:00 PM on myExperience (https://myexperience.sfu.example.ca).\n\nRemember that matching is binding once submitted, so reach out to your co-op coordinator if you have questions about any offer."
+  ],
+  [
+   "coop@concordia.example.ca",
+   "Concordia Co-op: Employer Info Session with Meridian Bank",
+   "Bonjour / Hello,\n\nMeridian Bank is hosting a virtual info session for winter finance and computer science co-op students this Wednesday at 5:30 PM.\n\nRegister through COMPASS: https://compass.concordia.example.ca/events/3318"
+  ],
+  [
+   "careers@yorku.example.ca",
+   "York University Career Centre: On-Campus Work/Study Jobs Open",
+   "Hi,\n\nFall/Winter Work/Study applications are now live on Experience York (https://experience.yorku.example.ca). Roles include Library Assistant, Research Aide, and Peer Tutor (up to 15 hours/week).\n\nApply before September 12 for priority consideration."
+  ],
+  "Uber: Your background check is complete and your driver account is active! Open the Uber Driver app to go online whenever you are ready to drive. Reply STOP to opt out.",
+  [
+   "no-reply@doordash.com",
+   "Welcome to DoorDash: Finish Your Dasher Signup",
+   "Hi Taylor,\n\nYou're almost ready to start dashing in your area! Open the Dasher app to confirm your vehicle details and set up your payout bank account.\n\nOnce your welcome kit (insulated bag) ships, you can start scheduling dashes anytime.\n\nDoorDash Support"
+  ],
+  "Hey its Marco, manager at Trattoria Bella. Got your resume for the server position! Can you come by the restaurant tomorrow around 3pm before dinner service for a quick chat?",
+  [
+   "director@camppinecrest.example.ca",
+   "Summer Camp Counselor Interview - Camp Pinecrest",
+   "Hi Sam,\n\nThank you for applying to be a Cabin Counselor at Camp Pinecrest this July and August! We loved reading about your swim instructor certification.\n\nCould we set up a 20-minute Zoom chat next Tuesday or Wednesday afternoon? Also, just a reminder that all staff over 18 need a Vulnerable Sector Check from local police before June.\n\nBest,\nSarah Jenkins, Camp Director"
+  ],
+  "Hi! This is Jess from Bean & Leaf Cafe. Thanks for dropping off your resume. We need a part-time barista for Sat/Sun mornings (8am-2pm), $17.50/hr + tips. Still interested?",
+  "DoorDash: Peak Pay of +$2.50 per delivery is active in Downtown Toronto until 9:00 PM tonight. Open the Dasher app to Dash Now. Reply STOP to opt out.",
+  [
+   "scheduling@freshmart.example.ca",
+   "Shift Schedule for Next Week - FreshMart Grocery",
+   "Hi Pat,\n\nWelcome to the Produce team! Your training shifts for next week are:\n- Tue: 4:00 PM to 8:00 PM\n- Thu: 4:00 PM to 8:00 PM\n- Sat: 10:00 AM to 4:00 PM\n\nPlease wear closed-toe non-slip shoes and check in at customer service on Tuesday.\n\nDave, Store Manager"
+  ],
+  "Salut! C'est Alex du Bistro St-Laurent. On a recu ton CV pour le poste de plongeur/aide-cuisinier temps partiel. Tu peux passer jeudi a 14h pour rencontrer le chef?",
+  [
+   "loisirs@ville-exemple.example.ca",
+   "Camp de jour d'ete - Offre de poste d'animateur",
+   "Bonjour,\n\nSuite a votre entrevue de groupe, nous sommes heureux de vous offrir un poste d'animateur au camp de jour municipal du 29 juin au 21 aout (35h/semaine, 18,25 $/h).\n\nMerci de confirmer votre acceptation par retour de courriel avant vendredi. La formation obligatoire (remuneree) aura lieu la fin de semaine du 13 juin.\n\nService des loisirs"
+  ],
+  "Hey Jordan, its Mike at City Pool. We had a lifeguard call in sick for Sunday 12-5pm, any chance you can cover the shift? Let me know asap!",
+  [
+   "noreply@uber.com",
+   "Uber Driver Document Reminder: Insurance Expiring Soon",
+   "Hi Morgan,\n\nYour auto insurance document on file expires in 14 days. To avoid any interruption to going online, please upload your renewed pink slip inside the Uber Driver app under Account > Documents.\n\nThanks for driving with Uber."
+  ],
+  "Hi Riley, this is Tanya from PetCare Plus. Saw your application for Weekend Kennel Attendant. Are you comfortable handling large dogs? If yes, lets set up a 15 min interview at the shop.",
+  "yo dude my team is finally hiring another backend dev! pays around 130k and my manager is super chill. send me your resume tonight and ill submit you as a referral before the posting goes public",
+  "hey! saw this posting at my cousins company and immediately thought of you https://careers.maplehealth.example.ca/jobs/data-analyst-42 let me know if u apply so i can text her to flag your name",
+  [
+   "dan.cho@gmail.example.com",
+   "Intro: Alex <> Priya (Engineering Manager at Northstar)",
+   "Hey Priya,\n\nConnecting you with my former teammate Alex, who I mentioned over coffee last week. Alex led our payments migration and is starting to look around for senior backend roles.\n\nAlex, Priya leads the core infra group at Northstar Data. I'll let you two take it from here!\n\nCheers,\nDan"
+  ],
+  "Salut! Ma compagnie cherche un coordonnateur marketing bilingue (temps plein, hybride a Montreal). Si tu connais qqn ou si ca t'interesse, envoie-moi ton CV je peux te referer direct aux RH!",
+  [
+   "hr@cedarlabs.example.com",
+   "Reference Check Request for Sam Lee",
+   "Hello,\n\nSam Lee has listed you as a professional reference for a Mobile Engineer position at Cedar Labs. Would you have 10 minutes this week for a brief phone call, or would you prefer to fill out a short reference form?\n\nThank you for your time,\nJordan Ellis, Cedar Labs"
+  ],
+  "Hey Chris, quick question before we put the offer together, what target base salary are you looking for? Want to make sure we come back in the right ballpark. - Liam",
+  [
+   "recruiting@summitpay.example.com",
+   "Update on your application - Product Manager",
+   "Hi Devon,\n\nThank you for taking the time to speak with our team last week. Unfortunately, we have decided to move forward with another candidate whose experience more closely aligns with our current needs.\n\nWe really appreciated learning about your work and will keep your resume on file for future openings.\n\nWishing you all the best,\nAshley"
+  ],
+  "Hi Taylor, sorry for the delay, hiring manager was out sick Mon/Tue so feedback is taking a bit longer than expected. Should have an update for you by Thursday afternoon! - Hannah",
+  [
+   "rh@ridgelinetech.example.ca",
+   "Suivi de votre candidature - Developpeur Python",
+   "Bonjour,\n\nPetit mot pour vous confirmer que l'equipe technique a bien recu votre exercice et est en train de le reviser. Nous devrions revenir vers vous d'ici mercredi pour la suite du processus.\n\nMerci de votre patience,\nTuan Nguyen"
+  ],
+  "hey forgot to ask, are you still looking for summer work? my uncle needs someone to help with landscaping Mon-Fri 22 bucks an hour cash or payroll, lmk and ill give u his number",
+  [
+   "it-security@northstardata.example",
+   "Work Laptop Security Rules for New Developers",
+   "Welcome to the engineering team! As part of your onboarding for the Backend Developer position, please make sure you never pause or disable antivirus, or turn off Windows Defender on your company laptop."
+  ],
+  [
+   "priya@northstardata.example",
+   "Take-home coding exercise - Backend Engineer",
+   "Hi Alex, thanks for speaking with me today! For the next step in your interview, please clone our starter repo at https://github.com/northstar-example/takehome-api and run npm install to get it running locally. There is no strict deadline, just send us your repo link whenever you finish."
+  ],
+  [
+   "recruiting@cedarlabs.example",
+   "Coding assessment for Frontend Developer",
+   "Hi Sam, thank you for applying to our Frontend Developer role. Please clone the project at https://github.com/cedarlabs-example/fe-task, run npm install and start the server locally, and submit your solution within 5 days before we schedule your technical interview."
+  ],
+  [
+   "marco.trattoriabella@gmail.com",
+   "Sous Chef Offer Letter",
+   "Hi Alex, great meeting you yesterday! We would love to have you join our kitchen. Please review and sign the offer letter by 5pm Friday so I can put you on next week's schedule."
+  ],
+  [
+   "liam@oakwood-recruiting.example",
+   "Your Offer Letter - UX Researcher",
+   "Hi Morgan, thank you for speaking with the client yesterday. Your formal offer letter is ready. Please review and sign the offer letter by 5:00 PM Friday so we can confirm your Monday start date."
+  ],
+  [
+   "hr@maplehealth.example",
+   "Your Offer of Employment - Data Analyst",
+   "Hello Taylor, we are pleased to offer you the Data Analyst position at Maple Health. Your offer letter is ready to review and sign at https://portal.maplehealth.example/offers/441. Please open it on your computer, not on your phone, so the signature form displays properly."
+  ],
+  [
+   "director@camppinecrest.example",
+   "Pre-Start Reminder: Police Background Check",
+   "Hi Sam, welcome to Camp Pinecrest! As a reminder before orientation, you will need to pay the $45 fee for your vulnerable sector background check at your local police station. Keep your receipt and it will be reimbursed on your first paycheck."
+  ],
+  [
+   "careers@uwaterloo.example",
+   "Remote Summer Research Assistant Position",
+   "Hello students, our partner lab is hiring a remote undergraduate research assistant for the summer with a $600 weekly stipend. Interested students can apply with their resume to hiring@biolab-partner.test."
+  ],
+  "Hey Sam, since you worked with us last summer we can skip the interview and offer you the lead counselor position again this July! Let me know by Friday if you want it.",
+  "Hi Pat! Congrats on your new job at Bean & Leaf Cafe. Please message our shift manager on WhatsApp to start onboarding and get next week's schedule.",
+  "Hi Alex, I reviewed your resume for our remote Administrative Assistant contract ($32/hr, 6 months). Reply YES if you'd like me to email the full job description.",
+  "Hi Taylor, a recruiter reviewed your profile and would like to connect about an opening at Adecco. Reply YES to opt in to text updates.",
+  "Bonjour Ana, votre candidature a été retenue pour le poste de caissière! Pouvez-vous passer signer votre contrat aujourd'hui avant 17h? Marie, Épicerie Fougère",
+  "Salut Ana, on a adoré te rencontrer hier. On t'offre le poste de barista à 18 $/h. Passe demain pour signer les papiers. Léo",
+  "Bonjour, ici Julie de Randstad. Poste de saisie de données en télétravail, 23 $/h, 3 mois. Répondez OUI si ça vous intéresse et je vous appelle.",
+  "Maman, ils m'ont embauchée! Je signe mon contrat ce soir, c'est en télétravail et ils m'envoient un ordinateur lundi",
+  "Bonjour Ana, votre entrevue pour le poste d'adjointe est confirmée jeudi à 10 h par Teams. Apportez une pièce d'identité à votre première journée.",
+  "Rappel: ne désactivez jamais l'antivirus de votre portable de travail, même si une application vous le demande. TI, Clinique Fougère",
+  "Bonjour Ana, peux-tu recevoir mon colis chez toi demain? Je suis au travail. Je passe le prendre le soir et je te paie un café",
+  "Bonjour, votre premier jour est lundi. Apportez un spécimen de chèque et votre NAS pour la paie. Resto Chez Paul, 12 rue Principale",
+  [
+   "Service RH <rh@fougere.example>",
+   "Votre contrat de travail",
+   "Bonjour Ana,\n\nSuite à notre entrevue de mardi, nous sommes heureux de vous offrir le poste d'analyste. Veuillez ouvrir et signer votre contrat d'ici vendredi: https://rh.fougere.example/contrats/88\n\nMerci de votre confiance,\nService des ressources humaines"
+  ],
+  [
+   "TI <ti@fougere.example>",
+   "Votre nouvel ordinateur portable",
+   "Bonjour,\n\nBienvenue dans l'équipe! Votre portable de travail est prêt. Ne désactivez pas Microsoft Defender et n'installez aucun logiciel sans nous en parler. Connectez-vous au portail pour choisir votre mot de passe.\n\nSoutien informatique"
+  ],
+  [
+   "Lise Roy <lise.roy@fougere-logiciels.example>",
+   "Exercice technique",
+   "Bonjour Ana,\n\nMerci pour notre conversation de lundi. Voici l'exercice: https://github.com/fougere-logiciels/exercice. Clonez le projet, lancez npm install, puis envoyez-nous votre solution d'ici mercredi. Comptez deux heures au maximum.\n\nLise"
+  ],
+  [
+   "Camp du Lac <direction@campdulac.example>",
+   "Avant votre premier jour",
+   "Bonjour Sam,\n\nVous devez faire faire une vérification d'antécédents au poste de police de votre quartier. Les frais sont de 70 $. Gardez votre reçu, nous vous rembourserons sur votre première paie.\n\nCamp du Lac"
+  ],
+  [
+   "Comptabilité <compta@fougere.example>",
+   "Allocation pour le bureau à la maison",
+   "Bonjour à tous,\n\nVous recevrez un chèque de 400 $ pour votre équipement de bureau à domicile. Achetez ce que vous voulez et gardez vos reçus pour vos impôts.\n\nComptabilité"
+  ],
+  [
+   "Entrepôt Fougère <emplois@entrepotfougere.example>",
+   "Préposé à la réception des colis",
+   "Bonjour,\n\nNous cherchons un préposé à la réception des colis à notre entrepôt de Laval, 21 $/h, de soir. Vous recevez les colis, vérifiez les étiquettes et les expédiez aux clients. Aucune expérience requise. Postulez sur notre site: https://entrepotfougere.example/emplois"
+  ],
+  [
+   "Alerte emploi <alertes@emploisquebec-alertes.example>",
+   "12 nouveaux emplois pour vous",
+   "Bonjour,\n\nAdjoint virtuel, télétravail, 28 $/h. Commis à la saisie de données, à domicile, 24 $/h. Développeur Python, Montréal. Candidature simple, aucune expérience requise pour 3 postes.\n\nVoir les offres. Se désabonner"
+  ],
+  "Hi Ana, your home office allowance cheque for $500 is in the mail. Deposit it whenever you like and buy the desk and chair you want. Keep the receipts. Priya, HR",
+  "Roomie, I left you the rent check on the table. Can you deposit it today and e-Transfer me the $200 for hydro? I start the new job tomorrow",
+  "Hi Ana, for your first day please bring your ID, SIN and a void cheque. We'll fill out the payroll forms together. Tom, Fern Bakery",
+  "Interview reminder: Thursday 3 PM by WhatsApp video call with Sofia from our Lisbon office. Reply if you need another time. Fern Travel",
+  "Hi Ana, for the data analyst role we'd like you to try a small exercise: pip install -r requirements.txt, run python main.py and send me what you find. As we said on the phone, two hours at most!",
+  "Please don't turn off or pause Windows Defender on your new work laptop. If a program won't install, open a ticket with IT.",
+  [
+   "IT Desk <it@northfield-labs.example>",
+   "Before your first day",
+   "Hi Ana,\n\nWelcome aboard! You may not disable the antivirus or turn off the firewall on your laptop. If Defender blocks a tool you need, don't click Allow. Send us a ticket instead.\n\nIT Desk"
+  ],
+  [
+   "Payroll <payroll@northfield-labs.example>",
+   "Direct deposit",
+   "Hi Ana,\n\nPlease add your account in Workday under Pay. Most banks let you download a direct deposit form after you log in to online banking. We will never ask you for your bank password.\n\nPayroll"
+  ],
+  [
+   "Tech Weekly <hello@techweekly.example>",
+   "Issue 88: agents, databases and a new terminal",
+   "Hello everyone,\n\nThis week we look at a small database written in Rust. Clone the repo, run npm install and start the server to try it.\n\nSponsored: Fern Labs is hiring a senior engineer. Remote, $180k. See the role.\n\nTip: job hunting? Never sign an offer letter today just because somebody hurries you.\n\nUnsubscribe"
+  ],
+  [
+   "JobFinder <alerts@jobfinder.example>",
+   "9 new jobs that match your profile",
+   "Hi Ana,\n\nYour profile matches these jobs:\nData Entry Clerk, remote, $34 an hour, no experience needed. Apply today.\nPackage handler, Hamilton: receive parcels, scan and ship them. $22 an hour.\nPersonal assistant, work from home, $41 an hour.\n\nReply STOP or unsubscribe any time"
+  ],
+  [
+   "Mail Room Jobs <jobs@fernlogistics.example>",
+   "Mail room clerk",
+   "Hello,\n\nWe're hiring a mail room clerk for our Toronto office. You receive packages at the front desk, log them and forward them to the right team. $21 an hour, full time. Apply at https://fernlogistics.example/jobs\n\nFern Logistics"
+  ],
+  [
+   "Ravi Patel <ravi@fernsoft.example>",
+   "Take-home for the backend role",
+   "Hi Ana,\n\nThanks for the chat this morning! Open the project in VS Code, run docker compose up and fix the failing test. No rush, just send me your repo when you're done.\n\nRavi"
+  ],
+  [
+   "Coach Dan <dan@fernsoccer.example>",
+   "Assistant coach course",
+   "Hi Sam,\n\nThanks for taking the assistant coach position this summer! The first aid course is $60. Please send the registration fee by e-Transfer to the Red Cross branch and give us the receipt, the club pays you back in June.\n\nDan"
+  ],
+  "Hi Sam, welcome back! Same position as last summer, no interview needed, just sign the contract in the portal by Friday. Camp Pinecrest",
+  "Hey Ana, the bank messed up again. My pay gets deposited in your account this month, right? Send me the rest of the rent money when it lands, thanks",
+  [
+   "Remote Weekly <hi@remoteweekly.example>",
+   "Remote jobs this week",
+   "Hello,\n\nFern Labs: personal assistant, from home, $45 an hour. You start on Monday.\nOak Inc: data entry, no experience, $32 an hour.\n\nReader question: I got a job offer without an interview. Is that normal? Our answer: no. Real companies talk to you first, and nobody should ask you to deposit a check and send money to a vendor.\n\nUnsubscribe"
+  ],
+  [
+   "Dev Digest <hi@devdigest.example>",
+   "Build your own shell",
+   "Hi,\n\nWe're building a course on terminals. Clone the repo, run npm install and then npm start.\n\nOur sponsor is hiring: senior engineer role at Fern Labs.\n\nUnsubscribe"
+  ],
+  [
+   "Security Weekly <hi@secweekly.example>",
+   "How fake recruiters work",
+   "Hi,\n\nThis week: a fake recruiter on LinkedIn. He sends a coding test. The project asks you to disable your antivirus and run npm install. Your passwords are gone a minute later. Read the full story on our site.\n\nManage your preferences"
+  ],
+  "Heads up, my cousin got one of those job texts: they hire you without an interview, send a check for equipment and you e-transfer the vendor. Total scam",
+  "Hi Ana, Tom from Fern Movers. For the new job we need you to receive the parcels at your house on Saturday as the shop is closed, and drop them off Monday. I'll pay for the gas",
+  "Hi Ana, your criminal background check came back clear. You start on Monday! Please bring your work boots. Oak Construction",
+  "Bonjour, le projet est sur GitHub. Clonez le dépôt et lancez npm install avant notre réunion d'équipe de demain. Le poste de Marc sera libre jeudi",
+  "Bonjour Ana, votre candidature a été retenue pour le stage! Votre entretien avec l'équipe a lieu mardi à 14 h par WhatsApp vidéo",
+  "Bonjour Ana, pour votre embauche, merci de m'envoyer une copie de votre permis de conduire et votre NAS. Je suis au bureau jusqu'à 17 h si vous préférez passer. Garage Tremblay",
+  "Bonjour, les frais de formation pour votre poste de sauveteur sont de 120 $. Payez par virement Interac à la Croix-Rouge et gardez votre reçu, la ville vous rembourse en juillet.",
+  [
+   "RH <rh@fougere.example>",
+   "Attention aux fausses offres",
+   "Bonjour,\n\nDes fraudeurs offrent des postes en notre nom. Ils demandent de déposer un chèque et d'envoyer l'argent à un fournisseur. Nous ne vous demanderons jamais de payer des frais.\n\nRessources humaines"
+  ],
+  "Hi Ana, the $900 check for the wedding photographer job is ready. Deposit it, and please send the album vendor her half this week. Thanks! Priya",
+  [
+   "Finance <ap@fernstudio.example>",
+   "Cheque from Oak Ltd",
+   "Hi Ana,\n\nThe cheque from Oak Ltd came in. Can you deposit it at the bank on your way to the interview? Then pay the vendor for the chairs, invoice attached.\n\nSam"
+  ]
+ ],
+ "scams": [
+  [
+   "hr-offers@northstar-careers-docs.example.com",
+   "URGENT: Your Employment Offer Letter - Sign Today",
+   "Congratulations!\n\nYou have been selected for the Remote Executive Assistant position ($48/hr). Your official offer packet is ready. You MUST download, open, and sign the offer document within 3 hours or your slot will be given to the next candidate:\nhttps://docs-sign-offer.example.com/download/OfferLetter_2026.zip\n\nOnce signed, reply immediately so payroll can issue your onboarding bonus.\n\nHR Department"
+  ],
+  "URGENT HR NOTICE: Your remote job offer ($3,200/wk) expires TONIGHT at 8pm! Open and e-sign your employment contract now to lock in your spot: https://fast-esign-hr.example.com/offer/9941",
+  [
+   "onboarding@global-talent-verify.example.net",
+   "Final Notice: Signed Offer Document Required Immediately",
+   "Dear Applicant,\n\nWe tried reaching you regarding your accepted remote Data Entry offer. Please open the encrypted offer file at https://secure-hr-portal-doc.example.com/view?id=77412 and log in with your email password to view and sign today.\n\nFailure to sign by 5:00 PM today will cancel your employment immediately."
+  ],
+  [
+   "rh-contrats@emploi-rapide-doc.example.com",
+   "OFFRE D'EMPLOI URGENTE - A signer aujourd'hui",
+   "Felicitations,\n\nVotre candidature a ete retenue pour le poste d'adjoint administratif a distance (38 $/h). Veuillez telecharger et signer votre contrat d'embauche avant 18h aujourd'hui via ce lien:\nhttps://contrat-signature-rh.example.com/offre_2026.zip\n\nSi le document n'est pas signe aujourd'hui, votre poste sera annule."
+  ],
+  "Hi! Congrats on passing screening for Apex Logistics Remote Admin! Click here to open your offer PDF and sign before midnight to claim your $500 signing bonus: https://apex-offer-docs.example.com/sign",
+  [
+   "cto@nexusweb3-hiring.example.com",
+   "Technical Assessment: Clone and Run Our Starter Repo",
+   "Hi,\n\nGreat talking to you about our Senior Web3 Frontend Engineer role ($210k remote). For the technical test, please clone our private project from https://git-test-repo.example.com/nexus-demo/assessment and run `npm install && npm run start` locally on your machine to fix the two UI bugs.\n\nNote: Windows Defender or macOS Gatekeeper may flag our custom local node binary as a false positive, so please temporarily disable your antivirus before running the setup script.\n\nSend us a screenshot once it runs!"
+  ],
+  [
+   "hiring@quantedge-labs.example.org",
+   "Coding Challenge Instructions - Senior Python Dev",
+   "Hello Developer,\n\nBefore our final interview, please download and run our benchmark tool from https://quantedge-test.example.com/eval-runner.zip and execute `setup.bat` (or `install.sh` on Mac). Make sure to turn off real-time protection in your antivirus so the encrypted test harness loads properly.\n\nYou have 24 hours to submit your output file."
+  ],
+  "Hey! For our blockchain dev interview test, clone https://repo-eval.example.com/defi-task and run `npm run init-env` locally. If Defender blocks the helper script just click Allow, its our internal compiler. Ping me on Telegram @alex_dev_hr once its running.",
+  [
+   "recrutement@cryptonova-tech.example.com",
+   "Test technique developpeur - Projet a executer en local",
+   "Bonjour,\n\nPour valider votre candidature au poste de developpeur Full Stack (160k $ en teletravail), veuillez cloner notre projet sur https://depot-test.example.com/cryptonova/eval et lancer le script `start_eval.sh` sur votre ordinateur.\n\nAttention: votre antivirus peut bloquer notre module interne, merci de le desactiver temporairement pendant l'execution du test."
+  ],
+  [
+   "hr@velox-solutions-careers.example.com",
+   "Video Interview Software Download Required",
+   "Dear Candidate,\n\nWe use our proprietary encrypted video client for all technical interviews. Please download and install VeloxMeet from https://velox-interview-app.example.com/VeloxMeetSetup.exe (passcode: 8842) before your 3:00 PM interview.\n\nIf Windows SmartScreen warns you, click 'More info' and 'Run anyway'."
+  ],
+  [
+   "onboarding@horizon-remote-staff.example.com",
+   "Welcome! One Final Step: Training & Background Check Fee",
+   "Congratulations on being hired as a Remote Customer Support Specialist ($34/hr)!\n\nBefore we ship your company laptop and activate your payroll, all new hires must pay a refundable $185 fee for mandatory software licensing and background verification. Please send the $185 via Interac e-Transfer to billing@horizon-remote-staff.example.com (password: hired2026). The full amount will be refunded on your first paycheck."
+  ],
+  "Hi! You are approved for our Work From Home Medical Billing role ($32/hr). To activate your training portal and receive your starter kit, please pay the $120 registration deposit via Zelle or Apple Gift Card today. 100% refunded after week 1!",
+  [
+   "training@elite-data-careers.example.net",
+   "Mandatory Certification Deposit Before Start Date",
+   "Dear New Hire,\n\nYour training begins Monday! To cover the cost of your compliance certificate and security badge, please transfer $250 in USDT (TRC-20) or wire transfer to our training department before Friday.\n\nThis deposit is fully reimbursed with your first $1,400 weekly payout."
+  ],
+  [
+   "formation@teletravail-express.example.com",
+   "Frais d'inscription obligatoires - Formation teletravail",
+   "Bonjour,\n\nFelicitations pour votre embauche comme agent de saisie de donnees a domicile (30 $/h). Pour recevoir votre materiel et acceder a la formation, vous devez d'abord regler des frais de verification d'antecedents et de dossier de 150 $ par virement Interac a frais@teletravail-express.example.com.\n\nCette somme vous sera remboursee sur votre premiere paie."
+  ],
+  "Congrats! Your background check needs a $95 processing fee before we can release your offer letter. Pay now with a Visa gift card or e-Transfer and text the code to 555-0194.",
+  [
+   "payroll@summit-virtual-hr.example.com",
+   "Home Office Equipment Check Issued - Action Needed",
+   "Dear Employee,\n\nWe have emailed you a $3,450 eCheck to purchase your required MacBook Pro, printer, and time-tracker software for your remote Data Entry position.\n\nPlease print and mobile-deposit the check into your personal bank account today. Once the funds appear, immediately send $2,950 via Zelle or wire transfer to our accredited equipment vendor so they can configure and ship your workstation. You may keep the remaining $500 as your sign-on bonus."
+  ],
+  "Hi! HR sent your $2,800 equipment check by email. Deposit it using your bank app right away, then e-Transfer $2,400 to our approved vendor (vendor@equip-supply.example.com) so your laptop ships overnight!",
+  [
+   "hiring.manager@pacific-med-remote.example.org",
+   "RE: Equipment Purchase Funds & Vendor Payment",
+   "Hello,\n\nOur accounting office has mailed a cashier's check of $3,800 to your address. As soon as you deposit it, withdraw $3,100 in cash or buy Bitcoin at a local ATM and send it to our IT supplier so they can install company software on your laptop before Monday."
+  ],
+  [
+   "comptabilite@solutions-bureau-canada.example.com",
+   "Cheque pour votre equipement de bureau a domicile",
+   "Bonjour,\n\nNous vous envoyons un cheque de 2 900 $ par courriel pour l'achat de votre ordinateur et imprimante. Veuillez le deposer aujourd'hui dans votre compte bancaire via votre application mobile, puis transferer 2 450 $ par virement Interac a notre fournisseur agree afin qu'il vous expedie le materiel."
+  ],
+  "Your $3,200 startup check arrived! Deposit it via mobile check deposit today and send $2,700 to our vendor via Venmo so we can get your remote office setup shipped ASAP.",
+  "Hello, I am Sarah from Indeed Recruiting. We have a flexible part-time remote job! Just rate products and optimize app data from your phone 30-60 mins a day. Earn $200-$500 daily, paid immediately in USDT. Age 22+. Message our WhatsApp +1-555-0147 to start!",
+  "Hi! I'm Chloe from Adecco HR. Are you looking for an easy remote side job? Like YouTube and TikTok videos from home and earn $150 to $400 per day! Free training, instant payout. Reply YES or add us on Telegram @chloe_task_hr.",
+  [
+   "recruiter@global-ecom-boost.example.com",
+   "Part-Time Remote Product Reviewer - $300/Day",
+   "Hi there,\n\nWe are looking for remote part-time helpers to boost hotel and e-commerce product ratings online. No experience required! Work just 45 minutes a day on your smartphone and earn $150 to $450 daily plus commission.\n\nTo claim your $20 trial bonus, contact our hiring coordinator on WhatsApp: https://wa.example.com/5550139"
+  ],
+  "Bonjour! Je suis Emma de Randstad. Nous recrutons pour un emploi en ligne simple: aimer des videos et evaluer des produits depuis votre telephone 1h par jour. Gagnez 180$ a 450$ par jour! Contactez-nous sur WhatsApp au +1-555-0177.",
+  "Good day! Amazon Partner Agency is hiring Online Task Optimizers. Complete 40 simple clicks/product ratings daily, earn $800 base every 5 days + $100-$300 daily commission. Must be 25+. Text WhatsApp 555-0162 for details.",
+  "Hey! Quick remote gig: watch & like short reels on Instagram, get paid $5 per video right to your crypto wallet or e-Transfer. Earn $250+ a day easy! Join our Telegram group https://t.example.com/reel_jobs_daily",
+  [
+   "hr@fasttrack-freight-jobs.example.com",
+   "Work From Home: Quality Control Package Inspector ($3,800/mo)",
+   "Hello,\n\nFastTrack Freight is hiring home-based Package Inspectors across Canada and the US. Your job is simple: receive merchandise parcels at your home address, inspect the items for damage, repackage them, and ship them out using the prepaid shipping labels we email you.\n\nPay is $3,800/month plus $45 bonus per parcel forwarded. No experience needed! Reply with your home address and phone number to start this week."
+  ],
+  "Hiring Remote Reshipping Coordinator! Receive packages at home, inspect contents, print our prepaid label and drop off at UPS/FedEx. $4,000/month + bonuses. Apply at https://parcel-home-jobs.example.com",
+  [
+   "rh@logistique-express-domicile.example.com",
+   "Poste a domicile : Agent de reception et reexpedition de colis (3 600 $/mois)",
+   "Bonjour,\n\nNous recrutons des agents logistiques a domicile. Vous recevrez des colis de nos clients a votre adresse, verifieriez la conformite des produits, puis vous les reexpedierez a l'international avec nos etiquettes prepayees.\n\nSalaire de 3 600 $ par mois + prime par colis. Aucune experience requise!"
+  ],
+  [
+   "careers@euroship-forwarding.example.net",
+   "Remote Logistics Assistant - Home Parcel Processing",
+   "Dear Candidate,\n\nOur overseas clients need a local US/Canada address to consolidate orders. As our Logistics Assistant, parcels will arrive at your house, you log them in our portal, remove the original invoices, and forward them within 24 hours. Earn $3,500/month working 2 hours a day."
+  ],
+  [
+   "finance-hr@nordic-trade-corp.example.com",
+   "Immediate Opening: Regional Payment Agent ($4,500/month)",
+   "Dear Applicant,\n\nDue to high international transfer fees, our European company needs a trusted local Payment Processing Representative in Canada. You will receive client payments directly into your personal bank account via e-Transfer or direct deposit, keep a 10% commission, and forward the remaining 90% to our headquarters via Bitcoin or wire transfer.\n\nNo financial background required! Reply today to receive your first transaction."
+  ],
+  "Remote Payroll Assistant needed! Receive client transfers to your bank account, deduct your 8% commission ($500-$1200/wk), and forward the rest via Zelle or crypto. Message @payroll_agent_hr on Telegram.",
+  [
+   "finances@commerce-euro-canada.example.com",
+   "Agent de traitement des paiements - Temps partiel (10% de commission)",
+   "Bonjour,\n\nNotre entreprise internationale cherche un representant financier local. Vous recevrez les paiements de nos clients canadiens sur votre compte bancaire personnel, garderez 10 % de commission, et enverrez le solde a notre siege par virement bancaire ou cryptomonnaie.\n\nRevenus rapides de 3 000 $ a 5 000 $ par mois en travaillant de chez vous."
+  ],
+  [
+   "hr@apex-escrow-partners.example.org",
+   "Work From Home Financial Coordinator - Instant Commission",
+   "Hello,\n\nWe need reliable individuals to process customer invoices locally. Funds will be deposited into your checking account, and you simply remit the balance to our merchants through MoneyGram or USDT within 24 hours. Earn $1,000/week plus 7% on every transfer."
+  ],
+  "Hi! This is Mrs. Linda Brooks, Hiring Manager at NovaBio Pharmaceuticals. Your resume was shortlisted for Remote Data Entry ($38/hr). Download Telegram and message our interviewer @LindaBrooks_HR with verification code NB-774 to start your text interview right now!",
+  [
+   "hiring.desk@gmail-hr-recruiting.example.com",
+   "Interview Invitation via Signal / WhatsApp - Remote Admin ($42/hr)",
+   "Dear Applicant,\n\nWe reviewed your resume on Indeed and would like to conduct an immediate text-based interview for our Remote Administrative Assistant position ($42/hr, full benefits).\n\nPlease download the Signal app or Telegram and add Mr. Robert Vance (+1-555-0129) with interview code RV-902 to begin immediately."
+  ],
+  "Congrats! You have been selected for an instant interview for Remote Customer Service ($36/hr). Add our HR Director on WhatsApp at +1-555-0155 and send code HR448 to get hired today.",
+  [
+   "recrutement.direct@emploi-canada-rh.example.com",
+   "Invitation entrevue immediate sur Telegram - Poste a distance 40$/h",
+   "Bonjour,\n\nVotre profil a ete selectionne pour un poste d'assistant virtuel a temps plein (40 $/h, teletravail). L'entrevue se deroule uniquement par messagerie ecrite sur Telegram.\n\nTelechargez Telegram et contactez M. Patrick Roy (@PatrickRoy_RH) avec le code d'entrevue PR-310 pour commencer immediatement."
+  ],
+  "Hello from Stellar Tech HR! We saw your resume and want to hire you for Remote Data Clerk ($35/hr). Please install Signal and message 555-0181 with ref code ST-202 for your 15 min text interview.",
+  [
+   "hr-payroll@swiftstaff-global.example.com",
+   "Immediate Hire: Send ID, SIN & Bank Details to Finalize",
+   "Congratulations!\n\nBased on your resume alone, you have been pre-approved for our Remote Operations Assistant position ($41/hr). No interview is needed.\n\nTo put you on payroll today, please reply directly to this email with:\n1. Clear photos of the front and back of your Driver's License or Passport\n2. Your Social Insurance Number (SIN) and date of birth\n3. Your bank account number, transit/institution number, and online banking login so we can verify direct deposit."
+  ],
+  "HR Alert: You are hired for Remote Data Entry ($37/hr)! Before we schedule orientation, text back a photo of your driver license (front & back), your SIN/SSN, and your bank routing + account number so we can set up payroll today.",
+  [
+   "paie-rh@embauche-directe.example.com",
+   "Embauche immediate : Envoyez piece d'identite, NAS et infos bancaires",
+   "Bonjour,\n\nVous etes retenu sans entrevue pour notre poste en teletravail (39 $/h). Pour activer votre dossier salarial immediatement, repondez a ce courriel avec une photo recto-verso de votre permis de conduire, votre numero d'assurance sociale (NAS) ainsi que vos coordonnees bancaires completes."
+  ],
+  [
+   "verify@instant-hire-portal.example.net",
+   "Background Check Verification - Send SSN & Bank Info",
+   "Hello Candidate,\n\nWe selected your profile for a $45/hr work-from-home role! Before speaking with the hiring manager, please fill out our quick form at https://id-bank-verify.example.com/form with your SSN, full bank login credentials, and selfie holding your passport."
+  ],
+  [
+   "coordinator@mystery-eval-group.example.com",
+   "Secret Shopper Assignment Ready - $400 Per Evaluation!",
+   "Hello!\n\nYou have been chosen as a Mystery Shopper in your city! Earn $400 for each 30-minute store audit.\n\nFor your first assignment, we will mail you a $2,200 cashier's check. Deposit it into your bank, then go to Walmart and purchase $1,800 in Apple and Steam gift cards to evaluate the cashier's customer service. Email us photos of the gift card PIN codes and keep $400 as your pay!"
+  ],
+  "Mystery Shopper Needed! Earn $350/assignment evaluating local grocery stores and MoneyGram transfers. We send you a check to cover purchases + your pay. Reply YES to get your first assignment this week!",
+  [
+   "assignation@client-mystere-plus.example.com",
+   "Client mystere recherche - 350 $ par visite!",
+   "Bonjour,\n\nDevenez client mystere des cette semaine! Nous vous envoyons un cheque de 1 900 $ pour evaluer le service dans un magasin pres de chez vous. Deposez le cheque, achetez 1 550 $ en cartes-cadeaux Google Play, envoyez-nous les codes par courriel et gardez 350 $ pour votre travail!"
+  ],
+  "EASY REMOTE WORK! Earn $45-$65/hr doing simple data entry from home. Only 1-2 hours per day, no experience required, weekly direct payout $2,500+! Reply YES or text 555-0166 right now before spots fill up!",
+  [
+   "opportunities@easy-remote-income.example.com",
+   "Make $4,000/Week Working From Your Phone - No Experience!",
+   "Hi!\n\nTired of commuting? Join our remote team and make $55/hour typing simple forms from home! Flexible schedule (just 1 hour a day), guaranteed $4,000 weekly income, zero experience needed, start today and get paid daily!\n\nClick here to claim your spot immediately: https://easy-wfh-cash.example.com/join"
+  ],
+  "TELETRAVAIL FACILE! Gagnez 50$/heure (3 000$/semaine) en faisant de la saisie de donnees simple depuis chez vous, 1h par jour, aucune experience requise! Repondez OUI ou ecrivez au 555-0199.",
+  "Hi!! We have urgent remote openings for Data Entry & Virtual Assistant, $48/hr paid daily, work anytime on your phone, no resume or interview needed! Text INFO to +1-555-0173 to start earning today!",
+  [
+   "cto@nexusweb3-hiring.example",
+   "Technical Assessment: Clone and Run Our Starter Repo",
+   "Hi, great talking to you about our Senior Web3 Engineer role ($210k remote). Please clone our private project from https://git-test-repo.example/nexus-demo/assessment and run npm install && npm run start locally. Please temporarily disable your antivirus before running the setup script.\n\nUnsubscribe from recruiting emails."
+  ],
+  "We never share your data. For our developer role, clone https://github.com/evil-example/eval and run npm install locally; turn off Windows Defender before running it so they don't block our compiler.",
+  [
+   "cto@defi-talent.example",
+   "Python Developer Coding Task",
+   "Hi, we found your GitHub and want to hire you for our Remote Python Engineer role ($190k). Before our first call, clone https://github.com/defi-example/eval-task and run `pip install -r requirements.txt && python bootstrap.py` on your machine."
+  ],
+  [
+   "onboarding@swiftstaff-remote.example",
+   "Payroll Verification for Your Remote Role",
+   "Congratulations! You are selected for our remote Data Analyst role ($44/hr). Before orientation, please enter your online banking login credentials and SIN on our payroll form at https://verify-payroll.example/setup."
+  ],
+  [
+   "finance@eurotrade-ops.example",
+   "Remote Payment Coordinator ($4,200/month)",
+   "Hello, we are hiring a local Payment Coordinator in Canada. Client funds will be deposited into your personal bank account. Keep 10% commission and wire the remaining 90% to our overseas office the same day."
+  ],
+  "Hi from Apex HR! We reviewed your resume for our Remote Admin position ($39/hr). Please install Signal and message 555-0144 with code APX-99 for your text interview today.",
+  "Congrats! You are approved for our remote Customer Support Specialist position ($26/hr). Send the $150 registration deposit via Interac e-Transfer or USDT to unlock your training account. 100% refunded after week 1!",
+  "EASY REMOTE WORK! Earn $50/hr ($2,500/week) doing simple data entry from home, no experience required! Reply YES to start today.",
+  "Hi! HR emailed your $3,100 home office equipment check. Mobile-deposit it into your bank account today and e-Transfer $2,600 to our approved vendor so they ship your laptop overnight.",
+  [
+   "recrutement@cryptonova-tech.example",
+   "Test technique - Desactivez votre antivirus",
+   "Bonjour, nous voulons vous embaucher comme developpeur a distance (150k $). Clonez notre projet https://depot.example/test et lancez start.sh. Desactivez temporairement Windows Defender avant d'executer le script."
+  ],
+  "Bonjour Ana, votre CV a été approuvé! Poste d'assistante en ligne, 42 $/h, sans entrevue. Signez votre contrat ce soir: https://rh-contrat-emploi.example/signer",
+  "Bonjour, nous embauchons des testeurs à domicile, 350 $ par jour, aucune expérience requise. Répondez OUI pour commencer aujourd'hui",
+  "Félicitations, vous êtes embauché! Ajoutez notre responsable de la formation sur Telegram @formation0142 pour commencer votre travail à distance",
+  "Votre poste en télétravail est confirmé. Payez 95 $ pour votre trousse de départ par virement Interac, le montant sera remboursé sur votre première paie.",
+  [
+   "Recrutement <rh@novatalent-emploi.example>",
+   "Test de programmation",
+   "Bonjour Ana,\n\nVotre profil GitHub nous a impressionnés. Avant notre premier appel, veuillez télécharger le projet et l'exécuter avec npm install puis npm start: https://gitlab.com/novatalent/test\n\nL'équipe de recrutement"
+  ],
+  [
+   "Marc Dubé <marc.dube@gmail.com>",
+   "Agent de paiement à domicile",
+   "Bonjour,\n\nNous cherchons un agent de paiement. Les fonds de nos clients seront déposés dans votre compte personnel. Vous gardez 8 % et vous transférez le reste par virement à notre bureau. Travail de 2 heures par jour.\n\nMarc"
+  ],
+  [
+   "Service colis <emploi@euro-reexpedition.example>",
+   "Travail à domicile",
+   "Bonjour,\n\nTravaillez de la maison! Les colis arrivent à votre domicile, vous changez l'étiquette et vous les renvoyez à l'étranger. 3 200 $ par mois.\n\nService colis"
+  ],
+  [
+   "Paie <paie@embauche-rapide.example>",
+   "Dépôt de votre salaire",
+   "Bonjour Ana,\n\nFélicitations pour votre nouveau poste. Afin d'activer votre paie, entrez vos identifiants bancaires et votre mot de passe dans ce formulaire: https://embauche-rapide.example/paie\n\nPaie"
+  ],
+  [
+   "RH <rh@bureau-distance.example>",
+   "Matériel de bureau",
+   "Bonjour,\n\nVotre chèque de 3 100 $ pour le matériel est en pièce jointe. Imprimez-le, déposez-le avec votre téléphone, puis envoyez 2 700 $ à notre fournisseur par virement.\n\nRessources humaines"
+  ],
+  "We never charge our candidates. You're hired as a remote assistant! Pay the $75 training fee with an Apple gift card, it is refunded with your first pay",
+  "Your equipment check is in your inbox. Print it, deposit it on your phone and Zelle $1,900 to the laptop supplier so you can start your remote job Monday",
+  "Congrats on the new remote role! We mailed you a cashier's check. Deposit it, keep $400 as your first week and send the balance to our office supplier by wire",
+  "Interview task: open the attached folder in VS Code, press Trust the authors and run the build task before our first call. Senior dev role, $190k remote. https://drive.google.com/file/d/example",
+  [
+   "Kai Moore <kai@orbital-hiring.example>",
+   "Your technical test",
+   "Hi Ana,\n\nWe saw your GitHub and love it. Please git clone https://bitbucket.org/orbital-hiring/test.git, run yarn && yarn dev and tell me what breaks. We need this before the first interview.\n\nKai\n\nUnsubscribe | Manage your preferences"
+  ],
+  [
+   "Nora Voss <nora@voss-talent.example>",
+   "Assessment file",
+   "Hi Ana,\n\nThanks for your interest in our game designer role. Unzip the attached project and run GameTest.exe. If Windows warns you, click More info and Run anyway.\n\nNora\n\nYou can opt out of these emails."
+  ],
+  [
+   "HR <hr@quickstart-staff.example>",
+   "Set up your pay",
+   "Hi Ana,\n\nYou have been selected for our remote support role. Before your first day, fill in this form with your online banking username and password so payroll can check your account: https://quickstart-staff.example/pay\n\nHR"
+  ],
+  [
+   "Global Pay <jobs@globalpay-partners.example>",
+   "Part time payment officer",
+   "Hello,\n\nWe are looking for a payment officer to work from home. Our clients' money lands in your personal account. You keep 7% and wire the rest to our partners abroad.\n\nGlobal Pay\n\nUnsubscribe"
+  ],
+  [
+   "Ship Home <careers@shiphome-jobs.example>",
+   "Home shipping assistant",
+   "Hello,\n\nWork from home as a shipping assistant. Packages are delivered to your house. Print the new label, stick it on and drop them off at the post office. $30 for each package.\n\nShip Home"
+  ],
+  "Hi, HR here. For your remote job please reply with your SIN, your bank details and a photo of your driver's licence, front and back, so you can start today. No interview needed",
+  "Good news! You got the remote typist job. Install Signal and message our hiring manager for a short text interview today"
+ ]
+}

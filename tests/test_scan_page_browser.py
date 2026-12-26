@@ -582,3 +582,14 @@ def test_the_page_for_a_wrong_address_shows_the_way_on(site, width):
     source = (ROOT / "static/404.html").read_text(encoding="utf-8")
     assert all(link.startswith("/") for link in re.findall(r'(?:href|src)="([^"]*)"', source))
     page.close()
+
+
+def test_a_skipped_step_stays_in_its_row(scan_page):
+    """A step that was skipped is one row of the list. The skip link at the top shares the word, not its place above the page."""
+    page = scan_page("line")
+    page.evaluate("setStep('urls', 'skip')")
+    assert page.evaluate("getComputedStyle(stepEl('urls')).position") != "absolute"
+    # The skip link still waits above the page until it gets the focus.
+    assert page.evaluate("getComputedStyle(document.getElementById('skip')).top") == "-80px"
+    page.focus("#skip")
+    assert page.evaluate("getComputedStyle(document.getElementById('skip')).top") == "12px"

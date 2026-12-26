@@ -25,7 +25,7 @@ The investigation engine lives in the `threadline/` package. Available checks de
 | Images (OCR) | Links and pressure language hidden in attached or inline images, or in an uploaded screenshot, read with Tesseract and run through the same checks |
 | Base models | A close copy of a known scam message (fuzzy signatures), the SpamAssassin mail filter on whole emails (7 points or more adds 20 points on its own), and a Bayes word model when the server has one. They sit between the rules and the decision; see [base models](base-models.md) for weights and measurements |
 
-That is a basic scan. An AI scan can include two more steps. All 3 daily guest scans on the website and in extension 1.7.1 or later are AI scans, and so are 10 scans a day with an account.
+That is a basic scan. An AI scan can include two more steps. Every guest scan on the website and in extension 1.7.1 or later is an AI scan, and so are an account's daily AI scans.
 
 - **Link sandbox.** A locked-down headless browser on the server follows the link, records the redirect chain and takes a screenshot of where it lands. A scan opens up to five links, as many as fit in 20 seconds: first the ones with warning signs, then one for each website it doesn't know. It leaves out profile pages on social networks, because those sites show a scanner a sign-in page. An error page or an empty page never counts as a page we saw. It refuses private and internal addresses, so a link can't be used to probe the server's network. It also looks for steps that tell you to paste and run a command, in what the page shows and in its code, and notes whether the page fills the clipboard. It never clicks anything, so steps that a page only fetches after a click stay unseen. The copied text is never kept, run or sent anywhere.
   Links that look personal, such as sign-in, confirm and unsubscribe links, are skipped. On the website you can choose "Open it anyway" for one of them. That can only keep or raise the result, never lower it, and the AI doesn't read the new page.
@@ -53,13 +53,13 @@ Every result carries an action plan for the kind of scam the message looks like 
 
 | | Guest | Signed in (Google or an emailed code) |
 | --- | --- | --- |
-| Scans | 3 a day per network | 10 AI scans a day, then basic scans with no daily limit |
-| AI review | On all 3 scans | On the 10 daily AI scans |
-| Link sandbox screenshots | On all 3 scans | On the 10 daily AI scans |
-| Investigate deeper | No | 2 in any 24 hours |
+| Scans | A daily allowance per network, then a request to sign in | More AI scans each day, then basic scans with no daily limit |
+| AI review | On every guest scan | On the daily AI scans |
+| Link sandbox screenshots | On every guest scan | On the daily AI scans |
+| Investigate deeper | No | Yes, with a daily limit |
 | Case history | No | Yes |
 
-Scan limits reset at midnight UTC. After 3 guest scans, sign in to keep scanning or come back tomorrow. After 10 AI scans, basic scans keep going with no daily limit. A basic scan runs the built-in checks and lookups, with no AI review and no links opened. Scans on your own AI key don't count toward the limit. If you had a guest AI review and sign in from that browser the same day, it counts as one of your 10.
+Scan limits reset at midnight UTC. Once the day's guest scans are used, sign in to keep scanning or come back tomorrow. Once an account's AI scans are used, basic scans keep going with no daily limit. A basic scan runs the built-in checks and lookups, with no AI review and no links opened. Scans on your own AI key don't count toward the limit. If you had a guest AI review and sign in from that browser the same day, it counts as one of that day's AI scans.
 
 Guests share one daily AI budget, and accounts share another. If one is used up, those scans still run without the AI review and say so.
 

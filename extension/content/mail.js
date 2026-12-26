@@ -885,7 +885,7 @@
 
     const fine = el("p", { class: "fine", text: "A second opinion, not a guarantee." });
     if (data.tier === "anonymous") {
-      fine.append(" Sign in for 10 AI scans a day and deeper investigations.");
+      fine.append(" Sign in for more scans and deeper investigations.");
       fine.append(" ", signInButton("Sign in", "link", false));
     }
     nodes.push(fine);
@@ -896,11 +896,13 @@
 
   const ERROR_COPY = {
     auth: { title: "Sign in to scan", action: "signin", fallback: "Sign in free to check this email." },
-    // Not an error: a friendly next step. It never says how scans are counted.
+    // Not an error: a friendly next step, in the website's words.
+    // It never says how many scans there are.
     guest_limit: {
-      title: "Sign in free to keep scanning",
+      title: "You've used today's guest scans",
       action: "signin",
-      message: "You've used the free scans you get without an account. Signing in is free and takes a few seconds.",
+      button: "Sign in free for more scans",
+      message: "Sign in free to keep scanning.",
     },
     busy: { title: "Scanning temporarily unavailable", action: "retry" },
     rate_limit: { title: "Daily scan limit reached", action: "none" },
@@ -954,7 +956,7 @@
     if (copy.action === "signin") {
       const waiting = el("p", { class: "message", role: "status" });
       nodes.push(waiting);
-      foot.append(signInButton("Sign in free", "primary", true, () => {
+      foot.append(signInButton(copy.button || "Sign in free", "primary", true, () => {
         waiting.textContent = "Finish signing in in the new tab. CatPhish checks this email again when you're back.";
       }));
     } else if (copy.action === "retry") {

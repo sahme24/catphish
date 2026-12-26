@@ -250,3 +250,120 @@ def test_the_floating_button_never_lies_over_words_with_no_way_past(visit):
     page.evaluate("scrollTo({top: document.body.scrollHeight, behavior: 'instant'})")
     page.wait_for_timeout(300)
     assert page.locator("#floatCta").get_attribute("aria-hidden") == "true"
+
+
+def _answer(monkeypatch):
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 99)
+    reply = TestClient(app_module.app).post("/api/scan", json={"raw": TEXT, "kind": "sms", "offline": True})
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def _checked(page, result):
+    page.fill("#rawInput", TEXT)
+    page.click("#analyze")
+    page.locator("#progressPanel").wait_for()
+    page.evaluate("result => finish({type: 'scan_complete', data: result})", result)
+    page.locator("#results").wait_for()
+
+
+@pytest.mark.parametrize("path", ["/privacy", "/terms"])
+def test_the_menu_is_a_part_of_its_own(visit, path):
+    page = visit(path)
+    assert page.get_by_role("banner").count() == 1 and page.get_by_role("main").count() == 1
+
+
+def test_only_words_are_read_out(visit, monkeypatch):
+    """No unnamed pictures, and no cross or triangle that is only drawn."""
+    page = visit("/scan")
+    assert "img" not in page.locator("#intake").aria_snapshot()
+    _checked(page, _answer(monkeypatch))
+    plan = page.locator("#planBody").aria_snapshot()
+    assert "Don't" in plan and "✕" not in plan and "▸" not in plan, plan
+    assert page.locator("#reportReadyBanner svg").get_attribute("aria-hidden") == "true"
+
+
+def test_the_reasons_can_be_read_one_by_one(visit, monkeypatch):
+    page = visit("/scan")
+    result = _answer(monkeypatch)
+    _checked(page, result)
+    reasons = page.get_by_role("list", name="What we noticed").get_by_role("listitem")
+    assert reasons.count() == len(result["findings"]) > 1
+
+
+def test_the_steps_of_a_check_are_read_out(visit):
+    page = visit("/scan")
+    page.fill("#rawInput", TEXT)
+    page.click("#analyze")
+    page.locator("#progressPanel").wait_for()
+    page.evaluate("""() => {
+      window.heard = 0;
+      new MutationObserver(all => { heard += all.length; })
+        .observe(document.getElementById("stepList"), {childList: true, subtree: true});
+      setStep("parse", "done", "1 link"); setStep("urls", "skip"); setStep("rep", "fail"); setStep("sandbox", "run", "waiting");
+      for (let i = 0; i < 20; i++) setStep("sandbox", "run", "waiting");
+    }""")
+    # Unchanged words aren't written again, or they would be read out over and over.
+    assert page.evaluate("heard") == 2
+    assert page.locator("#stepList").get_attribute("aria-live") == "polite"
+    for step, word in (("parse", "Done"), ("urls", "Skipped"), ("rep", "Didn't work")):
+        assert page.locator(f'[data-step="{step}"]').get_by_role("img", name=word).count() == 1
+    assert page.locator('.step[aria-current="step"]').get_attribute("data-step") == "sandbox"
+
+
+def test_a_deeper_look_is_read_out(visit, monkeypatch):
+    page = visit("/scan")
+    result = dict(_answer(monkeypatch), tier="free")
+    page.evaluate("deepEnabled = true")
+    _checked(page, result)
+    page.locator("#deepBtn").focus()
+    page.keyboard.press("Enter")
+    said = page.locator("#said")
+    assert said.get_attribute("role") == "status" and said.text_content() == "Investigating…"
+    assert page.locator("#deepSteps").get_attribute("aria-live") == "polite"
+    page.evaluate("""result => finish({type: "investigation_complete", data: {...result,
+      verdict: "MALICIOUS", verdict_label: "Likely scam", outcome: {key: "likely_scam", advice: "Delete it."},
+      score: 90, confidence: "high", steps: [], summary: "A fake refund.", actions: []}})""", result)
+    page.locator("#aiSummary").wait_for()
+    assert said.text_content().startswith("Result: Likely scam.")
+    assert _focused(page) == "deepStatus"      # the pressed button is gone
+    page.click("#newCase")
+    assert said.text_content() == ""
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_an_ai_review_tried_again_is_read_out(visit, monkeypatch, works):
+    page = visit("/scan")
+    result = dict(_answer(monkeypatch), tier="free", ai_status="unavailable")
+    reply = {"json": dict(result, verdict="MALICIOUS", verdict_label="Likely scam", outcome={"key": "likely_scam"},
+                          summary="A fake refund.", actions=[])} if works else {"status": 500, "json": {"detail": "No."}}
+    page.route("**/api/explain", lambda route: route.fulfill(**reply))
+    page.evaluate("aiEnabled = true")
+    _checked(page, result)
+    page.locator("#aiBtn").focus()
+    page.keyboard.press("Enter")
+    if works:
+        page.locator("#aiSummary").wait_for()
+        assert page.locator("#said").text_content().startswith("Result: Likely scam.")
+        assert _focused(page) == "aiSummary"
+    else:
+        page.get_by_text("No.", exact=True).wait_for()
+        assert page.locator("#said").text_content() == "" and _focused(page) == "aiBtn"
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_a_link_opened_on_request_says_the_new_result(visit, monkeypatch, answered):
+    page = visit("/scan")
+    offer = {"ticket": "t", "more": [], "links": [{"domain": "refund.example", "defanged": "hxxps://refund[.]example"}]}
+    result = dict(_answer(monkeypatch), open_links=offer)
+    reply = {"case": {"verdict": "MALICIOUS", "verdict_label": "Likely scam", "outcome": {"key": "likely_scam"}},
+             "page": {"url": "https://refund.example", "domain": "refund.example", "threat_level": "malicious"},
+             "open_links": {"ticket": "t", "links": [], "more": []}} if answered else {}
+    page.route("**/api/open-link", lambda route: route.fulfill(json=reply))
+    _checked(page, result)
+    page.get_by_role("button", name=re.compile("^Open it anyway: link 1")).focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("() => document.activeElement.id === 'askStatus'")
+    # An answer that never arrives leaves the result as it was, and says so too.
+    assert page.locator("#said").text_content().startswith(
+        "Result: Likely scam." if answered else "Result: Be careful.")

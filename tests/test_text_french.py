@@ -14,6 +14,16 @@ from growth import growth
 LINK = "https://k7m2-info.com/a9"
 
 SCAMS = {
+    "\"Wasn't you?\" with an unknown link": [
+        "Un virement de 1 120 $ a été demandé sur votre compte. Si ce n'est pas vous, annulez ici : " + LINK,
+        "Nouvel appareil ajouté à votre compte. Vous n'êtes pas à l'origine ? Bloquez-le : " + LINK,
+        "Un bénéficiaire (J. MARTIN) a été ajouté. Si vous n'avez pas fait cette demande, annulez-la via " + LINK,
+        "Votre virement instantané de 950 € va partir. Pas vous ? Cliquez ici " + LINK,
+        "Un achat de 245 € est en cours sur votre carte. Si vous n'en êtes pas l'auteur, faites opposition sur " + LINK,
+        "Connexion depuis Paris à 03 h 12. Si ce n'était pas vous, sécurisez votre accès : " + LINK,
+        "Paiement de 61,40 $ accepté. Annulez-le si ce n'est pas vous " + LINK,
+        "Un numéro a été ajouté à votre profil. Si c'est pas toi, clique ici " + LINK,
+    ],
     "Parcel that needs something from you": [
         "Postes Canada : votre colis est retenu au centre de tri. Payez les frais de douane de 2,99 $ ici : " + LINK,
         "Postes Canada: Votre paquet n'a pas pu être livré, l'adresse est incomplète. Mettez à jour votre adresse: " + LINK,
@@ -99,6 +109,9 @@ SCAMS = {
         "Gagnez 250 $ par jour de chez vous, 1 h par jour, aucune expérience. Répondez OUI sur WhatsApp",
         "Regarder des vidéos à la maison, 9 $ chacune. Ajoute-moi sur Telegram, c'est facile, payé chaque jour",
         "Liker des vidéos rapporte 200 $, écris à notre gérante sur Telegram, liker des vidéos sur WhatsApp",
+        "Agence de recrutement cherche candidats pour travail à domicile, 150 à 400 $ par jour. Répondez OUI pour recevoir notre contact WhatsApp.",
+        "Bonjour, je recrute pour un travail en ligne, 200 $ par jour. Contactez-moi sur Telegram @talents",
+        "Votre CV a été retenu par notre agence. Travail à distance, écrivez à Camille sur WhatsApp : 438-555-0133",
     ],
     "Asks for a code sent to you": [
         "Bonjour, je vous ai envoyé un code par erreur, pouvez-vous me le renvoyer?",
@@ -142,6 +155,24 @@ SCAMS = {
 
 # The honest texts closest to each check, grouped by what they are about.
 ORDINARY = [
+    # "this wasn't you", and nothing to undo behind a strange link
+    "Desjardins : un virement de 1 120 $ a été fait depuis votre compte. Si ce n'est pas vous, appelez le numéro au dos de votre carte.",
+    "Votre code est 482913. Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.",
+    "Confirmez votre adresse courriel en cliquant ici : https://larkfield.example/c. Si ce n'est pas vous, ignorez ce message.",
+    "Connexion à votre compte depuis un nouvel appareil. Si ce n'est pas vous, changez votre mot de passe : https://www.desjardins.com/ca/securite",
+    "Larkfield : nouvelle connexion à votre compte. Ce n'était pas vous ? Vérifiez vos appareils sur https://www.larkfield.com/compte",
+    "Clinique Marlbrook : rendez-vous le 9 janvier à 14 h. Si ce n'est pas vous qui l'avez pris, annulez ici : https://rdv.example/ab",
+    "Ton virement de 40 $ est arrivé. Si c'est pas toi qui l'as envoyé, dis-le-moi !",
+    "C'est pas vous qui aviez perdu une carte au gym ? Voici la photo : https://photos.example/a1",
+    "Pas toi qui cherchais un appareil photo ? Regarde l'annonce : https://annonces.example/a1",
+    "Le compte rendu de la réunion est ici : https://photos.example/a1. Si vous n'avez pas demandé à le recevoir, dites-le-nous",
+    "Vous n'avez pas validé votre inscription au tournoi. Confirmez ici : https://tournoi.example/a1",
+    "Vous n'avez pas demandé votre reçu d'impôt ? Il est ici : https://recus.example/a1",
+    # help at somebody's home is no work from yours
+    "Garde d'enfants à domicile, poste de 4 jours, 120 $ par jour. Contactez-moi sur WhatsApp, Dana",
+    "Poste de préposée aux soins à domicile, 180 $ par jour, horaire flexible. Contactez-nous au 418-555-0142",
+    "On cherche un livreur, livraison de repas à domicile, 150 $ par jour, horaire flexible, contactez-nous",
+    "Cours de piano en ligne ou à domicile, 40 $. Réponds-moi sur WhatsApp si ça t'intéresse",
     # ticket
     "Tu vas être arrêté si tu roules sans pneus d'hiver haha, 200 $ d'amende",
     "Le constat est arrivé, je l'ai payé sur le site de la ville hier. Voici le reçu https://photos.example/a1",

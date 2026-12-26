@@ -15,6 +15,7 @@ from .disguise import disguise_findings, plain_letters, reveal
 from .excerpt import excerpt, start_and_end
 from .imposters import ease_a_sloppy_setup, forged_address, imposter_findings
 from .injection import injection_findings
+from .job_offers import email_job_findings
 from .letters import letter_findings
 from .models import (BAD, INFO, OK, WARN, Case, ChainNode, Finding, UrlInfo,
                      case_id_for)
@@ -336,6 +337,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         findings += imposter_findings(seen, sends_to, named=any(
             f.title == "Sender name doesn't match the address" and f.weight == 25 for f in findings))
     findings += [f for f in letter_findings(seen) if f.title not in {g.title for g in findings}]
+    findings += email_job_findings(seen, sends_to, findings)
     if email.cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this email",

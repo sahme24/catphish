@@ -61,6 +61,8 @@ _TOKEN_RE = re.compile(
     r"(?<![\w@./:|-])[^\W_]{1,20}(?:\|[^\W_]{1,20}){0,3}(?![\w@/|]|[.:-]\w)")
 _SWAPS = (str.maketrans("0I1|", "olll"), str.maketrans("0I1|l", "oiiii"),
           str.maketrans("01|", "oii"))
+# A plain word without any of these reads the same after every swap.
+_SWAPPED = frozenset("0I1|l")
 _MAX_CHARS = 50_000
 
 # Accent marks put on English letters so "bítcoin" and "ḁccount" slip past the
@@ -75,6 +77,12 @@ _STROKES = {"ı": "i", "ł": "l", "Ł": "L", "ø": "o", "Ø": "O", "đ": "d", "�
 # a "Crédit" bank or quote "détails" without disguising anything.
 _REAL_ACCENTED = frozenset("""
 crédit débit détails complète illégal expiré
+""".split())
+# "Wé talked at the party ánd it wás fun to méet yóu": nobody puts marks on these.
+_SMALL_WORDS = frozenset("""
+and are at be but can do for from fun get had has have hello her here him his how is it just know like
+meet my name nice not now of on our out she so talk talked thanks that them then there they this to
+was we were what when where who with you your
 """.split())
 # Marks on this share of the letters of an English text is no language's
 # spelling. French and German carry them on a few letters in a hundred.
@@ -125,6 +133,15 @@ def _marked_words(text: str) -> list[str]:
     return found
 
 
+def _marked_small_words(text: str) -> set[str]:
+    """The small English words written with marks on them, such as "ánd" and "yóu"."""
+    small = set()
+    for token in re.findall(r"(?:[^\W\d_]|[\u0300-\u036f]){2,8}", text):
+        if not token.isascii() and _fold(token)[0].lower() in _SMALL_WORDS:
+            small.add(_fold(token)[0].lower())
+    return small
+
+
 def _unmark(text: str) -> tuple[str, list[str]]:
     """English text with its marks taken off when they are there to disguise it."""
     folded, marked = _fold(text)
@@ -132,6 +149,8 @@ def _unmark(text: str) -> tuple[str, list[str]]:
         return text, []
     found = _marked_words(text)
     letters = sum(ch.isalpha() for ch in folded)
+    if len(_marked_small_words(text)) >= 3:
+        found.insert(0, "accent marks on small words")
     if marked >= _MOST_MARKED and marked >= _MARKED_SHARE * letters and _english(folded, 2):
         found.insert(0, "accent marks on most letters")
     return (folded, found) if found else (text, [])
@@ -139,10 +158,11 @@ def _unmark(text: str) -> tuple[str, list[str]]:
 
 def _repair(token: str) -> str | None:
     """The word this one is dressed up as, or None."""
-    if not 4 <= len(token) <= 20 or token.lower() in _WORDS:
+    if not 4 <= len(token) <= 20 or token.isascii() and _SWAPPED.isdisjoint(token) or token.lower() in _WORDS:
         return None
+    latin = token.translate(_OTHER_ALPHABETS)
     for swap in _SWAPS:
-        word = token.translate(_OTHER_ALPHABETS).translate(swap).lower()
+        word = latin.translate(swap).lower()
         if word in _WORDS:
             return word
     return None
@@ -160,7 +180,7 @@ def reveal(text: str) -> tuple[str, list[str]]:
     found: list[str] = []
     if len(_SPLIT_WORD_RE.findall(text[:_MAX_CHARS])) >= 3:
         found.append("invisible characters inside words")
-    text = plain_letters(text)
+    text = unicodedata.normalize("NFC", plain_letters(text))
     head, rest = text[:_MAX_CHARS], text[_MAX_CHARS:]
     head, marked = _unmark(head)
     found += marked

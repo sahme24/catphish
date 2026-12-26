@@ -9,22 +9,33 @@ Produces the same Case shape as an email scan.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 
 from . import base_models
 from .advice import advice_for
 from .clickfix import message_finding
-from .content import content_findings
+from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
+from .email_picture import (
+    asked_sites, calls_the_company, email_findings, fetch_it_yourself, name_on_top, only_sends_a_card, without_app, without_buttons, words_of_email,
+)
+from .email_tricks import WANTS_DETAILS, about_scams, email_tricks, nobody_greeted, without_promises, without_tales
 from .excerpt import excerpt, start_and_end
 from .injection import injection_findings
+from .job_offers import text_job_findings
+from .known_numbers import as_links, in_digits, without_payees
 from .models import BAD, INFO, OK, WARN, Case, ChainNode, Finding, case_id_for, tidy
+from .own_site import own_sites
 from .playbooks import known_story
 from .reputation import reputation_findings
 from .scanner import _SEV_ORDER, _url_findings, _verdict
+from .shown_sender import MISMATCH, links_elsewhere, sender_in_picture, shown_sender_findings
 from .stories import (
-    _KNOWN_NAME, OPEN_SITES, TEXT_SITES, anyone_can_post, as_told, names_itself, pieces, rejoin_post_link, sentences,
-    story_findings, text_story_findings, unwrap, vouched_for,
+    _KNOWN_NAME, OPEN_SITES, STORY_NEAR, TEXT_SITES, anyone_can_post, as_told, is_a_forum, is_account_page, names_itself, pieces, rejoin_post_link,
+    sentences, story_findings, text_story_findings, unwrap, vouched_for,
 )
+from .text_calls import call_findings
+from .text_classics import classic_findings
 from .text_french import french_findings
 from .text_offers import offer_findings
 from .text_problems import problem_findings
@@ -33,6 +44,7 @@ from .text_tricks import trick_findings
 from .urlscan import (
     OTHER_TRADE, URL_RE, _safe_urlparse, analyze_url, bare_links, is_about_a_company, refang, unwrap_safe_links,
 )
+from .whose_number import a_strange_number, means_the_sender
 
 # Organizations smishers impersonate BY NAME in the message text, mapped to
 # the domains they actually send from. A brand mention + a link anywhere
@@ -54,7 +66,7 @@ LURE_BRANDS: dict[str, tuple[str, ...]] = {
     "netflix": ("netflix.com",),
     "apple": ("apple.com", "icloud.com"),
     "usps": ("usps.com",),
-    "ups": ("ups.com",),
+    "ups": ("ups.com", "theupsstore.ca", "theupsstore.com"),
     "fedex": ("fedex.com",),
     "dhl": ("dhl.com",),
     "purolator": ("purolator.com",),
@@ -71,8 +83,19 @@ _NOT_THE_BRAND = re.compile(
     r"pay receipt)\b|\btd garden\b|\bamazon (?:rain ?forest|river|basin)\b|\bnational bank holiday\b|"
     r"\b(?:by|with|via) interac(?: e-?transfer)? (?:at the|in)\b|"
     r"\bwe (?:ship|send|mail)\w* (?:\w+ ){0,3}(?:with|by|via|through|using) (?:canada post|ups|usps|fedex|dhl|purolator)\b|"
-    r"\b(?:ships|shipped) (?:by|via|with) (?:canada post|ups|usps|fedex|dhl|purolator)\b", re.I)
+    r"\b(?:ships|shipped) (?:by|via|with) (?:canada post|ups|usps|fedex|dhl|purolator)\b|"
+    # An insurer that has "mailed your cheque today via Canada Post".
+    r"\b(?:ch(?:e|\u00e8)ques?|letter|lettre|documents?|forms?|t4s?|statements?)\b(?:[^.!?]|[.!?](?=\S)){0,120}\b(?:mailed|posted|sent|envoy\u00e9e?s?|post\u00e9e?s?|exp\u00e9di\u00e9e?s?)\b[^.!?]{0,30}\b(?:by|via|with|through|par) "
+    r"(?:canada post|postes canada|usps|royal mail)\b|"
+    # An accountant or a school that mentions the tax office.
+    r"(?:,|\b(?:for|in|from|with|using|and|or)) apple mail\b|"
+    r"\b(?:on|in|through|with|your|via) (?:the )?cra my (?:account|business account)\b|\b(?:because|since|the way|how|what|that|as) (?:the )?cra (?:treats?|considers?|taxes|counts|sees|calls|defines|asks for)\b", re.I)
 
+# The company is what the message is about: "you received an Interac e-Transfer, deposit it here". A credit union that only lists its limits is not.
+_DEAL = (r"\b(?:receiv\w+|sent|deposit\w*|accept|claim|waiting|pending|expir\w+|refund\w*|order|purchase|charged|account|parcel|package|delivery|on hold|verif\w+|"
+         r"locked|suspended|limited|declined|failed|re[c\u00e7]u|attente|d[e\u00e9]p[o\u00f4]t|colis|compte)\b")
+_A_BRAND = rf"\b(?:{'|'.join(map(re.escape, LURE_BRANDS))})\b"
+_ABOUT_THE_BRAND = re.compile(rf"{_A_BRAND}[^.!?]{{0,80}}{_DEAL}|{_DEAL}[^.!?]{{0,80}}{_A_BRAND}", re.I)
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
@@ -117,6 +140,16 @@ def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = Fal
     return [Finding(INFO, "Unrecognized sender format", sender, category="sender")]
 
 
+def _email_sender(address: str) -> Finding:
+    """What a picture of an open email can say about who sent it."""
+    if address:
+        return Finding(INFO, "The picture shows the sender's address",
+                       "We compare it with the sender's name. A picture can't prove who sent it.", category="sender")
+    return Finding(INFO, "The picture doesn't show the sender's address",
+                   "Open the sender's details in your mail app and take the picture again, and we can compare it with the name.",
+                   category="sender")
+
+
 def _about_a_big_name(words: str) -> bool:
     """True if a text names a bank, courier, carrier or government office, or
     writes about your account the way a bank does."""
@@ -144,7 +177,7 @@ def _lure_findings(text: str, urls) -> list[Finding]:
         named = named.replace(site, " ")
     # A courier naming the shop it delivers for, or a bank naming the shop you
     # paid, links to its own site. That is no disguise.
-    ours = bool(urls) and all(vouched_for((_safe_urlparse(u.goes_to or u.url).hostname or "").lower()) for u in urls)
+    ours = bool(urls) and all(vouched_for(_host(u)) for u in urls)
 
     # Brand named in the text, but no link goes to that brand's real domain.
     for brand, legit in LURE_BRANDS.items():
@@ -179,7 +212,7 @@ _TIP = re.compile(
     r"links?)\b)|"
     r"\bif (?:someone|somebody|anyone|a caller|you (?:get|got|receive)|they)\b[^.]{0,40}\b(?:says?|claims?|asks? you|calls?|texts?|message)\b|"
     # "Text CLAIM to 555..." is what a scammer says, not a tip about texts.
-    r"\b(?:callers?|scammers?|fraudsters?|(?:calls|texts|messages)(?= (?:say|claim|ask))|(?:call|text|message)(?= (?:say|claim|ask)(?:s|ing)\b))\b.{0,20}"
+    r"\b(?:callers?|scammers?|fraudsters?|(?:calls|texts|messages)(?= (?:(?:that|which) )?(?:say|claim|ask))|(?:call|text|message)(?= (?:say|claim|ask)(?:s|ing)\b))\b.{0,20}"
     r"\b(?:claim\w*|say\w*|pretend\w*|pos(?:e|ing)|ask\w*)\b", re.I)
 # "Never send money to strangers, your grandson was arrested": advice, then the sender's own words.
 _ADVICE_ENDS = re.compile(r"[^,;]{0,100}?(?:[,;] (?:but |and |so )?| but | and )(?=(?:(?:hi|hey|hello) )?(?:your|this is|it'?s|i'?m|i am|my|we have|we'?ve|"
@@ -211,36 +244,46 @@ def _own_words(text: str) -> str:
     return " ".join(kept)
 
 
-def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...]) -> list[Finding]:
+def _newer_stories(lines: str, hosts: list[str], official: tuple[str, ...], own: tuple[str, ...], whole: bool) -> list[Finding]:
     """`lines` is the text with its line breaks: a new line starts a new sentence."""
     for piece, sites in pieces(lines, hosts):
-        read = as_told(piece, sites, official, own)
+        read = as_told(piece, sites, official, own, whole)
         # An official site next to it proves nothing when the text asks you to call, reply or pay.
         _, sent = read or ("", False)
         text = _own_words(piece).replace("\u2019", "'")
         found = problem_findings(text, sent, sites, not read) or offer_findings(text, sent, sites, not read) or \
-            french_findings(text, sent, sites, not read) or trick_findings(text)
+            french_findings(text, sent, sites, not read, own if whole else ()) or trick_findings(text) or call_findings(text, sites, whole) or \
+            classic_findings(text)
         if found:
             return found
     return []
 
 
-def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
+def _host(link) -> str:
+    return (_safe_urlparse(link.goes_to or link.url).hostname or "").lower()
+
+
+def _build_chain(sender: str, urls, findings, wanted: Collection[str] = (), number: bool = False) -> list[ChainNode]:
+    """`wanted` are the sites we don't know that it wants you to use. `number` says it gives you a phone number that no
+    company we know prints on its site."""
     def by_cat(cat: str, sev: str) -> bool:
-        return any(f.category == cat and f.severity == sev for f in findings)
+        return any(f.category == cat and f.severity == sev and f.title != MISMATCH for f in findings)
 
     sender_sev = WARN if by_cat("sender", WARN) else INFO
     sender_sub = "gateway/number" if sender_sev == WARN else (sender[:16] or "unknown")
+    if strange := next((f for f in findings if f.title == MISMATCH), None):
+        sender_sub, sender_sev = "name doesn't fit", strange.severity
     chain = [ChainNode("Sender", sender_sub, sender_sev)]
 
     lure_sev = BAD if by_cat("domain", BAD) else \
-        WARN if by_cat("content", WARN) else OK
+        WARN if by_cat("content", WARN) or by_cat("content", BAD) else OK
     chain.append(ChainNode("Lure", "brand impersonation" if lure_sev == BAD
                            else "pressure tactics" if lure_sev == WARN
                            else "plain text", lure_sev))
 
     if urls:
-        worst = min(urls, key=lambda u: 0 if u.flags else 1)
+        # The one it wants you to use, and never the company's own when there is another.
+        worst = min(urls, key=lambda u: (not u.flags, _host(u) not in wanted, vouched_for(_host(u))))
         link_sev = WARN if worst.flags else OK
         if by_cat("url", BAD) or by_cat("reputation", BAD) or lure_sev == BAD:
             link_sev = BAD
@@ -251,13 +294,18 @@ def _build_chain(sender: str, urls, findings) -> list[ChainNode]:
                                "suspected phish" if link_sev == BAD else "not visited",
                                link_sev if link_sev == BAD else INFO))
     else:
-        chain.append(ChainNode("Payload", "no link", OK))
+        # Without a link, the number is where it wants you to go.
+        trap = number and any(f.category == "content" and f.weight >= 20 for f in findings)
+        chain.append(ChainNode("Payload", "phone number", WARN) if trap else ChainNode("Payload", "no link", OK))
     return chain
 
 
 # Far more than any real text has.
 _MOST_LETTERS = 100_000
 _MOST_LINKS = 200
+
+
+_A_PAGE = 150       # words
 
 
 def scan_sms(text: str, sender: str = "", offline: bool = False,
@@ -282,8 +330,11 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # A phone's header around the message isn't part of its words. The links,
     # and everything that is shown or kept, still come from the whole picture.
     seen_sender, message = split_picture(text) if from_picture else ("", text)
+    shown = sender_in_picture(text) if from_picture and not seen_sender else None
+    # In a picture of an open email its own words count, not the "View security details" of the app around them.
+    letter = shown and (without_app(shown.letter) or words_of_email(text)) or ""
     if from_picture:
-        message = words_of_sender(message)
+        message = letter or words_of_sender(message)
     if sender.strip():
         seen_sender = ""
     links = list(dict.fromkeys([m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)))
@@ -298,9 +349,16 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
 
     # Language-aware content signals (urgency incl. SMS-specific phrasing,
     # info requests, authority claims) from the config-driven layer.
-    words, disguised = reveal(message)
-    lines, words = words, " ".join(words.split())
-    language, lang_findings, matched_phrases = content_findings(words, kind="sms")
+    lines, disguised = reveal(message)
+    as_sent = lines
+    # A picture of a text shows a sender or a few lines. A page of words and nothing around it is mostly an email.
+    long = bool(letter) or from_picture and not (seen_sender or sender.strip()) and len(lines.split()) >= _A_PAGE
+    if letter:
+        lines = without_buttons(lines)
+    everything, lines = lines, without_tales(lines, from_picture, short=not long)
+    words = " ".join(lines.split())
+    language, by_words, matched_phrases = content_findings(without_promises(words) if long else words, kind="email" if long else "sms", style=not long)
+    lang_findings = list(by_words)
     if not from_picture:
         lang_findings += disguise_findings(disguised)
     lang_findings += injection_findings(text)
@@ -308,21 +366,69 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
         lang_findings.append(command)
 
     posing = bool(seen_sender or sender) and poses_as_office(
-        lines, any(not vouched_for((_safe_urlparse(u.goes_to or u.url).hostname or "").lower()) for u in urls))
-    findings = _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
+        lines, any(not vouched_for(_host(u)) for u in urls))
+    findings = [_email_sender(shown.address)] if letter and not sender.strip() else \
+        _sender_findings(seen_sender or sender, bool(seen_sender), posing or _about_a_big_name(words[:2000]))
     findings += _abroad_findings(seen_sender or sender, posing)
-    findings += _lure_findings(words, urls)
+    hosts = [_host(u) for u in urls]
+    # A text starts with who it is from. An email has that above its words, and at the end.
+    named = own_sites(shown.name or name_on_top(text) if letter else "", words, message, hosts) if long else ()
+    # In an email the link that counts is the one it wants you to use, and not the others at the end.
+    asked = asked_sites(words, hosts[:50]) if long else []
+    # GitHub's page for your password is its own, though strangers have pages there too.
+    account_pages = tuple(h for h in dict.fromkeys(hosts) if h and all(is_account_page(u.goes_to or u.url) for u in urls if _host(u) == h))
+    strange = [h for h in asked if not vouched_for(h) and h not in account_pages]
+    # Whoever explains scams uses their words.
+    explains = long and not strange and about_scams(everything, lines)
+    if explains:
+        lang_findings, matched_phrases = [f for f in lang_findings if f not in by_words], []
+    if letter:
+        findings += links_elsewhere(shown.name or name_on_top(text), shown.address, strange or asked or [h for h in hosts if h]) or \
+            strange and (_ABOUT_THE_BRAND.search(words) or not set(strange) <= set(named)) and _lure_findings(f"{shown.name} {words}", [u for u in urls if _host(u) in strange]) or []
+    else:
+        findings += _lure_findings(words, urls)
     findings += lang_findings
-    if not any(f.title.startswith("Brand lure") for f in findings):
-        hosts = [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls]
-        official = TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains) + \
-            tuple(h for h in hosts if vouched_for(h))
+    told: list[Finding] = []
+    if not explains and not any(f.title.startswith("Brand lure") for f in findings):
+        # The number on a bank's own site is as good as a link to that site, and proves nothing about another number beside it.
+        with_links, theirs = as_links(lines)
+        if theirs and not a_strange_number(with_links):
+            lines, hosts = with_links, hosts + [site for site in theirs if site not in hosts]
+        lines = without_payees(in_digits(lines))
+        if (seen_sender or sender) and means_the_sender(lines[:4000]):
+            lines += f"\n{seen_sender or sender}"
+        words = " ".join(lines.split())
+        # What stands in a company's forum is not the company's word.
+        forums = tuple(h for h in hosts if is_a_forum(h))
+        official = tuple(site for site in TEXT_SITES + tuple(d for domains in LURE_BRANDS.values() for d in domains)
+                         if not any(h.endswith("." + site) for h in forums)) + tuple(h for h in hosts if vouched_for(h)) + account_pages
         # More sites than a few is no ordinary text.
-        own = tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
+        own = named if long else tuple(h for h in hosts if not vouched_for(h) and names_itself(words, h)) if len(hosts) <= 10 else ()
         shared = OPEN_SITES + tuple(h for h in hosts if anyone_can_post(h))
-        findings += story_findings(words, hosts, official + shared + own) or \
-            text_story_findings(words, hosts, official, own) or \
-            next(filter(None, (_newer_stories(told, hosts, official, own) for told in unwrap(lines, from_picture))), [])
+
+        told = story_findings(words, hosts, official + shared + own, near=STORY_NEAR if long else 0) or \
+            text_story_findings(words, hosts, official, own, whole=long) or \
+            next(filter(None, (_newer_stories(part, hosts, official, own, long) for part in unwrap(lines, from_picture))), [])
+        if letter and told and told[0].title == "Boss or agency asking for gift cards or a favour" and only_sends_a_card(words):
+            told = []
+        if long and fetch_it_yourself(told, words, hosts):
+            told = []
+        if letter:
+            mail = email_findings(letter, shown.name, shown.address)
+        elif from_picture and not (seen_sender or sender.strip()):
+            # Many pictures of an email show nothing around it that says so.
+            mail = email_findings(message, sure=False)
+        else:
+            mail = [f for f in (email_tricks(words, by_email=False),) if f]
+        # One story, one warning: the one that says most.
+        if mail and mail[0].weight >= sum(f.weight for f in told):
+            told = mail
+    findings += told
+    findings += text_job_findings(as_sent, [(_safe_urlparse(u.goes_to or u.url).hostname or "").lower() for u in urls], findings)
+    if letter and not explains and not any(f.title == WANTS_DETAILS for f in told):
+        findings += [f for f in (nobody_greeted(words, any(f.title == PRESSURE for f in findings), calls_the_company(words), not told),) if f]
+    if shown and shown.address:
+        findings += shown_sender_findings(*shown)
     if cut:
         findings.append(Finding(
             WARN, "We couldn't read all of this text",
@@ -338,6 +444,8 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     findings += base_models.findings("sms", message, findings, activity=activity)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
 
+    # The end of an ordinary email often holds a number too, so there the warning has to be about it.
+    number = any("number to call" in f.title for f in told) if long else a_strange_number(in_digits(message[:4000]))
     score = min(sum(f.weight for f in findings), 100)
     verdict, confidence = _verdict(score)
     preview = excerpt(text)
@@ -348,10 +456,11 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     highlights = list(dict.fromkeys(matched_phrases))
     highlights += [b for b in LURE_BRANDS
                    if re.search(rf"\b{re.escape(b)}\b", lowered)]
-    # A brand lure makes the link itself the payload, so mark every link then.
-    lure_fired = any(f.category == "domain" and f.severity == BAD
+    # A brand lure makes the link itself the payload, so mark every link then that isn't a known company's own.
+    # A name that doesn't fit the sender's address says nothing about the links.
+    lure_fired = any(f.category == "domain" and f.severity == BAD and f.title != MISMATCH
                      for f in findings)
-    highlights += [u.url for u in urls if u.flags or lure_fired]
+    highlights += [u.url for u in urls if u.flags or lure_fired and not vouched_for(_host(u))]
 
     return Case(
         case_id=case_id_for(f"{sender}\n{text}".encode()),
@@ -371,7 +480,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
               "sender_ip": ""},
         urls=urls,
         findings=findings,
-        chain=_build_chain(sender, urls, findings),
+        chain=_build_chain(sender, urls, findings, strange, number),
         body_preview=preview,
         attachments=[],
         kind="sms",

@@ -34,15 +34,15 @@ MESSAGES = [
 # What each row says, and what the real check has to have found for it.
 _CLICK = ["x", "Links", "The address ends in .click, which scammers often use."]
 ROWS = [
-    [["x", "Wording", "Pushes you to pay within 24 hours."],
-     ["x", "Common scam", "A parcel problem with a link to a site we don't know."], _CLICK],
     [["x", "Wording", "Rushes you and asks for your password."],
      ["x", "Common scam", "An account problem with a link to a site we don't know."], _CLICK],
+    [["x", "Wording", "Pushes you to pay within 24 hours."],
+     ["x", "Common scam", "A parcel problem with a link to a site we don't know."], _CLICK],
     [["y", "Wording", "No pressure and no requests for private details."], ["y", "Links", "None in this message."]],
 ]
 REASONS = [
-    ["within 24 hours", "about a parcel", "isn't a site we know", "TLD .click"],
     ["Urgency and pressure", "confirm your password", "problem with your account", "isn't a site we know", "TLD .click"],
+    ["within 24 hours", "about a parcel", "isn't a site we know", "TLD .click"],
     [],
 ]
 for _message, _found in zip(MESSAGES, re.findall(r"rows: (\[\[.*?\]\])", SCRIPT, re.S)):
@@ -79,7 +79,7 @@ def _phone(browser, base, device="android", width=390, height=844, **options):
 
 def test_the_words_are_honest_about_phones():
     assert "made-up examples, so nothing is sent" in MARKUP
-    assert "copy it first" in MARKUP and "Paste and check" in MARKUP
+    assert "take a screenshot, then tap Check a screenshot" in MARKUP and "Check it</span>" in MARKUP
     # The cat's button lives in a browser extension, which phones don't have.
     assert "cat-badge" not in MARKUP and "inbox" not in re.sub(r'class="[^"]*"', "", MARKUP).lower()
 
@@ -108,12 +108,49 @@ def test_no_full_address_is_printed():
         before, after = message["link"]
         assert (before is None and after is None) or (before.endswith("-") and after.startswith("."))
     assert not re.search(r"[a-z0-9-]\.click", MARKUP + SCRIPT)
-    assert "@" not in SCRIPT
+    assert re.findall(r"@[\w.-]+", SCRIPT) == ["@td-help.example"]
 
 
-def test_every_example_is_a_text():
-    """A copied email can go to the email check instead, with its own answer."""
-    assert "email" not in SCRIPT.lower()
+def test_one_example_is_an_email_and_two_are_texts():
+    """test_drawn_answers.py runs the email the ways a phone can send one."""
+    assert re.findall(r'from: "([^"]+)"(.*?)body:', SCRIPT, re.S)[0][0] == "TD Bank"
+    assert ['subject: "' in top for top in re.findall(r"\{ from: (.*?)body:", SCRIPT, re.S)] == [True, False, False]
+
+
+def test_the_email_looks_and_opens_like_one(site):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", reduced_motion="reduce")
+    rows = page.locator("#phoneList button")
+    assert rows.first.inner_text().split("\n")[:4] == ["TD Bank", "10:32", "Email", "Your account is locked"]
+    assert all("Text message" in rows.nth(i).inner_text() for i in (1, 2))
+    rows.first.tap()
+    opened = page.locator("#phoneMessage")
+    assert opened.get_by_role("heading", name="Your account is locked").is_visible()
+    assert opened.get_by_text("alerts@td-help.example").is_visible() and opened.locator(".bubble").count() == 0
+    page.locator("#phoneCheck").tap()
+    page.locator("#phoneCard").wait_for(state="visible")
+    assert page.locator("#phoneCard > .about").inner_text() == "Email from TD Bank"
+    page.context.close()
+
+
+@pytest.mark.parametrize("device", PHONES)
+def test_an_iphone_gets_a_link_to_its_own_steps(site, device):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, device)
+    steps, how = page.locator('#heroCtas a[href="/iphone"]'), page.locator("#howLink")
+    assert (steps.is_visible(), how.is_visible()) == (device == "iphone", device != "iphone")
+    assert (steps if device == "iphone" else how).bounding_box()["height"] >= 44
+    page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(320, 460), (360, 560), (390, 844), (430, 932)])
+def test_the_first_screen_says_what_it_is_for(site, width, height):  # noqa: F811
+    browser, base = site
+    page = _phone(browser, base, "iphone", width, height)
+    words = page.locator(".hero-lead b")
+    assert words.inner_text() == "For texts, emails and chats."
+    assert words.bounding_box()["y"] + words.bounding_box()["height"] < min(height, page.locator("#askShot").bounding_box()["y"])
+    page.context.close()
 
 
 def test_no_answer_claims_a_check_copied_text_cannot_have():
@@ -165,9 +202,9 @@ def test_it_works_from_a_keyboard_and_focus_follows(site):  # noqa: F811
     browser, base = site
     page = _phone(browser, base)
     focused = "document.activeElement.id || document.activeElement.textContent"
-    page.locator("#phoneList button").nth(1).focus()
+    page.locator("#phoneList button").first.focus()
     page.keyboard.press("Enter")
-    assert page.evaluate(focused) == "Text message"
+    assert page.evaluate(focused) == "Your account is locked"
     page.keyboard.press("Tab")
     assert page.evaluate(focused) == "phoneCheck"
     page.keyboard.press("Enter")
@@ -181,7 +218,7 @@ def test_it_works_from_a_keyboard_and_focus_follows(site):  # noqa: F811
     assert page.evaluate(focused) == "phoneCheck" and page.locator("#phoneMessage").is_visible()
     page.keyboard.press("Shift+Tab")
     page.keyboard.press("Enter")
-    assert page.evaluate(focused).startswith("Marlbrook Bank")
+    assert page.evaluate(focused).startswith("TD Bank")
     page.context.close()
 
 
@@ -191,7 +228,7 @@ def test_screen_readers_get_names(site):  # noqa: F811
     demo = page.get_by_role("group", name="Try it here")
     assert demo.get_by_role("list", name="Example messages").get_by_role("button").count() == 3
     demo.get_by_role("button", name="Maya Chen").tap()
-    demo.get_by_role("button", name="Paste and check").tap()
+    demo.get_by_role("button", name="Check it").tap()
     card = demo.get_by_role("group", name="Nothing found by our checks")
     card.wait_for()
     assert card.get_by_role("img", name="OK").count() == 2
@@ -338,15 +375,15 @@ def test_it_plays_by_itself_until_the_first_touch(site):  # noqa: F811
     page.context.close()
 
 
-@pytest.mark.parametrize("width", [320, 360, 390])
-def test_the_finger_never_covers_a_word(site, width):  # noqa: F811
-    """Not even the words a tap brings: they come once the finger has lifted."""
+@pytest.mark.parametrize("width", [320, 360, 390, 768])
+def test_the_paw_never_covers_a_word(site, width):  # noqa: F811
+    """Not even the words a tap brings: they come once the paw is gone."""
     browser, base = site
     page = _phone(browser, base, width=width)
     page.evaluate(WORDS_UNDER)
     page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     until(page, "presses >= 4")
-    assert page.evaluate("under") == []
+    assert page.evaluate("under") == [] and page.evaluate("there") > 0
     page.context.close()
 
 
@@ -361,22 +398,21 @@ def test_it_goes_on_from_an_open_message_after_scrolling_away(site):  # noqa: F8
     browser, base = site
     page = _playing(browser, base)
     page.evaluate("scrollTo({top: 0, behavior: 'instant'})")
-    # Not "the finger is gone": it also lifts by itself after every tap.
+    # Not "the paw is gone": it also pulls back by itself after every tap.
     page.locator("#phoneDemo:not(.playing)").wait_for(state="attached")
     page.locator("#phoneDemo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
     # Back to the list first, so it never presses a row nobody can see.
-    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')", UNDER_FINGER) == ["phoneBack"]
+    assert the_moment(page, "document.querySelector('#phoneDemo .ghost').classList.contains('down')", UNDER_PAW) == ["phoneBack"]
     page.locator("#phoneList").wait_for(state="visible")
     page.locator("#phoneMessage .subject").wait_for(state="visible")
     assert page.problems == []
     page.context.close()
 
 
-# The buttons under the middle of the finger. It may sit just past a short one.
-UNDER_FINGER = """[...document.querySelectorAll('#phoneDemo button')].filter(button => {
-  const f = document.querySelector('#phoneDemo .ghost i').getBoundingClientRect(), b = button.getBoundingClientRect();
-  const x = f.left + f.width / 2, y = f.top + f.height / 2;
-  return b.width && x > b.left && x < b.right + f.width && y > b.top && y < b.bottom;
+# The buttons under the tip of the paw. It may sit just past a short one.
+UNDER_PAW = """[...document.querySelectorAll('#phoneDemo button')].filter(button => {
+  const { left: x, top: y } = document.querySelector('#phoneDemo .ghost').getBoundingClientRect(), b = button.getBoundingClientRect();
+  return b.width && x > b.left && x < b.right + 48 && y > b.top && y < b.bottom;
 }).map(button => button.id || button.querySelector('b').textContent)"""
 
 
@@ -400,7 +436,7 @@ def test_nothing_changes_once_somebody_is_there(site):  # noqa: F811
     page.wait_for_timeout(1800)
     assert page.locator("#phoneReader").is_visible() and not page.locator("#phoneCard").is_visible()
     assert page.evaluate("document.activeElement.id") == "phoneBack"
-    assert page.locator("#phoneCheck").inner_text() == "Paste and check"
+    assert page.locator("#phoneCheck").inner_text() == "Check it"
     assert page.locator("#phoneCheck").get_attribute("aria-disabled") is None
     page.locator("#phoneCheck").tap()
     page.locator("#phoneCard").wait_for(state="visible")

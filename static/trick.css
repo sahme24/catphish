@@ -1,8 +1,8 @@
 /* "What's behind the link": the page a scam link opens, with the trick circled.
    See trick.js. */
 .trick-part { padding: 0 18px 12px; }
-.trick-part h3 { margin: 20px 0 4px; color: var(--ink); font: 700 22px/1.25 var(--font-display); letter-spacing: -0.01em; }
-.trick .tk-lead { margin: 0 0 14px; color: var(--dim); font-size: 16px; line-height: 1.45; }
+.trick-part h3 { margin: 20px 0 4px; color: var(--ink); font: 700 1.375rem/1.25 var(--font-display); letter-spacing: -0.01em; }
+.trick .tk-lead { margin: 0 0 14px; color: var(--dim); font-size: 1rem; line-height: 1.45; }
 .tk-stage {
   position: relative; overflow: hidden; border-radius: 12px; background: #FFFFFF;
   border: 1px solid var(--line-strong); isolation: isolate; max-width: 620px; break-inside: avoid;
@@ -11,7 +11,7 @@
 .tk-bar.over { box-shadow: 0 1px 8px rgba(0, 0, 0, 0.3); }    /* the page goes on above */
 .tk-address {
   display: block; padding: 11px 12px; border-radius: 9px; background: #FFFFFF; color: #5F5F5F;
-  font-size: 16px; line-height: 1.3; overflow-wrap: anywhere;
+  font-size: 1rem; line-height: 1.3; overflow-wrap: anywhere;
 }
 .tk-address b { color: #0F0F0F; font-weight: 700; }
 .tk-address:not(:last-child) { padding-right: 34px; }    /* room for the number */
@@ -29,11 +29,12 @@
 .tk-pic .tk-ring rect { rx: 6px; }
 .tk-pic .tk-edge { stroke-width: 7; }
 .tk-no {
-  display: inline-block; flex: none; width: 28px; height: 28px; border-radius: 50%; background: #E5261A;
-  color: #FFFFFF; font: 800 16px/28px var(--font-body); text-align: center; font-style: normal;
+  display: inline-block; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 50%; background: #E5261A;
+  color: #FFFFFF; font: 800 1rem/1.75rem var(--font-body); text-align: center; font-style: normal;
   -webkit-print-color-adjust: exact; print-color-adjust: exact;
 }
-.tk-ring .tk-no { position: absolute; right: calc(-1 * var(--out, 14px)); top: calc(50% - 14px); box-shadow: 0 0 0 2px #FFFFFF; }
+/* On the picture itself it stays small, or it would cover the page's words. */
+.tk-ring .tk-no { width: 28px; height: 28px; font-size: 16px; line-height: 28px; position: absolute; right: calc(-1 * var(--out, 14px)); top: calc(50% - 14px); box-shadow: 0 0 0 2px #FFFFFF; }
 .tk-bar .tk-ring .tk-no { right: -4px; top: -4px; }
 
 .tk-seen { max-width: 620px; min-width: 0; }
@@ -41,19 +42,19 @@
 .tk-list li {
   break-inside: avoid;
   display: flex; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line);
-  color: var(--ink); font-size: 17px; line-height: 1.45;
+  color: var(--ink); font-size: 1.0625rem; line-height: 1.45;
 }
 .tk-list li:first-child { border-top: 0; }
-.tk-note { margin: 10px 0 0; max-width: 620px; color: var(--faint); font-size: 14px; line-height: 1.45; }
+.tk-note { margin: 10px 0 0; max-width: 620px; color: var(--faint); font-size: 0.875rem; line-height: 1.45; }
 .tk-again {
   display: block; min-height: 44px; margin-left: auto; padding: 0 4px; border: 0; background: none; color: var(--primary); cursor: pointer;
-  font: 600 15px/1 var(--font-body); text-decoration: underline; text-underline-offset: 3px;
+  font: 600 0.9375rem/1 var(--font-body); text-decoration: underline; text-underline-offset: 3px;
 }
 
 /* A page made for phones stays phone-sized, and where there is room the
    sentences stand beside the picture. */
 .trick.tk-phone .tk-seen { max-width: 390px; }
-@media (min-width: 860px) {
+@media (min-width: 53.75em) {
   .trick { display: grid; grid-template-columns: minmax(0, 620px) minmax(230px, 1fr); column-gap: 34px; }
   .trick.tk-phone { grid-template-columns: 390px minmax(230px, 1fr); }
   .trick .tk-lead { grid-column: 1 / -1; }
@@ -65,6 +66,7 @@
   position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; justify-content: center;
   padding: 20px 18px 26%; background: #F4F4F4; transition: transform 0.55s cubic-bezier(0.5, 0, 0.2, 1);
 }
+/* Part of the picture, so it keeps its size. The message is on the page as well. */
 .tk-start p {
   margin: 0; max-width: 96%; padding: 14px 16px; border-radius: 20px 20px 20px 6px; background: #E1E1E6;
   color: #0F0F0F; font-size: 17px; line-height: 1.42; overflow-wrap: anywhere;
@@ -103,7 +105,7 @@
 .tk-list li { transition: background-color 0.3s, box-shadow 0.3s; }
 .tk-list li.now { background: var(--red-wash); box-shadow: -10px 0 0 var(--red-wash), 10px 0 0 var(--red-wash); }
 /* On a phone the later sentences are below the screen, so the one it is about comes right under the picture. */
-@media (max-width: 859px) {
+@media (max-width: 53.6875em) {
   .tk-playing .tk-list { display: flex; flex-direction: column; }
   .tk-playing .tk-list li.now { order: -1; border-top: 0; }
 }
@@ -115,24 +117,24 @@
 .warncard { display: flex; gap: 14px; margin-top: 20px; }
 .warn-see {
   order: -1; flex: none; align-self: flex-start; width: 104px; padding: 0; border: 0; background: none; color: var(--primary); cursor: pointer;
-  font: 600 14px/1.4 var(--font-body); text-align: center;
+  font: 600 0.875rem/1.4 var(--font-body); text-align: center;
 }
 .warn-see img { display: block; box-sizing: border-box; width: 100%; height: auto; border: 1px solid var(--line-strong); border-radius: 10px; }
 .warn-see span { display: block; padding: 10px 0; text-decoration: underline; text-underline-offset: 3px; }
 .warn-side { flex: 1; min-width: 0; }
 .warn-button { width: 100%; }
 .warn-button[hidden], .warn-row:empty { display: none; }
-.warn-note, .warn-status { margin: 10px 0 0; color: var(--dim); font-size: 14px; line-height: 1.45; }
-.warn-status { color: var(--ink); font-size: 16px; }
+.warn-note, .warn-status { margin: 10px 0 0; color: var(--dim); font-size: 0.875rem; line-height: 1.45; }
+.warn-status { color: var(--ink); font-size: 1rem; }
 .warn-status:empty { margin: 0; }
 .warn-row { display: flex; flex-wrap: wrap; gap: 10px; }
 /* Tapped, the picture takes the whole width, and what belongs to it goes below. */
 .warncard.big { flex-direction: column; }
 .warncard.big .warn-see { width: 100%; max-width: 440px; }
 .warncard.big .warn-side { flex: none; }
-@media (min-width: 860px) { .warn-button { width: auto; } }
+@media (min-width: 53.75em) { .warn-button { width: auto; } }
 /* On a small phone the button gets a row of its own. */
-@media (max-width: 379px) {
+@media (max-width: 23.6875em) {
   .warncard:not(.big) { flex-wrap: wrap; }
   .warncard:not(.big) .warn-side { display: contents; }
   .warn-button, .warn-row { order: -2; width: 100%; }

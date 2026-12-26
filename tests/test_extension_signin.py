@@ -19,6 +19,8 @@ from types import SimpleNamespace
 
 from threadline import db, email_signin, mailer, next_page, scanner
 
+from quick_db import no_disk_wait
+
 EXTENSION = {"Origin": "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo"}
 
 
@@ -33,11 +35,12 @@ def browser():
 
 
 @pytest.fixture
-def site(monkeypatch, tmp_path):
+def site(monkeypatch, tmp_path, request):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "ext.db"))
     monkeypatch.setenv("GOOGLE_CLIENT_ID", "client")
     monkeypatch.setenv("GOOGLE_CLIENT_SECRET", "test")
     monkeypatch.delenv("OAUTH_REDIRECT_URL", raising=False)
+    no_disk_wait(monkeypatch, request)
     db.init_db()
     token, info = Mock(), Mock()
     token.json.return_value = {"id_token": "test"}

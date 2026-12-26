@@ -24,9 +24,10 @@ CatPhish is a free, not-for-profit, open-source project.
    badge to close the card. Reopening the same message can show a cached result.
    Choose **Scan again** for a fresh assessment.
 
-3 free AI scans a day without an account. 10 a day with a free account. An AI
-scan includes the AI review and can open links in a separate browser on our
-server. After 10 AI scans, basic scans keep going with no daily limit. A basic
+You can try it without an account, and a free account gives you more AI scans
+each day. An AI scan includes the AI review and can open links in a separate
+browser on our server. With an account, once the day's AI scans are used, basic
+scans keep going with no daily limit. A basic
 scan has no AI review and opens no links, and the result says so. If the AI
 review didn't run, a message with no warning signs says Nothing found by our checks. Limits
 reset at midnight UTC. Expand a domain to see its capture, when available.

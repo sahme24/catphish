@@ -21,7 +21,6 @@ NAMES = re.compile(r"claude|anthropic", re.IGNORECASE)
 KEEP_BLOCKS = {
     "scan.html": [r'<details id="ownKeyCard".*?</details>'],
     "index.html": [
-        r'<tr><th scope="row">Sign in</th>.*?</tr>',
         r'<details class="acc"><summary>Can I bring my own API key\?</summary>.*?</details>',
         r'<details class="acc"><summary>Where do I get an AI key\?</summary>.*?</details>',
     ],
