@@ -2,6 +2,7 @@
 the rest of the page slides over it."""
 
 import io
+import re
 
 import pytest
 from PIL import Image
@@ -165,7 +166,7 @@ def test_turning_the_phone_and_back_keeps_your_place(site, size, y):  # noqa: F8
 
 
 @pytest.mark.parametrize("further", [False, True])
-@pytest.mark.parametrize("words", ["No account needed", "Paste and check"])
+@pytest.mark.parametrize("words", ["See the steps", "Paste and check"])
 def test_words_under_the_page_can_be_searched_for(site, words, further):  # noqa: F811
     """Whoever looks for them with the browser's own search sees them, as soon as the page lies over
     all of the first screen, and from further down."""
@@ -335,7 +336,7 @@ def test_the_last_words_stay_easy_to_read_on_the_drawing(site, times):  # noqa: 
         page.set_viewport_size({"width": width, "height": height})
         page.wait_for_timeout(60)
         _scroll(page, _to_the_cat(page))
-        for name, ink in ((".hero-more:visible", 0.86), ("#heroNote", 0.7)):
+        for name, ink in ((".hero-more:visible", 0.86),):
             box = page.locator(name).bounding_box()
             if box["y"] < 0:
                 continue
@@ -344,6 +345,28 @@ def test_the_last_words_stay_easy_to_read_on_the_drawing(site, times):  # noqa: 
             words = [255 * ink + part * (1 - ink) for part in behind]
             assert _contrast(words, behind) >= 6, (name, width, height, behind)
     page.context.close()
+
+
+@pytest.mark.parametrize("width, height", [(1024, 768), (1280, 720), (1366, 768)])
+def test_a_computer_keeps_the_small_words_easy_to_read(site, width, height):  # noqa: F811
+    """On a computer the caught fish swims behind them, at any moment of the drawing."""
+    browser, base = site
+    page = browser.new_page(viewport={"width": width, "height": height}, user_agent=UA["chrome"], reduced_motion="no-preference")
+    page.goto(base + "/", wait_until="networkidle")
+    page.evaluate("document.fonts.ready")
+    inks = {name: page.evaluate("name => getComputedStyle(document.querySelector(name)).color", name)
+            for name in (".hero-lead.for-desktop", "#heroNote")}
+    page.add_style_tag(content=".hero-copy, .hero-copy * { color: transparent !important; text-decoration-color: transparent !important; }")
+    for t in [step / 2 for step in range(36)]:    # the drawing comes round every 18 seconds
+        page.evaluate("t => { const art = document.querySelector('.hero-art'); art.pauseAnimations(); art.setCurrentTime(t); }", t)
+        page.evaluate("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        for name, ink in inks.items():
+            *colour, share = ([float(part) for part in re.findall(r"[\d.]+", ink)] + [1])[:4]
+            picture = Image.open(io.BytesIO(page.screenshot(clip=page.locator(name).bounding_box()))).convert("RGB")
+            behind = max((seen for _, seen in picture.getcolors(1 << 24)), key=sum)
+            words = [c * share + part * (1 - share) for c, part in zip(colour, behind)]
+            assert _contrast(words, behind) >= 6, (name, width, height, t, behind)
+    page.close()
 
 
 @pytest.mark.parametrize("width", [500, 800, 1280])

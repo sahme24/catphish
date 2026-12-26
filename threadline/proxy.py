@@ -1,10 +1,7 @@
-"""Optional residential proxy for the link sandbox and the redirect tracer.
+"""Optional outgoing proxy for the link sandbox and the redirect tracer.
 
-Phishing kits keep blocklists of data-centre address ranges (Azure, AWS,
-Google Cloud and the rest) and show those visitors a harmless page. A
-server-side scanner on a cloud VM is exactly such a visitor. Sending the
-visit through a residential proxy makes it come from an ordinary home
-connection instead, which is where victims are.
+Sends link visits out through the address you choose instead of the server's
+own.
 
 Configured only by environment variables, and off when they are unset:
   REPORTIT_SANDBOX_PROXY_URL   http://host:port or https://host:port

@@ -412,7 +412,7 @@ def test_only_its_own_files_are_there_when_it_is_on(monkeypatch):
 
 # What every page sent before the button came, written out.
 CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
-       "img-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; "
+       "img-src 'self' data:; connect-src 'self' ws://testserver wss://testserver; object-src 'none'; base-uri 'self'; "
        "form-action 'self'; frame-ancestors 'none'")
 
 
