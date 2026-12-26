@@ -12,10 +12,8 @@ firewall and restarts are now yours to run.
 ## Before you start: three things that will block you
 
 **1. Oracle asks for a credit card at signup.** It's an identity check:
-they authorise about $1 and refund it, and the Always Free resources stay
-free afterwards. If the card that's currently declining is declining
-because of a problem at the *bank* rather than at Google, it will decline
-here too. Find that out first, before doing any of the work below.
+they authorise a small amount and refund it, and the Always Free resources
+stay free afterwards.
 
 **2. The 24 GB ARM shape is often unavailable.** `VM.Standard.A1.Flex` is
 the one worth having, and busy regions return "Out of capacity" for days.
@@ -26,13 +24,11 @@ The always-available fallback (`VM.Standard.E2.1.Micro`) has only 1 GB, so
 on that shape set `REPORTIT_SANDBOX=off` and you lose link detonation but
 keep every other check.
 
-**3. Your OAuth client is in a project you're abandoning.** Sign-in is
-Google-only, and the existing client lives in the delinquent GCP project.
-If Google suspends or deletes that project, nobody can sign in, wherever
-the app is hosted. Fix it before it happens. OAuth clients cost nothing
-and need no billing:
+**3. You need a Google OAuth client.** People sign in with Google, so
+create a client before the first start. OAuth clients cost nothing and
+need no billing:
 
-- Create a **new** GCP project (console.cloud.google.com, no billing needed)
+- Create a GCP project (console.cloud.google.com, no billing needed)
 - APIs & Services → OAuth consent screen → External → fill in the basics
 - Credentials → Create credentials → OAuth client ID → Web application
 - Authorised redirect URI: `https://YOUR_DOMAIN/auth/google/callback`
@@ -95,7 +91,7 @@ dig +short YOUR_DOMAIN
 CATPHISH_DOMAIN=catphish.duckdns.org
 OAUTH_REDIRECT_URL=https://catphish.duckdns.org/auth/google/callback
 
-GOOGLE_CLIENT_ID=...          # from the NEW project, see above
+GOOGLE_CLIENT_ID=...          # from the OAuth client, see above
 GOOGLE_CLIENT_SECRET=...
 ANTHROPIC_API_KEY=...         # omit to run without the AI analyst
 VT_API_KEY=...                # all three below are optional
