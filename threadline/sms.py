@@ -17,7 +17,7 @@ from .clickfix import message_finding
 from .content import PRESSURE, content_findings
 from .disguise import disguise_findings, reveal
 from .email_picture import (
-    asked_sites, calls_the_company, email_findings, fetch_it_yourself, in_an_email, name_on_top, only_sends_a_card, without_app, without_buttons, words_of_email,
+    asked_sites, calls_the_company, email_findings, fetch_it_yourself, name_on_top, only_sends_a_card, without_app, without_buttons, words_of_email,
 )
 from .email_tricks import WANTS_DETAILS, about_scams, email_tricks, nobody_greeted, without_promises, without_tales
 from .excerpt import excerpt, start_and_end
@@ -413,8 +413,6 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
             told = []
         if long and fetch_it_yourself(told, words, hosts):
             told = []
-        if long:
-            told = in_an_email(told, [h for h in hosts if h and not vouched_for(h)], sure=bool(letter), asked=bool(strange), words=words)
         if letter:
             mail = email_findings(letter, shown.name, shown.address)
         elif from_picture and not (seen_sender or sender.strip()):
