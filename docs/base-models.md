@@ -12,15 +12,15 @@ Every base model is listed under the result in "What we checked", with what it d
 
 ## The three base models
 
-| Model | Runs on | What it can do | Why |
+| Model | Runs on | Weight | Why that weight |
 | --- | --- | --- | --- |
-| Fuzzy signatures (`signatures.py`) | Texts and emails with enough words to compare | A close copy of a known scam raises the score on its own | Matched none of about 4,300 ordinary emails and about 1,150 ordinary texts we tried |
-| SpamAssassin (`spamassassin.py`) | Whole emails only, headers included | A high SpamAssassin score is enough for a warning on its own. A lower one is shown but adds nothing | It has the data it needs on a whole email |
-| Bayes word model (`bayes.py`) | When a server has the model file | Makes a warning a little stronger when the rules already gave one | Never flags a message itself |
+| Fuzzy signatures (`signatures.py`) | Texts and emails with at least 6 three-word runs | A close copy of a known scam adds 20 on its own | Matched none of about 4,300 ordinary emails and about 1,150 ordinary texts we tried |
+| SpamAssassin (`spamassassin.py`) | Whole emails only, headers included | 7 points or more adds 20 on its own, which reaches the warning line (`scanner.SUSPICIOUS_AT`) by itself; 5 to 7 is shown but adds nothing | Full weight where it has the data it needs |
+| Bayes word model (`bayes.py`) | When a server has the model file | Adds 10, only when the rules already reached the warning line | Never flags a message itself |
 
 ### Fuzzy signatures
 
-A message counts as a close copy when it shares most of its three-word runs with one known scam, and is clearly closer to that scam than to any known ordinary message. Links, addresses and numbers are left out first, so a campaign with a new link is still found.
+A message counts as a close copy when it shares at least 75% of its three-word runs (Jaccard similarity) with one known scam, and is closer to that scam than to any known ordinary message by more than 0.10. Links, addresses and anything with a digit are left out first, so a campaign with a new link is still found. Only the first 1,000 characters are compared.
 
 `threadline/patterns/known_scams.json` holds CRC32 hashes of three-word runs, never text: 7,210 scam templates and 5,369 ordinary messages, about 2 MB in memory. Collections of reported scams also hold genuine messages that somebody reported by mistake, so a reported message is used only when it was sorted as a scam by hand (or is a near copy of one), when its collection files it as a scam that starts as a wrong number or a family member, or when its words alone, without the link, already make the other checks warn. Genuine texts and adverts from those collections are on the ordinary side. Anything within 0.30 of a test message (the dev and hidden sets, `tests/holdout`, `tests/gate`, the invented ordinary texts) was left out, so the fingerprints can't make a test look better. That also means the test sets can't show the gain.
 
@@ -58,15 +58,15 @@ Measured inside the image with the network off, 19 December 2026:
 | Dev and synthetic modern ordinary emails (36) | 0 | 0 |
 | The extension's short form, word and link rules only, any set | never reached 1 point | |
 
-Full scans (the same 1,038 ham and 99 dev and synthetic emails):
+Full scans with weight 20 (the same 1,038 ham and 99 dev and synthetic emails):
 
 | Counted from | Dev scam emails flagged (63) | 2002 ham flagged (1,038) | Modern ordinary flagged (36) |
 | --- | --- | --- | --- |
 | Not counted | 27 | 81 | 0 |
-| SpamAssassin's own line | 30 | 103 | 0 |
-| The higher line we use | 30 | 83 | 0 |
+| 5 points (SpamAssassin's own line) | 30 | 103 | 0 |
+| 7 points (shipped) | 30 | 83 | 0 |
 
-Between the two lines it flagged old ordinary mail (mostly rules about mail servers without reverse DNS) and caught no extra scam, so it counts from the higher one. Without network tests SpamAssassin is much weaker than on a mail server.
+From 5 to 7 points it flagged old ordinary mail (mostly rules about mail servers without reverse DNS) and caught no scam that 7 didn't, so it counts from 7. Without network tests SpamAssassin is much weaker than on a mail server.
 
 Cost: the image grows from 456 MB to 554 MB. `spamd` (one parent and one child) adds about 105 MiB of memory: the app container went from 101 MiB to 207 MiB idle. A whole email takes about 0.1 to 0.3 seconds. At most two are checked at once; more wait.
 
@@ -74,21 +74,33 @@ Cost: the image grows from 456 MB to 554 MB. `spamd` (one parent and one child) 
 
 A naive Bayes model over normalized words, hashed with a keyed BLAKE2b, in the lab's `local_model` format (version 1). Only its `bayes` table is used; the file's `logistic` table is ignored.
 
-The first model was trained on 19 December 2026 on private mail and public scam collections. It is not in this repository and never will be: it can't be shared. Its own report: 1.7% false alarms on ordinary mail from senders it never saw, but it caught only about half of recent real scam emails. So it only counts when the rules on their own already gave a warning. It can make a warning stronger, never create one.
+The first model was trained on 19 December 2026 on the owner's own mail and public scam collections. It is not in this repository and never will be: it is derived from private mail. Its own report: 1.7% false alarms on ordinary mail from senders it never saw, but it caught only about half of recent real scam emails. So it is capped harder than "next to another sign": it adds 10 only when the rules on their own already reached the warning line. It can make a warning stronger, never create one.
 
-Measured with that model, offline rules, 19 December 2026:
+Measured with the owner's model, offline rules, 19 December 2026:
 
 | Rule | Dev scam emails flagged (63) | Dev scam emails "Likely scam" | Old ham flagged (4,150) | Modern invented ordinary flagged (53) |
 | --- | --- | --- | --- | --- |
 | No model | 27 | 9 | 315 | 1 |
-| Counted next to any warning sign | 39 | | 637 | 4 |
-| Counted only next to a warning (what we use) | 27 | 15 | 315 | 1 |
+| Adds 10 next to any warning sign | 39 | | 637 | 4 |
+| Adds 10 only at the warning line (shipped) | 27 | 15 | 315 | 1 |
 
 Dev scam texts reaching "Likely scam" went from 4 to 12 of 52.
 
-#### Adding a model to your server
+#### Putting the model on a server (private step, never git)
 
-The image doesn't contain a model. Copy your own model file onto the data volume, readable only by the app's user (UID 10001), set `REPORTIT_BAYES_MODEL` in the repo-root `.env` to its path in the container, such as `/data/bayes-model.json`, and recreate the app.
+The image doesn't contain the model. On the server:
+
+```sh
+# from the owner's machine
+scp ~/catphish-data/models/bayes-logistic.json vm:/tmp/bayes.json
+# on the VM: copy it into the data volume, readable only by the app user
+docker compose cp /tmp/bayes.json app:/data/bayes-model.json
+docker compose exec -u 0 app sh -c 'chown 10001:10001 /data/bayes-model.json && chmod 600 /data/bayes-model.json'
+rm /tmp/bayes.json
+# in the repo-root .env
+REPORTIT_BAYES_MODEL=/data/bayes-model.json
+docker compose --env-file ../.env up -d app
+```
 
 To roll back, remove the line from `.env` and recreate the app. Replacing the file takes effect on the next scan. The check reads "Not set up on this server" until the file is there.
 
