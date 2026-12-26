@@ -1488,8 +1488,9 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
 
 /* The example inbox. The emails and answers are written here: nothing is
    scanned and nothing leaves the page. Rows are [mark, check, what it found],
-   with x for a warning and y for fine. The three scams got the same answer
-   from the real scanner on 22 December 2026. */
+   with x for a warning and y for fine. The parcel and gift card scams got
+   the same answer from the real scanner on 22 December 2026, and
+   tests/test_drawn_answers.py runs the bank one. */
 (function exampleInbox() {
   const MAIL = [
     { from: "Parcel Desk", address: "notice@parcel-desk.example", time: "10:32", subject: "Your parcel is on hold",
@@ -1507,13 +1508,13 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
       rows: [["y", "Sender", "The mail records confirm the sender's domain."],
         ["y", "Wording", "No pressure and no requests for private details."],
         ["y", "Links", "None in this message."]] },
-    { from: "Marlbrook Bank", address: "alerts@mar1brook-bank.example", time: "8:15", subject: "Your account is locked",
+    { from: "TD Bank", address: "alerts@td-b4nk.example", time: "8:15", subject: "Your account is locked",
       body: ["We noticed a sign-in from a new device and locked your account. Confirm your password within 12 hours or it will be closed."],
       button: "Confirm password", tone: "bad", answer: "Likely scam",
       advice: "Don't click or sign in. Call the number on the back of your card.",
       rows: [["x", "Sender", "The mail records don't back this address."],
         ["x", "Wording", "Asks for your password and sets a deadline."],
-        ["x", "AI review", "The address has a 1 where the l in Marlbrook should be."],
+        ["x", "AI review", "The address has a 4 where the a in Bank should be."],
         ["y", "Scam lists", "Not listed yet."]] },
     { from: "Dana Wells", address: "dana.wells.office@mailbox.example", time: "7:58", subject: "Quick favour",
       body: ["Are you at your desk? I'm in a meeting and can't talk.", "Please pick up four $100 gift cards for a client today and send me the codes. I'll pay you back."],
@@ -1640,9 +1641,9 @@ function demoGuide(stage, { finger, beside = () => false, play, next, stopped, l
 (function pocketDemo() {
   if (document.documentElement.dataset.device !== "phone") return;
   const MESSAGES = [
-    { from: "Marlbrook Bank", address: "alerts@marlbrook-help.example", time: "10:32", subject: "Your account is locked",
+    { from: "TD Bank", address: "alerts@td-help.example", time: "10:32", subject: "Your account is locked",
       body: "We noticed a sign-in from a new device. Confirm your password within 12 hours or your account will be closed.",
-      link: ["marlbrook-", ".click/login"], tone: "bad", answer: "Likely scam",
+      link: ["tdbank-", ".click/login"], tone: "bad", answer: "Likely scam",
       advice: "Don't click or reply. Open the company's site yourself to check.",
       rows: [["x", "Wording", "Rushes you and asks for your password."],
         ["x", "Common scam", "An account problem with a link to a site we don't know."],

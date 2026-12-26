@@ -55,7 +55,7 @@ def drawn_emails() -> dict[str, str]:
 @pytest.mark.parametrize("app", ["gmail", "mail"])
 def test_the_drawn_emails_get_the_answer_shown(app, hidden):
     words = drawn_emails()[app]
-    assert words.count("{hidden}") == 1 and "Your account is locked" in words and "Marlbrook Bank" in words
+    assert words.count("{hidden}") == 1 and "Your account is locked" in words and "TD Bank" in words
     real = answer(scan_sms(words.replace("{hidden}", hidden), offline=True, from_picture=True))
     label, advice = re.search(r'<p class="w-answer"><b>([^<]+)</b>([^<]+)</p>', IPHONE).groups()
     assert (real["label"], real["advice"]) == (label, advice)
@@ -124,10 +124,10 @@ def test_the_phone_email_gets_the_answer_it_shows(way, hidden):
 
 
 def test_every_example_email_is_covered_here():
-    assert set(example_inbox()) == {"Parcel Desk", "Marlbrook Bank", "Dana Wells", "Maya Chen", "Quillbrook Books"}
+    assert set(example_inbox()) == {"Parcel Desk", "TD Bank", "Dana Wells", "Maya Chen", "Quillbrook Books"}
 
 
-@pytest.mark.parametrize("sender", ["Parcel Desk", "Marlbrook Bank"])
+@pytest.mark.parametrize("sender", ["Parcel Desk", "TD Bank"])
 def test_example_scams_get_the_answer_they_show(sender):
     mail = example_inbox()[sender]
     assert answer(scan(as_sent(mail, passes=False), offline=True))["label"] == mail["answer"] == "Likely scam"
