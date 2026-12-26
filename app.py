@@ -66,6 +66,7 @@ from threadline.scanner import _SEV_ORDER, SUSPICIOUS_AT, _verdict, scan
 from threadline.sms import scan_sms
 from threadline.wording import plain_opinion
 from threadline import email_signin
+from threadline import sendblue, text_desk
 
 load_dotenv()
 
@@ -3625,3 +3626,21 @@ def api_resolve_contact(req: ResolvedTicket, user: dict | None = Depends(current
         raise HTTPException(status_code=404, detail="Not Found")
     db.resolve_ticket(req.id)
     return {"ok": True}
+
+
+# --------------------------------------------------------------------------
+# Text the cat: a screenshot or words sent as a text message (sendblue.py).
+# Off until its settings are there.
+# --------------------------------------------------------------------------
+
+async def _texted_scan(words: str, kind: str, from_picture: bool) -> dict:
+    """A guest's scan with every check, the same one the website runs. It isn't
+    saved, and text_desk.py has counted it."""
+    nobody = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "scheme": "https"})
+    access = _ScanAccess(ai.is_configured(), full=True, screenshot=from_picture)
+    return await _whole_scan(ScanRequest.model_construct(raw=words, kind=kind, sender="", offline=False),
+                             nobody, Response(), None, None, access)
+
+
+_TEXT_DOOR = sendblue.door(text_desk.Checks(_texted_scan, lambda: app.state.work_budget), text_desk.Book())
+app.include_router(_TEXT_DOOR)

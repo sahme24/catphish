@@ -92,6 +92,24 @@ choco install tesseract          # Windows
 
 Without Tesseract, scans still work. Cases with images note that the image text wasn't checked.
 
+## Text the cat (optional)
+
+People you choose can send a screenshot, or the words, of a weird message to a phone number and get the answer as a text. It needs a line at [Sendblue](https://docs.sendblue.com), which carries the messages, so what people send passes through that company. It is off until all five settings are there, and its address answers 404 until then.
+
+```
+CATPHISH_TEXT_KEY_ID=...            # the API key and its secret
+CATPHISH_TEXT_KEY_SECRET=...
+CATPHISH_TEXT_WEBHOOK_SECRET=...    # a random one you make up, 16 characters or more
+CATPHISH_TEXT_NUMBER=+15125550100   # your line
+CATPHISH_TEXT_ALLOWED=+16135550123  # who may use it, with commas
+# CATPHISH_TEXT_DAILY_LIMIT=10      # checks a day for each person
+# CATPHISH_TEXT_DAILY_CAP=100       # checks a day for everybody together
+```
+
+Set `REPORTIT_PUBLIC_URL` too (or `OAUTH_REDIRECT_URL`), so the line can pick up the contact card. Then add a webhook for received messages that points to `https://your-site/api/text/sendblue`, with the same secret, and choose the signature over the raw body. A request without that signature is refused.
+
+Somebody who isn't on the list gets no answer. Answers never hold a link. The messages and pictures aren't saved or logged here. If you run a reverse proxy other than the bundled Caddy, keep the `sb-signing-secret` header out of all its logs, also the one for errors: it holds your webhook secret.
+
 ## Link sandbox
 
 The [VM Compose deployment](../deploy/README.md#verify-browser-isolation) runs Chromium in a dedicated worker. The standalone web image and local Python server skip browser checks unless connected to that worker. Set `REPORTIT_SANDBOX=off` to disable browser checks explicitly. The separate HTTP redirect tracer uses checked public addresses and can be disabled with `REPORTIT_REDIRECTS=off`.
