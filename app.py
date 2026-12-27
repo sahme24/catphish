@@ -3239,7 +3239,11 @@ def _case_ticket(user_id: int, result: dict) -> dict:
 
 
 def _signed_case(ticket, user_id: int) -> dict | None:
-    """The case in a ticket this server signed for this account, else None."""
+    """The case in a ticket this server signed for this account, else None. A
+    page loaded before tickets existed sends its whole result, with the ticket
+    inside it: only that ticket is read, never the fields around it."""
+    if type(ticket) is dict and "case_ticket" in ticket:
+        ticket = ticket["case_ticket"]
     if type(ticket) is not dict:
         return None
     evidence, expires, signature = (ticket.get(k) for k in ("evidence", "expires", "signature"))
