@@ -218,7 +218,7 @@ async def canonicalize_host(request: Request, call_next):
             target = f"https://{_CANONICAL_HOST}{request.url.path}"
             if request.url.query:
                 target += f"?{request.url.query}"
-            return RedirectResponse(target, status_code=307)
+            return RedirectResponse(target, status_code=308)
     return await call_next(request)
 
 
@@ -3776,6 +3776,11 @@ def page_guide_tax_refund() -> FileResponse:
 @app.get("/guides/fake-cra-message")
 def page_guide_cra() -> FileResponse:
     return FileResponse(STATIC / "guides" / "fake-cra-message.html")
+
+
+@app.get("/guides/canada-post-text-scam")
+def page_guide_canada_post() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "canada-post-text-scam.html")
 
 
 @app.get("/guides/407-etr-text-scam")
