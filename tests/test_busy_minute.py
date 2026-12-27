@@ -174,7 +174,7 @@ def test_explain(client, budget, member, monkeypatch, work):
     monkeypatch.setattr(app_module.ai, "analyze_case", analyze)
     db.record_ai_use(member)
     monkeypatch.setattr(app_module, "_AI_RETRY_LIMIT", int(work))
-    reply = client.post("/api/explain", json={"case": case})
+    reply = client.post("/api/explain", json={"case": case["case_ticket"]})
     assert reply.status_code == (200 if work else 429)
     if work:
         assert reply.json()["summary"] == OPINION["summary"]
@@ -203,7 +203,7 @@ def test_deep(client, budget, member, monkeypatch, work, path):
         final = events[-1]
     else:
         case = scan(client).json()
-        final = live(client, path, {"case": case})
+        final = live(client, path, {"case": case["case_ticket"]})
     assert final["type"] == ("investigation_complete" if work else "quota")
     if work:
         assert final["data"]["summary"] == OPINION["summary"]
@@ -277,7 +277,7 @@ def test_failed_review(client, budget, member, monkeypatch):
     monkeypatch.setattr(app_module.agent, "is_configured", lambda: True)
     monkeypatch.setattr(app_module.agent, "investigate", fail)
     budget.per_minute = 2
-    event = live(client, "/ws/investigate", {"case": case})
+    event = live(client, "/ws/investigate", {"case": case["case_ticket"]})
     assert ran.is_set() and event["type"] == "error"
     assert "usable verdict" in event["message"]
     check(budget, [member, member])
@@ -502,7 +502,7 @@ def test_shared_allowance(client, budget, member, monkeypatch):
     monkeypatch.setattr(app_module, "_SERVER_DEEP_LIMIT", 0)
     investigate = Mock(side_effect=AssertionError("no investigation should start"))
     monkeypatch.setattr(app_module.agent, "investigate", investigate)
-    event = live(client, "/ws/investigate", {"case": case})
+    event = live(client, "/ws/investigate", {"case": case["case_ticket"]})
     assert event == {"type": "error", "message": app_module._PAID_BUSY}
     investigate.assert_not_called()
     check(budget, [member], [member])

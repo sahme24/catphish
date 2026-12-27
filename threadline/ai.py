@@ -361,6 +361,11 @@ def _client(api_key: UserKey | None):
     return anthropic.Anthropic(timeout=API_TIMEOUT_S, max_retries=0)
 
 
+def _one_line(value) -> str:
+    """Text a page chose, unable to end its own quotes or start a line of its own."""
+    return " ".join(str(value).split()).replace('"', "'")
+
+
 def _sandbox_lines(sandbox: list) -> list:
     """Text lines describing what each opened link actually showed."""
     lines = []
@@ -374,7 +379,7 @@ def _sandbox_lines(sandbox: list) -> list:
             str(res.get("landed_on", "") or "nothing")
         title = res.get("title", "")
         if title:
-            line = line + ', page title "' + defang_text(str(title)[:120]) + '"'
+            line = line + ', page title "' + defang_text(_one_line(title)[:120]) + '"'
         line = line + ", threat level " + str(res.get("threat_level", "none"))
         error = res.get("error", "")
         if error:
@@ -393,7 +398,7 @@ def _sandbox_lines(sandbox: list) -> list:
             text = "    second visit as " + str(second.get("visitor", "another visitor"))
             text = text + ": landed on " + str(second.get("landed_on", "") or "nothing")
             if second.get("title"):
-                text = text + ', title "' + defang_text(str(second["title"])[:120]) + '"'
+                text = text + ', title "' + defang_text(_one_line(second["title"])[:120]) + '"'
             if second.get("credentials"):
                 text = text + ", credential form present"
             else:
@@ -408,7 +413,7 @@ def _join_first(items: list, limit: int) -> str:
     """The first `limit` items as text, separated by semicolons."""
     parts = []
     for item in items[:limit]:
-        parts.append(str(item))
+        parts.append(" ".join(str(item).split()))
     return "; ".join(parts)
 
 
