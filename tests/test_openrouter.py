@@ -510,20 +510,20 @@ def test_explain_retry_on_openrouter_applies_the_same_floor(orapi, logs):
     c = _signed_in_client()
     scanned = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     orapi.body = _completion(_opinion(score=0))
-    r = c.post("/api/explain", json={"case": scanned},
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]},
                headers={"X-Anthropic-Key": OR_KEY})
     assert r.status_code == 200
     assert r.json()["score"] == ai.score_floor(scanned["score"], scanned["findings"])
     assert r.json()["verdict"] != "LIKELY CLEAN"
 
     orapi.status, orapi.body = 402, {"error": {"code": 402, "message": "no credits"}}
-    r = c.post("/api/explain", json={"case": scanned},
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]},
                headers={"X-Anthropic-Key": OR_KEY})
     assert r.status_code == 402
     assert r.json()["detail"] == userkey.NO_CREDITS_MESSAGE
 
     orapi.status = 401
-    r = c.post("/api/explain", json={"case": scanned},
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]},
                headers={"X-Anthropic-Key": OR_KEY})
     assert r.status_code == 400
     assert r.json()["detail"] == userkey.OPENROUTER_REJECTED_MESSAGE
@@ -547,7 +547,7 @@ def test_deep_investigation_ignores_an_openrouter_key(orapi, logs, monkeypatch):
     case = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     case.pop("report_markdown", None)
     with c.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case, "anthropic_key": OR_KEY})
+        ws.send_json({"case": case["case_ticket"], "anthropic_key": OR_KEY})
         while True:
             msg = ws.receive_json()
             if msg["type"] in ("investigation_complete", "error", "quota"):

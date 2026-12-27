@@ -250,24 +250,26 @@ def test_a_retry_settles_the_result_and_keeps_the_rules_flag(ai_on):
     def broken(case, **_):
         raise ValueError("no answer")
     ai_on.setattr(app_module.ai, "analyze_case", broken)
-    c, _ = _client()
+    c, user = _client()
     case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
     ai_on.setattr(app_module.ai, "analyze_case", _ai(2))
-    again = c.post("/api/explain", json={"case": case}).json()
+    again = c.post("/api/explain", json={"case": case["case_ticket"]}).json()
     assert again["outcome"]["key"] == "nothing_found"
     assert c.get("/api/history").json()["scans"][0]["outcome"] == "nothing_found"
     # A flagged message stays "Can't confirm" however often it is retried.
-    flagged = {**case, "rules_verdict": "SUSPICIOUS"}
+    flagged = app_module._case_ticket(user["id"], {**case, "rules_verdict": "SUSPICIOUS"})
     assert c.post("/api/explain", json={"case": flagged}).json()["outcome"]["key"] == "cant_confirm"
 
 
 def test_a_client_cannot_write_its_own_lines_into_a_result(ai_on):
-    c, _ = _client()
+    c, user = _client()
     case = c.post("/api/scan", json={"raw": CLEAN_TEXT, "kind": "sms"}).json()
     case["ai_sent_to"] = ["<b>Evil</b>"]
     case["activity"] = [{"what": "evil", "count": 1, "answered": 1},
                         {"what": "virustotal", "count": "9", "answered": 1}, "x"]
-    again = c.post("/api/explain", json={"case": case}).json()
+    assert c.post("/api/explain", json={"case": case}).status_code == 403
+    # Not even in a case with our signature on it.
+    again = c.post("/api/explain", json={"case": app_module._case_ticket(user["id"], case)}).json()
     assert "Evil" not in str(again) and "VirusTotal" not in str(again["left_device"])
 
 

@@ -189,7 +189,7 @@ def _plain(ip):
 def test_the_stored_form_needs_the_servers_key(monkeypatch):
     stored = app_module._client_ip_hash("203.0.113.77", {})
     assert stored != _plain("203.0.113.77") and len(stored) == 32
-    db._ip_keys.clear()    # a restart
+    db._kept_keys.clear()    # a restart
     db.init_db()
     assert stored == app_module._client_ip_hash("203.0.113.77", {})
     monkeypatch.setenv("REPORTIT_IP_KEY", "from the settings")
@@ -219,7 +219,7 @@ def test_todays_limits_carry_on_through_the_change():
             conn.execute(f"INSERT INTO {table} (ip_hash, created_at) VALUES (?, ?)", (old, db._now()))
     db.record_feedback("case-1", "LIKELY CLEAN", "email", "wrong", "", "anonymous", old)
     db.record_feedback("case-2", "LIKELY CLEAN", "email", "wrong", "", "anonymous", "")
-    db._ip_keys.clear()
+    db._kept_keys.clear()
     db.init_db()
     db.init_db()    # only ever once
     who = app_module._client_ip_hash("203.0.113.77", {})

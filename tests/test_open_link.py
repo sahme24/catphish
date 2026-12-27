@@ -447,15 +447,15 @@ def test_every_kind_of_check_is_counted_once(site, monkeypatch):
     result = _scan(client)
     assert len(budget._starts) == 1
     assert _open(client, result["open_links"], 99).status_code == 400
-    assert client.post("/api/explain", json={"case": {}}).status_code == 400
+    assert client.post("/api/explain", json={"case": {}}).status_code == 403
     assert len(budget._starts) == 1
     assert _open(client, result["open_links"]).status_code == 200
     assert len(budget._starts) == 2
-    assert client.post("/api/explain", json={"case": result}).status_code in (200, 409)
+    assert client.post("/api/explain", json={"case": result["case_ticket"]}).status_code in (200, 409)
 
     def look_deeper(case):
         with client.websocket_connect("/ws/investigate") as ws:
-            ws.send_json({"case": case})
+            ws.send_json({"case": case.get("case_ticket", case)})
             said = [ws.receive_json()["type"]]
             while said[-1] not in ("error", "quota", "investigation_complete"):
                 said.append(ws.receive_json()["type"])
@@ -463,7 +463,7 @@ def test_every_kind_of_check_is_counted_once(site, monkeypatch):
 
     other = _scan(client, raw=MESSAGE["raw"] + " Thanks.")
     count = len(budget._starts)
-    assert client.post("/api/explain", json={"case": other}).status_code == 200
+    assert client.post("/api/explain", json={"case": other["case_ticket"]}).status_code == 200
     assert look_deeper(other) == "investigation_complete"
     assert len(budget._starts) == count + 2
     for _ in range(app_module._DEEP_DAILY_LIMIT):
@@ -511,7 +511,7 @@ def test_a_newer_page_retry_never_undoes_what_an_older_page_opened(site):
     second.pop("open_links", None)
     review.side_effect = None
     review.return_value["risk_score"] = 5
-    client.post("/api/explain", json={"case": second})
+    client.post("/api/explain", json={"case": second["case_ticket"]})
     [only] = db.user_scans(uid)
     assert only["outcome"] == "likely_scam"
     assert only["score"] >= opened["score"]
@@ -542,7 +542,7 @@ def test_a_ticket_from_before_an_ai_retry_is_refused(site):
     offer = scan.pop("open_links")
     review.side_effect = None
     review.return_value["risk_score"] = 90
-    assert client.post("/api/explain", json={"case": scan}).json()["score"] == 90
+    assert client.post("/api/explain", json={"case": scan["case_ticket"]}).json()["score"] == 90
     assert _open(client, offer).status_code == 409
     assert browser.visits == [] and db.user_scans(uid)[0]["score"] == 90
     review.return_value["risk_score"] = 5
@@ -642,7 +642,7 @@ def test_a_retry_changes_only_its_own_scan(site):
     opened = _open(client, later["open_links"]).json()
     assert opened["case"]["score"] > 5
     del first["open_links"]
-    client.post("/api/explain", json={"case": first}).json()
+    client.post("/api/explain", json={"case": first["case_ticket"]}).json()
     # The later scan replaced the first one's line. The first page's AI retry
     # can't touch it, and the serious result the later page found stays.
     [only] = db.user_scans(uid)
@@ -666,17 +666,19 @@ def test_a_page_that_missed_an_opened_link_cannot_undo_it(site, monkeypatch):
     offer = scan.pop("open_links")
     review.side_effect = None
     browser.answer = BAD
-    opened = _open(client, offer).json()["case"]    # say this reply never arrived
+    reply = _open(client, offer).json()    # say this never arrived
+    opened = reply["case"]
     calls = review.call_count
     # Kept with the saved scan, so a restart in between changes nothing.
     monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
     for count in (None, 0, -1, "1", True, 2 ** 70):
-        stale = client.post("/api/explain", json={"case": {**scan, "links_opened": count}})
+        older = app_module._case_ticket(uid, {**scan, "links_opened": count})
+        stale = client.post("/api/explain", json={"case": older})
         assert stale.status_code == 409
     db.update_scan_result(uid, 1, scan["case_id"], "LIKELY CLEAN", "LOW", 0, "nothing_found", 0)
     assert review.call_count == calls
     assert db.user_scans(uid)[0]["score"] == opened["score"]
-    assert client.post("/api/explain", json={"case": {**scan, **opened}}).status_code == 200
+    assert client.post("/api/explain", json={"case": reply["case_ticket"]}).status_code == 200
 
 
 def test_skipped_links_are_named_without_a_browser_too(site, monkeypatch):
@@ -726,7 +728,7 @@ def test_a_scam_then_a_timed_out_rescan_stays_a_scam_and_grey_is_grey(site):
     # An AI retry of the rescan can't take the line below the scam either.
     review.side_effect = None
     review.return_value["risk_score"] = 2
-    client.post("/api/explain", json={"case": {k: v for k, v in second.items() if k != "open_links"}})
+    client.post("/api/explain", json={"case": second["case_ticket"]})
     [only] = db.user_scans(uid)
     assert only["outcome"] == "likely_scam" and only["score"] == first["score"]
 
