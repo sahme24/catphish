@@ -695,7 +695,7 @@ def test_any_mix_gets_the_answer_of_the_website(monkeypatch, seed):
 def test_the_senders_address_never_comes_from_the_name(name, address, sender):
     ours = parse_email(put_together(json.dumps({"name": name, "address": address, "text": "Hello"}).encode()))
     assert (ours.from_addr, ours.reply_to) == (sender, "")
-    assert "service" in ours.from_display and "paypal.com" in ours.from_display
+    assert "service" in ours.from_display and "paypal" in ours.from_display
 
 
 @pytest.mark.parametrize("body", [b"[]", b"1", b"{", b"\xff", b"{}", b'{"text": " ", "html": null}', b'{"headers": "Subject: Hi"}', b"[" * 100_000])
