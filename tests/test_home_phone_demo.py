@@ -148,7 +148,7 @@ def test_the_first_screen_says_what_it_is_for(site, width, height):  # noqa: F81
     browser, base = site
     page = _phone(browser, base, "iphone", width, height)
     words = page.locator(".hero-lead b")
-    assert words.inner_text() == "For texts, emails and chats."
+    assert words.inner_text() == "Spot scams in texts, emails, chats."
     assert words.bounding_box()["y"] + words.bounding_box()["height"] < min(height, page.locator("#askShot").bounding_box()["y"])
     page.context.close()
 
