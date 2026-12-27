@@ -267,10 +267,12 @@ def test_a_client_cannot_write_its_own_lines_into_a_result(ai_on):
     case["ai_sent_to"] = ["<b>Evil</b>"]
     case["activity"] = [{"what": "evil", "count": 1, "answered": 1},
                         {"what": "virustotal", "count": "9", "answered": 1}, "x"]
-    assert c.post("/api/explain", json={"case": case}).status_code == 403
-    # Not even in a case with our signature on it.
-    again = c.post("/api/explain", json={"case": app_module._case_ticket(user["id"], case)}).json()
-    assert "Evil" not in str(again) and "VirusTotal" not in str(again["left_device"])
+    without = {k: v for k, v in case.items() if k != "case_ticket"}
+    assert c.post("/api/explain", json={"case": without}).status_code == 403
+    # Around our signed copy they aren't read, and not even one with them inside shows them.
+    for sent in (case, app_module._case_ticket(user["id"], case)):
+        again = c.post("/api/explain", json={"case": sent}).json()
+        assert again["outcome"] and "Evil" not in str(again) and "VirusTotal" not in str(again["left_device"])
 
 
 # -------------------------------------------------------------------- links

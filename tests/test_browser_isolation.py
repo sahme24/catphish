@@ -14,12 +14,17 @@ from threadline import browser_rpc, egress, public_net, redirects, sandbox
     "169.254.169.254", "168.63.129.16", "224.0.0.1", "::1", "fd00::1",
     "fe80::1%eth0", "::ffff:169.254.169.254", "64:ff9b::a00:1", "ff02::1",
     "fec0::1", "feff::1", "::", "::10.0.0.1", "::8.8.8.8",
+    # Every other way to put an IPv4 address inside an IPv6 one, whatever the address.
+    "::ffff:0:127.0.0.1", "::ffff:0:169.254.169.254", "::ffff:0:8.8.8.8", "64:ff9b::7f00:1", "64:ff9b::808:808",
+    "64:ff9b:1::7f00:1", "64:ff9b:1::808:808", "2002:7f00:1::1", "2002:808:808::1", "2001:0:7f00:1::1",
+    "2001::808:808", "100::1", "4000::1", "::ffff:168.63.129.16",
 ])
 def test_private_or_special_destination_rejected(address):
     assert not public_net.public_address(address)
 
 
-@pytest.mark.parametrize("address", ["8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8", "2a00:1450::1"])
+@pytest.mark.parametrize("address", ["8.8.8.8", "2606:4700:4700::1111", "::ffff:8.8.8.8", "2a00:1450::1",
+                                     "2001:4860:4860::8888", "2600:1f18::1", "2400:cb00::1", "2c0f:fb50::1"])
 def test_ordinary_addresses_are_public(address):
     assert public_net.public_address(address)
 

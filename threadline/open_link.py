@@ -259,13 +259,8 @@ def add_page(case: Case, run: outcome.Run, link: dict, result: dict) -> None:
     run.sandbox = [r for r in run.sandbox if r.get("url") != link["url"]] + [result]
     finding = sandbox.sandbox_finding(result, link["defanged"])
     found = ([finding] if finding is not None else []) + new_findings(case, injection.page_findings(result))
-    if found:
-        case.findings += found
-        case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
-        weight = sum(f.weight for f in found)
-        if weight > 0:
-            case.score = min(case.score + weight, 100)
-            case.verdict, case.confidence = _verdict(case.score)
+    if _raise(case, found):
+        case.verdict, case.confidence = _verdict(case.score)
     case.chain = sandbox.chain_after_detonation(case.chain, run.sandbox)
 
 
@@ -284,6 +279,22 @@ def add_visit(case: Case, run: outcome.Run, url: str, page: dict) -> bool:
     return count_findings(case, ([finding] if finding is not None else []) + injection.page_findings(page))
 
 
+def _raise(case: Case, found: list[Finding]) -> bool:
+    """Add findings and their weight to the case. A warning that an opened page
+    brings is one of our own checks, so the rules' verdict goes up with it, and no
+    later AI review can turn it into "Nothing found". True if the score went up."""
+    case.findings += found
+    case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
+    weight = sum(f.weight for f in found)
+    if weight <= 0:
+        return False
+    rules, _ = _verdict(min(sum(f.weight for f in case.findings), 100))
+    before = case.rules_verdict or case.verdict
+    case.score = min(case.score + weight, 100)
+    case.rules_verdict = _worse(before, rules, _verdict(case.score)[0])
+    return True
+
+
 def new_findings(case: Case, found: list[Finding]) -> list[Finding]:
     """The ones the case doesn't have yet, by their title."""
     have, new = {f.title for f in case.findings}, []
@@ -297,17 +308,8 @@ def new_findings(case: Case, found: list[Finding]) -> list[Finding]:
 def count_findings(case: Case, found: list[Finding]) -> bool:
     """Add what a deeper investigation found, and raise the score by it. Returns
     True if that adds anything."""
-    found = new_findings(case, found)
-    if not found:
+    if not _raise(case, new_findings(case, found)):
         return False
-    case.findings += found
-    case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
-    weight = sum(f.weight for f in found)
-    if weight <= 0:
-        return False
-    rules, _ = _verdict(min(sum(f.weight for f in case.findings), 100))
-    case.rules_verdict = _worse(case.rules_verdict or case.verdict, rules)
-    case.score = min(case.score + weight, 100)
     verdict, confidence = _verdict(case.score)
     if _worse(case.verdict, verdict) != case.verdict:
         case.verdict, case.confidence = verdict, confidence

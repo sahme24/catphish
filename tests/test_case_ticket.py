@@ -260,6 +260,13 @@ def test_the_page_sends_the_signed_case_and_never_exports_it(site):
             page.get_by_text("Investigation complete", exact=False).first.wait_for()
             assert len(site.asked) == asked + 2 and site.spent() == [1, 1]
             assert page.locator("#aiError").text_content() == page.locator("#deepError").text_content() == ""
+            # "Open it anyway" brings a signed copy twice, once for pages older than this one.
+            page.route("**/api/open-link", lambda route: route.fulfill(json={
+                "case": {"links_opened": 1, "case_ticket": {"signature": "new"}}, "case_ticket": {"signature": "new"},
+                "open_links": {"ticket": {}, "links": [{"defanged": "x", "domain": "x", "opened": True}]},
+                "page": {"url": "x", "raw_url": "x", "domain": "x", "observations": [], "threat_signals": []}}))
+            page.evaluate("askOffer = {ticket: {}, links: [{defanged: 'x', domain: 'x'}]}; openAnyway(0)")
+            page.wait_for_function("() => caseTicket && caseTicket.signature === 'new'")
             assert not page.evaluate("'case_ticket' in currentCase")
             with page.expect_download() as download:
                 page.evaluate("document.getElementById('exportJson').click()")

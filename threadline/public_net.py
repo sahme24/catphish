@@ -3,15 +3,19 @@
 import ipaddress
 import socket
 
+_PUBLIC_V6 = ipaddress.ip_network("2000::/3")
+
 
 def public_address(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
     if ip.version == 6:
-        # No transition tunnels, mapped private v4 targets or NAT64 relays.
         if ip.ipv4_mapped:
             return public_address(str(ip.ipv4_mapped))
-        if ip.sixtofour or ip.teredo or ip.is_site_local or any(
-                ip in ipaddress.ip_network(net) for net in ("64:ff9b::/96", "::/96")):
+        # Every public website is in 2000::/3. Outside it are the other ways to
+        # write an IPv4 address (::a.b.c.d, ::ffff:0:a.b.c.d, 64:ff9b::a.b.c.d,
+        # 64:ff9b:1::a.b.c.d), all of which could lead inside. The tunnels in it,
+        # 2002::/16 and 2001::/32, carry one too.
+        if ip not in _PUBLIC_V6 or ip.sixtofour or ip.teredo:
             return False
     # Azure's host virtual IP is globally numbered but not on the Internet.
     return ip.is_global and not ip.is_multicast and str(ip) != "168.63.129.16"

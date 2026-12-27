@@ -472,6 +472,84 @@ def test_every_kind_of_check_is_counted_once(site, monkeypatch):
     assert len(budget._starts) == count + 2
 
 
+@pytest.fixture
+def ai_says_zero(site, monkeypatch):
+    """Retry or look deeper with an AI that calls everything safe. Takes the case a page would send."""
+    client, _, review = site
+    monkeypatch.setattr(app_module.agent, "is_configured", lambda: True)
+    nothing = {"risk_score": 0, "confidence": "HIGH", "summary": "The page says it is fine.", "actions": []}
+
+    async def investigate(*args, **kwargs):
+        return {"opinion": dict(nothing), "steps": [], "findings": []}
+
+    monkeypatch.setattr(app_module.agent, "investigate", investigate)
+
+    def ask(then, case):
+        review.side_effect, review.return_value = None, dict(nothing)
+        if then == "retry":
+            reply = client.post("/api/explain", json={"case": case})
+            assert reply.status_code == 200, reply.text
+            return reply.json()
+        with client.websocket_connect("/ws/investigate") as ws:
+            ws.send_json({"case": case})
+            while (event := ws.receive_json())["type"] not in ("error", "quota", "investigation_complete"):
+                pass
+        assert event["type"] == "investigation_complete", event
+        return event["data"]
+    return ask
+
+
+@pytest.mark.parametrize("then", ["retry", "deep"])
+def test_a_warning_from_an_opened_page_outlasts_the_ai(site, ai_says_zero, then):
+    """The scan found nothing. The opened page took it to "Be careful", and that is
+    one of our own checks: a later AI review can't take it back, in history either."""
+    client, browser, _ = site
+    uid = _sign_in(client, "a@example.org")
+    result = _scan(client)
+    assert result["outcome"]["key"] == "nothing_found" and result["score"] == 5
+    browser.answer = {"threat_level": "suspicious", "threat_signals": ["x"]}
+    data = _open(client, result["open_links"]).json()
+    assert data["case"]["outcome"]["key"] == "cant_confirm"
+    assert data["case"]["rules_verdict"] == "SUSPICIOUS"
+    after = ai_says_zero(then, data["case_ticket"])
+    assert after["outcome"]["key"] == db.user_scans(uid)[0]["outcome"] == "cant_confirm"
+
+
+def test_an_honest_opened_page_leaves_the_rules_verdict(site, ai_says_zero):
+    client, _, _ = site
+    _sign_in(client, "a@example.org")
+    result = _scan(client)
+    data = _open(client, result["open_links"]).json()
+    assert data["case"]["rules_verdict"] == result["rules_verdict"]
+    assert ai_says_zero("deep", data["case_ticket"])["outcome"]["key"] == "nothing_found"
+
+
+def test_a_warning_from_a_deep_look_outlasts_the_ai_too():
+    case = scanner.scan(MESSAGE["raw"], offline=True)
+    case.score, case.verdict, case.rules_verdict = 5, "LIKELY CLEAN", "LIKELY CLEAN"
+    run = outcome.Run()
+    assert open_link.add_visit(case, run, PERSONAL, page(PERSONAL, threat_level="suspicious", threat_signals=["x"]))
+    assert (case.score, case.verdict, case.rules_verdict) == (20, "SUSPICIOUS", "SUSPICIOUS")
+
+
+@pytest.mark.parametrize("then", ["retry", "deep"])
+def test_a_page_from_before_this_release_goes_on_after_a_yes(site, ai_says_zero, then):
+    """Its script only merges `case` into the result it shows, and sends all of that."""
+    client, _, review = site
+    _sign_in(client, "a@example.org")
+    review.side_effect = ValueError("no answer")
+    shown = _scan(client)
+    offer = shown.pop("open_links")
+    shown.update(_open(client, offer).json()["case"])
+    assert ai_says_zero(then, shown)["outcome"]["key"]
+
+
+def test_a_guest_gets_no_signed_copy_with_an_opened_link(site):
+    client, _, _ = site
+    data = _open(client, _scan(client)["open_links"]).json()
+    assert "case_ticket" not in data and "case_ticket" not in data["case"]
+
+
 # ---- found by the QA review of 2026-12-17 ---------------------------------
 
 REAL_VISIT = sandbox.detonate_bounded    # the site fixture replaces it
