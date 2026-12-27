@@ -30,7 +30,7 @@ _PART_LINE_RE = re.compile(r"(?:\A|(?<=[\r\n]))content-[\w-]*+[ \t]*+:", re.I)
 # A line that some versions of Outlook write above the headers. It isn't in the email.
 _OUTLOOKS_OWN_RE = re.compile(rb"\s*Microsoft Mail Internet Headers Version [\d.]+[ \t]*\r?\n")
 # What says how an email was packed, with the lines that belong to it. And the same for one made of parts.
-_PACKING_RE = re.compile(rb"(?:^|(?<=\r))content-(?:type|transfer-encoding|disposition)[ \t]*+:[^\r\n]*+(?:(?:\r\n?|\n)[ \t][^\r\n]*+)*+", re.M | re.I)
+_PACKING_RE = re.compile(rb"(?:^|(?<=\r))content-(type|transfer-encoding|disposition)[ \t]*+:[^\r\n]*+(?:(?:\r\n?|\n)[ \t][^\r\n]*+)*+", re.M | re.I)
 _PARTS_RE = re.compile(rb"(?:^|(?<=\r))content-type[ \t]*+:[\W_]*+multipart\b[^\r\n]*+(?:(?:\r\n?|\n)[ \t][^\r\n]*+)*+", re.M | re.I)
 # A last line of the headers that Python gives to the words.
 _LAST_LINE_RE = re.compile(rb"(?:^|(?<=\r))From [^\r\n]*+[\r\n]*+\Z", re.M)
@@ -60,25 +60,27 @@ def put_together(body: bytes) -> bytes:
     if not top:
         lines.append(b"MIME-Version: 1.0")
 
-    said = read_message(b"\r\n".join(_PACKING_RE.findall(top)) + b"\r\n\r\n")
+    firsts = {found[1].lower(): found[0] for found in reversed(list(_PACKING_RE.finditer(top)))}       # the first line of a name counts
+    said = read_message(b"\r\n".join(firsts.values()) + b"\r\n\r\n")
     kind, coding = b"text/html" if page else b"text/plain", said.get("Content-Transfer-Encoding", "")
     parts = said if said.get_content_maintype() == "multipart" else (
         read_message(named[0] + b"\r\n\r\n") if (named := _PARTS_RE.search(rest)) else None)
     reads_page = said.get_content_type() in _PAGES
+    # When nothing says how the words were written, they may have been in code.
+    safe = _safe_coding(words) if not (rest or coding or "Content-Type" in said) else "8bit"
     now = []        # what we say about the words ourselves, in place of what the headers say
     if parts:
         words = _as_part(kind, words, parts, coding)
     elif (reads_page != page and not (page and (above.strip() or rest))     # among other words, a page is only words too
-          or not (top or rest) or (written := _in_letters(words, said, coding)) is None):
+          or not (top or rest) or safe != "8bit" or (written := _in_letters(words, said, coding)) is None):
         now = [b"Content-Type: " + kind + b"; charset=UTF-8", b"Content-Disposition: inline"]
         if not coding:
-            # Headers that name no coding came with words in none.
-            coding = "8bit" if top or rest else _safe_coding(words)
+            coding = safe
             now.append(b"Content-Transfer-Encoding: " + coding.encode())
         words = _in_code(words.encode(), coding)
     else:
         words = _in_code(written, coding)
-    if now and (first := _PACKING_RE.search(top)):      # the first line of a name counts, so ours goes above it
+    if now and (first := _PACKING_RE.search(top)):      # ours goes above theirs, to be the first
         top = top[:first.start()] + b"\r\n".join([*now, top[first.start():]])
     else:
         lines += now

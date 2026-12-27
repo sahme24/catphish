@@ -684,6 +684,12 @@ def test_coding_the_words_takes_no_time(words):
         assert time.perf_counter() - began < 0.5 and len(raw) < 2_000_000
 
 
+def test_many_lines_about_the_packing_take_no_time():
+    began = time.perf_counter()
+    put_together(json.dumps({"headers": "From: a@b.example\r\n" + "Content-Type: a\r\n" * 40_000, "html": "<p>Hi</p>"}).encode())
+    assert time.perf_counter() - began < 0.6
+
+
 def test_words_about_an_email_never_become_a_part_of_it(outlook, monkeypatch):
     words = ("Here is the sample from our log:\r\n\r\n--sample\r\nContent-Type: application/x-msdownload; name=\"update.exe\"\r\n"
              "Content-Disposition: attachment; filename=\"update.exe\"\r\n\r\nMZ_dummy\r\n--sample--\r\n")
@@ -702,7 +708,8 @@ def test_words_about_an_email_never_become_a_part_of_it(outlook, monkeypatch):
 def test_white_space_before_a_line_about_a_part_makes_no_part(space):
     words = f'{space * 2}Content-Type: application/x-msdownload; name="update.exe"\r\n\r\nMZ_dummy'
     coded = PARTS.replace("Content-Type: multipart/mixed; boundary=q1", "Content-Transfer-Encoding: base64")
-    for top in ("", PARTS, PARTS + "not a header\r\n", coded):
+    silent = PARTS.replace("Content-Type: multipart/mixed; boundary=q1\r\n", "")
+    for top in ("", PARTS, PARTS + "not a header\r\n", coded, silent):
         for kind in ("text", "html"):
             email = parse_email(put_together(json.dumps({"headers": top, kind: words}).encode()))
             assert email.attachments == [] and "MZ_dummy" in email.body_seen, (top, kind)
@@ -807,8 +814,12 @@ def _as_sent(top, end, words, kind):
     rest = message.preamble if message.is_multipart() else message.written
     named = [message.get("Content-Type", "")] if message.get_content_maintype() == "multipart" else re.findall(
         r"^content-type:\s*(multipart/.*(?:\n[ \t].*)*)", re.sub("\r\n?", "\n", rest or ""), re.M | re.I)
-    # A line of the words that looks like the start of a part only stays one when it is coded.
-    coding = "base64" if named and "update.exe" in words else coding
+    # A line of the words that looks like the start of a part only stays one when it is coded. An email with headers that
+    # say so, or that say nothing about its words, is taken for one whose sender knew that.
+    silent = not (coding or named or "Content-Type" in message or (rest or "").strip())
+    if (named or silent) and "update.exe" in words:
+        coding = "base64"
+        top += f"Content-Transfer-Encoding: base64{end}" if silent else ""
     coded = {"base64": base64.encodebytes, "quoted-printable": quopri.encodestring}.get(coding, bytes)(words.encode()).decode()
     if not named:
         return f"{top}{end}{coded}"
