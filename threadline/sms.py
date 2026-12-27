@@ -96,11 +96,27 @@ _DEAL = (r"\b(?:receiv\w+|sent|deposit\w*|accept|claim|waiting|pending|expir\w+|
          r"locked|suspended|limited|declined|failed|re[c\u00e7]u|attente|d[e\u00e9]p[o\u00f4]t|colis|compte)\b")
 _A_BRAND = rf"\b(?:{'|'.join(map(re.escape, LURE_BRANDS))})\b"
 _ABOUT_THE_BRAND = re.compile(rf"{_A_BRAND}[^.!?]{{0,80}}{_DEAL}|{_DEAL}[^.!?]{{0,80}}{_A_BRAND}", re.I)
+_GATEWAY = "Sent through an email-to-SMS gateway"
+# More than a plain http link, capitals or one pressing word, which ordinary emails have too.
+_A_REAL_SIGN = 10
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
 _YOUR_ACCOUNT_RE = re.compile(r"\byour (?:\w{1,20} ){0,2}account (?:is|was|has|will)\b|\bonline banking\b|"
                               r"\bdear (?:\w{1,20} ){0,3}customer\b", re.I)
+
+
+def _from_an_address() -> Finding:
+    return Finding(INFO, "Sent from an email address",
+                   "Every email is, so that alone says nothing. If you got this as a text message, be careful: "
+                   "companies rarely text from an email address.", category="sender")
+
+
+def _sent_as_a_text(words: str, findings: list[Finding]) -> bool:
+    """True if a message with an email address as its sender counts as a text sent through a gateway. People also paste
+    an email here and type who sent it, and every email comes from an address. So the address only adds to another sign
+    of a scam, one that weighs something by itself, and never to a page of words: that is an email and no text."""
+    return len(words.split()) < _A_PAGE and any(f.weight >= _A_REAL_SIGN for f in findings if f.category != "sender")
 
 
 def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = False) -> list[Finding]:
@@ -116,7 +132,7 @@ def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = Fal
                         category="sender")]
     digits = "".join(_DIGITS_RE.findall(sender))
     if _EMAIL_SENDER_RE.match(sender):
-        return [Finding(WARN, "Sent through an email-to-SMS gateway",
+        return [Finding(WARN, _GATEWAY,
                         f"The text came from an email address{named}, not a "
                         "phone number. Legitimate organizations rarely text this "
                         "way; scammers use gateways to send in bulk.",
@@ -440,6 +456,9 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
                                     activity=activity)
     if enrich:
         findings += enrich(sender, urls)
+    # Only now is it clear whether anything else is wrong. A picture that shows the address on top is one of a text.
+    if sender.strip() and not _sent_as_a_text(everything, findings):
+        findings = [_from_an_address() if f.title == _GATEWAY else f for f in findings]
     # The base models weigh in last, so they can see what the rules found.
     findings += base_models.findings("sms", message, findings, activity=activity)
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
