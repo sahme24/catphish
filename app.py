@@ -217,7 +217,7 @@ async def canonicalize_host(request: Request, call_next):
             target = f"https://{_CANONICAL_HOST}{request.url.path}"
             if request.url.query:
                 target += f"?{request.url.query}"
-            return RedirectResponse(target, status_code=307)
+            return RedirectResponse(target, status_code=308)
     return await call_next(request)
 
 
