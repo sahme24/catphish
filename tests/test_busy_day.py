@@ -813,6 +813,11 @@ def test_our_page_the_extension_and_programs_are_counted_as_before(home, path):
     for origin in OURS:
         budget._unused.clear()
         reply = _knock(home, path, origin)
+        if path == "/outlook/check" and origin in OURS[2:]:      # only our own pane asks there
+            assert reply.status_code == 403
+            budget._starts.clear()
+            assert _counted() == 0
+            continue
         assert reply is None or "Check it on the CatPhish website." not in reply.text
         assert _wait_until(lambda: _counted() == 1), origin
         assert home.post("/api/scan", json=SMS).status_code == 429

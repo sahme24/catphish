@@ -32,6 +32,11 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 _PATHS = {"/api/scan", "/api/scan/image", "/api/inbound/email", "/api/explain",
           "/api/investigate", "/api/open-link", "/api/gmail/check", "/outlook/check",
           "/ws/scan", "/ws/investigate"}
+# Refused requests to one of these are counted apart, so that a few of them never keep
+# their caller from a real one: people in one office share an address. After
+# _MANY_REFUSED times the number of real ones a caller may ask for, it has to wait too.
+_REFUSED_APART = {"/outlook/check"}
+_MANY_REFUSED = 3
 _BODY_BYTES = 6 * 1024 * 1024
 _UPLOAD_SECONDS = 30
 _SILENT_SECONDS = 5    # an upload that sends nothing for this long is dropped
@@ -160,7 +165,9 @@ class WorkBudget:
             self._unused.popitem(last=False)
         own = (sum(key == who for _, key in self._starts)
                + sum(when > ago for when in self._unused.get(who, ())))
-        return len(self._starts) >= self.per_minute or own >= self.per_caller
+        apart = sum(when > ago for when in self._unused.get((who, "apart"), ()))
+        return (len(self._starts) >= self.per_minute or own >= self.per_caller
+                or apart >= _MANY_REFUSED * self.per_caller)
 
     def _came_to_nothing(self, who):
         now = time.monotonic()
@@ -242,21 +249,21 @@ class WorkBudget:
             self._checking.discard(who)
             self._starts.append((time.monotonic(), who))
 
-    def leave(self, who, turned_down=False):
+    def leave(self, who, turned_down=False, apart=False):
         with self._lock:
             if turned_down or who in self._checking:
-                self._came_to_nothing(who)
+                self._came_to_nothing((who, "apart") if apart else who)
             self._checking.discard(who)
             self._held.pop(who, None)
             self._active.discard(who)
             self._ending.discard(who)
 
-    def leave_after(self, who, running):
+    def leave_after(self, who, running, apart=False):
         """leave(), once everything in `running` has ended."""
         if not running:
-            return self.leave(who)
+            return self.leave(who, apart=apart)
         self._ending.add(who)
-        next(iter(running)).add_done_callback(lambda _: self.leave_after(who, running))
+        next(iter(running)).add_done_callback(lambda _: self.leave_after(who, running, apart))
 
 
 class Attempts:
@@ -458,9 +465,9 @@ class WorkGuard:
             if started is not None:
                 started.cancel()
             if turned_down:
-                budget.leave(who, turned_down=True)
+                budget.leave(who, turned_down=True, apart=path in _REFUSED_APART)
             else:
-                budget.leave_after(who, running)
+                budget.leave_after(who, running, path in _REFUSED_APART)
 
 
 def _declared(headers):
