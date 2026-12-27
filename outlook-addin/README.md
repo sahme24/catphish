@@ -15,7 +15,7 @@ Opening Outlook, an email or the pane reads nothing. After a tap on **Check this
 | Outlook is older, or doesn't give the file | The same | Outlook only gave the words |
 | Outlook doesn't give the headers either, as on phones | The sender, the subject and the page or the words | Outlook only gave a part of the email |
 
-An email in Outlook has one body, and Outlook gives all of it as a page, so only one of the two is sent. The server puts the email together (`threadline/outlook_addin.py`) and reads it the way it reads every other email, so the same headers and words mean the same as on the website. Two things can be missing: the attached files, and the separate text that some emails carry for programs that can't show a page.
+An email in Outlook has one body, and Outlook gives all of it as a page, so only one of the two is sent. The server puts the email together (`threadline/outlook_addin.py`) and reads it the way it reads every other email, so the same headers and words mean the same as on the website. The headers stay as Outlook gave them, and the words are written the way those headers say. Two things can be missing: the attached files, and the separate text that some emails carry for programs that can't show a page.
 
 The pane never puts the email on the page, so nothing in it can load or run. No other website can ask for a check, and the server only answers while the button is on.
 
