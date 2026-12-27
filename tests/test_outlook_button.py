@@ -973,6 +973,28 @@ def test_in_any_script_an_address_or_a_letter_stays_whole_in_a_laid_out_email(pa
     assert last in page.sent[0]["raw"]
 
 
+@pytest.mark.parametrize("letter", ["e\u0301", "a\u0300", "n\u0303", "e\u0323\u0302"])
+def test_an_accent_goes_with_the_letter_it_sits_on(pane, letter):
+    """The accent has a box of its own here. In fonts that know it, that box has no width."""
+    words = f'<p style="font-family:DejaVu Sans;{{}}">Hello there {letter[0]}<b style="{{}}">{letter[1:]}{{}}</b></p>'
+    maybe, seen = "background:url(https://pics.example/a.png)", f"Hello there {letter}"
+    for box in ("", maybe, "background:#eee", "color:#c00", "position:relative", "display:inline-block"):
+        assert _check(pane, words.format("", box, "") + ASK)[0] == f"{seen}\n\nI need five gift cards for a client today."
+    # What comes after it is judged by itself.
+    assert _check(pane, words.format("", maybe, " and more") + ASK)[0] == f"{seen}\n\nI need five gift cards for a client today.\nand more"
+    assert _check(pane, words.format("", "color:#fff", " and more"))[0] == seen
+    assert _check(pane, words.format("", "", " ").replace("</p>", "again</p>"))[0] == f"{seen} again"
+    # Without its letter it isn't sent either, and one that is switched off isn't there.
+    assert _check(pane, words.format("color:#fff", "color:#111", "") + ASK)[0] == "I need five gift cards for a client today."
+    assert _check(pane, words.format("", "visibility:hidden", ""))[0] == f"Hello there {letter[0]}"
+
+
+def test_a_long_row_of_accents_brings_nothing_along(pane):
+    for pile in ("\u0301" * 3000, "\u1161" * 3000):
+        text = _check(pane, f'<p>Hello there e<b style="color:#fff">{pile}</b></p>{ASK}')[0]
+        assert len(text) < 70 and text.endswith("I need five gift cards for a client today.")
+
+
 BLACK = "linear-gradient(#111,#111)"
 LETTERS = "-webkit-background-clip:text;background-clip:text"
 

@@ -38,6 +38,8 @@
   const SHOWS = new RegExp(`[^${BLANK}]`, "u");
   // These and accents go on or next to another letter and take no room of their own.
   const NO_ROOM = new RegExp(`[${BLANK}\\p{M}]+`, "gu");
+  // At the start of a text they belong to the letter before it, like the later parts of a Korean letter.
+  const MARKS = /^\p{Default_Ignorable_Code_Point}*(?:[\u1160-\u11FF\uD7B0-\uD7FB]{1,3}|\p{M})[\p{M}\p{Default_Ignorable_Code_Point}]*/u;
   const IN_WORD = /[^\s\u2588\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303F\uFF00-\uFFEF]/u;
   // An address can hold any letter, but for spaces, quotes and the full stops and brackets of Chinese and Japanese.
   const IN_ADDRESS = /[^\s\u2588<>"\u201C\u201D\u3000-\u3003\u3008-\u3011\uFF08\uFF09\uFF0C\uFF1B]/u;
@@ -356,12 +358,22 @@
       found.set(link, { top: Math.max(0, Math.min(top, known.top)), rank: Math.max(rank, known.rank) });
     };
     const pieces = [];
+    let before = null;          // the last text with a letter in it
     gaps.clear();
     texts.forEach((text) => {
-      const at = text.at;
+      const { at, node: { data } } = text;
       if (at.gone) return;
       widen(at, text.gap);      // also around words that turn out to be hidden
-      wordsIn(text).forEach((piece, nth) => {
+      // An accent can stand in a box of its own, often one without a width. It goes with the letter it sits on.
+      const beside = before && before.at.afloat === at.afloat && before.at.block === at.block && !gaps.get(at.afloat) && /\S$/.test(before.node.data);
+      const [marks] = (beside && MARKS.exec(data)) || [""];
+      if (marks && before.kept && readable(at)) pieces[pieces.length - 1].words += marks;
+      if (marks && !SHOWS.test(data.slice(marks.length))) {
+        if (/\s/.test(data.slice(marks.length))) widen(at, 1);
+        return;
+      }
+      if (SHOWS.test(data)) before = text;
+      wordsIn(text, marks.length).forEach((piece, nth) => {
         const last = pieces.length ? pieces[pieces.length - 1].at : at;
         const apart = last === at || last.block === at.block ? 0 : last.paragraph || at.paragraph ? 4 : 3;
         const between = nth ? 0 : taken(at);
@@ -1149,24 +1161,31 @@
         top: box.top + Math.min(y, box.height / 4), bottom: box.bottom - Math.min(y, box.height / 4) };
     }
 
-    /** The words of one text that aren't clearly hidden, in pieces of one rank each. */
-    function wordsIn({ node, at, boxes }) {
-      const { data } = node, looks = at.looks;
+    /** The words of one text from letter `start` on that aren't clearly hidden, in pieces of
+     *  one rank each. Afterwards `text.kept` says whether its last letter is in them. */
+    function wordsIn(text, start) {
+      const { node, at } = text, { data } = node, looks = at.looks;
+      const boxes = start ? boxesOf(node, start, data.length) : text.boxes;
+      text.kept = false;
       if (!SHOWS.test(data)) return [];
       const tidy = (words) => (/^(pre|break)/.test(looks.whiteSpace) ? words : words.replace(/[ \t\r\n\f]+/g, " "));
-      if (at.moving && boxes.length && !at.shut) return [{ words: tidy(data), rank: DOUBTFUL, top: Math.max(0, boxes[0].top) }];
+      if (at.moving && boxes.length && !at.shut) {
+        text.kept = true;
+        return [{ words: tidy(data.slice(start)), rank: DOUBTFUL, top: Math.max(0, boxes[0].top) }];
+      }
       if (!readable(at)) return [];
       const down = upright(at);
       const long = boxes.reduce((sum, box) => sum + (down ? box.height : box.width), 0);
       // Squashed flat, or all letters on top of each other. An accent takes no room of its own.
-      const letters = Array.from(data.replace(NO_ROOM, "")).length;
+      const letters = Array.from(data.slice(start).replace(NO_ROOM, "")).length;
       if (boxes.reduce((sum, box) => Math.max(sum, down ? box.width : box.height), 0) < SMALLEST || long < letters) return [];
       const size = parseFloat(looks.fontSize);
       const crowded = parseFloat(looks.letterSpacing) < -0.15 * size || parseFloat(looks.wordSpacing) < -0.5 * size || size * at.scale < SMALL
         || (boxes.length > 1 && parseFloat(looks.lineHeight) < 0.6 * size) || !["none", "", undefined].includes(looks.webkitTextSecurity);
       const pieces = [];
       let open = null, blank = "";
-      divide(0, data.length, boxes);
+      divide(start, data.length, boxes);
+      text.kept = Boolean(open);
       return pieces.filter(({ words }) => SHOWS.test(words)).map((piece) => ({ ...piece, words: tidy(piece.words) }));
 
       function add(words, rank, top) {
@@ -1199,7 +1218,11 @@
         if (after >= 0 && (before < 0 || after < half - from - before)) return half + after + 1;
         if (before >= 0) return from + before + 1;
         if (!inWords && to - from <= 20) return null;
-        if (/[\uDC00-\uDFFF]/.test(data[half])) half += half + 1 < to ? 1 : -1;
+        // Not between a letter and its accents, or in an emoji.
+        const inLetter = (nth) => nth < to && /[\p{M}\uDC00-\uDFFF]/u.test(String.fromCodePoint(data.codePointAt(nth)));
+        const middle = half;
+        while (inLetter(half)) half++;
+        if (half === to) for (half = middle; half > from && inLetter(half);) half--;
         return half > from && half < to ? half : null;
       }
 
