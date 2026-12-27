@@ -762,6 +762,79 @@ def test_pictures_are_sent_from_our_own_page(client, monkeypatch, home, origin, 
     assert (reply.status_code, left) == ((200, 2) if works else (403, 3))
 
 
+# ---- who a request counts for ------------------------------------------------
+
+GUARDED = sorted(app_module.admission._PATHS)
+OURS = [None, "https://testserver", "chrome-extension://odannfdijmddamkgnfgodpklipcpimoo",
+        "moz-extension://1b2c3d4e-0000-4000-8000-000000000000"]
+
+
+@pytest.fixture
+def home(client, monkeypatch):
+    """The site at its own address, with every button on and one request a minute for each visitor."""
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "testserver")
+    monkeypatch.setenv("OAUTH_REDIRECT_URL", "https://testserver/auth/google/callback")
+    monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", "on")
+    monkeypatch.setenv("CATPHISH_GMAIL_CLIENT_ID", "ours.apps.googleusercontent.com")
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 1)
+    return client
+
+
+def _knock(client, path, origin):
+    """One request that says where it comes from. Its status, or None for a live connection we didn't take."""
+    headers = {"origin": origin} if origin else {}
+    if not path.startswith("/ws/"):
+        return client.post(path, content="x", headers={"Content-Type": "text/plain", **headers})
+    try:
+        with client.websocket_connect(path, headers=headers) as ws:
+            ws.send_json({})
+    except WebSocketDisconnect:
+        pass
+
+
+def _counted():
+    budget = app_module.app.state.work_budget
+    return len(budget._unused) + len(budget._starts)
+
+
+@pytest.mark.parametrize("path", GUARDED)
+def test_what_a_visitor_did_not_ask_for_never_makes_us_busy_for_them(home, path):
+    for origin in ("https://other.example", "null", "http://testserver", "https://testserver.other.example") * 2:
+        reply = _knock(home, path, origin)
+        assert reply is None or (reply.status_code, reply.json()["detail"]) == (403, "Check it on the CatPhish website.")
+    assert _counted() == 0
+    assert home.post("/api/scan", json=SMS, headers={"origin": "https://testserver"}).status_code == 200
+    assert home.get("/api/config").json()["anon_scans_left"] == 2
+
+
+@pytest.mark.parametrize("path", GUARDED)
+def test_our_page_the_extension_and_programs_are_counted_as_before(home, path):
+    budget = app_module.app.state.work_budget
+    for origin in OURS:
+        budget._unused.clear()
+        reply = _knock(home, path, origin)
+        assert reply is None or "Check it on the CatPhish website." not in reply.text
+        assert _wait_until(lambda: _counted() == 1), origin
+        assert home.post("/api/scan", json=SMS).status_code == 429
+
+
+@pytest.mark.parametrize("path", GUARDED)
+def test_a_copy_without_an_address_of_its_own_takes_every_page(home, monkeypatch, path):
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
+    monkeypatch.delenv("OAUTH_REDIRECT_URL")
+    reply = _knock(home, path, "http://192.168.1.20:8000")
+    assert reply is None or "Check it on the CatPhish website." not in reply.text
+    assert _wait_until(lambda: _counted() == 1)
+
+
+@pytest.mark.parametrize("path", ["/api/gmail/check", "/outlook/check"])
+def test_a_button_that_is_off_stays_an_address_that_does_not_exist(home, monkeypatch, path):
+    monkeypatch.delenv("CATPHISH_OUTLOOK_BUTTON")
+    monkeypatch.delenv("CATPHISH_GMAIL_CLIENT_ID")
+    for origin in (*OURS, "https://other.example"):
+        assert _knock(home, path, origin).status_code == 404
+
+
 # ---- a busy minute ----------------------------------------------------------
 
 def _from(address):
