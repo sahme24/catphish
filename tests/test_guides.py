@@ -24,7 +24,9 @@ GUIDES = ("/guides/fake-cra-message", "/guides/407-etr-text-scam",
 # Written for several countries at once, so they report to several places.
 ABROAD = ("/guides/unpaid-toll-text-scam", "/guides/parcel-delivery-text-scam",
           "/guides/tax-refund-text-scam")
-PAGES = ("/guides", *GUIDES, *ABROAD)
+# Shows real scam texts instead of a made-up one.
+CANADA_POST = "/guides/canada-post-text-scam"
+PAGES = ("/guides", *GUIDES, *ABROAD, CANADA_POST)
 
 OFFICIAL = {"www.canada.ca", "www.getcybersafe.gc.ca", "reportcyberandfraud.canada.ca",
             "antifraudcentre-centreantifraude.ca", "www.407etr.com", "newsroom.407etr.com",
@@ -41,6 +43,8 @@ OFFICIAL = {"www.canada.ca", "www.getcybersafe.gc.ca", "reportcyberandfraud.cana
             # Tax and government accounts.
             "www.irs.gov", "www.ssa.gov", "oig.ssa.gov", "www.servicesaustralia.gov.au",
             "www.ato.gov.au", "www.ird.govt.nz", "www.revenue.ie"}
+# The one page that isn't official: a news report that shows a scam text in full.
+NEWS = {"https://www.insauga.com/new-package-delivery-scam-hits-ontario/": CANADA_POST}
 # Copied from the official pages the guides link to, 16 December 2026. Check the
 # official page again before changing one.
 CONTACTS = {
@@ -131,6 +135,8 @@ def test_links_go_to_official_places_or_this_site(path):
             assert client.get(href).status_code == 200, href
         elif href.startswith(("tel:", "mailto:")):
             assert href in CONTACTS, href
+        elif href in NEWS:
+            assert path == NEWS[href]
         else:
             link = urlsplit(href)
             assert link.scheme == "https" and link.hostname in OFFICIAL, href
@@ -147,7 +153,40 @@ def test_the_example_is_labelled_and_cannot_be_opened(path):
     assert hosts and all(h.endswith(".example") for h in hosts)
 
 
-@pytest.mark.parametrize("path", GUIDES)
+def test_the_real_scam_texts_cannot_be_opened():
+    source = _get(CANADA_POST)
+    page = _Page(source)
+    assert page.examples == 2 and page.example_links == 0
+    # The full text people got, and the one Canada Post shows.
+    example = " ".join(page.example.split())
+    assert "cannot be delivered due to incomplete address information" in example
+    assert "on hold due to unpaid shipping fees" in example
+    assert re.findall(r"[a-z0-9-]+(?:\[\.\][a-z0-9-]+)+", source) == [
+        "www[.]kantls[.]com", "canadapost-reschedule[.]ca"]
+    # Not written out as a working address anywhere, links and head included.
+    assert not re.search(r"kantls\.|canadapost-reschedule\.", source)
+    assert not re.search(r"[a-z0-9]\.(?:com|ca)\b", example)
+
+
+def test_the_canada_post_guide_keeps_to_what_canada_post_says():
+    source = _get(CANADA_POST)
+    text = " ".join(re.sub(r"<[^>]+>", " ", source).split())
+    for quote in ("we leave a delivery notice card at your door or in your mailbox.",
+                  "only if you have signed up to receive those notifications.",
+                  "will only show the sender as 272727 or 55555",
+                  "Sign up to receive email or text notifications and you’ll be notified when you have duty and taxes owing.",
+                  "There is a $9.95 handling fee included in the amount owing.",
+                  "Credit card or banking info", "Account login details", "Payments for deliveries or tracking",
+                  "Credit card or banking details", "Passwords or account information",
+                  "Payment to release or track a delivery", "unless you have requested it."):
+        assert f'"{quote}"' in text, quote
+    # Real notices about duty exist, and people can pay it online.
+    assert "A notice about duty and taxes can be real." in text
+    # Canada Post doesn't want reports, so nothing here offers a way to send one.
+    assert not [link for link in _Page(source).links if link.startswith("mailto:")]
+
+
+@pytest.mark.parametrize("path", (*GUIDES, CANADA_POST))
 def test_guides_are_honest_about_catphish_and_say_where_to_report(path):
     source = _get(path)
     text = " ".join(re.sub(r"<[^>]+>", " ", source).split())
@@ -156,7 +195,7 @@ def test_guides_are_honest_about_catphish_and_say_where_to_report(path):
     assert "It has no connection to" in text
     assert not re.search(r"\b(charity|registered)\b", text, re.I)
     assert {"https://reportcyberandfraud.canada.ca/", "tel:+1-888-495-8501"} <= set(_Page(source).links)
-    assert "was read on 16 December 2026" in text
+    assert f"was read on {27 if path == CANADA_POST else 16} December 2026" in text
 
 
 @pytest.mark.parametrize("path", ABROAD)
@@ -181,7 +220,10 @@ def test_a_made_up_guide_is_not_found():
 
 
 def test_the_home_page_links_to_the_guides():
-    assert "/guides" in _Page(_get("/")).links
+    source = _get("/")
+    # Once in the text of the page, not only at the bottom.
+    body, foot = source.split("</main>")
+    assert "/guides" in _Page(body).links and "/guides" in _Page(foot).links
 
 
 def test_search_engines_find_every_public_page():

@@ -3770,6 +3770,11 @@ def page_guide_cra() -> FileResponse:
     return FileResponse(STATIC / "guides" / "fake-cra-message.html")
 
 
+@app.get("/guides/canada-post-text-scam")
+def page_guide_canada_post() -> FileResponse:
+    return FileResponse(STATIC / "guides" / "canada-post-text-scam.html")
+
+
 @app.get("/guides/407-etr-text-scam")
 def page_guide_407() -> FileResponse:
     return FileResponse(STATIC / "guides" / "407-etr-text-scam.html")
