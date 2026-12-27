@@ -2725,8 +2725,9 @@ function render(c){
   };
   let src;
   if (c.kind === "sms") {
+    // Pasted words and screenshots can be an email too, so only say what we were given.
     src = `
-      <div class="src-line"><b>Channel:</b> Text or chat message</div>
+      <div class="src-line"><b>You gave us:</b> ${c.from_screenshot ? "A screenshot" : "The message's words"}</div>
       <div class="src-line"><b>Sender:</b> ${esc(c.headers.from)}</div>
       <div class="src-block">
         <div class="src-line">${highlightPreview(c.body_preview, c.highlights)}</div>
