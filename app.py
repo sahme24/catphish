@@ -2355,16 +2355,19 @@ async def _button_email(request: Request) -> bytes:
     return raw
 
 
-async def _button_scan(request: Request, raw: bytes, access: _ScanAccess) -> dict | None:
+async def _button_scan(request: Request, raw: bytes, access: _ScanAccess, in_pieces: bool = False) -> dict | None:
     """A guest's scan for a button in Gmail or Outlook, the same one the website
     runs, for as long as it takes. It is checked in memory and never saved.
     None when it failed."""
     try:
+        if in_pieces:
+            raw = await admission.in_thread(outlook_addin.put_together, raw)
         return gmail_addon.answer(await _whole_scan(
             ScanRequest.model_construct(raw=raw), request, Response(), None, None, access),
             words_only=request.headers.get("x-catphish-part") == "words")
     except Exception as e:
         logger.warning("%s: scan failed: %s", request.url.path, _where(e))
+        await admission.in_thread(_refund, access)      # once: a scan that is given back already stays so
         return None
 
 
@@ -3716,12 +3719,11 @@ async def outlook_check(request: Request):
     if not _from_our_site(request):
         raise HTTPException(403, "Check the email with the CatPhish button in Outlook.")
     raw = await _button_email(request)
-    if request.headers.get("x-catphish-part") == "words":
-        raw = await admission.in_thread(outlook_addin.put_together, raw)
-        if raw is None:
-            raise HTTPException(400, "There is no email to check.")
+    in_pieces = request.headers.get("x-catphish-part") == "words"
+    if in_pieces and not await asyncio.to_thread(outlook_addin.has_words, raw):
+        raise HTTPException(400, "There is no email to check.")
     access = await asyncio.to_thread(_scan_access, request, None, None, False)
-    answer = await _while_connected(request.receive, _button_scan(request, raw, access))
+    answer = await _while_connected(request.receive, _button_scan(request, raw, access, in_pieces))
     if answer is _ABORTED:
         return Response(status_code=499)    # nobody is there to read it
     if answer is None:

@@ -79,16 +79,18 @@
     const { bytes, large } = decoded(file || "");
     if (bytes) return { subject, raw: bytes, note: "" };
 
-    const [headers, text, html] = await Promise.all([
+    // An email has one body. Outlook gives all of it as a page, and as text only if that fails.
+    const [headers, html] = await Promise.all([
       knows("1.8") ? given((done) => item.getAllInternetHeadersAsync(done), OUTLOOK_MS) : null,
-      given((done) => item.body.getAsync(Office.CoercionType.Text, done), OUTLOOK_MS),
       given((done) => item.body.getAsync(Office.CoercionType.Html, done), OUTLOOK_MS),
     ]);
-    if (text === null && html === null) throw new Problem("unread");
-    if (!shows(text || "") && !shows(html || "")) throw new Problem("empty");
+    const words = shows(html || "") ? { html }
+      : { text: await given((done) => item.body.getAsync(Office.CoercionType.Text, done), OUTLOOK_MS) };
+    if (html === null && words.text === null) throw new Problem("unread");
+    if (!words.html && !shows(words.text || "")) throw new Problem("empty");
     const { displayName: name, emailAddress: address } = item.from || {};
     // The server puts them together, so what is a header and what isn't is decided in one place.
-    const raw = new TextEncoder().encode(JSON.stringify({ headers, name, address, subject, text, html }));
+    const raw = new TextEncoder().encode(JSON.stringify({ headers, name, address, subject, ...words }));
     if (raw.length > MOST) throw new Problem("too_big");
     const note = !/^(?!content-|mime-)[!-9;-~]+[ \t]*:/im.test(headers || "") ? "part" : large ? "no_files" : "words";
     return { subject, raw, note };
