@@ -424,7 +424,7 @@ def test_a_running_check_keeps_its_place_until_its_very_end(gmail, monkeypatch):
         while not go.is_set():
             await asyncio.sleep(0.01)
 
-    monkeypatch.setattr(app_module, "_gmail_scan", slow)
+    monkeypatch.setattr(app_module, "_button_scan", slow)
     monkeypatch.setattr(app_module, "_GMAIL_ANSWER_WAIT_S", 0.1)
     assert check(gmail).json()["status"] == "working"
     budget = app_module.app.state.work_budget
