@@ -143,6 +143,25 @@ def test_a_word_or_address_that_does_not_fit_is_left_out_whole(count, word):
     assert raw.split("\n\n", 1)[1] == ("Session " * count).strip()
 
 
+# Addresses can hold any letter, and in some scripts a letter has its marks or its voicing next to it.
+SCRIPTS = [("Session " * 247, "https://arts.example/\u4e88\u7d04\u30da\u30fc\u30b8\u6771\u4eac\u5927\u962a"),
+           ("Session " * 248 + "Go ", "https://\u6771\u4eac\u9280\u884c\u78ba\u8a8d.example/verify"),
+           ("Session " * 248, "arts.example/\u0e02\u0e48\u0e32\u0e27/\u0e27\u0e31\u0e19\u0e19\u0e35\u0e49"),
+           ("\u0e01" * 1999, "\u0e14\u0e35"), ("\u3042" * 1999, "\u304b\u3099"), ("\u3042" * 1998, "\U0001F44D\U0001F3FD\u200D\u2764"),
+           ("\u3042" * 1999, "\u1112\u1161\u11ab")]
+SCRIPT_NAMES = ["path", "host", "thai-path", "thai", "voiced", "emoji", "hangul"]
+
+
+@needs_node
+@pytest.mark.parametrize("before, last", SCRIPTS, ids=SCRIPT_NAMES)
+def test_in_any_script_an_address_or_a_letter_stays_whole(before, last):
+    raw = json.loads(run(email={**EMAIL, "text": before + last})["sent"][0]["body"])["raw"]
+    assert raw.split("\n\n", 1)[1] == before.strip()
+    # With room to spare all of it is sent.
+    raw = json.loads(run(email={**EMAIL, "text": before[80:] + last})["sent"][0]["body"])["raw"]
+    assert raw.split("\n\n", 1)[1] == before[80:] + last
+
+
 @needs_node
 def test_one_endless_word_is_not_read_and_the_pane_says_so():
     made = run(email={**EMAIL, "text": "a" * 2001})
@@ -224,8 +243,9 @@ def _code():
     return "\n".join((ADDIN / name).read_text(encoding="utf-8") for name in ("pane.js", "pane.html"))
 
 
+# (`background-attachment` is a style, and has nothing to do with attached files.)
 FORBIDDEN = re.compile(
-    r"display\w*Form|displayDialog|\bsend(?!er)\w*\s*\(|(send|save|set\w*|prepend|append\w*|add\w*|remove\w*|close)Async|attachment"
+    r"display\w*Form|displayDialog|\bsend(?!er)\w*\s*\(|(send|save|set\w*|prepend|append\w*|add\w*|remove\w*|close)Async|(?<!background)attachment"
     r"|\bews|makeEws|restUrl|convertTo\w*Id|CallbackToken|IdentityToken|AccessToken|\bauth\b|loadCustomProperties|roamingSettings|userProfile"
     r"|localStorage|sessionStorage|indexedDB|\.cookie|\bcaches\b|serviceWorker|innerHTML|outerHTML|insertAdjacent|\beval\b", re.I)
 
@@ -942,7 +962,19 @@ def test_a_word_or_address_that_does_not_fit_leaves_its_room_empty(pane, count, 
     assert _check(pane, html) == (("Session " * count).strip(), [])
 
 
+@pytest.mark.parametrize("before, last", SCRIPTS, ids=SCRIPT_NAMES)
+def test_in_any_script_an_address_or_a_letter_stays_whole_in_a_laid_out_email(pane, before, last):
+    assert _check(pane, f'<p style="overflow-wrap:anywhere">{before}{last}</p>')[0] == before.strip()
+    # Also where a part of it has a background of its own.
+    half = len(last) // 2
+    styled = f'{last[:half]}<b style="background:url(https://pics.example/a.png)">{last[half:]}</b>'
+    page = pane({**EMAIL, "html": f'<p style="overflow-wrap:anywhere">{before[-9:]}{styled}</p>', "phone": True}, SCAM)
+    _tap(page)
+    assert last in page.sent[0]["raw"]
+
+
 BLACK = "linear-gradient(#111,#111)"
+LETTERS = "-webkit-background-clip:text;background-clip:text"
 
 
 @pytest.mark.parametrize("style, sent", [
@@ -950,6 +982,11 @@ BLACK = "linear-gradient(#111,#111)"
     (f"background:{BLACK} 0 0/0 0,url(https://pics.example/a.png) 0 0/9px 0", False),
     (f"background-image:none,{BLACK},{BLACK};background-size:auto,0 0", True),      # the third one takes the first size again
     (f"background:url(https://pics.example/a,b.png) 0 0/9px 9px,{BLACK} 0 0/0 0", True),
+    # Too small for any browser to paint, or painted somewhere else.
+    (f"background:{BLACK} 0 0/min(0px,10%) 100% no-repeat", False), (f"background:{BLACK} 0 0/0.01px 0.01px no-repeat", False),
+    (f"background:{BLACK} 0 0/0.01px 0.01px", False), (f"background:{BLACK} 0 0/0.001% 0.001% no-repeat", False),
+    (f"background:{BLACK} -900px 0/90px 90px no-repeat", False), (f"background:{BLACK} calc(100% + 95px) 0/90px 90px no-repeat", False),
+    (f"background:{BLACK} 0 0/90px 90px no-repeat", True), (f"background:{BLACK} 0 0/3px 3px", True),
 ])
 def test_a_background_without_a_size_paints_nothing(pane, style, sent):
     decoy = f'<div style="{style};color:#fff">Draft <a href="https://draft.example/" style="color:inherit">note</a></div>'
@@ -995,8 +1032,108 @@ def test_what_somebody_can_scroll_to_counts_as_shown(pane):
     assert "day 24" in text and links == [f"https://plan.example/{n}" for n in range(25)]
     # But not when something lies over the box, whatever part of it shows.
     over = '<div style="position:relative"><div style="height:40px;overflow:auto">{}</div><i style="position:absolute;inset:0;background:#fff"></i></div>'
-    text, links = _check(pane, over.format("".join(f'<p><a href="https://plan{n}.example/">{"Morning session. " * 6}</a></p>' for n in range(30))) + ASK)
+    rows = "".join(f'<p><a href="https://plan{n}.example/">{"Morning session. " * 6}</a></p>' for n in range(30))
+    text, links = _check(pane, over.replace("#fff", "url(https://pics.example/a.png)").format(rows) + ASK)
     assert text.startswith("I need five gift cards for a client today.") and len(text) < 1050 and len(links) == 12
+    # Under a solid colour nobody can bring them into view.
+    text, links = _check(pane, over.format(rows) + ASK)
+    assert text.startswith("I need five gift cards for a client today.") and len(text) < 250 and len(links) <= 1
+
+
+@pytest.mark.parametrize("style, sent", [
+    ("background:#fff;color:#fff", False), ("background:#fff;color:transparent", False), ("color:transparent", False),
+    ("background:#111;color:transparent", True), ("background:linear-gradient(90deg,#c00,#00c);color:transparent", True),
+])
+def test_letters_painted_in_a_background_have_its_colour(pane, style, sent):
+    html = f'<div style="{style};{LETTERS}">Draft <a href="https://draft.example/" style="color:inherit">note</a></div>'
+    assert _check(pane, html + ASK)[1] == (["https://draft.example/"] if sent else [])
+    # A white box around the words is painted over letters like that.
+    inner = f'<div style="{style};{LETTERS}"><div style="background:#fff">Draft</div></div>'
+    assert "Draft" not in _check(pane, inner + ASK)[0]
+
+
+def test_a_border_is_on_the_edge_of_the_whole_box(pane):
+    """Also when something around it shows only a part of that box."""
+    box = '<div style="height:32px;overflow:hidden"><div style="height:100px;border:10px solid {};background:#fff;color:{};line-height:20px">Draft {}</div></div>'
+    link = '<a href="https://draft.example/" style="color:inherit">note</a>'
+    assert _check(pane, box.format("#fff", "#fff", link) + ASK) == ("I need five gift cards for a client today.", [])
+    assert _check(pane, box.format("#111", "#111", link) + ASK)[0].startswith("Draft note")
+    links = "".join(f'<p><a href="https://plan.example/{n}">Page{n}</a></p>' for n in range(20))
+    sent = _check(pane, f'<div style="height:48px;overflow:hidden"><div style="height:100px;overflow:auto;border:6px solid #ccc;background:#fff">'
+                        f'<div style="height:80px">Welcome</div>{links}</div></div>')[1]
+    # Scrolled all the way down, the last one still is below the part that shows.
+    assert sent == [f"https://plan.example/{n}" for n in range(19)]
+
+
+COVER = "position:sticky;top:0;background:#fff;z-index:9"
+PAGES = "".join(f'<p>Page{n} {"Programme " * 8}<a href="https://plan.example/{n}">more</a></p>' for n in range(25))
+UNSURE = f'<div style="background:url(https://pics.example/a.png)">{ASK}{DOC}</div>'
+
+
+@pytest.mark.parametrize("html", [
+    f'<div style="height:48px;overflow:auto"><div style="{COVER};height:48px"></div>{PAGES}</div>',
+    f'<div style="height:48px;overflow:auto"><div style="position:sticky;top:0;height:48px"><p style="margin:0;height:48px;background:#fff"></p></div>{PAGES}</div>',
+    f'<div style="height:48px;overflow:auto"><div style="{COVER};height:48px"></div><div style="height:200px"></div><div style="height:48px;overflow:auto">{PAGES}</div></div>',
+], ids=["words", "wrapped", "nested"])
+def test_what_stays_covered_however_it_is_scrolled_is_never_sent(pane, html):
+    text, links = _check(pane, html + UNSURE)
+    assert text.startswith("I need five gift cards for a client today.") and "Page" not in text and links == ["http://sign-in.example/verify"]
+
+
+def test_a_cover_that_leaves_room_hides_nothing(pane):
+    for style in (f"{COVER};height:20px", "position:sticky;top:0;height:20px;background:url(https://pics.example/a.png)"):
+        assert len(_check(pane, f'<div style="height:60px;overflow:auto"><div style="{style}"></div>{PAGES}</div>')[1]) == 25
+    # A cover we can't be sure of leaves what is under it for last.
+    seen = f'<div style="height:48px;overflow:auto"><div style="position:sticky;top:0;height:48px;background:url(https://pics.example/a.png)"></div>{PAGES}</div>'
+    text, links = _check(pane, seen + ASK + DOC)
+    assert text.startswith("I need five gift cards") and links[0] == "http://sign-in.example/verify" and len(links) == 13
+
+
+def test_a_box_in_a_box_is_judged_where_it_shows(pane):
+    """Something beside the inner box, over the outer one, doesn't touch what scrolls in the inner one."""
+    around = '<div style="position:relative"><div style="height:200px;overflow:auto"><div style="height:48px;overflow:auto;{}">{}</div></div>{}</div>'
+    banner = '<div style="position:absolute;left:0;top:100px;width:100%;height:48px;background:#111"></div>'
+    photo = '<img src="https://pics.example/b.png" style="position:absolute;left:0;top:100px;width:100%;height:48px">'
+    hidden = '<div style="height:100px"></div><p>Draft <a href="https://draft.example/" style="color:#fff">note</a></p>'
+    assert _check(pane, around.format("color:#fff", hidden, banner) + ASK) == ("I need five gift cards for a client today.", [])
+    rows = '<div style="height:80px">Welcome</div>' + "".join(f'<p><a href="https://plan.example/{n}">Page{n}</a></p>' for n in range(20))
+    assert _check(pane, around.format("", rows, photo))[1] == [f"https://plan.example/{n}" for n in range(20)]
+    button = '<div style="height:80px"></div><p><a href="http://sign-in.example/verify"><img src="https://pics.example/b.png" width="100" height="40"></a></p>'
+    plain = "".join(f'<p><a href="https://news{n}.example/">N{n}</a></p>' for n in range(24))
+    more = '<div style="height:48px;overflow:auto"><div style="height:80px"></div><a href="https://extra.example/">Extra</a></div>'
+    assert "http://sign-in.example/verify" in _check(pane, around.format("", button, banner) + plain + more)[1]
+
+
+def test_words_a_scroll_brings_over_another_colour_are_not_hidden(pane):
+    """White words below a dark strip show nothing there, until the box is scrolled and they lie on it."""
+    box = '<div style="background:{};height:30px"><div style="height:60px;overflow:auto"><div style="height:38px"></div><div style="color:#fff">Draft</div><div style="height:200px"></div></div></div><div style="height:60px"></div>'
+    assert _check(pane, box.format("#c00") + ASK)[0] == "I need five gift cards for a client today.\nDraft"
+    assert _check(pane, box.format("#fff") + ASK)[0] == "I need five gift cards for a client today."
+
+
+@pytest.mark.parametrize("way", ["row", "row-reverse", "column", "column-reverse"])
+@pytest.mark.parametrize("side", ["ltr", "rtl"])
+def test_a_box_scrolls_the_way_the_browser_says(pane, site, side, way):  # noqa: F811
+    cell = '<div style="flex:none;width:{}px;height:60px"><a href="https://plan.example/{}">Page{}</a></div>'
+    box = '<div dir="{}" style="display:flex;flex-direction:{};width:200px;height:60px;overflow:auto;{}">{}</div>'
+    cells = "".join(cell.format(210, n, n) for n in range(15))
+    assert sorted(_check(pane, box.format(side, way, "", cells))[1]) == sorted(f"https://plan.example/{n}" for n in range(15))
+    # Pushed to the far end, all but the last one stand where no scroll goes, but for Safari, where it does.
+    html = box.format(side, way, "justify-content:flex-end", cells)
+    page = pane({**EMAIL, "html": html, "phone": True}, SCAM)
+    bare = site[0].new_page()
+    bare.set_content(html)
+    far = bare.evaluate("""() => { const box = document.body.firstChild;
+        const [from, to] = [-1e6, 1e6].map((far) => { box.scrollTo(far, far); return box.scrollLeft + box.scrollTop; }); return to - from; }""")
+    bare.close()
+    _tap(page)
+    assert len(_said(page)[1]) == (15 if far > 500 else 1)
+
+
+def test_a_colour_some_browsers_leave_out_is_not_counted_on(pane):
+    """Safari and Firefox can skip the colour under a repeated background that has no size."""
+    text = _check(pane, f'<div style="background:{BLACK} 0 0/9px 0;background-color:#07c;color:#fff">Draft</div>{ASK}')[0]
+    assert text == "I need five gift cards for a client today.\nDraft"
 
 
 def _boxes(deep, contents, style=""):
