@@ -53,6 +53,7 @@ _STREAM_WAIT_SECONDS = 20
 # Gmail ends a tap on our button after 30 seconds, and the check needs most of those.
 _GMAIL_WAIT_SECONDS = 6
 _BUSY = "The scanner is busy. Please try again shortly."
+_NOT_OURS = "Check it on the CatPhish website."
 _LIMIT = "Too many scans. Please wait a minute before trying again."
 # While our database is stuck or the disk is full. Never names the fault.
 TROUBLE = "CatPhish is having trouble right now. Please try again in a few minutes."
@@ -316,10 +317,11 @@ class Attempts:
 class WorkGuard:
     """Apply the same limits before parsing HTTP uploads and WebSocket scans."""
 
-    def __init__(self, app, identity, switched_off=lambda path: False):
+    def __init__(self, app, identity, switched_off=lambda path: False, not_ours=lambda connection: False):
         self.app = app
         self.identity = identity
         self.switched_off = switched_off    # an address nobody can use yet has nothing to limit
+        self.not_ours = not_ours    # sent from somewhere else, so it goes no further
 
     async def __call__(self, scope, receive, send):
         websocket = scope["type"] == "websocket"
@@ -330,6 +332,10 @@ class WorkGuard:
         path = scope["path"]
         if path not in _PATHS or self.switched_off(path):
             return await self.app(scope, receive, send)
+        if self.not_ours(connection):
+            if websocket:
+                return await WebSocket(scope, receive, send).close(code=1008)
+            return await JSONResponse(refusal(path, _NOT_OURS, 403), 403)(scope, receive, send)
         budget = connection.app.state.work_budget
         try:
             who = await self.identity(connection)
