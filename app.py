@@ -55,7 +55,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, injection, local_llm,
-                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
+                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, outlook_addin, playbooks,
                         profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
                         userkey)
 from threadline.advice import advice_for
@@ -139,7 +139,8 @@ app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity,
                    switched_off=lambda path: (path == _GMAIL_CHECK and not _gmail_client_id())
                    or (path == _OUTLOOK_CHECK and not _outlook_button_on()),
-                   not_ours=lambda connection: _from_another_site(connection))
+                   not_ours=lambda connection: not _from_our_site(connection) if connection.url.path == _OUTLOOK_CHECK
+                   else _from_another_site(connection))
 
 
 async def _say_and_close(websocket: WebSocket, message: str) -> None:
@@ -306,7 +307,7 @@ async def security_headers(request: Request, call_next):
     # always at least one cache in the path (the reverse proxy, the
     # browser, whatever a corporate network runs). no-store closes the
     # whole class outright rather than trusting each one's defaults.
-    if request.url.path.startswith(("/api/", "/auth/")):
+    if request.url.path.startswith(("/api/", "/auth/")) or (request.url.path == _OUTLOOK_CHECK and _outlook_button_on()):
         h["Cache-Control"] = "no-store"
     else:
         # Pages and /static had no Cache-Control at all, so browsers guessed
@@ -2358,16 +2359,19 @@ async def _button_email(request: Request) -> bytes:
     return raw
 
 
-async def _button_scan(request: Request, raw: bytes, access: _ScanAccess) -> dict | None:
+async def _button_scan(request: Request, raw: bytes, access: _ScanAccess, in_pieces: bool = False) -> dict | None:
     """A guest's scan for a button in Gmail or Outlook, the same one the website
     runs, for as long as it takes. It is checked in memory and never saved.
     None when it failed."""
     try:
+        if in_pieces:
+            raw = await admission.in_thread(outlook_addin.put_together, raw)
         return gmail_addon.answer(await _whole_scan(
             ScanRequest.model_construct(raw=raw), request, Response(), None, None, access),
             words_only=request.headers.get("x-catphish-part") == "words")
     except Exception as e:
         logger.warning("%s: scan failed: %s", request.url.path, _where(e))
+        await admission.in_thread(_refund, access)      # once: a scan that is given back already stays so
         return None
 
 
@@ -3776,8 +3780,12 @@ async def outlook_check(request: Request):
     if not _from_our_site(request):
         raise HTTPException(403, "Check the email with the CatPhish button in Outlook.")
     raw = await _button_email(request)
+    await asyncio.to_thread(_check_guest_scans, request, False, None)      # before the email is read
+    in_pieces = request.headers.get("x-catphish-part") == "words"
+    if in_pieces and not await asyncio.to_thread(outlook_addin.has_words, raw):
+        raise HTTPException(400, "There is no email to check.")
     access = await asyncio.to_thread(_scan_access, request, None, None, False)
-    answer = await _while_connected(request.receive, _button_scan(request, raw, access))
+    answer = await _while_connected(request.receive, _button_scan(request, raw, access, in_pieces))
     if answer is _ABORTED:
         return Response(status_code=499)    # nobody is there to read it
     if answer is None:

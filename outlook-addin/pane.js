@@ -3,7 +3,8 @@
 // - Nothing of the email is read before the tap, and nothing is sent.
 // - One tap reads the open email once and sends it once, to CatPhish. The whole
 //   email goes as it arrived. When it is very large, or Outlook doesn't give it,
-//   its headers and its words go without the attached files, and the answer says so.
+//   its headers and its words go as Outlook gave them, without the attached files,
+//   and the answer says so.
 // - The email is never put on the page, so nothing in it can load or run.
 // - It only reads. It never opens, writes or changes an email.
 // - Nothing is kept on the device. The answer goes on the page as plain text.
@@ -11,7 +12,6 @@
   "use strict";
 
   const MOST = 1500000;         // bytes. The most CatPhish takes for one email
-  const MAX_HEADER = 512;       // letters of a name or a subject we write into a header
   const OUTLOOK_MS = 15000;     // how long Outlook gets to answer
   const SCAN_MS = 150000;       // longer than our server's own waiting line and time limits
   // Characters that show nothing. Not all of them count as spaces in JavaScript.
@@ -63,7 +63,7 @@
     });
   }
 
-  /** The open email as it goes to CatPhish. `note` says what was left out (NOTES). */
+  /** The open email, or its pieces, as it goes to CatPhish. `note` says what was left out (NOTES). */
   async function readEmail() {
     const inTime = await Promise.race([started, new Promise((resolve) => setTimeout(resolve, OUTLOOK_MS, null))])
       .catch(() => null);
@@ -79,20 +79,21 @@
     const { bytes, large } = decoded(file || "");
     if (bytes) return { subject, raw: bytes, note: "" };
 
-    const [headers, text, html] = await Promise.all([
+    // An email has one body. Outlook gives all of it as a page, and as text only if that fails.
+    const [headers, html] = await Promise.all([
       knows("1.8") ? given((done) => item.getAllInternetHeadersAsync(done), OUTLOOK_MS) : null,
-      given((done) => item.body.getAsync(Office.CoercionType.Text, done), OUTLOOK_MS),
       given((done) => item.body.getAsync(Office.CoercionType.Html, done), OUTLOOK_MS),
     ]);
-    if (text === null && html === null) throw new Problem("unread");
-    const words = [["text/plain", text], ["text/html", html]].filter(([, part]) => part && part.trim())
-      .map(([kind, part]) => [kind, new TextEncoder().encode(part)]);
-    if (!words.length) throw new Problem("empty");
-    if (words.reduce((sum, [, part]) => sum + part.length, 0) > MOST) throw new Problem("too_big");
-    const kept = allHeaders(headers || "");
-    const raw = new TextEncoder().encode(fromParts(withSender(kept, item.from, subject), words));
+    const words = shows(html || "") ? { html }
+      : { text: await given((done) => item.body.getAsync(Office.CoercionType.Text, done), OUTLOOK_MS) };
+    if (html === null && words.text === null) throw new Problem("unread");
+    if (!words.html && !shows(words.text || "")) throw new Problem("empty");
+    const { displayName: name, emailAddress: address } = item.from || {};
+    // The server puts them together, so what is a header and what isn't is decided in one place.
+    const raw = new TextEncoder().encode(JSON.stringify({ headers, name, address, subject, ...words }));
     if (raw.length > MOST) throw new Problem("too_big");
-    return { subject, raw, note: !kept.length ? "part" : large ? "no_files" : "words" };
+    const note = !/^(?!content-|mime-)[!-9;-~]+[ \t]*:/im.test(headers || "") ? "part" : large ? "no_files" : "words";
+    return { subject, raw, note };
   }
 
   /** Can this Outlook do what came with this version of Microsoft's list? */
@@ -103,62 +104,16 @@
   /** The email in the file Outlook made of it, or that it is too large to send whole. */
   function decoded(file) {
     const packed = file.replace(/\s+/g, "");
-    if (packed.replace(/=+$/, "").length * 3 / 4 >= MOST + 1) return { large: true };
-    try {
-      const bytes = Uint8Array.from(atob(packed), (letter) => letter.charCodeAt(0));
-      return bytes.some((byte) => byte > 32) ? { bytes } : {};
-    } catch { return {}; }      // then its parts are read instead
+    // Anything but Base64, or nothing that shows: then its parts are read instead.
+    const letters = packed.replace(/={1,2}$/, "");
+    if (/[^A-Za-z0-9+/]/.test(letters) || letters.length % 4 === 1 || letters !== packed && packed.length % 4) return {};
+    if (letters.length * 3 / 4 >= MOST + 1) return { large: true };
+    const bytes = Uint8Array.from(atob(packed), (letter) => letter.charCodeAt(0));
+    return shows(new TextDecoder().decode(bytes)) ? { bytes } : {};
   }
 
-  /** The headers of an email that is put together again, line by line. What said
-   *  how its own parts were packed is left out, and so is a line that is no
-   *  header: a program that reads the email could take it for the first words. */
-  function allHeaders(head) {
-    let keep = false;
-    return head.split(/\r\n|\r|\n/).filter((line) => {
-      if (!/^[ \t]/.test(line)) keep = /^[!-9;-~]+:/.test(line) && !/^(?:content-|mime-version:)/i.test(line);
-      return keep;
-    });
-  }
-
-  /** The same headers, with the sender and the subject Outlook shows when they aren't among them. */
-  function withSender(headers, from, subject) {
-    const has = (name) => headers.some((line) => line.toLowerCase().startsWith(`${name}:`));
-    const sender = has("from") ? "" : senderOf(from);
-    const about = has("subject") ? "" : coded(cut(inOneLine(subject), MAX_HEADER));
-    return [...headers, ...(sender ? [`From: ${sender}`] : []), ...(about ? [`Subject: ${about}`] : [])];
-  }
-
-  function senderOf(from) {
-    const address = String((from && from.emailAddress) || "").replace(/[\s<>]+/g, "");
-    // In quotes, or in code, nothing in a name can pass for the address.
-    const name = cut(inOneLine(String((from && from.displayName) || "").replace(/["\\]/g, "")), MAX_HEADER);
-    const shown = coded(name) === name ? `"${name}"` : coded(name);
-    return [name && name !== address ? shown : "", address && `<${address}>`].filter(Boolean).join(" ");
-  }
-
-  function inOneLine(text) { return text.replace(/[\p{Cc}\u2028\u2029]+/gu, " ").trim(); }
-
-  /** A text for a header. Anything but plain English letters and signs is written
-   *  in code, so a name or a subject can't add a header of its own. */
-  function coded(text) {
-    if (/^[ -~]*$/.test(text) && !text.includes("=?")) return text;
-    const words = [], letters = Array.from(text);
-    while (letters.length) words.push(`=?UTF-8?B?${inBase64(new TextEncoder().encode(letters.splice(0, 10).join("")))}?=`);
-    return words.join("\r\n ");
-  }
-
-  function inBase64(bytes) { return btoa(String.fromCharCode(...bytes)); }
-
-  /** An email put together from its headers and the words Outlook shows, without its files. */
-  function fromParts(headers, words) {
-    const lines = ["MIME-Version: 1.0", 'Content-Type: multipart/alternative; boundary="catphish-words"', ...headers, ""];
-    words.forEach(([kind, bytes]) => {
-      lines.push("--catphish-words", `Content-Type: ${kind}; charset=UTF-8`, "Content-Transfer-Encoding: base64", "");
-      for (let at = 0; at < bytes.length; at += 57) lines.push(inBase64(bytes.subarray(at, at + 57)));
-    });
-    return [...lines, "--catphish-words--", ""].join("\r\n");
-  }
+  /** Is there anything in this text but empty space? */
+  function shows(text) { return new RegExp(`[^${BLANK}\\p{Cc}]`, "u").test(text); }
 
   // ---- asking CatPhish ----------------------------------------------------
 
@@ -172,7 +127,7 @@
         credentials: "omit",
         cache: "no-store",
         redirect: "error",
-        headers: { "Content-Type": "message/rfc822", Accept: "application/json", "X-CatPhish-Guest-AI": "2",
+        headers: { Accept: "application/json", "X-CatPhish-Guest-AI": "2", "Content-Type": note ? "application/json" : "message/rfc822",
           ...(note ? { "X-CatPhish-Part": "words" } : {}) },
         body: raw,
         signal: stop.signal,
