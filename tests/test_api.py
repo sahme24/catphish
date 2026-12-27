@@ -483,13 +483,14 @@ def test_explain_retry_does_not_spend_quota(monkeypatch):
         "summary": "stub", "actions": []})
 
     # No scan yet -> nothing to retry.
-    early = {"case": {"verdict": "MALICIOUS", "score": 80}}
-    assert c.post("/api/explain", json=early).status_code == 400
+    user_id = c.get("/api/me").json()["user"]["id"]
+    never_scanned = app_module._case_ticket(user_id, app_module.scan("From: a@b.example\n\nHi", offline=True).to_dict())
+    assert c.post("/api/explain", json={"case": never_scanned}).status_code == 400
 
     raw = (app_module.SAMPLES / "phish-0ffice365.eml").read_text(encoding="utf-8")
     scanned = c.post("/api/scan", json={"raw": raw})
     assert scanned.status_code == 200
-    payload = {"case": scanned.json()}
+    payload = {"case": scanned.json()["case_ticket"]}
 
     # Retries have a separate cap so they cannot bypass the paid budget.
     responses = [c.post("/api/explain", json=payload)
@@ -513,7 +514,7 @@ def test_explain_retry_updates_the_report_and_history(monkeypatch):
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: {
         "risk_score": 97, "confidence": "HIGH",
         "summary": "Retry summary text", "actions": ["Delete it"]})
-    r = c.post("/api/explain", json={"case": scanned})
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]})
 
     assert r.status_code == 200
     body = r.json()
@@ -526,16 +527,15 @@ def test_explain_retry_updates_the_report_and_history(monkeypatch):
 
 
 def test_explain_rejects_a_malformed_case(monkeypatch):
-    # A case missing its findings can't produce a report. That is the
-    # caller's mistake, so it must be a 400 about the case and must not
-    # spend an AI call or blame the AI with a 502.
+    # A case this server didn't make is refused before it can spend an AI
+    # call, and it must not blame the AI with a 502.
     c = _signed_in_client()
     monkeypatch.setattr(app_module.ai, "is_configured", lambda: True)
     db.record_ai_use(c.get("/api/me").json()["user"]["id"])
     calls = []
     monkeypatch.setattr(app_module.ai, "analyze_case", lambda case, **kw: calls.append(case))
     r = c.post("/api/explain", json={"case": {"verdict": "MALICIOUS", "score": 80}})
-    assert r.status_code == 400
+    assert r.status_code == 403
     assert calls == []
 
 
@@ -843,14 +843,13 @@ def test_ws_investigate_requires_auth():
 
 
 def test_ws_investigate_rejects_a_malformed_case():
-    # A case the server can't rebuild would give a report that says nothing
-    # was found. It must be refused before any AI call is made.
+    # A case this server didn't make is refused before any AI call is made.
     c = _signed_in_client()
     with c.websocket_connect("/ws/investigate") as ws:
         ws.send_json({"case": {"score": 50}})
         msg = ws.receive_json()
     assert msg["type"] == "error"
-    assert "Malformed case" in msg["message"]
+    assert msg["message"] == app_module._CASE_REFUSED
 
 
 def test_ws_investigate_enforces_its_own_daily_allowance():
@@ -868,7 +867,7 @@ def test_ws_investigate_enforces_its_own_daily_allowance():
     os.environ["REPORTIT_AGENT_API_KEY"] = "test-key-never-used"
     try:
         with c.websocket_connect("/ws/investigate") as ws:
-            ws.send_json({"case": case})
+            ws.send_json({"case": case["case_ticket"]})
             msg = ws.receive_json()
     finally:
         if had_key is None:
@@ -1159,7 +1158,7 @@ def test_shared_ai_budget_rejects_retry_and_scan_before_provider(monkeypatch):
         assert "ai_opinion" not in result and result["outcome"]["label"] == "Nothing found by our checks"
     case = c.post("/api/scan", json={**payload, "offline": True}).json()
     db.record_ai_use(c.get("/api/me").json()["user"]["id"])
-    assert c.post("/api/explain", json={"case": case}).status_code == 429
+    assert c.post("/api/explain", json={"case": case["case_ticket"]}).status_code == 429
 
 
 def test_iphone_shortcut_link_must_be_an_icloud_shortcut(monkeypatch):

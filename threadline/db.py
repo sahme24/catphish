@@ -314,6 +314,7 @@ def init_db() -> None:
         conn.execute("DELETE FROM support_requests")
     purge_stale()
     _key_old_ip_hashes()
+    case_key()    # made before any scan needs it
     # Only answers from now on are news to the owner (mailer.report_wrong).
     with _connect() as conn:
         conn.execute("INSERT OR IGNORE INTO settings (key, value) SELECT 'wrong_reported',"
@@ -343,23 +344,34 @@ def _wipe_what_was_erased() -> None:
 # address, so only a form scrambled with this server's own key is kept.
 # --------------------------------------------------------------------------
 
-_ip_keys: dict[str, bytes] = {}    # database path -> the key kept in it
+_kept_keys: dict[tuple[str, str], bytes] = {}    # (database path, name) -> the key kept in it
+
+
+def _kept_key(name: str) -> bytes:
+    """A key of this server's own, made once and kept in the database."""
+    path = str(_db_path())
+    if (path, name) not in _kept_keys:
+        with _connect() as conn:
+            conn.execute("CREATE TABLE IF NOT EXISTS settings"
+                         " (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+                         (name, secrets.token_hex(32)))
+            _kept_keys[path, name] = conn.execute(
+                "SELECT value FROM settings WHERE key = ?", (name,)).fetchone()[0].encode()
+    return _kept_keys[path, name]
 
 
 def _ip_key() -> bytes:
     """REPORTIT_IP_KEY, or else a key made once and kept in the database."""
     if given := os.environ.get("REPORTIT_IP_KEY", "").strip():
         return given.encode()
-    path = str(_db_path())
-    if path not in _ip_keys:
-        with _connect() as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS settings"
-                         " (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
-            conn.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('ip_key', ?)",
-                         (secrets.token_hex(32),))
-            _ip_keys[path] = conn.execute(
-                "SELECT value FROM settings WHERE key = 'ip_key'").fetchone()[0].encode()
-    return _ip_keys[path]
+    return _kept_key("ip_key")
+
+
+def case_key() -> bytes:
+    """What the website's results are signed with (app._case_ticket). Kept, so a
+    page that is still open can go on after a restart."""
+    return _kept_key("case_key")
 
 
 def scramble(digest: str) -> str:

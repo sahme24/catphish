@@ -353,7 +353,7 @@ def test_closing_a_closer_look_stops_it_and_frees_the_place(signed_in, monkeypat
 
     monkeypatch.setattr(app_module.agent, "investigate", investigate)
     with client.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case})
+        ws.send_json({"case": case["case_ticket"]})
         assert thinking.wait(10)
         ws.close()
         assert stopped.wait(5)
@@ -378,11 +378,11 @@ def test_an_account_gets_one_review_at_a_time(signed_in, monkeypatch):
     busy = "The scanner is busy. Please try again shortly."
     first_device = client.cookies.get("__session")
     with client.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case})
+        ws.send_json({"case": case["case_ticket"]})
         assert thinking.wait(10)
         user = db.user_for_session(first_device)
         client.cookies.set("__session", db.create_session(user["id"]))
-        for path, body in (("/api/explain", {"case": case}), ("/api/open-link", {"ticket": {}, "link": 0})):
+        for path, body in (("/api/explain", {"case": case["case_ticket"]}), ("/api/open-link", {"ticket": {}, "link": 0})):
             assert client.post(path, json=body).json()["detail"]["message"] == busy
         with client.websocket_connect("/ws/investigate") as second:
             assert second.receive_json() == {"type": "error", "message": busy}
@@ -413,7 +413,7 @@ def test_a_closer_look_keeps_the_database_off_the_event_loop(signed_in, monkeypa
     monkeypatch.setattr(app_module.agent, "investigate", investigate)
     monkeypatch.setattr(db, "_connect", connect)
     with client.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case})
+        ws.send_json({"case": case["case_ticket"]})
         while (event := ws.receive_json())["type"] not in ("investigation_complete", "error"):
             pass
     assert event["type"] == "investigation_complete" and on_the_loop == []
@@ -428,7 +428,7 @@ def test_a_closer_look_that_cannot_be_saved_says_so(signed_in, stuck, monkeypatc
 
     monkeypatch.setattr(app_module.agent, "investigate", investigate)
     with client.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case})
+        ws.send_json({"case": case["case_ticket"]})
         while (event := ws.receive_json())["type"] not in ("investigation_complete", "error"):
             pass
     assert event == {"type": "error", "message": SCAN_TROUBLE}
