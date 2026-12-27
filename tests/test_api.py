@@ -952,7 +952,7 @@ def test_healthz_is_open_and_touches_nothing():
 
 def test_healthz_is_exempt_from_the_canonical_host_redirect():
     # The health check is called from inside the container as
-    # http://localhost:8080/healthz. Every other path 307s to the canonical
+    # http://localhost:8080/healthz. Every other path 308s to the canonical
     # domain, and if /healthz did too the probe would be testing DNS, TLS
     # and the reverse proxy instead of the process, and would fail on a
     # brand-new VM before the certificate exists.
@@ -964,7 +964,7 @@ def test_healthz_is_exempt_from_the_canonical_host_redirect():
     finally:
         app_module._CANONICAL_HOST = original
     assert health.status_code == 200
-    assert other.status_code == 307
+    assert other.status_code == 308
 
 
 _MINI_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -1340,5 +1340,5 @@ def test_pages_connect_only_to_our_own_site(monkeypatch, path, proxy, home, head
 def test_a_page_moving_to_our_address_names_no_other_site(monkeypatch):
     monkeypatch.setattr(app_module, "_CANONICAL_HOST", "catphishai.com")
     moved = client.get("/scan", headers={"Host": "evil.example"}, follow_redirects=False)
-    assert moved.status_code == 307 and moved.headers["location"] == "https://catphishai.com/scan"
+    assert moved.status_code == 308 and moved.headers["location"] == "https://catphishai.com/scan"
     assert "evil.example" not in moved.headers["Content-Security-Policy"]
