@@ -127,8 +127,27 @@ def test_the_request_is_the_one_the_extension_makes(email):
 @pytest.mark.parametrize("last", ["\u99c5", "\U0001F682"])
 def test_the_last_letter_is_never_cut_in_half(last):
     # An emoji is two halves in JavaScript, and half of one is no letter at all.
-    raw = json.loads(run(email={**EMAIL, "text": "a" * 1999 + last + "b" * 10})["sent"][0]["body"])["raw"]
-    assert raw.split("\n\n", 1)[1] == "a" * 1999 + last
+    start = "word " * 399 + "and "
+    raw = json.loads(run(email={**EMAIL, "text": f"{start}{last} more"})["sent"][0]["body"])["raw"]
+    assert len(start) == 1999 and raw.split("\n\n", 1)[1] == start + last
+
+
+# How often "Session " stands in front, and what no longer fits after it.
+TOO_LONG = [(100, "booklet" * 201), (100, "https://arts.example/" + "page" * 350), (249, "Wednesday"), (249, "https://arts.example/home")]
+
+
+@needs_node
+@pytest.mark.parametrize("count, word", TOO_LONG, ids=["word", "address", "weekday", "home"])
+def test_a_word_or_address_that_does_not_fit_is_left_out_whole(count, word):
+    raw = json.loads(run(email={**EMAIL, "text": "Session " * count + word + " end"})["sent"][0]["body"])["raw"]
+    assert raw.split("\n\n", 1)[1] == ("Session " * count).strip()
+
+
+@needs_node
+def test_one_endless_word_is_not_read_and_the_pane_says_so():
+    made = run(email={**EMAIL, "text": "a" * 2001})
+    assert "\n\n" not in json.loads(made["sent"][0]["body"])["raw"]
+    assert "We couldn't read this email's words" in words(made) and "not its words, links or attached files" in words(made)
 
 
 @needs_node
@@ -580,20 +599,22 @@ def test_reading_the_email_loads_nothing_at_all(pane, site, monkeypatch, ours): 
         # The answer brings letters of its own along, from the pane's own styles.
         assert [one for one in asked if not one[1].startswith("/static/fonts/")] == [("POST", "/api/scan", "", False)] and visits == set()
         # In a page without our rules the same email does load things, so this test would see it.
-        bare = site[0].new_page()
-        if ours:
-            bare.goto(site[1] + "/healthz")
-            bare.evaluate("(html) => { document.open(); document.write(html); document.close(); }", html)
-        else:
-            bare.set_content(html, wait_until="commit")
         def loads():
             return {query for _, path, query, _ in list(asked) if path == "/api/config"} if ours else set(visits)
-        # Not the page's own clock: loading all of this crashes one Safari.
-        until = time.monotonic() + 15
-        while len(loads()) < 10 and time.monotonic() < until:
-            time.sleep(0.2)
-        with contextlib.suppress(sync_api.Error):
-            bare.close()
+        # Loading all of this crashes one Safari, so a second page gets it without sound, video and add-ons.
+        for less in (html, re.sub(r"<(video|audio|object|embed)\b.*?>", "", html)):
+            bare = site[0].new_page()
+            with contextlib.suppress(sync_api.Error):
+                if ours:
+                    bare.goto(site[1] + "/healthz")
+                    bare.evaluate("(html) => { document.open(); document.write(html); document.close(); }", less)
+                else:
+                    bare.set_content(less, wait_until="commit")
+            until = time.monotonic() + 10       # not the page's own clock, which stops in a crash
+            while len(loads()) < 10 and time.monotonic() < until:
+                time.sleep(0.2)
+            with contextlib.suppress(sync_api.Error):
+                bare.close()
         assert len(loads()) >= 10
     finally:
         sender.shutdown()
@@ -841,8 +862,7 @@ def test_accents_never_hide_words_or_take_their_place(pane):
 
 
 @pytest.mark.parametrize("around", [
-    # A background that paints nothing, or somewhere else.
-    '<div style="color:#fff;background:linear-gradient(#000,#000) 0 0/0 0 no-repeat">{}</div>',
+    # A background that paints somewhere else.
     '<div style="color:#fff;background:linear-gradient(#000,#000) 0 0/9px 9px no-repeat">{}</div>',
     '<div style="background:#000;color:#fff;height:20px"><br>{}</div>', '<span style="background:#000;color:#fff"><div>{}</div></span>',
     '<div style="visibility:hidden;background:#000;color:#fff"><div style="visibility:visible">{}</div></div>',
@@ -912,7 +932,31 @@ def test_no_word_is_cut_where_the_room_ends(pane):
     words = [f"agenda{n}" for n in range(400)]
     for style in ("", "background:url(https://pics.example/a.png)"):
         assert set(_check(pane, f'<div style="{style}">{" ".join(words)}</div>')[0].split()) <= set(words)
-    assert len(_check(pane, f"<p style='word-break:break-all'>{'x' * 3000}</p>")[0]) == 2000
+
+
+@pytest.mark.parametrize("count, word", TOO_LONG, ids=["word", "address", "weekday", "home"])
+def test_a_word_or_address_that_does_not_fit_leaves_its_room_empty(pane, count, word):
+    # What we are less sure about doesn't take that room either.
+    maybe = '<div style="background:url(https://pics.example/a.png)">Calendar</div>'
+    html = f'<p style="overflow-wrap:anywhere">{"Session " * count}{word}</p>{maybe}'
+    assert _check(pane, html) == (("Session " * count).strip(), [])
+
+
+BLACK = "linear-gradient(#111,#111)"
+
+
+@pytest.mark.parametrize("style, sent", [
+    (f"background:{BLACK} 0 0/0 0 no-repeat", False), (f"background:{BLACK} 0 0/auto 0", False), (f"background:{BLACK} 0 0/0% 50px", False),
+    (f"background:{BLACK} 0 0/0 0,url(https://pics.example/a.png) 0 0/9px 0", False),
+    (f"background-image:none,{BLACK},{BLACK};background-size:auto,0 0", True),      # the third one takes the first size again
+    (f"background:url(https://pics.example/a,b.png) 0 0/9px 9px,{BLACK} 0 0/0 0", True),
+])
+def test_a_background_without_a_size_paints_nothing(pane, style, sent):
+    decoy = f'<div style="{style};color:#fff">Draft <a href="https://draft.example/" style="color:inherit">note</a></div>'
+    text, links = _check(pane, decoy + ASK)
+    assert ("Draft note" in text) is sent and (links == ["https://draft.example/"]) is sent
+    # The words are then on what is behind it.
+    assert _check(pane, f'<div style="background:#111">{decoy}</div>') == ("Draft note", ["https://draft.example/"])
 
 
 @pytest.mark.parametrize("cover", ["will-change:opacity", "will-change:isolation", "view-transition-name:cover"])
@@ -953,6 +997,46 @@ def test_what_somebody_can_scroll_to_counts_as_shown(pane):
     over = '<div style="position:relative"><div style="height:40px;overflow:auto">{}</div><i style="position:absolute;inset:0;background:#fff"></i></div>'
     text, links = _check(pane, over.format("".join(f'<p><a href="https://plan{n}.example/">{"Morning session. " * 6}</a></p>' for n in range(30))) + ASK)
     assert text.startswith("I need five gift cards for a client today.") and len(text) < 1050 and len(links) == 12
+
+
+def _boxes(deep, contents, style=""):
+    for _ in range(deep):
+        contents = f'<div style="height:48px;overflow:auto;{style}"><div style="height:90px">Welcome</div>{contents}</div>'
+    return contents
+
+
+@pytest.mark.parametrize("deep", [1, 2, 3])
+def test_what_takes_a_scroll_in_a_scroll_counts_as_shown(pane, deep):
+    """However deep it is. It leaves room for what is in view, and nothing outside lies over it."""
+    row = "".join(f'<p><a href="https://plan.example/{n}">Page{n}</a></p>' for n in range(30)) + "Programme " * 225
+    photo = '<a href="https://arts.example/photo"><img src="https://pics.example/b.png" width="180" height="85"></a>'
+    text, links = _check(pane, _boxes(deep, row) + photo + ASK)
+    assert "Welcome" in text and "I need five gift cards for a client today." in text and 1980 < len(text) <= 2000
+    assert links == ["https://arts.example/photo", *(f"https://plan.example/{n}" for n in range(24))]
+    # But not when a picture lies over the outer box.
+    cover = '<div style="position:relative">{}<img src="https://pics.example/b.png" style="position:absolute;left:0;top:0;width:100%;height:48px"></div>'
+    text, links = _check(pane, cover.format(_boxes(deep, row)) + ASK)
+    assert text.startswith("I need five gift cards for a client today.") and len(text) < 1060 and len(links) == 12
+
+
+@pytest.mark.parametrize("deep", [1, 2])
+def test_what_no_scroll_brings_into_view_is_never_sent(pane, deep):
+    # The first of these boxes shows only its top, so the end of what it holds stays out of sight.
+    long = "".join(f'<p><a href="https://plan.example/{n}">Page{n}</a></p>' for n in range(30))
+    cut = f'<div style="height:48px;overflow:hidden"><div style="height:400px;overflow:auto">{long}</div></div>'
+    text, links = _check(pane, _boxes(deep - 1, cut) + ASK)
+    assert "Page0" in text and "Page28" not in text and "https://plan.example/29" not in links
+    # All of it can be reached in a box that shows as a whole.
+    assert "https://plan.example/24" in _check(pane, f'<div style="height:400px;overflow:auto">{long}</div>')[1]
+
+
+@pytest.mark.parametrize("deep", [1, 2])
+def test_words_that_take_a_scroll_have_the_background_of_their_box(pane, deep):
+    white = "Pay the fee today."
+    for html in (_boxes(deep, white, "background:#111;color:#fff"), f'<div style="background:#111;color:#fff">{_boxes(deep, white)}</div>'):
+        assert white in _check(pane, html)[0]
+    # What lies further down the page isn't behind them.
+    assert white not in _check(pane, f'<div style="color:#fff">{_boxes(deep, white)}<div style="background:#111;height:400px"></div></div>{ASK}')[0]
 
 
 def test_a_gradient_that_cannot_hide_the_words_changes_nothing(pane):
