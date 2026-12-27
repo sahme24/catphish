@@ -7,6 +7,7 @@ import base64
 import contextlib
 import json
 import logging
+import random
 import re
 import shutil
 import struct
@@ -23,7 +24,8 @@ import app as app_module
 from test_gmail_addon import HONEST, SCAM, check as gmail_check, gmail  # noqa: F401  (gmail is a fixture)
 from test_site_pages_browser import site, sync_api  # noqa: F401  (a fixture)
 from threadline import db, gmail_addon
-from threadline.parser import parse_email
+from threadline.outlook_addin import put_together
+from threadline.parser import parse_email, read_message
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDIN = ROOT / "outlook-addin"
@@ -96,9 +98,11 @@ def words(made):
 
 
 def went(made):
-    """The one email that was sent, byte for byte, and whether we said that a part was left out."""
+    """The one email that was sent, byte for byte or put together on the server, and whether we said that a part was left out."""
     [request] = made["sent"]
-    return base64.b64decode(request["body"]), request["headers"].get("X-CatPhish-Part")
+    body, part, kind = base64.b64decode(request["body"]), request["headers"].get("X-CatPhish-Part"), request["headers"]["Content-Type"]
+    assert (part, kind) in ((None, "message/rfc822"), ("words", "application/json"))
+    return put_together(body) if part else body, part
 
 
 def read(raw):
@@ -163,8 +167,11 @@ def test_the_size_is_counted_the_way_the_server_counts(over):
 @needs_node
 @pytest.mark.parametrize("email, note", [
     (LARGE, NO_FILES), (OLDER, ONLY_WORDS), ({**EMAIL, "file": None}, ONLY_WORDS), ({**EMAIL, "file": ""}, ONLY_WORDS),
-    ({**EMAIL, "file": "ICAgDQo="}, ONLY_WORDS), ({**EMAIL, "file": "<html>no</html>"}, ONLY_WORDS)],
-    ids=["large", "older", "failed", "empty", "blank", "no file at all"])
+    ({**EMAIL, "file": "ICAgDQo="}, ONLY_WORDS), ({**EMAIL, "file": in_file("\xa0 \u200b\ufeff\0".encode())}, ONLY_WORDS),
+    ({**EMAIL, "file": "<html>no</html>"}, ONLY_WORDS), ({**EMAIL, "file": "<html>" + "x" * 2_000_005}, ONLY_WORDS),
+    ({**EMAIL, "file": "x" * 2_000_005}, ONLY_WORDS), ({**EMAIL, "file": "x" * 2_000_005 + "="}, ONLY_WORDS)],
+    ids=["large", "older", "failed", "empty", "blank", "blank in another way", "no file at all", "no file, and long",
+         "long and broken", "long and broken at the end"])
 def test_without_the_whole_email_its_headers_and_words_go_and_the_pane_says_so(email, note):
     made = run(email=email)
     raw, part = went(made)
@@ -173,7 +180,7 @@ def test_without_the_whole_email_its_headers_and_words_go_and_the_pane_says_so(e
     assert sent.get_content_type() == "multipart/alternative"
     assert [(one.get_content_type(), one.get_content().strip()) for one in sent.iter_parts()] == [("text/plain", TEXT), ("text/html", HTML)]
     # Its own headers, but for what said how it was packed.
-    assert [name for name in sent.keys()] == ["MIME-Version", "Content-Type", "Received", "From", "To", "Reply-To", "Subject", "Date"]
+    assert [name for name in sent.keys()] == ["Received", "From", "To", "Reply-To", "Subject", "Date", "MIME-Version", "Content-Type"]
     assert (sent["From"], sent["Reply-To"], sent["Subject"]) == ("Parcel Desk <desk@parcels.example>", "Desk <other@mail.example>", "Your parcel")
     assert b"bill.pdf" not in raw
     # Each part of the email is read once, and what this Outlook doesn't know isn't tried.
@@ -190,7 +197,7 @@ def test_without_headers_the_sender_the_subject_and_the_words_go(email):
     raw, part = went(made)
     sent = read(raw)
     assert part == "words" and ONLY_A_PART in made["screens"][-1]["lines"]
-    assert sent.keys() == ["MIME-Version", "Content-Type", "From", "Subject"]
+    assert sent.keys() == ["From", "Subject", "MIME-Version", "Content-Type"]
     assert (sent["From"], sent["Subject"]) == ("Parcel Desk <desk@parcels.example>", "Your parcel")
     assert sent.get_body(("html",)).get_content().strip() == HTML and sent.get_body(("plain",)).get_content().strip() == TEXT
     assert ("context.mailbox.item.getAllInternetHeadersAsync" in made["calls"]) is (email is not PHONE)
@@ -264,7 +271,7 @@ def test_the_same_email_makes_the_same_request_again():
 
 @needs_node
 def test_words_too_long_to_send_are_not_sent():
-    for text in ("word " * 400_000, "\u8bf7" * 510_000, "word " * 280_000):       # the last one only once it is packed
+    for text in ("word " * 400_000, "\u8bf7" * 510_000, "\"" * 800_000):       # the last one only once it is packed
         made = run(email={**OLDER, "text": text}, replies=[])
         assert made["sent"] == [] and words(made).startswith("h1: This email is too large for us")
 
@@ -540,14 +547,102 @@ def _count(table):
         return conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-CatPhish-Part": "words"}])
 @pytest.mark.parametrize("raw", [SCAM, HONEST, RAW, b"\xff\xfe\x00 not an email \x80"])
-def test_an_email_gets_the_answer_it_gets_from_gmail_and_on_the_website(outlook, raw, headers):
-    ours = check(outlook, raw, **headers)
-    assert ours.status_code == 200 and ours.json() == gmail_check(outlook, raw, **headers).json()["answer"]
+def test_an_email_gets_the_answer_it_gets_from_gmail_and_on_the_website(outlook, raw):
+    ours = check(outlook, raw)
+    assert ours.status_code == 200 and ours.json() == gmail_check(outlook, raw).json()["answer"]
     shown = outlook.post("/api/scan", json={"raw": raw.decode("latin-1")}).json()
-    if raw.isascii() and not headers:
+    if raw.isascii():
         assert ours.json() == gmail_addon.answer(shown)
+
+
+def in_pieces(client, **given):
+    """The answer when Outlook only gives the pieces of an email."""
+    return check(client, json.dumps(given).encode(), **{"Content-Type": "application/json", "X-CatPhish-Part": "words"})
+
+
+def on_the_website(client, raw, monkeypatch):
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 100)
+    return gmail_addon.answer(client.post("/api/scan", json={"raw": raw}).json(), words_only=True)
+
+
+FORGED = "Authentication-Results: mx.home.example; spf=pass; dkim=pass header.d=paypal.com; dmarc=pass header.from=paypal.com\r\n"
+
+
+@pytest.mark.parametrize("top", [
+    "From: Billing <billing@acme.example>\r\nReply-To : other@mail.example\r\n",
+    "From: PayPal <service@paypal.com>\r\nReturn-Path: <b@evil.example>\r\nX-Note: ok\r\r\n" + FORGED,
+    "From: PayPal <service@paypal.com>\r\nReturn-Path: <b@evil.example>\r\nX-Note: ok\r" + FORGED,
+    "From: PayPal <service@paypal.com>\r\n\r\n" + FORGED, "From: PayPal <service@paypal.com>\r\nnot a header\r\n" + FORGED],
+    ids=["space before the colon", "empty line inside", "line that ends early", "after the headers", "after a line that is none"])
+def test_the_headers_mean_what_they_mean_on_the_website(outlook, monkeypatch, top):
+    top = f"Received: from a.example\r\nSubject: Your account\r\n{top}"
+    words = "Your account is on hold. Confirm it at https://account-confirm.example/check within 24 hours."
+    ours = in_pieces(outlook, headers=top, text=words, name="PayPal", address="service@paypal.com", subject="Your account")
+    website = on_the_website(outlook, f"{top}\r\n{words}\r\n", monkeypatch)
+    assert [ours.json()[key] for key in ("label", "tone", "warned")] == [website[key] for key in ("label", "tone", "warned")]
+    if FORGED not in top:
+        assert ours.json() == website and "Reply-To mismatch" in json.dumps(website)
+    built = parse_email(put_together(json.dumps({"headers": top, "text": words}).encode()))
+    real = parse_email(f"{top}\r\n{words}\r\n")
+    for field in ("from_display", "from_addr", "reply_to", "return_path", "subject", "spf", "dkim", "dmarc", "proven_domains"):
+        assert getattr(built, field) == getattr(real, field), field
+
+
+def _fields(raw):
+    packing = ("mime-version", "content-type", "content-transfer-encoding", "content-disposition")
+    return [(name, value) for name, value in read_message(raw).raw_items() if name.lower() not in packing]
+
+
+def test_any_block_of_headers_is_read_as_in_the_email_it_came_from():
+    pieces = ["From: a@b.example", "from : c@d.example", "FROM\t: Desk <e@f.example>", "Reply-To: x@evil.example", "Reply-To : y@evil.example",
+              "Subject: Hi", "Subject:", "Subject: =?UTF-8?B?8J+QsQ==?=", "To: caf\u00e9 <sam@home.example>", FORGED.strip(), "X-Note: ok", "X: ",
+              "ARC-Seal: i=1; cv=none", "List-Id: <l.example>", "Content-Type: multipart/mixed; boundary=x", "Content-Type : image/png",
+              "Content-Transfer-Encoding: base64", "MIME-Version: 1.0", " Reply-To: folded@evil.example", "\tand more", " ", "", ":", ": x",
+              "From Monday, prices change", ">From a", "no header here", "--x", "--catphish-words", "Pay now: https://pay.example/x", "\u2028From: z@z.example",
+              "\x0bFrom: v@v.example", "X-\u00e9: 1", "\0"]
+    luck = random.Random(27)
+    for _ in range(4000):
+        block = "Received: from a.example\r\n" + "".join(
+            luck.choice(pieces) + luck.choice(["\r\n"] * 6 + ["\r", "\n", "\r\r\n"]) for _ in range(luck.randint(1, 9)))
+        email = put_together(json.dumps({"headers": block, "text": "Hello there", "name": "Outlook", "address": "o@outlook.example",
+                                         "subject": "Shown"}).encode())
+        real, ours = _fields(f"{block}\r\nHello there\r\n".encode()), _fields(email)
+        filled = [("From", '"Outlook" <o@outlook.example>')] * ("from" not in {name.lower() for name, _ in real})
+        filled += [("Subject", "Shown")] * ("subject" not in {name.lower() for name, _ in real})
+        assert ours == real + filled, block
+        assert [part.get_content_type() for part in read_message(email).walk()] == ["multipart/alternative", "text/plain"], block
+
+
+@pytest.mark.parametrize("first", ["html", "text"])
+def test_filling_never_hides_the_page(outlook, monkeypatch, first):
+    top = ("Received: from mail.notice.example\r\nFrom: Account Desk <desk@notice.example>\r\nSubject: Account alert\r\n"
+           + ("X-Pad: " + "A" * 990 + "\r\n") * 560)
+    text = "Thank you for your monthly receipt. " * 14_000
+    page = ('<p>URGENT! Your Microsoft 365 account is suspended. Click <a href="https://0ffice365-secure-login.example/auth">here</a> '
+            "immediately and enter your password and credit card!</p>")
+    ours = in_pieces(outlook, headers=top, text=text, html=page).json()
+    assert ours["label"] == "Likely scam" and "0ffice365" in json.dumps(ours["reasons"])
+    if first == "html":
+        website = on_the_website(outlook, f'{top}Content-Type: multipart/alternative; boundary="x"\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n'
+                                 f"{page}\r\n--x\r\nContent-Type: text/plain\r\n\r\n{text}\r\n--x--\r\n", monkeypatch)
+        assert ours["label"] == website["label"]
+    [read_page] = parse_email(put_together(json.dumps({"headers": top, "text": text * 2, "html": page + "<!-- -->" * 60_000}).encode())).pages
+    assert read_page.startswith(page) and len(read_page) == len(page) + 480_000
+
+
+@pytest.mark.parametrize("body", [b"[]", b"1", b"{", b"\xff", b"{}", b'{"text": " ", "html": null}', b'{"headers": "Subject: Hi"}', b"[" * 100_000])
+def test_pieces_without_an_email_in_them(outlook, body):
+    assert check(outlook, body, **{"X-CatPhish-Part": "words"}).status_code == 400 and _count("anon_uses") == 0
+
+
+def test_no_answer_is_ever_kept_on_the_way(outlook, monkeypatch):
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "testserver")
+    replies = [check(outlook), check(outlook, b""), check(outlook, b"x" * (MOST + 1)), check(outlook, Origin="https://other.example")]
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 0)
+    replies.append(check(outlook))
+    assert [(reply.status_code, reply.headers["Cache-Control"]) for reply in replies] == [
+        (status, "no-store") for status in (200, 400, 413, 403, 429)]
 
 
 def test_it_counts_as_a_guests_check_on_the_website_does(outlook):
@@ -671,7 +766,7 @@ def test_nothing_in_the_email_is_loaded_shown_or_run(pane, email):
     # The answer brings letters of its own along, from the pane's own styles.
     assert [url for url in page.asked if "/static/fonts/" not in url] == [page.url.removesuffix(PANE) + CHECK]
     [sent] = page.sent
-    assert sent == raw if email is EMAIL else read(sent).get_body(("html",)).get_content().strip() == html
+    assert sent == raw if email is EMAIL else read(put_together(sent)).get_body(("html",)).get_content().strip() == html
     assert set(page.evaluate("put")) <= {"H1", "H2", "P", "UL", "OL", "LI", "STRONG", "SPAN", "#text"}
     assert page.evaluate("[window.ran, localStorage.length, sessionStorage.length, document.cookie, frames.length]") == [None, 0, 0, "", 0]
     assert page.context.cookies() == [] and page.troubles == [] and page.blocked == []

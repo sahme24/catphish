@@ -55,7 +55,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, local_llm,
-                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
+                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, outlook_addin, playbooks,
                         profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
                         userkey)
 from threadline.advice import advice_for
@@ -306,7 +306,7 @@ async def security_headers(request: Request, call_next):
     # always at least one cache in the path (the reverse proxy, the
     # browser, whatever a corporate network runs). no-store closes the
     # whole class outright rather than trusting each one's defaults.
-    if request.url.path.startswith(("/api/", "/auth/")):
+    if request.url.path.startswith(("/api/", "/auth/")) or (request.url.path == _OUTLOOK_CHECK and _outlook_button_on()):
         h["Cache-Control"] = "no-store"
     else:
         # Pages and /static had no Cache-Control at all, so browsers guessed
@@ -3716,6 +3716,10 @@ async def outlook_check(request: Request):
     if not _from_our_site(request):
         raise HTTPException(403, "Check the email with the CatPhish button in Outlook.")
     raw = await _button_email(request)
+    if request.headers.get("x-catphish-part") == "words":
+        raw = await asyncio.to_thread(outlook_addin.put_together, raw)
+        if raw is None:
+            raise HTTPException(400, "There is no email to check.")
     access = await asyncio.to_thread(_scan_access, request, None, None, False)
     answer = await _while_connected(request.receive, _button_scan(request, raw, access))
     if answer is _ABORTED:

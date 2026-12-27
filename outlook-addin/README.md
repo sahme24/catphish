@@ -11,9 +11,11 @@ Opening Outlook, an email or the pane reads nothing. After a tap on **Check this
 | When | What goes to CatPhish | What the pane says was left out |
 |---|---|---|
 | Outlook gives the email as a file (Mailbox 1.14) of at most 1,500,000 bytes | The whole email as it arrived, with its headers and attached files | Nothing |
-| The file is larger | The headers and the words, as text and HTML, without the attached files | The email is very large, and its files and pictures weren't looked at |
+| The file is larger | The headers and the words as Outlook gives them, as text and HTML, without the attached files | The email is very large, and its files and pictures weren't looked at |
 | Outlook is older, or doesn't give the file | The same | Outlook only gave the words |
 | Outlook doesn't give the headers either, as on phones | The sender, the subject and the words | Outlook only gave a part of the email |
+
+When Outlook gives only pieces, the server puts the email together (`threadline/outlook_addin.py`) and reads it the way it reads every other email, so the same headers and words mean the same as on the website.
 
 The pane never puts the email on the page, so nothing in it can load or run. No other website can ask for a check, and the server only answers while the button is on.
 
