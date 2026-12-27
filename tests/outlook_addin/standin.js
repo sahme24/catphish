@@ -2,6 +2,10 @@
 // strict: only what the pane may use exists here, everything it touches is
 // written down in `calls`, and anything else stops the run.
 //
+// The email: { from, subject, file, headers, text, html }, where a part that is
+// missing is one Outlook fails to give, and `knows` is the last version of
+// Microsoft's list (Mailbox 1.x) this Outlook knows: 5 on a phone.
+//
 // In a browser it takes the place of office.js: window.openEmail is the email,
 // and window.calls the list. In Node it also stands in for the page:
 //   input (JSON on stdin): { email, taps, whileWaiting, replies, offline, hurry }
@@ -29,6 +33,7 @@ function standInForOffice(email, calls) {
     subject: email.subject === null ? { getAsync() {} } : email.subject || '',
     body: { getAsync(kind, done) { calls.push('read as ' + kind); answer(done, email[kind]); } },
     getAllInternetHeadersAsync(done) { answer(done, email.headers); },
+    getAsFileAsync(done) { answer(done, email.file); },
   };
   return watch('', {
     onReady: () => (email.never ? new Promise(() => {}) : Promise.resolve({ host: 'Outlook', platform: 'OfficeOnline' })),
@@ -37,7 +42,7 @@ function standInForOffice(email, calls) {
     MailboxEnums: { ItemType: { Message: 'message', Appointment: 'appointment', plain: true }, plain: true },
     context: {
       mailbox: email.elsewhere ? undefined : { item: email.none ? null : item },
-      requirements: { isSetSupported: (name, version) => name === 'Mailbox' && version === '1.8' && !email.phone },
+      requirements: { isSetSupported: (name, version) => name === 'Mailbox' && Number(version.split('.')[1]) <= (email.knows || 16) },
     },
   });
 }
@@ -79,11 +84,11 @@ function runInNode() {
       createElement: (tag) => new Element(tag),
     }, 'cookie', keeps('cookie')),
     navigator: { onLine: !input.offline },
-    AbortController, URL, console,
+    AbortController, TextEncoder, atob, btoa, console,
     setTimeout: (does, wait, ...rest) => setTimeout(does, input.hurry ? wait / 500 : wait, ...rest),
     clearTimeout,
     fetch: async (url, options) => {
-      sent.push({ url, ...options, signal: undefined });
+      sent.push({ url, ...options, signal: undefined, body: Buffer.from(options.body).toString('base64') });
       for (let i = 0; i < (input.whileWaiting || 0); i++) tap();
       await new Promise((resolve) => setTimeout(resolve, 5));
       screen();

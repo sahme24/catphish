@@ -9,6 +9,8 @@ signed it, Google issued it, it was made for our own button and it hasn't
 expired. Nothing else in the request says who is asking. Of the token only the
 account's number is used, and app.py scrambles it before it is counted.
 
+The button in Outlook (outlook-addin/) shows the same answer, from answer().
+
 Nothing here logs a token or a word of anyone's email.
 """
 
