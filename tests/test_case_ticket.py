@@ -93,7 +93,8 @@ def _altered(result):
     milder = {**case, "score": 0, "verdict": "LIKELY CLEAN", "findings": []}
     text = json.dumps(milder, separators=(",", ":"))
     yield "nothing", {}
-    yield "the whole result", result
+    yield "a result with no signed copy", {k: v for k, v in result.items() if k != "case_ticket"}
+    yield "a result around a changed copy", {**result, "case_ticket": {**good, "evidence": text}}
     yield "a case written by hand", {**milder, "case_id": "ABC123"}
     yield "another case under the old signature", {**good, "evidence": text}
     yield "one more space", {**good, "evidence": good["evidence"] + " "}
@@ -124,6 +125,22 @@ def test_only_the_signed_case_is_accepted(site):
         assert event == {"type": "error", "message": app_module._CASE_REFUSED}, what
     assert site.asked == [] and site.spent() == spent
     assert db.user_scans(site.uid) == before
+
+
+def test_a_page_from_before_this_release_goes_on(site):
+    """A page loaded before tickets existed sends its whole result. Only the
+    signed copy inside it is read: the fields around it change nothing."""
+    result = site.scan()
+    milder = {**result, "score": 0, "verdict": "LIKELY CLEAN", "findings": [], "history_row": None}
+    reply = site.retry(milder)
+    assert reply.status_code == 200
+    [asked] = site.asked
+    assert asked["score"] == result["outcome"]["case_score"] and asked["findings"] == result["findings"]
+    assert db.user_scans(site.uid)[0]["score"] == 60
+    then = {**result, **reply.json(), "findings": []}
+    event = site.look(then)
+    assert event["type"] == "investigation_complete"
+    assert site.asked[-1]["findings"] == result["findings"]
 
 
 def test_a_signed_case_belongs_to_one_account_and_ends(site, monkeypatch):
