@@ -99,6 +99,15 @@ _ABOUT_THE_BRAND = re.compile(rf"{_A_BRAND}[^.!?]{{0,80}}{_DEAL}|{_DEAL}[^.!?]{{
 _GATEWAY = "Sent through an email-to-SMS gateway"
 # More than a plain http link, capitals or one pressing word, which ordinary emails have too.
 _A_REAL_SIGN = 10
+_A_SMALL_SIGN = 5
+_A_SHORT_LINE = 40      # words
+# An address that a phone company gives a phone: the number itself, or one of the sites that turn an email into a text.
+_A_PHONE = re.compile(r"(?:(?:\+?1[-.]?)?[2-9]\d\d[-.]?[2-9]\d\d[-.]?\d{4}|\+\d{8,15})@")
+_TEXT_GATEWAYS = frozenset((
+    "txt.bell.ca", "txt.bellmobility.ca", "pcs.rogers.com", "msg.telus.com", "msg.koodomobile.com", "text.mts.net", "sms.sasktel.com",
+    "txt.freedommobile.ca", "txt.att.net", "mms.att.net", "vtext.com", "vzwpix.com", "tmomail.net", "messaging.sprintpcs.com",
+    "pm.sprint.com", "email.uscc.net", "mms.uscc.net", "sms.cricketwireless.net", "mms.cricketwireless.net", "mymetropcs.com",
+    "sms.myboostmobile.com", "msg.fi.google.com", "txt.voice.google.com", "mailmymobile.net", "text.republicwireless.com"))
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
@@ -112,11 +121,21 @@ def _from_an_address() -> Finding:
                    "companies rarely text from an email address.", category="sender")
 
 
-def _sent_as_a_text(words: str, findings: list[Finding]) -> bool:
+def _is_a_text_gateway(sender: str) -> bool:
+    sender = sender.strip().lower()
+    return bool(_A_PHONE.match(sender)) or sender.rpartition("@")[2] in _TEXT_GATEWAYS
+
+
+def _sent_as_a_text(message: str, findings: list[Finding]) -> bool:
     """True if a message with an email address as its sender counts as a text sent through a gateway. People also paste
     an email here and type who sent it, and every email comes from an address. So the address only adds to another sign
-    of a scam, one that weighs something by itself, and never to a page of words: that is an email and no text."""
-    return len(words.split()) < _A_PAGE and any(f.weight >= _A_REAL_SIGN for f in findings if f.category != "sender")
+    of a scam, one that weighs something by itself, and never to a page of words: that is an email and no text. One short
+    line looks like a text, without the greeting and the name below that an email has, so there a small sign will do."""
+    words = len(message.split())
+    strongest = max((f.weight for f in findings if f.category != "sender"), default=0)
+    if strongest >= _A_REAL_SIGN:
+        return words < _A_PAGE
+    return strongest >= _A_SMALL_SIGN and words < _A_SHORT_LINE and len(message.strip().splitlines()) == 1
 
 
 def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = False) -> list[Finding]:
@@ -351,6 +370,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     letter = shown and (without_app(shown.letter) or words_of_email(text)) or ""
     if from_picture:
         message = letter or words_of_sender(message)
+    a_text = bool(seen_sender) or _is_a_text_gateway(sender)     # and surely no email
     if sender.strip():
         seen_sender = ""
     links = list(dict.fromkeys([m.rstrip(".,;") for m in URL_RE.findall(text)] + bare_links(text)))
@@ -456,11 +476,13 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
                                     activity=activity)
     if enrich:
         findings += enrich(sender, urls)
-    # Only now is it clear whether anything else is wrong. A picture that shows the address on top is one of a text.
-    if sender.strip() and not _sent_as_a_text(everything, findings):
-        findings = [_from_an_address() if f.title == _GATEWAY else f for f in findings]
-    # The base models weigh in last, so they can see what the rules found.
-    findings += base_models.findings("sms", message, findings, activity=activity)
+    # Only now is it clear whether anything else is wrong. The base models weigh in last, so they can see what the rules
+    # found. An address that may say nothing is no reason for them, but a scam they know is one to count the address.
+    unsure = [f for f in findings if f.title == _GATEWAY] if not a_text and not _sent_as_a_text(everything, findings) else []
+    known = base_models.findings("sms", message, [f for f in findings if f not in unsure], activity=activity)
+    if unsure and not _sent_as_a_text(everything, known):
+        findings = [_from_an_address() if f in unsure else f for f in findings]
+    findings += known
     findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
 
     # The end of an ordinary email often holds a number too, so there the warning has to be about it.
