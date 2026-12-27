@@ -138,7 +138,8 @@ async def _work_identity(connection):
 app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity,
                    switched_off=lambda path: (path == _GMAIL_CHECK and not _gmail_client_id())
-                   or (path == _OUTLOOK_CHECK and not _outlook_button_on()))
+                   or (path == _OUTLOOK_CHECK and not _outlook_button_on()),
+                   not_ours=lambda connection: _from_another_site(connection))
 
 
 async def _say_and_close(websocket: WebSocket, message: str) -> None:
@@ -1538,7 +1539,7 @@ async def api_scan_image(request: Request, response: Response,
     with no special cases. The raw image is never stored.
     """
     # Pictures come from our own page, our extension, or a program.
-    if not _from_our_site(request) and not request.headers["origin"].startswith(_EXTENSIONS):
+    if _from_another_site(request):
         raise HTTPException(403, "Upload the screenshot on the CatPhish website.")
     declared = request.headers.get("content-length", "")
     if declared.isdigit() and int(declared) > _MAX_IMAGE_BODY_BYTES:
@@ -2433,6 +2434,11 @@ def _from_our_site(connection) -> bool:
     if home.hostname == _CANONICAL_HOST:
         ours.add(f"{home.scheme}://{home.netloc}")
     return origin in ours
+
+
+def _from_another_site(connection) -> bool:
+    """Whether a page that is neither ours nor an extension's sent this."""
+    return not _from_our_site(connection) and not connection.headers["origin"].startswith(_EXTENSIONS)
 
 
 @app.websocket("/ws/scan")
