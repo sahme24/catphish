@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CatPhish AI · Scan architecture</title>
+<meta name="description" content="See how CatPhish AI checks a message, from the moment you send it to the answer you get back.">
+<link rel="canonical" href="https://catphishai.com/architecture">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="CatPhish AI">
+<meta property="og:title" content="CatPhish AI · Scan architecture">
+<meta property="og:description" content="See how CatPhish AI checks a message, from the moment you send it to the answer you get back.">
+<meta property="og:url" content="https://catphishai.com/architecture">
+<meta property="og:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CatPhish AI logo, an orange line-drawn lynx head, with the words: Smells phishy? Ask the cat.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
+<meta name="twitter:title" content="CatPhish AI · Scan architecture">
+<meta name="twitter:description" content="See how CatPhish AI checks a message, from the moment you send it to the answer you get back.">
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:light dark;--ink:var(--foreground,light-dark(#0F0F0F,#F6F6F6));--sub:color-mix(in srgb,var(--ink) 78%,transparent);--line:var(--border,light-dark(#E2E2E2,#3D3D3D));--tile:var(--card,light-dark(#F4F4F4,#171717));--gold:var(--chart-3,light-dark(#C25E0C,#FF8B2B));--sea:var(--chart-2,light-dark(#13773A,#43C774));--violet:var(--chart-4,light-dark(#664a9e,#cdadff));--bend:var(--radius,14px)}
@@ -12,7 +27,7 @@ body{margin:0;color:var(--ink);background:light-dark(#FFFFFF,#0A0A0A);font:0.875
 main{margin:18px auto;max-width:880px;width:calc(100% - 4px)}
 header,footer,.row,.tag,.wire,.key,button,nav{display:flex;align-items:center}
 header{gap:9px;font-size:0.875rem;font-weight:750;letter-spacing:-.02em}
-header small{margin-left:auto;color:var(--sub);font:0.6875rem var(--font-mono,monospace);letter-spacing:.06em}
+header h1{margin:0 0 0 auto;color:var(--sub);font:0.6875rem var(--font-mono,monospace);letter-spacing:.06em}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header svg{color:var(--gold);width:27px;height:27px}
 nav{margin:18px 0 8px;gap:5px;flex-wrap:wrap}
@@ -48,7 +63,7 @@ button:hover,button:focus-visible{outline:2px solid var(--gold);outline-offset:1
 footer{align-items:flex-start;gap:10px;color:var(--sub);font-size:0.75rem;margin:15px 2px}
 footer svg{width:17px;height:17px;flex:none}
 @media(max-width:35.625em){
-main{margin:10px auto}header small{font-size:0.625rem}nav{display:grid;grid-template-columns:1fr 1fr}button{justify-content:center}
+main{margin:10px auto}header h1{font-size:0.625rem}nav{display:grid;grid-template-columns:1fr 1fr}button{justify-content:center}
 .tier{grid-template-columns:1fr;gap:8px;border-left:1.5px solid var(--line);padding-left:14px;margin-left:11px}
 .join,.tier .node:after{display:none}
 .tier .node:before{height:1.5px;width:14px;left:-15px;top:50%}
@@ -59,7 +74,7 @@ main{margin:10px auto}header small{font-size:0.625rem}nav{display:grid;grid-temp
 </head>
 <body>
 <main>
-<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <small role="heading" aria-level="1">SCAN ARCHITECTURE · 1.7</small></header>
+<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <h1>SCAN ARCHITECTURE · 1.7</h1></header>
 <nav aria-label="Choose a scan path">
 <button aria-pressed="true" data-path="full">AI scan</button>
 <button aria-pressed="false" data-path="basic">Basic scan</button>
