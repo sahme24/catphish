@@ -608,8 +608,9 @@ def test_a_later_ai_review_follows_the_list(site, later, to, key):
     # The page can't say who the sender is, or that it was proven.
     sent = {**result, "sender_list": {"sender": "x@example.com", "list": "trusted"},
             "headers": {**result["headers"], "from_addr": "x@example.com"}}
-    assert sam.post("/api/explain", json={"case": sent}).status_code == 403
-    for case in (result["case_ticket"], app_module._case_ticket(sam.uid, sent)):
+    without = {k: v for k, v in sent.items() if k != "case_ticket"}
+    assert sam.post("/api/explain", json={"case": without}).status_code == 403
+    for case in (result["case_ticket"], sent, app_module._case_ticket(sam.uid, sent)):
         r = sam.post("/api/explain", json={"case": case})
         assert r.status_code == 200, r.text
         reviewed = r.json()
@@ -902,9 +903,11 @@ def test_the_same_message_pasted_and_fetched_is_one_case(site):
 def test_a_case_number_nobody_gave_out_is_refused(site, bad):
     sam = person()
     result = fetch(sam)
+    before = db.user_scans(sam.uid)
+    del result["case_ticket"]
     r = sam.post("/api/explain", content=json.dumps({"case": {**result, "case_id": bad}}),
                  headers={"Content-Type": "application/json"})
-    assert r.status_code == 403
+    assert r.status_code == 403 and db.user_scans(sam.uid) == before
 
 
 @pytest.mark.parametrize("seed", range(4))

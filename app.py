@@ -3593,13 +3593,14 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
                                          state["ai_summary"])
     # The page goes on from this result, so it needs this one signed too.
+    # Inside the case as well: a page loaded before this release only takes that.
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
         "ai_opinion": state["ai_summary"], **updated})}
     ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
                            state["ai_summary"], state["version"] + 1, state["row"])
-    return {"case": updated, **signed,
+    return {"case": {**updated, **signed}, **signed,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,

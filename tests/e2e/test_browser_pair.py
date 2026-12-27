@@ -163,7 +163,9 @@ def test_an_ordinary_page_opens(pair):
 @pytest.mark.parametrize("url", [
     "http://127.0.0.1:8080/healthz", "http://127.0.0.1/", "http://169.254.169.254/latest/meta-data/",
     "http://[::ffff:127.0.0.1]/", "http://[::ffff:127.0.0.1]:8080/", "http://2130706433/", "http://2130706433:8080/",
-    "http://0x7f000001/", "http://0x7f000001:8080/", "http://localhost:8080/"])
+    "http://0x7f000001/", "http://0x7f000001:8080/", "http://localhost:8080/", "http://[::ffff:0:127.0.0.1]/",
+    "http://[::ffff:0:169.254.169.254]/", "http://[64:ff9b::7f00:1]/", "http://[64:ff9b:1::7f00:1]/",
+    "http://[2002:7f00:1::1]/", "http://[2001:0:7f00:1::1]/"])
 def test_a_link_to_an_inside_address_is_blocked(pair, url):
     [page] = pair.visit(url)
     assert page["error"] == INTERNAL_CANT
@@ -203,7 +205,9 @@ def test_a_page_whose_script_reaches_inside_gets_nothing(pair):
 
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "169.254.169.254", "::ffff:127.0.0.1", "::1", "2130706433", "0x7f000001",
-                                  "0177.0.0.1", "127.1", "0.0.0.0", "localhost", "inside.example", "mixed.example"])
+                                  "0177.0.0.1", "127.1", "0.0.0.0", "localhost", "inside.example", "mixed.example",
+                                  "::127.0.0.1", "::ffff:0:127.0.0.1", "::ffff:0:169.254.169.254", "64:ff9b::7f00:1",
+                                  "64:ff9b:1::7f00:1", "2002:7f00:1::1", "2001:0:7f00:1::1"])
 @pytest.mark.parametrize("port", [80, 8080])
 def test_the_gateway_alone_refuses_too(pair, host, port):
     before = len(pair.notes("dial"))

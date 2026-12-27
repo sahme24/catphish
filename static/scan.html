@@ -2095,6 +2095,7 @@ async function openAnyway(number){
   if (!data) { answerLost(offer.links[number]); return; }
 
   Object.assign(currentCase, data.case);
+  delete currentCase.case_ticket;   // never in an export
   askOffer = data.open_links;
   caseTicket = data.case_ticket || null;
   const page = data.page;

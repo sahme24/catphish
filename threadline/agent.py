@@ -435,10 +435,6 @@ async def investigate(case: dict, open_page, on_step=None,
             else:
                 result = [{"type": "text", "text": model_text(part["text"])[:4000]}
                           for part in result if part["type"] == "text"]
-            if block.name != "open_in_sandbox":    # those pages were read as they came
-                told += injection.injection_findings(*(
-                    line for text in ([result] if isinstance(result, str) else [part["text"] for part in result])
-                    for line in text.splitlines()), page=True)
             steps.append(step)
             if on_step is not None:
                 await on_step(step)
