@@ -981,6 +981,8 @@ def _find_source(raw: bytes) -> tuple[bytes, bytes]:
     start, names, top = 0, set(), True      # top: only headers so far
     end = (len(text) if len(text) <= _MAX_ABOVE
            else max(text.rfind(b"\n", 0, _MAX_ABOVE), text.rfind(b"\r", 0, _MAX_ABOVE), 0) or _MAX_ABOVE)
+    if text[end - 1:end + 1] == b"\r\n":
+        end -= 1        # before the line break, not inside it: a lone "\r" there would start an empty line
     for line in _LINE_RE.finditer(text, 0, end):
         if name := (line[1] or b"").lower():
             start = start if names else line.start()
