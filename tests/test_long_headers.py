@@ -57,3 +57,16 @@ def test_ordinary_long_headers_are_left_alone():
     assert email.from_addr == "sam@shop.example"
     assert email.attachments[0]["filename"] == "請" * 80 + ".pdf"
     assert email.to_addr == ""      # which of them is you?
+
+
+@pytest.mark.parametrize("lines", [150, 205, 400])
+@pytest.mark.parametrize("end", ["\n", "\r\n"])
+def test_a_long_top_is_read_the_same_whatever_ends_its_lines(lines, end):
+    raw = (("X-Pad: " + "a" * 990 + end) * lines + "From: Your Bank <alerts@bank.example>" + end
+           + "Reply-To: help@other.example" + end
+           + "Authentication-Results: mx.example; spf=fail; dkim=fail; dmarc=fail header.from=bank.example" + end
+           + "Subject: Your account" + end + end + "Hello." + end)
+    email = parse_email(raw.encode())
+    assert (email.from_addr, email.reply_to, email.spf, email.dkim, email.dmarc) == (
+        "alerts@bank.example", "help@other.example", "fail", "fail", "fail")
+    assert email.body_seen.strip() == "Hello."
