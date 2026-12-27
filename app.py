@@ -54,7 +54,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, local_llm,
+from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, injection, local_llm,
                         mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, playbooks,
                         profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
                         userkey)
@@ -1527,6 +1527,8 @@ async def _whole_scan(req, request, response, user, own_key, access):
             if r.get("screenshot")
             and len(r["screenshot"]) <= _SANDBOX_MAX_SHOT_B64]
     _offer_links(result, case, user, access)
+    if user is not None:
+        result["case_ticket"] = _case_ticket(user["id"], result)
     return result
 
 
@@ -2078,6 +2080,7 @@ async def _detonate_case(case, offline: bool, on_result=None, boxes: bool = Fals
 
     if results:
         case.findings += await _ages_behind(case, results)
+        case.findings += open_link.new_findings(case, injection.page_findings(*results))
         count_twins_once(case.findings)
         # Findings changed, so score and verdict have to be recomputed rather
         # than left at whatever the pre-sandbox pass decided.
@@ -2712,6 +2715,8 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         result["investigation"] = _investigation_ticket(user["id"], result)
     if not extension:
         _offer_links(result, case, user, access)
+        if user is not None:
+            result["case_ticket"] = _case_ticket(user["id"], result)
     await send("scan_complete", data=result)
 
 
@@ -2992,7 +2997,10 @@ def api_explain(req: ExplainRequest, request: Request,
             status_code=503,
             detail="The AI analyst isn't configured on this server. Add an "
                    "ANTHROPIC_API_KEY to .env to enable it.")
-    if len(str(req.case)) > 100_000:
+    sent = _signed_case(req.case, user["id"])
+    if sent is None:
+        raise HTTPException(status_code=403, detail=_CASE_REFUSED)
+    if len(str(sent)) > 100_000:
         raise HTTPException(status_code=413, detail="Case payload too large.")
     # On the server's key this endpoint exists only to retry a scan that
     # already spent a quota slot. Requiring a recorded use in the window
@@ -3003,25 +3011,16 @@ def api_explain(req: ExplainRequest, request: Request,
             raise HTTPException(
                 status_code=400,
                 detail="Nothing to retry: run a scan first.")
-    heuristic = req.case.get("score")
-    if type(heuristic) is not int or heuristic < 0 or heuristic > 100:
-        raise HTTPException(status_code=400,
-                            detail="The case is missing its 0-100 score.")
     # The case's own score, not the one shown with its result.
-    heuristic = case_score(req.case)
-    # Rebuilt before the AI call so a malformed case is a 400 about the
-    # case, not a 502 blaming the AI.
-    try:
-        case = case_from_dict(req.case)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=f"Malformed case: {e}")
-    if _missed_a_link(user["id"], req.case):
+    heuristic = case_score(sent)
+    case = case_from_dict(sent)
+    if _missed_a_link(user["id"], sent):
         raise HTTPException(status_code=409, detail=open_link.STALE)
     if own_key is None:
         _reserve_ai_retry(user["id"])
     admission.work_began()
     try:
-        opinion = plain_opinion(ai.analyze_case({**req.case, "score": heuristic},
+        opinion = plain_opinion(ai.analyze_case({**sent, "score": heuristic},
                                                 api_key=own_key))
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
@@ -3060,33 +3059,34 @@ def api_explain(req: ExplainRequest, request: Request,
                             detail="Couldn't reach the AI analyst. Check the "
                                    "server's network connection.")
 
-    run = _run_so_far(req.case, case)
+    run = _run_so_far(sent, case)
     run.ai_name = _ai_name(own_key)
     run.own_key = own_key is not None
     # Everything downstream of the score has to follow it, as on a fresh
     # scan: the advice list, the exported report, and the history row.
     # Before this, a retry changed only the badge, so the downloaded report
     # still carried the old score and no AI summary.
-    view = _saved_sender_view(user, req.case.get("history_row"), case)
+    view = _saved_sender_view(user, sent.get("history_row"), case)
     presented = _apply_later_opinion(case, shown, opinion, run, view)
-    row = req.case.get("history_row")
+    row = sent.get("history_row")
     # The page offers this when no AI has read the message yet. If one has, a
     # second quick look can add to its result and never take it back.
     db.update_scan_result(user["id"], row, case.case_id, case.verdict,
                           case.confidence, case.score, presented["outcome"]["key"],
-                          req.case.get("links_opened"),
+                          sent.get("links_opened"),
                           checks_only=outcome.grey(presented["outcome"]), view=view,
-                          seen=("", 0) if req.case.get("ai_opinion") else _result_sent(req.case))
+                          seen=("", 0) if sent.get("ai_opinion") else _result_sent(sent))
     presented = _as_kept(user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
-    _note_review(user["id"], req.case)
-    return {"score": case.score, "verdict": case.verdict,
-            "confidence": case.confidence,
-            "summary": opinion["summary"], "actions": opinion["actions"],
-            "scam_type": case.scam_type,
-            "rules_verdict": case.rules_verdict,
-            **presented,
-            "report_markdown": report}
+    _note_review(user["id"], sent)
+    reply = {"score": case.score, "verdict": case.verdict,
+             "confidence": case.confidence,
+             "summary": opinion["summary"], "actions": opinion["actions"],
+             "scam_type": case.scam_type,
+             "rules_verdict": case.rules_verdict,
+             **presented,
+             "report_markdown": report}
+    return {**reply, "case_ticket": _case_ticket(user["id"], {**sent, **reply, "ai_opinion": True})}
 
 
 # The longest one deep investigation may run, start to finish. The agent's
@@ -3136,8 +3136,8 @@ async def ws_investigate(websocket: WebSocket,
                          session_cookie: str = Cookie(default="", alias=_COOKIE)):
     """Deep investigation of a case the person has already scanned.
 
-    The page sends {"case": <the case it is showing>}. The agent then
-    investigates on its own, and each step is streamed as it finishes, so
+    The page sends {"case": <the case_ticket of the result it is showing>}.
+    The agent then investigates on its own, and each step is streamed as it finishes, so
     the person watches the work happen instead of a spinner. The result
     replaces the case's score, advice, report and history row, exactly as
     the AI retry does.
@@ -3166,12 +3166,16 @@ async def ws_investigate(websocket: WebSocket,
         if type(req) is not dict or type(req.get("case")) is not dict:
             await send("error", message="Send the case to investigate.")
             return
+        case_data = await asyncio.to_thread(_signed_case, req["case"], user["id"])
+        if case_data is None:
+            await send("error", message=_CASE_REFUSED)
+            return
         own_key, key_error = _ws_user_key(req, user)
         if key_error:
             await send("error", message=key_error)
             return
         await _while_connected(websocket.receive,
-                               _investigate(req["case"], user, own_key, False, send))
+                               _investigate(case_data, user, own_key, False, send))
     except sqlite3.OperationalError as e:
         logger.warning("database unavailable: %s", e)
         await send("error", message=admission.SCAN_TROUBLE)
@@ -3192,18 +3196,60 @@ def _case_signature(user_id, expires, evidence):
     return hmac.new(_INVESTIGATION_SECRET, message, hashlib.sha256).hexdigest()
 
 
+_TICKET_FIELDS = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
+                  "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
+                  "language", "sandbox", "rules_verdict", "ai_plan", "activity", "link_check",
+                  "from_screenshot", "ai_sent_to", "history_row", "outcome")
+
+
 def _investigation_ticket(user_id, result):
-    keys = ("case_id", "kind", "verdict", "confidence", "score", "headers", "auth",
-            "urls", "findings", "chain", "body_preview", "attachments", "scam_type",
-            "language", "sandbox", "rules_verdict", "ai_plan", "activity", "link_check",
-            "from_screenshot", "ai_sent_to", "history_row", "outcome")
-    case = {k: result[k] for k in keys if k in result}
+    case = {k: result[k] for k in _TICKET_FIELDS if k in result}
     if len(str(case)) > _MAX_CASE_CHARS:
         return None
     expires = int(time.time()) + 900
     evidence = json.dumps(case, separators=(",", ":"), ensure_ascii=True)
     return {"expires": expires, "evidence": evidence,
             "signature": _case_signature(user_id, expires, evidence)}
+
+
+# The website's results stay on the page for as long as somebody leaves it open,
+# so theirs last as long as a sign-in does, restarts included.
+_CASE_TICKET_S = db.SESSION_DAYS * 86400
+_CASE_REFUSED = "This result can't be checked again. Scan the message again first."
+
+
+def _website_signature(user_id: int, expires: int, evidence: str) -> str:
+    message = f"website:{user_id}:{expires}:{evidence}".encode()
+    return hmac.new(db.case_key(), message, hashlib.sha256).hexdigest()
+
+
+def _case_ticket(user_id: int, result: dict) -> dict:
+    """A website result as this server made it, signed for the account it was
+    made for. The page sends it back unchanged for an AI retry or a deep
+    investigation, and nothing else it holds is read."""
+    case = {k: result[k] for k in (*_TICKET_FIELDS, "links_opened") if k in result}
+    if "sandbox" in case:
+        case["sandbox"] = [{k: v for k, v in res.items() if k not in ("screenshot", "trick")}
+                           for res in case["sandbox"]]
+    case["ai_opinion"] = bool(result.get("ai_opinion"))
+    expires = int(time.time()) + _CASE_TICKET_S
+    evidence = json.dumps(case, separators=(",", ":"), ensure_ascii=True)
+    return {"expires": expires, "evidence": evidence,
+            "signature": _website_signature(user_id, expires, evidence)}
+
+
+def _signed_case(ticket, user_id: int) -> dict | None:
+    """The case in a ticket this server signed for this account, else None."""
+    if type(ticket) is not dict:
+        return None
+    evidence, expires, signature = (ticket.get(k) for k in ("evidence", "expires", "signature"))
+    if (ticket.keys() != {"evidence", "expires", "signature"}
+            or type(evidence) is not str or not evidence.isascii()
+            or type(expires) is not int or expires <= time.time()
+            or type(signature) is not str or not re.fullmatch("[0-9a-f]{64}", signature)
+            or not hmac.compare_digest(signature, _website_signature(user_id, expires, evidence))):
+        return None
+    return json.loads(evidence)
 
 
 @app.post("/api/investigate")
@@ -3357,6 +3403,8 @@ async def _investigate(case_data, user, own_key, extension, send):
         # comes from the score, and the advice, report and history follow it.
         opinion = plain_opinion(result["opinion"])
         run.deep_steps = result["steps"]
+        # What the agent's tools read counts before its opinion does.
+        open_link.count_findings(case, result.get("findings") or [])
         shown = ai.apply_opinion(case.score, opinion, case.findings)
         presented = _apply_later_opinion(case, shown, opinion, run, view)
         await admission.in_thread(
@@ -3374,7 +3422,7 @@ async def _investigate(case_data, user, own_key, extension, send):
     presented = await admission.in_thread(_as_kept, user["id"], row, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
-    await send("investigation_complete", data={
+    data = {
         "score": case.score, "verdict": case.verdict,
         "confidence": case.confidence,
         "summary": opinion["summary"], "actions": opinion["actions"],
@@ -3387,7 +3435,10 @@ async def _investigate(case_data, user, own_key, extension, send):
         "steps": run.deep_steps,
         "deep_uses_left": (None if own_key is not None
                            else max(_DEEP_DAILY_LIMIT - used - 1, 0)),
-    })
+    }
+    if not extension:
+        data["case_ticket"] = _case_ticket(user["id"], {**case_data, **data, "ai_opinion": True})
+    await send("investigation_complete", data=data)
 
 
 # ---- "Open it anyway": one link we skipped, because the person asked --------
@@ -3537,10 +3588,14 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "links_opened": state["version"] + 1, **shown}
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
                                          state["ai_summary"])
+    # The page goes on from this result, so it needs this one signed too.
+    signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
+        **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
+        "ai_opinion": state["ai_summary"], **updated})}
     ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
                            state["ai_summary"], state["version"] + 1, state["row"])
-    return {"case": updated,
+    return {"case": updated, **signed,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
                      "screenshot": shot if shot and len(shot) <= _SANDBOX_MAX_SHOT_B64 else None,

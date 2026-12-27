@@ -608,7 +608,8 @@ def test_a_later_ai_review_follows_the_list(site, later, to, key):
     # The page can't say who the sender is, or that it was proven.
     sent = {**result, "sender_list": {"sender": "x@example.com", "list": "trusted"},
             "headers": {**result["headers"], "from_addr": "x@example.com"}}
-    for case in (result, sent):
+    assert sam.post("/api/explain", json={"case": sent}).status_code == 403
+    for case in (result["case_ticket"], app_module._case_ticket(sam.uid, sent)):
         r = sam.post("/api/explain", json={"case": case})
         assert r.status_code == 200, r.text
         reviewed = r.json()
@@ -670,7 +671,9 @@ def look(site, client, result, score=5, steps=(), opens=(), signed=True, fails=N
     async def send(kind, **kw):
         sent.append((kind, kw))
         return True
-    asyncio.run(app_module._investigate(json.loads(json.dumps(result)), {
+    case = json.loads(json.dumps(result)) if signed else \
+        app_module._signed_case(result["case_ticket"], client.uid)
+    asyncio.run(app_module._investigate(case, {
         "id": client.uid, "email": "sam@example.org", "name": "Test"}, None, signed, send))
     return sent[-1][1].get("data"), sent[-1]
 
@@ -782,15 +785,15 @@ def test_a_dangerous_page_counts_when_the_investigation_breaks_off(site, links, 
     _, (kind, said) = look(site, sam, result, opens=[LINK], fails=fails)
     assert kind == "error" and "still stands" in said["message"] and last(sam)["outcome"] == "nothing_found"
     links.update(TRAP)
-    done, (kind, _) = look(site, sam, result, opens=[LINK], fails=fails)
+    done, (kind, _) = look(site, sam, result, opens=[LINK], fails=fails, signed=False)
     assert kind == "investigation_complete" and done["outcome"]["key"] != "nothing_found"
     assert "stopped before the AI could answer" in done["summary"]
     assert {c["name"]: c["status"] for c in done["checks"]}["AI review"] == "failed"
     same_as_history(sam, done)
     # What the page had before can't undo it, and what it has now can go on.
-    r = sam.post("/api/explain", json={"case": result})
+    r = sam.post("/api/explain", json={"case": result["case_ticket"]})
     assert r.status_code == 409 and last(sam)["outcome"] == done["outcome"]["key"]
-    after = sam.post("/api/explain", json={"case": {**result, **done}}).json()
+    after = sam.post("/api/explain", json={"case": done["case_ticket"]}).json()
     assert after["outcome"]["key"] != "nothing_found"
     same_as_history(sam, after)
 
@@ -813,7 +816,8 @@ def test_an_investigation_only_touches_the_scan_it_belongs_to(site, links):
     result = fetch(sam, gmail(QUIET))
     links.update(TRAP)
     for row in (theirs["history_row"], other["history_row"], "1", None, 2 ** 70, -1, True):
-        done, _ = look(site, sam, {**result, "history_row": row}, opens=[LINK], signed=False)
+        case = {"case_ticket": app_module._case_ticket(sam.uid, {**result, "history_row": row})}
+        done, _ = look(site, sam, case, opens=[LINK], signed=False)
         assert done["outcome"]["key"] != "nothing_found"
         assert {r["outcome"] for c in (sam, alex) for r in c.get("/api/history").json()["scans"]} == {"nothing_found"}
 
@@ -849,7 +853,7 @@ def test_a_page_with_an_older_scan_learns_what_a_newer_one_found(site, links, bo
         assert fetch(sam, raw)["outcome"]["key"] == "likely_scam"
         answer(site, 5)
         assert [r["outcome"]["key"] for r in (
-            [sam.post("/api/explain", json={"case": old}).json()] if step == 0 else
+            [sam.post("/api/explain", json={"case": old["case_ticket"]}).json()] if step == 0 else
             [look(site, sam, old)[0]] if step == 1 else [_open(sam, old)])] == ["likely_scam"]
         assert last(sam)["outcome"] == "likely_scam"
 
@@ -900,7 +904,7 @@ def test_a_case_number_nobody_gave_out_is_refused(site, bad):
     result = fetch(sam)
     r = sam.post("/api/explain", content=json.dumps({"case": {**result, "case_id": bad}}),
                  headers={"Content-Type": "application/json"})
-    assert r.status_code == 400 and "Malformed case" in r.text
+    assert r.status_code == 403
 
 
 @pytest.mark.parametrize("seed", range(4))
@@ -922,7 +926,7 @@ def test_the_page_never_says_less_than_history(site, links, seed):
         elif what == "look":
             result = look(site, sam, old, rng.choice([5, 30]), opens=rng.choice([[], [LINK]]))[0]
         else:
-            r = sam.post("/api/explain", json={"case": old}) if what == "retry" else \
+            r = sam.post("/api/explain", json={"case": old["case_ticket"]}) if what == "retry" else \
                 sam.post("/api/open-link", json={"ticket": old["open_links"]["ticket"], "link": 0})
             result = r.json().get("case", r.json()) if r.status_code == 200 else None
         if result:
@@ -957,7 +961,7 @@ def test_a_second_review_never_takes_back_what_a_first_one_found(site):
         site.setattr(app_module.ai, "analyze_case", lambda case, **kw: None)
         unread = fetch(sam, gmail(QUIET))
         answer(site, 60)
-        first = sam.post("/api/explain", json={"case": unread}).json()
+        first = sam.post("/api/explain", json={"case": unread["case_ticket"]}).json()
         assert first["outcome"]["key"] == "likely_scam"
         answer(site, 5)
         if step == "look":
@@ -965,7 +969,7 @@ def test_a_second_review_never_takes_back_what_a_first_one_found(site):
         else:
             # "again" is a page that has had its review and asks once more.
             sent = {**unread, **first, "ai_opinion": {"summary": first["summary"]}} if step == "again" else unread
-            later = sam.post("/api/explain", json={"case": sent}).json()
+            later = sam.post("/api/explain", json={"case": sent["case_ticket"]}).json()
         assert later["outcome"]["key"] == "likely_scam" and later["checks"][0]["name"] == "Earlier check"
         same_as_history(sam, later)
 
@@ -980,7 +984,7 @@ def test_a_page_with_an_older_score_never_takes_back_a_newer_one(site, step):
     assert careful(result) and result["score"] < 40
     db.raise_scan_result(sam.uid, result["history_row"], "SUSPICIOUS", "MEDIUM", 43, "cant_confirm", 0)
     answer(site, 5)
-    later = look(site, sam, result)[0] if step == "look" else sam.post("/api/explain", json={"case": result}).json()
+    later = look(site, sam, result)[0] if step == "look" else sam.post("/api/explain", json={"case": result["case_ticket"]}).json()
     assert careful(later) and later["score"] == 43
     same_as_history(sam, later)
 
@@ -1057,7 +1061,7 @@ def test_a_list_changed_after_the_scan_only_adds(site, body, before, after):
         mark(sam, after)
         answer(site, 5)
         later = look(site, sam, result)[0] if step == "look" else \
-            sam.post("/api/explain", json={"case": result}).json()
+            sam.post("/api/explain", json={"case": result["case_ticket"]}).json()
         assert careful(later), step
         assert later["sender_list"]["list"] == after
         same_as_history(sam, later)
