@@ -389,6 +389,8 @@ def _sender(case) -> dict:
                           "your mail app and take the picture again, and we can compare it with the name.")
         if _has(case, "Sender not provided"):
             return _check("Sender", SKIPPED, "No number or address was given.")
+        if _has(case, "Sent from an email address"):
+            return _check("Sender", DONE, "It came from an email address. For an email that alone says nothing.")
         return _check("Sender", DONE, "Nothing unusual about the number.")
     results = [case.auth.get(k) for k in ("spf", "dkim", "dmarc")]
     if not case.headers.get("from_addr"):
