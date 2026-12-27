@@ -3717,7 +3717,7 @@ async def outlook_check(request: Request):
         raise HTTPException(403, "Check the email with the CatPhish button in Outlook.")
     raw = await _button_email(request)
     if request.headers.get("x-catphish-part") == "words":
-        raw = await asyncio.to_thread(outlook_addin.put_together, raw)
+        raw = await admission.in_thread(outlook_addin.put_together, raw)
         if raw is None:
             raise HTTPException(400, "There is no email to check.")
     access = await asyncio.to_thread(_scan_access, request, None, None, False)
