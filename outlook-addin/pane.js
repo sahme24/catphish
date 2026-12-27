@@ -43,8 +43,9 @@
   const IN_WORD = /[^\s\u2588\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303F\uFF00-\uFFEF]/u;
   // An address can hold any letter, but for spaces, quotes and the full stops and brackets of Chinese and Japanese.
   const IN_ADDRESS = /[^\s\u2588<>"\u201C\u201D\u3000-\u3003\u3008-\u3011\uFF08\uFF09\uFF0C\uFF1B]/u;
-  // Knows what is one letter on the screen, in any language. An older browser doesn't have it.
-  const letterCutter = typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  // These know what is one letter on the screen, and one word, in any language. An older browser doesn't have them.
+  const [letterCutter, wordCutter] = ["grapheme", "word"].map((granularity) => (typeof Intl.Segmenter === "function" ? new Intl.Segmenter(undefined, { granularity }) : null));
+  const LONGEST = 30;           // letters. Where words are written without spaces, a longer row isn't one word or name
   const PILE = /\p{M}[\p{M}\p{Default_Ignorable_Code_Point}]{4,}/gu;
   // What the browser says of a gradient, next to its colours. Anything else in there may be a picture.
   const GRADIENT = new RegExp("[a-z-]*gradient\\(|\\b(to|at|from|in|top|left|right|bottom|center|circle|ellipse|(closest|farthest)-(side|corner)|calc|none"
@@ -387,7 +388,7 @@
       const box = overlap(own.box(node), at.around.reach);
       const picture = pictureRank(node, at, box);
       // A finger lands on a link whether it can be seen or not.
-      const lands = at.taps !== "none" && (big(box, FINGER) || at.moving) && (picture !== null || !at.link || underCover(at, box) !== "covered");
+      const lands = at.taps !== "none" && (big(box, FINGER) || at.moving) && (picture !== null || !at.link || underCover(at, box) !== "hidden");
       if (picture === null && !lands) return;
       const uses = at.name === "img" && own.read(node, "usemap");
       if (uses) mapped.set(uses.replace(/^[^#]*#/, ""), { box, rank: picture || DOUBTFUL });
@@ -880,11 +881,12 @@
      *  words themselves, other words included. It can lie behind them or on top. */
     function besides(node, at, line, leaf, far = false) {
       if (!painted) {
-        painted = { all: [], rows: new Map(), tall: [] };
+        painted = { all: [], stuck: [], rows: new Map(), tall: [] };
         const put = (one) => one.boxes.forEach((box) => {
           if (!(box.right > box.left && box.bottom > box.top)) return;
           const item = { ...one, box };
           painted.all.push(item);
+          if ((one.by || one.stuckTo).stuck.length) painted.stuck.push(item);
           const [first, last] = [Math.floor(box.top / ROW), Math.floor(box.bottom / ROW)];
           if (last - first > 40) painted.tall.push(item);
           else for (let row = first; row <= last; row++) painted.rows.get(row)?.push(item) || painted.rows.set(row, [item]);
@@ -912,10 +914,13 @@
           if (!other.gone && shows(other) && !other.shut && (inked || !(colour && colour[3] < 0.02))) put({ words, by: other, colour, unknown: inked, shades: [], lane: other.flow.lane, boxes: boxes.map((box) => overlap(grown(box, -1), other.flow.reach)) });
         });
       }
-      const near = new Set(painted.tall);
-      const [first, last] = [Math.floor(line.top / ROW), Math.floor(line.bottom / ROW)];
-      for (let row = first; row <= Math.min(last, first + 40); row++) (painted.rows.get(row) || []).forEach((one) => near.add(one));
-      compared += near.size;
+      const nearTo = (area) => {
+        const [first, last] = [Math.floor(area.top / ROW), Math.floor(area.bottom / ROW)];
+        const near = new Set(last - first <= 40 ? painted.tall : painted.all);
+        if (last - first <= 40) for (let row = first; row <= last; row++) (painted.rows.get(row) || []).forEach((one) => near.add(one));
+        compared += near.size;
+        return [...near];
+      };
       const lane = at.name && node ? at.flow.lane : at.around.lane;
       const apart = ({ other, words }) => words !== (node || at) && !(other && other.number <= at.number && at.number <= other.last);
       // The line scrolls along with what is in its own box. For what is around that box it
@@ -923,7 +928,7 @@
       // the window it then shows in. The same goes for every box around that one, and for
       // what stays put in a box that scrolls.
       const others = [];
-      const beside = [...near].filter((one) => touches(one.box, line) && apart(one));
+      const beside = nearTo(line).filter((one) => touches(one.box, line) && apart(one));
       const above = (thing) => others.push({ ...thing, spot: thing.box, box: line, over: true });
       for (let one = lane, inner = null; ; inner = one, one = one.up) {
         const area = shownIn(line, lane, one, far);
@@ -932,12 +937,12 @@
         const stays = (thing) => moves && (thing.by || thing.stuckTo).stuck.includes(one);
         if (area === line) others.push(...beside.filter((thing) => here(thing) && !stays(thing)).map((thing) => ({ ...thing, box: inLane(thing, one) })).filter(({ box }) => touches(box, line)));
         else {
-          inner.over = inner.over || painted.all.filter((thing) => here(thing) && touches(inLane(thing, one), grown(inner.window, -1)));
+          inner.over = inner.over || nearTo(inner.window).filter((thing) => here(thing) && touches(inLane(thing, one), grown(inner.window, -1)));
           compared += inner.over.length;
           inner.over.filter((thing) => apart(thing) && !stays(thing) && touches(inLane(thing, one), area)).forEach(above);
         }
         if (moves) {
-          one.sticky = one.sticky || painted.all.filter((thing) => (thing.by || thing.stuckTo).stuck.includes(one));
+          one.sticky = one.sticky || painted.stuck.filter((thing) => (thing.by || thing.stuckTo).stuck.includes(one));
           compared += one.sticky.length;
           one.sticky.filter(apart).forEach(above);
         }
@@ -980,6 +985,8 @@
 
     /** Lets `ask` find out what lies on top at a point of the page. It scrolls there when it has to, and back. */
     function asking(ask) {
+      // Getting ready costs more in a big email.
+      if ((asked += places.size / 100) > MOST_ASKED) return ask(() => null);
       helper.on();
       const [across, down] = [view.scrollX, view.scrollY];
       try {
@@ -996,12 +1003,24 @@
       }
     }
 
-    /** Scrolls to a line and looks whether something lies over it there: "clear" when there is
-     *  a place in its window where nothing does, "covered" when something solid does wherever
-     *  it is brought, and "unsure" when we can't tell. What is in the element, up to number
-     *  `last`, belongs to it: nothing for words, all of it for a link. Words that are `blank`
-     *  have the colour of what is behind them, so without something over them they don't show either. */
-    function scrolledTo(at, line, lane, overs, blank = false, last = at.number) {
+    /** Does something lie over a line, or over a link or picture, in a box that scrolls?
+     *  "hidden" when something solid does wherever the boxes are scrolled to, whatever put it
+     *  there. "clear" when there is a place where nothing from outside its own box does, and
+     *  "unsure" when we can't tell. What is in the element, up to number `last`, belongs to it:
+     *  nothing for words, all of it for a link. Words that are `blank` have the colour of what
+     *  is behind them, so without something over them they don't show either: "covered". */
+    function coverOf(at, line, lane, things, blank = false, last = at.number) {
+      const overs = things.filter(({ over }) => over);
+      if (!lane) return overs.length ? "unsure" : "clear";
+      const cover = overs.length ? scrolledTo(at, line, lane, overs, blank, last) : "clear";
+      if (cover === "hidden" || overs.length === things.length) return cover;
+      // What scrolls along with it can lie over it as well.
+      return scrolledTo(at, line, lane, things, false, last, true) === "hidden" ? "hidden" : cover;
+    }
+
+    /** Scrolls a line through all of its windows, and looks what lies over it there. With
+     *  `strict` it stops at the first place where that isn't something solid. */
+    function scrolledTo(at, line, lane, things, blank, last, strict = false) {
       const lanes = [];
       for (let one = lane; one; one = one.up) lanes.push({ ...one, left: own.scrolledX(one.at.node), top: own.scrolledY(one.at.node) });
       // Where something is by now. What stands in a box that scrolls moves in it, while the box stays.
@@ -1013,57 +1032,94 @@
       };
       const back = () => lanes.forEach((one) => scrollTo(one.at.node, one.left, one.top));
       const [wide, high] = [line.right - line.left, line.bottom - line.top];
-      const ways = [false, false];
-      lanes.forEach(({ window, wide: across, high: down }) => {
-        ways[0] = ways[0] || (blank && across.some(Boolean)) || line.left < window.left - 1 || line.right > window.right + 1;
-        ways[1] = ways[1] || (blank && down.some(Boolean)) || line.top < window.top - 1 || line.bottom > window.bottom + 1;
-      });
-      // Half a line at a time, from the middle on.
+      const ways = [lanes.some((one) => one.wide.some(Boolean)), lanes.some((one) => one.high.some(Boolean))];
+      // Half a line at a time. First where it is now, then spread over the window: the middle, the ends, and on between them.
       const steps = Math.ceil(lanes.reduce((sum, { window }) => sum + Math.max(ways[0] ? (window.right - window.left) / wide : 0, ways[1] ? (window.bottom - window.top) / high : 0), 0) * 2) + 1;
-      const most = Math.min(steps, 60);
-      const spots = Array.from({ length: most }, (_, nth) => (most > 1 ? nth / (most - 1) : 0.5)).sort((a, b) => Math.abs(a - 0.5) - Math.abs(b - 0.5));
-      let covered = 0, seen = 0;
+      const most = Math.min(steps, 60), spots = [null, 0.5, 0, 1];
+      for (let parts = 4; spots.length <= most; parts *= 2) for (let nth = 1; nth < parts; nth += 2) spots.push(nth / parts);
+      // The window a thing stays put in, counted from the inside. What a line passes in one window says nothing of the next.
+      const windowIn = (thing) => {
+        const nth = lanes.findIndex((one) => within(thing.around.lane, laneOf(one)));
+        const level = nth < 0 ? lanes.length : nth;
+        return Math.max(0, level < lanes.length && thing.stuck.includes(laneOf(lanes[level])) ? level : level - 1);
+      };
+      const laneOf = (one) => one.at.flow.lane;
+      const windows = new Set();
+      // A step costs more in a big email.
+      const effort = 25 + places.size / 50;
+      let covered = 0, seen = 0, full = true, bare = false;
       try {
         for (const spot of spots) {
-          if ((asked += 25) > MOST_ASKED) return "unsure";
+          if ((asked += effort) > MOST_ASKED) return "unsure";
           back();
-          for (const one of lanes) {
-            const now = move(line, at, lane), window = move(one.window, one.at);
-            const by = (from, to, start, end) => (blank || from < start - 1 || to > end + 1 ? from - (start + spot * (end - start - to + from)) : 0);
-            const [x, y] = [by(now.left, now.right, window.left, window.right) / one.at.ratio[0], by(now.top, now.bottom, window.top, window.bottom) / one.at.ratio[1]];
-            if (x || y) scrollTo(one.at.node, own.scrolledX(one.at.node) + x, own.scrolledY(one.at.node) + y);
+          if (spot !== null) {
+            for (const one of lanes) {
+              const now = move(line, at, lane), window = move(one.window, one.at);
+              const by = (from, to, start, end) => from - (start + spot * (end - start - to + from));
+              const [x, y] = [by(now.left, now.right, window.left, window.right) / one.at.ratio[0], by(now.top, now.bottom, window.top, window.bottom) / one.at.ratio[1]];
+              if (x || y) scrollTo(one.at.node, own.scrolledX(one.at.node) + x, own.scrolledY(one.at.node) + y);
+            }
           }
-          const now = move(line, at, lane);
-          if (!lanes.every((one) => holds(grown(move(one.window, one.at), 1), now))) continue;
+          // Of a line that is longer than its window, the part in it.
+          const now = lanes.reduce((part, one) => overlap(part, move(one.window, one.at)), move(line, at, lane));
+          const room = lanes.reduce(([x, y], { window }) => [Math.min(x, window.right - window.left), Math.min(y, window.bottom - window.top)], [wide, high]);
+          if (now.right - now.left < room[0] - 2 || now.bottom - now.top < room[1] - 2) continue;
           seen++;
-          if (!overs.some((thing) => touches(move(thing.spot, thing.by || thing.stuckTo, thing.lane), now))) {
+          const where = (thing) => move(thing.spot || thing.box, thing.by || thing.stuckTo, thing.lane);
+          if (!things.some((thing) => touches(where(thing), now))) {
             if (!blank) return "clear";
             covered++;
+            [full, bare] = [false, true];
             continue;
           }
-          const points = [0.02, 0.25, 0.5, 0.75, 0.98].map((part) => [now.left + wide * part, now.top + high / 2]);
-          if (covered === seen - 1 && asking((top) => points.every(([x, y]) => solidAt(top, at, last, x, y)))) covered++;
+          if (covered === seen - 1) {
+            // Along its middle, and along both sides as well when no one thing lies over all of it.
+            const tops = asking((top) => {
+              const list = [], down = high > wide;
+              const along = (side) => [0.02, 0.25, 0.5, 0.75, 0.98].every((part) => {
+                const [x, y] = down ? [side, part] : [part, side];
+                return list[list.push(solidAt(top, at, last, now.left + (now.right - now.left) * x, now.top + (now.bottom - now.top) * y)) - 1];
+              });
+              if (!along(0.5)) return null;
+              const whole = list.every((one) => things.some((thing) => thing.by === one && holds(grown(where(thing), -1), now)));
+              return whole || (along(0.04) && along(0.96)) ? list : null;
+            });
+            if (tops) {
+              // What scrolls along with it stays over it.
+              if (tops.every((one) => one.around.lane === lane && !one.stuck.includes(lane))) return "hidden";
+              covered++;
+              new Set(tops).forEach((one) => {
+                const nth = windowIn(one), window = move(lanes[nth].window, lanes[nth].at);
+                windows.add(nth);
+                full = full && !(one.layers && one.layers.round) && things.some((thing) => thing.by === one && holds(where(thing), window));
+              });
+              // What fills all of the window every time doesn't need a look at each line of it.
+              if (full && seen > 8) break;
+            }
+          }
+          if (strict && covered < seen) return "unsure";
         }
       } finally {
         back();
       }
-      return seen && covered === seen && steps === most && !(ways[0] && ways[1]) ? "covered" : "unsure";
+      if (!seen || covered < seen || windows.size > 1 || !(full || (steps === most && !(ways[0] && ways[1])))) return "unsure";
+      return bare ? "covered" : "hidden";
     }
 
-    /** Does something solid lie over an element at this point? */
+    /** The solid thing that lies over an element at this point, or null. */
     function solidAt(top, at, last, x, y) {
       const skipped = [];
       try {
         for (let deep = 0; deep < 12; deep++) {
           const node = top(x, y), found = node && places.get(node);
-          if (!found || (found.number <= at.number && at.number <= found.last) || (found.number >= at.number && found.number <= last)) return false;
+          if (!found || (found.number <= at.number && at.number <= found.last) || (found.number >= at.number && found.number <= last)) return null;
           const { paint } = found;
           if (paint && !paint.maybe && !found.odd && !found.moving && found.alpha >= 0.99
-            && ((paint.colour && paint.colour[3] === 1) || paint.tiles.some(({ whole, shades }) => whole && shades.every((shade) => shade[3] === 1)))) return true;
+            && ((paint.colour && paint.colour[3] === 1) || paint.tiles.some(({ whole, shades }) => whole && shades.every((shade) => shade[3] === 1)))) return found;
           own.write(node, helper.skip, "");
           skipped.push(node);
         }
-        return false;
+        return null;
       } finally {
         skipped.forEach((one) => own.clear(one, helper.skip));
       }
@@ -1076,8 +1132,7 @@
       const [across, down] = [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
       const middle = overlap(box, { left: across - FINGER / 2, right: across + FINGER / 2, top: down - FINGER / 2, bottom: down + FINGER / 2 });
       const fits = box.right - box.left <= lane.window.right - lane.window.left && box.bottom - box.top <= lane.window.bottom - lane.window.top;
-      const overs = besides(null, at, box, true).filter(({ over }) => over);
-      return overs.length ? scrolledTo(at, fits ? box : middle, lane, overs, false, at.last) : "clear";
+      return coverOf(at, fits ? box : middle, lane, besides(null, at, box, true, true), false, at.last);
     }
 
     /** Does a shape we can't work out leave nothing of the words, links and pictures
@@ -1100,6 +1155,18 @@
 
     /** How sure it is that these letters stand out: a rank, null, or "mixed" when that differs along the line. */
     function tells(node, at, line, leaf) {
+      const lane = at.flow.lane;
+      if (!lane) return toldBy(node, at, line, leaf);
+      if (shownIn(line, lane, null) !== line) return toldBy(node, at, line, leaf, true);
+      // What doesn't clearly show where it is now can do so after a scroll, or stay covered however far that goes.
+      const now = toldBy(node, at, line, leaf);
+      if (typeof now === "string" || now === SHOWN) return now;
+      const later = toldBy(node, at, line, leaf, true);
+      return typeof later === "string" || later === null ? later : Math.max(now, Math.min(later, SCROLLED));
+    }
+
+    /** The same for where they are now, or with `far` for anywhere a scroll can bring them. */
+    function toldBy(node, at, line, leaf, far = false) {
       const looks = at.looks;
       const fill = colourOf(looks.webkitTextFillColor || looks.color);
       // An email made to keep us busy gets "can't be told" for the rest of its words.
@@ -1108,27 +1175,19 @@
       const lower = at.inked.reduce((low, { colours }) => colours.flatMap((one) => low.map((other) => onto(one, other))).slice(0, 65), [[0, 0, 0, 0]]);
       if (lower.length > 64) return DOUBTFUL;
       const inks = lower.map((low) => onto(fill, low));
-      const under = behind(at, line, at.flow.lane, leaf);
-      const all = under.mixed ? null : besides(node, at, line, leaf);
+      const under = behind(at, line, at.flow.lane, leaf, far);
+      const all = under.mixed ? null : besides(node, at, line, leaf, far);
       if (!all) return "mixed";
-      const overs = all.filter(({ over }) => over);
       const extra = [...(looks.textShadow === "none" ? [] : coloursIn(looks.textShadow).colours), ...at.thick.map(colourOf),
         ...(parseFloat(looks.webkitTextStrokeWidth) > 0 ? [colourOf(looks.webkitTextStrokeColor)] : [])];
       const apart = (one, colour) => Math.max(...[0, 1, 2].map((i) => Math.abs(one[i] - colour[i]))) * one[3] * at.alpha;
       const alike = !under.unknown && [...inks, ...(at.inked.length ? lower : []), ...extra].every((one) => one && under.colours.every((colour) => apart(one, colour) <= ALIKE));
-      const cover = overs.length ? scrolledTo(at, line, at.flow.lane, overs, alike) : "clear";
-      if (cover === "covered" && !alike && !at.odd) return null;
+      const cover = far ? coverOf(at, line, at.flow.lane, all, alike) : "clear";
+      if (cover === "hidden" && !at.odd) return null;
       if (alike) {
         const helped = at.odd || (under.bare && darkPage)
           || all.some(({ unknown, border, colour, shades, over }) => (over && cover === "covered") ? false : unknown || border || [colour, ...shades].some((one) => one === null || (one && inks.some((ink) => apart(ink, one) > ALIKE))));
-        if (helped) return DOUBTFUL;
-        // Where they are nothing shows, but a scroll can bring them to something they stand out from.
-        const lane = at.flow.lane, differs = (colour) => !colour || inks.some((ink) => apart(ink, colour) > ALIKE);
-        if (!lane) return null;
-        const beyond = behind(at, line, lane, true, true);
-        if (beyond.unknown || beyond.colours.some(differs)) return DOUBTFUL;
-        const more = besides(node, at, line, true, true).filter(({ over, unknown, border, colour, shades }) => over && (unknown || border || [colour, ...shades].filter((one) => one !== null).some(differs)));
-        return more.length && scrolledTo(at, line, lane, more, true) !== "covered" ? DOUBTFUL : null;
+        return helped ? DOUBTFUL : null;
       }
       if (under.unknown || !inks.every((ink) => under.colours.every((colour) => apart(ink, colour) > CLEAR))) return DOUBTFUL;
       // Where nothing lies over them, what could have doesn't matter.
@@ -1196,8 +1255,10 @@
       }
 
       /** Cut in halves until every part is one thing, so a box that shows one line gives one line. */
-      function divide(from, to, parts) {
+      function divide(from, to, all) {
         const words = data.slice(from, to);
+        // Where the writing turns round, some browsers add boxes without a size.
+        const sized = all.filter((box) => box.width > 0 && box.height > 0), parts = sized.length ? sized : all;
         if (!parts.length || !SHOWS.test(words)) {
           const kept = parts.length || !/^\s*$/.test(words) ? words : " ";
           if (open) open.words += kept; else blank += kept;
@@ -1264,12 +1325,16 @@
       } else if (at.alpha < 0.3 || !["50% 50%", undefined].includes(at.looks.objectPosition)) return DOUBTFUL;
       const resting = big(overlap(box, at.around.rest), FINGER) ? SHOWN : SCROLLED;
       const cover = underCover(at, box);
-      if (cover === "covered") return null;
+      if (cover === "hidden") return null;
       // Under something else for half of it or more, and it may not be seen at all.
-      const others = besides(null, at, box, true).filter(({ words, over }) => !words && !(over && cover === "clear"));
-      const covers = others.reduce((sum, { box: other }) => { const both = overlap(other, box); return sum + (both.right - both.left) * (both.bottom - both.top); }, 0);
-      const spots = [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [box.left + wide * x, box.top + high * y]));
-      return covers * 2 < wide * high || (others.every(({ over, by }) => by && !over) && allUnder(others, at, box, spots)) ? resting : LIKELY;
+      const open = (far) => {
+        const others = besides(null, at, box, true, far).filter(({ words, over }) => !words && !(over && cover === "clear"));
+        const covers = others.reduce((sum, { box: other }) => { const both = overlap(other, box); return sum + (both.right - both.left) * (both.bottom - both.top); }, 0);
+        const spots = [0.1, 0.5, 0.9].flatMap((x) => [0.1, 0.5, 0.9].map((y) => [box.left + wide * x, box.top + high * y]));
+        return covers * 2 < wide * high || (others.every(({ over, by }) => by && !over) && allUnder(others, at, box, spots));
+      };
+      if (open(false)) return resting;
+      return at.around.lane && cover === "clear" && open(true) ? SCROLLED : LIKELY;
     }
 
     function looksEmpty({ fill, stroke }) {
@@ -1360,9 +1425,10 @@
   }
 
   /** What a cut before letter `at` would go through, as [from, to], or null: a word, a letter
-   *  with its accents, or a written-out address. Letters of a language that writes its words
-   *  without spaces don't make a word here, but they can stand in an address. */
-  function unitAt(letters, at) {
+   *  with its accents, or a written-out address. Where words are written without spaces
+   *  between them, the browser says where one ends. It doesn't know every word, so where the
+   *  `room` ends a short row of such letters stays whole. */
+  function unitAt(letters, at, room = false) {
     if (at <= 0 || at >= letters.length) return null;
     const run = (kind) => {
       let [from, to] = [at, at];
@@ -1381,6 +1447,14 @@
     }
     const word = run(IN_WORD);
     if (word) return word;
+    const tail = room && run(/[\p{L}\p{M}\p{N}]/u);
+    if (tail && at - tail[0] <= LONGEST) return tail;
+    if (wordCutter && !/\s/.test(letters[at - 1] + letters[at])) {
+      const near = letters.slice(Math.max(0, at - 200), at).join("");
+      const { segment, index } = wordCutter.segment(near + letters.slice(at, at + 200).join("")).containing(near.length);
+      const before = Array.from(near.slice(index)).length, size = Array.from(segment).length;
+      if (index < near.length && size <= LONGEST) return [at - before, at - before + size];
+    }
     let [from, to] = [at, at];
     while (from > 0 && sticks(letters, from)) from--;
     while (to < letters.length && sticks(letters, to)) to++;
@@ -1400,7 +1474,7 @@
   function wholeWords(letters, most) {
     if (letters.length <= most) return letters;
     let end = most;
-    for (let unit = unitAt(letters, end); unit; unit = unitAt(letters, end)) end = unit[0];
+    for (let unit = unitAt(letters, end, true); unit; unit = unitAt(letters, end, true)) end = unit[0];
     return letters.slice(0, end);
   }
 

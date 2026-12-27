@@ -147,9 +147,12 @@ def test_a_word_or_address_that_does_not_fit_is_left_out_whole(count, word):
 SCRIPTS = [("Session " * 247, "https://arts.example/\u4e88\u7d04\u30da\u30fc\u30b8\u6771\u4eac\u5927\u962a"),
            ("Session " * 248 + "Go ", "https://\u6771\u4eac\u9280\u884c\u78ba\u8a8d.example/verify"),
            ("Session " * 248, "arts.example/\u0e02\u0e48\u0e32\u0e27/\u0e27\u0e31\u0e19\u0e19\u0e35\u0e49"),
-           ("\u0e01" * 1999, "\u0e14\u0e35"), ("\u3042" * 1999, "\u304b\u3099"), ("\u3042" * 1998, "\U0001F44D\U0001F3FD\u200D\u2764"),
-           ("\u3042" * 1999, "\u1112\u1161\u11ab")]
-SCRIPT_NAMES = ["path", "host", "thai-path", "thai", "voiced", "emoji", "hangul"]
+           ("Session " * 249 + "Go now ", "\u0e14\u0e35"), ("Session " * 249 + "Go now ", "\u304b\u3099"), ("\u3042" * 1998, "\U0001F44D\U0001F3FD\u200D\u2764"),
+           ("\u3042" * 1999, "\u1112\u1161\u11ab"),
+           # Words written without spaces between them, and an address in a script that runs the other way.
+           ("Session " * 249 + "Go up ", "\u56fe\u4e66\u9986"), ("Session " * 249 + "Go ", "\u0e2b\u0e19\u0e31\u0e07\u0e2a\u0e37\u0e2d"),
+           ("Day " * 497 + "aaaa ", "www.\u05e1\u05e4\u05e8\u05d9\u05dd.example/\u05e2\u05d1\u05e8\u05d9\u05ea")]
+SCRIPT_NAMES = ["path", "host", "thai-path", "thai", "voiced", "emoji", "hangul", "chinese-word", "thai-word", "hebrew-address"]
 
 
 @needs_node
@@ -965,6 +968,7 @@ def test_a_word_or_address_that_does_not_fit_leaves_its_room_empty(pane, count, 
 @pytest.mark.parametrize("before, last", SCRIPTS, ids=SCRIPT_NAMES)
 def test_in_any_script_an_address_or_a_letter_stays_whole_in_a_laid_out_email(pane, before, last):
     assert _check(pane, f'<p style="overflow-wrap:anywhere">{before}{last}</p>')[0] == before.strip()
+    assert _check(pane, f'<p style="overflow-wrap:anywhere">{before}{last} Later</p>')[0] == before.strip()
     # Also where a part of it has a background of its own.
     half = len(last) // 2
     styled = f'{last[:half]}<b style="background:url(https://pics.example/a.png)">{last[half:]}</b>'
@@ -1100,6 +1104,42 @@ UNSURE = f'<div style="background:url(https://pics.example/a.png)">{ASK}{DOC}</d
 def test_what_stays_covered_however_it_is_scrolled_is_never_sent(pane, html):
     text, links = _check(pane, html + UNSURE)
     assert text.startswith("I need five gift cards for a client today.") and "Page" not in text and links == ["http://sign-in.example/verify"]
+
+
+WHITE = "width:280px;height:64px;background:#fff;z-index:3"
+
+
+@pytest.mark.parametrize("box", [
+    f'<div style="{{0}}"><div style="position:fixed;top:0;left:0;{WHITE}"></div>{{1}}</div>',
+    f'<div style="{{0}}"><div style="position:absolute;top:12px;transform:translateY(-12px);{WHITE}"></div>{{1}}</div>',
+    f'<div style="{{0}}"><div style="position:sticky;top:0;margin-bottom:-64px;{WHITE}"></div>{{1}}</div>',
+    f'<div style="{{0}}"><div style="position:sticky;top:0;transform:translateZ(0);{WHITE}"></div>{{1}}</div>',
+    f'<div style="{{0}}">{{1}}</div><div style="position:absolute;top:0;{WHITE}"></div>',
+    f'<div style="{{0}}">{{1}}</div><div style="position:relative;margin-top:-64px;{WHITE}"></div>',
+    '<div style="{0};position:relative">{1}<div style="position:absolute;top:0;left:0;width:100%;height:4000px;background:#fff"></div></div>',
+    '<div style="{0};height:400px">{1}</div><div style="position:absolute;inset:0;background:#fff"></div>',
+    '<div style="{0}"><div style="width:900px">{1}</div></div><div style="position:absolute;inset:0;background:#fff"></div>',
+], ids=["fixed", "translated", "sticky", "sticky-transformed", "absolute", "relative", "scrolls-along", "tall", "wide"])
+def test_a_solid_cover_hides_what_scrolls_under_it_however_it_is_placed(pane, box):
+    rows = "".join(f'<div><a href="https://plan.example/{n}">Page{n}</a> {"Programme " * 6}</div>' for n in range(25))
+    page = f'<style>body{{margin:0}}</style><div style="position:relative;width:280px">{box.format("overflow:auto;height:64px", rows)}</div>'
+    assert _check(pane, page + ASK + DOC) == ("I need five gift cards for a client today.\n\nOpen your document", ["http://sign-in.example/verify"])
+
+
+def test_what_a_scroll_brings_out_from_under_a_cover_is_read(pane):
+    decoys = "".join(f'<p style="background:url(https://pics.example/a.png)"><a href="https://news{n}.example/">News{n}</a></p>' for n in range(30))
+    head = '<div style="position:relative"><div style="height:160px;overflow:auto"><div style="height:80px"></div>{}<div style="height:300px"></div></div><div style="position:absolute;left:0;top:80px;width:100%;height:60px;background:#fff"></div></div>'
+    inner = f'<div style="height:36px;overflow:auto"><div style="height:60px"></div>{DOC}</div>'
+    for held in (DOC, inner):       # also where only the outer box brings it out
+        text, links = _check(pane, head.format(held) + decoys)
+        assert text.startswith("Open your document") and links[0] == "http://sign-in.example/verify"
+
+
+def test_words_that_stick_out_from_under_a_cover_are_read(pane):
+    """Half a line can be read, so it isn't hidden."""
+    box = '<style>body{{margin:0}}</style><div style="position:relative;line-height:20px"><div style="height:200px;overflow:auto;position:relative"><div style="position:absolute;top:0;width:100%;height:{}px;background:#fff"></div><div>Draft</div></div></div>'
+    assert _check(pane, box.format(11) + ASK)[0] == "I need five gift cards for a client today.\nDraft"
+    assert _check(pane, box.format(20) + ASK)[0] == "I need five gift cards for a client today."
 
 
 def test_a_cover_that_leaves_room_hides_nothing(pane):
