@@ -100,14 +100,16 @@ _GATEWAY = "Sent through an email-to-SMS gateway"
 # More than a plain http link, capitals or one pressing word, which ordinary emails have too.
 _A_REAL_SIGN = 10
 _A_SMALL_SIGN = 5
-_A_SHORT_LINE = 40      # words
+_A_SHORT_TEXT = 40      # words
+_ITS_LINES = 2          # the words and the link, or the words and "Reply STOP"
 # An address that a phone company gives a phone: the number itself, or one of the sites that turn an email into a text.
 _A_PHONE = re.compile(r"(?:(?:\+?1[-.]?)?[2-9]\d\d[-.]?[2-9]\d\d[-.]?\d{4}|\+\d{8,15})@")
 _TEXT_GATEWAYS = frozenset((
-    "txt.bell.ca", "txt.bellmobility.ca", "pcs.rogers.com", "msg.telus.com", "msg.koodomobile.com", "text.mts.net", "sms.sasktel.com",
-    "txt.freedommobile.ca", "txt.att.net", "mms.att.net", "vtext.com", "vzwpix.com", "tmomail.net", "messaging.sprintpcs.com",
-    "pm.sprint.com", "email.uscc.net", "mms.uscc.net", "sms.cricketwireless.net", "mms.cricketwireless.net", "mymetropcs.com",
-    "sms.myboostmobile.com", "msg.fi.google.com", "txt.voice.google.com", "mailmymobile.net", "text.republicwireless.com"))
+    "txt.bell.ca", "txt.bellmobility.ca", "txt.bellmobilite.ca", "vmobile.ca", "pcs.rogers.com", "sms.fido.ca", "msg.telus.com",
+    "msg.koodomobile.com", "text.mts.net", "sms.sasktel.com", "txt.freedommobile.ca", "txt.att.net", "mms.att.net", "vtext.com",
+    "vzwpix.com", "vzpix.com", "tmomail.net", "messaging.sprintpcs.com", "pm.sprint.com", "email.uscc.net", "mms.uscc.net",
+    "sms.cricketwireless.net", "mms.cricketwireless.net", "mymetropcs.com", "sms.myboostmobile.com", "msg.fi.google.com",
+    "txt.voice.google.com", "mailmymobile.net", "text.republicwireless.com"))
 _EMAIL_SENDER_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _DIGITS_RE = re.compile(r"\d")
 # A bank that doesn't say which one it is.
@@ -129,13 +131,14 @@ def _is_a_text_gateway(sender: str) -> bool:
 def _sent_as_a_text(message: str, findings: list[Finding]) -> bool:
     """True if a message with an email address as its sender counts as a text sent through a gateway. People also paste
     an email here and type who sent it, and every email comes from an address. So the address only adds to another sign
-    of a scam, one that weighs something by itself, and never to a page of words: that is an email and no text. One short
-    line looks like a text, without the greeting and the name below that an email has, so there a small sign will do."""
+    of a scam, one that weighs something by itself, and never to a page of words: that is an email and no text. A line or
+    two look like a text, without the greeting and the name below that an email has, so there a small sign will do."""
     words = len(message.split())
     strongest = max((f.weight for f in findings if f.category != "sender"), default=0)
     if strongest >= _A_REAL_SIGN:
         return words < _A_PAGE
-    return strongest >= _A_SMALL_SIGN and words < _A_SHORT_LINE and len(message.strip().splitlines()) == 1
+    lines = sum(bool(line.strip()) for line in message.splitlines())
+    return strongest >= _A_SMALL_SIGN and words < _A_SHORT_TEXT and lines <= _ITS_LINES
 
 
 def _sender_findings(sender: str, in_picture: bool = False, big_name: bool = False) -> list[Finding]:
