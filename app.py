@@ -137,7 +137,8 @@ async def _work_identity(connection):
 
 app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity,
-                   switched_off=lambda path: path == _GMAIL_CHECK and not _gmail_client_id())
+                   switched_off=lambda path: (path == _GMAIL_CHECK and not _gmail_client_id())
+                   or (path == _OUTLOOK_CHECK and not _outlook_button_on()))
 
 
 async def _say_and_close(websocket: WebSocket, message: str) -> None:
@@ -244,13 +245,16 @@ def _own_scripts(page: Path, changed: int) -> str:
 
 # What the pane in Outlook (outlook-addin/) needs on top, and nothing else: the
 # script Microsoft only serves itself, with the one library that script loads on
-# phones, and Outlook on the web around the page. Inline scripts are off there.
+# phones, and Outlook on the web around the page. Inline scripts and styles,
+# written-out images and frames are off there.
 # That library also wants eval while it loads. It stays forbidden: reading an email
 # works without it, and only the library's own error messages are missing.
 _OUTLOOK_CSP = (
     _CSP.replace("script-src 'self' 'unsafe-inline'",
                  "script-src 'self' https://appsforoffice.microsoft.com/lib/1/hosted/ "
                  "https://ajax.aspnetcdn.com/ajax/3.5/MicrosoftAjax.js")
+    .replace("style-src 'self' 'unsafe-inline'", "style-src 'self'")
+    .replace("img-src 'self' data:", "img-src 'self'; frame-src 'none'")
     .replace("frame-ancestors 'none'",
              "frame-ancestors https://outlook.live.com https://outlook.office.com "
              "https://outlook.office365.com https://outlook.cloud.microsoft"))
@@ -2340,14 +2344,26 @@ def _known_from_gmail(who: str) -> str:
     return who
 
 
-async def _gmail_scan(request: Request, raw: bytes, access: _ScanAccess, words_only: bool) -> dict | None:
-    """A guest's scan, the same one the website runs, for as long as it takes.
+async def _button_email(request: Request) -> bytes:
+    """The email a button in Gmail or Outlook sent. The body is the email itself."""
+    raw = await _small_body(request, _MAX_RAW_CHARS)
+    if raw is None:
+        raise HTTPException(413, "That email is too large to check.")
+    if not raw.strip():
+        raise HTTPException(400, "There is no email to check.")
+    return raw
+
+
+async def _button_scan(request: Request, raw: bytes, access: _ScanAccess) -> dict | None:
+    """A guest's scan for a button in Gmail or Outlook, the same one the website
+    runs, for as long as it takes. It is checked in memory and never saved.
     None when it failed."""
     try:
         return gmail_addon.answer(await _whole_scan(
-            ScanRequest.model_construct(raw=raw), request, Response(), None, None, access), words_only)
+            ScanRequest.model_construct(raw=raw), request, Response(), None, None, access),
+            words_only=request.headers.get("x-catphish-part") == "words")
     except Exception as e:
-        logger.warning("gmail button: scan failed: %s", _where(e))
+        logger.warning("%s: scan failed: %s", request.url.path, _where(e))
         return None
 
 
@@ -2368,16 +2384,12 @@ async def api_gmail_check(request: Request) -> dict:
     never saved. The same email from the same account within a few minutes gets
     the same answer and doesn't count twice."""
     who = _known_from_gmail(getattr(request.state, "counted_as", ""))
-    raw = await _small_body(request, _MAX_RAW_CHARS)
-    if raw is None:
-        raise HTTPException(413, "That email is too large to check.")
-    if not raw.strip():
-        raise HTTPException(400, "There is no email to check.")
+    raw = await _button_email(request)
     ticket = _GMAIL_WAITING.ticket(who, raw)
     job = _GMAIL_WAITING.get(ticket, who)
     if job is None:
         access = await asyncio.to_thread(_scan_access, request, None, None, False)
-        job = asyncio.create_task(_gmail_scan(request, raw, access, request.headers.get("x-catphish-part") == "words"))
+        job = asyncio.create_task(_button_scan(request, raw, access))
         admission.track(job)
         _GMAIL_WAITING.put(ticket, who, job)
     return await _gmail_answer(ticket, job)
@@ -3678,6 +3690,7 @@ def page_terms() -> FileResponse:
 
 # The "Check this email" button in Outlook. Off until CATPHISH_OUTLOOK_BUTTON is on.
 _OUTLOOK = Path(__file__).parent / "outlook-addin"
+_OUTLOOK_CHECK = "/outlook/check"
 _OUTLOOK_FILES = frozenset(f.relative_to(_OUTLOOK).as_posix() for f in _OUTLOOK.rglob("*")
                            if f.suffix in (".html", ".js", ".css", ".png", ".xml"))
 
@@ -3686,6 +3699,24 @@ def _outlook_button_on() -> bool:
     return os.environ.get("CATPHISH_OUTLOOK_BUTTON", "off").strip().lower() in (
         "1", "true", "on", "yes"
     )
+
+
+@app.post(_OUTLOOK_CHECK, include_in_schema=False)
+async def outlook_check(request: Request):
+    """Check one whole email for the pane in Outlook, the way a tap in Gmail is
+    checked. It always counts as a guest's, whoever is signed in here."""
+    if not _outlook_button_on():
+        raise HTTPException(404, "Not Found")
+    if not _from_our_site(request):
+        raise HTTPException(403, "Check the email with the CatPhish button in Outlook.")
+    raw = await _button_email(request)
+    access = await asyncio.to_thread(_scan_access, request, None, None, False)
+    answer = await _while_connected(request.receive, _button_scan(request, raw, access))
+    if answer is _ABORTED:
+        return Response(status_code=499)    # nobody is there to read it
+    if answer is None:
+        raise HTTPException(503, admission.SCAN_TROUBLE)
+    return answer
 
 
 class _OutlookButton:

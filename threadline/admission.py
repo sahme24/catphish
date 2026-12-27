@@ -30,7 +30,8 @@ from starlette.responses import JSONResponse
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 _PATHS = {"/api/scan", "/api/scan/image", "/api/inbound/email", "/api/explain",
-          "/api/investigate", "/api/open-link", "/api/gmail/check", "/ws/scan", "/ws/investigate"}
+          "/api/investigate", "/api/open-link", "/api/gmail/check", "/outlook/check",
+          "/ws/scan", "/ws/investigate"}
 _BODY_BYTES = 6 * 1024 * 1024
 _UPLOAD_SECONDS = 30
 _SILENT_SECONDS = 5    # an upload that sends nothing for this long is dropped

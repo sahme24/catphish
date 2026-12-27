@@ -45,7 +45,7 @@ Set `CATPHISH_GMAIL_CLIENT_ID` to let the add-on in [`gmail-addon/`](../gmail-ad
 
 ## The button in Outlook (trial, optional)
 
-Set `CATPHISH_OUTLOOK_BUTTON=on` to serve the add-in in [`outlook-addin/`](../outlook-addin/README.md), which puts **Check this email** on an open email in Outlook. Without it, every address under `/outlook/` answers 404. The add-in reads one email, only after the tap, and sends it to `/api/scan` as a guest's check, so nothing is saved. Outlook needs HTTPS, and every address in `manifest.xml` must name your own server.
+Set `CATPHISH_OUTLOOK_BUTTON=on` to serve the add-in in [`outlook-addin/`](../outlook-addin/README.md), which puts **Check this email** on an open email in Outlook. Without it, every address under `/outlook/` answers 404. The add-in reads one email, only after the tap, and sends it to `/outlook/check` as a guest's check, so nothing is saved. Outlook needs HTTPS, and every address in `manifest.xml` must name your own server.
 
 ## AI analyst
 
