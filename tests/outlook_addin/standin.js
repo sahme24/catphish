@@ -84,7 +84,7 @@ function runInNode() {
       createElement: (tag) => new Element(tag),
     }, 'cookie', keeps('cookie')),
     navigator: { onLine: !input.offline },
-    AbortController, TextEncoder, atob, btoa, console,
+    AbortController, TextEncoder, TextDecoder, atob, console,
     setTimeout: (does, wait, ...rest) => setTimeout(does, input.hurry ? wait / 500 : wait, ...rest),
     clearTimeout,
     fetch: async (url, options) => {
