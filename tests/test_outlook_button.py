@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 import app as app_module
 from test_gmail_addon import HONEST, SCAM, check as gmail_check, gmail  # noqa: F401  (gmail is a fixture)
 from test_site_pages_browser import site, sync_api  # noqa: F401  (a fixture)
-from threadline import db, gmail_addon
+from threadline import db, gmail_addon, outlook_addin, parser
 from threadline.outlook_addin import put_together
 from threadline.parser import parse_email, read_message
 
@@ -627,8 +627,75 @@ def test_filling_never_hides_the_page(outlook, monkeypatch, first):
         website = on_the_website(outlook, f'{top}Content-Type: multipart/alternative; boundary="x"\r\n\r\n--x\r\nContent-Type: text/html\r\n\r\n'
                                  f"{page}\r\n--x\r\nContent-Type: text/plain\r\n\r\n{text}\r\n--x--\r\n", monkeypatch)
         assert ours["label"] == website["label"]
-    [read_page] = parse_email(put_together(json.dumps({"headers": top, "text": text * 2, "html": page + "<!-- -->" * 60_000}).encode())).pages
-    assert read_page.startswith(page) and len(read_page) == len(page) + 480_000
+
+
+A_WARNING = "URGENT! Your Microsoft 365 account is suspended. Confirm your password at https://0ffice365-secure-login.example/auth now!"
+A_WARNING_PAGE = ('<p>URGENT! Your Microsoft 365 account is suspended. Confirm your password <a href="https://0ffice365-secure-login.example/auth">'
+                  "here</a> now!</p>")
+SHORT_TOP = "Received: from mail.notice.example\r\nFrom: Account Desk <desk@notice.example>\r\nSubject: Account alert\r\n"
+
+
+def _whole(top, text, page, page_first=False):
+    """The email that these pieces came from."""
+    line = "----=_Part_12_3456789.012"
+    parts = [f"--{line}\r\nContent-Type: text/{kind}; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{part}\r\n" for kind, part in (("plain", text), ("html", page))]
+    return (f'{top}MIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="{line}"\r\n\r\n'
+            + "".join(parts[::-1] if page_first else parts) + f"--{line}--\r\n")
+
+
+@pytest.mark.parametrize("top, page", [
+    (SHORT_TOP, f"<!-- {'A' * 500_000} -->"), (SHORT_TOP, f"<style>{'p{color:#fff}' * 40_000}</style>"),
+    (SHORT_TOP + ("X-Pad: " + "A" * 990 + "\r\n") * 560, f"<!-- {'A' * 505_000} -->{A_WARNING_PAGE}")], ids=["comment", "style", "headers too"])
+def test_a_page_that_shows_little_never_hides_the_words(outlook, monkeypatch, top, page):
+    ours = in_pieces(outlook, headers=top, text=A_WARNING, html=page).json()
+    assert ours["label"] == "Likely scam" and ours == on_the_website(outlook, _whole(top, A_WARNING, page), monkeypatch)
+
+
+@pytest.mark.parametrize("seed", range(4))
+def test_any_mix_gets_the_answer_of_the_website(monkeypatch, seed):
+    # The same limits, a hundred times smaller, so that hundreds of mixes take seconds.
+    for name in ("_MAX_READ", "_WORDS_KEPT", "_WORK_FREE"):
+        monkeypatch.setattr(parser, name, getattr(parser, name) // 100)
+    monkeypatch.setattr(parser._Limits, "most_read", parser._MAX_READ)
+    monkeypatch.setattr(outlook_addin, "_WORDS_KEPT", parser._WORDS_KEPT)
+    luck, seen = random.Random(seed), []
+
+    def answer_to(raw):
+        case = outlook_addin.scan(raw, offline=True)
+        return case.score, case.verdict, [(found.title, found.detail) for found in case.findings], [url.url for url in case.urls]
+
+    def around(warning, filling):
+        size = luck.choice([0, 0, 300, 3000, 4900, 5200, 9000, 14_000])
+        filling = (filling * (size // len(filling) + 1))[:size // len(filling) * len(filling)]
+        at = luck.choice([0, len(filling) // 2, len(filling)])
+        return filling[:at] + luck.choice(["", warning]) + filling[at:]
+
+    for _ in range(60):
+        top = SHORT_TOP + ("X-Pad: " + "A" * 90 + "\r\n") * luck.choice([0, 0, 5, 30, 60, 100])
+        text = around(A_WARNING, "Thank you for your order. ") or "Hello"
+        page = around(A_WARNING_PAGE, luck.choice(["<!-- note -->", "<style>p{color:#fff}</style>", "<p>Thank you for your order.</p>",
+                                                   '<p style="display:none">quiet words</p>'])) or "<p>Hello</p>"
+        usual, other = answer_to(_whole(top, text, page)), answer_to(_whole(top, text, page, page_first=True))
+        ours = answer_to(put_together(json.dumps({"headers": top, "text": text, "html": page}).encode()))
+        cut = any("couldn't read all" in title for title, _ in usual[2])
+        assert ours == usual or cut and ours == other and other[0] >= usual[0]
+        assert not cut or ours[0] == max(usual[0], other[0])
+        seen.append((cut, ours == usual, ours[1]))
+    # Whole and cut ones, both orders, and harmless ones among them.
+    assert {(cut, same) for cut, same, _ in seen} == {(False, True), (True, True), (True, False)}
+    assert {verdict for *_, verdict in seen} >= {"LIKELY CLEAN", "MALICIOUS"}
+
+
+@pytest.mark.parametrize("name", ["PayPal <service@paypal.com>", "service@paypal.com", "\u05d0 <service@paypal.com>", "=?utf-8?q?=3Cservice@paypal.com=3E?=",
+                                  "service\uff20paypal.com", "(service@paypal.com)", "a, service@paypal.com", "'service@paypal.com'"])
+@pytest.mark.parametrize("address, sender", [
+    ("/O=EXCHANGELABS/OU=GROUP/CN=RECIPIENTS/CN=SAM", ""), ("", ""), ("@", ""), ("sam", ""), ("x@evil.example", "x@evil.example"),
+    ("<X@Evil.example>", "x@evil.example"), ("x@evil.example\r\nReply-To: a@b.example", "x@evil.example"),
+    ('"your bank"@evil.example', '"yourbank"@evil.example')])
+def test_the_senders_address_never_comes_from_the_name(name, address, sender):
+    ours = parse_email(put_together(json.dumps({"name": name, "address": address, "text": "Hello"}).encode()))
+    assert (ours.from_addr, ours.reply_to) == (sender, "")
+    assert "service" in ours.from_display and "paypal.com" in ours.from_display
 
 
 @pytest.mark.parametrize("body", [b"[]", b"1", b"{", b"\xff", b"{}", b'{"text": " ", "html": null}', b'{"headers": "Subject: Hi"}', b"[" * 100_000])

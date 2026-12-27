@@ -3,18 +3,20 @@ when Outlook gives the pane its pieces and not the email itself.
 
 The pane sends the pieces as Outlook gave them: the block of headers, the page
 (HTML) and the words. The email is put together again here, and the parser that
-reads every other email also decides what is a header in that block. So a scam
-can't be one email here and another one on the website.
+reads every other email also decides what is a header in that block. Nothing is
+cut here either: that parser decides how much is read. So a scam can't be one
+email here and another one on the website.
 """
 
 from __future__ import annotations
 
 import json
 import re
-from base64 import encodebytes
 from email.header import Header
+from hashlib import sha256
 
-from .parser import _TOP_RE, _WORDS_KEPT, _find_source, read_message
+from .parser import _TOP_RE, _WORDS_KEPT, _find_source, _person, parse_email, read_message
+from .scanner import scan
 
 # How the parts of the email were packed. We pack them again.
 _PACKING = ("mime-version", "content-type", "content-transfer-encoding", "content-disposition")
@@ -37,16 +39,30 @@ def put_together(body: bytes) -> bytes | None:
         lines.append(b"From: " + sender)
     if b"subject" not in has and (about := _coded(_one_line(subject)[:_MAX_NAME])):
         lines.append(b"Subject: " + about)
-    lines += [b"MIME-Version: 1.0", b'Content-Type: multipart/alternative; boundary="catphish-words"', b""]
-    # The page is what shows, and the words are the same ones once more. An email is only read up to
-    # a limit, and each letter may count three times, so long words must leave the page its room.
-    if page.strip():
-        text = text[:max(0, _WORDS_KEPT - len(page)) // 3]
-    for kind, part in ((b"text/plain", text), (b"text/html", page)):
-        if part.strip():
-            lines += [b"--catphish-words", b"Content-Type: " + kind + b"; charset=UTF-8", b"Content-Transfer-Encoding: base64", b"",
-                      encodebytes(part.encode()).replace(b"\n", b"\r\n").removesuffix(b"\r\n")]
-    return b"\r\n".join([*lines, b"--catphish-words--", b""])
+    parts = [(kind, part) for kind, part in ((b"text/plain", text), (b"text/html", page)) if part.strip()]
+    usual = _written(lines, parts)
+    # The parser reads the parts in their order, up to a limit. Outlook doesn't say which came first
+    # in the email. When that changes what is read, the answer is the more serious of the two. (A
+    # letter counts as read three times at most, so a shorter email never comes near the limit.)
+    if len(parts) == 2 and 3 * (len(text) + len(page)) > _WORDS_KEPT and (email := parse_email(usual)).cut:
+        other = _written(lines, parts[::-1])
+        again = parse_email(other)
+        if (email.body_text, email.pages) != (again.body_text, again.pages):
+            return max(usual, other, key=_seriousness)
+    return usual
+
+
+def _written(lines: list[bytes], parts: list[tuple[bytes, str]]) -> bytes:
+    line = b"catphish-" + sha256("".join(part for _, part in parts).encode()).hexdigest()[:16].encode()     # in no email's words
+    lines = [*lines, b"MIME-Version: 1.0", b'Content-Type: multipart/alternative; boundary="%s"' % line, b""]
+    for kind, part in parts:
+        lines += [b"--" + line, b"Content-Type: " + kind + b"; charset=UTF-8", b"Content-Transfer-Encoding: 8bit", b"", part.encode()]
+    return b"\r\n".join([*lines, b"--" + line + b"--", b""])
+
+
+def _seriousness(raw: bytes) -> tuple:
+    case = scan(raw, offline=True)
+    return case.score, len(case.urls)
 
 
 def _headers(block: str) -> list[bytes]:
@@ -72,8 +88,21 @@ def _coded(text: str) -> bytes:
 
 
 def _sender(name: str, address: str) -> bytes:
-    address = re.sub(r"[\s<>]+", "", _one_line(address))
+    """Who sent it, for From. The parser must read the address that Outlook gave, or none: it
+    never comes from the name, whatever is in there."""
+    address = re.sub(r"[\s<>]+", "", (address.splitlines() or [""])[0])
+    given = _address(b"<%s>" % address.encode())
+    if not given:       # such as /O=EXCHANGELABS/CN=..., for someone in the same company
+        address = ""
     # In quotes, or in code, nothing in a name can pass for the address.
     name = _one_line(name.replace('"', "").replace("\\", ""))[:_MAX_NAME]
-    shown = b"" if name in ("", address) else b'"%s"' % name.encode() if _coded(name) == name.encode() else _coded(name)
-    return b" ".join(filter(None, (shown, address and b"<%s>" % address.encode())))
+    for shown in (name, name.replace("@", " at "), ""):
+        shown = b"" if shown in ("", address) else b'"%s"' % shown.encode() if _coded(shown) == shown.encode() else _coded(shown)
+        sender = b" ".join(filter(None, (shown, address and b"<%s>" % address.encode())))
+        if _address(sender) == given:
+            break
+    return sender
+
+
+def _address(sender: bytes) -> str:
+    return _person(read_message(b"From: " + sender + b"\r\n\r\n"), "from")[1]
