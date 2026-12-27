@@ -733,6 +733,34 @@ def test_harmless_words_hide_no_file(line):
             assert email.attachments == [] and "MZ_dummy" in email.body_seen, (top, kind)
 
 
+@pytest.mark.parametrize("quote", ["at the start", "in the middle", "with a link", "with hidden words", "long"])
+def test_words_that_quote_a_page_in_a_part_stay_words(quote):
+    """Outlook doesn't say how a part was written. Many senders write one in base64, and then the
+    parser never reads such words as a page, or twice."""
+    coded = "<p>" + "".join(f"&#{ord(letter)};" for letter in A_COMMAND) + "</p>"
+    kind, words = {
+        "at the start": ("text", f"Content-Type: text/html\r\n\r\n{coded}"),
+        "in the middle": ("text", f"Hi team, a sample from our log:\r\n\r\n--sample\r\nContent-Type: text/html\r\n\r\n{coded}\r\n--sample--\r\n"),
+        "with a link": ("text", 'Content-Type: text/html\r\n\r\n<p>Log line: <a href="https://secure-account-verify.example/login">https://microsoft.com/</a></p>'),
+        "with hidden words": ("html", f'Content-Type: text/plain\r\n\r\n<p>Monthly invoice ready.</p><div style="display:none">{A_COMMAND}</div>'),
+        "long": ("text", "Content-Type: text/plain\r\n\r\n" + "hello world\r\n" * 15_000),
+    }[quote]
+    for top in (PARTS, PARTS.replace("mixed", "alternative")):
+        sent = "\r\n".join([top, "--q1", f"Content-Type: text/{'plain' if kind == 'text' else 'html'}; charset=UTF-8",
+                            "Content-Transfer-Encoding: base64", "", base64.encodebytes(words.encode()).decode(), "--q1--", ""])
+        website, ours = [(case.score, sorted(found.title for found in case.findings)) for case in (
+            scan(sent, offline=True), scan(put_together(json.dumps({"headers": top, kind: words}).encode()), offline=True))]
+        assert ours == website, top
+
+
+def test_words_that_quote_a_page_stay_words_without_headers():
+    """With no headers from Outlook, nothing says the words were ever read as a page."""
+    words = "Content-Type: text/html\r\n\r\n<p>" + "".join(f"&#{ord(letter)};" for letter in A_COMMAND) + "</p>"
+    shown = f"{SHORT_TOP}Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{base64.encodebytes(words.encode()).decode()}"
+    ours, website = scan(put_together(json.dumps({"headers": "", "text": words}).encode()), offline=True), scan(shown, offline=True)
+    assert (ours.score, ours.verdict) == (website.score, website.verdict)
+
+
 def test_words_about_an_email_never_become_a_part_of_it(outlook, monkeypatch):
     words = ("Here is the sample from our log:\r\n\r\n--sample\r\nContent-Type: application/x-msdownload; name=\"update.exe\"\r\n"
              "Content-Disposition: attachment; filename=\"update.exe\"\r\n\r\nMZ_dummy\r\n--sample--\r\n")

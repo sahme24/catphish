@@ -28,9 +28,10 @@ _OUR_BOUNDARY = "notes"
 # The lines that Python takes for the headers of an email. Any other line ends them.
 _HEADERS_RE = re.compile(rb"(?:(?:[!-9;-~]*+[ \t]*+:|[ \t]|From )[^\r\n]*+(?:\r\n?|\n|\Z))*+")
 # A line that could pass for the start of another part of the email. The parser takes the white
-# space off the start of the words before it looks there. One that only says "text/plain" or
-# "text/html" makes no file of them, so those words stay as they are, as in the email they came from.
-_PART_LINE_RE = re.compile(
+# space off the start of the words before it looks there.
+_PART_LINE_RE = re.compile(r"(?:\A|(?<=[\r\n]))content-[\w-]*+[ \t]*+:", re.I)
+# The same, but not one that only says "text/plain" or "text/html": that makes no file of the words below it.
+_FILE_LINE_RE = re.compile(
     r"(?:\A|(?<=[\r\n]))(?!content-type:[ \t]*+text/(?:plain|html)[ \t]*+(?:\Z|(?:\r\n?+|\n)(?![ \t])))content-[\w-]*+[ \t]*+:", re.I)
 # A line that some versions of Outlook write above the headers. It isn't in the email.
 _OUTLOOKS_OWN_RE = re.compile(rb"\s*Microsoft Mail Internet Headers Version [\d.]+[ \t]*\r?\n")
@@ -71,11 +72,15 @@ def put_together(body: bytes) -> bytes:
     parts = said if said.get_content_maintype() == "multipart" else (
         read_message(named[0] + b"\r\n\r\n") if (named := _PARTS_RE.search(rest)) else None)
     reads_page = said.get_content_type() in _PAGES
-    # When nothing says how the words were written, they may have been in code.
-    safe = _safe_coding(words) if not (rest or coding or "Content-Type" in said) else "8bit"
+    # When nothing says how the words were written, they may have been in code. When there are headers
+    # and they say nothing about it, the email had the words as they are.
+    safe = _safe_coding(words, readable=bool(top)) if not (rest or coding or "Content-Type" in said) else "8bit"
     now = []        # what we say about the words ourselves, in place of what the headers say
     if parts:
-        words = _as_part(kind, words, parts, coding)
+        # Each part says how its own words are written, and Outlook doesn't give that. In a part of its own,
+        # a line that makes no file of them can still turn plain words into a page, and many senders write
+        # a part in base64. Below a broken line, the parser can read them as written, with the lines above.
+        words = _as_part(kind, words, parts, coding, readable=coding == "quoted-printable" or bool(rest))
     elif (reads_page != page and not (page and (above.strip() or rest))     # among other words, a page is only words too
           and not (rest and coding == "base64")     # and these words are read in code with the lines above them, as what the headers say
           or not (top or rest) or safe != "8bit" or (written := _in_letters(words, said, coding)) is None):
@@ -115,16 +120,19 @@ def _in_code(words: bytes, coding: str) -> bytes:
     return base64.encodebytes(words) if coding == "base64" else words
 
 
-def _safe_coding(words: str, boundary: str = "") -> str:
+def _safe_coding(words: str, boundary: str = "", readable: bool = False) -> str:
     """How to write words when no header says it: as they are, unless a line of them could pass
-    for a part of the email."""
-    return "base64" if _PART_LINE_RE.search(words.lstrip()) or boundary and f"--{boundary}" in words else "8bit"
+    for a part of the email. `readable`: the email had them as they are or in quoted-printable. The
+    parser read the words below a line that makes no file of them as another part there too, so that
+    line may stay. In base64 it read nothing there, and a page read in plain words finds other things."""
+    lines = _FILE_LINE_RE if readable else _PART_LINE_RE
+    return "base64" if lines.search(words.lstrip()) or boundary and f"--{boundary}" in words else "8bit"
 
 
-def _as_part(kind: bytes, words: str, parts: EmailMessage, said: str) -> bytes:
+def _as_part(kind: bytes, words: str, parts: EmailMessage, said: str, readable: bool) -> bytes:
     """The words as the one part of an email whose headers say that it is made of parts."""
     boundary = (parts.get_boundary("").splitlines() or [""])[0].rstrip() or _OUR_BOUNDARY
-    coding = _safe_coding(words, boundary)
+    coding = _safe_coding(words, boundary, readable)
     if coding == "8bit":        # named only when the headers name one: a broken email can have this line read as words
         coding = said if said in ("base64", "quoted-printable", "8bit", "7bit") else ""
     line = b"--" + boundary.encode("utf-8", "surrogateescape")
