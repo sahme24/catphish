@@ -22,11 +22,16 @@ from email.message import EmailMessage
 from .parser import _PAGES, _coding, _find_source, _letters, _person, read_message
 
 _MAX_NAME = 512     # letters of a name or a subject that we write into a header
+# The line around the words when the headers don't name one. A broken email can have its letters
+# read as base64, and nobody can know the ones the sender used. These change an answer the least.
+_OUR_BOUNDARY = "notes"
 # The lines that Python takes for the headers of an email. Any other line ends them.
 _HEADERS_RE = re.compile(rb"(?:(?:[!-9;-~]*+[ \t]*+:|[ \t]|From )[^\r\n]*+(?:\r\n?|\n|\Z))*+")
 # A line that could pass for the start of another part of the email. The parser takes the white
-# space off the start of the words before it looks there.
-_PART_LINE_RE = re.compile(r"(?:\A|(?<=[\r\n]))content-[\w-]*+[ \t]*+:", re.I)
+# space off the start of the words before it looks there. One that only says "text/plain" or
+# "text/html" makes no file of them, so those words stay as they are, as in the email they came from.
+_PART_LINE_RE = re.compile(
+    r"(?:\A|(?<=[\r\n]))(?!content-type:[ \t]*+text/(?:plain|html)[ \t]*+(?:\Z|(?:\r\n?+|\n)(?![ \t])))content-[\w-]*+[ \t]*+:", re.I)
 # A line that some versions of Outlook write above the headers. It isn't in the email.
 _OUTLOOKS_OWN_RE = re.compile(rb"\s*Microsoft Mail Internet Headers Version [\d.]+[ \t]*\r?\n")
 # What says how an email was packed, with the lines that belong to it. And the same for one made of parts.
@@ -72,6 +77,7 @@ def put_together(body: bytes) -> bytes:
     if parts:
         words = _as_part(kind, words, parts, coding)
     elif (reads_page != page and not (page and (above.strip() or rest))     # among other words, a page is only words too
+          and not (rest and coding == "base64")     # and these words are read in code with the lines above them, as what the headers say
           or not (top or rest) or safe != "8bit" or (written := _in_letters(words, said, coding)) is None):
         now = [b"Content-Type: " + kind + b"; charset=UTF-8", b"Content-Disposition: inline"]
         if not coding:
@@ -102,8 +108,10 @@ def _in_letters(words: str, said: EmailMessage, coding: str) -> bytes | None:
 
 
 def _in_code(words: bytes, coding: str) -> bytes:
-    if coding == "quoted-printable":        # it knows only one kind of line end
-        return b2a_qp(words.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+    if coding == "quoted-printable":
+        # It knows \r\n or \n, not both. A lone \r stays: as another line end it would move the places
+        # where long lines are cut, and the parser reads some words with those cuts in them.
+        return b2a_qp(re.sub(rb"\r?\n", b"\r\n", words) if b"\r\n" in words else words)
     return base64.encodebytes(words) if coding == "base64" else words
 
 
@@ -115,12 +123,12 @@ def _safe_coding(words: str, boundary: str = "") -> str:
 
 def _as_part(kind: bytes, words: str, parts: EmailMessage, said: str) -> bytes:
     """The words as the one part of an email whose headers say that it is made of parts."""
-    boundary = (parts.get_boundary("").splitlines() or [""])[0].rstrip() or "catphish-words"
+    boundary = (parts.get_boundary("").splitlines() or [""])[0].rstrip() or _OUR_BOUNDARY
     coding = _safe_coding(words, boundary)
-    if coding == "8bit" and said in ("base64", "quoted-printable"):
-        coding = said
+    if coding == "8bit":        # named only when the headers name one: a broken email can have this line read as words
+        coding = said if said in ("base64", "quoted-printable", "8bit", "7bit") else ""
     line = b"--" + boundary.encode("utf-8", "surrogateescape")
-    return b"\r\n".join([line, b"Content-Type: " + kind + b"; charset=UTF-8", b"Content-Transfer-Encoding: " + coding.encode(),
+    return b"\r\n".join([line, b"Content-Type: " + kind + b"; charset=UTF-8", *[b"Content-Transfer-Encoding: " + coding.encode()] * bool(coding),
                          b"", _in_code(words.encode(), coding), line + b"--", b""])
 
 
