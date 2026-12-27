@@ -168,7 +168,8 @@
     const text = await given((done) => item.body.getAsync(Office.CoercionType.Text, done), OUTLOOK_MS);
     if (text === null) throw new Problem("unread");
     // This way Outlook leaves out where the links go.
-    return { text: cut(squeeze(text), MAX_TEXT), links: [], linksUnread: true };
+    const kept = wholeWords(Array.from(squeeze(text)), MAX_TEXT).join("");
+    return { text: kept, links: [], linksUnread: true, wordsUnread: SHOWS.test(text) && !SHOWS.test(kept) };
   }
 
   /** The browser's own ways into the email. An element can carry the name "body"
@@ -446,7 +447,7 @@
         odd: up.odd || turned.odd || Number(looks.zIndex) < 0 || !["none", ""].includes(others) || !["normal", undefined].includes(looks.mixBlendMode)
           || set(looks.maskImage || looks.webkitMaskImage) || set(looks.webkitMaskBoxImageSource),
         askew: up.askew || Boolean(turned.odd),
-        inked: up.inked || /text/.test(looks.webkitBackgroundClip || looks.backgroundClip || ""),
+        inked: up.inked,
         drawn: up.drawn || name === "svg",
         thick: up.thick,        // lines through and under words that are thick enough to cover them, or to stand behind them
         first: up.first || firstParts.some((part) => ["color", "fontSize", "backgroundColor"].some((way) => getComputedStyle(node, part)[way] !== looks[way])),
@@ -468,21 +469,23 @@
       const cut = !inline && !whole && windowOf(node, looks, box, ratio, contained, html && !at.askew);
       if (cut) {
         at.flow = meet(at.flow, cut.rest);
-        // What a box can scroll to shows as long as some of the box does, wherever it lies now.
+        // What a box can scroll to shows in the part of the box that does, wherever it lies now.
         const { left, top, right, bottom } = at.flow.reach;
         if (cut.wide || cut.high) at.flow.lane = { window: at.flow.reach, up: at.flow.lane, deep: at.flow.lane ? at.flow.lane.deep + 1 : 1, over: null };
-        at.flow.reach = { ...at.flow.reach, ...(cut.wide && right - left > SMALLEST && cut.wide), ...(cut.high && bottom - top > SMALLEST && cut.high) };
+        at.flow.reach = { ...at.flow.reach, ...(cut.wide && right - left > SMALLEST && { left: left - cut.wide[0], right: right + cut.wide[1] }),
+          ...(cut.high && bottom - top > SMALLEST && { top: top - cut.high[0], bottom: bottom + cut.high[1] }) };
         if (holds) at.absolute = at.flow;
         if (holdsFixed) at.fixed = at.flow;
       }
       at.holder = holds ? { box, looks } : up.holder;
       const paint = at.paint = looks.visibility === "visible" ? paintOf(name, looks) : null;
+      at.inked = at.inked || (Boolean(paint) && /text/.test(looks.webkitBackgroundClip || looks.backgroundClip || ""));
       const round = roundOf(looks, box, ratio);
       if (paint || (round && cut)) {
         // The colour of <body> fills the whole page, unless <html> has one.
         const everywhere = node === root || (name === "body" && !up.layers && up.above === null);
         const boxes = inline ? [...own.boxes(node)] : [box];
-        at.layers = { ...paint, shades: paint ? paint.shades : [], below: up.layers, round, inline, block: at.block, whole: box,
+        at.layers = { ...paint, shades: paint ? paint.shades : [], below: up.layers, round, inline, block: at.block, whole: box, lane: at.around.lane,
           boxes: everywhere ? null : boxes.map((one) => overlap(one, at.around.reach)),
           sides: ["Left", "Top", "Right", "Bottom"].map((way, nth) => (parseFloat(looks[`border${way}Width`]) || 0) * ratio[nth % 2]) };
       }
@@ -515,15 +518,16 @@
       const rest = { ...open, ...(x && { left: inner.left - beside, right: inner.left + inner.width + beside }),
         ...(y && { top: inner.top - above, bottom: inner.top + inner.height + above }) };
       // A box somebody can scroll shows all it holds, unless it is too small to notice.
-      const scrolled = (way, size, full, from, to, back) => {
+      // How far, in px: back to what comes before, and on to what comes after.
+      const scrolled = (way, size, full, back) => {
         if (!/auto|scroll/.test(way) || size <= SMALLEST) return null;
         const more = Math.max(0, full - size);
-        return back ? [from - more, to] : [from, to + more];
+        return back ? [more, 0] : [0, more];
       };
-      const wide = scrolled(looks.overflowX, inner.width, exact ? own.fullWidth(node) * across : WIDEST, rest.left, rest.right,
+      const wide = scrolled(looks.overflowX, inner.width, exact ? own.fullWidth(node) * across : WIDEST,
         looks.direction === "rtl" || /row-reverse/.test(looks.flexDirection) || /-rl$/.test(looks.writingMode));
-      const high = scrolled(looks.overflowY, inner.height, exact ? own.fullHeight(node) * along : Infinity, rest.top, rest.bottom, /column-reverse/.test(looks.flexDirection));
-      return { rest, wide: wide && { left: wide[0], right: wide[1] }, high: high && { top: high[0], bottom: high[1] } };
+      const high = scrolled(looks.overflowY, inner.height, exact ? own.fullHeight(node) * along : Infinity, /column-reverse/.test(looks.flexDirection));
+      return { rest, wide, high };
     }
 
     /** What `clip` and `clip-path` leave of an element. `odd`: we can't tell exactly. */
@@ -639,7 +643,7 @@
     /** What an element paints behind its content and around it, or null. `unknown`: with colours we can't tell. */
     function paintOf(name, looks) {
       const colour = colourOf(looks.backgroundColor);
-      const image = looks.backgroundImage || "none";
+      const image = paintedLayers(looks);
       const { colours: shades, rest } = image === "none" ? { colours: [], rest: "" } : coloursIn(image);
       const shadow = looks.boxShadow || "none";
       const sides = ["Left", "Top", "Right", "Bottom"];
@@ -659,6 +663,29 @@
         maybe: Boolean(looks.backgroundClip) && !/(border|padding)-box$/.test(looks.backgroundClip) };
     }
 
+    /** The values in a list, cut at its commas, but not at one in brackets or quotes. */
+    function listed(value) {
+      const list = [""];
+      let deep = 0, quote = "";
+      for (const [letter] of String(value || "").matchAll(/\\[^]|[^]/g)) {
+        if (letter === "," && !deep && !quote) { list.push(""); continue; }
+        if (quote) quote = letter === quote ? "" : quote;
+        else if (letter === '"' || letter === "'") quote = letter;
+        else if (letter === "(") deep++;
+        else if (letter === ")") deep--;
+        list[list.length - 1] += letter;
+      }
+      return list.map((one) => one.trim());
+    }
+
+    /** The background pictures and gradients of an element, without those that have no size and so paint nothing. */
+    function paintedLayers(looks) {
+      const images = looks.backgroundImage || "none";
+      const sizes = listed(looks.backgroundSize).map((size) => size.split(/\s+/).some((one) => /^0(px|%)?$/.test(one)));
+      if (images === "none" || !sizes.includes(true)) return images;
+      return listed(images).filter((image, nth) => image !== "none" && !sizes[nth % sizes.length]).join(",") || "none";
+    }
+
     /** The colours in a value, as numbers, and what else it says. */
     function coloursIn(value) {
       const colours = [];
@@ -676,13 +703,26 @@
         Math.max(...sizes.map((size) => { const one = size.split(" ")[nth] || size.split(" ")[0]; return parseFloat(one) * (one.endsWith("%") ? box[way] / 100 : ratio[nth]); }))));
     }
 
+    /** Where a line shows for what is outside the boxes it scrolls in, up to the lane `to`: where it
+     *  is, or anywhere in the window it has to be scrolled into. */
+    function shownIn(line, lane, to) {
+      let area = line;
+      for (let one = lane; one && !within(to, one); one = one.up) {
+        if (holds(one.window, area)) continue;
+        const { left, top, right, bottom } = grown(one.window, -1);
+        area = { ...area, ...((area.left < left || area.right > right) && { left, right }), ...((area.top < top || area.bottom > bottom) && { top, bottom }) };
+      }
+      return area;
+    }
+
     /** Every colour that can be behind a line of words, going down until nothing shines through. */
-    function behind(at, line, leaf) {
+    function behind(at, words, lane, leaf) {
       const over = [];
       let [unknown, vague, bare] = [false, false, true];
       for (let layer = at.layers; layer && bare; layer = layer.below) {
         compared++;
         let maybe = layer.maybe || (layer.inline && layer.block !== at.block);
+        const line = shownIn(words, lane, layer.lane);
         if (layer.boxes) {
           const under = layer.boxes.find((box) => holds(box, line));
           const touched = under || layer.boxes.some((box) => touches(box, line));
@@ -690,10 +730,11 @@
             if (layer.spill && layer.boxes.some((box) => touches(grown(box, layer.spill), line))) unknown = true;
             continue;
           }
-          if (!under && !leaf) return { mixed: true };
+          if (!under && !leaf && line === words) return { mixed: true };
           const [left, top, right, bottom] = layer.sides;
           if (layer.border && !(under && holds({ left: under.left + left, top: under.top + top, right: under.right - right, bottom: under.bottom - bottom }, line))) unknown = true;
-          maybe = maybe || !under || Boolean(layer.round && cornered(layer.whole, layer.round, line));
+          // What scrolls passes the middle, where no corner is.
+          maybe = maybe || !under || Boolean(layer.round && line === words && cornered(layer.whole, layer.round, line));
         }
         unknown = unknown || Boolean(layer.unknown);
         vague = vague || maybe || layer.shades.length > 0;
@@ -762,14 +803,22 @@
       compared += near.size;
       const lane = at.name && node ? at.flow.lane : at.around.lane;
       const apart = ({ other, words }) => words !== (node || at) && !(other && other.number <= at.number && at.number <= other.last);
-      const others = [...near].filter((one) => touches(one.box, line) && apart(one)).map((one) => ({ ...one, box: inLane(one, lane) })).filter(({ box }) => touches(box, line));
-      // Words that take a scroll to see can end up under anything that lies over the box they scroll in.
-      if (!holds(at.flow.rest, line)) {
-        for (let one = lane; one; one = one.up) {
-          one.over = one.over || painted.all.filter((thing) => !within(thing.lane, one) && touches(inLane(thing, one.up), grown(one.window, -1)));
-          compared += one.over.length;
-          others.push(...one.over.filter(apart).map((thing) => ({ ...thing, box: line, over: true })));
+      // The line scrolls along with what is in its own box. For what is around that box
+      // it stays where it is, or it takes a scroll and can end up under anything that
+      // lies over the window. The same goes for every box around that one.
+      const others = [];
+      const beside = [...near].filter((one) => touches(one.box, line) && apart(one));
+      let still = true;
+      for (let one = lane, inner = null; ; inner = one, one = one.up) {
+        const here = (thing) => within(thing.lane, one) && !(inner && within(thing.lane, inner));
+        if (still) others.push(...beside.filter(here).map((thing) => ({ ...thing, box: inLane(thing, one) })).filter(({ box }) => touches(box, line)));
+        else {
+          inner.over = inner.over || painted.all.filter((thing) => here(thing) && touches(inLane(thing, one), grown(inner.window, -1)));
+          compared += inner.over.length;
+          others.push(...inner.over.filter(apart).map((thing) => ({ ...thing, box: line, over: true })));
         }
+        if (!one) break;
+        still = still && holds(one.window, line);
       }
       return !leaf && others.some(({ box }) => !holds(box, line)) ? null : others;
     }
@@ -848,7 +897,7 @@
       const ink = colourOf(looks.webkitTextFillColor || looks.color);
       // An email made to keep us busy gets "can't be told" for the rest of its words.
       if (!ink || at.drawn || at.inked || at.first || compared > MOST_COMPARED) return DOUBTFUL;
-      const under = behind(at, line, leaf);
+      const under = behind(at, line, at.flow.lane, leaf);
       const others = under.mixed ? null : besides(node, at, line, leaf);
       if (!others) return "mixed";
       const extra = [...(looks.textShadow === "none" ? [] : coloursIn(looks.textShadow).colours), ...at.thick.map(colourOf),
@@ -975,7 +1024,7 @@
       if (Math.min(wide, high) < 2 || Math.max(wide, high) <= SMALLEST) return null;
       if (!big(box, FINGER) || at.odd || at.moving || at.name === "video") return DOUBTFUL;
       if (shape) {
-        const ink = colourOf(at.looks.fill), under = behind(at, box, true);
+        const ink = colourOf(at.looks.fill), under = behind(at, box, at.around.lane, true);
         const plain = ["rect", "circle", "ellipse"].includes(at.name) && ink && Number(at.looks.fillOpacity) === 1 && !under.unknown && !under.vague;
         if (!plain || !under.colours.every((colour) => [0, 1, 2].some((i) => Math.abs(ink[i] - colour[i]) * ink[3] * at.alpha > CLEAR))) return DOUBTFUL;
       } else if (at.alpha < 0.3 || !["50% 50%", undefined].includes(at.looks.objectPosition)) return DOUBTFUL;
@@ -1059,28 +1108,31 @@
   /** What clearly shows goes first, as much of it as fits. What takes a scroll to see
    *  stands among it when all of that fits, and comes after it when it doesn't. What we
    *  can't be sure about comes last, in the room that is left and never in more than half
-   *  of all the room. Of the two kinds of doubt, neither can push out the other. */
+   *  of all the room. Of the two kinds of doubt, neither can push out the other. Once
+   *  something didn't fit, nothing less sure takes the room it leaves. */
   function share(ofRanks, most, between, first) {
     const after = (list, more, room) => (list.length && more.length ? [...list, ...first([...between, ...more], room - list.length)] : first(list.length ? list : more, room));
     const all = ofRanks(SHOWN, SCROLLED);
-    const sure = all.length <= most ? all : after(first(ofRanks(SHOWN), most), ofRanks(SCROLLED), most);
+    if (all.length > most) {
+      const seen = ofRanks(SHOWN);
+      return seen.length > most ? first(seen, most) : after(seen, ofRanks(SCROLLED), most);
+    }
     const [likely, doubtful] = [ofRanks(LIKELY), ofRanks(DOUBTFUL)];
-    const room = Math.max(0, Math.min(Math.floor(most / 2), most - sure.length) - 2 * between.length);
+    const room = Math.max(0, Math.min(Math.floor(most / 2), most - all.length) - 2 * between.length);
     const last = first(doubtful, Math.max(Math.floor(room / 2), room - likely.length));
-    return after(sure, after(first(likely, room - last.length), last, most), most);
+    return after(all, after(first(likely, room - last.length), last, most), most);
   }
 
   /** Do these two letters stand in one word, or in one written-out address? Not next to a
    *  letter of a language that writes its words without spaces. */
   function oneWord(before, after) { return IN_WORD.test(before) && IN_WORD.test(after); }
 
-  /** The first `most` letters, without a piece of a word at the end. */
+  /** The first `most` letters, up to the last word that fits in whole. */
   function wholeWords(letters, most) {
     if (letters.length <= most) return letters;
     let end = most;
     while (end > 0 && oneWord(letters[end - 1], letters[end])) end--;
-    // One word that takes half of the room or more is cut all the same.
-    return letters.slice(0, end * 2 > most ? end : most);
+    return letters.slice(0, end);
   }
 
   /** The same pieces, with every word in one of them. A word we aren't sure about all of is one we aren't sure about. */
@@ -1282,7 +1334,8 @@
       const list = steps.length > 1 ? add(out, "ol") : out;
       steps.forEach((step) => add(list, steps.length > 1 ? "li" : "p", step));
     }
-    add(out, "p", wordsUnread ? "We read this email's sender, subject and links, not its words or attached files. A second opinion, not a guarantee."
+    add(out, "p", wordsUnread && linksUnread ? "We read this email's sender and subject, not its words, links or attached files. A second opinion, not a guarantee."
+      : wordsUnread ? "We read this email's sender, subject and links, not its words or attached files. A second opinion, not a guarantee."
       : `We read the start of this email${linksUnread ? ", not its links or" : " and its links, not"} attached files. A second opinion, not a guarantee.`, "fine");
     heading.focus();
     button.textContent = "Check again";
