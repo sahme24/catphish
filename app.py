@@ -139,7 +139,8 @@ app.state.work_budget = admission.WorkBudget()
 app.add_middleware(admission.WorkGuard, identity=_work_identity,
                    switched_off=lambda path: (path == _GMAIL_CHECK and not _gmail_client_id())
                    or (path == _OUTLOOK_CHECK and not _outlook_button_on()),
-                   not_ours=lambda connection: _from_another_site(connection))
+                   not_ours=lambda connection: not _from_our_site(connection) if connection.url.path == _OUTLOOK_CHECK
+                   else _from_another_site(connection))
 
 
 async def _say_and_close(websocket: WebSocket, message: str) -> None:
@@ -3719,6 +3720,7 @@ async def outlook_check(request: Request):
     if not _from_our_site(request):
         raise HTTPException(403, "Check the email with the CatPhish button in Outlook.")
     raw = await _button_email(request)
+    await asyncio.to_thread(_check_guest_scans, request, False, None)      # before the email is read
     in_pieces = request.headers.get("x-catphish-part") == "words"
     if in_pieces and not await asyncio.to_thread(outlook_addin.has_words, raw):
         raise HTTPException(400, "There is no email to check.")
