@@ -287,6 +287,36 @@ def test_the_same_picture_picked_again_has_the_same_number(scan_page, result):
     assert sent[0] == sent[1]
 
 
+MAIL = ("TD Bank\nto me\nYour statement is ready\nHello Jordan, your statement for December is ready. "
+        "Sign in to EasyWeb the way you always do to read it.")
+
+
+@pytest.mark.parametrize(("picture", "said"), [(True, "You gave us: A screenshot"),
+                                               (False, "You gave us: The message's words")])
+def test_an_email_is_never_called_a_text(scan_page, monkeypatch, picture, said):
+    """A screenshot or pasted words can be an email, a text or a chat, so the page only says what it was given."""
+    monkeypatch.setattr(app_module, "_ANON_DAILY_LIMIT", 99)
+    monkeypatch.setattr(app_module.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(app_module.ocr, "try_text", lambda image: MAIL)
+    app_module.app.state.work_budget = WorkBudget()
+    ask = TestClient(app_module.app).post
+    reply = ask("/api/scan/image", files={"file": tuple(SHOT[k] for k in ("name", "buffer", "mimeType"))},
+                data={"offline": "1"}) if picture else ask("/api/scan", json={"raw": MAIL, "kind": "sms", "offline": True})
+    assert reply.status_code == 200, reply.text
+    page = scan_page("done")
+    page.evaluate("found => { result = found; }", reply.json())
+    _answer_pictures(page, reply.json())
+    page.click("#modeSms")
+    if picture:
+        page.set_input_files("#smsShot", SHOT)
+    else:
+        page.fill("#rawInput", MAIL)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    first = page.locator("#rawSource .src-line").first.text_content()
+    assert first == said
+
+
 def test_signing_in_halfway_is_said_and_keeps_the_message(scan_page):
     words = "You signed in while this was being checked, so we stopped. Check it again to use your account."
     page = scan_page("drop", answers=[{"status": 409, "json": {"detail": {"message": words}}}])
