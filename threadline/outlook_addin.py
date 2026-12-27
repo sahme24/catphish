@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import re
 from email.header import Header
+from hashlib import sha256
 
 from .parser import _find_source, _person, read_message
 
@@ -23,7 +24,10 @@ _HEADERS_RE = re.compile(rb"(?:(?:[!-9;-~]*+[ \t]*+:|[ \t]|From )[^\r\n]*+(?:\r\
 # letter is written in code (quoted-printable), and "=" where it would be read as code. Other
 # words stay as they are, because how much of an email is read depends on its length.
 _PART_LINE_RE = re.compile(rb"(?:^|(?<=\r))content-", re.M | re.I)
-_CODE_RE = re.compile(_PART_LINE_RE.pattern.replace(b"content-", b"c(?=ontent-)") + rb"|=(?=[0-9a-f]{2}|=|[ \t]*+(?:[\r\n]|\Z))", re.M | re.I)
+_CODE_RE = re.compile(_PART_LINE_RE.pattern.replace(b"content-", b"c(?=ontent-)") + rb"|(?:=(?=[0-9a-f]{2}|=|[ \t]*+(?:[\r\n]|\Z)))++", re.M | re.I)
+# A line that some versions of Outlook write above the headers. It isn't in the email.
+_OUTLOOKS_OWN_RE = re.compile(rb"\s*Microsoft Mail Internet Headers Version [\d.]+[ \t]*\r?\n")
+_TYPE_RE = re.compile(rb"(?:^|(?<=\r))content-type[ \t]*+:", re.M | re.I)
 _NAME_RE = re.compile(rb"(?:^|(?<=\r))([!-9;-~]++)[ \t]*+:", re.M)
 
 
@@ -39,18 +43,17 @@ def put_together(body: bytes) -> bytes | None:
     if not given or not (given["html"] + given["text"]).strip():
         return None
     kind, words = (b"text/html", given["html"]) if given["html"].strip() else (b"text/plain", given["text"])
-    words, coding = words.encode(), b"8bit"
-    if _PART_LINE_RE.search(words):
-        words, coding = _CODE_RE.sub(lambda found: b"=%02X" % found[0][0], words), b"quoted-printable"
-    packing = {b"content-type": b"Content-Type: " + kind + b"; charset=UTF-8",
+    top, rest = _headers(given["headers"].encode())
+    kind, coding, words = _body(kind + b"; charset=UTF-8", words.encode(), top, rest)
+    packing = {b"content-type": b"Content-Type: " + kind,
                b"content-transfer-encoding": b"Content-Transfer-Encoding: " + coding,
                b"content-disposition": b"Content-Disposition: inline"}
-    top = _headers(given["headers"].encode())
     has = {name.lower() for name in _NAME_RE.findall(top)}
+    told = has | {name.lower() for name in _NAME_RE.findall(rest)}
     lines = []
-    if b"from" not in has and (sender := _sender(given["name"], given["address"])):
+    if b"from" not in told and (sender := _sender(given["name"], given["address"])):
         lines.append(b"From: " + sender)
-    if b"subject" not in has and (about := _coded(_one_line(given["subject"])[:_MAX_NAME])):
+    if b"subject" not in told and (about := _coded(_one_line(given["subject"])[:_MAX_NAME])):
         lines.append(b"Subject: " + about)
     if b"mime-version" not in has:
         lines.append(b"MIME-Version: 1.0")
@@ -67,7 +70,7 @@ def put_together(body: bytes) -> bytes | None:
         return now + b"X-" + found[0]
 
     done = set()
-    return _NAME_RE.sub(packed, top) + b"\r\n".join([*lines, b"", words])
+    return _NAME_RE.sub(packed, top) + b"".join(line + b"\r\n" for line in lines) + (rest or b"\r\n") + words
 
 
 def _given(body: bytes) -> dict[str, str] | None:
@@ -79,17 +82,43 @@ def _given(body: bytes) -> dict[str, str] | None:
         return None
 
 
-def _headers(block: bytes) -> bytes:
+def _headers(block: bytes) -> tuple[bytes, bytes]:
     """The headers our parser finds in the email they came from, as they were written and in
-    their own order. The lines among them that it takes for words stay in their place too."""
+    their own order, with the lines around them that it takes for words. And the rest: a line that
+    can't be a header ends them, and it and all that follows are the first words of the email."""
+    if own := _OUTLOOKS_OWN_RE.match(block):
+        block = block[own.end():]
     source = _find_source(block)[1]
-    top = _HEADERS_RE.match(source)[0]
-    if not top:
-        return b""
-    above = block[:-len(source)].lstrip(b"\r\n")
-    if not _HEADERS_RE.fullmatch(above):
-        above = b""         # such as the line some versions of Outlook write above the headers
-    return above + top + (b"" if top.endswith((b"\r", b"\n")) else b"\r\n")
+    end = _HEADERS_RE.match(source).end()
+    if not end:         # no headers at all
+        return b"", b"\r\n" + block + b"\r\n\r\n" if block.strip() else b""
+    top, rest = block[:-len(source)] + source[:end], source[end:]
+    if not top.endswith((b"\r", b"\n")):
+        top += b"\r\n"
+    return top, rest + b"\r\n\r\n" if rest.strip() else b""
+
+
+def _body(kind: bytes, words: bytes, top: bytes, rest: bytes) -> tuple[bytes, bytes, bytes]:
+    """The words the way they stand in an email: its kind, how it is coded, and what follows the
+    headers. After a rest they get the place they had in the email they came from."""
+    coding = b"8bit"
+    if _PART_LINE_RE.search(words):
+        words, coding = _CODE_RE.sub(lambda found: b"=%02X" % found[0][0] * len(found[0]), words), b"quoted-printable"
+    if not rest:
+        return kind, coding, words
+    first, later = _type(top), _type(rest)
+    page = kind.startswith(b"text/html")
+    if not (first + later).count("multipart/") and (not page or "text/html" in (first, later)):
+        return kind if first == "text/html" else b"text/plain; charset=UTF-8", coding, words
+    line = b"catphish-" + sha256(top + rest + words).hexdigest()[:16].encode()      # in no email's words
+    words = (b"--%s\r\nContent-Type: %s\r\nContent-Transfer-Encoding: %s\r\n\r\n%s\r\n--%s--\r\n" % (line, kind, coding, words, line))
+    return b"multipart/mixed; boundary=" + line if first.startswith("multipart/") else b"text/plain; charset=UTF-8", b"8bit", words
+
+
+def _type(lines: bytes) -> str:
+    """What these lines say an email holds."""
+    said = _TYPE_RE.search(lines)
+    return read_message(_HEADERS_RE.match(lines, said.start())[0]).get_content_type() if said else ""
 
 
 def _one_line(text: str) -> str:

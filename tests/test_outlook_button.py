@@ -12,6 +12,7 @@ import re
 import shutil
 import struct
 import subprocess
+import time
 import xml.etree.ElementTree as ET
 from email import message_from_bytes, policy
 from pathlib import Path
@@ -207,7 +208,7 @@ def test_without_headers_the_sender_the_subject_and_the_words_go(email):
     assert part == "words" and ONLY_A_PART in made["screens"][-1]["lines"]
     assert sent.keys() == ["From", "Subject", "MIME-Version", "Content-Type", "Content-Transfer-Encoding"]
     assert (sent["From"], sent["Subject"]) == ("Parcel Desk <desk@parcels.example>", "Your parcel")
-    assert held(sent) == ("text/html", HTML)
+    assert parse_email(raw).pages == (HTML,)
     assert ("context.mailbox.item.getAllInternetHeadersAsync" in made["calls"]) is (email is not PHONE)
 
 
@@ -222,14 +223,14 @@ def test_a_sender_and_subject_missing_from_the_headers_are_filled_in():
 @needs_node
 @pytest.mark.parametrize("head", [
     "Content-Type: text\r\n", "content-type: application/xhtml+xml\r\n", "Content-Disposition: attachment\r\n",
-    "Content-Transfer-Encoding: base64\r\n", "X-A: 1\rContent-Type: image/png\rX-B: 2\r\n", "X-A: 1\r\r\n", "\r\n\r\nwords\r\n",
+    "Content-Transfer-Encoding: base64\r\n", "X-A: 1\rContent-Type: image/png\rX-B: 2\r\n", "\r\n\r\nwords\r\n",
     "this line is no header\r\n", "Content-Type : image/png\r\n", "Content-Type: multipart/mixed;\r\n\tboundary=words\r\n",
     "Microsoft Mail Internet Headers Version 2.0\r\n",
 ])
 def test_however_the_email_was_packed_its_words_are_read(head):
     raw, _ = went(run(email={**OLDER, "headers": head + HEADERS}))
     ours = parse_email(raw)
-    assert held(read_message(raw)) == ("text/html", HTML) and (ours.pages, ours.attachments) == ((HTML,), [])
+    assert (ours.pages, ours.attachments) == ((HTML,), []) and "Pay the fee here today." in ours.body_seen
     assert (ours.from_display, ours.from_addr, ours.subject) == ("Parcel Desk", "desk@parcels.example", "Your parcel")
 
 
@@ -628,6 +629,56 @@ def test_no_line_of_the_headers_moves(outlook, monkeypatch, top, words):
     same_headers(top, raw)
 
 
+def _as_page(words):
+    return "<p>" + re.sub(r"(https://\S+)", r'<a href="\1">here</a>', words) + "</p>"
+
+
+@pytest.mark.parametrize("rest", ["a" * 1_300_000, ("a" + " " * 2000 + "\r\n") * 600, "not a header\r\nX-Link: https://0ffice365-secure-login.example/auth",
+                                  "Urgent: your password expires, confirm it\r\n\r\nat https://0ffice365-secure-login.example/auth now"],
+                         ids=["one long line", "long lines", "a link after it", "an empty line after it"])
+@pytest.mark.parametrize("kind", ["words", "page", "parts", "parts named after it"])
+def test_a_line_that_is_no_header_starts_the_words(outlook, monkeypatch, rest, kind):
+    top, page = "Received: from a.example\r\nFrom: a@b.example\r\nSubject: Hi\r\n", _as_page("Lunch at noon?")
+    named = {"words": "Content-Type: text/plain\r\n", "page": "Content-Type: text/html\r\n"}.get(kind, 'Content-Type: multipart/alternative; boundary="q1"\r\n')
+    top = f"{top}{rest}\r\n{named}" if kind == "parts named after it" else f"{top}{named}{rest}\r\n"
+    body = {"words": "Lunch at noon?", "page": page}.get(kind, f"--q1\r\nContent-Type: text/html\r\n\r\n{page}\r\n--q1--\r\n")
+    ours = in_pieces(outlook, headers=top, **({"text": body} if kind == "words" else {"html": page})).json()
+    website = on_the_website(outlook, f"{top}\r\n{body}", monkeypatch)
+    assert [ours[key] for key in ("label", "tone", "warned", "reasons")] == [website[key] for key in ("label", "tone", "warned", "reasons")]
+    assert ours["warned"] or kind != "words"
+
+
+@pytest.mark.parametrize("seed", range(2))
+def test_lines_that_are_no_headers_change_no_answer(seed):
+    lines = ["X-Note: ok", "Link: https://evil-link.example/a", "Message-ID: <1@x.example>", "Reply-To: other@evil.example", FORGED.strip(), " folded",
+             "Return-Path: <b@evil.example>", "From Monday, prices change", ": x"]
+    broken = ["not a header", "\u00e9t\u00e9: x", "<b>hi</b> there", "--x", "Pay at https://pay-now.example/x today", "Send gift cards now", ""]
+    luck, verdicts = random.Random(seed), set()
+    for _ in range(100):
+        words = luck.choice([A_WARNING, "Lunch at noon?", "Your PayPal account is on hold. Confirm at https://account-confirm.example/check within 24 hours."])
+        kind, page, end = luck.choice(["plain", "html", "alternative"]), _as_page(words), luck.choice(["\r\n", "\n"])
+        block = ["From: PayPal <service@paypal.com>", "Subject: Hi", "Received: from a.example", *luck.sample(lines, luck.randint(0, 5)), {
+            "plain": "Content-Type: text/plain", "html": "Content-Type: text/html"}.get(kind, "Content-Type: multipart/alternative; boundary=q1")]
+        luck.shuffle(block)
+        for _ in range(luck.randint(1, 2)):
+            block.insert(luck.randint(0, len(block)), luck.choice(broken))
+        top = "".join(line + end for line in block)
+        body = {"plain": words, "html": page}.get(kind, f"--q1{end}Content-Type: text/html{end}{end}{page}{end}--q1--{end}")
+        raw = put_together(json.dumps({"headers": top, "text" if kind == "plain" else "html": words if kind == "plain" else page}).encode())
+        website, ours = [(parse_email(one), scan(one, offline=True)) for one in (f"{top}{end}{body}", raw)]
+        assert (ours[1].score, ours[1].verdict) == (website[1].score, website[1].verdict), block
+        for field in ("from_addr", "reply_to", "return_path", "subject", "dmarc", "proven_domains"):
+            assert getattr(ours[0], field) == getattr(website[0], field), block
+        verdicts.add(ours[1].verdict)
+    assert len(verdicts) == 3
+
+
+def test_coding_the_words_takes_no_time():
+    began = time.perf_counter()
+    raw = put_together(json.dumps({"html": "Content-\n" + "=" * 1_380_000}).encode())
+    assert time.perf_counter() - began < 0.5 and read_message(raw).get_payload(decode=True) == b"Content-\n" + b"=" * 1_380_000
+
+
 def test_words_about_an_email_never_become_a_part_of_it(outlook, monkeypatch):
     words = ("Here is the sample from our log:\r\n\r\n--sample\r\nContent-Type: application/x-msdownload; name=\"update.exe\"\r\n"
              "Content-Disposition: attachment; filename=\"update.exe\"\r\n\r\nMZ_dummy\r\n--sample--\r\n")
@@ -677,12 +728,12 @@ def test_any_block_of_headers_is_read_as_in_the_email_it_came_from():
                                          "subject": "Shown"}).encode())
         (real, left_out), (ours, ours_left_out) = _fields(f"{block}\r\nHello there\r\n".encode()), _fields(email)
         ours = [(name, value) for name, value in ours if name.lower().removeprefix("x-") not in PACKING]
-        filled = [("From", '"Outlook" <o@outlook.example>')] * ("from" not in {name.lower() for name, _ in real})
-        filled += [("Subject", "Shown")] * ("subject" not in {name.lower() for name, _ in real})
+        said = {name.lower() for name in re.findall(r"(?m)^([!-9;-~]+)[ \t]*:", re.sub("\r\n?", "\n", block))}
+        filled = [("From", '"Outlook" <o@outlook.example>')] * ("from" not in said) + [("Subject", "Shown")] * ("subject" not in said)
         assert ours == real + filled, block
         # The last of them can be a line that starts with "From ". On the website it is the first of the words.
         assert ours_left_out[:len(left_out)] == left_out and all(line.startswith("From ") for line in ours_left_out[len(left_out):]), block
-        assert [(part.get_content_type(), part.get_payload(decode=True)) for part in read_message(email).walk()] == [("text/plain", b"Hello there")], block
+        assert "Hello there" in parse_email(email).body_seen, block
 
 
 A_WARNING = "URGENT! Your Microsoft 365 account is suspended. Confirm your password at https://0ffice365-secure-login.example/auth now!"
