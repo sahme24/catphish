@@ -571,3 +571,74 @@ def test_nothing_of_a_link_but_its_site_is_told_to_the_ai(href):
     assert info.domain == "club.example" and "SECRET" in info.defanged and not re.search(r"""[\s<>"']""", info.defanged)
     said = case_brief(case.to_dict())
     assert "SECRET" not in said and "club[.]example" in said
+
+
+@pytest.mark.parametrize("unit", ["@1", "@ssl", "@1@ssl", "@"])
+def test_a_folder_name_with_many_ats_takes_no_time(unit):
+    folder = "//files" + unit * (20_000 // len(unit))
+    start = time.process_time()
+    for end in ("", "x", "!"):
+        urlscan.collect_urls("", f'<a href="{folder}{end}">x</a>')
+    assert time.process_time() - start < 1      # second
+
+
+@pytest.mark.parametrize("name, short", [
+    ("files@SSL", "files"), ("files@ssl@8080", "files"), ("files@80@SSL", "files"), ("files", "files"), ("a@b@1", "a@b"), ("files@123456", "files@123456"),
+    ("files@", "files@"), ("@ssl", ""), ("ssl", "ssl"), ("80", "80"), ("files@ssl.example", "files@ssl.example")])
+def test_what_stands_after_a_folder_name(name, short):
+    assert urlscan._without_share_port(name) == short
+
+
+@pytest.mark.parametrize("start", ["https://paypa1-login.top/x", "https:/paypa1-login.top/x", "https://paypa1-login.top/?q="])
+@pytest.mark.parametrize("sign", ["\u3000", " ", "'"])
+def test_a_link_full_of_spaces_stays_short_where_it_is_shown(start, sign):
+    link = start + sign * 100_000 + "y"
+    info = analyze_url(link)
+    assert info.domain == "paypa1-login.top" and "paypa1-login[.]top" in info.defanged
+    assert len(info.defanged) < 10_000 and info.defanged.endswith("...") and not re.search(r"[\s']", info.defanged)
+    assert is_sensitive_link(info.url) and not may_ask_to_open(info.url)
+
+
+def test_the_site_is_shown_after_a_very_long_name():
+    for name in ("\u3000" * 50_000, "paypal.com" + " " * 50_000, "a" * 50_000, "\u0430" * 50_000):
+        info = analyze_url(f"https://{name}@paypa1-login.top/x y")
+        assert info.domain == "paypa1-login.top" and "@paypa1-login[.]top/" in info.defanged and len(info.defanged) < 10_000
+        assert USERINFO in info.flags and is_sensitive_link(info.url) and not may_ask_to_open(info.url)
+
+
+def test_an_ordinary_long_link_is_shown_whole():
+    link = "https://club.example/" + "a" * 20_000
+    assert analyze_url(link).defanged == "hxxps://club[.]example/" + "a" * 20_000
+    assert analyze_url("https://club.example/a b").defanged == "hxxps://club[.]example/a%20b"
+
+
+def test_a_wrapped_link_full_of_spaces_takes_no_time():
+    wrapper = r"https:\\nam01.safelinks.protection.outlook.com/?url=https:/h{}.top/" + "\u3000" * 1300
+    page = "".join(f'<a href="{wrapper.format(i)}y">x</a>' for i in range(1100))
+    start = time.process_time()
+    found = urlscan.collect_urls("", page)[0]
+    assert time.process_time() - start < 3.3    # seconds
+    assert max(map(len, found)) < 5000 and len({re.search(r"h\d+\.top", url)[0] for url in found}) == 1100
+
+
+def test_a_picture_with_an_odd_address_counts_as_a_slip():
+    pictures = [rf'<img src="https:\\images.club.example\{i}.png">' for i in range(6)]
+    assert [weight("".join(pictures[:n])) for n in (1, 2, 5, 6)] == [10, 20, 20, 20]
+    backgrounds = "".join(rf'<table background="https:\\images.club.example\{i}.png"></table>' for i in range(5))
+    assert weight(backgrounds) == 20
+    # A link to click counts each time, and so does a picture that is one.
+    links = "".join(rf'<a href="https:\\images.club.example\{i}.png">a</a>' for i in range(3))
+    assert weight(links) == weight(links + "".join(pictures)) == 30
+
+
+@pytest.mark.parametrize("wrapper", ["nam.safelinks.protection.outlook.com/?url=", "google.com/url?q=", "l.facebook.com/l.php?u="])
+@pytest.mark.parametrize("start", ["https:\\\\", "https:/", "https:///"])
+def test_an_odd_wrapper_counts_next_to_the_link_inside(start, wrapper):
+    for site, inside in (("https://club.top/login", 10), ("https://paypa1-login.top/v", 20), ("https://club.example/x", 0)):
+        link = start + wrapper + quote(site, safe="")
+        assert weight(f'<a href="{link}">here</a>') == 10 + inside
+        assert weight(f'<a href="https://{wrapper}{quote(site, safe="")}">here</a>') == inside
+    # The same link in the text is read with the same care by every other check.
+    text = f"See you Saturday. {start}{wrapper}{quote('https://club.top/login', safe='')}"
+    case = scan(f"From: Anna <anna@shop.example>\nSubject: Hello\n\n{text}\n".encode(), offline=True)
+    assert [u.domain for u in case.urls if u.flags] in (["club.top"], [])
