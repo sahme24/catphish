@@ -29,8 +29,8 @@ from .models import UrlInfo
 from .stories import _COMPANIES, TEXT_SITES
 from .urlscan import (
     _ALL_LEGIT, _PICTURE_RE, _PLAIN, _WORDLIKE, BRANDS, GOVERNMENT, NAME_ONLY, NESTED, PLAIN_HTTP, SHARED_HOSTS, SHORTENERS,
-    SUSPICIOUS_TLDS, URL_RE, USERINFO, Way, _domain, _other_site, _registered_domain, _safe_urlparse,
-    analyze_url, bare_links, collect_urls, follow, is_shared_site, match_brand, refang,
+    SUSPICIOUS_TLDS, UNPARSEABLE, URL_RE, USERINFO, Way, _domain, _other_site, _registered_domain, _safe_urlparse,
+    analyze_url, as_opened, bare_links, collect_urls, follow, is_shared_site, match_brand, refang,
 )
 
 # Ends a note about a link that only goes through a click counter.
@@ -169,7 +169,7 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
         # Phishing keeps its logos on storage anyone can rent, so there a long address still counts.
         if NESTED in info.flags and url in pictures and _PICTURE_RE.search(_safe_urlparse(url).path) and not is_shared_site(info.domain):
             info.flags.remove(NESTED)
-        if USERINFO in info.flags and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(way.end, texts, home):
+        if USERINFO in info.flags and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(way.steps[-1], texts, home):
             info.flags.remove(USERINFO)
         if lies and not worst:
             info.flags.append(f"link text shows {_other_site(domain, lies[0], counters=True)} but goes through {COUNTER}")
@@ -177,15 +177,15 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
 
     for url in start_and_end([url for url in found if url not in empty], MOST_LINKS):
         way, texts = follow(url, counters=True), found[url]
-        first, *others = _unstick(way.end)
-        info = judge(url, way if first == way.end else way._replace(end=first), texts)
+        first, *others = _unstick(way.steps[-1])
+        info = judge(url, way if first == way.steps[-1] else way._replace(end=as_opened(first), steps=(*way.steps[:-1], first)), texts)
         for other in others:    # two sites stuck together: one link, and both are judged
             more = analyze_url(other)
             info.flags = list(dict.fromkeys(info.flags + more.flags))
             info.domain = more.domain or info.domain
         links.append(info)
     # Next to an address we couldn't read, an empty one may be a piece of it.
-    if any(not info.domain for info in links):
+    if any(not info.domain or UNPARSEABLE in info.flags for info in links):
         links += [analyze_url(url) for url in empty]
     return links
 

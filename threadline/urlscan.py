@@ -290,6 +290,7 @@ _NOT_IN_WORDS = re.compile(r"[./:\\%@]")
 HIDES_TARGET = "goes through a forwarding page that hides where it ends"
 # Google's copies of news pages (google.com/amp/s/site.com/page) open any site too.
 # Unlike the pages above, an honest sender hardly ever sends one, and phishing does.
+UNPARSEABLE = "unparseable URL"
 GOOGLE_COPY = "goes through a Google page that covers the real address"
 
 # Whole links, plus wrapped ones written without https. A wrapper inside another
@@ -830,6 +831,14 @@ def _safe_urlparse(url: str):
         return urlparse("")
 
 
+def _has_a_site(url: str) -> bool:
+    """Whether a site's name stands where it belongs in the address as written."""
+    try:
+        return bool(urlparse(url).hostname)
+    except ValueError:
+        return False
+
+
 def _is_infra(url: str) -> bool:
     host = (_safe_urlparse(url).hostname or "").lower()
     return host in _INFRA_HOSTS or _registered_domain(host) in INFRA_DOMAINS
@@ -1086,14 +1095,18 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
     itself stays the one a browser would load for the link that was sent: opening
     another one could answer an invitation or leave a mailing list."""
     way = way or follow(url)
-    sent, url, written = as_opened(url), way.end, _with_slashes(way.steps[-1])
+    sent, url, written = as_opened(url), way.end, way.steps[-1]
     flags: list[str] = [GOOGLE_COPY] if way.copy else []
     parsed = _safe_urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")      # "site.top." opens site.top
     domain = _registered_domain(host)
 
     if not host:
-        return UrlInfo(url=sent, domain="", defanged=sent, flags=["unparseable URL"])
+        return UrlInfo(url=sent, domain="", defanged=sent, flags=[UNPARSEABLE])
+
+    # No ordinary link is written like this, wherever it leads.
+    if not _has_a_site(written):
+        flags.append(UNPARSEABLE)
 
     # IP-literal target
     if _NUMBER_HOST.fullmatch(host):
@@ -1104,7 +1117,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
         flags.append("punycode (internationalized) hostname, possible homoglyph attack")
 
     # Credentials-in-URL trick (https://paypal.com@evil.com/)
-    if "@" in url.split("://", 1)[-1].split("/", 1)[0]:
+    if any("@" in link.split("://", 1)[-1].split("/", 1)[0] for link in (url, written)):
         flags.append(USERINFO)
 
     if way.hidden:
@@ -1131,7 +1144,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
     if parsed.scheme == "http" and "." in host and not _PICTURE_RE.search(parsed.path):
         flags.append(PLAIN_HTTP)
 
-    if _FANCY_RE.search(written) or _MIXED_NAME.search(host):
+    if _FANCY_RE.search(_with_slashes(written)) or _MIXED_NAME.search(host):
         flags.append("address disguised with look-alike characters")
 
     # Brand impersonation: brand string appears in the domain (possibly

@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from urllib.parse import unquote
 
-from .urlscan import BARE_LINK_RE, _safe_urlparse, follow, unwrap_safe_links
+from .urlscan import BARE_LINK_RE, _safe_urlparse, as_opened, follow, unwrap_safe_links
 
 _guest = ContextVar("guest_scan", default=False)
 
@@ -67,7 +67,7 @@ def may_ask_to_open(url: str) -> bool:
     """Whether a skipped link can be offered to the person as "open it anyway".
     Only whole, ordinary web links: never one with a login in the address, and
     never one that is too long to show and open exactly as it was written."""
-    if not is_sensitive_link(url) or not isinstance(url, str) or len(url) > 4096:
+    if not is_sensitive_link(url) or not isinstance(url, str) or len(url) > 4096 or as_opened(url) != url:
         return False
     parts = _safe_urlparse(url)
     return bool(parts.scheme in ("http", "https") and parts.hostname

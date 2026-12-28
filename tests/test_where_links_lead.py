@@ -15,7 +15,7 @@ from threadline.open_link import is_known_page
 from threadline.privacy import is_sensitive_link, may_ask_to_open, model_text
 from threadline.scanner import scan
 from threadline.sms import scan_sms
-from threadline.urlscan import USERINFO, _safe_urlparse, analyze_url, defang_text, extract_urls, follow
+from threadline.urlscan import UNPARSEABLE, USERINFO, _safe_urlparse, analyze_url, defang_text, extract_urls, follow
 
 LOOKALIKE = "address disguised with look-alike characters"
 
@@ -85,7 +85,8 @@ def test_a_link_is_read_at_the_site_it_opens(link, site):
     assert info.domain == urlscan._registered_domain(site.strip("[]"))
     assert info.defanged == analyze_url(info.url).defanged
     assert is_sensitive_link(link) == is_sensitive_link(info.url)
-    assert may_ask_to_open(link) == may_ask_to_open(info.url)
+    assert urlscan.as_opened(info.url) == info.url
+    assert info.url == link or not may_ask_to_open(link)
 
 
 def test_a_very_long_name_is_read_too():
@@ -156,7 +157,11 @@ def test_a_forwarding_page_is_followed_to_the_real_site():
     assert analyze_url(wrapped).domain == analyze_url(urlscan.unwrap_safe_link(wrapped)).domain == "evil.example"
 
 
-def test_warnings_about_odd_letters_and_logins_stay():
+def test_warnings_about_how_a_link_is_written_stay():
+    for link in ("https:///evil.example/", "https:/evil.example/", r"https:\\evil.example", "https://a[b@evil.example/"):
+        assert UNPARSEABLE in analyze_url(link).flags
+    assert UNPARSEABLE not in analyze_url("https://evil.example/").flags
+    assert USERINFO in analyze_url(r"https://office\@evil.example/").flags
     assert LOOKALIKE in analyze_url("https://\uff45vil.example/").flags
     assert LOOKALIKE in analyze_url("https://www.google.com/url?q=https://\uff45vil.example/").flags
     assert LOOKALIKE in scan(email("https://\uff45vil.example/"), offline=True).urls[0].flags
