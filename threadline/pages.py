@@ -33,26 +33,34 @@ def _scripts(text: str) -> list[str]:
 
 
 @functools.lru_cache(maxsize=256)
-def _name(file: Path, changed: int) -> str:
+def _name(file: Path, changed: tuple) -> str:
     return hashlib.sha256(file.read_bytes()).hexdigest()[:12]
+
+
+def _stamp(file: Path) -> tuple[int, int, int, int]:
+    """When the file last changed, how big it is and which file it is. A file
+    written again in place gets a new change time, even when its old
+    modification time was put back."""
+    seen = file.stat()
+    return seen.st_mtime_ns, seen.st_ctime_ns, seen.st_size, seen.st_ino
 
 
 def name_of(file: Path) -> str:
     """A short name for what is in the file now, or nothing when there is no such file."""
     try:
-        return _name(file, file.stat().st_mtime_ns)
+        return _name(file, _stamp(file))
     except OSError:
         return ""
 
 
 @functools.lru_cache(maxsize=64)
-def _read(page: Path, changed: int) -> tuple[str, tuple[str, ...]]:
+def _read(page: Path, changed: tuple) -> tuple[str, tuple[str, ...]]:
     text = page.read_text(encoding="utf-8")
     return text, tuple(sorted({m[1] for m in _FILE.finditer(text)}))
 
 
 @functools.lru_cache(maxsize=128)
-def _build(page: Path, changed: int, root: Path, names: tuple, marks: str, whole: bool) -> tuple[bytes, str, str]:
+def _build(page: Path, changed: tuple, root: Path, names: tuple, marks: str, whole: bool) -> tuple[bytes, str, str]:
     text, _ = _read(page, changed)
     if marks:
         text = text.replace("<html ", f"<html {marks} ", 1)
@@ -75,15 +83,16 @@ class Page(Response):
     media_type = "text/html"
 
     def __init__(self, page: Path, root: Path, rules: str, marks: str = "", whole: bool = False) -> None:
-        changed = page.stat().st_mtime_ns
+        changed = _stamp(page)
         _, files = _read(page, changed)
         body, self.tag, scripts = _build(page, changed, root, tuple((f, name_of(root / f)) for f in files), marks, whole)
         super().__init__(body, headers={
             "ETag": self.tag, "Content-Security-Policy": re.sub(r"script-src [^;]*", lambda _: scripts, rules)})
 
     async def __call__(self, scope, receive, send) -> None:
-        asked = Headers(scope=scope).get("if-none-match", "") if scope["type"] == "http" else ""
-        if self.tag in [tag.strip().removeprefix("W/") for tag in asked.split(",")]:
+        asked = ",".join(Headers(scope=scope).getlist("if-none-match")) if scope["type"] == "http" else ""
+        tags = {tag.strip().removeprefix("W/") for tag in asked.split(",")}
+        if "*" in tags or self.tag in tags:
             same = {k: v for k, v in self.headers.items() if k not in ("content-length", "content-type")}
             await Response(status_code=304, headers=same)(scope, receive, send)
             return
