@@ -96,6 +96,15 @@ def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
     assert not runs.elsewhere
 
 
+@pytest.mark.parametrize("file, address", [("auth.html", "/login"), ("email-signin.html", "/auth/email/verify"),
+                                           ("extension-done.html", "/auth/extension/done"),
+                                           ("extension-connect.html", "/auth/extension/connect")])
+def test_a_sign_in_page_has_one_address(client, file, address):
+    reply = client.get(f"/static/{file}?next=/history&from=extension", follow_redirects=False)
+    assert reply.status_code == 307 and reply.headers["location"] == f"{address}?next=/history&from=extension"
+    assert client.get(f"/static/{file}", follow_redirects=False).headers["location"] == address
+
+
 def test_a_name_on_the_connect_page_never_becomes_a_script(client, monkeypatch):
     name = "<script>alert(1)</script>@example.org"
     monkeypatch.setattr(app_module.db, "user_for_session", lambda token: {"email": name})
