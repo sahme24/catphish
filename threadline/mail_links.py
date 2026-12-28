@@ -175,7 +175,7 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
             info.flags.append(f"link text shows {_other_site(domain, lies[0], counters=True)} but goes through {COUNTER}")
         return info
 
-    for url in start_and_end([url for url in found if url not in empty], MOST_LINKS):
+    for url in start_and_end([url for url in found if not _EMPTY.fullmatch(url)], MOST_LINKS):
         way, texts = follow(url, counters=True), found[url]
         first, *others = _unstick(way.end)
         info = judge(url, way if first == way.end else way._replace(end=first), texts)
@@ -186,7 +186,7 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
         links.append(info)
     # Next to an address we couldn't read, an empty one may be a piece of it.
     if any(not info.domain for info in links):
-        links += [analyze_url(url) for url in empty]
+        links += [analyze_url(url) for url in start_and_end(empty, MOST_LINKS)]
     return links
 
 
