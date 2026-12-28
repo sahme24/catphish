@@ -318,3 +318,15 @@ def test_a_long_sender_address_with_many_signed_domains_is_read_in_time():
     def read(n):
         _proven_site(replace(email, proven_domains=tuple(f"d{i}.example" for i in range(n // 8))), "a." * n + "example")
     assert growth(read, 1_200, 9_600) < 3
+
+
+# Words for the favour, tip and loan rules in every piece, so each piece asks about the sender's site.
+_ASKS_EVERYWHERE = "you are here task reply loan rate manager invest. "
+
+
+def test_a_long_letter_with_many_signed_domains_is_read_in_time():
+    """The sender's site is looked for among the passed domains once, not again for every piece."""
+    def read(n):
+        email = parse_email(mail("Lucky <a@oakbakery.example>", "Hello", _ASKS_EVERYWHERE * (n // 50), UNPROVEN))
+        letter_findings(replace(email, proven_domains=tuple(f"d{i}.example" for i in range(n // 10))))
+    assert growth(read, 12_000, 96_000) < 3
