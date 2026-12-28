@@ -3626,7 +3626,7 @@ def api_stats() -> dict:
 
 _PAGES = {"/": "index.html", "/login": "auth.html", "/scan": "scan.html",
           "/history": "history.html", "/dashboard": "dashboard.html",
-          "/privacy": "privacy.html", "/terms": "terms.html",
+          "/privacy": "privacy.html", "/terms": "terms.html", "/faq": "faq.html",
           "/stats": "stats.html"}
 
 
@@ -3811,6 +3811,11 @@ class _OutlookButton:
 # Both, or the first is sent on to the second.
 app.router.routes += [Route(path, _OutlookButton(), include_in_schema=False)
                       for path in ("/outlook", "/outlook/{rest:path}")]
+
+
+@app.get("/faq")
+def page_faq() -> FileResponse:
+    return FileResponse(STATIC / "faq.html")
 
 
 @app.get("/guides")

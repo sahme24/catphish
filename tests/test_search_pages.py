@@ -28,7 +28,7 @@ GUIDES = sorted("/guides/" + page.stem for page in (STATIC / "guides").glob("*.h
 # These two change only on their own, so their head tags come separately.
 LEGAL = ("/privacy", "/terms")
 # These carry the whole block. The others leave the rest to their og: tags.
-FULL_PREVIEW = ("/", "/scan", "/architecture", *LEGAL)
+FULL_PREVIEW = ("/", "/scan", "/faq", "/architecture", *LEGAL)
 
 
 class _Page(HTMLParser):
@@ -94,7 +94,7 @@ def test_every_public_page_names_itself_and_has_a_preview(path):
     assert picture.startswith(SITE + "/") and client.get(picture.removeprefix(SITE)).status_code == 200
 
 
-@pytest.mark.parametrize("path", ["/scan", "/architecture", *LEGAL])
+@pytest.mark.parametrize("path", ["/scan", "/faq", "/architecture", *LEGAL])
 def test_the_preview_says_what_the_page_says(path):
     page = _page(path)
     if path in LEGAL and not page.canonical:
@@ -109,7 +109,7 @@ def test_the_architecture_page_has_its_heading_without_scripts():
 
 
 def test_every_address_in_the_sitemap_has_a_date():
-    assert len(SITEMAP) >= 13
+    assert len(SITEMAP) >= 14 and "/faq" in SITEMAP
     for path, changed in SITEMAP.items():
         assert re.fullmatch(r"\d{4}-\d\d-\d\d", changed or ""), path
         assert date.fromisoformat(changed) >= date(2026, 12, 16), path

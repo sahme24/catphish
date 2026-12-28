@@ -71,7 +71,7 @@ def _joined(source: str) -> str:
     return re.sub(r'"\s*\+\s*"', "", source)
 
 
-@pytest.mark.parametrize("name", ["README.md", "static/shared.js"])
+@pytest.mark.parametrize("name", ["README.md", "static/shared.js", "static/faq.html"])
 def test_maker_note_is_word_for_word(name):
     assert MAKER in _joined(html.unescape(_read(name)))
 
@@ -94,7 +94,7 @@ def test_extension_gives_no_scan_count():
     assert not {n: m.group() for n in names if (m := count.search(_joined(html.unescape(_read(n)))))}
 
 
-@pytest.mark.parametrize("name", ["README.md", "static/index.html", "extension/store-listing.md"])
+@pytest.mark.parametrize("name", ["README.md", "static/faq.html", "extension/store-listing.md"])
 def test_says_what_the_project_is(name):
     assert "a free, not-for-profit, open-source project" in _read(name)
 
