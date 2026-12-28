@@ -5,6 +5,7 @@ What the server does with a request is at the end."""
 
 import base64
 import contextlib
+import itertools
 import json
 import logging
 import quopri
@@ -235,7 +236,7 @@ def test_however_the_email_was_packed_its_words_are_read(head):
 
 @needs_node
 def test_words_in_any_language_arrive_as_they_are():
-    text = "\u8bf7\u4ed8 150.00 \u5143\u3002\u0e08\u0e48\u0e32\u0e22 \U0001F431 caf\u00e9\r\n--catphish-words--\r\n" * 40
+    text = "\u8bf7\u4ed8 150.00 \u5143\u3002\u0e08\u0e48\u0e32\u0e22 \U0001F431 caf\u00e9\r\n--notes--\r\n" * 40
     subject, name = "\u8bf7\u4ed8\u6b3e \U0001F682 " * 9, "\u05d1\u05e0\u05e7 \u05d4\u05d3\u05d5\u05d0\u05e8 " * 5
     for html in (f"<p>{text}</p>", None):
         raw, _ = went(run(email={**PHONE, "text": text, "html": html, "subject": subject,
@@ -690,6 +691,78 @@ def test_many_lines_about_the_packing_take_no_time():
     assert time.perf_counter() - began < 0.6
 
 
+@pytest.mark.parametrize("first, kind", [("Content-Type: text/plain", "plain"), ("content-type:text/html ", "plain"), ("Content-Type: text/plain", "html")])
+@pytest.mark.parametrize("end", ["\r\n", "\n", "\r"], ids=["CRLF", "LF", "CR"])
+def test_words_that_start_like_harmless_headers_are_read_as_they_were_sent(first, kind, end):
+    """The parser reads such words as they were written, with the cuts of quoted-printable in them, also in the middle of a link.
+    In a part of an email made of parts, Outlook doesn't say how they were written (test_words_that_quote_a_page_in_a_part_stay_words)."""
+    for pad in range(0, 80, 4):
+        words = f"{first}{end}{end}{'x' * pad} " + (A_WARNING if kind == "plain" else A_WARNING_PAGE)
+        coded = quopri.encodestring(words.encode()).decode()
+        for says in ("image/png", f"text/{kind}"):
+            top = f"{SHORT_TOP}Content-Type: {says}\r\nContent-Transfer-Encoding: quoted-printable\r\n".replace("\r\n", end)
+            sent = f"{top}{end}{coded}"
+            if says == "image/png" and kind == "html":
+                continue        # Outlook has no page for it
+            website, ours = [(case.score, sorted(found.title for found in case.findings)) for case in (
+                scan(sent, offline=True), scan(put_together(json.dumps({"headers": top, "text" if kind == "plain" else "html": words}).encode()), offline=True))]
+            assert ours == website, (pad, says)
+
+
+def test_words_in_code_below_a_broken_line_are_read_as_what_the_headers_say():
+    """All of it is read in code then, with those lines too, so what comes out depends on them."""
+    seen = set()
+    for kind, words, more in itertools.product(("text/html; charset=UTF-8", "application/xhtml+xml"), (A_COMMAND, A_WARNING, "Lunch at noon?"), range(4)):
+        top = ("Received: from a.example\r\nSubject: Hi\r\nContent-Transfer-Encoding: base64\r\nFrom: Sam <sam@home.example>\r\n"
+               f"Content-Type: {kind}\r\n<b>hi</b> there\r\nContent-Transfer-Encoding: base64\r\nX-Note: ok\r\nsee you{'u' * more}\r\n")
+        website, ours = [(case.score, sorted(found.title for found in case.findings)) for case in (
+            scan(f"{top}\r\n{base64.encodebytes(words.encode()).decode()}", offline=True),
+            scan(put_together(json.dumps({"headers": top, "text": words}).encode()), offline=True))]
+        assert ours == website, (kind, words, more)
+        seen.add(website[0])
+    assert len(seen) > 1
+
+
+@pytest.mark.parametrize("line", ['Content-Type: text/plain; name="update.exe"', 'Content-Type: text/plain\r\n\t; name="update.exe"', 'Content-Type: text/plain\r name="update.exe"',
+                                  'Content-Type: text/plain\n ;name="update.exe"', 'Content-Type: text/html\r\nContent-Disposition: attachment; filename="update.exe"',
+                                  'Content-Type: text/plain\r\n\r\nHi\r\n--x\r\nContent-Type: application/x-msdownload; name="update.exe"'])
+def test_harmless_words_hide_no_file(line):
+    for top in ("", PARTS, PARTS + "not a header\r\n"):
+        for kind in ("text", "html"):
+            email = parse_email(put_together(json.dumps({"headers": top, kind: f"{line}\r\n\r\nMZ_dummy"}).encode()))
+            assert email.attachments == [] and "MZ_dummy" in email.body_seen, (top, kind)
+
+
+@pytest.mark.parametrize("quote", ["at the start", "in the middle", "with a link", "with hidden words", "long"])
+def test_words_that_quote_a_page_in_a_part_stay_words(quote):
+    """Outlook doesn't say how a part was written. Many senders write one in base64, and then the
+    parser never reads such words as a page, or twice: also below a broken line, or when the top says
+    quoted-printable, which breaks the standard."""
+    coded = "<p>" + "".join(f"&#{ord(letter)};" for letter in A_COMMAND) + "</p>"
+    kind, words = {
+        "at the start": ("text", f"Content-Type: text/html\r\n\r\n{coded}"),
+        "in the middle": ("text", f"Hi team, a sample from our log:\r\n\r\n--sample\r\nContent-Type: text/html\r\n\r\n{coded}\r\n--sample--\r\n"),
+        "with a link": ("text", 'Content-Type: text/html\r\n\r\n<p>Log line: <a href="https://secure-account-verify.example/login">https://microsoft.com/</a></p>'),
+        "with hidden words": ("html", f'Content-Type: text/plain\r\n\r\n<p>Monthly invoice ready.</p><div style="display:none">{A_COMMAND}</div>'),
+        "long": ("text", "Content-Type: text/plain\r\n\r\n" + "hello world\r\n" * 15_000),
+    }[quote]
+    broken = PARTS.replace("Content-Type: multipart", "not a header\r\nContent-Type: multipart")
+    for top in (PARTS, PARTS.replace("mixed", "alternative"), broken, PARTS + "Content-Transfer-Encoding: quoted-printable\r\n"):
+        sent = "\r\n".join([top, "--q1", f"Content-Type: text/{'plain' if kind == 'text' else 'html'}; charset=UTF-8",
+                            "Content-Transfer-Encoding: base64", "", base64.encodebytes(words.encode()).decode(), "--q1--", ""])
+        website, ours = [(case.score, sorted(found.title for found in case.findings)) for case in (
+            scan(sent, offline=True), scan(put_together(json.dumps({"headers": top, kind: words}).encode()), offline=True))]
+        assert ours == website, top
+
+
+def test_words_that_quote_a_page_stay_words_without_headers():
+    """With no headers from Outlook, nothing says the words were ever read as a page."""
+    words = "Content-Type: text/html\r\n\r\n<p>" + "".join(f"&#{ord(letter)};" for letter in A_COMMAND) + "</p>"
+    shown = f"{SHORT_TOP}Content-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n{base64.encodebytes(words.encode()).decode()}"
+    ours, website = scan(put_together(json.dumps({"headers": "", "text": words}).encode()), offline=True), scan(shown, offline=True)
+    assert (ours.score, ours.verdict) == (website.score, website.verdict)
+
+
 def test_words_about_an_email_never_become_a_part_of_it(outlook, monkeypatch):
     words = ("Here is the sample from our log:\r\n\r\n--sample\r\nContent-Type: application/x-msdownload; name=\"update.exe\"\r\n"
              "Content-Disposition: attachment; filename=\"update.exe\"\r\n\r\nMZ_dummy\r\n--sample--\r\n")
@@ -740,7 +813,7 @@ def test_the_letters_the_headers_name_hold_the_words(letters, words):
             assert words in parse_email(put_together(json.dumps({"headers": top, **given}).encode())).body_seen, (coding, kind, given)
 
 
-@pytest.mark.parametrize("boundary", ["q1", '"a b"', '"x+(1)"', "caf\u00e9", '""', "*=%0Aq", "*=us-ascii''a%0D%0Ab", '"' + "b" * 2000 + '"', "catphish-words", "--", "<b>"])
+@pytest.mark.parametrize("boundary", ["q1", '"a b"', '"x+(1)"', "caf\u00e9", '""', "*=%0Aq", "*=us-ascii''a%0D%0Ab", '"' + "b" * 2000 + '"', "notes", "--", "<b>"])
 def test_any_boundary_holds_the_page(boundary):
     named = "boundary" + (boundary if boundary[0] == "*" else "=" + boundary)
     for words in (HTML, HTML + "\r\n--" + boundary.strip('"') + "\r\nPay the fee", "Content-Type: image/png\r\n\r\n" + HTML):
@@ -763,7 +836,7 @@ def test_any_block_of_headers_is_read_as_in_the_email_it_came_from():
               "Subject: Hi", "Subject:", "Subject: =?UTF-8?B?8J+QsQ==?=", "To: caf\u00e9 <sam@home.example>", FORGED.strip(), "X-Note: ok", "X: ",
               "ARC-Seal: i=1; cv=none", "List-Id: <l.example>", "Content-Type: multipart/mixed; boundary=x", "Content-Type : image/png",
               "Content-Transfer-Encoding: base64", "MIME-Version: 1.0", " Reply-To: folded@evil.example", "\tand more", " ", "", ":", ": x",
-              "From Monday, prices change", ">From a", "no header here", "--x", "--catphish-words", "Pay now: https://pay.example/x", "\u2028From: z@z.example",
+              "From Monday, prices change", ">From a", "no header here", "--x", "--notes", "Pay now: https://pay.example/x", "\u2028From: z@z.example",
               "\x0bFrom: v@v.example", "X-\u00e9: 1", "\0"]
     luck = random.Random(27)
     for _ in range(4000):
@@ -815,9 +888,10 @@ def _as_sent(top, end, words, kind):
     named = [message.get("Content-Type", "")] if message.get_content_maintype() == "multipart" else re.findall(
         r"^content-type:\s*(multipart/.*(?:\n[ \t].*)*)", re.sub("\r\n?", "\n", rest or ""), re.M | re.I)
     # A line of the words that looks like the start of a part only stays one when it is coded. An email with headers that
-    # say so, or that say nothing about its words, is taken for one whose sender knew that.
+    # say so, or that say nothing about its words, is taken for one whose sender knew that. So is a part with any such
+    # line: Outlook doesn't say how a part was written, and many senders write one in base64.
     silent = not (coding or named or "Content-Type" in message or (rest or "").strip())
-    if (named or silent) and "update.exe" in words:
+    if named and re.search(r"(?:\A|[\r\n])content-[\w-]*[ \t]*:", words.lstrip(), re.I) or silent and "update.exe" in words:
         coding = "base64"
         top += f"Content-Transfer-Encoding: base64{end}" if silent else ""
     coded = {"base64": base64.encodebytes, "quoted-printable": quopri.encodestring}.get(coding, bytes)(words.encode()).decode()
@@ -827,10 +901,10 @@ def _as_sent(top, end, words, kind):
     return end.join([top, line, f"Content-Type: {kind}; charset=UTF-8", *[f"Content-Transfer-Encoding: {coding}"] * bool(coding), "", coded, line + "--", ""])
 
 
-@pytest.mark.parametrize("seed", range(8))
+@pytest.mark.parametrize("seed", [first + n for first in (1300, 7700, 9900) for n in range(8)])
 def test_a_thousand_blocks_of_headers_change_no_answer(seed):
     """150 blocks for each seed, and three emails for each block."""
-    luck, seen = random.Random(1300 + seed), set()
+    luck, seen = random.Random(seed), set()
 
     def checked(make):
         began = time.perf_counter()
