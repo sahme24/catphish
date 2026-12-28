@@ -96,8 +96,11 @@ logger.addFilter(userkey.RedactingFilter())
 
 
 # Pages that only work as they should at their own address: the scan page has
-# its own rule, and the front page gets the store links and the bar there.
-_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/"}
+# its own rule, the front page gets the store links and the bar there, and the
+# sign-in pages run only their own scripts there.
+_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/", "auth.html": "/login",
+                "email-signin.html": "/auth/email/verify", "extension-done.html": "/auth/extension/done",
+                "extension-connect.html": "/auth/extension/connect"}
 
 
 class _Files(StaticFiles):
@@ -105,7 +108,8 @@ class _Files(StaticFiles):
 
     async def get_response(self, path: str, scope):
         if path in _OWN_ADDRESS:
-            return RedirectResponse(_OWN_ADDRESS[path])
+            asked = scope.get("query_string", b"").decode("latin-1")
+            return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
         reply = await super().get_response(path, scope)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
