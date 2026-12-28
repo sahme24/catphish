@@ -168,8 +168,10 @@ def test_local_time_helper_names_today_and_tomorrow(site):
 @pytest.mark.parametrize("browser_name, expected", [
     ("edge", "Edge"), ("chrome", "Chrome"), ("firefox", "Firefox"), ("safari", "Chrome or Firefox"),
 ])
-def test_the_setup_steps_name_only_the_visitors_browser(site, browser_name, expected):
+def test_the_setup_steps_name_only_the_visitors_browser(site, browser_name, expected, monkeypatch):
     browser, base = site
+    for store, link in app_module._OUR_LISTINGS.items():
+        monkeypatch.setenv(f"CATPHISH_{store.upper()}_EXTENSION_URL", link)
     context = browser.new_context(user_agent=UA[browser_name], viewport={"width": 1280, "height": 900})
     page = context.new_page()
     page.route("**/api/config", lambda route: route.fulfill(json={"extension_links": app_module._OUR_LISTINGS}))

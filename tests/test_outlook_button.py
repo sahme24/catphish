@@ -533,16 +533,22 @@ def test_every_other_page_keeps_its_headers(monkeypatch):
     client = TestClient(app_module.app)
     pages = ["/", "/login", "/history", "/privacy", "/terms", "/guides", "/dashboard", "/iphone", "/healthz", "/api/config",
              "/static/theme.css", "/no-such-address", "/scan"]
+    plain = {"/login", "/healthz", "/api/config", "/static/theme.css", "/no-such-address"}
+    start, _, rest = CSP.partition("script-src 'self' 'unsafe-inline';")
+    seen = {}
     for value in ("off", "on"):
         monkeypatch.setenv("CATPHISH_OUTLOOK_BUTTON", value)
         for path in pages:
             headers = client.get(path).headers
+            policy = headers["content-security-policy"]
             assert headers["x-frame-options"] == "DENY", path
-            assert "microsoft" not in headers["content-security-policy"] and "outlook" not in headers["content-security-policy"]
-            if path != "/scan":     # its scripts are named one by one
-                assert headers["content-security-policy"] == CSP, path
-            else:
-                assert headers["content-security-policy"].endswith(CSP.partition("style-src")[2])
+            assert "microsoft" not in policy and "outlook" not in policy
+            assert seen.setdefault(path, policy) == policy, path
+            if path in plain:
+                assert policy == CSP, path
+            else:       # its scripts are named one by one, and the rest is the same
+                assert policy.startswith(start + "script-src 'self' 'sha256-") and policy.endswith(rest), path
+                assert "unsafe" not in policy.partition("script-src")[2].partition(";")[0], path
 
 
 def check(client, raw=SCAM, **headers):

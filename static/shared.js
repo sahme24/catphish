@@ -193,7 +193,12 @@ const CatPhish = {
      navbar, the browser tab and the phone mock-ups can never drift into
      different marks. alt is empty because the wordmark
      beside it already says "CatPhish" to a screen reader. */
-  logo: `<img class="brand-mark" src="/static/favicon.svg?v=20261224" alt="" width="34" height="34">`,
+  get logo() {
+    // The address the page gives its icon, so the browser fetches it once.
+    const icon = document.querySelector('link[rel="icon"][type="image/svg+xml"]')?.getAttribute("href")
+      || "/static/favicon.svg?v=20261224";
+    return `<img class="brand-mark" src="${this.esc(icon)}" alt="" width="34" height="34">`;
+  },
 
   icon: {
     email: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:3px;"><rect x="2" y="4.5" width="20" height="15" rx="2"/><path d="M3 6.5 L12 13 L21 6.5"/></svg>`,
@@ -216,7 +221,7 @@ const CatPhish = {
       // emoji. currentColor keeps it white on dark and dark on light.
       if (btn) btn.innerHTML = mode === "dark" ? SUN_ICON : "☾";
     },
-    toggle() { this.set(this.get() === "dark" ? "light" : "dark"); },
+    toggle() { this.set(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); },
   },
 
   async me() {
@@ -249,50 +254,72 @@ const CatPhish = {
   },
 
   dismissBanner() {
-    localStorage.setItem("catphish-banner", BANNER_ID);
+    try { localStorage.setItem("catphish-banner", BANNER_ID); } catch { /* closed until the next page */ }
     const el = document.querySelector(".announce");
     if (el) el.remove();
   },
 
   /* Renders the announcement bar + navbar into #topbar. `active` = current
      path. `opts.overlay` lays the bar transparently over whatever comes
-     next (the landing page's illustration) instead of on its own strip. */
+     next (the landing page's illustration) instead of on its own strip.
+     The bar is there at once, and only its links wait for the answer to who is
+     signed in. The front page brings the same bar along (static/index.html). */
   async topbar(active, opts = {}) {
+    const bar = document.getElementById("topbar");
+    if (!bar.querySelector(".navbar")) {
+      bar.innerHTML = this.header(active, opts.overlay);
+      bar.querySelector(".navbar").classList.add("asking");
+    }
+    const press = (button, act) => { const b = bar.querySelector(button); if (b) b.onclick = act; };
+    press(".dismiss", () => this.dismissBanner());
+    press(".theme-toggle", () => this.theme.toggle());
+    this.theme.set(this.theme.get());
+
     const user = await this.me();
+    const { links, account } = this.menu(active, user);
+    const signedIn = !!bar.querySelector(".sign-out");
+    if (user || signedIn) {
+      bar.querySelector(".nav-links").innerHTML = links;
+      bar.querySelectorAll(".nav-right > :is(.text-link, .welcome, .sign-out)").forEach(el => el.remove());
+      bar.querySelector(".nav-right").insertAdjacentHTML("afterbegin", account);
+    }
+    press(".sign-out", () => this.logout());
+    bar.querySelector(".navbar").classList.remove("asking");
+    return user;
+  },
+
+  /* The links and the account part of the bar, for this person. */
+  menu(active, user) {
     const link = (href, label) =>
       `<a href="${href}"${active === href ? ' class="active" aria-current="page"' : ""}>${label}</a>`;
+    if (user) {
+      return {
+        links: link("/dashboard", "Dashboard") + link("/scan", "Scanner") + link("/history", "Case History"),
+        account: `<span class="welcome">Hi, <b>${this.esc(user.name)}</b></span>
+            <button class="btn outline pill sign-out">Sign out</button>`,
+      };
+    }
+    return {
+      links: link("/#answers", "Answers") + link("/#checks", "Checks") + link("/#trust", "Privacy") + link("/faq", "FAQ"),
+      // The right side is a single quiet "Sign in"; the big
+      // call to action lives in the hero and the floating pill instead.
+      account: `<a href="/login" class="text-link">Sign in</a>`,
+    };
+  },
 
-    const banner = localStorage.getItem("catphish-banner") === BANNER_ID ? "" : `
-      <div class="announce">
+  /* The whole bar for somebody who isn't signed in. */
+  header(active, overlay) {
+    let closed = "";
+    try { closed = localStorage.getItem("catphish-banner"); } catch { /* it keeps nothing */ }
+    const banner = closed === BANNER_ID ? "" : `
+      <div class="announce" data-news="${BANNER_ID}">
         <span class="announce-long">New: <a href="/scan">Deep Investigation</a>. An AI agent follows the links, opens them in a safe sandbox and digs into the scam for you.</span>
         <span class="announce-short">New: an <a href="/scan">AI agent</a> that digs into scams for you.</span>
         <button class="dismiss" aria-label="Dismiss">✕</button>
       </div>`;
-
-    let links, right;
-    if (user) {
-      links = `
-        ${link("/dashboard", "Dashboard")}
-        ${link("/scan", "Scanner")}
-        ${link("/history", "Case History")}`;
-      right = `
-        <span class="welcome">Hi, <b>${this.esc(user.name)}</b></span>
-        <button class="btn outline pill sign-out">Sign out</button>`;
-    } else {
-      links = `
-        ${link("/#answers", "Answers")}
-        ${link("/#checks", "Checks")}
-        ${link("/#trust", "Privacy")}
-        ${link("/faq", "FAQ")}`;
-      // The right side is a single quiet "Sign in"; the big
-      // call to action lives in the hero and the floating pill instead.
-      right = `<a href="/login" class="text-link">Sign in</a>`;
-    }
-
-    const bar = document.getElementById("topbar");
-    bar.innerHTML = `
-      ${banner}
-      <div class="navbar${opts.overlay ? " overlay" : ""}">
+    const { links, account } = this.menu(active, null);
+    return `${banner}
+      <div class="navbar${overlay ? " overlay" : ""}">
         <div class="nav-inner">
           <nav class="nav-links" aria-label="Main menu">${links}</nav>
           <a class="brand" href="/" aria-label="CatPhish home">
@@ -303,18 +330,12 @@ const CatPhish = {
             <span class="brand-name">Cat<span class="tld">Phish</span></span>
           </a>
           <div class="nav-right">
-            ${right}
+            ${account}
             <button class="theme-toggle" title="Switch between dark and light"
-                    aria-label="Switch between dark and light"></button>
+                    aria-label="Switch between dark and light">${SUN_ICON}</button>
           </div>
         </div>
       </div>`;
-    const press = (button, act) => { const b = bar.querySelector(button); if (b) b.onclick = act; };
-    press(".dismiss", () => this.dismissBanner());
-    press(".sign-out", () => this.logout());
-    press(".theme-toggle", () => this.theme.toggle());
-    this.theme.set(this.theme.get());
-    return user;
   },
 };
 
