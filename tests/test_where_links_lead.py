@@ -6,12 +6,14 @@ test_a_real_browser_agrees asks it again wherever a browser is installed.
 
 import socket
 import threading
+import time
+from urllib.parse import quote
 
 import pytest
 
-from threadline import feeds, redirects, urlscan
+from threadline import feeds, redirects, reputation, urlscan
 from threadline.email_picture import calls_the_company
-from threadline.open_link import is_known_page
+from threadline.open_link import choices, is_known_page
 from threadline.privacy import is_sensitive_link, may_ask_to_open, model_text
 from threadline.scanner import scan
 from threadline.sms import scan_sms
@@ -81,11 +83,12 @@ def email(link, kind="plain"):
 def test_a_link_is_read_at_the_site_it_opens(link, site):
     assert _safe_urlparse(link).hostname == site.strip("[]")
     info = analyze_url(link)
-    assert _safe_urlparse(info.url).hostname == site.strip("[]")
+    assert _safe_urlparse(info.goes_to or info.url).hostname == site.strip("[]")
     assert info.domain == urlscan._registered_domain(site.strip("[]"))
     assert info.defanged == analyze_url(info.url).defanged
     assert is_sensitive_link(link) == is_sensitive_link(info.url)
-    assert urlscan.as_opened(info.url) == info.url
+    # One that was no link at all as written is kept that way, so nothing opens it.
+    assert info.url == (urlscan.as_opened(link) if urlscan._has_a_site(link) else link)
     assert info.url == link or not may_ask_to_open(link)
 
 
@@ -131,14 +134,14 @@ def test_a_real_browser_agrees():
     ("https://evil\u3002example/x", "https://evil.example/x")])
 def test_an_email_gets_the_answer_of_the_site_it_leads_to(link, usual, kind):
     odd, plain = scan(email(link, kind), offline=True), scan(email(usual, kind), offline=True)
-    assert [(u.url, u.domain, u.defanged) for u in odd.urls] == [(u.url, u.domain, u.defanged) for u in plain.urls] != []
+    assert [(u.goes_to or u.url, u.domain, u.defanged) for u in odd.urls] == [(u.url, u.domain, u.defanged) for u in plain.urls] != []
     assert odd.score >= plain.score and "[.]paypal" not in odd.urls[0].defanged and "paypal[.]com" not in odd.urls[0].defanged
 
 
 @pytest.mark.parametrize("link", [r"https://evil.example\a.paypal.com/track", r"https:\\evil.example/x", "https://evil%2Eexample/x"])
 def test_a_text_gets_the_answer_of_the_site_it_leads_to(link):
     [found] = scan_sms(f"PayPal: your account is limited, confirm at {link}", offline=True).urls
-    assert found.domain == "evil.example" and found.url.startswith("https://evil.example/")
+    assert found.domain == "evil.example" and (found.goes_to or found.url).startswith("https://evil.example/")
     assert "evil[.]example/" in found.defanged
 
 
@@ -209,3 +212,143 @@ def test_the_name_that_is_looked_up_is_the_browsers(monkeypatch):
     assert redirects.host_problem("stra\u00dfe.example") == "" and asked == ["xn--strae-oqa.example"]
     assert feeds._host("stra\u00dfe.example") == "xn--strae-oqa.example" and feeds._host("b\u00fccher.example") == "xn--bcher-kva.example"
     assert redirects.host_problem("\ufffd.example") == redirects.MALFORMED
+
+
+WRAPPER = "https://nam01.safelinks.protection.outlook.com/?url={}&data=1"
+# None of these is a link until its first slashes are put right.
+NO_LINK_YET = [r"https:\\club.example\approve\7731", r"https:/\club.example/approve/7731", "https:///club.example/approve/7731"]
+ONE_SLASH = ["https:/club.example/approve/7731", "https:club.example/approve/7731"]
+
+
+def never_opened(case, monkeypatch):
+    """Nothing asks for a link of this message by itself, or offers it to anyone."""
+    asked = []
+    monkeypatch.setenv("URLHAUS_API_KEY", "key")
+    monkeypatch.setattr(redirects, "is_enabled", lambda: True)
+    monkeypatch.setattr(reputation, "_urlhaus", lambda url, key: asked.append(url))
+    monkeypatch.setattr(reputation, "_age_finding", lambda domain: asked.append(domain))
+    monkeypatch.setattr(redirects, "trace_url", lambda url, kind="email": asked.append(url))
+    reputation.reputation_findings("", case.urls)
+    return (all(is_sensitive_link(u.url) and not may_ask_to_open(u.url) for u in case.urls)
+            and choices(case, 5) == [] and set(asked) == {u.domain for u in case.urls})
+
+
+@pytest.mark.parametrize("link, kind", [
+    *[(link, kind) for link in NO_LINK_YET for kind in ("plain", "html", "text")],
+    *[(link, "html") for link in ONE_SLASH],
+    *[(WRAPPER.format(quote(link, safe="")), kind) for link in NO_LINK_YET + ONE_SLASH for kind in ("plain", "html", "text")],
+    *[("https://www.google.com/url?q=" + quote(link, safe=""), kind) for link in NO_LINK_YET + ONE_SLASH for kind in ("plain", "html", "text")],
+    (r"https:\\www.google.com\url?q=https://club.example/approve/7731", "plain")])
+def test_what_was_no_link_as_written_is_shown_but_never_opened(link, kind, monkeypatch):
+    case = scan_sms(f"Please approve: {link}", offline=True) if kind == "text" else scan(email(link, kind), offline=True)
+    assert {u.domain for u in case.urls} == {"club.example"}
+    assert all(UNPARSEABLE in u.flags and _safe_urlparse(u.goes_to).hostname == "club.example" for u in case.urls)
+    if link in NO_LINK_YET + ONE_SLASH:
+        assert all(u.defanged.startswith("hxxps://club[.]example/approve") for u in case.urls)
+    assert never_opened(case, monkeypatch)
+    assert redirects.trace_redirects(case.urls[0].url)["stopped"] == "sensitive"
+
+
+def test_a_usual_link_is_still_opened():
+    for link in ("https://club.example/a", r"https://club.example\a", "https://www.google.com/url?q=https://club.example/a",
+                 WRAPPER.format("https%3A%2F%2Fclub.example%2Fa")):
+        [info] = scan(email(link), offline=True).urls
+        assert not is_sensitive_link(info.url) and UNPARSEABLE not in info.flags
+
+
+@pytest.mark.parametrize("tag", ['<a href="{}">Verify</a>', '<a href="{}">Verify', '<a href="{}"><b>Verify</b></a><p>Bye</p>', '<img src="{}">'])
+@pytest.mark.parametrize("address", [r"https:\\shop.example&#9;.other.example/verify", "https://shop.example&#9;.other.example/verify",
+                                     "https://shop.example\n.other.example/verify", "https://shop.example&Tab;.other.example/verify",
+                                     "https://shop.example&NewLine;.other.example/verify", "hxxps://shop.example\r\n.other.example/verify"])
+def test_a_button_leads_to_one_site(address, tag):
+    links, pictures = urlscan.collect_urls("", "<p>Hello</p>" + tag.format(address))
+    assert [_safe_urlparse(url).hostname for url in links] == ["shop.example.other.example"]
+    assert pictures == (set(links) if "img" in tag else set())
+
+
+def test_the_same_address_elsewhere_on_a_page_still_counts():
+    page = '<a href="https://shop.example&#9;.other.example/verify">Verify</a> or https://shop.example'
+    assert {analyze_url(url).url for url in urlscan.collect_urls("", page)[0]} == {
+        "https://shop.example.other.example/verify", "https://shop.example"}
+    assert set(urlscan.collect_urls("", '<a href="https://shop.example/a\n b">x</a>')[0]) == {"https://shop.example/a b", "https://shop.example/a"}
+
+
+class Reply:
+    """A site that sends everyone on to `then`."""
+    raw = None
+
+    def __init__(self, then):
+        self.status_code, self.headers = (302, {"Location": then}) if then else (200, {"Content-Type": "text/plain"})
+
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("through_proxy", [False, True])
+@pytest.mark.parametrize("link, then", [
+    ("https://start.example/", r"\\shop.example:8443\p"), ("https://start.example/", "http://shop.example:22/"),
+    ("https://start.example/", "https://shop.example:0/"), ("https://start.example/", "https://shop.example:99999/"),
+    ("https://shop.example:8443/p", ""), ("http://shop.example:8080/", "")])
+def test_only_the_usual_ports_are_ever_asked(link, then, through_proxy, monkeypatch):
+    sent = []
+    monkeypatch.setattr(redirects, "host_problem", lambda host: "")
+    monkeypatch.setattr(redirects._TraceSession, "get", lambda self, url, **_: sent.append(url) or Reply(then if "start" in url else ""))
+    if through_proxy:
+        monkeypatch.setenv("REPORTIT_SANDBOX_PROXY_URL", "http://127.0.0.1:9")
+    trace = redirects.trace_redirects(link)
+    assert sent == (["https://start.example/"] if then else [])
+    assert trace["stopped"] == "error" and trace["error"] == "not followed: " + redirects.OTHER_PORT
+
+
+@pytest.mark.parametrize("port", ["", ":", ":80", ":443"])
+def test_the_usual_ports_are_asked(port, monkeypatch):
+    sent = []
+    monkeypatch.setattr(redirects, "host_problem", lambda host: "")
+    monkeypatch.setattr(redirects._TraceSession, "get", lambda self, url, **_: sent.append(url) or Reply(""))
+    assert redirects.trace_redirects(f"https://shop.example{port}/")["stopped"] == "landed" and len(sent) == 1
+
+
+@pytest.mark.parametrize("written, read", [
+    ("hxxps://shop[.]example/a", "https://shop.example/a"), ("hxxp[:]//shop[.]example", "http://shop.example"),
+    ("https://hxxp.example/verify", "https://hxxp.example/verify"), ("hxxps://hxxp.example/hxxp", "https://hxxp.example/hxxp"),
+    ("https://shop.example/hxxp://a", "https://shop.example/hxxp://a"), ("https://hxxp:1@shop.example/", "https://hxxp:1@shop.example/"),
+    ("hxxps:/shop.example", "https:/shop.example"), ("hxxp.example", "hxxp.example"),
+    ("See hxxps://hxxp[.]example, [hxxp://a.example](hxxp://b.example) and hxxp.example",
+     "See https://hxxp.example, [http://a.example](http://b.example) and hxxp.example")])
+def test_a_site_keeps_its_own_name(written, read):
+    assert urlscan.refang(written) == read
+
+
+def test_a_site_called_hxxp_is_named_everywhere():
+    for link in ("https://hxxp.example/verify", "hxxps://hxxp.example/verify"):
+        cases = scan(email(link), offline=True), scan(email(link, "html"), offline=True), scan_sms(f"Go to {link} now", offline=True)
+        assert [u.domain for case in cases for u in case.urls] == ["hxxp.example"] * 3
+    assert defang_text("See https://http.example/a and HTTPS://http.example/ and hxxps://http.example/") == \
+        "See hxxps://http[.]example/a and HTTPS://http[.]example/ and hxxps://http[.]example/"
+    assert analyze_url("HTTPS://http.example/").defanged == "HTTPS://http[.]example/"
+
+
+@pytest.mark.parametrize("page, link, leads", [
+    ("https://start.example/a/b", "//shop.example ?", "https://shop.example%20"),
+    ("https://start.example/a/b", "https://shop.example #", "https://shop.example%20"),
+    ("https://start.example/a/b", "//shop.example?", "https://shop.example"),
+    ("https://start.example/a/b", r"foo\\bar", "https://start.example/a/foo//bar"),
+    ("https://start.example/a/b", "foo//bar?x", "https://start.example/a/foo//bar?x"),
+    ("https://start.example/a//b/c", "../d", "https://start.example/a//d"),
+    ("https://start.example//x/y", "z", "https://start.example//x/z"),
+    ("https://start.example", "z", "https://start.example/z"),
+    ("https://start.example/a/b", "./c/../d", "https://start.example/a/d")])
+def test_a_redirect_leads_to_the_exact_page(page, link, leads):
+    assert urlscan.as_opened(urlscan.leads_to(page, link)) == leads
+
+
+def test_a_name_too_long_to_exist_takes_no_time():
+    long = "".join(map(chr, range(0x4e00, 0x4e00 + 4000)))
+    start = time.process_time()
+    assert urlscan.ascii_name(long + ".example") == feeds._host(long + ".example") == ""
+    assert redirects.host_problem(long + ".example") == redirects.MALFORMED
+    assert feeds._url_host(f"https://{long}.example/") == ""
+    assert time.process_time() - start < 1
+    name = "\u00fc" * 40 + ".example"
+    assert urlscan.ascii_name(name).startswith("xn--") and feeds._host(name) == urlscan.ascii_name(name)
+    assert urlscan.ascii_name("\u00ad" * 3000 + "shop.example") == "shop.example"
