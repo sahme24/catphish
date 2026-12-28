@@ -783,7 +783,7 @@ def _opened_name(host: str) -> str:
     """The site a browser would open for this name. One it can't open stays as it is."""
     if host.startswith("["):
         return host
-    name = unquote(host).lower() if "%" in host else host
+    name = unquote(host).lower() if "%" in host or " " in host else host
     if not name.isascii():
         name = _plain_name(name)
     if not name or _NEVER_IN_A_NAME.search(name):
