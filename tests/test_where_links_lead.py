@@ -4,6 +4,7 @@ The addresses in OPENS were read by Chromium itself: `new URL(link).hostname`.
 test_a_real_browser_agrees asks it again wherever a browser is installed.
 """
 
+import re
 import socket
 import threading
 import time
@@ -12,6 +13,7 @@ from urllib.parse import quote
 import pytest
 
 from threadline import feeds, redirects, reputation, urlscan
+from threadline.ai import case_brief
 from threadline.email_picture import calls_the_company
 from threadline.open_link import choices, is_known_page
 from threadline.privacy import is_sensitive_link, may_ask_to_open, model_text
@@ -488,9 +490,84 @@ def weight(body):
     return sum(f.weight for f in read_links(body).findings if f.category == "url")
 
 
-def test_a_site_written_oddly_in_two_ways_counts_in_full():
+def test_each_odd_link_to_a_site_counts():
     assert weight(r'<a href="https:\\club.example/x">https:///club.example/x</a>') == 20
     assert weight('<a href="https:/club.example/x">a</a> <a href="https:/club.example/y">b</a>') == 20
     # Once is a slip that anybody can make.
     assert weight(r'<a href="https:\\club.example/x">https:\\club.example/x</a>') == 10
     assert weight('<a href="https:/club.example/x">a</a> <a href="https:/club.example/x">b</a>') == 10
+    links = [f'<a href="https:/club.example/{i}">a</a>' for i in range(6)]
+    assert [weight(" ".join(links[:n])) for n in range(1, 7)] == [10, 20, 30, 40, 40, 40]
+    # They come on top of what is wrong with the other links to it.
+    assert weight('<a href="https:/club.top/x">a</a> <a href="https://club.top/y">b</a>') == 20
+    assert weight('<a href="https:/paypa1-login.example/x">a</a> <a href="https://paypa1-login.example/y">b</a>') == 30
+
+
+ONE_NAME = {"letters": "\u0430-", "codes": "%D0%B0-", "other letters": "\u00fc-"}
+
+
+@pytest.mark.parametrize("unit", ONE_NAME.values(), ids=ONE_NAME)
+def test_one_huge_name_takes_no_time(unit):
+    link = "https:/" + unit * (1_480_000 // len(unit)) + "a.com"
+    start = time.process_time()
+    analyze_url(link)
+    assert time.process_time() - start < 1      # second
+
+
+def test_thousands_of_tiny_links_are_found_quickly():
+    page = many(lambda i: f"<a href=//[::{i:x}]/url>x</a>", 1_480_000)
+    start = time.process_time()
+    urlscan.collect_urls("", page)
+    assert time.process_time() - start < 3.5    # seconds
+
+
+@pytest.mark.parametrize("name", [WIDE * 200, FOREIGN * 40], ids=["wide", "foreign"])
+def test_links_spread_over_many_parts_are_found_quickly(name):
+    size = len(name) + 30
+    pages = ["".join(f'<img src="https://{name}{i}.{part}.com x">' for i in range(1000)) for part in range(1_480_000 // (1000 * size))]
+    start = time.process_time()
+    urlscan.collect_urls("", *pages)
+    assert time.process_time() - start < 1.5    # seconds
+
+
+@pytest.mark.parametrize("tag", ['<a href="{}">open it', '<map><area href="{}"></map>', '<form action="{}"><input type="submit"></form>'])
+def test_a_link_to_click_is_read_with_care_among_any_others(tag):
+    link, real = tag.format("https://paypal.com&#39;.paypa1-login.top/v"), "https://paypal.com'.paypa1-login.top/v"
+    pictures = ["".join(f'<img src="https://cdn{i}.shop.example/a (1).png">' for i in range(n, n + 1500)) for n in (0, 1500)]
+    for pages in ([link], [pictures[0] + link + pictures[1]], [pictures[0], link, pictures[1]]):
+        assert real in urlscan.collect_urls("", *pages)[0]
+
+
+@pytest.mark.parametrize("name", [
+    "192.168.1.10", "10.0.0.5", "172.16.0.9", "172.31.255.1", "127.0.0.1", "169.254.10.1", "10.0.0.5:445", "192.168.1.10@SSL", "192.168.1.10@8080",
+    "[::1]", "[fd12:3456::1]", "[fe80::1]", "nas.local", "files.internal", "NAS.LAN", "nas.home.arpa", "printer.home", "fs01.corp", "nas.local."])
+@pytest.mark.parametrize("slashes", [r"\\ ".strip(), "//"])
+def test_a_folder_on_the_home_network_is_no_website(slashes, name):
+    case = read_links(" ".join(f'<a href="{slashes}{name}{slashes[0]}share{slashes[0]}{x}">the file</a>' for x in "ab"))
+    assert case.urls == [] and case.score == 0
+
+
+@pytest.mark.parametrize("name", [
+    "corp.contoso.com", "172.32.0.1", "11.0.0.1", "192.169.0.1", "[2001:db8::1]", "010.0.0.1", "local.example", "nas.local.example", "10.0.0.1.example",
+    "10.club.example", "home.arpa.example", "club.arpa", "evil.example@10.0.0.5", "evil.example@nas.local", "10.0.0.5@evil.example", "fc.club.example"])
+def test_any_other_folder_with_a_dot_in_its_name_keeps_the_warning(name):
+    [info] = read_links(rf'<a href="\\{name}\share\a">the file</a>').urls
+    assert UNPARSEABLE in info.flags and is_sensitive_link(info.url)
+
+
+@pytest.mark.parametrize("name", ["a" * 40 + ".paypa1-login-" + "b" * 40, "x" * 60 + "." + "y" * 60 + "." + "z" * 60 + ".paypa1-login"])
+def test_a_long_name_written_in_codes_is_read(name):
+    info = analyze_url("https://" + "".join(f"{WIDE}{ord(letter):02x}" for letter in name) + ".top/v")
+    assert info.domain == name.rpartition(".")[2] + ".top" and any("impersonates" in flag for flag in info.flags)
+
+
+@pytest.mark.parametrize("href", [
+    "//club.example/x SECRET", r"\\club.example/x SECRET", " https://club.example/x SECRET", "https://club.example/x SECRET", "https:/club.example/x SECRET",
+    "https://club.example/x\u00a0SECRET", "https://club.example/x'SECRET", "https://club.example/x&quot;SECRET", "https://club.example/x&lt;SECRET",
+    "https://club.example/?q=x SECRET", "https://club.example/#x SECRET", "https://a.co'.club.example/SECRET"])
+def test_nothing_of_a_link_but_its_site_is_told_to_the_ai(href):
+    case = read_links(f'<a href="{href}">the file</a>')
+    [info] = [info for info in case.urls if "SECRET" in info.url]
+    assert info.domain == "club.example" and "SECRET" in info.defanged and not re.search(r"""[\s<>"']""", info.defanged)
+    said = case_brief(case.to_dict())
+    assert "SECRET" not in said and "club[.]example" in said

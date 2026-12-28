@@ -41,6 +41,14 @@ def _reachable(address: str) -> bool:
         return False
 
 
+def _link_severity(domain: str, flags: list[str]) -> tuple[str, int]:
+    # Words that name a site on a link to a bare number on the internet hide where it goes.
+    bare = IP_ADDRESS in flags and _reachable(domain) and any(
+        f.startswith("link text shows ") and " but points to " in f for f in flags)
+    severity = BAD if bare or any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
+    return severity, 20 if severity == BAD or ANYONES_PAGE in flags else 10
+
+
 def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     # Aggregate per registered domain, so a newsletter with 30 links to one
     # bad domain is one finding, not 30 findings' worth of score.
@@ -56,13 +64,12 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     remaining_weight = 40  # cap the url category's total score contribution
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
-        # Words that name a site on a link to a bare number on the internet hide where it goes.
-        bare = IP_ADDRESS in flags and _reachable(domain) and any(
-            f.startswith("link text shows ") and " but points to " in f for f in flags)
-        severity = BAD if bare or any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
-        # Anybody can slip once. A site that is written oddly in more than one way counts in full.
-        odd = len({u.url for u in flagged if UNPARSEABLE in u.flags}) > 1
-        weight = min(20 if severity == BAD or odd or ANYONES_PAGE in flags else 10, remaining_weight)
+        severity, weight = _link_severity(domain, flags)
+        # Anybody can slip once, so each odd link to a site counts, next to what is wrong with its other links.
+        odd = {u.url for u in flagged if UNPARSEABLE in u.flags}
+        if others := [f for u in flagged if u.url not in odd for f in u.flags]:
+            weight = max(weight, 10 * len(odd) + _link_severity(domain, others)[1])
+        weight = min(max(weight, 10 * len(odd)), remaining_weight)
         remaining_weight -= weight
         count = f" ({len(flagged)} links to this domain)" if len(flagged) > 1 else ""
         findings.append(Finding(
