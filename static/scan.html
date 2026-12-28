@@ -1949,9 +1949,14 @@ function addShot(d){
    open them, so the page only sends that back with the number of one link. */
 let askOffer = null;
 
+/* The result as the server signed it. An AI retry or an investigation sends this
+   back unchanged, and every answer that changes the result brings a new one. */
+let caseTicket = null;
+
 function takeOffer(c){
   askOffer = (c && c.open_links) || null;
-  if (c) delete c.open_links;   // never in an export or a later request
+  caseTicket = (c && c.case_ticket) || null;
+  if (c) { delete c.open_links; delete c.case_ticket; }   // never in an export
 }
 
 /* After an AI retry or an investigation the old offer no longer matches the
@@ -2090,7 +2095,9 @@ async function openAnyway(number){
   if (!data) { answerLost(offer.links[number]); return; }
 
   Object.assign(currentCase, data.case);
+  delete currentCase.case_ticket;   // never in an export
   askOffer = data.open_links;
+  caseTicket = data.case_ticket || null;
   const page = data.page;
   sandboxCards = sandboxCards.filter(c => c.url !== page.url && c.url !== page.raw_url);
   sandboxCards.unshift(page);
@@ -2913,13 +2920,7 @@ $("deepBtn").onclick = () => {
     $("deepStatus").textContent = `The agent is working… ${s}s`;
   }, 500);
 
-  // Only what the server needs to rebuild the case. Screenshots and the old
-  // report are large and the server never reads them.
-  const payload = Object.assign({}, currentCase);
-  delete payload.sandbox_screenshots;
-  delete payload.report_markdown;
-  delete payload.ai_opinion;
-  delete payload.investigation;
+  const payload = caseTicket || {};
 
   let settled = false;
   const fail = (message) => {
@@ -2979,6 +2980,7 @@ $("deepBtn").onclick = () => {
       currentCase.report_markdown = d.report_markdown;
       currentCase.ai_opinion = {summary: d.summary, actions: d.actions};
       currentCase.investigation = {steps: d.steps};
+      caseTicket = d.case_ticket || null;
       retireOffer();
       render(currentCase);
       sayResult();
@@ -3000,7 +3002,7 @@ $("aiBtn").onclick = async () => {
     const r = await fetch("/api/explain", {
       method: "POST",
       headers: ownKeyHeaders({"Content-Type": "application/json"}),
-      body: JSON.stringify({case: {...currentCase, sandbox_screenshots: undefined}}),
+      body: JSON.stringify({case: caseTicket || {}}),
     });
     data = await r.json();
     if (!r.ok)
@@ -3029,6 +3031,7 @@ $("aiBtn").onclick = async () => {
   currentCase.report_markdown = data.report_markdown;
   currentCase.ai_opinion = {summary: data.summary, actions: data.actions};
   delete currentCase.ai_key_error;
+  caseTicket = data.case_ticket || null;
   retireOffer();
   render(currentCase);
   sayResult();
@@ -3055,7 +3058,7 @@ $("exportJson").onclick = () => {
 };
 
 $("newCase").onclick = () => {
-  currentCase = askOffer = acting = null;
+  currentCase = askOffer = caseTicket = acting = null;
   say("");
   renderAsk();
   clearShot();

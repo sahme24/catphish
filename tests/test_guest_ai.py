@@ -81,7 +81,7 @@ def test_cookie_carried_once_and_only_for_this_browser(guest, monkeypatch):
     assert "__guest_ai" not in client.cookies
     client.cookies.set("__guest_ai", db.utc_day(), domain="testserver.local")
     assert login(client, monkeypatch) == 2
-    assert client.post("/api/explain", json={"case": first.json()}).status_code == 400
+    assert client.post("/api/explain", json={"case": first.json()}).status_code == 403
     for left in (1, 0):
         assert client.post("/api/scan", json=PAYLOAD).json()["uses_left"] == left
     over = client.post("/api/scan", json=PAYLOAD)

@@ -356,14 +356,14 @@ def test_explain_retry_runs_on_own_key_without_a_prior_scan(api, logs):
     c = _signed_in_client()
     scanned = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     assert db.ai_usage(c.user_id)[0] == 0
-    r = c.post("/api/explain", json={"case": scanned},
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]},
                headers={"X-Anthropic-Key": USER_KEY})
     assert r.status_code == 200
     assert api.keys_used() == [USER_KEY]
     assert db.ai_usage(c.user_id)[0] == 0
 
     api.status, api.body = 401, _error_body("authentication_error", "invalid x-api-key")
-    r = c.post("/api/explain", json={"case": scanned},
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]},
                headers={"X-Anthropic-Key": USER_KEY})
     assert r.status_code == 400
     assert r.json()["detail"] == userkey.REJECTED_MESSAGE
@@ -388,7 +388,7 @@ def test_deep_investigation_uses_own_key_and_skips_the_deep_allowance(
     case.pop("report_markdown", None)
 
     with c.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case, "anthropic_key": USER_KEY})
+        ws.send_json({"case": case["case_ticket"], "anthropic_key": USER_KEY})
         while True:
             msg = ws.receive_json()
             if msg["type"] in ("investigation_complete", "error", "quota"):
@@ -401,7 +401,7 @@ def test_deep_investigation_uses_own_key_and_skips_the_deep_allowance(
 
     # Without the key the (zero) allowance applies as before.
     with c.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case})
+        ws.send_json({"case": case["case_ticket"]})
         msg = ws.receive_json()
         if msg["type"] == "investigation_started":
             msg = ws.receive_json()
@@ -414,7 +414,7 @@ def test_deep_investigation_rejected_key_message(api, logs):
     case = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     case.pop("report_markdown", None)
     with c.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case, "anthropic_key": USER_KEY})
+        ws.send_json({"case": case["case_ticket"], "anthropic_key": USER_KEY})
         while True:
             msg = ws.receive_json()
             if msg["type"] in ("investigation_complete", "error", "quota"):

@@ -253,7 +253,7 @@ def test_a_google_retry_without_billing_says_so(api):
     c = _client()
     scanned = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     api.status, api.body = _google_error(429, "quota")
-    r = c.post("/api/explain", json={"case": scanned}, headers={"X-Anthropic-Key": GOOGLE_KEY})
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]}, headers={"X-Anthropic-Key": GOOGLE_KEY})
     assert (r.status_code, r.json()["detail"]) == (429, userkey.GOOGLE_LIMIT_MESSAGE)
 
 
@@ -261,12 +261,12 @@ def test_retry_uses_the_key_and_explains_an_empty_account(api):
     c = _client()
     scanned = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     headers = {"X-Anthropic-Key": OPENAI_KEY}
-    assert c.post("/api/explain", json={"case": scanned}, headers=headers).status_code == 200
+    assert c.post("/api/explain", json={"case": scanned["case_ticket"]}, headers=headers).status_code == 200
     api.status, api.body = _openai_error(429, "insufficient_quota")
-    r = c.post("/api/explain", json={"case": scanned}, headers=headers)
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]}, headers=headers)
     assert (r.status_code, r.json()["detail"]) == (402, userkey.OPENAI_NO_CREDITS_MESSAGE)
     api.status, api.body = _openai_error(401, "invalid_api_key")
-    r = c.post("/api/explain", json={"case": scanned}, headers=headers)
+    r = c.post("/api/explain", json={"case": scanned["case_ticket"]}, headers=headers)
     assert (r.status_code, r.json()["detail"]) == (400, userkey.OPENAI_REJECTED_MESSAGE)
 
 
@@ -285,7 +285,7 @@ def test_deep_investigation_never_sends_the_key_to_anthropic(api, monkeypatch, k
     case = c.post("/api/scan", json={"raw": _raw(), "offline": True}).json()
     case.pop("report_markdown", None)
     with c.websocket_connect("/ws/investigate") as ws:
-        ws.send_json({"case": case, "anthropic_key": key})
+        ws.send_json({"case": case["case_ticket"], "anthropic_key": key})
         while True:
             msg = ws.receive_json()
             if msg["type"] in ("investigation_complete", "error", "quota"):
