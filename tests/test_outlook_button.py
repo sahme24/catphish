@@ -533,7 +533,7 @@ def test_every_other_page_keeps_its_headers(monkeypatch):
     client = TestClient(app_module.app)
     pages = ["/", "/login", "/history", "/privacy", "/terms", "/guides", "/dashboard", "/iphone", "/healthz", "/api/config",
              "/static/theme.css", "/no-such-address", "/scan"]
-    plain = {"/login", "/healthz", "/api/config", "/static/theme.css", "/no-such-address"}
+    plain = {"/healthz", "/api/config", "/static/theme.css", "/no-such-address"}
     start, _, rest = CSP.partition("script-src 'self' 'unsafe-inline';")
     seen = {}
     for value in ("off", "on"):

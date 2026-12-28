@@ -70,9 +70,19 @@ def _build(page: Path, changed: tuple, root: Path, names: tuple, marks: str, who
     known = dict(names)
     text = _FILE.sub(lambda m: f"/static/{m[1]}?v={known[m[1]]}" if known.get(m[1]) else m[0], text)
     body = text.encode()
+    return body, f'"{hashlib.sha256(body).hexdigest()[:32]}"', script_rule(text)
+
+
+def script_rule(text: str) -> str:
+    """Our own files and the scripts written in the page, each named by its fingerprint."""
     scripts = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() + "'"
                        for code in _scripts(text))
-    return body, f'"{hashlib.sha256(body).hexdigest()[:32]}"', f"script-src 'self' {scripts}".rstrip()
+    return f"script-src 'self' {scripts}".rstrip()
+
+
+def rules_for(text: str, rules: str) -> str:
+    """The rules for a page put together as it is asked for: it runs only the scripts written in `text`."""
+    return re.sub(r"script-src [^;]*", lambda _: script_rule(text), rules)
 
 
 class Page(Response):

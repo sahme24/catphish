@@ -398,3 +398,11 @@ def test_long_hostile_links_are_quick(body):
     start = time.process_time()
     mail_links.read(body, [a(body, body)], "a@x.example")
     assert time.process_time() - start < 2
+
+
+def test_a_message_full_of_empty_links_is_quick():
+    """Next to a link nobody can read, the empty ones are judged too, but no more of them than of any other links."""
+    empty = "".join("https://" + "".join("/:"[(i >> k) & 1] for k in range(17)) + " " for i in range(20_000))
+    start = time.process_time()
+    links = mail_links.read(empty, [a("https:/x.example")], "a@x.example")
+    assert time.process_time() - start < 2 and len(links) <= mail_links.MOST_LINKS + 1
