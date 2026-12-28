@@ -19,6 +19,7 @@ from threadline import pages
 STATIC = Path(__file__).resolve().parent.parent / "static"
 PAGES = ["/", "/scan", "/faq", "/privacy", "/terms", "/history", "/dashboard", "/architecture", "/iphone", "/stats",
          "/guides", "/guides/407-etr-text-scam"]
+SIGNIN = ["/login", "/auth/email/verify", "/auth/extension/done", "/auth/extension/connect"]
 KEPT = "public, max-age=31536000, immutable"
 BAR = """() => { const bar = document.getElementById('topbar').cloneNode(true);
   bar.querySelector('.theme-toggle').textContent = '';
@@ -81,9 +82,10 @@ def test_the_front_page_has_one_address(client):
     assert reply.status_code == 307 and reply.headers["location"] == "/"
 
 
-@pytest.mark.parametrize("path", PAGES)
+@pytest.mark.parametrize("path", PAGES + SIGNIN)
 def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
     page = client.get(path)
+    assert page.status_code == 200
     rule = re.search(r"script-src ([^;]*)", page.headers["content-security-policy"])[1]
     assert "unsafe" not in rule
     runs = _Scripts(page.text)
@@ -92,6 +94,23 @@ def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
     assert all(not tag or tag == {"type": "application/ld+json"} or tag.keys() == {"src"} and tag["src"].startswith("/static/")
                for tag in runs.tags)
     assert not runs.elsewhere
+
+
+@pytest.mark.parametrize("file, address", [("auth.html", "/login"), ("email-signin.html", "/auth/email/verify"),
+                                           ("extension-done.html", "/auth/extension/done"),
+                                           ("extension-connect.html", "/auth/extension/connect")])
+def test_a_sign_in_page_has_one_address(client, file, address):
+    reply = client.get(f"/static/{file}?next=/history&from=extension", follow_redirects=False)
+    assert reply.status_code == 307 and reply.headers["location"] == f"{address}?next=/history&from=extension"
+    assert client.get(f"/static/{file}", follow_redirects=False).headers["location"] == address
+
+
+def test_a_name_on_the_connect_page_never_becomes_a_script(client, monkeypatch):
+    name = "<script>alert(1)</script>@example.org"
+    monkeypatch.setattr(app_module.db, "user_for_session", lambda token: {"email": name})
+    page = client.get("/auth/extension/connect")
+    assert name not in page.text and "&lt;script&gt;alert(1)&lt;/script&gt;@example.org" in page.text
+    assert re.search(r"script-src ([^;]*)", page.headers["content-security-policy"])[1] == "'self'"
 
 
 def test_a_file_named_by_what_is_in_it_is_kept(client):
