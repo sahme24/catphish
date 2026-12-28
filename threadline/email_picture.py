@@ -177,7 +177,7 @@ _AFTER_IT = re.compile(rf"\s*(?:[-:\u2013,.]\s*)?(?:[^.!?]{{5,70}}[.!?:]\s*)?(?:
 _SMALL_PRINT = re.compile(r"\b(?:privacy|preferences?|unsubscrib\w*|terms|polic(?:y|ies)|notifications?|e-?mail settings|opt[- ]?out|browser|follow us|copyright|photos?|pictures?|"
                           r"confidentialit\w*|pr[e\u00e9]f[e\u00e9]rences|d[e\u00e9]sabonn\w*|help (?:cent(?:er|re)|page|desk)|support cent(?:er|re)|contact us|questions?|faqs?|about us|learn more|more info\w*|"
                           r"read more)\b|\u00a9", re.I)
-_LINK = re.compile(r"(?:https?:\s?/\s?/\s?|\bwww\.)(?P<host>[^\s<>\"')\]/?#:]{1,253})[^\s<>\"')\]]{0,2000}", re.I)
+_LINK = re.compile(r"(?:https?:\s?[/\\]\s?[/\\]\s?|\bwww\.)(?P<host>[^\s<>\"')\]/\\?#:]{1,253})[^\s<>\"')\]]{0,2000}", re.I)
 
 
 def _told_to_use(before: str, after: str) -> bool:

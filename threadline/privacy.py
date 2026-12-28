@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
-from .urlscan import BARE_LINK_RE, follow, unwrap_safe_links
+from .urlscan import BARE_LINK_RE, _safe_urlparse, follow, unwrap_safe_links
 
 _guest = ContextVar("guest_scan", default=False)
 
@@ -38,7 +38,7 @@ _ACTION = re.compile(
 )
 _EMAIL = re.compile(r"(?i)(?<![\w.+%-])[\w.+%-]{1,128}@([\w.-]{1,255})")
 _OPAQUE = re.compile(r"[a-zA-Z0-9_-]{32,}")
-_URL = re.compile(r"""(?i)(?:https?|hxxps?)(?::|\[:\])//[^\s<>"']+""")
+_URL = re.compile(r"""(?i)(?:https?|hxxps?)(?::|\[:\])[/\\]{2}[^\s<>"']+""")
 _NUMBER = re.compile(r"(?<!\w)\+?\d(?:[ ().-]?\d){3,18}(?!\w)")
 _CREDENTIAL = re.compile(
     r"(?i)\b(password|passwd|pin|passcode|otp|secret|token|api[-_ ]?key|"
@@ -52,11 +52,8 @@ def is_sensitive_link(url: str) -> bool:
     that passes on to a personal one is personal too."""
     if not isinstance(url, str) or not url or len(url) > 4096:
         return True
-    try:
-        parts = urlsplit(url)
-        if parts.username is not None or not parts.hostname:
-            return True
-    except ValueError:
+    parts = _safe_urlparse(url)
+    if parts.username is not None or not parts.hostname:
         return True
     return any(_looks_personal(step) for step in follow(url, counters=True, unsure=True).steps)
 
@@ -72,12 +69,9 @@ def may_ask_to_open(url: str) -> bool:
     never one that is too long to show and open exactly as it was written."""
     if not is_sensitive_link(url) or not isinstance(url, str) or len(url) > 4096:
         return False
-    try:
-        parts = urlsplit(url)
-        return bool(parts.scheme in ("http", "https") and parts.hostname
-                    and parts.username is None)
-    except ValueError:
-        return False
+    parts = _safe_urlparse(url)
+    return bool(parts.scheme in ("http", "https") and parts.hostname
+                and parts.username is None)
 
 
 def refuse_sensitive(url: str, consented: bool, main_page_get: bool) -> bool:
@@ -93,10 +87,7 @@ def refuse_sensitive(url: str, consented: bool, main_page_get: bool) -> bool:
 
 def _domain_only(match: re.Match) -> str:
     raw = match.group().replace("[.]", ".").replace("[:]", ":")
-    try:
-        host = urlsplit(follow(raw).end).hostname
-    except ValueError:
-        host = None
+    host = _safe_urlparse(follow(raw).end).hostname
     if not host:
         return "[link]"
     return "hxxps://" + host.replace(".", "[.]")

@@ -15,7 +15,7 @@ import re
 import time
 from collections import deque
 from threading import Lock
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl
 
 from . import feeds, injection, link_notes, outcome, sandbox
 from .models import Case, Finding, UrlInfo, case_from_dict
@@ -116,7 +116,7 @@ def _plain(url) -> tuple:
     strings. Campaign tags are fine: they never change where a link goes. A dot
     at the end of the host isn't: it slips past every list of names."""
     try:
-        parts = urlsplit(url)
+        parts = _safe_urlparse(url)
         host = parts.hostname or ""
         extra = (parts.scheme not in ("http", "https") or parts.username is not None
                  or parts.port is not None or parts.fragment or host.endswith(".")
@@ -231,11 +231,8 @@ def unpack(state: dict) -> tuple:
 
 def _site(url) -> str:
     """Only the website of an address: "https://shop.example/"."""
-    try:
-        parts = urlsplit(str(url or ""))
-        return f"{parts.scheme}://{parts.hostname}/" if parts.hostname else ""
-    except ValueError:
-        return ""
+    parts = _safe_urlparse(str(url or ""))
+    return f"{parts.scheme}://{parts.hostname}/" if parts.hostname else ""
 
 
 def skipped(case: Case, run: outcome.Run, offered: list) -> list:
