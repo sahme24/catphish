@@ -642,3 +642,21 @@ def test_an_odd_wrapper_counts_next_to_the_link_inside(start, wrapper):
     text = f"See you Saturday. {start}{wrapper}{quote('https://club.top/login', safe='')}"
     case = scan(f"From: Anna <anna@shop.example>\nSubject: Hello\n\n{text}\n".encode(), offline=True)
     assert [u.domain for u in case.urls if u.flags] in (["club.top"], [])
+
+
+@pytest.mark.parametrize("before", ["", " ", "\n", "\n  ", "\t ", "\r\n    ", " \n ", "\n \t "])
+@pytest.mark.parametrize("after", ["", " ", "\n  "])
+@pytest.mark.parametrize("link", ["https:/paypa1-login.top/x", r"https:\\paypa1-login.top/x", "//paypa1-login.top/x", "https:paypa1-login.top/x",
+                                  "https://paypa1-login.top/x"])
+def test_a_link_on_a_line_of_its_own_in_a_tag_is_read(before, after, link):
+    page = f'<a href="{before}{link}{after}">here</a>'
+    assert weight(page) == 20
+    found = urlscan.collect_urls("", page)[0]
+    assert len(found) == 1 and list(found.values()) == [["here"]]
+
+
+def test_google_links_full_of_spaces_take_no_time():
+    page = "".join(f'<a href="https:/www.google.com/url?q=https:/h{i}.top/{chr(0x3000) * 1300}y">x</a>' for i in range(1100))
+    start = time.process_time()
+    read_links(page)
+    assert time.process_time() - start < 6      # seconds

@@ -731,7 +731,7 @@ class _HrefParser(HTMLParser):
                 self.addresses.append(value)
                 if tag in ("a", "area", "form") and name in ("href", "action"):
                     (self._hrefs if tag == "a" else self.unclosed).append(value)
-                if name == "href" and tag in ("a", "area") and _SLASHES.match(_DROPPED.sub("", value)):
+                if name == "href" and tag in ("a", "area") and _SLASHES.match(_in_one_line(value)):
                     self.short.append(value)
             if value and (name == "background" or name == "src" and tag == "img"):
                 self.pictures.append(value)
@@ -753,12 +753,18 @@ class _HrefParser(HTMLParser):
             self._href, self._hrefs = None, []
 
 
-# What a browser drops from an address, and what it reads as the start of one.
-_DROPPED = re.compile(r"[\t\r\n]|^[\x00-\x20]+")
+# What a browser reads as the start of an address.
 _START = re.compile(r"(https?):[/\\]*|[/\\]{2,}", re.I)
 _SLASHES = re.compile(r"[/\\]{2}")
 _AT_THE_ENDS = "".join(map(chr, range(0x21)))
 _WEB = re.compile(r"(h(?:tt|xx)ps?):[/\\]*", re.I)
+
+
+def _in_one_line(link: str) -> str:
+    """A link without what a browser drops from it: spaces around it and line breaks anywhere."""
+    return link.strip(_AT_THE_ENDS).replace("\t", "").replace("\r", "").replace("\n", "")
+
+
 # Nearly every link is already written the way it is opened.
 _AS_IT_IS = re.compile(
     r"h(?:tt|xx)ps?://(?:[a-z0-9_-]*+\.)*+(?!0x|\d+(?![a-z0-9_-]))[a-z0-9_-]++(?::\d*+)?+"
@@ -773,7 +779,7 @@ def _with_slashes(url: str) -> str:
     returned as it is."""
     if _AS_IT_IS.fullmatch(url):
         return url
-    link = _DROPPED.sub("", url.strip(_AT_THE_ENDS))
+    link = _in_one_line(url)
     start = _WEB.match(link)
     if not start:
         return url
@@ -897,7 +903,7 @@ _read_again, _read_long, _read_huge = (lru_cache(maxsize=most)(_open) for most i
 
 def leads_to(page: str, link: str) -> str:
     """The full address of a link or redirect on `page`. ValueError if nothing can open it."""
-    link = _DROPPED.sub("", link.strip(_AT_THE_ENDS))
+    link = _in_one_line(link)
     kind = re.match(r"([a-z][a-z0-9+.-]*):", link, re.I)
     if kind and kind[1].lower() not in ("http", "https"):
         return urljoin(page, link)
@@ -974,7 +980,7 @@ def _web_address(value: str) -> str | None:
         if _START.match(value := _as_a_link(value)):
             break
         value = unquote(value)
-    value = _DROPPED.sub("", _as_a_link(value))
+    value = _in_one_line(_as_a_link(value))
     start = _START.match(value)
     if not start:
         return None
@@ -1124,7 +1130,7 @@ def _inside_safe_link(url: str, parsed) -> str:
         return ""
     if len(inside) != 1:
         return ""
-    link = _as_a_link(_DROPPED.sub("", inside[0].strip(_AT_THE_ENDS)))
+    link = _as_a_link(_in_one_line(inside[0]))
     start = _WEB.match(link)
     link = _taken_out(start[0], link[start.end():], odd=not _has_a_site(url)) if start else ""
     real = _safe_urlparse(link)
@@ -1216,7 +1222,7 @@ def _only_inside(site: str) -> bool:
 
 def _in_a_tag(href: str) -> str:
     """The web link a tag holds, or ""."""
-    href = _DROPPED.sub("", href)
+    href = _in_one_line(href)
     if _SLASHES.match(href):    # webmail is on https, so that is what opens
         name = _without_share_port(re.match(r"[/\\]*([^/\\?#]*)", href)[1])
         # With no dot in it, it is a folder on a network at work: \\files\sales.
@@ -1273,7 +1279,7 @@ def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set
         read.append((page, hp))
     in_a_tag = cache(_in_a_tag)     # the same link is asked about more than once
     odd = [value for value in dict.fromkeys(value for _, hp in read for value in hp.addresses)
-           if not URL_RE.fullmatch(value) and _WEB.match(_DROPPED.sub("", value))]
+           if not URL_RE.fullmatch(value) and _WEB.match(_in_one_line(value))]
     leads = {value for _, hp in read for value in hp.unclosed}
     odd = [value for most, clicked in zip(_WITH_CARE, (True, False))
            for value in _start_and_end([value for value in odd if (value in leads) == clicked], most)]
