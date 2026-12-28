@@ -88,6 +88,7 @@ _API_DOCS = os.environ.get("REPORTIT_API_DOCS", "off").strip().lower() in ("1", 
 app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan,
               openapi_url="/openapi.json" if _API_DOCS else None)    # /docs and /redoc need it too
 STATIC = Path(__file__).parent / "static"
+_REAL_STATIC = os.path.realpath(STATIC)    # where the files really are, as the file server finds them
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
 # A person's own AI key rides along with their scan. Nothing here
@@ -106,14 +107,19 @@ _OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/", "auth.html": "/login",
 class _Files(StaticFiles):
     """The files under /static. The pages in _OWN_ADDRESS are only at their own address."""
 
-    async def get_response(self, path: str, scope):
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200):
+        # The file about to be sent, however its address was spelled.
+        path = os.path.relpath(full_path, _REAL_STATIC)
+        asked = scope.get("query_string", b"").decode("latin-1")
         if path in _OWN_ADDRESS:
-            asked = scope.get("query_string", b"").decode("latin-1")
             return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
-        reply = await super().get_response(path, scope)
+        reply = super().file_response(full_path, stat_result, scope, status_code)
+        if path.endswith(".html"):
+            # Any other page here runs only the scripts written in it, as at its own address.
+            reply.headers["Content-Security-Policy"] = _own_rules(full_path)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
-        asked = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v", [""])[-1]
+        asked = parse_qs(asked).get("v", [""])[-1]
         if reply.status_code in (200, 304) and (
                 path.startswith("fonts/") and path.endswith(".woff2")
                 or asked and asked == pages.name_of(STATIC / path)):
@@ -212,7 +218,9 @@ async def error_reply(request: Request, exc: StarletteHTTPException) -> Response
             and not request.url.path.startswith("/api/")
             and "text/html" in request.headers.get("accept", "")):
         page = STATIC / "404.html"
-        return FileResponse(page, 404) if page.is_file() else HTMLResponse(_NO_PAGE, 404)
+        if page.is_file():
+            return FileResponse(page, 404, headers={"Content-Security-Policy": _own_rules(page)})
+        return HTMLResponse(_NO_PAGE, 404, headers={"Content-Security-Policy": pages.rules_for(_NO_PAGE, _CSP)})
     return await http_exception_handler(request, exc)
 
 
@@ -255,6 +263,11 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
 
 def _page(name: str, marks: str = "", whole: bool = False) -> pages.Page:
     return pages.Page(STATIC / name, STATIC, _CSP, marks, whole)
+
+
+def _own_rules(page) -> str:
+    """The rules for a page sent just as it is written: it runs only the scripts in it."""
+    return pages.rules_for(Path(page).read_text(encoding="utf-8"), _CSP)
 
 
 # What the pane in Outlook (outlook-addin/) needs on top, and nothing else: the

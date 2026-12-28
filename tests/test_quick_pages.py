@@ -82,10 +82,7 @@ def test_the_front_page_has_one_address(client):
     assert reply.status_code == 307 and reply.headers["location"] == "/"
 
 
-@pytest.mark.parametrize("path", PAGES + SIGNIN)
-def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
-    page = client.get(path)
-    assert page.status_code == 200
+def _runs_only_our_files_and_its_own_scripts(page):
     rule = re.search(r"script-src ([^;]*)", page.headers["content-security-policy"])[1]
     assert "unsafe" not in rule
     runs = _Scripts(page.text)
@@ -96,6 +93,31 @@ def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
     assert not runs.elsewhere
 
 
+@pytest.mark.parametrize("path", PAGES + SIGNIN)
+def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
+    page = client.get(path)
+    assert page.status_code == 200
+    _runs_only_our_files_and_its_own_scripts(page)
+
+
+@pytest.mark.parametrize("file", sorted({p.relative_to(STATIC).as_posix() for p in STATIC.rglob("*.html")}
+                                        - set(app_module._OWN_ADDRESS)))
+def test_any_other_page_here_runs_only_its_own_scripts(client, file):
+    page = client.get("/static/" + file)
+    assert page.status_code == 200
+    _runs_only_our_files_and_its_own_scripts(page)
+
+
+def test_the_page_for_a_wrong_address_runs_only_its_own_scripts(client, monkeypatch):
+    page = client.get("/no-such-page", headers={"accept": "text/html"})
+    assert page.status_code == 404 and "/scan" in page.text
+    _runs_only_our_files_and_its_own_scripts(page)
+    monkeypatch.setattr(app_module, "STATIC", STATIC / "no-such-folder")
+    page = client.get("/no-such-page", headers={"accept": "text/html"})
+    assert page.status_code == 404 and "<h1>" in page.text
+    _runs_only_our_files_and_its_own_scripts(page)
+
+
 @pytest.mark.parametrize("file, address", [("auth.html", "/login"), ("email-signin.html", "/auth/email/verify"),
                                            ("extension-done.html", "/auth/extension/done"),
                                            ("extension-connect.html", "/auth/extension/connect")])
@@ -103,6 +125,19 @@ def test_a_sign_in_page_has_one_address(client, file, address):
     reply = client.get(f"/static/{file}?next=/history&from=extension", follow_redirects=False)
     assert reply.status_code == 307 and reply.headers["location"] == f"{address}?next=/history&from=extension"
     assert client.get(f"/static/{file}", follow_redirects=False).headers["location"] == address
+
+
+@pytest.mark.parametrize("spelling", ["..%2fstatic%2f{}", ".%2f{}", "%2e%2e%2fstatic%2f{}", "./{}", "{}/",
+                                      "..%2f" * 20 + "proc%2fself%2froot" + str(app_module.STATIC).replace("/", "%2f") + "%2f{}"])
+@pytest.mark.parametrize("file, address", [("auth.html", "/login"), ("scan.html", "/scan"), ("index.html", "/")])
+def test_a_page_has_one_address_however_it_is_spelled(client, spelling, file, address):
+    for ask in (client.get, client.head):
+        reply = ask("/static/" + spelling.format(file), follow_redirects=False)
+        assert reply.status_code == 307 and reply.headers["location"] == address
+
+
+def test_a_file_outside_is_still_out_of_reach(client):
+    assert client.get("/static/..%2fapp.py").status_code == 404
 
 
 def test_a_name_on_the_connect_page_never_becomes_a_script(client, monkeypatch):
