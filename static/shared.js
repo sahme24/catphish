@@ -1,8 +1,9 @@
 /* Shared chrome: announcement bar, navbar, theme toggle, session helpers. */
 
-const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
-  + 'stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/>'
-  + '<path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+// Both are on the button, and theme.css shows the one for the colours in use.
+// Drawn, not typed: iPhones show "☀" as a yellow colour emoji.
+const THEME_ICONS = '<svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+  + '<svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z"/></svg>';
 
 // Change this with each new announcement, so people who closed the last
 // one still see the next.
@@ -216,10 +217,6 @@ const CatPhish = {
     set(mode) {
       try { localStorage.setItem("catphish-theme", mode); } catch { /* private mode */ }
       document.documentElement.dataset.theme = mode;
-      const btn = document.querySelector(".theme-toggle");
-      // The sun is drawn, not typed: iPhones show "☀" as a yellow colour
-      // emoji. currentColor keeps it white on dark and dark on light.
-      if (btn) btn.innerHTML = mode === "dark" ? SUN_ICON : "☾";
     },
     toggle() { this.set(document.documentElement.dataset.theme === "dark" ? "light" : "dark"); },
   },
@@ -332,7 +329,7 @@ const CatPhish = {
           <div class="nav-right">
             ${account}
             <button class="theme-toggle" title="Switch between dark and light"
-                    aria-label="Switch between dark and light">${SUN_ICON}</button>
+                    aria-label="Switch between dark and light">${THEME_ICONS}</button>
           </div>
         </div>
       </div>`;

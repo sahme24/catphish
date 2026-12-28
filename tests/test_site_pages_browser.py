@@ -114,7 +114,7 @@ def test_hero_verdict_chips_show_when_there_is_room(site):
     page.goto(base + "/", wait_until="networkidle")
     page.wait_for_timeout(150)
     chips = page.evaluate(MEASURE, CHIP_TIMES[1])["chips"]
-    assert [c["label"] for c in chips] == ["NOTHING FOUND", "BE CAREFUL", "LIKELY SCAM"]
+    assert [c["label"] for c in chips] == ["Nothing found", "Be careful", "Likely scam"]
     assert all(c["visible"] for c in chips)
     page.close()
 

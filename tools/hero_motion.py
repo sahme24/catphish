@@ -362,7 +362,7 @@ def main() -> None:
     swap(r'(<path class="rod-blank"[^>]*><animate attributeName="d" )[^>]*?(/>)',
          smil([rod_d(t) for t in ts]), 1)
     swap(r'(<path class="line-[a-z]+"[^>]*><animate attributeName="d" )[^>]*?(/>)',
-         smil([line_d(t) for t in ts]), 2)
+         smil([line_d(t) for t in ts]), 1)
 
     kts, move, turn, fade = fish_tracks()
     for group, begin in GROUPS:
