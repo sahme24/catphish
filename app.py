@@ -96,8 +96,11 @@ logger.addFilter(userkey.RedactingFilter())
 
 
 # Pages that only work as they should at their own address: the scan page has
-# its own rule, and the front page gets the store links and the bar there.
-_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/"}
+# its own rule, the front page gets the store links and the bar there, and the
+# sign-in pages run only their own scripts there.
+_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/", "auth.html": "/login",
+                "email-signin.html": "/auth/email/verify", "extension-done.html": "/auth/extension/done",
+                "extension-connect.html": "/auth/extension/connect"}
 
 
 class _Files(StaticFiles):
@@ -105,7 +108,8 @@ class _Files(StaticFiles):
 
     async def get_response(self, path: str, scope):
         if path in _OWN_ADDRESS:
-            return RedirectResponse(_OWN_ADDRESS[path])
+            asked = scope.get("query_string", b"").decode("latin-1")
+            return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
         reply = await super().get_response(path, scope)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
@@ -628,12 +632,13 @@ def auth_extension_connect_page(request: Request) -> Response:
     """The Connect step, naming the account the extension will be signed in to."""
     user = db.user_for_session(request.cookies.get(_COOKIE, ""))
     who = (user.get("email") or user.get("name") or "") if user else ""
-    page = (STATIC / "extension-connect.html").read_text()
+    page = template = (STATIC / "extension-connect.html").read_text()
     if who:
         page = page.replace("ACCOUNT_NAME", html.escape(who))
     else:
         page = re.sub(r'\s*<p class="account">.*?</p>', "", page, count=1)
-    return HTMLResponse(page)
+    # The scripts it may run come from the file, never from the name put in it.
+    return HTMLResponse(page, headers={"Content-Security-Policy": pages.rules_for(template, _CSP)})
 
 
 @app.post("/auth/extension/connect")
@@ -658,8 +663,8 @@ def auth_extension_connect(request: Request, link: str = "") -> RedirectResponse
 
 
 @app.get("/auth/extension/done")
-def auth_extension_done() -> FileResponse:
-    return FileResponse(STATIC / "extension-done.html")
+def auth_extension_done() -> pages.Page:
+    return _page("extension-done.html")
 
 
 _EXT_CODE = re.compile(r"[A-Za-z0-9_-]{20,64}")
@@ -953,8 +958,8 @@ def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
 
 
 @app.get("/auth/email/verify")
-def page_email_verify() -> FileResponse:
-    return FileResponse(STATIC / "email-signin.html")
+def page_email_verify() -> pages.Page:
+    return _page("email-signin.html")
 
 
 @app.post("/auth/email/check")
@@ -3729,8 +3734,8 @@ def page_index(request: Request) -> Response:
 
 
 @app.get("/login")
-def page_login() -> FileResponse:
-    return FileResponse(STATIC / "auth.html")
+def page_login() -> pages.Page:
+    return _page("auth.html")
 
 
 @app.get("/architecture")
