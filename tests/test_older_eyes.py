@@ -241,7 +241,7 @@ def test_the_floating_button_never_lies_over_words_with_no_way_past(visit):
     # The page's own buttons are further down, so nothing floats over the title,
     # also after a jump back up from further down the page.
     assert page.locator("#floatCta").get_attribute("aria-hidden") == "true"
-    past = page.evaluate("document.querySelector('.hero').getBoundingClientRect().bottom + 50")
+    past = page.evaluate("document.querySelector('#answers').getBoundingClientRect().top - 50")
     for top, hidden in ((past, "false"), (0, "true")):
         page.evaluate("top => scrollTo({top, behavior: 'instant'})", top)
         page.wait_for_timeout(300)
