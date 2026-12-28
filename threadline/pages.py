@@ -23,9 +23,13 @@ _FILE = re.compile(r"""(?<=["'(])/static/([\w./-]+\.(?:css|js|svg|png|jpg|ico))(
 _STYLE_FILE = re.compile(r'<link rel="stylesheet" href="/static/([\w./-]+\.css)[^"]*">')
 _STYLE = re.compile(r"(<style>)(.*?)(</style>)", re.S)
 _CSS_NOTE = re.compile(r"""("[^"\n]*"|'[^'\n]*')|/\*.*?\*/""", re.S)
-_SCRIPT = re.compile(r"<script>(.*?)</script>", re.S)
 
 FOREVER = "public, max-age=31536000, immutable"
+
+
+def _scripts(text: str) -> list[str]:
+    """The scripts written in a page. Our pages open every one with a plain <script>."""
+    return [part.partition("</script>")[0] for part in text.split("<script>")[1:]]
 
 
 @functools.lru_cache(maxsize=256)
@@ -59,7 +63,7 @@ def _build(page: Path, changed: int, root: Path, names: tuple, marks: str, whole
     text = _FILE.sub(lambda m: f"/static/{m[1]}?v={known[m[1]]}" if known.get(m[1]) else m[0], text)
     body = text.encode()
     scripts = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.encode()).digest()).decode() + "'"
-                       for code in _SCRIPT.findall(text))
+                       for code in _scripts(text))
     return body, f'"{hashlib.sha256(body).hexdigest()[:32]}"', f"script-src 'self' {scripts}".rstrip()
 
 
