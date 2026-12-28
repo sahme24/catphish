@@ -105,6 +105,17 @@ def test_a_sign_in_page_has_one_address(client, file, address):
     assert client.get(f"/static/{file}", follow_redirects=False).headers["location"] == address
 
 
+@pytest.mark.parametrize("spelling", ["..%2fstatic%2f{}", ".%2f{}", "%2e%2e%2fstatic%2f{}", "./{}", "{}/"])
+@pytest.mark.parametrize("file, address", [("auth.html", "/login"), ("scan.html", "/scan"), ("index.html", "/")])
+def test_a_page_has_one_address_however_it_is_spelled(client, spelling, file, address):
+    reply = client.get("/static/" + spelling.format(file), follow_redirects=False)
+    assert reply.status_code == 307 and reply.headers["location"] == address
+
+
+def test_a_file_outside_is_still_out_of_reach(client):
+    assert client.get("/static/..%2fapp.py").status_code == 404
+
+
 def test_a_name_on_the_connect_page_never_becomes_a_script(client, monkeypatch):
     name = "<script>alert(1)</script>@example.org"
     monkeypatch.setattr(app_module.db, "user_for_session", lambda token: {"email": name})

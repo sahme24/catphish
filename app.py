@@ -107,6 +107,8 @@ class _Files(StaticFiles):
     """The files under /static. The pages in _OWN_ADDRESS are only at their own address."""
 
     async def get_response(self, path: str, scope):
+        # The file it names, however the address is spelled ("../static/auth.html").
+        path = os.path.relpath(os.path.join(STATIC, path), STATIC)
         if path in _OWN_ADDRESS:
             asked = scope.get("query_string", b"").decode("latin-1")
             return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
