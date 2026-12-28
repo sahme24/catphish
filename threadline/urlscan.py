@@ -573,7 +573,7 @@ def _defang(url: str, host: str) -> str:
 
 
 _ENDS_A_LINK = re.compile(r"""[\s<>"']""")
-# Nobody opens or reads more of an address than this. Its site is always in here.
+# Nobody opens or reads more of an address than this, after its site.
 _MOST_SHOWN = 8192
 
 
@@ -581,10 +581,16 @@ def _in_one_piece(url: str) -> str:
     """The same address, to show, with nothing left in it that would end it early in a text."""
     if not _ENDS_A_LINK.search(url):
         return url
-    piece = url[:_MOST_SHOWN]
-    for sign in set(_ENDS_A_LINK.findall(piece)):
-        piece = piece.replace(sign, "%20" if sign.isspace() else quote(sign))
-    return piece if len(piece) <= _MOST_SHOWN and len(url) <= _MOST_SHOWN else piece[:_MOST_SHOWN] + "..."
+    # The end of a site's name says whose it is, so that is shown however long the name is.
+    end = re.match(r"(?:[^:/\\?#]*:)?[/\\]*[^/\\?#]*", url).end()
+    site, rest = url[:end], url[end:end + _MOST_SHOWN]
+    if end > _MOST_SHOWN:
+        site = site[:4000] + "..." + site[-1000:]
+    for sign in set(_ENDS_A_LINK.findall(site + rest)):
+        code = "%20" if sign.isspace() else quote(sign)
+        site, rest = site.replace(sign, code), rest.replace(sign, code)
+    shown = rest[:max(100, _MOST_SHOWN - len(site))]
+    return site + shown + ("..." if len(shown) < len(rest) or end + _MOST_SHOWN < len(url) else "")
 
 
 def refang(text: str) -> str:
@@ -765,6 +771,29 @@ def _in_one_line(link: str) -> str:
     return link.strip(_AT_THE_ENDS).replace("\t", "").replace("\r", "").replace("\n", "")
 
 
+_CODES = re.compile(r"(?:%[0-9a-f]{2})+", re.I)
+
+
+def _decoded(text: str) -> str:
+    """The same as unquote, which is slow where a link has thousands of codes."""
+    if "%" not in text:
+        return text
+    return _CODES.sub(lambda m: bytes.fromhex(m[0].replace("%", "")).decode(errors="replace"), text)
+
+
+def _values(query: str, names: tuple[str, ...], most: int) -> dict[str, list[str]]:
+    """What parse_qs finds under these names. ValueError if there are more than `most` parts."""
+    parts = query.split("&")
+    if len(parts) > most:
+        raise ValueError("too many parts")
+    found: dict[str, list[str]] = {}
+    for part in parts:
+        name, _, value = part.partition("=")
+        if value and (name := _decoded(name.replace("+", " "))) in names:
+            found.setdefault(name, []).append(_decoded(value.replace("+", " ")))
+    return found
+
+
 # Nearly every link is already written the way it is opened.
 _AS_IT_IS = re.compile(
     r"h(?:tt|xx)ps?://(?:[a-z0-9_-]*+\.)*+(?!0x|\d+(?![a-z0-9_-]))[a-z0-9_-]++(?::\d*+)?+"
@@ -924,12 +953,19 @@ def leads_to(page: str, link: str) -> str:
 def _safe_urlparse(url: str):
     """urlparse that reads an address as a browser does and never raises. Malformed
     input (stray '[', bad IPv6) comes straight from untrusted message bodies."""
+    return (_parsed_again if len(url) <= 8192 else _parsed)(url)
+
+
+def _parsed(url: str):
     try:
         parsed = urlparse(as_opened(url))
         parsed.hostname  # .hostname can also raise on bad netlocs
         return parsed
     except ValueError:
         return urlparse("")
+
+
+_parsed_again = lru_cache(maxsize=64)(_parsed)      # often the same link twice in a row
 
 
 def _has_a_site(url: str) -> bool:
@@ -941,20 +977,24 @@ def _has_a_site(url: str) -> bool:
 
 
 # Nobody writes these in an odd way, so most other addresses needn't be read.
-_MAYBE_INFRA = re.compile("|".join(map(re.escape, sorted(INFRA_DOMAINS | {"googleapis.com"}))), re.I)
+_MAYBE_INFRA = (*sorted(INFRA_DOMAINS), "googleapis.com")
 
 
 def _is_infra(url: str) -> bool:
-    if not _MAYBE_INFRA.search(url):
+    plain = url.casefold()
+    if not any(name in plain for name in _MAYBE_INFRA):
         return False
     host = (_safe_urlparse(url).hostname or "").lower()
     return host in _INFRA_HOSTS or _registered_domain(host) in INFRA_DOMAINS
 
 
-def _taken_out(start: str, rest: str, odd: bool = False) -> str:
+def _taken_out(start: str, rest: str, wrapper: str = "") -> str:
     """A link that stood in another one, with nothing left in it that would end it
-    early. What says how it was written stays, so it gets the same warnings. `odd`
-    is for a link that is never opened, whatever it holds."""
+    early. What says how it was written stays, so it gets the same warnings. One
+    from an oddly written `wrapper` is never opened, whatever it holds."""
+    if rest.isascii() and rest.isprintable() and not any(sign in rest for sign in " <>\"'\\"):
+        return start + rest
+    odd = bool(wrapper) and not _has_a_site(wrapper)
     where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", rest, re.S).groups()
     return start + "\\".join(_quoted(part, odd) for part in where.split("\\")) + _quoted(mark + more, odd)
 
@@ -979,7 +1019,7 @@ def _web_address(value: str) -> str | None:
     for _ in range(3):
         if _START.match(value := _as_a_link(value)):
             break
-        value = unquote(value)
+        value = _decoded(value)
     value = _in_one_line(_as_a_link(value))
     start = _START.match(value)
     if not start:
@@ -1017,7 +1057,7 @@ def _forwarded(url: str, parsed) -> tuple[str, bool]:
         # Going up a folder, it opens another page than it seems to.
         if _goes_up(path):
             return "", True
-        path = unquote(path)
+        path = _decoded(path)
     path = path.rstrip("/")
     if google and path.startswith("/amp/"):
         site = parsed.path.lstrip("/").partition("/")[2] + ("?" + parsed.query if parsed.query else "")
@@ -1030,7 +1070,7 @@ def _forwarded(url: str, parsed) -> tuple[str, bool]:
     if len(url) > _LONGEST_LINK:
         return "", True
     try:
-        given = parse_qs(parsed.query, max_num_fields=200)
+        given = _values(parsed.query, names, 200)
     except ValueError:
         return "", True
     values = [value.strip() for name in names for value in given.get(name, [])]
@@ -1120,19 +1160,23 @@ def follow(url: str, counters: bool = False, unsure: bool = False) -> Way:
         steps.append(url := after)
 
 
-def _inside_safe_link(url: str, parsed) -> str:
-    """The one real web link inside Microsoft's wrapper, or ""."""
+def _inside_safe_link(url: str, parsed, last: bool = True) -> str:
+    """The one real web link inside Microsoft's wrapper, or "". If it isn't the `last`
+    one, and may be a wrapper too, what follows the ? in it stays as it is."""
     if not (parsed.hostname or "").endswith(SAFE_LINKS) or parsed.username is not None:
         return ""
     try:
-        inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
+        inside = _values(parsed.query, ("url",), 20).get("url", [])
     except ValueError:
         return ""
     if len(inside) != 1:
         return ""
     link = _as_a_link(_in_one_line(inside[0]))
     start = _WEB.match(link)
-    link = _taken_out(start[0], link[start.end():], odd=not _has_a_site(url)) if start else ""
+    if not start:
+        return ""
+    where, mark, more = (link, "", "") if last else link.partition("?")
+    link = _taken_out(start[0], where[start.end():], url) + mark + more
     real = _safe_urlparse(link)
     return link if real.scheme in ("http", "https") and real.hostname else ""
 
@@ -1145,15 +1189,16 @@ def unwrap_safe_link(url: str, note: bool = False) -> str:
     wrapped link looks like Microsoft's own. Anything that isn't plainly one
     real web link inside Microsoft's wrapper is returned unchanged. With `note`, one
     from an oddly written wrapper starts so that in_an_odd_wrapper knows it."""
-    odd = False
+    odd, wrapper = False, ""
     for _ in range(5):    # a forwarded message can be wrapped more than once
-        if "safelinks" not in url.lower():
-            break
-        inside = _inside_safe_link(url, _safe_urlparse(url))
+        inside = "safelinks" in url.lower() and _inside_safe_link(url, _safe_urlparse(url), last=False)
         if not inside:
             break
-        odd = odd or not _has_a_site(url)
-        url = inside
+        odd = odd or not (_AS_IT_IS.fullmatch(url) or _has_a_site(url))
+        url, wrapper = inside, url
+    if wrapper and "?" in url:
+        where, mark, more = url.partition("?")
+        url = _taken_out(where, mark + more, wrapper)
     if odd and (note or _has_a_site(url)):      # still an odd link (see Way), also without its wrapper
         start = _WEB.match(url)
         url = start[1] + (":\\\\\\" if note else ":\\\\") + url[start.end():]
