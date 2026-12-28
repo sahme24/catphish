@@ -1,8 +1,10 @@
 """The site's pages arrive quickly, never as an older version, and run only our own scripts."""
 
+import base64
 import hashlib
 import os
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -30,6 +32,26 @@ def client():
     return TestClient(app_module.app)
 
 
+class _Scripts(HTMLParser):
+    """What a page runs: its script tags, the scripts written in it, and code in any other tag."""
+
+    def __init__(self, text):
+        super().__init__(convert_charrefs=False)
+        self.tags, self.written, self.elsewhere = [], [], []
+        self.feed(text)
+
+    def handle_starttag(self, tag, attrs):
+        self.elsewhere += [name for name, _ in attrs if name.startswith("on")]
+        if tag == "script":
+            self.tags.append(dict(attrs))
+            if not attrs:
+                self.written.append("")
+
+    def handle_data(self, data):
+        if self.cdata_elem == "script" and not self.tags[-1]:
+            self.written[-1] += data
+
+
 def _files(text):
     return re.findall(r"""["'(](/static/[\w./-]+\.(?:css|js|svg|png|ico|woff2)(?:\?[^"')]*)?)["')]""", text)
 
@@ -50,10 +72,12 @@ def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
     page = client.get(path)
     rule = re.search(r"script-src ([^;]*)", page.headers["content-security-policy"])[1]
     assert "unsafe" not in rule
-    tags = re.findall(r"<script\b[^>]*>", page.text, re.I)
-    assert rule.count("'sha256-") == len(set(re.findall(r"<script>(.*?)</script>", page.text, re.S)))
-    assert all(re.fullmatch(r'<script(?: src="/static/[^"]+"| type="application/ld\+json")?>', tag) for tag in tags)
-    assert not re.search(r"<[^>]+\son\w+=", re.sub(r"<script.*?</script>", "", page.text, flags=re.S))
+    runs = _Scripts(page.text)
+    named = {f"'sha256-{base64.b64encode(hashlib.sha256(code.encode()).digest()).decode()}'" for code in runs.written}
+    assert set(rule.split()) == {"'self'"} | named
+    assert all(not tag or tag == {"type": "application/ld+json"} or tag.keys() == {"src"} and tag["src"].startswith("/static/")
+               for tag in runs.tags)
+    assert not runs.elsewhere
 
 
 def test_a_file_named_by_what_is_in_it_is_kept(client):

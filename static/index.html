@@ -1017,6 +1017,15 @@ if (reduceMotion) {
   if (art && art.pauseAnimations) { art.pauseAnimations(); art.setCurrentTime(3.4); }
 }
 
+/* Runs `measure` once, right after the browser has laid the page out and just
+   before it shows it: asking any sooner makes it do that work twice. `then`
+   follows a moment later, so what `measure` changes isn't measured again. */
+function laidOut(el, measure, then) {
+  if (!("ResizeObserver" in window)) return measure();
+  const once = new ResizeObserver(() => { once.disconnect(); measure(); requestAnimationFrame(then); });
+  once.observe(el);
+}
+
 /* On a phone the first screen stays in place and the page slides over it (see
    .first-screen above). It never leaves the window, so this works out what can
    be seen: the drawing rests a little after it is out of sight, and a keyboard
@@ -1088,10 +1097,8 @@ const firstScreen = (function () {
     }
     soon();
   });
-  // The first look comes just before the page is shown, as in heroChips().
   const measured = () => { if (!tall || document.readyState !== "complete") settle(true); soon(); };
-  if ("ResizeObserver" in window) new ResizeObserver(measured).observe(first);
-  else measured();
+  laidOut(first, measured, () => new ResizeObserver(measured).observe(first));
   first.addEventListener("focusin", e => {
     // The browser takes a covered link for a visible one and stays where it is.
     const box = e.target.getBoundingClientRect();
@@ -1145,15 +1152,12 @@ const firstScreen = (function () {
   addEventListener("resize", soon);
   addEventListener("load", soon);
   const first = () => { place(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon); };
-  if ("ResizeObserver" in window) {
-    // The first time is right after the browser has laid the page out, just
-    // before it shows it. Asking any sooner makes it do that work twice.
-    let placed = false;
-    const watch = new ResizeObserver(() => { if (placed) soon(); else { placed = true; first(); } });
+  laidOut(hero, first, () => {
+    const watch = new ResizeObserver(soon);
     watch.observe(hero);
     watch.observe(document.querySelector(".hero-copy"));
     watch.observe(document.querySelector("#topbar"));   // the news bar comes and goes
-  } else first();
+  });
 })();
 
 /* The picture of the checks. "Email" and "Text" show the two messages going
