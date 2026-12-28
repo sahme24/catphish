@@ -736,7 +736,12 @@ def _with_slashes(url: str) -> str:
 def _with_plain_login(link: str) -> str:
     """The part before the @ never changes where a link goes, so it mustn't stop
     us from reading it."""
-    return re.sub(r"(?<=://)[^/?#]+(?=@)", lambda m: quote(m[0], safe=_PLAIN_MARKS, errors="replace"), link, count=1)
+    scheme, mark, rest = link.partition("://")
+    cut = min((at for at in map(rest.find, "/?#") if at >= 0), default=len(rest))
+    login, at, place = rest[:cut].rpartition("@")
+    if not (mark and login):
+        return link
+    return scheme + mark + quote(login, safe=_PLAIN_MARKS, errors="replace") + at + place + rest[cut:]
 
 
 def _plain_name(host: str) -> str:
@@ -801,7 +806,9 @@ def as_opened(url: str) -> str:
     if not start:
         return url
     login, at, place = start[2].rpartition("@")
-    host, port = re.fullmatch(r"(\[[^\]]*\]|[^:]*)(.*)", place, re.S).groups()
+    # A number in brackets is read whole; anything else ends at its first colon.
+    cut = place.index("]") + 1 if place.startswith("[") and "]" in place else len(place.partition(":")[0])
+    host, port = place[:cut], place[cut:]
     return start[1] + login + at + _opened_name(host) + port + link[start.end():]
 
 
