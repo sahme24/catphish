@@ -114,6 +114,9 @@ class _Files(StaticFiles):
         if path in _OWN_ADDRESS:
             return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
         reply = super().file_response(full_path, stat_result, scope, status_code)
+        if path.endswith(".html"):
+            # Any other page here runs only the scripts written in it, as at its own address.
+            reply.headers["Content-Security-Policy"] = _own_rules(full_path)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
         asked = parse_qs(asked).get("v", [""])[-1]
@@ -215,7 +218,9 @@ async def error_reply(request: Request, exc: StarletteHTTPException) -> Response
             and not request.url.path.startswith("/api/")
             and "text/html" in request.headers.get("accept", "")):
         page = STATIC / "404.html"
-        return FileResponse(page, 404) if page.is_file() else HTMLResponse(_NO_PAGE, 404)
+        if page.is_file():
+            return FileResponse(page, 404, headers={"Content-Security-Policy": _own_rules(page)})
+        return HTMLResponse(_NO_PAGE, 404, headers={"Content-Security-Policy": pages.rules_for(_NO_PAGE, _CSP)})
     return await http_exception_handler(request, exc)
 
 
@@ -258,6 +263,11 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
 
 def _page(name: str, marks: str = "", whole: bool = False) -> pages.Page:
     return pages.Page(STATIC / name, STATIC, _CSP, marks, whole)
+
+
+def _own_rules(page) -> str:
+    """The rules for a page sent just as it is written: it runs only the scripts in it."""
+    return pages.rules_for(Path(page).read_text(encoding="utf-8"), _CSP)
 
 
 # What the pane in Outlook (outlook-addin/) needs on top, and nothing else: the
