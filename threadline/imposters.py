@@ -359,6 +359,10 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     return [found] if found else []
 
 
+# How many characters the sites may be looked for in, all told. Far more than a real email needs.
+_MOST_SEARCHED = 100_000_000
+
+
 def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> list[str]:
     """The sites that the note above a passed-on email leads to. A note without a link
     of its own means the ones below it."""
@@ -367,9 +371,14 @@ def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> lis
     page, sender = "\n".join(note.pages).lower(), inner.from_addr or inner.from_display.lower()
     if sender and (starts := page.find(sender)) >= 0:
         above, below = page[:starts], page[starts:]
-    if not any(host in above for host in hosts):
+    # Each site is looked for once, however many links lead there. Sites past that limit
+    # stay among the ones the note leads to.
+    sites = list(dict.fromkeys(hosts))[:max(1, _MOST_SEARCHED // (len(above) + len(below) + 1))]
+    shown_above = {site for site in sites if site in above}
+    if not shown_above:
         return hosts
-    return [host for host in hosts if host in above or host not in below]
+    only_below = {site for site in sites if site not in shown_above and site in below}
+    return [host for host in hosts if host not in only_below]
 
 
 def _imposter(email: ParsedEmail, hosts: list[str], passed_on: bool = False) -> Finding | None:

@@ -161,6 +161,24 @@ def test_a_link_belongs_to_the_part_it_stands_in(line):
     assert _links_above(note, inner, sites[1:]) == sites[1:]
 
 
+def test_a_forward_with_a_site_for_every_link_is_read_in_time():
+    """Each site is looked for once, and only so far: a long forwarded page with a different
+    site behind every link isn't searched again for each one."""
+    head = ("See <a href='https://first.example/'>first.example</a>!<br><br>From: Bo &lt;bo@far.example&gt;<br>"
+            "Date: Monday<br>Subject: hello<br><br>")
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Ana <ana@home.example>", "Fwd: hello"
+    m.set_content("<html><body>" + head + "Hi</body></html>", subtype="html")
+    note, inner = note_and_first_sent(parse_email(m.as_bytes()))
+    forwards = {}
+    for n in (100, 800):
+        # One letter of every address is written as a character code, so no site stands in the page as it is.
+        sites = [f"{'a' * 60}.{i}.example" for i in range(n)]
+        page = head + "".join(f'<a href="http://&#97;{site[1:]}/">y</a>' for site in sites) + "~" * (1000 * n)
+        forwards[n] = replace(note, pages=[page]), ["first.example", *sites]
+    assert growth(lambda n: _links_above(forwards[n][0], inner, forwards[n][1]), 100, 800) < 3
+
+
 def test_ordinary_message_has_nothing_passed_on():
     assert first_sent(parse_email(mail("Jo <jo@gmail.com>", "Re: lunch", "From: the station, walk left.\nSubject: to change."))) is None
     assert first_sent(parse_email(mail("Jo <jo@gmail.com>", "Fwd: lunch", "See you at noon."))) is None
