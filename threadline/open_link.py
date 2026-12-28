@@ -15,7 +15,7 @@ import re
 import time
 from collections import deque
 from threading import Lock
-from urllib.parse import parse_qsl
+from urllib.parse import parse_qsl, urlsplit
 
 from . import feeds, injection, link_notes, outcome, sandbox
 from .models import Case, Finding, UrlInfo, case_from_dict
@@ -116,7 +116,8 @@ def _plain(url) -> tuple:
     strings. Campaign tags are fine: they never change where a link goes. A dot
     at the end of the host isn't: it slips past every list of names."""
     try:
-        parts = _safe_urlparse(url)
+        # Only a link that opens as it is written gets this far, so it is read as written.
+        parts = urlsplit(url)
         host = parts.hostname or ""
         extra = (as_opened(url) != url or parts.scheme not in ("http", "https") or parts.username is not None
                  or parts.port is not None or parts.fragment or host.endswith(".")
