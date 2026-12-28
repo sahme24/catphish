@@ -410,3 +410,87 @@ def test_an_outlook_link_is_unwrapped_however_it_is_written(start, kind, monkeyp
     # Without its https it is an ordinary link.
     [info] = scan(email(WRAPPER.format("https%3A%2F%2Fclub.example%2Fa").removeprefix("https://")), offline=True).urls
     assert info.url == "https://club.example/a" and not is_sensitive_link(info.url)
+
+
+WIDE, GROWS, FOREIGN = "\uff05", "\ufdfa", "\u4e2d"
+
+
+def many(make, size):
+    return "".join(make(i) for i in range(size // len(make(0)) + 1))
+
+
+@pytest.mark.parametrize("make, kind", [
+    (lambda i: "https://" + GROWS * 110 + f"{i}.com ", "text"),
+    (lambda i: f"https:\\\\n.safelinks.protection.outlook.com/?url=https:/h{i}.co ", "plain"),
+    (lambda i: f'<img src="https:\\\\h{i}&#9;x.example">', "html"),
+    (lambda i: f"<a href=\\\\h{i}>", "html"),
+    (lambda i: f"<a href=\\\\h{i}.co>", "html")])
+def test_a_message_full_of_odd_links_takes_no_time(make, kind):
+    message = many(make, 98_000 if kind == "text" else 1_480_000)
+    start = time.process_time()
+    scan_sms(message, offline=True) if kind == "text" else scan(
+        f"From: a@b.example\nSubject: x\nContent-Type: text/{kind}; charset=utf-8\n\n{message}".encode(), offline=True)
+    assert time.process_time() - start < 5      # seconds
+
+
+@pytest.mark.parametrize("make", [
+    lambda i: "https://" + FOREIGN * 1900 + f"{i}.com ",
+    lambda i: "https://" + GROWS * 110 + f"{i}.com ",
+    lambda i: "https://" + WIDE * 200 + f"{i}.com "])
+def test_the_links_in_a_message_full_of_long_names_are_found_quickly(make):
+    message = many(make, 1_480_000)
+    start = time.process_time()
+    assert urlscan.collect_urls(message, "")[0]
+    assert time.process_time() - start < 1      # second
+
+
+def read_links(body):
+    return scan(f"From: Anna <anna@shop.example>\nSubject: Files\nMIME-Version: 1.0\n"
+                f"Content-Type: text/html; charset=utf-8\n\n<p>Hello, see {body}</p>\n".encode(), offline=True)
+
+
+@pytest.mark.parametrize("href", [r"\\fileserver\share\a.xlsx", r"\\fileserver", r"\\FILES01\a.b\c.pdf", "//fileserver/a.b", r"\\server@SSL\share\a.b"])
+def test_a_shared_folder_at_work_is_no_website(href):
+    for tag in ('<a href="{}">the file</a>', '<a href="{}">the file'):
+        case = read_links(tag.format(href))
+        assert case.urls == [] and case.score == 0
+
+
+@pytest.mark.parametrize("href, site", [
+    (r"\\files.example.com\x", "example.com"), (r"\\203.0.113.5\x", "203.0.113.5"), (r"\\3405803781\x", "203.0.113.5"),
+    (r"\\files%2Eexample%2Ecom\x", "example.com"), (r"\\files.example.com@SSL\share\a.xlsx", "ssl")])
+def test_a_folder_on_the_internet_still_gets_a_warning(href, site):
+    [info] = read_links(f'<a href="{href}">the file</a>').urls
+    assert info.domain == site and UNPARSEABLE in info.flags and is_sensitive_link(info.url)
+
+
+@pytest.mark.parametrize("kind", ["plain", "html", "text"])
+def test_an_outlook_link_keeps_the_warning_of_the_link_inside(kind):
+    inside = r"https://evil.example\@paypal.com/x"
+    for link in (inside, WRAPPER.format(quote(inside, safe=""))):
+        case = scan_sms(f"See {link}", offline=True) if kind == "text" else scan(email(link, kind), offline=True)
+        [info] = case.urls
+        assert (info.url, info.domain) == ("https://evil.example/@paypal.com/x", "evil.example") and USERINFO in info.flags
+
+
+@pytest.mark.parametrize("link", [
+    "https://www.google.com/url?q=hxxps://paypa1-login.example/a", "https://www.google.com/url?q=hxxps%3A%2F%2Fpaypa1-login.example%2Fa",
+    "https://www.google.com/amp/s/hxxps://paypa1-login.example/a", WRAPPER.format("hxxps%3A%2F%2Fpaypa1-login.example%2Fa"),
+    "https://abc.awstrack.me/L0/hxxps:%2F%2Fpaypa1-login.example%2Fa/1/2", "https://www.facebook.com/l.php?u=hxxp://paypa1-login.example/a"])
+def test_a_link_made_safe_to_share_is_read_inside_another_one_too(link):
+    for kind in ("plain", "html"):
+        [info] = scan(email(link, kind), offline=True).urls
+        assert info.domain == "paypa1-login.example" and any("impersonates" in flag for flag in info.flags)
+    assert analyze_url("https://www.google.com/url?q=https://hxxp.example/hxxp").goes_to == "https://hxxp.example/hxxp"
+
+
+def weight(body):
+    return sum(f.weight for f in read_links(body).findings if f.category == "url")
+
+
+def test_a_site_written_oddly_in_two_ways_counts_in_full():
+    assert weight(r'<a href="https:\\club.example/x">https:///club.example/x</a>') == 20
+    assert weight('<a href="https:/club.example/x">a</a> <a href="https:/club.example/y">b</a>') == 20
+    # Once is a slip that anybody can make.
+    assert weight(r'<a href="https:\\club.example/x">https:\\club.example/x</a>') == 10
+    assert weight('<a href="https:/club.example/x">a</a> <a href="https:/club.example/x">b</a>') == 10
