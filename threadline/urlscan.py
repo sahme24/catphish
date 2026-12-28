@@ -17,7 +17,6 @@ from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse, urlsplit
 
 import idna
 
-from .excerpt import start_and_end
 from .htmltext import short_codes
 from .models import UrlInfo
 
@@ -1191,7 +1190,9 @@ def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set
                 clickable.add(url)
                 found.setdefault(url, {})[text] = None
         maybe = [value for value in dict.fromkeys(hp.addresses) if not URL_RE.fullmatch(value) and _WEB.match(_DROPPED.sub("", value))]
-        cut = {value: whole for value in start_and_end(maybe, _WITH_CARE) if (whole := _cut_short(value))}
+        if len(maybe) > _WITH_CARE:     # a scam is at the start or the end
+            maybe = maybe[:_WITH_CARE * 3 // 4] + maybe[-(_WITH_CARE // 4):]
+        cut = {value: whole for value in maybe if (whole := _cut_short(value))}
         shown = Counter()
         for src, times in Counter(hp.pictures).items():
             shown[cut.get(src) or next(iter(_find(src)), "")] += times
