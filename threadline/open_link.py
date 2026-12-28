@@ -21,7 +21,7 @@ from . import feeds, injection, link_notes, outcome, sandbox
 from .models import Case, Finding, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
-from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, defang_text, is_legit_brand_domain
+from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, as_opened, defang_text, is_legit_brand_domain
 
 TICKET_S = 900
 
@@ -118,7 +118,7 @@ def _plain(url) -> tuple:
     try:
         parts = _safe_urlparse(url)
         host = parts.hostname or ""
-        extra = (parts.scheme not in ("http", "https") or parts.username is not None
+        extra = (as_opened(url) != url or parts.scheme not in ("http", "https") or parts.username is not None
                  or parts.port is not None or parts.fragment or host.endswith(".")
                  or any(not key.startswith("utm_")
                         for key, _ in parse_qsl(parts.query, keep_blank_values=True)))
