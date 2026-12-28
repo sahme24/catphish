@@ -47,7 +47,7 @@ def visits(copy, monkeypatch, tmp_path, request):
     no_disk_wait(monkeypatch, request)
     db.init_db()
     monkeypatch.setattr(copy, "_LOCAL_PERSON", db.local_person())
-    monkeypatch.setattr(copy, "_OPEN_CLAIMS", copy.open_link.Claims(copy._NO_LIMIT, copy._NO_LIMIT))
+    monkeypatch.setattr(copy, "_OPEN_CLAIMS", copy.open_link.Claims(copy._PLENTY, copy._PLENTY))
     copy.app.state.work_budget = copy.admission.WorkBudget()
     seen = types.SimpleNamespace(traced=[], opened=[], asked=[])
 
@@ -264,7 +264,7 @@ def test_the_real_server_command_stops_too(starts):
 
 # ---- one person, nothing of the website ----------------------------------------
 
-def test_there_is_one_person_and_no_sign_in(copy, me):
+def test_there_is_one_person(copy, me):
     who = me.get("/api/me").json()["user"]
     assert who["provider"] == "local" and who["email"] == who["name"] == ""
     assert db.local_person()["id"] == who["id"]    # the same one every time
@@ -298,7 +298,7 @@ def test_the_scanner_is_the_front_page(me):
 
 def test_nobody_runs_out(copy, me, monkeypatch):
     assert {copy._AI_DAILY_LIMIT, copy._DEEP_DAILY_LIMIT, copy._AI_RETRY_LIMIT, copy._SERVER_AI_LIMIT,
-            copy._SERVER_DEEP_LIMIT, copy._FEEDBACK_DAILY_LIMIT} == {copy._NO_LIMIT}
+            copy._SERVER_DEEP_LIMIT, copy._FEEDBACK_DAILY_LIMIT} == {copy._PLENTY}
     person = me.get("/api/me").json()["user"]["id"]
     monkeypatch.setattr(copy.ai, "is_configured", lambda: True)
     monkeypatch.setattr(copy.ai, "should_skip_ai", lambda case: False)
@@ -509,7 +509,7 @@ def test_the_website_has_none_of_this():
     assert not any(path.startswith("/api/local") for path in paths)
     assert not any(layer.cls is local.Guard for layer in website.app.user_middleware)
     assert website._visits_links() is True
-    assert (website._AI_DAILY_LIMIT, website._DEEP_DAILY_LIMIT) != (website._NO_LIMIT, website._NO_LIMIT)
+    assert (website._AI_DAILY_LIMIT, website._DEEP_DAILY_LIMIT) != (website._PLENTY, website._PLENTY)
     assert website._OPEN_CLAIMS.per_person == 15 and website._OPEN_CLAIMS.everyone == 300
 
 

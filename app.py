@@ -1258,7 +1258,7 @@ _CLOAKING_MIN_S = 5.0
 _ANON_DAILY_LIMIT = int(os.environ.get("REPORTIT_ANON_DAILY_LIMIT", "3"))
 _GUEST_AI_DAILY_CAP = int(os.environ.get("REPORTIT_GUEST_AI_DAILY_CAP", "200"))
 _FEEDBACK_DAILY_LIMIT = 10
-_NO_LIMIT = 10**9    # on somebody's own computer nobody shares anything
+_PLENTY = 10**9    # on somebody's own computer nobody shares anything
 
 
 _CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
@@ -2879,8 +2879,8 @@ _AI_RETRY_LIMIT = int(os.environ.get("REPORTIT_AI_RETRY_LIMIT", "3"))
 _SERVER_AI_LIMIT = int(os.environ.get("REPORTIT_SERVER_AI_LIMIT", "100"))
 _SERVER_DEEP_LIMIT = int(os.environ.get("REPORTIT_SERVER_DEEP_LIMIT", "10"))
 if LOCAL:
-    _AI_DAILY_LIMIT = _DEEP_DAILY_LIMIT = _AI_RETRY_LIMIT = _NO_LIMIT
-    _SERVER_AI_LIMIT = _SERVER_DEEP_LIMIT = _FEEDBACK_DAILY_LIMIT = _NO_LIMIT
+    _AI_DAILY_LIMIT = _DEEP_DAILY_LIMIT = _AI_RETRY_LIMIT = _PLENTY
+    _SERVER_AI_LIMIT = _SERVER_DEEP_LIMIT = _FEEDBACK_DAILY_LIMIT = _PLENTY
 _PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
 
 
@@ -3530,7 +3530,7 @@ if LOCAL:
 
 # ---- "Open it anyway": one link we skipped, because the person asked --------
 
-_OPEN_CLAIMS = open_link.Claims(_NO_LIMIT, _NO_LIMIT) if LOCAL else open_link.Claims()
+_OPEN_CLAIMS = open_link.Claims(_PLENTY, _PLENTY) if LOCAL else open_link.Claims()
 _OPEN_EXPIRED = "This result is too old to open more links. Scan the message again first."
 
 

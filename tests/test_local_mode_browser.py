@@ -147,6 +147,7 @@ def test_on_a_phones_screen_the_setting_is_under_the_message(browser, tmp_path):
         words, setting = page.locator("#rawInput").bounding_box(), page.locator(".local-visits").bounding_box()
         assert setting["y"] >= words["y"] + words["height"]
         assert page.locator('#quickTerms a[href="/terms"]').is_visible()
+        assert not page.locator("#scanPrivacy").is_visible()   # said once, not twice
         context.close()
 
 

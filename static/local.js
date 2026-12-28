@@ -166,6 +166,7 @@ document.head.insertAdjacentHTML("beforeend", `<style>
   .local-buttons .btn{min-height:44px;}
   .local-visits{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);}
   html[data-device="phone"] .local-visits{order:4;margin-bottom:14px;}
+  html[data-device="phone"] #scanPrivacy{display:none;}   /* the same words are above the message */
   .local-visits label{display:inline-flex;align-items:center;gap:10px;min-height:44px;font-size:0.9375rem;font-weight:500;cursor:pointer;}
   .local-visits input{width:20px;height:20px;margin:0;accent-color:var(--primary);}
   .local-visits p{margin:0;font-size:0.8125rem;line-height:1.5;color:var(--dim);}
