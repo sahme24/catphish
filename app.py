@@ -88,6 +88,7 @@ _API_DOCS = os.environ.get("REPORTIT_API_DOCS", "off").strip().lower() in ("1", 
 app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan,
               openapi_url="/openapi.json" if _API_DOCS else None)    # /docs and /redoc need it too
 STATIC = Path(__file__).parent / "static"
+_REAL_STATIC = os.path.realpath(STATIC)    # where the files really are, as the file server finds them
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
 # A person's own AI key rides along with their scan. Nothing here
@@ -96,20 +97,29 @@ logger.addFilter(userkey.RedactingFilter())
 
 
 # Pages that only work as they should at their own address: the scan page has
-# its own rule, and the front page gets the store links and the bar there.
-_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/"}
+# its own rule, the front page gets the store links and the bar there, and the
+# sign-in pages run only their own scripts there.
+_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/", "auth.html": "/login",
+                "email-signin.html": "/auth/email/verify", "extension-done.html": "/auth/extension/done",
+                "extension-connect.html": "/auth/extension/connect"}
 
 
 class _Files(StaticFiles):
     """The files under /static. The pages in _OWN_ADDRESS are only at their own address."""
 
-    async def get_response(self, path: str, scope):
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200):
+        # The file about to be sent, however its address was spelled.
+        path = os.path.relpath(full_path, _REAL_STATIC)
+        asked = scope.get("query_string", b"").decode("latin-1")
         if path in _OWN_ADDRESS:
-            return RedirectResponse(_OWN_ADDRESS[path])
-        reply = await super().get_response(path, scope)
+            return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
+        reply = super().file_response(full_path, stat_result, scope, status_code)
+        if path.endswith(".html"):
+            # Any other page here runs only the scripts written in it, as at its own address.
+            reply.headers["Content-Security-Policy"] = _own_rules(full_path)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
-        asked = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v", [""])[-1]
+        asked = parse_qs(asked).get("v", [""])[-1]
         if reply.status_code in (200, 304) and (
                 path.startswith("fonts/") and path.endswith(".woff2")
                 or asked and asked == pages.name_of(STATIC / path)):
@@ -208,7 +218,9 @@ async def error_reply(request: Request, exc: StarletteHTTPException) -> Response
             and not request.url.path.startswith("/api/")
             and "text/html" in request.headers.get("accept", "")):
         page = STATIC / "404.html"
-        return FileResponse(page, 404) if page.is_file() else HTMLResponse(_NO_PAGE, 404)
+        if page.is_file():
+            return FileResponse(page, 404, headers={"Content-Security-Policy": _own_rules(page)})
+        return HTMLResponse(_NO_PAGE, 404, headers={"Content-Security-Policy": pages.rules_for(_NO_PAGE, _CSP)})
     return await http_exception_handler(request, exc)
 
 
@@ -251,6 +263,11 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
 
 def _page(name: str, marks: str = "", whole: bool = False) -> pages.Page:
     return pages.Page(STATIC / name, STATIC, _CSP, marks, whole)
+
+
+def _own_rules(page) -> str:
+    """The rules for a page sent just as it is written: it runs only the scripts in it."""
+    return pages.rules_for(Path(page).read_text(encoding="utf-8"), _CSP)
 
 
 # What the pane in Outlook (outlook-addin/) needs on top, and nothing else: the
@@ -628,12 +645,13 @@ def auth_extension_connect_page(request: Request) -> Response:
     """The Connect step, naming the account the extension will be signed in to."""
     user = db.user_for_session(request.cookies.get(_COOKIE, ""))
     who = (user.get("email") or user.get("name") or "") if user else ""
-    page = (STATIC / "extension-connect.html").read_text()
+    page = template = (STATIC / "extension-connect.html").read_text()
     if who:
         page = page.replace("ACCOUNT_NAME", html.escape(who))
     else:
         page = re.sub(r'\s*<p class="account">.*?</p>', "", page, count=1)
-    return HTMLResponse(page)
+    # The scripts it may run come from the file, never from the name put in it.
+    return HTMLResponse(page, headers={"Content-Security-Policy": pages.rules_for(template, _CSP)})
 
 
 @app.post("/auth/extension/connect")
@@ -658,8 +676,8 @@ def auth_extension_connect(request: Request, link: str = "") -> RedirectResponse
 
 
 @app.get("/auth/extension/done")
-def auth_extension_done() -> FileResponse:
-    return FileResponse(STATIC / "extension-done.html")
+def auth_extension_done() -> pages.Page:
+    return _page("extension-done.html")
 
 
 _EXT_CODE = re.compile(r"[A-Za-z0-9_-]{20,64}")
@@ -953,8 +971,8 @@ def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
 
 
 @app.get("/auth/email/verify")
-def page_email_verify() -> FileResponse:
-    return FileResponse(STATIC / "email-signin.html")
+def page_email_verify() -> pages.Page:
+    return _page("email-signin.html")
 
 
 @app.post("/auth/email/check")
@@ -3729,8 +3747,8 @@ def page_index(request: Request) -> Response:
 
 
 @app.get("/login")
-def page_login() -> FileResponse:
-    return FileResponse(STATIC / "auth.html")
+def page_login() -> pages.Page:
+    return _page("auth.html")
 
 
 @app.get("/architecture")
