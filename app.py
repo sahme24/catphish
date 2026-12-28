@@ -1388,17 +1388,20 @@ class _ScanAccess:
 _ATTEMPTS = admission.Attempts()
 
 
-def _scan_access(connection, user, own_key, offline: bool, attempt=None, *message,
-                 page_opens=None) -> _ScanAccess:
+def _scan_access(connection, user, own_key, offline: bool, attempt=None, *message) -> _ScanAccess:
     """One admission decision for text, screenshot and streaming scans.
-    `attempt` is the page's id for this try at `message`. `page_opens` is True
-    when the page said that every scan opens links."""
+    `attempt` is the page's id for this try at `message`."""
     attempt = _ATTEMPTS.key(_guest_ip(connection), attempt, offline, *message)
     access = _admit_scan(connection, user, own_key, offline, attempt)
     access.offline = offline
-    # The setting can change in another tab. Then the page still keeps its word.
-    access.links = not LOCAL or page_opens is True and _visits_links()
+    access.links = _visits_links()
     return access
+
+
+def _keep_its_word(access: _ScanAccess, page_opens) -> None:
+    """Open links only if the page said so as well (`page_opens` is True). The
+    setting can change in another tab after this one was opened."""
+    access.links = access.links and (not LOCAL or page_opens is True)
 
 
 def _no_guest_scans(refresh_at) -> HTTPException:
@@ -1485,7 +1488,8 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
 
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline,
-                                     req.attempt, req.kind, req.sender, req.raw, page_opens=req.opens_links)
+                                     req.attempt, req.kind, req.sender, req.raw)
+    _keep_its_word(access, req.opens_links)
     access.fetched = senders.fetched(request.headers.get("origin", ""), req.raw)
 
     return await _scan_response(req, request, response, user, own_key, access)
@@ -1642,8 +1646,8 @@ async def api_scan_image(request: Request, response: Response,
 
     # Only now is there something to check, so only now does it use up a scan.
     access = await asyncio.to_thread(_scan_access, request, user, own_key, offline,
-                                     attempt, sender, image_bytes,
-                                     page_opens=fields.get("opens_links", ("", b""))[1] == b"true")
+                                     attempt, sender, image_bytes)
+    _keep_its_word(access, fields.get("opens_links", ("", b""))[1] == b"true")
     access.screenshot = True
     req = ScanRequest(raw=text, sender=sender, offline=offline, kind="sms")
     return await _scan_response(req, request, response, user, own_key, access)
@@ -2556,8 +2560,7 @@ async def ws_scan(websocket: WebSocket,
 
     try:
         access = await asyncio.to_thread(_scan_access, websocket, user, own_key, offline,
-                                         req.get("attempt"), kind, sender, raw,
-                                         page_opens=req.get("opens_links"))
+                                         req.get("attempt"), kind, sender, raw)
     except HTTPException as e:
         await send("error", **e.detail)
         await websocket.close()
@@ -2568,6 +2571,7 @@ async def ws_scan(websocket: WebSocket,
         await websocket.close()
         return
 
+    _keep_its_word(access, req.get("opens_links"))
     await _while_connected(websocket.receive, _stream_scan(
         raw, kind, sender, offline, user, own_key, access, False, send))
     try:
