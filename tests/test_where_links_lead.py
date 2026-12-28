@@ -62,10 +62,20 @@ OPENS = [
     ("https://evil_x.example/", "evil_x.example"),
     ("https://a%20b.evil%2Eexample/", "a%20b.evil.example"),
     ("https://[::1]/", "[::1]"),
+    ("https://\uff0565vil.example/x", "evil.example"),
+    ("https://\ufe6a65vil.example/x", "evil.example"),
+    ("https://\uff05\uff16\uff15vil.example/", "evil.example"),
+    ("https://%EF%BC%8565vil.example/", "evil.example"),
+    ("https://\uff0545vil\uff052Eexample/", "evil.example"),
+    ("https://\uff0531\uff0532\uff0537.1/", "127.0.0.1"),
+    ("https://a\uff0520b.example/", "a%20b.example"),
+    ("https://m\u00fcller.\uff0565vil.example/", "xn--mller-kva.evil.example"),
+    ("https://m\u00fcller\uff0565.example/", "xn--mllere-65a.example"),
 ]
 # No browser opens these.
 NOWHERE = ["https://evil.example%2F.paypal.com/", "https://evil.example%5C.paypal.com/", "https://evil.example%40paypal.com/",
-           "https://evil.example%00.paypal.com/", "https://evil.example\uff0f.paypal.com/", "http://1.2.3.4.5/", "http://256.1.1.1/",
+           "https://evil.example%00.paypal.com/", "https://\uff052565vil.example/",
+           "https://a\uff052Fb.example/", "https://a\uff0540b.example/", "https://a\uff05.example/", "https://a\uff05C3\uff05BCb.example/", "https://evil.example\uff0f.paypal.com/", "http://1.2.3.4.5/", "http://256.1.1.1/",
            "http://4294967296/", "http://08.1.1.1/", "http://" + "1" * 5000 + "/", "https://", "https:\\\\"]
 # Written the usual way, or not a web link at all.
 UNCHANGED = ["https://shop.example", "https://shop.example/a?b=c\\d#e\\f", "HTTPS://Shop.Example/A", "http://shop.example:8080/x//y",
@@ -352,3 +362,51 @@ def test_a_name_too_long_to_exist_takes_no_time():
     name = "\u00fc" * 40 + ".example"
     assert urlscan.ascii_name(name).startswith("xn--") and feeds._host(name) == urlscan.ascii_name(name)
     assert urlscan.ascii_name("\u00ad" * 3000 + "shop.example") == "shop.example"
+
+
+def test_a_name_that_grows_when_it_is_read_takes_no_time():
+    long, limit = "\ufdfa" * 29_000, 4      # seconds
+    start = time.process_time()
+    scan(email(f"https://{long}.com", "html"), offline=True)
+    assert time.process_time() - start < limit
+    start = time.process_time()
+    scan_sms(f"See https://{long}.com", offline=True)
+    assert time.process_time() - start < limit
+    # Longer than any name, though each part is short.
+    assert urlscan.ascii_name("\u00fc." * 200 + "example") == feeds._host("\u00fc." * 200 + "example") == ""
+    assert urlscan.ascii_name("\u00fc." * 60 + "example").startswith("xn--tda.xn--tda.")
+    assert analyze_url("https://" + "\u00ad" * 3000 + "\u00fc.example/").domain == "\u00fc.example"
+
+
+def test_a_name_nobody_can_read_gets_the_warning():
+    for link in ("https://\uff0565vil.example/x", "https://\ufe6a65vil.example/x", "https://bit\uff052Ely/abc"):
+        assert LOOKALIKE in analyze_url(link).flags
+        assert LOOKALIKE in scan(email(link), offline=True).urls[0].flags
+    [info] = scan(email("https://bit\uff052Ely/abc"), offline=True).urls
+    assert (info.domain, info.defanged) == ("bit.ly", "hxxps://bit[.]ly/abc") and any("shortener" in flag for flag in info.flags)
+    assert LOOKALIKE not in analyze_url("https://shop.example/50\uff05-off").flags
+
+
+@pytest.mark.parametrize("start", ["//", r"\\", r"/\ ".strip(), r"\/", " //", "/\t/", "///"])
+@pytest.mark.parametrize("tag", ['<a href="{}">Sign in</a>', '<a href="{}">Sign in', '<map><area href="{}"></map>'])
+def test_a_button_without_its_https_counts_too(start, tag):
+    usual = scan(email("https://paypa1-login.top/a", "html"), offline=True)
+    page = email("", "html").replace(b'<a href="">here</a>', tag.format(start + "paypa1-login.top/a").encode())
+    case = scan(page, offline=True)
+    assert [u.domain for u in case.urls] == ["paypa1-login.top"] and case.score >= usual.score > 0
+    assert set(usual.urls[0].flags) <= set(case.urls[0].flags)
+    assert is_sensitive_link(case.urls[0].url) == (start.strip() not in ("//", "/\t/"))
+    assert urlscan.collect_urls("", '<a href="/a/b">x</a><a href="a//shop.example">x</a><a href="//">x</a>')[0] == {}
+
+
+@pytest.mark.parametrize("kind", ["plain", "html", "text"])
+@pytest.mark.parametrize("start", [r"https:\\", r"https:/\ ".strip(), "https:///", r"hxxps:\\"])
+def test_an_outlook_link_is_unwrapped_however_it_is_written(start, kind, monkeypatch):
+    link = start + WRAPPER.format("https%3A%2F%2Fclub.example%2Fa").removeprefix("https://") + "&data=anna%40home.example"
+    case = scan_sms(f"Please approve: {link}", offline=True) if kind == "text" else scan(email(link, kind), offline=True)
+    assert [(u.domain, u.defanged) for u in case.urls] == [("club.example", "hxxps://club[.]example/a")]
+    assert UNPARSEABLE in case.urls[0].flags and "anna" not in case.urls[0].url + case.urls[0].goes_to
+    assert never_opened(case, monkeypatch)
+    # Without its https it is an ordinary link.
+    [info] = scan(email(WRAPPER.format("https%3A%2F%2Fclub.example%2Fa").removeprefix("https://")), offline=True).urls
+    assert info.url == "https://club.example/a" and not is_sensitive_link(info.url)
