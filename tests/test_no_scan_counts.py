@@ -7,12 +7,16 @@ from pathlib import Path
 import pytest
 
 from test_scan_page_browser import PHONE, TEXT, result, scan_page, site  # noqa: F401  (three of them are fixtures)
+from threadline import db
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
 GUEST_OUT = "You've used today's guest scans. Sign in free to keep scanning."
 # "3 OF 3", "2 LEFT", "10 AI scans", "3 free scans", "10 a day", "scans left". A risk score "of 100" is no count.
 COUNT = re.compile(r"\b\d+ of (?!100\b)\d+\b|\b\d+ left\b|\b\d+ (free |guest |ai |deep |daily )*(scans?|investigations?)\b"
                    r"|\b\d+ a day\b|\b(scans?|investigations?) left\b", re.I)
+# When the allowances come back, as the server says it. Never a fixed day: once that day has gone by,
+# the page shows its date as well as the time, and a date has numbers in it.
+RESET = db.next_reset()
 OPINION = {"risk_score": 92, "confidence": "HIGH", "summary": "Not from the tax office.", "actions": []}
 DEVICES = pytest.mark.parametrize("device", [
     {}, {"user_agent": PHONE, "viewport": {"width": 390, "height": 844}, "has_touch": True}], ids=["computer", "phone"])
@@ -23,7 +27,7 @@ def visit(scan_page, site):  # noqa: F811
     """The scan page as somebody with this many scans left sees it."""
     def go(left, *, account=False, device=None, after=None, refused=False, ai=True):
         answers = [{"status": 429, "json": {"detail": {"message": GUEST_OUT, "needs_auth": True,
-                                                       "refresh_at": "2026-12-27T00:00:00+00:00"}}}]
+                                                       "refresh_at": RESET}}}]
         page = scan_page("refuse" if refused else "done", answers=answers, **(device or {}))
         user = {"id": 7, "name": "Tester", "email": "tester@example.com"} if account else None
         page.route("**/api/me", lambda route: route.fulfill(json={"user": user}))
@@ -31,7 +35,7 @@ def visit(scan_page, site):  # noqa: F811
             "ai": True, "deep": True, "guest_ai_available": ai, "anon_scans_left": left, "anon_daily_limit": 3,
             "ai_daily_limit": 10, "deep_daily_limit": 2, "openrouter_models": []}))
         page.stats = {"ai_uses_left": left, "ai_limit": 10, "deep_uses_left": 2 if left else 0,
-                      "ai_refresh_at": "2026-12-27T00:00:00+00:00"}
+                      "ai_refresh_at": RESET}
         page.route("**/api/my/stats", lambda route: route.fulfill(json=page.stats))
         page.goto(site[1] + "/scan", wait_until="networkidle")
         extra = {"tier": "account", "uses_left": after} if account else {"tier": "anonymous", "anon_scans_left": after}
@@ -163,7 +167,7 @@ def test_the_sign_in_page_and_the_search_words_name_no_count():
 
 
 STATS = {"scans": 12, "email": 8, "sms": 4, "likely_scam": 3, "cant_confirm": 2, "nothing_found": 7,
-         "ai_enabled": True, "ai_limit": 10, "ai_refresh_at": "2026-12-27T00:00:00+00:00",
+         "ai_enabled": True, "ai_limit": 10, "ai_refresh_at": RESET,
          "deep_uses_left": 2, "deep_refresh_at": None, "recent": [], "instance": {}}
 
 
