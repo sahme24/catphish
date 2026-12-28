@@ -105,11 +105,13 @@ def test_a_sign_in_page_has_one_address(client, file, address):
     assert client.get(f"/static/{file}", follow_redirects=False).headers["location"] == address
 
 
-@pytest.mark.parametrize("spelling", ["..%2fstatic%2f{}", ".%2f{}", "%2e%2e%2fstatic%2f{}", "./{}", "{}/"])
+@pytest.mark.parametrize("spelling", ["..%2fstatic%2f{}", ".%2f{}", "%2e%2e%2fstatic%2f{}", "./{}", "{}/",
+                                      "..%2f" * 20 + "proc%2fself%2froot" + str(app_module.STATIC).replace("/", "%2f") + "%2f{}"])
 @pytest.mark.parametrize("file, address", [("auth.html", "/login"), ("scan.html", "/scan"), ("index.html", "/")])
 def test_a_page_has_one_address_however_it_is_spelled(client, spelling, file, address):
-    reply = client.get("/static/" + spelling.format(file), follow_redirects=False)
-    assert reply.status_code == 307 and reply.headers["location"] == address
+    for ask in (client.get, client.head):
+        reply = ask("/static/" + spelling.format(file), follow_redirects=False)
+        assert reply.status_code == 307 and reply.headers["location"] == address
 
 
 def test_a_file_outside_is_still_out_of_reach(client):

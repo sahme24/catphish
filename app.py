@@ -88,6 +88,7 @@ _API_DOCS = os.environ.get("REPORTIT_API_DOCS", "off").strip().lower() in ("1", 
 app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan,
               openapi_url="/openapi.json" if _API_DOCS else None)    # /docs and /redoc need it too
 STATIC = Path(__file__).parent / "static"
+_REAL_STATIC = os.path.realpath(STATIC)    # where the files really are, as the file server finds them
 SAMPLES = Path(__file__).parent / "samples"
 logger = logging.getLogger(__name__)
 # A person's own AI key rides along with their scan. Nothing here
@@ -106,16 +107,16 @@ _OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/", "auth.html": "/login",
 class _Files(StaticFiles):
     """The files under /static. The pages in _OWN_ADDRESS are only at their own address."""
 
-    async def get_response(self, path: str, scope):
-        # The file it names, however the address is spelled ("../static/auth.html").
-        path = os.path.relpath(os.path.join(STATIC, path), STATIC)
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200):
+        # The file about to be sent, however its address was spelled.
+        path = os.path.relpath(full_path, _REAL_STATIC)
+        asked = scope.get("query_string", b"").decode("latin-1")
         if path in _OWN_ADDRESS:
-            asked = scope.get("query_string", b"").decode("latin-1")
             return RedirectResponse(_OWN_ADDRESS[path] + ("?" + asked if asked else ""))
-        reply = await super().get_response(path, scope)
+        reply = super().file_response(full_path, stat_result, scope, status_code)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
-        asked = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v", [""])[-1]
+        asked = parse_qs(asked).get("v", [""])[-1]
         if reply.status_code in (200, 304) and (
                 path.startswith("fonts/") and path.endswith(".woff2")
                 or asked and asked == pages.name_of(STATIC / path)):
