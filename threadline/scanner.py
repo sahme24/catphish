@@ -49,16 +49,22 @@ def _link_severity(domain: str, flags: list[str]) -> tuple[str, int]:
     return severity, 20 if severity == BAD or ANYONES_PAGE in flags else 10
 
 
-def _odd_weight(domain: str, flagged: list[UrlInfo], only_shown: set[str]) -> int:
+def _odd_weight(domain: str, flagged: list[UrlInfo], only_shown: set[str], most: int) -> int:
     """How much the oddly written links to a site count. Anybody can slip once, so
     each one does, next to what is wrong with the site itself. A picture can't be
-    clicked, and a broken template has many of them."""
+    clicked, and a broken template has many of them. No more than `most` is needed."""
     odd = {u.url for u in flagged if UNPARSEABLE in u.flags}
     if not odd:
         return 0
     links = [url for url in odd if url not in only_shown or "://" in url]
-    others = [f for u in flagged if u.url not in odd or in_an_odd_wrapper(u.url) for f in u.flags if f != UNPARSEABLE]
-    weight = 0 if not others else 5 if mail_links.is_weak(others) else _link_severity(domain, others)[1]
+    if 10 * len(links) >= most:
+        return most
+    others: dict[str, None] = {}
+    for u in flagged:
+        new = [f for f in u.flags if f != UNPARSEABLE and f not in others]
+        if new and (u.url not in odd or in_an_odd_wrapper(u.url)):
+            others.update(dict.fromkeys(new))
+    weight = 0 if not others else 5 if mail_links.is_weak(list(others)) else _link_severity(domain, list(others))[1]
     return max(20 if len(odd) > 1 else 10, 10 * len(links) + weight)
 
 
@@ -78,7 +84,7 @@ def _url_findings(urls: list[UrlInfo], only_shown: set[str] = frozenset()) -> li
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
         severity, weight = _link_severity(domain, flags)
-        weight = min(max(weight, _odd_weight(domain, flagged, only_shown)), remaining_weight)
+        weight = min(max(weight, _odd_weight(domain, flagged, only_shown, remaining_weight)), remaining_weight)
         remaining_weight -= weight
         count = f" ({len(flagged)} links to this domain)" if len(flagged) > 1 else ""
         findings.append(Finding(
