@@ -1,4 +1,6 @@
 """Fake job offers and fake recruiters get a warning. Real ones, which often use the same words, don't."""
+import time
+
 import job_messages
 import pytest
 from growth import growth
@@ -94,6 +96,14 @@ def test_long_messages_are_read_in_time(piece):
     def read(text):
         text_job_findings("We are hiring. Votre poste est pour vous. " + text, [])
     assert growth(read, (piece * 1000)[:900], (piece * 8000)[:7200]) < 4
+
+
+def test_a_long_message_with_many_links_is_read_in_time():
+    """The sites a message links to are looked at once, not again for each part of it that is read."""
+    text = "Thanks for the update, see you at the meeting on Monday. " * 1_800
+    start = time.process_time()
+    assert text_job_findings(text, [f"site{i}.example" for i in range(3_000)]) == []
+    assert time.process_time() - start < 1
 
 
 def test_advice_about_the_check_trick_is_not_the_trick():
