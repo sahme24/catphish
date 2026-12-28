@@ -34,7 +34,7 @@ import anthropic
 
 from . import admission, ai, injection, link_notes, redirects, reputation
 from .models import Finding
-from .privacy import is_sensitive_link, model_text
+from .privacy import is_guest_scan, is_sensitive_link, model_text
 from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
 from .userkey import UserKey
 
@@ -209,6 +209,12 @@ def check_target(url: str, allowed: list) -> str:
     return real
 
 
+def _may_visit(url: str, allowed: list) -> str:
+    if is_guest_scan():
+        raise ValueError("links aren't opened for this message; work with what you have")
+    return check_target(url, allowed)
+
+
 def _step(tool: str, target: str, outcome: str, failed: bool) -> dict:
     """One line of the investigation log the person sees."""
     return {"tool": tool, "target": defang_text(target), "outcome": outcome,
@@ -216,7 +222,7 @@ def _step(tool: str, target: str, outcome: str, failed: bool) -> dict:
 
 
 async def _trace(url: str, allowed: list) -> tuple:
-    real = check_target(url, allowed)
+    real = _may_visit(url, allowed)
     trace = await admission.in_thread(redirects.trace_url, real)
     if trace is None:
         raise ValueError("that is not a web link")
@@ -245,7 +251,7 @@ async def _trace(url: str, allowed: list) -> tuple:
 
 
 async def _open(url: str, allowed: list, open_page) -> tuple:
-    real = check_target(url, allowed)
+    real = _may_visit(url, allowed)
     res = await open_page(real)
     if type(res) is not dict:
         raise ValueError("the sandbox returned no result")

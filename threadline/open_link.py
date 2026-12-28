@@ -199,14 +199,22 @@ def prioritize(urls: list) -> list:
     return [info for group in groups for info in group]
 
 
-def choices(case: Case, limit: int) -> list:
-    """The skipped links a person can ask for, the ones with warning signs first."""
+def _whole(url: str) -> bool:
+    """An ordinary web link, short enough to show and open as it was written."""
+    parts = _safe_urlparse(url)
+    return bool(parts.scheme in ("http", "https") and parts.hostname and len(url) <= 4096)
+
+
+def choices(case: Case, limit: int, every: bool = False) -> list:
+    """The skipped links a person can ask for, the ones with warning signs first.
+    `every` is for a scan that opened none by itself: then any link can be."""
     picked: list[UrlInfo] = []
     for info in prioritize(case.urls):
-        if may_ask_to_open(info.url) and all(info.url != p.url for p in picked):
+        if (may_ask_to_open(info.url) or every and not is_sensitive_link(info.url) and _whole(info.url)) \
+                and all(info.url != p.url for p in picked):
             picked.append(info)
-    return [{"url": p.url, "defanged": p.defanged, "domain": p.domain,
-             "flagged": bool(p.flags)} for p in picked[:limit]]
+    return [{"url": p.url, "defanged": p.defanged, "domain": p.domain, "flagged": bool(p.flags)}
+            | ({"personal": is_sensitive_link(p.url)} if every else {}) for p in picked[:limit]]
 
 
 def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
@@ -217,6 +225,7 @@ def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
                     "own_key": run.own_key,
+                    **({"at_home": True, "on_request": run.on_request} if run.at_home else {}),
                     "screenshot": run.screenshot, "saved": run.saved,
                     "sandbox": [{k: v for k, v in r.items() if k != "screenshot"}
                                 for r in run.sandbox]}}
@@ -241,7 +250,7 @@ def _site(url) -> str:
 def skipped(case: Case, run: outcome.Run, offered: list) -> list:
     """The links we didn't open and can't offer, so the page can still name them."""
     urls = {link["url"] for link in offered}
-    left = set(outcome.unopened_personal(case, run)) - urls
+    left = set(outcome.unopened(case, run) if run.on_request else outcome.unopened_personal(case, run)) - urls
     return list(dict.fromkeys(u.defanged for u in case.urls if u.url in left))
 
 

@@ -583,6 +583,29 @@ def get_user(user_id: int) -> dict | None:
     return _public_user(row) if row else None
 
 
+def local_person() -> dict:
+    """The one person of a copy on their own computer (threadline/local.py). The
+    row keeps a word where an address would be, and shows none."""
+    with _connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO users (email, name, pw_hash, salt, is_admin, provider, created_at)"
+                     " VALUES ('local', '', '', '', 0, 'local', ?)", (_now(),))
+        row = conn.execute("SELECT * FROM users WHERE email = 'local' AND provider = 'local'").fetchone()
+    return {**_public_user(row), "email": ""}
+
+
+def note(name: str) -> str:
+    """One of this copy's own notes in the settings table, or ""."""
+    with _connect() as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (name,)).fetchone()
+    return row["value"] if row else ""
+
+
+def write_note(name: str, value: str) -> None:
+    with _connect() as conn:
+        conn.execute("INSERT INTO settings (key, value) VALUES (?, ?)"
+                     " ON CONFLICT(key) DO UPDATE SET value = excluded.value", (name, value))
+
+
 def _public_user(row: sqlite3.Row) -> dict:
     # A Microsoft account shows the email Microsoft sent. It is display only:
     # app._is_owner checks the provider before it looks at an email.
@@ -1312,6 +1335,21 @@ def user_scans(user_id: int, limit: int = 50) -> list[dict]:
 # --------------------------------------------------------------------------
 # Trusted and blocked senders (rules in senders.py)
 # --------------------------------------------------------------------------
+
+def delete_history(user_id: int) -> int:
+    """Delete every saved scan of one person and what they said about them, also
+    from the file on disk. Their trusted and blocked senders stay. Returns how
+    many scans there were."""
+    with closing(_connect()) as conn:
+        with conn:
+            conn.execute("DELETE FROM feedback WHERE user_id = ?", (user_id,))
+            gone = conn.execute("DELETE FROM scans WHERE user_id = ?", (user_id,)).rowcount
+        # What was written before still sits in the file beside the database.
+        busy = conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    if busy:
+        logger.warning("deleted scans leave the disk at the next write")
+    return gone
+
 
 def sender_list(user_id: int) -> list[dict]:
     """This account's lists, newest first."""

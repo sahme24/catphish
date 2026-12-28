@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from email.message import EmailMessage
 from email.utils import format_datetime
 
-from . import db
+from . import db, local
 
 logger = logging.getLogger(__name__)
 TIMEOUT = 20
@@ -41,7 +41,8 @@ CATEGORIES = {
 
 
 def configured() -> bool:
-    return bool(os.environ.get("REPORTIT_SMTP_USER") and os.environ.get("REPORTIT_SMTP_PASSWORD"))
+    return bool(os.environ.get("REPORTIT_SMTP_USER") and os.environ.get("REPORTIT_SMTP_PASSWORD")
+                and not local.on())
 
 
 def _utc_words(stamp: str) -> str:

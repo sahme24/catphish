@@ -70,6 +70,16 @@ const zoneNote = CatPhishTime.zone() ? `Your time zone: ${CatPhishTime.zone()}` 
 
 const $ = id => document.getElementById(id);
 
+/* A copy on the person's own computer (static/local.js, threadline/local.py). */
+const LOCAL = "local" in document.documentElement.dataset;
+const localReady = !LOCAL ? null : new Promise((done, fail) => {
+  const script = document.createElement("script");
+  script.src = "/static/local.js";
+  script.onload = done;
+  script.onerror = fail;
+  document.head.append(script);
+});
+
 function sayAboutSenders(words, undo = null, bad = false) {
   $("sendersStatus").classList.toggle("idle", !words);
   $("sendersSaid").textContent = words;
@@ -128,8 +138,9 @@ CatPhish.topbar("/history").then(async user => {
   if (!user) { location.href = "/login?next=/history"; return; }
   // Its place on the page depends on the cases above it.
   const listed = showSenders();
-  await showCases();
+  const count = await showCases();
   await listed;
+  if (LOCAL) localReady.then(() => CatPhishLocal.historyPage(count, showCases));
   if (location.hash === "#senders") $("senders").scrollIntoView();
 });
 
@@ -140,7 +151,7 @@ async function showCases() {
   if (!scans.length) {
     document.getElementById("table").style.display = "none";
     document.getElementById("empty").style.display = "";
-    return;
+    return 0;
   }
   document.getElementById("rows").innerHTML = scans.map(s => `
     <tr>
@@ -152,6 +163,7 @@ async function showCases() {
       <td>${esc(s.subject || "(no subject)")}</td>
       <td class="mono"><time datetime="${esc(s.created_at || "")}" title="${esc(zoneNote)}">${esc(CatPhishTime.dateTime(s.created_at))}</time></td>
     </tr>`).join("");
+  return scans.length;
 }
 </script>
 </body>

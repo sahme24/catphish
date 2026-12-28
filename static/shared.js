@@ -292,7 +292,8 @@ const CatPhish = {
     if (user) {
       return {
         links: link("/dashboard", "Dashboard") + link("/scan", "Scanner") + link("/history", "Case History"),
-        account: `<span class="welcome">Hi, <b>${this.esc(user.name)}</b></span>
+        // Nobody signs in to a copy on their own computer (threadline/local.py).
+        account: user.provider === "local" ? "" : `<span class="welcome">Hi, <b>${this.esc(user.name)}</b></span>
             <button class="btn outline pill sign-out">Sign out</button>`,
       };
     }

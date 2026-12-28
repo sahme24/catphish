@@ -814,7 +814,7 @@
         <span class="chip meta" id="sandboxCount"></span>
       </div>
       <div class="panel-body">
-        <p style="font-size:0.8125rem;color:var(--faint);margin:0 0 14px;line-height:1.6;">
+        <p id="shotsNote" style="font-size:0.8125rem;color:var(--faint);margin:0 0 14px;line-height:1.6;">
           Links open on our server in a throwaway browser, never in yours.
         </p>
         <div class="shots" id="sandboxShots"></div>
@@ -1177,6 +1177,16 @@ $("kindEmail").onclick = () => {
 
 let currentUser = undefined;
 
+/* A copy on the person's own computer (static/local.js, threadline/local.py). */
+const LOCAL = "local" in document.documentElement.dataset;
+const localReady = !LOCAL ? null : new Promise((done, fail) => {
+  const script = document.createElement("script");
+  script.src = "/static/local.js";
+  script.onload = done;
+  script.onerror = fail;
+  document.head.append(script);
+});
+
 /* `again` puts one "Try again" button under the words. */
 function setScanError(message, needsAuth = false, again = null) {
   const errEl = $("error");
@@ -1422,7 +1432,9 @@ async function refreshLimits(){
 const pageReady = Promise.all([
   CatPhish.topbar("/scan"),
   fetch("/api/config").then(r => r.json()).catch(() => ({})),
+  localReady,
 ]).then(async ([user, cfg]) => {
+  if (LOCAL) CatPhishLocal.scanPage(Boolean(cfg.opens_links));
   currentUser = user;
   aiEnabled = Boolean(cfg.ai);
   deepEnabled = Boolean(cfg.deep);
@@ -1599,7 +1611,7 @@ function offerToKeep() {
   const tip = $("keepTip");
   let asked = true;
   try { asked = Boolean(localStorage.getItem(KEY)); } catch {}
-  if (!onPhone || asked || navigator.standalone
+  if (!onPhone || LOCAL || asked || navigator.standalone
       || window.matchMedia("(display-mode: standalone)").matches) return;
   const done = () => {
     tip.classList.add("hidden");
@@ -2000,8 +2012,8 @@ function renderAsk(status = ""){
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn";
-    button.textContent = "Open it anyway";
-    button.setAttribute("aria-label", `Open it anyway: link ${i + 1}, ${l.domain}`);
+    button.textContent = LOCAL ? "Open this link safely" : "Open it anyway";
+    button.setAttribute("aria-label", `${button.textContent}: link ${i + 1}, ${l.domain}`);
     button.setAttribute("aria-describedby", `askLink${i} askWhy`);
     button.onclick = () => openAnyway(i);
     item.append(words(l.domain, l.defanged, `askLink${i}`), button);
@@ -2014,6 +2026,7 @@ function renderAsk(status = ""){
     item.append(words("", address, `askMore${i}`), note);
     return item;
   }));
+  if (LOCAL) CatPhishLocal.describe(links, skipped);
 }
 
 /* Opening a link, the AI retry and an investigation all rewrite the result, so
@@ -2062,7 +2075,8 @@ function answerLost(link){
     status: "failed", detail: "We lost the answer about a link you asked us to open."});
   if (Array.isArray(c.left_device) && !c.left_device.some(s => s.to === "The linked websites"))
     c.left_device.push({to: "The linked websites",
-                        what: "Maybe a visit from our server to the link you asked us to open."});
+                        what: LOCAL ? "Maybe a visit from your internet address to the link you asked us to open."
+                          : "Maybe a visit from our server to the link you asked us to open."});
   c.report_markdown = `**${note}**\n\n${c.report_markdown || ""}`;
   link.opened = true;   // not listed as skipped any more
   retireOffer();
@@ -2072,25 +2086,33 @@ function answerLost(link){
   $("askStatus").focus({preventScroll: true});
 }
 
-async function openAnyway(number){
+async function openAnyway(number, understood = false){
   const offer = askOffer, action = offer && startAction();
   if (!action) return;
-  $("askStatus").textContent = "Opening the link on our server. This can take up to a minute.";
-  let data = null, problem = "";
+  $("askStatus").textContent = `Opening the link ${LOCAL ? "in a separate browser" : "on our server"}. This can take up to a minute.`;
+  let data = null, problem = "", warning = "";
   try {
     const r = await fetch("/api/open-link", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({ticket: offer.ticket, link: number}),
+      body: JSON.stringify({ticket: offer.ticket, link: number, ...(understood && {understood})}),
     });
     const reply = await r.json();
-    if (r.ok) data = reply.case && reply.page && reply.open_links ? reply : null;
+    if (LOCAL && r.status === 428) warning = reply.detail.message;
+    else if (r.ok) data = reply.case && reply.page && reply.open_links ? reply : null;
     else problem = (reply.detail && reply.detail.message)
       || (typeof reply.detail === "string" ? reply.detail : "");
   } catch {
     // No whole answer arrived: handled below.
   }
   if (!endAction(action)) return;
+  if (warning) {
+    $("askStatus").textContent = "";
+    const opener = $("askList").querySelector(`[aria-describedby^="askLink${number} "]`);
+    if (await CatPhishLocal.ask({title: "Open this link?", words: warning, yes: "Open this link", opener}))
+      openAnyway(number, true);
+    return;
+  }
   if (problem) { $("askStatus").textContent = problem; return; }
   if (!data) { answerLost(offer.links[number]); return; }
 
@@ -2225,7 +2247,7 @@ function runScan(payload, check){
           if (!stepEl("sandbox").classList.contains("done") &&
               !stepEl("sandbox").classList.contains("skip")) {
             const any = sandboxCards.length > 0;
-            const sandboxSkipMsg = d.basic ? "not in a basic scan" : "not available";
+            const sandboxSkipMsg = d.links_wait ? "not opened yet" : d.basic ? "not in a basic scan" : "not available";
             setStep("sandbox", any ? "done" : "skip",
                     any ? sandboxNote(linkCounts(sandboxCards)) : sandboxSkipMsg);
           }
@@ -2368,7 +2390,7 @@ async function runScanOverHttp(payload, interrupted, check){
       screenshot: byLink.get(s.url) || null,
     }));
   } else {
-    setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
+    setStep("sandbox", "skip", data.link_check !== false ? "no links opened" : LOCAL ? "not opened yet" : "not in a basic scan");
   }
   return data;
 }
@@ -2416,7 +2438,7 @@ async function runImageScan(file, sender, check) {
       screenshot: byLink.get(s.url) || null,
     }));
   } else {
-    setStep("sandbox", "skip", data.link_check === false ? "not in a basic scan" : "no links opened");
+    setStep("sandbox", "skip", data.link_check !== false ? "no links opened" : LOCAL ? "not opened yet" : "not in a basic scan");
   }
   return data;
 }
@@ -2591,8 +2613,8 @@ async function submitFeedback(rating, correctLabel = "") {
     $("feedbackButtons").classList.add("hidden");
     askWhatItWas(false);
     $("feedbackMsg").style.color = "var(--teal)";
-    $("feedbackMsg").textContent = "Thanks. We saved your answer, not the message.";
-    if (rating === "wrong") {
+    $("feedbackMsg").textContent = LOCAL ? "Saved on this computer." : "Thanks. We saved your answer, not the message.";
+    if (rating === "wrong" && !LOCAL) {
       const link = document.createElement("a");
       link.href = "/privacy#contact";
       link.target = "_blank";

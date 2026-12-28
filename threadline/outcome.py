@@ -190,6 +190,9 @@ class Run:
     offline: bool = False
     # False for a basic scan, which never contacts the linked websites.
     links_allowed: bool = True
+    at_home: bool = False      # a copy on the person's own computer (local.py)
+    # No link is opened unless the person presses its button.
+    on_request: bool = False
     # One result per link picked for the isolated browser (sandbox.detonate).
     sandbox: list = field(default_factory=list)
     # Links the safety rule keeps us from opening (privacy.is_sensitive_link).
@@ -587,7 +590,8 @@ def _opening(case, run: Run) -> dict | None:
     if run.offline:
         return _check(name, SKIPPED, "Outside checks were turned off for this scan.")
     if not run.links_allowed:
-        return _check(name, SKIPPED, "Basic scans don't open links.")
+        return _check(name, SKIPPED, "We only open a link when you press its button." if run.on_request else
+                      "Basic scans don't open links.")
     left = _many(len(unopened_personal(case, run)), "link")
     personal = "" if left.startswith("0 ") else (
         f" We didn't open {left} that " +
@@ -645,6 +649,13 @@ def unopened_personal(case, run: Run) -> list:
     asked = {str(r.get("url", "")) for r in run.sandbox
              if isinstance(r, dict) and r.get("by_request") is True}
     return [u.url for u in case.urls if private(u.url) and u.url not in asked]
+
+
+def unopened(case, run: Run) -> list:
+    """Every link nobody asked us to open."""
+    asked = {str(r.get("url", "")) for r in run.sandbox
+             if isinstance(r, dict) and r.get("by_request") is True}
+    return [u.url for u in case.urls if u.url not in asked]
 
 
 def _pictures(case, run: Run) -> dict | None:
@@ -706,7 +717,13 @@ def check_list(case, run: Run | None = None) -> list:
                              "The AI took " + _many(len(run.deep_steps), "more step") +
                              (". Not all of them worked."
                               if len(worked) < len(run.deep_steps) else ".")))
-    return [c for c in checks if c]
+    return [{**c, "detail": _at_home(c["detail"])} if run.at_home else c for c in checks if c]
+
+
+def _at_home(words: str) -> str:
+    """The same words where there is no server, only the person's own computer."""
+    return (words.replace("This server has no AI set up.", "No AI is set up yet.")
+            .replace("on this server", "on this computer").replace("on our server", "on this computer"))
 
 
 def _on_own_key(run: Run) -> bool:
@@ -730,6 +747,9 @@ def left_device(case, run: Run) -> list:
     if run.saved:
         what += " We save the sender, subject and result to your history."
     out = [{"to": "CatPhish's server", "what": what}]
+    if run.at_home:
+        out = [{"to": "CatPhish on this computer", "what":
+                what.replace("We save the", "The").replace("result to your", "result are saved to your")}]
     log = _log(case)
 
     def tried(key: str) -> int:
@@ -762,9 +782,11 @@ def left_device(case, run: Run) -> list:
         how = "A visit from our server, not from your device."
         if any(r.get("via_proxy") for r in opened) or (deep_visits and run.deep_proxy):
             how = "A visit from our server through a proxy service, not from your device."
+        elif run.at_home:
+            how = "A visit from your internet address, so they know the message was opened."
         asked = [r for r in opened if r.get("by_request") is True]
         if any(not r.get("error") or r.get("redirects") or r.get("status") for r in asked):
-            how += " That includes a link you asked us to open."
+            how += "" if run.on_request else " That includes a link you asked us to open."
         elif asked:    # no reply that proves the website was reached
             how += " That may include a link you asked us to open."
         out.append({"to": "The linked websites", "what": how})

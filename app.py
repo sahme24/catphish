@@ -53,7 +53,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 
-from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, injection, local_llm,
+from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, injection, local, local_llm,
                         mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, outlook_addin, pages,
                         playbooks, profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
                         userkey)
@@ -70,9 +70,16 @@ from threadline import email_signin
 
 load_dotenv()
 
+# CatPhish on somebody's own computer, for that one person (threadline/local.py).
+LOCAL = local.on()
+if LOCAL:
+    local.check_settings(db._db_path())
+
 
 @asynccontextmanager
 async def _lifespan(_app):
+    if LOCAL:
+        local.check_address()
     stop = feeds.start()    # keeps the scam lists fresh in the background
     stop_reports = mailer.start_reports()
     # Load the known-scam fingerprints now (about half a second), not during
@@ -118,6 +125,7 @@ class _Files(StaticFiles):
 
 
 db.init_db()
+_LOCAL_PERSON = db.local_person() if LOCAL else None
 mailer.deliver_in_background()  # tickets still waiting from before a restart
 app.mount("/static", _Files(directory=STATIC), name="static")
 
@@ -142,7 +150,7 @@ async def _work_identity(connection):
     token = _extension_session(connection)
     user = await asyncio.to_thread(
         lambda: (token and db.user_for_session(token, "extension"))
-        or db.user_for_session(connection.cookies.get(_COOKIE, "")))
+        or _person(connection.cookies.get(_COOKIE, "")))
     if user and connection.url.path != "/api/inbound/email":
         return user["id"]
     return _client_ip_hash(connection.client.host if connection.client else None,
@@ -399,10 +407,15 @@ def _extension_session(connection) -> str:
     return token.strip() if scheme.lower() == "bearer" else ""
 
 
+def _person(session_cookie: str) -> dict | None:
+    """Whose session this is. On somebody's own computer it is always theirs."""
+    return _LOCAL_PERSON or db.user_for_session(session_cookie)
+
+
 def current_user(request: Request,
                  session_cookie: str = Cookie(default="", alias=_COOKIE)) -> dict | None:
     token = _extension_session(request)
-    return (token and db.user_for_session(token, "extension")) or db.user_for_session(session_cookie)
+    return (token and db.user_for_session(token, "extension")) or _person(session_cookie)
 
 
 def require_user(user: dict | None = Depends(current_user)) -> dict:
@@ -1245,6 +1258,7 @@ _CLOAKING_MIN_S = 5.0
 _ANON_DAILY_LIMIT = int(os.environ.get("REPORTIT_ANON_DAILY_LIMIT", "3"))
 _GUEST_AI_DAILY_CAP = int(os.environ.get("REPORTIT_GUEST_AI_DAILY_CAP", "200"))
 _FEEDBACK_DAILY_LIMIT = 10
+_NO_LIMIT = 10**9    # on somebody's own computer nobody shares anything
 
 
 _CASE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{3,64}$")
@@ -1340,6 +1354,8 @@ class _ScanAccess:
     # sandbox. Accounts until their daily AI scans run out, and guests as far
     # as the text they agreed to covers it (_guest_ai_scans).
     full: bool = False
+    # False when no link may be visited unless the person presses its button.
+    links: bool = True
     # Set when an account has used its daily AI scans: when they come back.
     # The scan still runs, with the same basic checks a guest gets.
     limit_resets_at: str | None = None
@@ -1376,6 +1392,7 @@ def _scan_access(connection, user, own_key, offline: bool, attempt=None, *messag
     attempt = _ATTEMPTS.key(_guest_ip(connection), attempt, offline, *message)
     access = _admit_scan(connection, user, own_key, offline, attempt)
     access.offline = offline
+    access.links = _visits_links()
     return access
 
 
@@ -1497,7 +1514,7 @@ async def _whole_scan(req, request, response, user, own_key, access):
             raise _Left
 
     try:
-        with guest_scan(not access.full):
+        with guest_scan(not (access.full and access.links)):
             if req.kind == "sms":
                 case = await admission.in_thread(
                     scan_sms, req.raw, sender=req.sender, offline=req.offline,
@@ -1512,7 +1529,7 @@ async def _whole_scan(req, request, response, user, own_key, access):
 
         access.costly = _opens_links(case, access, req.offline)
         sees = _sees_the_trick(user)
-        sandbox_results = [] if not access.full else await _detonate_case(
+        sandbox_results = [] if not (access.full and access.links) else await _detonate_case(
             case, req.offline, **({"boxes": True} if sees else {}))
         traps = trick.take(sandbox_results)
 
@@ -1659,6 +1676,7 @@ async def _finish_scan(case, user, access: _ScanAccess, sandbox_results, own_key
             "tier": "anonymous" if user is None else "signed_in",
             "limit_reached": access.limit_resets_at is not None,
             "basic": not access.full,
+            **({} if access.links else {"links_wait": True}),
             "skipped": access.ai_skipped}):
         return _ABORTED
 
@@ -1751,6 +1769,7 @@ def _run_so_far(sent: dict, case) -> outcome.Run:
         if isinstance(names, list) else [],
         offline=any(f.title == "Reputation checks skipped" for f in case.findings),
         links_allowed=sent.get("link_check") is not False,
+        at_home=LOCAL, on_request=LOCAL and sent.get("link_check") is False,
         sandbox=[r for r in sandbox_results if isinstance(r, dict)]
         if isinstance(sandbox_results, list) else [],
         is_private_link=is_sensitive_link,
@@ -1859,7 +1878,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         ai=_ai_ending(user, access, asked, opinion, key_problem),
         ai_name=_ai_name(own_key), ai_flagged=_ai_flagged(opinion),
         own_key=own_key is not None, offline=access.offline,
-        links_allowed=access.full, sandbox=list(sandbox_results or []),
+        links_allowed=access.full and access.links, at_home=LOCAL, on_request=not access.links,
+        sandbox=list(sandbox_results or []),
         is_private_link=is_sensitive_link, screenshot=access.screenshot,
         saved=user is not None)
     access.run = run
@@ -1893,6 +1913,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         return result
 
     result["tier"] = "signed_in"
+    if not access.links:
+        result["link_check"] = False
     if own_key is not None:
         result["own_key"] = True
         # Aggregate only: tells the owner whether anyone uses their own key,
@@ -1942,7 +1964,7 @@ async def _while_connected(receive, work):
 
 def _opens_links(case, access: _ScanAccess, offline: bool) -> bool:
     """True when _detonate_case is about to open this case's links."""
-    return access.costly or bool(access.full and not offline and case.urls
+    return access.costly or bool(access.full and access.links and not offline and case.urls
                                  and sandbox.is_available())
 
 
@@ -2468,7 +2490,7 @@ async def ws_scan(websocket: WebSocket,
     if not _from_our_site(websocket):
         await websocket.close(code=1008)
         return
-    user = await asyncio.to_thread(db.user_for_session, session_cookie)
+    user = await asyncio.to_thread(_person, session_cookie)
     await websocket.accept()
 
     async def send(kind: str, **payload) -> bool:
@@ -2637,7 +2659,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
         # scan()/scan_sms() are synchronous and do blocking network I/O. Run
         # them off the event loop or every other request on this worker --
         # including other people's scans -- stalls until this one finishes.
-        with guest_scan(not access.full):
+        with guest_scan(not (access.full and access.links)):
             if kind == "sms":
                 case = await admission.in_thread(
                     scan_sms, raw, sender=sender, offline=offline,
@@ -2696,7 +2718,7 @@ async def _stream_scan(raw, kind, sender, offline, user, own_key, access, extens
 
     access.costly = _opens_links(case, access, offline)
     sees = not extension and _sees_the_trick(user)
-    sandbox_results = [] if not access.full else await _detonate_case(
+    sandbox_results = [] if not (access.full and access.links) else await _detonate_case(
         case, offline, on_result=_emit_shot, **({"boxes": True} if sees else {}))
     if sandbox_results is _ABORTED:
         return
@@ -2856,6 +2878,9 @@ _DEEP_DAILY_LIMIT = int(os.environ.get("REPORTIT_DEEP_DAILY_LIMIT", "2"))
 _AI_RETRY_LIMIT = int(os.environ.get("REPORTIT_AI_RETRY_LIMIT", "3"))
 _SERVER_AI_LIMIT = int(os.environ.get("REPORTIT_SERVER_AI_LIMIT", "100"))
 _SERVER_DEEP_LIMIT = int(os.environ.get("REPORTIT_SERVER_DEEP_LIMIT", "10"))
+if LOCAL:
+    _AI_DAILY_LIMIT = _DEEP_DAILY_LIMIT = _AI_RETRY_LIMIT = _NO_LIMIT
+    _SERVER_AI_LIMIT = _SERVER_DEEP_LIMIT = _FEEDBACK_DAILY_LIMIT = _NO_LIMIT
 _PAID_BUSY = "Today's shared AI allowance is used up. Try again later."
 
 
@@ -2945,7 +2970,8 @@ def api_config(request: Request) -> dict:
             "openrouter_models": [{"id": mid, "label": label}
                                   for mid, label in userkey.MODELS.items()],
             "iphone_shortcut": _iphone_shortcut_link(),
-            "extension_links": _extension_links()}
+            "extension_links": _extension_links(),
+            **({"opens_links": _visits_links()} if LOCAL else {})}
 
 
 class FeedbackRequest(BaseModel):
@@ -3117,7 +3143,7 @@ async def _agent_open_page(url: str, kind: str = "email") -> dict:
     work around rather than an error that ends the investigation. The page
     is opened as the message's recipient would see it (see _visit_plan)."""
     domain = urlparse(url).hostname or ""
-    if not sandbox.is_available():
+    if not sandbox.is_available() or not _visits_links():
         return sandbox.skipped_result(url, domain, "unavailable")
     got_slot = await sandbox.acquire_within(_DETONATION_GATE, _SANDBOX_QUEUE_WAIT_S)
     if not got_slot:
@@ -3157,7 +3183,7 @@ async def ws_investigate(websocket: WebSocket,
     if not _from_our_site(websocket):
         await websocket.close(code=1008)
         return
-    user = await asyncio.to_thread(db.user_for_session, session_cookie)
+    user = await asyncio.to_thread(_person, session_cookie)
     if not user:
         await websocket.close(code=1008)
         return
@@ -3384,10 +3410,11 @@ async def _investigate(case_data, user, own_key, extension, send):
 
     result, problem = None, ""
     try:
-        result = await asyncio.wait_for(
-            agent.investigate({**case_data, "score": scored}, visit, on_step,
-                              api_key=own_key),
-            timeout=_DEEP_BUDGET_S)
+        with guest_scan(not _visits_links()):
+            result = await asyncio.wait_for(
+                agent.investigate({**case_data, "score": scored}, visit, on_step,
+                                  api_key=own_key),
+                timeout=_DEEP_BUDGET_S)
     except WebSocketDisconnect:
         return
     except asyncio.TimeoutError:
@@ -3457,9 +3484,53 @@ async def _investigate(case_data, user, own_key, extension, send):
     await send("investigation_complete", data=data)
 
 
+# ---- Visits to links on somebody's own computer ------------------------------
+
+_LINKS_OFFERED = 20
+_VISITS_ON = "local_visits"        # "on": every scan opens links by itself
+_WARNED = "local_visits_warned"    # they read what a visit gives away
+
+
+def _visits_links() -> bool:
+    """Whether a scan may visit links by itself. Always on the website."""
+    return not LOCAL or db.note(_VISITS_ON) == "on"
+
+
+def _warn_once(understood: bool) -> None:
+    """Nothing is opened before they have read the warning and gone on."""
+    if db.note(_WARNED):
+        return
+    if not understood:
+        raise HTTPException(428, detail={"message": local.WARNING})
+    db.write_note(_WARNED, db._now())
+
+
+class LinkVisits(BaseModel):
+    on: bool
+    understood: bool = False
+
+
+def api_local_links(req: LinkVisits) -> dict:
+    """Open links on every scan, or only when asked."""
+    if req.on:
+        _warn_once(req.understood)
+    db.write_note(_VISITS_ON, "on" if req.on else "off")
+    return {"opens_links": req.on}
+
+
+def api_local_forget(user: dict = Depends(require_user)) -> dict:
+    return {"deleted": db.delete_history(user["id"])}
+
+
+if LOCAL:
+    app.post("/api/local/links")(api_local_links)
+    app.post("/api/local/delete-history")(api_local_forget)
+    app.add_middleware(local.Guard)
+
+
 # ---- "Open it anyway": one link we skipped, because the person asked --------
 
-_OPEN_CLAIMS = open_link.Claims()
+_OPEN_CLAIMS = open_link.Claims(_NO_LIMIT, _NO_LIMIT) if LOCAL else open_link.Claims()
 _OPEN_EXPIRED = "This result is too old to open more links. Scan the message again first."
 
 
@@ -3481,7 +3552,7 @@ def _open_ticket(uid: str, state: dict, expires: int, case, run) -> dict:
     if not state["links"] or len(str(state)) > _MAX_CASE_CHARS:
         return {"links": [], "ticket": None, "more": open_link.skipped(case, run, [])}
     evidence = json.dumps(state, separators=(",", ":"), ensure_ascii=True)
-    return {"links": [{k: link[k] for k in ("defanged", "domain", "flagged")}
+    return {"links": [{k: link[k] for k in ("defanged", "domain", "flagged", "personal") if k in link}
                       | {"opened": bool(link.get("opened"))} for link in state["links"]],
             "more": open_link.skipped(case, run, state["links"]),
             "ticket": {"expires": expires, "evidence": evidence,
@@ -3493,7 +3564,8 @@ def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     or offline scan promised not to contact any linked website."""
     if not access.full or access.offline or access.run is None:
         return
-    links = open_link.choices(case, _SANDBOX_MAX_URLS) if sandbox.is_available() else []
+    links = open_link.choices(case, _SANDBOX_MAX_URLS if access.links else _LINKS_OFFERED,
+                              every=not access.links) if sandbox.is_available() else []
     opinion = result.get("ai_opinion") or {}
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
         case, access.run, access.view.key if access.view else result["outcome"]["key"], links, secrets.token_hex(16),
@@ -3548,6 +3620,7 @@ async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool) -> di
 class OpenLinkRequest(BaseModel):
     ticket: dict
     link: int
+    understood: bool = False    # only read by _warn_once
 
 
 @app.post("/api/open-link")
@@ -3565,6 +3638,8 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     saved = (uid, state["row"]) if state["row"] is not None else None
     if _OPEN_CLAIMS.reviewed(saved):
         raise HTTPException(409, open_link.STALE)
+    if LOCAL:
+        await asyncio.to_thread(_warn_once, req.understood)
     who = uid if uid != "guest" else _guest_ip(request)
     problem = _OPEN_CLAIMS.take(state["nonce"], req.link, state["version"], who)
     if problem:
@@ -3722,6 +3797,8 @@ def share_fallback() -> RedirectResponse:
 def page_index(request: Request) -> Response:
     """The front page comes in one piece, with the store links in it. Somebody who
     has signed in here before sees no "Sign in" while the page asks who they are."""
+    if LOCAL:    # it presents the website, and here the scanner is the front page
+        return RedirectResponse("/scan")
     marks = [f'data-{browser}="{html.escape(link)}"' for browser, link in _extension_links().items()]
     if _COOKIE in request.cookies:
         marks.append("data-known")
@@ -3752,12 +3829,12 @@ def quick_check() -> FileResponse:
 
 @app.get("/scan")
 def page_scan() -> Response:
-    return _page("scan.html")
+    return _page("scan.html", "data-local" if LOCAL else "")
 
 
 @app.get("/history")
 def page_history() -> Response:
-    return _page("history.html")
+    return _page("history.html", "data-local" if LOCAL else "")
 
 
 @app.get("/privacy")
