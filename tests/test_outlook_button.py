@@ -694,14 +694,14 @@ def test_many_lines_about_the_packing_take_no_time():
 @pytest.mark.parametrize("first, kind", [("Content-Type: text/plain", "plain"), ("content-type:text/html ", "plain"), ("Content-Type: text/plain", "html")])
 @pytest.mark.parametrize("end", ["\r\n", "\n", "\r"], ids=["CRLF", "LF", "CR"])
 def test_words_that_start_like_harmless_headers_are_read_as_they_were_sent(first, kind, end):
-    """The parser reads such words as they were written, with the cuts of quoted-printable in them, also in the middle of a link."""
+    """The parser reads such words as they were written, with the cuts of quoted-printable in them, also in the middle of a link.
+    In a part of an email made of parts, Outlook doesn't say how they were written (test_words_that_quote_a_page_in_a_part_stay_words)."""
     for pad in range(0, 80, 4):
         words = f"{first}{end}{end}{'x' * pad} " + (A_WARNING if kind == "plain" else A_WARNING_PAGE)
         coded = quopri.encodestring(words.encode()).decode()
-        for says in ("image/png", f"text/{kind}", "multipart/mixed; boundary=q1"):
+        for says in ("image/png", f"text/{kind}"):
             top = f"{SHORT_TOP}Content-Type: {says}\r\nContent-Transfer-Encoding: quoted-printable\r\n".replace("\r\n", end)
-            sent = f"{top}{end}{coded}" if "q1" not in says else end.join(
-                [top, "--q1", f"Content-Type: text/{kind}; charset=UTF-8", "Content-Transfer-Encoding: quoted-printable", "", coded, "--q1--", ""])
+            sent = f"{top}{end}{coded}"
             if says == "image/png" and kind == "html":
                 continue        # Outlook has no page for it
             website, ours = [(case.score, sorted(found.title for found in case.findings)) for case in (
@@ -736,7 +736,8 @@ def test_harmless_words_hide_no_file(line):
 @pytest.mark.parametrize("quote", ["at the start", "in the middle", "with a link", "with hidden words", "long"])
 def test_words_that_quote_a_page_in_a_part_stay_words(quote):
     """Outlook doesn't say how a part was written. Many senders write one in base64, and then the
-    parser never reads such words as a page, or twice."""
+    parser never reads such words as a page, or twice: also below a broken line, or when the top says
+    quoted-printable, which breaks the standard."""
     coded = "<p>" + "".join(f"&#{ord(letter)};" for letter in A_COMMAND) + "</p>"
     kind, words = {
         "at the start": ("text", f"Content-Type: text/html\r\n\r\n{coded}"),
@@ -745,7 +746,8 @@ def test_words_that_quote_a_page_in_a_part_stay_words(quote):
         "with hidden words": ("html", f'Content-Type: text/plain\r\n\r\n<p>Monthly invoice ready.</p><div style="display:none">{A_COMMAND}</div>'),
         "long": ("text", "Content-Type: text/plain\r\n\r\n" + "hello world\r\n" * 15_000),
     }[quote]
-    for top in (PARTS, PARTS.replace("mixed", "alternative")):
+    broken = PARTS.replace("Content-Type: multipart", "not a header\r\nContent-Type: multipart")
+    for top in (PARTS, PARTS.replace("mixed", "alternative"), broken, PARTS + "Content-Transfer-Encoding: quoted-printable\r\n"):
         sent = "\r\n".join([top, "--q1", f"Content-Type: text/{'plain' if kind == 'text' else 'html'}; charset=UTF-8",
                             "Content-Transfer-Encoding: base64", "", base64.encodebytes(words.encode()).decode(), "--q1--", ""])
         website, ours = [(case.score, sorted(found.title for found in case.findings)) for case in (
@@ -886,9 +888,10 @@ def _as_sent(top, end, words, kind):
     named = [message.get("Content-Type", "")] if message.get_content_maintype() == "multipart" else re.findall(
         r"^content-type:\s*(multipart/.*(?:\n[ \t].*)*)", re.sub("\r\n?", "\n", rest or ""), re.M | re.I)
     # A line of the words that looks like the start of a part only stays one when it is coded. An email with headers that
-    # say so, or that say nothing about its words, is taken for one whose sender knew that.
+    # say so, or that say nothing about its words, is taken for one whose sender knew that. So is a part with any such
+    # line: Outlook doesn't say how a part was written, and many senders write one in base64.
     silent = not (coding or named or "Content-Type" in message or (rest or "").strip())
-    if (named or silent) and "update.exe" in words:
+    if named and re.search(r"(?:\A|[\r\n])content-[\w-]*[ \t]*:", words.lstrip(), re.I) or silent and "update.exe" in words:
         coding = "base64"
         top += f"Content-Transfer-Encoding: base64{end}" if silent else ""
     coded = {"base64": base64.encodebytes, "quoted-printable": quopri.encodestring}.get(coding, bytes)(words.encode()).decode()
