@@ -357,7 +357,7 @@ def test_every_page_asks_for_the_same_version_of_the_shared_files():
 
 def test_the_buttons_do_not_move_when_the_letters_arrive():
     page, style = ((STATIC / name).read_text(encoding="utf-8") for name in ("index.html", "theme.css"))
-    fonts = re.findall(r"url\('(/static/fonts/(?:figtree|gabarito)\.woff2)'\)", style)
+    fonts = re.findall(r"url\('(/static/fonts/(?:figtree|gabarito)-latin\.woff2)'\)", style)
     assert len(fonts) == 2
     for font in fonts:
         assert f'<link rel="preload" href="{font}" as="font" type="font/woff2" crossorigin>' in page, font

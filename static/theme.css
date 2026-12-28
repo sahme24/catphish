@@ -8,11 +8,20 @@
    Dark is the default; light is kept for anyone who toggles it. */
 
 /* Both faces are under the SIL Open Font License (static/fonts). They are
-   served from this site, so no font host sees who reads which page. */
+   served from this site, so no font host sees who reads which page.
+   Browsers keep these files for good: a changed one gets a new file name.
+   The -latin files hold the letters English pages use. The full ones come
+   along only when a page shows another letter, such as an accent. */
 @font-face{font-family:Figtree;src:url('/static/fonts/figtree.woff2') format('woff2');
-  font-weight:300 900;font-style:normal;font-display:swap;}
+  font-weight:300 900;font-style:normal;font-display:swap;
+  unicode-range:U+A1-A8,U+AA-AC,U+AE-B6,U+B8-FF,U+102,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+201A,U+201E,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215;}
+@font-face{font-family:Figtree;src:url('/static/fonts/figtree-latin.woff2') format('woff2');
+  font-weight:300 900;font-style:normal;font-display:swap;unicode-range:U+20-7E,U+A0,U+A9,U+B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026;}
 @font-face{font-family:Gabarito;src:url('/static/fonts/gabarito.woff2') format('woff2');
-  font-weight:400 900;font-style:normal;font-display:swap;}
+  font-weight:400 900;font-style:normal;font-display:swap;
+  unicode-range:U+A1-A8,U+AA-AC,U+AE-B6,U+B8-FF,U+102,U+131,U+152-153,U+2C6,U+2DA,U+2DC,U+300-301,U+303-304,U+308,U+323,U+2002,U+2009,U+200B,U+201A,U+201E,U+2039-203A,U+2044,U+20AC,U+2122,U+2191,U+2193,U+2212;}
+@font-face{font-family:Gabarito;src:url('/static/fonts/gabarito-latin.woff2') format('woff2');
+  font-weight:400 900;font-style:normal;font-display:swap;unicode-range:U+20-7E,U+A0,U+A9,U+B7,U+2013-2014,U+2018-2019,U+201C-201D,U+2022,U+2026;}
 
 :root[data-theme="light"]{
   --bg:#FFFFFF;
@@ -255,6 +264,9 @@ p{text-wrap:pretty;}
 @media (max-width:62.5em){.btn.nav-ext{display:none;}}
 .welcome{font-size:0.875rem;font-weight:500;color:var(--dim);white-space:nowrap;}
 .welcome b{color:var(--ink);font-weight:600;}
+
+/* While the page asks who is signed in, the links keep their place. */
+.navbar.asking :is(.nav-links,.nav-right > :not(.theme-toggle)){visibility:hidden;}
 
 /* Over the landing page's illustration the bar has no background at all,
    so the night scene runs right up to the top edge. Text is

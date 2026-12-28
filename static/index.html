@@ -13,7 +13,11 @@
   document.documentElement.dataset.device = mobile ? "phone" : "desktop";
   if (/Android/i.test(ua)) document.documentElement.dataset.os = "android";
   else if (/iPhone|iPod/.test(ua)) document.documentElement.dataset.os = "iphone";
+  // The chosen colours too, so a light page never starts dark.
+  try { document.documentElement.dataset.theme = localStorage.getItem("catphish-theme") || "dark"; } catch (e) { /* it keeps nothing */ }
 })();
+// Asked here, because further down the browser lays out the whole page to answer.
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 </script>
 <title>CatPhish AI: is it safe?</title>
 <meta name="description" content="Paste a suspicious text, email or screenshot. Our scam checker looks at the sender and links, says what to do next, and has guides for scams in Canada.">
@@ -67,15 +71,15 @@
 <link rel="icon" type="image/png" sizes="32x32" href="/static/icons/favicon-32.png?v=20261216">
 <link rel="apple-touch-icon" sizes="180x180" href="/static/icons/apple-touch-icon.png?v=20261212">
 <meta name="theme-color" content="#0A0A0A">
-<!-- ?v= is a cache buster. Before Cache-Control was set, browsers kept
-     theme.css, shared.js and favicon.svg for days on a guessed lifetime, so
-     after the redesign they showed the new page with the old header and
-     styles. A new query string is a new URL, which no browser has cached.
-     Change it on every page whenever one of those three files changes. -->
+<!-- Our server puts theme.css into this page and gives every other file an
+     address that names what is in it (threadline/pages.py), so nobody waits
+     for a second file and nobody keeps an older one. The prefetch is for the
+     next page, which asks for theme.css by that address. -->
 <!-- The big words and the buttons under them would move when these arrive late. -->
-<link rel="preload" href="/static/fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/gabarito-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/figtree-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/static/theme.css?v=20261224">
+<link rel="prefetch" href="/static/theme.css?v=20261224" as="style">
 <style>
   /* Layout: the night illustration as a full-bleed hero with the nav laid
      over it, fading into the page black. Under it, one sheet of sections:
@@ -302,7 +306,7 @@
   }
   .pick button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
   .pick span { margin-left: auto; color: var(--dim); font-size: 0.9375rem; }
-  .pick[hidden] { display: none; }
+  html:not([data-device]) .pick { display: none; }   /* without scripts they do nothing */
   /* The message, white like the mail it is. */
   .slip { padding: 14px 16px 16px; border-radius: 10px; background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.45; }
   :root[data-theme="light"] .slip { border: 1px solid var(--line-strong); }
@@ -399,10 +403,110 @@
 <a class="btn skip" id="skip" href="#hero">Skip to content</a>
 <!-- The header and the hero together: on a phone they stay in place. -->
 <div class="first-screen">
-<header id="topbar"></header>
+<!-- The same bar as CatPhish.header() in shared.js, here so it doesn't come late. -->
+<header id="topbar">
+  <div class="announce" data-news="deep-investigation">
+    <span class="announce-long">New: <a href="/scan">Deep Investigation</a>. An AI agent follows the links, opens them in a safe sandbox and digs into the scam for you.</span>
+    <span class="announce-short">New: an <a href="/scan">AI agent</a> that digs into scams for you.</span>
+    <button class="dismiss" aria-label="Dismiss">✕</button>
+  </div>
+  <div class="navbar overlay">
+    <div class="nav-inner">
+      <nav class="nav-links" aria-label="Main menu"><a href="/#answers">Answers</a><a href="/#checks">Checks</a><a href="/#trust">Privacy</a><a href="/faq">FAQ</a></nav>
+      <a class="brand" href="/" aria-label="CatPhish home">
+        <img class="brand-mark" src="/static/favicon.svg?v=20261224" alt="" width="34" height="34">
+        <span class="brand-name">Cat<span class="tld">Phish</span></span>
+      </a>
+      <div class="nav-right">
+        <a href="/login" class="text-link">Sign in</a>
+        <button class="theme-toggle" title="Switch between dark and light" aria-label="Switch between dark and light"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+      </div>
+    </div>
+  </div>
+</header>
+<script>
+/* The two buttons of the bar work before shared.js is here, which then takes
+   them over. For somebody who has signed in here before, the links wait until
+   the page knows who it is. */
+(function () {
+  var root = document.documentElement, bar = document.getElementById("topbar");
+  var news = bar.querySelector(".announce"), toggle = bar.querySelector(".theme-toggle"), sun = toggle.innerHTML;
+  function keep(name, value) { try { localStorage.setItem(name, value); } catch (e) { /* it keeps nothing */ } }
+  function draw() { toggle.innerHTML = root.dataset.theme === "dark" ? sun : "☾"; }
+  draw();
+  toggle.onclick = function () {
+    root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+    keep("catphish-theme", root.dataset.theme);
+    draw();
+  };
+  news.querySelector(".dismiss").onclick = function () { keep("catphish-banner", news.dataset.news); news.remove(); };
+  try { if (localStorage.getItem("catphish-banner") === news.dataset.news) news.remove(); } catch (e) { /* it keeps nothing */ }
+  if ("known" in root.dataset) bar.querySelector(".navbar").classList.add("asking");
+})();
+</script>
 
 <!-- ================================================================ hero -->
 <section class="hero" id="hero" aria-labelledby="heroTitle">
+  <div class="hero-copy">
+    <h1 id="heroTitle"><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
+    <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it to see if it’s a scam, why, and what to do next.</p>
+    <p class="hero-lead for-phone"><b>Spot scams in texts, emails, chats.</b> <span>You get an answer, the reasons, and what to do next.</span></p>
+    <p class="ask-terms for-phone" id="askTerms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the <a href="/terms">terms</a>. <a href="/privacy">How data is used</a></p>
+    <div class="hero-ctas" id="heroCtas">
+      <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
+      <button type="button" class="btn light lg for-phone ask" id="askShot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg>Check a screenshot</button>
+      <button type="button" class="btn on-dark lg for-phone ask" id="askPaste"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5M9 6.5h6"/></svg>Paste and check</button>
+      <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
+      <p class="ask-note" id="askNote" role="status"></p>
+      <input type="file" id="askFile" accept="image/png,image/jpeg,image/webp" hidden aria-label="Choose a screenshot">
+      <a id="howLink" href="/faq#extension" class="btn on-dark lg hero-more not-iphone not-android">How to add the button</a>
+      <a href="/faq#android" class="btn on-dark lg hero-more for-android">Add CatPhish to Android</a>
+      <a href="/iphone" class="btn on-dark lg hero-more for-iphone">On an iPhone? See the steps</a>
+    </div>
+    <script>
+    /* On a slow connection the two buttons can be tapped before the rest of the
+       page is here. They say so until askButtons() takes them over. */
+    (() => {
+      const note = document.getElementById("askNote"), both = [...document.querySelectorAll(".ask")];
+      const tapped = () => {
+        note.textContent = document.readyState === "complete"
+          ? "This page didn’t load completely. Please open it again."
+          : "One moment, the page is still loading.";
+      };
+      both.forEach(button => { button.onclick = tapped; });
+      addEventListener("load", () => { if (note.textContent && both[0].onclick === tapped) tapped(); });
+    })();
+    </script>
+    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams.</span></p>
+    <script>
+    /* On a computer the first button adds CatPhish to this browser. Our server
+       puts the store links on the <html> tag (page_index in app.py). Without
+       one, scanning on the website stays the first button. */
+    (() => {
+      const root = document.documentElement, ua = navigator.userAgent;
+      if (root.dataset.device !== "desktop") return;
+      const firefox = /Firefox\//.test(ua), chromium = /Chrome\//.test(ua) && !/OPR\//.test(ua);
+      const url = firefox ? root.dataset.firefox : chromium ? root.dataset.chrome : "";
+      if (!url) return;
+      const name = navigator.brave ? "Brave" : firefox ? "Firefox" : /Edg\//.test(ua) ? "Edge" : "Chrome";
+      const note = document.getElementById("heroNote"), how = document.getElementById("howLink");
+      const add = (link) => {
+        Object.assign(link, { textContent: "Add to " + name, href: url, target: "_blank", rel: "noopener noreferrer", hidden: false });
+        return link;
+      };
+      add(document.getElementById("getExt"));
+      document.getElementById("heroCtas").classList.add("has-install");
+      note.textContent = "Check suspicious mail right inside Gmail and Outlook. Only messages you choose are sent.";
+      note.append(" ", how);
+      how.className = "setup-link";
+      // The same button in the bar at the top, on wide screens (theme.css).
+      const top = add(document.createElement("a"));
+      top.id = "navExt";
+      top.className = "btn light nav-ext";
+      document.querySelector("#topbar .theme-toggle").before(top);
+    })();
+    </script>
+  </div>
   <svg class="hero-art" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
     <defs>
       <style>
@@ -734,38 +838,6 @@
     <circle cx="1346" cy="144" r="34" fill="#F4E4C1" mask="url(#hero-moon-cut)"/>
   </svg>
   <div class="hero-fade" aria-hidden="true"></div>
-  <div class="hero-copy">
-    <h1 id="heroTitle"><span class="for-desktop">Open an email.</span><span class="for-desktop">Click the cat.</span><span class="for-phone">Copy a message.</span><span class="for-phone">Ask the cat.</span></h1>
-    <p class="hero-lead for-desktop">The cat sits in the corner of every email you open in Gmail and Outlook on the web. Click it to see if it’s a scam, why, and what to do next.</p>
-    <p class="hero-lead for-phone"><b>Spot scams in texts, emails, chats.</b> <span>You get an answer, the reasons, and what to do next.</span></p>
-    <p class="ask-terms for-phone" id="askTerms">We don’t save your message. An AI company and link-checking services may see parts of it. We may open its links, which can alert the sender. By checking you agree to the <a href="/terms">terms</a>. <a href="/privacy">How data is used</a></p>
-    <div class="hero-ctas" id="heroCtas">
-      <a class="btn light lg install-main" id="getExt" hidden rel="noopener noreferrer"></a>
-      <button type="button" class="btn light lg for-phone ask" id="askShot"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-4.5 3.5 3 3-2.5 4.5 4"/></svg>Check a screenshot</button>
-      <button type="button" class="btn on-dark lg for-phone ask" id="askPaste"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2"/><path d="M9 4.5V3h6v1.5M9 6.5h6"/></svg>Paste and check</button>
-      <a href="/scan" class="btn light lg" id="webScan">Scan a message</a>
-      <p class="ask-note" id="askNote" role="status"></p>
-      <input type="file" id="askFile" accept="image/png,image/jpeg,image/webp" hidden aria-label="Choose a screenshot">
-      <a id="howLink" href="/faq#extension" class="btn on-dark lg hero-more not-iphone not-android">How to add the button</a>
-      <a href="/faq#android" class="btn on-dark lg hero-more for-android">Add CatPhish to Android</a>
-      <a href="/iphone" class="btn on-dark lg hero-more for-iphone">On an iPhone? See the steps</a>
-    </div>
-    <script>
-    /* On a slow connection the two buttons can be tapped before the rest of the
-       page is here. They say so until askButtons() takes them over. */
-    (() => {
-      const note = document.getElementById("askNote"), both = [...document.querySelectorAll(".ask")];
-      const tapped = () => {
-        note.textContent = document.readyState === "complete"
-          ? "This page didn’t load completely. Please open it again."
-          : "One moment, the page is still loading.";
-      };
-      both.forEach(button => { button.onclick = tapped; });
-      addEventListener("load", () => { if (note.textContent && both[0].onclick === tapped) tapped(); });
-    })();
-    </script>
-    <p class="hero-note" id="heroNote"><span class="for-desktop">Check an email, text or screenshot for scams.</span></p>
-  </div>
 </section>
 </div>
 
@@ -792,7 +864,7 @@
     </div>
     <div class="layers" id="layers" data-kind="mail">
       <div class="top">
-        <div class="pick" role="group" aria-label="Example message" hidden>
+        <div class="pick" role="group" aria-label="Example message">
           <button type="button" data-kind="mail" aria-pressed="true">Email</button>
           <button type="button" data-kind="text" aria-pressed="false">Text</button>
           <span>Made-up example</span>
@@ -934,15 +1006,8 @@
   <img class="btn-icon" src="/static/favicon.svg?v=20261224" alt="">Scan a message
 </a>
 
-<script src="/static/shared.js?v=20261224&amp;menu=20261228"></script>
 <script>
-// No redirect for signed-in visitors: the logo in the navbar points here, so
-// bouncing them to /dashboard makes the landing page unreachable once you
-// have a session.
-const topbarReady = CatPhish.topbar("/", { overlay: true });
 document.getElementById("footerYear").textContent = new Date().getFullYear();
-
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* The whole catch is SMIL, which ignores the CSS reduced-motion rule, so
    freeze it here on one still frame: the first fish hanging on the line
@@ -1008,8 +1073,6 @@ const firstScreen = (function () {
     resting = setTimeout(() => { if (!back && top(sheet) <= 0) stand(true); }, 100);
     watchers.forEach(run => run());
   }
-  settle(true);
-  soon();
   addEventListener("scroll", soon, { passive: true });
   addEventListener("resize", () => {
     const [wide, page, y, stayed] = seen;
@@ -1025,7 +1088,10 @@ const firstScreen = (function () {
     }
     soon();
   });
-  if ("ResizeObserver" in window) new ResizeObserver(() => { if (document.readyState !== "complete") settle(true); soon(); }).observe(first);
+  // The first look comes just before the page is shown, as in heroChips().
+  const measured = () => { if (!tall || document.readyState !== "complete") settle(true); soon(); };
+  if ("ResizeObserver" in window) new ResizeObserver(measured).observe(first);
+  else measured();
   first.addEventListener("focusin", e => {
     // The browser takes a covered link for a visible one and stays where it is.
     const box = e.target.getBoundingClientRect();
@@ -1037,7 +1103,7 @@ const firstScreen = (function () {
     const under = el.getBoundingClientRect().bottom + 56 - top(sheet);
     if (stays() && under > 0) scrollBy({ top: -under });
   };
-  return { stays, hides, uncover, watch(run) { watchers.push(run); run(); } };
+  return { stays, hides, uncover, watch(run) { watchers.push(run); soon(); } };
 })();
 
 /* The verdict chips float in the empty sky beside the catch. In a short or
@@ -1053,10 +1119,15 @@ const firstScreen = (function () {
   function place() {
     // The bar at the top lies over the hero, and is taller with larger text.
     const bar = document.querySelector("#topbar .navbar");
-    if (bar) hero.style.setProperty("--nav", bar.offsetHeight + "px");
     // The news bar above it is taller on a phone, where it is easier to press.
     const news = document.querySelector("#topbar .announce");
-    if (document.documentElement.dataset.device === "phone") hero.style.setProperty("--bar", (news ? news.offsetHeight : 0) + "px");
+    const phone = document.documentElement.dataset.device === "phone";
+    const tall = [bar && ["--nav", bar.offsetHeight + "px"], phone && ["--bar", (news ? news.offsetHeight : 0) + "px"]];
+    for (const [name, size] of tall.filter(Boolean)) {
+      if (hero.style.getPropertyValue(name) !== size) hero.style.setProperty(name, size);
+    }
+    // On a phone the chips aren't shown at all.
+    if (getComputedStyle(chips[0].parentNode).display === "none" && !hero.classList.contains("chips-off")) return;
     hero.classList.remove("chips-off");
     const words = [...document.querySelectorAll(
       ".hero-copy h1 span, .hero-copy p, .hero-copy a, #topbar a, #topbar button")]
@@ -1071,16 +1142,18 @@ const firstScreen = (function () {
   }
   let queued = false;
   const soon = () => { if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; place(); }); } };
-  place();
   addEventListener("resize", soon);
   addEventListener("load", soon);
-  if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon);
+  const first = () => { place(); if (document.fonts && document.fonts.ready) document.fonts.ready.then(soon); };
   if ("ResizeObserver" in window) {
-    const watch = new ResizeObserver(soon);
+    // The first time is right after the browser has laid the page out, just
+    // before it shows it. Asking any sooner makes it do that work twice.
+    let placed = false;
+    const watch = new ResizeObserver(() => { if (placed) soon(); else { placed = true; first(); } });
     watch.observe(hero);
     watch.observe(document.querySelector(".hero-copy"));
     watch.observe(document.querySelector("#topbar"));   // the news bar comes and goes
-  }
+  } else first();
 })();
 
 /* The picture of the checks. "Email" and "Text" show the two messages going
@@ -1090,7 +1163,6 @@ const firstScreen = (function () {
 (function layersPicture() {
   const picture = document.getElementById("layers");
   const pick = picture.querySelector(".pick");
-  pick.hidden = false;
   pick.addEventListener("click", e => {
     const button = e.target.closest("button");
     if (!button) return;
@@ -1117,7 +1189,8 @@ if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
 /* Floating button: visible once the hero buttons have scrolled away, hidden
    while the picture of the checks or the footer is on screen. */
 (function floatingPill() {
-  const pill = document.getElementById("floatCta");
+  const pill = document.getElementById("floatCta"), store = document.getElementById("getExt");
+  if (!store.hidden) Object.assign(pill, { textContent: store.textContent, href: store.href, target: "_blank", rel: "noopener noreferrer" });
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
   let layersVisible = false, footVisible = false;
@@ -1142,6 +1215,14 @@ if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
   new IntersectionObserver(es => { footVisible = es[0].isIntersecting; update(); })
     .observe(document.querySelector(".site-foot"));
 })();
+
+</script>
+<script src="/static/shared.js?v=20261224&amp;menu=20261228"></script>
+<script>
+// No redirect for signed-in visitors: the logo in the navbar points here, so
+// bouncing them to /dashboard makes the landing page unreachable once you
+// have a session.
+CatPhish.topbar("/", { overlay: true });
 
 /* The two buttons on a phone start a check with one tap. What was picked or
    copied goes to the scan page: see CatPhish.asked in shared.js and takeAsked()
@@ -1197,45 +1278,6 @@ if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
   };
   if (note.textContent) note.textContent = "Ready. Tap the button once more.";   // tapped while the page was loading
   window.addEventListener("pageshow", (e) => { if (e.persisted) ready(); });   // back from the scan page
-})();
-
-// Choose the install action from the platform, never the viewport width.
-// A missing store listing leaves the web scan usable without a dead link.
-(async function installActions() {
-  const desktop = document.documentElement.dataset.device === "desktop";
-  function promote(label, url, note, external = false) {
-    for (const id of ["getExt", "floatCta"]) {
-      const link = document.getElementById(id);
-      link.textContent = label;
-      link.href = url;
-      link.rel = "noopener noreferrer";
-      if (external) link.target = "_blank";
-      link.hidden = false;
-    }
-    // The same button in the bar at the top, on wide screens (theme.css).
-    if (external) topbarReady.then(() => {
-      const link = document.createElement("a");
-      link.id = "navExt";
-      link.className = "btn light nav-ext";
-      link.textContent = label;
-      link.href = url;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      document.querySelector("#topbar .theme-toggle").before(link);
-    }).catch(() => {});
-    document.getElementById("heroCtas").classList.add("has-install");
-    document.getElementById("heroNote").textContent = note;
-    document.getElementById("heroNote").append(" ", document.getElementById("howLink"));
-    document.getElementById("howLink").className = "setup-link";
-  }
-  // A phone needs nothing installed, so checking a message stays the main
-  // button. The scan page offers the home screen icon after a first result.
-  if (!desktop) return;
-  const { name, current } = await CatPhish.extensionStore();
-  if (current) {
-    promote("Add to " + name, current,
-      "Check suspicious mail right inside Gmail and Outlook. Only messages you choose are sent.", true);
-  }
 })();
 </script>
 </body>
