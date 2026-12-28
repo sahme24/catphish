@@ -241,11 +241,11 @@ IP_ADDRESS = "links directly to an IP address"
 _NAMESPACE_RE = re.compile(r"""\bxmlns(?::[\w-]{1,40})?\s{0,5}=\s{0,5}(?:"[^"<>]{0,300}"|'[^'<>]{0,300}')""", re.I)
 _PICTURE_RE = re.compile(r"\.(?:png|jpe?g|gif|webp|svg|bmp|ico|css|woff2?|ttf|eot)$", re.I)
 
-# Letters and digits drawn small, wide or fancy (\u2097, \uff41, \U0001d41a). A
+# Letters, digits and percent signs drawn small, wide or fancy (\u2097, \uff41, \U0001d41a). A
 # browser reads them as plain ones in a site's name, so there they only serve to
 # hide it, also in one a link passes on to (site.com//other.com). Elsewhere they
 # can be real: wikipedia.org/wiki/CO\u2082.
-_FANCY_RE = re.compile("//[^/?#]*[\u2070-\u209c\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\U0001d400-\U0001d7ff]")
+_FANCY_RE = re.compile("//[^/?#]*[\u2070-\u209c\ufe6a\uff05\uff10-\uff19\uff21-\uff3a\uff41-\uff5a\U0001d400-\U0001d7ff]")
 # A Greek or Russian letter right next to a plain one in a site's name is there to
 # look like it: no honest name mixes them.
 _MIXED_NAME = re.compile("[a-z][\u0370-\u03ff\u0400-\u052f]|[\u0370-\u03ff\u0400-\u052f][a-z]")
@@ -702,6 +702,7 @@ class _HrefParser(HTMLParser):
         self.links: list[tuple[str, str]] = []  # (href, anchor text)
         self.pictures: list[str] = []   # shown on the page, not a link by themselves
         self.addresses: list[str] = []  # everything a tag opens or loads
+        self.short: list[str] = []      # links that leave the https to the page they are on
         self._href: str | None = None
         self._text: list[str] = []
 
@@ -709,6 +710,8 @@ class _HrefParser(HTMLParser):
         for name, value in attrs:
             if value and name in ("href", "src", "background", "action"):
                 self.addresses.append(value)
+                if name == "href" and tag in ("a", "area") and _SLASHES.match(_DROPPED.sub("", value)):
+                    self.short.append(value)
             if value and (name == "background" or name == "src" and tag == "img"):
                 self.pictures.append(value)
         if tag == "a":
@@ -728,6 +731,7 @@ class _HrefParser(HTMLParser):
 # What a browser drops from an address, and what it reads as the start of one.
 _DROPPED = re.compile(r"[\t\r\n]|^[\x00-\x20]+")
 _START = re.compile(r"(https?):[/\\]*|[/\\]{2,}", re.I)
+_SLASHES = re.compile(r"[/\\]{2}")
 _AT_THE_ENDS = "".join(map(chr, range(0x21)))
 _WEB = re.compile(r"(h(?:tt|xx)ps?):[/\\]*", re.I)
 # Nearly every link is already written the way it is opened.
@@ -764,9 +768,13 @@ def _with_plain_login(link: str) -> str:
 
 def _plain_name(host: str) -> str:
     """A site's name in the letters a browser looks it up by, or "" if it can't be one."""
+    parts, size = [], 0
     try:
-        # In pieces: a longer one is refused.
-        parts = [idna.uts46_remap(host[i:i + 200], std3_rules=False) for i in range(0, len(host), 200)]
+        for i in range(0, len(host), 200):      # in pieces: a longer one is refused
+            parts.append(idna.uts46_remap(host[i:i + 200], std3_rules=False))
+            size += len(parts[-1])
+            if size > 2000:     # one letter can turn into 18, and no name is this long
+                return ""
     except idna.IDNAError:
         return ""
     return unicodedata.normalize("NFC", "".join(parts))
@@ -777,9 +785,10 @@ def ascii_name(host: str) -> str:
     "" if nobody can open it."""
     if host.isascii():
         return host
-    parts = _plain_name(host).split(".")
-    # No part of a name is longer than this, and it takes long to write one out.
-    if any(len(part) > 63 and not part.isascii() for part in parts):
+    name = _plain_name(host)
+    parts = name.split(".")
+    # No name and no part of one is longer than this, and it takes long to write one out.
+    if len(name) > 253 or any(len(part) > 63 and not part.isascii() for part in parts):
         return ""
     return ".".join(part if part.isascii() else "xn--" + part.encode("punycode").decode() for part in parts)
 
@@ -812,6 +821,10 @@ def _opened_name(host: str) -> str:
     name = unquote(host).lower() if "%" in host or " " in host else host
     if not name.isascii():
         name = _plain_name(name)
+        if "%" in name:     # some browsers read a wide percent sign too, after all the rest
+            name = unquote(ascii_name(name.replace(" ", "%20"))).lower()
+            if not name.isascii():
+                return host
     if not name or _NEVER_IN_A_NAME.search(name):
         return host
     return _ip_number(name) or name.replace(" ", "%20")     # some browsers open one with a space in it
@@ -1055,11 +1068,16 @@ def unwrap_safe_link(url: str) -> str:
     ?url=<real link>&data=<who it was sent to>. Judged as it stands, every
     wrapped link looks like Microsoft's own. Anything that isn't plainly one
     real web link inside Microsoft's wrapper is returned unchanged."""
+    odd = False
     for _ in range(5):    # a forwarded message can be wrapped more than once
         inside = _inside_safe_link(url, _safe_urlparse(url))
         if not inside:
             break
+        odd = odd or not _has_a_site(url)
         url = inside
+    if odd and _has_a_site(url):    # still an odd link (see Way), also without its wrapper
+        start = _WEB.match(url)
+        url = f"{start[1]}:\\\\{url[start.end():]}"
     return url
 
 
@@ -1069,7 +1087,9 @@ def unwrap_safe_links(text: str) -> str:
     def real(match: re.Match) -> str:
         whole = match.group()
         link = whole.rstrip(".,;")
-        wrapped = refang(link if "://" in link[:8] else "https://" + link)
+        wrapped = refang(link)
+        if not _WEB.match(wrapped):
+            wrapped = "https://" + wrapped
         found = unwrap_safe_link(wrapped)
         # Where it wouldn't be seen as a link, the wrapped one says more.
         return whole if found == wrapped or not URL_RE.match(found) else found + whole[len(link):]
@@ -1094,12 +1114,16 @@ def _find(text: str) -> list[str]:
 def _in_a_tag(href: str) -> str:
     """The web link a tag holds, or ""."""
     href = _DROPPED.sub("", href)
+    if _SLASHES.match(href):    # webmail is on https, so that is what opens
+        href = "https:" + href
+        if not _safe_urlparse(href).hostname:
+            return ""
     return unwrap_safe_link(refang(href)) if href.lower().startswith(("http", "hxxp")) else ""
 
 
 def _cut_short(value: str) -> str:
     """The web link a tag holds, if _find would stop halfway its site's name, or ""."""
-    if URL_RE.fullmatch(value):     # nearly every one
+    if URL_RE.fullmatch(value) or _SLASHES.match(_DROPPED.sub("", value)):      # nearly every one
         return ""
     seen, link = _find(value)[:1], _in_a_tag(value)
     site = _safe_urlparse(link).hostname if seen else ""
@@ -1133,6 +1157,7 @@ def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set
             if whole := _cut_short(value):
                 written.subtract(_find(value))
                 written[whole] += 1
+        written.update(filter(None, map(_in_a_tag, hp.short)))
         for url, times in written.items():
             if times <= 0:
                 continue
