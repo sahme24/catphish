@@ -49,13 +49,15 @@ _CREDENTIAL = re.compile(
 
 def is_sensitive_link(url: str) -> bool:
     """A conservative skip rule, not a guarantee that other links are safe. A link
-    that passes on to a personal one is personal too."""
+    that passes on to a personal one is personal too, and one that is no link as it
+    is written is never opened."""
     if not isinstance(url, str) or not url or len(url) > 4096:
         return True
     parts = _safe_urlparse(url)
     if parts.username is not None or not parts.hostname:
         return True
-    return any(_looks_personal(step) for step in follow(url, counters=True, unsure=True).steps)
+    way = follow(url, counters=True, unsure=True)
+    return way.odd or any(map(_looks_personal, way.steps))
 
 
 def _looks_personal(url: str) -> bool:
@@ -68,6 +70,8 @@ def may_ask_to_open(url: str) -> bool:
     Only whole, ordinary web links: never one with a login in the address, and
     never one that is too long to show and open exactly as it was written."""
     if not is_sensitive_link(url) or not isinstance(url, str) or len(url) > 4096 or as_opened(url) != url:
+        return False
+    if follow(url, counters=True, unsure=True).odd:
         return False
     parts = _safe_urlparse(url)
     return bool(parts.scheme in ("http", "https") and parts.hostname
