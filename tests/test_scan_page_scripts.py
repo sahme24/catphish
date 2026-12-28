@@ -142,12 +142,13 @@ def test_signing_out_and_the_top_bar_work_on_every_page(site):  # noqa: F811
     page.route("**/api/me", lambda route: route.fulfill(json={"user": {"name": "Sam", "email": "sam@mail.example"}}))
     out = []
     page.route("**/api/logout", lambda route: (out.append(1), route.fulfill(json={"ok": True})))
-    for path in ("/", "/scan", "/privacy", "/terms", "/guides"):
+    paths = ("/", "/faq", "/scan", "/privacy", "/terms", "/guides")
+    for path in paths:
         page.goto(base + path, wait_until="networkidle")
         before = page.evaluate("document.documentElement.dataset.theme")
         page.click(".theme-toggle")
         assert page.evaluate("document.documentElement.dataset.theme") != before, path
         with page.expect_navigation(url=base + "/", wait_until="networkidle"):
             page.click("#topbar .sign-out")
-    assert len(out) == 5
+    assert len(out) == len(paths)
     context.close()

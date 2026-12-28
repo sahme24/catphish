@@ -267,7 +267,7 @@ def _checked(page, result):
     page.locator("#results").wait_for()
 
 
-@pytest.mark.parametrize("path", ["/privacy", "/terms"])
+@pytest.mark.parametrize("path", ["/faq", "/privacy", "/terms"])
 def test_the_menu_is_a_part_of_its_own(visit, path):
     page = visit(path)
     assert page.get_by_role("banner").count() == 1 and page.get_by_role("main").count() == 1

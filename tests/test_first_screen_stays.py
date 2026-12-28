@@ -219,7 +219,7 @@ def test_it_is_back_in_place_however_fast_you_return(site, way):  # noqa: F811
         _scroll(page, 250)
         page.wait_for_timeout(200)
     else:
-        page.evaluate("""document.querySelector('.nav-links a[href$="#faq"]').click()""")
+        page.evaluate("""document.querySelector('.nav-links a[href$="#trust"]').click()""")
         until(page, "(was => was === (window.was = scrollY) && was > 2000)(window.was)")    # it has arrived
         page.wait_for_timeout(300)
         page.evaluate("history.back()")

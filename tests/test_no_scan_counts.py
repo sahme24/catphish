@@ -28,7 +28,9 @@ def visit(scan_page, site):  # noqa: F811
     def go(left, *, account=False, device=None, after=None, refused=False, ai=True):
         answers = [{"status": 429, "json": {"detail": {"message": GUEST_OUT, "needs_auth": True,
                                                        "refresh_at": RESET}}}]
-        page = scan_page("refuse" if refused else "done", answers=answers, **(device or {}))
+        # On Android the worker can take over between visits, bypassing the
+        # test's replies for this guest's account and available scans.
+        page = scan_page("refuse" if refused else "done", answers=answers, service_workers="block", **(device or {}))
         user = {"id": 7, "name": "Tester", "email": "tester@example.com"} if account else None
         page.route("**/api/me", lambda route: route.fulfill(json={"user": user}))
         page.route("**/api/config", lambda route: route.fulfill(json={
@@ -194,8 +196,9 @@ def test_the_dashboard_says_whether_ai_scans_are_there_never_how_many(site, devi
         context.close()
 
 
-@pytest.mark.parametrize("name", ["static/dashboard.html", "static/architecture.html", "docs/how-it-works.md"])
+@pytest.mark.parametrize("name", ["static/index.html", "static/faq.html", "static/dashboard.html", "static/architecture.html", "docs/how-it-works.md"])
 def test_the_other_pages_people_read_name_no_count(name):
     text = (STATIC.parent / name).read_text(encoding="utf-8")
+    assert not re.search(r"free tier|no account needed", text, re.I)
     assert not [found.group() for found in COUNT.finditer(text)]
     assert not re.search(r"\b(\d+|three|ten) (daily )?(guest |AI )?scans|scans left today|on all \d+", text, re.I)
