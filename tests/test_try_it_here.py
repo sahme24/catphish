@@ -78,6 +78,7 @@ def test_a_link_further_down_the_page_still_lands_there(site):  # noqa: F811
     page = _visit(browser, base)
     page.goto(base + "/#checks", wait_until="networkidle")
     until(page, "Math.abs(document.getElementById('checks').getBoundingClientRect().top) < 40")
+    page.wait_for_timeout(1000)   # Safari loses the place when it reloads during the scroll, with or without the example
     page.reload(wait_until="networkidle")
     until(page, "Math.abs(document.getElementById('checks').getBoundingClientRect().top) < 40")
     page.context.close()
