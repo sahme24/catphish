@@ -17,8 +17,8 @@ from collections import deque
 from threading import Lock
 from urllib.parse import parse_qsl, urlsplit
 
-from . import feeds, link_notes, outcome, sandbox
-from .models import Case, UrlInfo, case_from_dict
+from . import feeds, injection, link_notes, outcome, sandbox
+from .models import Case, Finding, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
 from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, defang_text, is_legit_brand_domain
@@ -258,12 +258,9 @@ def add_page(case: Case, run: outcome.Run, link: dict, result: dict) -> None:
                            for hop in result.get("redirects") or []]
     run.sandbox = [r for r in run.sandbox if r.get("url") != link["url"]] + [result]
     finding = sandbox.sandbox_finding(result, link["defanged"])
-    if finding is not None:
-        case.findings.append(finding)
-        case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
-        if finding.weight > 0:
-            case.score = min(case.score + finding.weight, 100)
-            case.verdict, case.confidence = _verdict(case.score)
+    found = ([finding] if finding is not None else []) + new_findings(case, injection.page_findings(result))
+    if _raise(case, found):
+        case.verdict, case.confidence = _verdict(case.score)
     case.chain = sandbox.chain_after_detonation(case.chain, run.sandbox)
 
 
@@ -279,15 +276,40 @@ def add_visit(case: Case, run: outcome.Run, url: str, page: dict) -> bool:
     run.deep_pages.append({k: v for k, v in page.items() if k != "screenshot"})
     named = next((u.defanged for u in case.urls if u.url == url), "") or defang_text(url)
     finding = sandbox.sandbox_finding(page, named)
-    if finding is None or any(f.title == finding.title for f in case.findings):
-        return False
-    case.findings.append(finding)
+    return count_findings(case, ([finding] if finding is not None else []) + injection.page_findings(page))
+
+
+def _raise(case: Case, found: list[Finding]) -> bool:
+    """Add findings and their weight to the case. A warning that an opened page
+    brings is one of our own checks, so the rules' verdict goes up with it, and no
+    later AI review can turn it into "Nothing found". True if the score went up."""
+    case.findings += found
     case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
-    if finding.weight <= 0:
+    weight = sum(f.weight for f in found)
+    if weight <= 0:
         return False
     rules, _ = _verdict(min(sum(f.weight for f in case.findings), 100))
-    case.rules_verdict = _worse(case.rules_verdict or case.verdict, rules)
-    case.score = min(case.score + finding.weight, 100)
+    before = case.rules_verdict or case.verdict
+    case.score = min(case.score + weight, 100)
+    case.rules_verdict = _worse(before, rules, _verdict(case.score)[0])
+    return True
+
+
+def new_findings(case: Case, found: list[Finding]) -> list[Finding]:
+    """The ones the case doesn't have yet, by their title."""
+    have, new = {f.title for f in case.findings}, []
+    for finding in found:
+        if finding.title not in have:
+            have.add(finding.title)
+            new.append(finding)
+    return new
+
+
+def count_findings(case: Case, found: list[Finding]) -> bool:
+    """Add what a deeper investigation found, and raise the score by it. Returns
+    True if that adds anything."""
+    if not _raise(case, new_findings(case, found)):
+        return False
     verdict, confidence = _verdict(case.score)
     if _worse(case.verdict, verdict) != case.verdict:
         case.verdict, case.confidence = verdict, confidence

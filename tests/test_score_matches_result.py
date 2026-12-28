@@ -110,7 +110,7 @@ def test_an_ai_retry_agrees_too(site):
     first = c.post("/api/scan", json={"raw": FLAGGED}).json()
     _agrees(first)
     site.setattr(app_module.ai, "analyze_case", _ai(6))
-    retried = c.post("/api/explain", json={"case": first}).json()
+    retried = c.post("/api/explain", json={"case": first["case_ticket"]}).json()
     assert retried["outcome"]["key"] == "cant_confirm"
     _agrees(retried)
     assert f"**Risk score:** {retried['score']}/100" in retried["report_markdown"]
@@ -214,7 +214,7 @@ def test_a_scan_result_never_names_the_ai_company(site, key):
     _no_provider(result, "the scan result")
     sent = {e["to"] for e in result["left_device"]}
     assert ("Your AI key" if key else "Our AI provider") in sent
-    retried = c.post("/api/explain", json={"case": result}, headers=headers).json()
+    retried = c.post("/api/explain", json={"case": result["case_ticket"]}, headers=headers).json()
     _no_provider(retried, "an AI retry")
     _no_provider(c.get("/api/history").json(), "case history")
     _no_provider(c.get("/api/my/stats").json(), "the dashboard")
@@ -292,7 +292,7 @@ def test_a_retry_reviews_the_case_score_not_the_shown_one(site):
         seen.append(case["score"])
         return _ai(rules)(case)
     site.setattr(app_module.ai, "analyze_case", review)
-    retried = c.post("/api/explain", json={"case": first}).json()
+    retried = c.post("/api/explain", json={"case": first["case_ticket"]}).json()
     assert seen == [rules]
     assert retried["outcome"]["case_score"] == rules
     _agrees(retried)

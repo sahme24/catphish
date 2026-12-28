@@ -32,7 +32,8 @@ import time
 
 import anthropic
 
-from . import admission, ai, link_notes, redirects, reputation
+from . import admission, ai, injection, link_notes, redirects, reputation
+from .models import Finding
 from .privacy import is_sensitive_link, model_text
 from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
 from .userkey import UserKey
@@ -322,7 +323,9 @@ async def run_tool(name: str, tool_input: dict, allowed: list, open_page) -> tup
 
 async def investigate(case: dict, open_page, on_step=None,
                       api_key: UserKey | None = None) -> dict:
-    """Investigate a case and return {opinion, steps}.
+    """Investigate a case and return {opinion, steps, findings}. `findings` is
+    what the tools read that was written for an AI and not for a person
+    (injection.py): the caller adds it to the case before the opinion counts.
 
     case       Case.to_dict(), optionally with the scan's "sandbox" list
     open_page  async function(url) -> sandbox result dict, supplied by the
@@ -355,6 +358,14 @@ async def investigate(case: dict, open_page, on_step=None,
                                       max_retries=0)
     del key
     steps = []
+    told: list[Finding] = []    # what the tools read that speaks to an AI
+
+    async def open_and_read(url: str):
+        page = await open_page(url)
+        if type(page) is dict:
+            told.extend(injection.page_findings(page))
+        return page
+
     tool_calls = 0
 
     for _call in range(_MAX_MODEL_CALLS):
@@ -398,7 +409,8 @@ async def investigate(case: dict, open_page, on_step=None,
                 if block.type == "text":
                     text = block.text
                     break
-            return {"opinion": ai.parse_opinion(text), "steps": steps}
+            return {"opinion": ai.parse_opinion(text), "steps": steps,
+                    "findings": told}
 
         # The assistant turn goes back unchanged, thinking blocks included:
         # the API needs them to continue the same line of reasoning.
@@ -417,7 +429,7 @@ async def investigate(case: dict, open_page, on_step=None,
             if block.name in ("trace_redirects", "open_in_sandbox"):
                 ref = tool_input.get("url") if isinstance(tool_input, dict) else None
                 tool_input = {"url": links.get(ref) if isinstance(ref, str) else None}
-            result, step, is_error = await run_tool(block.name, tool_input, allowed, open_page)
+            result, step, is_error = await run_tool(block.name, tool_input, allowed, open_and_read)
             if isinstance(result, str):
                 result = model_text(result)
             else:
