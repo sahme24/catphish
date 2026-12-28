@@ -127,6 +127,17 @@ def test_a_wallet_threat_from_a_company_that_says_who_it_is():
     assert any(f.title == "Threat to close a crypto wallet" for f in found)
 
 
+def test_a_long_address_does_not_slow_down_each_link_of_a_wallet_threat():
+    """The sender's site is worked out once, not again for every link."""
+    body = "Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet."
+    hosts = [f"h{i}.bluepeakwallet.example" for i in range(2_000)]
+
+    def read(length):
+        email = parse_email(f"From: help@{'a.' * length}bluepeakwallet.example\nSubject: Last reminder\n\n{body}\n".encode())
+        mail_offers.offer_findings(email, body, hosts)
+    assert growth(read, 10, 5_000, times=1) < 3     # the same links, once from a short address and once from a long one
+
+
 def test_a_threat_above_a_pretend_forward_means_the_link_below_it():
     body = ("Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet with the link below.\n\n"
             "From: Bluepeak Help <help@bluepeakwallet.example>\nSent: Friday, May 8, 2026\nSubject: Papers\n\nOpen https://go.bright.example/a")
