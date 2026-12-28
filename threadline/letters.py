@@ -280,7 +280,8 @@ def _own_company(email: ParsedEmail, sender: str) -> bool:
 
 def _proven_site(email: ParsedEmail, sender: str) -> bool:
     """Proven to come from a domain of the sender's own, not from Gmail."""
-    return sender not in FREEMAIL and any(_registered_domain(d) == _registered_domain(sender) for d in email.proven_domains)
+    home = _registered_domain(sender)
+    return sender not in FREEMAIL and any(_registered_domain(d) == home for d in email.proven_domains)
 
 
 def _has_own_site(email: ParsedEmail, sender: str) -> bool:

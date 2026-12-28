@@ -1,10 +1,12 @@
 """Scams that are only a letter, and the ordinary mail that sounds like them. Every message is invented."""
 
+from dataclasses import replace
+
 import pytest
 from growth import growth
 from test_email_scams import mail
 
-from threadline.letters import letter_findings
+from threadline.letters import _proven_site, letter_findings
 from threadline.parser import parse_email
 from threadline.scanner import SUSPICIOUS_AT, scan
 
@@ -307,3 +309,12 @@ def test_long_letters_are_read_in_time(piece):
         letter_findings(parse_email(mail("Lucky <a@oakbakery.example>", "Hello", body, UNPROVEN)))
     short = (piece * 1000)[:900]
     assert growth(read, short, (piece * 8000)[:7200]) < 4
+
+
+def test_a_long_sender_address_with_many_signed_domains_is_read_in_time():
+    """The sender's site is worked out once, not again for each domain a sign-in check passed."""
+    email = parse_email(mail("Lucky <a@oakbakery.example>", "Hello", "Hello", UNPROVEN))
+
+    def read(n):
+        _proven_site(replace(email, proven_domains=tuple(f"d{i}.example" for i in range(n // 8))), "a." * n + "example")
+    assert growth(read, 1_200, 9_600) < 3
