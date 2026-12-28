@@ -2,8 +2,9 @@
 pages run only our own files and the scripts written in them.
 
 No real mail leaves (smtplib.SMTP_SSL is a sink) and Google is never asked:
-the browser's trip there is answered on the spot, and the server's two
-questions to Google are stand-ins, as in test_extension_signin.py.
+the server sends the browser straight back to its own return address with a
+code, and its two questions to Google are stand-ins, as in
+test_extension_signin.py.
 """
 
 import re
@@ -11,7 +12,6 @@ import socket
 import threading
 import time
 from unittest.mock import Mock
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -76,6 +76,9 @@ def site(monkeypatch, tmp_path, request):
                               "email": "ada@example.org", "sub": "ada"}
     monkeypatch.setattr(app_module.http, "post", Mock(return_value=token))
     monkeypatch.setattr(app_module.http, "get", Mock(return_value=info))
+    # Google's sign-in page, as far as this browser knows: it answers with a code
+    # at once. The sign-in's own state rides along in the address as usual.
+    monkeypatch.setattr(app_module, "_GOOGLE_AUTH_URL", f"{base}/auth/google/callback?code=test")
     Sink.sent = []
     no_disk_wait(monkeypatch, request)
     db.init_db()
@@ -135,8 +138,8 @@ def test_signing_in_with_the_emailed_code_works_from_start_to_finish(site):
     browser, base = site
     page = _window(browser)
     sent = _ask_for_a_code(page, base)
+    # The sixth digit sends the code by itself.
     page.fill("#codeInput", CODE.match(sent["Subject"]).group(1))
-    page.click("#codeBtn")
     page.wait_for_url(base + "/history", timeout=10000)
     assert _signed_in_as(page) == "person@example.org"
     assert page.problems == []
@@ -160,13 +163,6 @@ def test_signing_in_with_the_emailed_link_works_from_start_to_finish(site):
 def test_signing_in_with_google_works_from_start_to_finish(site):
     browser, base = site
     page = _window(browser)
-
-    def google(route):
-        asked = parse_qs(urlsplit(route.request.url).query)
-        back = f"{asked['redirect_uri'][0]}?code=test&state={asked['state'][0]}"
-        route.fulfill(status=302, headers={"Location": back})
-
-    page.route(re.compile(r"^https://accounts\.google\.com/"), google)
     page.goto(base + "/login?next=/history")
     # The page's own script carries where to return on the button.
     assert "next=%2Fhistory" in page.get_attribute("#googleBtn", "href")
