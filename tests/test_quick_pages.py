@@ -213,3 +213,23 @@ def test_a_browser_that_keeps_nothing_still_gets_the_bar(site):  # noqa: F811
         assert page.locator(".announce").count() == 0
     assert problems == []
     page.close()
+
+
+@pytest.mark.parametrize("width", [320, 393, 1280])
+def test_nothing_on_the_first_screen_moves_when_the_letters_arrive(site, width):  # noqa: F811
+    browser, base = site
+    where = """() => ['.nav-links', '.hero h1', '#askTerms', '#askShot', '#getExt', '.hero-copy', '#answers'].map(name => {
+      const box = document.querySelector(name).getBoundingClientRect(); return [box.top, box.height]; }).flat()"""
+    seen = []
+    for letters in (True, False):
+        context = browser.new_context(viewport={"width": width, "height": 793}, **(
+            {"user_agent": PHONES["iphone"], "is_mobile": True, "has_touch": True} if width < 900 else {}))
+        page = context.new_page()
+        if not letters:
+            page.route("**/*.woff2", lambda route: route.abort())
+        page.goto(base + "/", wait_until="load")
+        page.evaluate("document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))")
+        assert page.evaluate("document.fonts.check('700 40px Gabarito', 'Ask')") is letters
+        seen.append(page.evaluate(where)[:12 if width < 393 else 14])
+        context.close()
+    assert seen[1] == pytest.approx(seen[0], abs=1)

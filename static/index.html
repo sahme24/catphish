@@ -1089,7 +1089,7 @@ const firstScreen = (function () {
     }
     seen = [root.clientWidth, top(sheet), scrollY, stays()];
     clearTimeout(resting);
-    resting = setTimeout(() => { if (!back && top(sheet) <= 0) stand(true); }, 100);
+    resting = setTimeout(() => { if (!back && scrollY === seen[2] && top(sheet) <= 0) stand(true); }, 100);
     watchers.forEach(run => run());
   }
   addEventListener("scroll", soon, { passive: true });
