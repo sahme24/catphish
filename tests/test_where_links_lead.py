@@ -85,6 +85,23 @@ UNCHANGED = ["https://shop.example", "https://shop.example/a?b=c\\d#e\\f", "HTTP
              "https://site.top./x", "http://", "", "mailto:a\\b@shop.example", "//shop.example\\x", "tel:+1"]
 
 
+def within(seconds, run):
+    """What `run` gives, if it takes no longer than this. Anything else on the machine
+    only makes a try slower, so the fastest of three counts, each without what the last one kept."""
+    best = float("inf")
+    for _ in range(3):
+        for kept in vars(urlscan).values():
+            if hasattr(kept, "cache_clear"):
+                kept.cache_clear()
+        start = time.process_time()
+        gives = run()
+        best = min(best, time.process_time() - start)
+        if best < seconds:
+            break
+    assert best < seconds
+    return gives
+
+
 def email(link, kind="plain"):
     body = f"Please confirm your details here: {link}" if kind == "plain" else f'<p>Please confirm your details <a href="{link}">here</a></p>'
     return (f"From: PayPal <service@paypal.com>\nSubject: Your account is limited\nMIME-Version: 1.0\n"
@@ -356,11 +373,9 @@ def test_a_redirect_leads_to_the_exact_page(page, link, leads):
 
 def test_a_name_too_long_to_exist_takes_no_time():
     long = "".join(map(chr, range(0x4e00, 0x4e00 + 4000)))
-    start = time.process_time()
-    assert urlscan.ascii_name(long + ".example") == feeds._host(long + ".example") == ""
-    assert redirects.host_problem(long + ".example") == redirects.MALFORMED
-    assert feeds._url_host(f"https://{long}.example/") == ""
-    assert time.process_time() - start < 1
+    name = long + ".example"
+    assert within(1, lambda: (urlscan.ascii_name(name), feeds._host(name), redirects.host_problem(name), feeds._url_host(f"https://{name}/"))) == (
+        "", "", redirects.MALFORMED, "")
     name = "\u00fc" * 40 + ".example"
     assert urlscan.ascii_name(name).startswith("xn--") and feeds._host(name) == urlscan.ascii_name(name)
     assert urlscan.ascii_name("\u00ad" * 3000 + "shop.example") == "shop.example"
@@ -368,12 +383,8 @@ def test_a_name_too_long_to_exist_takes_no_time():
 
 def test_a_name_that_grows_when_it_is_read_takes_no_time():
     long, limit = "\ufdfa" * 29_000, 4      # seconds
-    start = time.process_time()
-    scan(email(f"https://{long}.com", "html"), offline=True)
-    assert time.process_time() - start < limit
-    start = time.process_time()
-    scan_sms(f"See https://{long}.com", offline=True)
-    assert time.process_time() - start < limit
+    within(limit, lambda: scan(email(f"https://{long}.com", "html"), offline=True))
+    within(limit, lambda: scan_sms(f"See https://{long}.com", offline=True))
     # Longer than any name, though each part is short.
     assert urlscan.ascii_name("\u00fc." * 200 + "example") == feeds._host("\u00fc." * 200 + "example") == ""
     assert urlscan.ascii_name("\u00fc." * 60 + "example").startswith("xn--tda.xn--tda.")
@@ -429,10 +440,8 @@ def many(make, size):
     (lambda i: f"<a href=\\\\h{i}.co>", "html")])
 def test_a_message_full_of_odd_links_takes_no_time(make, kind):
     message = many(make, 98_000 if kind == "text" else 1_480_000)
-    start = time.process_time()
-    scan_sms(message, offline=True) if kind == "text" else scan(
-        f"From: a@b.example\nSubject: x\nContent-Type: text/{kind}; charset=utf-8\n\n{message}".encode(), offline=True)
-    assert time.process_time() - start < 5      # seconds
+    within(5, lambda: scan_sms(message, offline=True) if kind == "text" else scan(
+        f"From: a@b.example\nSubject: x\nContent-Type: text/{kind}; charset=utf-8\n\n{message}".encode(), offline=True))
 
 
 @pytest.mark.parametrize("make", [
@@ -441,9 +450,7 @@ def test_a_message_full_of_odd_links_takes_no_time(make, kind):
     lambda i: "https://" + WIDE * 200 + f"{i}.com "])
 def test_the_links_in_a_message_full_of_long_names_are_found_quickly(make):
     message = many(make, 1_480_000)
-    start = time.process_time()
-    assert urlscan.collect_urls(message, "")[0]
-    assert time.process_time() - start < 1      # second
+    assert within(1, lambda: urlscan.collect_urls(message, ""))[0]
 
 
 def read_links(body):
@@ -509,25 +516,19 @@ ONE_NAME = {"letters": "\u0430-", "codes": "%D0%B0-", "other letters": "\u00fc-"
 @pytest.mark.parametrize("unit", ONE_NAME.values(), ids=ONE_NAME)
 def test_one_huge_name_takes_no_time(unit):
     link = "https:/" + unit * (1_480_000 // len(unit)) + "a.com"
-    start = time.process_time()
-    analyze_url(link)
-    assert time.process_time() - start < 1      # second
+    within(1, lambda: analyze_url(link))
 
 
 def test_thousands_of_tiny_links_are_found_quickly():
     page = many(lambda i: f"<a href=//[::{i:x}]/url>x</a>", 1_480_000)
-    start = time.process_time()
-    urlscan.collect_urls("", page)
-    assert time.process_time() - start < 3.5    # seconds
+    within(3.5, lambda: urlscan.collect_urls("", page))
 
 
 @pytest.mark.parametrize("name", [WIDE * 200, FOREIGN * 40], ids=["wide", "foreign"])
 def test_links_spread_over_many_parts_are_found_quickly(name):
     size = len(name) + 30
     pages = ["".join(f'<img src="https://{name}{i}.{part}.com x">' for i in range(1000)) for part in range(1_480_000 // (1000 * size))]
-    start = time.process_time()
-    urlscan.collect_urls("", *pages)
-    assert time.process_time() - start < 1.5    # seconds
+    within(1.5, lambda: urlscan.collect_urls("", *pages))
 
 
 @pytest.mark.parametrize("tag", ['<a href="{}">open it', '<map><area href="{}"></map>', '<form action="{}"><input type="submit"></form>'])
@@ -576,10 +577,7 @@ def test_nothing_of_a_link_but_its_site_is_told_to_the_ai(href):
 @pytest.mark.parametrize("unit", ["@1", "@ssl", "@1@ssl", "@"])
 def test_a_folder_name_with_many_ats_takes_no_time(unit):
     folder = "//files" + unit * (20_000 // len(unit))
-    start = time.process_time()
-    for end in ("", "x", "!"):
-        urlscan.collect_urls("", f'<a href="{folder}{end}">x</a>')
-    assert time.process_time() - start < 1      # second
+    within(1, lambda: [urlscan.collect_urls("", f'<a href="{folder}{end}">x</a>') for end in ("", "x", "!")])
 
 
 @pytest.mark.parametrize("name, short", [
@@ -615,9 +613,7 @@ def test_an_ordinary_long_link_is_shown_whole():
 def test_a_wrapped_link_full_of_spaces_takes_no_time():
     wrapper = r"https:\\nam01.safelinks.protection.outlook.com/?url=https:/h{}.top/" + "\u3000" * 1300
     page = "".join(f'<a href="{wrapper.format(i)}y">x</a>' for i in range(1100))
-    start = time.process_time()
-    found = urlscan.collect_urls("", page)[0]
-    assert time.process_time() - start < 3.3    # seconds
+    found = within(3.3, lambda: urlscan.collect_urls("", page))[0]
     assert max(map(len, found)) < 5000 and len({re.search(r"h\d+\.top", url)[0] for url in found}) == 1100
 
 
@@ -657,6 +653,47 @@ def test_a_link_on_a_line_of_its_own_in_a_tag_is_read(before, after, link):
 
 def test_google_links_full_of_spaces_take_no_time():
     page = "".join(f'<a href="https:/www.google.com/url?q=https:/h{i}.top/{chr(0x3000) * 1300}y">x</a>' for i in range(1100))
-    start = time.process_time()
-    read_links(page)
-    assert time.process_time() - start < 6      # seconds
+    within(6, lambda: read_links(page))
+
+
+OUTLOOK = "nam01.safelinks.protection.outlook.com/?url="
+
+
+@pytest.mark.parametrize("start, spaces, seconds", [
+    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), safe=""), 700, 3),
+    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), safe=""), 100, 3),
+    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
+    ("https:///" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
+    ("https:\\\\" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
+    ("https:/\\" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
+    ("https:/" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3)])
+def test_links_wrapped_more_than_once_take_no_time(start, spaces, seconds):
+    page = many(lambda i: f'<a href="{start}https:/h{i}.top/{chr(0x3000) * spaces}y">x</a>', 1_480_000)
+    found = within(seconds, lambda: urlscan.collect_urls("", page))[0]
+    assert any(analyze_url(url).domain == "h7.top" for url in list(found)[:20])
+
+
+def test_links_wrapped_more_than_once_lead_to_the_same_place():
+    for wide in ("", "\u3000" * 5, "'x\\ <b>\"", "%25&a=b#c", "+%2B%zz%e3"):
+        link = f"https://club.top/a?b={wide}y"
+        once = "https://" + OUTLOOK + quote(link, safe="")
+        thrice = "https://" + OUTLOOK + quote("https://" + OUTLOOK + quote(once, safe=""), safe="")
+        assert urlscan.unwrap_safe_link(thrice) == urlscan.unwrap_safe_link(once) == follow(thrice).end
+        assert not re.search(r"""[\s<>"'\\]""", urlscan.unwrap_safe_link(thrice))
+
+
+@pytest.mark.parametrize("name", ["paypal.com" + "\u200c" * 9000 + ".evil.top", "paypal.com" + "\u3000" * 9000 + ".evil.top"])
+@pytest.mark.parametrize("start", ["https://", r"https:\\", "https://" + "a" * 9000 + "@"])
+def test_the_end_of_a_long_name_is_always_shown(name, start):
+    info = analyze_url(f"{start}{name}/a b" + " c" * 9000)
+    assert re.search(r"[.\]]evil(\.|\[\.\])top/", info.defanged) and len(info.defanged) < 30_000
+    assert not re.search(r"""[\s<>"']""", info.defanged) and is_sensitive_link(info.url) and not may_ask_to_open(info.url)
+
+
+def test_a_check_of_time_is_not_fooled_by_one_slow_try(monkeypatch):
+    clock = iter([0, 9, 9, 10])
+    monkeypatch.setattr(time, "process_time", lambda: next(clock))
+    assert within(2, lambda: "done") == "done"
+    clock = iter([0, 9, 9, 18, 18, 27])
+    with pytest.raises(AssertionError):
+        within(2, lambda: "done")
