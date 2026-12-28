@@ -1,6 +1,7 @@
 """Offers and threats in emails, judged with who sent them. Every message is invented."""
 
 import re
+from dataclasses import replace
 from email.message import EmailMessage
 
 import pytest
@@ -8,7 +9,7 @@ from growth import growth
 from ordinary_mail import MAIL, NO_DMARC
 
 from threadline import mail_offers
-from threadline.auth import group_mail
+from threadline.auth import auth_findings, group_mail, vouched_sender
 from threadline.imposters import _links_above, imposter_findings
 from threadline.parser import parse_email
 from threadline.passed_on import first_sent, note_and_first_sent
@@ -166,6 +167,35 @@ def test_discussion_group_mail():
     # The same headers on mail sent to one person prove nothing.
     assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?", {**group, "To": "sam@home.example"})))
     assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?")))
+
+
+def _to_a_group(sites, extra=""):
+    """An email to a mailing list that names these sites in its List-Post headers."""
+    posts = "".join("List-Post: " + " ".join(f"<g@{site}>" for site in sites[i:i + 100]) + "\n" for i in range(0, len(sites), 100))
+    return parse_email(f"{posts}To: g@{sites[0]}\nFrom: Ana <ana@home.example>\n{extra}Subject: Seeds\n\nAnyone?\n")
+
+
+def test_a_group_email_with_many_sites_is_read_in_time():
+    """Each site of the group is looked up once among the domains that passed, not compared with each of them."""
+    emails = {n: replace(_to_a_group([f"s{i}.example" for i in range(n // 16)]),
+                         proven_domains=tuple(f"p{i}.example" for i in range(n // 16))) for n in (1_200, 9_600)}
+    assert growth(lambda n: group_mail(emails[n]), 1_200, 9_600) < 3
+
+
+def test_a_long_reply_address_to_a_group_is_read_in_time():
+    """The site of the reply address is worked out once, not again for each site of the group."""
+    emails = {n: _to_a_group([f"s{i}.example" for i in range(n // 4)], f"Reply-To: y@{'b.' * (n // 2)}example\n")
+              for n in (1_200, 9_600)}
+    # Addresses are cut short, so the slow way shows less here than in the others.
+    assert growth(lambda n: auth_findings(emails[n]), 1_200, 9_600) < 2
+
+
+def test_a_long_sender_with_many_passed_domains_is_read_in_time():
+    """The sender's site is worked out once, not again for each domain that passed."""
+    email = parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?"))
+    emails = {n: replace(email, from_addr="a@" + "a." * (n // 2) + "example",
+                         proven_domains=tuple(f"d{i}.example" for i in range(n // 8))) for n in (1_200, 9_600)}
+    assert growth(lambda n: vouched_sender(emails[n]), 1_200, 9_600) < 3
 
 
 def test_reply_address_at_the_senders_own_mailing_service():
