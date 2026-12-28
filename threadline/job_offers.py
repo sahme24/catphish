@@ -10,6 +10,7 @@ here needs at least two such things, and what a message says about scams isn't c
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 from .auth import FREEMAIL
 from .disguise import reveal
@@ -267,9 +268,14 @@ def _student_job(text: str, sender: str) -> bool:
     return details >= 4 and remote and bool(_OTHER_MAIL.search(text)) or weekly and remote and (by_text or elsewhere and (details >= 1 or _FEW_HOURS.search(text)))
 
 
+@lru_cache(maxsize=2048)     # a long email is read in many pieces, with the same sites each time
+def _is_for_hiring(host: str) -> bool:
+    return _on(host, _HIRING_SITES)
+
+
 def _story(text: str, hosts: list[str], sender: str, newsletter: bool) -> tuple[str, bool] | None:
     """Which story this piece tells, and whether that is sure. `sender` is the site it was written from, "" when nobody knows."""
-    unknown = [host for host in hosts if not _on(host, _HIRING_SITES)]
+    unknown = [host for host in hosts if not _is_for_hiring(host)]
     if french := french_story(text, bool(unknown)):
         return french
     if not (_JOB.search(text) or _HIRING.search(text) or _OFFERS.search(text)):
