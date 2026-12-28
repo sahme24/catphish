@@ -10,6 +10,7 @@ here needs at least two such things, and what a message says about scams isn't c
 from __future__ import annotations
 
 import re
+from typing import NamedTuple
 
 from .auth import FREEMAIL
 from .disguise import reveal
@@ -267,9 +268,22 @@ def _student_job(text: str, sender: str) -> bool:
     return details >= 4 and remote and bool(_OTHER_MAIL.search(text)) or weekly and remote and (by_text or elsewhere and (details >= 1 or _FEW_HOURS.search(text)))
 
 
-def _story(text: str, hosts: list[str], sender: str, newsletter: bool) -> tuple[str, bool] | None:
-    """Which story this piece tells, and whether that is sure. `sender` is the site it was written from, "" when nobody knows."""
+class _Sites(NamedTuple):
+    """What the links of a message say, worked out once for all of its pieces."""
+    linked: bool        # it has any links
+    unknown: list[str]  # the sites that aren't a known hiring service
+    odd: bool           # one of those is named like a hiring desk
+    code: bool          # one is a site for sharing code
+
+
+def _sites(hosts: list[str]) -> _Sites:
     unknown = [host for host in hosts if not _on(host, _HIRING_SITES)]
+    return _Sites(bool(hosts), unknown, any(map(_named_after_hiring, unknown)), any(_on(host, _CODE_SITES) for host in hosts))
+
+
+def _story(text: str, sites: _Sites, sender: str, newsletter: bool) -> tuple[str, bool] | None:
+    """Which story this piece tells, and whether that is sure. `sender` is the site it was written from, "" when nobody knows."""
+    unknown = sites.unknown
     if french := french_story(text, bool(unknown)):
         return french
     if not (_JOB.search(text) or _HIRING.search(text) or _OFFERS.search(text)):
@@ -280,10 +294,10 @@ def _story(text: str, hosts: list[str], sender: str, newsletter: bool) -> tuple[
     no_interview = bool(_NO_INTERVIEW.search(text)) and not _COME_BY.search(text) and not back_again
     today, remote, talked = (bool(sign.search(text)) for sign in (_TODAY, _REMOTE, _YOU_TALKED))
     talked = talked or back_again
-    odd_site = any(map(_named_after_hiring, [*unknown, sender]))
+    odd_site = sites.odd or _named_after_hiring(sender)
     stranger = no_interview or found_you and offers and not talked
 
-    runs = bool(_RUN_IT.search(text)) and (bool(_GET_CODE.search(text)) or any(_on(host, _CODE_SITES) for host in hosts))
+    runs = bool(_RUN_IT.search(text)) and (bool(_GET_CODE.search(text)) or sites.code)
     hires_you = offers or bool(_HIRES_YOU.search(text))
     hiring = hiring or hires_you
     if hires_you and _shield_off(text):
@@ -328,14 +342,14 @@ def _story(text: str, hosts: list[str], sender: str, newsletter: bool) -> tuple[
         return "easy", False
     if remote and _DAILY.search(text) and found_you and _REPLY_YES.search(text):
         return "easy", False
-    if _NAMES_NOTHING.search(text) and _REPLY_YES.search(text) and not hosts and not _SIGNED_UP.search(text):
+    if _NAMES_NOTHING.search(text) and _REPLY_YES.search(text) and not sites.linked and not _SIGNED_UP.search(text):
         return "nameless", False
     return None
 
 
-def _read(text: str, hosts: list[str], sender: str, newsletter: bool = False) -> list[Finding]:
+def _read(text: str, sites: _Sites, sender: str, newsletter: bool = False) -> list[Finding]:
     """At most one warning about this piece."""
-    said = _story(text, hosts, sender, newsletter)
+    said = _story(text, sites, sender, newsletter)
     # Anybody can put "unsubscribe" under a letter, so that only takes back what an ad for a job says as well.
     if said is None or newsletter and said[0] in _IN_A_NEWSLETTER and not _YOU_HAVE_IT.search(text):
         return []
@@ -349,18 +363,20 @@ def text_job_findings(text: str, hosts: list[str], found: list[Finding] = ()) ->
         return []
     # A pasted newsletter, or a picture of one. A text message has fewer lines, and often says how to opt out.
     newsletter = text.count("\n") >= 4 and bool(_MAILING.search(text))
-    return _in_pieces(lambda piece: _read(piece, hosts, "", newsletter), _flat(text), _ITEM if newsletter else _LETTER)
+    sites = _sites(hosts)
+    return _in_pieces(lambda piece: _read(piece, sites, "", newsletter), _flat(text), _ITEM if newsletter else _LETTER)
 
 
 def email_job_findings(email: ParsedEmail, hosts: list[str], found: list[Finding] = ()) -> list[Finding]:
     """At most one warning for an email. `hosts` are the sites it sends you to."""
     if any(f.title in _SAID_ALREADY for f in found):
         return []
+    sites = _sites(hosts)
     for _, text, sender in _parts(email):
         text = reveal(text)[0]
         # A newsletter has many jobs in it, so what it says is read closer together. Colleagues do share projects and contracts.
         newsletter = bool(_MAILING.search(text)) and _has_own_site(email, sender)
-        said = _in_pieces(lambda piece: _read(piece, hosts, sender, newsletter), text, _ITEM if newsletter else _LETTER)  # noqa: B023 (used at once)
+        said = _in_pieces(lambda piece: _read(piece, sites, sender, newsletter), text, _ITEM if newsletter else _LETTER)  # noqa: B023 (used at once)
         if said and not (_own_company(email, sender) and said[0].title != _SAY["details"][0]):
             return said
     return []
