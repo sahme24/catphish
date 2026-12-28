@@ -7,17 +7,20 @@ import html
 import ipaddress
 import json
 import re
+import unicodedata
 from collections import Counter
 from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import NamedTuple
-from urllib.parse import parse_qs, quote, unquote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
+
+import idna
 
 from .htmltext import short_codes
 from .models import UrlInfo
 
-URL_RE = re.compile(r"""(?:hxxps?|https?)://[^\s<>"'\)\]\u201c\u201d]+""", re.I)
+URL_RE = re.compile(r"""(?:hxxps?|https?):[/\\]{2}[^\s<>"'\)\]\u201c\u201d]+""", re.I)
 
 # Brands most commonly impersonated, mapped to their legitimate apex domains.
 # Each name is also looked for inside web addresses, so it has to be a
@@ -619,9 +622,12 @@ def defang_text(text: str) -> str:
     quoted into a report, without touching anything else in the text."""
     def _defang_match(m: re.Match) -> str:
         url = m.group(0)
-        host = _safe_urlparse(refang(url)).hostname or ""
+        link = refang(url)
+        host = _safe_urlparse(link).hostname or ""
         if not host:
             return url
+        if (opened := as_opened(link)) != link:
+            url = opened
         return url.replace("http", "hxxp", 1).replace(host, _defang_host(host), 1)
     return URL_RE.sub(_defang_match, text)
 
@@ -700,11 +706,124 @@ class _HrefParser(HTMLParser):
             self._href = None
 
 
-def _safe_urlparse(url: str):
-    """urlparse that never raises. Malformed input (stray '[', bad IPv6)
-    comes straight from untrusted message bodies."""
+# What a browser drops from an address, and what it reads as the start of one.
+_DROPPED = re.compile(r"[\t\r\n]|^[\x00-\x20]+")
+_START = re.compile(r"(https?):[/\\]*|[/\\]{2,}", re.I)
+_AT_THE_ENDS = "".join(map(chr, range(0x21)))
+_WEB = re.compile(r"(h(?:tt|xx)ps?):[/\\]*", re.I)
+# Nearly every link is already written the way it is opened.
+_AS_IT_IS = re.compile(
+    r"h(?:tt|xx)ps?://(?:[a-z0-9_-]*+\.)*+(?!0x|\d+(?![a-z0-9_-]))[a-z0-9_-]++(?::\d*+)?+"
+    r"(?:/[^\\?#\t\r\n]*+)?+(?:[?#][^\t\r\n]*+)?+(?<![\x00-\x20])", re.I | re.A)
+_NEVER_IN_A_NAME = re.compile(r"[\x00-\x1f#%/:<>?@\[\\\]^|\x7f]")
+_PLAIN_MARKS = "".join(c for c in map(chr, range(0x21, 0x7f)) if c not in "[]")
+
+
+def _with_slashes(url: str) -> str:
+    """A web link with its slashes where a browser puts them. Everything else is
+    returned as it is."""
+    if _AS_IT_IS.fullmatch(url):
+        return url
+    link = _DROPPED.sub("", url.strip(_AT_THE_ENDS))
+    start = _WEB.match(link)
+    if not start:
+        return url
+    where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", link[start.end():], re.S).groups()
+    return f"{start[1]}://" + where.replace("\\", "/") + mark + more if where else url
+
+
+def _with_plain_login(link: str) -> str:
+    """The part before the @ never changes where a link goes, so it mustn't stop
+    us from reading it."""
+    return re.sub(r"(?<=://)[^/?#]+(?=@)", lambda m: quote(m[0], safe=_PLAIN_MARKS, errors="replace"), link, count=1)
+
+
+def _plain_name(host: str) -> str:
+    """A site's name in the letters a browser looks it up by, or "" if it can't be one."""
     try:
-        parsed = urlparse(url)
+        # In pieces: a longer one is refused.
+        parts = [idna.uts46_remap(host[i:i + 200], std3_rules=False) for i in range(0, len(host), 200)]
+    except idna.IDNAError:
+        return ""
+    return unicodedata.normalize("NFC", "".join(parts))
+
+
+def ascii_name(host: str) -> str:
+    """The name that is looked up for a site: b\u00fccher.example is xn--bcher-kva.example.
+    "" if nobody can open it."""
+    if host.isascii():
+        return host
+    return ".".join(part if part.isascii() else "xn--" + part.encode("punycode").decode()
+                    for part in _plain_name(host).split("."))
+
+
+def _ip_number(name: str) -> str:
+    """The usual way to write a computer's number (127.0.0.1), or "" if it isn't one."""
+    parts = name.removesuffix(".").lower().split(".")
+    if len(parts) > 4:
+        return ""
+    numbers = []
+    for part in parts:
+        if re.fullmatch(r"0x[0-9a-f]*", part):
+            numbers.append(int(part[2:] or "0", 16))
+        elif re.fullmatch(r"0[0-7]*", part):
+            numbers.append(int(part, 8))
+        elif re.fullmatch(r"[1-9][0-9]{0,9}", part):
+            numbers.append(int(part))
+        else:
+            return ""
+    *first, last = numbers
+    if any(n > 255 for n in first) or last >= 256 ** (4 - len(first)):
+        return ""
+    return str(ipaddress.IPv4Address(sum(n << 8 * (3 - i) for i, n in enumerate(first)) + last))
+
+
+def _opened_name(host: str) -> str:
+    """The site a browser would open for this name. One it can't open stays as it is."""
+    if host.startswith("["):
+        return host
+    name = unquote(host).lower() if "%" in host else host
+    if not name.isascii():
+        name = _plain_name(name)
+    if not name or _NEVER_IN_A_NAME.search(name):
+        return host
+    return _ip_number(name) or name.replace(" ", "%20")     # some browsers open one with a space in it
+
+
+def as_opened(url: str) -> str:
+    """The address a browser loads for a web link, however the link is written.
+    Links written the usual way, and anything else, are returned unchanged."""
+    if _AS_IT_IS.fullmatch(url):
+        return url
+    link = _with_plain_login(_with_slashes(url))
+    start = re.match(r"(h(?:tt|xx)ps?://)([^/?#]+)", link, re.I)
+    if not start:
+        return url
+    login, at, place = start[2].rpartition("@")
+    host, port = re.fullmatch(r"(\[[^\]]*\]|[^:]*)(.*)", place, re.S).groups()
+    return start[1] + login + at + _opened_name(host) + port + link[start.end():]
+
+
+def leads_to(page: str, link: str) -> str:
+    """The full address of a link or redirect on `page`. ValueError if nothing can open it."""
+    link = _DROPPED.sub("", link.strip(_AT_THE_ENDS))
+    kind = re.match(r"([a-z][a-z0-9+.-]*):", link, re.I)
+    if kind and kind[1].lower() not in ("http", "https"):
+        return urljoin(page, link)
+    own = urlparse(page).scheme
+    where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", link[kind.end():] if kind else link, re.S).groups()
+    where = where.replace("\\", "/")
+    if where.startswith("//") or kind and kind[1].lower() != own:
+        return urljoin(page, _with_plain_login(f"{kind[1] if kind else own}://{where.lstrip('/')}{mark}{more}"))
+    # "https:next" on an https page is the page next to it.
+    return urljoin(page, ("./" if kind and where[:1] not in ("", "/") else "") + where + mark + more)
+
+
+def _safe_urlparse(url: str):
+    """urlparse that reads an address as a browser does and never raises. Malformed
+    input (stray '[', bad IPv6) comes straight from untrusted message bodies."""
+    try:
+        parsed = urlparse(as_opened(url))
         parsed.hostname  # .hostname can also raise on bad netlocs
         return parsed
     except ValueError:
@@ -714,11 +833,6 @@ def _safe_urlparse(url: str):
 def _is_infra(url: str) -> bool:
     host = (_safe_urlparse(url).hostname or "").lower()
     return host in _INFRA_HOSTS or _registered_domain(host) in INFRA_DOMAINS
-
-
-# What a browser drops from an address, and what it reads as the start of one.
-_DROPPED = re.compile(r"[\t\r\n]|^[\x00-\x20]+")
-_START = re.compile(r"(https?):[/\\]*|[/\\]{2,}", re.I)
 
 
 def _web_address(value: str) -> str | None:
@@ -759,8 +873,7 @@ def _forwarded(url: str, parsed) -> tuple[str, bool]:
     google = host in _GOOGLE or rest in _GOOGLE and before not in _NOT_GOOGLES_OWN
     pages, names = (("/url",), ("url", "q")) if google else \
         _FORWARDERS.get(host.removeprefix("www.").removeprefix("m."), ((), ()))
-    # A browser reads "evil.example\\.google.com" as evil.example.
-    if not pages or parsed.scheme not in ("http", "https") or parsed.username is not None or "\\" in parsed.netloc:
+    if not pages or parsed.scheme not in ("http", "https") or parsed.username is not None:
         return "", False
     # No site reads past this much of its own part of an address.
     path = parsed.path[:_LONGEST_LINK]
@@ -849,9 +962,10 @@ def follow(url: str, counters: bool = False, unsure: bool = False) -> Way:
     counter that may go somewhere else: never use that to clear a link.
 
     Only for judging a link. What is opened, looked up and shown stays the link
-    as it was sent."""
+    that was sent. The steps are as they were written, the end as it is opened."""
     steps, copy = [url], False
     while True:
+        url = as_opened(url)
         parsed = _safe_urlparse(url)
         after, hidden = _inside_safe_link(url, parsed), False
         if not after:
@@ -872,7 +986,7 @@ def _inside_safe_link(url: str, parsed) -> str:
         inside = parse_qs(parsed.query, max_num_fields=20).get("url", [])
     except ValueError:
         return ""
-    link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), inside[0]) if len(inside) == 1 else ""
+    link = _NOT_IN_LINKS.sub(lambda m: quote(m.group()), _with_slashes(inside[0])) if len(inside) == 1 else ""
     real = _safe_urlparse(link)
     return link if real.scheme in ("http", "https") and real.hostname else ""
 
@@ -936,6 +1050,7 @@ def collect_urls(body_text: str, *pages: str) -> tuple[dict[str, list[str]], set
         except Exception:
             pass
         for href, text in hp.links:
+            href = _DROPPED.sub("", href)
             if href.lower().startswith(("http", "hxxp")):
                 url = unwrap_safe_link(refang(href))
                 clickable.add(url)
@@ -968,10 +1083,10 @@ def extract_urls(body_text: str, *pages: str) -> list[tuple[str, str]]:
 
 def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlInfo:
     """Judge a link by the site it ends at, as far as the link says. The address
-    itself is kept as it was sent: opening another one could answer an invitation
-    or leave a mailing list."""
+    itself stays the one a browser would load for the link that was sent: opening
+    another one could answer an invitation or leave a mailing list."""
     way = way or follow(url)
-    sent, url = url, way.end
+    sent, url, written = as_opened(url), way.end, _with_slashes(way.steps[-1])
     flags: list[str] = [GOOGLE_COPY] if way.copy else []
     parsed = _safe_urlparse(url)
     host = (parsed.hostname or "").lower().rstrip(".")      # "site.top." opens site.top
@@ -1016,7 +1131,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
     if parsed.scheme == "http" and "." in host and not _PICTURE_RE.search(parsed.path):
         flags.append(PLAIN_HTTP)
 
-    if _FANCY_RE.search(url) or _MIXED_NAME.search(host):
+    if _FANCY_RE.search(written) or _MIXED_NAME.search(host):
         flags.append("address disguised with look-alike characters")
 
     # Brand impersonation: brand string appears in the domain (possibly
