@@ -293,7 +293,7 @@ p{text-wrap:pretty;}
 .navbar.overlay .brand,
 .navbar.overlay .welcome,
 .navbar.overlay .welcome b{color:#FFFFFF;}
-.navbar.overlay .theme-toggle{border-color:rgba(255,255,255,0.35);color:rgba(255,255,255,0.86);}
+.navbar.overlay .theme-toggle{border-color:rgba(255,255,255,0.24);color:rgba(255,255,255,0.86);}
 
 /* --------------------------------------------------------------- buttons */
 .btn{
@@ -334,6 +334,7 @@ p{text-wrap:pretty;}
   cursor:pointer;color:var(--dim);
   transition:border-color 0.18s var(--ease), color 0.18s var(--ease), transform 0.3s var(--ease);
 }
+:root[data-theme="light"] .theme-toggle .sun,:root:not([data-theme="light"]) .theme-toggle .moon{display:none;}
 .theme-toggle:hover{border-color:var(--edge);color:var(--ink);}
 .theme-toggle:active{transform:scale(0.94);}
 
