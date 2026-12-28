@@ -262,7 +262,8 @@ def _student_job(text: str, sender: str) -> bool:
     weekly, remote, by_text = (bool(sign.search(text)) for sign in (_WEEKLY, _REMOTE, _BY_TEXT))
     mailboxes = {host.lower() for host in _MAILBOX.findall(text)}
     private = any(host in FREEMAIL for host in mailboxes | {sender})
-    elsewhere = bool(sender) and any(_registered_domain(host) != _registered_domain(sender) for host in mailboxes)
+    home = _registered_domain(sender)
+    elsewhere = bool(sender) and any(_registered_domain(host) != home for host in mailboxes)
     if details >= 3 and (private or by_text) and (weekly or remote):
         return True
     return details >= 4 and remote and bool(_OTHER_MAIL.search(text)) or weekly and remote and (by_text or elsewhere and (details >= 1 or _FEW_HOURS.search(text)))
