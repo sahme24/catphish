@@ -1540,7 +1540,8 @@ async def detonate(url: str, timeout_ms: int = 30000, browser=None,
     except Exception as e:  # launch failure, missing browser binary, ...
         logger.warning("detonation failed (%s)", type(e).__name__)
         # Someone who asked for this link gets it back if nothing was sent.
-        result["error"] = type(e).__name__ if started or not consented else "skipped"
+        asked = consented or until is not None
+        result["error"] = type(e).__name__ if started or not asked else "skipped"
         return result
 
     if before:

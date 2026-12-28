@@ -1186,6 +1186,8 @@ const localReady = !LOCAL ? null : new Promise((done, fail) => {
   script.onerror = fail;
   document.head.append(script);
 });
+// What this page says about links, also before that file has arrived.
+const saysLinksOpen = () => typeof CatPhishLocal === "object" && CatPhishLocal.opens;
 
 /* `again` puts one "Try again" button under the words. */
 function setScanError(message, needsAuth = false, again = null) {
@@ -2403,6 +2405,7 @@ async function runImageScan(file, sender, check) {
   if (sender) form.append("sender", sender);
   // No date here: a picture picked or pasted again gets a new one. The server
   // compares the pictures themselves.
+  if (LOCAL) form.append("opens_links", saysLinksOpen());
   form.append("attempt", tryNumber([file.name, file.size, sender]));
 
   const [r, data] = await ask(check, "/api/scan/image", {
@@ -2481,6 +2484,7 @@ $("analyze").onclick = async () => {
     raw,
     kind,
     sender: $("smsSender").value,
+    ...(LOCAL && {opens_links: saysLinksOpen()}),
   };
 
   let failed = false;

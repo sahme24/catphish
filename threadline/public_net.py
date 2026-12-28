@@ -1,6 +1,7 @@
 """Public destination policy shared by the tracer and the browser gateway."""
 
 import ipaddress
+import os
 import socket
 
 _PUBLIC_V6 = ipaddress.ip_network("2000::/3")
@@ -21,6 +22,14 @@ def public_address(address: str) -> bool:
     return ip.is_global and not ip.is_multicast and str(ip) != "168.63.129.16"
 
 
+def usable(rows: list) -> bool:
+    """Whether a DNS answer has an address we may connect to. On somebody's own
+    computer (local.py) that is never an IPv6 one: at home every device can have
+    one of its own that looks like any website's."""
+    at_home = os.environ.get("REPORTIT_LOCAL", "off").strip().lower() in ("1", "true", "on", "yes")
+    return not at_home or any(row[0] == socket.AF_INET for row in rows)
+
+
 def public_ip(host: str, port: int) -> str:
     """Return a numeric connection target or reject the entire DNS answer."""
     if port not in (80, 443) or not host or "%" in host or "\x00" in host:
@@ -28,5 +37,7 @@ def public_ip(host: str, port: int) -> str:
     addrs = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not addrs or not all(public_address(row[4][0]) for row in addrs):
         raise PermissionError("non-public destination")
+    if not usable(addrs):
+        raise PermissionError("no IPv4 address")
     # Docker's outbound network normally only has an IPv4 default route.
     return next((row[4][0] for row in addrs if row[0] == socket.AF_INET), addrs[0][4][0])

@@ -1037,6 +1037,8 @@ class ScanRequest(BaseModel):
     # A random id the page repeats when it tries the same scan again
     # (admission.Attempts). Anything we can't use is ignored, never a 422.
     attempt: Any = None
+    # What the page told the person about links. Only read on their own computer.
+    opens_links: Any = None
 
 
 def _sightings_finding(sender: str, urls) -> list[Finding]:
@@ -1386,13 +1388,16 @@ class _ScanAccess:
 _ATTEMPTS = admission.Attempts()
 
 
-def _scan_access(connection, user, own_key, offline: bool, attempt=None, *message) -> _ScanAccess:
+def _scan_access(connection, user, own_key, offline: bool, attempt=None, *message,
+                 page_opens=None) -> _ScanAccess:
     """One admission decision for text, screenshot and streaming scans.
-    `attempt` is the page's id for this try at `message`."""
+    `attempt` is the page's id for this try at `message`. `page_opens` is True
+    when the page said that every scan opens links."""
     attempt = _ATTEMPTS.key(_guest_ip(connection), attempt, offline, *message)
     access = _admit_scan(connection, user, own_key, offline, attempt)
     access.offline = offline
-    access.links = _visits_links()
+    # The setting can change in another tab. Then the page still keeps its word.
+    access.links = not LOCAL or page_opens is True and _visits_links()
     return access
 
 
@@ -1480,7 +1485,7 @@ async def api_scan(req: ScanRequest, request: Request, response: Response,
 
     own_key = _http_user_key(request, user)
     access = await asyncio.to_thread(_scan_access, request, user, own_key, req.offline,
-                                     req.attempt, req.kind, req.sender, req.raw)
+                                     req.attempt, req.kind, req.sender, req.raw, page_opens=req.opens_links)
     access.fetched = senders.fetched(request.headers.get("origin", ""), req.raw)
 
     return await _scan_response(req, request, response, user, own_key, access)
@@ -1637,7 +1642,8 @@ async def api_scan_image(request: Request, response: Response,
 
     # Only now is there something to check, so only now does it use up a scan.
     access = await asyncio.to_thread(_scan_access, request, user, own_key, offline,
-                                     attempt, sender, image_bytes)
+                                     attempt, sender, image_bytes,
+                                     page_opens=fields.get("opens_links", ("", b""))[1] == b"true")
     access.screenshot = True
     req = ScanRequest(raw=text, sender=sender, offline=offline, kind="sms")
     return await _scan_response(req, request, response, user, own_key, access)
@@ -2550,7 +2556,8 @@ async def ws_scan(websocket: WebSocket,
 
     try:
         access = await asyncio.to_thread(_scan_access, websocket, user, own_key, offline,
-                                         req.get("attempt"), kind, sender, raw)
+                                         req.get("attempt"), kind, sender, raw,
+                                         page_opens=req.get("opens_links"))
     except HTTPException as e:
         await send("error", **e.detail)
         await websocket.close()
@@ -3160,11 +3167,19 @@ async def _agent_open_page(url: str, kind: str = "email") -> dict:
         _DETONATION_GATE.release()
 
 
-def _open_for_case(case_data: dict):
+def _may_open(case_data: dict) -> bool:
+    """Whether an investigation may visit links: only if the scan it follows could,
+    whatever the setting says since."""
+    return not LOCAL or case_data.get("link_check") is not False and _visits_links()
+
+
+def _open_for_case(case_data: dict, allowed: bool = True):
     """The agent's page opener, bound to the case's message kind."""
     kind = "sms" if case_data.get("kind") == "sms" else "email"
 
     async def open_page(url: str) -> dict:
+        if not allowed:
+            return sandbox.skipped_result(url, urlparse(url).hostname or "", "unavailable")
         return await _agent_open_page(url, kind)
     return open_page
 
@@ -3377,7 +3392,8 @@ async def _investigate(case_data, user, own_key, extension, send):
         if not await send("investigation_step", step=step):
             raise WebSocketDisconnect(code=1001)
 
-    open_page = _open_for_case(case_data)
+    allowed = await asyncio.to_thread(_may_open, case_data)
+    open_page = _open_for_case(case_data, allowed)
     captures, found, seen = 0, False, _result_sent(case_data)
 
     def save_visit() -> tuple[str, int]:
@@ -3410,7 +3426,7 @@ async def _investigate(case_data, user, own_key, extension, send):
 
     result, problem = None, ""
     try:
-        with guest_scan(not _visits_links()):
+        with guest_scan(not allowed):
             result = await asyncio.wait_for(
                 agent.investigate({**case_data, "score": scored}, visit, on_step,
                                   api_key=own_key),
@@ -3588,10 +3604,11 @@ def _read_open_ticket(ticket: dict, user) -> tuple[str, dict]:
     raise HTTPException(403, _OPEN_EXPIRED)
 
 
-async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool) -> dict | None:
+async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool, personal: bool = True) -> dict | None:
     """Open one link the person asked for. None means we never got as far as
     the website, so they can try again. Nothing starts after `expires`, however
-    long the queue was."""
+    long the queue was. Their yes covers a personal page only if the link was
+    shown as `personal`, so an ordinary one can't lead to such a page."""
     if not await sandbox.acquire_within(_DETONATION_GATE, _SANDBOX_QUEUE_WAIT_S):
         return None
     result = None
@@ -3602,7 +3619,7 @@ async def _open_asked_link(url: str, kind: str, expires: int, boxes: bool) -> di
             if time.time() < expires:
                 result = await sandbox.detonate_bounded(
                     url, timeout_ms=_SANDBOX_TIMEOUT_MS, browser=browser, profile=profile,
-                    proxy=through, referer=profiles.referer_for(kind), consented=True,
+                    proxy=through, referer=profiles.referer_for(kind), consented=personal,
                     until=expires, boxes=boxes)
     except Exception as e:
         logger.warning("asked-for visit stopped (%s)", type(e).__name__)
@@ -3649,7 +3666,8 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     contacted = True    # unless we learn otherwise, even if this request dies
     sees = _sees_the_trick(user)
     try:
-        page = await _open_asked_link(link["url"], case.kind, req.ticket["expires"], sees)
+        page = await _open_asked_link(link["url"], case.kind, req.ticket["expires"], sees,
+                                      personal=link.get("personal", True))
         contacted = page is not None
     finally:
         _OPEN_CLAIMS.finish(state["nonce"], req.link, contacted)
@@ -3683,7 +3701,7 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     # Inside the case as well: a page loaded before this release only takes that.
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
-        "ai_opinion": state["ai_summary"], **updated})}
+        "ai_opinion": state["ai_summary"], **({"link_check": False} if run.on_request else {}), **updated})}
     ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
                            state["ai_summary"], state["version"] + 1, state["row"])

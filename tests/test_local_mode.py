@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 import pytest
 import requests
 from starlette.websockets import WebSocketDisconnect
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import app as website
 import local_copy
@@ -26,7 +27,7 @@ SHOP, PERSONAL = "https://parcel-help.example/track", "https://parcel-help.examp
 SMS = {"raw": f"Your parcel is waiting: {SHOP} or {PERSONAL}", "kind": "sms"}
 LIVE = HOME.replace("http", "ws")    # the test client has another name for itself there
 WARNING = ("The scammer's site will see your internet address and know the message was opened. "
-           "Your computer and home network stay out of reach.")
+           "It opens in a throwaway browser, never in yours.")
 THE_SITE = re.compile(r"catphishai\.com")
 
 
@@ -50,16 +51,18 @@ def visits(copy, monkeypatch, tmp_path, request):
     monkeypatch.setattr(copy, "_LOCAL_PERSON", db.local_person())
     monkeypatch.setattr(copy, "_OPEN_CLAIMS", copy.open_link.Claims(copy._PLENTY, copy._PLENTY))
     copy.app.state.work_budget = copy.admission.WorkBudget()
-    seen = types.SimpleNamespace(traced=[], opened=[], asked=[])
+    seen = types.SimpleNamespace(traced=[], opened=[], asked=[], leads_to={})
 
     def no_internet(self, method, url, **kwargs):
         seen.asked.append(url)
         raise requests.ConnectionError("no internet in tests")
 
     async def visit(url, **kwargs):
-        if privacy.is_sensitive_link(url) and not kwargs.get("consented"):
+        if privacy.refuse_sensitive(url, kwargs.get("consented", False), True):
             return sandbox.skipped_result(url, "parcel-help.example")
         seen.opened.append(url)
+        if (hop := seen.leads_to.get(url)) and not privacy.refuse_sensitive(hop, kwargs.get("consented", False), True):
+            seen.opened.append(hop)
         page = sandbox._blank_result()
         page.update(url=url, final_url=url, landed_on="parcel-help.example", status=200, text_length=50, title="Parcel")
         return page
@@ -146,6 +149,38 @@ def test_no_page_elsewhere_may_read_an_answer(me):
     assert me.get("/scan").headers["x-frame-options"] == "DENY"
 
 
+SEEN = ["/static/local.js", "/static/favicon.svg", "/api/history", "/api/config", "/healthz", "/scan", "/not-here"]
+
+
+@pytest.mark.parametrize("path", SEEN)
+@pytest.mark.parametrize("headers", [
+    {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "script"},
+    {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "image"},
+    {"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "no-cors"},    # another program's page on this computer
+    {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "cors", "Origin": "https://evil.example"},
+    {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "iframe"},
+    {"Sec-Fetch-Site": "cross-site"}, {"Origin": "https://evil.example"}, {"Origin": "null"}], ids=str)
+def test_another_page_can_load_nothing(me, path, headers):
+    for method in ("GET", "HEAD", "OPTIONS"):
+        reply = me.request(method, path, headers=headers, follow_redirects=False)
+        assert reply.status_code == 403, method
+        assert reply.headers["cross-origin-resource-policy"] == "same-origin"
+
+
+@pytest.mark.parametrize("path", SEEN)
+def test_every_answer_is_for_our_own_pages_only(me, path):
+    """For browsers that don't say where a request comes from."""
+    assert me.get(path).headers["cross-origin-resource-policy"] == "same-origin"
+
+
+def test_a_link_to_us_still_works(me):
+    followed = {"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate", "Sec-Fetch-Dest": "document"}
+    assert me.get("/", headers=followed).status_code == 200
+    assert me.get("/scan", headers=followed).status_code == 200
+    own = {"Sec-Fetch-Site": "same-origin", "Sec-Fetch-Mode": "no-cors", "Sec-Fetch-Dest": "script"}
+    assert me.get("/static/local.js", headers=own).status_code == 200
+
+
 # ---- way in 2: another device on the network -----------------------------------
 # With Docker, tests/test_compose.py: compose.yaml publishes on 127.0.0.1 only.
 
@@ -214,9 +249,87 @@ def test_what_docker_publishes(monkeypatch, told, container, believed):
     assert local.published() == believed
 
 
-def test_in_docker_the_published_port_counts(copy, visits, monkeypatch):
-    monkeypatch.setenv("REPORTIT_LOCAL_PUBLISHED", "127.0.0.1:9000")
-    monkeypatch.setattr(local, "_CONTAINER_FILES", (str(ROOT / "app.py"),))
+ROUTES = """Iface	Destination	Gateway 	Flags	RefCnt	Use	Metric	Mask		MTU	Window	IRTT
+eth0	00000000	010012AC	0003	0	0	0	00000000	0	0	0
+eth0	000012AC	00000000	0001	0	0	0	0000FFFF	0	0	0
+"""
+
+
+@pytest.fixture
+def docker(monkeypatch, tmp_path):
+    """Inside the container that compose.yaml starts, on the network 172.18.0.0/16."""
+    def start(routes=ROUTES, system="6.12.0-generic", published="127.0.0.1:8080"):
+        table = tmp_path / "route"
+        table.write_text(routes, encoding="ascii")
+        monkeypatch.setenv("REPORTIT_LOCAL_PUBLISHED", published)
+        monkeypatch.setattr(local, "_CONTAINER_FILES", (str(ROOT / "app.py"),))
+        monkeypatch.setattr(local, "_ROUTES", str(table), raising=False)
+        monkeypatch.setattr(local.os, "uname", lambda: types.SimpleNamespace(release=system))
+        if hasattr(local, "_doors"):
+            local._doors.cache_clear()
+    yield start
+    if hasattr(local, "_doors"):
+        local._doors.cache_clear()
+
+
+@pytest.mark.skipif(sys.byteorder != "little", reason="the table is written the way this computer counts")
+@pytest.mark.parametrize("address, answered", [
+    ("172.18.0.1", True), ("::ffff:172.18.0.1", True), ("127.0.0.1", True),
+    ("192.168.1.50", False), ("172.18.0.4", False), ("172.17.0.1", False), ("10.0.0.1", False), ("::ffff:192.168.1.50", False),
+    ("192.168.65.1", False), ("203.0.113.9", False), ("fe80::1", False), ("testclient", False)])
+def test_in_docker_only_this_computer_gets_an_answer(copy, visits, docker, address, answered):
+    """Docker before version 28 passes on what neighbours send to a port that is
+    published on 127.0.0.1. They arrive under their own address, this computer
+    under the gateway's."""
+    docker()
+    client = local_copy.browser(copy, client=(address, 40000))
+    assert (client.get("/scan").status_code == 200) is answered
+    assert (client.post("/api/local/delete-history").status_code == 200) is answered
+    if not answered:
+        assert client.get("/scan").text == "CatPhish only answers the computer it runs on."
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect(LIVE + "/ws/scan"):
+                pass
+
+
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "Forwarded"])
+@pytest.mark.parametrize("says", ["172.18.0.1", "127.0.0.1", "192.168.1.50, 172.18.0.1"])
+def test_a_neighbour_cant_borrow_an_address(copy, visits, docker, header, says):
+    """deploy/start.sh believes X-Forwarded-For, because the website is behind a proxy."""
+    docker()
+    behind = types.SimpleNamespace(app=ProxyHeadersMiddleware(copy.app, trusted_hosts="*"))
+    client = local_copy.browser(behind, client=("192.168.1.50", 40000))
+    assert client.get("/scan", headers={header: says}).status_code == 403
+    assert client.post("/api/local/delete-history", headers={header: says}).status_code == 403
+
+
+@pytest.mark.parametrize("system, answered", [
+    ("6.12.54-linuxkit", True), ("6.6.87.2-microsoft-standard-WSL2", True), ("6.1.0-37-amd64", False)])
+def test_docker_desktop_has_one_more_address_of_its_own(copy, visits, docker, system, answered):
+    docker(system=system)
+    assert (local_copy.browser(copy, client=("192.168.65.1", 40000)).get("/scan").status_code == 200) is answered
+    assert local_copy.browser(copy, client=("192.168.1.50", 40000)).get("/scan").status_code == 403
+
+
+@pytest.mark.parametrize("routes", ["", ROUTES.splitlines()[0], ROUTES.replace("0003", "0001"), "eth0 what is this\n"])
+def test_without_a_gateway_nobody_else_gets_in(copy, visits, docker, routes):
+    docker(routes)
+    for address in ("172.18.0.1", "0.0.0.0", "192.168.1.50"):
+        assert local_copy.browser(copy, client=(address, 40000)).get("/scan").status_code == 403
+    assert local_copy.browser(copy).get("/healthz").status_code == 200
+
+
+@pytest.mark.skipif(sys.byteorder != "little", reason="the table is written the way this computer counts")
+def test_the_allowed_address_is_said_once(docker, caplog):
+    docker()
+    with caplog.at_level("INFO", "uvicorn.error"):
+        local.check_address()
+    assert [r.message for r in caplog.records] == ["CatPhish answers this computer only (172.18.0.1)."]
+
+
+@pytest.mark.skipif(sys.byteorder != "little", reason="the table is written the way this computer counts")
+def test_in_docker_the_published_port_counts(copy, visits, docker):
+    docker(published="127.0.0.1:9000")
     local.check_address()    # it listens on every address of the container
     client = local_copy.browser(copy, client=("172.18.0.1", 40000))
     assert client.get("/scan", headers={"Host": "127.0.0.1:9000"}).status_code == 200
@@ -394,7 +507,7 @@ def test_opening_links_on_every_scan_is_a_setting(me, visits):
     assert reply.status_code == 428 and reply.json()["detail"]["message"] == WARNING
     assert me.get("/api/config").json()["opens_links"] is False
     assert me.post("/api/local/links", json={"on": True, "understood": True}).json() == {"opens_links": True}
-    found = me.post("/api/scan", json=SMS).json()
+    found = me.post("/api/scan", json={**SMS, "opens_links": True}).json()
     assert SHOP in visits.opened and SHOP in visits.traced and PERSONAL not in visits.opened + visits.traced
     assert "link_check" not in found
     assert me.post("/api/local/links", json={"on": False}).json() == {"opens_links": False}
@@ -402,6 +515,55 @@ def test_opening_links_on_every_scan_is_a_setting(me, visits):
     _scan(me)
     assert not visits.opened and not visits.traced
     assert me.post("/api/local/links", json={"on": True}).json() == {"opens_links": True}    # read before
+
+
+def _with_a_picture(copy, me, monkeypatch, **fields):
+    monkeypatch.setattr(copy.ocr, "is_available", lambda: True)
+    monkeypatch.setattr(copy.ocr, "try_text", lambda image: SMS["raw"])
+    return me.post("/api/scan/image", data=fields, files={
+        "file": ("shot.png", b"\x89PNG\r\n\x1a\n" + b"0" * 40, "image/png")}).json()
+
+
+@pytest.mark.parametrize("page_says", [{}, {"opens_links": False}], ids=["an older page", "off"])
+def test_a_page_that_says_links_stay_closed_is_right(copy, me, visits, monkeypatch, page_says):
+    """Another tab turned the setting on after this one was opened."""
+    assert me.get("/api/config").json()["opens_links"] is False
+    local_copy.browser(copy).post("/api/local/links", json={"on": True, "understood": True})
+    for found in (_scan(me, **page_says), _scan(me, True, **page_says),
+                  _with_a_picture(copy, me, monkeypatch, **{k: "false" for k in page_says})):
+        assert found["link_check"] is False
+    assert not visits.opened and not visits.traced
+
+
+def test_a_page_that_says_links_open_needs_the_setting_too(copy, me, visits, monkeypatch):
+    me.post("/api/local/links", json={"on": True, "understood": True})
+    assert "link_check" not in _with_a_picture(copy, me, monkeypatch, opens_links="true")
+    assert SHOP in visits.opened
+    local_copy.browser(copy).post("/api/local/links", json={"on": False})
+    visits.opened.clear(), visits.traced.clear()
+    _scan(me, opens_links=True), _scan(me, True, opens_links=True), _with_a_picture(copy, me, monkeypatch, opens_links="true")
+    assert not visits.opened and not visits.traced
+
+
+def test_an_ordinary_link_never_leads_to_a_personal_one(me, visits):
+    """Nobody was told that this one can be used up."""
+    visits.leads_to[SHOP] = PERSONAL
+    offer = _scan(me)["open_links"]
+    assert [link["personal"] for link in offer["links"]] == [False, True]
+    reply = me.post("/api/open-link", json={"ticket": offer["ticket"], "link": 0, "understood": True})
+    assert reply.status_code == 200 and visits.opened == [SHOP]
+    # The personal one says so, and opens as before.
+    assert me.post("/api/open-link", json={"ticket": reply.json()["open_links"]["ticket"], "link": 1}).status_code == 200
+    assert visits.opened == [SHOP, PERSONAL]
+
+
+def test_an_ordinary_link_comes_back_if_nothing_was_sent():
+    class Broken:
+        async def new_context(self, **options):
+            raise RuntimeError("no browser")
+
+    monkey = sandbox.detonate(SHOP, browser=Broken(), consented=False, until=9e9)
+    assert asyncio.run(monkey)["error"] == "skipped"
 
 
 def test_an_offline_scan_offers_no_link(me, visits):
@@ -437,6 +599,56 @@ def test_an_investigation_opens_nothing_either(copy, visits, monkeypatch):
     assert refused == [True, True] and not visits.opened and not visits.traced
 
 
+def _look_into(copy, monkeypatch, found, meanwhile=lambda: None):
+    """An investigation that asks for everything, before and after `meanwhile`."""
+    refused = []
+
+    async def investigate(case, open_page, on_step, api_key=None):
+        for _ in range(2):
+            for tool in ("trace_redirects", "open_in_sandbox"):
+                refused.append((await agent.run_tool(tool, {"url": SHOP}, ["parcel-help.example"], open_page))[2])
+            refused.append((await open_page(SHOP))["error"] == "unavailable")
+            meanwhile()
+        raise ValueError("enough")
+
+    async def send(kind, **payload):
+        return True
+
+    monkeypatch.setattr(agent, "investigate", investigate)
+    monkeypatch.setattr(agent, "is_configured", lambda: True)
+    person = db.local_person()
+    asyncio.run(copy._investigate(copy._signed_case(found["case_ticket"], person["id"]), person, None, False, send))
+    assert len(refused) == 6
+    return refused
+
+
+@pytest.mark.parametrize("when", ["before", "during"])
+@pytest.mark.parametrize("pressed", [False, True])
+def test_an_investigation_may_do_what_its_scan_could(copy, me, visits, monkeypatch, when, pressed):
+    """Another tab turns the setting on after the scan."""
+    def turn_on():
+        me.post("/api/local/links", json={"on": True, "understood": True})
+
+    found = _scan(me)
+    if pressed:    # one link by its button, which signs the result again
+        found = me.post("/api/open-link", json={
+            "ticket": found["open_links"]["ticket"], "link": 0, "understood": True}).json()
+        visits.opened.clear()
+    if when == "before":
+        turn_on()
+    assert all(_look_into(copy, monkeypatch, found, turn_on)) and not visits.opened and not visits.traced
+
+
+def test_an_investigation_opens_links_when_its_scan_did(copy, me, visits, monkeypatch):
+    me.post("/api/local/links", json={"on": True, "understood": True})
+    found = _scan(me, opens_links=True)
+    visits.opened.clear()
+    assert not _look_into(copy, monkeypatch, found)[1] and SHOP in visits.opened
+    me.post("/api/local/links", json={"on": False})
+    visits.opened.clear(), visits.traced.clear()
+    assert all(_look_into(copy, monkeypatch, found)) and not visits.opened and not visits.traced
+
+
 # ---- a link never leads into the home ------------------------------------------
 
 INSIDE = {
@@ -463,6 +675,45 @@ def test_the_computer_itself_stays_out_of_reach(monkeypatch, name):
         redirects.trace_redirects(f"http://{name}/")["stopped"] != "landed"
 
 
+OUTSIDE_V6, OUTSIDE_V4 = "2607:f8b0:4005:80b::1", "93.184.215.14"
+
+
+def _answers(monkeypatch, *addresses):
+    dialled = []
+
+    def dial(address, *args, **kwargs):
+        dialled.append(address)
+        raise ConnectionRefusedError
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [
+        (socket.AF_INET6 if ":" in address else socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 80)) for address in addresses])
+    monkeypatch.setattr(socket, "create_connection", dial)
+    monkeypatch.setattr(redirects.proxy_settings, "load", lambda: None)
+    return dialled
+
+
+@pytest.mark.parametrize("url", ["http://nas.home.example/", f"http://[{OUTSIDE_V6}]/"])
+def test_a_link_never_leads_to_an_ipv6_address(monkeypatch, url):
+    """At home every device can have one that looks like any website's."""
+    dialled = _answers(monkeypatch, OUTSIDE_V6)
+    monkeypatch.setenv("REPORTIT_LOCAL", "on")
+    with pytest.raises(PermissionError):
+        public_net.public_ip("nas.home.example", 80)
+    trace = redirects.trace_redirects(url)
+    assert trace["stopped"] == "error" and not dialled
+    assert "private" not in trace["error"]    # it may be an ordinary website, so nobody is accused
+    monkeypatch.setenv("REPORTIT_LOCAL", "off")
+    assert public_net.public_ip("nas.home.example", 80) == OUTSIDE_V6
+
+
+def test_a_website_with_both_kinds_is_reached_by_the_other_one(monkeypatch):
+    dialled = _answers(monkeypatch, OUTSIDE_V6, OUTSIDE_V4)
+    monkeypatch.setenv("REPORTIT_LOCAL", "on")
+    assert public_net.public_ip("shop.example", 443) == OUTSIDE_V4
+    redirects.trace_redirects("http://shop.example/")
+    assert {address[0] for address in dialled} == {OUTSIDE_V4}
+
+
 def test_dockers_own_ranges_are_refused_whole():
     for network in ("192.168.65.0/24", "192.168.127.0/24", "172.17.0.0/16", "172.31.0.0/16"):
         addresses = ipaddress.ip_network(network)
@@ -473,7 +724,7 @@ def test_dockers_own_ranges_are_refused_whole():
 
 def test_a_scan_with_everything_on_never_asks_the_website(copy, me, visits):
     me.post("/api/local/links", json={"on": True, "understood": True})
-    for message in (SMS, {"raw": (ROOT / "samples" / "phish-0ffice365.eml").read_text(encoding="utf-8")}):
+    for message in ({**SMS, "opens_links": True}, {"opens_links": True, "raw": (ROOT / "samples" / "phish-0ffice365.eml").read_text(encoding="utf-8")}):
         assert me.post("/api/scan", json=message).status_code == 200
     assert visits.asked    # other services were asked, so the list isn't empty by accident
     assert not [url for url in visits.asked if "catphish" in url]

@@ -11,23 +11,29 @@ are closed here.
 
 from __future__ import annotations
 
+import functools
 import gc
 import ipaddress
+import logging
 import os
 import re
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import PlainTextResponse
 from starlette.websockets import WebSocket
+
+# The one that shows in the server's own output.
+logger = logging.getLogger("uvicorn.error")
 
 _YES = ("1", "true", "on", "yes")
 
 # Shown once, before the first visit to a link. The pages get it from here.
 WARNING = ("The scammer's site will see your internet address and know the message was opened. "
-           "Your computer and home network stay out of reach.")
+           "It opens in a throwaway browser, never in yours.")
 
 # Only a server people visit has any of these.
 _SERVER_SETTINGS = (
@@ -43,6 +49,10 @@ _WEBSITE_ONLY = re.compile(
 
 # Files a container always has. Docker makes the first, Podman the second.
 _CONTAINER_FILES = ("/.dockerenv", "/run/.containerenv")
+_ROUTES = "/proc/net/route"
+# On a Mac, what this computer sends can arrive under this address of Docker
+# Desktop's own. Docker runs in a virtual machine there, away from the network.
+_DESKTOP, _DESKTOP_SYSTEMS = "192.168.65.1", ("linuxkit", "microsoft")
 
 
 def on() -> bool:
@@ -101,11 +111,42 @@ def published() -> tuple[str, int] | None:
     return host, int(port)
 
 
+def _gateway() -> str:
+    """The way out of this container, or "" if there is none."""
+    found = []
+    try:
+        lines = Path(_ROUTES).read_text(encoding="ascii").splitlines()[1:]
+    except (OSError, ValueError):
+        return ""
+    for line in lines:
+        try:
+            _, target, gateway, flags, _, _, metric, mask, *_ = line.split()
+            if int(target, 16) == int(mask, 16) == 0 and int(flags, 16) & 3 == 3:    # up, and a gateway
+                address = ipaddress.IPv4Address(int(gateway, 16).to_bytes(4, sys.byteorder))
+                found.append((int(metric), str(address)))
+        except (ValueError, OverflowError):
+            continue
+    return min(found)[1] if found else ""
+
+
+@functools.cache
+def _doors() -> tuple[str, ...]:
+    """Where this computer's own requests come from, seen from the container.
+
+    Docker sends them on from the gateway of the container's network, with its
+    userland proxy (which connects from there) and without it (a rule rewrites
+    the sender). Before Docker 28 a neighbour's computer can reach a port that is
+    published on 127.0.0.1 as well, but arrives under its own address."""
+    desktop = any(name in os.uname().release.lower() for name in _DESKTOP_SYSTEMS)
+    return tuple(filter(None, (_gateway(), _DESKTOP if desktop else "")))
+
+
 def check_address() -> None:
     """Stop, before the port opens, unless only this computer can reach it.
     Uvicorn is asked for the address it is about to open, because it can come from
     its command line, a setting or another program."""
     if published():
+        logger.info("CatPhish answers this computer only (%s).", ", ".join(_doors()) or "no gateway found")
         return
     import uvicorn
     servers = [thing for thing in gc.get_objects() if type(thing) is uvicorn.Config]
@@ -124,7 +165,8 @@ class Guard:
 
     A website can point its own name at 127.0.0.1, and any page can send a request
     there. The first still says that name in Host, the second its own address in
-    Origin. A browser never lets a page change either."""
+    Origin or that it is another site in Sec-Fetch-Site. A browser never lets a
+    page change any of them."""
 
     def __init__(self, app):
         self.app = app
@@ -132,6 +174,14 @@ class Guard:
     async def __call__(self, scope, receive, send):
         if scope["type"] not in ("http", "websocket"):
             return await self.app(scope, receive, send)
+        answer = send
+
+        async def send(message):
+            # No other page may use what we answer, not even as a picture or a script.
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message)["Cross-Origin-Resource-Policy"] = "same-origin"
+            await answer(message)
+
         if problem := _refusal(scope):
             if scope["type"] == "websocket":
                 return await WebSocket(scope, receive, send).close(code=1008)
@@ -146,7 +196,11 @@ class Guard:
 def _refusal(scope) -> str:
     headers = Headers(scope=scope)
     docker = published()
-    if not docker and not (scope.get("client") and _loopback(scope["client"][0])):
+    client = scope["client"][0].removeprefix("::ffff:") if scope.get("client") else ""
+    # The website's start script believes a proxy about who is asking. There is no
+    # proxy here, so whoever says there is one could be anybody.
+    if "x-forwarded-for" in headers or "forwarded" in headers or not (
+            _loopback(client) or docker and client in _doors()):
         return "CatPhish only answers the computer it runs on."
     ports = {scope["server"][1]} if scope.get("server") else set()
     if docker:
@@ -156,8 +210,9 @@ def _refusal(scope) -> str:
     if name.lower() not in ("127.0.0.1", "localhost") or (int(port) if re.fullmatch("[0-9]{1,5}", port) else
                                                          None if port else 80) not in ports:
         return f"Open CatPhish at http://127.0.0.1:{docker[1] if docker else min(ports, default=8000)}"
-    if scope["type"] == "http" and scope["method"] in ("GET", "HEAD", "OPTIONS"):
-        return ""
+    if scope["type"] == "http" and scope["method"] in ("GET", "HEAD", "OPTIONS") and (
+            headers.get("sec-fetch-mode") == "navigate" and headers.get("sec-fetch-dest", "document") == "document"):
+        return ""    # a person followed a link here
     origins = headers.getlist("origin")
     if origins:
         ours = origins[0] in (f"http://{hosts[0].lower()}", f"https://{hosts[0].lower()}") and len(origins) == 1

@@ -69,7 +69,10 @@ const CatPhishLocal = {
     });
   },
 
+  opens: false,    // what the page says now. A scan sends it along.
+
   words(opens) {
+    this.opens = opens;
     const stays = "CatPhish reads your message on this computer and doesn't save it. We check the websites and some "
       + "links in it with threat services. If an AI is set up, a filtered excerpt and our findings go to that "
       + "AI company. " + (opens ? "Every scan also opens links, which tells the sender you got the message."

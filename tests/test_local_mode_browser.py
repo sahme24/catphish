@@ -12,7 +12,7 @@ sync_api = pytest.importorskip("playwright.sync_api")
 SHOP, PERSONAL = "https://parcel-help.example/track", "https://parcel-help.example/confirm?token=abc123"
 TEXT = f"Your parcel is waiting: {SHOP} or {PERSONAL}"
 WARNING = ("The scammer's site will see your internet address and know the message was opened. "
-           "Your computer and home network stay out of reach.")
+           "It opens in a throwaway browser, never in yours.")
 
 
 @pytest.fixture(scope="module")
@@ -116,6 +116,37 @@ def test_opening_links_on_every_scan(home):
     box.click()
     page.locator("#visitsOn:enabled").wait_for()
     assert not box.is_checked() and not warning.count()
+
+
+def test_a_tab_opened_before_the_setting_changed_keeps_its_word(home):
+    page, visits = home
+    page.goto("/scan", wait_until="networkidle")
+    other = page.context.new_page()
+    other.goto("/scan", wait_until="networkidle")
+    other.locator("#visitsOn").click()
+    other.get_by_role("dialog").get_by_role("button", name="Turn it on").click()
+    other.locator("#visitsHelp", has_text="during every scan").wait_for()
+    assert "We only open a link when you press its button." in page.locator("#scanPrivacy").inner_text()
+    page.click("#modeSms")
+    page.fill("#rawInput", TEXT)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    assert not visits and page.get_by_role("button", name="Open this link safely").count() == 2
+
+
+def test_a_check_pressed_before_everything_arrived(home):
+    page, visits = home
+    held = []
+    page.route("**/static/local.js*", held.append)
+    page.goto("/scan", wait_until="domcontentloaded")
+    page.click("#modeSms")
+    page.fill("#rawInput", TEXT)
+    with page.expect_websocket() as live:
+        page.click("#analyze")
+        live.value.wait_for_event("framereceived")
+    held[0].continue_()
+    page.locator("#results").wait_for()
+    assert not visits
 
 
 def test_deleting_all_history(home):

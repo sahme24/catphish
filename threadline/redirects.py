@@ -50,7 +50,7 @@ from . import profiles
 from . import proxy as proxy_settings
 from .models import INFO, WARN, Finding, tidy
 from .privacy import is_sensitive_link
-from .public_net import public_address, public_ip
+from .public_net import public_address, public_ip, usable
 from .urlscan import SHORTENERS, _registered_domain, analyze_url, follow
 
 # How many links per message get traced. Matches the sandbox's default
@@ -159,6 +159,7 @@ _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']
 NO_RESOLVE = "the domain does not resolve"
 MALFORMED = "the domain name is malformed"
 PRIVATE = "it points to a private or internal network address"
+ONLY_IPV6 = "it only has an IPv6 address"
 
 # Why a trace that reached a page still can't say the chain ends there.
 STALLED = "the last page didn't finish loading"
@@ -412,7 +413,7 @@ def host_problem(host: str) -> str:
         address = info[4][0]
         if not public_address(address):
             return PRIVATE
-    return ""
+    return "" if usable(infos) else ONLY_IPV6
 
 
 def _is_web_url(url: str) -> bool:
