@@ -9,6 +9,23 @@ const SUN_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" st
 const BANNER_ID = "deep-investigation";
 
 const CatPhish = {
+  // Match the extension button and setup instructions to the current browser.
+  async extensionStore() {
+    const ua = navigator.userAgent;
+    const firefox = /Firefox\//.test(ua);
+    const chromium = /Chrome\//.test(ua) && !/OPR\//.test(ua);
+    const safari = /Safari\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
+    let name = firefox ? "Firefox" : /Edg\//.test(ua) ? "Edge" : "Chrome";
+    if (navigator.brave?.isBrave) {
+      try { if (await navigator.brave.isBrave()) name = "Brave"; } catch { /* Chrome store fallback */ }
+    }
+    const cfg = await fetch("/api/config").then(r => r.json()).catch(() => null);
+    const links = cfg?.extension_links || {};
+    const current = firefox ? links.firefox : chromium ? links.chrome : "";
+    const where = firefox || (chromium && !/Vivaldi\//.test(ua)) ? name : safari ? "Chrome or Firefox" : "your browser";
+    return { name, current, where, links };
+  },
+
   esc(s) {
     return (s ?? "").toString()
       .replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")
@@ -262,14 +279,11 @@ const CatPhish = {
         <span class="welcome">Hi, <b>${this.esc(user.name)}</b></span>
         <button class="btn outline pill sign-out">Sign out</button>`;
     } else {
-      // These must match real section ids in index.html -- there is no
-      // section#why any more, and a nav link to a missing anchor just
-      // silently does nothing.
       links = `
-        ${link("/#how", "How it works")}
+        ${link("/#answers", "Answers")}
         ${link("/#checks", "Checks")}
         ${link("/#trust", "Privacy")}
-        ${link("/#faq", "FAQ")}`;
+        ${link("/faq", "FAQ")}`;
       // The right side is a single quiet "Sign in"; the big
       // call to action lives in the hero and the floating pill instead.
       right = `<a href="/login" class="text-link">Sign in</a>`;
@@ -307,7 +321,7 @@ const CatPhish = {
 /* On Android, CatPhish can be added to the phone and then shows up in the
    Share menu (static/sw.js). Other systems don't offer websites that, so
    they get no manifest and no worker. The browser's install prompt is held
-   here for the button on the landing page. */
+   here for the buttons on the scan and FAQ pages. */
 if (/Android/i.test(navigator.userAgent) && "serviceWorker" in navigator) {
   const manifest = document.createElement("link");
   manifest.rel = "manifest";

@@ -13,14 +13,14 @@ from pathlib import Path
 import pytest
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
-PAGES = ["index.html", "scan.html", "history.html", "dashboard.html", "architecture.html",
+PAGES = ["index.html", "faq.html", "scan.html", "history.html", "dashboard.html", "architecture.html",
          "iphone.html", *sorted(p.relative_to(STATIC).as_posix() for p in (STATIC / "guides").glob("*.html"))]
 NAMES = re.compile(r"claude|anthropic", re.IGNORECASE)
 
 # Bring-your-own-key parts that must name the key they take.
 KEEP_BLOCKS = {
     "scan.html": [r'<details id="ownKeyCard".*?</details>'],
-    "index.html": [
+    "faq.html": [
         r'<details class="acc"><summary>Can I bring my own API key\?</summary>.*?</details>',
         r'<details class="acc"><summary>Where do I get an AI key\?</summary>.*?</details>',
     ],
