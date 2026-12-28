@@ -4,6 +4,7 @@ import base64
 import hashlib
 import os
 import re
+import time
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -67,6 +68,19 @@ def test_a_page_that_is_still_the_same_is_not_sent_again(client, path):
     assert client.get(path, headers={"If-None-Match": '"other"'}).content == first.content
 
 
+def test_a_browser_that_asks_in_other_ways_also_hears_not_changed(client):
+    tag = client.get("/").headers["etag"]
+    assert client.get("/", headers={"If-None-Match": "*"}).status_code == 304
+    assert client.get("/", headers=[("If-None-Match", '"other"'), ("If-None-Match", tag)]).status_code == 304
+    assert client.get("/", headers=[("If-None-Match", '"other"'), ("If-None-Match", '"more"')]).status_code == 200
+
+
+def test_the_front_page_has_one_address(client):
+    """At /static/index.html it would miss the store links and the bar for people signed in."""
+    reply = client.get("/static/index.html", follow_redirects=False)
+    assert reply.status_code == 307 and reply.headers["location"] == "/"
+
+
 @pytest.mark.parametrize("path", PAGES)
 def test_a_page_runs_only_our_files_and_its_own_scripts(client, path):
     page = client.get(path)
@@ -113,6 +127,17 @@ def test_a_release_shows_at_once(client, tmp_path, monkeypatch):
     assert len({tag for tag, _ in seen}) == 4
     assert ".a{order:3}" in seen[2][1] and "a note" not in seen[2][1]
     assert pages.name_of(tmp_path / "shared.js") in seen[3][1]
+
+
+def test_a_file_written_again_in_place_gets_a_new_name(tmp_path):
+    file = tmp_path / "shared.js"
+    file.write_text("v=1")
+    first, kept = pages.name_of(file), file.stat()
+    time.sleep(0.05)    # the system notes change times a few milliseconds apart
+    file.write_text("v=2")
+    os.utime(file, ns=(kept.st_atime_ns, kept.st_mtime_ns))    # the old modification time, put back
+    assert file.stat().st_mtime_ns == kept.st_mtime_ns and file.stat().st_size == kept.st_size
+    assert pages.name_of(file) == hashlib.sha256(b"v=2").hexdigest()[:12] != first
 
 
 def test_a_changed_letter_file_gets_a_new_name():
@@ -209,6 +234,8 @@ def test_a_browser_that_keeps_nothing_still_gets_the_bar(site):  # noqa: F811
         for theme in ("light", "dark"):
             page.click(".theme-toggle")
             assert page.evaluate("document.documentElement.dataset.theme") == theme
+            # The bar's script asks again once it is here, and must get the same answer.
+            assert page.evaluate("CatPhish.theme.get()") == theme
         page.click(".announce .dismiss")
         assert page.locator(".announce").count() == 0
     assert problems == []

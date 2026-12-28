@@ -209,9 +209,9 @@ const CatPhish = {
     // Dark by default (the redesign is built dark-first). Anyone
     // who already picked light keeps it: the stored choice still wins.
     get() {
-      let saved = null;
-      try { saved = localStorage.getItem("catphish-theme"); } catch { saved = null; }
-      return saved || "dark";
+      // A browser that keeps nothing still has the colours picked on this page.
+      try { return localStorage.getItem("catphish-theme") || "dark"; }
+      catch { return document.documentElement.dataset.theme || "dark"; }
     },
     set(mode) {
       try { localStorage.setItem("catphish-theme", mode); } catch { /* private mode */ }

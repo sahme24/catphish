@@ -95,12 +95,17 @@ logger = logging.getLogger(__name__)
 logger.addFilter(userkey.RedactingFilter())
 
 
+# Pages that only work as they should at their own address: the scan page has
+# its own rule, and the front page gets the store links and the bar there.
+_OWN_ADDRESS = {"scan.html": "/scan", "index.html": "/"}
+
+
 class _Files(StaticFiles):
-    """The files under /static. The scan page has its own rule, so it is only at /scan."""
+    """The files under /static. The pages in _OWN_ADDRESS are only at their own address."""
 
     async def get_response(self, path: str, scope):
-        if path == "scan.html":
-            return RedirectResponse("/scan")
+        if path in _OWN_ADDRESS:
+            return RedirectResponse(_OWN_ADDRESS[path])
         reply = await super().get_response(path, scope)
         # A browser may keep a file whose address names what is in it, and the
         # letters: a changed one gets a new file name (static/theme.css).
