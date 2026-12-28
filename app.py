@@ -628,12 +628,13 @@ def auth_extension_connect_page(request: Request) -> Response:
     """The Connect step, naming the account the extension will be signed in to."""
     user = db.user_for_session(request.cookies.get(_COOKIE, ""))
     who = (user.get("email") or user.get("name") or "") if user else ""
-    page = (STATIC / "extension-connect.html").read_text()
+    page = template = (STATIC / "extension-connect.html").read_text()
     if who:
         page = page.replace("ACCOUNT_NAME", html.escape(who))
     else:
         page = re.sub(r'\s*<p class="account">.*?</p>', "", page, count=1)
-    return HTMLResponse(page)
+    # The scripts it may run come from the file, never from the name put in it.
+    return HTMLResponse(page, headers={"Content-Security-Policy": pages.rules_for(template, _CSP)})
 
 
 @app.post("/auth/extension/connect")
@@ -658,8 +659,8 @@ def auth_extension_connect(request: Request, link: str = "") -> RedirectResponse
 
 
 @app.get("/auth/extension/done")
-def auth_extension_done() -> FileResponse:
-    return FileResponse(STATIC / "extension-done.html")
+def auth_extension_done() -> pages.Page:
+    return _page("extension-done.html")
 
 
 _EXT_CODE = re.compile(r"[A-Za-z0-9_-]{20,64}")
@@ -953,8 +954,8 @@ def auth_email_code(req: EmailSigninTyped, request: Request) -> Response:
 
 
 @app.get("/auth/email/verify")
-def page_email_verify() -> FileResponse:
-    return FileResponse(STATIC / "email-signin.html")
+def page_email_verify() -> pages.Page:
+    return _page("email-signin.html")
 
 
 @app.post("/auth/email/check")
@@ -3729,8 +3730,8 @@ def page_index(request: Request) -> Response:
 
 
 @app.get("/login")
-def page_login() -> FileResponse:
-    return FileResponse(STATIC / "auth.html")
+def page_login() -> pages.Page:
+    return _page("auth.html")
 
 
 @app.get("/architecture")
