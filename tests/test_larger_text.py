@@ -6,14 +6,14 @@ import pytest
 from test_older_eyes import DOUBLE, PHONE, _answer, _checked, app_module, site, visit  # noqa: F401
 
 ON_A_PHONE = {"width": 390, "user_agent": PHONE, "has_touch": True}
-PAGES = ["/", "/scan", "/iphone", "/privacy", "/terms"]
+PAGES = ["/", "/faq", "/scan", "/iphone", "/privacy", "/terms"]
 
 # The size of the letters in every piece of text that can be seen, without titles and drawings.
 SIZES = """() => {
   const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), sizes = {};
   for (let node; (node = walk.nextNode());) {
     const el = node.parentElement, words = node.data.trim();
-    if (words && el.checkVisibility() && !el.closest('h1, h2, h3, svg, script, style, [aria-hidden=true], .stage'))
+    if (words && el.checkVisibility() && !el.closest('h1, h2, h3, svg, script, style, [aria-hidden=true]'))
       sizes[words] = parseFloat(getComputedStyle(el).fontSize);
   }
   return sizes;
@@ -21,16 +21,20 @@ SIZES = """() => {
 
 # What lies over the words of the example, or reaches out of its window.
 COVERED = """() => {
-  const box = el => el.getBoundingClientRect(), mail = document.querySelector('#demoMail'), card = document.querySelector('#demoCard');
-  const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
   const out = [];
-  for (const el of document.querySelectorAll('#demo .stage-try > *')) if (over(box(el), box(mail))) out.push(el.textContent);
-  for (const el of document.querySelectorAll('#demoMessage .subject, #demoMessage b, #demoMessage p, #demoMessage .pay')) {
-    const words = document.createRange();
-    words.selectNodeContents(el);
-    if (over(box(words), box(card))) out.push(el.textContent);
+  for (const step of document.querySelectorAll('#layers .step')) {
+    const picture = step.querySelector('.fish, .mark').getBoundingClientRect();
+    const box = step.getBoundingClientRect();
+    for (const text of step.querySelectorAll('.say h3, .say p:not(.found), .found > span')) {
+      const words = document.createRange();
+      words.selectNodeContents(text);
+      for (const line of words.getClientRects()) {
+        if (line.left < picture.right || line.right > box.right + 1 || line.bottom > box.bottom + 1)
+          out.push(text.textContent);
+      }
+    }
   }
-  if (box(card).bottom > box(mail).bottom || box(card).top < box(mail).top) out.push('the answer is cut off');
+  if (document.querySelectorAll('#layers .step').length !== 8) out.push('missing layers');
   return out;
 }"""
 
@@ -91,7 +95,7 @@ def test_the_example_grows_with_the_browsers_letters(visit):  # noqa: F811
     assert page.evaluate(COVERED) == []
 
 
-@pytest.mark.parametrize("path", ["/", "/scan"])
+@pytest.mark.parametrize("path", ["/", "/faq", "/scan"])
 def test_the_news_and_the_menu_wrap_on_a_phone(visit, path):  # noqa: F811
     page = visit(path, **ON_A_PHONE)
     page.evaluate(DOUBLE)
@@ -152,7 +156,7 @@ def test_the_edge_of_the_text_box_can_be_seen(visit, theme):  # noqa: F811
 
 
 @pytest.mark.parametrize("path, after", [
-    ("/", "webScan"), ("/iphone", "/scan"), ("/privacy", None), ("/terms", None), ("/scan", "modeEmail")])
+    ("/", "webScan"), ("/faq", None), ("/iphone", "/scan"), ("/privacy", None), ("/terms", None), ("/scan", "modeEmail")])
 def test_the_first_tab_skips_the_menu(visit, path, after):  # noqa: F811
     page = visit(path)
     skip = page.locator("#skip")

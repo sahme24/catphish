@@ -61,86 +61,33 @@ def test_the_drawn_emails_get_the_answer_shown(app, hidden):
     assert (real["label"], real["advice"]) == (label, advice)
 
 
-def example_inbox() -> dict[str, dict]:
-    """The emails in the homepage example, by sender."""
-    block = INDEX.split("const MAIL = [", 1)[1].split("\n  ];", 1)[0]
-    mails = {}
-    for item in re.split(r"\n    (?=\{ from:)", block):
-        if "from:" not in item:
-            continue
-        one = {key: re.search(rf'\b{key}: "([^"]*)"', item) for key in ("from", "address", "subject", "answer", "button")}
-        one = {key: found.group(1) if found else "" for key, found in one.items()}
-        one["body"] = re.findall(r'"([^"]*)"', re.search(r"body: \[(.*?)\],\n", item, re.S).group(1))
-        mails[one["from"]] = one
-    return mails
-
-
-def as_sent(mail: dict, passes: bool, reply_to: str = "") -> bytes:
-    """The example as a real email. Its button, if any, goes to another site."""
-    domain, result = mail["address"].split("@")[1], "pass" if passes else "fail"
-    message = EmailMessage()
-    message["From"] = f'{mail["from"]} <{mail["address"]}>'
-    message["To"] = "jo@reader.example"
-    message["Subject"] = mail["subject"]
-    message["Date"] = "Tue, 22 Dec 2026 10:32:00 -0500"
-    message["Message-ID"] = f"<1@{domain}>"
-    message["Authentication-Results"] = (
-        f'mx.google.com; spf={result} smtp.mailfrom={mail["address"]}; '
-        f"dkim={result} header.i=@{domain}; dmarc={result} header.from={domain}")
-    if reply_to:
-        message["Reply-To"] = reply_to
-    message.set_content("\n\n".join(mail["body"]))
-    if mail["button"]:
-        paragraphs = "".join(f"<p>{line}</p>" for line in mail["body"])
-        message.add_alternative(f'{paragraphs}<a href="https://{domain.split(".")[0]}-form.example/now">{mail["button"]}</a>', subtype="html")
-    return message.as_bytes()
-
-
-def phone_email() -> dict:
-    """The email in the example phones get."""
-    block = INDEX.split("const MESSAGES = [", 1)[1].split("\n  ];", 1)[0]
-    item, = (one for one in re.split(r"\n    (?=\{ from:)", block) if 'subject: "' in one)
-    mail = {key: re.search(rf'\b{key}: "([^"]*)"', item).group(1)
-            for key in ("from", "address", "subject", "body", "tone", "answer", "advice")}
-    mail["link"] = re.search(r'link: \["([^"]*)", "([^"]*)"\]', item).groups()
-    return mail
-
-
 @pytest.mark.parametrize("hidden", ["x7", "northlane", "abc123"])
-@pytest.mark.parametrize("way", ["screenshot", "copied words", "whole email"])
-def test_the_phone_email_gets_the_answer_it_shows(way, hidden):
-    mail = phone_email()
-    body = f'{mail["body"]} {hidden.join(mail["link"])}'
+@pytest.mark.parametrize("way", ["screenshot", "copied words", "whole email", "text"])
+def test_the_message_in_the_layers_gets_the_answer_it_shows(way, hidden):
+    slip = INDEX.split('<div class="slip">')[1].split("</div>")[0]
+    sender, address = re.search(r'<b>([^<]+)</b> <span>([^<]+)</span>', slip).groups()
+    assert (sender, address) == ("TD Bank", "alerts@td-help.example")
+    assert slip.count('class="smudge"') == 1 and not re.search(r"[a-z0-9-]\.click", slip)
+    body = slip.split('<p>')[1].split('</p>')[0]
+    if way != "text":
+        body = re.sub(r'<span class="in-text">.*?</span>', "", body)
+    body = re.sub(r'<i class="smudge".*?</i>', hidden, body)
+    body = html.unescape(re.sub(r"<[^>]*>", "", body))
     if way == "whole email":
-        case = scan(as_sent({**mail, "body": [body], "button": ""}, passes=False), offline=True)
-    elif way == "screenshot":
-        seen = f'10:32\n{mail["subject"]}\n{mail["from"]}\n{mail["address"]}\n{body}'
-        case = scan_sms(seen, offline=True, from_picture=True)
+        message = EmailMessage()
+        message["From"] = f"{sender} <{address}>"
+        message["To"] = "jo@reader.example"
+        message["Authentication-Results"] = "mx.google.com; spf=fail; dkim=fail; dmarc=fail"
+        message.set_content(body)
+        case = scan(message.as_bytes(), offline=True)
     else:
-        case = scan_sms(body, offline=True)
+        if way == "screenshot":
+            body = f"{sender}\n{address}\n{body}"
+        if way == "text":
+            assert body.startswith("TD Bank: ")
+        case = scan_sms(body, offline=True, from_picture=way == "screenshot")
+    label, advice = re.search(r'<p class="answer">([^<]+)</p>\s*<p>([^<]+)</p>', INDEX).groups()
     real = answer(case)
-    assert {key: mail[key] for key in ("answer", "advice", "tone")} == {
-        "answer": real["label"], "advice": real["advice"], "tone": real["tone"]}
-
-
-def test_every_example_email_is_covered_here():
-    assert set(example_inbox()) == {"Parcel Desk", "TD Bank", "Dana Wells", "Maya Chen", "Quillbrook Books"}
-
-
-@pytest.mark.parametrize("sender", ["Parcel Desk", "TD Bank"])
-def test_example_scams_get_the_answer_they_show(sender):
-    mail = example_inbox()[sender]
-    assert answer(scan(as_sent(mail, passes=False), offline=True))["label"] == mail["answer"] == "Likely scam"
-
-
-def test_the_gift_card_example_is_a_warning_even_before_the_ai_review():
-    mail = example_inbox()["Dana Wells"]
-    case = scan(as_sent(mail, passes=True, reply_to="dana.wells@elsewhere.example"), offline=True)
-    assert outcome.for_score(case.score) != outcome.NOTHING_FOUND
-
-
-@pytest.mark.parametrize("sender", ["Maya Chen", "Quillbrook Books"])
-def test_ordinary_examples_show_nothing_found(sender):
-    mail = example_inbox()[sender]
-    case = scan(as_sent(mail, passes=True), offline=True)
-    assert mail["answer"] == "Nothing found" and outcome.for_score(case.score) == outcome.NOTHING_FOUND
+    assert real["label"] == label == "Likely scam"
+    assert real["tone"] == "bad"
+    assert real["advice"] == advice
