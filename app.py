@@ -16,7 +16,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import binascii
-import functools
 import hashlib
 import hmac
 import html
@@ -55,8 +54,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Route
 
 from threadline import (admission, agent, ai, cloaking, db, feeds, friendly, gmail_addon, inbound, injection, local_llm,
-                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, outlook_addin, playbooks,
-                        profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
+                        mailer, microsoft_signin, next_page, ocr, open_link, openrouter, outcome, outlook_addin, pages,
+                        playbooks, profiles, proxy, redirects, sandbox, senders, signatures, stats, trick, urlscan,
                         userkey)
 from threadline.advice import advice_for
 from threadline.models import OK, WARN, Finding, case_from_dict, case_score
@@ -100,7 +99,17 @@ class _Files(StaticFiles):
     """The files under /static. The scan page has its own rule, so it is only at /scan."""
 
     async def get_response(self, path: str, scope):
-        return RedirectResponse("/scan") if path == "scan.html" else await super().get_response(path, scope)
+        if path == "scan.html":
+            return RedirectResponse("/scan")
+        reply = await super().get_response(path, scope)
+        # A browser may keep a file whose address names what is in it, and the
+        # letters: a changed one gets a new file name (static/theme.css).
+        asked = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("v", [""])[-1]
+        if reply.status_code in (200, 304) and (
+                path.startswith("fonts/") and path.endswith(".woff2")
+                or asked and asked == pages.name_of(STATIC / path)):
+            reply.headers["Cache-Control"] = pages.FOREVER
+        return reply
 
 
 db.init_db()
@@ -235,14 +244,8 @@ _CSP = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
         "form-action 'self'; frame-ancestors 'none'")
 
 
-@functools.lru_cache(maxsize=4)
-def _own_scripts(page: Path, changed: int) -> str:
-    """The rule for a page that runs only our own files and the scripts written in
-    that page, each named by its fingerprint. `changed` is the file's time."""
-    _, *scripts = page.read_text(encoding="utf-8").split("<script>")
-    prints = " ".join("'sha256-" + base64.b64encode(hashlib.sha256(code.split("</script>")[0].encode()).digest()).decode() + "'"
-                      for code in scripts)
-    return _CSP.replace("script-src 'self' 'unsafe-inline'", f"script-src 'self' {prints}".rstrip())
+def _page(name: str, marks: str = "", whole: bool = False) -> pages.Page:
+    return pages.Page(STATIC / name, STATIC, _CSP, marks, whole)
 
 
 # What the pane in Outlook (outlook-addin/) needs on top, and nothing else: the
@@ -3711,8 +3714,13 @@ def share_fallback() -> RedirectResponse:
 
 
 @app.get("/")
-def page_index() -> FileResponse:
-    return FileResponse(STATIC / "index.html")
+def page_index(request: Request) -> Response:
+    """The front page comes in one piece, with the store links in it. Somebody who
+    has signed in here before sees no "Sign in" while the page asks who they are."""
+    marks = [f'data-{browser}="{html.escape(link)}"' for browser, link in _extension_links().items()]
+    if _COOKIE in request.cookies:
+        marks.append("data-known")
+    return _page("index.html", " ".join(marks), whole=True)
 
 
 @app.get("/login")
@@ -3721,13 +3729,13 @@ def page_login() -> FileResponse:
 
 
 @app.get("/architecture")
-def page_architecture() -> FileResponse:
-    return FileResponse(STATIC / "architecture.html")
+def page_architecture() -> Response:
+    return _page("architecture.html")
 
 
 @app.get("/iphone")
-def page_iphone() -> FileResponse:
-    return FileResponse(STATIC / "iphone.html")
+def page_iphone() -> Response:
+    return _page("iphone.html")
 
 
 @app.get("/iphone/CatPhish-Quick-Check.shortcut")
@@ -3738,24 +3746,23 @@ def quick_check() -> FileResponse:
 
 
 @app.get("/scan")
-def page_scan() -> FileResponse:
-    page = STATIC / "scan.html"
-    return FileResponse(page, headers={"Content-Security-Policy": _own_scripts(page, page.stat().st_mtime_ns)})
+def page_scan() -> Response:
+    return _page("scan.html")
 
 
 @app.get("/history")
-def page_history() -> FileResponse:
-    return FileResponse(STATIC / "history.html")
+def page_history() -> Response:
+    return _page("history.html")
 
 
 @app.get("/privacy")
-def page_privacy() -> FileResponse:
-    return FileResponse(STATIC / "privacy.html")
+def page_privacy() -> Response:
+    return _page("privacy.html")
 
 
 @app.get("/terms")
-def page_terms() -> FileResponse:
-    return FileResponse(STATIC / "terms.html")
+def page_terms() -> Response:
+    return _page("terms.html")
 
 
 # The "Check this email" button in Outlook. Off until CATPHISH_OUTLOOK_BUTTON is on.
@@ -3814,60 +3821,60 @@ app.router.routes += [Route(path, _OutlookButton(), include_in_schema=False)
 
 
 @app.get("/faq")
-def page_faq() -> FileResponse:
-    return FileResponse(STATIC / "faq.html")
+def page_faq() -> Response:
+    return _page("faq.html")
 
 
 @app.get("/guides")
-def page_guides() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "index.html")
+def page_guides() -> Response:
+    return _page("guides/index.html")
 
 
 @app.get("/guides/unpaid-toll-text-scam")
-def page_guide_unpaid_toll() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "unpaid-toll-text-scam.html")
+def page_guide_unpaid_toll() -> Response:
+    return _page("guides/unpaid-toll-text-scam.html")
 
 
 @app.get("/guides/parcel-delivery-text-scam")
-def page_guide_parcel() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "parcel-delivery-text-scam.html")
+def page_guide_parcel() -> Response:
+    return _page("guides/parcel-delivery-text-scam.html")
 
 
 @app.get("/guides/tax-refund-text-scam")
-def page_guide_tax_refund() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "tax-refund-text-scam.html")
+def page_guide_tax_refund() -> Response:
+    return _page("guides/tax-refund-text-scam.html")
 
 
 @app.get("/guides/fake-cra-message")
-def page_guide_cra() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "fake-cra-message.html")
+def page_guide_cra() -> Response:
+    return _page("guides/fake-cra-message.html")
 
 
 @app.get("/guides/canada-post-text-scam")
-def page_guide_canada_post() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "canada-post-text-scam.html")
+def page_guide_canada_post() -> Response:
+    return _page("guides/canada-post-text-scam.html")
 
 
 @app.get("/guides/407-etr-text-scam")
-def page_guide_407() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "407-etr-text-scam.html")
+def page_guide_407() -> Response:
+    return _page("guides/407-etr-text-scam.html")
 
 
 @app.get("/guides/interac-e-transfer-scam")
-def page_guide_interac() -> FileResponse:
-    return FileResponse(STATIC / "guides" / "interac-e-transfer-scam.html")
+def page_guide_interac() -> Response:
+    return _page("guides/interac-e-transfer-scam.html")
 
 
 @app.get("/dashboard")
-def page_dashboard() -> FileResponse:
-    return FileResponse(STATIC / "dashboard.html")
+def page_dashboard() -> Response:
+    return _page("dashboard.html")
 
 
 @app.get("/stats")
-def page_stats() -> FileResponse:
+def page_stats() -> Response:
     # The page itself is just a shell; the numbers come from
     # /api/admin/stats, which only answers the owner.
-    return FileResponse(STATIC / "stats.html")
+    return _page("stats.html")
 
 
 def _is_owner(user: dict | None) -> bool:

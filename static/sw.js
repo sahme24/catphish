@@ -11,7 +11,11 @@
 
 const INBOX = "shared-message";   // same name in scan.html
 
-self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  // Every other request goes straight to the network, without waking this worker.
+  if (event.addRoutes) event.addRoutes({ condition: { requestMethod: "GET" }, source: "network" });
+});
 self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", (event) => {
