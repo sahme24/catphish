@@ -6,7 +6,7 @@ import pytest
 from growth import growth
 from test_email_scams import mail
 
-from threadline.job_offers import JOB_TITLES, text_job_findings
+from threadline.job_offers import JOB_TITLES, _student_job, text_job_findings
 from threadline.playbooks import _BY_FINDING
 from threadline.scanner import SUSPICIOUS_AT, scan
 from threadline.sms import scan_sms
@@ -96,6 +96,13 @@ def test_long_messages_are_read_in_time(piece):
     def read(text):
         text_job_findings("We are hiring. Votre poste est pour vous. " + text, [])
     assert growth(read, (piece * 1000)[:900], (piece * 8000)[:7200]) < 4
+
+
+def test_a_long_sender_address_is_read_in_time():
+    """The sender's site is worked out once, not again for each address the message names."""
+    def read(n):
+        _student_job("University job. " + " ".join(f"q@{i}.a.example" for i in range(n // 8)), "a." * n + "example")
+    assert growth(read, 1_200, 9_600) < 3
 
 
 def test_a_long_message_with_many_links_is_read_in_time():
