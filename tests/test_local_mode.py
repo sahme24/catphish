@@ -27,6 +27,7 @@ SMS = {"raw": f"Your parcel is waiting: {SHOP} or {PERSONAL}", "kind": "sms"}
 LIVE = HOME.replace("http", "ws")    # the test client has another name for itself there
 WARNING = ("The scammer's site will see your internet address and know the message was opened. "
            "Your computer and home network stay out of reach.")
+THE_SITE = re.compile(r"catphishai\.com")
 
 
 @pytest.fixture(scope="module")
@@ -481,7 +482,7 @@ def test_a_scan_with_everything_on_never_asks_the_website(copy, me, visits):
 def test_the_code_names_the_website_only_where_it_reads_or_introduces_itself():
     named = {}
     for file in [ROOT / "app.py", *(ROOT / "threadline").rglob("*.py")]:
-        lines = [line.strip() for line in file.read_text(encoding="utf-8").splitlines() if "catphishai.com" in line]
+        lines = [line.strip() for line in file.read_text(encoding="utf-8").splitlines() if THE_SITE.search(line)]
         if lines:
             named[file.relative_to(ROOT).as_posix()] = lines
     assert named == {
@@ -490,15 +491,15 @@ def test_the_code_names_the_website_only_where_it_reads_or_introduces_itself():
         "threadline/reputation.py": ['_RDAP_HEADERS = {"User-Agent": "CatPhish/1.0 (+https://catphishai.com)",'],
         "threadline/openrouter.py": ['_REFERER = "https://catphishai.com"'],
         "threadline/stats.py": ["# A tag in a shared link, e.g. catphishai.com/?ref=linkedin. Only the tag is"]}
-    assert not any("catphishai.com" in source.url for source in feeds.SOURCES)
+    assert not any(THE_SITE.search(source.url) for source in feeds.SOURCES)
 
 
 def test_the_site_is_never_a_place_to_be_sent_to(copy, me):
     assert copy._CANONICAL_HOST is None
     for path in ("/", "/scan", "/history", "/dashboard", "/faq", "/guides", "/privacy", "/terms", "/architecture", "/api/history"):
         reply = me.get(path, follow_redirects=False)
-        assert "catphishai.com" not in reply.headers.get("location", "")
-        assert "catphishai.com" not in reply.headers.get("content-security-policy", "")
+        assert not THE_SITE.search(reply.headers.get("location", ""))
+        assert not THE_SITE.search(reply.headers.get("content-security-policy", ""))
 
 
 # ---- the website is as it was --------------------------------------------------
