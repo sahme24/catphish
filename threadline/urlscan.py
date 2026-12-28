@@ -569,12 +569,22 @@ _DEFANGED = re.compile(r"""\A\s*+hxxp(?=s?(?::|\[:\]))|"""
 
 def _defang(url: str, host: str) -> str:
     start = "hxxp" if url.startswith("http") else url[:4]
-    return _in_one_piece(start + url[4:].replace(host, _defang_host(host), 1))
+    return start + url[4:].replace(host, _defang_host(host), 1)
+
+
+_ENDS_A_LINK = re.compile(r"""[\s<>"']""")
+# Nobody opens or reads more of an address than this. Its site is always in here.
+_MOST_SHOWN = 8192
 
 
 def _in_one_piece(url: str) -> str:
-    """The same address with nothing left in it that would end it early in a text."""
-    return re.sub(r"""[\s<>"']""", lambda m: quote(m[0]), url)
+    """The same address, to show, with nothing left in it that would end it early in a text."""
+    if not _ENDS_A_LINK.search(url):
+        return url
+    piece = url[:_MOST_SHOWN]
+    for sign in set(_ENDS_A_LINK.findall(piece)):
+        piece = piece.replace(sign, "%20" if sign.isspace() else quote(sign))
+    return piece if len(piece) <= _MOST_SHOWN and len(url) <= _MOST_SHOWN else piece[:_MOST_SHOWN] + "..."
 
 
 def refang(text: str) -> str:
@@ -779,7 +789,8 @@ def _with_plain_login(link: str) -> str:
     login, at, place = rest[:cut].rpartition("@")
     if not (mark and login):
         return link
-    return scheme + mark + quote(login, safe=_PLAIN_MARKS, errors="replace") + at + place + rest[cut:]
+    # No real one is this long, and a link that has one is never opened.
+    return scheme + mark + quote(login[:2000], safe=_PLAIN_MARKS, errors="replace")[:2000] + at + place + rest[cut:]
 
 
 @lru_cache(maxsize=8192)
@@ -934,15 +945,21 @@ def _is_infra(url: str) -> bool:
     return host in _INFRA_HOSTS or _registered_domain(host) in INFRA_DOMAINS
 
 
-def _taken_out(start: str, rest: str) -> str:
+def _taken_out(start: str, rest: str, odd: bool = False) -> str:
     """A link that stood in another one, with nothing left in it that would end it
-    early. What says how it was written stays, so it gets the same warnings."""
+    early. What says how it was written stays, so it gets the same warnings. `odd`
+    is for a link that is never opened, whatever it holds."""
     where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", rest, re.S).groups()
-    return start + "\\".join(_quoted(part) for part in where.split("\\")) + _quoted(mark + more)
+    return start + "\\".join(_quoted(part, odd) for part in where.split("\\")) + _quoted(mark + more, odd)
 
 
-def _quoted(text: str) -> str:
-    return _NOT_IN_LINKS.sub(lambda m: quote(m.group()), text)
+def _quoted(text: str, odd: bool) -> str:
+    signs = _NOT_IN_LINKS.findall(text)
+    # A link of more than 4096 signs is never opened either, so there any space will do.
+    short = (odd or len(text) > 4096) and len(text) + 8 * len(signs) > 4096
+    for sign in set(signs):
+        text = text.replace(sign, "%20" if short and sign.isspace() else quote(sign))
+    return text
 
 
 def _as_a_link(value: str) -> str:
@@ -1109,18 +1126,19 @@ def _inside_safe_link(url: str, parsed) -> str:
         return ""
     link = _as_a_link(_DROPPED.sub("", inside[0].strip(_AT_THE_ENDS)))
     start = _WEB.match(link)
-    link = _taken_out(start[0], link[start.end():]) if start else ""
+    link = _taken_out(start[0], link[start.end():], odd=not _has_a_site(url)) if start else ""
     real = _safe_urlparse(link)
     return link if real.scheme in ("http", "https") and real.hostname else ""
 
 
-def unwrap_safe_link(url: str) -> str:
+def unwrap_safe_link(url: str, note: bool = False) -> str:
     """The real address inside a Microsoft Safe Links address.
 
     Outlook rewrites links to https://<place>.safelinks.protection.outlook.com/
     ?url=<real link>&data=<who it was sent to>. Judged as it stands, every
     wrapped link looks like Microsoft's own. Anything that isn't plainly one
-    real web link inside Microsoft's wrapper is returned unchanged."""
+    real web link inside Microsoft's wrapper is returned unchanged. With `note`, one
+    from an oddly written wrapper starts so that in_an_odd_wrapper knows it."""
     odd = False
     for _ in range(5):    # a forwarded message can be wrapped more than once
         if "safelinks" not in url.lower():
@@ -1130,13 +1148,20 @@ def unwrap_safe_link(url: str) -> str:
             break
         odd = odd or not _has_a_site(url)
         url = inside
-    if odd and _has_a_site(url):    # still an odd link (see Way), also without its wrapper
+    if odd and (note or _has_a_site(url)):      # still an odd link (see Way), also without its wrapper
         start = _WEB.match(url)
-        url = f"{start[1]}:\\\\{url[start.end():]}"
+        url = start[1] + (":\\\\\\" if note else ":\\\\") + url[start.end():]
     return url
 
 
-def unwrap_safe_links(text: str) -> str:
+def in_an_odd_wrapper(url: str) -> bool:
+    """Whether a link stands in another one that is written oddly."""
+    if re.match(r"https?:\\{3}(?!\\)", url, re.I):
+        return True
+    return not _has_a_site(url) and len(follow(url).steps) > 1
+
+
+def unwrap_safe_links(text: str, note: bool = False) -> str:
     """The same for every wrapped link in a text, with or without its https, so
     the checks that read the words see where the links really go."""
     def real(match: re.Match) -> str:
@@ -1145,7 +1170,7 @@ def unwrap_safe_links(text: str) -> str:
         wrapped = refang(link)
         if not _WEB.match(wrapped):
             wrapped = "https://" + wrapped
-        found = unwrap_safe_link(wrapped)
+        found = unwrap_safe_link(wrapped, note)
         # Where it wouldn't be seen as a link, the wrapped one says more.
         return whole if found == wrapped or not URL_RE.match(found) else found + whole[len(link):]
     return _LINK_OR_WRAPPED_RE.sub(real, text)
@@ -1163,17 +1188,24 @@ def _other_site(domain: str, text: str, counters: bool = False) -> str:
 
 
 def _find(text: str) -> list[str]:
-    return [refang(match.rstrip(".,;")) for match in URL_RE.findall(unwrap_safe_links(text))]
+    return [refang(match.rstrip(".,;")) for match in URL_RE.findall(unwrap_safe_links(text, note=True))]
 
 
 _ONE_WORD = re.compile(r"(?:[\w-]*@)?(?:[a-z_-][\w-]*)?", re.I | re.A)
-# What Windows writes after the name of a shared folder that is reached over the web.
-_SHARE_PORT = re.compile(r"(?:@(?:ssl|\d{1,5}))+\Z", re.I | re.A)
 # Names and numbers that only work inside a network, at home or at work.
 _AT_WORK = frozenset("local internal lan arpa home corp localdomain".split())
 _INSIDE = re.compile(
     r"(?:10|127|192\.168|169\.254|172\.(?:1[6-9]|2[0-9]|3[01]))\.[0-9.]+|"
     r"[0:]+:0*1|(?:f[cd][0-9a-f]|fe[89ab])[0-9a-f]:[0-9a-f:.]+(?:%.*)?", re.I)
+
+
+def _without_share_port(name: str) -> str:
+    """The name of a shared folder without what Windows writes after it when it is
+    reached over the web: files@SSL@8080 is files."""
+    parts = name.split("@")
+    while len(parts) > 1 and re.fullmatch(r"ssl|\d{1,5}", parts[-1], re.I | re.A):
+        parts.pop()
+    return "@".join(parts)
 
 
 def _only_inside(site: str) -> bool:
@@ -1186,7 +1218,7 @@ def _in_a_tag(href: str) -> str:
     """The web link a tag holds, or ""."""
     href = _DROPPED.sub("", href)
     if _SLASHES.match(href):    # webmail is on https, so that is what opens
-        name = _SHARE_PORT.sub("", re.match(r"[/\\]*([^/\\?#]*)", href)[1])
+        name = _without_share_port(re.match(r"[/\\]*([^/\\?#]*)", href)[1])
         # With no dot in it, it is a folder on a network at work: \\files\sales.
         if _ONE_WORD.fullmatch(name):
             return ""
@@ -1199,7 +1231,7 @@ def _in_a_tag(href: str) -> str:
                 site = _safe_urlparse("https://" + name).hostname
             if not site or "." not in name + site and ":" not in site or "@" not in name and _only_inside(site):
                 return ""
-    return unwrap_safe_link(refang(href)) if href.lower().startswith(("http", "hxxp")) else ""
+    return unwrap_safe_link(refang(href), note=True) if href.lower().startswith(("http", "hxxp")) else ""
 
 
 # A message can hold tens of thousands of links, and only this many get read with
@@ -1365,7 +1397,7 @@ def analyze_url(url: str, anchor_text: str = "", way: Way | None = None) -> UrlI
         flags.append(f"link text shows {shown} but points to {domain}")
 
     host = (_safe_urlparse(opened).hostname or "").lower()
-    return UrlInfo(url=sent, domain=domain, defanged=_defang(opened, host), flags=flags, goes_to=url if url != sent else "")
+    return UrlInfo(url=sent, domain=domain, defanged=_in_one_piece(_defang(opened, host)), flags=flags, goes_to=url if url != sent else "")
 
 
 _SHARED_SITES = frozenset(_registered_domain(host) for host in SHARED_HOSTS)

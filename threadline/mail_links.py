@@ -146,10 +146,11 @@ def _short_link_shown(end: str, text: str, found: dict[str, list[str]]) -> bool:
     return any(value.rstrip("/") == shown[0].rstrip("/") for values in given for value in values)
 
 
-def read(body_text: str, pages: list[str], sender: str = "", proven: bool = False) -> list[UrlInfo]:
+def read(body_text: str, pages: list[str], sender: str = "", proven: bool = False, only_shown: set[str] | None = None) -> list[UrlInfo]:
     """Every link in an email, judged. `sender` is the address it says it's from,
     `proven` whether a sign-in check showed that it really is. Of more than
-    MOST_LINKS, the first and the last ones."""
+    MOST_LINKS, the first and the last ones. The addresses of pictures, which nobody
+    can click, are added to `only_shown`."""
     found, pictures = collect_urls(body_text, *pages)
     home = sender.rsplit("@", 1)[-1].lower()
     home = "" if home in FREEMAIL or is_shared_site(home) else home
@@ -184,6 +185,8 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
             info.flags = list(dict.fromkeys(info.flags + more.flags))
             info.domain = more.domain or info.domain
         links.append(info)
+        if only_shown is not None and url in pictures:
+            only_shown.add(info.url)
     # Next to an address we couldn't read, an empty one may be a piece of it.
     if any(not info.domain or UNPARSEABLE in info.flags for info in links):
         links += [analyze_url(url) for url in empty]
