@@ -717,7 +717,8 @@ _HOW_IN = re.compile(rf"\s(?P<how>{_HOW})\b(?P<rest>.*)", re.I)
 # name such as "from the Crypto.com team".
 _FROM_A_SCAM = re.compile(rf"\s+from\s+(?:the|your|an?)\s+(?:{_WORD}){{0,2}}?(?-i:(?=[a-z]))(?:{_SCAM_WORDS})\b", re.I)
 # Where a sentence goes on after a "no": "doesn't use your name and asks for your password".
-_AND_THEN = re.compile(rf"\s+and\s+(?={_DOES}\b)", re.I)
+# Read after the spaces are made single (sounds_fine), so one space each side is enough.
+_AND_THEN = re.compile(rf"\sand\s(?={_DOES}\b)", re.I)
 _HAS = ("with", "containing", "including")
 _NEGATION = re.compile(r"\b(?:no|not|without|never|nothing|none|zero)\b|n['\u2019]t\b", re.I)
 # A sentence ends at a full stop, even inside quotes or bold, and at a new line.
