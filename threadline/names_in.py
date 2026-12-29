@@ -11,19 +11,28 @@ _MOST_ALONE = 100
 # email needs: a thousand sites of 300 letters. The rest, longer than any real site's name, are
 # each looked for on their own.
 _MOST_TOGETHER = 300_000
+# A longer name is always looked for on its own: a search for a long name skips through a text
+# quickly, and a long name would take far more room together than its text does.
+_LONGEST_TOGETHER = 300
+# A letter beyond the first 256 takes this much more room, the first time it comes.
+_WIDE_LETTER = 8
 
 
 class Names:
     """Names to look for in texts. Each text is read once for all of them."""
 
-    def __init__(self, names: list[str]):
+    def __init__(self, names: list[str], room: int = _MOST_TOGETHER):
+        """`room` is how many letters at most are found together, such as a part of the text the
+        names are looked for in, so that finding them never takes much more room than the text."""
         self._alone, self._together = list(dict.fromkeys(names)), None
         if len(self._alone) > _MOST_ALONE:
-            by_length, size, together = sorted(self._alone, key=len), 0, 0
+            by_length, size, together, wide = sorted(self._alone, key=len), 0, 0, set()
             for name in by_length:
-                size += len(name)
-                if size > _MOST_TOGETHER:
+                new = {letter for letter in name if letter > "\xff"} - wide
+                size += len(name) + _WIDE_LETTER * len(new)
+                if size > min(room, _MOST_TOGETHER) or len(name) > _LONGEST_TOGETHER:
                     break
+                wide |= new
                 together += 1
             # A few names cost less each on their own than one reading of a long text for them all.
             if together > _MOST_ALONE:

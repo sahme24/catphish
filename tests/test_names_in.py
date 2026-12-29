@@ -1,6 +1,7 @@
 """Which of many names stand in a text, such as the sites an email links to in the note above it."""
 
 import random
+import tracemalloc
 
 import pytest
 from growth import growth
@@ -38,3 +39,22 @@ def test_names_in_rare_letters_are_found_in_time():
     letters they hold."""
     names = {n: [f"{chr(0x20000 + i)}a.example" for i in range(n)] for n in (150, 1200)}
     assert growth(lambda n: Names(names[n]).found_in("~" * (1000 * n)), 150, 1200) < 3
+
+
+@pytest.mark.parametrize("kind, room, most", [("long", None, 500_000), ("rare letters", None, 10_000_000),
+                                              ("short", 100_000, 3_500_000)])
+def test_finding_names_together_takes_little_room(kind, room, most):
+    """A name longer than any site's is looked for on its own, a letter beyond the first 256 takes
+    room of its own, and no more letters go together than the room given: each name is still found
+    just where `in` finds it, without a tree many times the size of the text."""
+    names = {"long": [f"{i:05}" + "y" * 2900 for i in range(102)],
+             "rare letters": ["://" + "".join(chr(0x20000 + 90 * i + j) for j in range(90)) for i in range(3000)],
+             "short": [f"://{i:06}aaaaaaa" for i in range(20000)]}[kind]
+    tracemalloc.start()
+    try:
+        found = Names(names) if room is None else Names(names, room=room)
+        assert tracemalloc.get_traced_memory()[1] < most     # without the limits: 5, 30 and 5.6 MB
+    finally:
+        tracemalloc.stop()
+    text = " ".join(names[::7])
+    assert found.found_in(text) == {name for name in names if name in text}

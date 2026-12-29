@@ -1280,8 +1280,11 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         held = [item for part in parts if (part is msg or not part.get_filename()) and not part.is_multipart()
                 and not _shown(part) and part.get_content_type() not in _NOT_WORDS for item in _held(part)]
         # Thousands of parts would each search the whole paste, so their links are all found in one reading.
-        asked = dict.fromkeys(text.strip() for text, _, data in held if data is not None and (data or not words_above))
-        written = Names(list(asked)).found_in(pasted) if pasted else set()
+        written = set()
+        if pasted:
+            asked = dict.fromkeys(text.strip() for text, _, data in held if data is not None and (data or not words_above))
+            # Finding them together takes room, so never much more than the paste itself takes.
+            written = Names(list(asked), room=len(pasted) // 4).found_in(pasted)
         into = {"shows": (texts,), "also": (also, links), "links": (links,)}
         for text, place in dict.fromkeys((text, place) for text, place, data in held if data is None or bool(pasted) and (
                 words_above and not data or text.strip() in written)):
