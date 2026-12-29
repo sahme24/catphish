@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -577,6 +578,8 @@ EARLIER = ("This result also counts an earlier check of this message, which make
            "than this AI review.")
 LATER_PAGE = ("This result also counts a page opened after this AI review, which makes it more careful "
               "than the review.")
+# When the AI's own score warns and its explanation calls the message fine.
+MIXED = "The AI review's score warns about this message, but its explanation called it fine, so the explanation is left out."
 
 
 def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = None) -> dict:
@@ -585,22 +588,61 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
 
     A result can be more serious than the AI's own answer. Then an explanation
     that calls the message fine, or a step like "go ahead and sign in", would
-    argue with the result above it. The score isn't touched here.
+    argue with the result above it. The same goes for an AI whose score warns
+    while its words call the message fine. The score isn't touched here.
 
     `own` is what our checks say without any AI or earlier check. When that is
     milder than the result, they don't get the credit for it.
     """
-    if outcome.for_score(opinion["risk_score"]) not in outcome.milder_than(key):
-        return opinion
     # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
-    earlier = own in outcome.milder_than(key)
-    return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
+    if outcome.for_score(opinion["risk_score"]) in outcome.milder_than(key):
+        earlier = own in outcome.milder_than(key)
+        return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
+    if key != outcome.NOTHING_FOUND and sounds_fine(opinion["summary"]):
+        return {**opinion, "actions": [], "summary": MIXED + _counted(findings)}
+    return opinion
+
+
+# How an explanation calls a message fine, and words that take that back. Only its first
+# sentence is read: that is where it says what it makes of the message, and the later ones
+# say what it checked ("no suspicious links"). Anything unsure counts as not fine.
+_FINE = (r"(?:genuine|legitimate|legit|authentic|safe|harmless|benign|normal|ordinary|routine|real|"
+         r"trustworthy|standard|typical|simple|official|valid)(?!-)")
+_CALLS_IT_FINE = re.compile(rf"""\b(?:
+    (?:is|are|appears?|seems?|looks?|reads?)\s+(?:to\s+be\s+|like\s+|as\s+)?(?:likely\s+|most\s+likely\s+|probably\s+)?
+        (?:an?\s+)?(?:entirely\s+|completely\s+|perfectly\s+|fully\s+)?{_FINE}
+  | safe\s+to\s+(?:open|use|click|follow|reply|trust|read|ignore|act)
+  | not\s+(?:a\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)
+)\b""", re.I | re.X)
+_TAKES_IT_BACK = re.compile(r"""\b(?:
+    scam\w*|phish\w*|fraud\w*|fake|impersonat\w*|spoof\w*|malicious|suspicious|
+    but|however|although|though|yet|while|whereas|unless|until|only|except\w*|apart\s+from|other\s+than|
+    first\s+glance|surface|pretend\w*|claim\w*|suppos\w*|alleged\w*|pos(?:es|ing)\s+as|disguis\w*|mimic\w*|
+    imitat\w*|may|might|could|not|\w+n['\u2019]t|cannot|never|no\s+longer|nothing|hardly|barely|far\s+from|
+    risk\w*|danger\w*|caution\w*|careful\w*|warning|threat\w*|trick\w*|decept\w*|mislead\w*|attempt\w*|
+    steal\w*|credential\w*|look-?alike|designed|urgen\w*|pressur\w*|mismatch\w*|unusual|red\s+flags?|avoid|
+    harvest\w*|lure\w*|bait|extort\w*|ransom\w*|hack\w*|compromis\w*|unauthori[sz]ed|alarm\w*
+)\b""", re.I | re.X)
+_SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+
+
+def sounds_fine(summary: str) -> bool:
+    """True when an AI's explanation opens by calling the message fine, with nothing in that
+    sentence that takes it back, as in "looks legitimate, but the link goes elsewhere"."""
+    summary = summary.strip()
+    end = _SENTENCE_END.search(summary)
+    first = summary[:end.start()] if end else summary
+    return bool(_CALLS_IT_FINE.search(first)) and not _TAKES_IT_BACK.search(_CALLS_IT_FINE.sub(" ", first))
 
 
 def more_careful(findings=()) -> str:
     """What to say in place of words that are milder than the result."""
-    enough = sum(f.weight for f in findings) >= SUSPICIOUS_AT
-    return _MORE_CAREFUL + (_most_telling(findings) if enough else "")
+    return _MORE_CAREFUL + _counted(findings)
+
+
+def _counted(findings) -> str:
+    """What counted most, when our checks found enough for a warning by themselves."""
+    return _most_telling(findings) if sum(f.weight for f in findings) >= SUSPICIOUS_AT else ""
 
 
 def is_ours(summary: str) -> bool:
