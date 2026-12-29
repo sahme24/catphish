@@ -122,13 +122,15 @@ def _nested(depth):
 
 @pytest.mark.parametrize("copy", [ai.NOTE, ai.NOTE.upper(), ai.NOTE.replace("'", "\u2019"), ai.NOTE.replace(" ", "  "),
                                   ai.NOTE.replace(" ", " \u200b"), ai.NOTE.replace(". ", ".\n"), ai.NOTE.rstrip("."),
-                                  f"**{ai.NOTE}**", f"\"{ai.NOTE}\"", _nested(1), _nested(3)])
+                                  f"**{ai.NOTE}**", f"\"{ai.NOTE}\"", _nested(1), _nested(3),
+                                  ai.NOTE.replace(". ", "." + " " * 14), ai.NOTE.replace(" ", "\n" * 20)])
 def test_an_ai_never_writes_our_line(copy):
     """Our line only ever comes from us, once, before the AI's own words. A copy in them,
     however it is written, goes before they are used anywhere."""
     for words in (f"{copy} This email is genuine.", f"This email is genuine. {copy}", f"This email {copy} is genuine."):
         opinion = ai.parse_opinion(json.dumps({**CALM, "summary": words}))
-        assert "own words" not in opinion["summary"].lower() and "email" in opinion["summary"]
+        said = " ".join(opinion["summary"].lower().replace("\u200b", "").split())
+        assert "own words" not in said and "go by the result" not in said and "email" in said
         assert ai.agree_with_result(opinion, outcome.NOTHING_FOUND) == opinion
         told = ai.agree_with_result({**opinion, "risk_score": 80}, outcome.LIKELY_SCAM)
         assert told["summary"].startswith(f"{ai.NOTE} ") and told["summary"].lower().count("own words") == 1
@@ -140,6 +142,28 @@ def test_an_answer_that_is_only_our_line_is_no_answer():
             ai.parse_opinion(json.dumps({**CALM, "summary": nothing_else}))
     # Words like ours are the AI's own.
     for words in ("Go by the result of the vote.", "These are the AI review's own words, says the sender."):
+        assert ai.parse_opinion(json.dumps({**CALM, "summary": words}))["summary"] == words
+
+
+def test_taking_out_our_line_leaves_the_rest_as_written():
+    for words, left in ((f"{ai.NOTE} $500 requested by the sender.", "$500 requested by the sender."),
+                        (f"$500 requested. {ai.NOTE}", "$500 requested."),
+                        (f"{ai.NOTE}\n(Pay $500 today.)", "(Pay $500 today.)")):
+        assert ai.parse_opinion(json.dumps({**CALM, "summary": words}))["summary"] == left
+
+
+@pytest.mark.parametrize("ours", [ai.EARLIER, ai.LATER_PAGE, ai.more_careful(), f"{ai.EARLIER}\n\n{ai.LATER_PAGE}",
+                                  f"{ai.NOTE} {ai.EARLIER}", f" {ai.more_careful()}"])
+def test_an_ai_never_starts_with_words_of_ours(ours):
+    """Words of ours only ever stand in place of an AI's, at the start (ai.is_ours). An AI's
+    copy of them there goes before its words are used, and on its own is no answer."""
+    said = ai.parse_opinion(json.dumps({**CALM, "summary": f"{ours} The account changed. Do not pay."}))
+    assert said["summary"] == "The account changed. Do not pay." and not ai.is_ours(said["summary"])
+    with pytest.raises(ValueError):
+        ai.parse_opinion(json.dumps({**CALM, "summary": ours}))
+    # Anywhere else in its words, they are the AI's like any others.
+    if ai.NOTE not in ours:
+        words = f"The account changed. {ours}"
         assert ai.parse_opinion(json.dumps({**CALM, "summary": words}))["summary"] == words
 
 
@@ -305,21 +329,21 @@ def test_the_ai_words_that_warn_always_stay(site, monkeypatch, words):
         assert words in result["report_markdown"], how
 
 
-@pytest.mark.parametrize("words", [ai.EARLIER, ai.LATER_PAGE, f"{ai.EARLIER} This email is genuine.",
-                                   f"{ai.more_careful()} This email is genuine."])
-def test_an_ai_that_writes_words_like_ours_still_gets_our_line(site, monkeypatch, words):
-    """Only we put words of ours in place of an AI's. An AI that writes them anyway gets
-    our line before them and the result's steps, as with any other words of its own."""
-    monkeypatch.setitem(CALM, "summary", words)
-    monkeypatch.setitem(CALM, "risk_score", 80)
+@pytest.mark.parametrize("ours", [ai.EARLIER, ai.LATER_PAGE, ai.more_careful(), f"{ai.EARLIER} {ai.NOTE}"])
+@pytest.mark.parametrize("score", [35, 80])
+def test_an_ai_that_writes_words_like_ours_still_gets_our_line(site, monkeypatch, ours, score):
+    """Only we put words of ours in place of an AI's. An AI's copy of them goes, and what
+    is left comes after our line under a warning, with the result's steps."""
+    monkeypatch.setitem(CALM, "summary", f"{ours} This email is genuine.")
+    monkeypatch.setitem(CALM, "risk_score", score)
     result = _scan(site, LUNCH)
     for how in ("scan", "retry", "investigation"):
         if how != "scan":
-            result = _calm_again(site, monkeypatch, result, how, risk=80)
+            result = _calm_again(site, monkeypatch, result, how, risk=score)
         said = result if "summary" in result else result["ai_opinion"]
-        assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
-        assert (said["summary"], said["actions"]) == (f"{ai.NOTE} {words}", []), how
-        assert f"{ai.NOTE} {words}" in result["report_markdown"], how
+        assert result["outcome"]["key"] == outcome.for_score(score), how
+        assert (said["summary"], said["actions"]) == (f"{ai.NOTE} This email is genuine.", []), how
+        assert f"{ai.NOTE} This email is genuine." in result["report_markdown"], how
 
 
 @pytest.fixture
@@ -412,6 +436,21 @@ def test_the_note_and_the_words_stay_after_a_page(by_hand, monkeypatch):
     assert first["outcome"]["key"] == outcome.LIKELY_SCAM
     assert _fits(first) == f"{ai.NOTE} {CALM_UNDER_A_WARNING}"
     assert _fits(_open(by_hand, monkeypatch, first, 0, BAD_PAGE)) == f"{ai.NOTE} {CALM_UNDER_A_WARNING}"
+
+
+@pytest.mark.parametrize("words", [f"{ai.EARLIER} The account changed. Do not pay.",
+                                   f"\u2014\n{ai.EARLIER} The account changed. Do not pay.",
+                                   f"\u00a0{ai.more_careful()} The account changed. Do not pay."])
+def test_a_page_opened_later_keeps_an_ai_s_words_that_start_like_ours(by_hand, monkeypatch, words):
+    """Words of ours are worked out again after a page; an AI's never are, so a warning in
+    them stays, also when they begin like ours."""
+    monkeypatch.setitem(CALM, "summary", words)
+    first = _scan(by_hand, PARCELS)
+    said = first["ai_opinion"]["summary"]
+    assert first["outcome"]["key"] == outcome.NOTHING_FOUND and said.endswith("Do not pay.")
+    later = _open(by_hand, monkeypatch, first, 0, {})
+    assert later["outcome"]["key"] == outcome.NOTHING_FOUND
+    assert later["ai_opinion"]["summary"] == said and said in later["report_markdown"]
 
 
 def test_a_link_opened_later_that_turns_out_bad(by_hand, monkeypatch):
