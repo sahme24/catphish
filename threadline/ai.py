@@ -619,10 +619,9 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
     if outcome.for_score(opinion["risk_score"]) in outcome.milder_than(key):
         earlier = own in outcome.milder_than(key)
         return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
-    # Our line once, however often this runs, and only before the AI's own words.
+    # Every opinion here is an AI's answer, so these are its words, even ones that read
+    # like ours: an AI can copy them. Our line once, however often this runs.
     words = opinion["summary"].removeprefix(NOTE).lstrip()
-    if is_ours(words):
-        return opinion
     if key == outcome.NOTHING_FOUND:
         return opinion if words == opinion["summary"] else {**opinion, "summary": words}
     return {**opinion, "actions": [], "summary": f"{NOTE} {words}".rstrip()}
