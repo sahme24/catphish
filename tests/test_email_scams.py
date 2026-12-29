@@ -180,7 +180,7 @@ def test_a_forward_with_a_site_for_every_link_is_read_in_time():
 
 
 @pytest.mark.parametrize("sites", [["sign-here.example", "docusign.net"], ["docusign.net", "sign-here.example"]])
-@pytest.mark.parametrize("alone, together", [(100, 600_000), (0, 600_000), (0, 0)])
+@pytest.mark.parametrize("alone, together", [(100, 300_000), (0, 300_000), (0, 0)])
 def test_a_docusign_link_below_clears_no_copy(monkeypatch, sites, alone, together):
     """A copy of a DocuSign email that passes on another one, with DocuSign's own link only
     in the part below, is still a copy, however the sites are looked for."""
