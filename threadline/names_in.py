@@ -25,7 +25,9 @@ class Names:
                 if size > _MOST_TOGETHER:
                     break
                 together += 1
-            self._alone, self._together = by_length[together:], _Tree(by_length[:together])
+            # A few names cost less each on their own than one reading of a long text for them all.
+            if together > _MOST_ALONE:
+                self._alone, self._together = by_length[together:], _Tree(by_length[:together])
 
     def found_in(self, text: str, known: set[str] | frozenset[str] = frozenset()) -> set[str]:
         """The names that stand somewhere in the text, besides those already known."""
