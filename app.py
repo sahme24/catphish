@@ -1715,14 +1715,53 @@ def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: sende
     history does."""
     kept, score = db.standing(user_id, row, case.case_id)
     if kept and shown["outcome"]["key"] in outcome.milder_than(kept):
-        view.quiet = False
+        quiet, view.quiet = view.quiet, False    # only for this result
         shown = _shown_result(case, replace(run, at_least=kept), view)
+        view.quiet = quiet
         shown["checks"] = [{"name": "Earlier check", "status": outcome.HIT, "detail":
                             "You checked this same message a short while ago, and that check found more. "
                             "Its warning still counts."}, *shown["checks"]]
     if shown["outcome"]["key"] == kept:
         shown["score"] = max(shown["score"], score)
     return shown
+
+
+def _alone(case, run: outcome.Run, view: senders.View | None) -> str:
+    """The result of this scan as it stands, without any other check of the message."""
+    run = replace(run, at_least="")
+    shown = outcome.present(case, run)
+    return (senders.apply(replace(view), shown, case, run) if view else shown)["outcome"]["key"]
+
+
+def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
+    """The result of our own checks: no AI's answer, now or before, and no earlier
+    check. It comes from the findings, the way a scan adds them up, because the
+    case's score and verdicts can hold an earlier AI's points."""
+    total = min(sum(f.weight for f in case.findings), 100)
+    verdict = outcome.verdict_for(total)
+    # The AI still ran: without one, checks that lean on it would read as failed.
+    return _alone(replace(case, score=total, verdict=verdict, rules_verdict=verdict),
+                  replace(run, ai_flagged=False), view)
+
+
+def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: senders.View | None) -> dict:
+    """The opinion with words that fit the result `shown`. Call it last."""
+    return ai.agree_with_result(opinion, shown["outcome"]["key"], case.findings, _own_result(case, run, view))
+
+
+def _words_after_a_page(summary: str, before: str, case, shown: dict, run: outcome.Run,
+                        view: senders.View | None) -> str:
+    """The AI's `summary` once a page was opened after it. An AI's own words stay
+    unless the page made the result more serious than the one `before`. Words of
+    ours are worked out again, because what the result comes from can change."""
+    key = shown["outcome"]["key"]
+    milder = outcome.milder_than(key)
+    if not summary or not (before in milder or ai.is_ours(summary)):
+        return summary
+    if _own_result(case, run, view) not in milder:
+        return ai.more_careful(case.findings)
+    # This scan and its opened pages get there without another check, or they don't.
+    return ai.EARLIER if _alone(case, run, view) in milder else ai.LATER_PAGE
 
 
 def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
@@ -1889,6 +1928,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         # Which saved scan this is, for an AI retry or an investigation of it.
         access.row = db.record_scan(user["id"], result, view)
         result.update(_as_kept(user["id"], access.row, case, shown, run, view), history_row=access.row)
+    if opinion:
+        opinion = _fitting_words(opinion, case, result, run, view)
     if access.screenshot:
         result["from_screenshot"] = True
     result["report_markdown"] = _report(case, result, user, opinion["summary"] if opinion else None)
@@ -3107,6 +3148,7 @@ def api_explain(req: ExplainRequest, request: Request,
                           checks_only=outcome.grey(presented["outcome"]), view=view,
                           seen=("", 0) if sent.get("ai_opinion") else _result_sent(sent))
     presented = _as_kept(user["id"], row, case, presented, run, view)
+    opinion = _fitting_words(opinion, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], sent)
     reply = {"score": case.score, "verdict": case.verdict,
@@ -3454,6 +3496,8 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.ai = outcome.AI_FAILED
         presented = _shown_result(case, run, view)
     presented = await admission.in_thread(_as_kept, user["id"], row, case, presented, run, view)
+    if result is not None:
+        opinion = _fitting_words(opinion, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
     data = {
@@ -3515,7 +3559,7 @@ def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     opinion = result.get("ai_opinion") or {}
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
         case, access.run, access.view.key if access.view else result["outcome"]["key"], links, secrets.token_hex(16),
-        opinion.get("summary"), row=access.row),
+        opinion.get("summary"), row=access.row, shown=result["outcome"]["key"]),
         int(time.time()) + open_link.TICKET_S, case, access.run)
     if offer["links"] or offer["more"]:
         result["open_links"] = offer
@@ -3620,6 +3664,11 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "rules_verdict": case.rules_verdict,
                "scam_type": case.resolved_scam_type(),
                "links_opened": state["version"] + 1, **shown}
+    key = shown["outcome"]["key"]
+    words = _words_after_a_page(state["ai_summary"], state.get("shown", state["ended"]), case, shown, run, view)
+    if words != state["ai_summary"]:
+        state["ai_summary"] = words
+        updated["ai_opinion"] = {"summary": words, "actions": []}
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
                                          state["ai_summary"])
     # The page goes on from this result, so it needs this one signed too.
@@ -3627,9 +3676,9 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
         "ai_opinion": state["ai_summary"], **updated})}
-    ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
+    ended = view.key if view else key    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
-                           state["ai_summary"], state["version"] + 1, state["row"])
+                           state["ai_summary"], state["version"] + 1, state["row"], key)
     return {"case": {**updated, **signed}, **signed,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
