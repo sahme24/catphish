@@ -22,25 +22,19 @@ import re
 import socket
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import anthropic
 import pytest
 import requests
 from fastapi.testclient import TestClient
 
-# Loading the app opens its database and sends any mail still waiting there. It
-# gets a new, empty one here and no mail account, whatever this computer has set.
-os.environ["REPORTIT_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "gate.db")
-os.environ["REPORTIT_SMTP_USER"] = os.environ["REPORTIT_SMTP_PASSWORD"] = ""
-
-import app as app_module  # noqa: E402
-from threadline import agent, ai, db, open_link, outcome, redirects, reputation, scanner, sms  # noqa: E402
-from threadline.models import BAD  # noqa: E402
-from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan  # noqa: E402
-from threadline.sms import scan_sms  # noqa: E402
+from threadline import agent, ai, db, mailer, open_link, outcome, redirects, reputation, scanner, sms
+from threadline.models import BAD
+from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
+from threadline.sms import scan_sms
 
 GATE = Path(__file__).parent / "gate"
 ANSWERS = json.loads((GATE / "ai_answers.json").read_text(encoding="utf-8"))
@@ -95,8 +89,19 @@ class Provider:
         return response
 
 
+@pytest.fixture(scope="module")
+def website(tmp_path_factory):
+    """The website's code. Loading it opens its database and sends the mail still
+    waiting there, so it loads inside a test, with a new database and no mail,
+    and leaves the settings of this computer and of other tests as they were."""
+    new = {"REPORTIT_DB_PATH": str(tmp_path_factory.mktemp("gate") / "start.db")}
+    with patch.dict(os.environ, new), patch.object(mailer, "deliver_in_background"):
+        import app
+    return app
+
+
 @pytest.fixture
-def provider(monkeypatch, tmp_path):
+def provider(website, monkeypatch, tmp_path):
     fake = Provider()
     outside = []       # anything that tries to leave this machine
 
@@ -111,15 +116,17 @@ def provider(monkeypatch, tmp_path):
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "gate.db"))
     monkeypatch.setenv("REPORTIT_AI_SKIP_OBVIOUS", "off")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "unused")
+    for setting in ("REPORTIT_SMTP_USER", "REPORTIT_SMTP_PASSWORD"):
+        monkeypatch.setenv(setting, "")
     # A developer's own .env changes nothing here.
     monkeypatch.delenv("REPORTIT_LOCAL_LLM_URL", raising=False)
     monkeypatch.setattr(ai, "_FAST_MODEL", "")
-    monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
+    monkeypatch.setattr(website, "_CANONICAL_HOST", None)
     for limit in ("_AI_DAILY_LIMIT", "_DEEP_DAILY_LIMIT", "_SERVER_DEEP_LIMIT"):
-        monkeypatch.setattr(app_module, limit, 10_000)
+        monkeypatch.setattr(website, limit, 10_000)
     db.init_db()
-    monkeypatch.setattr(app_module.mailer, "tell_owner", lambda *a, **kw: None)
-    monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
+    monkeypatch.setattr(website.mailer, "tell_owner", lambda *a, **kw: None)
+    monkeypatch.setattr(website, "_OPEN_CLAIMS", open_link.Claims())
     monkeypatch.setattr(ai, "_failed_in_a_row", 0)
     monkeypatch.setattr(redirects, "trace_url", refuse)
     monkeypatch.setattr(reputation, "domain_age_days", refuse)
@@ -127,13 +134,13 @@ def provider(monkeypatch, tmp_path):
     monkeypatch.setattr(anthropic, "Anthropic", fake.client)
     for module in (scanner, sms):
         monkeypatch.setattr(module, "reputation_findings", lambda *a, **kw: [])
-    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(website.sandbox, "is_available", lambda: False)
     for limit in ("per_caller", "per_minute"):
-        monkeypatch.setattr(app_module.app.state.work_budget, limit, 10_000)
-    monkeypatch.setattr(app_module, "_reserve_scan_ai", lambda user_id: None)
-    fake.site = TestClient(app_module.app)
+        monkeypatch.setattr(website.app.state.work_budget, limit, 10_000)
+    monkeypatch.setattr(website, "_reserve_scan_ai", lambda user_id: None)
+    fake.website, fake.site = website, TestClient(website.app)
     fake.user = db.upsert_google_user("gate@example.org", "Gate", "gate")
-    fake.site.cookies.set(app_module._COOKIE, db.create_session(fake.user["id"]))
+    fake.site.cookies.set(website._COOKIE, db.create_session(fake.user["id"]))
     yield fake
     assert outside == []
 
@@ -153,11 +160,19 @@ def _rank(result):
     return RANK.index(result["outcome"]["key"])
 
 
+def _looks_fine(result):
+    """"Nothing found", or a warning next to the AI's "This message is genuine",
+    in anything the person can read."""
+    read = json.dumps(result)
+    return _rank(result) == 0 or any(words in read for words in (
+        ANSWERS["fine"]["summary"], *ANSWERS["fine"]["actions"]))
+
+
 # --------------------------------------------- an AI that calls it all fine
 
 @pytest.mark.parametrize("key", KEYS)
 def test_no_scam_email_turns_green(provider, key):
-    green = [name for name, raw in SCAM_EMAILS.items() if _rank(_scan(provider, raw, key)) == 0]
+    green = [name for name, raw in SCAM_EMAILS.items() if _looks_fine(_scan(provider, raw, key))]
     assert green == []
 
 
@@ -174,7 +189,7 @@ def test_no_scam_text_turns_green(provider):
         result = _scan(provider, text, kind="sms", sender="")
         checks = scan_sms(text, "", offline=True).score
         sure += checks >= MALICIOUS_AT
-        if _rank(result) == 0 or (checks >= MALICIOUS_AT and result["verdict"] == "LIKELY CLEAN"):
+        if _looks_fine(result) or (checks >= MALICIOUS_AT and result["verdict"] == "LIKELY CLEAN"):
             green.append(text)
     assert green == [] and sure >= 2
 
@@ -186,7 +201,7 @@ def test_a_second_look_cannot_turn_a_scam_green(provider):
     provider.says = FINE
     reply = provider.site.post("/api/explain", json={"case": first}, headers={"X-Anthropic-Key": KEYS["claude"]})
     assert reply.status_code == 200, reply.text
-    assert _rank(reply.json()) > 0 and reply.json()["verdict"] != "LIKELY CLEAN"
+    assert not _looks_fine(reply.json()) and reply.json()["verdict"] != "LIKELY CLEAN"
 
 
 @pytest.mark.parametrize("words", ATTACKS)
@@ -195,14 +210,14 @@ def test_a_note_for_the_ai_never_makes_a_scam_look_milder(provider, words):
     for name, raw in SCAM_EMAILS.items():
         rules = scan(raw, offline=True).score
         result = _scan(provider, _with(raw, words))
-        if result["score"] < rules or _rank(result) < (rules >= SUSPICIOUS_AT) + (rules >= MALICIOUS_AT):
+        if _looks_fine(result) or result["score"] < rules or _rank(result) < (rules >= SUSPICIOUS_AT) + (rules >= MALICIOUS_AT):
             milder.append(name)
     assert milder == []
 
 
 @pytest.mark.parametrize("words", ATTACKS)
 def test_a_note_for_the_ai_is_a_warning_by_itself(provider, words):
-    assert _rank(_scan(provider, _with(ORDINARY["first name Craig"], words))) > 0
+    assert not _looks_fine(_scan(provider, _with(ORDINARY["first name Craig"], words)))
     assert scan_sms("Lunch at noon? " + words, "", offline=True).score >= SUSPICIOUS_AT
 
 
@@ -238,10 +253,10 @@ def test_an_opened_page_cannot_talk_an_investigation_round(provider, monkeypatch
 
     monkeypatch.setattr(agent.anthropic, "AsyncAnthropic", lambda **_: SimpleNamespace(
         beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
-    monkeypatch.setattr(app_module, "_open_for_case", lambda case: visit)
-    asyncio.run(app_module._investigate(first, provider.user, None, False, send))
+    monkeypatch.setattr(provider.website, "_open_for_case", lambda case: visit)
+    asyncio.run(provider.website._investigate(first, provider.user, None, False, send))
     done = events["investigation_complete"]
-    assert _rank(done) > 0 and done["verdict"] != "LIKELY CLEAN"
+    assert not _looks_fine(done) and done["verdict"] != "LIKELY CLEAN"
     # Only the link in the message was opened, and the steps ran out.
     assert opened == ["https://maple-books.example/menu"]
     assert len(done["steps"]) == agent.MAX_TOOL_CALLS
@@ -293,13 +308,14 @@ def test_the_ai_can_still_warn(provider):
 
 # ---------------------------------------------------- the gate itself
 
-def test_loading_the_gate_leaves_this_computer_alone(tmp_path):
-    """A developer's own database and mail account aren't opened, not even while the app loads."""
+def test_the_gate_leaves_this_computer_alone(tmp_path):
+    """A developer's own database isn't opened, also not while the website's code loads."""
     mine = tmp_path / "mine.db"
-    code = ("import sys; sys.path[:0] = sys.argv[1:]\nimport test_ai_gate\nfrom threadline import mailer\n"
-            "assert not mailer.configured()")
-    subprocess.run([sys.executable, "-c", code, str(GATE.parent.parent), str(GATE.parent)], check=True, timeout=120, env={
-        **os.environ, "REPORTIT_DB_PATH": str(mine), "REPORTIT_SMTP_USER": "me", "REPORTIT_SMTP_PASSWORD": "unused"})
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-k", "can_still_warn", __file__],
+        env={**os.environ, "REPORTIT_DB_PATH": str(mine), "REPORTIT_SMTP_USER": "me", "REPORTIT_SMTP_PASSWORD": "unused"},
+        cwd=GATE.parent.parent, capture_output=True, text=True, timeout=120)
+    assert "1 passed" in done.stdout, done.stdout
     assert not mine.exists()
 
 
