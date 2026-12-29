@@ -57,6 +57,13 @@ jobs:
       - name: Held-out eval gate (offline, rules only)
         run: python tools/eval_gate.py --repeat 3
 
+      # The AI part of a scan with fixed answers: no key, no model, no cost. It
+      # runs on every pull request, so a change can't slip past it.
+      - name: AI answers gate (fixed answers, offline)
+        env:
+          REPORTIT_SANDBOX: "off"
+        run: python -m pytest -q tests/test_ai_gate.py
+
       # Reports, never judges: precision, recall, F1 and false alarms per
       # channel on the same held-out set, shown on the run's summary page with
       # the change since main's committed docs/scorecard.json.

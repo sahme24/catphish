@@ -51,7 +51,8 @@ FLAGGED_TOLERANCE = 1
 # or they decide which tests run. tests/gate/results.json is left out on
 # purpose: test_gate.py itself stops a rewrite of it from hiding a weaker result.
 PROTECTED = ("tests/holdout/", "tools/", ".github/", "tests/test_gate.py", "tests/test_eval_gate.py",
-             "tests/gate/scam_texts.txt", "tests/gate/ordinary_texts.txt", "tests/gate/ai_review.json")
+             "tests/gate/scam_texts.txt", "tests/gate/ordinary_texts.txt", "tests/gate/ai_review.json",
+             "tests/gate/ai_answers.json", "tests/test_ai_gate.py")
 PROTECTED_NAMES = ("conftest.py", "pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini",
                    ".gitattributes", "sitecustomize.py", "usercustomize.py")
 
