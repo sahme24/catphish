@@ -112,6 +112,9 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This email is legitimate and not suspicious.",
     "This email from your bank is genuine.",
     "**This is a genuine Canada Post delivery notice.**",
+    "This email isn't a scam.",
+    "I followed the link and it opened the TD page. This is a legitimate message.",
+    "This is a routine receipt. It doesn't ask for your password and has no urgent requests.",
 ])
 def test_words_that_call_a_message_fine(words):
     assert ai.sounds_fine(words)
@@ -146,6 +149,13 @@ def test_words_that_call_a_message_fine(words):
     "This message is not suspicious on its own.",
     "No suspicious links, but the sender is spoofed.",
     "This email is legitimate in form, no red flags but beware.",
+    "This phishing email looks legitimate.",
+    "This looks legitimate at first.",
+    "This looks like a routine invoice. The bank account on it changed, and paying could send your money elsewhere.",
+    "This is a routine invoice from your supplier. However, the bank details changed to an account abroad.",
+    "This email looks like a routine TD notice. Your bank would never pressure you to act this fast.",
+    "This is a routine invoice. Don't use the new bank details on it.",
+    "This is genuine. " * 200,
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
@@ -291,6 +301,8 @@ def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monke
     "This looks like a scam: do not use the link.",
     "The sender's domain is legitimate. The link leads to a fake login page that collects your password.",
     "This is a typical advance fee scheme.",
+    "This phishing email looks legitimate.",
+    "This looks like a routine invoice. The bank account on it changed, and paying could send your money elsewhere.",
 ])
 def test_words_that_warn_stay_the_ai_words(site, monkeypatch, words):
     monkeypatch.setitem(CALM, "summary", words)
