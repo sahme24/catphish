@@ -605,9 +605,9 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
 
 # How an explanation calls the message itself fine, or a step safe, and words that take that
 # back. A part called fine ("the sender's domain is real") is not the message, and anything
-# unsure counts as not fine. A warning can start with how the message looks and come later
-# ("This looks like a routine invoice. The bank details are new."), so the whole explanation
-# is read for words that take it back.
+# unsure counts as not fine. The AI's words are left out only when calling the message fine,
+# naming who sent it and saying what it lacks is all they do: a warning can be in plain words
+# ("This looks like a routine invoice. The bank details have changed.").
 _LETTER = (r"(?:message|e-?mail|mail|text|sms|notice|notification|letter|alert|update|request|invoice|"
            r"receipt|reminder|newsletter|invitation|invite|confirmation|statement|offer|promotion|note|"
            r"communication|bill|order|delivery|shipment|appointment|survey|announcement|advert\w*|ad|"
@@ -616,37 +616,73 @@ _LETTER = (r"(?:message|e-?mail|mail|text|sms|notice|notification|letter|alert|u
 # which start another: "the domain in this email" is about the domain.
 _WORD = (r"(?!(?:in|of|on|at|from|for|with|by|to|about|this|that|these|those|the|an?|your|my|our|its|their|"
          r"his|her)\b)[\w'\u2019&.-]+\s+")
+# Who sent it: a name ("TD Bank", "td.com") or one of a few plain words ("your dentist").
+_NAME = (r"(?:(?-i:[A-Z0-9][\w&'\u2019.-]*)|[\w-]+(?:\.[\w-]+)+|bank|employer|school|university|college|"
+         r"company|store|shop|team|service|provider|landlord|dentist|doctor|clinic|pharmacy|airline|insurer|"
+         r"gym|library|city|office|manager|boss|colleague|co-?worker|friend|family|teacher|church|club|utility|"
+         r"courier|retailer|supplier|vendor|client|customer|government|agency|hospital|hotel|restaurant|cafe|"
+         r"charity)\b")
+_FROM = rf"from\s+(?:the\s+|your\s+|our\s+|my\s+|an?\s+)?{_NAME}(?:\s+{_NAME}){{0,3}}"
 _IT = (rf"(?:this|that|it|(?:this|that|these|those|the|your|both)\s+(?:{_WORD}){{0,3}}?{_LETTER}"
-       rf"(?:\s+from\s+(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+)?)")
+       rf"(?:\s+{_FROM})?)")
 _IS = r"(?:\s+(?:is|are|appears?|seems?|looks?|reads?|sounds?)|['\u2019]s)"
-_FINE = (r"(?:genuine|legitimate|legit|authentic|safe|harmless|benign|normal|ordinary|routine|real|"
-         r"trustworthy|standard|typical|simple|official|valid|fine|okay|ok)\b"
-         r"(?!\s*-|\s+(?:looking|seeming|sounding|appearing)\b)")
+_FINE_WORD = (r"(?:genuine|legitimate|legit|authentic|safe|harmless|benign|normal|ordinary|routine|real|"
+              r"trustworthy|standard|typical|simple|official|valid|fine|okay|ok)")
+_FINE = rf"{_FINE_WORD}\b(?!\s*-|\s+(?:looking|seeming|sounding|appearing)\b)"
 # Fine as what the message is ("is genuine", "is a genuine receipt"), not as a word about
 # something else ("is a typical advance fee scheme").
 _FINE_HERE = (rf"{_FINE}(?=\s*(?:[.,;:!?)\u2013\u2014]|$)"
               r"|\s+(?:and|or|from|with|to|in|for|at|by|on|overall|enough)\b"
               rf"|\s+(?:{_WORD}){{0,3}}?{_LETTER}\b)")
+# What it is safe to do with the message, never "safe to ignore", which is advice.
+_SAFE_TO = (r"safe\s+to\s+(?:open|use|click|follow|reply|trust|read|act)\b(?:\s+(?:on|to|in|with)\b)?"
+            rf"(?:\s+(?:the|this|these|its|any|all|it|them|links?|attachments?|buttons?|files?|{_LETTER})\b){{0,3}}")
+# The name that follows a word for fine ("a legitimate shipping update").
+_KIND_OF_IT = rf"(?:\s+(?:{_WORD}){{0,3}}?{_LETTER}\b)?"
 _CALLS_IT_FINE = re.compile(rf"""
     (?:^[\W_]*|[,;:(]\s*|\b(?:and|so|overall|therefore)\s+)
     (?:{_IT}{_IS}\s+(?:to\s+be\s+|like\s+|as\s+)?(?:(?:most\s+)?likely\s+|probably\s+|clearly\s+)?
-         (?:an?\s+)?(?:entirely\s+|completely\s+|perfectly\s+|fully\s+|totally\s+)?{_FINE_HERE}
+         (?:an?\s+)?(?:entirely\s+|completely\s+|perfectly\s+|fully\s+|totally\s+)?(?:{_SAFE_TO}|{_FINE_HERE}{_KIND_OF_IT})
      | {_IT}(?:{_IS}\s+not|\s+(?:is|are)n['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
-     | (?:looks?|appears?|seems?|sounds?)\s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?{_FINE_HERE})
-  | \bsafe\s+to\s+(?:open|use|click|follow|reply|trust|read|ignore|act)\b
+     | {_IT}\s+(?:checks|checked)\s+out\b
+     | (?:looks?|appears?|seems?|sounds?)\s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?{_FINE_HERE}{_KIND_OF_IT})
+  | \b{_SAFE_TO}
 """, re.I | re.X)
 # Words that would take it back, said of nothing: "no suspicious links", "not a scam",
-# "doesn't ask for your password".
-_NONE_OF_IT = re.compile(r"""\b(?:
-    (?:no|nothing|without|zero|none\s+of\s+the)\s+(?:any\s+)?
-      (?:obvious\s+|clear\s+|apparent\s+|other\s+|real\s+|(?:signs?|indications?|evidence|hints?)\s+of\s+)?(?:an?\s+)?
-      (?:phishing|scam\w*|fraud\w*|malicious\w*|suspicious\w*|impersonation|spoofing|danger\w*|risk\w*|threat\w*|
-         urgen\w*|pressure\w*|fake|unusual|tricks?|trickery|red\s+flags?|warning\s+signs?|alarm\w*|concerning|harmful|risky)
-      (?:\s+(?!(?:but|however|yet|though|although|except|while|whereas|unless|only)\b)[\w-]+){0,2}
-  | (?:not|isn['\u2019]t|aren['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent|urgent|unusual|
-      threatening|threat|fake)
-  | (?:doesn['\u2019]t|does\s+not)\s+(?:ask|request|contain|include|require|pressure|threaten|push|demand)\w*
+# "doesn't ask for your password". Only what a message would ask for or warn with counts,
+# since lacking something good can be a warning ("it has no greeting with your name").
+_WARN = (r"(?:phishing|scam\w*|fraud\w*|malicious\w*|suspicious\w*|impersonation|spoofing|danger\w*|risk\w*|"
+         r"threat\w*|urgen\w*|pressure\w*|fake|unusual|tricks?|trickery|red\s+flags?|warning\s+signs?|alarm\w*|"
+         r"concerning|harmful|risky|spam\w*|malware|virus\w*)")
+_KIND = (r"(?:links?|requests?|language|wording|tone|attachments?|content|elements?|signs?|indicators?|demands?|"
+         r"deadlines?|offers?|claims?|senders?|domains?|urls?|websites?|sites?|pages?|behaviou?r|activity|"
+         r"patterns?|features?|details|messages?|e-?mails?|texts?)")
+_ASKED = (r"(?:(?:personal|private|sensitive|financial|banking|card|account|login|sign-?in)\s+"
+          r"(?:information|info|details|data)|passwords?|pins?|payments?|money|codes?|credentials?|"
+          r"card\s+numbers?|bank\s+details|logins?|links?|attachments?)")
+_THING = rf"(?:{_WARN}(?:\s+{_KIND})?|{_ASKED})"
+_DOING = (r"(?:click|open|pay|share|send|enter|give|provide|reply|respond|call|sign\s+in|log\s+in|download|"
+          r"install|buy|act)(?:\s+(?:anything|it|them|on\s+it|any\s+links?|links?|attachments?|now|quickly|"
+          r"right\s+away))?")
+_NONE_OF_IT = re.compile(rf"""\b(?:
+    (?:no|nothing|without|zero|none\s+of\s+the|not\s+any)\s+(?:any\s+)?
+      (?:obvious\s+|clear\s+|apparent\s+|other\s+|real\s+|requests?\s+for\s+|
+         (?:signs?|indications?|indicators?|evidence|hints?|traces?|mention)\s+of\s+(?:an?\s+)?)?
+      (?:an?\s+)?{_THING}(?:\s*(?:,|or|and|nor)\s+(?:any\s+)?(?:an?\s+)?{_THING})*
+  | (?:not|isn['\u2019]t|aren['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent|urgent|
+      unusual|threatening|threat|fake)(?:\s+{_KIND})?
+  | (?:doesn['\u2019]t|does\s+not|didn['\u2019]t|did\s+not)\s+(?:ask|request|require|demand|pressure|threaten|
+      push|rush|contain|include)\w*(?:\s+(?:you|for|to|any|your|a|an))*(?:\s+(?:{_THING}|{_DOING}))?
 )\b""", re.I | re.X)
+_FROM_SOMEONE = re.compile(rf"\b{_FROM}", re.I)
+# What may be left once those are taken out: words that say nothing by themselves.
+_SAYS_NOTHING = re.compile(rf"""(?:
+    an?|the|this|that|these|those|its?|(?:it|that|there|here)['\u2019]s|there|here|they|them|their|
+    you|your|me|my|we|our|us|i|is|are|was|were|be|been|being|am|has|have|had|contains?|contained|includes?|
+    included|shows?|showed|appears?|seems?|looks?|reads?|sounds?|and|or|also|so|as|of|to|for|in|on|at|by|
+    with|about|from|overall|too|just|simply|clearly|likely|probably|most|very|quite|all|both|any|entirely|
+    completely|perfectly|fully|totally|needed|{_FINE_WORD}|{_LETTER})""", re.I | re.X)
+_WORDS = re.compile(r"[^\W_]+(?:['\u2019.-][^\W_]+)*")
 _TAKES_IT_BACK = re.compile(r"""\b(?:
     scam\w*|phish\w*|smish\w*|vish\w*|quish\w*|fraud\w*|fake|impersonat\w*|spoof\w*|malicious|suspicious|
     scheme\w*|con|cons|ruse\w*|swindl\w*|hoax\w*|ploy\w*|racket\w*|trap\w*|hustl\w*|grift\w*|advance[\s-]+fee|
@@ -659,7 +695,9 @@ _TAKES_IT_BACK = re.compile(r"""\b(?:
     may|might|could|not|\w+n['\u2019]t|cannot|never|no\s+longer|nothing|hardly|barely|far\s+from|
     risk\w*|danger\w*|caution\w*|careful\w*|warning|threat\w*|trick\w*|decept\w*|mislead\w*|attempt\w*|
     steal\w*|credential\w*|look-?alike|designed|urgen\w*|pressur\w*|mismatch\w*|unusual|red\s+flags?|avoid|
-    harvest\w*|lure\w*|bait|extort\w*|ransom\w*|hack\w*|compromis\w*|unauthori[sz]ed|alarm\w*
+    harvest\w*|lure\w*|bait|extort\w*|ransom\w*|hack\w*|compromis\w*|unauthori[sz]ed|alarm\w*|
+    gift\s+cards?|crypto\w*|bitcoin|prizes?|lotter\w*|sweepstakes|winnings?|jackpot|inheritance|unclaimed|
+    overdue|unpaid|suspend\w*|locked|frozen|arrest\w*|warrant|lawsuit|penalt\w*
 )\b""", re.I | re.X)
 _SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
 # Explanations are a few hundred characters; a longer one is left as it is.
@@ -667,12 +705,20 @@ _LONGEST_READ = 2000
 
 
 def sounds_fine(summary: str) -> bool:
-    """True when an AI's explanation calls the message fine and nothing in it takes that back,
-    as in "looks legitimate, but the link goes elsewhere"."""
+    """True when all an AI's explanation does is call the message fine, name who sent it and
+    say what it lacks ("no suspicious links"). Anything more it says, such as "the bank
+    details have changed", keeps its words, and so does a word that takes it back, as in
+    "looks legitimate, but the link goes elsewhere"."""
     summary = summary.strip()
     if len(summary) > _LONGEST_READ or _TAKES_IT_BACK.search(_NONE_OF_IT.sub(" ", summary)):
         return False
-    return any(_CALLS_IT_FINE.search(part) for part in _SENTENCE_END.split(summary))
+    calm = False
+    for part in _SENTENCE_END.split(summary):
+        calm = calm or _CALLS_IT_FINE.search(part) is not None
+        rest = _FROM_SOMEONE.sub(" ", _NONE_OF_IT.sub(" ", _CALLS_IT_FINE.sub(" ", part)))
+        if not all(_SAYS_NOTHING.fullmatch(word) for word in _WORDS.findall(rest)):
+            return False
+    return calm
 
 
 def mixed(findings=()) -> str:
