@@ -15,7 +15,7 @@ from PIL import Image, ImageChops
 from test_scan_page_browser import result, scan_page  # noqa: F401  (fixtures)
 from test_site_pages_browser import app_module, db, site  # noqa: F401  (site is a fixture)
 from test_trick_page import scam, show  # noqa: F401  (fixtures)
-from test_warn_family import FOOT, TALL, _drawn, _tapped
+from test_warn_family import FOOT, NO_MENU, TALL, _drawn
 
 ROOT = Path(__file__).resolve().parent.parent
 MOST = 0.5                                      # pixels, at the size it is shown
@@ -179,6 +179,8 @@ def site_page(browser, address, scheme="dark", scale=4, width=1280):
       return cats.some(cat => cat.checkVisibility()) && cats.every(cat => cat.complete && cat.naturalWidth);
     }""")
     page.evaluate("document.fonts.ready")
+    if urlsplit(address).path in SIGNED_IN:     # before that, the page may still go to /login
+        page.get_by_text("Sign out").first.wait_for()
     assert page.url == address
     return page
 
@@ -259,11 +261,21 @@ def test_outlook_pane(site, scheme, scale):  # noqa: F811
 
 
 def test_picture_for_the_family(show, scam):  # noqa: F811
-    [sent] = _tapped(show(scam))
-    # The left end of the black bar: an orange tile, brighter in red than the bar, and
-    # on it the white cat, the only thing with blue in it.
-    red, _, blue = _drawn(sent["data"]).crop((0, TALL - FOOT + 4, 156, TALL)).split()
-    cat, tile = _middle(blue.point([max(0, n - 70) for n in range(256)])), _middle(red)
+    # The picture as it is copied: the JPEG that is shared blurs its colours by a few pixels.
+    page = show(scam)
+    page.evaluate(NO_MENU)
+    page.evaluate("""() => {
+      const save = HTMLCanvasElement.prototype.toBlob;
+      HTMLCanvasElement.prototype.toBlob = function (...how) { window.copied = this.toDataURL('image/png'); save.apply(this, how); };
+    }""")
+    page.click(".warn-button")
+    page.get_by_role("button", name="Copy the picture").click()
+    copied = page.wait_for_function("window.copied").json_value()
+    # The left end of the bar (#0A0A0A), with the tile (#E4882B) and the white cat. Red
+    # goes from the bar to the tile, and blue from the tile to the cat.
+    red, _, blue = _drawn(copied).crop((0, TALL - FOOT + 4, 156, TALL)).split()
+    tile = _middle(red.point([min(max(0, n - 0x0A), 0xE4 - 0x0A) for n in range(256)]))
+    cat = _middle(blue.point([max(0, n - 0x2B) for n in range(256)]))
     assert max(abs(c - t) for c, t in zip(cat, tile)) <= MOST, (cat, tile)
 
 
