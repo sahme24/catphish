@@ -394,15 +394,13 @@ def _standing_in(sites: list[str], text: str) -> set[str]:
         return set(sites)       # an empty name stands in any text
     # A site can only stand inside a stretch of its own letters, so each different stretch is read once.
     stretches = {m.group() for m in re.finditer(f"[{re.escape(letters)}]+", text)}
-    gap = next(ch for ch in map(chr, range(0x110000)) if ch not in letters)
     by_length, size, together = sorted(sites, key=len), 0, 0
     for site in by_length:
         size += len(site)
         if size > _MOST_TOGETHER:
             break
         together += 1
-    joined = gap.join(stretches)
-    return _found_together(by_length[:together], stretches) | {site for site in by_length[together:] if site in joined}
+    return _found_together(by_length[:together], stretches) | {site for site in by_length[together:] if site in text}
 
 
 def _found_together(sites: list[str], stretches: set[str]) -> set[str]:
