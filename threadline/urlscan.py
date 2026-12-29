@@ -1015,8 +1015,11 @@ def _signs_in(text: str) -> set[str]:
 
 def _quoted(text: str, odd: bool) -> str:
     signs = _signs_in(text)
-    # A link of more than 4096 signs is never opened either, so there any space will do.
-    short = (odd or len(text) > 4096) and len(text) + 8 * sum(map(text.count, signs)) > 4096
+    many = {sign: text.count(sign) for sign in signs}
+    # A link of more than 4096 signs is never opened either, even with short spaces, so
+    # there any space will do.
+    unopened = odd or len(text) + 2 * sum(n for sign, n in many.items() if sign.isspace()) > 4096
+    short = unopened and len(text) + 8 * sum(many.values()) > 4096
     for sign in signs:
         text = text.replace(sign, "%20" if short and sign.isspace() else quote(sign))
     return text
@@ -1031,7 +1034,8 @@ def _web_address(value: str) -> str | None:
     """The web link a forwarding page was given. "" if nobody can read it, None if
     it isn't meant as one. It can be encoded more than once."""
     for _ in range(3):
-        if _START.match(value := _as_a_link(value)):
+        # A browser drops line breaks before it reads the link, and decodes it no further.
+        if _START.match(_in_one_line(value := _as_a_link(value))):
             break
         value = _decoded(value)
     value = _in_one_line(_as_a_link(value))
