@@ -604,9 +604,10 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
 
 
 # How an explanation calls the message itself fine, or a step safe, and words that take that
-# back. Only its first sentence is read: that is where it says what it makes of the message,
-# and the later ones say what it checked. A part called fine ("the sender's domain is real")
-# is not the message, and anything unsure counts as not fine.
+# back. A part called fine ("the sender's domain is real") is not the message, and anything
+# unsure counts as not fine. A warning can start with how the message looks and come later
+# ("This looks like a routine invoice. The bank details are new."), so the whole explanation
+# is read for words that take it back.
 _LETTER = (r"(?:message|e-?mail|mail|text|sms|notice|notification|letter|alert|update|request|invoice|"
            r"receipt|reminder|newsletter|invitation|invite|confirmation|statement|offer|promotion|note|"
            r"communication|bill|order|delivery|shipment|appointment|survey|announcement|advert\w*|ad|"
@@ -630,19 +631,21 @@ _CALLS_IT_FINE = re.compile(rf"""
     (?:^[\W_]*|[,;:(]\s*|\b(?:and|so|overall|therefore)\s+)
     (?:{_IT}{_IS}\s+(?:to\s+be\s+|like\s+|as\s+)?(?:(?:most\s+)?likely\s+|probably\s+|clearly\s+)?
          (?:an?\s+)?(?:entirely\s+|completely\s+|perfectly\s+|fully\s+|totally\s+)?{_FINE_HERE}
-     | {_IT}{_IS}\s+not\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
+     | {_IT}(?:{_IS}\s+not|\s+(?:is|are)n['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
      | (?:looks?|appears?|seems?|sounds?)\s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?{_FINE_HERE})
   | \bsafe\s+to\s+(?:open|use|click|follow|reply|trust|read|ignore|act)\b
 """, re.I | re.X)
-# Words that would take it back, said of nothing: "no suspicious links", "not a scam".
+# Words that would take it back, said of nothing: "no suspicious links", "not a scam",
+# "doesn't ask for your password".
 _NONE_OF_IT = re.compile(r"""\b(?:
-    (?:no|nothing|without|zero)\s+(?:obvious\s+|clear\s+|apparent\s+|other\s+)?(?:
-        (?:signs?|indications?|indicators?|evidence|hints?)\s+of\s+(?:an?\s+)?(?:phishing|scam\w*|fraud\w*|
-            malicious\w*|suspicious\w*|impersonation|spoofing|danger|risk|threat)
-      | (?:suspicious|malicious|dangerous|risky|harmful|fraudulent|unusual|concerning|alarming)
-            (?:\s+(?!(?:but|however|yet|though|although|except|while|whereas|unless|only)\b)[\w-]+){0,2}
-      | red\s+flags?|warning\s+signs?|risk|danger|threat)
-  | (?:not|isn['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)
+    (?:no|nothing|without|zero|none\s+of\s+the)\s+(?:any\s+)?
+      (?:obvious\s+|clear\s+|apparent\s+|other\s+|real\s+|(?:signs?|indications?|evidence|hints?)\s+of\s+)?(?:an?\s+)?
+      (?:phishing|scam\w*|fraud\w*|malicious\w*|suspicious\w*|impersonation|spoofing|danger\w*|risk\w*|threat\w*|
+         urgen\w*|pressure\w*|fake|unusual|tricks?|trickery|red\s+flags?|warning\s+signs?|alarm\w*|concerning|harmful|risky)
+      (?:\s+(?!(?:but|however|yet|though|although|except|while|whereas|unless|only)\b)[\w-]+){0,2}
+  | (?:not|isn['\u2019]t|aren['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent|urgent|unusual|
+      threatening|threat|fake)
+  | (?:doesn['\u2019]t|does\s+not)\s+(?:ask|request|contain|include|require|pressure|threaten|push|demand)\w*
 )\b""", re.I | re.X)
 _TAKES_IT_BACK = re.compile(r"""\b(?:
     scam\w*|phish\w*|smish\w*|vish\w*|quish\w*|fraud\w*|fake|impersonat\w*|spoof\w*|malicious|suspicious|
@@ -650,7 +653,8 @@ _TAKES_IT_BACK = re.compile(r"""\b(?:
     spam\w*|junk|abus\w*|misus\w*|exploit\w*|malware|virus\w*|trojan\w*|forged|forgery|clone\w*|bogus|
     counterfeit|odd\w*|strange\w*|weird\w*|questionable|dubious|shady|sketchy|
     but|however|although|though|yet|while|whereas|unless|until|only|except\w*|apart\s+from|other\s+than|
-    first\s+glance|surface|pretend\w*|claim\w*|suppos\w*|alleged\w*|apparent\w*|seeming\w*|ostensibl\w*|purport\w*|
+    first\s+glance|at\s+first|at\s+a\s+glance|on\s+(?:the\s+)?face\s+of\s+it|on\s+its\s+face|outward\w*|initially|
+    superficial\w*|surface|pretend\w*|claim\w*|suppos\w*|alleged\w*|apparent\w*|seeming\w*|ostensibl\w*|purport\w*|
     pos(?:es|ing)\s+as|disguis\w*|mimic\w*|imitat\w*|on\s+its\s+own|by\s+itself|in\s+itself|alone|
     may|might|could|not|\w+n['\u2019]t|cannot|never|no\s+longer|nothing|hardly|barely|far\s+from|
     risk\w*|danger\w*|caution\w*|careful\w*|warning|threat\w*|trick\w*|decept\w*|mislead\w*|attempt\w*|
@@ -658,17 +662,17 @@ _TAKES_IT_BACK = re.compile(r"""\b(?:
     harvest\w*|lure\w*|bait|extort\w*|ransom\w*|hack\w*|compromis\w*|unauthori[sz]ed|alarm\w*
 )\b""", re.I | re.X)
 _SENTENCE_END = re.compile(r"[.!?](?=\s|$)")
+# Explanations are a few hundred characters; a longer one is left as it is.
+_LONGEST_READ = 2000
 
 
 def sounds_fine(summary: str) -> bool:
-    """True when an AI's explanation opens by calling the message fine, with nothing in that
-    sentence that takes it back, as in "looks legitimate, but the link goes elsewhere"."""
+    """True when an AI's explanation calls the message fine and nothing in it takes that back,
+    as in "looks legitimate, but the link goes elsewhere"."""
     summary = summary.strip()
-    end = _SENTENCE_END.search(summary)
-    first = summary[:end.start()] if end else summary
-    if not _CALLS_IT_FINE.search(first):
+    if len(summary) > _LONGEST_READ or _TAKES_IT_BACK.search(_NONE_OF_IT.sub(" ", summary)):
         return False
-    return not _TAKES_IT_BACK.search(_NONE_OF_IT.sub(" ", _CALLS_IT_FINE.sub(" ", first)))
+    return any(_CALLS_IT_FINE.search(part) for part in _SENTENCE_END.split(summary))
 
 
 def mixed(findings=()) -> str:
