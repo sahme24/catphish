@@ -105,6 +105,13 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "Safe to open: it is a calendar invite from a coworker.",
     "This is not a scam; it is a real invoice from your supplier.",
     "  The message is most likely authentic. The link goes to td.com.",
+    "This message is fine",
+    "This message is safe and contains no suspicious links.",
+    "Overall, it's legitimate.",
+    "These emails are routine updates from your bank.",
+    "This email is legitimate and not suspicious.",
+    "This email from your bank is genuine.",
+    "**This is a genuine Canada Post delivery notice.**",
 ])
 def test_words_that_call_a_message_fine(words):
     assert ai.sounds_fine(words)
@@ -127,6 +134,18 @@ def test_words_that_call_a_message_fine(words):
     "Is this genuine? No. The sender is a stranger.",
     "This is a scam. The sender's logo is real.",
     "",
+    "The sender\u2019s domain is legitimate. The link leads to a fake login page that collects your password.",
+    "The domain in this email is legitimate.",
+    "The sender's email address is legitimate.",
+    "The link in this message is safe.",
+    "This is a typical advance fee scheme.",
+    "This is a standard tech-support con.",
+    "This is a real problem for your email account.",
+    "This is an official looking notice from the CRA.",
+    "This is a legitimate service being abused to send you a fake invoice.",
+    "This message is not suspicious on its own.",
+    "No suspicious links, but the sender is spoofed.",
+    "This email is legitimate in form, no red flags but beware.",
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
@@ -268,14 +287,23 @@ def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monke
         assert ("What counted most" in said) == (sum(f["weight"] for f in result["findings"]) >= 20), how
 
 
-def test_words_that_warn_stay_the_ai_words(site, monkeypatch):
-    warning = {**CALM, "risk_score": 80, "summary": "This looks like a scam: do not use the link.",
-               "actions": ["Delete the message."]}
-    monkeypatch.setattr(ai.anthropic, "Anthropic", lambda **_: SimpleNamespace(
-        beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **_: _says(warning)))))
+@pytest.mark.parametrize("words", [
+    "This looks like a scam: do not use the link.",
+    "The sender's domain is legitimate. The link leads to a fake login page that collects your password.",
+    "This is a typical advance fee scheme.",
+])
+def test_words_that_warn_stay_the_ai_words(site, monkeypatch, words):
+    monkeypatch.setitem(CALM, "summary", words)
+    monkeypatch.setitem(CALM, "actions", ["Call the bank directly."])
+    monkeypatch.setitem(CALM, "risk_score", 80)
     result = _scan(site, LUNCH)
-    assert result["outcome"]["key"] == outcome.LIKELY_SCAM
-    assert result["ai_opinion"] == {"summary": warning["summary"], "actions": warning["actions"]}
+    for how in ("scan", "retry", "investigation"):
+        if how != "scan":
+            result = _calm_again(site, monkeypatch, result, how, risk=80)
+        said = result if "summary" in result else result["ai_opinion"]
+        assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
+        assert (said["summary"], said["actions"]) == (words, ["Call the bank directly."]), how
+        assert words in result["report_markdown"], how
 
 
 @pytest.fixture
@@ -358,6 +386,16 @@ def by_hand(site, monkeypatch):
     monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
     monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
     return site
+
+
+def test_what_counted_is_named_again_after_a_page_under_a_warning_that_called_it_fine(by_hand, monkeypatch):
+    """The page adds the most telling sign, and the result was already as serious as it gets."""
+    monkeypatch.setitem(CALM, "summary", CALM_UNDER_A_WARNING)
+    monkeypatch.setitem(CALM, "risk_score", 80)
+    first = _scan(by_hand, PARCELS)
+    assert first["outcome"]["key"] == outcome.LIKELY_SCAM and _fits(first) == ai.MIXED
+    said = _fits(_open(by_hand, monkeypatch, first, 0, BAD_PAGE))
+    assert said == ai.MIXED + " What counted most: Landing page is a credential trap."
 
 
 def test_a_link_opened_later_that_turns_out_bad(by_hand, monkeypatch):
