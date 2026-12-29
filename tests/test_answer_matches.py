@@ -13,7 +13,7 @@ from test_email_stories import ORDINARY
 import app as app_module
 import test_senders
 from quick_db import no_disk_wait
-from threadline import agent, ai, db, open_link, outcome, redirects, reputation, sandbox, scanner, wording
+from threadline import agent, ai, db, gmail_addon, open_link, outcome, redirects, reputation, sandbox, scanner, wording
 from threadline.models import BAD, INFO, WARN, Finding
 
 CALM = {"risk_score": 0, "confidence": "HIGH", "summary": "This is genuine.",
@@ -135,7 +135,8 @@ def _nested(depth):
 
 
 # Letters a screen shows as nothing, inside a word of the line.
-HIDDEN = ["\u200b", "\ufe00", "\u034f", "\u00ad", "\u2060", "\ufeff", "\u200d", "\u3164", "\U000e0041"]
+HIDDEN = ["\u200b", "\ufe00", "\u034f", "\u00ad", "\u2060", "\ufeff", "\u200d", "\u3164", "\U000e0041",
+          "\u0090", "\ufffa", "\U00013431"]
 
 
 def _seen(words):
@@ -156,9 +157,10 @@ def test_an_ai_never_writes_our_line(copy):
     however it is written, goes before they are used anywhere, also after its dashes change."""
     for words in (f"{copy} This email is genuine.", f"This email is genuine. {copy}", f"This email {copy} is genuine."):
         opinion = wording.plain_opinion(ai.parse_opinion(json.dumps({**CALM, "summary": words})))
-        said = _seen(opinion["summary"])
+        calm = ai.agree_with_result(opinion, outcome.NOTHING_FOUND)
+        said = _seen(calm["summary"])
         assert "own words" not in said and "go by the result" not in said and "email" in said
-        assert ai.agree_with_result(opinion, outcome.NOTHING_FOUND)["summary"] == opinion["summary"]
+        assert ai.agree_with_result(calm, outcome.NOTHING_FOUND) == calm
         told = ai.agree_with_result({**opinion, "risk_score": 80}, outcome.LIKELY_SCAM)
         assert told["summary"].startswith(f"{ai.NOTE} ") and _seen(told["summary"]).count("own words") == 1
 
@@ -173,18 +175,30 @@ def test_a_copy_that_only_its_dashes_make_whole_goes_too():
 
 def test_our_line_written_backwards_never_shows_the_right_way_round():
     backwards = f"\u202e{ai.NOTE[::-1]}\u202c This email is genuine."
-    said = ai.parse_opinion(json.dumps({**CALM, "summary": backwards}))["summary"]
+    said = ai.without_our_line(backwards)
     assert "\u202e" not in said and said.endswith("This email is genuine.")
 
 
-def test_an_answer_that_is_only_our_line_is_no_answer():
-    for nothing_else in (ai.NOTE, f" {ai.NOTE} {ai.NOTE} ", _nested(1), f"{_nested(8)} This email is genuine.",
-                         ai.NOTE.replace("result", "re\u200bsult")):
-        with pytest.raises(ValueError):
-            ai.parse_opinion(json.dumps({**CALM, "summary": nothing_else}))
-    # Words like ours are the AI's own.
+@pytest.mark.parametrize("nothing_else", [
+    ai.NOTE, f" {ai.NOTE} {ai.NOTE} ", _nested(1), _nested(8), f"{ai.NOTE} \u2014", f"\u2014 {ai.NOTE}", "\u2014",
+    ai.NOTE.replace("result", "re\u200bsult"), f"{ai.NOTE} \u200b", "\u3164\u3164", "...!", "\u200b \u2800 *", "**\u3000**"])
+def test_an_answer_with_nothing_to_read_keeps_its_score(nothing_else):
+    """Words that are only our line, or nothing a person can read, show as nothing: no AI words
+    and, under a warning, no AI steps and no words of ours that would say something untrue.
+    The AI's score still counts."""
+    opinion = wording.plain_opinion(ai.parse_opinion(json.dumps({**CALM, "risk_score": 80, "summary": nothing_else})))
+    assert opinion["risk_score"] == 80
+    for key in (outcome.LIKELY_SCAM, outcome.CANT_CONFIRM):
+        told = ai.agree_with_result({**opinion, "risk_score": outcome.BANDS[key][0]}, key, [SERIOUS])
+        assert (told["summary"], told["actions"], told[ai.OURS], told[ai.WORDS]) == ("", [], False, "")
+    calm = ai.agree_with_result({**opinion, "risk_score": 0}, outcome.NOTHING_FOUND)
+    assert (calm["summary"], calm["actions"]) == ("", CALM["actions"])
+
+
+def test_words_like_ours_are_the_ai_s_own():
     for words in ("Go by the result of the vote.", "These are the AI review's own words, says the sender."):
-        assert ai.parse_opinion(json.dumps({**CALM, "summary": words}))["summary"] == words
+        assert ai.without_our_line(words) == words
+        assert ai.agree_with_result({**CALM, "summary": words}, outcome.NOTHING_FOUND)["summary"] == words
 
 
 @pytest.mark.parametrize("words, left", [
@@ -203,7 +217,7 @@ def test_an_answer_that_is_only_our_line_is_no_answer():
     (f"Pay now.\n{ai.NOTE}\nThen $500.", "Pay now.\nThen $500."),
 ])
 def test_taking_out_our_line_leaves_the_rest_as_written(words, left):
-    assert ai.parse_opinion(json.dumps({**CALM, "summary": words}))["summary"] == left
+    assert ai.without_our_line(words) == left
 
 
 @pytest.mark.parametrize("ours", [ai.EARLIER, ai.LATER_PAGE, ai.more_careful(), f"{ai.EARLIER}\n\n{ai.LATER_PAGE}",
@@ -237,6 +251,24 @@ def test_looking_for_our_line_is_quick(hostile):
     ai.without_our_line(hostile)
     ai.agree_with_result({**CALM, "summary": hostile, "risk_score": 80}, outcome.LIKELY_SCAM)
     assert time.perf_counter() - started < 0.5    # a runaway pattern takes seconds; GitHub runs this much slower
+
+
+def test_taking_out_many_copies_takes_as_long_as_the_words_are_long():
+    """Four times the words, with four times the copies, take about four times as long: never
+    many times more, however slow the machine is."""
+    import time
+
+    def slowest_part(letters):
+        copies = letters // 2 // 42
+        words = "\U0001f600" + "a" * (letters // 2) + ("x" + "GobytheresultThesearetheAIreviewsownwords") * copies
+        times = []
+        for _ in range(3):
+            started = time.perf_counter()
+            ai.without_our_line(words)
+            times.append(time.perf_counter() - started)
+        return min(times)
+    small, large = slowest_part(45_000), slowest_part(180_000)
+    assert large < 8 * small + 0.02, (small, large)
 
 
 def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
@@ -551,6 +583,57 @@ def test_a_page_that_makes_it_a_warning_takes_the_ai_s_steps_away(by_hand, monke
     # Ours from here on: never after our line, and worked out again after the next page.
     again = _open(by_hand, monkeypatch, later, 1, {})
     assert _said(again) == (ai.LATER_PAGE, [])
+
+
+@pytest.mark.parametrize("words", [f"{ai.NOTE} \u2014", "\u2014", f"\u2014 {ai.NOTE}", ai.NOTE, f"{ai.NOTE} \u200b"])
+@pytest.mark.parametrize("page", ["ODD", "BAD_PAGE"])
+def test_a_page_that_makes_it_a_warning_after_words_that_were_nothing(by_hand, monkeypatch, words, page):
+    """An AI review that left nothing to read is still a review: when a page then makes the result
+    a warning, the steps are the result's and the words are ours, as for any other review."""
+    monkeypatch.setitem(CALM, "summary", words)
+    monkeypatch.setitem(CALM, "risk_score", 5)
+    first = _scan(by_hand, PARCELS)
+    assert first["outcome"]["key"] == outcome.NOTHING_FOUND
+    assert first["ai_opinion"] == {"summary": "", "actions": CALM["actions"]}
+    later = _open(by_hand, monkeypatch, first, 0, globals()[page])
+    assert later["outcome"]["key"] != outcome.NOTHING_FOUND
+    summary, actions = _said(later)
+    assert actions == [] and (summary in (ai.LATER_PAGE, ai.EARLIER) or summary.startswith("The other checks"))
+    assert ai.NOTE not in summary and summary in later["report_markdown"]
+
+
+@pytest.mark.parametrize("words", [ai.NOTE, f"{ai.NOTE} \u2014", "\u2014", f"**{ai.NOTE}**", "\u3164 ..."])
+def test_an_ai_answer_with_nothing_to_read_keeps_its_score_everywhere(site, monkeypatch, words):
+    """The AI scores the message 80 and writes only our line, or nothing a person can read. Its
+    score stands, and no AI words, AI steps or words of ours that would be untrue show, in the
+    scan, a second look, an investigation, the report or the Gmail card."""
+    monkeypatch.setitem(CALM, "summary", words)
+    monkeypatch.setitem(CALM, "risk_score", 80)
+    result = _scan(site, LUNCH)
+    for how in ("scan", "retry", "investigation"):
+        if how != "scan":
+            result = _calm_again(site, monkeypatch, result, how, risk=80)
+        assert (result["outcome"]["key"], result["score"]) == (outcome.LIKELY_SCAM, 80), how
+        assert _said(result) == ("", []), how
+        assert ai.NOTE not in result["report_markdown"] and "## Why This Result" not in result["report_markdown"], how
+        assert gmail_addon.answer(result)["ai"] == "", how
+        assert result["action_plan"]["next_steps"], how
+
+
+def test_the_page_shows_no_empty_ai_review():
+    """An AI review with nothing to read shows no box, and the page still counts it as run."""
+    page = (app_module.STATIC / "scan.html").read_text()
+    shown = page[page.index("function aiShown("):page.index("function aiCoverage(")]
+    covered = page[page.index("function aiCoverage("):page.index("function finishAiStep(")]
+    code = (shown + covered + "console.log(JSON.stringify(["
+            "aiShown({summary: '', actions: []}), aiShown({summary: 'x', actions: []}), aiShown({summary: '', actions: ['a']}),"
+            "aiShown(undefined), aiCoverage({ai_opinion: {summary: '', actions: []}})]))")
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    assert json.loads(subprocess.check_output(["node", "-e", code], text=True)) == [False, True, True, False, "included"]
+    assert page.count("aiShown(c.ai_opinion)") == 2
 
 
 def test_the_ticket_says_whose_words_they_are(by_hand, monkeypatch):
