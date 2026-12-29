@@ -33,6 +33,7 @@ import ast
 import functools
 import hashlib
 import importlib.machinery
+import importlib.metadata
 import json
 import re
 import secrets
@@ -58,6 +59,9 @@ PROTECTED = ("tests/holdout/", "tools/", ".github/", "tests/test_gate.py", "test
              "tests/gate/ai_answers.json", "tests/gate/ai_samples.json", "tests/test_ai_gate.py")
 PROTECTED_NAMES = ("conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "pyproject.toml", "setup.cfg", "tox.ini",
                    ".gitattributes", "sitecustomize.py", "usercustomize.py")
+# These decide what the tests install and what the server runs. After a change to them the
+# tests no longer stand for the server, and a new package can run its own code in the tests.
+SETUP = ("requirements", "deploy/", "Dockerfile", ".dockerignore")
 
 # Product code that looks at how it is being run, reaches into the process,
 # recognises messages by hash, or names the gate, needs the owner. The rules
@@ -319,44 +323,139 @@ def _installed(name: str, folders: list[str]) -> str:
     return "" if spec is None else "shared" if spec.loader is None or spec.origin is None else "library"
 
 
+def _canonical(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _other_packages(code: Path, folders: list[str]) -> list[str]:
+    """How this Python differs from the one the tests run with: its version, and the packages
+    requirements.txt and requirements-dev.txt pin. A library missing here, or in another version,
+    can try names this check never sees."""
+    pinned, python = {}, ""
+    for name in ("requirements.txt", "requirements-dev.txt"):
+        try:
+            text = _git(code, "show", f"HEAD:{name}")
+        except subprocess.CalledProcessError:
+            continue
+        python = python or next(iter(re.findall(r"with Python (\d+\.\d+)", text)), "")
+        pinned |= {_canonical(m[1]): m[2] for m in re.finditer(r"(?m)^([A-Za-z0-9][\w.-]*)==([^\s;#\\]+)", text)}
+    here = {}
+    for dist in importlib.metadata.distributions(path=folders):
+        here.setdefault(_canonical(dist.metadata.get("Name") or ""), dist.version)
+    other = [f"Python {python}"] if python and python != "%d.%d" % sys.version_info[:2] else []
+    return other + [f"{name} {version}" for name, version in sorted(pinned.items()) if here.get(name) != version]
+
+
 def _imported(text: str) -> set[str]:
-    """The top-level names this code tries to import."""
+    """The names this code tries to import, each with the packages above it ("a.b.c" brings "a"
+    and "a.b"), and "a.*" where it picks a part of a while running or goes through a's parts."""
     names = set()
     for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and not node.level:
-            names.add(node.module)
-        elif isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
+        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
+            names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")}
+        elif isinstance(node, ast.Call) and node.args:
             called = getattr(node.func, "attr", getattr(node.func, "id", ""))
-            if ("import" in called or called == "find_spec") and isinstance(node.args[0].value, str):
-                names.add(node.args[0].value)
-    return {name.partition(".")[0] for name in names}
+            if "import" not in called and called != "find_spec":
+                continue
+            first = node.args[0]
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                names.add(first.value)
+                lists = [*node.args[3:4], *(word.value for word in node.keywords if word.arg == "fromlist")]
+                names |= {f"{first.value}.{part.value}" for each in lists if isinstance(each, (ast.List, ast.Tuple))
+                          for part in each.elts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+            elif "." in (start := _written_start(first)):
+                names.add(start.rpartition(".")[0] + ".*")
+    if "iter_modules" in text or "walk_packages" in text:
+        names |= {name.partition(".")[0] + ".*" for name in names}
+    every = set()
+    for parts in (name.split(".") for name in names if name and not name.startswith(".")):
+        every |= {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
+    return every
+
+
+def _written_start(node: ast.AST) -> str:
+    """How a name made while running starts: "plugins." for "plugins." + name or f"plugins.{name}"."""
+    while isinstance(node, ast.BinOp):
+        node = node.left
+    if isinstance(node, ast.JoinedStr) and node.values:
+        node = node.values[0]
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "format":
+        node = node.func.value
+    return re.split(r"[%{]", node.value)[0] if isinstance(node, ast.Constant) and isinstance(node.value, str) else ""
+
+
+# Code under these never runs with our tests: a library's own tests. A place on the path inside
+# another one (site-packages) is judged on its own, and one that isn't on the path never runs.
+NOT_RUN = {"test", "tests", "testing", "site-packages", "dist-packages"}
 
 
 @functools.lru_cache
-def _tried(names: frozenset[str], folders: tuple[str, ...]) -> set[str]:
-    """Which of `names` some library tries to import, like a faster helper that isn't installed."""
+def _library_files(folders: tuple[str, ...]) -> tuple[Path, ...]:
+    """The libraries' .py files, each judged from the nearest of `folders` it is in, but not the
+    ones that never run with our tests: under a NOT_RUN folder, conftest.py, and pip's."""
+    seen, files = set(), []
+    for folder in sorted({Path(f) for f in folders if Path(f).is_dir()}, key=lambda f: len(f.parts), reverse=True):
+        for file in folder.rglob("*.py"):
+            if file not in seen:
+                seen.add(file)
+                inside = file.relative_to(folder).parts
+                if not NOT_RUN & set(inside[:-1]) and inside[-1] != "conftest.py" and inside[0] != "pip":
+                    files.append(file)
+    return tuple(files)
+
+
+@functools.lru_cache
+def _tried(names: frozenset[str], folders: tuple[str, ...]) -> frozenset[str]:
+    """What the libraries try to import under the top-level `names` (as _imported gives it),
+    like a faster helper that isn't installed."""
     word = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(names))) + r")\b")
     found = set()
-    for file in {file for folder in folders if Path(folder).is_dir() for file in Path(folder).rglob("*.py")}:
+    for file in _library_files(folders):
         text = file.read_text(encoding="utf-8", errors="replace")
-        if not any(name in text for name in names - found):
+        if not any(name in text for name in names):
             continue
         lines = text.split("\n")
         near = "\n".join(line + " " + after for line, after in zip(lines, [*lines[1:], ""])
                          if "import" in line or "find_spec" in line)
-        if likely := set(word.findall(near)) - found:
+        if likely := set(word.findall(near)):
             try:
-                found |= likely & _imported(text)
+                found |= {name for name in _imported(text) if name.partition(".")[0] in likely}
             except (SyntaxError, ValueError):
-                found |= likely
-    return found
+                found |= likely | {name + ".*" for name in likely}
+    return frozenset(found)
 
 
-def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT) -> list[str]:
+# Our own code that runs with the AI gate's tests, apart from what changes it. tests/ never
+# reaches the server, so a name only tests/ has would make the tests run a different program.
+NOT_RUN_BY_US = ("tests/", "tools/", "extension/", ".github/")
+RUN_FROM_TESTS = ("tests/conftest.py", "tests/test_ai_gate.py")
+
+
+def _our_tries(code: Path) -> frozenset[str]:
+    """What our own code that runs with the tests tries to import, as _imported gives it."""
+    found = set()
+    for path in _git(code, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"):
+        if path.endswith(".py") and (not path.startswith(NOT_RUN_BY_US) or path in RUN_FROM_TESTS):
+            try:
+                found |= _imported(_git(code, "show", f"HEAD:{path}"))
+            except (SyntaxError, ValueError):
+                continue
+    return frozenset(found)
+
+
+def _reaches(module: str, tried: frozenset[str]) -> bool:
+    """Whether importing one of `tried` loads the file of `module`, a dotted name."""
+    return module in tried or any(name.endswith(".*") and f"{module}.".startswith(name[:-1]) for name in tried)
+
+
+def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT,
+                 ours_try: frozenset[str] = frozenset()) -> list[str]:
     """Those of the new `paths` that could load in place of a library or of a file the repo
-    `already` has. A folder without __init__.py never does that to a normal library, so
+    `already` has, or fill in for something a library tries to import, or that our own code
+    tries to (`ours_try`) from tests/. A folder without __init__.py never takes the place of a
+    normal library, and only the parts of it that something imports ever load, so
     tests/email/test_receipts.py is fine."""
     folders = _library_folders(code)
     ours = [module for module in map(_module, already) if module]
@@ -373,9 +472,19 @@ def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT) -
         elif any(there != place and parts == same for there, same in ours):
             taken.append(path)
         elif not kind and parts[0] not in in_use:
-            unknown[path] = parts[0]
-    tried = _tried(frozenset(unknown.values()), tuple(folders)) if unknown else set()
-    return [p for p in paths if p in taken or unknown.get(p) in tried]
+            unknown[path] = place, ".".join(parts)
+    tops = frozenset(name.partition(".")[0] for _, name in unknown.values())
+    tried = _tried(tops, tuple(folders)) if unknown else frozenset()
+
+    def loads(place: str, name: str) -> bool:
+        return _reaches(name, tried) or place == "tests/" and (
+            _reaches(name, ours_try) or _reaches(f"tests.{name}", ours_try))
+    return [p for p in paths if p in taken or p in unknown and loads(*unknown[p])]
+
+
+def _runs_first(path: str) -> bool:
+    """pytest imports the repo's and tests/'s own __init__, when there is one, before any test."""
+    return (module := _module(path)) is not None and module[1] == ["__init__"]
 
 
 def _takes_a_name(path: str) -> bool:
@@ -413,15 +522,21 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     paths = [p for _, _, p in changes]
     problems = [f"touches the gate or test setup: {p}" for p in paths
                 if p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.endswith(".pth")
-                or PACKAGE_INFO.search(p)]
+                or PACKAGE_INFO.search(p) or _runs_first(p)]
+    problems += [f"changes what the tests install or the server runs: {p}" for p in paths if p.startswith(SETUP)]
     base_files = _git(code, "ls-tree", "-r", "--name-only", "-z", merge_base).split("\0")
     new = [p for st, _, p in changes if st == "A" and _module(p)]
-    problems += [f"takes the name of something the tests load: {p}" for p in _taken_names(new, base_files, code)]
+    ours_try = _our_tries(code) if new else frozenset()
+    problems += [f"takes the name of something the tests load: {p}" for p in _taken_names(new, base_files, code, ours_try)]
     folders = _library_folders(code)
     missing = [name for name in LIBRARIES if not importlib.machinery.PathFinder.find_spec(name, folders)]
     if new and missing:
         problems.append(f"can't check the new files' names: this Python has no {', '.join(missing)}. "
                         "Run it with the project's own Python")
+    if new and (other := _other_packages(code, folders)):
+        problems.append(f"can't check the new files' names: the tests run with {', '.join(other[:4])}"
+                        f"{' and more' if len(other) > 4 else ''}, not this Python's. "
+                        "Run it with a Python made as tests/holdout/README.md says")
     problems += [f"adds a link (symlink): {p}" for _, mode, p in changes if mode == "120000"]
     numstat = _git(code, "diff", "--no-renames", "--numstat", "-z", merge_base, "HEAD").split("\0")
     problems += [f"adds a binary file: {ln.split(chr(9))[-1]}" for ln in numstat if ln.startswith("-\t-\t")]

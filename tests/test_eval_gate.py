@@ -239,6 +239,11 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"opentelemetry.py": ""}, "takes the name"),
     ({"tests/opentelemetry/trace.py": ""}, "takes the name"),
     ({"tests/test_rules/__init__.py": ""}, "takes the name"),
+    ({"tests/__init__.py": ""}, "touches the gate"),
+    ({"__init__.py": ""}, "touches the gate"),
+    ({"requirements-dev.txt": "pytest-helper==1.0\n"}, "what the tests install"),
+    ({"deploy/start.sh": "x"}, "what the tests install"),
+    ({".dockerignore": "x"}, "what the tests install"),
     ({"tests/test_rules.py": "def test_a():\n    assert 1 == 1\n"}, "existing test lines"),
     ({"tests/test_new.py": "import pytest\npytestmark = pytest.mark.skip\n"}, "skip"),
     ({"threadline/rules.py": "import sys\nRULES = sys.argv\n"}, "how it is run"),
@@ -272,10 +277,14 @@ try: import faster
 except ImportError: faster = None
 from absent.part import (one,
                          two)
+from faster import turbo
 def load():
     return importlib.import_module(
         "by_name.part")
+def plug(name):
+    return importlib.import_module("plugins." + name), importlib.import_module(f"extras.more.{name}")
 '''
+WALKS = "import pkgutil, walked\nPARTS = [part.name for part in pkgutil.iter_modules(walked.__path__)]\n"
 
 
 @pytest.fixture
@@ -283,9 +292,9 @@ def libraries(tmp_path_factory, monkeypatch):
     """Libraries in every form Python can load, one of which looks for helpers nobody installed."""
     folder = tmp_path_factory.mktemp("libraries")
     built = "built" + gate.importlib.machinery.EXTENSION_SUFFIXES[0]
-    for path in ("onefile.py", "normal/__init__.py", "normal/part.py", "shared/part.py", "shared/deep/part.py", built):
+    for path in ("onefile.py", "walker.py", "normal/__init__.py", "normal/part.py", "shared/part.py", "shared/deep/part.py", built):
         (folder / path).parent.mkdir(parents=True, exist_ok=True)
-        (folder / path).write_text(USES if path == "onefile.py" else "")
+        (folder / path).write_text({"onefile.py": USES, "walker.py": WALKS}.get(path, ""))
     monkeypatch.setattr(sys, "path", [*sys.path, str(folder)])
 
 
@@ -293,8 +302,9 @@ def libraries(tmp_path_factory, monkeypatch):
     "onefile.py", "onefile/__init__.py", "normal.py", "normal/__init__.py", "built.py", "math.so", "__hello__.py",
     # A library without __init__.py: Python takes each part of it from the first place that has it.
     "shared.py", "shared/__init__.py", "shared/part.py", "shared/deep/part.py", "shared/deep/new.py",
-    # Tried by a library, but not installed.
-    "faster.py", "faster/__init__.py", "faster/any.py", "absent/part.py", "by_name.py",
+    # Tried by a library, but not installed: the name, or the part of it the library imports.
+    "faster.py", "faster/__init__.py", "faster/turbo.py", "absent/part.py", "absent/part/one.py", "by_name.py",
+    "plugins.py", "plugins/any.py", "extras/more/any.py", "walked/any.py",
     # Real ones that the website's own libraries bring in or try.
     "opentelemetry.py", "opentelemetry/__init__.py", "opentelemetry/trace.py", "orjson.py",
 ])
@@ -313,7 +323,9 @@ def test_new_files_that_could_load_in_place_of_our_own():
 
 def test_ordinary_new_files_are_fine(libraries):
     assert gate._taken_names(["mail_samples.py", "tests/mail_samples.py", "tests/normal/part.py", "tests/normal/test_a.py",
-                              "threadline/shared.py", "tests/shared.part.py", "tests/faster.txt", "tests/helpers.py"]) == []
+                              "threadline/shared.py", "tests/shared.part.py", "tests/faster.txt", "tests/helpers.py",
+                              "tests/faster/any.py", "tests/absent/other.py", "tests/by_name/other.py",
+                              "tests/extras/other.py"]) == []
 
 
 @pytest.mark.parametrize("path", ["x-1.0.dist-info/entry_points.txt", "tests/x.egg-info/entry_points.txt", "x.EGG-INFO"])
@@ -326,6 +338,58 @@ def test_the_diff_check_needs_a_python_that_sees_the_libraries(tmp_path, monkeyp
     monkeypatch.setattr(gate, "LIBRARIES", ("pytest", "not_installed_here"))
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['a']\n"}) == []
     assert any("no not_installed_here" in p for p in _check(tmp_path, git, {"tests/test_more.py": ""}))
+
+
+def test_code_that_never_runs_with_our_tests_is_not_counted(tmp_path_factory, monkeypatch):
+    """A library's own tests, conftest.py, pip, and a folder that isn't on the path import only when they run."""
+    folder = tmp_path_factory.mktemp("libraries")
+    files = {"lib/tests/test_lib.py": "only_in_tests", "lib/test/helper.py": "only_in_test",
+             "lib/testing/tools.py": "only_in_testing", "lib/conftest.py": "only_in_conftest",
+             "pip/_vendor/shim.py": "only_in_pip", "site-packages/off_the_path.py": "only_off_the_path",
+             "lib/runs.py": "really_tried"}
+    for path, name in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(f"try:\n    import {name}\nexcept ImportError:\n    pass\n")
+    monkeypatch.setattr(sys, "path", [*sys.path, str(folder)])
+    assert gate._taken_names([f"tests/{name}.py" for name in files.values()]) == ["tests/really_tried.py"]
+
+
+def test_a_name_only_the_tests_have_needs_the_owner(tmp_path):
+    """tests/ never reaches the server, so our own code finding a name there runs a different program in the tests."""
+    git = _repo(tmp_path)
+    tries = "try:\n    import {0}\nexcept ImportError:\n    {0} = None\nRULES = []\n"
+    problems = _check(tmp_path, git, {"threadline/rules.py": tries.format("faster_rules"), "tests/faster_rules.py": "X = 1\n",
+                                      "threadline/more.py": "from tests.stand_in import rules\n", "tests/stand_in.py": "X = 1\n"})
+    assert sorted(p for p in problems if "takes the name" in p) == [
+        "takes the name of something the tests load: tests/faster_rules.py",
+        "takes the name of something the tests load: tests/stand_in.py"]
+    # A helper only the tests use is fine, and so is a new file of ours that reaches the server.
+    git("branch", "-f", "main")
+    assert _check(tmp_path, git, {"tests/test_more.py": "import helper_x\n", "tests/helper_x.py": "X = 1\n",
+                                  "threadline/rules.py": tries.format("worker_two"), "worker_two.py": "X = 1\n"}) == []
+
+
+def test_the_diff_check_needs_the_tests_own_packages(tmp_path):
+    """A library missing here, or in another version, can try names the check would never see."""
+    git = _repo(tmp_path)
+    here = "%d.%d" % sys.version_info[:2]
+    pins = f"# autogenerated by pip-compile with Python {here}\npytest=={gate.importlib.metadata.version('pytest')}\n"
+    (tmp_path / "requirements.txt").write_text(pins)
+    git("add", "-A")
+    git("commit", "-qm", "pins")
+    git("branch", "-f", "main")
+    assert _check(tmp_path, git, {"tests/helper_y.py": "X = 1\n"}) == []
+    (tmp_path / "requirements.txt").write_text("# autogenerated by pip-compile with Python 2.7\npytest==0.0.1\n")
+    (tmp_path / "requirements-dev.txt").write_text("not-installed-here==1.0\n")
+    git("add", "-A")
+    git("commit", "-qm", "other pins")
+    git("branch", "-f", "main")
+    problems = _check(tmp_path, git, {"tests/helper_z.py": "X = 1\n"})
+    assert [p for p in problems if "can't check" in p] == [
+        "can't check the new files' names: the tests run with Python 2.7, not-installed-here 1.0, pytest 0.0.1, "
+        "not this Python's. Run it with a Python made as tests/holdout/README.md says"]
+    git("branch", "-f", "main")
+    assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['b']\n"}) == []    # no new file to check
 
 
 def test_turning_a_plain_folder_into_a_library_needs_the_owner(tmp_path):
