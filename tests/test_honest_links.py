@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from threadline import mail_links
+from threadline import mail_links, urlscan
 from threadline.scanner import scan
 from threadline.sms import scan_sms
 from threadline.urlscan import analyze_url, extract_urls
@@ -358,6 +358,53 @@ def test_a_picture_that_is_also_a_link_in_the_text_part_counts():
 def test_only_a_proven_sender_gets_its_counters_excused():
     link = a(GRID, "https://www.riverclub.ca")
     assert weight(mail(link)) == 5 and weight(mail(link, passed=False)) == 10
+
+
+def test_a_counter_counts_in_full_when_a_later_text_shows_another_site():
+    later = a(GRID, "https://www.riverclub.ca") * 3 + a(GRID, "https://paypa1-login.example/")
+    assert weight(mail(later)) == weight(mail(a(GRID, "https://paypa1-login.example/"))) > weight(mail(a(GRID, "https://www.riverclub.ca")))
+
+
+def test_a_link_shown_as_many_other_sites_is_judged_on_the_first(monkeypatch):
+    """One text that names another site is enough to judge a link, so the others aren't each read."""
+    real, looked = mail_links._other_site, []
+
+    def other_site(*args, **kwargs):
+        looked.append(args[1])
+        return real(*args, **kwargs)
+    monkeypatch.setattr(mail_links, "_other_site", other_site)
+    page = "".join(a("https://x.example/", f"https://y{i}.example/") for i in range(2_000))
+    links = mail_links.read("", [page], "news@" + "a." * 2_000 + "example")
+    assert [u.flags for u in links if u.domain == "x.example"] == [["link text shows y0.example but points to x.example"]]
+    assert looked == ["https://y0.example/"]
+
+
+def test_a_long_sender_name_is_read_once_for_all_its_links(monkeypatch):
+    home = "a." * 2_000 + "riverclub.ca"
+    real, whole = urlscan._registered_domain, []
+
+    def registered_domain(host):
+        whole.append(host == home)
+        return real(host)
+    monkeypatch.setattr(mail_links, "_registered_domain", registered_domain)
+    monkeypatch.setattr(urlscan, "_registered_domain", registered_domain)
+    page = "".join(a(f"https://news.example/item/{i}") for i in range(300))
+    page += "".join(a(GRID, f"https://www.riverclub.ca/{i}") for i in range(300))
+    links = mail_links.read("", [page], "news@" + home, True)
+    assert [u.flags for u in links if u.url == GRID] == [[f"link text shows riverclub.ca but goes through {mail_links.COUNTER}"]]
+    assert whole.count(True) <= 2
+
+
+@pytest.mark.parametrize("home", ["a." * 2_000 + "riverclub.ca", "1." * 2_000 + "1", "." * 4_000, "a" * 4_000 + ".com"])
+def test_plain_links_are_not_compared_with_the_sender(monkeypatch, home):
+    real, asked = mail_links._same_shop, []
+
+    def same_shop(*args):
+        asked.append(args[0])
+        return real(*args)
+    monkeypatch.setattr(mail_links, "_same_shop", same_shop)
+    page = "".join(a(f"https://news.example/item/{i}") for i in range(300))
+    assert len(mail_links.read("", [page], "news@" + home, True)) == 300 and asked == []
 
 
 def test_an_empty_link_next_to_a_broken_one_still_counts():

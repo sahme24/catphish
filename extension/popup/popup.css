@@ -102,7 +102,8 @@ body:not(.has-image) .picker:has(input:disabled) { opacity: 0.45; border-color: 
 .compact .band { min-height: 0; padding: var(--space-3) var(--space-4) 26px; }
 .compact .intro { display: none; }
 .compact .logo { width: 24px; height: 24px; border-radius: 7px; }
-.compact .logo svg { width: 17px; height: 17px; }
+/* 17px, but scaled: a 17px box can't sit in the middle of a 24px tile without starting between two pixels. */
+.compact .logo svg { transform: scale(0.85); }
 .compact .brand-name { font-size: var(--text-lg); }
 /* In the slim band the cat is smaller and sits on the sheet's top edge, so
    its ears and eyes show whole. The account line takes that corner when
