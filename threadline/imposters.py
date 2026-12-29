@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from array import array
 from dataclasses import replace
 
 from .auth import _REPLY, FREEMAIL, _seen, _words, borrowed_name, from_brand, group_mail, vouched_sender
@@ -22,6 +21,7 @@ from .copied_page import display_name
 from .disguise import _OTHER_ALPHABETS
 from .mail_offers import offer_findings, own_label, talks_about_large_sums
 from .models import BAD, INFO, WARN, Finding
+from .names_in import names_in
 from .parser import ParsedEmail
 from .passed_on import note_and_first_sent
 from .stories import _CANCEL, _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat, _ways_out
@@ -360,13 +360,6 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     return [found] if found else []
 
 
-# Up to this many sites are each looked for on their own. More are found together in one reading.
-_MOST_ALONE = 100
-# How many letters of sites at most are found together, the shortest sites first. Far more than a
-# real email needs. The rest, sites with names longer than any real one, are each looked for on their own.
-_MOST_TOGETHER = 600_000
-
-
 def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> list[str]:
     """The sites that the note above a passed-on email leads to. A note without a link
     of its own means the ones below it."""
@@ -377,82 +370,11 @@ def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> lis
         above, below = page[:starts], page[starts:]
     # Each site is looked for once, however many links lead there.
     sites = list(dict.fromkeys(hosts))
-    shown_above = _standing_in(sites, above)
+    shown_above = names_in(sites, above)
     if not shown_above:
         return hosts
-    only_below = _standing_in([site for site in sites if site not in shown_above], below)
+    only_below = names_in([site for site in sites if site not in shown_above], below)
     return [host for host in hosts if host not in only_below]
-
-
-def _standing_in(sites: list[str], text: str) -> set[str]:
-    """The sites that stand somewhere in the text, as `in` finds them, without reading a long
-    text again for each of many sites."""
-    if len(sites) <= _MOST_ALONE:
-        return {site for site in sites if site in text}
-    letters = "".join(sorted(set().union(*sites)))
-    if not letters:
-        return set(sites)       # an empty name stands in any text
-    # A site can only stand inside a stretch of its own letters, so each different stretch is read once.
-    stretches = {m.group() for m in re.finditer(f"[{re.escape(letters)}]+", text)}
-    by_length, size, together = sorted(sites, key=len), 0, 0
-    for site in by_length:
-        size += len(site)
-        if size > _MOST_TOGETHER:
-            break
-        together += 1
-    return _found_together(by_length[:together], stretches) | {site for site in by_length[together:] if site in text}
-
-
-def _found_together(sites: list[str], stretches: set[str]) -> set[str]:
-    """Which of the sites stand in the stretches, found in one reading of each (Aho-Corasick).
-    The sites make a tree of places, one place for each start of a site. For every place, `kids`
-    holds the letters that lead on from it, `first` the place the first of them leads to, and
-    `back` the place of the longest end of it that is also the start of a site."""
-    sites = sorted(set(sites))
-    kids, first, back, ends = [""], array("i", [0]), array("i", [0]), {}
-    at, live, depth = [0] * len(sites), range(len(sites)), 0
-    # One letter of every site at a time, so a place's shorter ends already have their own places.
-    while live:
-        going, before, after = [], -1, ""
-        for i in live:
-            site = sites[i]
-            if len(site) == depth:
-                ends[at[i]] = site
-                continue
-            place, letter = at[i], site[depth]
-            if place != before or letter != after:
-                # A new place. The sites are in order, so all the letters after a place come together.
-                if place != before:
-                    first[place] = len(kids)
-                kids[place] += letter
-                end = 0
-                if place:
-                    end = back[place]
-                    while end and letter not in kids[end]:
-                        end = back[end]
-                    end = first[end] + kids[end].index(letter) if letter in kids[end] else 0
-                kids.append("")
-                first.append(0)
-                back.append(end)
-                before, after = place, letter
-            at[i] = first[place] + kids[place].index(letter)
-            going.append(i)
-        live, depth = going, depth + 1
-    reached = bytearray(len(kids))
-    reached[0] = 1
-    for stretch in stretches:
-        place = 0
-        for letter in stretch:
-            while place and letter not in kids[place]:
-                place = back[place]
-            step = kids[place].find(letter)
-            place = first[place] + step if step >= 0 else 0
-            reached[place] = 1
-    # A place reached also reaches every shorter end of it. Later places are never nearer the root.
-    for place in range(len(kids) - 1, 0, -1):
-        if reached[place]:
-            reached[back[place]] = 1
-    return {site for place, site in ends.items() if reached[place]}
 
 
 def _imposter(email: ParsedEmail, hosts: list[str], passed_on: bool = False) -> Finding | None:
