@@ -21,7 +21,7 @@ from .copied_page import display_name
 from .disguise import _OTHER_ALPHABETS
 from .mail_offers import offer_findings, own_label, talks_about_large_sums
 from .models import BAD, INFO, WARN, Finding
-from .names_in import names_in
+from .names_in import Names
 from .parser import ParsedEmail
 from .passed_on import note_and_first_sent
 from .stories import _CANCEL, _EMAIL_PHONE, _MONEY, _PASSED_ON, _any, _flat, _ways_out
@@ -369,11 +369,11 @@ def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> lis
     if sender and (starts := page.find(sender)) >= 0:
         above, below = page[:starts], page[starts:]
     # Each site is looked for once, however many links lead there.
-    sites = list(dict.fromkeys(hosts))
-    shown_above = names_in(sites, above)
+    sites = Names(hosts)
+    shown_above = sites.found_in(above)
     if not shown_above:
         return hosts
-    only_below = names_in([site for site in sites if site not in shown_above], below)
+    only_below = sites.found_in(below, shown_above)
     return [host for host in hosts if host not in only_below]
 
 
