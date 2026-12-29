@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 import app as app_module
 from test_gmail_addon import HONEST, SCAM, check as gmail_check, gmail  # noqa: F401  (gmail is a fixture)
 from test_site_pages_browser import site, sync_api  # noqa: F401  (a fixture)
-from threadline import db, gmail_addon, outlook_addin, parser
+from threadline import ai, db, gmail_addon, outlook_addin, parser
 from threadline.outlook_addin import put_together
 from threadline.parser import parse_email, read_message
 from threadline.scanner import scan
@@ -396,6 +396,25 @@ def test_a_warning_never_comes_with_reassuring_reasons(outcome, summary, why):
     assert "Nothing" not in "\n".join(lines)
     bare = run(replies=[ok(answer(*outcome, calm, CHECKS[:1]))])["screens"][-1]["lines"]
     assert "Nothing unusual" not in "\n".join(bare) and "h2: Why" not in bare
+
+
+@needs_node
+def test_our_note_takes_no_room_from_what_the_ai_said():
+    """When our note goes before the AI's words, the pane still shows as much of them."""
+    calm = [{"severity": "info", "title": "Nothing odd", "detail": "All fine.", "weight": 0}]
+    def why(summary):
+        lines = run(replies=[ok(answer(*BAD, calm, CHECKS, ["Don't pay."], summary))])["screens"][-1]["lines"]
+        return lines[lines.index("h2: Why") + 1:lines.index("h2: What to do now")]
+    long = " ".join(f"Sign {n} that the bank account has changed." for n in range(30))
+    title, alone = why(long)
+    assert title == "strong: AI review" and alone.endswith("...") and 590 < len(alone) - len("span: ") <= 600
+    assert why(f"{ai.NOTE} {long}") == [title, f"span: {ai.NOTE} {alone[len('span: '):]}"]
+    short = "This looks like a routine invoice. The bank details have changed."
+    assert why(f"{ai.NOTE} {short}") == [title, f"span: {ai.NOTE} {short}"]
+
+
+def test_the_pane_knows_our_note():
+    assert f"const AI_NOTE = {json.dumps(ai.NOTE)};" in (ADDIN / "pane.js").read_text()
 
 
 @needs_node

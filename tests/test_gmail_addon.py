@@ -15,7 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
 import app as app_module
-from threadline import db, gmail_addon, outcome, scanner
+from threadline import ai, db, gmail_addon, outcome, scanner
 
 OURS = "1234567890-ours.apps.googleusercontent.com"
 CHECK, ANSWER = "/api/gmail/check", "/api/gmail/answer"
@@ -216,6 +216,23 @@ def test_nothing_in_an_answer_can_be_tapped_or_turn_the_text_around():
     assert "\u202e" not in text and "\\n" not in text
     assert len(answer["reasons"][0]["detail"]) <= 220
     assert "Phishing.Database" in text
+
+
+def test_our_note_takes_no_room_from_what_the_ai_said():
+    """When our note goes before the AI's words, the card still shows as much of them."""
+    def shown(summary):
+        return gmail_addon.answer({
+            "outcome": {"key": "likely_scam", "label": "Likely scam", "tone": "bad", "advice": "Stop."},
+            "verification_step": "", "checks": [], "findings": [], "ai_opinion": {"summary": summary},
+            "action_plan": {"next_steps": ["Stop."], "dont": [], "if_clicked": [], "contacts": [],
+                            "headings": {"dont": "a", "if_clicked": "b", "contacts": "c"}}})["ai"]
+    long = " ".join(f"Sign {n} that the bank account has changed." for n in range(40))
+    alone = shown(long)
+    assert 1100 < len(alone) <= 1200 and alone.endswith("changed.")
+    assert shown(f"{ai.NOTE} {long}") == f"{ai.NOTE} {alone}"
+    whole = ("This looks like a routine invoice. The bank details have changed. Use the number in your agreement "
+             "to check with your usual contact. Do not send money to the new account.")
+    assert shown(f"{ai.NOTE} {whole}") == f"{ai.NOTE} {whole}" and shown(whole) == whole
 
 
 @pytest.mark.parametrize("written, shown", [
