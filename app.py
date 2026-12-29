@@ -1889,6 +1889,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         # Which saved scan this is, for an AI retry or an investigation of it.
         access.row = db.record_scan(user["id"], result, view)
         result.update(_as_kept(user["id"], access.row, case, shown, run, view), history_row=access.row)
+    if opinion:
+        opinion = ai.agree_with_result(opinion, result["outcome"]["key"], case.findings)
     if access.screenshot:
         result["from_screenshot"] = True
     result["report_markdown"] = _report(case, result, user, opinion["summary"] if opinion else None)
@@ -3107,6 +3109,7 @@ def api_explain(req: ExplainRequest, request: Request,
                           checks_only=outcome.grey(presented["outcome"]), view=view,
                           seen=("", 0) if sent.get("ai_opinion") else _result_sent(sent))
     presented = _as_kept(user["id"], row, case, presented, run, view)
+    opinion = ai.agree_with_result(opinion, presented["outcome"]["key"], case.findings)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], sent)
     reply = {"score": case.score, "verdict": case.verdict,
@@ -3439,7 +3442,6 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.deep_steps = result["steps"]
         # What the agent's tools read counts before its opinion does.
         open_link.count_findings(case, result.get("findings") or [])
-        opinion = ai.agree_with_findings(opinion, vars(case))
         shown = ai.apply_opinion(case.score, opinion, case.findings)
         presented = _apply_later_opinion(case, shown, opinion, run, view)
         await admission.in_thread(
@@ -3455,6 +3457,8 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.ai = outcome.AI_FAILED
         presented = _shown_result(case, run, view)
     presented = await admission.in_thread(_as_kept, user["id"], row, case, presented, run, view)
+    if result is not None:
+        opinion = ai.agree_with_result(opinion, presented["outcome"]["key"], case.findings)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
     data = {
@@ -3516,7 +3520,7 @@ def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     opinion = result.get("ai_opinion") or {}
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
         case, access.run, access.view.key if access.view else result["outcome"]["key"], links, secrets.token_hex(16),
-        opinion.get("summary"), row=access.row),
+        opinion.get("summary"), row=access.row, shown=result["outcome"]["key"]),
         int(time.time()) + open_link.TICKET_S, case, access.run)
     if offer["links"] or offer["more"]:
         result["open_links"] = offer
@@ -3621,6 +3625,11 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "rules_verdict": case.rules_verdict,
                "scam_type": case.resolved_scam_type(),
                "links_opened": state["version"] + 1, **shown}
+    key = shown["outcome"]["key"]
+    if state["ai_summary"] and state.get("shown", state["ended"]) in outcome.milder_than(key):
+        # The page made the result more serious after the AI had written this.
+        state["ai_summary"] = ai.more_careful(case.findings)
+        updated["ai_opinion"] = {"summary": state["ai_summary"], "actions": []}
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
                                          state["ai_summary"])
     # The page goes on from this result, so it needs this one signed too.
@@ -3628,9 +3637,9 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
         "ai_opinion": state["ai_summary"], **updated})}
-    ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
+    ended = view.key if view else key    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
-                           state["ai_summary"], state["version"] + 1, state["row"])
+                           state["ai_summary"], state["version"] + 1, state["row"], key)
     return {"case": {**updated, **signed}, **signed,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],

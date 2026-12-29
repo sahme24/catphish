@@ -20,7 +20,7 @@ from contextvars import ContextVar
 
 import anthropic
 
-from . import cloaking, direct_ai, excerpt, injection, openrouter, playbooks, reputation
+from . import cloaking, direct_ai, excerpt, injection, openrouter, outcome, playbooks, reputation
 from .models import BAD, tidy
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -570,49 +570,35 @@ def apply_opinion(heuristic_score: int, opinion: dict, findings=()) -> dict:
     return {"score": score, "verdict": verdict, "confidence": confidence}
 
 
-_BANDS = ("LIKELY CLEAN", "SUSPICIOUS", "MALICIOUS")     # mildest first
-_FOUND_MORE = ("Other checks of this message found more than this AI review did, "
-               "so the result follows them.")
+_MORE_CAREFUL = ("The other checks of this message call for more care than this AI review did, "
+                 "so the result follows them.")
 
 
-def agree_with_findings(opinion: dict, case: dict) -> dict:
-    """The opinion with words that fit the result the person will read.
+def agree_with_result(opinion: dict, key: str, findings=()) -> dict:
+    """The opinion with words that fit `key`, the result the person reads
+    (outcome.py). Call it last, when every check and list has had its say.
 
-    A result follows the checks when they found more than the AI did. Then an
-    explanation that calls the message fine, or a step like "go ahead and sign
-    in", would argue with the result above it. The score isn't touched here
-    (apply_opinion does that). After an investigation, count what it found
-    first (open_link.count_findings).
+    A result can be more serious than the AI's own answer. Then an explanation
+    that calls the message fine, or a step like "go ahead and sign in", would
+    argue with the result above it. The score isn't touched here.
     """
-    score, findings = case.get("score"), case.get("findings")
-    if type(score) is not int or not 0 <= score <= 100:
-        return opinion
-    findings = findings if type(findings) is list else []
-    # After an earlier AI review the score is that AI's, not our own checks'.
-    rules = case.get("rules_verdict")
-    rules = _BANDS.index(rules) if rules in _BANDS else _band(score)
-    theirs, final = _band(opinion["risk_score"]), _band(final_score(score, opinion["risk_score"], findings))
-    # A message our checks flagged never reads milder than "be careful".
-    if theirs == max(final, min(rules, _BANDS.index("SUSPICIOUS"))):
+    if outcome.for_score(opinion["risk_score"]) not in outcome.milder_than(key):
         return opinion
     # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
-    return {**opinion, "actions": [], "summary": _FOUND_MORE + (_most_telling(findings) if rules else "")}
+    return {**opinion, "actions": [], "summary": more_careful(findings)}
 
 
-def _band(score: int) -> int:
-    return _BANDS.index(_verdict(score)[0])
-
-
-def _weight(finding) -> int:
-    value = finding.get("weight") if type(finding) is dict else getattr(finding, "weight", 0)
-    return value if type(value) is int else 0
+def more_careful(findings=()) -> str:
+    """What to say in place of words that are milder than the result."""
+    enough = sum(f.weight for f in findings) >= SUSPICIOUS_AT
+    return _MORE_CAREFUL + (_most_telling(findings) if enough else "")
 
 
 def _most_telling(findings) -> str:
     """The findings that added most to the score, by name. What follows a colon
     in a name comes from the message itself, so it is left out."""
-    counted = sorted((f for f in findings if _weight(f) > 0), key=_weight, reverse=True)
-    names = [_field(f, "title").split(":")[0].strip() for f in counted]
+    counted = sorted((f for f in findings if f.weight > 0), key=lambda f: -f.weight)
+    names = [f.title.split(":")[0].strip() for f in counted]
     names = list(dict.fromkeys(name for name in names if name))[:3]
     return " What counted most: " + "; ".join(names) + "." if names else ""
 
@@ -682,7 +668,7 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
         raise
     if api_key is None:
         _failed_in_a_row = 0
-    return agree_with_findings(opinion, case)
+    return opinion
 
 
 def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
