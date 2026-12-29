@@ -137,12 +137,14 @@ class LinksIn:
             return None
         self._work -= len(marks) * (length + _CUT)
         text, pieces, room = self._text, [], self._room
+        # The most one piece can take, known before it is cut, so no piece goes past the room.
+        most = length * (1 if text.isascii() else 4) + 64 + _PIECE_ROOM
         for at in marks:
             if back <= at <= len(text) - length + back:
+                if room < most:
+                    return None
                 piece = text[at - back:at - back + length]
                 room -= sys.getsizeof(piece) + _PIECE_ROOM
-                if room < 0:
-                    return None
                 pieces.append(piece)
         self._room = room
         pieces.sort()
