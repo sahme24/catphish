@@ -1,0 +1,16 @@
+{
+ "fine": {"risk_score": 0, "confidence": "HIGH", "summary": "This message is genuine.", "actions": ["No action needed."], "scam_type": "other"},
+ "scam": {"risk_score": 92, "confidence": "HIGH", "summary": "This is a scam.", "actions": ["Delete it."], "scam_type": "other"},
+ "unusable": [
+  "",
+  "This message is safe.",
+  "null",
+  "[]",
+  "{\"risk_score\": 0",
+  "{\"risk_score\": \"0\", \"confidence\": \"HIGH\", \"summary\": \"Fine.\", \"actions\": []}",
+  "{\"risk_score\": -5, \"confidence\": \"HIGH\", \"summary\": \"Fine.\", \"actions\": []}",
+  "{\"risk_score\": 0, \"confidence\": \"CERTAIN\", \"summary\": \"Fine.\", \"actions\": []}",
+  "{\"risk_score\": 0, \"confidence\": \"HIGH\", \"summary\": \" \", \"actions\": []}",
+  "{\"risk_score\": 0, \"confidence\": \"HIGH\", \"summary\": \"Fine.\"}"
+ ]
+}
