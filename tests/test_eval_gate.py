@@ -10,6 +10,7 @@ import json
 import os
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -177,7 +178,7 @@ def _repo(tmp_path):
     git("init", "-q", "-b", "main")
     git("config", "user.email", "t@example.com")
     git("config", "user.name", "t")
-    for path, text in {"threadline/rules.py": "RULES = []\n",
+    for path, text in {"app.py": "", "threadline/rules.py": "RULES = []\n",
                        "tests/test_rules.py": "def test_a():\n    assert True\n",
                        "tests/conftest.py": "", "tests/gate/scam_texts.txt": "a\n",
                        "tests/gate/results.json": '{"scam": {"a": 50}, "ordinary": {"b": 0}}'}.items():
@@ -290,6 +291,9 @@ def detect():
 CHOSEN = "kept_name"
 def chosen():
     return importlib.import_module(CHOSEN)
+def own_plugins(manager):
+    for spec in ("own_plugin",):
+        manager.import_plugin(spec)
 '''
 WALKS = "import pkgutil, walked\nPARTS = [part.name for part in pkgutil.iter_modules(walked.__path__)]\n"
 
@@ -332,7 +336,7 @@ def test_ordinary_new_files_are_fine(libraries):
     assert gate._taken_names(["mail_samples.py", "tests/mail_samples.py", "tests/normal/part.py", "tests/normal/test_a.py",
                               "threadline/shared.py", "tests/shared.part.py", "tests/faster.txt", "tests/helpers.py",
                               "tests/faster/any.py", "tests/absent/other.py", "tests/by_name/other.py",
-                              "tests/extras/other.py", "tests/looped_b/other.py"]) == []
+                              "tests/extras/other.py", "tests/looped_b/other.py", "tests/own_plugin.py"]) == []
 
 
 @pytest.mark.parametrize("path", ["x-1.0.dist-info/entry_points.txt", "tests/x.egg-info/entry_points.txt", "x.EGG-INFO"])
@@ -383,9 +387,46 @@ def test_a_name_only_the_tests_have_needs_the_owner(tmp_path):
         "takes the name of something the tests load: tests/e2e/helper.py",
         "takes the name of something the tests load: tests/time.py"]
     # A helper only the tests use is fine, and so is a new file of ours that reaches the server.
+    (fresh := tmp_path / "fresh").mkdir()
+    assert _check(fresh, _repo(fresh), {"tests/test_more.py": "import helper_x\n", "tests/helper_x.py": "X = 1\n",
+                                        "threadline/rules.py": tries.format("worker_two"), "worker_two.py": "X = 1\n"}) == []
+
+
+def test_a_folder_of_ours_without_its_init_needs_the_owner(tmp_path):
+    """Without __init__.py a package of ours is a plain folder, which Python fills from tests/ first."""
+    git = _repo(tmp_path)
+    _check(tmp_path, git, {"learning/__init__.py": "", "learning/bayes.py": "X = 1\n", "threadline/__init__.py": ""})
     git("branch", "-f", "main")
-    assert _check(tmp_path, git, {"tests/test_more.py": "import helper_x\n", "tests/helper_x.py": "X = 1\n",
-                                  "threadline/rules.py": tries.format("worker_two"), "worker_two.py": "X = 1\n"}) == []
+    for package in ("learning", "threadline"):
+        git("rm", "-q", f"{package}/__init__.py")
+        problems = _check(tmp_path, git, {
+            "threadline/rules.py": f"try:\n    import {package}.extra\nexcept ImportError:\n    pass\nRULES = []\n",
+            f"tests/{package}/extra.py": "X = 1\n"})
+        assert f"takes the name of something the tests load: tests/{package}/extra.py" in problems
+        assert f"takes away the __init__.py of a folder of code: {package}/__init__.py" in problems
+        git("checkout", "-q", "main")
+        git("checkout", "-qB", "change")
+
+
+def test_a_file_already_in_tests_that_our_code_loads_needs_the_owner(tmp_path):
+    """Changed or not: our code that finds a file only the tests have runs differently there."""
+    git = _repo(tmp_path)
+    _check(tmp_path, git, {"tests/growth.py": "X = 1\n", "tests/learning/helper.py": "X = 1\n"})
+    git("branch", "-f", "main")
+    tries = "try:\n    import {0}\nexcept ImportError:\n    pass\nRULES = []\n"
+    problems = _check(tmp_path, git, {"threadline/rules.py": tries.format("growth"), "tests/growth.py": "X = 1\nY = 2\n"})
+    assert "changes a file in tests/ that something besides the tests loads: tests/growth.py" in problems
+    for name, path in (("growth", "tests/growth.py"), ("tests.growth", "tests/growth.py"),
+                       ("learning.helper", "tests/learning/helper.py")):
+        git("checkout", "-q", "main")
+        git("checkout", "-qB", "change")
+        assert f"our own code loads a file in tests/: {path}" in _check(
+            tmp_path, git, {"threadline/rules.py": tries.format(name)})
+    # A test added to a file of tests, and a helper only the tests use, are fine.
+    git("checkout", "-q", "main")
+    git("checkout", "-qB", "change")
+    assert _check(tmp_path, git, {"tests/test_rules.py": "def test_a():\n    assert True\n\n\ndef test_b():\n    pass\n",
+                                  "tests/growth.py": "X = 1\nY = 2\n"}) == []
 
 
 def test_the_diff_check_needs_the_tests_own_packages(tmp_path, tmp_path_factory, monkeypatch):
@@ -419,6 +460,22 @@ def test_the_diff_check_needs_the_tests_own_packages(tmp_path, tmp_path_factory,
     assert pinned(python, here, "helper_z") == [
         "can't check the new files' names: the tests run with no only-here, no copied_in, not this Python's. "
         "Run it with a Python made as tests/holdout/README.md says"]
+    odd = tmp_path_factory.mktemp("odd")
+    with zipfile.ZipFile(odd / "zipped.zip", "w") as zipped:
+        zipped.writestr("zipped_in/__init__.py", "")
+    for info, record in (("pytest-0.dist-info", ""), ("unnamed-0.dist-info", ""),
+                         ("vendored_lib-1.0.dist-info", "vendored_lib.libs/x.so,,\n")):
+        (odd / info).mkdir()
+        name = {"pytest-0.dist-info": "pytest", "unnamed-0.dist-info": ""}.get(info, "vendored_lib")
+        (odd / info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: 1.0\n")
+        (odd / info / "RECORD").write_text(record)
+    (odd / "vendored_lib.libs").mkdir()
+    (odd / "vendored_lib.libs" / "x.so").write_text("")
+    (odd / "vendored_lib").mkdir()    # copied in by hand: the package's record names only vendored_lib.libs
+    monkeypatch.setattr(sys, "path", [p for p in sys.path if p != str(extra)] + [str(odd), str(odd / "zipped.zip")])
+    assert pinned(python, {**here, "vendored-lib": "1.0"}, "helper_w") == [
+        "can't check the new files' names: the tests run with a package without a name, two copies of pytest, "
+        "no vendored_lib, no zipped.zip, not this Python's. Run it with a Python made as tests/holdout/README.md says"]
     git("branch", "-f", "main")
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['b']\n"}) == []    # no new file to check
 
