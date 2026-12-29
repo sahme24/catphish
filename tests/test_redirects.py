@@ -231,6 +231,7 @@ def slow_server(monkeypatch):
     # The local server stands in for a public one.
     monkeypatch.setattr(redirects, "host_problem", lambda host: "")
     monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    monkeypatch.setattr(redirects, "_usual_port", lambda url: True)
     yield serve
     stop.set()
     listener.close()
@@ -360,6 +361,7 @@ def test_a_server_that_takes_one_connection_at_a_time_can_answer_every_step(
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(redirects, "host_problem", lambda host: "")
     monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    monkeypatch.setattr(redirects, "_usual_port", lambda url: True)
     try:
         trace = redirects.trace_redirects("http://slow.example:%d/" % server.server_port, budget_s=3.0)
     finally:
@@ -409,6 +411,7 @@ def follow(monkeypatch):
     monkeypatch.setattr(redirects, "host_problem", lambda host: (
         redirects.PRIVATE if host == "169.254.169.254" else ""))
     monkeypatch.setattr(redirects, "public_ip", lambda host, port: "127.0.0.1")
+    monkeypatch.setattr(redirects, "_usual_port", lambda url: True)
     yield trace
     listener.close()
 

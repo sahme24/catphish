@@ -415,7 +415,7 @@ def scan_sms(text: str, sender: str = "", offline: bool = False,
     # In an email the link that counts is the one it wants you to use, and not the others at the end.
     asked = asked_sites(words, hosts[:50]) if long else []
     # GitHub's page for your password is its own, though strangers have pages there too.
-    account_pages = tuple(h for h in dict.fromkeys(hosts) if h and all(is_account_page(u.goes_to or u.url) for u in urls if _host(u) == h))
+    account_pages = tuple(h for h in dict.fromkeys(hosts) if h and all(is_account_page(u.goes_to or u.url) for host, u in zip(hosts, urls) if host == h))
     strange = [h for h in asked if not vouched_for(h) and h not in account_pages]
     # Whoever explains scams uses their words.
     explains = long and not strange and about_scams(everything, lines)

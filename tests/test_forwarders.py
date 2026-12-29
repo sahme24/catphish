@@ -109,7 +109,7 @@ def test_an_address_is_read_the_way_a_browser_reads_it(value):
 
 def test_a_copy_of_google_before_a_backslash_is_not_google():
     url = "https://evil\\.google.com/url?q=" + Q
-    assert follow(url).end == url
+    assert follow(url).end == url.replace("\\", "/")
 
 
 def deep(times):
