@@ -628,10 +628,7 @@ def test_the_page_shows_no_empty_ai_review():
     code = (shown + covered + "console.log(JSON.stringify(["
             "aiShown({summary: '', actions: []}), aiShown({summary: 'x', actions: []}), aiShown({summary: '', actions: ['a']}),"
             "aiShown(undefined), aiCoverage({ai_opinion: {summary: '', actions: []}})]))")
-    import shutil
     import subprocess
-    if not shutil.which("node"):
-        pytest.skip("needs node")
     assert json.loads(subprocess.check_output(["node", "-e", code], text=True)) == [False, True, True, False, "included"]
     assert page.count("aiShown(c.ai_opinion)") == 2
 
