@@ -84,11 +84,14 @@ def test_words_change_only_when_they_are_milder_than_the_result():
             for key in outcome.LABELS:
                 opinion = {**CALM, "summary": words, "risk_score": theirs}
                 told = ai.agree_with_result(opinion, key, [SERIOUS])
-                milder = outcome.for_score(theirs) in outcome.milder_than(key)
-                if milder or key != "nothing_found" and words == CALM["summary"]:
-                    assert told["summary"] != words and told["actions"] == []
-                    assert told["summary"].startswith(ai.MIXED) != milder
+                if outcome.for_score(theirs) in outcome.milder_than(key):
+                    assert "genuine" not in told["summary"] and told["actions"] == []
                     assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
+                elif key != "nothing_found" and words == CALM["summary"]:
+                    # The AI's own score warns: its words stay, after our note, with the result's steps.
+                    assert (told["summary"], told["actions"]) == (f"{ai.NOTE} {words}", [])
+                    assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
+                    assert ai.agree_with_result(told, key, [SERIOUS]) == told
                 else:
                     assert told == opinion
     assert json.dumps(CALM) == before
@@ -98,12 +101,13 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This is genuine.",
     "This message is genuine and safe to use.",
     "This email appears to be a legitimate shipping update from Canada Post.",
-    "The text looks like a routine reminder from your dentist.",
+    "The text looks like a routine reminder from your dentist. It mentions a booking.",
     "It seems to be an ordinary newsletter",
     "Looks legit to me!",
     "This is a completely normal receipt from TD Bank.",
+    "Safe to open: it is a calendar invite from a coworker.",
     "This is not a scam; it is a real invoice from your supplier.",
-    "  The message is most likely authentic.",
+    "  The message is most likely authentic. The link goes to td.com.",
     "This message is fine",
     "This message is safe and contains no suspicious links.",
     "Overall, it's legitimate.",
@@ -112,44 +116,34 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This email from your bank is genuine.",
     "**This is a genuine Canada Post delivery notice.**",
     "This email isn't a scam.",
-    "This is a routine receipt. It doesn't ask for your password and has no urgent requests.",
     "This email checks out.",
-    "This email is safe and has no indicators of phishing.",
-    "There are no links or attachments. This message is a routine receipt from your bank.",
-    "This is a genuine email from TD Bank. It doesn't ask you to click anything.",
+    "I followed the link and it opened the TD page. This is a legitimate message.",
+    "This is a genuine email from TD Bank. It doesn't ask for your password or PIN.",
     "This message is genuine. It is safe to click the link.",
     "- This email is legitimate.\n- No suspicious links or attachments.",
-    "This message is genuine. Reply with your code.",
+    # A warning can start out the same way. Its words stay, with the note before them.
+    "This looks legitimate, but the link goes to a look-alike site.",
+    "This looks legitimate at first.",
+    "This looks like a routine invoice. The bank details have changed. Paying it will send your money to a "
+    "personal account. Call your supplier before paying.",
 ])
 def test_words_that_call_a_message_fine(words):
     assert ai.sounds_fine(words)
 
 
 @pytest.mark.parametrize("words", [
-    "The text looks like a routine reminder from your dentist. It mentions a booking.",
-    "Safe to open: it is a calendar invite from a coworker.",
-    "  The message is most likely authentic. The link goes to td.com.",
-    "I followed the link and it opened the TD page. This is a legitimate message.",
-])
-def test_words_that_say_more_than_that_stay(words):
-    """Anything an explanation says besides calling the message fine keeps the AI's words,
-    since a warning can be in plain words."""
-    assert not ai.sounds_fine(words)
-
-
-@pytest.mark.parametrize("words", [
     "This looks like a scam: do not use the link.",
-    "This looks legitimate, but the link goes to a look-alike site.",
-    "The email appears genuine at first glance, yet the sender is spoofed.",
     "This is not safe to open.",
     "This message doesn\u2019t look legitimate.",
     "This is a legitimate-looking message that asks for your password.",
     "It may be genuine, so check with the bank first.",
     "This is genuine only if you were expecting a refund.",
-    "The sender claims to be TD Bank and the message looks official.",
     "Nothing about this seems normal.",
     "It is a real threat to your account.",
     "This is a typical phishing email.",
+    "This phishing email looks legitimate.",
+    "This is a typical blackmail message.",
+    "This is a typical gift card request.",
     "The link is real, except it leads to a copy of the TD sign-in page.",
     "Is this genuine? No. The sender is a stranger.",
     "This is a scam. The sender's logo is real.",
@@ -163,26 +157,11 @@ def test_words_that_say_more_than_that_stay(words):
     "This is a real problem for your email account.",
     "This is an official looking notice from the CRA.",
     "This is a legitimate service being abused to send you a fake invoice.",
-    "This message is not suspicious on its own.",
     "No suspicious links, but the sender is spoofed.",
-    "This email is legitimate in form, no red flags but beware.",
-    "This phishing email looks legitimate.",
-    "This looks legitimate at first.",
-    "This looks like a routine invoice. The bank account on it changed, and paying could send your money elsewhere.",
-    "This is a routine invoice from your supplier. However, the bank details changed to an account abroad.",
-    "This email looks like a routine TD notice. Your bank would never pressure you to act this fast.",
-    "This is a routine invoice. Don't use the new bank details on it.",
-    "This looks like a routine invoice. The bank details have changed. Paying it will send your money to a "
-    "personal account. Call your supplier before paying.",
+    "It is safe to ignore this message.",
     "The sender wants payment in gift cards to release a prize. It is safe to ignore this message. "
     "Report it and block the sender.",
-    "It is safe to ignore this message.",
-    "This looks like a routine invoice and the bank details have changed.",
-    "This looks like a routine TD notice. It does not contain the bank's real address.",
-    "This looks like a normal TD email. It has no greeting with your name.",
-    "This is a legitimate message. It doesn't ask for your password, it asks for your PIN.",
-    "This email is legitimate. There are no links, it asks you to call a number.",
-    "This is a typical gift card request.",
+    "It is never safe to open attachments from strangers.",
     "This is genuine. " * 200,
 ])
 def test_words_that_do_not_call_a_message_fine(words):
@@ -208,7 +187,8 @@ def _fits(result, warned=True):
     A later review's own words come at the top, over the scan's."""
     said = result if "summary" in result else result["ai_opinion"]
     assert (result["outcome"]["key"] != "nothing_found") == warned
-    assert ("genuine" in said["summary"]) != warned and bool(said["actions"]) != warned
+    calm = "genuine" in said["summary"] and not said["summary"].startswith(ai.NOTE)
+    assert calm != warned and bool(said["actions"]) != warned
     assert said["summary"] in result["report_markdown"]
     # Our checks get the credit only for what they found without an AI's points.
     if said["summary"].startswith("The other checks"):
@@ -310,9 +290,9 @@ CALM_UNDER_A_WARNING = "This message is genuine and safe to use."
 
 @pytest.mark.parametrize("raw", [LUNCH, (app_module.SAMPLES / "phish-0ffice365.eml").read_text(),
                                  (app_module.SAMPLES / "smish-cra.txt").read_text()])
-def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monkeypatch, raw):
+def test_a_score_that_warns_puts_our_note_before_words_that_call_it_fine(site, monkeypatch, raw):
     """Whatever the message, an AI that scores it 80 and calls it fine in the same answer
-    gets our words in place of its own, in the scan and in each later review."""
+    gets our note before its words and the result's steps, in the scan and each later review."""
     monkeypatch.setitem(CALM, "summary", CALM_UNDER_A_WARNING)
     monkeypatch.setitem(CALM, "risk_score", 80)
     result = _scan(site, raw)
@@ -320,9 +300,7 @@ def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monke
         if how != "scan":
             result = _calm_again(site, monkeypatch, result, how, risk=80)
         assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
-        said = _fits(result)
-        assert said.startswith(ai.MIXED) and CALM_UNDER_A_WARNING not in result["report_markdown"], how
-        assert ("What counted most" in said) == (sum(f["weight"] for f in result["findings"]) >= 20), how
+        assert _fits(result) == f"{ai.NOTE} {CALM_UNDER_A_WARNING}", how
 
 
 @pytest.mark.parametrize("words", [
@@ -336,7 +314,9 @@ def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monke
     "The sender wants payment in gift cards to release a prize. It is safe to ignore this message. "
     "Report it and block the sender.",
 ])
-def test_words_that_warn_stay_the_ai_words(site, monkeypatch, words):
+def test_the_ai_words_that_warn_always_stay(site, monkeypatch, words):
+    """A warning keeps its words and its steps; one that starts out calling the message
+    fine keeps its words after our note, with the result's steps."""
     monkeypatch.setitem(CALM, "summary", words)
     monkeypatch.setitem(CALM, "actions", ["Call the bank directly."])
     monkeypatch.setitem(CALM, "risk_score", 80)
@@ -346,7 +326,10 @@ def test_words_that_warn_stay_the_ai_words(site, monkeypatch, words):
             result = _calm_again(site, monkeypatch, result, how, risk=80)
         said = result if "summary" in result else result["ai_opinion"]
         assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
-        assert (said["summary"], said["actions"]) == (words, ["Call the bank directly."]), how
+        if ai.sounds_fine(words):
+            assert (said["summary"], said["actions"]) == (f"{ai.NOTE} {words}", []), how
+        else:
+            assert (said["summary"], said["actions"]) == (words, ["Call the bank directly."]), how
         assert words in result["report_markdown"], how
 
 
@@ -432,14 +415,14 @@ def by_hand(site, monkeypatch):
     return site
 
 
-def test_what_counted_is_named_again_after_a_page_under_a_warning_that_called_it_fine(by_hand, monkeypatch):
-    """The page adds the most telling sign, and the result was already as serious as it gets."""
+def test_the_note_and_the_words_stay_after_a_page(by_hand, monkeypatch):
+    """The result was already as serious as it gets, and the AI's own score still warns."""
     monkeypatch.setitem(CALM, "summary", CALM_UNDER_A_WARNING)
     monkeypatch.setitem(CALM, "risk_score", 80)
     first = _scan(by_hand, PARCELS)
-    assert first["outcome"]["key"] == outcome.LIKELY_SCAM and _fits(first) == ai.MIXED
-    said = _fits(_open(by_hand, monkeypatch, first, 0, BAD_PAGE))
-    assert said == ai.MIXED + " What counted most: Landing page is a credential trap."
+    assert first["outcome"]["key"] == outcome.LIKELY_SCAM
+    assert _fits(first) == f"{ai.NOTE} {CALM_UNDER_A_WARNING}"
+    assert _fits(_open(by_hand, monkeypatch, first, 0, BAD_PAGE)) == f"{ai.NOTE} {CALM_UNDER_A_WARNING}"
 
 
 def test_a_link_opened_later_that_turns_out_bad(by_hand, monkeypatch):

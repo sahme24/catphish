@@ -1770,11 +1770,8 @@ def _words_after_a_page(summary: str, before: str, case, shown: dict, run: outco
     ours are worked out again, because what the result comes from can change."""
     key = shown["outcome"]["key"]
     milder = outcome.milder_than(key)
-    if not summary or not (before in milder or ai.is_ours(summary) or ai.is_mixed(summary)):
+    if not summary or not (before in milder or ai.is_ours(summary)):
         return summary
-    if before not in milder and ai.is_mixed(summary):
-        # The AI's own score still warns as much as the result, and the page can add to what counted.
-        return ai.mixed(case.findings)
     if _own_result(case, run, view) not in milder:
         return ai.more_careful(case.findings)
     # This scan and its opened pages get there without another check, or they don't.
