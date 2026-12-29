@@ -3,7 +3,9 @@ long text again for each name."""
 
 from __future__ import annotations
 
+import sys
 from array import array
+from bisect import bisect_left
 
 # Up to this many names are each looked for on their own. More are found together in one reading.
 _MOST_ALONE = 100
@@ -11,28 +13,25 @@ _MOST_ALONE = 100
 # email needs: a thousand sites of 300 letters. The rest, longer than any real site's name, are
 # each looked for on their own.
 _MOST_TOGETHER = 300_000
-# A longer name is always looked for on its own: a search for a long name skips through a text
-# quickly, and a long name would take far more room together than its text does.
-_LONGEST_TOGETHER = 300
-# A letter beyond the first 256 takes this much more room, the first time it comes.
-_WIDE_LETTER = 8
+# How much work cutting a text into pieces may take at most: about one for each letter copied,
+# and this much more for each place it holds "://" and each piece.
+_MOST_CUT, _CUT = 30_000_000, 100
+# The room a kind of link, a place "://" stands and a piece take, besides the piece itself, at
+# most: in lists that grow, and while the pieces are put in order.
+_KIND_ROOM, _MARK_ROOM, _PIECE_ROOM = 256, 10, 24
 
 
 class Names:
     """Names to look for in texts. Each text is read once for all of them."""
 
-    def __init__(self, names: list[str], room: int = _MOST_TOGETHER):
-        """`room` is how many letters at most are found together, such as a part of the text the
-        names are looked for in, so that finding them never takes much more room than the text."""
+    def __init__(self, names: list[str]):
         self._alone, self._together = list(dict.fromkeys(names)), None
         if len(self._alone) > _MOST_ALONE:
-            by_length, size, together, wide = sorted(self._alone, key=len), 0, 0, set()
+            by_length, size, together = sorted(self._alone, key=len), 0, 0
             for name in by_length:
-                new = {letter for letter in name if letter > "\xff"} - wide
-                size += len(name) + _WIDE_LETTER * len(new)
-                if size > min(room, _MOST_TOGETHER) or len(name) > _LONGEST_TOGETHER:
+                size += len(name)
+                if size > _MOST_TOGETHER:
                     break
-                wide |= new
                 together += 1
             # A few names cost less each on their own than one reading of a long text for them all.
             if together > _MOST_ALONE:
@@ -102,3 +101,62 @@ class _Tree:
             if reached[place]:
                 reached[back[place]] = 1
         return {name for place, name in self._ends.items() if reached[place]}
+
+
+class LinksIn:
+    """A text asked again and again whether it holds a link, each time just as `in` would say.
+    A link holds "://", so it can stand only where the text does, as far back as the link's own
+    first "://". Links as long as each other, with it as far in, are of one kind: the first time
+    a kind is asked about, the text is cut into the pieces it could be, and those are kept in
+    order, so that each link of the kind is found among them at once."""
+
+    def __init__(self, text: str, room: int):
+        """`room` is how many bytes the pieces may take."""
+        self._text, self._room, self._work = text, room, _MOST_CUT
+        self._marks: array | None = None        # where the text holds "://", once looked for
+        self._many = False                       # whether it holds it too often to keep them
+        self._kinds: dict[tuple[int, int], list[str] | None] = {}
+
+    def __contains__(self, link: str) -> bool:
+        kind = (link.find("://"), len(link))
+        pieces = self._kinds.get(kind, False)
+        if pieces is False and self._room >= _KIND_ROOM:
+            self._room -= _KIND_ROOM
+            pieces = self._kinds[kind] = self._cut(*kind)
+        if not isinstance(pieces, list):
+            return link in self._text
+        at = bisect_left(pieces, link)
+        return at < len(pieces) and pieces[at] == link
+
+    def _cut(self, back: int, length: int) -> list[str] | None:
+        """The pieces of the text that links of a kind could be, in order. None when cutting them
+        would take too long or keeping them too much room: each of those links is then looked for
+        in the whole text."""
+        marks = self._places() if back >= 0 else None
+        if marks is None or len(marks) * (length + _CUT) > self._work:
+            return None
+        self._work -= len(marks) * (length + _CUT)
+        text, pieces, room = self._text, [], self._room
+        for at in marks:
+            if back <= at <= len(text) - length + back:
+                piece = text[at - back:at - back + length]
+                room -= sys.getsizeof(piece) + _PIECE_ROOM
+                if room < 0:
+                    return None
+                pieces.append(piece)
+        self._room = room
+        pieces.sort()
+        return pieces
+
+    def _places(self) -> array | None:
+        """Where the text holds "://", found once. None when it does too often to keep them."""
+        if self._marks is None and not self._many:
+            many = self._text.count("://")
+            self._many = many * _CUT > self._work or many * _MARK_ROOM > self._room
+            if not self._many:
+                self._work, self._room = self._work - many * _CUT, self._room - many * _MARK_ROOM
+                self._marks, at = array("i"), self._text.find("://")
+                while at >= 0:
+                    self._marks.append(at)
+                    at = self._text.find("://", at + 1)
+        return self._marks
