@@ -3768,7 +3768,7 @@ def page_architecture() -> Response:
 
 @app.get("/iphone")
 def page_iphone() -> Response:
-    return _page("iphone.html")
+    return _page("iphone.html", whole=True)
 
 
 @app.get("/iphone/CatPhish-Quick-Check.shortcut")
@@ -3780,7 +3780,7 @@ def quick_check() -> FileResponse:
 
 @app.get("/scan")
 def page_scan() -> Response:
-    return _page("scan.html")
+    return _page("scan.html", whole=True)
 
 
 @app.get("/history")
@@ -3855,47 +3855,47 @@ app.router.routes += [Route(path, _OutlookButton(), include_in_schema=False)
 
 @app.get("/faq")
 def page_faq() -> Response:
-    return _page("faq.html")
+    return _page("faq.html", whole=True)
 
 
 @app.get("/guides")
 def page_guides() -> Response:
-    return _page("guides/index.html")
+    return _page("guides/index.html", whole=True)
 
 
 @app.get("/guides/unpaid-toll-text-scam")
 def page_guide_unpaid_toll() -> Response:
-    return _page("guides/unpaid-toll-text-scam.html")
+    return _page("guides/unpaid-toll-text-scam.html", whole=True)
 
 
 @app.get("/guides/parcel-delivery-text-scam")
 def page_guide_parcel() -> Response:
-    return _page("guides/parcel-delivery-text-scam.html")
+    return _page("guides/parcel-delivery-text-scam.html", whole=True)
 
 
 @app.get("/guides/tax-refund-text-scam")
 def page_guide_tax_refund() -> Response:
-    return _page("guides/tax-refund-text-scam.html")
+    return _page("guides/tax-refund-text-scam.html", whole=True)
 
 
 @app.get("/guides/fake-cra-message")
 def page_guide_cra() -> Response:
-    return _page("guides/fake-cra-message.html")
+    return _page("guides/fake-cra-message.html", whole=True)
 
 
 @app.get("/guides/canada-post-text-scam")
 def page_guide_canada_post() -> Response:
-    return _page("guides/canada-post-text-scam.html")
+    return _page("guides/canada-post-text-scam.html", whole=True)
 
 
 @app.get("/guides/407-etr-text-scam")
 def page_guide_407() -> Response:
-    return _page("guides/407-etr-text-scam.html")
+    return _page("guides/407-etr-text-scam.html", whole=True)
 
 
 @app.get("/guides/interac-e-transfer-scam")
 def page_guide_interac() -> Response:
-    return _page("guides/interac-e-transfer-scam.html")
+    return _page("guides/interac-e-transfer-scam.html", whole=True)
 
 
 @app.get("/dashboard")
