@@ -8,6 +8,7 @@ loosens tests or copies held-out samples all fail it.
 import copy
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -203,7 +204,8 @@ def test_a_plain_branch_passes_the_diff_check(tmp_path):
     git = _repo(tmp_path)
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['parcel fee']\n",
                                   "tests/test_more.py": "def test_b():\n    assert 1\n",
-                                  "tests/a_helper.py": "X = 1\n", "threadline/email.py": "X = 1\n",
+                                  "tests/a_helper.py": "X = 1\n", "tests/time.py": "X = 1\n",
+                                  "threadline/email.py": "X = 1\n",
                                   "tests/email/test_receipts.py": "def test_c():\n    assert 1\n",
                                   "tests/gate/results.json": '{"scam": {"a": 70}, "ordinary": {"b": 5}}'}) == []
 
@@ -230,6 +232,7 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"tests/app.py": ""}, "takes the name"),
     ({"tests/threadline/__init__.py": ""}, "takes the name"),
     ({"tests/json.py": ""}, "takes the name"),
+    ({"tests/math.py": ""}, "takes the name"),
     ({"requests/__init__.py": ""}, "takes the name"),
     ({"tests/test_rules.py": "def test_a():\n    assert 1 == 1\n"}, "existing test lines"),
     ({"tests/test_new.py": "import pytest\npytestmark = pytest.mark.skip\n"}, "skip"),
@@ -245,6 +248,15 @@ def test_branches_that_need_the_owner(tmp_path, files, expect):
     git = _repo(tmp_path)
     problems = _check(tmp_path, git, files)
     assert any(expect in p for p in problems), problems
+
+
+def test_no_file_can_load_in_place_of_a_name_the_check_lets_through(tmp_path):
+    for name in gate.ALWAYS_BUILT_IN:
+        (tmp_path / f"{name}.py").write_text("raise SystemExit('the file loaded')\n")
+    code = "import sys; sys.path.insert(0, sys.argv[1])\nfor name in sys.argv[2:]: __import__(name)"
+    done = subprocess.run([sys.executable, "-c", code, str(tmp_path), *sorted(gate.ALWAYS_BUILT_IN)],
+                          capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
 
 
 def test_turning_a_plain_folder_into_a_library_needs_the_owner(tmp_path):

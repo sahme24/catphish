@@ -275,6 +275,10 @@ def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
 # Python looks in the repo and in tests/ first, so a new file with one of these
 # names, or the name of any library, would load in place of the real one.
 OUR_NAMES = {"app", "threadline", "catphish_mcp", "pytest", "_pytest", "pluggy", "requests", "anthropic", "fastapi"}
+# Except these: they are part of every Python program itself, so a file never loads
+# in their place. Others, like math, are built in on some computers only.
+ALWAYS_BUILT_IN = {"atexit", "builtins", "errno", "faulthandler", "gc", "itertools", "marshal", "posix", "pwd",
+                   "sys", "time"}
 
 
 def _takes_a_name(path: str) -> bool:
@@ -282,6 +286,8 @@ def _takes_a_name(path: str) -> bool:
     without __init__.py never loads in place of a real library, so it's fine."""
     name = path.removeprefix("tests/").removesuffix("/__init__.py").removesuffix(".py")
     if not path.endswith(".py") or "/" in name:
+        return False
+    if name in ALWAYS_BUILT_IN:
         return False
     if name in OUR_NAMES or name in sys.stdlib_module_names:
         return True
