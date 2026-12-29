@@ -570,6 +570,11 @@ def apply_opinion(heuristic_score: int, opinion: dict, findings=()) -> dict:
     return {"score": score, "verdict": verdict, "confidence": confidence}
 
 
+_BANDS = ("LIKELY CLEAN", "SUSPICIOUS", "MALICIOUS")     # mildest first
+_FOUND_MORE = ("Other checks of this message found more than this AI review did, "
+               "so the result follows them.")
+
+
 def agree_with_findings(opinion: dict, case: dict, found=()) -> dict:
     """The opinion with words that fit the result the person will read.
 
@@ -577,42 +582,54 @@ def agree_with_findings(opinion: dict, case: dict, found=()) -> dict:
     explanation that calls the message fine, or a step like "go ahead and sign
     in", would argue with the result above it. The score isn't touched here
     (apply_opinion does that). `found` is what a deeper investigation adds to
-    the case's own findings.
+    the case's own findings, counted the way open_link.count_findings does.
     """
-    score, findings = case.get("score"), list(case.get("findings") or [])
+    score, findings = case.get("score"), case.get("findings")
     if type(score) is not int or not 0 <= score <= 100:
         return opinion
-    known = {_field(f, "title") for f in findings}
+    findings = list(findings) if type(findings) is list else []
+    # After an earlier AI review the score is that AI's, not our own checks'.
+    rules = case.get("rules_verdict")
+    rules = _BANDS.index(rules) if rules in _BANDS else _band(score)
+    known, more = {_field(f, "title") for f in findings}, 0
     for finding in found:
-        if finding.title not in known:
-            known.add(finding.title)
+        if _field(finding, "title") not in known:
+            known.add(_field(finding, "title"))
             findings.append(finding)
-            score = min(score + finding.weight, 100)
-    theirs, final = opinion["risk_score"], final_score(score, opinion["risk_score"], findings)
+            more += _weight(finding)
+    if more > 0:
+        score = min(score + more, 100)
+        rules = max(rules, _band(score), _band(min(sum(map(_weight, findings)), 100)))
+
+    theirs, final = _band(opinion["risk_score"]), _band(final_score(score, opinion["risk_score"], findings))
+    if _BANDS[rules] == "MALICIOUS":
+        final = max(final, _BANDS.index("SUSPICIOUS"))
     # A message our checks flagged never reads milder than "be careful".
-    flagged = score >= SUSPICIOUS_AT or case.get("rules_verdict") in ("SUSPICIOUS", "MALICIOUS")
-    least = max(final, SUSPICIOUS_AT) if flagged else final
-    if _verdict(theirs)[0] == _verdict(least)[0]:
+    if theirs == max(final, min(rules, _BANDS.index("SUSPICIOUS"))):
         return opinion
     # The steps of the reviewed plan are shown instead (playbooks.py).
     opinion = {**opinion, "actions": []}
-    if _verdict(theirs)[0] != _verdict(final)[0]:
-        opinion["summary"] = _CHECKS_FOUND_MORE + _most_telling(findings)
+    if theirs != final:
+        opinion["summary"] = _FOUND_MORE + (_most_telling(findings) if rules else "")
     return opinion
 
 
-_CHECKS_FOUND_MORE = ("Our checks found more than the AI review did, so the result follows "
-                      "the checks.")
+def _band(score: int) -> int:
+    return _BANDS.index(_verdict(score)[0])
+
+
+def _weight(finding) -> int:
+    value = finding.get("weight") if type(finding) is dict else getattr(finding, "weight", 0)
+    return value if type(value) is int else 0
 
 
 def _most_telling(findings) -> str:
-    """The findings that added most to the score, by name."""
-    def weight(f):
-        value = f.get("weight") if type(f) is dict else f.weight
-        return value if type(value) is int else 0
-    counted = sorted((f for f in findings if weight(f) > 0), key=lambda f: -weight(f))
-    titles = list(dict.fromkeys(_field(f, "title") for f in counted))[:3]
-    return " What counted most: " + "; ".join(titles) + "." if titles else ""
+    """The findings that added most to the score, by name. What follows a colon
+    in a name comes from the message itself, so it is left out."""
+    counted = sorted((f for f in findings if _weight(f) > 0), key=_weight, reverse=True)
+    names = [_field(f, "title").split(":")[0].strip() for f in counted]
+    names = list(dict.fromkeys(name for name in names if name))[:3]
+    return " What counted most: " + "; ".join(names) + "." if names else ""
 
 
 def select_tier(case: dict) -> str:

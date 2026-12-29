@@ -221,6 +221,20 @@ def _count(found: list, *findings: Finding | None) -> None:
     found.extend(f for f in findings if f is not None and f.weight > 0)
 
 
+def _count_twins_once(case: dict, found: list) -> None:
+    """Two new addresses with one name (maplecafe.ca and maplecafe.com) are one
+    sign, as in a scan, also when the scan already counted one of them."""
+    counted = {}
+    for finding in case.get("findings") or []:
+        name = reputation.new_site_name(ai._field(finding, "category"), ai._field(finding, "detail"))
+        if name:
+            counted[name] = max(counted.get(name, 0), ai._weight(finding))
+    reputation.count_twins_once(found)
+    for finding in found:
+        name = reputation.new_site_name(finding.category, finding.detail)
+        finding.weight = max(finding.weight - counted.get(name, 0), 0) if name else finding.weight
+
+
 async def _trace(url: str, allowed: list, found: list | None = None) -> tuple:
     real = check_target(url, allowed)
     trace = await admission.in_thread(redirects.trace_url, real)
@@ -424,6 +438,7 @@ async def investigate(case: dict, open_page, on_step=None,
                 if block.type == "text":
                     text = block.text
                     break
+            _count_twins_once(case, found)
             opinion = ai.agree_with_findings(ai.parse_opinion(text), case, found + pages)
             return {"opinion": opinion, "steps": steps, "findings": found}
 
