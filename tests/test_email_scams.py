@@ -1,5 +1,6 @@
 """Offers and threats in emails, judged with who sent them. Every message is invented."""
 
+import random
 import re
 from dataclasses import replace
 from email.message import EmailMessage
@@ -10,7 +11,7 @@ from ordinary_mail import MAIL, NO_DMARC
 
 from threadline import mail_offers
 from threadline.auth import auth_findings, group_mail, vouched_sender
-from threadline.imposters import _links_above, imposter_findings
+from threadline.imposters import _links_above, _standing_in, imposter_findings
 from threadline.parser import parse_email
 from threadline.passed_on import first_sent, note_and_first_sent
 from threadline.scanner import SUSPICIOUS_AT, scan
@@ -156,13 +157,13 @@ def test_a_link_belongs_to_the_part_it_stands_in(line):
     m.set_content(page, subtype="html")
     note, inner = note_and_first_sent(parse_email(m.as_bytes()))
     sites = ["pineexchange.example", "fintechforum.example"]
-    assert _links_above(note, inner, sites) == (sites[:1], True)
+    assert _links_above(note, inner, sites) == sites[:1]
     # A note without a link of its own means the one below it.
-    assert _links_above(note, inner, sites[1:]) == (sites[1:], True)
+    assert _links_above(note, inner, sites[1:]) == sites[1:]
 
 
 def test_a_forward_with_a_site_for_every_link_is_read_in_time():
-    """Each site is looked for once, and only so far: a long forwarded page with a different
+    """All the sites are found in one reading: a long forwarded page with a different
     site behind every link isn't searched again for each one."""
     head = ("See <a href='https://first.example/'>first.example</a>!<br><br>From: Bo &lt;bo@far.example&gt;<br>"
             "Date: Monday<br>Subject: hello<br><br>")
@@ -171,27 +172,47 @@ def test_a_forward_with_a_site_for_every_link_is_read_in_time():
     m.set_content("<html><body>" + head + "Hi</body></html>", subtype="html")
     note, inner = note_and_first_sent(parse_email(m.as_bytes()))
     forwards = {}
-    for n in (100, 800):
+    for n in (150, 1200):
         # One letter of every address is written as a character code, so no site stands in the page as it is.
         sites = [f"{'a' * 60}.{i}.example" for i in range(n)]
         page = head + "".join(f'<a href="http://&#97;{site[1:]}/">y</a>' for site in sites) + "~" * (1000 * n)
         forwards[n] = replace(note, pages=[page]), ["first.example", *sites]
-    assert growth(lambda n: _links_above(forwards[n][0], inner, forwards[n][1]), 100, 800) < 3
+    assert growth(lambda n: _links_above(forwards[n][0], inner, forwards[n][1]), 150, 1200) < 3
+
+
+@pytest.mark.parametrize("alone, together", [(0, 10**6), (0, 0), (0, 12)])
+def test_sites_stand_where_in_finds_them(monkeypatch, alone, together):
+    """Found together or one at a time, a site stands in a text just where `in` finds it:
+    inside another site, overlapping one, in odd letters, or empty."""
+    monkeypatch.setattr("threadline.imposters._MOST_ALONE", alone)
+    monkeypatch.setattr("threadline.imposters._MOST_TOGETHER", together)
+    assert _standing_in(["", "b.co", "ab.co", "b.c", "cox", "a.c", "zz"], "xab.cox") == {"", "b.co", "ab.co", "b.c", "cox"}
+    assert _standing_in(["", "a"], "") == {""}
+    rng = random.Random(5)
+
+    def word(letters, most):
+        return "".join(rng.choice(letters + rng.choice(["", " ", "\n", "z"])) for _ in range(rng.randint(0, most)))
+
+    for _ in range(2000):
+        letters = rng.choice(["ab", "ab.", "a-b.", "a]\\^-[", "a\0b", "a\u00e9\u65e5.", "a"])
+        sites = list(dict.fromkeys(word(letters, 6) for _ in range(rng.randint(0, 12))))
+        text = word(letters, rng.choice([0, 5, 40]))
+        assert _standing_in(sites, text) == {site for site in sites if site in text}, (sites, text)
 
 
 @pytest.mark.parametrize("sites", [["sign-here.example", "docusign.net"], ["docusign.net", "sign-here.example"]])
-def test_a_docusign_link_that_may_be_below_clears_no_copy(monkeypatch, sites):
+@pytest.mark.parametrize("alone, together", [(100, 600_000), (0, 600_000), (0, 0)])
+def test_a_docusign_link_below_clears_no_copy(monkeypatch, sites, alone, together):
     """A copy of a DocuSign email that passes on another one, with DocuSign's own link only
-    in the part below, is still a copy, even when the note is too long to look for every site."""
+    in the part below, is still a copy, however the sites are looked for."""
+    monkeypatch.setattr("threadline.imposters._MOST_ALONE", alone)
+    monkeypatch.setattr("threadline.imposters._MOST_TOGETHER", together)
     m = EmailMessage()
     m["From"], m["Subject"] = "Ana <ana@home.example>", "Fwd: hello"
     m.set_content("<html><body><p>Please review the document. Do not share this email. DocuSign</p>"
                   "<p><a href='http://sign-here.example/x'>Open</a></p><p>From: Bo &lt;bo@far.example&gt;<br>Date: Monday<br>"
                   "Subject: hello</p><p>Hi <a href='http://docusign.net/a'>here</a></p></body></html>", subtype="html")
     email = parse_email(m.as_bytes())
-    assert [f.title for f in imposter_findings(email, sites)] == ["Copies a DocuSign email"]
-    # Only the first site is looked for now, wherever DocuSign's link stands.
-    monkeypatch.setattr("threadline.imposters._MOST_SEARCHED", 1)
     assert [f.title for f in imposter_findings(email, sites)] == ["Copies a DocuSign email"]
 
 
