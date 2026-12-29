@@ -14,6 +14,7 @@ import pkgutil
 import re
 import unicodedata
 import secrets
+import sys
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -28,6 +29,7 @@ import idna
 from . import htmltext
 from .attachments import riskiest
 from .models import tidy
+from .names_in import LinksIn
 
 
 # Every part takes time, and every line is compared with each part it stands in.
@@ -51,6 +53,8 @@ _PART_READ = 200
 _COMPARED_READ = 10
 _WORK_FREE = 100_000
 _WORDS_KEPT = 500_000
+# Each part of an email takes at least this much room, besides its text.
+_PART_ROOM = 450
 # Lines Python leaves out among the headers, kept to be read.
 _MAX_LEFT_OUT = 10_000
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
@@ -1274,9 +1278,14 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # programs read it all as words, and the link is there as written. A file of data's links count only as
         # written.
         pasted = raw.decode("utf-8", "replace") if above.strip() or _no_headers(raw) else ""
+        words_above = bool(above.strip())
+        # Thousands of parts would each search the whole paste. Their links are found in pieces of
+        # it, which take no more than a part of the room the paste and its parts take already.
+        paste = LinksIn(pasted, 2 * (sys.getsizeof(pasted) + (len(source) if source is not raw else 0) + sum(
+            _PART_ROOM + len(getattr(part, "written", "")) for part in parts)) // 5)
 
         def alone(text: str, data: bool = False) -> bool:
-            return bool(pasted) and (bool(above.strip()) and not data or text.strip() in pasted)
+            return bool(pasted) and (words_above and not data or text.strip() in paste)
 
         into = {"shows": (texts,), "also": (also, links), "links": (links,)}
         for text, place in dict.fromkeys(held for part in parts if (part is msg or not part.get_filename())
