@@ -223,12 +223,13 @@ def _count(found: list, *findings: Finding | None) -> None:
 
 def _count_twins_once(case: dict, found: list) -> None:
     """Two new addresses with one name (maplecafe.ca and maplecafe.com) are one
-    sign, as in a scan, also when the scan already counted one of them."""
+    sign, as in a scan, also when the scan or an earlier investigation already
+    counted some of them."""
     counted = {}
     for finding in case.get("findings") or []:
         name = reputation.new_site_name(ai._field(finding, "category"), ai._field(finding, "detail"))
         if name:
-            counted[name] = max(counted.get(name, 0), finding.get("weight", 0))
+            counted[name] = counted.get(name, 0) + finding.get("weight", 0)
     reputation.count_twins_once(found)
     for finding in found:
         name = reputation.new_site_name(finding.category, finding.detail)
