@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
+from functools import lru_cache
 
 from .auth import FREEMAIL
 from .disguise import reveal
@@ -280,8 +281,15 @@ def _own_company(email: ParsedEmail, sender: str) -> bool:
 
 def _proven_site(email: ParsedEmail, sender: str) -> bool:
     """Proven to come from a domain of the sender's own, not from Gmail."""
+    return bool(email.proven_domains) and sender not in FREEMAIL and _among(sender, tuple(email.proven_domains))
+
+
+@lru_cache(maxsize=4)
+def _among(sender: str, proven: tuple[str, ...]) -> bool:
+    """Whether the sender's site is one of these. The rules ask again for every piece of a long
+    letter, so the answer is kept."""
     home = _registered_domain(sender)
-    return sender not in FREEMAIL and any(_registered_domain(d) == home for d in email.proven_domains)
+    return any(_registered_domain(d) == home for d in proven)
 
 
 def _has_own_site(email: ParsedEmail, sender: str) -> bool:
