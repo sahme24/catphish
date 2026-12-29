@@ -193,8 +193,8 @@ def test_a_link_in_quoted_printable_after_an_empty_first_line_is_found(kind, bod
 
 
 def test_a_paste_with_a_link_in_thousands_of_hidden_parts_is_read_in_time():
-    """Each hidden part's link is looked for once, and only so far: a long paste with a different
-    link in each of thousands of parts no mail program shows isn't searched again for each one."""
+    """All the hidden parts' links are found in one reading: a long paste with a different link in
+    each of thousands of parts no mail program shows isn't searched again for each one."""
     def paste(n):
         parts = "".join(f"--b\nContent-Type: a/b\nContent-Transfer-Encoding: base64\n\n"
                         f"{base64.b64encode(f'://{i:05}aaaaaaaa'.encode()).decode()}\n" for i in range(n))
@@ -205,9 +205,11 @@ def test_a_paste_with_a_link_in_thousands_of_hidden_parts_is_read_in_time():
     assert growth(lambda n: parse_email(pastes[n]), 150, 1200) < 2.5
 
 
-def test_a_link_written_in_a_paste_too_long_to_search_is_still_checked(monkeypatch):
-    # Only the first hidden part's link is looked for in the paste now.
-    monkeypatch.setattr("threadline.parser._MOST_SEARCHED", 1)
+@pytest.mark.parametrize("alone", [100, 0])
+def test_only_a_hidden_link_written_in_the_paste_is_checked(monkeypatch, alone):
+    """Looked for one at a time or all together, a hidden part's link counts only where it stands
+    in the paste as written: one in base64 doesn't."""
+    monkeypatch.setattr("threadline.names_in._MOST_ALONE", alone)
     coded = base64.b64encode(b"://00001aaaaaaaa").decode()
     text = ("\nFrom: Monitor <alerts@status.example>\nTo: me@home.example\nSubject: Status\nMIME-Version: 1.0\n"
             "Content-Type: multipart/mixed; boundary=b\n\n"
