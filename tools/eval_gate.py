@@ -358,15 +358,32 @@ def _other_packages(code: Path, folders: list[str]) -> list[str]:
             continue
         python = python or next(iter(re.findall(r"with Python (\d+\.\d+)", text)), "")
         pinned |= {_canonical(m[1]): m[2] for m in re.finditer(r"(?m)^([A-Za-z0-9][\w.-]*)==([^\s;#\\]+)", text)}
-    here = {}
+    here, brought = {}, set()
     for dist in importlib.metadata.distributions(path=folders):
         if name := _canonical(dist.metadata.get("Name") or ""):
             here.setdefault(name, dist.version)
+        brought |= {Path(file).parts[0].split(".")[0] for file in dist.files or ()}
     other = [f"Python {python}"] if python and python != "%d.%d" % sys.version_info[:2] else []
     other += [f"{name} {version}" for name, version in sorted(pinned.items()) if here.get(name) != version]
     if pinned:
         other += [f"no {name}" for name in sorted(here.keys() - pinned.keys() - {"pip"})]
+        other += [f"no {name}" for name in _loose_names(folders) if name not in brought]
     return other
+
+
+def _loose_names(folders: list[str]) -> list[str]:
+    """What Python can import from the library folders here, so not from Python's own, whether or
+    not a package brought it (a folder copied in by hand, or one a .pth file adds, has no record)."""
+    own = {Path(p).resolve() for p in (sys.base_prefix, sys.base_exec_prefix)}
+    names = set()
+    for folder in {Path(f).resolve() for f in folders if Path(f).is_dir()}:
+        if folder.name in ("site-packages", "dist-packages") or not any(folder.is_relative_to(p) for p in own):
+            for entry in folder.iterdir():
+                end = next((end for end in SUFFIXES if entry.name.endswith(end)), None)
+                name = entry.name if entry.is_dir() else entry.name.removesuffix(end) if end else ""
+                if name.isidentifier() and name != "__pycache__":
+                    names.add(name)
+    return sorted(names)
 
 
 def _imported(text: str) -> set[str]:
