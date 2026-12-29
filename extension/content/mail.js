@@ -1278,16 +1278,17 @@
     const viewW = document.documentElement.clientWidth || window.innerWidth;
     const viewH = document.documentElement.clientHeight || window.innerHeight;
     let top = Math.max(rect.top, 0);
-    let bottom = Math.min(rect.bottom, viewH);
+    let floor = viewH; // the lowest point of the reading pane on screen
     let left = Math.max(rect.left, 0);
     let right = Math.min(rect.right, viewW);
     if (current.scroller && current.scroller.isConnected) {
       const clip = current.scroller.getBoundingClientRect();
       top = Math.max(top, clip.top);
-      bottom = Math.min(bottom, clip.bottom);
+      floor = Math.min(floor, clip.bottom);
       left = Math.max(left, clip.left);
       right = Math.min(right, clip.right);
     }
+    const bottom = Math.min(rect.bottom, floor);
 
     const onScreen = rect.width > 0 && rect.height > 0 && bottom - top > 4 && right - left >= BADGE_SIZE;
     if (!onScreen) {
@@ -1302,6 +1303,12 @@
     let y = bottom - BADGE_SIZE - INSET;
     // A short message: keep the badge level with the body instead of above it.
     y = Math.round(Math.max(y, Math.min(rect.top, viewH - BADGE_SIZE - VIEW_MARGIN)));
+    // With the end of the message on screen, the badge never sits on its
+    // words (a narrow or zoomed window): it moves down, just past them.
+    if (rect.bottom <= floor) {
+      const words = wordsBelow(body, x, y);
+      if (words && Math.ceil(words) + 2 + BADGE_SIZE <= floor) y = Math.max(y, Math.ceil(words) + 2);
+    }
     ui.badge.style.transform = `translate(${x}px, ${y}px)`;
 
     if (!ui.card.hidden) {
@@ -1317,6 +1324,36 @@
       }
       card.style.transform = `translate(${Math.round(cardX)}px, ${Math.round(cardY)}px)`;
     }
+  }
+
+  // The lowest edge of the message's words in the badge's column, from the
+  // badge's top down, or 0 when there are none. Reads back from the end of
+  // the message and stops once the words are well above the badge.
+  function wordsBelow(body, x, y) {
+    let last = body;
+    while (last.lastChild) last = last.lastChild;
+    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    walker.currentNode = last;
+    const range = document.createRange();
+    let lowest = 0;
+    let above = 0;
+    let read = 0;
+    for (let node = last.nodeType === Node.TEXT_NODE ? last : walker.previousNode();
+      node && read < 400 && above < 25; node = walker.previousNode()) {
+      if (!node.nodeValue.trim()) continue;
+      read++;
+      range.selectNodeContents(node);
+      const rects = range.getClientRects();
+      if (!rects.length) continue; // hidden text
+      let reaches = false;
+      for (const r of rects) {
+        if (r.bottom <= y) continue;
+        reaches = true;
+        if (r.width > 0 && r.right > x && r.left < x + BADGE_SIZE) lowest = Math.max(lowest, r.bottom);
+      }
+      above = reaches ? 0 : above + 1;
+    }
+    return lowest;
   }
 
   function check() {

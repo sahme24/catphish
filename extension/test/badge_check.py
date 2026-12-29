@@ -1344,6 +1344,67 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("Outlook (real layout): the sender comes from the From line, not the To line",
           "From: Flying Squirrel Sports <info@flyingsquirrelsports.example>" in raw
           and "reader@mailbox.example" not in raw, raw[:300])
+
+    # A narrow or zoomed window (640 by 400 is 1280 by 800 at 200%): the badge
+    # stays in the message's bottom-right corner but never on its words.
+    covered = """([selector, b]) => {
+      const body = [...document.querySelectorAll(selector)]
+        .filter(e => e.getClientRects().length && !e.closest('[role=dialog]')).pop();
+      const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), range = document.createRange();
+      const under = [];
+      for (let n; (n = walker.nextNode());) {
+        for (let i = 0; i < n.nodeValue.length; i++) {
+          if (!n.nodeValue[i].trim()) continue;
+          range.setStart(n, i); range.setEnd(n, i + 1);
+          for (const r of range.getClientRects())
+            if (r.right > b.left && r.left < b.right && r.bottom > b.top && r.top < b.bottom) under.push(n.nodeValue[i]);
+        }
+      }
+      const link = body.querySelector('a[href]:not([style*="none"])'), hits = [];
+      if (link && link.firstChild) {
+        range.setStart(link.firstChild, link.textContent.length - 1); range.setEnd(link.firstChild, link.textContent.length);
+        const r = range.getBoundingClientRect();
+        for (let y = Math.ceil(r.top); y < r.bottom; y++)
+          for (let x = Math.ceil(r.left); x < r.right; x++)
+            if (document.elementFromPoint(x, y)?.getAttribute('data-catphish') === 'badge') hits.push([x, y]);
+      }
+      const r = body.getBoundingClientRect();
+      return {under: under.join(''), hits: hits.length, right: r.right, bottom: r.bottom};
+    }"""
+
+    def narrow_corner(name, selector):
+        b = obox(obadge())
+        seen = opage.evaluate(covered, [selector, b])
+        check(f"{name}: the badge covers none of the message's words", b and not seen["under"], (seen, b))
+        check(f"{name}: clicking the last letter of the link reaches the link, not the badge", not seen["hits"], seen)
+        check(f"{name}: the badge still sits in the message's bottom-right corner",
+              b and abs(b["right"] - (seen["right"] - 10)) <= 2 and b["top"] <= seen["bottom"]
+              and b["bottom"] >= seen["bottom"] - 40 and b["bottom"] <= 400, (b, seen))
+        opage.screenshot(path=str(SHOTS / f"{name.lower().replace(' ', '-')}.png"))
+
+    opage.set_viewport_size({"width": 640, "height": 400})
+    opage.goto("https://outlook.live.com/mail/0/id/AAQkAGI2Z?ItemID=AAQkAGI2Z")
+    opage.wait_for_timeout(700)
+    check("Outlook narrow: badge shown", ohost_display() == "block", ohost_display())
+    narrow_corner("Outlook narrow", '[data-app-section="MessageBody"]')
+    opage.goto("https://mail.google.com/mail/u/0/#inbox")
+    opage.wait_for_timeout(600)
+    opage.evaluate("openThread('A')")
+    opage.wait_for_timeout(600)
+    check("Gmail narrow: badge shown", ohost_display() == "block", ohost_display())
+    narrow_corner("Gmail narrow", "[data-message-id] .a3s")
+    # A Gmail message whose words run right up to its edge, the last line too.
+    opage.evaluate("""() => {
+      const body = [...document.querySelectorAll('[data-message-id] .a3s')].pop();
+      body.style.padding = "0";
+      const p = document.createElement("p");
+      p.style.cssText = "margin: 0; text-align: justify; text-align-last: justify";
+      p.textContent = "Please read the attached statement before Friday and reply to this note today";
+      body.append(p);
+      document.getElementById("main").scrollTop = 1e6; // read down to the end
+    }""")
+    opage.wait_for_timeout(500)
+    narrow_corner("Gmail narrow full width", "[data-message-id] .a3s")
     opage.close()
 
     check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])
