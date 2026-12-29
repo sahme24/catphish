@@ -216,10 +216,9 @@ def _step(tool: str, target: str, outcome: str, failed: bool) -> dict:
             "failed": failed}
 
 
-def _count(found: list | None, *findings: Finding | None) -> None:
+def _count(found: list, *findings: Finding | None) -> None:
     """Keep what a tool found, when it is something that counts."""
-    if found is not None:
-        found.extend(f for f in findings if f is not None and f.weight > 0)
+    found.extend(f for f in findings if f is not None and f.weight > 0)
 
 
 async def _trace(url: str, allowed: list, found: list | None = None) -> tuple:
@@ -227,7 +226,8 @@ async def _trace(url: str, allowed: list, found: list | None = None) -> tuple:
     trace = await admission.in_thread(redirects.trace_url, real)
     if trace is None:
         raise ValueError("that is not a web link")
-    _count(found, *redirects.redirect_findings(trace))
+    if found is not None:
+        _count(found, *redirects.redirect_findings(trace))
     lines = ["Traced " + defang_text(real) + ":"]
     for hop in trace["hops"]:
         _allow(allowed, _host_of(hop["url"]))
@@ -291,7 +291,7 @@ async def _age(domain: str, allowed: list, found: list | None = None) -> tuple:
         raise ValueError(registered + " is not in this message and no link was "
                          "seen to lead there, so it can't be looked up")
     days = await admission.in_thread(reputation.domain_age_days, registered)
-    if not is_legit_brand_domain(registered) and not is_shared_site(registered):
+    if found is not None and not is_legit_brand_domain(registered) and not is_shared_site(registered):
         _count(found, reputation.age_finding(registered, days))
     if days is None:
         text = "No registration date found for " + registered + \
