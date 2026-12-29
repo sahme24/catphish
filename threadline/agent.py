@@ -32,7 +32,7 @@ import time
 
 import anthropic
 
-from . import admission, ai, injection, link_notes, redirects, reputation, sandbox
+from . import admission, ai, injection, link_notes, redirects, reputation
 from .models import Finding
 from .privacy import is_sensitive_link, model_text
 from .urlscan import (_registered_domain, _safe_urlparse, defang_text, is_legit_brand_domain,
@@ -388,13 +388,11 @@ async def investigate(case: dict, open_page, on_step=None,
     del key
     steps = []
     found: list[Finding] = []   # what the tools found that counts
-    pages: list[Finding] = []   # the same for opened pages, which the caller counts
 
     async def open_and_read(url: str):
         page = await open_page(url)
         if type(page) is dict:
             found.extend(injection.page_findings(page))
-            _count(pages, sandbox.sandbox_finding(page, defang_text(url)))
         return page
 
     tool_calls = 0
@@ -441,8 +439,7 @@ async def investigate(case: dict, open_page, on_step=None,
                     text = block.text
                     break
             _count_twins_once(case, found)
-            opinion = ai.agree_with_findings(ai.parse_opinion(text), case, found + pages)
-            return {"opinion": opinion, "steps": steps, "findings": found}
+            return {"opinion": ai.parse_opinion(text), "steps": steps, "findings": found}
 
         # The assistant turn goes back unchanged, thinking blocks included:
         # the API needs them to continue the same line of reasoning.

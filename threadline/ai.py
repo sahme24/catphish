@@ -575,43 +575,28 @@ _FOUND_MORE = ("Other checks of this message found more than this AI review did,
                "so the result follows them.")
 
 
-def agree_with_findings(opinion: dict, case: dict, found=()) -> dict:
+def agree_with_findings(opinion: dict, case: dict) -> dict:
     """The opinion with words that fit the result the person will read.
 
     A result follows the checks when they found more than the AI did. Then an
     explanation that calls the message fine, or a step like "go ahead and sign
     in", would argue with the result above it. The score isn't touched here
-    (apply_opinion does that). `found` is what a deeper investigation adds to
-    the case's own findings, counted the way open_link.count_findings does.
+    (apply_opinion does that). After an investigation, count what it found
+    first (open_link.count_findings).
     """
     score, findings = case.get("score"), case.get("findings")
     if type(score) is not int or not 0 <= score <= 100:
         return opinion
-    findings = list(findings) if type(findings) is list else []
+    findings = findings if type(findings) is list else []
     # After an earlier AI review the score is that AI's, not our own checks'.
     rules = case.get("rules_verdict")
     rules = _BANDS.index(rules) if rules in _BANDS else _band(score)
-    known, more = {_field(f, "title") for f in findings}, 0
-    for finding in found:
-        if _field(finding, "title") not in known:
-            known.add(_field(finding, "title"))
-            findings.append(finding)
-            more += _weight(finding)
-    if more > 0:
-        score = min(score + more, 100)
-        rules = max(rules, _band(score), _band(min(sum(map(_weight, findings)), 100)))
-
     theirs, final = _band(opinion["risk_score"]), _band(final_score(score, opinion["risk_score"], findings))
-    if _BANDS[rules] == "MALICIOUS" or rules and any(_field(f, "severity") == BAD for f in findings):
-        final = max(final, _BANDS.index("SUSPICIOUS"))
     # A message our checks flagged never reads milder than "be careful".
     if theirs == max(final, min(rules, _BANDS.index("SUSPICIOUS"))):
         return opinion
-    # The steps of the reviewed plan are shown instead (playbooks.py).
-    opinion = {**opinion, "actions": []}
-    if theirs != final:
-        opinion["summary"] = _FOUND_MORE + (_most_telling(findings) if rules else "")
-    return opinion
+    # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
+    return {**opinion, "actions": [], "summary": _FOUND_MORE + (_most_telling(findings) if rules else "")}
 
 
 def _band(score: int) -> int:
