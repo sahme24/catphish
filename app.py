@@ -1708,9 +1708,6 @@ def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> d
     return shown
 
 
-_EARLIER_CHECK = "Earlier check"
-
-
 def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: senders.View) -> dict:
     """`shown`, or the more serious result Case History keeps for this message.
     Call it right after saving: a recent check of the same message, or one that
@@ -1718,14 +1715,22 @@ def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: sende
     history does."""
     kept, score = db.standing(user_id, row, case.case_id)
     if kept and shown["outcome"]["key"] in outcome.milder_than(kept):
-        view.quiet = False
+        quiet, view.quiet = view.quiet, False    # only for this result
         shown = _shown_result(case, replace(run, at_least=kept), view)
-        shown["checks"] = [{"name": _EARLIER_CHECK, "status": outcome.HIT, "detail":
+        view.quiet = quiet
+        shown["checks"] = [{"name": "Earlier check", "status": outcome.HIT, "detail":
                             "You checked this same message a short while ago, and that check found more. "
                             "Its warning still counts."}, *shown["checks"]]
     if shown["outcome"]["key"] == kept:
         shown["score"] = max(shown["score"], score)
     return shown
+
+
+def _alone(case, run: outcome.Run, view: senders.View | None) -> str:
+    """The result of this scan as it stands, without any other check of the message."""
+    run = replace(run, at_least="")
+    shown = outcome.present(case, run)
+    return (senders.apply(replace(view), shown, case, run) if view else shown)["outcome"]["key"]
 
 
 def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
@@ -1734,13 +1739,9 @@ def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
     case's score and verdicts can hold an earlier AI's points."""
     total = min(sum(f.weight for f in case.findings), 100)
     verdict = outcome.verdict_for(total)
-    alone = replace(case, score=total, verdict=verdict, rules_verdict=verdict)
     # The AI still ran: without one, checks that lean on it would read as failed.
-    checks_only = replace(run, ai_flagged=False, at_least="")
-    own = outcome.present(alone, checks_only)
-    if view is not None:
-        own = senders.apply(replace(view), own, alone, checks_only)
-    return own["outcome"]["key"]
+    return _alone(replace(case, score=total, verdict=verdict, rules_verdict=verdict),
+                  replace(run, ai_flagged=False), view)
 
 
 def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: senders.View | None) -> dict:
@@ -1751,16 +1752,16 @@ def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: sen
 def _words_after_a_page(summary: str, before: str, case, shown: dict, run: outcome.Run,
                         view: senders.View | None) -> str:
     """The AI's `summary` once a page was opened after it. An AI's own words stay
-    unless the page made the result more serious than the one `before`."""
+    unless the page made the result more serious than the one `before`. Words of
+    ours are worked out again, because what the result comes from can change."""
     key = shown["outcome"]["key"]
-    raised = before in outcome.milder_than(key)
-    if not summary or not (raised or ai.is_ours(summary)):
+    milder = outcome.milder_than(key)
+    if not summary or not (before in milder or ai.is_ours(summary)):
         return summary
-    if _own_result(case, run, view) not in outcome.milder_than(key):
+    if _own_result(case, run, view) not in milder:
         return ai.more_careful(case.findings)
-    if any(c["name"] == _EARLIER_CHECK for c in shown["checks"]):
-        return ai.EARLIER
-    return ai.LATER_PAGE if raised else summary
+    # This scan and its opened pages get there without another check, or they don't.
+    return ai.EARLIER if _alone(case, run, view) in milder else ai.LATER_PAGE
 
 
 def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
