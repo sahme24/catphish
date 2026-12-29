@@ -1725,6 +1725,18 @@ def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: sende
     return shown
 
 
+def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: senders.View | None) -> dict:
+    """The opinion with words that fit the result `shown`. Call it last."""
+    # The result of our own checks: no AI's answer, now or before, and no earlier check.
+    verdict = case.rules_verdict or case.verdict
+    alone = replace(case, verdict=verdict, score=outcome.fit(case.score, outcome.from_verdict(verdict)))
+    no_ai = replace(run, ai=outcome.AI_OFF, ai_flagged=False, at_least="")
+    own = outcome.present(alone, no_ai)
+    if view is not None:
+        own = senders.apply(replace(view), own, alone, no_ai)
+    return ai.agree_with_result(opinion, shown["outcome"]["key"], case.findings, own["outcome"]["key"])
+
+
 def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
     """The report, with the score and the label the person sees."""
     return markdown_report(replace(case, score=shown["score"]), reporter=reporter,
@@ -1890,7 +1902,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         access.row = db.record_scan(user["id"], result, view)
         result.update(_as_kept(user["id"], access.row, case, shown, run, view), history_row=access.row)
     if opinion:
-        opinion = ai.agree_with_result(opinion, result["outcome"]["key"], case.findings)
+        opinion = _fitting_words(opinion, case, result, run, view)
     if access.screenshot:
         result["from_screenshot"] = True
     result["report_markdown"] = _report(case, result, user, opinion["summary"] if opinion else None)
@@ -3109,7 +3121,7 @@ def api_explain(req: ExplainRequest, request: Request,
                           checks_only=outcome.grey(presented["outcome"]), view=view,
                           seen=("", 0) if sent.get("ai_opinion") else _result_sent(sent))
     presented = _as_kept(user["id"], row, case, presented, run, view)
-    opinion = ai.agree_with_result(opinion, presented["outcome"]["key"], case.findings)
+    opinion = _fitting_words(opinion, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], sent)
     reply = {"score": case.score, "verdict": case.verdict,
@@ -3458,7 +3470,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         presented = _shown_result(case, run, view)
     presented = await admission.in_thread(_as_kept, user["id"], row, case, presented, run, view)
     if result is not None:
-        opinion = ai.agree_with_result(opinion, presented["outcome"]["key"], case.findings)
+        opinion = _fitting_words(opinion, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
     data = {
