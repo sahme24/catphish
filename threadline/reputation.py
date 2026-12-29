@@ -307,7 +307,11 @@ def _already_reported(findings: list, finding: Finding) -> bool:
 
 
 def _age_finding(domain: str) -> Finding | None:
-    age = domain_age_days(domain)
+    return age_finding(domain, domain_age_days(domain))
+
+
+def age_finding(domain: str, age: int | None) -> Finding | None:
+    """What it says about a website that it was registered `age` days ago."""
     if age is None:
         return None
     if age <= 30:
