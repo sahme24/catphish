@@ -626,6 +626,26 @@ _SCAM_WORDS = (r"scam\w*|phish\w*|smish\w*|fraud\w*|fake|spoof\w*|impersonat\w*|
                r"virus\w*|gift\s+cards?|prizes?|lotter\w*|crypto\w*|bitcoin|mules?|takeovers?|harvest\w*|attack\w*|"
                r"threats?|theft|lures?|traps?|steal\w*|stolen|hijack\w*|trick\w*|decept\w*|deceiv\w*|wire\s+transfers?|"
                r"pretend\w*|posing|poses\s+as|disguis\w*|masquerad\w*|imitat\w*|mimic\w*")
+# After a scam word, what a genuine message can be about: "a genuine fraud alert", "a phishing
+# test", "a notice of suspicious login activity", "a receipt for your gift card purchase", never
+# a page or a message: "a suspicious login page", "a fraud email".
+_NOT_A_PAGE = r"(?![\s-]+(?:pages?|sites?|websites?|forms?|links?|screens?|portals?|requests?|e-?mails?|messages?|texts?)\b)"
+_TOPIC = (r"(?:(?:scams?|phishing|smishing|vishing|frauds?|spam|junk|malware|virus(?:es)?|spoofing|impersonation|"
+          r"takeovers?|theft)[\s-]+(?:alerts?|warnings?|notices?|notifications?|awareness|prevention|"
+          r"protection|reports?|reporting|tips?|advice|bulletins?|simulations?|tests?|testing|training|drills?|"
+          r"exercises?|filters?|folders?|settings?|teams?|departments?|cent(?:er|re)s?|hotlines?|detection|"
+          r"monitoring|investigations?|claims?|cases?|checks?)\b"
+          rf"|(?:suspicious|fraud\w*|stolen)[\s-]+(?:activit(?:y|ies)|transactions?|log-?ins?|sign-?ins?|access|"
+          rf"payments?|purchases?|charges?|devices?|locations?|withdrawals?|transfers?|attempts?)\b{_NOT_A_PAGE}"
+          rf"|(?:gift\s+cards?|bitcoin|crypto\w*|wire\s+transfers?|lotter\w*|prizes?)[\s-]+(?:purchases?|orders?|"
+          rf"balances?|receipts?|confirmations?|withdrawals?|deposits?|wallets?|exchanges?|tickets?|draws?|"
+          rf"redemptions?|statements?|history|transactions?|accounts?)\b{_NOT_A_PAGE})")
+# Words that name a scam as the kind of message it is ("this phishing email", "from scammers"),
+# never a topic a genuine message can have ("a gift card receipt", "a crypto exchange").
+_SCAM_KIND = (rf"\b(?!{_TOPIC})(?:scam\w*|phish\w*|smish\w*|vish\w*|fraud\w*|fake[sd]?|spoof\w*|impersonat\w*|"
+              r"blackmail\w*|extort\w*|sextort\w*|hoax\w*|bogus|counterfeit|forged|spam\w*|junk|malicious|"
+              r"suspicious|malware|decept\w*|deceiv\w*|trick\w*|pretend\w*|posing|disguis\w*|masquerad\w*|"
+              r"imitat\w*|mimic\w*|hijack\w*|swindl\w*|steal(?:s|ing)?|stole|harvesting|mules?)\b")
 # Where the name for the message ends. It goes on as "a typical invoice" does in "a typical
 # invoice scam" and "an order" in "an order confirmation scam".
 _ENDS = rf"(?!\s+(?:{_SCAM_WORDS}|{_LETTER})\b)"
@@ -640,17 +660,26 @@ def _it(n: int) -> str:
 _IS = r"(?:\s+(?:is|are|appears?|seems?|looks?|reads?|sounds?)|['\u2019]s)"
 _FINE = (r"(?:genuine|legitimate|legit|authentic|safe|harmless|benign|normal|ordinary|routine|real|"
          r"trustworthy|standard|typical|simple|official|valid|fine|okay|ok)\b"
-         r"(?!\s*-|\s+(?:looking|seeming|sounding|appearing)\b)")
+         r"(?!\s*-(?!-)\S|\s+(?:looking|seeming|sounding|appearing)\b)")
+# Calm words that can also say what kind of scam it is: "a typical phishing email", "standard for
+# scams". The others call the message fine whatever it is about: "a genuine alert for suspicious
+# activity", "a genuine receipt for your gift card purchase".
+_PATTERN = ("typical", "standard", "normal", "ordinary", "routine", "simple")
 # What a person can safely do with it: "safe to open", never "safe to ignore", which is advice.
 _ACTS = r"(?:open|use|click|follow|reply|respond|trust|read|act|pay|keep|proceed|interact|download|sign|log)"
+# A reason or a contrast after a claim: "legitimate because SPF passes", "typical, but it asks ...".
+_THEN = (r"(?:because|since|as|so|but|yet|despite|although|though|while|whereas|given|considering|"
+         r"thanks\s+to|due\s+to|based\s+on|according\s+to)")
 
 
 def _fine_here(n: int) -> str:
-    """Fine as what the message is ("is genuine", "is a genuine receipt"), not as a word about
-    something else ("is a real threat"). Group about{n} is what it is fine for, like or meant
-    to do ("typical for phishing emails", "a typical email to steal your password"), read too."""
+    """Fine as what the message is ("is genuine", "is a genuine receipt", "is legitimate because
+    SPF passes"), not as a word about something else ("is a real threat"). Group about{n} is what
+    it is fine for, like or meant to do ("typical for phishing emails", "a typical email to steal
+    your password"), read after the words in _PATTERN."""
     return (rf"(?P<fine{n}>{_FINE})"
-            rf"(?=\s*(?:[.,;:!?)\u2013\u2014]|$)|\s+(?:and|or|from|with|in|for|at|by|on|overall|enough)\b"
+            rf"(?=\s*(?:[.,;:!?()*_\u2013\u2014]|--|$)|\s+-\s|\s+{_THEN}\b"
+            rf"|\s+(?:and|or|from|with|in|for|at|by|on|overall|enough)\b"
             rf"|\s+to\s+(?:{_ACTS}|me|you|us)\b|\s+(?:{_WORD}){{0,3}}?{_LETTER}\b{_ENDS})"
             # and the name it gives the message, so that the words in it are read too
             rf"(?:\s+(?:{_WORD}){{0,3}}?{_LETTER}\b{_ENDS})?"
@@ -679,7 +708,7 @@ _NOT_A_SCAM = re.compile(rf"""{_START}
     {_it(1)}(?:{_IS}\s+not|\s+(?:is|are)n['\u2019]t|\s+(?:does|do)(?:\s+not|n['\u2019]t)\s+(?:appear|seem|look))
     \s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
 """, re.I | re.X)
-_SCAM_WORD = re.compile(rf"\b(?:{_SCAM_WORDS})\b", re.I)
+_SCAM_WORD = re.compile(rf"\b(?!{_TOPIC})(?:{_SCAM_WORDS})\b", re.I)
 # What a scam asks for, as in "a typical request for your password" (read after "for" and in
 # what the message goes on to do, never after "to": "a genuine request to reset your password").
 _ASKS_FOR = re.compile(
@@ -697,29 +726,38 @@ _ASKS_FOR = re.compile(
 _HOW = (r"(?:that|which|who|asking|requesting|seeking|demanding|wanting|trying|attempting|designed|meant|used|"
         r"sent|claiming|aimed|intended|crafted|built|made|written|urging|telling|with|containing|including|"
         r"leading|linking|pointing|redirecting|directing|taking|using|collecting|targeting|offering|promising|"
-        r"threatening|pressuring|pushing|prompting|requiring|inviting|encouraging|instructing)")
+        r"threatening|pressuring|pushing|prompting|requiring|inviting|encouraging|instructing|pretending|"
+        r"impersonating|spoofing|posing|soliciting|masquerading|mimicking|imitating|stealing|tricking|phishing)")
 # What it is said to do next: "and asks", "doesn't use your name and asks".
 _DOES = (r"(?:asks?|requests?|demands?|wants?|seeks?|tries|attempts?|urges?|tells?|leads?|links?|points?|directs?|"
          r"redirects?|takes?|sends?|uses?|collects?|contains?|includes?|has|is|was|says?|claims?|threatens?|offers?|"
          r"promises?)")
 # What a message called typical is said to go on to do, in the same sentence: "a typical email
-# that asks for your password", "a typical text designed to get your card number". After the
-# name of a sender, which is not read. Up to the end of the sentence, another claim ("but",
-# ", and") or the next place that calls the message fine, which is read by itself.
+# that asks for your password", "a typical text designed to get your card number", "typical,
+# because it asks for your PIN". After the name of a sender, which is not read. Up to the end of
+# the sentence, another claim ("but", ", and" unless it goes on to say what the message does) or
+# the next place that calls the message fine, which is read by itself.
 _GOES_ON = re.compile(
-    rf",?\s+(?:from\s+(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+\s+)?"
-    rf"(?P<how>{_HOW}|and(?=\s+{_DOES}\b))\b"
-    r"(?P<rest>.*?)(?=[.;:!?]|,\s+(?:and|but|or|so|while|although|though|however|yet)\b"
+    rf",?\s+(?:from\s+(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+,?\s+)?"
+    rf"(?P<how>{_HOW}|{_THEN}|and(?=\s+{_DOES}\b))\b"
+    rf"(?P<rest>.*?)(?=[.;:!?]|,\s+(?:and(?!\s+{_DOES}\b)|but|or|so|while|although|though|however|yet)\b"
     r"|\s+(?:but|although|though|however|yet|unlike|while|because)\b|$)", re.I)
 # The same inside what it is typical of: "typical of emails that ask for your password".
 _HOW_IN = re.compile(rf"\s(?P<how>{_HOW})\b(?P<rest>.*)", re.I)
-# A sender named as a scam: "a typical message from a scammer", "from a fake bank", never a
-# name such as "from the Crypto.com team".
-_FROM_A_SCAM = re.compile(rf"\s+from\s+(?:the|your|an?)\s+(?:{_WORD}){{0,2}}?(?-i:(?=[a-z]))(?:{_SCAM_WORDS})\b", re.I)
-# Where a sentence goes on after a "no": "doesn't use your name and asks for your password".
-# Read after the spaces are made single (sounds_fine), so one space each side is enough.
-_AND_THEN = re.compile(rf"\sand\s(?={_DOES}\b)", re.I)
+# A sender named as a scam: "a typical message from a scammer", "from scammers", "from a fake
+# bank", "from someone pretending to be your bank", never a name such as "from the Crypto.com
+# team", a web address or a team that warns about scams: "from your bank's fraud team".
+_SENDERS = r"criminals?|crooks?|hackers?|attackers?|thie(?:f|ves)|impost[eo]rs?|cybercriminals?|(?:bad|threat)\s+actors?"
+_FROM_A_SCAM = re.compile(rf"\s+from\s+(?:(?:the|your|an?|some)\s+)?(?:{_WORD}){{0,2}}?(?-i:(?=[a-z]))"
+                          rf"(?:\b(?:{_SENDERS})\b|{_SCAM_KIND})(?!\.\w)", re.I)
+# Where a sentence goes on after a "no": "doesn't use your name and asks for your password",
+# "does not come from your bank, asking for your password". Read after the spaces are made
+# single (sounds_fine), so one space each side is enough.
+_AND_THEN = re.compile(rf"\sand\s(?={_DOES}\b)|,\s(?={_HOW}\b)", re.I)
 _HAS = ("with", "containing", "including")
+# What a thing the message has goes on to do: "with a link that asks for your password".
+_ASKING = re.compile(rf"\s(?!(?:{'|'.join(_HAS)})\b){_HOW}\b(?P<rest>.*)", re.I)
+_KIND = re.compile(_SCAM_KIND, re.I)
 _NEGATION = re.compile(r"\b(?:no|not|without|never|nothing|none|zero)\b|n['\u2019]t\b", re.I)
 # A sentence ends at a full stop, even inside quotes or bold, and at a new line.
 _SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
@@ -727,17 +765,26 @@ _SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
 _LONGEST_READ = 2000
 
 
+def _fine_word(m: re.Match) -> str:
+    """The word that calls the message fine, as "typical" in "a typical email", or "" for "safe to
+    open" and "checks out"."""
+    return next((m.group(name).lower() for name in m.re.groupindex if name.startswith("fine") and m.group(name)), "")
+
+
 def _typical(m: re.Match) -> bool:
     """True when the word that calls the message fine is "typical", which can also say what kind
     of scam it is. Words like "genuine" or "legitimate" call it fine whatever follows them."""
-    return any((m.group(name) or "").lower() == "typical" for name in m.re.groupindex if name.startswith("fine"))
+    return _fine_word(m) == "typical"
 
 
 def _does_what_a_scam_does(how: str, rest: str) -> bool:
     """True when what follows `how` names a scam or asks for what a scam asks for, leaving out
-    what a "no" is about ("with no suspicious links", "doesn't use your name and asks for ...")."""
+    what a "no" is about ("with no suspicious links", "doesn't use your name and asks for ...").
+    What the message has asks for nothing itself, unless it goes on to: "with a link that asks
+    for your password"."""
     rest = " ".join(_NEGATION.split(piece, maxsplit=1)[0] for piece in _AND_THEN.split(rest))
-    asks = how.lower() not in _HAS and _ASKS_FOR.search(rest)
+    asking = _ASKING.search(rest) if how.lower() in _HAS else None
+    asks = _ASKS_FOR.search(asking.group("rest")) if asking else how.lower() not in _HAS and _ASKS_FOR.search(rest)
     return bool(asks or _SCAM_WORD.search(f"{how} {rest}"))
 
 
@@ -757,30 +804,36 @@ def _fine_in_the_end(m: re.Match, end: int) -> bool:
     """False when the words of a match name a scam ("a typical phishing email") or what a scam
     asks for ("a typical request for your password"), or the sentence goes on to before `end`.
     The sender's name ("this email from Crypto.com") doesn't count, and nor does what follows a
-    "no" ("in that it has no phishing links")."""
+    "no" ("in that it has no phishing links"). After a calm word that only calls it fine, such as
+    "genuine", what it is about doesn't count ("a genuine alert for suspicious activity"), and its
+    own words count only when they name a scam as what it is ("a genuine phishing email"), not a
+    topic ("a genuine fraud alert")."""
     if not _goes_on_fine(m, end):
         return False
-    cut, asks, typical = [], False, _typical(m)
+    word = _fine_word(m)
+    plain = word not in _PATTERN
+    cut, about, asks = [], "", False
     for name in m.re.groupindex:
         part = m.group(name)
-        if not part or name.startswith("fine"):
+        if not part or not name.startswith(("who", "about")):
             continue
-        a, b = m.span(name)
-        if name.startswith("who"):
-            cut.append((a, b))
+        cut.append(m.span(name))
+        if name.startswith("who") or plain:
             continue
-        no = _NEGATION.search(part)
-        if no:
-            cut.append((a + no.start(), b))
-            part = part[:no.start()]
-        if typical:
+        # What it is said to be typical of or for, up to a "no": "typical of emails without links".
+        part = _NEGATION.split(part, maxsplit=1)[0]
+        about += part
+        if word == "typical":
+            # "a typical request for your password", never "a typical alert for a new login"
+            request = re.search(r"\brequests?$", m.string[m.start():m.start(name)], re.I)
             inner = _HOW_IN.search(m.group(name))
-            asks = asks or bool(re.match(r"\s+for\b", part) and _ASKS_FOR.search(part)) or bool(
+            asks = asks or bool(request and re.match(r"\s+for\b", part) and _ASKS_FOR.search(part)) or bool(
                 inner and _does_what_a_scam_does(inner.group("how"), inner.group("rest")))
     words, last = "", m.start()
     for a, b in sorted(cut):
         words, last = words + m.string[last:a], b
-    return not asks and not _SCAM_WORD.search(words + m.string[last:m.end()])
+    words += m.string[last:m.end()]
+    return not asks and not (_KIND if plain else _SCAM_WORD).search(words) and not _KIND.search(about)
 
 
 def _called_fine(part: str) -> bool:
@@ -795,9 +848,11 @@ def sounds_fine(summary: str) -> bool:
     """True when an AI's explanation calls the message itself fine somewhere, as in
     "This is a routine receipt", "It is safe to open" or "This isn't a scam"."""
     summary = summary.strip()
+    if len(summary) > _LONGEST_READ:
+        return False
     # One space between words, so a long run of spaces is never read again from each place in it.
     parts = (" ".join(part.split()) for part in _SENTENCE_END.split(summary))
-    return len(summary) <= _LONGEST_READ and any(_NOT_A_SCAM.search(part) or _called_fine(part) for part in parts)
+    return any(_NOT_A_SCAM.search(part) or _called_fine(part) for part in parts)
 
 
 def more_careful(findings=()) -> str:
