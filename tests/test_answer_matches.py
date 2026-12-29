@@ -179,6 +179,8 @@ def test_a_sender_you_trust_or_block(site, monkeypatch):
         _fits(test_senders.fetch(client, test_senders.gmail() + "\n"), warned=name == "blocked")
 
 
+# In a language our word checks don't cover. The AI read it, so nothing failed.
+FINNISH = "Hei, pakettisi on saapunut ja odottaa sinua. Voit katsoa aukioloajat ja noutopaikan osoitteesta: "
 PARCELS = ("From: a@shop.example\nSubject: Hi\n\nYour parcels: https://parcel-help.example/confirm?token=abc123 "
            "https://parcel-desk.example/confirm?token=abc456")
 # A page that adds 15 points, and one that is a warning by itself.
@@ -213,11 +215,13 @@ def test_a_link_opened_later_that_turns_out_bad(by_hand, monkeypatch):
     assert said.startswith("The other checks") and "What counted most: Landing page is a credential trap." in said
 
 
+@pytest.mark.parametrize("raw", [PARCELS, PARCELS.replace("Your parcels: ", FINNISH)])
 @pytest.mark.parametrize("earlier, score, warned", [(0, 15, False), (4, 19, False), (5, 20, True), (15, 30, True)])
-def test_a_link_opened_later_that_is_only_a_little_odd(by_hand, monkeypatch, earlier, score, warned):
+def test_a_link_opened_later_that_is_only_a_little_odd(by_hand, monkeypatch, earlier, score, warned, raw):
     """15 points from the page are a warning only together with what the AI thought before."""
     monkeypatch.setitem(CALM, "risk_score", earlier)
-    first = _scan(by_hand, PARCELS)
+    first = _scan(by_hand, raw)
+    assert (raw == PARCELS) != ("Language not covered" in [f["title"] for f in first["findings"]])
     _fits(first, warned=False)
     result = _open(by_hand, monkeypatch, first, 0, ODD)
     assert (sum(f["weight"] for f in result["findings"]), result["score"]) == (15, score)
@@ -285,11 +289,12 @@ def test_what_the_investigation_found_counts(site, monkeypatch):
 VISIT = ("open_in_sandbox", {"url": "link-1"})
 
 
+@pytest.mark.parametrize("raw", [PARCEL, PARCEL.replace("Your parcel is ready: ", FINNISH)])
 @pytest.mark.parametrize("earlier, score", [(0, 0), (4, 0), (5, 20), (15, 20), (35, 20)])
-def test_a_page_is_not_enough_without_an_earlier_review(site, monkeypatch, earlier, score):
+def test_a_page_is_not_enough_without_an_earlier_review(site, monkeypatch, earlier, score, raw):
     """A page worth 15 points, which isn't a warning in a scan with the same AI answer."""
     page = {**ODD, "landed_on": "harbour-lane.example"}
-    _, result = _investigate(site, monkeypatch, 4000, VISIT, page=page, earlier=earlier)
+    _, result = _investigate(site, monkeypatch, 4000, VISIT, page=page, earlier=earlier, raw=raw)
     assert (sum(f["weight"] for f in result["findings"]), result["score"]) == (15, score)
     assert _fits(result, warned=score > 0) == (ai.EARLIER if score else CALM["summary"])
 
