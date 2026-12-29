@@ -1708,6 +1708,9 @@ def _shown_result(case, run: outcome.Run, view: senders.View | None = None) -> d
     return shown
 
 
+_EARLIER_CHECK = "Earlier check"
+
+
 def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: senders.View) -> dict:
     """`shown`, or the more serious result Case History keeps for this message.
     Call it right after saving: a recent check of the same message, or one that
@@ -1717,7 +1720,7 @@ def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: sende
     if kept and shown["outcome"]["key"] in outcome.milder_than(kept):
         view.quiet = False
         shown = _shown_result(case, replace(run, at_least=kept), view)
-        shown["checks"] = [{"name": "Earlier check", "status": outcome.HIT, "detail":
+        shown["checks"] = [{"name": _EARLIER_CHECK, "status": outcome.HIT, "detail":
                             "You checked this same message a short while ago, and that check found more. "
                             "Its warning still counts."}, *shown["checks"]]
     if shown["outcome"]["key"] == kept:
@@ -1725,16 +1728,38 @@ def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: sende
     return shown
 
 
-def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: senders.View | None) -> dict:
-    """The opinion with words that fit the result `shown`. Call it last."""
-    # The result of our own checks: no AI's answer, now or before, and no earlier check.
-    verdict = case.rules_verdict or case.verdict
-    alone = replace(case, verdict=verdict, score=outcome.fit(case.score, outcome.from_verdict(verdict)))
+def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
+    """The result of our own checks: no AI's answer, now or before, and no earlier
+    check. It comes from the findings, the way a scan adds them up, because the
+    case's score and verdicts can hold an earlier AI's points."""
+    total = min(sum(f.weight for f in case.findings), 100)
+    verdict = outcome.verdict_for(total)
+    alone = replace(case, score=total, verdict=verdict, rules_verdict=verdict)
     no_ai = replace(run, ai=outcome.AI_OFF, ai_flagged=False, at_least="")
     own = outcome.present(alone, no_ai)
     if view is not None:
         own = senders.apply(replace(view), own, alone, no_ai)
-    return ai.agree_with_result(opinion, shown["outcome"]["key"], case.findings, own["outcome"]["key"])
+    return own["outcome"]["key"]
+
+
+def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: senders.View | None) -> dict:
+    """The opinion with words that fit the result `shown`. Call it last."""
+    return ai.agree_with_result(opinion, shown["outcome"]["key"], case.findings, _own_result(case, run, view))
+
+
+def _words_after_a_page(summary: str, before: str, case, shown: dict, run: outcome.Run,
+                        view: senders.View | None) -> str:
+    """The AI's `summary` once a page was opened after it. An AI's own words stay
+    unless the page made the result more serious than the one `before`."""
+    key = shown["outcome"]["key"]
+    raised = before in outcome.milder_than(key)
+    if not summary or not (raised or ai.is_ours(summary)):
+        return summary
+    if _own_result(case, run, view) not in outcome.milder_than(key):
+        return ai.more_careful(case.findings)
+    if any(c["name"] == _EARLIER_CHECK for c in shown["checks"]):
+        return ai.EARLIER
+    return ai.LATER_PAGE if raised else summary
 
 
 def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
@@ -3638,10 +3663,10 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "scam_type": case.resolved_scam_type(),
                "links_opened": state["version"] + 1, **shown}
     key = shown["outcome"]["key"]
-    if state["ai_summary"] and state.get("shown", state["ended"]) in outcome.milder_than(key):
-        # The page made the result more serious after the AI had written this.
-        state["ai_summary"] = ai.more_careful(case.findings)
-        updated["ai_opinion"] = {"summary": state["ai_summary"], "actions": []}
+    words = _words_after_a_page(state["ai_summary"], state.get("shown", state["ended"]), case, shown, run, view)
+    if words != state["ai_summary"]:
+        state["ai_summary"] = words
+        updated["ai_opinion"] = {"summary": words, "actions": []}
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
                                          state["ai_summary"])
     # The page goes on from this result, so it needs this one signed too.

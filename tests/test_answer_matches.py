@@ -110,14 +110,13 @@ def _fits(result, warned=True):
     assert (result["outcome"]["key"] != "nothing_found") == warned
     assert ("genuine" in said["summary"]) != warned and bool(said["actions"]) != warned
     assert said["summary"] in result["report_markdown"]
-    # The words name what the warning comes from: our checks, or an earlier look.
-    found = [c["name"] for c in result["checks"] if c["status"] in (outcome.HIT, outcome.FAILED)]
+    # Our checks get the credit only for what they found without an AI's points.
     if said["summary"].startswith("The other checks"):
-        assert set(found) - {outcome.AI_REVIEW, "Earlier check"}
+        ended = {c["name"]: c["status"] for c in result["checks"] if c["name"] not in (outcome.AI_REVIEW, "Earlier check")}
+        enough = 45 if result["outcome"]["key"] == "likely_scam" else 20
+        assert sum(f["weight"] for f in result["findings"]) >= enough or ended.get("Your senders") == outcome.HIT \
+            or enough == 20 and {outcome.HIT, outcome.FAILED} <= set(ended.values())
     return said["summary"]
-
-
-EARLIER = "An earlier check of this message called for more care than this AI review did, "
 
 
 def _unfinished(monkeypatch, *found):
@@ -146,7 +145,7 @@ def test_a_second_review_after_one_that_was_worried(site, monkeypatch, worried):
     monkeypatch.setitem(CALM, "risk_score", 5)
     again = site.post("/api/explain", json={"case": first}, headers={"X-Anthropic-Key": "sk-ant-api03-" + "k" * 40})
     assert again.status_code == 200, again.text
-    assert _fits(again.json()).startswith(EARLIER)
+    assert _fits(again.json()) == ai.EARLIER
 
 
 @pytest.mark.parametrize("worried", [45, 50, 100])
@@ -154,7 +153,7 @@ def test_an_investigation_after_a_review_that_was_worried(site, monkeypatch, wor
     """No check of ours found anything: only the earlier AI answer called for care."""
     _, result = _investigate(site, monkeypatch, 4000, raw=LUNCH, earlier=worried)
     assert result["rules_verdict"] == "LIKELY CLEAN" and sum(f["weight"] for f in result["findings"]) == 0
-    assert _fits(result).startswith(EARLIER)
+    assert _fits(result) == ai.EARLIER
 
 
 def test_what_the_checks_found_is_named_also_after_a_worried_review(site, monkeypatch):
@@ -166,7 +165,7 @@ def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
     monkeypatch.setitem(CALM, "risk_score", 60)
     _scan(site, LUNCH)
     monkeypatch.setitem(CALM, "risk_score", 0)
-    assert _fits(_scan(site, LUNCH)).startswith(EARLIER)
+    assert _fits(_scan(site, LUNCH)) == ai.EARLIER
 
 
 def test_a_sender_you_trust_or_block(site, monkeypatch):
@@ -180,23 +179,58 @@ def test_a_sender_you_trust_or_block(site, monkeypatch):
         _fits(test_senders.fetch(client, test_senders.gmail() + "\n"), warned=name == "blocked")
 
 
-def test_a_link_opened_later_that_turns_out_bad(site, monkeypatch):
-    raw = "From: a@shop.example\nSubject: Hi\n\nYour parcel: https://parcel-help.example/confirm?token=abc123"
+PARCELS = ("From: a@shop.example\nSubject: Hi\n\nYour parcels: https://parcel-help.example/confirm?token=abc123 "
+           "https://parcel-desk.example/confirm?token=abc456")
+# A page that adds 15 points, and one that is a warning by itself.
+ODD = {"threat_level": "suspicious", "threat_signals": ["asks for a password"], "has_password_field": True}
+BAD_PAGE = {**ODD, "threat_level": "malicious"}
+
+
+def _open(site, monkeypatch, result, link, page):
+    """The result after the person opens one of its links by hand."""
+    async def visit(url, *args, **kwargs):
+        host = url.split("/")[2]
+        return {**sandbox._blank_result(), "url": url, "final_url": url, "landed_on": host,
+                "status": 200, "text_length": 50, "title": "Parcel", **page}
+    monkeypatch.setattr(app_module, "_open_asked_link", visit)
+    reply = site.post("/api/open-link", json={"ticket": result["open_links"]["ticket"], "link": link})
+    assert reply.status_code == 200, reply.text
+    return {**result, **reply.json()["case"], "open_links": reply.json()["open_links"]}
+
+
+@pytest.fixture
+def by_hand(site, monkeypatch):
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
     monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
     monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
-    bad = {}
+    return site
 
-    async def visit(url, *args, **kwargs):
-        return {**sandbox._blank_result(), "url": url, "final_url": url, "landed_on": "parcel-help.example",
-                "status": 200, "text_length": 50, "title": "Parcel", **bad}
-    monkeypatch.setattr(app_module, "_open_asked_link", visit)
-    first = _scan(site, raw)
+
+def test_a_link_opened_later_that_turns_out_bad(by_hand, monkeypatch):
+    first = _scan(by_hand, PARCELS)
     _fits(first, warned=False)
-    bad.update(threat_level="malicious", threat_signals=["asks for a password"], has_password_field=True)
-    reply = site.post("/api/open-link", json={"ticket": first["open_links"]["ticket"], "link": 0})
-    assert reply.status_code == 200, reply.text
-    _fits({**first, **reply.json()["case"]})
+    said = _fits(_open(by_hand, monkeypatch, first, 0, BAD_PAGE))
+    assert said.startswith("The other checks") and "What counted most: Landing page is a credential trap." in said
+
+
+@pytest.mark.parametrize("earlier, score, warned", [(0, 15, False), (4, 19, False), (5, 20, True), (15, 30, True)])
+def test_a_link_opened_later_that_is_only_a_little_odd(by_hand, monkeypatch, earlier, score, warned):
+    """15 points from the page are a warning only together with what the AI thought before."""
+    monkeypatch.setitem(CALM, "risk_score", earlier)
+    first = _scan(by_hand, PARCELS)
+    _fits(first, warned=False)
+    result = _open(by_hand, monkeypatch, first, 0, ODD)
+    assert (sum(f["weight"] for f in result["findings"]), result["score"]) == (15, score)
+    assert _fits(result, warned) == (ai.LATER_PAGE if warned else CALM["summary"])
+
+
+def test_a_second_odd_page_is_enough_without_the_ai(by_hand, monkeypatch):
+    monkeypatch.setitem(CALM, "risk_score", 5)
+    one = _open(by_hand, monkeypatch, _scan(by_hand, PARCELS), 0, ODD)
+    assert _fits(one) == ai.LATER_PAGE
+    two = _open(by_hand, monkeypatch, one, 1, ODD)
+    assert two["outcome"]["key"] == one["outcome"]["key"]
+    assert _fits(two).startswith("The other checks")
 
 
 # ------------------------------------------------ a deeper investigation
@@ -246,6 +280,29 @@ def test_what_the_investigation_found_counts(site, monkeypatch):
     assert result["outcome"]["key"] == "cant_confirm"
     assert "Newly registered domain" in [f["title"] for f in result["findings"]]
     assert "genuine" not in result["summary"] and result["actions"] == []
+
+
+VISIT = ("open_in_sandbox", {"url": "link-1"})
+
+
+@pytest.mark.parametrize("earlier, score", [(0, 0), (4, 0), (5, 20), (15, 20), (35, 20)])
+def test_a_page_is_not_enough_without_an_earlier_review(site, monkeypatch, earlier, score):
+    """A page worth 15 points, which isn't a warning in a scan with the same AI answer."""
+    page = {**ODD, "landed_on": "harbour-lane.example"}
+    _, result = _investigate(site, monkeypatch, 4000, VISIT, page=page, earlier=earlier)
+    assert (sum(f["weight"] for f in result["findings"]), result["score"]) == (15, score)
+    assert _fits(result, warned=score > 0) == (ai.EARLIER if score else CALM["summary"])
+
+
+@pytest.mark.parametrize("earlier, result_is", [(0, "cant_confirm"), (15, "cant_confirm"), (60, "cant_confirm"),
+                                               (100, "likely_scam")])
+def test_a_bad_page_gets_the_credit_for_what_it_shows(site, monkeypatch, earlier, result_is):
+    """30 points are "Be careful" by themselves, but not "Likely scam"."""
+    page = {**BAD_PAGE, "landed_on": "harbour-lane.example"}
+    _, result = _investigate(site, monkeypatch, 4000, VISIT, page=page, earlier=earlier)
+    assert result["outcome"]["key"] == result_is
+    said = _fits(result)
+    assert said == ai.EARLIER if result_is == "likely_scam" else said.startswith("The other checks")
 
 
 def test_an_ordinary_investigation_changes_nothing(site, monkeypatch):
