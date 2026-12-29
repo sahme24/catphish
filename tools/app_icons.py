@@ -75,7 +75,7 @@ def _mark(side: int, scale: float, stroke: float) -> Image.Image:
                 u = 1 - t
                 x, y = (u**3 * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t**3 * d[k]
                         for k in (0, 1))
-                y = (y - 260.5) * scale + (260.5 if scale == 1 else 256)
+                y = (y - 260.5) * scale + 256
                 for side_x in (256 + (x - 256) * scale, 256 - (x - 256) * scale):
                     draw.ellipse([side_x * unit - half, y * unit - half,
                                   side_x * unit + half, y * unit + half], fill=255)
@@ -100,8 +100,9 @@ def _tile(side: int, radius: float) -> Image.Image:
     return mask
 
 
-def icon(size: int, square: bool = False) -> Image.Image:
+def icon(size: int, square: bool = False, shrink: float = 1.0) -> Image.Image:
     radius, scale, stroke = NORMAL if square else TOOLBAR.get(size, NORMAL)
+    scale *= shrink
     side = size * max(8, 2048 // size)
     small = (size, size)
     mark = _mark(side, scale, stroke).resize(small, Image.Resampling.BOX)
@@ -121,7 +122,8 @@ def main() -> None:
     icon(32).save(icons / "favicon-32.png", optimize=True)
     for size in (192, 512):
         icon(size).save(icons / f"icon-{size}.png", optimize=True)
-    icon(512, square=True).save(icons / "icon-maskable-512.png", optimize=True)
+    # Android may cut off all but a circle, which the ear tips only just fit in.
+    icon(512, square=True, shrink=0.99).save(icons / "icon-maskable-512.png", optimize=True)
     icon(180, square=True).save(icons / "apple-touch-icon.png", optimize=True)
     icon(48).save(root / "static/favicon.ico", sizes=[(16, 16), (32, 32), (48, 48)],
                   append_images=[icon(16), icon(32)])
