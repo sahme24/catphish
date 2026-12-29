@@ -360,6 +360,25 @@ def test_only_a_proven_sender_gets_its_counters_excused():
     assert weight(mail(link)) == 5 and weight(mail(link, passed=False)) == 10
 
 
+def test_a_counter_counts_in_full_when_a_later_text_shows_another_site():
+    later = a(GRID, "https://www.riverclub.ca") * 3 + a(GRID, "https://paypa1-login.example/")
+    assert weight(mail(later)) == weight(mail(a(GRID, "https://paypa1-login.example/"))) > weight(mail(a(GRID, "https://www.riverclub.ca")))
+
+
+def test_a_link_shown_as_many_other_sites_is_judged_on_the_first(monkeypatch):
+    """One text that names another site is enough to judge a link, so the others aren't each read."""
+    real, looked = mail_links._other_site, []
+
+    def other_site(*args, **kwargs):
+        looked.append(args[1])
+        return real(*args, **kwargs)
+    monkeypatch.setattr(mail_links, "_other_site", other_site)
+    page = "".join(a("https://x.example/", f"https://y{i}.example/") for i in range(2_000))
+    links = mail_links.read("", [page], "news@" + "a." * 2_000 + "example")
+    assert [u.flags for u in links if u.domain == "x.example"] == [["link text shows y0.example but points to x.example"]]
+    assert looked == ["https://y0.example/"]
+
+
 def test_an_empty_link_next_to_a_broken_one_still_counts():
     assert weight(mail(a("http://") + a("https://[broken/x"))) >= 10
 

@@ -21,6 +21,7 @@ the sender's own site, or where the words on the link tell the truth.
 from __future__ import annotations
 
 import re
+from itertools import chain
 from urllib.parse import parse_qs
 
 from .auth import FREEMAIL
@@ -154,26 +155,29 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
     found, pictures = collect_urls(body_text, *pages)
     home = sender.rsplit("@", 1)[-1].lower()
     home = "" if home in FREEMAIL or is_shared_site(home) else home
+    home_site = _registered_domain(home)
     links: list[UrlInfo] = []
     empty = [url for url in found if _EMPTY.fullmatch(url)]
 
     def judge(url: str, way: Way, texts: list[str]) -> UrlInfo:
-        # Each text is looked at, so a harmless one can't cover for one that lies.
+        # Each text is looked at, so a harmless one can't cover for one that lies. The first
+        # one that lies is enough.
         domain = _domain(way.end)
         once = dict.fromkeys(URL_RE.sub(lambda m: _unstick(refang(m[0]))[0], text) if "://" in text else "" for text in texts)
-        lies = [text for text in once if text and _other_site(domain, text, counters=True)
-                and not (home and (domain == _registered_domain(home) or proven and _same_shop(domain, home))
-                         and _short_link_shown(way.end, text, found))]
-        counted = proven and home and lies and (domain in _COUNTERS or _COUNTER_PAGE.match(way.end))
-        worst = next((text for text in lies if not (counted and _only_counted(way.end, text, home))), "")
+        own = home and (domain == home_site or proven and _same_shop(domain, home))
+        lies = (text for text in once if text and _other_site(domain, text, counters=True)
+                and not (own and _short_link_shown(way.end, text, found)))
+        worst = first = next(lies, "")
+        if proven and home and first and (domain in _COUNTERS or _COUNTER_PAGE.match(way.end)):
+            worst = next((text for text in chain((first,), lies) if not _only_counted(way.end, text, home)), "")
         info = analyze_url(url, worst, way)
         # Phishing keeps its logos on storage anyone can rent, so there a long address still counts.
         if NESTED in info.flags and url in pictures and _PICTURE_RE.search(_safe_urlparse(url).path) and not is_shared_site(info.domain):
             info.flags.remove(NESTED)
         if USERINFO in info.flags and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(way.steps[-1], texts, home):
             info.flags.remove(USERINFO)
-        if lies and not worst:
-            info.flags.append(f"link text shows {_other_site(domain, lies[0], counters=True)} but goes through {COUNTER}")
+        if first and not worst:
+            info.flags.append(f"link text shows {_other_site(domain, first, counters=True)} but goes through {COUNTER}")
         return info
 
     for url in start_and_end([url for url in found if not _EMPTY.fullmatch(url)], MOST_LINKS):
