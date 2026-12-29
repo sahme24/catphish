@@ -1735,10 +1735,11 @@ def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
     total = min(sum(f.weight for f in case.findings), 100)
     verdict = outcome.verdict_for(total)
     alone = replace(case, score=total, verdict=verdict, rules_verdict=verdict)
-    no_ai = replace(run, ai=outcome.AI_OFF, ai_flagged=False, at_least="")
-    own = outcome.present(alone, no_ai)
+    # The AI still ran: without one, checks that lean on it would read as failed.
+    checks_only = replace(run, ai_flagged=False, at_least="")
+    own = outcome.present(alone, checks_only)
     if view is not None:
-        own = senders.apply(replace(view), own, alone, no_ai)
+        own = senders.apply(replace(view), own, alone, checks_only)
     return own["outcome"]["key"]
 
 
