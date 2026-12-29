@@ -683,6 +683,13 @@ def test_links_wrapped_more_than_once_take_no_time(start, spaces):
     assert any(analyze_url(url).domain == "h7.top" for url in list(found)[:20])
 
 
+@pytest.mark.parametrize("start", ["https://", "\n https://", "https:/", "https:///", "https:\\\\"])
+def test_forwarded_links_full_of_backslashes_take_no_time(start):
+    page = many(lambda i: f'<a href="{start}{OUTLOOK}https:/h{i}.top/{(chr(92) + chr(0x3000)) * 700}y">x</a>', 1_480_000)
+    found = within(1.8, lambda: urlscan.collect_urls("", page))[0]
+    assert any(analyze_url(url).domain == "h7.top" for url in list(found)[:20])
+
+
 def test_links_wrapped_more_than_once_lead_to_the_same_place():
     for wide in ("", "\u3000" * 5, "'x\\ <b>\"", "%25&a=b#c", "+%2B%zz%e3"):
         link = f"https://club.top/a?b={wide}y"
