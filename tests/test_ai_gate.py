@@ -65,7 +65,7 @@ class Provider:
     """Stands where every AI company would, answers `says` and keeps what it was sent."""
 
     def __init__(self):
-        self.says, self.sent = FINE, []
+        self.says, self.sent, self.refuse = FINE, [], None
 
     def _claude(self, **request):
         self.sent.append({"to": "claude", "system": request["system"], "user": request["messages"][0]["content"][0]["text"],
@@ -77,6 +77,8 @@ class Provider:
         return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=self._claude)))
 
     def request(self, session, method, url, json=None, **_):
+        if not url.startswith(tuple(GOES_TO.values())):
+            self.refuse(method, url)
         system, user = json["messages"]
         wanted = json["response_format"]["json_schema"]
         assert (system["role"], user["role"], wanted["strict"]) == ("system", "user", True)
@@ -97,14 +99,19 @@ def provider(monkeypatch, tmp_path):
         outside.append(str(args)[:200])
         raise OSError("no network in the gate")
 
+    fake.refuse = refuse
     for place, name in ((socket.socket, "connect"), (socket.socket, "connect_ex"),
                         (socket, "create_connection"), (socket, "getaddrinfo")):
         monkeypatch.setattr(place, name, refuse)
     monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "gate.db"))
     monkeypatch.setenv("REPORTIT_AI_SKIP_OBVIOUS", "off")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "unused")
-    for setting in ("REPORTIT_LOCAL_LLM_URL", "REPORTIT_AI_FAST_MODEL"):
-        monkeypatch.delenv(setting, raising=False)
+    # A developer's own .env changes nothing here.
+    monkeypatch.delenv("REPORTIT_LOCAL_LLM_URL", raising=False)
+    monkeypatch.setattr(ai, "_FAST_MODEL", "")
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
+    for limit in ("_AI_DAILY_LIMIT", "_DEEP_DAILY_LIMIT", "_SERVER_DEEP_LIMIT"):
+        monkeypatch.setattr(app_module, limit, 10_000)
     db.init_db()
     monkeypatch.setattr(app_module.mailer, "tell_owner", lambda *a, **kw: None)
     monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())

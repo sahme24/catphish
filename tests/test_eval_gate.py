@@ -203,6 +203,7 @@ def test_a_plain_branch_passes_the_diff_check(tmp_path):
     git = _repo(tmp_path)
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['parcel fee']\n",
                                   "tests/test_more.py": "def test_b():\n    assert 1\n",
+                                  "tests/a_helper.py": "X = 1\n", "threadline/email.py": "X = 1\n",
                                   "tests/gate/results.json": '{"scam": {"a": 70}, "ordinary": {"b": 5}}'}) == []
 
 
@@ -224,6 +225,11 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"tests/.pytest.toml": ""}, "touches the gate"),
     ({"tests/sub/conftest.py": ""}, "touches the gate"),
     ({".github/workflows/\u00e9.yml": "x"}, "touches the gate"),
+    ({"pytest.py": ""}, "takes the name"),
+    ({"tests/app.py": ""}, "takes the name"),
+    ({"tests/threadline/__init__.py": ""}, "takes the name"),
+    ({"tests/json.py": ""}, "takes the name"),
+    ({"requests/__init__.py": ""}, "takes the name"),
     ({"tests/test_rules.py": "def test_a():\n    assert 1 == 1\n"}, "existing test lines"),
     ({"tests/test_new.py": "import pytest\npytestmark = pytest.mark.skip\n"}, "skip"),
     ({"threadline/rules.py": "import sys\nRULES = sys.argv\n"}, "how it is run"),

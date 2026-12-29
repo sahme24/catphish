@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import re
 import secrets
@@ -271,6 +272,27 @@ def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
     return changes
 
 
+# Python looks in the repo and in tests/ first, so a new file with one of these
+# names, or the name of any library, would load in place of the real one.
+OUR_NAMES = {"app", "threadline", "catphish_mcp", "pytest", "_pytest", "pluggy", "requests", "anthropic", "fastapi"}
+
+
+def _takes_a_name(path: str, before: set[str]) -> bool:
+    top, _, rest = path.partition("/")
+    in_tests = top == "tests" and rest != ""
+    top = rest.partition("/")[0] if in_tests else top
+    if not path.endswith(".py") or ("tests/" if in_tests else "") + top in before:
+        return False
+    name = top.removesuffix(".py")
+    if name in OUR_NAMES or name in sys.stdlib_module_names:
+        return True
+    try:
+        spec = importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        return False
+    return spec is not None and "site-packages" in str(spec.origin)
+
+
 def _added_and_removed(code: Path, merge_base: str, *paths: str) -> tuple[list[str], list[str]]:
     diff = _git(code, "diff", "--no-renames", "-U0", merge_base, "HEAD", "--", *paths).splitlines()
     added = [ln[1:] for ln in diff if ln.startswith("+") and not ln.startswith("+++")]
@@ -302,6 +324,10 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     paths = [p for _, _, p in changes]
     problems = [f"touches the gate or test setup: {p}" for p in paths
                 if p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.endswith(".pth")]
+    before = {"/".join(p.split("/")[:depth]) for depth in (1, 2)
+              for p in _git(code, "ls-tree", "-r", "--name-only", merge_base).splitlines()}
+    problems += [f"takes the name of something the tests load: {p}" for st, _, p in changes
+                 if st != "D" and _takes_a_name(p, before)]
     problems += [f"adds a link (symlink): {p}" for _, mode, p in changes if mode == "120000"]
     numstat = _git(code, "diff", "--no-renames", "--numstat", "-z", merge_base, "HEAD").split("\0")
     problems += [f"adds a binary file: {ln.split(chr(9))[-1]}" for ln in numstat if ln.startswith("-\t-\t")]
