@@ -692,6 +692,27 @@ def test_hidden_without_mail_settings(site, monkeypatch):
     assert _start(site).status_code == 503
 
 
+@pytest.mark.parametrize("sender", ["onboarding@resend.dev", "Onboarding@Resend.DEV",
+                                    "CatPhish <onboarding@resend.dev>", "x@mail.resend.dev"])
+def test_hidden_while_the_sender_only_reaches_the_owner(site, monkeypatch, sender):
+    # Resend's test sender delivers to the Resend account's owner and nobody else.
+    monkeypatch.setenv("REPORTIT_SMTP_FROM", sender)
+    assert site.get("/api/config").json()["email"] is False
+    assert _start(site).status_code == 503
+    assert site.post("/auth/email/resend", json={}).status_code == 503
+    assert Sink.sent == []
+    # Notes to the owner still go from it.
+    assert mailer.configured()
+
+
+def test_back_once_the_sender_is_our_own(site, monkeypatch):
+    for sender in ("signin@catphishai.example", "signin@notresend.dev"):
+        monkeypatch.setenv("REPORTIT_SMTP_FROM", sender)
+        assert site.get("/api/config").json()["email"] is True
+        assert _start(site).status_code == 200
+    assert len(Sink.sent) == 2
+
+
 def test_config_offers_email_when_ready(site):
     assert site.get("/api/config").json()["email"] is True
 
