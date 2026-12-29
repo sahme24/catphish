@@ -3439,6 +3439,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.deep_steps = result["steps"]
         # What the agent's tools read counts before its opinion does.
         open_link.count_findings(case, result.get("findings") or [])
+        opinion = ai.agree_with_findings(opinion, vars(case))
         shown = ai.apply_opinion(case.score, opinion, case.findings)
         presented = _apply_later_opinion(case, shown, opinion, run, view)
         await admission.in_thread(

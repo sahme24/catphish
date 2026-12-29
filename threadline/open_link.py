@@ -274,20 +274,27 @@ def add_visit(case: Case, run: outcome.Run, url: str, page: dict) -> bool:
     run.deep_pages.append({k: v for k, v in page.items() if k != "screenshot"})
     named = next((u.defanged for u in case.urls if u.url == url), "") or defang_text(url)
     finding = sandbox.sandbox_finding(page, named)
-    return count_findings(case, ([finding] if finding is not None else []) + injection.page_findings(page))
+    return _count(case, ([finding] if finding is not None else []) + injection.page_findings(page))
 
 
-def _raise(case: Case, found: list[Finding]) -> bool:
+def _raise(case: Case, found: list[Finding], own: bool = False) -> bool:
     """Add findings and their weight to the case. A warning that an opened page
     brings is one of our own checks, so the rules' verdict goes up with it, and no
-    later AI review can turn it into "Nothing found". True if the score went up."""
+    later AI review can turn it into "Nothing found". True if they add anything.
+
+    After an AI review the case's score is that AI's. With `own`, small signs only
+    add up with what our own checks found, and never with what an AI made of it."""
     case.findings += found
     case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
     weight = sum(f.weight for f in found)
     if weight <= 0:
         return False
-    rules, _ = _verdict(min(sum(f.weight for f in case.findings), 100))
+    total = min(sum(f.weight for f in case.findings), 100)
+    rules, _ = _verdict(total)
     before = case.rules_verdict or case.verdict
+    if own and case.rules_verdict:
+        case.score, case.rules_verdict = max(case.score, total), _worse(before, rules)
+        return True
     case.score = min(case.score + weight, 100)
     case.rules_verdict = _worse(before, rules, _verdict(case.score)[0])
     return True
@@ -304,9 +311,13 @@ def new_findings(case: Case, found: list[Finding]) -> list[Finding]:
 
 
 def count_findings(case: Case, found: list[Finding]) -> bool:
-    """Add what a deeper investigation found, and raise the score by it. Returns
-    True if that adds anything."""
-    if not _raise(case, new_findings(case, found)):
+    """Add what the tools of a deeper investigation found, the way a scan that
+    had found it would count it. Returns True if that adds anything."""
+    return _count(case, found, own=True)
+
+
+def _count(case: Case, found: list[Finding], own: bool = False) -> bool:
+    if not _raise(case, new_findings(case, found), own):
         return False
     verdict, confidence = _verdict(case.score)
     if _worse(case.verdict, verdict) != case.verdict:

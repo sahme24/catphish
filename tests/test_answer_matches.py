@@ -11,7 +11,7 @@ from test_email_stories import ORDINARY
 
 import app as app_module
 from quick_db import no_disk_wait
-from threadline import agent, ai, db, redirects, reputation, scanner
+from threadline import agent, ai, db, open_link, outcome, redirects, reputation, scanner
 from threadline.models import BAD, INFO, WARN, Finding
 
 CALM = {"risk_score": 0, "confidence": "HIGH", "summary": "This is genuine.",
@@ -92,14 +92,10 @@ def test_words_that_fit_the_result_stay(theirs, case):
     assert ai.agree_with_findings(opinion, case) == opinion
 
 
-def test_when_only_small_signs_disagree_the_ai_may_explain_itself():
-    told = ai.agree_with_findings(CALM, _case(30, SMALL))
-    assert told["summary"] == CALM["summary"] and told["actions"] == []
-
-
-def test_a_warning_the_ai_talked_down_earlier_still_counts():
-    told = ai.agree_with_findings(CALM, {**_case(0, SMALL), "rules_verdict": "SUSPICIOUS"})
-    assert told["summary"] == CALM["summary"] and told["actions"] == []
+def test_a_warning_the_ai_talked_down_gets_new_words_too():
+    for case in (_case(30, SMALL), {**_case(0, SMALL), "rules_verdict": "SUSPICIOUS"}):
+        told = ai.agree_with_findings(CALM, case)
+        assert "genuine" not in told["summary"] and SMALL.title in told["summary"] and told["actions"] == []
     assert ai.agree_with_findings(CALM, {**_case(0), "rules_verdict": "LIKELY CLEAN"}) == CALM
 
 
@@ -121,14 +117,6 @@ def test_an_earlier_ai_answer_is_not_called_our_checks(earlier, summary_stays):
     else:
         assert "genuine" not in told["summary"] and "Small sign" not in told["summary"]
         assert told["actions"] == []
-
-
-def test_small_signs_add_up_with_what_an_investigation_finds():
-    """10 + 15 is a warning, even when an earlier AI answer took the 10 away."""
-    case = {**_case(0, Finding(WARN, "Small sign", "", 10, "content")), "rules_verdict": "LIKELY CLEAN"}
-    told = ai.agree_with_findings(CALM, case, [Finding(WARN, "Redirect hidden in page code", "", 15, "url")])
-    assert told["actions"] == []
-    assert ai.agree_with_findings(CALM, case, [Finding(WARN, "Another", "", 5, "url")]) == CALM
 
 
 def test_the_words_never_repeat_text_from_the_message():
@@ -161,8 +149,9 @@ def _trace(url, final=OTHER_SITE, kind="script"):
             "cross_domain": True}
 
 
-def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=PARCEL):
-    """Scan `raw`, then investigate it with an AI that makes `calls` and calls it fine."""
+def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=PARCEL, earlier=0):
+    """Scan `raw`, which the AI gives the score `earlier`, then investigate it with an AI that
+    makes `calls` and calls it fine."""
     turns = iter([_reply([SimpleNamespace(type="tool_use", id=str(n), name=name, input=given)
                           for n, (name, given) in enumerate(calls)], "tool_use"), _says(CALM)])
 
@@ -176,7 +165,9 @@ def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=P
     monkeypatch.setattr(redirects, "trace_url", lambda url, kind="email": trace(url))
     monkeypatch.setattr(reputation, "domain_age_days", lambda domain: days)
     monkeypatch.setattr(app_module, "_open_for_case", lambda case: visit)
+    monkeypatch.setitem(CALM, "risk_score", earlier)
     first = _scan(site, raw)
+    monkeypatch.setitem(CALM, "risk_score", 0)
     sent = {}
 
     async def send(kind, data=None, **more):
@@ -207,6 +198,42 @@ def test_an_ordinary_investigation_changes_nothing(site, monkeypatch):
     assert result["summary"] == CALM["summary"] and result["actions"] == CALM["actions"]
 
 
+@pytest.mark.parametrize("earlier", [0, 15, 19, 30])
+def test_a_small_sign_does_not_add_up_with_what_an_ai_thought(site, monkeypatch, earlier):
+    """A lunch invitation with a new cafe's website, and an earlier AI review that wasn't sure."""
+    lunch = ("From: Jamie <jamie@lakeside.example>\nTo: you@home.example\nSubject: Saturday lunch\n\n"
+             "Lunch at the new cafe on Saturday? The menu: https://www.maplecafe.example/menu\n")
+    _, result = _investigate(site, monkeypatch, 90, ("domain_age", {"domain": "maplecafe.example"}),
+                             raw=lunch, earlier=earlier)
+    assert "Recently registered domain" in [f["title"] for f in result["findings"]]
+    assert (result["outcome"]["key"], result["score"]) == ("nothing_found", 0)
+    assert result["summary"] == CALM["summary"] and result["actions"] == CALM["actions"]
+
+
+SIGNS = [Finding(WARN, "One", "", 10, "url"), Finding(WARN, "Two", "", 15, "url"),
+         Finding(BAD, "Three", "", 25, "reputation")]
+
+
+@pytest.mark.parametrize("known", [[], [SIGNS[0]], [SIGNS[1]], [SIGNS[2]], SIGNS[:2]])
+@pytest.mark.parametrize("found", [[], [SIGNS[0]], [SIGNS[1]], [SIGNS[2]], SIGNS])
+@pytest.mark.parametrize("earlier", [None, 0, 15, 30, 60])
+def test_after_an_investigation_the_words_fit_the_result(known, found, earlier):
+    """Counted as if the scan had found it all itself, whatever an earlier AI made of it."""
+    own = sum(f.weight for f in known)
+    case = SimpleNamespace(score=own if earlier is None else earlier, findings=list(known), confidence="",
+                           verdict=outcome.verdict_for(own if earlier is None else earlier),
+                           rules_verdict="" if earlier is None else outcome.verdict_for(own))
+    open_link.count_findings(case, list(found))
+    rules = case.rules_verdict or case.verdict
+    assert rules == outcome.verdict_for(sum(f.weight for f in case.findings))
+    for theirs in (0, 19, 20, 44, 45, 100):
+        opinion = {**CALM, "risk_score": theirs}
+        shown = ai.apply_opinion(case.score, opinion, case.findings)
+        key = outcome.decide(shown["verdict"], rules, (), shown["score"])
+        told = ai.agree_with_findings(opinion, vars(case))
+        assert (told == opinion) == (key == outcome.for_score(theirs))
+
+
 def test_the_same_thing_found_twice_counts_once(site, monkeypatch):
     _, once = _investigate(site, monkeypatch, 2, TRACE, AGE)
     _, twice = _investigate(site, monkeypatch, 2, TRACE, AGE, TRACE, AGE, raw=PARCEL + "\n")
@@ -232,12 +259,6 @@ def test_a_known_name_never_hides_another_new_site(before, days, weights):
     found = [reputation.age_finding(site, days) for site in ("maplecafe.test", "harbour-lane.example")]
     agent._count_twins_once(seen, found)
     assert [f.weight for f in found] == weights and found[0].detail.startswith("harbour-lane.example")
-
-
-def test_a_serious_sign_that_adds_to_a_small_one_gets_new_words():
-    case = {**_case(0, Finding(WARN, "Small sign", "", 10, "content")), "rules_verdict": "LIKELY CLEAN"}
-    told = ai.agree_with_findings(CALM, case, [Finding(BAD, "Newly registered domain", "", 15, "reputation")])
-    assert "genuine" not in told["summary"] and told["actions"] == []
 
 
 def test_a_page_the_investigation_opened_is_not_called_fine(site, monkeypatch):
