@@ -275,10 +275,15 @@ def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
 # Python looks in the repo and in tests/ first, so a new file with one of these
 # names, or the name of any library, would load in place of the real one.
 OUR_NAMES = {"app", "threadline", "catphish_mcp", "pytest", "_pytest", "pluggy", "requests", "anthropic", "fastapi"}
-# Except these: they are part of every Python program itself, so a file never loads
-# in their place. Others, like math, are built in on some computers only.
-ALWAYS_BUILT_IN = {"atexit", "builtins", "errno", "faulthandler", "gc", "itertools", "marshal", "posix", "pwd",
-                   "sys", "time"}
+# Except these: Python (3.11 and newer) has them inside itself, so it never loads a file in their
+# place. Others, like math, are inside it on some computers only.
+NEVER_A_FILE = set("""
+    atexit builtins errno faulthandler gc itertools marshal posix pwd sys time
+    _abc _ast _codecs _collections _functools _imp _io _locale _operator _signal _sre _stat _string
+    _symtable _thread _tokenize _tracemalloc _warnings _weakref
+    abc codecs genericpath io ntpath os posixpath runpy site stat zipimport
+    _collections_abc _frozen_importlib _frozen_importlib_external _sitebuiltins
+""".split())
 
 
 def _takes_a_name(path: str) -> bool:
@@ -287,7 +292,7 @@ def _takes_a_name(path: str) -> bool:
     name = path.removeprefix("tests/").removesuffix("/__init__.py").removesuffix(".py")
     if not path.endswith(".py") or "/" in name:
         return False
-    if name in ALWAYS_BUILT_IN:
+    if "." in name or name in NEVER_A_FILE:     # requests.auth.py isn't requests/auth.py
         return False
     if name in OUR_NAMES or name in sys.stdlib_module_names:
         return True
