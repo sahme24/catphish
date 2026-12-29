@@ -13,7 +13,7 @@ import pytest
 from PIL import Image, ImageChops
 
 from test_scan_page_browser import result, scan_page  # noqa: F401  (fixtures)
-from test_site_pages_browser import site  # noqa: F401  (a fixture)
+from test_site_pages_browser import app_module, db, site  # noqa: F401  (site is a fixture)
 from test_trick_page import scam, show  # noqa: F401  (fixtures)
 from test_warn_family import FOOT, TALL, _drawn, _tapped
 
@@ -23,7 +23,8 @@ SOFT = 0.2                                      # what the soft edges of an ordi
 EAR = "M11.6 11.4 Q14.4 11.4"                   # how the drawing starts
 ORANGE_TILE, CLEAR = "orange tile", "clear"
 
-SITE = ["/", "/scan", "/faq", "/iphone", "/privacy", "/terms", "/login", "/history", "/dashboard", "/stats", "/guides",
+SIGNED_IN = {"/history", "/dashboard", "/stats"}
+SITE = ["/", "/scan", "/faq", "/iphone", "/privacy", "/terms", "/login", *sorted(SIGNED_IN), "/guides",
         "/guides/unpaid-toll-text-scam", "/no-such-page"]
 # Every file that draws the cat, and so is measured below. A new one belongs here and in a test.
 DRAWN_IN = {"static/404.html", "static/faq.html", "static/index.html", "static/iphone.html", "static/shared.js",
@@ -166,8 +167,19 @@ def mail_page(browser, scheme="dark", scale=4):
 
 def site_page(browser, address, scheme="dark", scale=4, width=1280):
     page = browser.new_page(viewport={"width": width, "height": 800}, device_scale_factor=scale, reduced_motion="reduce")
+    if urlsplit(address).path in SIGNED_IN:
+        user = db.upsert_google_user("sam@example.org", "Sam", "sam")["id"]
+        page.context.add_cookies([{"name": app_module._COOKIE, "value": db.create_session(user), "url": address}])
     page.add_init_script(f"localStorage.setItem('catphish-theme', '{scheme}')")
-    page.goto(address, wait_until="networkidle")
+    # Not "networkidle": the numbers page doesn't read the answer that refuses it, so
+    # that request stays open.
+    page.goto(address)
+    page.wait_for_function("""() => {
+      const cats = [...document.querySelectorAll('img[src*="favicon.svg"]')];
+      return cats.some(cat => cat.checkVisibility()) && cats.every(cat => cat.complete && cat.naturalWidth);
+    }""")
+    page.evaluate("document.fonts.ready")
+    assert page.url == address
     return page
 
 
@@ -213,7 +225,9 @@ def test_website(site, scheme, path):  # noqa: F811
     _all_centred(site_page(browser, base + path, scheme, 4, width), 4)
 
 
-def test_button_that_comes_up_on_the_front_page(site, scheme):  # noqa: F811
+def test_button_that_comes_up_on_the_front_page(site, scheme, monkeypatch):  # noqa: F811
+    # With a store link the button says "Add to Chrome", without a cat.
+    monkeypatch.setattr(app_module, "_extension_links", dict)
     browser, base = site
     page = site_page(browser, base + "/", scheme, 4, 390)
     page.locator("#answers").scroll_into_view_if_needed()
@@ -246,8 +260,11 @@ def test_outlook_pane(site, scheme, scale):  # noqa: F811
 
 def test_picture_for_the_family(show, scam):  # noqa: F811
     [sent] = _tapped(show(scam))
-    tile = _drawn(sent["data"]).crop((56, TALL - FOOT + 27, 136, TALL - FOOT + 107))
-    assert max(map(abs, icon_off_centre(tile, ORANGE_TILE))) <= MOST
+    # The left end of the black bar: an orange tile, brighter in red than the bar, and
+    # on it the white cat, the only thing with blue in it.
+    red, _, blue = _drawn(sent["data"]).crop((0, TALL - FOOT + 4, 156, TALL)).split()
+    cat, tile = _middle(blue.point([max(0, n - 70) for n in range(256)])), _middle(red)
+    assert max(abs(c - t) for c, t in zip(cat, tile)) <= MOST, (cat, tile)
 
 
 @pytest.mark.parametrize("name,kind", ICONS.items())
