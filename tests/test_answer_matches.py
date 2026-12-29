@@ -103,6 +103,47 @@ def test_a_warning_the_ai_talked_down_earlier_still_counts():
     assert ai.agree_with_findings(CALM, {**_case(0), "rules_verdict": "LIKELY CLEAN"}) == CALM
 
 
+def test_a_result_our_checks_were_sure_of_always_gets_new_words():
+    """Also when an earlier AI answer had already lowered the score."""
+    sure = [Finding(WARN, name, "", 25, "content") for name in ("Urgent wording", "Asks for a code")]
+    for case in (_case(50, *sure), {**_case(20, *sure), "rules_verdict": "MALICIOUS"}):
+        told = ai.agree_with_findings(CALM, case)
+        assert "Urgent wording" in told["summary"] and told["actions"] == []
+
+
+@pytest.mark.parametrize("earlier,summary_stays", [(30, True), (60, False)])
+def test_an_earlier_ai_answer_is_not_called_our_checks(earlier, summary_stays):
+    """The rules found nothing here: the score to compare with is another AI's."""
+    case = {**_case(earlier, Finding(WARN, "Small sign", "", 5, "content")), "rules_verdict": "LIKELY CLEAN"}
+    told = ai.agree_with_findings({**CALM, "risk_score": 5}, case)
+    if summary_stays:
+        assert told["summary"] == CALM["summary"] and told["actions"] == CALM["actions"]
+    else:
+        assert "genuine" not in told["summary"] and "Small sign" not in told["summary"]
+        assert told["actions"] == []
+
+
+def test_small_signs_add_up_with_what_an_investigation_finds():
+    """10 + 15 is a warning, even when an earlier AI answer took the 10 away."""
+    case = {**_case(0, Finding(WARN, "Small sign", "", 10, "content")), "rules_verdict": "LIKELY CLEAN"}
+    told = ai.agree_with_findings(CALM, case, [Finding(WARN, "Redirect hidden in page code", "", 15, "url")])
+    assert told["actions"] == []
+    assert ai.agree_with_findings(CALM, case, [Finding(WARN, "Another", "", 5, "url")]) == CALM
+
+
+def test_the_words_never_repeat_text_from_the_message():
+    lure = Finding(BAD, 'Brand lure: "Sign in at bad.example now"', "", 40, "content")
+    told = ai.agree_with_findings(CALM, _case(40, lure))
+    assert told["summary"].endswith("What counted most: Brand lure.")
+
+
+@pytest.mark.parametrize("findings", [
+    None, 5, "text", [None, "text", 7], [{"title": 5, "weight": "9"}], [{"title": "", "weight": 60}]])
+def test_a_strange_case_from_the_browser_breaks_nothing(findings):
+    told = ai.agree_with_findings(CALM, {"score": 60, "findings": findings})
+    assert "genuine" not in told["summary"] and "counted most" not in told["summary"]
+
+
 def test_the_score_and_the_opinion_passed_in_are_left_alone():
     before = json.dumps(CALM)
     told = ai.agree_with_findings(CALM, _case(30, SERIOUS))
@@ -170,6 +211,18 @@ def test_the_same_thing_found_twice_counts_once(site, monkeypatch):
     _, once = _investigate(site, monkeypatch, 2, TRACE, AGE)
     _, twice = _investigate(site, monkeypatch, 2, TRACE, AGE, TRACE, AGE, raw=PARCEL + "\n")
     assert twice["score"] == once["score"]
+
+
+def test_two_new_addresses_with_one_name_are_one_sign():
+    def aged(domain, days):
+        return reputation.age_finding(domain, days)
+    seen = {"findings": [vars(aged("maplecafe.example", 90)), None, {"detail": 5}]}
+    found = [aged("maplecafe.test", 5), aged("harbour-lane.example", 90)]
+    agent._count_twins_once(seen, found)
+    assert [f.weight for f in found] == [15, 10]     # 10 of the 25 was counted before
+    found = [aged("maplecafe.test", 90), aged("maplecafe.example", 5)]
+    agent._count_twins_once({}, found)
+    assert [f.weight for f in found] == [0, 25]
 
 
 def test_a_page_the_investigation_opened_is_not_called_fine(site, monkeypatch):

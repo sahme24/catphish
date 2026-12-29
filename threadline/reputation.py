@@ -339,13 +339,20 @@ def ages_of(sites: list, seconds: float) -> list[Finding]:
     return [job.result() for job in jobs if job in done and not job.exception() and job.result()]
 
 
+def new_site_name(category, detail) -> str:
+    """maplecafe for a finding that says maplecafe.ca is new, "" for any other."""
+    if category != "reputation" or type(detail) is not str or " was registered " not in detail:
+        return ""
+    return detail.split(".")[0]
+
+
 def count_twins_once(findings: list) -> None:
     """A new shop often buys two addresses, maplecafe.ca and maplecafe.com, and
     one leads to the other. That they are new is one sign then, not two."""
     counted = set()
     for finding in sorted(findings, key=lambda finding: -finding.weight):
-        if finding.weight and finding.category == "reputation" and " was registered " in finding.detail:
-            name = finding.detail.split(".")[0]
+        name = new_site_name(finding.category, finding.detail)
+        if finding.weight and name:
             if name in counted:
                 finding.weight = 0
             counted.add(name)
