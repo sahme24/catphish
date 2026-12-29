@@ -39,7 +39,7 @@ import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlparse
 
 import requests
 from urllib3 import connection, connectionpool
@@ -51,7 +51,7 @@ from . import proxy as proxy_settings
 from .models import INFO, WARN, Finding, tidy
 from .privacy import is_sensitive_link
 from .public_net import public_address, public_ip
-from .urlscan import SHORTENERS, _registered_domain, analyze_url, follow
+from .urlscan import SHORTENERS, _registered_domain, analyze_url, as_opened, ascii_name, follow, leads_to
 
 # How many links per message get traced. Matches the sandbox's default
 # link count, so the two stages look at the same links.
@@ -159,6 +159,7 @@ _SCRIPT_CALL = re.compile(r"location\.(?:replace|assign)\(\s*[\"']([^\"']+)[\"']
 NO_RESOLVE = "the domain does not resolve"
 MALFORMED = "the domain name is malformed"
 PRIVATE = "it points to a private or internal network address"
+OTHER_PORT = "it uses a port that ordinary websites don't"
 
 # Why a trace that reached a page still can't say the chain ends there.
 STALLED = "the last page didn't finish loading"
@@ -400,8 +401,11 @@ def host_problem(host: str) -> str:
     """
     if type(host) is not str or host == "":
         raise ValueError("host must be a non-empty string")
+    name = ascii_name(host)
+    if name == "":
+        return MALFORMED
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(name, None)
     except socket.gaierror:
         return NO_RESOLVE
     except UnicodeError:
@@ -413,6 +417,14 @@ def host_problem(host: str) -> str:
         if not public_address(address):
             return PRIVATE
     return ""
+
+
+def _usual_port(url: str) -> bool:
+    """Websites that people are sent to are on one of these two."""
+    try:
+        return urlparse(url).port in (None, 80, 443)
+    except ValueError:
+        return False
 
 
 def _is_web_url(url: str) -> bool:
@@ -451,7 +463,7 @@ def page_redirect(html: str, base_url: str) -> tuple[str, str]:
     broken = None
     for kind, address in itertools.islice(_written_redirects(html), _MAX_BROKEN):
         try:
-            return kind, urljoin(base_url, address)
+            return kind, leads_to(base_url, address)
         except ValueError as exc:
             broken = exc
     if broken is not None:
@@ -689,6 +701,8 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
         profile = profiles.DESKTOP
     if type(profile) is not profiles.VisitProfile:
         raise ValueError("profile must be a VisitProfile")
+    private = is_sensitive_link(url)
+    url = as_opened(url)
     headers = profiles.request_headers(profile)
     proxy = proxy_settings.load()
     proxies = None
@@ -718,7 +732,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 break
             seen.add(current)
 
-            if is_sensitive_link(current):
+            if private or is_sensitive_link(current):
                 stopped = "sensitive"
                 error = "not followed: potentially private or single-use link"
                 # Preserve a private-literal warning without resolving a
@@ -749,6 +763,10 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 else:
                     stopped = "error"
                 error = "not followed: " + problem
+                break
+            if not _usual_port(current):
+                hops.append({"url": current, "status": None, "kind": "", "next": ""})
+                stopped, error = "error", "not followed: " + OTHER_PORT
                 break
 
             remaining = deadline - time.monotonic()
@@ -787,7 +805,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
             try:
                 location = response.headers.get("Location", "")
                 if status in _REDIRECT_CODES and location != "":
-                    kind, next_url = "http", urljoin(current, location)
+                    kind, next_url = "http", leads_to(current, location)
                 else:
                     # Browsers act on these whatever the status, error pages
                     # included. A status under 200 announces another reply,
@@ -797,7 +815,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                     try:
                         address = _refresh_address(response.headers.get("Refresh", ""))
                         if address != "":
-                            by_header = urljoin(current, address)
+                            by_header = leads_to(current, address)
                     except ValueError:
                         unclear = True
                     if (status not in _NO_PAGE_CODES
@@ -832,6 +850,7 @@ def trace_redirects(url: str, max_hops: int = DEFAULT_MAX_HOPS,
                 response.close()
                 cutoff.hang_up()
 
+            next_url = as_opened(next_url)
             hops.append({"url": current, "status": status, "kind": kind, "next": next_url})
 
             if next_url == "":
