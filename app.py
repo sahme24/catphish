@@ -796,7 +796,7 @@ def _email_link_origin(request: Request) -> str | None:
 
 
 def _email_signin_ready(request: Request) -> bool:
-    return mailer.configured() and _email_link_origin(request) is not None
+    return mailer.reaches_anyone() and _email_link_origin(request) is not None
 
 
 def _email_network(request: Request) -> str:
@@ -858,7 +858,7 @@ def auth_email_start(req: EmailSigninRequest, request: Request, response: Respon
     if not address:
         raise HTTPException(422, detail="Enter your full email address, like name@example.com.")
     origin = _email_link_origin(request)
-    if not mailer.configured() or origin is None:
+    if not mailer.reaches_anyone() or origin is None:
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
     return _issue_signin_email(request, response, origin, address,
@@ -923,7 +923,7 @@ def auth_email_resend(req: EmailSigninResend, request: Request, response: Respon
     if not _same_origin_fetch(request):
         raise HTTPException(403, detail="Ask from the CatPhish sign-in page.")
     origin = _email_link_origin(request)
-    if not mailer.configured() or origin is None:
+    if not mailer.reaches_anyone() or origin is None:
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
     pending = request.cookies.get(_EMAIL_CODE_COOKIE, "")
