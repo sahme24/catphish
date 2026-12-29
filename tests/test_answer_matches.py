@@ -3,6 +3,7 @@ deeper investigation found, also when the AI saw nothing in them."""
 import asyncio
 import contextlib
 import json
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -221,6 +222,18 @@ def test_words_that_call_a_message_fine(words):
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
+
+
+def test_long_answers_are_read_quickly():
+    """However an answer is spaced, and however often one sentence calls the message fine."""
+    spaced = {start + (space * 1960)[:1960] + end: end == "x" for space in (" ", "\t", "\u2003", " \t")
+              for start in ("This is typical for", "This is a genuine email that") for end in ("x", "phishing")}
+    crowded = [(claim * 200)[:2000] for claim in (",this's ok, who con", ",this is fine, that steals x",
+                                                   ", this is a typical email that steals x", "(this's ok, who con")]
+    start = time.perf_counter()
+    found = {words: ai.sounds_fine(words) for words in [*spaced, *crowded]}
+    assert time.perf_counter() - start < 0.5
+    assert {words: found[words] for words in spaced} == spaced
 
 
 @pytest.mark.parametrize("words", [f" {ai.NOTE} This email is legitimate.", f"\n{ai.NOTE} This email is legitimate.",
