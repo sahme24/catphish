@@ -36,7 +36,7 @@ ICONS = {f"extension/icons/icon-{n}.png": ORANGE_TILE for n in (16, 32, 48, 128)
 
 # Each cat on the page, with the tile or circle right around it. A cat with none
 # is measured against its own box.
-FIND = """() => {
+FIND = """only => {
   const found = [], roots = [document];
   while (roots.length) {
     for (const el of roots.pop().querySelectorAll('*')) {
@@ -45,12 +45,13 @@ FIND = """() => {
         : el.matches('svg') && [...el.children].some(one => !one.matches('symbol'))
           && (el.querySelector('use[href="#lynx"]') || el.querySelector('path[d^="EAR"]'));
       const box = el.getBoundingClientRect();
-      if (cat && box.width && el.checkVisibility({visibilityProperty: true})) found.push(el);
+      if (cat && el.matches(only) && box.width && el.checkVisibility({visibilityProperty: true})) found.push(el);
     }
   }
   window.cats = found.map(cat => {
     const box = cat.getBoundingClientRect(), around = cat.parentElement || cat, tile = around.getBoundingClientRect();
-    const painted = getComputedStyle(around).backgroundColor !== 'rgba(0, 0, 0, 0)';
+    const {backgroundColor, backgroundImage} = getComputedStyle(around);
+    const painted = backgroundColor !== 'rgba(0, 0, 0, 0)' || backgroundImage !== 'none';
     return {cat, tile: painted && tile.width < 2 * box.width && tile.height < 2 * box.height ? around : cat};
   });
   return window.cats.map(({cat, tile}) =>
@@ -97,7 +98,7 @@ def _brightest(picture):
     return functools.reduce(ImageChops.lighter, picture.convert("RGB").split())
 
 
-def off_centre(page, scale, look=None):
+def off_centre(page, scale, only="*"):
     """How far right and down each cat on the page is from the middle of its tile, both
     as they are painted: a browser moves a box that starts between two pixels."""
     page.add_style_tag(content=QUIET)
@@ -105,7 +106,7 @@ def off_centre(page, scale, look=None):
       if (el.shadowRoot) el.shadowRoot.append(Object.assign(document.createElement('style'), {textContent: css}));
     })""", QUIET)
     found = {}
-    for i, name in enumerate(page.evaluate(FIND)):
+    for i, name in enumerate(page.evaluate(FIND, only)):
         clip = page.evaluate("""i => {
           const {cat, tile} = window.cats[i];
           cat.scrollIntoView({block: 'center', behavior: 'instant'});
@@ -116,8 +117,6 @@ def off_centre(page, scale, look=None):
         for step in ("() => {}", HIDE, PAINT):
             page.evaluate(step, i)
             shots.append(Image.open(io.BytesIO(page.screenshot(clip=clip))).convert("RGB"))
-        if look:
-            look(name, shots)
         cat, tile = (_middle(_brightest(ImageChops.difference(*two))) for two in (shots[:2], shots[1:]))
         found[f"{i + 1} {name}"] = tuple(round((c - t) / scale, 2) for c, t in zip(cat, tile))
     return found
@@ -172,8 +171,8 @@ def site_page(browser, address, scheme="dark", scale=4, width=1280):
     return page
 
 
-def _all_centred(page, scale, at_least=1):
-    found = off_centre(page, scale)
+def _all_centred(page, scale, at_least=1, only="*"):
+    found = off_centre(page, scale, only)
     page.close()
     assert len(found) >= at_least, found
     most = MOST if scale > 1 else MOST + SOFT
@@ -211,7 +210,28 @@ def test_badge_and_card_on_an_email(site, scheme, scale):  # noqa: F811
 def test_website(site, scheme, path):  # noqa: F811
     browser, base = site
     width = 390 if scheme == "light" else 1280
-    _all_centred(site_page(browser, base + path, scheme, 1, width), 1)
+    _all_centred(site_page(browser, base + path, scheme, 4, width), 4)
+
+
+def test_button_that_comes_up_on_the_front_page(site, scheme):  # noqa: F811
+    browser, base = site
+    page = site_page(browser, base + "/", scheme, 4, 390)
+    page.locator("#answers").scroll_into_view_if_needed()
+    page.locator("#floatCta.show").wait_for()
+    _all_centred(page, 4, only="#floatCta *")
+
+
+@pytest.mark.parametrize("tile", ["background: #111", "background: linear-gradient(#111, #333)"])
+@pytest.mark.parametrize("moved", [0, 0.4, 0.6, 3])
+def test_a_cat_that_is_moved_is_noticed(site, tile, moved):  # noqa: F811
+    page = site[0].new_page(device_scale_factor=4)
+    page.route("https://extension.test/**", lambda route: route.fulfill(
+        path=ROOT / "static/favicon.svg", content_type="image/svg+xml"))
+    page.set_content(f"<div style='{tile}; width: 40px; height: 40px; display: grid; place-items: center'><img width=30 height=30 "
+                     f"src='https://extension.test/favicon.svg' style='transform: translate({moved}px, 0)'></div>", wait_until="load")
+    [(right, down)] = off_centre(page, 4).values()
+    page.close()
+    assert abs(right - moved) < 0.1 and abs(down) < 0.1
 
 
 def test_outlook_pane(site, scheme, scale):  # noqa: F811
