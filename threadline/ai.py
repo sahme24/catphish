@@ -20,7 +20,7 @@ from contextvars import ContextVar
 
 import anthropic
 
-from . import cloaking, direct_ai, excerpt, injection, openrouter, playbooks, reputation
+from . import cloaking, direct_ai, excerpt, injection, openrouter, outcome, playbooks, reputation
 from .models import BAD, tidy
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -568,6 +568,39 @@ def apply_opinion(heuristic_score: int, opinion: dict, findings=()) -> dict:
         # number that's actually shown.
         confidence = "LOW"
     return {"score": score, "verdict": verdict, "confidence": confidence}
+
+
+_MORE_CAREFUL = ("The other checks of this message call for more care than this AI review did, "
+                 "so the result follows them.")
+
+
+def agree_with_result(opinion: dict, key: str, findings=()) -> dict:
+    """The opinion with words that fit `key`, the result the person reads
+    (outcome.py). Call it last, when every check and list has had its say.
+
+    A result can be more serious than the AI's own answer. Then an explanation
+    that calls the message fine, or a step like "go ahead and sign in", would
+    argue with the result above it. The score isn't touched here.
+    """
+    if outcome.for_score(opinion["risk_score"]) not in outcome.milder_than(key):
+        return opinion
+    # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
+    return {**opinion, "actions": [], "summary": more_careful(findings)}
+
+
+def more_careful(findings=()) -> str:
+    """What to say in place of words that are milder than the result."""
+    enough = sum(f.weight for f in findings) >= SUSPICIOUS_AT
+    return _MORE_CAREFUL + (_most_telling(findings) if enough else "")
+
+
+def _most_telling(findings) -> str:
+    """The findings that added most to the score, by name. What follows a colon
+    in a name comes from the message itself, so it is left out."""
+    counted = sorted((f for f in findings if f.weight > 0), key=lambda f: -f.weight)
+    names = [f.title.split(":")[0].strip() for f in counted]
+    names = list(dict.fromkeys(name for name in names if name))[:3]
+    return " What counted most: " + "; ".join(names) + "." if names else ""
 
 
 def select_tier(case: dict) -> str:

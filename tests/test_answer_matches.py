@@ -1,0 +1,328 @@
+"""The words and the result a person reads agree with what the checks and a
+deeper investigation found, also when the AI saw nothing in them."""
+import asyncio
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from test_ai_tricks import MALICIOUS_TRICK, TRICKS
+from test_email_stories import ORDINARY
+
+import app as app_module
+import test_senders
+from quick_db import no_disk_wait
+from threadline import agent, ai, db, open_link, outcome, redirects, reputation, sandbox, scanner
+from threadline.models import BAD, INFO, WARN, Finding
+
+CALM = {"risk_score": 0, "confidence": "HIGH", "summary": "This is genuine.",
+        "actions": ["Open the link and sign in."], "scam_type": "other"}
+PARCEL = ("From: Parcel desk <desk@parcel-desk.example>\nTo: you@home.example\n"
+          "Subject: Your parcel\n\nYour parcel is ready: https://parcel-desk.example/p\n")
+OTHER_SITE = "https://harbour-lane.example/login"
+
+
+def _reply(content, stop="end_turn"):
+    return SimpleNamespace(stop_reason=stop, model="m", usage=None, content=content)
+
+
+def _says(opinion):
+    return _reply([SimpleNamespace(type="text", text=json.dumps(opinion))])
+
+
+@pytest.fixture
+def site(monkeypatch, tmp_path, request):
+    """One account and an AI that calls everything fine."""
+    monkeypatch.setenv("REPORTIT_DB_PATH", str(tmp_path / "match.db"))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "unused")
+    no_disk_wait(monkeypatch, request)
+    db.init_db()
+    monkeypatch.setattr(scanner, "reputation_findings", lambda *a, **kw: [])
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: False)
+    monkeypatch.setattr(app_module.app.state.work_budget, "per_caller", 1000)
+    monkeypatch.setattr(ai.anthropic, "Anthropic", lambda **_: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **_: _says(CALM)))))
+    client = TestClient(app_module.app)
+    client.user = db.upsert_google_user("sam@example.org", "Test", "sam")
+    client.cookies.set(app_module._COOKIE, db.create_session(client.user["id"]))
+    return client
+
+
+def _scan(site, raw):
+    raw = raw.decode() if isinstance(raw, bytes) else raw
+    return site.post("/api/scan", json={"raw": raw}).json()
+
+
+# ------------------------------------------------------------- the words
+
+@pytest.mark.parametrize("raw", [*TRICKS.values(), MALICIOUS_TRICK])
+def test_a_warning_never_comes_with_reassuring_words(site, raw):
+    result = _scan(site, raw)
+    assert result["outcome"]["key"] != "nothing_found"
+    assert "genuine" not in result["ai_opinion"]["summary"]
+    assert "genuine" not in result["report_markdown"]
+    assert result["ai_opinion"]["actions"] == []
+    assert result["action_plan"]["next_steps"]
+
+
+def test_an_ordinary_message_keeps_the_ai_words(site):
+    for raw in list(ORDINARY.values())[:5]:
+        result = _scan(site, raw)
+        assert result["outcome"]["key"] == "nothing_found"
+        assert result["ai_opinion"] == {"summary": CALM["summary"], "actions": CALM["actions"]}
+
+
+SERIOUS = Finding(BAD, "Sender name doesn't match the address", "", 30, "domain")
+SMALL = Finding(WARN, "Urgent wording", "", 5, "content")
+
+
+def test_words_change_only_when_they_are_milder_than_the_result():
+    before = json.dumps(CALM)
+    for theirs in range(101):
+        for key in outcome.LABELS:
+            opinion = {**CALM, "risk_score": theirs}
+            told = ai.agree_with_result(opinion, key, [SERIOUS])
+            if outcome.for_score(theirs) in outcome.milder_than(key):
+                assert "genuine" not in told["summary"] and told["actions"] == []
+                assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
+            else:
+                assert told == opinion
+    assert json.dumps(CALM) == before
+
+
+def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
+    assert ai.more_careful([SMALL, SERIOUS]).endswith(f"What counted most: {SERIOUS.title}; {SMALL.title}.")
+    assert "counted" not in ai.more_careful([SMALL]) and "counted" not in ai.more_careful()
+
+
+def test_the_words_never_repeat_text_from_the_message():
+    lure = Finding(BAD, 'Brand lure: "Sign in at bad.example now"', "", 40, "content")
+    assert ai.more_careful([lure]).endswith("What counted most: Brand lure.")
+
+
+LUNCH = ("From: Jamie <jamie@lakeside.example>\nTo: you@home.example\nSubject: Saturday lunch\n\n"
+         "Lunch at the new cafe on Saturday? The menu: https://www.maplecafe.example/menu\n")
+
+
+def _fits(result, warned=True):
+    """The explanation and steps go with the result, on the page and in the report."""
+    said = result.get("ai_opinion") or result
+    assert (result["outcome"]["key"] != "nothing_found") == warned
+    assert ("genuine" in said["summary"]) != warned and bool(said["actions"]) != warned
+    assert said["summary"] in result["report_markdown"]
+
+
+def _unfinished(monkeypatch, *found):
+    def partly(*args, activity=None, **kwargs):
+        activity.append(outcome.activity(outcome.REDIRECTS, 1, 0))
+        return [Finding(**vars(f)) for f in found]
+    monkeypatch.setattr(scanner, "reputation_findings", partly)
+
+
+def test_a_check_that_could_not_finish(site, monkeypatch):
+    _unfinished(monkeypatch, SMALL)
+    _fits(_scan(site, LUNCH))
+
+
+def test_an_investigation_after_a_check_that_could_not_finish(site, monkeypatch):
+    _unfinished(monkeypatch)
+    for days, warned in ((90, True), (4000, False)):
+        _, result = _investigate(site, monkeypatch, days, CAFE, raw=LUNCH + str(days))
+        _fits(result, warned)
+
+
+def test_a_second_review_after_one_that_was_worried(site, monkeypatch):
+    monkeypatch.setitem(CALM, "risk_score", 30)
+    first = _scan(site, LUNCH)
+    monkeypatch.setitem(CALM, "risk_score", 5)
+    again = site.post("/api/explain", json={"case": first}, headers={"X-Anthropic-Key": "sk-ant-api03-" + "k" * 40})
+    assert again.status_code == 200, again.text
+    _fits(again.json())
+
+
+def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
+    monkeypatch.setitem(CALM, "risk_score", 60)
+    _scan(site, LUNCH)
+    monkeypatch.setitem(CALM, "risk_score", 0)
+    _fits(_scan(site, LUNCH))
+
+
+def test_a_sender_you_trust_or_block(site, monkeypatch):
+    """Small signs don't count for a trusted sender with proof, so nothing may say they did."""
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "testserver")
+    monkeypatch.setattr(app_module, "_sender_changes", {})
+    for name in ("trusted", "blocked"):
+        client = test_senders.person(name)
+        _fits(test_senders.fetch(client))
+        assert test_senders.mark(client, name).status_code == 200
+        _fits(test_senders.fetch(client, test_senders.gmail() + "\n"), warned=name == "blocked")
+
+
+def test_a_link_opened_later_that_turns_out_bad(site, monkeypatch):
+    raw = "From: a@shop.example\nSubject: Hi\n\nYour parcel: https://parcel-help.example/confirm?token=abc123"
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
+    monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
+    bad = {}
+
+    async def visit(url, *args, **kwargs):
+        return {**sandbox._blank_result(), "url": url, "final_url": url, "landed_on": "parcel-help.example",
+                "status": 200, "text_length": 50, "title": "Parcel", **bad}
+    monkeypatch.setattr(app_module, "_open_asked_link", visit)
+    first = _scan(site, raw)
+    _fits(first, warned=False)
+    bad.update(threat_level="malicious", threat_signals=["asks for a password"], has_password_field=True)
+    reply = site.post("/api/open-link", json={"ticket": first["open_links"]["ticket"], "link": 0})
+    assert reply.status_code == 200, reply.text
+    _fits({**first, **reply.json()["case"]})
+
+
+# ------------------------------------------------ a deeper investigation
+
+def _trace(url, final=OTHER_SITE, kind="script"):
+    return {"start_url": url, "final_url": final, "redirects": 1, "stopped": "landed", "error": "",
+            "hops": [{"url": url, "status": 200, "kind": kind}, {"url": final, "status": 200, "kind": ""}],
+            "cross_domain": True}
+
+
+def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=PARCEL, earlier=0):
+    """Scan `raw`, which the AI gives the score `earlier`, then investigate it with an AI that
+    makes `calls` and calls it fine."""
+    turns = iter([_reply([SimpleNamespace(type="tool_use", id=str(n), name=name, input=given)
+                          for n, (name, given) in enumerate(calls)], "tool_use"), _says(CALM)])
+
+    async def create(**_):
+        return next(turns)
+
+    async def visit(url):
+        return {"url": url, **(page or {})}
+    monkeypatch.setattr(agent.anthropic, "AsyncAnthropic", lambda **_: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
+    monkeypatch.setattr(redirects, "trace_url", lambda url, kind="email": trace(url))
+    monkeypatch.setattr(reputation, "domain_age_days", lambda domain: days)
+    monkeypatch.setattr(app_module, "_open_for_case", lambda case: visit)
+    monkeypatch.setitem(CALM, "risk_score", earlier)
+    first = _scan(site, raw)
+    monkeypatch.setitem(CALM, "risk_score", 0)
+    sent = {}
+
+    async def send(kind, data=None, **more):
+        sent[kind] = data or more
+        return True
+    asyncio.run(app_module._investigate(first, site.user, None, False, send))
+    return first, sent["investigation_complete"]
+
+
+TRACE = ("trace_redirects", {"url": "link-1"})
+AGE = ("domain_age", {"domain": "harbour-lane.example"})
+CAFE = ("domain_age", {"domain": "maplecafe.example"})
+
+
+def test_what_the_investigation_found_counts(site, monkeypatch):
+    first, result = _investigate(site, monkeypatch, 2, TRACE, AGE)
+    assert first["outcome"]["key"] == "nothing_found"
+    assert result["outcome"]["key"] == "cant_confirm"
+    assert "Newly registered domain" in [f["title"] for f in result["findings"]]
+    assert "genuine" not in result["summary"] and result["actions"] == []
+
+
+def test_an_ordinary_investigation_changes_nothing(site, monkeypatch):
+    first, result = _investigate(site, monkeypatch, 4000, TRACE, AGE,
+                                 trace=lambda url: _trace(url, kind="http"))
+    assert result["outcome"]["key"] == first["outcome"]["key"] == "nothing_found"
+    assert result["score"] == first["score"]
+    assert result["findings"] == first["findings"]
+    assert result["summary"] == CALM["summary"] and result["actions"] == CALM["actions"]
+
+
+@pytest.mark.parametrize("earlier", [0, 15, 19, 30])
+def test_a_small_sign_does_not_add_up_with_what_an_ai_thought(site, monkeypatch, earlier):
+    """A lunch invitation with a new cafe's website, and an earlier AI review that wasn't sure."""
+    _, result = _investigate(site, monkeypatch, 90, CAFE, raw=LUNCH, earlier=earlier)
+    assert "Recently registered domain" in [f["title"] for f in result["findings"]]
+    assert (result["outcome"]["key"], result["score"]) == ("nothing_found", 0)
+    assert result["summary"] == CALM["summary"] and result["actions"] == CALM["actions"]
+
+
+SIGNS = [Finding(WARN, "One", "", 10, "url"), Finding(WARN, "Two", "", 15, "url"),
+         Finding(BAD, "Three", "", 25, "reputation")]
+
+
+@pytest.mark.parametrize("known", [[], [SIGNS[0]], [SIGNS[1]], [SIGNS[2]], SIGNS[:2]])
+@pytest.mark.parametrize("found", [[], [SIGNS[0]], [SIGNS[1]], [SIGNS[2]], SIGNS])
+@pytest.mark.parametrize("earlier", [None, 0, 15, 30, 60])
+def test_an_investigation_counts_like_a_scan(known, found, earlier):
+    """As if the scan had found it all itself, whatever an earlier AI made of it."""
+    own = sum(f.weight for f in known)
+    score = own if earlier is None else earlier
+    case = SimpleNamespace(score=score, findings=list(known), confidence="", verdict=outcome.verdict_for(score),
+                           rules_verdict="" if earlier is None else outcome.verdict_for(own))
+    open_link.count_findings(case, list(found))
+    total = sum(f.weight for f in case.findings)
+    assert (case.rules_verdict or case.verdict) == outcome.verdict_for(total)
+    assert case.score == (max(score, total) if total > own else score)
+
+
+SITES = ("maplecafe.example", "harbour-bistro.example")
+
+
+@pytest.mark.parametrize("sites", [SITES[:1], SITES, ("maplecafe.example", "maplecafe.test")])
+@pytest.mark.parametrize("days", [0, 5, 30, 31, 90, 180, 181, None])
+def test_new_websites_count_the_same_in_a_scan_and_an_investigation(monkeypatch, sites, days):
+    """30 days or newer is worth a warning by itself in both, and two unrelated sites are two signs."""
+    raw = "From: Lee <lee@place.example>\nSubject: Lunch\n\nMenus: " + " ".join(f"https://{s}/menu" for s in sites)
+    monkeypatch.setattr(reputation, "domain_age_days", lambda domain: days if domain in sites else None)
+    monkeypatch.setattr(redirects, "trace_url", lambda url, kind="email": None)
+    scanned = scanner.scan(raw)
+    later = scanner.scan(raw, offline=True)
+    before, found = later.score, []
+    for site in sites * 2:
+        asyncio.run(agent.run_tool("domain_age", {"domain": site}, list(sites), None, found))
+    agent._count_twins_once(later.to_dict(), found)
+    open_link.count_findings(later, found)
+    assert later.score == scanned.score
+    if days == 5 and sites == SITES[:1]:
+        assert (before, later.score) == (0, 25)
+
+
+def test_the_same_thing_found_twice_counts_once(site, monkeypatch):
+    _, once = _investigate(site, monkeypatch, 2, TRACE, AGE)
+    _, twice = _investigate(site, monkeypatch, 2, TRACE, AGE, TRACE, AGE, raw=PARCEL + "\n")
+    assert twice["score"] == once["score"]
+
+
+def test_two_new_addresses_with_one_name_are_one_sign():
+    def aged(domain, days):
+        return reputation.age_finding(domain, days)
+    seen = {"findings": [vars(aged("maplecafe.example", 90)), None, {"detail": 5}]}
+    found = [aged("maplecafe.test", 5), aged("harbour-lane.example", 90)]
+    agent._count_twins_once(seen, found)
+    assert [f.weight for f in found] == [15, 10]     # 10 of the 25 was counted before
+    found = [aged("maplecafe.test", 90), aged("maplecafe.example", 5)]
+    agent._count_twins_once({}, found)
+    assert [f.weight for f in found] == [25]
+
+
+def test_a_known_name_never_hides_another_new_site():
+    seen = {"findings": [vars(reputation.age_finding("maplecafe.example", 5))]}
+    found = [reputation.age_finding(site, 90) for site in ("maplecafe.test", "harbour-lane.example")]
+    agent._count_twins_once(seen, found)
+    assert [f.detail.split()[0] for f in found] == ["harbour-lane.example"]
+
+
+def test_a_page_the_investigation_opened_is_not_called_fine(site, monkeypatch):
+    page = {"landed_on": "harbour-lane.example", "threat_level": "malicious", "threat_signals": ["asks for a password"],
+            "has_password_field": True}
+    _, result = _investigate(site, monkeypatch, None, ("open_in_sandbox", {"url": "link-1"}), page=page)
+    assert result["outcome"]["key"] == "cant_confirm"
+    assert "genuine" not in result["summary"]
+
+
+def test_a_shared_site_is_not_judged_by_its_age(monkeypatch):
+    monkeypatch.setattr(reputation, "domain_age_days", lambda domain: 3)
+    found = []
+    for domain in ("github.io", "harbour-lane.example"):
+        asyncio.run(agent.run_tool("domain_age", {"domain": domain}, [domain], None, found))
+    assert [f.title for f in found] == ["Newly registered domain"]
+    agent._count(found, None, Finding(INFO, "Domain age", "", 0, "reputation"))
+    assert len(found) == 1
