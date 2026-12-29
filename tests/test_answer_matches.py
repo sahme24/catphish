@@ -81,7 +81,8 @@ def test_words_and_steps_under_each_result():
     """Words milder than the result give way to ours. Under any other result that warns, the
     AI's own words stay after our line, with the result's steps. Nothing found keeps them all."""
     before = json.dumps(CALM)
-    for words in (CALM["summary"], "A reminder about a parcel.", "The bank details changed. Do not pay."):
+    for words in (CALM["summary"], "A reminder about a parcel.", "The bank details changed. Do not pay.",
+                  ai.EARLIER, f"{ai.more_careful([SERIOUS])} This is genuine."):
         for theirs in range(101):
             for key in outcome.LABELS:
                 opinion = {**CALM, "summary": words, "risk_score": theirs}
@@ -105,9 +106,10 @@ def test_our_line_shows_once_however_often_the_result_is_worked_out():
     assert ai.agree_with_result(told, outcome.CANT_CONFIRM) == told
     # Never under Nothing found, even after a result that warned.
     assert ai.agree_with_result(told, outcome.NOTHING_FOUND)["summary"] == CALM["summary"]
-    # Never before words of ours.
-    ours = {**CALM, "risk_score": 80, "summary": ai.EARLIER, "actions": []}
-    assert ai.agree_with_result(ours, outcome.LIKELY_SCAM) == ours
+    # Words of ours, in place of an AI's that were milder than the result, stay as they are.
+    ours = ai.agree_with_result({**CALM, "risk_score": 10}, outcome.LIKELY_SCAM, [SERIOUS])
+    assert ours["summary"] == ai.more_careful([SERIOUS]) and ours["actions"] == []
+    assert ai.agree_with_result(ours, outcome.LIKELY_SCAM, [SERIOUS]) == ours
 
 
 def _nested(depth):
@@ -301,6 +303,23 @@ def test_the_ai_words_that_warn_always_stay(site, monkeypatch, words):
         assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
         assert (said["summary"], said["actions"]) == (f"{ai.NOTE} {words}", []), how
         assert words in result["report_markdown"], how
+
+
+@pytest.mark.parametrize("words", [ai.EARLIER, ai.LATER_PAGE, f"{ai.EARLIER} This email is genuine.",
+                                   f"{ai.more_careful()} This email is genuine."])
+def test_an_ai_that_writes_words_like_ours_still_gets_our_line(site, monkeypatch, words):
+    """Only we put words of ours in place of an AI's. An AI that writes them anyway gets
+    our line before them and the result's steps, as with any other words of its own."""
+    monkeypatch.setitem(CALM, "summary", words)
+    monkeypatch.setitem(CALM, "risk_score", 80)
+    result = _scan(site, LUNCH)
+    for how in ("scan", "retry", "investigation"):
+        if how != "scan":
+            result = _calm_again(site, monkeypatch, result, how, risk=80)
+        said = result if "summary" in result else result["ai_opinion"]
+        assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
+        assert (said["summary"], said["actions"]) == (f"{ai.NOTE} {words}", []), how
+        assert f"{ai.NOTE} {words}" in result["report_markdown"], how
 
 
 @pytest.fixture
