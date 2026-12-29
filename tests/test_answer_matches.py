@@ -303,6 +303,26 @@ def test_two_new_addresses_with_one_name_are_one_sign():
     assert [f.weight for f in found] == [25]
 
 
+@pytest.mark.parametrize("reviews", [
+    [["maplecafe.test"], ["maplecafe.invalid"]],
+    [["maplecafe.test", "harbour-lane.example"], ["maplecafe.invalid", "maplecafe.test"], ["maplecafe.invalid"]],
+    [["maplecafe.example"], ["maplecafe.test"], ["maplecafe.invalid", "harbour-lane.example"]],
+])
+def test_one_name_stays_one_sign_over_several_investigations(reviews):
+    """The scan knew one address was 90 days old (10 points), the others are 5 days old (25)."""
+    def aged(site):
+        return reputation.age_finding(site, 90 if site == "maplecafe.example" else 5)
+    first = [aged("maplecafe.example")]
+    case = SimpleNamespace(score=10, findings=first, confidence="", verdict=outcome.verdict_for(10), rules_verdict="")
+    for sites in reviews:
+        found = [aged(site) for site in sites]
+        agent._count_twins_once({"findings": [vars(f) for f in case.findings]}, found)
+        open_link.count_findings(case, found)
+    maple = sum(f.weight for f in case.findings if f.detail.startswith("maplecafe."))
+    others = 25 * any("harbour-lane.example" in sites for sites in reviews)
+    assert (maple, case.score) == (25, 25 + others)
+
+
 def test_a_known_name_never_hides_another_new_site():
     seen = {"findings": [vars(reputation.age_finding("maplecafe.example", 5))]}
     found = [reputation.age_finding(site, 90) for site in ("maplecafe.test", "harbour-lane.example")]
