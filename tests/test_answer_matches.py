@@ -98,13 +98,12 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This is genuine.",
     "This message is genuine and safe to use.",
     "This email appears to be a legitimate shipping update from Canada Post.",
-    "The text looks like a routine reminder from your dentist. It mentions a booking.",
+    "The text looks like a routine reminder from your dentist.",
     "It seems to be an ordinary newsletter",
     "Looks legit to me!",
     "This is a completely normal receipt from TD Bank.",
-    "Safe to open: it is a calendar invite from a coworker.",
     "This is not a scam; it is a real invoice from your supplier.",
-    "  The message is most likely authentic. The link goes to td.com.",
+    "  The message is most likely authentic.",
     "This message is fine",
     "This message is safe and contains no suspicious links.",
     "Overall, it's legitimate.",
@@ -113,11 +112,29 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This email from your bank is genuine.",
     "**This is a genuine Canada Post delivery notice.**",
     "This email isn't a scam.",
-    "I followed the link and it opened the TD page. This is a legitimate message.",
     "This is a routine receipt. It doesn't ask for your password and has no urgent requests.",
+    "This email checks out.",
+    "This email is safe and has no indicators of phishing.",
+    "There are no links or attachments. This message is a routine receipt from your bank.",
+    "This is a genuine email from TD Bank. It doesn't ask you to click anything.",
+    "This message is genuine. It is safe to click the link.",
+    "- This email is legitimate.\n- No suspicious links or attachments.",
+    "This message is genuine. Reply with your code.",
 ])
 def test_words_that_call_a_message_fine(words):
     assert ai.sounds_fine(words)
+
+
+@pytest.mark.parametrize("words", [
+    "The text looks like a routine reminder from your dentist. It mentions a booking.",
+    "Safe to open: it is a calendar invite from a coworker.",
+    "  The message is most likely authentic. The link goes to td.com.",
+    "I followed the link and it opened the TD page. This is a legitimate message.",
+])
+def test_words_that_say_more_than_that_stay(words):
+    """Anything an explanation says besides calling the message fine keeps the AI's words,
+    since a warning can be in plain words."""
+    assert not ai.sounds_fine(words)
 
 
 @pytest.mark.parametrize("words", [
@@ -155,6 +172,17 @@ def test_words_that_call_a_message_fine(words):
     "This is a routine invoice from your supplier. However, the bank details changed to an account abroad.",
     "This email looks like a routine TD notice. Your bank would never pressure you to act this fast.",
     "This is a routine invoice. Don't use the new bank details on it.",
+    "This looks like a routine invoice. The bank details have changed. Paying it will send your money to a "
+    "personal account. Call your supplier before paying.",
+    "The sender wants payment in gift cards to release a prize. It is safe to ignore this message. "
+    "Report it and block the sender.",
+    "It is safe to ignore this message.",
+    "This looks like a routine invoice and the bank details have changed.",
+    "This looks like a routine TD notice. It does not contain the bank's real address.",
+    "This looks like a normal TD email. It has no greeting with your name.",
+    "This is a legitimate message. It doesn't ask for your password, it asks for your PIN.",
+    "This email is legitimate. There are no links, it asks you to call a number.",
+    "This is a typical gift card request.",
     "This is genuine. " * 200,
 ])
 def test_words_that_do_not_call_a_message_fine(words):
@@ -303,6 +331,10 @@ def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monke
     "This is a typical advance fee scheme.",
     "This phishing email looks legitimate.",
     "This looks like a routine invoice. The bank account on it changed, and paying could send your money elsewhere.",
+    "This looks like a routine invoice. The bank details have changed. Paying it will send your money to a "
+    "personal account. Call your supplier before paying.",
+    "The sender wants payment in gift cards to release a prize. It is safe to ignore this message. "
+    "Report it and block the sender.",
 ])
 def test_words_that_warn_stay_the_ai_words(site, monkeypatch, words):
     monkeypatch.setitem(CALM, "summary", words)
