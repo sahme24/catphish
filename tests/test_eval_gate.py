@@ -413,9 +413,11 @@ def test_the_diff_check_needs_the_tests_own_packages(tmp_path, tmp_path_factory,
     extra = tmp_path_factory.mktemp("extra")
     (extra / "only_here-1.0.dist-info").mkdir()
     (extra / "only_here-1.0.dist-info" / "METADATA").write_text("Metadata-Version: 2.1\nName: only_here\nVersion: 1.0\n")
+    (extra / "copied_in").mkdir()
+    (extra / "copied_in" / "__init__.py").write_text("")    # no package brought it, so there is no record of it
     monkeypatch.setattr(sys, "path", [*sys.path, str(extra)])
     assert pinned(python, here, "helper_z") == [
-        "can't check the new files' names: the tests run with no only-here, not this Python's. "
+        "can't check the new files' names: the tests run with no only-here, no copied_in, not this Python's. "
         "Run it with a Python made as tests/holdout/README.md says"]
     git("branch", "-f", "main")
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['b']\n"}) == []    # no new file to check
