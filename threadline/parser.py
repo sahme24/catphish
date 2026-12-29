@@ -968,6 +968,8 @@ _MAILBOX_RE = re.compile(rb">?From \S+ +(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),? [\w ]{
 _GMAIL_RE = re.compile(rb"^(?:SPF|DKIM|DMARC):?\s+'?[A-Z]+'?(?: with (?:IP|domain) \S+)?(?:\s+Learn more)?\s*$", re.M)
 _MAX_ABOVE = 200_000
 _HEADERS_READ = 65_536      # the top of a paste, to see if Python finds headers there
+# How many characters of a paste may be searched for links as written, all told. Far more than a real email needs.
+_MOST_SEARCHED = 100_000_000
 
 
 def _find_source(raw: bytes) -> tuple[bytes, bytes]:
@@ -1274,9 +1276,17 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # programs read it all as words, and the link is there as written. A file of data's links count only as
         # written.
         pasted = raw.decode("utf-8", "replace") if above.strip() or _no_headers(raw) else ""
+        words_above, looked_for = bool(above.strip()), {}
 
         def alone(text: str, data: bool = False) -> bool:
-            return bool(pasted) and (bool(above.strip()) and not data or text.strip() in pasted)
+            if not pasted or words_above and not data:
+                return bool(pasted)
+            # Each link is looked for once, and only so far: thousands of parts would each search the
+            # whole paste. Past that, a link counts as written there, so it is still checked.
+            link = text.strip()
+            if link not in looked_for:
+                looked_for[link] = len(looked_for) * len(pasted) >= _MOST_SEARCHED or link in pasted
+            return looked_for[link]
 
         into = {"shows": (texts,), "also": (also, links), "links": (links,)}
         for text, place in dict.fromkeys(held for part in parts if (part is msg or not part.get_filename())
