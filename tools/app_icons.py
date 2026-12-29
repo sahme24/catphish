@@ -75,7 +75,7 @@ def _mark(side: int, scale: float, stroke: float) -> Image.Image:
                 u = 1 - t
                 x, y = (u**3 * a[k] + 3 * u * u * t * b[k] + 3 * u * t * t * c[k] + t**3 * d[k]
                         for k in (0, 1))
-                y = (y - 260.5) * scale + (260.5 if scale == 1 else 256)
+                y = (y - 260.5) * scale + 256
                 for side_x in (256 + (x - 256) * scale, 256 - (x - 256) * scale):
                     draw.ellipse([side_x * unit - half, y * unit - half,
                                   side_x * unit + half, y * unit + half], fill=255)
