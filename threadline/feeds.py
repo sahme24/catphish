@@ -31,7 +31,7 @@ import requests
 
 from . import db
 from .urlscan import (  # noqa: F401  (SHARED_HOSTS and is_shared_site live on here too)
-    SHARED_HOSTS, SHORTENERS, SOCIAL_SITES, _registered_domain, is_legit_brand_domain, is_shared_site,
+    SHARED_HOSTS, SHORTENERS, SOCIAL_SITES, _registered_domain, ascii_name, is_legit_brand_domain, is_shared_site,
 )
 
 logger = logging.getLogger(__name__)
@@ -58,11 +58,7 @@ _FRONT_PAGE = re.compile(r"(?i)/*(?:[a-z]{2}(?:[-_][a-z]{2})?|home|(?:index|defa
 def _host(value: str) -> str:
     """A host name in the form we compare, or "" if it isn't one."""
     host = value.strip().lower().rstrip(".")
-    if not host.isascii():
-        try:
-            host = host.encode("idna").decode("ascii")
-        except UnicodeError:
-            return ""
+    host = ascii_name(host)
     return host if _HOST.fullmatch(host) else ""
 
 
