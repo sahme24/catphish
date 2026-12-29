@@ -495,7 +495,9 @@ def parse_opinion(text: str) -> dict:
         raise ValueError("risk_score must be between 0 and 100, got " + str(score))
     if data.get("confidence") not in ("HIGH", "MEDIUM", "LOW"):
         raise ValueError("confidence must be HIGH, MEDIUM or LOW")
-    if type(data.get("summary")) is not str or data["summary"].replace(NOTE, "").strip() == "":
+    if type(data.get("summary")) is str:
+        data["summary"] = _without_our_line(data["summary"])
+    if type(data.get("summary")) is not str or data["summary"].strip() == "":
         raise ValueError("summary must be a non-empty string")
     if type(data.get("actions")) is not list:
         raise ValueError("actions must be a list")
@@ -578,8 +580,24 @@ EARLIER = ("This result also counts an earlier check of this message, which make
            "than this AI review.")
 LATER_PAGE = ("This result also counts a page opened after this AI review, which makes it more careful "
               "than the review.")
-# Before an AI's words that sound reassuring somewhere, under its own score that warns.
-NOTE = "Go by the result. The AI review's own score warns about this message, even where its words sound reassuring."
+# Before the AI's own words under a result that warns, where the steps shown are the result's.
+NOTE = "Go by the result. These are the AI review's own words."
+# Our line as an AI may write it into its own words: in any case, with any spaces, quote
+# marks or invisible letters between the words.
+_OUR_LINE = re.compile(r"[\W_]{0,12}".join(re.findall(r"\w+", NOTE)) + r"[\W_]{0,3}", re.I)
+
+
+def _without_our_line(words: str) -> str:
+    """An AI's words without our line, which only we put before them. A copy inside a
+    copy goes too; one still there after a few rounds leaves nothing, so the answer
+    is refused."""
+    if not _OUR_LINE.search(words):
+        return words
+    for _ in range(4):
+        words, copies = _OUR_LINE.subn(" ", words)
+        if not copies:
+            break
+    return "" if _OUR_LINE.search(words) else words.strip()
 
 
 def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = None) -> dict:
@@ -590,10 +608,9 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
     that calls the message fine, or a step like "go ahead and sign in", would
     argue with the result above it. The score isn't touched here.
 
-    An AI's score can also warn while its words call the message fine. Its words
-    stay, since a warning can start out that way ("This looks like a routine
-    invoice. The bank details have changed."), with our note before them, and the
-    steps shown are the result's own.
+    Under any result that warns, the AI's own words stay after our line (NOTE),
+    and the steps shown are the result's own: an AI that read a trick could have
+    written either.
 
     `own` is what our checks say without any AI or earlier check. When that is
     milder than the result, they don't get the credit for it.
@@ -602,283 +619,13 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
     if outcome.for_score(opinion["risk_score"]) in outcome.milder_than(key):
         earlier = own in outcome.milder_than(key)
         return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
-    # Our note once, before the AI's words, however often this runs or the AI repeats it, and
-    # never where we didn't put it.
-    words = " ".join(part.strip() for part in opinion["summary"].split(NOTE) if part.strip())
-    if key != outcome.NOTHING_FOUND and sounds_fine(words):
-        return {**opinion, "actions": [], "summary": f"{NOTE} {words}"}
-    return {**opinion, "summary": words} if NOTE in opinion["summary"] and words else opinion
-
-
-# How an explanation calls the message itself fine, or a step with it safe. A part called
-# fine ("the sender's domain is real") is not the message, and anything unsure, such as
-# "not safe" or "may be genuine", is not fine.
-_LETTER = (r"(?:message|e-?mail|mail|text|sms|notice|notification|letter|alert|update|invoice|"
-           r"receipt|reminder|newsletter|invitation|invite|confirmation|statement|offer|promotion|note|"
-           r"communication|bill|order|delivery|shipment|appointment|survey|announcement|advert\w*|ad|"
-           r"marketing|digest|reply|response|thread|conversation|transaction|request|warning(?!s?\s+signs?\b)|"
-           r"campaign|simulation)s?")
-# Words inside one name for the message ("this Canada Post email", "this Bank of America email"),
-# never "in", "of" or "this", which start another: "the domain in this email" is about the domain.
-_WORD = (r"(?:(?!(?:in|of|on|at|from|for|with|by|to|about|this|that|these|those|the|an?|your|my|our|its|"
-         r"their|his|her)\b)[\w'\u2019&.-]+\s+|(?-i:of\s+(?=[A-Z])))")
-# Words that make "a typical phishing email" a warning however it starts.
-_SCAM_WORDS = (r"scam\w*|phish\w*|smish\w*|fraud\w*|fake|spoof\w*|impersonat\w*|malicious|suspicious|blackmail\w*|"
-               r"extort\w*|sextort\w*|con|scheme\w*|hoax\w*|bogus|counterfeit|forged|clone\w*|spam\w*|junk|malware|"
-               r"virus\w*|gift\s+cards?|prizes?|lotter\w*|crypto\w*|bitcoin|mules?|takeovers?|harvest\w*|attack\w*|"
-               r"threats?|theft|lures?|traps?|steal\w*|stolen|hijack\w*|trick\w*|decept\w*|deceiv\w*|wire\s+transfers?|"
-               r"pretend\w*|posing|poses\s+as|disguis\w*|masquerad\w*|imitat\w*|mimic\w*")
-# After a scam word, what a genuine message can be about: "a genuine fraud alert", "a phishing
-# test", "a notice of suspicious login activity", "a receipt for your gift card purchase", never
-# a page or a message: "a suspicious login page", "a fraud email".
-_NOT_A_PAGE = r"(?![\s-]+(?:pages?|sites?|websites?|forms?|links?|screens?|portals?|requests?|e-?mails?|messages?|texts?)\b)"
-_TOPIC = (r"(?:(?:scams?|phishing|smishing|vishing|frauds?|spam|junk|malware|virus(?:es)?|spoofing|impersonation|"
-          r"takeovers?|theft)[\s-]+(?:alerts?|warnings?|notices?|notifications?|awareness|prevention|"
-          r"protection|reports?|reporting|tips?|advice|bulletins?|simulations?|tests?|testing|training|drills?|"
-          r"exercises?|filters?|folders?|settings?|teams?|departments?|cent(?:er|re)s?|hotlines?|detection|"
-          r"monitoring|investigations?|claims?|cases?|checks?|risks?|quarantines?|scores?|ratings?|screening|"
-          r"scanning|scans?|blocking|security|safety|insurance|education|courses?|lessons?|webinars?|guides?|"
-          r"guidance|resources?)\b"
-          rf"|(?:suspicious|fraud\w*|stolen)[\s-]+(?:activit(?:y|ies)|transactions?|log-?ins?|sign-?ins?|access|"
-          rf"payments?|purchases?|charges?|devices?|locations?|withdrawals?|transfers?|attempts?)\b{_NOT_A_PAGE}"
-          rf"|(?:gift\s+cards?|bitcoin|crypto\w*|wire\s+transfers?|lotter\w*|prizes?)[\s-]+(?:purchases?|orders?|"
-          rf"balances?|receipts?|confirmations?|withdrawals?|deposits?|wallets?|exchanges?|tickets?|draws?|"
-          rf"redemptions?|statements?|history|transactions?|accounts?)\b{_NOT_A_PAGE})")
-# Words that name a scam as the kind of message it is ("this phishing email", "from scammers"),
-# never a topic a genuine message can have ("a gift card receipt", "a crypto exchange").
-# Words that work against scams: "an anti-phishing email", "a non-fraud claim".
-_AGAINST = r"(?<!anti-)(?<!anti )(?<!non-)(?<!counter-)"
-_SCAM_KIND = (rf"\b{_AGAINST}(?!{_TOPIC})(?:scam\w*|phish\w*|smish\w*|vish\w*|fraud\w*|fake[sd]?|spoof\w*|impersonat\w*|"
-              r"blackmail\w*|extort\w*|sextort\w*|hoax\w*|bogus|counterfeit|forged|spam\w*|junk|malicious|"
-              r"suspicious|malware|decept\w*|deceiv\w*|trick\w*|pretend\w*|posing|disguis\w*|masquerad\w*|"
-              r"imitat\w*|mimic\w*|hijack\w*|swindl\w*|steal(?:s|ing)?|stole|harvesting|mules?)\b")
-# Where the name for the message ends. It goes on as "a typical invoice" does in "a typical
-# invoice scam" and "an order" in "an order confirmation scam".
-_ENDS = rf"(?!\s+(?:{_SCAM_WORDS}|{_LETTER})\b)"
-
-
-def _it(n: int) -> str:
-    """The message, as "this", "it" or "this email from TD Bank". The sender's name is group who{n}."""
-    return (rf"(?:this|that|it|(?:this|that|these|those|the|your|both)\s+(?:{_WORD}){{0,3}}?{_LETTER}"
-            rf"(?:\s+from\s+(?P<who{n}>(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+))?)")
-
-
-_IS = r"(?:\s+(?:is|are|appears?|seems?|looks?|reads?|sounds?)|['\u2019]s)"
-_FINE = (r"(?:genuine|legitimate|legit|authentic|safe|harmless|benign|normal|ordinary|routine|real|"
-         r"trustworthy|standard|typical|simple|official|valid|fine|okay|ok)\b"
-         r"(?!\s*-(?!-)\S|\s+(?:looking|seeming|sounding|appearing)\b)")
-# Calm words that can also say what kind of scam it is: "a typical phishing email", "standard for
-# scams". The others call the message fine whatever it is about: "a genuine alert for suspicious
-# activity", "a genuine receipt for your gift card purchase".
-_PATTERN = ("typical", "standard", "normal", "ordinary", "routine", "simple")
-# What a person can safely do with it: "safe to open", never "safe to ignore", which is advice.
-_ACTS = (r"(?:open|use|click|follow|reply|respond|trust|read|act|pay|keep|proceed|interact|download|sign|log|view|see|"
-         r"share|forward|save|print|visit|access|enter|browse|answer|accept|confirm|approve|book|attend|register|join|"
-         r"install|run|scan|unsubscribe|engage|rely|believe)")
-# A reason or a contrast after a claim: "legitimate because SPF passes", "typical, but it asks ...".
-_THEN = (r"(?:because|since|as|so|but|yet|despite|although|though|while|whereas|given|considering|regardless|"
-         r"beyond|except|even\s+(?:though|if|so|when|with|after|without)|(?:apart|aside)\s+from|other\s+than|"
-         r"thanks\s+to|due\s+to|based\s+on|according\s+to)")
-# What it is not, which says nothing more about it: "legitimate rather than a phishing attempt".
-_NOT_THAT = r"(?:rather\s+than|instead\s+of)"
-# Names for the message after the calm word, which can also be a code or a password reset:
-# "a genuine verification code". "Your code is valid" is about a part, so not before it.
-_NAME = rf"(?:{_LETTER}|(?:password\s+)?resets?|codes?)"
-
-
-def _fine_here(n: int) -> str:
-    """Fine as what the message is ("is genuine", "is a genuine receipt", "is legitimate because
-    SPF passes"), not as a word about something else ("is a real threat"). Group about{n} is what
-    it is fine for, like or meant to do ("typical for phishing emails", "a typical email to steal
-    your password"), read after the words in _PATTERN."""
-    return (rf"(?P<fine{n}>{_FINE})"
-            rf"(?=\s*(?:[.,;:!?()*_\u2013\u2014]|--|$)|\s+-\s|\s+(?:{_THEN}|{_NOT_THAT})\b"
-            rf"|\s+(?:and|or|from|with|in|for|at|by|on|overall|enough)\b"
-            rf"|\s+to\s+(?:{_ACTS}|me|you|us|our|my)\b|\s+(?:{_WORD}){{0,3}}?{_NAME}\b{_ENDS})"
-            # and the name it gives the message, so that the words in it are read too
-            rf"(?:\s+(?:{_WORD}){{0,3}}?{_NAME}\b{_ENDS})?"
-            rf"(?P<about{n}>\s+(?:for|in|of|like|among|to)\b[^.,;:!?]*?"
-            r"(?=[.,;:!?]|\s+(?:but|and|or|because|so|which|while|although|though|unlike)\b|$))?")
-
-
-_SAFE_TO = rf"safe\s+to\s+{_ACTS}\b"
-# Where a claim starts. After "and" or a comma, a bare "it" may be something else the sentence
-# named ("The domain is td.com, and it is real"), so there the message has to be named.
-_START = (r"(?:^[\W_]*|\b(?:overall|so|therefore|thus|clearly|but)[,:]?\s+"
-          r"|(?:[,;:(]\s*|\s[-\u2013\u2014]\s+|\band\s+)(?!it\b))")
-_CALLS_IT_FINE = re.compile(rf"""
-    {_START}(?:{_it(1)}{_IS}\s+(?:to\s+be\s+|like\s+|as\s+)?
-         (?:(?:(?:most|very|highly|almost|quite|pretty)\s+)?(?:likely|probably|clearly|definitely|certainly|surely|
-            undoubtedly|evidently|obviously|apparently|seemingly|indeed|really|actually|just|simply|plainly|truly)\s+
-            |in\s+fact\s+|without\s+(?:a\s+|any\s+)?doubt\s+)?
-         (?:an?\s+)?(?:both\s+)?(?:(?:entirely|completely|perfectly|fully|totally|absolutely|genuinely|100\s*%|very|
-            quite)\s+)?
-         (?:{_SAFE_TO}|{_fine_here(1)})
-     | {_it(2)}\s+(?:checks|checked)\s+out\b
-     | {_SAFE_TO})
-    # "Looks legit" with nothing before it, never after "and" or a comma, where it may be the trick:
-    # "The page copies the logo, and looks official to trick you".
-    | ^[\W_]*(?:looks?|appears?|seems?|sounds?)\s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?{_fine_here(2)}
-""", re.I | re.X)
-_NOT_A_SCAM = re.compile(rf"""{_START}
-    {_it(1)}(?:{_IS}\s+not|\s+(?:is|are)n['\u2019]t|\s+(?:does|do)(?:\s+not|n['\u2019]t)\s+(?:appear|seem|look))
-    \s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
-""", re.I | re.X)
-_SCAM_WORD = re.compile(rf"\b{_AGAINST}(?!{_TOPIC})(?:{_SCAM_WORDS})\b", re.I)
-# What a scam asks for, as in "a typical request for your password" (read after "for" and in
-# what the message goes on to do, never after "to": "a genuine request to reset your password").
-_ASKS_FOR = re.compile(
-    r"\b(?:pass\s?words?|passcodes?|pins?|log-?ins?|sign-?ins?|credentials|user\s?names?|"
-    r"(?:credit|debit|bank|payment)\s+cards?|cards?\s+(?:details|info\w*|numbers?|data)|cvv\d?|cvc|expiry\s+dates?|"
-    r"bank(?:ing)?\s+(?:details|info\w*|data|accounts?|credentials|log-?ins?|pass\s?words?)|"
-    r"(?:account|payment|billing|financial|personal|log-?in|sign-?in|security)\s+(?:details|info\w*|data)|"
-    r"(?:account|routing|transit)\s+numbers?|sort\s+codes?|ibans?|"
-    r"social\s+(?:security|insurance)(?:\s+numbers?)?|ssns?|sins?|national\s+insurance(?:\s+numbers?)?|"
-    r"tax\s+(?:ids?|numbers?)|dates?\s+of\s+birth|birth\s?dates?|maiden\s+names?|passports?|"
-    r"driver['\u2019]?s?\s+licen[cs]es?|photo\s+ids?|identity\s+documents?|"
-    r"(?:one-time|verification|security|authentication|access|2fa|mfa|two-factor|sms|text)\s+(?:pass)?codes?|"
-    r"otps?|security\s+(?:questions?|answers?)|(?:seed|recovery)\s+phrases?|private\s+keys?|remote\s+access)\b", re.I)
-# How a sentence goes on to say what the message does.
-_HOW = (r"(?:that|which|who|asking|requesting|seeking|demanding|wanting|trying|attempting|designed|meant|used|"
-        r"sent|claiming|aimed|intended|crafted|built|made|written|urging|telling|with|containing|including|"
-        r"leading|linking|pointing|redirecting|directing|taking|using|collecting|targeting|offering|promising|"
-        r"threatening|pressuring|pushing|prompting|requiring|inviting|encouraging|instructing|pretending|"
-        r"impersonating|spoofing|posing|soliciting|masquerading|mimicking|imitating|stealing|tricking|phishing)")
-# What it is said to do next: "and asks", "doesn't use your name and asks".
-_DOES = (r"(?:asks?|requests?|demands?|wants?|seeks?|tries|attempts?|urges?|tells?|leads?|links?|points?|directs?|"
-         r"redirects?|takes?|sends?|uses?|collects?|contains?|includes?|has|is|was|says?|claims?|threatens?|offers?|"
-         r"promises?)")
-# The same, maybe after a word that says it comes next: "but then asks", "and also links".
-_NEXT_DOES = rf"(?:(?:also|then|still|later)\s+)?{_DOES}"
-# What a message called typical is said to go on to do, in the same sentence: "a typical email
-# that asks for your password", "a typical text designed to get your card number", "typical,
-# because it asks for your PIN". After the name of a sender, which is not read. Up to the end of
-# the sentence, another claim ("but", ", and" unless it goes on to say what the message does) or
-# the next place that calls the message fine, which is read by itself.
-_GOES_ON = re.compile(
-    rf",?\s+(?:from\s+(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+,?\s+)?"
-    rf"(?P<how>{_HOW}|{_THEN}|and(?=\s+{_NEXT_DOES}\b))\b"
-    rf"(?P<rest>.*?)(?=[.;:!?]|,\s+(?:and(?!\s+{_NEXT_DOES}\b)|but(?!\s+{_NEXT_DOES}\b)|or|so|while|although|though"
-    rf"|however|yet(?!\s+{_NEXT_DOES}\b))\b|\s+(?:but(?!\s+{_NEXT_DOES}\b)|although|though|however"
-    rf"|yet(?!\s+{_NEXT_DOES}\b)|unlike|while|because)\b|$)", re.I)
-# The same inside what it is typical of: "typical of emails that ask for your password".
-_HOW_IN = re.compile(rf"\s(?P<how>{_HOW})\b(?P<rest>.*)", re.I)
-# A sender named as a scam: "a typical message from a scammer", "from scammers", "from a fake
-# bank", "from someone pretending to be your bank", never a name such as "from the Crypto.com
-# team", a web address or a team that warns about scams: "from your bank's fraud team".
-_SENDERS = r"criminals?|crooks?|hackers?|attackers?|thie(?:f|ves)|impost[eo]rs?|cybercriminals?|(?:bad|threat)\s+actors?"
-_FROM_A_SCAM = re.compile(rf"\s+from\s+(?:(?:the|your|an?|some)\s+)?(?:{_WORD}){{0,2}}?(?-i:(?=[a-z]))"
-                          rf"(?:\b(?:{_SENDERS})\b|{_SCAM_KIND})(?!\.\w)", re.I)
-# Where a sentence goes on after a "no": "doesn't use your name and asks for your password",
-# "does not come from your bank, asking for your password". Read after the spaces are made
-# single (sounds_fine), so one space each side is enough.
-_AND_THEN = re.compile(rf"\s(?:and|but|yet)\s(?={_NEXT_DOES}\b)|,\s(?={_HOW}\b)", re.I)
-# "No" before a part that can't ask for anything is about that part only: "with no greeting that
-# asks for your password", "with no greeting and a link that asks ...". "With no link that asks
-# for your password" says there is no such link.
-_CAN_ASK = rf"(?:links?|forms?|pages?|buttons?|attachments?|sites?|websites?|fields?|prompts?|pop-?ups?|questions?|{_LETTER})"
-_NO_PART = re.compile(rf"\bno\s+(?:(?!{_CAN_ASK}\b)(?:[\w'-]+\s){{1,2}}?(?=(?:that|which)\s{_DOES}\b)"
-                      rf"|(?:[\w'-]+\s){{1,2}}?(?=and\s(?:an?|the|some|one)\s))", re.I)
-_HAS = ("with", "containing", "including")
-# What a thing the message has goes on to do: "with a link that asks for your password".
-_ASKING = re.compile(rf"\s(?!(?:{'|'.join(_HAS)})\b){_HOW}\b(?P<rest>.*)", re.I)
-_KIND = re.compile(_SCAM_KIND, re.I)
-_NEGATION = re.compile(r"\b(?:no|not|without|never|nothing|none|zero)\b|n['\u2019]t\b", re.I)
-# A sentence ends at a full stop, even inside quotes or bold, and at a new line.
-_SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
-# Explanations are a few hundred characters; a longer one is left as it is.
-_LONGEST_READ = 2000
-
-
-def _fine_word(m: re.Match) -> str:
-    """The word that calls the message fine, as "typical" in "a typical email", or "" for "safe to
-    open" and "checks out"."""
-    return next((m.group(name).lower() for name in m.re.groupindex if name.startswith("fine") and m.group(name)), "")
-
-
-def _typical(m: re.Match) -> bool:
-    """True when the word that calls the message fine is "typical", which can also say what kind
-    of scam it is. Words like "genuine" or "legitimate" call it fine whatever follows them."""
-    return _fine_word(m) == "typical"
-
-
-def _does_what_a_scam_does(how: str, rest: str) -> bool:
-    """True when what follows `how` names a scam or asks for what a scam asks for, leaving out
-    what a "no" is about ("with no suspicious links", "doesn't use your name and asks for ...").
-    What the message has asks for nothing itself, unless it goes on to: "with a link that asks
-    for your password"."""
-    pieces = (_NO_PART.sub("", piece) for piece in _AND_THEN.split(rest))
-    rest = " ".join(_NEGATION.split(piece, maxsplit=1)[0] for piece in pieces)
-    asking = _ASKING.search(rest) if how.lower() in _HAS else None
-    asks = _ASKS_FOR.search(asking.group("rest")) if asking else how.lower() not in _HAS and _ASKS_FOR.search(rest)
-    return bool(asks or _SCAM_WORD.search(f"{how} {rest}"))
-
-
-def _goes_on_fine(m: re.Match, end: int) -> bool:
-    """False when a message called typical is said to do what a scam does ("a typical email that
-    asks for your bank details") or to come from one ("a typical message from a scammer"), before
-    `end`."""
-    if not _typical(m):
-        return True
-    if _FROM_A_SCAM.match(m.string, m.end(), end):
-        return False
-    then = _GOES_ON.match(m.string, m.end(), end)
-    return not then or not _does_what_a_scam_does(then.group("how"), then.group("rest"))
-
-
-def _fine_in_the_end(m: re.Match, end: int) -> bool:
-    """False when the words of a match name a scam ("a typical phishing email") or what a scam
-    asks for ("a typical request for your password"), or the sentence goes on to before `end`.
-    The sender's name ("this email from Crypto.com") doesn't count, and nor does what follows a
-    "no" ("in that it has no phishing links"). After a calm word that only calls it fine, such as
-    "genuine", what it is about doesn't count ("a genuine alert for suspicious activity"), and its
-    own words count only when they name a scam as what it is ("a genuine phishing email"), not a
-    topic ("a genuine fraud alert")."""
-    if not _goes_on_fine(m, end):
-        return False
-    word = _fine_word(m)
-    plain = word not in _PATTERN
-    cut, about, asks = [], "", False
-    for name in m.re.groupindex:
-        part = m.group(name)
-        if not part or not name.startswith(("who", "about")):
-            continue
-        cut.append(m.span(name))
-        if name.startswith("who") or plain:
-            continue
-        # What it is said to be typical of or for, up to a "no": "typical of emails without links".
-        part = _NEGATION.split(part, maxsplit=1)[0]
-        about += part
-        if word == "typical":
-            # "a typical request for your password", never "a typical alert for a new login"
-            request = re.search(r"\brequests?$", m.string[m.start():m.start(name)], re.I)
-            inner = _HOW_IN.search(m.group(name))
-            asks = asks or bool(request and re.match(r"\s+for\b", part) and _ASKS_FOR.search(part)) or bool(
-                inner and _does_what_a_scam_does(inner.group("how"), inner.group("rest")))
-    words, last = "", m.start()
-    for a, b in sorted(cut):
-        words, last = words + m.string[last:a], b
-    words += m.string[last:m.end()]
-    return not asks and not (_KIND if plain else _SCAM_WORD).search(words) and not _KIND.search(about)
-
-
-def _called_fine(part: str) -> bool:
-    """True when a place in this sentence calls the message fine in the end. What one goes on to
-    say is read up to the next, so a long sentence is never read again from each of them."""
-    claims = list(_CALLS_IT_FINE.finditer(part))
-    ends = [m.start() for m in claims[1:]] + [len(part)]
-    return any(_fine_in_the_end(m, end) for m, end in zip(claims, ends))
-
-
-def sounds_fine(summary: str) -> bool:
-    """True when an AI's explanation calls the message itself fine somewhere, as in
-    "This is a routine receipt", "It is safe to open" or "This isn't a scam"."""
-    summary = summary.strip()
-    if len(summary) > _LONGEST_READ:
-        return False
-    # One space between words, so a long run of spaces is never read again from each place in it.
-    parts = (" ".join(part.split()) for part in _SENTENCE_END.split(summary))
-    return any(_NOT_A_SCAM.search(part) or _called_fine(part) for part in parts)
+    # Our line once, however often this runs, and only before the AI's own words.
+    words = opinion["summary"].removeprefix(NOTE).lstrip()
+    if is_ours(words):
+        return opinion
+    if key == outcome.NOTHING_FOUND:
+        return opinion if words == opinion["summary"] else {**opinion, "summary": words}
+    return {**opinion, "actions": [], "summary": f"{NOTE} {words}".rstrip()}
 
 
 def more_careful(findings=()) -> str:

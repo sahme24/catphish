@@ -138,7 +138,7 @@ def _line(text, limit: int = 600, ours: bool = False) -> str:
 
 
 def _ai_words(summary) -> str:
-    """What the AI review said. Our note before its words has room of its own, so
+    """What the AI review said. Our line before its words has room of its own, so
     the words keep all of theirs."""
     text = str(summary or "")
     if text.startswith(NOTE):
