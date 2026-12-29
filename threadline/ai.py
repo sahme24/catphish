@@ -572,20 +572,26 @@ def apply_opinion(heuristic_score: int, opinion: dict, findings=()) -> dict:
 
 _MORE_CAREFUL = ("The other checks of this message call for more care than this AI review did, "
                  "so the result follows them.")
+_EARLIER = ("An earlier check of this message called for more care than this AI review did, "
+            "so the result follows the earlier one.")
 
 
-def agree_with_result(opinion: dict, key: str, findings=()) -> dict:
+def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = None) -> dict:
     """The opinion with words that fit `key`, the result the person reads
     (outcome.py). Call it last, when every check and list has had its say.
 
     A result can be more serious than the AI's own answer. Then an explanation
     that calls the message fine, or a step like "go ahead and sign in", would
     argue with the result above it. The score isn't touched here.
+
+    `own` is what our checks say without any AI or earlier check. When that is
+    milder than the result, they aren't the reason for it, so they aren't named.
     """
     if outcome.for_score(opinion["risk_score"]) not in outcome.milder_than(key):
         return opinion
     # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
-    return {**opinion, "actions": [], "summary": more_careful(findings)}
+    earlier = own in outcome.milder_than(key)
+    return {**opinion, "actions": [], "summary": _EARLIER if earlier else more_careful(findings)}
 
 
 def more_careful(findings=()) -> str:

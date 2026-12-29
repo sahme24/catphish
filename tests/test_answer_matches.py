@@ -110,6 +110,14 @@ def _fits(result, warned=True):
     assert (result["outcome"]["key"] != "nothing_found") == warned
     assert ("genuine" in said["summary"]) != warned and bool(said["actions"]) != warned
     assert said["summary"] in result["report_markdown"]
+    # The words name what the warning comes from: our checks, or an earlier look.
+    found = [c["name"] for c in result["checks"] if c["status"] in (outcome.HIT, outcome.FAILED)]
+    if said["summary"].startswith("The other checks"):
+        assert set(found) - {outcome.AI_REVIEW, "Earlier check"}
+    return said["summary"]
+
+
+EARLIER = "An earlier check of this message called for more care than this AI review did, "
 
 
 def _unfinished(monkeypatch, *found):
@@ -131,20 +139,34 @@ def test_an_investigation_after_a_check_that_could_not_finish(site, monkeypatch)
         _fits(result, warned)
 
 
-def test_a_second_review_after_one_that_was_worried(site, monkeypatch):
-    monkeypatch.setitem(CALM, "risk_score", 30)
+@pytest.mark.parametrize("worried", [30, 50, 100])
+def test_a_second_review_after_one_that_was_worried(site, monkeypatch, worried):
+    monkeypatch.setitem(CALM, "risk_score", worried)
     first = _scan(site, LUNCH)
     monkeypatch.setitem(CALM, "risk_score", 5)
     again = site.post("/api/explain", json={"case": first}, headers={"X-Anthropic-Key": "sk-ant-api03-" + "k" * 40})
     assert again.status_code == 200, again.text
-    _fits(again.json())
+    assert _fits(again.json()).startswith(EARLIER)
+
+
+@pytest.mark.parametrize("worried", [45, 50, 100])
+def test_an_investigation_after_a_review_that_was_worried(site, monkeypatch, worried):
+    """No check of ours found anything: only the earlier AI answer called for care."""
+    _, result = _investigate(site, monkeypatch, 4000, raw=LUNCH, earlier=worried)
+    assert result["rules_verdict"] == "LIKELY CLEAN" and sum(f["weight"] for f in result["findings"]) == 0
+    assert _fits(result).startswith(EARLIER)
+
+
+def test_what_the_checks_found_is_named_also_after_a_worried_review(site, monkeypatch):
+    _, result = _investigate(site, monkeypatch, 5, CAFE, raw=LUNCH, earlier=50)
+    assert _fits(result).endswith("What counted most: Newly registered domain.")
 
 
 def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
     monkeypatch.setitem(CALM, "risk_score", 60)
     _scan(site, LUNCH)
     monkeypatch.setitem(CALM, "risk_score", 0)
-    _fits(_scan(site, LUNCH))
+    assert _fits(_scan(site, LUNCH)).startswith(EARLIER)
 
 
 def test_a_sender_you_trust_or_block(site, monkeypatch):
@@ -283,6 +305,26 @@ def test_new_websites_count_the_same_in_a_scan_and_an_investigation(monkeypatch,
     assert later.score == scanned.score
     if days == 5 and sites == SITES[:1]:
         assert (before, later.score) == (0, 25)
+
+
+@pytest.mark.parametrize("days", [5, 30, 31, 90, 180, 181])
+@pytest.mark.parametrize("unfinished", [False, True])
+def test_an_investigation_never_warns_more_than_a_scan_that_knew_the_same(site, monkeypatch, days, unfinished):
+    """The same lunch invitation, with the cafe's website looked up in the scan or in the investigation."""
+    def looks_up(*known):
+        def checks(*args, activity=None, **kwargs):
+            activity.append(outcome.activity(outcome.REDIRECTS, 1, 0 if unfinished else 1))
+            return [f for f in known if f]
+        monkeypatch.setattr(scanner, "reputation_findings", checks)
+    monkeypatch.setattr(app_module, "_DEEP_DAILY_LIMIT", 10)
+    looks_up(reputation.age_finding("maplecafe.example", days))
+    knew = _scan(site, LUNCH + "knew")
+    looks_up()
+    for earlier in (0, 15, 30):
+        _, result = _investigate(site, monkeypatch, days, CAFE, raw=LUNCH + str(earlier), earlier=earlier)
+        assert result["score"] <= knew["score"]
+        assert knew["outcome"]["key"] not in outcome.milder_than(result["outcome"]["key"])
+    assert (knew["score"] >= 20) == (days <= 30 or unfinished and days <= 180)
 
 
 def test_the_same_thing_found_twice_counts_once(site, monkeypatch):
