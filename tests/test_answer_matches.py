@@ -156,6 +156,26 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This is a normal email asking you to update your billing details.",
     "This is a typical email from the Crypto.com team.",
     "This is a typical email to reset your password.",
+    "This email is legitimate because DMARC and SPF pass on the sender's domain.",
+    "This message is genuine because it comes from your bank.",
+    "This email is safe because it contains no suspicious links.",
+    "This email is legitimate since SPF and DMARC both pass.",
+    "This email is legitimate (DMARC and SPF pass).",
+    "**This email is legitimate**.",
+    "This is a genuine security alert for suspicious activity on your account.",
+    "This is a legitimate notification of suspicious login activity.",
+    "This is a genuine confirmation of your wire transfer.",
+    "This is a genuine receipt for your gift card purchase.",
+    "This is a legitimate receipt for your bitcoin purchase.",
+    "This is a genuine fraud alert from your bank.",
+    "This is a legitimate phishing test email from your IT team.",
+    "This is a routine security alert for suspicious activity on your account.",
+    "This is a typical receipt for your gift card purchase.",
+    "This is a typical alert for a login from a new device.",
+    "This is a typical email from your bank's fraud team.",
+    "This is a typical email from a crypto exchange.",
+    "This is a typical email from scamwatch.gov.au.",
+    "This is typical because it is a monthly newsletter.",
     # A warning can start out the same way. Its words stay, with the note before them.
     "This looks legitimate, but the link goes to a look-alike site.",
     "This looks legitimate at first.",
@@ -242,9 +262,41 @@ def test_words_that_call_a_message_fine(words):
     "This is a typical email of this kind that asks for your password.",
     "This is typical of emails that ask for your password.",
     "This is typical for emails that don't use your name and ask for your password.",
+    "This is a typical message from scammers.",
+    "This is a typical email from someone pretending to be your bank.",
+    "This is a typical email with a link that asks for your password.",
+    "This is a typical email that looks urgent, and asks for your password.",
+    "This is a typical email that does not come from your bank, asking for your password.",
+    "This is typical because it asks for your password.",
+    "This is typical, because the sender is spoofed.",
+    "This is a typical newsletter, but it asks for your password.",
+    "This is a typical email from TD Bank, but the link goes to a fake site.",
+    "This is a typical email leading to a suspicious login page.",
+    "This is a typical fraudulent alert.",
+    "This is a typical suspicious email.",
+    "This is typical of gift card scams.",
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
+
+
+CALM_WORDS = ["genuine", "legitimate", "legit", "authentic", "safe", "harmless", "benign", "normal", "ordinary",
+              "routine", "real", "trustworthy", "standard", "typical", "simple", "official", "valid", "fine", "okay"]
+
+
+@pytest.mark.parametrize("word", CALM_WORDS)
+@pytest.mark.parametrize("then", ["because it comes from your bank", "since SPF and DMARC pass", "(DMARC and SPF pass)",
+                                  "- DMARC and SPF pass", "despite the urgent tone", "so you can open it"])
+def test_every_calm_word_with_a_reason_after_it(word, then):
+    assert ai.sounds_fine(f"This email is {word} {then}.")
+
+
+@pytest.mark.parametrize("word", CALM_WORDS)
+@pytest.mark.parametrize("about", ["security alert for suspicious activity on your account", "receipt for your gift card "
+                                   "purchase", "fraud alert from your bank", "notice of a fraudulent charge on your card"])
+def test_every_calm_word_with_a_scam_topic(word, about):
+    article = "an" if word[0] in "aeiou" else "a"
+    assert ai.sounds_fine(f"This is {article} {word} {about}.")
 
 
 def test_long_answers_are_read_quickly():
@@ -257,6 +309,10 @@ def test_long_answers_are_read_quickly():
     found = {words: ai.sounds_fine(words) for words in [*spaced, *crowded]}
     assert time.perf_counter() - start < 0.5
     assert {words: found[words] for words in spaced} == spaced
+    # An answer far longer than any explanation is left as it is, without reading it first.
+    start = time.perf_counter()
+    assert not ai.sounds_fine("This is genuine. " * 300_000)
+    assert time.perf_counter() - start < 0.2
 
 
 @pytest.mark.parametrize("words", [f" {ai.NOTE} This email is legitimate.", f"\n{ai.NOTE} This email is legitimate.",
