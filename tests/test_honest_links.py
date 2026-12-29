@@ -395,6 +395,18 @@ def test_a_long_sender_name_is_read_once_for_all_its_links(monkeypatch):
     assert whole.count(True) <= 2
 
 
+@pytest.mark.parametrize("home", ["a." * 2_000 + "riverclub.ca", "1." * 2_000 + "1", "." * 4_000, "a" * 4_000 + ".com"])
+def test_plain_links_are_not_compared_with_the_sender(monkeypatch, home):
+    real, asked = mail_links._same_shop, []
+
+    def same_shop(*args):
+        asked.append(args[0])
+        return real(*args)
+    monkeypatch.setattr(mail_links, "_same_shop", same_shop)
+    page = "".join(a(f"https://news.example/item/{i}") for i in range(300))
+    assert len(mail_links.read("", [page], "news@" + home, True)) == 300 and asked == []
+
+
 def test_an_empty_link_next_to_a_broken_one_still_counts():
     assert weight(mail(a("http://") + a("https://[broken/x"))) >= 10
 

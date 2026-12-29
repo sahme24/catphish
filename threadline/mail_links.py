@@ -50,17 +50,17 @@ _ENDINGS = SUSPICIOUS_TLDS.union(_PLAIN, _WORDLIKE, (
     "today", "life", "group", "global", "email", "website", "space", "cloud", "tech", "digital", "agency", "services"))
 
 
-def _is_mail_link(url: str, texts: list[str], home: str) -> bool:
+def _is_mail_link(url: str, texts: list[str], home: str, home_site: str) -> bool:
     """True if a link is an email address with http in front of it, at the
-    sender's own site or shown as exactly that address. Not if the name before
-    the @ is a website or a company."""
+    sender's own site (`home`, on `home_site`) or shown as exactly that address.
+    Not if the name before the @ is a website or a company."""
     match = _MAIL_LINK.fullmatch(url)
     if not match:
         return False
     address, name, host = (part.lower() for part in match.groups())
     site, shown = _registered_domain(host), {text.strip().lower().removeprefix("mailto:") for text in texts} - {""}
     # More in front of the site is where another site's name can be written.
-    if host.removeprefix("www.") not in (site, home) or site != _registered_domain(home) and shown != {address}:
+    if host.removeprefix("www.") not in (site, home) or site != home_site and shown != {address}:
         return False
     parts = re.split(r"[._-]", name)
     if len(name) > 30 or "." in name and (len(parts[-1]) < 3 or parts[-1] in _ENDINGS):
@@ -127,9 +127,10 @@ def _only_counted(end: str, text: str, home: str, home_site: str) -> bool:
     return bool(shown) and {site.removeprefix("www.") for site in shown} <= {home, home_site}
 
 
-def _same_shop(domain: str, home_site: str) -> bool:
-    """The sender's own site, or the same name with another country's ending."""
-    return domain == home_site or bool(home_site) and domain.split(".")[0] == home_site.split(".")[0] and \
+def _same_shop(domain: str, home_site: str, home_label: str) -> bool:
+    """The sender's own site, or the same name with another country's ending. `home_label`
+    is the sender's site up to its first dot."""
+    return domain == home_site or bool(home_site) and domain.partition(".")[0] == home_label and \
         domain.rsplit(".", 1)[-1] not in SUSPICIOUS_TLDS and not is_shared_site(domain)
 
 
@@ -154,7 +155,9 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
     found, pictures = collect_urls(body_text, *pages)
     home = sender.rsplit("@", 1)[-1].lower()
     home = "" if home in FREEMAIL or is_shared_site(home) else home
-    home_site = _registered_domain(home)   # once, however long the sender's name and however many links
+    # Once, however long the sender's name and however many links there are.
+    home_site = _registered_domain(home)
+    home_label = home_site.partition(".")[0]
     links: list[UrlInfo] = []
     empty = [url for url in found if _EMPTY.fullmatch(url)]
 
@@ -163,9 +166,9 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
         # one that lies is enough.
         domain = _domain(way.end)
         once = dict.fromkeys(URL_RE.sub(lambda m: _unstick(refang(m[0]))[0], text) if "://" in text else "" for text in texts)
-        own = home and (domain == home_site or proven and _same_shop(domain, home_site))
         lies = (text for text in once if text and _other_site(domain, text, counters=True)
-                and not (own and _short_link_shown(way.end, text, found)))
+                and not (home and (domain == home_site or proven and _same_shop(domain, home_site, home_label))
+                         and _short_link_shown(way.end, text, found)))
         worst = first = next(lies, "")
         if proven and home and first and (domain in _COUNTERS or _COUNTER_PAGE.match(way.end)):
             worst = next((text for text in chain((first,), lies) if not _only_counted(way.end, text, home, home_site)), "")
@@ -173,7 +176,7 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
         # Phishing keeps its logos on storage anyone can rent, so there a long address still counts.
         if NESTED in info.flags and url in pictures and _PICTURE_RE.search(_safe_urlparse(url).path) and not is_shared_site(info.domain):
             info.flags.remove(NESTED)
-        if USERINFO in info.flags and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(way.steps[-1], texts, home):
+        if USERINFO in info.flags and set(info.flags) <= {USERINFO, PLAIN_HTTP} and _is_mail_link(way.steps[-1], texts, home, home_site):
             info.flags.remove(USERINFO)
         if first and not worst:
             info.flags.append(f"link text shows {_other_site(domain, first, counters=True)} but goes through {COUNTER}")
