@@ -156,9 +156,9 @@ def test_a_link_belongs_to_the_part_it_stands_in(line):
     m.set_content(page, subtype="html")
     note, inner = note_and_first_sent(parse_email(m.as_bytes()))
     sites = ["pineexchange.example", "fintechforum.example"]
-    assert _links_above(note, inner, sites) == sites[:1]
+    assert _links_above(note, inner, sites) == (sites[:1], True)
     # A note without a link of its own means the one below it.
-    assert _links_above(note, inner, sites[1:]) == sites[1:]
+    assert _links_above(note, inner, sites[1:]) == (sites[1:], True)
 
 
 def test_a_forward_with_a_site_for_every_link_is_read_in_time():
@@ -177,6 +177,22 @@ def test_a_forward_with_a_site_for_every_link_is_read_in_time():
         page = head + "".join(f'<a href="http://&#97;{site[1:]}/">y</a>' for site in sites) + "~" * (1000 * n)
         forwards[n] = replace(note, pages=[page]), ["first.example", *sites]
     assert growth(lambda n: _links_above(forwards[n][0], inner, forwards[n][1]), 100, 800) < 3
+
+
+@pytest.mark.parametrize("sites", [["sign-here.example", "docusign.net"], ["docusign.net", "sign-here.example"]])
+def test_a_docusign_link_that_may_be_below_clears_no_copy(monkeypatch, sites):
+    """A copy of a DocuSign email that passes on another one, with DocuSign's own link only
+    in the part below, is still a copy, even when the note is too long to look for every site."""
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Ana <ana@home.example>", "Fwd: hello"
+    m.set_content("<html><body><p>Please review the document. Do not share this email. DocuSign</p>"
+                  "<p><a href='http://sign-here.example/x'>Open</a></p><p>From: Bo &lt;bo@far.example&gt;<br>Date: Monday<br>"
+                  "Subject: hello</p><p>Hi <a href='http://docusign.net/a'>here</a></p></body></html>", subtype="html")
+    email = parse_email(m.as_bytes())
+    assert [f.title for f in imposter_findings(email, sites)] == ["Copies a DocuSign email"]
+    # Only the first site is looked for now, wherever DocuSign's link stands.
+    monkeypatch.setattr("threadline.imposters._MOST_SEARCHED", 1)
+    assert [f.title for f in imposter_findings(email, sites)] == ["Copies a DocuSign email"]
 
 
 def test_ordinary_message_has_nothing_passed_on():

@@ -242,14 +242,16 @@ def _lost_service(email: ParsedEmail, text: str, sender: str, hosts: list[str]) 
     return None
 
 
-def _signing(email: ParsedEmail, text: str, sender: str, hosts: list[str]) -> Finding | None:
-    """DocuSign's own layout, sent by someone else and leading somewhere else."""
+def _signing(email: ParsedEmail, text: str, sender: str, hosts: list[str], sure: bool = True) -> Finding | None:
+    """DocuSign's own layout, sent by someone else and leading somewhere else. `sure`
+    says every one of `hosts` is known to be a site the email itself leads to."""
     if not re.search(r"docu ?sign|e-?sign", text, re.I) or from_brand(email, _SIGNING):
         return None
     marks = sum(bool(p.search(text)) for p in _SIGN_LAYOUT)
     # A thorough copy loads DocuSign's own pictures and help pages, so a link
-    # there only clears an email that shares a little of the wording.
-    known = any(h == d or h.endswith("." + d) for h in hosts for d in _SIGNING)
+    # there only clears an email that shares a little of the wording. One that
+    # may belong to another email passed on below doesn't.
+    known = sure and any(h == d or h.endswith("." + d) for h in hosts for d in _SIGNING)
     if not hosts or marks < (3 if known else 2):
         return None
     return Finding(
@@ -348,8 +350,10 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
     parts = note_and_first_sent(email)
     if parts:
         note, inner = parts
-        found = borrowed_name(inner, inner.from_addr.rsplit("@", 1)[-1].lower()) or _imposter(inner, hosts, True) or \
-            _imposter(note, _links_above(note, inner, hosts))
+        found = borrowed_name(inner, inner.from_addr.rsplit("@", 1)[-1].lower()) or _imposter(inner, hosts, True)
+        if not found:
+            links, sure = _links_above(note, inner, hosts)
+            found = _imposter(note, links, sure=sure)
     elif start := _PASSED_ON.search(email.body_seen[:20_000]):
         # An answer to an earlier email. What the sender wrote above that is still theirs to answer for.
         above = email.body_seen[:start.start()]
@@ -363,9 +367,9 @@ def imposter_findings(email: ParsedEmail, hosts: list[str], named: bool = False)
 _MOST_SEARCHED = 100_000_000
 
 
-def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> list[str]:
-    """The sites that the note above a passed-on email leads to. A note without a link
-    of its own means the ones below it."""
+def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> tuple[list[str], bool]:
+    """The sites that the note above a passed-on email leads to, and whether each one was
+    looked for. A note without a link of its own means the ones below it."""
     above, below = note.body_seen.lower(), inner.body_seen.lower()
     # A web page hides most addresses behind words, so there its source says where they are.
     page, sender = "\n".join(note.pages).lower(), inner.from_addr or inner.from_display.lower()
@@ -373,22 +377,24 @@ def _links_above(note: ParsedEmail, inner: ParsedEmail, hosts: list[str]) -> lis
         above, below = page[:starts], page[starts:]
     # Each site is looked for once, however many links lead there. Sites past that limit
     # stay among the ones the note leads to.
-    sites = list(dict.fromkeys(hosts))[:max(1, _MOST_SEARCHED // (len(above) + len(below) + 1))]
-    shown_above = {site for site in sites if site in above}
+    sites = list(dict.fromkeys(hosts))
+    searched = sites[:max(1, _MOST_SEARCHED // (len(above) + len(below) + 1))]
+    sure = len(searched) == len(sites)
+    shown_above = {site for site in searched if site in above}
     if not shown_above:
-        return hosts
-    only_below = {site for site in sites if site not in shown_above and site in below}
-    return [host for host in hosts if host not in only_below]
+        return hosts, sure
+    only_below = {site for site in searched if site not in shown_above and site in below}
+    return [host for host in hosts if host not in only_below], sure
 
 
-def _imposter(email: ParsedEmail, hosts: list[str], passed_on: bool = False) -> Finding | None:
+def _imposter(email: ParsedEmail, hosts: list[str], passed_on: bool = False, sure: bool = True) -> Finding | None:
     sender = email.from_addr.rsplit("@", 1)[-1].lower()
     for end, text in enumerate(_readings(email)):
         found = None
         if sender:
             # A calendar invitation counts as forwarded, and scammers put "FW:" on a
             # message nobody forwarded, so these two don't stop for it.
-            found = _signing(email, text, sender, hosts) or _renewal(email, text, sender)
+            found = _signing(email, text, sender, hosts, sure) or _renewal(email, text, sender)
             if not found and not _REPLY.match(email.subject):
                 found = _claimed(email, text) or not end and not talks_about_large_sums(email, text) and _fortune(text) or _lost_service(email, text, sender, hosts)
         found = found or offer_findings(email, text, hosts, _fake_reply(email) or passed_on, passed_on or group_mail(email))
