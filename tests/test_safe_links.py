@@ -53,7 +53,7 @@ def test_anything_else_stays_as_it_is(url):
 def test_decoding_adds_nothing_a_link_can_not_hold():
     url = "https://a.example/x\r\nHost: b\"'<script>\x00"
     assert unwrap_safe_link(wrapped(url)) == (
-        "https://a.example/x%0D%0AHost:%20b%22%27%3Cscript%3E%00")
+        "https://a.example/xHost:%20b%22%27%3Cscript%3E")
 
 
 def test_it_stops_after_a_few_layers():
