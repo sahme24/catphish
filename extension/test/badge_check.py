@@ -25,6 +25,7 @@ import zipfile
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 from playwright.sync_api import sync_playwright
 
@@ -176,7 +177,10 @@ class Stub(BaseHTTPRequestHandler):
         pass
 
     def cors(self):
-        self.send_header("Access-Control-Allow-Origin", self.headers.get("Origin") or "*")
+        origin = self.headers.get("Origin") or "*"
+        if "\r" in origin or "\n" in origin:
+            return
+        self.send_header("Access-Control-Allow-Origin", origin)
         self.send_header("Access-Control-Allow-Credentials", "true")
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.send_header("Access-Control-Allow-Methods", "POST")
@@ -296,6 +300,12 @@ results = []
 def check(name, cond, extra=""):
     results.append((name, bool(cond)))
     print(("PASS " if cond else "FAIL ") + name + (f"  [{extra}]" if extra and not cond else ""))
+
+
+for ending in ("\r", "\n", "\r\n", "\r\n "):
+    sent = {}
+    Stub.cors(SimpleNamespace(headers={"Origin": "https://example.org" + ending}, send_header=sent.__setitem__))
+    check(f"stub omits a multiline origin ({ending!r})", "Access-Control-Allow-Origin" not in sent)
 
 
 def walk(node):
