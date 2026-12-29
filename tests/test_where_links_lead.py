@@ -8,6 +8,7 @@ import re
 import socket
 import threading
 import time
+from html.parser import HTMLParser
 from urllib.parse import quote
 
 import pytest
@@ -85,17 +86,26 @@ UNCHANGED = ["https://shop.example", "https://shop.example/a?b=c\\d#e\\f", "HTTP
              "https://site.top./x", "http://", "", "mailto:a\\b@shop.example", "//shop.example\\x", "tel:+1"]
 
 
+def how_busy():
+    """How much slower than usual this machine is right now: the same work of
+    Python's own, which takes 0.1 second when nothing else runs. Never under 1."""
+    start = time.process_time()
+    HTMLParser().feed('<p>Hi</p> <a href="https://shop.example/a?b=c">x</a>\n' * 6000)
+    return max(1, (time.process_time() - start) / 0.1)
+
+
 def within(seconds, run):
-    """What `run` gives, if it takes no longer than this. Anything else on the machine
-    only makes a try slower, so the fastest of three counts, each without what the last one kept."""
+    """What `run` gives, if it takes no longer than this on a machine with nothing else to
+    do. The fastest of three tries counts, each without what the last one kept."""
     best = float("inf")
     for _ in range(3):
         for kept in vars(urlscan).values():
             if hasattr(kept, "cache_clear"):
                 kept.cache_clear()
-        start = time.process_time()
+        busy, start = how_busy(), time.process_time()
         gives = run()
-        best = min(best, time.process_time() - start)
+        took = time.process_time() - start
+        best = min(best, took / ((busy + how_busy()) / 2))
         if best < seconds:
             break
     assert best < seconds
@@ -659,17 +669,17 @@ def test_google_links_full_of_spaces_take_no_time():
 OUTLOOK = "nam01.safelinks.protection.outlook.com/?url="
 
 
-@pytest.mark.parametrize("start, spaces, seconds", [
-    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), safe=""), 700, 3),
-    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), safe=""), 100, 3),
-    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
-    ("https:///" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
-    ("https:\\\\" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
-    ("https:/\\" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3),
-    ("https:/" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300, 3)])
-def test_links_wrapped_more_than_once_take_no_time(start, spaces, seconds):
+@pytest.mark.parametrize("start, spaces", [
+    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), safe=""), 700),
+    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), safe=""), 100),
+    ("\n https://" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300),
+    ("https:///" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300),
+    ("https:\\\\" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300),
+    ("https:/\\" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300),
+    ("https:/" + OUTLOOK + quote("https://" + OUTLOOK, safe=""), 300)])
+def test_links_wrapped_more_than_once_take_no_time(start, spaces):
     page = many(lambda i: f'<a href="{start}https:/h{i}.top/{chr(0x3000) * spaces}y">x</a>', 1_480_000)
-    found = within(seconds, lambda: urlscan.collect_urls("", page))[0]
+    found = within(2.3, lambda: urlscan.collect_urls("", page))[0]
     assert any(analyze_url(url).domain == "h7.top" for url in list(found)[:20])
 
 
@@ -690,10 +700,13 @@ def test_the_end_of_a_long_name_is_always_shown(name, start):
     assert not re.search(r"""[\s<>"']""", info.defanged) and is_sensitive_link(info.url) and not may_ask_to_open(info.url)
 
 
-def test_a_check_of_time_is_not_fooled_by_one_slow_try(monkeypatch):
-    clock = iter([0, 9, 9, 10])
-    monkeypatch.setattr(time, "process_time", lambda: next(clock))
-    assert within(2, lambda: "done") == "done"
-    clock = iter([0, 9, 9, 18, 18, 27])
-    with pytest.raises(AssertionError):
-        within(2, lambda: "done")
+def test_a_check_of_time_allows_for_a_busy_machine_only(monkeypatch):
+    def tries(*seconds, busy=1):
+        clock = iter([at for took in seconds for at in (0, took)])
+        monkeypatch.setitem(globals(), "how_busy", lambda: busy)
+        monkeypatch.setattr(time, "process_time", lambda: next(clock))
+        return within(2, lambda: "done")
+    assert tries(1) == tries(9, 1) == tries(9, 9, 1) == tries(3, busy=2) == "done"
+    for slow in (lambda: tries(3, 3, 3), lambda: tries(9, 9, 9, busy=2)):
+        with pytest.raises(AssertionError):
+            slow()
