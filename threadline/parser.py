@@ -14,8 +14,9 @@ import pkgutil
 import re
 import unicodedata
 import secrets
+import sys
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from email.feedparser import FeedParser
 from email.parser import BytesHeaderParser
@@ -28,7 +29,7 @@ import idna
 from . import htmltext
 from .attachments import riskiest
 from .models import tidy
-from .names_in import Names
+from .names_in import LinksIn
 
 
 # Every part takes time, and every line is compared with each part it stands in.
@@ -52,6 +53,8 @@ _PART_READ = 200
 _COMPARED_READ = 10
 _WORK_FREE = 100_000
 _WORDS_KEPT = 500_000
+# Each part of an email takes at least this much room, besides its text.
+_PART_ROOM = 450
 # Lines Python leaves out among the headers, kept to be read.
 _MAX_LEFT_OUT = 10_000
 # Longer headers are cut, but not the ones that say who sent it or how to read it.
@@ -1126,20 +1129,19 @@ def _no_headers(raw: bytes) -> bool:
     return not BytesHeaderParser(policy=compat32).parsebytes(raw[:_HEADERS_READ]).keys()
 
 
-def _held(part: EmailMessage) -> list[tuple[str, str, bool | None]]:
-    """What a part that doesn't show may hold, where it goes, and when it counts. Its own reading
-    and its text as written in base64 show when they're words. Another reading that holds words is
-    checked on its own, as for a part that shows. Another one with spaces is read for its links.
-    So is a link alone, when what was pasted allows it (False): a file of data has no spaces either,
-    and its links count only when they stand in the paste as written (True). None counts always.
-    A real picture has no spaces, or bytes no one types."""
+def _held(part: EmailMessage, alone: Callable[..., bool]) -> list[tuple[str, str]]:
+    """What a part that doesn't show may hold, and where it goes. Its own reading and its text as
+    written in base64 show when they're words. Another reading that holds words is checked on its
+    own, as for a part that shows. Another one with spaces is read for its links. So is a link
+    alone, when `alone` says so: a file of data has no spaces either. A real picture has no
+    spaces, or bytes no one types."""
     readings, words = _part_texts(part)
     # Its text as written, such as quoted-printable with "=3D" in its links, is how it was pasted.
     written = [] if part.get("Content-Transfer-Encoding") == "base64" else [_as_written(part.written)]
     as_written = [(text, "links") for text in written if "://" in text and _few_odd(text)]
     if any(_data(text) for text in readings):
-        return [(text, "links", True) for text in readings if "://" in text] + [
-            (text, place, True) for text, place in as_written]
+        return [(text, "links") for text in readings if "://" in text and alone(text, data=True)] + [
+            (text, place) for text, place in as_written if alone(text, data=True)]
     held = [(text, "shows") for text in (*_written(part), readings[0])]
     held += [(text, "also" if words else "links") for text in readings[1:]]
     found = []
@@ -1147,10 +1149,10 @@ def _held(part: EmailMessage) -> list[tuple[str, str, bool | None]]:
         if not _few_odd(text):
             continue
         if place != "links" and " " in text.strip():
-            found.append((text, place, None))
-        elif "://" in text:
-            found.append((text, "links", None if " " in text.strip() else False))
-    return found + [(text, place, False) for text, place in as_written]
+            found.append((text, place))
+        elif "://" in text and (" " in text.strip() or alone(text)):
+            found.append((text, "links"))
+    return found + [(text, place) for text, place in as_written if alone(text)]
 
 
 def _read_parts(part: EmailMessage, texts: list, pages: list, hidden: list, also: list,
@@ -1277,17 +1279,18 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # written.
         pasted = raw.decode("utf-8", "replace") if above.strip() or _no_headers(raw) else ""
         words_above = bool(above.strip())
-        held = [item for part in parts if (part is msg or not part.get_filename()) and not part.is_multipart()
-                and not _shown(part) and part.get_content_type() not in _NOT_WORDS for item in _held(part)]
-        # Thousands of parts would each search the whole paste, so their links are all found in one reading.
-        written = set()
-        if pasted:
-            asked = dict.fromkeys(text.strip() for text, _, data in held if data is not None and (data or not words_above))
-            # Finding them together takes room, so never much more than the paste itself takes.
-            written = Names(list(asked), room=len(pasted) // 4).found_in(pasted)
+        # Thousands of parts would each search the whole paste. Their links are found in pieces of
+        # it, which take no more than a part of the room the paste and its parts take already.
+        paste = LinksIn(pasted, 2 * (sys.getsizeof(pasted) + (len(source) if source is not raw else 0) + sum(
+            _PART_ROOM + len(getattr(part, "written", "")) for part in parts)) // 5)
+
+        def alone(text: str, data: bool = False) -> bool:
+            return bool(pasted) and (words_above and not data or text.strip() in paste)
+
         into = {"shows": (texts,), "also": (also, links), "links": (links,)}
-        for text, place in dict.fromkeys((text, place) for text, place, data in held if data is None or bool(pasted) and (
-                words_above and not data or text.strip() in written)):
+        for text, place in dict.fromkeys(held for part in parts if (part is msg or not part.get_filename())
+                                         and not part.is_multipart() and not _shown(part)
+                                         and part.get_content_type() not in _NOT_WORDS for held in _held(part, alone)):
             if kept := _within(text, msg.policy, len(into[place])):
                 for found in into[place]:
                     found.append(kept)
