@@ -8,6 +8,7 @@ import time
 import tracemalloc
 
 import pytest
+from growth import growth
 
 from threadline.parser import parse_email
 from threadline.scanner import SUSPICIOUS_AT, scan
@@ -189,6 +190,31 @@ def test_a_link_in_quoted_printable_after_an_empty_first_line_is_found(kind, bod
             + body.format(link=link))
     case = scan(text, offline=True)
     assert link in links(case) and case.score >= SUSPICIOUS_AT
+
+
+def test_a_paste_with_a_link_in_thousands_of_hidden_parts_is_read_in_time():
+    """Each hidden part's link is looked for once, and only so far: a long paste with a different
+    link in each of thousands of parts no mail program shows isn't searched again for each one."""
+    def paste(n):
+        parts = "".join(f"--b\nContent-Type: a/b\nContent-Transfer-Encoding: base64\n\n"
+                        f"{base64.b64encode(f'://{i:05}aaaaaaaa'.encode()).decode()}\n" for i in range(n))
+        return ("\nFrom: a@b.example\nSubject: x\nMIME-Version: 1.0\nContent-Type: multipart/mixed; boundary=b\n\n"
+                f"{parts}--b\nContent-Type: a/b\n\n{'a' * 1000 * n}\n--b--\n").encode()
+    pastes = {n: paste(n) for n in (150, 1200)}
+    # Reading each part takes as long as searching it here, so a search per part over the whole paste comes to about 4.
+    assert growth(lambda n: parse_email(pastes[n]), 150, 1200) < 2.5
+
+
+def test_a_link_written_in_a_paste_too_long_to_search_is_still_checked(monkeypatch):
+    # Only the first hidden part's link is looked for in the paste now.
+    monkeypatch.setattr("threadline.parser._MOST_SEARCHED", 1)
+    coded = base64.b64encode(b"://00001aaaaaaaa").decode()
+    text = ("\nFrom: Monitor <alerts@status.example>\nTo: me@home.example\nSubject: Status\nMIME-Version: 1.0\n"
+            "Content-Type: multipart/mixed; boundary=b\n\n"
+            f"--b\nContent-Type: image/png\nContent-Transfer-Encoding: base64\n\n{coded}\n"
+            f"--b\nContent-Type: image/png\nContent-Transfer-Encoding: 7bit\n\n{LINK}\n--b--\n")
+    case = scan(text, offline=True)
+    assert links(case) == [LINK] and case.score >= SUSPICIOUS_AT
 
 
 def test_hz_letters_without_their_end_signs_in_a_picture_dont_show_as_words():
