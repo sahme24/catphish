@@ -299,13 +299,15 @@ jobs:
           USER root
           COPY pins.txt /tmp/gate-pins.txt
           RUN python -I -m pip install --no-cache-dir --no-deps -r /tmp/gate-pins.txt
+          # The site's code goes on the path after Python's own modules and the packages, so
+          # no file of it can load in place of one of them. The gate's second Python needs it too.
+          RUN python -I -c "import pathlib, sysconfig; pathlib.Path(sysconfig.get_path('purelib'), 'zz-catphish-app.pth').write_text('/app\n')"
           USER appuser
           EOF
 
-          # The gate starts a second Python from /gate. It also needs /app.
           docker run --rm --network none -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
-            -e REPORTIT_SANDBOX=off -e PYTHONPATH=/app -v "$gate:/gate:ro" \
-            -w /app --entrypoint python reportit:gate -m pytest -q -p no:cacheprovider \
+            -e REPORTIT_SANDBOX=off -v "$gate:/gate:ro" \
+            -w /app --entrypoint python reportit:gate -I -m pytest -q -p no:cacheprovider \
             -c /dev/null --rootdir=/gate /gate/tests/test_ai_gate.py | tee "$RUNNER_TEMP/image-gate.txt"
           grep -Eq '[1-9][0-9]* passed' "$RUNNER_TEMP/image-gate.txt"
 

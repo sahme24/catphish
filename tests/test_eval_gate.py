@@ -254,11 +254,37 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"threadline/rules.py": "import os\nX = os.environ.get('REPORT' + 'IT_SANDBOX')\n"}, "how it is run"),
     ({"threadline/rules.py": "import hashlib\nX = {'0123456789abcdef'}\n"}, "how it is run"),
     ({"tests/gate/results.json": '{"scam": {"a": 20}, "ordinary": {"b": 0}}'}, "results got weaker"),
+    # Names that Python 3.13 or 3.14 has and this one may not.
+    ({"_colorize.py": ""}, "top of the repo"),
+    ({"_colorize/__init__.py": ""}, "top of the repo"),
+    ({"_opcode_metadata.py": ""}, "top of the repo"),
+    ({"_pyrepl/__init__.py": ""}, "top of the repo"),
+    ({"annotationlib.py": ""}, "top of the repo"),
+    ({"compression/__init__.py": ""}, "top of the repo"),
+    ({"mypkg/__init__.py": "", "mypkg/a.py": "X = 1\n"}, "top of the repo"),
 ])
 def test_branches_that_need_the_owner(tmp_path, files, expect):
     git = _repo(tmp_path)
     problems = _check(tmp_path, git, files)
     assert any(expect in p for p in problems), problems
+
+
+def test_new_folders_test_helpers_and_parts_of_our_package_need_no_owner(tmp_path):
+    git = _repo(tmp_path)
+    assert _check(tmp_path, git, {"screens/shot.txt": "x", "docs/notes.md": "x", "tests/helpers.py": "X = 1\n",
+                                  "tests/billing/test_billing.py": "def test_b():\n    assert 1\n",
+                                  "threadline/new_rule.py": "X = 1\n"}) == []
+
+
+@pytest.mark.parametrize("path, module", [
+    ("_colorize.cpython-313-x86_64-linux-gnu.so", ("", ["_colorize"])),
+    ("speed.abi3.so", ("", ["speed"])),
+    ("tests/fast.cp314-win_amd64.pyd", ("tests/", ["fast"])),
+    ("threadline/fast.pypy310-pp73-x86_64-linux-gnu.so", ("", ["threadline", "fast"])),
+    ("foo.bar.so", None),
+])
+def test_a_module_built_for_another_python_is_still_a_module(path, module):
+    assert gate._module(path) == module
 
 
 def test_no_file_can_load_in_place_of_a_name_the_check_lets_through(tmp_path):
@@ -386,10 +412,15 @@ def test_a_name_only_the_tests_have_needs_the_owner(tmp_path):
     assert sorted(p for p in problems if "takes the name" in p) == [
         "takes the name of something the tests load: tests/e2e/helper.py",
         "takes the name of something the tests load: tests/time.py"]
-    # A helper only the tests use is fine, and so is a new file of ours that reaches the server.
+    # A helper only the tests use is fine, and so is a new file of ours in our package. A new one at
+    # the top of the repo needs the owner, even when our own code loads it.
     (fresh := tmp_path / "fresh").mkdir()
-    assert _check(fresh, _repo(fresh), {"tests/test_more.py": "import helper_x\n", "tests/helper_x.py": "X = 1\n",
-                                        "threadline/rules.py": tries.format("worker_two"), "worker_two.py": "X = 1\n"}) == []
+    git = _repo(fresh)
+    assert _check(fresh, git, {"tests/test_more.py": "import helper_x\n", "tests/helper_x.py": "X = 1\n",
+                               "threadline/rules.py": "from threadline import worker_two\nRULES = []\n",
+                               "threadline/worker_two.py": "X = 1\n"}) == []
+    assert _check(fresh, git, {"threadline/rules.py": tries.format("worker_three"), "worker_three.py": "X = 1\n"}) == [
+        "adds a module at the top of the repo, where it can take the name of one of Python's own: worker_three.py"]
 
 
 def test_extension_code_loading_a_test_helper_needs_the_owner(tmp_path):
