@@ -487,8 +487,9 @@ def offer_findings(email: ParsedEmail, text: str, hosts: list[str], fake_reply: 
                          f"{asks}, but it came from {where}. Nobody can close a wallet you hold yourself. Links like this empty it. Use only the app "
                          "you already have.", 25)
         # An exchange may have to check who owns a wallet, and may use another company for it. It doesn't threaten the wallet.
+        home = _registered_domain(sender)
         if threat and _WALLET_CHECK.search(text[:5000]) and any(
-                is_shared_site(h) or _registered_domain(h) != _registered_domain(sender) for h in hosts):
+                is_shared_site(h) or _registered_domain(h) != home for h in hosts):
             return _warn("Threat to close a crypto wallet",
                          f"It wants a wallet checked and says wallets will be closed or blocked, and its link goes to another site than {sender}. Links "
                          "like this can empty a wallet. Use only the app you already have.", 25)

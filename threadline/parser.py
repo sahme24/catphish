@@ -770,7 +770,8 @@ def _sealed(msg: EmailMessage, own: list[str], sender: str) -> str:
     by = [dict(tag.strip().partition("=")[::2] for tag in seal.split(";")).get("d", "").strip().lower()
           for _, seal in _raw_lines(msg, "arc-seal")]
     first = [line for _, line in _raw_lines(msg, "arc-authentication-results") if re.match(r"\s*i\s*=\s*1\s*;", line)]
-    known = by and all(any(site == s or site.endswith("." + s) for s in _SEALERS) or "." in site and _server(own[0]).endswith("." + site)
+    server = _server(own[0])
+    known = by and all(any(site == s or site.endswith("." + s) for s in _SEALERS) or "." in site and server.endswith("." + site)
                        for site in by)
     return first[0] if known and len(first) == 1 and _saw_it_pass(first[0], sender) else ""
 
