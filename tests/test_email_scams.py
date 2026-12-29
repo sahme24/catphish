@@ -1,6 +1,5 @@
 """Offers and threats in emails, judged with who sent them. Every message is invented."""
 
-import random
 import re
 from dataclasses import replace
 from email.message import EmailMessage
@@ -11,7 +10,7 @@ from ordinary_mail import MAIL, NO_DMARC
 
 from threadline import mail_offers
 from threadline.auth import auth_findings, group_mail, vouched_sender
-from threadline.imposters import _links_above, _standing_in, imposter_findings
+from threadline.imposters import _links_above, imposter_findings
 from threadline.parser import parse_email
 from threadline.passed_on import first_sent, note_and_first_sent
 from threadline.scanner import SUSPICIOUS_AT, scan
@@ -180,33 +179,13 @@ def test_a_forward_with_a_site_for_every_link_is_read_in_time():
     assert growth(lambda n: _links_above(forwards[n][0], inner, forwards[n][1]), 150, 1200) < 3
 
 
-@pytest.mark.parametrize("alone, together", [(0, 10**6), (0, 0), (0, 12)])
-def test_sites_stand_where_in_finds_them(monkeypatch, alone, together):
-    """Found together or one at a time, a site stands in a text just where `in` finds it:
-    inside another site, overlapping one, in odd letters, or empty."""
-    monkeypatch.setattr("threadline.imposters._MOST_ALONE", alone)
-    monkeypatch.setattr("threadline.imposters._MOST_TOGETHER", together)
-    assert _standing_in(["", "b.co", "ab.co", "b.c", "cox", "a.c", "zz"], "xab.cox") == {"", "b.co", "ab.co", "b.c", "cox"}
-    assert _standing_in(["", "a"], "") == {""}
-    rng = random.Random(5)
-
-    def word(letters, most):
-        return "".join(rng.choice(letters + rng.choice(["", " ", "\n", "z"])) for _ in range(rng.randint(0, most)))
-
-    for _ in range(2000):
-        letters = rng.choice(["ab", "ab.", "a-b.", "a]\\^-[", "a\0b", "a\u00e9\u65e5.", "a"])
-        sites = list(dict.fromkeys(word(letters, 6) for _ in range(rng.randint(0, 12))))
-        text = word(letters, rng.choice([0, 5, 40]))
-        assert _standing_in(sites, text) == {site for site in sites if site in text}, (sites, text)
-
-
 @pytest.mark.parametrize("sites", [["sign-here.example", "docusign.net"], ["docusign.net", "sign-here.example"]])
 @pytest.mark.parametrize("alone, together", [(100, 600_000), (0, 600_000), (0, 0)])
 def test_a_docusign_link_below_clears_no_copy(monkeypatch, sites, alone, together):
     """A copy of a DocuSign email that passes on another one, with DocuSign's own link only
     in the part below, is still a copy, however the sites are looked for."""
-    monkeypatch.setattr("threadline.imposters._MOST_ALONE", alone)
-    monkeypatch.setattr("threadline.imposters._MOST_TOGETHER", together)
+    monkeypatch.setattr("threadline.names_in._MOST_ALONE", alone)
+    monkeypatch.setattr("threadline.names_in._MOST_TOGETHER", together)
     m = EmailMessage()
     m["From"], m["Subject"] = "Ana <ana@home.example>", "Fwd: hello"
     m.set_content("<html><body><p>Please review the document. Do not share this email. DocuSign</p>"
