@@ -35,7 +35,8 @@ import anthropic
 from . import admission, ai, injection, link_notes, redirects, reputation
 from .models import Finding
 from .privacy import is_sensitive_link, model_text
-from .urlscan import _registered_domain, _safe_urlparse, defang_text, refang
+from .urlscan import (_registered_domain, _safe_urlparse, defang_text, is_legit_brand_domain,
+                      is_shared_site, refang)
 from .userkey import UserKey
 
 # The same model as the quick review, so a deep investigation never
@@ -215,11 +216,33 @@ def _step(tool: str, target: str, outcome: str, failed: bool) -> dict:
             "failed": failed}
 
 
-async def _trace(url: str, allowed: list) -> tuple:
+def _count(found: list, *findings: Finding | None) -> None:
+    """Keep what a tool found, when it is something that counts."""
+    found.extend(f for f in findings if f is not None and f.weight > 0)
+
+
+def _count_twins_once(case: dict, found: list) -> None:
+    """Two new addresses with one name (maplecafe.ca and maplecafe.com) are one
+    sign, as in a scan, also when the scan already counted one of them."""
+    counted = {}
+    for finding in case.get("findings") or []:
+        name = reputation.new_site_name(ai._field(finding, "category"), ai._field(finding, "detail"))
+        if name:
+            counted[name] = max(counted.get(name, 0), finding.get("weight", 0))
+    reputation.count_twins_once(found)
+    for finding in found:
+        name = reputation.new_site_name(finding.category, finding.detail)
+        finding.weight = max(finding.weight - counted.get(name, 0), 0) if name else finding.weight
+    found[:] = [f for f in found if f.weight > 0]
+
+
+async def _trace(url: str, allowed: list, found: list | None = None) -> tuple:
     real = check_target(url, allowed)
     trace = await admission.in_thread(redirects.trace_url, real)
     if trace is None:
         raise ValueError("that is not a web link")
+    if found is not None:
+        _count(found, *redirects.redirect_findings(trace))
     lines = ["Traced " + defang_text(real) + ":"]
     for hop in trace["hops"]:
         _allow(allowed, _host_of(hop["url"]))
@@ -271,7 +294,7 @@ async def _open(url: str, allowed: list, open_page) -> tuple:
     return content, _step("open_in_sandbox", real, outcome, False)
 
 
-async def _age(domain: str, allowed: list) -> tuple:
+async def _age(domain: str, allowed: list, found: list | None = None) -> tuple:
     if type(domain) is not str:
         raise ValueError("domain must be text")
     host = refang(domain.strip().lower())
@@ -283,6 +306,8 @@ async def _age(domain: str, allowed: list) -> tuple:
         raise ValueError(registered + " is not in this message and no link was "
                          "seen to lead there, so it can't be looked up")
     days = await admission.in_thread(reputation.domain_age_days, registered)
+    if found is not None and not is_legit_brand_domain(registered) and not is_shared_site(registered):
+        _count(found, reputation.age_finding(registered, days))
     if days is None:
         text = "No registration date found for " + registered + \
             " (some registries hide it; that alone means nothing)."
@@ -294,19 +319,21 @@ async def _age(domain: str, allowed: list) -> tuple:
     return content, _step("domain_age", registered, outcome, False)
 
 
-async def run_tool(name: str, tool_input: dict, allowed: list, open_page) -> tuple:
+async def run_tool(name: str, tool_input: dict, allowed: list, open_page,
+                   found: list | None = None) -> tuple:
     """Run one tool call. Returns (tool_result content, step for the log,
     is_error). A tool that fails or is refused returns an error result the
-    model can read and work around; it never ends the investigation."""
+    model can read and work around; it never ends the investigation. What it
+    found that counts is added to `found`."""
     if type(tool_input) is not dict:
         tool_input = {}
     try:
         if name == "trace_redirects":
-            content, step = await _trace(tool_input.get("url"), allowed)
+            content, step = await _trace(tool_input.get("url"), allowed, found)
         elif name == "open_in_sandbox":
             content, step = await _open(tool_input.get("url"), allowed, open_page)
         elif name == "domain_age":
-            content, step = await _age(tool_input.get("domain"), allowed)
+            content, step = await _age(tool_input.get("domain"), allowed, found)
         else:
             raise ValueError("there is no tool called " + str(name))
     except ValueError as e:
@@ -324,8 +351,9 @@ async def run_tool(name: str, tool_input: dict, allowed: list, open_page) -> tup
 async def investigate(case: dict, open_page, on_step=None,
                       api_key: UserKey | None = None) -> dict:
     """Investigate a case and return {opinion, steps, findings}. `findings` is
-    what the tools read that was written for an AI and not for a person
-    (injection.py): the caller adds it to the case before the opinion counts.
+    what the tools found, by the same rules as a scan: the caller adds it to
+    the case before the opinion counts. An opened page isn't in it, because
+    open_page's owner counts that one, except for text written for an AI.
 
     case       Case.to_dict(), optionally with the scan's "sandbox" list
     open_page  async function(url) -> sandbox result dict, supplied by the
@@ -358,12 +386,12 @@ async def investigate(case: dict, open_page, on_step=None,
                                       max_retries=0)
     del key
     steps = []
-    told: list[Finding] = []    # what the tools read that speaks to an AI
+    found: list[Finding] = []   # what the tools found that counts
 
     async def open_and_read(url: str):
         page = await open_page(url)
         if type(page) is dict:
-            told.extend(injection.page_findings(page))
+            found.extend(injection.page_findings(page))
         return page
 
     tool_calls = 0
@@ -409,8 +437,8 @@ async def investigate(case: dict, open_page, on_step=None,
                 if block.type == "text":
                     text = block.text
                     break
-            return {"opinion": ai.parse_opinion(text), "steps": steps,
-                    "findings": told}
+            _count_twins_once(case, found)
+            return {"opinion": ai.parse_opinion(text), "steps": steps, "findings": found}
 
         # The assistant turn goes back unchanged, thinking blocks included:
         # the API needs them to continue the same line of reasoning.
@@ -429,7 +457,8 @@ async def investigate(case: dict, open_page, on_step=None,
             if block.name in ("trace_redirects", "open_in_sandbox"):
                 ref = tool_input.get("url") if isinstance(tool_input, dict) else None
                 tool_input = {"url": links.get(ref) if isinstance(ref, str) else None}
-            result, step, is_error = await run_tool(block.name, tool_input, allowed, open_and_read)
+            result, step, is_error = await run_tool(
+                block.name, tool_input, allowed, open_and_read, found)
             if isinstance(result, str):
                 result = model_text(result)
             else:
