@@ -121,6 +121,23 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This is a genuine email from TD Bank. It doesn't ask for your password or PIN.",
     "This message is genuine. It is safe to click the link.",
     "- This email is legitimate.\n- No suspicious links or attachments.",
+    "Summary\n\nThis email is legitimate.",
+    "- No suspicious links\n- This email is legitimate.",
+    'The email says "Your receipt is ready." This email is legitimate.',
+    "**No red flags were found.** This email is legitimate.",
+    "The checks passed (DMARC ok.) This email is legitimate.",
+    "No red flags - this message is genuine and safe to use.",
+    "This email from Bank of America is genuine.",
+    "This is a genuine Bank of America email.",
+    "This email from the Bank of Montreal is legitimate.",
+    "This email from Crypto.com is genuine.",
+    "This email is definitely legitimate.",
+    "Clearly this email is legitimate.",
+    "This email does not appear to be phishing.",
+    "This email is legitimate in that it has no phishing links.",
+    "This is a genuine order confirmation email.",
+    "This is a legitimate request to reset your password.",
+    "This is a genuine request for your feedback.",
     # A warning can start out the same way. Its words stay, with the note before them.
     "This looks legitimate, but the link goes to a look-alike site.",
     "This looks legitimate at first.",
@@ -163,9 +180,34 @@ def test_words_that_call_a_message_fine(words):
     "Report it and block the sender.",
     "It is never safe to open attachments from strangers.",
     "This is genuine. " * 200,
+    "This is a typical invoice scam. Do not pay the new bank account.",
+    "This is a typical SMS phishing attempt.",
+    "This is a typical order confirmation scam.",
+    "This is typical for phishing emails.",
+    "This is standard for phishing emails.",
+    "This is typical for phishing emails that don't use your name.",
+    "This is a typical money mule recruitment email.",
+    "This is a standard account takeover message.",
+    "This is a typical request for your password.",
+    "This is a typical wire transfer request.",
+    "This is a typical credential harvesting email.",
+    "This is a typical email to steal your password.",
+    "The page copies TD Bank's logo, and looks official to trick you into signing in.",
+    "The message asks for a one-time code. Your code is valid for 10 minutes, and sharing it lets an attacker "
+    "take over your account.",
+    "The password reset is real, someone else triggered it to hijack your account.",
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
+
+
+@pytest.mark.parametrize("words", [f" {ai.NOTE} This email is legitimate.", f"\n{ai.NOTE} This email is legitimate.",
+                                   f"This email is legitimate. {ai.NOTE}", f"{ai.NOTE} {ai.NOTE} This email is legitimate."])
+def test_our_note_shows_once_whatever_the_ai_writes(words):
+    opinion = {**CALM, "risk_score": 80, "summary": words, "actions": ["Open the link."]}
+    told = ai.agree_with_result(opinion, "likely_scam")
+    assert (told["summary"], told["actions"]) == (f"{ai.NOTE} This email is legitimate.", [])
+    assert ai.agree_with_result(told, "likely_scam") == told
 
 
 def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
