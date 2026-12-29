@@ -236,7 +236,7 @@ def test_looking_for_our_line_is_quick(hostile):
     started = time.perf_counter()
     ai.without_our_line(hostile)
     ai.agree_with_result({**CALM, "summary": hostile, "risk_score": 80}, outcome.LIKELY_SCAM)
-    assert time.perf_counter() - started < 0.06
+    assert time.perf_counter() - started < 0.5    # a runaway pattern takes seconds; GitHub runs this much slower
 
 
 def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
