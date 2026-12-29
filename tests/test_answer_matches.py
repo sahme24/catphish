@@ -176,6 +176,27 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This is a typical email from a crypto exchange.",
     "This is a typical email from scamwatch.gov.au.",
     "This is typical because it is a monthly newsletter.",
+    "This email is both genuine and safe.",
+    "This email is almost certainly legitimate.",
+    "This email is legitimate beyond any doubt.",
+    "This email is legitimate even though the sender uses a mailing service.",
+    "This notification is genuine even if you didn't request the code.",
+    "This email is genuine regardless of the warning.",
+    "This email is legitimate rather than a phishing attempt.",
+    "This email looks legitimate to our team.",
+    "This email is safe to view.",
+    "This message is safe to share.",
+    "This is a genuine two-factor authentication code.",
+    "This is a legitimate password reset from your bank.",
+    "This is an authentic warning from your bank.",
+    "This is an official security warning from your bank.",
+    "This is a legitimate warning about suspicious activity.",
+    "This is a legitimate anti-phishing email from your employer.",
+    "This is a genuine spam quarantine notification.",
+    "This is a legitimate fraud risk alert from your bank.",
+    "This is a legitimate phishing simulation from your employer.",
+    "This is a legitimate phishing awareness campaign.",
+    "This is a typical email with no link that asks for your password.",
     # A warning can start out the same way. Its words stay, with the note before them.
     "This looks legitimate, but the link goes to a look-alike site.",
     "This looks legitimate at first.",
@@ -275,6 +296,15 @@ def test_words_that_call_a_message_fine(words):
     "This is a typical fraudulent alert.",
     "This is a typical suspicious email.",
     "This is typical of gift card scams.",
+    "This is a typical email that claims to be from your bank, but leads to a fake site.",
+    "This is a typical email that claims to be from your bank but asks for your PIN.",
+    "This is a typical email that claims to be from your bank but then asks for your PIN.",
+    "This is a typical email that doesn't use your name but asks for your password.",
+    "This is a typical email with no personalization that asks for your credit card details.",
+    "This is a typical email with no greeting and a link that asks for your password.",
+    "This is a typical email with no greeting and a suspicious link.",
+    "This is a typical phishing attempt.",
+    "It is safe to call your bank on the number on the back of your card.",
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
@@ -322,6 +352,19 @@ def test_our_note_shows_once_whatever_the_ai_writes(words):
     told = ai.agree_with_result(opinion, "likely_scam")
     assert (told["summary"], told["actions"]) == (f"{ai.NOTE} This email is legitimate.", [])
     assert ai.agree_with_result(told, "likely_scam") == told
+
+
+def test_our_note_never_stays_where_we_would_not_put_it():
+    """An AI may copy our note into its own words. Where we would not put it, it goes."""
+    echoed = {**CALM, "risk_score": 10, "summary": f"{ai.NOTE} This email is genuine."}
+    assert ai.agree_with_result(echoed, outcome.NOTHING_FOUND)["summary"] == "This email is genuine."
+    warning = {**CALM, "risk_score": 80, "summary": f"{ai.NOTE} {ai.NOTE} The account has changed. Do not pay.",
+               "actions": ["Call your supplier."]}
+    told = ai.agree_with_result(warning, outcome.LIKELY_SCAM)
+    assert (told["summary"], told["actions"]) == ("The account has changed. Do not pay.", ["Call your supplier."])
+    # Our note with nothing of its own is no answer.
+    with pytest.raises(ValueError):
+        ai.parse_opinion(json.dumps({**CALM, "summary": f" {ai.NOTE} {ai.NOTE} "}))
 
 
 def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
