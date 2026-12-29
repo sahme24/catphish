@@ -1733,11 +1733,25 @@ def _alone(case, run: outcome.Run, view: senders.View | None) -> str:
     return (senders.apply(replace(view), shown, case, run) if view else shown)["outcome"]["key"]
 
 
+def _own_score(case) -> int:
+    """What our own checks found, added up the way a scan adds them up. The case's
+    score can hold an earlier AI's points instead."""
+    return min(sum(f.weight for f in case.findings), 100)
+
+
+def _later_opinion(case, opinion: dict) -> dict:
+    """ai.apply_opinion for a retry or an investigation. After an earlier review
+    the case's score is that AI's, so each calm review that started from it could
+    take the result one more band down. Like the first review, it starts from what
+    our own checks found when that is more."""
+    return ai.apply_opinion(max(case.score, _own_score(case)), opinion, case.findings)
+
+
 def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
     """The result of our own checks: no AI's answer, now or before, and no earlier
     check. It comes from the findings, the way a scan adds them up, because the
     case's score and verdicts can hold an earlier AI's points."""
-    total = min(sum(f.weight for f in case.findings), 100)
+    total = _own_score(case)
     verdict = outcome.verdict_for(total)
     # The AI still ran: without one, checks that lean on it would read as failed.
     return _alone(replace(case, score=total, verdict=verdict, rules_verdict=verdict),
@@ -3095,7 +3109,7 @@ def api_explain(req: ExplainRequest, request: Request,
                                                 api_key=own_key))
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
-        shown = ai.apply_opinion(heuristic, opinion, case.findings)
+        shown = _later_opinion(case, opinion)
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
             openrouter.KeyRejected) as e:
         if own_key is not None:
@@ -3481,7 +3495,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.deep_steps = result["steps"]
         # What the agent's tools read counts before its opinion does.
         open_link.count_findings(case, result.get("findings") or [])
-        shown = ai.apply_opinion(case.score, opinion, case.findings)
+        shown = _later_opinion(case, opinion)
         presented = _apply_later_opinion(case, shown, opinion, run, view)
         await admission.in_thread(
             db.update_scan_result, user["id"], row, case.case_id, case.verdict,
