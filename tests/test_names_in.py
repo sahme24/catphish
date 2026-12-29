@@ -98,3 +98,14 @@ def test_pieces_take_no_more_room_than_given(room):
     finally:
         tracemalloc.stop()
     assert found == [link in text for link in links]
+
+
+def test_a_long_link_is_never_cut_past_the_room():
+    """A piece is cut only when the room holds the most it could take, also in wide text."""
+    link = "https://" + "\U0001f41f" * 300_000
+    finder = LinksIn(f"see {link} now", 100_000)
+    tracemalloc.start()
+    found = link in finder
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert found and peak < 100_000 + 5000

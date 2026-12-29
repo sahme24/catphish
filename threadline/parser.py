@@ -1282,7 +1282,7 @@ def parse_email(raw: bytes | str) -> ParsedEmail:
         # Thousands of parts would each search the whole paste. Their links are found in pieces of
         # it, which take no more than a part of the room the paste and its parts take already.
         paste = LinksIn(pasted, 2 * (sys.getsizeof(pasted) + (len(source) if source is not raw else 0) + sum(
-            _PART_ROOM + len(getattr(part, "written", "")) for part in parts)) // 5)
+            _PART_ROOM + len(getattr(part, "written", "")) for part in parts)) // 5) if pasted else None
 
         def alone(text: str, data: bool = False) -> bool:
             return bool(pasted) and (words_above and not data or text.strip() in paste)
