@@ -112,10 +112,10 @@ _COUNTER_PAGE = re.compile(r"https?://[a-z0-9.-]{1,200}\.list-manage\.com/track/
 _NAMED = re.compile(r"https?://mandrillapp\.com/track/click/\d+/([^/?#]{1,253})", re.I)
 
 
-def _only_counted(end: str, text: str, home: str) -> bool:
-    """True if a link to a click counter shows the sender's own site. Scammers use
-    the same services, so it still counts a little, and in full if it shows any
-    other site."""
+def _only_counted(end: str, text: str, home: str, home_site: str) -> bool:
+    """True if a link to a click counter shows the sender's own site: `home`, or
+    `home_site`, the site it is part of. Scammers use the same services, so it still
+    counts a little, and in full if it shows any other site."""
     if "@" in text:
         return False
     named = _NAMED.match(end)
@@ -124,13 +124,12 @@ def _only_counted(end: str, text: str, home: str) -> bool:
         shown.add(named[1].lower())
     # Only these two: in front of the sender's site, or next to it on a shared
     # ending such as uk.com, a scammer can write another name.
-    return bool(shown) and {site.removeprefix("www.") for site in shown} <= {home, _registered_domain(home)}
+    return bool(shown) and {site.removeprefix("www.") for site in shown} <= {home, home_site}
 
 
-def _same_shop(domain: str, home: str) -> bool:
+def _same_shop(domain: str, home_site: str) -> bool:
     """The sender's own site, or the same name with another country's ending."""
-    home = _registered_domain(home)
-    return domain == home or bool(home) and domain.split(".")[0] == home.split(".")[0] and \
+    return domain == home_site or bool(home_site) and domain.split(".")[0] == home_site.split(".")[0] and \
         domain.rsplit(".", 1)[-1] not in SUSPICIOUS_TLDS and not is_shared_site(domain)
 
 
@@ -155,7 +154,7 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
     found, pictures = collect_urls(body_text, *pages)
     home = sender.rsplit("@", 1)[-1].lower()
     home = "" if home in FREEMAIL or is_shared_site(home) else home
-    home_site = _registered_domain(home)
+    home_site = _registered_domain(home)   # once, however long the sender's name and however many links
     links: list[UrlInfo] = []
     empty = [url for url in found if _EMPTY.fullmatch(url)]
 
@@ -164,12 +163,12 @@ def read(body_text: str, pages: list[str], sender: str = "", proven: bool = Fals
         # one that lies is enough.
         domain = _domain(way.end)
         once = dict.fromkeys(URL_RE.sub(lambda m: _unstick(refang(m[0]))[0], text) if "://" in text else "" for text in texts)
-        own = home and (domain == home_site or proven and _same_shop(domain, home))
+        own = home and (domain == home_site or proven and _same_shop(domain, home_site))
         lies = (text for text in once if text and _other_site(domain, text, counters=True)
                 and not (own and _short_link_shown(way.end, text, found)))
         worst = first = next(lies, "")
         if proven and home and first and (domain in _COUNTERS or _COUNTER_PAGE.match(way.end)):
-            worst = next((text for text in chain((first,), lies) if not _only_counted(way.end, text, home)), "")
+            worst = next((text for text in chain((first,), lies) if not _only_counted(way.end, text, home, home_site)), "")
         info = analyze_url(url, worst, way)
         # Phishing keeps its logos on storage anyone can rent, so there a long address still counts.
         if NESTED in info.flags and url in pictures and _PICTURE_RE.search(_safe_urlparse(url).path) and not is_shared_site(info.domain):

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from threadline import mail_links
+from threadline import mail_links, urlscan
 from threadline.scanner import scan
 from threadline.sms import scan_sms
 from threadline.urlscan import analyze_url, extract_urls
@@ -377,6 +377,22 @@ def test_a_link_shown_as_many_other_sites_is_judged_on_the_first(monkeypatch):
     links = mail_links.read("", [page], "news@" + "a." * 2_000 + "example")
     assert [u.flags for u in links if u.domain == "x.example"] == [["link text shows y0.example but points to x.example"]]
     assert looked == ["https://y0.example/"]
+
+
+def test_a_long_sender_name_is_read_once_for_all_its_links(monkeypatch):
+    home = "a." * 2_000 + "riverclub.ca"
+    real, whole = urlscan._registered_domain, []
+
+    def registered_domain(host):
+        whole.append(host == home)
+        return real(host)
+    monkeypatch.setattr(mail_links, "_registered_domain", registered_domain)
+    monkeypatch.setattr(urlscan, "_registered_domain", registered_domain)
+    page = "".join(a(f"https://news.example/item/{i}") for i in range(300))
+    page += "".join(a(GRID, f"https://www.riverclub.ca/{i}") for i in range(300))
+    links = mail_links.read("", [page], "news@" + home, True)
+    assert [u.flags for u in links if u.url == GRID] == [[f"link text shows riverclub.ca but goes through {mail_links.COUNTER}"]]
+    assert whole.count(True) <= 2
 
 
 def test_an_empty_link_next_to_a_broken_one_still_counts():
