@@ -579,7 +579,7 @@ EARLIER = ("This result also counts an earlier check of this message, which make
 LATER_PAGE = ("This result also counts a page opened after this AI review, which makes it more careful "
               "than the review.")
 # When the AI's own score warns and its explanation calls the message fine.
-MIXED = "The AI review's score warns about this message, but its explanation called it fine, so the explanation is left out."
+MIXED = "The AI review gave this message a warning score but called it safe, so its explanation and steps are left out."
 
 
 def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = None) -> dict:
@@ -599,26 +599,60 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
         earlier = own in outcome.milder_than(key)
         return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
     if key != outcome.NOTHING_FOUND and sounds_fine(opinion["summary"]):
-        return {**opinion, "actions": [], "summary": MIXED + _counted(findings)}
+        return {**opinion, "actions": [], "summary": mixed(findings)}
     return opinion
 
 
-# How an explanation calls a message fine, and words that take that back. Only its first
-# sentence is read: that is where it says what it makes of the message, and the later ones
-# say what it checked ("no suspicious links"). Anything unsure counts as not fine.
+# How an explanation calls the message itself fine, or a step safe, and words that take that
+# back. Only its first sentence is read: that is where it says what it makes of the message,
+# and the later ones say what it checked. A part called fine ("the sender's domain is real")
+# is not the message, and anything unsure counts as not fine.
+_LETTER = (r"(?:message|e-?mail|mail|text|sms|notice|notification|letter|alert|update|request|invoice|"
+           r"receipt|reminder|newsletter|invitation|invite|confirmation|statement|offer|promotion|note|"
+           r"communication|bill|order|delivery|shipment|appointment|survey|announcement|advert\w*|ad|"
+           r"marketing|digest|reply|response|thread|conversation|transaction|code|reset)s?")
+# Words inside one name for the message ("this Canada Post email"), never "in", "of" or "this",
+# which start another: "the domain in this email" is about the domain.
+_WORD = (r"(?!(?:in|of|on|at|from|for|with|by|to|about|this|that|these|those|the|an?|your|my|our|its|their|"
+         r"his|her)\b)[\w'\u2019&.-]+\s+")
+_IT = (rf"(?:this|that|it|(?:this|that|these|those|the|your|both)\s+(?:{_WORD}){{0,3}}?{_LETTER}"
+       rf"(?:\s+from\s+(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+)?)")
+_IS = r"(?:\s+(?:is|are|appears?|seems?|looks?|reads?|sounds?)|['\u2019]s)"
 _FINE = (r"(?:genuine|legitimate|legit|authentic|safe|harmless|benign|normal|ordinary|routine|real|"
-         r"trustworthy|standard|typical|simple|official|valid)(?!-)")
-_CALLS_IT_FINE = re.compile(rf"""\b(?:
-    (?:is|are|appears?|seems?|looks?|reads?)\s+(?:to\s+be\s+|like\s+|as\s+)?(?:likely\s+|most\s+likely\s+|probably\s+)?
-        (?:an?\s+)?(?:entirely\s+|completely\s+|perfectly\s+|fully\s+)?{_FINE}
-  | safe\s+to\s+(?:open|use|click|follow|reply|trust|read|ignore|act)
-  | not\s+(?:a\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)
+         r"trustworthy|standard|typical|simple|official|valid|fine|okay|ok)\b"
+         r"(?!\s*-|\s+(?:looking|seeming|sounding|appearing)\b)")
+# Fine as what the message is ("is genuine", "is a genuine receipt"), not as a word about
+# something else ("is a typical advance fee scheme").
+_FINE_HERE = (rf"{_FINE}(?=\s*(?:[.,;:!?)\u2013\u2014]|$)"
+              r"|\s+(?:and|or|from|with|to|in|for|at|by|on|overall|enough)\b"
+              rf"|\s+(?:{_WORD}){{0,3}}?{_LETTER}\b)")
+_CALLS_IT_FINE = re.compile(rf"""
+    (?:^[\W_]*|[,;:(]\s*|\b(?:and|so|overall|therefore)\s+)
+    (?:{_IT}{_IS}\s+(?:to\s+be\s+|like\s+|as\s+)?(?:(?:most\s+)?likely\s+|probably\s+|clearly\s+)?
+         (?:an?\s+)?(?:entirely\s+|completely\s+|perfectly\s+|fully\s+|totally\s+)?{_FINE_HERE}
+     | {_IT}{_IS}\s+not\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
+     | (?:looks?|appears?|seems?|sounds?)\s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?{_FINE_HERE})
+  | \bsafe\s+to\s+(?:open|use|click|follow|reply|trust|read|ignore|act)\b
+""", re.I | re.X)
+# Words that would take it back, said of nothing: "no suspicious links", "not a scam".
+_NONE_OF_IT = re.compile(r"""\b(?:
+    (?:no|nothing|without|zero)\s+(?:obvious\s+|clear\s+|apparent\s+|other\s+)?(?:
+        (?:signs?|indications?|indicators?|evidence|hints?)\s+of\s+(?:an?\s+)?(?:phishing|scam\w*|fraud\w*|
+            malicious\w*|suspicious\w*|impersonation|spoofing|danger|risk|threat)
+      | (?:suspicious|malicious|dangerous|risky|harmful|fraudulent|unusual|concerning|alarming)
+            (?:\s+(?!(?:but|however|yet|though|although|except|while|whereas|unless|only)\b)[\w-]+){0,2}
+      | red\s+flags?|warning\s+signs?|risk|danger|threat)
+  | (?:not|isn['\u2019]t)\s+(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)
 )\b""", re.I | re.X)
 _TAKES_IT_BACK = re.compile(r"""\b(?:
-    scam\w*|phish\w*|fraud\w*|fake|impersonat\w*|spoof\w*|malicious|suspicious|
+    scam\w*|phish\w*|smish\w*|vish\w*|quish\w*|fraud\w*|fake|impersonat\w*|spoof\w*|malicious|suspicious|
+    scheme\w*|con|cons|ruse\w*|swindl\w*|hoax\w*|ploy\w*|racket\w*|trap\w*|hustl\w*|grift\w*|advance[\s-]+fee|
+    spam\w*|junk|abus\w*|misus\w*|exploit\w*|malware|virus\w*|trojan\w*|forged|forgery|clone\w*|bogus|
+    counterfeit|odd\w*|strange\w*|weird\w*|questionable|dubious|shady|sketchy|
     but|however|although|though|yet|while|whereas|unless|until|only|except\w*|apart\s+from|other\s+than|
-    first\s+glance|surface|pretend\w*|claim\w*|suppos\w*|alleged\w*|pos(?:es|ing)\s+as|disguis\w*|mimic\w*|
-    imitat\w*|may|might|could|not|\w+n['\u2019]t|cannot|never|no\s+longer|nothing|hardly|barely|far\s+from|
+    first\s+glance|surface|pretend\w*|claim\w*|suppos\w*|alleged\w*|apparent\w*|seeming\w*|ostensibl\w*|purport\w*|
+    pos(?:es|ing)\s+as|disguis\w*|mimic\w*|imitat\w*|on\s+its\s+own|by\s+itself|in\s+itself|alone|
+    may|might|could|not|\w+n['\u2019]t|cannot|never|no\s+longer|nothing|hardly|barely|far\s+from|
     risk\w*|danger\w*|caution\w*|careful\w*|warning|threat\w*|trick\w*|decept\w*|mislead\w*|attempt\w*|
     steal\w*|credential\w*|look-?alike|designed|urgen\w*|pressur\w*|mismatch\w*|unusual|red\s+flags?|avoid|
     harvest\w*|lure\w*|bait|extort\w*|ransom\w*|hack\w*|compromis\w*|unauthori[sz]ed|alarm\w*
@@ -632,7 +666,19 @@ def sounds_fine(summary: str) -> bool:
     summary = summary.strip()
     end = _SENTENCE_END.search(summary)
     first = summary[:end.start()] if end else summary
-    return bool(_CALLS_IT_FINE.search(first)) and not _TAKES_IT_BACK.search(_CALLS_IT_FINE.sub(" ", first))
+    if not _CALLS_IT_FINE.search(first):
+        return False
+    return not _TAKES_IT_BACK.search(_NONE_OF_IT.sub(" ", _CALLS_IT_FINE.sub(" ", first)))
+
+
+def mixed(findings=()) -> str:
+    """What to say in place of an AI's words that call a message fine under its own warning."""
+    return MIXED + _counted(findings)
+
+
+def is_mixed(summary: str) -> bool:
+    """True for the words that took the place of those, which keep the AI's own warning."""
+    return summary.startswith(MIXED)
 
 
 def more_careful(findings=()) -> str:
