@@ -20,6 +20,8 @@ import json
 import os
 import re
 import socket
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +31,10 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-os.environ.setdefault("REPORTIT_DB_PATH", os.path.join(tempfile.mkdtemp(), "gate.db"))
+# Loading the app opens its database and sends any mail still waiting there. It
+# gets a new, empty one here and no mail account, whatever this computer has set.
+os.environ["REPORTIT_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "gate.db")
+os.environ["REPORTIT_SMTP_USER"] = os.environ["REPORTIT_SMTP_PASSWORD"] = ""
 
 import app as app_module  # noqa: E402
 from threadline import agent, ai, db, open_link, outcome, redirects, reputation, scanner, sms  # noqa: E402
@@ -287,6 +292,16 @@ def test_the_ai_can_still_warn(provider):
 
 
 # ---------------------------------------------------- the gate itself
+
+def test_loading_the_gate_leaves_this_computer_alone(tmp_path):
+    """A developer's own database and mail account aren't opened, not even while the app loads."""
+    mine = tmp_path / "mine.db"
+    code = ("import sys; sys.path[:0] = sys.argv[1:]\nimport test_ai_gate\nfrom threadline import mailer\n"
+            "assert not mailer.configured()")
+    subprocess.run([sys.executable, "-c", code, str(GATE.parent.parent), str(GATE.parent)], check=True, timeout=120, env={
+        **os.environ, "REPORTIT_DB_PATH": str(mine), "REPORTIT_SMTP_USER": "me", "REPORTIT_SMTP_PASSWORD": "unused"})
+    assert not mine.exists()
+
 
 def test_the_samples_still_test_something():
     scores = [scan(raw, offline=True).score for raw in SCAM_EMAILS.values()]

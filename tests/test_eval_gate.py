@@ -204,6 +204,7 @@ def test_a_plain_branch_passes_the_diff_check(tmp_path):
     assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['parcel fee']\n",
                                   "tests/test_more.py": "def test_b():\n    assert 1\n",
                                   "tests/a_helper.py": "X = 1\n", "threadline/email.py": "X = 1\n",
+                                  "tests/email/test_receipts.py": "def test_c():\n    assert 1\n",
                                   "tests/gate/results.json": '{"scam": {"a": 70}, "ordinary": {"b": 5}}'}) == []
 
 
@@ -244,6 +245,13 @@ def test_branches_that_need_the_owner(tmp_path, files, expect):
     git = _repo(tmp_path)
     problems = _check(tmp_path, git, files)
     assert any(expect in p for p in problems), problems
+
+
+def test_turning_a_plain_folder_into_a_library_needs_the_owner(tmp_path):
+    git = _repo(tmp_path)
+    assert _check(tmp_path, git, {"tests/email/test_receipts.py": "def test_c():\n    assert 1\n"}) == []
+    git("branch", "-f", "main")
+    assert any("takes the name" in p for p in _check(tmp_path, git, {"tests/email/__init__.py": ""}))
 
 
 def test_a_renamed_protected_file_is_caught_by_its_old_name(tmp_path):

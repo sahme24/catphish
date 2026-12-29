@@ -277,13 +277,12 @@ def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
 OUR_NAMES = {"app", "threadline", "catphish_mcp", "pytest", "_pytest", "pluggy", "requests", "anthropic", "fastapi"}
 
 
-def _takes_a_name(path: str, before: set[str]) -> bool:
-    top, _, rest = path.partition("/")
-    in_tests = top == "tests" and rest != ""
-    top = rest.partition("/")[0] if in_tests else top
-    if not path.endswith(".py") or ("tests/" if in_tests else "") + top in before:
+def _takes_a_name(path: str) -> bool:
+    """name.py or name/__init__.py, in the repo's own folder or in tests/. A folder
+    without __init__.py never loads in place of a real library, so it's fine."""
+    name = path.removeprefix("tests/").removesuffix("/__init__.py").removesuffix(".py")
+    if not path.endswith(".py") or "/" in name:
         return False
-    name = top.removesuffix(".py")
     if name in OUR_NAMES or name in sys.stdlib_module_names:
         return True
     try:
@@ -324,10 +323,8 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     paths = [p for _, _, p in changes]
     problems = [f"touches the gate or test setup: {p}" for p in paths
                 if p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.endswith(".pth")]
-    before = {"/".join(p.split("/")[:depth]) for depth in (1, 2)
-              for p in _git(code, "ls-tree", "-r", "--name-only", merge_base).splitlines()}
     problems += [f"takes the name of something the tests load: {p}" for st, _, p in changes
-                 if st != "D" and _takes_a_name(p, before)]
+                 if st == "A" and _takes_a_name(p)]
     problems += [f"adds a link (symlink): {p}" for _, mode, p in changes if mode == "120000"]
     numstat = _git(code, "diff", "--no-renames", "--numstat", "-z", merge_base, "HEAD").split("\0")
     problems += [f"adds a binary file: {ln.split(chr(9))[-1]}" for ln in numstat if ln.startswith("-\t-\t")]
