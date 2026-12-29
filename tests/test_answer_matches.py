@@ -222,7 +222,22 @@ def test_two_new_addresses_with_one_name_are_one_sign():
     assert [f.weight for f in found] == [15, 10]     # 10 of the 25 was counted before
     found = [aged("maplecafe.test", 90), aged("maplecafe.example", 5)]
     agent._count_twins_once({}, found)
-    assert [f.weight for f in found] == [0, 25]
+    assert [f.weight for f in found] == [25]
+
+
+@pytest.mark.parametrize("before,days,weights", [(5, 90, [10]), (90, 5, [25, 15])])
+def test_a_known_name_never_hides_another_new_site(before, days, weights):
+    """Findings with one title count once, so the site that counts most comes first."""
+    seen = {"findings": [vars(reputation.age_finding("maplecafe.example", before))]}
+    found = [reputation.age_finding(site, days) for site in ("maplecafe.test", "harbour-lane.example")]
+    agent._count_twins_once(seen, found)
+    assert [f.weight for f in found] == weights and found[0].detail.startswith("harbour-lane.example")
+
+
+def test_a_serious_sign_that_adds_to_a_small_one_gets_new_words():
+    case = {**_case(0, Finding(WARN, "Small sign", "", 10, "content")), "rules_verdict": "LIKELY CLEAN"}
+    told = ai.agree_with_findings(CALM, case, [Finding(BAD, "Newly registered domain", "", 15, "reputation")])
+    assert "genuine" not in told["summary"] and told["actions"] == []
 
 
 def test_a_page_the_investigation_opened_is_not_called_fine(site, monkeypatch):
