@@ -233,6 +233,8 @@ def _count_twins_once(case: dict, found: list) -> None:
     for finding in found:
         name = reputation.new_site_name(finding.category, finding.detail)
         finding.weight = max(finding.weight - counted.get(name, 0), 0) if name else finding.weight
+    # Of several with the same title only the first counts, so the heaviest leads.
+    found[:] = sorted((f for f in found if f.weight > 0), key=lambda f: -f.weight)
 
 
 async def _trace(url: str, allowed: list, found: list | None = None) -> tuple:

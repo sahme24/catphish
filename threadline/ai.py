@@ -602,7 +602,7 @@ def agree_with_findings(opinion: dict, case: dict, found=()) -> dict:
         rules = max(rules, _band(score), _band(min(sum(map(_weight, findings)), 100)))
 
     theirs, final = _band(opinion["risk_score"]), _band(final_score(score, opinion["risk_score"], findings))
-    if _BANDS[rules] == "MALICIOUS":
+    if _BANDS[rules] == "MALICIOUS" or rules and any(_field(f, "severity") == BAD for f in findings):
         final = max(final, _BANDS.index("SUSPICIOUS"))
     # A message our checks flagged never reads milder than "be careful".
     if theirs == max(final, min(rules, _BANDS.index("SUSPICIOUS"))):
