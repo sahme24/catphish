@@ -333,6 +333,8 @@ NEVER_A_FILE = set("""
     _collections_abc _frozen_importlib _frozen_importlib_external _sitebuiltins
 """.split())
 SUFFIXES = sorted(importlib.machinery.all_suffixes(), key=len, reverse=True)
+# An extension module built for another Python than this one, like name.cpython-313-x86_64-linux-gnu.so.
+OTHER_BUILDS = re.compile(r"\.(?:(?:cpython-\d+|cp\d+|pypy\d+)[\w-]*|abi3)\.(?:so|pyd)$")
 # pytest starts the plugins that a folder like x.dist-info names.
 PACKAGE_INFO = re.compile(r"\.(dist-info|egg-info|egg)(/|$)", re.I)
 
@@ -340,7 +342,8 @@ PACKAGE_INFO = re.compile(r"\.(dist-info|egg-info|egg)(/|$)", re.I)
 def _module(path: str) -> tuple[str, list[str]] | None:
     """("tests/" or "", the dotted name in parts) of a file Python could import, or None."""
     place = "tests/" if path.startswith("tests/") else ""
-    suffix = next((end for end in SUFFIXES if path.endswith(end)), None)
+    built = OTHER_BUILDS.search(path)
+    suffix = built.group(0) if built else next((end for end in SUFFIXES if path.endswith(end)), None)
     parts = path[len(place):].removesuffix(suffix or "").split("/")
     if not suffix or any("." in part or not part for part in parts):    # requests.auth.py isn't requests/auth.py
         return None
@@ -698,6 +701,12 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     folders = _library_folders(code)
     taken = _taken_names(new + changed, kept, code, ours_try)
     problems += [f"takes the name of something the tests load: {p}" for p in taken if p in new]
+    # The top of the repo can come before Python's own modules on the path, and those differ
+    # from one Python version to the next, so this Python can't tell which names are free.
+    tops = {module[1][0] for path in kept if (module := _module(path)) and module[0] == ""}
+    problems += [f"adds a module at the top of the repo, where it can take the name of one of Python's own: {p}"
+                 for p in new if (module := _module(p)) and module[0] == "" and len(module[1]) == 1
+                 and module[1][0] not in tops | {"__init__"}]
     problems += [f"changes a file in tests/ that something besides the tests loads: {p}" for p in taken if p in changed]
     problems += [f"our own code loads a file in tests/: {p}"
                  for p in _tests_our_code_loads(kept + new, ours_try, folders) if p not in taken]
