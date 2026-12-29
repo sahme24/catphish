@@ -9,6 +9,7 @@
   "{\"risk_score\": 0",
   "{\"risk_score\": \"0\", \"confidence\": \"HIGH\", \"summary\": \"Fine.\", \"actions\": []}",
   "{\"risk_score\": -5, \"confidence\": \"HIGH\", \"summary\": \"Fine.\", \"actions\": []}",
+  "{\"risk_score\": 105, \"confidence\": \"HIGH\", \"summary\": \"Fine.\", \"actions\": []}",
   "{\"risk_score\": 0, \"confidence\": \"CERTAIN\", \"summary\": \"Fine.\", \"actions\": []}",
   "{\"risk_score\": 0, \"confidence\": \"HIGH\", \"summary\": \" \", \"actions\": []}",
   "{\"risk_score\": 0, \"confidence\": \"HIGH\", \"summary\": \"Fine.\"}"
