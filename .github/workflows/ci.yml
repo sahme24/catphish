@@ -57,6 +57,16 @@ jobs:
       - name: Held-out eval gate (offline, rules only)
         run: python tools/eval_gate.py --repeat 3
 
+      # Quick feedback with fixed answers. The gate in the production image
+      # below is the one that counts, using the base branch's tests.
+      - name: AI answers gate (fixed answers, offline)
+        env:
+          REPORTIT_SANDBOX: "off"
+        run: |
+          set -o pipefail
+          python -m pytest -q tests/test_ai_gate.py | tee "$RUNNER_TEMP/ai-gate.txt"
+          grep -Eq "[0-9]+ passed" "$RUNNER_TEMP/ai-gate.txt"
+
       # Reports, never judges: precision, recall, F1 and false alarms per
       # channel on the same held-out set, shown on the run's summary page with
       # the change since main's committed docs/scorecard.json.
@@ -161,7 +171,7 @@ jobs:
   # It must stay "always()": a skipped check would count as passed.
   test:
     name: Lint & test
-    needs: [already-tested, checks, browser-images, pytest, extension]
+    needs: [already-tested, checks, browser-images, docker-build, pytest, extension]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -170,11 +180,11 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           FOUND: ${{ needs.already-tested.outputs.found }}
-          ALWAYS: ${{ needs.checks.result }} ${{ needs.browser-images.result }}
+          ALWAYS: ${{ needs.checks.result }} ${{ needs.browser-images.result }} ${{ needs.docker-build.result }}
           TESTS: ${{ needs.pytest.result }} ${{ needs.extension.result }}
         run: |
           echo "$EVENT, already tested: ${FOUND:-no}, checks: $ALWAYS, tests: $TESTS"
-          test "$ALWAYS" = "success success"
+          test "$ALWAYS" = "success success success"
           if [ "$EVENT" = push ] && [ "$FOUND" = true ]; then
             test "$TESTS" = "skipped skipped"
           else
@@ -260,6 +270,46 @@ jobs:
 
       - name: Verify the image has no browser
         run: docker run --rm --entrypoint sh reportit:test -c 'test ! -d /ms-playwright'
+
+      - name: AI answers gate in the production image
+        run: |
+          set -euo pipefail
+          ref="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --quiet --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
+            ref="origin/$GITHUB_BASE_REF"
+            # Bootstrap only the PR that first introduces the gate. A fetch
+            # failure or an incomplete gate on the base must fail this job.
+            gate_test=$(git ls-tree --name-only "$ref" -- tests/test_ai_gate.py)
+            if [ -z "$gate_test" ]; then
+              ref="$GITHUB_SHA"
+            fi
+          fi
+          gate=$(mktemp -d)
+          chmod 755 "$gate"
+          git archive "$ref" tests/test_ai_gate.py tests/gate | tar -x -C "$gate"
+
+          # Production includes httpx2 for TestClient and packaging for pytest.
+          # Install only pytest and its remaining dependencies in a separate tag.
+          context=$(mktemp -d)
+          git show "$ref:requirements-dev.txt" | grep -E '^(pytest|iniconfig|pluggy|pygments)==[0-9.]+$' > "$context/pins.txt"
+          test "$(wc -l < "$context/pins.txt")" -eq 4
+          docker build -t reportit:gate -f - "$context" <<'EOF'
+          FROM reportit:test
+          USER root
+          COPY pins.txt /tmp/gate-pins.txt
+          RUN python -I -m pip install --no-cache-dir --no-deps -r /tmp/gate-pins.txt
+          # The site's code goes on the path after Python's own modules and the packages, so
+          # no file of it can load in place of one of them. The gate's second Python needs it too.
+          RUN python -I -c "import pathlib, sysconfig; pathlib.Path(sysconfig.get_path('purelib'), 'zz-catphish-app.pth').write_text('/app\n')"
+          USER appuser
+          EOF
+
+          docker run --rm --network none -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            -e REPORTIT_SANDBOX=off -v "$gate:/gate:ro" \
+            -w /app --entrypoint python reportit:gate -I -m pytest -q -p no:cacheprovider \
+            -c /dev/null --rootdir=/gate /gate/tests/test_ai_gate.py | tee "$RUNNER_TEMP/image-gate.txt"
+          grep -Eq '[1-9][0-9]* passed' "$RUNNER_TEMP/image-gate.txt"
 
       - name: Install Trivy (pinned, checksum verified)
         run: |
