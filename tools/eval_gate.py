@@ -325,9 +325,12 @@ def _module(path: str) -> tuple[str, list[str]] | None:
 
 
 def _library_folders(code: Path) -> list[str]:
-    """Where Python finds everything that isn't this repo's own."""
-    ours = {folder.resolve() for repo in (ROOT, code, Path.cwd()) for folder in (repo, repo / "tests", repo / "tools")}
-    return [p for p in sys.path if p and Path(p).resolve() not in ours]
+    """Where Python finds everything that isn't this repo's own. A folder in tests/ is ours too:
+    pytest puts the folders of the tests it reads on the path, like tests/e2e."""
+    repos = {repo.resolve() for repo in (ROOT, code, Path.cwd())}
+    ours = {folder for repo in repos for folder in (repo, repo / "tests", repo / "tools")}
+    return [p for p in sys.path if p and (where := Path(p).resolve()) not in ours
+            and not any(where.is_relative_to(repo / "tests") for repo in repos)]
 
 
 def _installed(name: str, folders: list[str]) -> str:
