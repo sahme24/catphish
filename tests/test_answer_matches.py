@@ -10,8 +10,9 @@ from test_ai_tricks import MALICIOUS_TRICK, TRICKS
 from test_email_stories import ORDINARY
 
 import app as app_module
+import test_senders
 from quick_db import no_disk_wait
-from threadline import agent, ai, db, open_link, outcome, redirects, reputation, scanner
+from threadline import agent, ai, db, open_link, outcome, redirects, reputation, sandbox, scanner
 from threadline.models import BAD, INFO, WARN, Finding
 
 CALM = {"risk_score": 0, "confidence": "HIGH", "summary": "This is genuine.",
@@ -71,74 +72,109 @@ def test_an_ordinary_message_keeps_the_ai_words(site):
         assert result["ai_opinion"] == {"summary": CALM["summary"], "actions": CALM["actions"]}
 
 
-def _case(score, *findings):
-    return {"score": score, "findings": [vars(f) for f in findings]}
-
-
 SERIOUS = Finding(BAD, "Sender name doesn't match the address", "", 30, "domain")
-SMALL = Finding(WARN, "Urgent wording", "", 30, "content")
+SMALL = Finding(WARN, "Urgent wording", "", 5, "content")
 
 
-@pytest.mark.parametrize("theirs,case", [
-    (60, _case(30, SERIOUS)),    # the AI found more than the checks
-    (30, _case(30, SERIOUS)),    # the same result
-    (30, _case(60, SERIOUS)),    # milder, and that is what is shown
-    (50, _case(90, SERIOUS)),
-    (5, _case(10, SERIOUS)),     # nothing the checks would warn about
-    (5, {"kind": "email"}),
-])
-def test_words_that_fit_the_result_stay(theirs, case):
-    opinion = {**CALM, "risk_score": theirs}
-    assert ai.agree_with_findings(opinion, case) == opinion
+def test_words_change_only_when_they_are_milder_than_the_result():
+    before = json.dumps(CALM)
+    for theirs in range(101):
+        for key in outcome.LABELS:
+            opinion = {**CALM, "risk_score": theirs}
+            told = ai.agree_with_result(opinion, key, [SERIOUS])
+            if outcome.for_score(theirs) in outcome.milder_than(key):
+                assert "genuine" not in told["summary"] and told["actions"] == []
+                assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
+            else:
+                assert told == opinion
+    assert json.dumps(CALM) == before
 
 
-def test_a_warning_the_ai_talked_down_gets_new_words_too():
-    for case in (_case(30, SMALL), {**_case(0, SMALL), "rules_verdict": "SUSPICIOUS"}):
-        told = ai.agree_with_findings(CALM, case)
-        assert "genuine" not in told["summary"] and SMALL.title in told["summary"] and told["actions"] == []
-    assert ai.agree_with_findings(CALM, {**_case(0), "rules_verdict": "LIKELY CLEAN"}) == CALM
-
-
-def test_a_result_our_checks_were_sure_of_always_gets_new_words():
-    """Also when an earlier AI answer had already lowered the score."""
-    sure = [Finding(WARN, name, "", 25, "content") for name in ("Urgent wording", "Asks for a code")]
-    for case in (_case(50, *sure), {**_case(20, *sure), "rules_verdict": "MALICIOUS"}):
-        told = ai.agree_with_findings(CALM, case)
-        assert "Urgent wording" in told["summary"] and told["actions"] == []
-
-
-@pytest.mark.parametrize("earlier,summary_stays", [(30, True), (60, False)])
-def test_an_earlier_ai_answer_is_not_called_our_checks(earlier, summary_stays):
-    """The rules found nothing here: the score to compare with is another AI's."""
-    case = {**_case(earlier, Finding(WARN, "Small sign", "", 5, "content")), "rules_verdict": "LIKELY CLEAN"}
-    told = ai.agree_with_findings({**CALM, "risk_score": 5}, case)
-    if summary_stays:
-        assert told["summary"] == CALM["summary"] and told["actions"] == CALM["actions"]
-    else:
-        assert "genuine" not in told["summary"] and "Small sign" not in told["summary"]
-        assert told["actions"] == []
+def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
+    assert ai.more_careful([SMALL, SERIOUS]).endswith(f"What counted most: {SERIOUS.title}; {SMALL.title}.")
+    assert "counted" not in ai.more_careful([SMALL]) and "counted" not in ai.more_careful()
 
 
 def test_the_words_never_repeat_text_from_the_message():
     lure = Finding(BAD, 'Brand lure: "Sign in at bad.example now"', "", 40, "content")
-    told = ai.agree_with_findings(CALM, _case(40, lure))
-    assert told["summary"].endswith("What counted most: Brand lure.")
+    assert ai.more_careful([lure]).endswith("What counted most: Brand lure.")
 
 
-@pytest.mark.parametrize("findings", [
-    None, 5, "text", [None, "text", 7], [{"title": 5, "weight": "9"}], [{"title": "", "weight": 60}]])
-def test_a_strange_case_from_the_browser_breaks_nothing(findings):
-    told = ai.agree_with_findings(CALM, {"score": 60, "findings": findings})
-    assert "genuine" not in told["summary"] and "counted most" not in told["summary"]
+LUNCH = ("From: Jamie <jamie@lakeside.example>\nTo: you@home.example\nSubject: Saturday lunch\n\n"
+         "Lunch at the new cafe on Saturday? The menu: https://www.maplecafe.example/menu\n")
 
 
-def test_the_score_and_the_opinion_passed_in_are_left_alone():
-    before = json.dumps(CALM)
-    told = ai.agree_with_findings(CALM, _case(30, SERIOUS))
-    assert json.dumps(CALM) == before
-    assert {k: told[k] for k in ("risk_score", "confidence", "scam_type")} == {
-        k: CALM[k] for k in ("risk_score", "confidence", "scam_type")}
-    assert SERIOUS.title in told["summary"]
+def _fits(result, warned=True):
+    """The explanation and steps go with the result, on the page and in the report."""
+    said = result.get("ai_opinion") or result
+    assert (result["outcome"]["key"] != "nothing_found") == warned
+    assert ("genuine" in said["summary"]) != warned and bool(said["actions"]) != warned
+    assert said["summary"] in result["report_markdown"]
+
+
+def _unfinished(monkeypatch, *found):
+    def partly(*args, activity=None, **kwargs):
+        activity.append(outcome.activity(outcome.REDIRECTS, 1, 0))
+        return [Finding(**vars(f)) for f in found]
+    monkeypatch.setattr(scanner, "reputation_findings", partly)
+
+
+def test_a_check_that_could_not_finish(site, monkeypatch):
+    _unfinished(monkeypatch, SMALL)
+    _fits(_scan(site, LUNCH))
+
+
+def test_an_investigation_after_a_check_that_could_not_finish(site, monkeypatch):
+    _unfinished(monkeypatch)
+    for days, warned in ((90, True), (4000, False)):
+        _, result = _investigate(site, monkeypatch, days, CAFE, raw=LUNCH + str(days))
+        _fits(result, warned)
+
+
+def test_a_second_review_after_one_that_was_worried(site, monkeypatch):
+    monkeypatch.setitem(CALM, "risk_score", 30)
+    first = _scan(site, LUNCH)
+    monkeypatch.setitem(CALM, "risk_score", 5)
+    again = site.post("/api/explain", json={"case": first}, headers={"X-Anthropic-Key": "sk-ant-api03-" + "k" * 40})
+    assert again.status_code == 200, again.text
+    _fits(again.json())
+
+
+def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
+    monkeypatch.setitem(CALM, "risk_score", 60)
+    _scan(site, LUNCH)
+    monkeypatch.setitem(CALM, "risk_score", 0)
+    _fits(_scan(site, LUNCH))
+
+
+def test_a_sender_you_trust_or_block(site, monkeypatch):
+    """Small signs don't count for a trusted sender with proof, so nothing may say they did."""
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "testserver")
+    monkeypatch.setattr(app_module, "_sender_changes", {})
+    for name in ("trusted", "blocked"):
+        client = test_senders.person(name)
+        _fits(test_senders.fetch(client))
+        assert test_senders.mark(client, name).status_code == 200
+        _fits(test_senders.fetch(client, test_senders.gmail() + "\n"), warned=name == "blocked")
+
+
+def test_a_link_opened_later_that_turns_out_bad(site, monkeypatch):
+    raw = "From: a@shop.example\nSubject: Hi\n\nYour parcel: https://parcel-help.example/confirm?token=abc123"
+    monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
+    monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
+    bad = {}
+
+    async def visit(url, *args, **kwargs):
+        return {**sandbox._blank_result(), "url": url, "final_url": url, "landed_on": "parcel-help.example",
+                "status": 200, "text_length": 50, "title": "Parcel", **bad}
+    monkeypatch.setattr(app_module, "_open_asked_link", visit)
+    first = _scan(site, raw)
+    _fits(first, warned=False)
+    bad.update(threat_level="malicious", threat_signals=["asks for a password"], has_password_field=True)
+    reply = site.post("/api/open-link", json={"ticket": first["open_links"]["ticket"], "link": 0})
+    assert reply.status_code == 200, reply.text
+    _fits({**first, **reply.json()["case"]})
 
 
 # ------------------------------------------------ a deeper investigation
@@ -179,6 +215,7 @@ def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=P
 
 TRACE = ("trace_redirects", {"url": "link-1"})
 AGE = ("domain_age", {"domain": "harbour-lane.example"})
+CAFE = ("domain_age", {"domain": "maplecafe.example"})
 
 
 def test_what_the_investigation_found_counts(site, monkeypatch):
@@ -201,10 +238,7 @@ def test_an_ordinary_investigation_changes_nothing(site, monkeypatch):
 @pytest.mark.parametrize("earlier", [0, 15, 19, 30])
 def test_a_small_sign_does_not_add_up_with_what_an_ai_thought(site, monkeypatch, earlier):
     """A lunch invitation with a new cafe's website, and an earlier AI review that wasn't sure."""
-    lunch = ("From: Jamie <jamie@lakeside.example>\nTo: you@home.example\nSubject: Saturday lunch\n\n"
-             "Lunch at the new cafe on Saturday? The menu: https://www.maplecafe.example/menu\n")
-    _, result = _investigate(site, monkeypatch, 90, ("domain_age", {"domain": "maplecafe.example"}),
-                             raw=lunch, earlier=earlier)
+    _, result = _investigate(site, monkeypatch, 90, CAFE, raw=LUNCH, earlier=earlier)
     assert "Recently registered domain" in [f["title"] for f in result["findings"]]
     assert (result["outcome"]["key"], result["score"]) == ("nothing_found", 0)
     assert result["summary"] == CALM["summary"] and result["actions"] == CALM["actions"]
@@ -217,21 +251,38 @@ SIGNS = [Finding(WARN, "One", "", 10, "url"), Finding(WARN, "Two", "", 15, "url"
 @pytest.mark.parametrize("known", [[], [SIGNS[0]], [SIGNS[1]], [SIGNS[2]], SIGNS[:2]])
 @pytest.mark.parametrize("found", [[], [SIGNS[0]], [SIGNS[1]], [SIGNS[2]], SIGNS])
 @pytest.mark.parametrize("earlier", [None, 0, 15, 30, 60])
-def test_after_an_investigation_the_words_fit_the_result(known, found, earlier):
-    """Counted as if the scan had found it all itself, whatever an earlier AI made of it."""
+def test_an_investigation_counts_like_a_scan(known, found, earlier):
+    """As if the scan had found it all itself, whatever an earlier AI made of it."""
     own = sum(f.weight for f in known)
-    case = SimpleNamespace(score=own if earlier is None else earlier, findings=list(known), confidence="",
-                           verdict=outcome.verdict_for(own if earlier is None else earlier),
+    score = own if earlier is None else earlier
+    case = SimpleNamespace(score=score, findings=list(known), confidence="", verdict=outcome.verdict_for(score),
                            rules_verdict="" if earlier is None else outcome.verdict_for(own))
     open_link.count_findings(case, list(found))
-    rules = case.rules_verdict or case.verdict
-    assert rules == outcome.verdict_for(sum(f.weight for f in case.findings))
-    for theirs in (0, 19, 20, 44, 45, 100):
-        opinion = {**CALM, "risk_score": theirs}
-        shown = ai.apply_opinion(case.score, opinion, case.findings)
-        key = outcome.decide(shown["verdict"], rules, (), shown["score"])
-        told = ai.agree_with_findings(opinion, vars(case))
-        assert (told == opinion) == (key == outcome.for_score(theirs))
+    total = sum(f.weight for f in case.findings)
+    assert (case.rules_verdict or case.verdict) == outcome.verdict_for(total)
+    assert case.score == (max(score, total) if total > own else score)
+
+
+SITES = ("maplecafe.example", "harbour-bistro.example")
+
+
+@pytest.mark.parametrize("sites", [SITES[:1], SITES, ("maplecafe.example", "maplecafe.test")])
+@pytest.mark.parametrize("days", [0, 5, 30, 31, 90, 180, 181, None])
+def test_new_websites_count_the_same_in_a_scan_and_an_investigation(monkeypatch, sites, days):
+    """30 days or newer is worth a warning by itself in both, and two unrelated sites are two signs."""
+    raw = "From: Lee <lee@place.example>\nSubject: Lunch\n\nMenus: " + " ".join(f"https://{s}/menu" for s in sites)
+    monkeypatch.setattr(reputation, "domain_age_days", lambda domain: days if domain in sites else None)
+    monkeypatch.setattr(redirects, "trace_url", lambda url, kind="email": None)
+    scanned = scanner.scan(raw)
+    later = scanner.scan(raw, offline=True)
+    before, found = later.score, []
+    for site in sites * 2:
+        asyncio.run(agent.run_tool("domain_age", {"domain": site}, list(sites), None, found))
+    agent._count_twins_once(later.to_dict(), found)
+    open_link.count_findings(later, found)
+    assert later.score == scanned.score
+    if days == 5 and sites == SITES[:1]:
+        assert (before, later.score) == (0, 25)
 
 
 def test_the_same_thing_found_twice_counts_once(site, monkeypatch):
@@ -252,13 +303,11 @@ def test_two_new_addresses_with_one_name_are_one_sign():
     assert [f.weight for f in found] == [25]
 
 
-@pytest.mark.parametrize("before,days,weights", [(5, 90, [10]), (90, 5, [25, 15])])
-def test_a_known_name_never_hides_another_new_site(before, days, weights):
-    """Findings with one title count once, so the site that counts most comes first."""
-    seen = {"findings": [vars(reputation.age_finding("maplecafe.example", before))]}
-    found = [reputation.age_finding(site, days) for site in ("maplecafe.test", "harbour-lane.example")]
+def test_a_known_name_never_hides_another_new_site():
+    seen = {"findings": [vars(reputation.age_finding("maplecafe.example", 5))]}
+    found = [reputation.age_finding(site, 90) for site in ("maplecafe.test", "harbour-lane.example")]
     agent._count_twins_once(seen, found)
-    assert [f.weight for f in found] == weights and found[0].detail.startswith("harbour-lane.example")
+    assert [f.detail.split()[0] for f in found] == ["harbour-lane.example"]
 
 
 def test_a_page_the_investigation_opened_is_not_called_fine(site, monkeypatch):

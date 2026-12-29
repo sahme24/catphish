@@ -211,9 +211,10 @@ def choices(case: Case, limit: int) -> list:
 
 
 def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
-         ai_summary: str | None, version: int = 0, row: int | None = None) -> dict:
-    """`row` is the history row of this scan, if it has one."""
-    return {"case": case.to_dict(), "ended": ended, "links": links, "nonce": nonce,
+         ai_summary: str | None, version: int = 0, row: int | None = None, shown: str = "") -> dict:
+    """`row` is the history row of this scan, if it has one. `ended` is the scan's
+    own result and `shown` the one the person reads, after their lists."""
+    return {"case": case.to_dict(), "ended": ended, "shown": shown or ended, "links": links, "nonce": nonce,
             "version": version, "row": row,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
@@ -300,12 +301,16 @@ def _raise(case: Case, found: list[Finding], own: bool = False) -> bool:
     return True
 
 
-def new_findings(case: Case, found: list[Finding]) -> list[Finding]:
-    """The ones the case doesn't have yet, by their title."""
-    have, new = {f.title for f in case.findings}, []
+def new_findings(case: Case, found: list[Finding], by_site: bool = False) -> list[Finding]:
+    """The ones the case doesn't have yet, by their title. With `by_site`, two
+    websites with the same sign are two signs, the way a scan counts them
+    (reputation.py). Words written for an AI count once, wherever they are."""
+    def name(finding: Finding) -> tuple:
+        return finding.title, finding.detail if by_site and finding.title != injection.FINDING_TITLE else ""
+    have, new = {name(f) for f in case.findings}, []
     for finding in found:
-        if finding.title not in have:
-            have.add(finding.title)
+        if name(finding) not in have:
+            have.add(name(finding))
             new.append(finding)
     return new
 
@@ -317,7 +322,7 @@ def count_findings(case: Case, found: list[Finding]) -> bool:
 
 
 def _count(case: Case, found: list[Finding], own: bool = False) -> bool:
-    if not _raise(case, new_findings(case, found), own):
+    if not _raise(case, new_findings(case, found, by_site=own), own):
         return False
     verdict, confidence = _verdict(case.score)
     if _worse(case.verdict, verdict) != case.verdict:
