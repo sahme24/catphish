@@ -76,6 +76,24 @@ def test_a_browser_that_asks_in_other_ways_also_hears_not_changed(client):
     assert client.get("/", headers=[("If-None-Match", '"other"'), ("If-None-Match", '"more"')]).status_code == 200
 
 
+def _rules(text):
+    """The style rules of a page in order, its style files included, without notes or empty lines."""
+    text = re.sub(r'<link rel="stylesheet" href="/static/([\w./-]+)[^"]*">',
+                  lambda m: f"<style>{(STATIC / m[1]).read_text(encoding='utf-8')}</style>", text)
+    rules = " ".join(re.findall(r"<style>(.*?)</style>", text, re.S))
+    return re.sub(r"\s+", " ", re.sub(r"/\*.*?\*/", "", rules, flags=re.S)).strip()
+
+
+@pytest.mark.parametrize("path", ["/", "/scan", "/faq", "/iphone", "/guides",
+                                  *sorted("/guides/" + p.stem for p in (STATIC / "guides").glob("*-*.html"))])
+def test_a_page_people_open_first_waits_for_no_other_file(client, path):
+    """All its style rules come with it, the same ones in the same order."""
+    file = {"/": "index", "/guides": "guides/index"}.get(path, path[1:]) + ".html"
+    page = client.get(path).text
+    assert 'rel="stylesheet"' not in page
+    assert _rules(page) == _rules((STATIC / file).read_text(encoding="utf-8"))
+
+
 def test_the_front_page_has_one_address(client):
     """At /static/index.html it would miss the store links and the bar for people signed in."""
     reply = client.get("/static/index.html", follow_redirects=False)
