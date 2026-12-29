@@ -39,7 +39,7 @@ python3 tools/eval_gate.py --json          # scam_recall, legit_fpr, p50_ms, p95
 python3 tools/eval_gate.py --repeat 5      # steadier timing
 
 # Judging another branch: run main's copy of the gate on the branch's code. The diff
-# check needs a Python like the one the tests run with, so it sees every library they load.
+# check needs a Python with just the packages the tests run with, so it sees what they load.
 python3.12 -m venv GATE && GATE/bin/pip install -r requirements.txt -r requirements-dev.txt
 python -I MAIN/tools/eval_gate.py --code BRANCH
 GATE/bin/python -I MAIN/tools/eval_gate.py --code BRANCH --check-diff origin/main

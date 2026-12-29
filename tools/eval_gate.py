@@ -266,6 +266,24 @@ def _git(code: Path, *args: str) -> str:
                           capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
 
 
+def _files_at(code: Path, rev: str, wanted) -> dict[str, str]:
+    """The text of every file at `rev` whose path `wanted` accepts, read in one go."""
+    found = []
+    for entry in _git(code, "ls-tree", "-r", "-z", rev).split("\0"):
+        meta, _, path = entry.partition("\t")
+        if meta.split()[1:2] == ["blob"] and wanted(path):
+            found.append((path, meta.split()[2]))
+    out = subprocess.run(["git", "cat-file", "--batch"], cwd=code, check=True, capture_output=True,
+                         input="".join(sha + "\n" for _, sha in found).encode()).stdout
+    texts, at = {}, 0
+    for path, _ in found:
+        end = out.index(b"\n", at)
+        size = int(out[at:end].split()[2])
+        texts[path] = out[end + 1:end + 1 + size].decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
+        at = end + 1 + size + 1
+    return texts
+
+
 def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
     """(status, new mode, path) for every changed path. Renames count as a
     delete and an add, so both names are checked."""
@@ -328,9 +346,10 @@ def _canonical(name: str) -> str:
 
 
 def _other_packages(code: Path, folders: list[str]) -> list[str]:
-    """How this Python differs from the one the tests run with: its version, and the packages
-    requirements.txt and requirements-dev.txt pin. A library missing here, or in another version,
-    can try names this check never sees."""
+    """How this Python differs from the one the tests run with: its version, the packages
+    requirements.txt and requirements-dev.txt pin, and any package it has besides those and pip
+    (the tests' own Python has no other). A library missing here, in another version or here
+    only can try names this check never sees, or stand in for one the tests don't have."""
     pinned, python = {}, ""
     for name in ("requirements.txt", "requirements-dev.txt"):
         try:
@@ -341,16 +360,30 @@ def _other_packages(code: Path, folders: list[str]) -> list[str]:
         pinned |= {_canonical(m[1]): m[2] for m in re.finditer(r"(?m)^([A-Za-z0-9][\w.-]*)==([^\s;#\\]+)", text)}
     here = {}
     for dist in importlib.metadata.distributions(path=folders):
-        here.setdefault(_canonical(dist.metadata.get("Name") or ""), dist.version)
+        if name := _canonical(dist.metadata.get("Name") or ""):
+            here.setdefault(name, dist.version)
     other = [f"Python {python}"] if python and python != "%d.%d" % sys.version_info[:2] else []
-    return other + [f"{name} {version}" for name, version in sorted(pinned.items()) if here.get(name) != version]
+    other += [f"{name} {version}" for name, version in sorted(pinned.items()) if here.get(name) != version]
+    if pinned:
+        other += [f"no {name}" for name in sorted(here.keys() - pinned.keys() - {"pip"})]
+    return other
 
 
 def _imported(text: str) -> set[str]:
     """The names this code tries to import, each with the packages above it ("a.b.c" brings "a"
-    and "a.b"), and "a.*" where it picks a part of a while running or goes through a's parts."""
-    names = set()
-    for node in ast.walk(ast.parse(text)):
+    and "a.b"), and "a.*" where it picks a part of a while running or goes through a's parts.
+    A name held in a variable counts with every text the variable is given or loops through."""
+    names, nodes = set(), list(ast.walk(ast.parse(text)))
+    held = {}
+    for node in nodes:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None:
+            for target in getattr(node, "targets", [getattr(node, "target", None)]):
+                if isinstance(target, ast.Name):
+                    held.setdefault(target.id, set()).update(_texts(node.value, {}))
+    for node in nodes:
+        if isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)) and isinstance(node.target, ast.Name):
+            held.setdefault(node.target.id, set()).update(_texts(node.iter, held))
+    for node in nodes:
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
@@ -365,6 +398,8 @@ def _imported(text: str) -> set[str]:
                 lists = [*node.args[3:4], *(word.value for word in node.keywords if word.arg == "fromlist")]
                 names |= {f"{first.value}.{part.value}" for each in lists if isinstance(each, (ast.List, ast.Tuple))
                           for part in each.elts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+            elif isinstance(first, ast.Name) and first.id in held:
+                names |= held[first.id]
             elif "." in (start := _written_start(first)):
                 names.add(start.rpartition(".")[0] + ".*")
     if "iter_modules" in text or "walk_packages" in text:
@@ -373,6 +408,15 @@ def _imported(text: str) -> set[str]:
     for parts in (name.split(".") for name in names if name and not name.startswith(".")):
         every |= {".".join(parts[:end]) for end in range(1, len(parts) + 1)}
     return every
+
+
+def _texts(node: ast.AST, held: dict[str, set[str]]) -> set[str]:
+    """The texts a value is or holds: "a", ("a", "b"), or a variable `held` knows."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, (ast.List, ast.Tuple, ast.Set)):
+        return {part.value for part in node.elts if isinstance(part, ast.Constant) and isinstance(part.value, str)}
+    return set(held.get(node.id, ())) if isinstance(node, ast.Name) else set()
 
 
 def _written_start(node: ast.AST) -> str:
@@ -406,6 +450,9 @@ def _library_files(folders: tuple[str, ...]) -> tuple[Path, ...]:
     return tuple(files)
 
 
+BY_VARIABLE = re.compile(r"(?:\w*import\w*|find_spec)\(\s*[A-Za-z_]\w*\s*[,)]")
+
+
 @functools.lru_cache
 def _tried(names: frozenset[str], folders: tuple[str, ...]) -> frozenset[str]:
     """What the libraries try to import under the top-level `names` (as _imported gives it),
@@ -419,7 +466,10 @@ def _tried(names: frozenset[str], folders: tuple[str, ...]) -> frozenset[str]:
         lines = text.split("\n")
         near = "\n".join(line + " " + after for line, after in zip(lines, [*lines[1:], ""])
                          if "import" in line or "find_spec" in line)
-        if likely := set(word.findall(near)):
+        likely = set(word.findall(near))
+        if BY_VARIABLE.search(text):    # the name it holds can be written anywhere in the file
+            likely |= set(word.findall(text))
+        if likely:
             try:
                 found |= {name for name in _imported(text) if name.partition(".")[0] in likely}
             except (SyntaxError, ValueError):
@@ -436,12 +486,13 @@ RUN_FROM_TESTS = ("tests/conftest.py", "tests/test_ai_gate.py")
 def _our_tries(code: Path) -> frozenset[str]:
     """What our own code that runs with the tests tries to import, as _imported gives it."""
     found = set()
-    for path in _git(code, "ls-tree", "-r", "--name-only", "-z", "HEAD").split("\0"):
-        if path.endswith(".py") and (not path.startswith(NOT_RUN_BY_US) or path in RUN_FROM_TESTS):
-            try:
-                found |= _imported(_git(code, "show", f"HEAD:{path}"))
-            except (SyntaxError, ValueError):
-                continue
+    ours = _files_at(code, "HEAD", lambda path: path.endswith(".py") and (
+        not path.startswith(NOT_RUN_BY_US) or path in RUN_FROM_TESTS))
+    for text in ours.values():
+        try:
+            found |= _imported(text)
+        except (SyntaxError, ValueError):
+            continue
     return frozenset(found)
 
 
@@ -460,25 +511,33 @@ def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT,
     folders = _library_folders(code)
     ours = [module for module in map(_module, already) if module]
     in_use = {parts[0] for _, parts in ours}
+    # A name the repo has as a whole file or package outside tests/, and not in tests/, is found
+    # there, so tests/name/part.py never loads as name.part. A plain folder in tests/ can.
+    outside = {parts[0] for place, parts in ours if place == "" and len(parts) == 1}
+    outside -= {parts[0] for place, parts in ours if place == "tests/" and len(parts) == 1}
     taken, unknown = [], {}
     for path in paths:
-        if not (module := _module(path)) or module[1][0] in NEVER_A_FILE:
+        if not (module := _module(path)):
             continue
         place, parts = module
+        if place == "tests/" and _reaches("tests." + ".".join(parts), ours_try):
+            taken.append(path)
+            continue
+        if parts[0] in NEVER_A_FILE:
+            continue
         kind = _installed(parts[0], folders)
         whole = len(parts) == 1    # name.py or name/__init__.py, so all of that name
         if kind == "shared" or whole and (kind or parts[0] in in_use):
             taken.append(path)
         elif any(there != place and parts == same for there, same in ours):
             taken.append(path)
-        elif not kind and parts[0] not in in_use:
+        elif not kind and (parts[0] not in in_use or place == "tests/" and parts[0] not in outside):
             unknown[path] = place, ".".join(parts)
     tops = frozenset(name.partition(".")[0] for _, name in unknown.values())
     tried = _tried(tops, tuple(folders)) if unknown else frozenset()
 
     def loads(place: str, name: str) -> bool:
-        return _reaches(name, tried) or place == "tests/" and (
-            _reaches(name, ours_try) or _reaches(f"tests.{name}", ours_try))
+        return _reaches(name, tried) or place == "tests/" and _reaches(name, ours_try)
     return [p for p in paths if p in taken or p in unknown and loads(*unknown[p])]
 
 
@@ -560,13 +619,9 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
 
     # Held-out pieces that the repo didn't already contain before this branch.
     corpus = []
-    for path in base_files:
-        if path.startswith("tests/holdout/") or not path.endswith((".py", ".txt", ".json", ".md", ".js", ".eml")):
-            continue
-        try:
-            body = _git(code, "show", f"{merge_base}:{path}").lower()
-        except subprocess.CalledProcessError:
-            continue
+    for body in _files_at(code, merge_base, lambda path: not path.startswith("tests/holdout/") and path.endswith(
+            (".py", ".txt", ".json", ".md", ".js", ".eml"))).values():
+        body = body.lower()
         corpus += [body, " ".join(_words(body))]
     corpus = "\n".join(corpus)
     marks = {m for row in rows for m in _fingerprints(row["text"]) if m not in corpus}
