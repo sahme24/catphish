@@ -259,7 +259,7 @@ def _tidy_up(text: str) -> bool:
     return bool(_TIDY_UP.search(text) or _GOOGLE_SAYS.search(text)) or bool(_ONCE_FULL.search(text) or _TAKE_THEM.search(text)) and _only_own_links(text)
 
 
-_A_LINK = re.compile(r"(?:https?://|\bwww\.)([\w.-]{3,253})", re.I)
+_A_LINK = re.compile(r"(?:https?:[/\\]{2}|\bwww\.)([\w.-]{3,253})", re.I)
 
 
 def _only_own_links(text: str) -> bool:
