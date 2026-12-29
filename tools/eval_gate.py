@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import collections
 import functools
 import hashlib
 import importlib.machinery
@@ -297,8 +298,9 @@ def _changes(code: Path, merge_base: str) -> list[tuple[str, str, str]]:
 
 
 # Python looks in the repo and in tests/ before the libraries, so a new file there can
-# load in place of one, or fill in for one that isn't installed.
-OUR_NAMES = {"app", "threadline", "catphish_mcp", "pytest", "_pytest", "pluggy", "requests", "anthropic", "fastapi"}
+# load in place of one, or fill in for one that isn't installed. The repo's own names are
+# read from its files: a package of ours without its __init__.py is a plain folder.
+OUR_NAMES = {"pytest", "_pytest", "pluggy", "requests", "anthropic", "fastapi"}
 LIBRARIES = ("pytest", "requests", "anthropic", "fastapi")    # the check needs to see them
 # These names are fine: Python (3.11 and newer) has them inside itself, so it never loads a file
 # in their place. Others, like math, are inside it on some computers only.
@@ -361,31 +363,45 @@ def _other_packages(code: Path, folders: list[str]) -> list[str]:
             continue
         python = python or next(iter(re.findall(r"with Python (\d+\.\d+)", text)), "")
         pinned |= {_canonical(m[1]): m[2] for m in re.finditer(r"(?m)^([A-Za-z0-9][\w.-]*)==([^\s;#\\]+)", text)}
-    here, brought = {}, set()
+    here, brought, copies = {}, set(), collections.Counter()
     for dist in importlib.metadata.distributions(path=folders):
-        if name := _canonical(dist.metadata.get("Name") or ""):
-            here.setdefault(name, dist.version)
-        brought |= {Path(file).parts[0].split(".")[0] for file in dist.files or ()}
+        name = _canonical(dist.metadata.get("Name") or "")
+        copies[name] += 1
+        here.setdefault(name, dist.version)
+        # Only a package the tests have too accounts for what is in the folder.
+        if name in pinned or name == "pip":
+            brought |= {top for file in dist.files or () if (top := _importable(Path(file).parts[0], len(Path(file).parts) == 1))}
     other = [f"Python {python}"] if python and python != "%d.%d" % sys.version_info[:2] else []
     other += [f"{name} {version}" for name, version in sorted(pinned.items()) if here.get(name) != version]
     if pinned:
-        other += [f"no {name}" for name in sorted(here.keys() - pinned.keys() - {"pip"})]
+        other += ["a package without a name"] if copies[""] else []
+        other += [f"two copies of {name}" for name, count in sorted(copies.items()) if name and count > 1]
+        other += [f"no {name}" for name in sorted(here.keys() - pinned.keys() - {"pip", ""})]
         other += [f"no {name}" for name in _loose_names(folders) if name not in brought]
     return other
 
 
+def _importable(entry: str, is_file: bool) -> str:
+    """The name Python can import an entry of a library folder by, or "": pillow.libs is a folder
+    of other files, not a package."""
+    end = next((end for end in SUFFIXES if entry.endswith(end)), None) if is_file else ""
+    name = entry.removesuffix(end) if end else "" if is_file else entry
+    return name if name.isidentifier() and name != "__pycache__" else ""
+
+
 def _loose_names(folders: list[str]) -> list[str]:
     """What Python can import from the library folders here, so not from Python's own, whether or
-    not a package brought it (a folder copied in by hand, or one a .pth file adds, has no record)."""
+    not a package brought it (a folder copied in by hand, or one a .pth file adds, has no record).
+    A file on the path, like a .zip, can hold any code: it counts by its own name."""
     own = {Path(p).resolve() for p in (sys.base_prefix, sys.base_exec_prefix)}
     names = set()
-    for folder in {Path(f).resolve() for f in folders if Path(f).is_dir()}:
-        if folder.name in ("site-packages", "dist-packages") or not any(folder.is_relative_to(p) for p in own):
-            for entry in folder.iterdir():
-                end = next((end for end in SUFFIXES if entry.name.endswith(end)), None)
-                name = entry.name if entry.is_dir() else entry.name.removesuffix(end) if end else ""
-                if name.isidentifier() and name != "__pycache__":
-                    names.add(name)
+    for place in {Path(f).resolve() for f in folders if Path(f).exists()}:
+        if not (place.name in ("site-packages", "dist-packages") or not any(place.is_relative_to(p) for p in own)):
+            continue
+        if not place.is_dir():
+            names.add(place.name)
+            continue
+        names |= {name for entry in place.iterdir() if (name := _importable(entry.name, not entry.is_dir()))}
     return sorted(names)
 
 
@@ -410,7 +426,8 @@ def _imported(text: str) -> set[str]:
             names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")}
         elif isinstance(node, ast.Call) and node.args:
             called = getattr(node.func, "attr", getattr(node.func, "id", ""))
-            if "import" not in called and called != "find_spec":
+            # pytest's import_plugin puts "_pytest." before the names of its own plugins.
+            if "import" not in called and called != "find_spec" or called == "import_plugin":
                 continue
             first = node.args[0]
             if isinstance(first, ast.Constant) and isinstance(first.value, str):
@@ -523,18 +540,18 @@ def _reaches(module: str, tried: frozenset[str]) -> bool:
 
 def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT,
                  ours_try: frozenset[str] = frozenset()) -> list[str]:
-    """Those of the new `paths` that could load in place of a library or of a file the repo
-    `already` has, or fill in for something a library tries to import, or that our own code
-    tries to (`ours_try`) from tests/. A folder without __init__.py never takes the place of a
-    normal library, and only the parts of it that something imports ever load, so
-    tests/email/test_receipts.py is fine."""
+    """Those of the new or changed `paths` that could load in place of a library or of another
+    file the repo `already` has, or fill in for something a library tries to import, or that our
+    own code tries to (`ours_try`) from tests/. A folder without __init__.py never takes the place
+    of a normal library, and only the parts of it that something imports ever load, so
+    tests/email/test_receipts.py is fine. A changed file in `already` doesn't count against itself."""
     folders = _library_folders(code)
-    ours = [module for module in map(_module, already) if module]
-    in_use = {parts[0] for _, parts in ours}
+    ours = {path: module for path in already if (module := _module(path))}
+    in_use = collections.Counter(parts[0] for _, parts in ours.values())
     # A name the repo has as a whole file or package outside tests/, and not in tests/, is found
     # there, so tests/name/part.py never loads as name.part. A plain folder in tests/ can.
-    outside = {parts[0] for place, parts in ours if place == "" and len(parts) == 1}
-    outside -= {parts[0] for place, parts in ours if place == "tests/" and len(parts) == 1}
+    whole_in = {place: collections.Counter(parts[0] for there, parts in ours.values()
+                                           if there == place and len(parts) == 1) for place in ("", "tests/")}
     taken, unknown = [], {}
     for path in paths:
         if not (module := _module(path)):
@@ -547,11 +564,15 @@ def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT,
             continue
         kind = _installed(parts[0], folders)
         whole = len(parts) == 1    # name.py or name/__init__.py, so all of that name
-        if kind == "shared" or whole and (kind or parts[0] in in_use):
+        mine = path in ours
+        used = in_use[parts[0]] - mine > 0
+        outside = (whole_in[""][parts[0]] - (mine and whole and place == "") > 0
+                   and whole_in["tests/"][parts[0]] - (mine and whole and place == "tests/") <= 0)
+        if kind == "shared" or whole and (kind or used):
             taken.append(path)
-        elif any(there != place and parts == same for there, same in ours):
+        elif any(there != place and parts == same for other, (there, same) in ours.items() if other != path):
             taken.append(path)
-        elif not kind and (parts[0] not in in_use or place == "tests/" and parts[0] not in outside):
+        elif not kind and (not used or place == "tests/" and not outside):
             unknown[path] = place, ".".join(parts)
     tops = frozenset(name.partition(".")[0] for _, name in unknown.values())
     tried = _tried(tops, tuple(folders)) if unknown else frozenset()
@@ -559,6 +580,35 @@ def _taken_names(paths: list[str], already: list[str] = (), code: Path = ROOT,
     def loads(place: str, name: str) -> bool:
         return _reaches(name, tried) or place == "tests/" and _reaches(name, ours_try)
     return [p for p in paths if p in taken or p in unknown and loads(*unknown[p])]
+
+
+def _tests_our_code_loads(files: list[str], ours_try: frozenset[str], folders: list[str]) -> list[str]:
+    """The files in tests/ that our own code would load while the AI gate's tests run, changed or
+    not: tests/ runs first on the path there and the repo is on it too, so tests/a/b.py loads as
+    tests.a.b, and as a.b unless a is a normal package or file outside tests/. Code that finds a
+    file only the tests have can tell it is being tested, and act differently on the server."""
+    modules = {path: module for path in files if (module := _module(path))}
+    found_outside = {parts[0] for place, parts in modules.values() if place == "" and len(parts) == 1}
+    found_in_tests = {parts[0] for place, parts in modules.values() if place == "tests/" and len(parts) == 1}
+    loads = []
+    for path, (place, parts) in modules.items():
+        if place != "tests/" or parts == ["__init__"]:
+            continue
+        names = ["tests." + ".".join(parts)]
+        if parts[0] not in NEVER_A_FILE and (len(parts) == 1 or parts[0] in found_in_tests or (
+                parts[0] not in found_outside and _installed(parts[0], folders) != "library")):
+            names.append(".".join(parts))
+        if any(_reaches(name, ours_try) for name in names):
+            loads.append(path)
+    return loads
+
+
+def _left_without_init(changes: list[tuple[str, str, str]], files: list[str]) -> list[str]:
+    """Folders that lost their __init__.py and still hold code: Python then fills such a folder
+    from every place it looks, tests/ first."""
+    gone = [path for status, _, path in changes if status == "D" and path.endswith("/__init__.py")]
+    return [path for path in gone if any(other.startswith(path.removesuffix("__init__.py")) and other.endswith(".py")
+                                         for other in files)]
 
 
 def _runs_first(path: str) -> bool:
@@ -603,16 +653,24 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
                 if p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.endswith(".pth")
                 or PACKAGE_INFO.search(p) or _runs_first(p)]
     problems += [f"changes what the tests install or the server runs: {p}" for p in paths if p.startswith(SETUP)]
-    base_files = _git(code, "ls-tree", "-r", "--name-only", "-z", merge_base).split("\0")
+    # What HEAD has besides the new files: what the base had, less what this branch deletes.
+    gone = {p for st, _, p in changes if st == "D"}
+    kept = [p for p in _git(code, "ls-tree", "-r", "--name-only", "-z", merge_base).split("\0") if p and p not in gone]
     new = [p for st, _, p in changes if st == "A" and _module(p)]
-    ours_try = _our_tries(code) if new else frozenset()
-    problems += [f"takes the name of something the tests load: {p}" for p in _taken_names(new, base_files, code, ours_try)]
+    changed = [p for st, _, p in changes if st == "M" and p.startswith("tests/") and _module(p)]
+    ours_try = _our_tries(code)
     folders = _library_folders(code)
+    taken = _taken_names(new + changed, kept, code, ours_try)
+    problems += [f"takes the name of something the tests load: {p}" for p in taken if p in new]
+    problems += [f"changes a file in tests/ that something besides the tests loads: {p}" for p in taken if p in changed]
+    problems += [f"our own code loads a file in tests/: {p}"
+                 for p in _tests_our_code_loads(kept + new, ours_try, folders) if p not in taken]
+    problems += [f"takes away the __init__.py of a folder of code: {p}" for p in _left_without_init(changes, kept + new)]
     missing = [name for name in LIBRARIES if not importlib.machinery.PathFinder.find_spec(name, folders)]
-    if new and missing:
+    if (new or changed) and missing:
         problems.append(f"can't check the new files' names: this Python has no {', '.join(missing)}. "
                         "Run it with the project's own Python")
-    if new and (other := _other_packages(code, folders)):
+    if (new or changed) and (other := _other_packages(code, folders)):
         problems.append(f"can't check the new files' names: the tests run with {', '.join(other[:4])}"
                         f"{' and more' if len(other) > 4 else ''}, not this Python's. "
                         "Run it with a Python made as tests/holdout/README.md says")
