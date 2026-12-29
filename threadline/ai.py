@@ -570,6 +570,50 @@ def apply_opinion(heuristic_score: int, opinion: dict, findings=()) -> dict:
     return {"score": score, "verdict": verdict, "confidence": confidence}
 
 
+def agree_with_findings(opinion: dict, case: dict, found=()) -> dict:
+    """The opinion with words that fit the result the person will read.
+
+    A result follows the checks when they found more than the AI did. Then an
+    explanation that calls the message fine, or a step like "go ahead and sign
+    in", would argue with the result above it. The score isn't touched here
+    (apply_opinion does that). `found` is what a deeper investigation adds to
+    the case's own findings.
+    """
+    score, findings = case.get("score"), list(case.get("findings") or [])
+    if type(score) is not int or not 0 <= score <= 100:
+        return opinion
+    known = {_field(f, "title") for f in findings}
+    for finding in found:
+        if finding.title not in known:
+            known.add(finding.title)
+            findings.append(finding)
+            score = min(score + finding.weight, 100)
+    theirs, final = opinion["risk_score"], final_score(score, opinion["risk_score"], findings)
+    # A message our checks flagged never reads milder than "be careful".
+    least = max(final, SUSPICIOUS_AT) if score >= SUSPICIOUS_AT else final
+    if _verdict(theirs)[0] == _verdict(least)[0]:
+        return opinion
+    # The steps of the reviewed plan are shown instead (playbooks.py).
+    opinion = {**opinion, "actions": []}
+    if _verdict(theirs)[0] != _verdict(final)[0]:
+        opinion["summary"] = _CHECKS_FOUND_MORE + _most_telling(findings)
+    return opinion
+
+
+_CHECKS_FOUND_MORE = ("Our checks found more than the AI review did, so the result follows "
+                      "the checks.")
+
+
+def _most_telling(findings) -> str:
+    """The findings that added most to the score, by name."""
+    def weight(f):
+        value = f.get("weight") if type(f) is dict else f.weight
+        return value if type(value) is int else 0
+    counted = sorted((f for f in findings if weight(f) > 0), key=lambda f: -weight(f))
+    titles = list(dict.fromkeys(_field(f, "title") for f in counted))[:3]
+    return " What counted most: " + "; ".join(titles) + "." if titles else ""
+
+
 def select_tier(case: dict) -> str:
     """Choose 'fast' for unambiguous cases or 'deep' for ambiguous ones.
 
@@ -635,7 +679,7 @@ def analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
         raise
     if api_key is None:
         _failed_in_a_row = 0
-    return opinion
+    return agree_with_findings(opinion, case)
 
 
 def _analyze_case(case: dict, api_key: UserKey | None = None) -> dict:
