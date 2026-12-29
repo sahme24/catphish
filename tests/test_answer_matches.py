@@ -79,16 +79,57 @@ SMALL = Finding(WARN, "Urgent wording", "", 5, "content")
 
 def test_words_change_only_when_they_are_milder_than_the_result():
     before = json.dumps(CALM)
-    for theirs in range(101):
-        for key in outcome.LABELS:
-            opinion = {**CALM, "risk_score": theirs}
-            told = ai.agree_with_result(opinion, key, [SERIOUS])
-            if outcome.for_score(theirs) in outcome.milder_than(key):
-                assert "genuine" not in told["summary"] and told["actions"] == []
-                assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
-            else:
-                assert told == opinion
+    for words in (CALM["summary"], "A reminder about a parcel."):
+        for theirs in range(101):
+            for key in outcome.LABELS:
+                opinion = {**CALM, "summary": words, "risk_score": theirs}
+                told = ai.agree_with_result(opinion, key, [SERIOUS])
+                milder = outcome.for_score(theirs) in outcome.milder_than(key)
+                if milder or key != "nothing_found" and words == CALM["summary"]:
+                    assert told["summary"] != words and told["actions"] == []
+                    assert told["summary"].startswith(ai.MIXED) != milder
+                    assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
+                else:
+                    assert told == opinion
     assert json.dumps(CALM) == before
+
+
+@pytest.mark.parametrize("words", [
+    "This is genuine.",
+    "This message is genuine and safe to use.",
+    "This email appears to be a legitimate shipping update from Canada Post.",
+    "The text looks like a routine reminder from your dentist. It mentions a booking.",
+    "It seems to be an ordinary newsletter",
+    "Looks legit to me!",
+    "This is a completely normal receipt from TD Bank.",
+    "Safe to open: it is a calendar invite from a coworker.",
+    "This is not a scam; it is a real invoice from your supplier.",
+    "  The message is most likely authentic. The link goes to td.com.",
+])
+def test_words_that_call_a_message_fine(words):
+    assert ai.sounds_fine(words)
+
+
+@pytest.mark.parametrize("words", [
+    "This looks like a scam: do not use the link.",
+    "This looks legitimate, but the link goes to a look-alike site.",
+    "The email appears genuine at first glance, yet the sender is spoofed.",
+    "This is not safe to open.",
+    "This message doesn\u2019t look legitimate.",
+    "This is a legitimate-looking message that asks for your password.",
+    "It may be genuine, so check with the bank first.",
+    "This is genuine only if you were expecting a refund.",
+    "The sender claims to be TD Bank and the message looks official.",
+    "Nothing about this seems normal.",
+    "It is a real threat to your account.",
+    "This is a typical phishing email.",
+    "The link is real, except it leads to a copy of the TD sign-in page.",
+    "Is this genuine? No. The sender is a stranger.",
+    "This is a scam. The sender's logo is real.",
+    "",
+])
+def test_words_that_do_not_call_a_message_fine(words):
+    assert not ai.sounds_fine(words)
 
 
 def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
@@ -106,8 +147,9 @@ LUNCH = ("From: Jamie <jamie@lakeside.example>\nTo: you@home.example\nSubject: S
 
 
 def _fits(result, warned=True):
-    """The explanation and steps go with the result, on the page and in the report."""
-    said = result.get("ai_opinion") or result
+    """The explanation and steps go with the result, on the page and in the report.
+    A later review's own words come at the top, over the scan's."""
+    said = result if "summary" in result else result["ai_opinion"]
     assert (result["outcome"]["key"] != "nothing_found") == warned
     assert ("genuine" in said["summary"]) != warned and bool(said["actions"]) != warned
     assert said["summary"] in result["report_markdown"]
@@ -169,10 +211,10 @@ def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
     assert _fits(_scan(site, LUNCH)) == ai.EARLIER
 
 
-def _calm_again(site, monkeypatch, result, how):
+def _calm_again(site, monkeypatch, result, how, risk=0):
     """`result` after one more review by an AI that calls it fine: a retry, or an
     investigation that opens nothing. The page keeps what a reply leaves out."""
-    monkeypatch.setitem(CALM, "risk_score", 0)
+    monkeypatch.setitem(CALM, "risk_score", risk)
     if how == "retry":
         reply = site.post("/api/explain", json={"case": result},
                           headers={"X-Anthropic-Key": "sk-ant-api03-" + "k" * 40})
@@ -204,6 +246,36 @@ def test_calm_reviews_one_after_another_take_a_scam_no_lower_than_one_does(site,
         result = _calm_again(site, monkeypatch, result, how)
         assert (result["outcome"]["key"], result["score"]) == (outcome.LIKELY_SCAM, 50), how
         assert _fits(result) != ai.EARLIER
+
+
+CALM_UNDER_A_WARNING = "This message is genuine and safe to use."
+
+
+@pytest.mark.parametrize("raw", [LUNCH, (app_module.SAMPLES / "phish-0ffice365.eml").read_text(),
+                                 (app_module.SAMPLES / "smish-cra.txt").read_text()])
+def test_a_score_that_warns_never_comes_with_words_that_call_it_fine(site, monkeypatch, raw):
+    """Whatever the message, an AI that scores it 80 and calls it fine in the same answer
+    gets our words in place of its own, in the scan and in each later review."""
+    monkeypatch.setitem(CALM, "summary", CALM_UNDER_A_WARNING)
+    monkeypatch.setitem(CALM, "risk_score", 80)
+    result = _scan(site, raw)
+    for how in ("scan", "retry", "investigation"):
+        if how != "scan":
+            result = _calm_again(site, monkeypatch, result, how, risk=80)
+        assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
+        said = _fits(result)
+        assert said.startswith(ai.MIXED) and CALM_UNDER_A_WARNING not in result["report_markdown"], how
+        assert ("What counted most" in said) == (sum(f["weight"] for f in result["findings"]) >= 20), how
+
+
+def test_words_that_warn_stay_the_ai_words(site, monkeypatch):
+    warning = {**CALM, "risk_score": 80, "summary": "This looks like a scam: do not use the link.",
+               "actions": ["Delete the message."]}
+    monkeypatch.setattr(ai.anthropic, "Anthropic", lambda **_: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=lambda **_: _says(warning)))))
+    result = _scan(site, LUNCH)
+    assert result["outcome"]["key"] == outcome.LIKELY_SCAM
+    assert result["ai_opinion"] == {"summary": warning["summary"], "actions": warning["actions"]}
 
 
 @pytest.fixture
