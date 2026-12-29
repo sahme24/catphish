@@ -236,6 +236,9 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"tests/json.py": ""}, "takes the name"),
     ({"tests/math.py": ""}, "takes the name"),
     ({"requests/__init__.py": ""}, "takes the name"),
+    ({"opentelemetry.py": ""}, "takes the name"),
+    ({"tests/opentelemetry/trace.py": ""}, "takes the name"),
+    ({"tests/test_rules/__init__.py": ""}, "takes the name"),
     ({"tests/test_rules.py": "def test_a():\n    assert 1 == 1\n"}, "existing test lines"),
     ({"tests/test_new.py": "import pytest\npytestmark = pytest.mark.skip\n"}, "skip"),
     ({"threadline/rules.py": "import sys\nRULES = sys.argv\n"}, "how it is run"),
@@ -261,6 +264,68 @@ def test_no_file_can_load_in_place_of_a_name_the_check_lets_through(tmp_path):
     done = subprocess.run([sys.executable, "-c", code, *names], cwd=tmp_path, capture_output=True, text=True,
                           env={**os.environ, "PYTHONPATH": str(tmp_path)})
     assert done.returncode == 0, done.stderr
+
+
+USES = '''"""Not a real use:
+import mail_samples"""
+try: import faster
+except ImportError: faster = None
+from absent.part import (one,
+                         two)
+def load():
+    return importlib.import_module(
+        "by_name.part")
+'''
+
+
+@pytest.fixture
+def libraries(tmp_path_factory, monkeypatch):
+    """Libraries in every form Python can load, one of which looks for helpers nobody installed."""
+    folder = tmp_path_factory.mktemp("libraries")
+    built = "built" + gate.importlib.machinery.EXTENSION_SUFFIXES[0]
+    for path in ("onefile.py", "normal/__init__.py", "normal/part.py", "shared/part.py", "shared/deep/part.py", built):
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_text(USES if path == "onefile.py" else "")
+    monkeypatch.setattr(sys, "path", [*sys.path, str(folder)])
+
+
+@pytest.mark.parametrize("path", [
+    "onefile.py", "onefile/__init__.py", "normal.py", "normal/__init__.py", "built.py", "math.so", "__hello__.py",
+    # A library without __init__.py: Python takes each part of it from the first place that has it.
+    "shared.py", "shared/__init__.py", "shared/part.py", "shared/deep/part.py", "shared/deep/new.py",
+    # Tried by a library, but not installed.
+    "faster.py", "faster/__init__.py", "faster/any.py", "absent/part.py", "by_name.py",
+    # Real ones that the website's own libraries bring in or try.
+    "opentelemetry.py", "opentelemetry/__init__.py", "opentelemetry/trace.py", "orjson.py",
+])
+def test_a_new_file_that_could_load_in_place_of_a_library(libraries, path):
+    assert gate._taken_names([path, f"tests/{path}"]) == [path, f"tests/{path}"]
+
+
+def test_new_files_that_could_load_in_place_of_our_own():
+    already = ["app.py", "learning/__init__.py", "learning/bayes.py", "extension/test/badge.py", "tests/growth.py",
+               "tests/test_gate.py", "tests/gate/scam_texts.txt", "tests/e2e/pair.py"]
+    taken = ["tests/learning.py", "tests/learning/__init__.py", "tests/growth/__init__.py", "growth.py",
+             "tests/test_gate/__init__.py", "tests/extension/test/badge.py", "e2e/pair.py"]
+    fine = ["learning/more.py", "tests/extension/test/other.py", "tests/e2e/more.py", "tests/gate/more.py", "worker.py"]
+    assert gate._taken_names([*taken, *fine], already) == taken
+
+
+def test_ordinary_new_files_are_fine(libraries):
+    assert gate._taken_names(["mail_samples.py", "tests/mail_samples.py", "tests/normal/part.py", "tests/normal/test_a.py",
+                              "threadline/shared.py", "tests/shared.part.py", "tests/faster.txt", "tests/helpers.py"]) == []
+
+
+@pytest.mark.parametrize("path", ["x-1.0.dist-info/entry_points.txt", "tests/x.egg-info/entry_points.txt", "x.EGG-INFO"])
+def test_a_folder_that_adds_a_pytest_plugin_needs_the_owner(tmp_path, path):
+    assert any("touches the gate" in p for p in _check(tmp_path, _repo(tmp_path), {path: "[pytest11]\n"}))
+
+
+def test_the_diff_check_needs_a_python_that_sees_the_libraries(tmp_path, monkeypatch):
+    git = _repo(tmp_path)
+    monkeypatch.setattr(gate, "LIBRARIES", ("pytest", "not_installed_here"))
+    assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['a']\n"}) == []
+    assert any("no not_installed_here" in p for p in _check(tmp_path, git, {"tests/test_more.py": ""}))
 
 
 def test_turning_a_plain_folder_into_a_library_needs_the_owner(tmp_path):
