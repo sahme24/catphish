@@ -496,7 +496,7 @@ def parse_opinion(text: str) -> dict:
     if data.get("confidence") not in ("HIGH", "MEDIUM", "LOW"):
         raise ValueError("confidence must be HIGH, MEDIUM or LOW")
     if type(data.get("summary")) is str:
-        data["summary"] = _without_our_line(data["summary"])
+        data["summary"] = _without_ours(data["summary"])
     if type(data.get("summary")) is not str or data["summary"].strip() == "":
         raise ValueError("summary must be a non-empty string")
     if type(data.get("actions")) is not list:
@@ -583,8 +583,19 @@ LATER_PAGE = ("This result also counts a page opened after this AI review, which
 # Before the AI's own words under a result that warns, where the steps shown are the result's.
 NOTE = "Go by the result. These are the AI review's own words."
 # Our line as an AI may write it into its own words: in any case, with any spaces, quote
-# marks or invisible letters between the words.
-_OUR_LINE = re.compile(r"[\W_]{0,12}".join(re.findall(r"\w+", NOTE)) + r"[\W_]{0,3}", re.I)
+# marks or invisible letters between the words. After it, only its own closing marks.
+_OUR_LINE = re.compile(r"[\W_]*+".join(re.findall(r"\w+", NOTE))
+                       + r"[.!?*_\"'\u2018\u2019\u201c\u201d)\]\s\u200b-\u200d\u2060\ufeff]*+", re.I)
+# Words of ours as an AI may copy them to the start of its own, where we put them (is_ours).
+_OURS_FIRST = re.compile(r"(?:\s*+(?:%s))++\s*+" % "|".join(map(re.escape, (_MORE_CAREFUL, EARLIER, LATER_PAGE))))
+
+
+def _without_ours(words: str) -> str:
+    """An AI's words without copies of ours: our line anywhere, and words we put in
+    place of an AI's at their start. Only we write either."""
+    words = _without_our_line(words)
+    first = _OURS_FIRST.match(words)
+    return words[first.end():] if first else words
 
 
 def _without_our_line(words: str) -> str:
@@ -621,10 +632,12 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
         return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
     # Every opinion here is an AI's answer, so these are its words, even ones that read
     # like ours: an AI can copy them. Our line once, however often this runs.
-    words = opinion["summary"].removeprefix(NOTE).lstrip()
+    summary = opinion["summary"]
+    words = summary.removeprefix(NOTE)
     if key == outcome.NOTHING_FOUND:
-        return opinion if words == opinion["summary"] else {**opinion, "summary": words}
-    return {**opinion, "actions": [], "summary": f"{NOTE} {words}".rstrip()}
+        # Only a line of ours from an earlier run goes, with the space after it.
+        return opinion if words == summary else {**opinion, "summary": words.lstrip()}
+    return {**opinion, "actions": [], "summary": f"{NOTE} {words.lstrip()}".rstrip()}
 
 
 def more_careful(findings=()) -> str:
