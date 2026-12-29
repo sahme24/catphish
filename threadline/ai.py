@@ -499,8 +499,8 @@ def parse_opinion(text: str) -> dict:
     # Marks only we set: nothing an AI writes can say its words are ours.
     for mark in (OURS, WORDS):
         data.pop(mark, None)
-    if type(data.get("summary")) is str:
-        data["summary"] = without_our_line(data["summary"])
+    # Our line in the words is taken out where they are shown (agree_with_result),
+    # so it never costs the AI its score.
     if type(data.get("summary")) is not str or data["summary"].strip() == "":
         raise ValueError("summary must be a non-empty string")
     if type(data.get("actions")) is not list:
@@ -603,13 +603,16 @@ def _letter(c: str) -> str:
     return "[" + "".join(map(re.escape, sorted(alike))) + "]"
 
 
-_HIDDEN = f"[{_UNSEEN}\u00ad]"
+# With a few more that some screens show as nothing: controls, notes around a word, joiners of signs.
+_HIDDEN = f"[{_UNSEEN}\u00ad\u0080-\u009f\ufff9-\ufffb\U00013430-\U0001343f]"
 # Our line as an AI may write it into its own words: any spaces, marks or hidden letters
 # between its words, hidden letters inside them. What goes with it, before and after, is
 # worked out in _copies, so no run of marks is read more than once.
 _OUR_LINE = re.compile(f"(?:[\\W_]|{_HIDDEN})*+".join(
     f"{_HIDDEN}*+".join(map(_letter, word)) for word in re.findall(r"[A-Za-z]+", NOTE)))
 _IS_HIDDEN = re.compile(_HIDDEN).fullmatch
+# A letter or digit a person can see: without one, words are nothing to read.
+_SEEN = re.compile(f"(?!{_HIDDEN})[^\\W_]")
 _OPENS = frozenset("*_\"'\u2018\u201c\u00ab([")
 _CLOSES = re.compile(f"(?:[.!?\u2026]|{_HIDDEN})*+(?:(?:[*_\"'\u2019\u201d\u00bb)\\]]|{_HIDDEN})++(?!\\w))?")
 _ROUNDS = 4
@@ -632,27 +635,40 @@ def _copies(words: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _join(left: str, right: str) -> str:
-    kept_left, kept_right = left.rstrip(), right.lstrip()
-    if not kept_left or not kept_right:
-        return kept_left + kept_right
-    lines = max(left[len(kept_left):].count("\n"), right[:len(right) - len(kept_right)].count("\n"))
-    return kept_left + ("\n" * min(lines, 2) or " ") + kept_right
+def _joined(pieces: list[str]) -> str:
+    """The pieces left around copies of our line, one space between them, or the
+    new lines that were there (two at most). Built once, so it takes as long as
+    the words are long."""
+    out, lines = [], 0
+    for piece in pieces:
+        kept = piece.strip()
+        if not kept:
+            lines = max(lines, piece.count("\n"))
+            continue
+        if out:
+            lines = max(lines, piece[:len(piece) - len(piece.lstrip())].count("\n"))
+            out.append("\n" * min(lines, 2) or " ")
+        out.append(kept)
+        lines = piece[len(piece.rstrip()):].count("\n")
+    return "".join(out)
 
 
 def without_our_line(words: str) -> str:
     """An AI's words without any copy of our line, which only we put before them. Call it
     on the words as they are shown, after every change to them. A copy inside a copy goes
-    too; one still there after a few rounds leaves nothing, so the answer is refused."""
+    too; one still there after a few rounds leaves nothing. Words with nothing in them a
+    person can read are nothing too."""
     words = words.translate(_BACKWARDS)
     for _ in range(_ROUNDS + 1):
         spans = _copies(words)
         if not spans:
-            return words
-        kept, at = "", 0
+            return words if _SEEN.search(words) else ""
+        pieces, at = [], 0
         for start, end in spans:
-            kept, at = _join(kept, words[at:start]), end
-        words = _join(kept, words[at:]).strip()
+            pieces.append(words[at:start])
+            at = end
+        pieces.append(words[at:])
+        words = _joined(pieces)
     return ""
 
 
@@ -681,12 +697,13 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
     """
     if opinion.get(OURS) is True:
         return {**opinion, "actions": []}
-    # The AI's words as an earlier run here left them, if there was one.
-    words = without_our_line(opinion[WORDS] if OURS in opinion else opinion["summary"])
     # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
-    if outcome.for_score(opinion["risk_score"]) in outcome.milder_than(key) or not words and key != outcome.NOTHING_FOUND:
+    if outcome.for_score(opinion["risk_score"]) in outcome.milder_than(key):
         ours = EARLIER if own in outcome.milder_than(key) else more_careful(findings)
         return {**opinion, "actions": [], "summary": ours, OURS: True, WORDS: ours}
+    # The AI's words as an earlier run here left them, if there was one. They can be
+    # nothing ("") when they were only our line: then nothing of the AI's shows.
+    words = without_our_line(opinion[WORDS] if OURS in opinion else opinion["summary"])
     if key == outcome.NOTHING_FOUND:
         actions = [without_our_line(a) if isinstance(a, str) else a for a in opinion["actions"]]
         return {**opinion, "summary": words, "actions": [a for a in actions if a != ""], OURS: False, WORDS: words}

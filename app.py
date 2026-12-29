@@ -1768,12 +1768,13 @@ def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: sen
 def _words_after_a_page(words: str | None, ours: bool, before: str, case, shown: dict, run: outcome.Run,
                         view: senders.View | None) -> tuple:
     """(words, ours) once a page was opened after the review: its `words`, which
-    are `ours` when we wrote them in place of an AI's (ai.OURS). An AI's own words
-    stay unless the page made the result more serious than the one `before`. Words
+    are `ours` when we wrote them in place of an AI's (ai.OURS), None without a
+    review, and "" when the AI's had nothing to show. An AI's own words stay
+    unless the page made the result more serious than the one `before`. Words
     of ours are worked out again, because what the result comes from can change."""
     key = shown["outcome"]["key"]
     milder = outcome.milder_than(key)
-    if not words or not (before in milder or ours):
+    if words is None or not (before in milder or ours):
         return words, ours
     if _own_result(case, run, view) not in milder:
         return ai.more_careful(case.findings), True
@@ -3686,16 +3687,16 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     ours = state.get("ai_ours") is True
     words, now_ours = _words_after_a_page(state["ai_summary"], ours, state.get("shown", state["ended"]),
                                           case, shown, run, view)
-    said = ai.with_note(words, now_ours, key) if words else words
+    said = None if words is None else ai.with_note(words, now_ours, key)
     # Under a warning the steps are always the result's, so the page drops any it had from the AI.
-    if words and (words != state["ai_summary"] or now_ours != ours or key != outcome.NOTHING_FOUND):
+    if words is not None and (words != state["ai_summary"] or now_ours != ours or key != outcome.NOTHING_FOUND):
         updated["ai_opinion"] = {"summary": said, "actions": []}
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None, said)
     # The page goes on from this result, so it needs this one signed too.
     # Inside the case as well: a page loaded before this release only takes that.
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
-        "ai_opinion": said, **updated})}
+        "ai_opinion": words is not None, **updated})}
     ended = view.key if view else key    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
                            words, state["version"] + 1, state["row"], key, ai_ours=now_ours)
