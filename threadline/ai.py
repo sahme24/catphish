@@ -657,7 +657,10 @@ def _fine_here(n: int) -> str:
 
 
 _SAFE_TO = rf"safe\s+to\s+{_ACTS}\b"
-_START = r"(?:^[\W_]*|[,;:(]\s*|\s[-\u2013\u2014]\s+|\b(?:and|but|so|overall|therefore|thus|clearly)\s+)"
+# Where a claim starts. After "and" or a comma, a bare "it" may be something else the sentence
+# named ("The domain is td.com, and it is real"), so there the message has to be named.
+_START = (r"(?:^[\W_]*|\b(?:overall|so|therefore|thus|clearly|but)[,:]?\s+"
+          r"|(?:[,;:(]\s*|\s[-\u2013\u2014]\s+|\band\s+)(?!it\b))")
 _CALLS_IT_FINE = re.compile(rf"""
     {_START}(?:{_it(1)}{_IS}\s+(?:to\s+be\s+|like\s+|as\s+)?
          (?:(?:(?:most|very|highly)\s+)?likely\s+|probably\s+|clearly\s+|definitely\s+|certainly\s+|indeed\s+|really\s+|

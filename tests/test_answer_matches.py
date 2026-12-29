@@ -196,6 +196,7 @@ def test_words_that_call_a_message_fine(words):
     "The message asks for a one-time code. Your code is valid for 10 minutes, and sharing it lets an attacker "
     "take over your account.",
     "The password reset is real, someone else triggered it to hijack your account.",
+    "The sender's domain is td.com, and it is real, but the reply-to belongs to an attacker.",
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
