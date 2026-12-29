@@ -717,3 +717,8 @@ def test_a_check_of_time_allows_for_a_busy_machine_only(monkeypatch):
     for slow in (lambda: tries(3, 3, 3), lambda: tries(9, 9, 9, busy=2)):
         with pytest.raises(AssertionError):
             slow()
+
+
+def test_a_google_link_is_decoded_no_more_often_than_a_browser_does():
+    link = "https://www.google.com/url?q=h%09ttps://paypal.com%255C@paypa1-login.top/x"
+    assert analyze_url(link).domain == "paypa1-login.top"
