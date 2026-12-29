@@ -198,9 +198,12 @@ def test_a_second_look_cannot_turn_a_scam_green(provider):
     """The page offers it when the first AI review failed."""
     provider.says = "no answer"
     first = provider.site.post("/api/scan", json={"raw": SCAM_EMAILS["malicious"]}).json()
+    assert not first.get("ai_opinion"), "the first review was meant to fail"
+    asked = len(provider.sent)
     provider.says = FINE
     reply = provider.site.post("/api/explain", json={"case": first}, headers={"X-Anthropic-Key": KEYS["claude"]})
     assert reply.status_code == 200, reply.text
+    assert len(provider.sent) == asked + 1 and reply.json().get("summary"), "the second AI review didn't run"
     assert not _looks_fine(reply.json()) and reply.json()["verdict"] != "LIKELY CLEAN"
 
 
