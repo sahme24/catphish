@@ -1,6 +1,7 @@
 """The words and the result a person reads agree with what the checks and a
 deeper investigation found, also when the AI saw nothing in them."""
 import asyncio
+import contextlib
 import json
 from types import SimpleNamespace
 
@@ -168,6 +169,37 @@ def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
     assert _fits(_scan(site, LUNCH)) == ai.EARLIER
 
 
+@pytest.fixture
+def trusted(site, monkeypatch):
+    """Someone who trusts the shop, whose sale email has only small signs, which don't count then."""
+    monkeypatch.setattr(app_module, "_CANONICAL_HOST", "testserver")
+    monkeypatch.setattr(app_module, "_sender_changes", {})
+    client = test_senders.person("trusting")
+    client.user = db.upsert_google_user("trusting@example.org", "Test", "trusting")
+    assert test_senders.mark(client, "trusted").status_code == 200
+    return client
+
+
+def test_small_signs_of_a_trusted_sender_get_no_credit_for_an_earlier_check(trusted, monkeypatch):
+    monkeypatch.setitem(CALM, "risk_score", 30)
+    test_senders.fetch(trusted)
+    monkeypatch.setitem(CALM, "risk_score", 0)
+    again = test_senders.fetch(trusted)
+    assert sum(f["weight"] for f in again["findings"]) >= 20
+    assert _fits(again) == ai.EARLIER
+    _, result = _investigate(trusted, monkeypatch, 4000, scan=lambda *_: again, extension=True)
+    assert _fits(result) == ai.EARLIER
+
+
+def test_a_clean_page_of_a_trusted_sender_after_an_earlier_check(trusted, by_hand, monkeypatch):
+    email = test_senders.gmail(test_senders.SALE + "\nhttp://maple-books.example/member?token=abc123")
+    calm = test_senders.fetch(trusted, email)
+    _fits(calm, warned=False)
+    monkeypatch.setitem(CALM, "risk_score", 30)
+    test_senders.fetch(trusted, email)
+    assert _fits(_open(trusted, monkeypatch, calm, 0, {})) == ai.EARLIER
+
+
 def test_a_sender_you_trust_or_block(site, monkeypatch):
     """Small signs don't count for a trusted sender with proof, so nothing may say they did."""
     monkeypatch.setattr(app_module, "_CANONICAL_HOST", "testserver")
@@ -202,6 +234,17 @@ def _open(site, monkeypatch, result, link, page):
 
 @pytest.fixture
 def by_hand(site, monkeypatch):
+    """The scan's own browser works, and leaves personal links for the person to open."""
+    @contextlib.asynccontextmanager
+    async def browser():
+        yield None
+
+    async def detonate(url, **_):
+        host = url.split("/")[2]
+        return sandbox.skipped_result(url, host, "skipped") if sandbox.is_sensitive_link(url) else {
+            **sandbox._blank_result(), "url": url, "final_url": url, "landed_on": host, "status": 200, "text_length": 50}
+    monkeypatch.setattr(sandbox, "browser_session", browser)
+    monkeypatch.setattr(sandbox, "detonate_bounded", detonate)
     monkeypatch.setattr(app_module.sandbox, "is_available", lambda: True)
     monkeypatch.setattr(app_module, "_OPEN_CLAIMS", open_link.Claims())
     monkeypatch.setattr(app_module, "_CANONICAL_HOST", None)
@@ -228,6 +271,20 @@ def test_a_link_opened_later_that_is_only_a_little_odd(by_hand, monkeypatch, ear
     assert _fits(result, warned) == (ai.LATER_PAGE if warned else CALM["summary"])
 
 
+@pytest.mark.parametrize("before, now, result_is, score", [(20, 15, "cant_confirm", 30), (45, 35, "likely_scam", 50)])
+def test_a_page_that_takes_over_from_an_earlier_check(by_hand, monkeypatch, before, now, result_is, score):
+    """The words follow the reason: a clean page changes nothing, an odd one is enough with what this AI thought."""
+    monkeypatch.setitem(CALM, "risk_score", before)
+    _scan(by_hand, PARCELS)
+    monkeypatch.setitem(CALM, "risk_score", now)
+    result = _scan(by_hand, PARCELS)
+    for page, points, words in (({}, before, ai.EARLIER), (ODD, score, ai.LATER_PAGE)):
+        assert _fits(result) == ai.EARLIER
+        result = _open(by_hand, monkeypatch, result, 0 if page == {} else 1, page)
+        assert (result["outcome"]["key"], result["score"]) == (result_is, points)
+        assert _fits(result) == words
+
+
 def test_a_second_odd_page_is_enough_without_the_ai(by_hand, monkeypatch):
     monkeypatch.setitem(CALM, "risk_score", 5)
     one = _open(by_hand, monkeypatch, _scan(by_hand, PARCELS), 0, ODD)
@@ -245,7 +302,8 @@ def _trace(url, final=OTHER_SITE, kind="script"):
             "cross_domain": True}
 
 
-def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=PARCEL, earlier=0):
+def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=PARCEL, earlier=0,
+                 scan=_scan, extension=False):
     """Scan `raw`, which the AI gives the score `earlier`, then investigate it with an AI that
     makes `calls` and calls it fine."""
     turns = iter([_reply([SimpleNamespace(type="tool_use", id=str(n), name=name, input=given)
@@ -262,14 +320,14 @@ def _investigate(site, monkeypatch, days, *calls, trace=_trace, page=None, raw=P
     monkeypatch.setattr(reputation, "domain_age_days", lambda domain: days)
     monkeypatch.setattr(app_module, "_open_for_case", lambda case: visit)
     monkeypatch.setitem(CALM, "risk_score", earlier)
-    first = _scan(site, raw)
+    first = scan(site, raw)
     monkeypatch.setitem(CALM, "risk_score", 0)
     sent = {}
 
     async def send(kind, data=None, **more):
         sent[kind] = data or more
         return True
-    asyncio.run(app_module._investigate(first, site.user, None, False, send))
+    asyncio.run(app_module._investigate(first, site.user, None, extension, send))
     return first, sent["investigation_complete"]
 
 
