@@ -62,7 +62,10 @@ jobs:
       - name: AI answers gate (fixed answers, offline)
         env:
           REPORTIT_SANDBOX: "off"
-        run: python -m pytest -q tests/test_ai_gate.py
+        run: |
+          set -o pipefail
+          python -m pytest -q tests/test_ai_gate.py | tee "$RUNNER_TEMP/ai-gate.txt"
+          grep -Eq "[0-9]+ passed" "$RUNNER_TEMP/ai-gate.txt"
 
       # Reports, never judges: precision, recall, F1 and false alarms per
       # channel on the same held-out set, shown on the run's summary page with
