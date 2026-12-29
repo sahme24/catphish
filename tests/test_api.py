@@ -98,7 +98,9 @@ def test_every_guest_scan_gets_ai_then_the_daily_limit(monkeypatch):
     assert d1["tier"] == "anonymous"
     assert d1["verdict"] == "MALICIOUS"
     assert d1["score"] == 100 - app_module.ai.MAX_REDUCTION
-    assert d1["ai_status"] == "included" and d1["ai_opinion"]["summary"] == "Reviewed"
+    # The review ran, but it saw nothing in a scam, so its words don't stand under the warning.
+    assert d1["ai_status"] == "included"
+    assert d1["ai_opinion"]["summary"].startswith("The other checks of this message call for more care")
     # The free scan is the full scan: links followed and opened in the sandbox.
     assert guest_flags == [False] and sandbox_calls == [1]
     assert d1["sandbox"] and calls[0]["sandbox"] == [shot]
@@ -116,7 +118,8 @@ def test_every_guest_scan_gets_ai_then_the_daily_limit(monkeypatch):
     assert events[-1]["data"]["tier"] == "anonymous"
     second = events[-1]["data"]
     assert second["anon_scans_left"] == 1
-    assert second["ai_status"] == "included" and second["ai_opinion"]["summary"] == "Reviewed"
+    assert second["ai_status"] == "included"
+    assert second["ai_opinion"]["summary"].startswith("The other checks of this message call for more care")
     assert second["link_check"] is True
     assert second["action_plan"] and second["verification_step"]
     # And so is the third: every guest scan is the whole scan.
