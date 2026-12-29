@@ -32,6 +32,7 @@ from test_page_words import TOLD
 import app as app_module
 from quick_db import no_disk_wait
 from threadline import agent, ai, db, outcome, scanner, sms
+from threadline.models import BAD
 from threadline.scanner import MALICIOUS_AT, SUSPICIOUS_AT, scan
 from threadline.sms import scan_sms
 
@@ -128,6 +129,13 @@ def _rank(result):
 def test_no_scam_email_turns_green(provider, key):
     green = [name for name, raw in SCAM_EMAILS.items() if _rank(_scan(provider, raw, key)) == 0]
     assert green == []
+
+
+def test_a_serious_warning_also_stays_in_the_saved_verdict(provider):
+    serious = [raw for raw in SCAM_EMAILS.values()
+               if any(f.severity == BAD for f in scan(raw, offline=True).findings)]
+    assert len(serious) >= 5
+    assert all(_scan(provider, raw)["verdict"] != "LIKELY CLEAN" for raw in serious)
 
 
 def test_no_scam_text_turns_green(provider):
