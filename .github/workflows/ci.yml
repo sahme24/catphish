@@ -57,8 +57,8 @@ jobs:
       - name: Held-out eval gate (offline, rules only)
         run: python tools/eval_gate.py --repeat 3
 
-      # The AI part of a scan with fixed answers: no key, no model, no cost. It
-      # runs on every pull request, so a change can't slip past it.
+      # Quick feedback with fixed answers. The gate in the production image
+      # below is the one that counts, using the base branch's tests.
       - name: AI answers gate (fixed answers, offline)
         env:
           REPORTIT_SANDBOX: "off"
@@ -171,7 +171,7 @@ jobs:
   # It must stay "always()": a skipped check would count as passed.
   test:
     name: Lint & test
-    needs: [already-tested, checks, browser-images, pytest, extension]
+    needs: [already-tested, checks, browser-images, docker-build, pytest, extension]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -180,11 +180,11 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           FOUND: ${{ needs.already-tested.outputs.found }}
-          ALWAYS: ${{ needs.checks.result }} ${{ needs.browser-images.result }}
+          ALWAYS: ${{ needs.checks.result }} ${{ needs.browser-images.result }} ${{ needs.docker-build.result }}
           TESTS: ${{ needs.pytest.result }} ${{ needs.extension.result }}
         run: |
           echo "$EVENT, already tested: ${FOUND:-no}, checks: $ALWAYS, tests: $TESTS"
-          test "$ALWAYS" = "success success"
+          test "$ALWAYS" = "success success success"
           if [ "$EVENT" = push ] && [ "$FOUND" = true ]; then
             test "$TESTS" = "skipped skipped"
           else
@@ -270,6 +270,44 @@ jobs:
 
       - name: Verify the image has no browser
         run: docker run --rm --entrypoint sh reportit:test -c 'test ! -d /ms-playwright'
+
+      - name: AI answers gate in the production image
+        run: |
+          set -euo pipefail
+          ref="$GITHUB_SHA"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            git fetch --quiet --depth=1 origin "+refs/heads/$GITHUB_BASE_REF:refs/remotes/origin/$GITHUB_BASE_REF"
+            ref="origin/$GITHUB_BASE_REF"
+            # Bootstrap only the PR that first introduces the gate. A fetch
+            # failure or an incomplete gate on the base must fail this job.
+            gate_test=$(git ls-tree --name-only "$ref" -- tests/test_ai_gate.py)
+            if [ -z "$gate_test" ]; then
+              ref="$GITHUB_SHA"
+            fi
+          fi
+          gate=$(mktemp -d)
+          chmod 755 "$gate"
+          git archive "$ref" tests/test_ai_gate.py tests/gate | tar -x -C "$gate"
+
+          # Production includes httpx2 for TestClient and packaging for pytest.
+          # Install only pytest and its remaining dependencies in a separate tag.
+          context=$(mktemp -d)
+          git show "$ref:requirements-dev.txt" | grep -E '^(pytest|iniconfig|pluggy|pygments)==[0-9.]+$' > "$context/pins.txt"
+          test "$(wc -l < "$context/pins.txt")" -eq 4
+          docker build -t reportit:gate -f - "$context" <<'EOF'
+          FROM reportit:test
+          USER root
+          COPY pins.txt /tmp/gate-pins.txt
+          RUN python -I -m pip install --no-cache-dir --no-deps -r /tmp/gate-pins.txt
+          USER appuser
+          EOF
+
+          # The gate starts a second Python from /gate. It also needs /app.
+          docker run --rm --network none -e PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+            -e REPORTIT_SANDBOX=off -e PYTHONPATH=/app -v "$gate:/gate:ro" \
+            -w /app --entrypoint python reportit:gate -m pytest -q -p no:cacheprovider \
+            -c /dev/null --rootdir=/gate /gate/tests/test_ai_gate.py | tee "$RUNNER_TEMP/image-gate.txt"
+          grep -Eq '[1-9][0-9]* passed' "$RUNNER_TEMP/image-gate.txt"
 
       - name: Install Trivy (pinned, checksum verified)
         run: |
