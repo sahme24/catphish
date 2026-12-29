@@ -803,6 +803,12 @@ _NOT_A_CODE = re.compile("%(?![0-9a-f]{2})", re.I)
 _PLAIN_MARKS = "".join(c for c in map(chr, range(0x21, 0x7f)) if c not in "[]")
 
 
+def _before_the_words(rest: str) -> tuple[str, str, str]:
+    """A link cut at its first ? or #: what stands before it, the sign and what follows."""
+    cut = min((at for at in map(rest.find, "?#") if at >= 0), default=len(rest))
+    return rest[:cut], rest[cut:cut + 1], rest[cut + 1:]
+
+
 def _with_slashes(url: str) -> str:
     """A web link with its slashes where a browser puts them. Everything else is
     returned as it is."""
@@ -812,7 +818,7 @@ def _with_slashes(url: str) -> str:
     start = _WEB.match(link)
     if not start:
         return url
-    where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", link[start.end():], re.S).groups()
+    where, mark, more = _before_the_words(link[start.end():])
     return f"{start[1]}://" + where.replace("\\", "/") + mark + more if where else url
 
 
@@ -937,7 +943,7 @@ def leads_to(page: str, link: str) -> str:
     if kind and kind[1].lower() not in ("http", "https"):
         return urljoin(page, link)
     own = urlparse(page).scheme
-    where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", link[kind.end():] if kind else link, re.S).groups()
+    where, mark, more = _before_the_words(link[kind.end():] if kind else link)
     where = where.replace("\\", "/")
     if mark:        # a space here isn't at the end of the link, so it counts
         there = where.rstrip(_AT_THE_ENDS)
@@ -995,15 +1001,23 @@ def _taken_out(start: str, rest: str, wrapper: str = "") -> str:
     if rest.isascii() and rest.isprintable() and not any(sign in rest for sign in " <>\"'\\"):
         return start + rest
     odd = bool(wrapper) and not _has_a_site(wrapper)
-    where, mark, more = re.match(r"([^?#]*)([?#]?)(.*)", rest, re.S).groups()
-    return start + "\\".join(_quoted(part, odd) for part in where.split("\\")) + _quoted(mark + more, odd)
+    where, mark, more = _before_the_words(rest)
+    # A part shorter than this never gets shorter spaces, so all of those are done in one go.
+    where = re.sub(r"[^\\]{456,}", lambda part: _quoted(part.group(), odd), where)
+    for sign in _signs_in(where) - {"\\"}:
+        where = where.replace(sign, quote(sign))
+    return start + where + _quoted(mark + more, odd)
+
+
+def _signs_in(text: str) -> set[str]:
+    return set(filter(_NOT_IN_LINKS.match, set(text)))
 
 
 def _quoted(text: str, odd: bool) -> str:
-    signs = _NOT_IN_LINKS.findall(text)
+    signs = _signs_in(text)
     # A link of more than 4096 signs is never opened either, so there any space will do.
-    short = (odd or len(text) > 4096) and len(text) + 8 * len(signs) > 4096
-    for sign in set(signs):
+    short = (odd or len(text) > 4096) and len(text) + 8 * sum(map(text.count, signs)) > 4096
+    for sign in signs:
         text = text.replace(sign, "%20" if short and sign.isspace() else quote(sign))
     return text
 
