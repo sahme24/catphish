@@ -23,6 +23,9 @@
     words: "Outlook only gave us the words of this email. We didn't look at its attached files or pictures.",
     part: "Outlook only gave us a part of this email, so some checks couldn't run.",
   };
+  // Our note before the AI's words, when its own score warns and its words sound reassuring
+  // (threadline/ai.py). It has room of its own, so the words keep all of theirs.
+  const AI_NOTE = "Go by the result. The AI review's own score warns about this message, even where its words sound reassuring.";
   const TONES = ["bad", "warn", "ok", "neutral"];
   const NO_RESULT = "There is no result for this email. Until you know more, don't click its links, don't reply and don't pay.";
   const PROBLEMS = {
@@ -212,10 +215,11 @@
   function reasonsIn({ warned, tone, ai, reasons, checks }) {
     const calm = !warned && tone === "ok";
     // A check that saw nothing is no reason for a warning, so it isn't shown as one.
-    const found = warned || calm ? reasons : ai ? [{ title: "AI review", detail: ai }]
+    const noted = typeof ai === "string" && ai.startsWith(AI_NOTE);
+    const found = warned || calm ? reasons : ai ? [{ title: "AI review", detail: ai, most: noted ? 601 + AI_NOTE.length : 600 }]
       : checks.filter((check) => check.status === "hit").map(({ name, detail }) => ({ title: name, detail }));
     return { heading: calm ? "What we noticed" : "Why",
-      items: found.map((one) => [plain(one.title), plain(one.detail)]).filter(([title]) => title).slice(0, 3) };
+      items: found.map((one) => [plain(one.title), plain(one.detail, one.most)]).filter(([title]) => title).slice(0, 3) };
   }
 
   function showAnswer({ subject, note }, reply) {

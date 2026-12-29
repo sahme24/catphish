@@ -624,7 +624,8 @@ _WORD = (r"(?:(?!(?:in|of|on|at|from|for|with|by|to|about|this|that|these|those|
 _SCAM_WORDS = (r"scam\w*|phish\w*|smish\w*|fraud\w*|fake|spoof\w*|impersonat\w*|malicious|suspicious|blackmail\w*|"
                r"extort\w*|sextort\w*|con|scheme\w*|hoax\w*|bogus|counterfeit|forged|clone\w*|spam\w*|junk|malware|"
                r"virus\w*|gift\s+cards?|prizes?|lotter\w*|crypto\w*|bitcoin|mules?|takeovers?|harvest\w*|attack\w*|"
-               r"threats?|theft|lures?|traps?|steal\w*|stolen|hijack\w*|trick\w*|decept\w*|deceiv\w*|wire\s+transfers?")
+               r"threats?|theft|lures?|traps?|steal\w*|stolen|hijack\w*|trick\w*|decept\w*|deceiv\w*|wire\s+transfers?|"
+               r"pretend\w*|posing|poses\s+as|disguis\w*|masquerad\w*|imitat\w*|mimic\w*")
 # Where the name for the message ends. It goes on as "a typical invoice" does in "a typical
 # invoice scam" and "an order" in "an order confirmation scam".
 _ENDS = rf"(?!\s+(?:{_SCAM_WORDS}|{_LETTER})\b)"
@@ -678,9 +679,29 @@ _NOT_A_SCAM = re.compile(rf"""{_START}
     \s+(?:to\s+be\s+|like\s+)?(?:an?\s+)?(?:scam|phishing|suspicious|malicious|fraudulent)\b
 """, re.I | re.X)
 _SCAM_WORD = re.compile(rf"\b(?:{_SCAM_WORDS})\b", re.I)
-# What a scam asks for, as in "a typical request for your password" (read after "for" only).
-_ASKS_FOR = re.compile(r"\b(?:pass\s?words?|pins?|passcodes?|log-?ins?|credentials|card\s+numbers?|bank\s+details|"
-                       r"account\s+numbers?|security\s+codes?|one-time\s+codes?|verification\s+codes?)\b", re.I)
+# What a scam asks for, as in "a typical request for your password" (read after "for" and in
+# what the message goes on to do, never after "to": "a genuine request to reset your password").
+_ASKS_FOR = re.compile(
+    r"\b(?:pass\s?words?|passcodes?|pins?|log-?ins?|sign-?ins?|credentials|user\s?names?|"
+    r"(?:credit|debit|bank|payment)\s+cards?|cards?\s+(?:details|info\w*|numbers?|data)|cvv\d?|cvc|expiry\s+dates?|"
+    r"bank(?:ing)?\s+(?:details|info\w*|data|accounts?|credentials|log-?ins?|pass\s?words?)|"
+    r"(?:account|payment|billing|financial|personal|log-?in|sign-?in|security)\s+(?:details|info\w*|data)|"
+    r"(?:account|routing|transit)\s+numbers?|sort\s+codes?|ibans?|"
+    r"social\s+(?:security|insurance)(?:\s+numbers?)?|ssns?|sins?|national\s+insurance(?:\s+numbers?)?|"
+    r"tax\s+(?:ids?|numbers?)|dates?\s+of\s+birth|birth\s?dates?|maiden\s+names?|passports?|"
+    r"driver['\u2019]?s?\s+licen[cs]es?|photo\s+ids?|identity\s+documents?|"
+    r"(?:one-time|verification|security|authentication|access|2fa|mfa|two-factor|sms|text)\s+(?:pass)?codes?|"
+    r"otps?|security\s+(?:questions?|answers?)|(?:seed|recovery)\s+phrases?|private\s+keys?|remote\s+access)\b", re.I)
+# What the message is said to go on to do, in the same sentence: "a typical email that asks
+# for your password", "a typical text designed to get your card number". After the name of a
+# sender, which is not read. Up to the end of the sentence or another claim ("but", ", and").
+_GOES_ON = re.compile(
+    rf",?\s+(?:from\s+(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+\s+)?"
+    r"(?P<how>that|which|who|asking|requesting|seeking|demanding|wanting|trying|attempting|designed|meant|used|"
+    r"sent|claiming|aimed|intended|crafted|built|made|written|urging|telling|with|containing|including)\b"
+    r"(?P<rest>.*?)(?=[.;:!?]|,\s+(?:and|but|or|so|while|although|though|however|yet)\b"
+    r"|\s+(?:but|although|though|however|yet|unlike|while|because)\b|$)", re.I)
+_HAS = ("with", "containing", "including")
 _NEGATION = re.compile(r"\b(?:no|not|without|never|nothing|none|zero)\b|n['\u2019]t\b", re.I)
 # A sentence ends at a full stop, even inside quotes or bold, and at a new line.
 _SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
@@ -688,10 +709,26 @@ _SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
 _LONGEST_READ = 2000
 
 
+def _goes_on_fine(m: re.Match) -> bool:
+    """False when the sentence goes on to say the message does what a scam does ("a typical
+    email that asks for your bank details"), up to a "no" ("with no suspicious links")."""
+    then = _GOES_ON.match(m.string, m.end())
+    if not then:
+        return True
+    rest = then.group("rest")
+    no = _NEGATION.search(rest)
+    rest = rest[:no.start()] if no else rest
+    asks = then.group("how").lower() not in _HAS and _ASKS_FOR.search(rest)
+    return not asks and not _SCAM_WORD.search(f"{then.group('how')} {rest}")
+
+
 def _fine_in_the_end(m: re.Match) -> bool:
     """False when the words of a match name a scam ("a typical phishing email") or what a scam
-    asks for ("a typical request for your password"). The sender's name ("this email from
-    Crypto.com") doesn't count, and nor does what follows a "no" ("in that it has no phishing links")."""
+    asks for ("a typical request for your password"), or the sentence goes on to. The sender's
+    name ("this email from Crypto.com") doesn't count, and nor does what follows a "no" ("in that
+    it has no phishing links")."""
+    if not _goes_on_fine(m):
+        return False
     cut, asks = [], False
     for name in m.re.groupindex:
         part = m.group(name)
