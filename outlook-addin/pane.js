@@ -23,9 +23,9 @@
     words: "Outlook only gave us the words of this email. We didn't look at its attached files or pictures.",
     part: "Outlook only gave us a part of this email, so some checks couldn't run.",
   };
-  // Our note before the AI's words, when its own score warns and its words sound reassuring
-  // (threadline/ai.py). It has room of its own, so the words keep all of theirs.
-  const AI_NOTE = "Go by the result. The AI review's own score warns about this message, even where its words sound reassuring.";
+  // Our line before the AI's words under a result that warns (threadline/ai.py). It has room
+  // of its own, so the words keep all of theirs.
+  const AI_NOTE = "Go by the result. These are the AI review's own words.";
   const TONES = ["bad", "warn", "ok", "neutral"];
   const NO_RESULT = "There is no result for this email. Until you know more, don't click its links, don't reply and don't pay.";
   const PROBLEMS = {

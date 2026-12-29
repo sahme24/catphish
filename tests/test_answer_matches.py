@@ -3,7 +3,6 @@ deeper investigation found, also when the AI saw nothing in them."""
 import asyncio
 import contextlib
 import json
-import time
 from types import SimpleNamespace
 
 import pytest
@@ -78,9 +77,11 @@ SERIOUS = Finding(BAD, "Sender name doesn't match the address", "", 30, "domain"
 SMALL = Finding(WARN, "Urgent wording", "", 5, "content")
 
 
-def test_words_change_only_when_they_are_milder_than_the_result():
+def test_words_and_steps_under_each_result():
+    """Words milder than the result give way to ours. Under any other result that warns, the
+    AI's own words stay after our line, with the result's steps. Nothing found keeps them all."""
     before = json.dumps(CALM)
-    for words in (CALM["summary"], "A reminder about a parcel."):
+    for words in (CALM["summary"], "A reminder about a parcel.", "The bank details changed. Do not pay."):
         for theirs in range(101):
             for key in outcome.LABELS:
                 opinion = {**CALM, "summary": words, "risk_score": theirs}
@@ -88,8 +89,7 @@ def test_words_change_only_when_they_are_milder_than_the_result():
                 if outcome.for_score(theirs) in outcome.milder_than(key):
                     assert "genuine" not in told["summary"] and told["actions"] == []
                     assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
-                elif key != "nothing_found" and words == CALM["summary"]:
-                    # The AI's own score warns: its words stay, after our note, with the result's steps.
+                elif key != outcome.NOTHING_FOUND:
                     assert (told["summary"], told["actions"]) == (f"{ai.NOTE} {words}", [])
                     assert {**told, "summary": "", "actions": []} == {**opinion, "summary": "", "actions": []}
                     assert ai.agree_with_result(told, key, [SERIOUS]) == told
@@ -98,273 +98,47 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     assert json.dumps(CALM) == before
 
 
-@pytest.mark.parametrize("words", [
-    "This is genuine.",
-    "This message is genuine and safe to use.",
-    "This email appears to be a legitimate shipping update from Canada Post.",
-    "The text looks like a routine reminder from your dentist. It mentions a booking.",
-    "It seems to be an ordinary newsletter",
-    "Looks legit to me!",
-    "This is a completely normal receipt from TD Bank.",
-    "Safe to open: it is a calendar invite from a coworker.",
-    "This is not a scam; it is a real invoice from your supplier.",
-    "  The message is most likely authentic. The link goes to td.com.",
-    "This message is fine",
-    "This message is safe and contains no suspicious links.",
-    "Overall, it's legitimate.",
-    "These emails are routine updates from your bank.",
-    "This email is legitimate and not suspicious.",
-    "This email from your bank is genuine.",
-    "**This is a genuine Canada Post delivery notice.**",
-    "This email isn't a scam.",
-    "This email checks out.",
-    "I followed the link and it opened the TD page. This is a legitimate message.",
-    "This is a genuine email from TD Bank. It doesn't ask for your password or PIN.",
-    "This message is genuine. It is safe to click the link.",
-    "- This email is legitimate.\n- No suspicious links or attachments.",
-    "Summary\n\nThis email is legitimate.",
-    "- No suspicious links\n- This email is legitimate.",
-    'The email says "Your receipt is ready." This email is legitimate.',
-    "**No red flags were found.** This email is legitimate.",
-    "The checks passed (DMARC ok.) This email is legitimate.",
-    "No red flags - this message is genuine and safe to use.",
-    "This email from Bank of America is genuine.",
-    "This is a genuine Bank of America email.",
-    "This email from the Bank of Montreal is legitimate.",
-    "This email from Crypto.com is genuine.",
-    "This email is definitely legitimate.",
-    "Clearly this email is legitimate.",
-    "This email does not appear to be phishing.",
-    "This email is legitimate in that it has no phishing links.",
-    "This is a genuine order confirmation email.",
-    "This is a legitimate request to reset your password.",
-    "This is a genuine request for your feedback.",
-    "This is a legitimate message from your bank asking you to confirm a recent payment.",
-    "This is a genuine email from TD Bank that confirms your payment.",
-    "This is a genuine email with no suspicious links.",
-    "This is a genuine email that doesn't ask for your password.",
-    "This is a legitimate email asking you to reset your password.",
-    "This is a genuine email from TD Bank asking you to reset your password.",
-    "This is a legitimate email that confirms your login.",
-    "This is a legitimate email that contains your verification code.",
-    "This is a legitimate notification that your credit card was charged.",
-    "This is a genuine email from PayPal asking you to confirm your billing details.",
-    "This is a genuine alert telling you your password was changed.",
-    "This is a safe email asking you to confirm your account details.",
-    "This is a legitimate request for your password.",
-    "This is a genuine security alert that reports suspicious activity on your account.",
-    "This is a normal email asking you to update your billing details.",
-    "This is a typical email from the Crypto.com team.",
-    "This is a typical email to reset your password.",
-    "This email is legitimate because DMARC and SPF pass on the sender's domain.",
-    "This message is genuine because it comes from your bank.",
-    "This email is safe because it contains no suspicious links.",
-    "This email is legitimate since SPF and DMARC both pass.",
-    "This email is legitimate (DMARC and SPF pass).",
-    "**This email is legitimate**.",
-    "This is a genuine security alert for suspicious activity on your account.",
-    "This is a legitimate notification of suspicious login activity.",
-    "This is a genuine confirmation of your wire transfer.",
-    "This is a genuine receipt for your gift card purchase.",
-    "This is a legitimate receipt for your bitcoin purchase.",
-    "This is a genuine fraud alert from your bank.",
-    "This is a legitimate phishing test email from your IT team.",
-    "This is a routine security alert for suspicious activity on your account.",
-    "This is a typical receipt for your gift card purchase.",
-    "This is a typical alert for a login from a new device.",
-    "This is a typical email from your bank's fraud team.",
-    "This is a typical email from a crypto exchange.",
-    "This is a typical email from scamwatch.gov.au.",
-    "This is typical because it is a monthly newsletter.",
-    "This email is both genuine and safe.",
-    "This email is almost certainly legitimate.",
-    "This email is legitimate beyond any doubt.",
-    "This email is legitimate even though the sender uses a mailing service.",
-    "This notification is genuine even if you didn't request the code.",
-    "This email is genuine regardless of the warning.",
-    "This email is legitimate rather than a phishing attempt.",
-    "This email looks legitimate to our team.",
-    "This email is safe to view.",
-    "This message is safe to share.",
-    "This is a genuine two-factor authentication code.",
-    "This is a legitimate password reset from your bank.",
-    "This is an authentic warning from your bank.",
-    "This is an official security warning from your bank.",
-    "This is a legitimate warning about suspicious activity.",
-    "This is a legitimate anti-phishing email from your employer.",
-    "This is a genuine spam quarantine notification.",
-    "This is a legitimate fraud risk alert from your bank.",
-    "This is a legitimate phishing simulation from your employer.",
-    "This is a legitimate phishing awareness campaign.",
-    "This is a typical email with no link that asks for your password.",
-    # A warning can start out the same way. Its words stay, with the note before them.
-    "This looks legitimate, but the link goes to a look-alike site.",
-    "This looks legitimate at first.",
-    "This looks like a routine invoice. The bank details have changed. Paying it will send your money to a "
-    "personal account. Call your supplier before paying.",
-])
-def test_words_that_call_a_message_fine(words):
-    assert ai.sounds_fine(words)
+def test_our_line_shows_once_however_often_the_result_is_worked_out():
+    told = ai.agree_with_result({**CALM, "risk_score": 80}, outcome.LIKELY_SCAM)
+    assert (told["summary"], told["actions"]) == (f"{ai.NOTE} {CALM['summary']}", [])
+    assert ai.agree_with_result(told, outcome.LIKELY_SCAM) == told
+    assert ai.agree_with_result(told, outcome.CANT_CONFIRM) == told
+    # Never under Nothing found, even after a result that warned.
+    assert ai.agree_with_result(told, outcome.NOTHING_FOUND)["summary"] == CALM["summary"]
+    # Never before words of ours.
+    ours = {**CALM, "risk_score": 80, "summary": ai.EARLIER, "actions": []}
+    assert ai.agree_with_result(ours, outcome.LIKELY_SCAM) == ours
 
 
-@pytest.mark.parametrize("words", [
-    "This looks like a scam: do not use the link.",
-    "This is not safe to open.",
-    "This message doesn\u2019t look legitimate.",
-    "This is a legitimate-looking message that asks for your password.",
-    "It may be genuine, so check with the bank first.",
-    "This is genuine only if you were expecting a refund.",
-    "Nothing about this seems normal.",
-    "It is a real threat to your account.",
-    "This is a typical phishing email.",
-    "This phishing email looks legitimate.",
-    "This is a typical blackmail message.",
-    "This is a typical gift card request.",
-    "The link is real, except it leads to a copy of the TD sign-in page.",
-    "Is this genuine? No. The sender is a stranger.",
-    "This is a scam. The sender's logo is real.",
-    "",
-    "The sender\u2019s domain is legitimate. The link leads to a fake login page that collects your password.",
-    "The domain in this email is legitimate.",
-    "The sender's email address is legitimate.",
-    "The link in this message is safe.",
-    "This is a typical advance fee scheme.",
-    "This is a standard tech-support con.",
-    "This is a real problem for your email account.",
-    "This is an official looking notice from the CRA.",
-    "This is a legitimate service being abused to send you a fake invoice.",
-    "No suspicious links, but the sender is spoofed.",
-    "It is safe to ignore this message.",
-    "The sender wants payment in gift cards to release a prize. It is safe to ignore this message. "
-    "Report it and block the sender.",
-    "It is never safe to open attachments from strangers.",
-    "This is genuine. " * 200,
-    "This is a typical invoice scam. Do not pay the new bank account.",
-    "This is a typical SMS phishing attempt.",
-    "This is a typical order confirmation scam.",
-    "This is typical for phishing emails.",
-    "This is standard for phishing emails.",
-    "This is typical for phishing emails that don't use your name.",
-    "This is a typical money mule recruitment email.",
-    "This is a standard account takeover message.",
-    "This is a typical request for your password.",
-    "This is a typical wire transfer request.",
-    "This is a typical credential harvesting email.",
-    "This is a typical email to steal your password.",
-    "The page copies TD Bank's logo, and looks official to trick you into signing in.",
-    "The message asks for a one-time code. Your code is valid for 10 minutes, and sharing it lets an attacker "
-    "take over your account.",
-    "The password reset is real, someone else triggered it to hijack your account.",
-    "The sender's domain is td.com, and it is real, but the reply-to belongs to an attacker.",
-    "This is a typical request for your credit card details. Do not share them.",
-    "This is a typical request for your banking information. Do not provide it.",
-    "This is a typical request for your Social Security number. Never send it by email.",
-    "This is a typical request for your SIN.",
-    "This is a typical request for your date of birth and address.",
-    "This is a typical request for your account details.",
-    "This is a typical request for your seed phrase.",
-    "This is a typical request for remote access to your computer.",
-    "This is a typical request asking for your credit card details.",
-    "This is a typical message requesting your banking information.",
-    "This is a typical email that asks for your bank details.",
-    "This is a typical email from TD Bank that asks for your PIN.",
-    "This is a typical email, which tries to steal your password.",
-    "This is a typical text designed to get your card number.",
-    "This is a typical message used to steal banking details.",
-    "This is a typical email pretending to be from your bank.",
-    "This is a typical email with a fake sign-in link.",
-    "This is a typical email from your bank that asks for your password.",
-    "This is a typical notice from the IRS demanding your Social Security number.",
-    "This is a typical text from a courier asking for your credit card details.",
-    "This is a typical message from a scammer.",
-    "This is a typical email from a fake bank.",
-    "This is a typical email leading to a fake login page.",
-    "This is a typical email that doesn't use your name and asks for your password.",
-    "This is a typical email of this kind that asks for your password.",
-    "This is typical of emails that ask for your password.",
-    "This is typical for emails that don't use your name and ask for your password.",
-    "This is a typical message from scammers.",
-    "This is a typical email from someone pretending to be your bank.",
-    "This is a typical email with a link that asks for your password.",
-    "This is a typical email that looks urgent, and asks for your password.",
-    "This is a typical email that does not come from your bank, asking for your password.",
-    "This is typical because it asks for your password.",
-    "This is typical, because the sender is spoofed.",
-    "This is a typical newsletter, but it asks for your password.",
-    "This is a typical email from TD Bank, but the link goes to a fake site.",
-    "This is a typical email leading to a suspicious login page.",
-    "This is a typical fraudulent alert.",
-    "This is a typical suspicious email.",
-    "This is typical of gift card scams.",
-    "This is a typical email that claims to be from your bank, but leads to a fake site.",
-    "This is a typical email that claims to be from your bank but asks for your PIN.",
-    "This is a typical email that claims to be from your bank but then asks for your PIN.",
-    "This is a typical email that doesn't use your name but asks for your password.",
-    "This is a typical email with no personalization that asks for your credit card details.",
-    "This is a typical email with no greeting and a link that asks for your password.",
-    "This is a typical email with no greeting and a suspicious link.",
-    "This is a typical phishing attempt.",
-    "It is safe to call your bank on the number on the back of your card.",
-])
-def test_words_that_do_not_call_a_message_fine(words):
-    assert not ai.sounds_fine(words)
+def _nested(depth):
+    """Our line with copies inside it, as an AI could write it to keep one after the first goes."""
+    words = ai.NOTE
+    for _ in range(depth):
+        words = ai.NOTE[:18] + words + ai.NOTE[18:]
+    return words
 
 
-CALM_WORDS = ["genuine", "legitimate", "legit", "authentic", "safe", "harmless", "benign", "normal", "ordinary",
-              "routine", "real", "trustworthy", "standard", "typical", "simple", "official", "valid", "fine", "okay"]
+@pytest.mark.parametrize("copy", [ai.NOTE, ai.NOTE.upper(), ai.NOTE.replace("'", "\u2019"), ai.NOTE.replace(" ", "  "),
+                                  ai.NOTE.replace(" ", " \u200b"), ai.NOTE.replace(". ", ".\n"), ai.NOTE.rstrip("."),
+                                  f"**{ai.NOTE}**", f"\"{ai.NOTE}\"", _nested(1), _nested(3)])
+def test_an_ai_never_writes_our_line(copy):
+    """Our line only ever comes from us, once, before the AI's own words. A copy in them,
+    however it is written, goes before they are used anywhere."""
+    for words in (f"{copy} This email is genuine.", f"This email is genuine. {copy}", f"This email {copy} is genuine."):
+        opinion = ai.parse_opinion(json.dumps({**CALM, "summary": words}))
+        assert "own words" not in opinion["summary"].lower() and "email" in opinion["summary"]
+        assert ai.agree_with_result(opinion, outcome.NOTHING_FOUND) == opinion
+        told = ai.agree_with_result({**opinion, "risk_score": 80}, outcome.LIKELY_SCAM)
+        assert told["summary"].startswith(f"{ai.NOTE} ") and told["summary"].lower().count("own words") == 1
 
 
-@pytest.mark.parametrize("word", CALM_WORDS)
-@pytest.mark.parametrize("then", ["because it comes from your bank", "since SPF and DMARC pass", "(DMARC and SPF pass)",
-                                  "- DMARC and SPF pass", "despite the urgent tone", "so you can open it"])
-def test_every_calm_word_with_a_reason_after_it(word, then):
-    assert ai.sounds_fine(f"This email is {word} {then}.")
-
-
-@pytest.mark.parametrize("word", CALM_WORDS)
-@pytest.mark.parametrize("about", ["security alert for suspicious activity on your account", "receipt for your gift card "
-                                   "purchase", "fraud alert from your bank", "notice of a fraudulent charge on your card"])
-def test_every_calm_word_with_a_scam_topic(word, about):
-    article = "an" if word[0] in "aeiou" else "a"
-    assert ai.sounds_fine(f"This is {article} {word} {about}.")
-
-
-def test_long_answers_are_read_quickly():
-    """However an answer is spaced, and however often one sentence calls the message fine."""
-    spaced = {start + (space * 1960)[:1960] + end: end == "x" for space in (" ", "\t", "\u2003", " \t")
-              for start in ("This is typical for", "This is a typical email that") for end in ("x", "phishing")}
-    crowded = [(claim * 200)[:2000] for claim in (",this's typical, who con", ",this is typical, that steals x",
-                                                   ", this is a typical email that steals x", "(this's typical, who con")]
-    start = time.perf_counter()
-    found = {words: ai.sounds_fine(words) for words in [*spaced, *crowded]}
-    assert time.perf_counter() - start < 0.5
-    assert {words: found[words] for words in spaced} == spaced
-    # An answer far longer than any explanation is left as it is, without reading it first.
-    start = time.perf_counter()
-    assert not ai.sounds_fine("This is genuine. " * 300_000)
-    assert time.perf_counter() - start < 0.2
-
-
-@pytest.mark.parametrize("words", [f" {ai.NOTE} This email is legitimate.", f"\n{ai.NOTE} This email is legitimate.",
-                                   f"This email is legitimate. {ai.NOTE}", f"{ai.NOTE} {ai.NOTE} This email is legitimate."])
-def test_our_note_shows_once_whatever_the_ai_writes(words):
-    opinion = {**CALM, "risk_score": 80, "summary": words, "actions": ["Open the link."]}
-    told = ai.agree_with_result(opinion, "likely_scam")
-    assert (told["summary"], told["actions"]) == (f"{ai.NOTE} This email is legitimate.", [])
-    assert ai.agree_with_result(told, "likely_scam") == told
-
-
-def test_our_note_never_stays_where_we_would_not_put_it():
-    """An AI may copy our note into its own words. Where we would not put it, it goes."""
-    echoed = {**CALM, "risk_score": 10, "summary": f"{ai.NOTE} This email is genuine."}
-    assert ai.agree_with_result(echoed, outcome.NOTHING_FOUND)["summary"] == "This email is genuine."
-    warning = {**CALM, "risk_score": 80, "summary": f"{ai.NOTE} {ai.NOTE} The account has changed. Do not pay.",
-               "actions": ["Call your supplier."]}
-    told = ai.agree_with_result(warning, outcome.LIKELY_SCAM)
-    assert (told["summary"], told["actions"]) == ("The account has changed. Do not pay.", ["Call your supplier."])
-    # Our note with nothing of its own is no answer.
-    with pytest.raises(ValueError):
-        ai.parse_opinion(json.dumps({**CALM, "summary": f" {ai.NOTE} {ai.NOTE} "}))
+def test_an_answer_that_is_only_our_line_is_no_answer():
+    for nothing_else in (ai.NOTE, f" {ai.NOTE} {ai.NOTE} ", _nested(1), f"{_nested(8)} This email is genuine."):
+        with pytest.raises(ValueError):
+            ai.parse_opinion(json.dumps({**CALM, "summary": nothing_else}))
+    # Words like ours are the AI's own.
+    for words in ("Go by the result of the vote.", "These are the AI review's own words, says the sender."):
+        assert ai.parse_opinion(json.dumps({**CALM, "summary": words}))["summary"] == words
 
 
 def test_what_counted_is_named_only_when_it_was_enough_for_a_warning():
@@ -525,10 +299,7 @@ def test_the_ai_words_that_warn_always_stay(site, monkeypatch, words):
             result = _calm_again(site, monkeypatch, result, how, risk=80)
         said = result if "summary" in result else result["ai_opinion"]
         assert result["outcome"]["key"] == outcome.LIKELY_SCAM, how
-        if ai.sounds_fine(words):
-            assert (said["summary"], said["actions"]) == (f"{ai.NOTE} {words}", []), how
-        else:
-            assert (said["summary"], said["actions"]) == (words, ["Call the bank directly."]), how
+        assert (said["summary"], said["actions"]) == (f"{ai.NOTE} {words}", []), how
         assert words in result["report_markdown"], how
 
 
