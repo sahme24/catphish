@@ -694,7 +694,8 @@ _ASKS_FOR = re.compile(
     r"otps?|security\s+(?:questions?|answers?)|(?:seed|recovery)\s+phrases?|private\s+keys?|remote\s+access)\b", re.I)
 # What the message is said to go on to do, in the same sentence: "a typical email that asks
 # for your password", "a typical text designed to get your card number". After the name of a
-# sender, which is not read. Up to the end of the sentence or another claim ("but", ", and").
+# sender, which is not read. Up to the end of the sentence, another claim ("but", ", and") or
+# the next place that calls the message fine, which is read by itself.
 _GOES_ON = re.compile(
     rf",?\s+(?:from\s+(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+\s+)?"
     r"(?P<how>that|which|who|asking|requesting|seeking|demanding|wanting|trying|attempting|designed|meant|used|"
@@ -709,10 +710,10 @@ _SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
 _LONGEST_READ = 2000
 
 
-def _goes_on_fine(m: re.Match) -> bool:
+def _goes_on_fine(m: re.Match, end: int) -> bool:
     """False when the sentence goes on to say the message does what a scam does ("a typical
-    email that asks for your bank details"), up to a "no" ("with no suspicious links")."""
-    then = _GOES_ON.match(m.string, m.end())
+    email that asks for your bank details"), up to a "no" ("with no suspicious links") or `end`."""
+    then = _GOES_ON.match(m.string, m.end(), end)
     if not then:
         return True
     rest = then.group("rest")
@@ -722,12 +723,12 @@ def _goes_on_fine(m: re.Match) -> bool:
     return not asks and not _SCAM_WORD.search(f"{then.group('how')} {rest}")
 
 
-def _fine_in_the_end(m: re.Match) -> bool:
+def _fine_in_the_end(m: re.Match, end: int) -> bool:
     """False when the words of a match name a scam ("a typical phishing email") or what a scam
-    asks for ("a typical request for your password"), or the sentence goes on to. The sender's
-    name ("this email from Crypto.com") doesn't count, and nor does what follows a "no" ("in that
-    it has no phishing links")."""
-    if not _goes_on_fine(m):
+    asks for ("a typical request for your password"), or the sentence goes on to before `end`.
+    The sender's name ("this email from Crypto.com") doesn't count, and nor does what follows a
+    "no" ("in that it has no phishing links")."""
+    if not _goes_on_fine(m, end):
         return False
     cut, asks = [], False
     for name in m.re.groupindex:
@@ -749,13 +750,21 @@ def _fine_in_the_end(m: re.Match) -> bool:
     return not asks and not _SCAM_WORD.search(words + m.string[last:m.end()])
 
 
+def _called_fine(part: str) -> bool:
+    """True when a place in this sentence calls the message fine in the end. What one goes on to
+    say is read up to the next, so a long sentence is never read again from each of them."""
+    claims = list(_CALLS_IT_FINE.finditer(part))
+    ends = [m.start() for m in claims[1:]] + [len(part)]
+    return any(_fine_in_the_end(m, end) for m, end in zip(claims, ends))
+
+
 def sounds_fine(summary: str) -> bool:
     """True when an AI's explanation calls the message itself fine somewhere, as in
     "This is a routine receipt", "It is safe to open" or "This isn't a scam"."""
     summary = summary.strip()
-    return len(summary) <= _LONGEST_READ and any(
-        _NOT_A_SCAM.search(part) or any(_fine_in_the_end(m) for m in _CALLS_IT_FINE.finditer(part))
-        for part in _SENTENCE_END.split(summary))
+    # One space between words, so a long run of spaces is never read again from each place in it.
+    parts = (" ".join(part.split()) for part in _SENTENCE_END.split(summary))
+    return len(summary) <= _LONGEST_READ and any(_NOT_A_SCAM.search(part) or _called_fine(part) for part in parts)
 
 
 def more_careful(findings=()) -> str:
