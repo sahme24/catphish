@@ -169,6 +169,43 @@ def test_the_same_message_that_was_worse_a_moment_ago(site, monkeypatch):
     assert _fits(_scan(site, LUNCH)) == ai.EARLIER
 
 
+def _calm_again(site, monkeypatch, result, how):
+    """`result` after one more review by an AI that calls it fine: a retry, or an
+    investigation that opens nothing. The page keeps what a reply leaves out."""
+    monkeypatch.setitem(CALM, "risk_score", 0)
+    if how == "retry":
+        reply = site.post("/api/explain", json={"case": result},
+                          headers={"X-Anthropic-Key": "sk-ant-api03-" + "k" * 40})
+        assert reply.status_code == 200, reply.text
+        return {**result, **reply.json()}
+
+    async def create(**_):
+        return _says(CALM)
+    monkeypatch.setattr(agent.anthropic, "AsyncAnthropic", lambda **_: SimpleNamespace(
+        beta=SimpleNamespace(messages=SimpleNamespace(create=create))))
+    sent = {}
+
+    async def send(kind, data=None, **more):
+        sent[kind] = data or more
+        return True
+    case = app_module._signed_case(result, site.user["id"])
+    asyncio.run(app_module._investigate(case, site.user, None, False, send))
+    return {**result, **sent["investigation_complete"]}
+
+
+@pytest.mark.parametrize("reviews", [("investigation", "investigation"), ("retry", "investigation"),
+                                     ("investigation", "retry", "investigation")])
+def test_calm_reviews_one_after_another_take_a_scam_no_lower_than_one_does(site, monkeypatch, reviews):
+    """Our checks score this message 100. A calm first review takes it as far down as
+    one review may, and the next calm reviews take it no further."""
+    result = _scan(site, (app_module.SAMPLES / "phish-0ffice365.eml").read_text())
+    assert (result["outcome"]["key"], result["score"]) == (outcome.LIKELY_SCAM, 50)
+    for how in reviews:
+        result = _calm_again(site, monkeypatch, result, how)
+        assert (result["outcome"]["key"], result["score"]) == (outcome.LIKELY_SCAM, 50), how
+        assert _fits(result) != ai.EARLIER
+
+
 @pytest.fixture
 def trusted(site, monkeypatch):
     """Someone who trusts the shop, whose sale email has only small signs, which don't count then."""
