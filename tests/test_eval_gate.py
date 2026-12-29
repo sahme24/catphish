@@ -347,7 +347,7 @@ def test_a_folder_that_adds_a_pytest_plugin_needs_the_owner(tmp_path, path):
 def test_the_diff_check_needs_a_python_that_sees_the_libraries(tmp_path, monkeypatch):
     git = _repo(tmp_path)
     monkeypatch.setattr(gate, "LIBRARIES", ("pytest", "not_installed_here"))
-    assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['a']\n"}) == []
+    assert any("no not_installed_here" in p for p in _check(tmp_path, git, {"threadline/rules.py": "import e2e.outside\n"}))
     assert any("no not_installed_here" in p for p in _check(tmp_path, git, {"tests/test_more.py": ""}))
 
 
@@ -392,6 +392,51 @@ def test_a_name_only_the_tests_have_needs_the_owner(tmp_path):
                                         "threadline/rules.py": tries.format("worker_two"), "worker_two.py": "X = 1\n"}) == []
 
 
+def test_extension_code_loading_a_test_helper_needs_the_owner(tmp_path):
+    problems = _check(tmp_path, _repo(tmp_path), {
+        "threadline/rules.py": "import extension.bridge\n", "extension/bridge.py": "import bridge_helper\n",
+        "tests/bridge_helper.py": "X = 1\n"})
+    assert "takes the name of something the tests load: tests/bridge_helper.py" in problems
+
+
+@pytest.mark.parametrize("path, statement", [
+    ("myhelper/a.py", "from . import b"),
+    ("myhelper/sub/a.py", "from .. import b"),
+    ("myhelper/sub/__init__.py", "from .. import b"),
+    ("myhelper/a.py", "from .b import value"),
+])
+def test_relative_imports_can_load_from_tests(tmp_path, path, statement):
+    problems = _check(tmp_path, _repo(tmp_path), {path: statement + "\n", "tests/myhelper/b.py": "value = 1\n"})
+    assert "takes the name of something the tests load: tests/myhelper/b.py" in problems
+
+
+@pytest.mark.parametrize("path", ["extension/dist/helper.py", ".env", ".env.local", ".venv/helper.py", "cache.db/data.py"])
+def test_a_path_left_out_of_the_image_needs_the_owner(tmp_path, path):
+    problems = _check(tmp_path, _repo(tmp_path), {path: "X = 1\n"})
+    assert any("server runs" in p and path in p for p in problems)
+
+
+@pytest.mark.parametrize("path", [":(exclude)threadline/rules.py", ":(bad).py"])
+def test_branch_paths_are_literal(tmp_path, path):
+    problems = _check(tmp_path, _repo(tmp_path), {path: "", "threadline/rules.py": "import importlib\n"})
+    assert any("how it is run" in p for p in problems)
+    assert any("Git pathspec" in p for p in problems)
+
+
+@pytest.mark.parametrize("call", ['pkgutil.resolve_name("helper_x:go")', 'pydoc.locate("helper_x.go")',
+                                  'runpy.run_module("helper_x")'])
+def test_standard_library_loaders_count_as_imports(tmp_path, call):
+    problems = _check(tmp_path, _repo(tmp_path), {"threadline/rules.py": call + "\n", "tests/helper_x.py": "go = 1\n"})
+    assert "takes the name of something the tests load: tests/helper_x.py" in problems
+    assert any("how it is run" in p for p in problems)
+
+
+@pytest.mark.parametrize("name", ["logging.config", "unittest.mock"])
+def test_indirect_loaders_need_the_owner(tmp_path, name):
+    problems = _check(tmp_path, _repo(tmp_path), {"threadline/rules.py": f"import {name}\n"})
+    assert any("how it is run" in p for p in problems)
+
+
 def test_a_folder_of_ours_without_its_init_needs_the_owner(tmp_path):
     """Without __init__.py a package of ours is a plain folder, which Python fills from tests/ first."""
     git = _repo(tmp_path)
@@ -429,14 +474,33 @@ def test_a_file_already_in_tests_that_our_code_loads_needs_the_owner(tmp_path):
                                   "tests/growth.py": "X = 1\nY = 2\n"}) == []
 
 
-def test_the_diff_check_needs_the_tests_own_packages(tmp_path, tmp_path_factory, monkeypatch):
-    """A library missing here, in another version or here only can try names the check would never see."""
-    git = _repo(tmp_path)
+def _packages_here(tmp_path):
     here = {}
     for dist in gate.importlib.metadata.distributions(path=gate._library_folders(tmp_path)):
         if name := gate._canonical(dist.metadata.get("Name") or ""):
             here.setdefault(name, dist.version)
     here.pop("pip", None)
+    return here
+
+
+def test_existing_code_edits_check_for_extra_packages(tmp_path, tmp_path_factory, monkeypatch):
+    git = _repo(tmp_path)
+    pins = "".join(f"{name}=={version}\n" for name, version in _packages_here(tmp_path).items())
+    _check(tmp_path, git, {"requirements.txt": pins, "tests/e2e/outside.py": "X = 1\n"})
+    git("branch", "-f", "main")
+    # The extra package hides the test helper here, but CI can still load it.
+    extra = tmp_path_factory.mktemp("extra")
+    (extra / "e2e").mkdir()
+    (extra / "e2e/__init__.py").write_text("")
+    monkeypatch.setattr(sys, "path", [*sys.path, str(extra)])
+    problems = _check(tmp_path, git, {"threadline/rules.py": "import e2e.outside\n"})
+    assert any("no e2e" in p for p in problems)
+
+
+def test_the_diff_check_needs_the_tests_own_packages(tmp_path, tmp_path_factory, monkeypatch):
+    """A library missing here, in another version or here only can try names the check would never see."""
+    git = _repo(tmp_path)
+    here = _packages_here(tmp_path)
     python = "%d.%d" % sys.version_info[:2]
 
     def pinned(header, pins, helper):
@@ -477,7 +541,7 @@ def test_the_diff_check_needs_the_tests_own_packages(tmp_path, tmp_path_factory,
         "can't check the new files' names: the tests run with a package without a name, two copies of pytest, "
         "no vendored_lib, no zipped.zip, not this Python's. Run it with a Python made as tests/holdout/README.md says"]
     git("branch", "-f", "main")
-    assert _check(tmp_path, git, {"threadline/rules.py": "RULES = ['b']\n"}) == []    # no new file to check
+    assert _check(tmp_path, git, {"docs/news.md": "Notes\n"}) == []    # no Python changes to check
 
 
 def test_turning_a_plain_folder_into_a_library_needs_the_owner(tmp_path):

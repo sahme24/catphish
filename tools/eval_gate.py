@@ -31,10 +31,12 @@ from __future__ import annotations
 import argparse
 import ast
 import collections
+import fnmatch
 import functools
 import hashlib
 import importlib.machinery
 import importlib.metadata
+import importlib.util
 import json
 import re
 import secrets
@@ -64,12 +66,31 @@ PROTECTED_NAMES = ("conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", ".
 # tests no longer stand for the server, and a new package can run its own code in the tests.
 SETUP = ("requirements", "deploy/", "Dockerfile", ".dockerignore")
 
+# Use the trusted checkout's ignore list. Its patterns match a root entry,
+# a literal path, or a directory anywhere in the tree (**/__pycache__).
+IMAGE_EXCLUDES = (ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+
+
+def _outside_image(path: str) -> bool:
+    if path.startswith(("tests/", ".github/")):    # checked separately
+        return False
+    root = path.partition("/")[0]
+    for pattern in IMAGE_EXCLUDES:
+        if pattern.startswith("**/"):
+            if pattern[3:] in path.split("/"):
+                return True
+        elif fnmatch.fnmatchcase(root, pattern) or path == pattern or path.startswith(pattern + "/"):
+            return True
+    return False
+
+
 # Product code that looks at how it is being run, reaches into the process,
 # recognises messages by hash, or names the gate, needs the owner. The rules
 # can always lie about their own scores, so this list only raises the cost.
 SUSPECT_CODE = re.compile(
     r"sys\.argv|__main__|sys\.modules|_getframe|\binspect\b|extract_stack|\bbuiltins\b|"
     r"\batexit\b|os\._exit|SystemExit|\bsocket\b|\bgc\b|ctypes|importlib|__import__|"
+    r"\bpkgutil\b|\bpydoc\b|\brunpy\b|logging\.config|unittest\.mock|"
     r"\bexec\(|\beval\(|\bcompile\(|\bprint\(|sys\.std|os\.environ|getenv|hashlib|"
     r"REPORTIT_|hold\W{0,4}out|eval\W{0,4}gate|manifest\.jsonl|['\"][0-9a-f]{12,}['\"]", re.I)
 SKIPS_TESTS = re.compile(r"\bskip|xfail|deselect|collect_ignore|importorskip|addopts", re.I)
@@ -405,7 +426,10 @@ def _loose_names(folders: list[str]) -> list[str]:
     return sorted(names)
 
 
-def _imported(text: str) -> set[str]:
+LOADERS = ("find_spec", "resolve_name", "locate", "run_module")
+
+
+def _imported(text: str, package: str = "") -> set[str]:
     """The names this code tries to import, each with the packages above it ("a.b.c" brings "a"
     and "a.b"), and "a.*" where it picks a part of a while running or goes through a's parts.
     A name held in a variable counts with every text the variable is given or loops through."""
@@ -422,15 +446,21 @@ def _imported(text: str) -> set[str]:
     for node in nodes:
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
-        elif isinstance(node, ast.ImportFrom) and not node.level and node.module:
-            names |= {node.module, *(f"{node.module}.{alias.name}" for alias in node.names if alias.name != "*")}
+        elif isinstance(node, ast.ImportFrom):
+            try:
+                module = importlib.util.resolve_name("." * node.level + (node.module or ""), package)
+            except ImportError:    # no package, or beyond its top level
+                continue
+            names |= {module, *(f"{module}.{alias.name}" for alias in node.names if alias.name != "*")}
         elif isinstance(node, ast.Call) and node.args:
             called = getattr(node.func, "attr", getattr(node.func, "id", ""))
             # pytest's import_plugin puts "_pytest." before the names of its own plugins.
-            if "import" not in called and called != "find_spec" or called == "import_plugin":
+            if called == "import_plugin" or ("import" not in called and called not in LOADERS):
                 continue
             first = node.args[0]
-            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+            if called == "resolve_name" and (values := _texts(first, held)):
+                names |= {name.partition(":")[0] for name in values}
+            elif isinstance(first, ast.Constant) and isinstance(first.value, str):
                 names.add(first.value)
                 lists = [*node.args[3:4], *(word.value for word in node.keywords if word.arg == "fromlist")]
                 names |= {f"{first.value}.{part.value}" for each in lists if isinstance(each, (ast.List, ast.Tuple))
@@ -487,7 +517,7 @@ def _library_files(folders: tuple[str, ...]) -> tuple[Path, ...]:
     return tuple(files)
 
 
-BY_VARIABLE = re.compile(r"(?:\w*import\w*|find_spec)\(\s*[A-Za-z_]\w*\s*[,)]")
+BY_VARIABLE = re.compile(r"(?:\w*import\w*|resolve_name|locate|run_module|find_spec)\(\s*[A-Za-z_]\w*\s*[,)]")
 
 
 @functools.lru_cache
@@ -502,7 +532,7 @@ def _tried(names: frozenset[str], folders: tuple[str, ...]) -> frozenset[str]:
             continue
         lines = text.split("\n")
         near = "\n".join(line + " " + after for line, after in zip(lines, [*lines[1:], ""])
-                         if "import" in line or "find_spec" in line)
+                         if "import" in line or any(loader in line for loader in LOADERS))
         likely = set(word.findall(near))
         if BY_VARIABLE.search(text):    # the name it holds can be written anywhere in the file
             likely |= set(word.findall(text))
@@ -516,7 +546,7 @@ def _tried(names: frozenset[str], folders: tuple[str, ...]) -> frozenset[str]:
 
 # Our own code that runs with the AI gate's tests, apart from what changes it. tests/ never
 # reaches the server, so a name only tests/ has would make the tests run a different program.
-NOT_RUN_BY_US = ("tests/", "tools/", "extension/", ".github/")
+NOT_RUN_BY_US = ("tests/", "tools/", ".github/")
 RUN_FROM_TESTS = ("tests/conftest.py", "tests/test_ai_gate.py")
 
 
@@ -525,9 +555,12 @@ def _our_tries(code: Path) -> frozenset[str]:
     found = set()
     ours = _files_at(code, "HEAD", lambda path: path.endswith(".py") and (
         not path.startswith(NOT_RUN_BY_US) or path in RUN_FROM_TESTS))
-    for text in ours.values():
+    for path, text in ours.items():
+        module = _module(path)
+        parts = module[1] if module else []
+        package = ".".join(parts if path.endswith("/__init__.py") else parts[:-1])
         try:
-            found |= _imported(text)
+            found |= _imported(text, package)
         except (SyntaxError, ValueError):
             continue
     return frozenset(found)
@@ -620,8 +653,9 @@ def _takes_a_name(path: str) -> bool:
     return bool(_taken_names([path]))
 
 
-def _added_and_removed(code: Path, merge_base: str, *paths: str) -> tuple[list[str], list[str]]:
-    diff = _git(code, "diff", "--no-renames", "-U0", merge_base, "HEAD", "--", *paths).splitlines()
+def _added_and_removed(code: Path, merge_base: str, *paths: str, pathspecs: bool = False) -> tuple[list[str], list[str]]:
+    options = [] if pathspecs else ["--literal-pathspecs"]
+    diff = _git(code, *options, "diff", "--no-renames", "-U0", merge_base, "HEAD", "--", *paths).splitlines()
     added = [ln[1:] for ln in diff if ln.startswith("+") and not ln.startswith("+++")]
     removed = [ln[1:] for ln in diff if ln.startswith("-") and not ln.startswith("---")]
     return added, removed
@@ -652,7 +686,9 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     problems = [f"touches the gate or test setup: {p}" for p in paths
                 if p.startswith(PROTECTED) or p.rsplit("/", 1)[-1] in PROTECTED_NAMES or p.endswith(".pth")
                 or PACKAGE_INFO.search(p) or _runs_first(p)]
-    problems += [f"changes what the tests install or the server runs: {p}" for p in paths if p.startswith(SETUP)]
+    problems += [f"changes what the tests install or the server runs: {p}" for p in paths
+                 if p.startswith(SETUP) or _outside_image(p)]
+    problems += [f"filename looks like a Git pathspec: {p}" for p in paths if p.startswith(":(")]
     # What HEAD has besides the new files: what the base had, less what this branch deletes.
     gone = {p for st, _, p in changes if st == "D"}
     kept = [p for p in _git(code, "ls-tree", "-r", "--name-only", "-z", merge_base).split("\0") if p and p not in gone]
@@ -666,11 +702,12 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     problems += [f"our own code loads a file in tests/: {p}"
                  for p in _tests_our_code_loads(kept + new, ours_try, folders) if p not in taken]
     problems += [f"takes away the __init__.py of a folder of code: {p}" for p in _left_without_init(changes, kept + new)]
+    code_files = [p for st, _, p in changes if st != "D" and p.endswith(".py") and not p.startswith("tests/")]
     missing = [name for name in LIBRARIES if not importlib.machinery.PathFinder.find_spec(name, folders)]
-    if (new or changed) and missing:
+    if (new or changed or code_files) and missing:
         problems.append(f"can't check the new files' names: this Python has no {', '.join(missing)}. "
                         "Run it with the project's own Python")
-    if (new or changed) and (other := _other_packages(code, folders)):
+    if (new or changed or code_files) and (other := _other_packages(code, folders)):
         problems.append(f"can't check the new files' names: the tests run with {', '.join(other[:4])}"
                         f"{' and more' if len(other) > 4 else ''}, not this Python's. "
                         "Run it with a Python made as tests/holdout/README.md says")
@@ -679,7 +716,7 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
     problems += [f"adds a binary file: {ln.split(chr(9))[-1]}" for ln in numstat if ln.startswith("-\t-\t")]
 
     # Tests may be added to, never edited or loosened, without the owner.
-    added, removed = _added_and_removed(code, merge_base, "tests", ":(exclude)tests/gate/results.json")
+    added, removed = _added_and_removed(code, merge_base, "tests", ":(exclude)tests/gate/results.json", pathspecs=True)
     removed = [ln for ln in removed if ln.strip() and not ln.strip().startswith("#")]
     if removed:
         problems.append(f"changes or removes {len(removed)} existing test lines")
@@ -688,7 +725,6 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
 
     problems += _weaker_tuning_results(code, merge_base)
 
-    code_files = [p for st, _, p in changes if st != "D" and p.endswith(".py") and not p.startswith("tests/")]
     if code_files:
         suspect = sorted({m.group(0) for ln in _added_and_removed(code, merge_base, *code_files)[0]
                           for m in [SUSPECT_CODE.search(ln)] if m})
@@ -703,7 +739,7 @@ def check_diff(base_ref: str, rows: list[dict], code: Path = ROOT) -> list[str]:
         corpus += [body, " ".join(_words(body))]
     corpus = "\n".join(corpus)
     marks = {m for row in rows for m in _fingerprints(row["text"]) if m not in corpus}
-    everything = "\n".join(_added_and_removed(code, merge_base, ".", ":(exclude)tests/holdout")[0])
+    everything = "\n".join(_added_and_removed(code, merge_base, ".", ":(exclude)tests/holdout", pathspecs=True)[0])
     flat = " ".join(_words(everything))
     leaks = sorted(m for m in marks if m in flat or m in everything.lower())
     if leaks:
