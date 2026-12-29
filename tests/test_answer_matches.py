@@ -143,6 +143,19 @@ def test_words_change_only_when_they_are_milder_than_the_result():
     "This is a genuine email from TD Bank that confirms your payment.",
     "This is a genuine email with no suspicious links.",
     "This is a genuine email that doesn't ask for your password.",
+    "This is a legitimate email asking you to reset your password.",
+    "This is a genuine email from TD Bank asking you to reset your password.",
+    "This is a legitimate email that confirms your login.",
+    "This is a legitimate email that contains your verification code.",
+    "This is a legitimate notification that your credit card was charged.",
+    "This is a genuine email from PayPal asking you to confirm your billing details.",
+    "This is a genuine alert telling you your password was changed.",
+    "This is a safe email asking you to confirm your account details.",
+    "This is a legitimate request for your password.",
+    "This is a genuine security alert that reports suspicious activity on your account.",
+    "This is a normal email asking you to update your billing details.",
+    "This is a typical email from the Crypto.com team.",
+    "This is a typical email to reset your password.",
     # A warning can start out the same way. Its words stay, with the note before them.
     "This looks legitimate, but the link goes to a look-alike site.",
     "This looks legitimate at first.",
@@ -219,6 +232,16 @@ def test_words_that_call_a_message_fine(words):
     "This is a typical message used to steal banking details.",
     "This is a typical email pretending to be from your bank.",
     "This is a typical email with a fake sign-in link.",
+    "This is a typical email from your bank that asks for your password.",
+    "This is a typical notice from the IRS demanding your Social Security number.",
+    "This is a typical text from a courier asking for your credit card details.",
+    "This is a typical message from a scammer.",
+    "This is a typical email from a fake bank.",
+    "This is a typical email leading to a fake login page.",
+    "This is a typical email that doesn't use your name and asks for your password.",
+    "This is a typical email of this kind that asks for your password.",
+    "This is typical of emails that ask for your password.",
+    "This is typical for emails that don't use your name and ask for your password.",
 ])
 def test_words_that_do_not_call_a_message_fine(words):
     assert not ai.sounds_fine(words)
@@ -227,9 +250,9 @@ def test_words_that_do_not_call_a_message_fine(words):
 def test_long_answers_are_read_quickly():
     """However an answer is spaced, and however often one sentence calls the message fine."""
     spaced = {start + (space * 1960)[:1960] + end: end == "x" for space in (" ", "\t", "\u2003", " \t")
-              for start in ("This is typical for", "This is a genuine email that") for end in ("x", "phishing")}
-    crowded = [(claim * 200)[:2000] for claim in (",this's ok, who con", ",this is fine, that steals x",
-                                                   ", this is a typical email that steals x", "(this's ok, who con")]
+              for start in ("This is typical for", "This is a typical email that") for end in ("x", "phishing")}
+    crowded = [(claim * 200)[:2000] for claim in (",this's typical, who con", ",this is typical, that steals x",
+                                                   ", this is a typical email that steals x", "(this's typical, who con")]
     start = time.perf_counter()
     found = {words: ai.sounds_fine(words) for words in [*spaced, *crowded]}
     assert time.perf_counter() - start < 0.5

@@ -649,7 +649,8 @@ def _fine_here(n: int) -> str:
     """Fine as what the message is ("is genuine", "is a genuine receipt"), not as a word about
     something else ("is a real threat"). Group about{n} is what it is fine for, like or meant
     to do ("typical for phishing emails", "a typical email to steal your password"), read too."""
-    return (rf"{_FINE}(?=\s*(?:[.,;:!?)\u2013\u2014]|$)|\s+(?:and|or|from|with|in|for|at|by|on|overall|enough)\b"
+    return (rf"(?P<fine{n}>{_FINE})"
+            rf"(?=\s*(?:[.,;:!?)\u2013\u2014]|$)|\s+(?:and|or|from|with|in|for|at|by|on|overall|enough)\b"
             rf"|\s+to\s+(?:{_ACTS}|me|you|us)\b|\s+(?:{_WORD}){{0,3}}?{_LETTER}\b{_ENDS})"
             # and the name it gives the message, so that the words in it are read too
             rf"(?:\s+(?:{_WORD}){{0,3}}?{_LETTER}\b{_ENDS})?"
@@ -692,16 +693,31 @@ _ASKS_FOR = re.compile(
     r"driver['\u2019]?s?\s+licen[cs]es?|photo\s+ids?|identity\s+documents?|"
     r"(?:one-time|verification|security|authentication|access|2fa|mfa|two-factor|sms|text)\s+(?:pass)?codes?|"
     r"otps?|security\s+(?:questions?|answers?)|(?:seed|recovery)\s+phrases?|private\s+keys?|remote\s+access)\b", re.I)
-# What the message is said to go on to do, in the same sentence: "a typical email that asks
-# for your password", "a typical text designed to get your card number". After the name of a
-# sender, which is not read. Up to the end of the sentence, another claim ("but", ", and") or
-# the next place that calls the message fine, which is read by itself.
+# How a sentence goes on to say what the message does.
+_HOW = (r"(?:that|which|who|asking|requesting|seeking|demanding|wanting|trying|attempting|designed|meant|used|"
+        r"sent|claiming|aimed|intended|crafted|built|made|written|urging|telling|with|containing|including|"
+        r"leading|linking|pointing|redirecting|directing|taking|using|collecting|targeting|offering|promising|"
+        r"threatening|pressuring|pushing|prompting|requiring|inviting|encouraging|instructing)")
+# What it is said to do next: "and asks", "doesn't use your name and asks".
+_DOES = (r"(?:asks?|requests?|demands?|wants?|seeks?|tries|attempts?|urges?|tells?|leads?|links?|points?|directs?|"
+         r"redirects?|takes?|sends?|uses?|collects?|contains?|includes?|has|is|was|says?|claims?|threatens?|offers?|"
+         r"promises?)")
+# What a message called typical is said to go on to do, in the same sentence: "a typical email
+# that asks for your password", "a typical text designed to get your card number". After the
+# name of a sender, which is not read. Up to the end of the sentence, another claim ("but",
+# ", and") or the next place that calls the message fine, which is read by itself.
 _GOES_ON = re.compile(
-    rf",?\s+(?:from\s+(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+\s+)?"
-    r"(?P<how>that|which|who|asking|requesting|seeking|demanding|wanting|trying|attempting|designed|meant|used|"
-    r"sent|claiming|aimed|intended|crafted|built|made|written|urging|telling|with|containing|including)\b"
+    rf",?\s+(?:from\s+(?:the\s+|your\s+|an?\s+)?(?:{_WORD}){{0,3}}?[\w'\u2019&.-]+\s+)?"
+    rf"(?P<how>{_HOW}|and(?=\s+{_DOES}\b))\b"
     r"(?P<rest>.*?)(?=[.;:!?]|,\s+(?:and|but|or|so|while|although|though|however|yet)\b"
     r"|\s+(?:but|although|though|however|yet|unlike|while|because)\b|$)", re.I)
+# The same inside what it is typical of: "typical of emails that ask for your password".
+_HOW_IN = re.compile(rf"\s(?P<how>{_HOW})\b(?P<rest>.*)", re.I)
+# A sender named as a scam: "a typical message from a scammer", "from a fake bank", never a
+# name such as "from the Crypto.com team".
+_FROM_A_SCAM = re.compile(rf"\s+from\s+(?:the|your|an?)\s+(?:{_WORD}){{0,2}}?(?-i:(?=[a-z]))(?:{_SCAM_WORDS})\b", re.I)
+# Where a sentence goes on after a "no": "doesn't use your name and asks for your password".
+_AND_THEN = re.compile(rf"\s+and\s+(?={_DOES}\b)", re.I)
 _HAS = ("with", "containing", "including")
 _NEGATION = re.compile(r"\b(?:no|not|without|never|nothing|none|zero)\b|n['\u2019]t\b", re.I)
 # A sentence ends at a full stop, even inside quotes or bold, and at a new line.
@@ -710,17 +726,30 @@ _SENTENCE_END = re.compile(r"[.!?][\"'\u2019\u201d)\]*_]*(?=\s|$)|\n+")
 _LONGEST_READ = 2000
 
 
+def _typical(m: re.Match) -> bool:
+    """True when the word that calls the message fine is "typical", which can also say what kind
+    of scam it is. Words like "genuine" or "legitimate" call it fine whatever follows them."""
+    return any((m.group(name) or "").lower() == "typical" for name in m.re.groupindex if name.startswith("fine"))
+
+
+def _does_what_a_scam_does(how: str, rest: str) -> bool:
+    """True when what follows `how` names a scam or asks for what a scam asks for, leaving out
+    what a "no" is about ("with no suspicious links", "doesn't use your name and asks for ...")."""
+    rest = " ".join(_NEGATION.split(piece, maxsplit=1)[0] for piece in _AND_THEN.split(rest))
+    asks = how.lower() not in _HAS and _ASKS_FOR.search(rest)
+    return bool(asks or _SCAM_WORD.search(f"{how} {rest}"))
+
+
 def _goes_on_fine(m: re.Match, end: int) -> bool:
-    """False when the sentence goes on to say the message does what a scam does ("a typical
-    email that asks for your bank details"), up to a "no" ("with no suspicious links") or `end`."""
-    then = _GOES_ON.match(m.string, m.end(), end)
-    if not then:
+    """False when a message called typical is said to do what a scam does ("a typical email that
+    asks for your bank details") or to come from one ("a typical message from a scammer"), before
+    `end`."""
+    if not _typical(m):
         return True
-    rest = then.group("rest")
-    no = _NEGATION.search(rest)
-    rest = rest[:no.start()] if no else rest
-    asks = then.group("how").lower() not in _HAS and _ASKS_FOR.search(rest)
-    return not asks and not _SCAM_WORD.search(f"{then.group('how')} {rest}")
+    if _FROM_A_SCAM.match(m.string, m.end(), end):
+        return False
+    then = _GOES_ON.match(m.string, m.end(), end)
+    return not then or not _does_what_a_scam_does(then.group("how"), then.group("rest"))
 
 
 def _fine_in_the_end(m: re.Match, end: int) -> bool:
@@ -730,10 +759,10 @@ def _fine_in_the_end(m: re.Match, end: int) -> bool:
     "no" ("in that it has no phishing links")."""
     if not _goes_on_fine(m, end):
         return False
-    cut, asks = [], False
+    cut, asks, typical = [], False, _typical(m)
     for name in m.re.groupindex:
         part = m.group(name)
-        if not part:
+        if not part or name.startswith("fine"):
             continue
         a, b = m.span(name)
         if name.startswith("who"):
@@ -743,7 +772,10 @@ def _fine_in_the_end(m: re.Match, end: int) -> bool:
         if no:
             cut.append((a + no.start(), b))
             part = part[:no.start()]
-        asks = asks or bool(re.match(r"\s+for\b", part) and _ASKS_FOR.search(part))
+        if typical:
+            inner = _HOW_IN.search(m.group(name))
+            asks = asks or bool(re.match(r"\s+for\b", part) and _ASKS_FOR.search(part)) or bool(
+                inner and _does_what_a_scam_does(inner.group("how"), inner.group("rest")))
     words, last = "", m.start()
     for a, b in sorted(cut):
         words, last = words + m.string[last:a], b
