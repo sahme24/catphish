@@ -590,7 +590,8 @@ def agree_with_findings(opinion: dict, case: dict, found=()) -> dict:
             score = min(score + finding.weight, 100)
     theirs, final = opinion["risk_score"], final_score(score, opinion["risk_score"], findings)
     # A message our checks flagged never reads milder than "be careful".
-    least = max(final, SUSPICIOUS_AT) if score >= SUSPICIOUS_AT else final
+    flagged = score >= SUSPICIOUS_AT or case.get("rules_verdict") in ("SUSPICIOUS", "MALICIOUS")
+    least = max(final, SUSPICIOUS_AT) if flagged else final
     if _verdict(theirs)[0] == _verdict(least)[0]:
         return opinion
     # The steps of the reviewed plan are shown instead (playbooks.py).

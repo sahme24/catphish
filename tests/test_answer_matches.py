@@ -97,6 +97,12 @@ def test_when_only_small_signs_disagree_the_ai_may_explain_itself():
     assert told["summary"] == CALM["summary"] and told["actions"] == []
 
 
+def test_a_warning_the_ai_talked_down_earlier_still_counts():
+    told = ai.agree_with_findings(CALM, {**_case(0, SMALL), "rules_verdict": "SUSPICIOUS"})
+    assert told["summary"] == CALM["summary"] and told["actions"] == []
+    assert ai.agree_with_findings(CALM, {**_case(0), "rules_verdict": "LIKELY CLEAN"}) == CALM
+
+
 def test_the_score_and_the_opinion_passed_in_are_left_alone():
     before = json.dumps(CALM)
     told = ai.agree_with_findings(CALM, _case(30, SERIOUS))
