@@ -220,6 +220,8 @@ def test_copying_a_held_out_sample_into_the_code_fails(tmp_path, added):
     ({"tests/holdout/baseline.json": "{}"}, "touches the gate"),
     ({"tools/subprocess.py": ""}, "touches the gate"),
     ({"pytest.ini": "[pytest]\naddopts = -k 'not gate'\n"}, "touches the gate"),
+    ({"pytest.toml": "[pytest]\naddopts = []\n"}, "touches the gate"),
+    ({"tests/.pytest.toml": ""}, "touches the gate"),
     ({"tests/sub/conftest.py": ""}, "touches the gate"),
     ({".github/workflows/\u00e9.yml": "x"}, "touches the gate"),
     ({"tests/test_rules.py": "def test_a():\n    assert 1 == 1\n"}, "existing test lines"),
