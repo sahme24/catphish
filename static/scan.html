@@ -113,6 +113,8 @@
   .limit-note{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:0.875rem;line-height:1.55;}
   .limit-note p{margin:0 0 8px;}
   .limit-note p:last-child{margin:0;}
+  /* The note is tinted, so hover takes its buttons back to the plain panel colour. */
+  .limit-note .btn:not(.primary):hover,:root[data-theme="light"] .limit-note .btn:not(.primary):hover{background:var(--panel);}
   #guestNotice{margin-bottom:14px;font-size:0.875rem;line-height:1.55;}
   #guestNotice:not(.limit-note){color:var(--dim);}
   #guestNotice .btn{margin-top:10px;}
@@ -3209,6 +3211,7 @@ $("exportJson").onclick = () => {
 
 $("newCase").onclick = () => {
   currentCase = askOffer = caseTicket = acting = away = null;
+  $("kindEmail").classList.remove("hidden");   // a used-up guest's last result puts it away
   say("");
   renderAsk();
   clearShot();
