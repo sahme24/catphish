@@ -256,7 +256,7 @@
      (.typing), or when a message was shared in (.shared). */
   .quick,#quickBack,#quickTerms{display:none;}
   html[data-device="phone"] .quick{display:block;}
-  html[data-device="phone"] #intake.typing:not(.shared) #quickBack{display:block;}
+  html[data-device="phone"] #intake.typing #quickBack{display:block;}
   html[data-device="phone"] #intake .panel-body{display:flex;flex-direction:column;}
   html[data-device="phone"] #intake.typing #rawInput{order:1;margin-bottom:14px;min-height:150px !important;font-size:1rem;}
   html[data-device="phone"] #intake.typing #senderRow{order:2;max-width:none;}
@@ -532,7 +532,7 @@
           <button type="button" id="quickType">Type it in instead</button>
           <button type="button" id="quickExample">See an example</button>
         </div>
-        <input type="file" id="quickFile" accept="image/png,image/jpeg,image/webp" class="hidden" aria-label="Choose a screenshot">
+        <input type="file" id="quickFile" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" aria-label="Choose a screenshot">
       </div>
       <!-- Only after a share from an Android phone; see takeShared(). -->
       <div id="sharedNotice" class="hidden" role="status" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid var(--line-strong);font-size:0.875rem;line-height:1.55;">
@@ -547,7 +547,7 @@
       <div class="hidden" id="shotRow" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
         <input type="file" id="smsShot" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden">
         <button type="button" class="btn ghost" id="shotBtn">Upload screenshot</button>
-        <span id="shotMeta" role="status" style="font-size:0.78125rem;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).</span>
+        <span id="shotMeta" role="status" style="font-size:0.78125rem;color:var(--dim);">Or upload a screenshot of the text (PNG, JPEG, WebP, GIF · max 5 MB; never stored).</span>
         <button type="button" class="btn ghost hidden" id="shotClear" style="padding:4px 10px;font-size:0.75rem;">Remove</button>
       </div>
       <div id="guestNotice" class="hidden">
@@ -1081,7 +1081,7 @@ function clearShot() {
   const input = $("smsShot");
   if (input) input.value = "";
   if ($("shotMeta")) {
-    $("shotMeta").textContent = "Or upload a screenshot of the text (PNG, JPEG, WebP · max 5 MB; never stored).";
+    $("shotMeta").textContent = "Or upload a screenshot of the text (PNG, JPEG, WebP, GIF · max 5 MB; never stored).";
     $("shotMeta").style.color = "var(--dim)";
   }
   if ($("shotClear")) $("shotClear").classList.add("hidden");
@@ -1476,21 +1476,122 @@ setKind(onPhone ? "sms" : "email");
 function quickNote(words) { $("quickNote").textContent = words || ""; }
 
 function openTyping(words, text = "") {
+  forgetAway();
+  stepAway();
   $("intake").classList.add("typing");
   setKind("sms");
+  clearShot();
   $("rawInput").value = text;
+  $("smsSender").value = "";
   quickNote(words);
 }
 
-$("quickBack").onclick = () => {
-  $("intake").classList.remove("typing");
+function backToButtons() {
+  $("intake").classList.remove("typing", "shared");
+  clearShot();
   $("rawInput").value = "";
   $("smsSender").value = "";
   setScanError("");
   quickNote("");
+}
+$("quickBack").onclick = backToButtons;
+
+/* ------------------------------------------------ Back, on a phone
+   The typing form, a check and its answer each look like a page of their own,
+   so the two buttons here add one step to the browser's history and a phone's
+   Back button (or swipe) comes back to them. What was open is only hidden, so
+   Forward shows it as it was. The step holds no message text. A computer keeps
+   Back as it was. */
+const AWAY = "scanAway";
+const SPARE = "scanSpare";   // what a link opened on that step leaves ahead of it
+const onStep = () => Boolean(history.state && history.state[AWAY]);
+let stepped = onStep();   // the step is where we are, also after a reload
+let fromStep = false;     // a link into this page was opened from the step
+let away = null;          // what Back hid, for Forward
+
+function stepAway() {
+  if (!onPhone || stepped) return;
+  history.pushState({ [AWAY]: true }, "");
+  stepped = true;
+}
+
+function view() {
+  if (!$("results").classList.contains("hidden")) return "result";
+  if (running && !running.replaced) return "check";
+  return $("intake").classList.contains("typing") ? "typing" : "buttons";
+}
+
+function putAway() {
+  if (view() === "check") {       // a check is stopped, not kept
+    replaceCheck();
+    setKind("sms");               // gives the button its words back
+    if (view() !== "typing") { backToButtons(); return; }
+  }
+  const shown = id => !$(id).classList.contains("hidden");
+  away = {result: view() === "result", shared: $("intake").classList.contains("shared"),
+          kindNote: shown("kindNote"), sharedNotice: shown("sharedNotice"),
+          note: [...$("quickNote").childNodes], error: [...$("error").childNodes]};
+  ["results", "verdict", "kindNote", "sharedNotice"].forEach(id => $(id).classList.add("hidden"));
+  $("intake").classList.remove("hidden", "typing", "shared");
+  $("quickNote").replaceChildren();
+  $("error").replaceChildren();
+  $("caseId").textContent = "";
+  $("pageTitle").textContent = "Check a message";
+  $("pageTitle").focus({preventScroll: true});
+}
+
+function bringBack() {
+  const kept = away;
+  away = null;
+  if (kept.result) {
+    showResult(currentCase);
+    $("verdict").classList.remove("hidden");
+  } else {
+    $("intake").classList.add("typing");
+    $("intake").classList.toggle("shared", kept.shared);
+  }
+  $("kindNote").classList.toggle("hidden", !kept.kindNote);
+  $("sharedNotice").classList.toggle("hidden", !kept.sharedNotice);
+  $("quickNote").replaceChildren(...kept.note);
+  $("error").replaceChildren(...kept.error);
+  if (kept.result) $("verdict").focus({preventScroll: true});
+}
+
+/* On a phone "Skip to the checker" moves there itself: a jump by the link would
+   add its own entry to the history, and Back and Forward would lose their places. */
+$("skip").onclick = e => {
+  if (!onPhone) return;
+  e.preventDefault();
+  $("main").tabIndex = -1;
+  $("main").scrollIntoView();
+  $("main").focus({preventScroll: true});
 };
 
+/* Something new starts, so what Back hid is gone, and so is an answer that was
+   still on its way to it. */
+function forgetAway() {
+  if (away && away.result) $("newCase").click();
+  away = null;
+}
+
+window.addEventListener("popstate", () => {
+  // It can't be taken out of the history, so Forward never stops on it.
+  if (history.state && history.state[SPARE]) { history.back(); return; }
+  const was = stepped;
+  stepped = onStep();
+  if (!onPhone) return;
+  if (location.hash) { fromStep = was; return; }   // a jump inside the page, not Back
+  if (stepped) {
+    if (away && view() === "buttons") bringBack();
+  } else if (view() !== "buttons") {
+    putAway();
+  } else if (was) {
+    history.back();   // nothing left to close here, so this Back leaves the scanner
+  }
+});
+
 async function quickRun(k, raw, shot = null) {
+  forgetAway();
   quickNote("");
   $("intake").classList.remove("typing");
   clearShot();
@@ -1563,20 +1664,32 @@ async function quickTake(copied) {
 
 /* Phone photos can be bigger than the server reads (5 MB, 8.5 megapixels),
    so a big one is made smaller here first. A screenshot already fits. */
-async function quickPicture(file) {
+async function fitPicture(file, name = "screenshot") {
+  const most = 4.5 * 1024 * 1024;
   let shot = file;
   try {
     const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, Math.sqrt(8e6 / (bitmap.width * bitmap.height)));
-    if (scale < 1 || file.size > 4.5 * 1024 * 1024) {
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.floor(bitmap.width * scale);
-      canvas.height = Math.floor(bitmap.height * scale);
-      canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      shot = await new Promise(done => canvas.toBlob(done, "image/jpeg", 0.9)) || file;
+    let scale = Math.min(1, Math.sqrt(8e6 / (bitmap.width * bitmap.height)));
+    if (scale < 1 || file.size > most) {
+      const canvas = document.createElement("canvas"), pen = canvas.getContext("2d");
+      // A very detailed photo can still be too big: a little less quality first, then smaller.
+      for (let quality = 0.9, tries = 0; tries < 8; tries++) {
+        canvas.width = Math.floor(bitmap.width * scale);
+        canvas.height = Math.floor(bitmap.height * scale);
+        pen.fillStyle = "#fff";   // JPEG has no see-through: without this it turns black
+        pen.fillRect(0, 0, canvas.width, canvas.height);
+        pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        shot = await new Promise(done => canvas.toBlob(done, "image/jpeg", quality)) || file;
+        if (shot.size <= most) break;
+        if (quality > 0.7) quality -= 0.15; else scale *= 0.75;
+      }
     }
   } catch { /* the server says what's wrong with it */ }
-  await quickRun("sms", "", new File([shot], "screenshot", { type: shot.type }));
+  return new File([shot], name, { type: shot.type });
+}
+
+async function quickPicture(file) {
+  await quickRun("sms", "", await fitPicture(file));
 }
 
 $("quickPaste").onclick = quickPaste;
@@ -1610,7 +1723,7 @@ function offerToKeep() {
   $("keepHow").textContent = android
     ? "Add it to your phone, and you can also share a screenshot straight to CatPhish."
       + (prompt ? "" : " Open your browser’s ⋮ menu and choose Add to Home screen.")
-    : "Tap your browser’s Share button, then Add to Home Screen. Don’t see Share? First tap the button at the left end of the address bar. Next time, tap the cat.";
+    : "Tap your browser’s Share button, then Add to Home Screen. Don’t see Share? First tap the More button (•••) by the address bar. Next time, tap the cat.";
   $("keepAdd").classList.toggle("hidden", !prompt);
   $("keepAdd").onclick = () => {
     CatPhish.installPrompt = null;   // each prompt works once
@@ -1666,9 +1779,10 @@ function offerToKeep() {
   } catch { message = null; }
   if (!state) return;
   // A reload must not look like a second share.
-  history.replaceState(null, "", "/scan");
-  $("intake").classList.add("typing", "shared");
-  setKind("sms");
+  history.replaceState(history.state, "", "/scan");
+  if (shot) shot = await fitPicture(shot, shot.name);   // as big as a picked one may be
+  showShared();
+  stepAway();
   const note = (words) => {
     $("sharedText").textContent = words;
     $("sharedNotice").classList.remove("hidden");
@@ -1698,29 +1812,45 @@ function offerToKeep() {
   reader.readAsDataURL(shot);
 })();
 
+/* What was shared in takes the place of whatever is on the page. */
+function showShared() {
+  replaceCheck();
+  if (away || $("intake").classList.contains("hidden")) $("newCase").click();  // a result is open
+  $("intake").classList.add("typing", "shared");
+  quickNote("");
+  clearShot();
+  setKind("sms");
+  $("rawInput").value = "";
+  $("smsSender").value = "";      // the last message's sender didn't send this one
+}
+
 /* A text shared from an iPhone. The CatPhish shortcut opens
    /scan#text=<the text>. Browsers never send the part after "#" to a server,
    so the text stays on the phone until the person taps Check it. Any site could
-   make such a link, so it only ever fills the box: it never starts a scan. */
-function takeLinkedText() {
+   make such a link, so it only ever fills the box: it never starts a scan.
+   `jump` is set when the link was opened in a tab that already had this page. */
+function takeLinkedText(jump) {
   if (!location.hash.startsWith("#text=")) return;
   let text = "";
   try { text = decodeURIComponent(location.hash.slice(6)).slice(0, 20000).trim(); } catch {}
   // Keeps the text out of the address bar, and a reload from filling it again.
   history.replaceState(null, "", "/scan");
-  replaceCheck();
-  if ($("intake").classList.contains("hidden")) $("newCase").click();  // a result is open
-  $("intake").classList.add("typing", "shared");
-  quickNote("");
-  clearShot();
-  setKind("sms");
-  $("sharedShot").classList.add("hidden");
+  showShared();
   $("rawInput").value = text;
-  $("smsSender").value = "";      // the last message's sender didn't send this one
   $("sharedText").textContent = text
     ? "This is the text you shared. Read it over, then tap Check it. The sender’s number doesn’t come with it, so we can’t check the sender unless you add it below."
     : "We couldn’t find any text in what you shared. Try a clearer screenshot, or paste the text below.";
   $("sharedNotice").classList.remove("hidden");
+  // On a phone it gets the step that Back comes back from.
+  if (!jump) stepAway();
+  else if (onPhone && fromStep) {                 // the link added an entry on the step: go back off it
+    history.replaceState({ [SPARE]: true }, "");
+    history.back();
+  }
+  else if (onPhone) {                             // the entry the link added is the step
+    history.replaceState({ [AWAY]: true }, "");
+    stepped = true;
+  }
 }
 takeLinkedText();
 window.addEventListener("hashchange", takeLinkedText);
@@ -2028,7 +2158,7 @@ let acting = null;
 
 /* For screen readers only: what changes away from where the focus is. */
 function say(words){ $("said").textContent = words; }
-const sayResult = () => say($("verdict").getAttribute("aria-label"));
+const sayResult = () => away || say($("verdict").getAttribute("aria-label"));
 
 /* A button that is switched off or taken away drops the focus. Put it on what
    came instead, unless the person has gone on to something else. */
@@ -2440,6 +2570,7 @@ $("analyze").onclick = async () => {
   }
   if (kind === "email" && !keepEmail && readsAsText(raw)) takeForText(true);
   $("kindNote").classList.add("hidden");
+  stepAway();
   const btn = $("analyze"), check = startCheck();
   const label = btn.textContent;
   btn.disabled = true;
@@ -2700,11 +2831,16 @@ function friendlyTip(c){
 /* What the dot's colour means, for people who can't see it. */
 const FOUND = {bad: "Warning sign", warn: "Small warning sign", ok: "No problem found", info: "Note"};
 
-function render(c){
+function showResult(c){
   $("intake").classList.add("hidden");
   $("results").classList.remove("hidden");
   $("caseId").textContent = `Case #${c.case_id}`;
   $("pageTitle").textContent = "Your result";
+}
+
+function render(c){
+  // An answer can arrive after a phone's Back hid the result: it waits for Forward.
+  if (!away) showResult(c);
   resetFeedback();
 
   const isGuest = c.tier === "anonymous";
@@ -2746,6 +2882,7 @@ function render(c){
   }
 
   const sev = updateVerdictBadge(c);
+  if (away) $("verdict").classList.add("hidden");
   $("scoreLabel").textContent = `Risk score ${c.score} of 100, ${String(c.confidence || "").toLowerCase()} confidence`;
 
   const authLine = (label, result) => {
@@ -3066,7 +3203,7 @@ $("exportJson").onclick = () => {
 };
 
 $("newCase").onclick = () => {
-  currentCase = askOffer = caseTicket = acting = null;
+  currentCase = askOffer = caseTicket = acting = away = null;
   say("");
   renderAsk();
   clearShot();

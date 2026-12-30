@@ -1,12 +1,15 @@
 """On a phone the home page starts a check itself: pick a screenshot or paste,
 and the answer comes. Nobody has to add or download anything first."""
+# ruff: noqa: F811  (the fixtures imported below are taken as test arguments)
 
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
 from test_scan_page_browser import PHONE, SHOT, TEXT, result, scan_page, site  # noqa: F401  (three of them are fixtures)
+from test_trick_page import scam  # noqa: F401  (a fixture: an answer with a circled page)
 from threadline import db
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
@@ -376,3 +379,513 @@ def test_a_computer_keeps_its_own_buttons(site):  # noqa: F811
 def test_no_page_sends_people_to_a_download_first(name):
     page = (STATIC / f"{name}.html").read_text(encoding="utf-8")
     assert not re.search(r"quick check|apple shortcut|iphone shortcut|\.shortcut\b", page, re.I)
+
+
+# Scam texts and ordinary ones that open with lines an email has too.
+LIKE_AN_EMAIL = "From: Canada Post\nDate: Monday\nYour parcel is held. Pay $1.99 today: https://parcel.example/pay"
+PHONE_TEXTS = [TEXT, LIKE_AN_EMAIL, "Received: 1 parcel\nLink: https://parcel.example/pay",
+               "From: Mom\nCall me when you land, love you",
+               "Your parcel from: Canada Post is held. Subject: a $1.99 fee. Pay at https://parcel.example/pay"]
+SENDER = "+15550199988"
+
+
+@pytest.mark.parametrize("words", PHONE_TEXTS)
+def test_a_copied_message_is_checked_as_a_text(home, words):
+    page = home("done")
+    _copy(page, plain=words)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert [(m["raw"], m["kind"]) for m in page.evaluate("sent")] == [(words, "sms")]
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_a_typed_message_is_checked_as_a_text_with_its_sender(home, site, agent):  # noqa: F811
+    page = home("done", agent=agent)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    page.tap("#quickType")
+    page.fill("#rawInput", LIKE_AN_EMAIL)
+    page.fill("#smsSender", SENDER)
+    page.tap("#analyze")
+    page.locator("#results").wait_for()
+    assert [(m["raw"], m["kind"], m["sender"]) for m in page.evaluate("sent")] == [(LIKE_AN_EMAIL, "sms", SENDER)]
+
+
+# The smallest GIF there is.
+GIF = "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
+
+
+def test_a_copied_gif_is_checked_like_any_picture(home, result):  # noqa: F811
+    page, seen = home("done"), []
+
+    def answer(route):
+        seen.append(route.request.post_data_buffer)
+        route.fulfill(json=result)
+    page.route("**/api/scan/image", answer)
+    page.evaluate("""data => { navigator.clipboard.read = async () => [{types: ["image/gif"],
+      getType: async type => new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], {type})}]; }""", GIF)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert len(seen) == 1 and b"image/gif" in seen[0] and b"GIF89a" in seen[0]
+
+
+# Puts a message in this browser the way static/sw.js does for a share from Android.
+SHARE = """async ([text, big]) => {
+  const inbox = await caches.open("shared-message");
+  let name = "";
+  if (big) {   // a phone photo: noise, so it stays over 5 MB as a PNG
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1600;
+    const pen = canvas.getContext("2d"), noise = pen.createImageData(1600, 1600);
+    for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256 | 0;
+    pen.putImageData(noise, 0, 0);
+    const photo = await new Promise(done => canvas.toBlob(done, "image/png"));
+    await inbox.put("/shared/screenshot", new Response(photo, {headers: {"Content-Type": "image/png"}}));
+    name = "photo.png";
+  }
+  await inbox.put("/shared/message", new Response(JSON.stringify({text, file: name, at: Date.now()})));
+  return big ? (await (await inbox.match("/shared/screenshot")).blob()).size : 0;
+}"""
+
+
+def test_a_big_shared_photo_is_made_smaller_like_a_picked_one(home, site, result):  # noqa: F811
+    page, seen = home("done", agent=PHONE), []
+
+    def answer(route):
+        seen.append(len(route.request.post_data_buffer))
+        route.fulfill(json=result)
+    assert page.evaluate(SHARE, ["", True]) > 5 * 1024 * 1024
+    page.route("**/api/scan/image", answer)
+    page.goto(site[1] + "/scan?shared=1", wait_until="networkidle")
+    page.get_by_text("This is the screenshot you shared.").wait_for()
+    page.tap("#analyze")
+    page.locator("#results").wait_for()
+    assert len(seen) == 1 and seen[0] < 5 * 1024 * 1024
+
+
+@pytest.mark.parametrize("big", [False, True], ids=["text", "photo"])
+def test_a_shared_message_can_be_put_away_with_back(home, site, big):  # noqa: F811
+    page = home("done", agent=PHONE)
+    page.evaluate(SHARE, [TEXT, big])
+    page.goto(site[1] + "/scan?shared=1", wait_until="networkidle")
+    page.locator("#sharedNotice").wait_for()
+    page.tap("#quickBack")
+    page.locator("#quickPaste").wait_for()
+    assert not page.locator("#sharedNotice").is_visible() and not page.locator("#rawInput").is_visible()
+    assert page.evaluate("document.getElementById('smsShot').files.length") == 0
+
+
+def _on_the_buttons(page):
+    page.locator("#quickPaste").wait_for()
+    return (page.url.endswith("/scan") and not page.locator("#rawInput").is_visible()
+            and not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible())
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_back_from_the_typing_form_stays_in_the_scanner(home, site, agent):  # noqa: F811
+    page = home("done", agent=agent)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    page.tap("#quickType")
+    page.fill("#rawInput", TEXT)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#rawInput").wait_for()
+    assert page.locator("#rawInput").input_value() == TEXT
+    page.go_back()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_back_from_an_answer_goes_to_the_buttons_and_forward_brings_it_back(home, site, agent):  # noqa: F811
+    page = home("done", agent=agent)
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#results").wait_for()
+    assert page.locator("#verdict").is_visible() and len(_sent(page)) == 1
+    page.go_back()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+def test_back_during_a_check_stops_it(home, site):  # noqa: F811
+    page = home("line", agent=PHONE)
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.evaluate("window.turn && turn()")
+    page.wait_for_timeout(300)
+    assert not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible()
+    page.tap("#quickType")
+    assert page.locator("#analyze").inner_text() == "Check it" and page.locator("#analyze").is_enabled()
+
+
+def test_the_pages_own_back_then_the_phones_back_leaves_the_scanner(home, site):  # noqa: F811
+    page = home("done", agent=PHONE)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    page.tap("#quickType")
+    page.tap("#quickBack")
+    page.locator("#quickPaste").wait_for()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+def test_scan_another_then_the_phones_back_leaves_the_scanner(home, site):  # noqa: F811
+    page = home("done", agent=PHONE)
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    page.locator("#scanAnother").tap()
+    page.locator("#quickPaste").wait_for()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+def test_a_computer_keeps_back_as_it_was(scan_page):  # noqa: F811
+    page = scan_page("done")
+    before = page.evaluate("history.length")
+    page.fill("#rawInput", TEXT)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    assert page.evaluate("[history.length, history.state]") == [before, None]
+
+
+def _scanner(home, site, *plan, agent=PHONE):  # noqa: F811
+    """The scan page, with the home page behind it for Back to leave to."""
+    page = home(*plan, agent=agent)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    return page
+
+
+def _pasted(page, words=TEXT):
+    _copy(page, plain=words)
+    page.tap("#quickPaste")
+    page.locator("#results").wait_for()
+
+
+def _typed(page, words=TEXT, sender=SENDER):
+    page.tap("#quickType")
+    page.fill("#rawInput", words)
+    page.fill("#smsSender", sender)
+
+
+def _form(page):
+    page.locator("#rawInput").wait_for()
+    return page.locator("#rawInput").input_value(), page.locator("#smsSender").input_value()
+
+
+def _only_the_step(page):
+    """Nothing of a message is ever written into the browser's history."""
+    assert page.evaluate("JSON.stringify(history.state)") in ("null", '{"scanAway":true}')
+
+
+def _leaves(page, site):  # noqa: F811
+    """One press of Back goes to the page before the scanner."""
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+@pytest.fixture
+def offered(scam):  # noqa: F811
+    """An answer with a circled fake page, a link we skipped, and what the server signed."""
+    scam["open_links"] = {"ticket": "offer-1", "more": [],
+                          "links": [{"domain": "claim.example", "defanged": "hxxps://claim[.]example/x", "opened": False}]}
+    scam["case_ticket"] = {"signed": "case-1"}
+    scam["case_id"] = "the-first-one"
+    return scam
+
+
+def _answered(scan_page, *answers, permissions=CLIPBOARD):  # noqa: F811
+    page = scan_page("refuse", answers=[{"json": answer} for answer in answers], user_agent=IPHONE,
+                     viewport={"width": 390, "height": 760}, has_touch=True, reduced_motion="reduce",
+                     permissions=permissions)
+    _typed(page)
+    page.tap("#analyze")
+    page.locator("#results").wait_for()
+    return page
+
+
+def _open_button(page):
+    return page.get_by_role("button", name=re.compile("^Open it anyway: link 1"))
+
+
+def _opened(case):
+    return {"case": {key: case[key] for key in ("outcome", "verdict", "verdict_label")},
+            "page": {"url": "https://claim.example/x", "domain": "claim.example", "threat_level": "malicious"},
+            "open_links": {"ticket": "offer-2", "links": [], "more": []}, "case_ticket": {"signed": "case-2"}}
+
+
+def test_forward_brings_the_answer_back_with_everything_on_it(scan_page, offered):  # noqa: F811
+    page, asked = _answered(scan_page, offered), []
+    for _ in range(2):
+        page.go_back()
+        assert _on_the_buttons(page)
+        assert not page.locator("#verdict").is_visible() and page.locator("#caseId").inner_text() == ""
+        page.go_forward()
+        page.locator("#results").wait_for()
+    assert page.locator("#verdict").is_visible() and page.locator("#pageTitle").inner_text() == "Your result"
+    assert page.locator("#trickPanel").is_visible() and page.locator(".tk-ring").count() == 3
+    assert page.locator("#sandboxShots .shot").count() == 2 and _open_button(page).is_visible()
+    assert page.evaluate("caseTicket") == {"signed": "case-1"}
+    kept = page.evaluate("JSON.stringify(currentCase)")
+    assert not any(part in kept for part in ('"trick"', '"open_links"', '"case_ticket"'))
+    _only_the_step(page)
+
+    def answer(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(json=_opened(offered))
+    page.route("**/api/open-link", answer)
+    _open_button(page).tap()
+    page.get_by_text("The result above now includes it.").wait_for()
+    assert asked == [{"ticket": "offer-1", "link": 0}]
+
+
+def test_an_answer_that_comes_after_back_waits_with_the_result(scan_page, offered):  # noqa: F811
+    page, held = _answered(scan_page, offered), []
+    page.route("**/api/open-link", held.append)
+    _open_button(page).tap()
+    page.wait_for_timeout(200)
+    page.go_back()
+    assert _on_the_buttons(page)
+    held[0].fulfill(json=_opened(offered))
+    page.wait_for_timeout(300)
+    assert _on_the_buttons(page) and not page.locator("#verdict").is_visible()
+    assert page.locator("#said").inner_text() == ""
+    page.go_forward()
+    page.locator("#results").wait_for()
+    assert "The result above now includes it." in page.locator("#askStatus").inner_text()
+    assert page.locator("#verdict").is_visible() and page.evaluate("caseTicket") == {"signed": "case-2"}
+
+
+def test_an_old_answer_never_lands_on_the_next_message(scan_page, offered, result):  # noqa: F811
+    page, held = _answered(scan_page, offered, result), []
+    page.route("**/api/open-link", held.append)
+    _open_button(page).tap()
+    page.wait_for_timeout(200)
+    page.go_back()
+    _pasted(page, "Lunch at noon tomorrow?")
+    held[0].fulfill(json=_opened(offered))
+    page.wait_for_timeout(300)
+    assert page.evaluate("currentCase.case_id") == result["case_id"]
+    assert not page.locator("#askPanel").is_visible() and not page.locator("#trickPanel").is_visible()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#results").wait_for()
+    assert page.locator("#caseId").inner_text() == f"Case #{result['case_id']}"
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_the_typed_sender_is_still_there_after_back_and_forward(home, site, agent):  # noqa: F811
+    page = _scanner(home, site, "done", agent=agent)
+    _typed(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER)
+    _only_the_step(page)
+
+
+def test_a_new_form_starts_empty_after_back(home, site):  # noqa: F811
+    page = _scanner(home, site, "done")
+    _typed(page)
+    page.go_back()
+    page.tap("#quickType")
+    assert _form(page) == ("", "")
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_during_a_typed_check_keeps_what_was_typed(home, site):  # noqa: F811
+    page = _scanner(home, site, "line")
+    _typed(page)
+    page.tap("#analyze")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER)
+    assert page.locator("#analyze").inner_text() == "Check it" and page.locator("#analyze").is_enabled()
+    page.evaluate("window.turn && turn()")
+    page.wait_for_timeout(300)
+    assert not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible()
+
+
+def test_forward_after_back_stopped_a_check_does_no_harm(home, site):  # noqa: F811
+    page = _scanner(home, site, "line")
+    _copy(page, plain=TEXT)
+    page.tap("#quickPaste")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+@pytest.mark.parametrize("button", ["#newCase", "#scanAnother"])
+def test_after_starting_another_message_one_back_leaves(home, site, button):  # noqa: F811
+    page = _scanner(home, site, "done")
+    _pasted(page)
+    page.locator(button).tap()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+@pytest.mark.parametrize("on", ["form", "answer"])
+def test_after_a_reload_one_back_leaves(home, site, on):  # noqa: F811
+    page = _scanner(home, site, "done")
+    _typed(page) if on == "form" else _pasted(page)
+    page.reload(wait_until="networkidle")
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_after_a_lost_connection_leaves_with_the_words_still_there(home, site):  # noqa: F811
+    page = _scanner(home, site, "refuse")
+    _copy(page, plain=TEXT)
+    # The connection drops. Done in the page itself, because page.route can miss
+    # these requests in Safari's engine.
+    page.evaluate("""() => { const real = window.fetch;
+      window.fetch = (url, options) => String(url).startsWith("/api/scan")
+        ? Promise.reject(new TypeError("Load failed")) : real(url, options); }""")
+    page.tap("#quickPaste")
+    page.locator("#quickNote .btn").wait_for()      # Try again
+    page.evaluate("""addEventListener("pagehide", () =>
+      sessionStorage.setItem("left-with", document.getElementById("quickNote").textContent))""")
+    _leaves(page, site)
+    assert "couldn't reach CatPhish" in page.evaluate("sessionStorage.getItem('left-with') || ''")
+
+
+def _share(page, site, way, picture=False):  # noqa: F811
+    if way == "shared":
+        page.evaluate(SHARE, ["" if picture else TEXT, picture])
+        page.goto(site[1] + "/scan?shared=1", wait_until="networkidle")
+    else:
+        page.goto(site[1] + "/scan#text=" + quote(TEXT), wait_until="networkidle")
+    page.locator("#sharedNotice").wait_for()
+
+
+@pytest.mark.parametrize("way", ["shared", "linked"])
+def test_back_keeps_a_message_that_arrived_from_elsewhere(home, site, way):  # noqa: F811
+    page = home("done", agent=PHONE)
+    _share(page, site, way)
+    page.fill("#smsSender", SENDER)
+    page.go_back()
+    assert _on_the_buttons(page) and not page.locator("#sharedNotice").is_visible()
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER) and page.locator("#sharedNotice").is_visible()
+    _only_the_step(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_keeps_a_screenshot_that_was_shared_in(home, site):  # noqa: F811
+    page = home("done", agent=PHONE)
+    _share(page, site, "shared", picture=True)
+    page.locator("#sharedShot").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#sharedShot").wait_for()
+    assert page.evaluate("document.getElementById('smsShot').files.length") == 1
+
+
+@pytest.mark.parametrize("over", ["buttons", "an answer"])
+def test_back_from_a_link_opened_in_the_open_scanner(home, site, over):  # noqa: F811
+    page = _scanner(home, site, "done")
+    if over == "an answer":
+        _pasted(page, "Lunch at noon tomorrow?")
+    page.evaluate("words => { location.hash = '#text=' + encodeURIComponent(words); }", TEXT)
+    page.locator("#sharedNotice").wait_for()
+    page.wait_for_timeout(200)
+    assert _form(page) == (TEXT, "") and "#" not in page.url
+    _only_the_step(page)
+    # Nothing is ahead of it: Forward changes nothing.
+    page.go_forward()
+    page.wait_for_timeout(300)
+    assert _form(page) == (TEXT, "")
+    _only_the_step(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, "")
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def _skip(page):
+    """Use "Skip to the checker", which shows only to the keyboard and screen readers."""
+    page.locator("#skip").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(100)
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_back_and_forward_keep_their_places_after_skip_to_the_checker(home, site, agent):  # noqa: F811
+    page = _scanner(home, site, "done", agent=agent)
+    _skip(page)
+    assert page.evaluate("[location.hash, document.activeElement.id]") == ["", "main"]
+    _typed(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER)
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_still_stops_a_check_after_skip_to_the_checker(home, site):  # noqa: F811
+    page = _scanner(home, site, "line")
+    _skip(page)
+    _copy(page, plain=TEXT)
+    page.tap("#quickPaste")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+# A photo with detail everywhere, and a picture with see-through parts.
+NOISE = """async side => {
+  const canvas = document.createElement("canvas"); canvas.width = canvas.height = side;
+  const pen = canvas.getContext("2d"), noise = pen.createImageData(side, side);
+  for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256 | 0;
+  pen.putImageData(noise, 0, 0);
+  const photo = await new Promise(done => canvas.toBlob(done, "image/png"));
+  const small = await fitPicture(new File([photo], "photo.png", {type: "image/png"}));
+  const seen = await createImageBitmap(small);
+  return [photo.size, small.size, seen.width * seen.height];
+}"""
+SEE_THROUGH = """async () => {
+  const canvas = document.createElement("canvas"); canvas.width = canvas.height = 3000;
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#000"; pen.fillRect(1000, 1000, 1000, 1000);
+  const picture = await new Promise(done => canvas.toBlob(done, "image/png"));
+  const small = await createImageBitmap(await fitPicture(new File([picture], "a.png", {type: "image/png"})));
+  const out = document.createElement("canvas"); out.width = small.width; out.height = small.height;
+  const look = out.getContext("2d"); look.drawImage(small, 0, 0);
+  return [[5, 5], [small.width / 2, small.height / 2]].map(([x, y]) => look.getImageData(x, y, 1, 1).data[0]);
+}"""
+
+
+def test_a_detailed_photo_is_always_made_small_enough_to_send(scan_page):  # noqa: F811
+    page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
+    before, after, pixels = page.evaluate(NOISE, 2800)
+    assert before > 5 * 1024 * 1024 and after <= 5 * 1024 * 1024 and pixels >= 1_000_000
+
+
+def test_see_through_parts_of_a_big_picture_turn_white_not_black(scan_page):  # noqa: F811
+    page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
+    corner, middle = page.evaluate(SEE_THROUGH)
+    assert corner > 240 and middle < 15

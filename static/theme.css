@@ -407,6 +407,10 @@ input[type=text],input[type=email],input[type=password],textarea{
   transition:border-color 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
 textarea{font-family:'IBM Plex Mono',monospace;font-size:0.8125rem;}
+/* Safari draws a list box in its own light colours unless it knows the page
+   is dark, and the dark theme's light letters then all but vanish on it. */
+select{color-scheme:dark;}
+:root[data-theme="light"] select{color-scheme:light;}
 input::placeholder,textarea::placeholder{color:var(--faint);opacity:1;}
 input:focus,textarea:focus{border-color:var(--edge);box-shadow:0 0 0 3px var(--primary-wash);}
 label .field-label{
@@ -439,9 +443,10 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
 .sender-status p:focus{outline:none;}
 .sender-status:not(.idle){margin-top:12px;}
 .sender-list{list-style:none;margin:0;padding:0;}
-.sender-list li{display:flex;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);}
+.sender-list li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;border-top:1px solid var(--line);}
 .sender-list li:first-child{border-top:0;}
-.sender-list b{flex:1 1 0;min-width:0;font-size:0.875rem;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
+/* With big letters the chip and button go under a long number rather than squeeze it. */
+.sender-list b{flex:1 1 8em;min-width:0;font-size:0.875rem;font-weight:600;color:var(--ink);overflow-wrap:anywhere;}
 
 /* ------------------------------------------------------------ footer */
 .footer{
@@ -494,6 +499,13 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   /* Without the greeting, Sign out and the theme button share the logo's row. */
   .welcome{display:none;}
 }
+/* Very large letters (a phone at 200%): the logo and the account controls
+   no longer fit side by side, so the controls take the next row. */
+@media (max-width:16em){
+  .nav-inner{grid-template-columns:minmax(0,1fr);}
+  .nav-inner > .nav-right{grid-row:2;grid-column:1;}
+  .nav-inner > .nav-links{grid-row:3;}
+}
 
 /* Thumb-sized controls on phones and on any touch screen. A tablet is
    wider than the phone breakpoint but still pressed with a finger, so
@@ -503,6 +515,10 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   .theme-toggle{width:44px;height:44px;}
   .nav-links a{min-height:44px;display:inline-flex;align-items:center;}
   .nav-links a.active::after{bottom:6px;}
+  /* Safari zooms the page in when a box with letters under 16px is tapped.
+     The sign-in code box is left out: its digits are much bigger already. */
+  :root :is(input:is([type=text],[type=email],[type=password],[type=tel],[type=search],[type=number],[type=url],:not([type])):not(.code-input),
+  select,textarea){font-size:max(1rem,16px);}
   .nav-right .text-link{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;}
   .brand{min-height:44px;}
   /* The cross keeps its size; the area you can press grows to 44px, and

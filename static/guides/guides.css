@@ -42,10 +42,14 @@
 .guide .small { color: var(--dim); font-size: 0.9375rem; }
 
 .guide .guide-list { list-style: none; margin: 16px 0 0; padding: 0; border-top: 1px solid var(--line); }
-.guide .guide-list li { margin: 0; padding: 18px 0; border-bottom: 1px solid var(--line); }
-.guide .guide-list a { font-family: var(--font-display); font-size: 1.4375rem; line-height: 1.25; }
-.guide .guide-list p { color: var(--dim); margin: 6px 0 0; }
+/* Every link here is at least 44px tall to tap. The padding comes out of the
+   space around it, so the list looks the same. */
+.guide .guide-list li { margin: 0; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.guide .guide-list a { display: inline-block; padding: 8px 0; font-family: var(--font-display); font-size: 1.4375rem; line-height: 1.25; }
+.guide .guide-list p { color: var(--dim); margin: 0 0 8px; }
+.guide .related li { margin: 0; }
+.guide .related a { display: inline-block; padding: 8px 0; }
 
 .guide-foot { width: min(672px, 100% - 48px); margin: 0 auto; padding: 20px 0 48px; display: flex; flex-wrap: wrap;
-  gap: 4px 22px; font-size: 0.9375rem; border-top: 1px solid var(--line); }
-.guide-foot a { padding: 6px 0; color: var(--dim); }
+  gap: 0 22px; font-size: 0.9375rem; border-top: 1px solid var(--line); }
+.guide-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--dim); }
