@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -21,6 +22,7 @@ from contextvars import ContextVar
 import anthropic
 
 from . import cloaking, direct_ai, excerpt, injection, openrouter, outcome, playbooks, reputation
+from .disguise import _OTHER_ALPHABETS, _UNSEEN
 from .models import BAD, tidy
 from .privacy import model_text
 from .scanner import MALICIOUS_AT, SUSPICIOUS_AT, _verdict
@@ -494,6 +496,11 @@ def parse_opinion(text: str) -> dict:
         raise ValueError("risk_score must be between 0 and 100, got " + str(score))
     if data.get("confidence") not in ("HIGH", "MEDIUM", "LOW"):
         raise ValueError("confidence must be HIGH, MEDIUM or LOW")
+    # Marks only we set: nothing an AI writes can say its words are ours.
+    for mark in (OURS, WORDS):
+        data.pop(mark, None)
+    # Our line in the words is taken out where they are shown (agree_with_result),
+    # so it never costs the AI its score.
     if type(data.get("summary")) is not str or data["summary"].strip() == "":
         raise ValueError("summary must be a non-empty string")
     if type(data.get("actions")) is not list:
@@ -579,33 +586,135 @@ LATER_PAGE = ("This result also counts a page opened after this AI review, which
               "than the review.")
 
 
+# Before the AI's own words under a result that warns. The steps shown then are the result's.
+NOTE = "Go by the result. These are the AI review's own words."
+# Set on an opinion by agree_with_result, never by an AI (parse_opinion drops both):
+# OURS when its words are ours, in place of an AI's, and WORDS for those words
+# without our line, so they can be put with a later result (app.py, open_link.pack).
+OURS = "ours"
+WORDS = "words"
+
+
+def _letter(c: str) -> str:
+    """Every way a person may read as the letter `c`: either case, full width, or a
+    letter of another alphabet that looks the same."""
+    alike = {c.lower(), c.upper(), chr(ord(c.lower()) + 0xFEE0), chr(ord(c.upper()) + 0xFEE0)}
+    alike |= {chr(k) for k, v in _OTHER_ALPHABETS.items() if chr(v) in (c.lower(), c.upper())}
+    return "[" + "".join(map(re.escape, sorted(alike))) + "]"
+
+
+# With a few more that some screens show as nothing: controls, notes around a word, joiners of signs.
+_HIDDEN = f"[{_UNSEEN}\u00ad\u0080-\u009f\ufff9-\ufffb\U00013430-\U0001343f]"
+# Our line as an AI may write it into its own words: any spaces, marks or hidden letters
+# between its words, hidden letters inside them. What goes with it, before and after, is
+# worked out in _copies, so no run of marks is read more than once.
+_OUR_LINE = re.compile(f"(?:[\\W_]|{_HIDDEN})*+".join(
+    f"{_HIDDEN}*+".join(map(_letter, word)) for word in re.findall(r"[A-Za-z]+", NOTE)))
+_IS_HIDDEN = re.compile(_HIDDEN).fullmatch
+# A letter or digit a person can see: without one, words are nothing to read.
+_SEEN = re.compile(f"[^\\W_](?<!{_HIDDEN})")    # the character first: most runs of spaces end there
+_OPENS = frozenset("*_\"'\u2018\u201c\u00ab([")
+_CLOSES = re.compile(f"(?:[.!?\u2026]|{_HIDDEN})*+(?:(?:[*_\"'\u2019\u201d\u00bb)\\]]|{_HIDDEN})++(?!\\w))?")
+_ROUNDS = 4
+# Letters that make a screen show the text after them backwards, so a copy of our line
+# written backwards would read as ours.
+_BACKWARDS = str.maketrans("", "", "\u202d\u202e")
+
+
+def _copies(words: str) -> list[tuple[int, int]]:
+    """Where our line is in `words`, with the marks that open and close it."""
+    spans, done = [], 0
+    for found in _OUR_LINE.finditer(words):
+        start = found.start()
+        first = max(done, start - 200)    # marks further out than this are left in the words
+        while start > first and (words[start - 1] in _OPENS or _IS_HIDDEN(words[start - 1])):
+            start -= 1
+        if start and words[start - 1].isalnum() and start < found.start():
+            start = found.start()    # a mark that closes the words before it
+        done = _CLOSES.match(words, found.end()).end()
+        spans.append((start, done))
+    return spans
+
+
+def _joined(pieces: list[str]) -> str:
+    """The pieces left around copies of our line, one space between them, or the
+    new lines that were there (two at most). Built once, so it takes as long as
+    the words are long."""
+    out, lines = [], 0
+    for piece in pieces:
+        kept = piece.strip()
+        if not kept:
+            lines = max(lines, piece.count("\n"))
+            continue
+        if out:
+            lines = max(lines, piece[:len(piece) - len(piece.lstrip())].count("\n"))
+            out.append("\n" * min(lines, 2) or " ")
+        out.append(kept)
+        lines = piece[len(piece.rstrip()):].count("\n")
+    return "".join(out)
+
+
+def without_our_line(words: str) -> str:
+    """An AI's words without any copy of our line, which only we put before them. Call it
+    on the words as they are shown, after every change to them. A copy inside a copy goes
+    too; one still there after a few rounds leaves nothing. Words with nothing in them a
+    person can read are nothing too."""
+    words = words.translate(_BACKWARDS)
+    for _ in range(_ROUNDS + 1):
+        spans = _copies(words)
+        if not spans:
+            return words if _SEEN.search(words) else ""
+        pieces, at = [], 0
+        for start, end in spans:
+            pieces.append(words[at:start])
+            at = end
+        pieces.append(words[at:])
+        words = _joined(pieces)
+    return ""
+
+
+def with_note(words: str, ours: bool, key: str) -> str:
+    """`words` as they are shown under the result `key`: an AI's after our line when the
+    result warns. Words of ours never get it."""
+    return words if ours or not words or key == outcome.NOTHING_FOUND else f"{NOTE} {words.lstrip()}"
+
+
 def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = None) -> dict:
     """The opinion with words that fit `key`, the result the person reads
     (outcome.py). Call it last, when every check and list has had its say.
 
     A result can be more serious than the AI's own answer. Then an explanation
     that calls the message fine, or a step like "go ahead and sign in", would
-    argue with the result above it. The score isn't touched here.
+    argue with the result above it, so ours take its place. Under any other
+    result that warns, the AI's own words stay after our line (NOTE), and the
+    steps shown are the result's own: an AI that read a trick could have written
+    either. The score isn't touched here.
+
+    Who wrote the words is the OURS mark, set here and only here, never what
+    they say: an AI can copy any sentence of ours.
 
     `own` is what our checks say without any AI or earlier check. When that is
     milder than the result, they don't get the credit for it.
     """
-    if outcome.for_score(opinion["risk_score"]) not in outcome.milder_than(key):
-        return opinion
+    if opinion.get(OURS) is True:
+        return {**opinion, "actions": []}
     # Without steps of its own, the steps of the reviewed plan are shown (playbooks.py).
-    earlier = own in outcome.milder_than(key)
-    return {**opinion, "actions": [], "summary": EARLIER if earlier else more_careful(findings)}
+    if outcome.for_score(opinion["risk_score"]) in outcome.milder_than(key):
+        ours = EARLIER if own in outcome.milder_than(key) else more_careful(findings)
+        return {**opinion, "actions": [], "summary": ours, OURS: True, WORDS: ours}
+    # The AI's words as an earlier run here left them, if there was one. They can be
+    # nothing ("") when they were only our line: then nothing of the AI's shows.
+    words = without_our_line(opinion[WORDS] if OURS in opinion else opinion["summary"])
+    if key == outcome.NOTHING_FOUND:
+        actions = [without_our_line(a) for a in opinion["actions"] if isinstance(a, str)]
+        return {**opinion, "summary": words, "actions": [a for a in actions if a != ""], OURS: False, WORDS: words}
+    return {**opinion, "actions": [], "summary": with_note(words, False, key), OURS: False, WORDS: words}
 
 
 def more_careful(findings=()) -> str:
     """What to say in place of words that are milder than the result."""
     enough = sum(f.weight for f in findings) >= SUSPICIOUS_AT
     return _MORE_CAREFUL + (_most_telling(findings) if enough else "")
-
-
-def is_ours(summary: str) -> bool:
-    """True for words from here, that took the place of an AI's."""
-    return summary.startswith((_MORE_CAREFUL, EARLIER, LATER_PAGE))
 
 
 def _most_telling(findings) -> str:

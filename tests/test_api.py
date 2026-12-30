@@ -372,7 +372,9 @@ def test_ai_score_replaces_heuristic_score(monkeypatch):
     assert case["confidence"] == "HIGH"
     # The AI-side payload carries explanation only, not a rival verdict.
     assert "verdict" not in case["ai_opinion"]
-    assert case["ai_opinion"]["summary"] == "stub"
+    # A score that warns: our line, then the AI's words, and the steps are the result's.
+    assert case["ai_opinion"]["summary"] == f"{app_module.ai.NOTE} stub"
+    assert case["ai_opinion"]["actions"] == []
     # Advice matches the FINAL verdict, and the report says it too.
     assert case["recommendations"]
     assert "Be careful" in case["report_markdown"]

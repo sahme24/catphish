@@ -1823,8 +1823,13 @@ function sandboxNote(counts){
   return parts.length ? parts.join(", ") : "no links opened";
 }
 
+// An AI review that left nothing to read: its words were only ours, so none of it shows.
+function aiShown(opinion){
+  return !!(opinion && (opinion.summary || (opinion.actions || []).length));
+}
+
 function aiCoverage(data){
-  if (data.ai_opinion?.summary) return "included";
+  if (data.ai_opinion) return "included";
   if (data.ai_key_error) return "not included (key rejected)";
   if (data.ai_skipped) return "not included (clear automated result)";
   if (data.ai_status === "basic") return "not in a basic scan";
@@ -2717,8 +2722,8 @@ function render(c){
   }
 
   // Guests can read a completed review but cannot request retries.
-  $("aiPanel").style.display = c.ai_opinion
-    || (!isGuest && hasAi() && !c.ai_skipped && c.ai_status !== "limit_reached") ? "" : "none";
+  $("aiPanel").style.display = aiShown(c.ai_opinion)
+    || (!c.ai_opinion && !isGuest && hasAi() && !c.ai_skipped && c.ai_status !== "limit_reached") ? "" : "none";
   $("aiIntro").style.display = "flex";
   $("aiSummary").style.display = "none";
   // The person's own key didn't work: say so plainly. The result below is
@@ -2726,7 +2731,7 @@ function render(c){
   $("aiError").textContent = c.ai_key_error || "";
   $("aiBtn").disabled = false;
   $("aiBtn").textContent = "Retry AI analysis →";
-  if (c.ai_opinion) {
+  if (aiShown(c.ai_opinion)) {
     // The AI analysis ran as part of this scan and its verdict is already
     // what c.verdict/c.confidence hold below, not a second result.
     showAiOpinion(c.ai_opinion);
