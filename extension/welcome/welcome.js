@@ -26,11 +26,16 @@ for (const [id, via] of [["signIn", "google"], ["signInMicrosoft", "microsoft"]]
   });
 }
 
-function showSignedIn() {
-  document.querySelector(".choices").hidden = true;
-  document.getElementById("signedIn").hidden = false;
+function showSignedIn(signedIn = true) {
+  document.querySelector(".choices").hidden = signedIn;
+  document.getElementById("signedIn").hidden = !signedIn;
 }
 chrome.runtime.onMessage.addListener((message, sender) => {
   if (sender.id === chrome.runtime.id && message?.type === "CATPHISH_SIGNED_IN") showSignedIn();
+});
+// Signing out from the toolbar, or a sign-in that has run out, brings the
+// sign-in buttons back on a welcome tab that is already open.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && "account" in changes) showSignedIn(Boolean(changes.account.newValue?.token));
 });
 chrome.storage.local.get("account").then(({ account }) => { if (account?.token) showSignedIn(); }, () => {});
