@@ -359,6 +359,68 @@ def test_the_cats_eyes_follow_the_mouse(site):  # noqa: F811
     page.context.close()
 
 
+# Every hop the page asks for: how long, and how high each jump goes.
+NOTE_HOPS = """() => {
+  window.hops = [];
+  const animate = Element.prototype.animate;
+  Element.prototype.animate = function (frames, time) {
+    if (this.closest('.peek')) window.hops.push({ time, moves: [...new Set(frames.flatMap(f => Object.keys(f)))].sort(),
+      high: frames.map(f => -parseFloat(f.transform.slice(11))).filter(Boolean) });
+    return animate.call(this, frames, time);
+  };
+}"""
+STILL = "!document.querySelector('.peek svg').getAnimations().length"
+
+
+def _over_the_cat(page):
+    cat = page.locator(".peek").bounding_box()
+    page.mouse.move(cat["x"] + cat["width"] / 2, cat["y"] + cat["height"] / 2)
+
+
+@pytest.mark.parametrize("motion", ["no-preference", "reduce"])
+def test_the_cat_hops_when_it_is_first_seen_and_for_the_mouse(site, motion):  # noqa: F811
+    browser, base = site
+    page = _visit(browser, base, viewport={"width": 1280, "height": 900}, reduced_motion=motion)
+    page.evaluate(NOTE_HOPS)
+    see = "el => el.scrollIntoView({block: 'center', behavior: 'instant'})"
+    page.locator("#demo").evaluate(see)
+    page.locator("#demoList button").first.wait_for(state="attached")
+    def hops():
+        return page.evaluate("window.hops")
+
+    if motion == "reduce":
+        page.wait_for_timeout(600)
+        _over_the_cat(page)
+        page.wait_for_timeout(600)
+        assert hops() == [] and page.evaluate(STILL)
+        page.context.close()
+        return
+    until(page, "window.hops.length === 1")
+    assert hops() == [{"time": 900, "moves": ["easing", "transform"], "high": [16, 10]}]
+    until(page, STILL)
+    # The first time only.
+    page.evaluate("scrollTo(0, 0)")
+    page.wait_for_timeout(300)
+    page.locator("#demo").evaluate(see)
+    page.wait_for_timeout(600)
+    assert len(hops()) == 1
+    # One smaller hop for the mouse, and no more while it rests there.
+    _over_the_cat(page)
+    until(page, "window.hops.length === 2")
+    until(page, STILL)
+    page.mouse.move(*page.evaluate("(r => [r.x + r.width / 2 + 3, r.y + r.height / 2])(document.querySelector('.peek').getBoundingClientRect())"))
+    page.wait_for_timeout(600)
+    assert hops()[1:] == [{"time": 360, "moves": ["easing", "transform"], "high": [7]}]
+    page.mouse.move(40, 40)
+    _over_the_cat(page)
+    until(page, "window.hops.length === 3")
+    # At the top of a hop the drawing still ends behind the mail.
+    assert page.evaluate("""() => { const svg = document.querySelector('.peek svg'); svg.style.transform = 'translateY(-16px)';
+      return svg.querySelector('path').getBoundingClientRect().bottom - document.getElementById('demoMail').getBoundingClientRect().top; }""") > 8
+    assert page.problems == []
+    page.context.close()
+
+
 def test_less_motion_means_no_moving_paw(site):  # noqa: F811
     browser, base = site
     page = _on_screen(browser, base, reduced_motion="reduce")
