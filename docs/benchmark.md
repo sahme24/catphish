@@ -14,8 +14,8 @@ A message counts as **caught** or **flagged** when CatPhish says "Be careful" or
 | **Ordinary emails wrongly flagged** (public, from 2002) | **1.1%** (16 of 1,512; 95%: 0.7% to 1.7%), none used in tuning | **0.5%** (2 of 371; 95%: 0.1% to 1.9%), none used in tuning |
 | **Ordinary emails wrongly flagged** (one person's inbox, 2022 to 2026) | **1.0%** (81 of 8,299; 95%: 0.8% to 1.2%), but we tuned on this inbox | Not measured: private mail is not sent to an AI company for a test |
 | **Scam texts caught** (public reports) | **52.8%** (1,101 of 2,087; 95%: 50.6% to 54.9%), none of them read by us | Not measured |
-| **Scam texts caught** (people asked about them on Reddit, September to December 2025) | **35.0%** (128 of 366; 95%: 30.3% to 40.0%) | **80.3%** (294 of 366; 95%: 75.9% to 84.1%) |
-| **Genuine texts wrongly flagged** (odd ones that people asked about on Reddit) | **10.5%** (11 of 105; 95%: 6.0% to 17.8%) | **39.0%** (41 of 105; 95%: 30.3% to 48.6%) |
+| **Real smishing texts caught** (September to December 2025) | **35.0%** (128 of 366; 95%: 30.3% to 40.0%) | **80.3%** (294 of 366; 95%: 75.9% to 84.1%) |
+| **Genuine texts wrongly flagged** (real ones that looked suspicious) | **10.5%** (11 of 105; 95%: 6.0% to 17.8%) | **39.0%** (41 of 105; 95%: 30.3% to 48.6%) |
 
 The live site runs the checks and then the AI review. When the AI review isn't available, for example after the daily limit, you get the checks alone.
 
@@ -25,7 +25,7 @@ The live site runs the checks and then the AI review. When the AI review isn't a
 - **The public ordinary email is from 2002.** It says little about today's mail.
 - **One inbox is one person's inbox,** and we used it to find and fix false alarms. In another inbox, expect more than 1.0%.
 - **None of the 4,467 public ordinary texts was flagged,** but those are mostly friends chatting around 2011. On 500 newer-style ordinary texts written for this test, which we never read, 10 were flagged: 2.0% (95%: 1.1% to 3.6%).
-- **The Reddit texts are the hard ones.** People only ask strangers about a text that looks odd, so 39.0% is not the rate for the ordinary texts on your phone. It does show a weak spot: the AI review is too careful with genuine debt collectors and bank alerts.
+- **These genuine texts are the hard ones.** They were picked because they looked odd, so 39.0% is not the rate for the ordinary texts on your phone. It does show a weak spot: the AI review is too careful with genuine debt collectors and bank alerts.
 - **Without the AI review, the checks miss about 3 in 10 phishing emails and almost half of the reported scam texts.** *Nothing found* never means a message is safe.
 
 ## What we tested
@@ -38,7 +38,7 @@ The live site runs the checks and then the AI review. When the AI review isn't a
 | Owner's inbox (not shareable) | The project owner's own inbox, 2022 to 2026, with full headers | 8,313 (8,299 after taking out the real scams) | Private: read on one machine, never copied, shared or sent anywhere |
 | [IMC 2025 smishing dataset](https://github.com/reportsmishing/Smishing-Dataset-IMC25), English | Scam texts that people reported. Some are adverts or genuine notices | 6,354 | CC BY 4.0 |
 | [UCI SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) | Real texts from around 2010 to 2012, marked spam or ordinary | 628 spam, 4,467 ordinary | CC BY 4.0, Almeida and Gomez Hidalgo |
-| Texts from Reddit (not shareable) | Real texts that people posted in groups like r/Scams from September to December 2025, asking if they were a scam. We labelled them by hand | 366 scams, 105 genuine, 74 we couldn't tell | The posts belong to their authors, so we don't republish them |
+| Real smishing texts and look-alikes (not shareable) | Real texts from September to December 2025 that looked like they could be scams. We labelled them by hand | 366 scams, 105 genuine, 74 we couldn't tell | Other people's messages, so we don't republish them |
 | Ordinary texts written for this test | Invented texts from banks, couriers, schools, charities, employers and friends, written by an AI model that was not shown our rules | 500 we never read, and 461 we did | Ours |
 
 **How we counted**
@@ -120,9 +120,9 @@ The newest phishing is still the hardest: 2025 has the lowest catch rate.
 - The false alarms on the written texts came from ordinary senders such as a bank, a courier, a school, a recruiter and a charity. We fixed most of those in the 461 after reading them, and the 500 we didn't read show that this didn't carry over: 9 were flagged before the fixes and 10 after.
 - French was new on 23 December. Before that day the checks caught 70 of the same 447 French texts.
 
-### Real texts people asked about on Reddit
+### Real smishing texts
 
-This is the closest we have to how people use CatPhish: somebody got a text, wasn't sure, and asked. We collected 545 of them from September to December 2025, about a third typed out in the post and the rest from screenshots, which CatPhish read the way it reads yours. We labelled each one by hand from the text and the discussion under it. The AI review is the same one the live site uses.
+This is the closest we have to how people use CatPhish: somebody got a text and wasn't sure about it. We collected 545 of them from September to December 2025, about a third as typed words and the rest as screenshots, which CatPhish read the way it reads yours. We labelled each one by hand. The AI review is the same one the live site uses.
 
 | | Checks alone | With the AI review |
 | --- | --- | --- |
@@ -136,8 +136,8 @@ This is the closest we have to how people use CatPhish: somebody got a text, was
 - **A friendly hello can't be called a scam.** A real friend with a new number sends the same words. Since 23 December CatPhish shows a tip under such a text instead: you don't have to answer, and some of these chats ask for money weeks later.
 - **Genuine texts are the weak spot.** Of the 41 that were flagged, 12 came from debt collectors and 10 from banks. We tried new instructions for the AI on 23 December. They brought the wrong warnings on the September and October texts down from 27 to 21 of 60, but two clear scams were missed that are caught today, so we did not use them.
 - No outside lookups were used, so the live site may do a little better on texts with a link.
-- None of the texts were used to tune the version measured here, with one exception: a genuine Microsoft alert among them led to a fix that same day. The AI may have seen some of these posts before.
-- 16 more texts were left out because the person who posted them had hidden the link.
+- None of the texts were used to tune the version measured here, with one exception: a genuine Microsoft alert among them led to a fix that same day. The AI may have seen some of these texts before.
+- 16 more texts were left out because the link in them had been hidden.
 
 ## Results: with the AI review
 
@@ -248,7 +248,7 @@ The first version of this page said the Nazario emails were never used in tuning
 - **One mailbox.** All the Nazario phishing went to one person's address, so it leans to the scams aimed at that kind of address.
 - **Scams that are only a letter,** with no link and no attachment, are rare in these collections, so these numbers say little about them.
 - **The reported scam texts** were marked by the people who reported them. Some are adverts or genuine notices.
-- **The Reddit texts** are few, mostly American, and labelled by us. When the text and the discussion didn't settle it, we left it out of the scores.
+- **The real smishing texts** are few, mostly American, and labelled by us. When we couldn't tell, we left the text out of the scores.
 - **The written ordinary texts** are invented, and by an AI model.
 
 ## Running it yourself
@@ -264,7 +264,7 @@ sh tools/benchmark/offline-in-container.sh --workers 3   # every message, then o
 python -m tools.benchmark report            # the tables on this page, with --json for raw numbers
 ```
 
-The three lists given to `prepare` are private, so this repository can't ship them. Without them, `prepare` still leaves out copies of the repository's own tests and samples. `report` then says "not checked" for any "never used in tuning" figure that needs a missing list, instead of treating the messages as unseen. The figures on this page were made with all three. The split of the Nazario emails into read and not read is not part of `report`: an email was in the half we read when the SHA-256 of its id is an even number. The phishing_pot, reported scam text, Reddit, written text and 2,000-email AI tests are not in this tool either; they run the same scan from separate scripts.
+The three lists given to `prepare` are private, so this repository can't ship them. Without them, `prepare` still leaves out copies of the repository's own tests and samples. `report` then says "not checked" for any "never used in tuning" figure that needs a missing list, instead of treating the messages as unseen. The figures on this page were made with all three. The split of the Nazario emails into read and not read is not part of `report`: an email was in the half we read when the SHA-256 of its id is an even number. The phishing_pot, reported scam text, real smishing text, written text and 2,000-email AI tests are not in this tool either; they run the same scan from separate scripts.
 
 `offline-in-container.sh` runs the scan in the app's Docker image with no network at all, a read-only root, and the code and data read-only; only `.benchmark-data/results/` is writable. `python -m tools.benchmark run` does the same scan without Docker. Either way, `run` also blocks every network connection from inside Python while it scans. SpamAssassin needs `spamd`, which is in the app's Docker image, and the word model needs `REPORTIT_BAYES_MODEL`; without them those rows say the part did not run, instead of showing it adding nothing. To measure your own inbox the same way, set `MAILBOX=FOLDER` (and `PRIVATE=FOLDER` for your tuning lists) and pass `--mailbox /mailbox --years 2022-2026 --known /private/...`. It reads the `.eml` files in memory and writes one line per email: a number, the year, the scores and the titles of the reasons, with no sender, address, subject, link, text or file name; `report --mailbox-scams FILE` then takes out the flagged ones you found to be real scams (one message number per line). Add `--known FILE` to `prepare` (one text or JSON line per message) to leave out messages from your own tuning sets.
 
