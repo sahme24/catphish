@@ -1,5 +1,6 @@
 """On a phone the home page starts a check itself: pick a screenshot or paste,
 and the answer comes. Nobody has to add or download anything first."""
+# ruff: noqa: F811  (the fixtures imported below are taken as test arguments)
 
 import re
 from pathlib import Path
@@ -539,7 +540,7 @@ def test_a_computer_keeps_back_as_it_was(scan_page):  # noqa: F811
     assert page.evaluate("[history.length, history.state]") == [before, None]
 
 
-def test_telling_an_email_from_a_text_stays_quick_on_any_paste(scan_page):  # noqa: F811
+def test_telling_an_email_from_a_text_stays_quick_on_any_paste(scan_page):
     """Every paste on a phone is read for an email's lines, so none may take long."""
     page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
     for words in ['"\\n".repeat(20000)', '"\\n \\n>".repeat(7000)', '" ".repeat(20000)', '"From: x ".repeat(2000)']:
