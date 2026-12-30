@@ -360,4 +360,26 @@ function tryItHere() {
   });
   guide.pulse();
   onePane.addEventListener("change", guide.pulse);
+
+  /* The cat that looks over the inbox hops twice when it first comes into view,
+     and once, smaller, each time the mouse goes over it. Not with less motion. */
+  const peek = eyes.ownerSVGElement, perch = peek.parentElement;
+  function hop(time, ...heights) {
+    const jumps = heights.flatMap(high => [
+      { transform: "translateY(0)", easing: "ease-out" }, { transform: `translateY(-${high}px)`, easing: "ease-in" }]);
+    peek.animate([...jumps, { transform: "translateY(0)" }], time);
+  }
+  if (reduceMotion) return;
+  // The box it sits in stays put, so a hop can't carry the cat out from under the mouse and start another.
+  perch.addEventListener("pointerenter", e => {
+    if (e.pointerType === "mouse" && !peek.getAnimations().length) hop(360, 7);
+  });
+  if (!("IntersectionObserver" in window)) return;
+  // Not while it is still at the very bottom of the window, where nobody would see it.
+  const sight = new IntersectionObserver(es => {
+    if (!es.some(e => e.intersectionRatio >= 0.9)) return;
+    sight.disconnect();
+    hop(900, 16, 10);
+  }, { threshold: 0.9, rootMargin: "0px 0px -15% 0px" });
+  sight.observe(perch);
 }

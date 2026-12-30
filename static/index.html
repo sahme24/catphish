@@ -316,7 +316,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   .stage-try p { margin-top: 6px; font-weight: 500; }
   /* Looks out from behind the mail, however low that starts. */
   .peek { position: absolute; grid-area: 1 / 1 / 2 / 2; top: calc(100% - 94px); right: 22%; width: 176px; }
-  .peek svg { display: block; width: 100%; }
+  .peek svg { display: block; width: 100%; overflow: visible; }   /* its sides go on behind the mail, for when it hops */
   .mail {
     position: relative; margin: 0 56px -1px; border-radius: 14px 14px 0 0; overflow: hidden;   /* 1px lower, so no orange shows under it */
     background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.5;
@@ -885,7 +885,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
       <h2 id="demoTitle">Try it here</h2>
       <p>Open an email, then select the cat. These are made-up examples, so nothing is sent.</p>
     </div>
-    <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g id="demoEyes" fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
+    <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104C174 129 173 139 172 150H28C27 139 26 129 24 120z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g id="demoEyes" fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
     <div class="mail" id="demoMail"></div>
   </div>
 
