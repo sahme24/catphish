@@ -26,6 +26,20 @@ def _double(page):
     page.evaluate("document.fonts.ready.then(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))")
 
 
+@pytest.mark.parametrize("path", ["/login", "/auth/email/verify"])
+def test_sign_in_words_grow_with_the_phone(phone, path):
+    page, base = phone
+    page.goto(base + path)
+    card = page.locator(".auth-card")
+    words = card.locator("h1, .lead, .btn, .auth-note, label, input:not([type=hidden])")
+    sizes = "els => els.map(el => parseFloat(getComputedStyle(el).fontSize))"
+    before = words.evaluate_all(sizes)
+    _double(page)
+    after = words.evaluate_all(sizes)
+    assert before and all(b > a for a, b in zip(before, after, strict=True)), (before, after)
+    assert card.evaluate("el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= 320")
+
+
 # A page can hide its overflow. Check where the actual words are painted.
 LINES = """el => {
   const range = document.createRange();
