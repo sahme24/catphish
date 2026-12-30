@@ -5,7 +5,9 @@
 // Ground rules this file keeps:
 // - Nothing leaves the page until the user clicks the badge. Opening a message
 //   only reads the DOM to place the badge (and asks the extension's own
-//   session cache whether this message was already checked).
+//   session cache whether this message was already checked). Apart from the
+//   badge itself, the one change to the page is a little space at the foot (or
+//   side) of a message whose words the badge would otherwise cover.
 // - Idle when no message is open: one debounced MutationObserver, no polling,
 //   and it disconnects while the tab is hidden.
 // - All UI lives in a closed shadow root built with DOM APIs and textContent.
@@ -17,6 +19,13 @@
 
   const BADGE_SIZE = 30;
   const INSET = 10; // gap between the badge and the message body's corner
+  const RING = 2; // the white ring drawn around the badge
+  const MARK_LEFT = 12; // how far the result's mark and its ring stick out of the badge
+  const MARK_TOP = 9;
+  const MAX_ROOM = 64; // the most space ever added at the foot of a message
+  const MIN_TEXT_WIDTH = 200; // narrower than this, a column kept free would cramp the words
+  // What the badge must stay off besides words.
+  const CONTROLS = 'a[href], button, input, select, textarea, summary, [role="button"], :is(a[href], [role="button"]) img';
   const CARD_GAP = 10; // gap between the badge and the card above it
   const VIEW_MARGIN = 8;
   const CHECK_DELAY_MS = 150;
@@ -307,6 +316,7 @@
   const results = new Map(); // Active message only. Drop live evidence on navigation.
   const inflight = new Set(); // message ids with a scan running
   let current = null; // { messageId, rawId, container, body, scroller, error }
+  let room = null; // the open message as last measured, and the space added at its foot
   let retryAfterSignIn = null; // the message whose scan runs again once signed in
   let ui = null; // built the first time a message is open
   let observer = null;
@@ -702,6 +712,7 @@
     badge.title = `CatPhish: ${spokenResult(data)}`;
     mark.textContent = VERDICTS[verdict].mark;
     mark.hidden = false;
+    schedulePosition(); // the mark may need space too
   }
 
   // ---------------------------------------------------------------------------
@@ -1206,6 +1217,7 @@
     if (!sameMessage) {
       closeCard(false);
       cancelCurrent();
+      dropRoom();
     } else {
       // A view can be re-rendered while a scan is in progress.
       Object.assign(current, found, { scroller: findScroller(found.body) });
@@ -1236,6 +1248,7 @@
     closeCard(false);
     unwatchPosition();
     cancelCurrent();
+    dropRoom();
     current = null;
     showHost(false);
   }
@@ -1263,6 +1276,153 @@
     if (!positionFrame) positionFrame = requestAnimationFrame(positionNow);
   }
 
+  // ---------------------------------------------------------------------------
+  // Keeping the badge off the words
+  // ---------------------------------------------------------------------------
+
+  // In a narrow or zoomed window a message's last words run into the badge's
+  // corner, so the cat sat on them and took the click meant for the end of a
+  // link. Such a message gets just enough space at its foot for the badge to
+  // sit under the words, still in its corner. Where that space would push the
+  // end of the message off the screen, it keeps a column free at its side
+  // instead. Both are worked out from the message's own box and only ever
+  // grow until the window's width changes, so nothing hops while you scroll.
+  // Any other message is left as it was.
+
+  // The words and controls in the badge's column: how low they go, and
+  // whether any of them is under the box.
+  function inColumn(roots, box) {
+    const range = document.createRange();
+    let lowest = -Infinity;
+    let under = false;
+    for (const root of roots) {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+      for (let node = root; node; node = walker.nextNode()) {
+        const text = node.nodeType === Node.TEXT_NODE;
+        if (text ? !node.nodeValue.trim() : !node.matches(CONTROLS)) continue;
+        if (text) range.selectNodeContents(node);
+        for (const r of (text ? range : node).getClientRects()) {
+          if (r.width < 2 || r.height < 2 || r.right <= box.left || r.left >= box.right) continue;
+          if (getComputedStyle(text ? node.parentElement : node).visibility !== "visible") break;
+          lowest = Math.max(lowest, r.bottom);
+          if (r.bottom > box.top && r.top < box.bottom) under = true;
+        }
+      }
+    }
+    return { lowest, under };
+  }
+
+  // What follows the message inside the pane that scrolls it, reply buttons
+  // for one. Only a message shorter than the badge needs this.
+  function following(body) {
+    const nodes = [];
+    for (let node = body; node && node !== current.scroller && node !== document.body; node = node.parentElement) {
+      for (let next = node.nextElementSibling; next; next = next.nextElementSibling) nodes.push(next);
+    }
+    return nodes;
+  }
+
+  // Set the message's padding on one side, remembering what it had.
+  function setPadding(side, pixels) {
+    const { body, saved } = room;
+    const name = `padding-${side}`;
+    saved[side] = saved[side] ||
+      { before: body.style.getPropertyValue(name), priority: body.style.getPropertyPriority(name) };
+    body.style.setProperty(name, `${pixels}px`, "important");
+    saved[side].value = body.style.getPropertyValue(name);
+  }
+
+  function padded(side) {
+    return room.saved[side] && room.body.style.getPropertyValue(`padding-${side}`) === room.saved[side].value;
+  }
+
+  // Put back what the message had on that side, unless the page has since set it.
+  function restorePadding(side) {
+    if (!padded(side)) return;
+    const { before, priority } = room.saved[side];
+    if (before) room.body.style.setProperty(`padding-${side}`, before, priority);
+    else room.body.style.removeProperty(`padding-${side}`);
+  }
+
+  function dropRoom() {
+    if (!room) return;
+    Object.keys(room.saved).forEach(restorePadding);
+    if (!room.styled && !room.body.style.length) room.body.removeAttribute("style");
+    room = null;
+  }
+
+  // True when the message's padding changed, so the badge has to be placed on
+  // the new box.
+  function makeRoom(body, rect, x) {
+    const marked = !ui.mark.hidden;
+    const windowWidth = window.innerWidth; // changes with the zoom too
+    const key = [rect.width, rect.height, x - rect.left, windowWidth].map(Math.round).concat(marked).join();
+    if (room && room.body === body && room.key === key) return false;
+    // Another body, a new window width, or the page rewrote the padding.
+    if (room && (room.body !== body || room.windowWidth !== windowWidth || !Object.keys(room.saved).every(padded))) {
+      const had = Object.keys(room.saved).length > 0;
+      dropRoom();
+      if (had) return true; // measure the message's own box first
+    }
+    room = room || { body, windowWidth, saved: {}, styled: body.hasAttribute("style"), foot: 0, column: 0 };
+    room.key = key;
+
+    // Where the badge rests once the end of the message is on screen, with
+    // its ring, and with the mark once there is a result.
+    const reach = (marked ? MARK_TOP : RING) + 1; // a pixel for rounding
+    const clear = marked ? MARK_LEFT : RING;
+    const top = rect.top + Math.max(rect.height - BADGE_SIZE - INSET, 0);
+    const box = { left: x - clear, right: x + BADGE_SIZE + RING, top: top - reach, bottom: top + BADGE_SIZE + RING };
+    const message = inColumn([body], box);
+    const short = rect.height < BADGE_SIZE + RING; // the badge reaches below it
+    if (!message.under && !(short && inColumn(following(body), box).under)) return false;
+
+    const wanted = Math.max(message.lowest + reach + BADGE_SIZE + INSET - rect.top, BADGE_SIZE + RING);
+    const grow = Math.ceil(wanted - rect.height);
+    if (grow <= 0) return false;
+
+    // Space under the words of a short message can push its end off the screen,
+    // where the badge would ride over them until you scrolled. Keep a column
+    // free beside them instead, if the message is wide enough to give one up.
+    const pane = current.scroller ? current.scroller.getBoundingClientRect() : null;
+    const floor = Math.min(document.documentElement.clientHeight || window.innerHeight, pane ? pane.bottom : Infinity);
+    const fits = rect.height + grow <= floor - Math.max(pane ? pane.top : 0, 0);
+    const column = Math.ceil(rect.right - x) + clear;
+    if (message.under && column > room.column && (room.column || (fits && rect.bottom + grow > floor)) &&
+        rect.width - column >= MIN_TEXT_WIDTH && rect.right - x <= BADGE_SIZE + INSET + 1 &&
+        parseFloat(getComputedStyle(body).paddingRight) < column) {
+      setPadding("right", column);
+      room.column = column;
+      if (body.getBoundingClientRect().width <= rect.width + 0.5) {
+        room.key = "";
+        return true;
+      }
+      restorePadding("right"); // it widened the message instead
+      delete room.saved.right;
+      room.column = Infinity;
+    }
+
+    let foot = Math.min(room.foot + grow, MAX_ROOM);
+    if (foot <= room.foot) return false;
+    const base = parseFloat(getComputedStyle(body).paddingBottom) - room.foot;
+    setPadding("bottom", base + foot);
+    // With padding under it, a last paragraph's margin can count inside the box
+    // too: that room is already made.
+    const spare = Math.floor(body.getBoundingClientRect().height - rect.height - (foot - room.foot));
+    if (spare >= 1) {
+      foot = Math.max(foot - spare, room.foot + 1);
+      setPadding("bottom", base + foot);
+    }
+    if (body.getBoundingClientRect().height <= rect.height) { // a message of fixed height can't grow
+      if (room.foot) setPadding("bottom", base + room.foot);
+      else { restorePadding("bottom"); delete room.saved.bottom; }
+      return false;
+    }
+    room.foot = foot;
+    room.key = "";
+    return true;
+  }
+
   // Pin the badge to the bottom-right of the part of the message body that is
   // on screen, so in a long email it rides the bottom edge of the reading pane
   // until the end of the message scrolls into view.
@@ -1288,6 +1448,12 @@
       left = Math.max(left, clip.left);
       right = Math.min(right, clip.right);
     }
+    const x = Math.round(right - BADGE_SIZE - INSET);
+    // The space under the words changed: place the badge on the message's new box.
+    if (rect.height > 0 && right - left >= BADGE_SIZE && makeRoom(body, rect, x)) {
+      positionNow();
+      return;
+    }
 
     const onScreen = rect.width > 0 && rect.height > 0 && bottom - top > 4 && right - left >= BADGE_SIZE;
     if (!onScreen) {
@@ -1298,7 +1464,6 @@
     }
     ui.badge.hidden = false;
 
-    const x = Math.round(right - BADGE_SIZE - INSET);
     let y = bottom - BADGE_SIZE - INSET;
     // A short message: keep the badge level with the body instead of above it.
     y = Math.round(Math.max(y, Math.min(rect.top, viewH - BADGE_SIZE - VIEW_MARGIN)));
