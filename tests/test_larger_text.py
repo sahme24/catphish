@@ -1,6 +1,9 @@
 """Larger letters, a phone, a keyboard or a screen reader: nothing is covered, cut off or silent.
 Skipped where Playwright or Chromium isn't installed."""
 
+import re
+from pathlib import Path
+
 import pytest
 # app_module gives the checks here limits of their own: see conftest.py.
 from test_older_eyes import DOUBLE, PHONE, _answer, _checked, app_module, site, visit  # noqa: F401
@@ -194,7 +197,8 @@ def test_the_edge_of_the_text_box_can_be_seen(visit, theme):  # noqa: F811
 
 
 @pytest.mark.parametrize("path, after", [
-    ("/", "webScan"), ("/faq", None), ("/iphone", "/scan"), ("/privacy", None), ("/terms", None), ("/scan", "modeEmail")])
+    ("/", "webScan"), ("/faq", None), ("/iphone", "/scan"), ("/privacy", None), ("/terms", None), ("/scan", "modeEmail"),
+    ("/login", None), ("/guides", None), ("/guides/407-etr-text-scam", None)])
 def test_the_first_tab_skips_the_menu(visit, path, after):  # noqa: F811
     page = visit(path)
     skip = page.locator("#skip")
@@ -216,6 +220,55 @@ def test_the_first_tab_skips_the_menu(visit, path, after):  # noqa: F811
     assert page.evaluate("!document.activeElement.closest('#topbar, #skip, .brandmark') && document.activeElement !== document.body")
     if after:
         assert page.evaluate("document.activeElement.id || document.activeElement.getAttribute('href')") == after
+
+
+_STATIC = Path(__file__).resolve().parents[1] / "static"
+_OTHER_PAGES = ["auth.html", "email-signin.html", "dashboard.html", "history.html", "stats.html",
+                *sorted(f"guides/{page.name}" for page in (_STATIC / "guides").glob("*.html"))]
+
+
+@pytest.mark.parametrize("page", _OTHER_PAGES)
+def test_a_skip_link_and_a_banner_where_there_is_a_top_bar(page):
+    html = (_STATIC / page).read_text(encoding="utf-8")
+    assert '<a class="btn skip" id="skip" href="#main">Skip to content</a>\n<header id="topbar"></header>' in html
+    assert re.search(r'<main [^>]*id="main"', html)
+
+
+_LOOK = "el => { const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor, s.textDecorationLine]; }"
+# How far a button's colour is from the colour behind it, on a scale of 0 to 255.
+_STANDS_OUT = """el => {
+  const paint = (under, node) => {
+    const [r, g, b, a = 1] = getComputedStyle(node).backgroundColor.match(/[\\d.]+/g).map(Number);
+    return [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+  };
+  const around = [];
+  for (let node = el.parentElement; node; node = node.parentElement) around.unshift(node);
+  const behind = around.reduce(paint, [0, 0, 0]);
+  return Math.max(...paint(behind, el).map((v, i) => Math.abs(v - behind[i])));
+}"""
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("path, spot", [
+    ("/faq", "#topbar .nav-right .text-link"), ("/faq", ".faq-list summary"), ("/", ".navbar.overlay .theme-toggle"),
+    ("/scan", "#modeSms"), ("/scan", "#probe"), ("/scan", "#noteProbe")])
+def test_the_pointer_shows_what_it_is_over(visit, path, spot, theme):  # noqa: F811
+    page = visit(path)
+    page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+    plain = {"#probe": "panel", "#noteProbe": "panel limit-note"}.get(spot)    # any plain button on a panel or a note
+    if plain:
+        page.evaluate("""([kind, id]) => document.querySelector('main').insertAdjacentHTML('afterbegin',
+          `<div class="panel"><div class="${kind.replace('panel', '')}"><button type="button" class="btn" id="${id}">Try</button></div></div>`)""",
+                      [plain, spot[1:]])
+    target = page.locator(spot).first
+    page.wait_for_timeout(300)
+    before = target.evaluate(_LOOK)
+    target.hover()
+    page.wait_for_timeout(300)
+    after = target.evaluate(_LOOK)
+    assert after != before
+    if plain:    # and not to the colour behind it
+        assert target.evaluate(_STANDS_OUT) >= 8
 
 
 def test_a_failed_sign_in_is_read_out(visit):  # noqa: F811

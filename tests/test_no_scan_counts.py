@@ -110,6 +110,36 @@ def test_a_guest_who_comes_back_out_of_scans_sees_it_first(visit, device):
     assert box["y"] + box["height"] <= start["y"], "said before the place to start a check"
 
 
+def _pasted(page):
+    """A short paste, which the page takes for a text message and says so."""
+    page.evaluate("""() => { const box = document.querySelector('#rawInput');
+      box.value = 'Your parcel is held. Pay the fee at https://parcel.example/pay';
+      box.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertFromPaste'})); }""")
+
+
+@pytest.mark.parametrize("left", [1, 0])
+def test_a_guest_is_offered_another_check_only_while_one_is_left(visit, left):
+    page = visit(1, after=left)
+    _pasted(page)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    assert page.locator("#kindNote").is_visible()
+    assert [page.locator(spot).is_visible() for spot in ("#newCase", "#kindEmail", "#scanAnother")] == [bool(left)] * 3
+
+
+def test_a_new_box_has_the_email_switch_again(visit):
+    """Put away with the last result, not for good: a link with text opens a new box."""
+    page = visit(1, after=0)
+    _pasted(page)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    page.evaluate("location.hash = '#text=hello'")
+    page.locator("#intake").wait_for()
+    page.click("#modeEmail")
+    _pasted(page)
+    assert page.locator("#kindNote").is_visible() and page.locator("#kindEmail").is_visible()
+
+
 def test_a_refused_guest_reads_it_once(visit):
     """The page was opened with a scan left, and another tab used it."""
     page = visit(1, refused=True)

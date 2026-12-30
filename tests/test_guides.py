@@ -130,8 +130,11 @@ def test_headings_start_at_one_and_skip_no_level(path):
 
 @pytest.mark.parametrize("path", PAGES)
 def test_links_go_to_official_places_or_this_site(path):
-    for href in _Page(_get(path)).links:
-        if href.startswith("/"):
+    html = _get(path)
+    for href in _Page(html).links:
+        if href.startswith("#"):    # "Skip to content": a place on this page
+            assert f'id="{href[1:]}"' in html, href
+        elif href.startswith("/"):
             assert client.get(href).status_code == 200, href
         elif href.startswith(("tel:", "mailto:")):
             assert href in CONTACTS, href

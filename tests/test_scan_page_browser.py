@@ -449,7 +449,7 @@ def test_a_wrong_result_says_how_to_get_an_answer(scan_page, button, offered):
     link = page.locator("#feedbackMsg a")
     assert link.count() == int(offered)
     if offered:
-        assert "Want an answer?" in page.locator("#feedbackMsg").inner_text()
+        assert "Want an answer? Write to us" in page.locator("#feedbackMsg").inner_text()
         assert link.inner_text() == "Write to us" and link.get_attribute("href") == "/privacy#contact"
     assert 'id="contact"' in (ROOT / "static/privacy.html").read_text(encoding="utf-8")
 

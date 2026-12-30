@@ -113,6 +113,8 @@
   .limit-note{padding:12px 14px;border-radius:10px;background:var(--primary-wash);color:var(--ink);font-size:0.875rem;line-height:1.55;}
   .limit-note p{margin:0 0 8px;}
   .limit-note p:last-child{margin:0;}
+  /* The note is tinted, so hover takes its buttons back to the plain panel colour. */
+  .limit-note .btn:not(.primary):hover,:root[data-theme="light"] .limit-note .btn:not(.primary):hover{background:var(--panel);}
   #guestNotice{margin-bottom:14px;font-size:0.875rem;line-height:1.55;}
   #guestNotice:not(.limit-note){color:var(--dim);}
   #guestNotice .btn{margin-top:10px;}
@@ -120,7 +122,7 @@
   .friendly-tip strong{display:block;font-weight:600;margin-bottom:4px;}
   .kind-note{display:flex;align-items:center;justify-content:space-between;gap:10px 16px;flex-wrap:wrap;margin-bottom:20px;}
   .form-error .btn,#quickNote .btn{display:flex;width:fit-content;margin-top:10px;}
-  #feedbackMsg a{display:inline-block;padding:6px 0;margin-left:6px;text-decoration:underline;outline-offset:1px;}
+  #feedbackMsg a{display:inline-block;padding:6px 0;text-decoration:underline;outline-offset:1px;}
   ol.advice{margin:0;padding-left:20px;}
   ol.advice li{margin:8px 0;font-size:0.9375rem;color:var(--dim);line-height:1.6;overflow-wrap:anywhere;}
   ol.advice li::marker{color:var(--primary);font-weight:700;}
@@ -191,6 +193,7 @@
     border:none;background:transparent;color:var(--dim);cursor:pointer;
     display:inline-flex;align-items:center;gap:7px;min-height:44px;
   }
+  .mtab:not(.active):hover{color:var(--ink);}
   .mtab.active{background:var(--primary);color:var(--primary-ink);}
   /* The switch clips its children, so the ring is drawn inside it. */
   .mtab:focus-visible{outline-offset:-5px;border-radius:999px;}
@@ -2737,7 +2740,7 @@ async function submitFeedback(rating, correctLabel = "") {
       link.target = "_blank";
       link.rel = "noopener";
       link.textContent = "Write to us";
-      $("feedbackMsg").append(" Want an answer?", link);
+      $("feedbackMsg").append(" Want an answer? ", link);
     }
     $("feedbackMsg").focus({preventScroll: true});   // the pressed button is gone
   } catch (e) {
@@ -2859,6 +2862,10 @@ function render(c){
     $("guestUpgradeMeta").classList.toggle("hidden", !out);
     $("scanAnother").classList.toggle("hidden", out);
   }
+  // Out of scans as a guest: the other ways to start a check go too.
+  const spent = isGuest && !c.anon_scans_left;
+  $("newCase").classList.toggle("hidden", spent);
+  $("kindEmail").classList.toggle("hidden", spent);
 
   // Guests can read a completed review but cannot request retries.
   $("aiPanel").style.display = aiShown(c.ai_opinion)
@@ -3204,6 +3211,7 @@ $("exportJson").onclick = () => {
 
 $("newCase").onclick = () => {
   currentCase = askOffer = caseTicket = acting = away = null;
+  $("kindEmail").classList.remove("hidden");   // a used-up guest's last result puts it away
   say("");
   renderAsk();
   clearShot();
