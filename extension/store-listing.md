@@ -48,6 +48,13 @@ Privacy policy: https://catphishai.com/privacy
 Support: catphish.support@gmail.com
 ```
 
+## What's new in 1.9.4
+
+- When CatPhish warns you, its own advice comes first, and the AI review's words are shown as the AI's.
+- The sign-in buttons come back on the welcome page after you sign out.
+- The cat sits in the middle of its button everywhere.
+- Small fixes.
+
 ## What's new in 1.9.3
 
 - CatPhish no longer counts down your scans. It tells you when today's are used up.
