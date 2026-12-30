@@ -16,6 +16,8 @@
   h2.panel-title{line-height:inherit;letter-spacing:inherit;}
   .tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px;}
   @media (max-width:53.75em){.tiles{grid-template-columns:1fr 1fr;}}
+  main{container-type:inline-size;}
+  @container (width < 18rem){.tiles{grid-template-columns:1fr;}}
   .tile{padding:20px 22px;}
   .tile .lab{font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:var(--faint);}
   .tile .num{font-family:var(--font-display);font-size:2rem;font-weight:700;margin-top:4px;}
@@ -35,7 +37,7 @@
 
 <main class="wrap page">
   <div style="margin-bottom:22px;">
-    <h1 style="font-size:2.5rem;">Your Dashboard</h1>
+    <h1 style="font-size:min(2.5rem,18vw);">Your Dashboard</h1>
   </div>
 
   <div class="tiles">

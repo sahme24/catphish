@@ -19,14 +19,21 @@
 <meta name="twitter:image" content="https://catphishai.com/static/art/og-card.jpg?v=20261214">
 <meta name="twitter:title" content="CatPhish AI · Scan architecture">
 <meta name="twitter:description" content="See how CatPhish AI checks a message, from the moment you send it to the answer you get back.">
+<script>
+try { document.documentElement.dataset.theme = localStorage.getItem("catphish-theme") || "dark"; } catch {}
+</script>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:light dark;--ink:var(--foreground,light-dark(#0F0F0F,#F6F6F6));--sub:color-mix(in srgb,var(--ink) 78%,transparent);--line:var(--border,light-dark(#E2E2E2,#3D3D3D));--tile:var(--card,light-dark(#F4F4F4,#171717));--gold:var(--chart-3,light-dark(#C25E0C,#FF8B2B));--sea:var(--chart-2,light-dark(#13773A,#43C774));--violet:var(--chart-4,light-dark(#664a9e,#cdadff));--bend:var(--radius,14px)}
+:root[data-theme="light"]{color-scheme:light}
+:root{color-scheme:dark;--ink:var(--foreground,light-dark(#0F0F0F,#F6F6F6));--sub:color-mix(in srgb,var(--ink) 78%,transparent);--line:var(--border,light-dark(#E2E2E2,#3D3D3D));--tile:var(--card,light-dark(#F4F4F4,#171717));--gold:var(--chart-3,light-dark(#C25E0C,#FF8B2B));--sea:var(--chart-2,light-dark(#13773A,#43C774));--violet:var(--chart-4,light-dark(#664a9e,#cdadff));--bend:var(--radius,14px)}
 @font-face{font-family:Figtree;src:url(/static/fonts/figtree.woff2) format("woff2");font-weight:300 900;font-display:swap}
 body{margin:0;color:var(--ink);background:light-dark(#FFFFFF,#0A0A0A);font:0.875rem/1.45 var(--font-sans,Figtree,system-ui,sans-serif)}
-main{margin:18px auto;max-width:880px;width:calc(100% - 4px)}
+main{margin:18px auto;max-width:880px;width:calc(100% - 32px)}
 header,footer,.row,.tag,.wire,.key,button,nav{display:flex;align-items:center}
-header{gap:9px;font-size:0.875rem;font-weight:750;letter-spacing:-.02em}
+header a{display:flex;align-items:center;gap:9px;color:inherit;text-decoration:none;}
+header a:hover{text-decoration:underline}
+@media(pointer:coarse){header a{min-height:44px}}
+header{flex-wrap:wrap;gap:9px;font-size:0.875rem;font-weight:750;letter-spacing:-.02em}
 header h1{margin:0 0 0 auto;color:var(--sub);font:0.6875rem var(--font-mono,monospace);letter-spacing:.06em}
 svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header svg{color:var(--gold);width:27px;height:27px}
@@ -74,7 +81,7 @@ main{margin:10px auto}header h1{font-size:0.625rem}nav{display:grid;grid-templat
 </head>
 <body>
 <main>
-<header><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI <h1>SCAN ARCHITECTURE · 1.7</h1></header>
+<header><a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3l6 4h4l6-4-1 9 2 3-9 7-9-7 2-3zM7 11l3 2m7-2-3 2m-3 3h2"/></svg>CatPhish AI</a><h1>SCAN ARCHITECTURE · 1.7</h1></header>
 <nav aria-label="Choose a scan path">
 <button aria-pressed="true" data-path="full">AI scan</button>
 <button aria-pressed="false" data-path="basic">Basic scan</button>
