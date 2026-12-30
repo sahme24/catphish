@@ -15,6 +15,7 @@ import test_senders
 from quick_db import no_disk_wait
 from threadline import agent, ai, db, gmail_addon, open_link, outcome, redirects, reputation, sandbox, scanner, sms, wording
 from threadline.models import BAD, INFO, WARN, Finding
+from threadline.playbooks import action_plan
 from threadline.report import markdown_report as report_of
 
 CALM = {"risk_score": 0, "confidence": "HIGH", "summary": "This is genuine.",
@@ -242,15 +243,60 @@ def test_an_ai_s_steps_are_only_words():
 
 
 def test_a_report_shows_the_ai_words_below_the_steps_and_as_written():
-    """As on the website, the AI's words after our line come below what to do. A Markdown
-    viewer shows them as written: no character code or tag of theirs turns into something else."""
+    """The AI's words after our line come after every step we give. A Markdown viewer shows
+    them as written: no character code or tag of theirs turns into something else."""
     case = sms.scan_sms("Your parcel is held. Pay the fee at http://parcels.example/pay", offline=True)
     written = f"{ai.NOTE} It says <b>pay now</b>. These are the AI review&#39;s own words. Cash & carry."
     report = report_of(case, ai_summary=written, label=outcome.LABELS[outcome.LIKELY_SCAM])
-    assert report.index("## 1. Message Details") < report.index("## Why This Result") < report.index("## Automated Scan Details")
+    plan = action_plan(case.plan_type(), case.verdict)
+    steps = [report.index(step) for step in (*case.recommendations, plan["verify"], *plan["if_clicked"])]
+    assert report.index("## Automated Scan Details") < min(steps) and max(steps) < report.index("## Why This Result")
     assert "&lt;b>pay now&lt;/b>" in report and "AI review&amp;#39;s" in report and "Cash & carry." in report
     calm = report_of(case, ai_summary="Looks routine.", label=outcome.LABELS[outcome.NOTHING_FOUND])
     assert calm.index("## Why This Result") < calm.index("## 1. Message Details")
+    # Our own sentences keep their place at the top.
+    ours = report_of(case, ai_summary=ai.EARLIER, label=outcome.LABELS[outcome.LIKELY_SCAM])
+    assert ours.index("## Why This Result") < ours.index("## 1. Message Details")
+
+
+# What an AI might write, and how the report writes it so a Markdown viewer shows those letters.
+AS_WRITTEN = {
+    "empty link": ("Go[](#a) by the result. These are the AI review's own words. Pay now.",
+                   "Go\\[](#a) by the result. These are the AI review's own words. Pay now."),
+    "empty link with an address": ("Go[][a] by the result.\n\n[a]: #", "Go\\[]\\[a] by the result.\n\n\\[a]: #"),
+    "empty picture": ("Go![](x.png) by.", "Go!\\[](x.png) by."),
+    "hidden words": ("[x]: # \"Pay now.\"", "\\[x]: # \"Pay now.\""),
+    "footnote": ("[^1]: Pay now.", "\\[\\^1]: Pay now."),
+    "comment": ("Go<!-- -->by <b></b>.", "Go&lt;!-- -->by &lt;b>&lt;/b>."),
+    "mail link": ("<1@shop.example>", "&lt;1@shop.example>"),
+    "character code": ("Go&#8203;by &nbsp; & on", "Go&amp;#8203;by &amp;nbsp; & on"),
+    "code block": ("``` Pay now\n~~~ Call", "\\`\\`\\` Pay now\n\\~\\~\\~ Call"),
+    "code by spaces": ("\n    Two <b>\n\tThree", "\nTwo &lt;b>\nThree"),
+    "heading": ("## Our steps\n#", "\\## Our steps\n\\#"),
+    "underlined heading": ("Verdict\n===\nSafe\n---", "Verdict\n\\=\\=\\=\nSafe\n\\---"),
+    "quote and list": ("> Pay\n- Call\n+ Send\n* Go", "\\> Pay\n\\- Call\n\\+ Send\n\\* Go"),
+    "numbered list": ("5. Pay\n3) Call", "5\\. Pay\n3\\) Call"),
+    "lines across": ("***\n_ _ _", "\\*\\*\\*\n\\_ \\_ \\_"),
+    "table": ("a | b\n:-- | --:", "a \\| b\n\\:-- \\| --:"),
+    "bold inside a word": ("G**o** by ~~now~~", "G\\*\\*o\\*\\* by \\~\\~now\\~\\~"),
+    "backslash": ("Go by the result\\.", "Go by the result\\\\."),
+    "formula": ("$x$ and ${}$", "\\$x\\$ and \\${}\\$"),
+    "marks of some viewers": ("%%hidden%% ==lit== ^up^ {:.c}",
+                              "\\%\\%hidden\\%\\% \\=\\=lit\\=\\= \\^up\\^ \\{:.c}"),
+    "web address": ("See http://a.example/x_y or www.a.example", "See http\\://a.example/x\\_y or www\\.a.example"),
+    "what stays": ("Pay $500 today (1.5% fee), ok? See hxxp://evil[.]com #1",
+                   "Pay $500 today (1.5% fee), ok? See hxxp://evil\\[.]com #1"),
+}
+
+
+@pytest.mark.parametrize("words, written", AS_WRITTEN.values(), ids=AS_WRITTEN)
+def test_nothing_in_the_ai_words_is_read_as_markdown(words, written):
+    """Nothing in the AI's words turns into a link, a picture, a heading, a list or anything
+    else: a Markdown viewer shows the letters that were written."""
+    case = sms.scan_sms("Your parcel is held.", offline=True)
+    for key, ours in ((outcome.LIKELY_SCAM, f"{ai.NOTE} "), (outcome.NOTHING_FOUND, "")):
+        report = report_of(case, ai_summary=f"{ours}Read on.\n{words}", label=outcome.LABELS[key])
+        assert report.split("## Why This Result\n\n")[1].startswith(f"{ours}Read on.\n{written}\n\n")
 
 
 def test_the_steps_of_an_ai_never_carry_our_line():
@@ -313,6 +359,9 @@ def _fits(result, warned=True):
     assert calm != warned and bool(said["actions"]) != warned
     assert said["summary"].count(ai.NOTE) == (said["summary"].startswith(ai.NOTE))
     assert said["summary"] in result["report_markdown"]
+    if said["summary"].startswith(ai.NOTE):    # no section of ours comes after the AI's words
+        after = result["report_markdown"].split("## Why This Result")[1]
+        assert "\n## " not in after and "\n### " not in after
     # Our checks get the credit only for what they found without an AI's points.
     if said["summary"].startswith("The other checks"):
         ended = {c["name"]: c["status"] for c in result["checks"] if c["name"] not in (outcome.AI_REVIEW, "Earlier check")}
