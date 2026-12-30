@@ -809,10 +809,48 @@ def test_back_from_a_link_opened_in_the_open_scanner(home, site, over):  # noqa:
     page.wait_for_timeout(200)
     assert _form(page) == (TEXT, "") and "#" not in page.url
     _only_the_step(page)
+    # Nothing is ahead of it: Forward changes nothing.
+    page.go_forward()
+    page.wait_for_timeout(300)
+    assert _form(page) == (TEXT, "")
+    _only_the_step(page)
     page.go_back()
     assert _on_the_buttons(page)
     page.go_forward()
     assert _form(page) == (TEXT, "")
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def _skip(page):
+    """Use "Skip to the checker", which shows only to the keyboard and screen readers."""
+    page.locator("#skip").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(100)
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_back_and_forward_keep_their_places_after_skip_to_the_checker(home, site, agent):  # noqa: F811
+    page = _scanner(home, site, "done", agent=agent)
+    _skip(page)
+    assert page.evaluate("[location.hash, document.activeElement.id]") == ["", "main"]
+    _typed(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER)
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_still_stops_a_check_after_skip_to_the_checker(home, site):  # noqa: F811
+    page = _scanner(home, site, "line")
+    _skip(page)
+    _copy(page, plain=TEXT)
+    page.tap("#quickPaste")
+    page.locator("#progressPanel").wait_for()
     page.go_back()
     assert _on_the_buttons(page)
     _leaves(page, site)
