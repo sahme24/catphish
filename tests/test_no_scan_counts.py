@@ -110,6 +110,18 @@ def test_a_guest_who_comes_back_out_of_scans_sees_it_first(visit, device):
     assert box["y"] + box["height"] <= start["y"], "said before the place to start a check"
 
 
+@pytest.mark.parametrize("left", [1, 0])
+def test_a_guest_is_offered_another_check_only_while_one_is_left(visit, left):
+    page = visit(1, after=left)
+    page.evaluate("""() => { const box = document.querySelector('#rawInput');
+      box.value = 'Your parcel is held. Pay the fee at https://parcel.example/pay';
+      box.dispatchEvent(new InputEvent('input', {bubbles: true, inputType: 'insertFromPaste'})); }""")   # taken for a text
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    assert page.locator("#kindNote").is_visible()
+    assert [page.locator(spot).is_visible() for spot in ("#newCase", "#kindEmail", "#scanAnother")] == [bool(left)] * 3
+
+
 def test_a_refused_guest_reads_it_once(visit):
     """The page was opened with a scan left, and another tab used it."""
     page = visit(1, refused=True)

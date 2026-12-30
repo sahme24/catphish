@@ -269,6 +269,7 @@ p{text-wrap:pretty;}
 .nav-right{display:flex;align-items:center;gap:10px;justify-self:end;}
 .nav-right .text-link{font-family:var(--font-body);font-size:0.9375rem;font-weight:600;color:var(--ink);}
 .nav-right .text-link:hover{color:var(--ink);text-decoration:none;}
+.navbar:not(.overlay) .nav-right .text-link:hover{text-decoration:underline;text-underline-offset:4px;}
 /* The landing page's "Add to Chrome" (index.html). Narrower windows have the
    same button a few lines down, so the bar leaves it out there. */
 .nav-ext{white-space:nowrap;margin-left:8px;}
@@ -294,6 +295,7 @@ p{text-wrap:pretty;}
 .navbar.overlay .welcome,
 .navbar.overlay .welcome b{color:#FFFFFF;}
 .navbar.overlay .theme-toggle{border-color:rgba(255,255,255,0.24);color:rgba(255,255,255,0.86);}
+.navbar.overlay .theme-toggle:hover{border-color:rgba(255,255,255,0.6);color:#FFFFFF;}
 
 /* --------------------------------------------------------------- buttons */
 .btn{
@@ -307,6 +309,8 @@ p{text-wrap:pretty;}
   text-decoration:none;
 }
 .btn:hover{background:var(--panel);color:var(--ink);text-decoration:none;}
+/* On a panel that is the panel's own colour, so go one step further. */
+:where(.panel) .btn:hover{background:var(--line);}
 :root[data-theme="light"] .btn:not(.primary):not(.light):hover{background:var(--bg-soft);}
 .btn:active{transform:scale(0.98);}
 .btn.primary{background:var(--primary);color:var(--primary-ink);border-color:var(--primary);}

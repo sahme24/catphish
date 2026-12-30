@@ -44,6 +44,7 @@
     padding: 16px 0; cursor: pointer; list-style: none; font-weight: 600;
   }
   .faq-list summary::-webkit-details-marker { display: none; }
+  @media (hover: hover) { .faq-list summary:hover { text-decoration: underline; text-underline-offset: 4px; } }
   .faq-list summary::after {
     content: ""; flex: none; width: 8px; height: 8px; margin: -4px 4px 0;
     border: solid var(--dim); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
