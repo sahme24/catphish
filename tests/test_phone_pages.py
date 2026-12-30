@@ -133,6 +133,21 @@ def test_add_to_home_screen_names_the_button_safari_has_today():
         assert re.search(r"First tap the (<strong>)?More(</strong>)? button \(•••\) by the address bar", text), name
 
 
+def test_the_sign_in_code_is_big_on_a_small_phone(visit):  # noqa: F811
+    """The box that stops Safari zooming in must not shrink the six digits."""
+    page = visit("/login", width=320, user_agent=PHONE, has_touch=True, is_mobile=True)
+    page.evaluate("document.getElementById('emailSent').hidden = false")   # the step after an address is given
+    page.fill("#codeInput", "888888")
+    size, fits = page.locator("#codeInput").evaluate(
+        "e => [parseFloat(getComputedStyle(e).fontSize), e.scrollWidth <= e.clientWidth]")
+    assert size >= 28 and fits, (size, fits)
+
+
+def test_the_screenshot_hint_names_every_kind_of_picture():
+    hints = re.findall(r"Or upload a screenshot of the text \(([^·]+) ·", (STATIC / "scan.html").read_text(encoding="utf-8"))
+    assert len(hints) == 2 and set(hints) == {"PNG, JPEG, WebP, GIF"}, hints
+
+
 def test_every_screenshot_picker_takes_the_same_pictures_as_the_server():
     """The server reads PNG, JPEG, WebP and GIF screenshots, so every way in offers all four."""
     scan = (STATIC / "scan.html").read_text(encoding="utf-8")

@@ -515,8 +515,9 @@ table.data tbody tr:hover{background-color:var(--bg-soft);}
   .theme-toggle{width:44px;height:44px;}
   .nav-links a{min-height:44px;display:inline-flex;align-items:center;}
   .nav-links a.active::after{bottom:6px;}
-  /* Safari zooms the page in when a box with letters under 16px is tapped. */
-  :root :is(input:is([type=text],[type=email],[type=password],[type=tel],[type=search],[type=number],[type=url],:not([type])),
+  /* Safari zooms the page in when a box with letters under 16px is tapped.
+     The sign-in code box is left out: its digits are much bigger already. */
+  :root :is(input:is([type=text],[type=email],[type=password],[type=tel],[type=search],[type=number],[type=url],:not([type])):not(.code-input),
   select,textarea){font-size:max(1rem,16px);}
   .nav-right .text-link{min-height:44px;display:inline-flex;align-items:center;padding:0 4px;}
   .brand{min-height:44px;}
