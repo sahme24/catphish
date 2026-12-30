@@ -4,10 +4,12 @@ and the answer comes. Nobody has to add or download anything first."""
 
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
 from test_scan_page_browser import PHONE, SHOT, TEXT, result, scan_page, site  # noqa: F401  (three of them are fixtures)
+from test_trick_page import scam  # noqa: F401  (a fixture: an answer with a circled page)
 from threadline import db
 
 STATIC = Path(__file__).resolve().parents[1] / "static"
@@ -379,37 +381,51 @@ def test_no_page_sends_people_to_a_download_first(name):
     assert not re.search(r"quick check|apple shortcut|iphone shortcut|\.shortcut\b", page, re.I)
 
 
-PHONE_EMAIL = ("From: TD Bank <alerts@td-secure.example>\nTo: you@home.example\nSubject: Your account is on hold\n\n"
-               "We noticed unusual sign-in activity. Confirm your details today: https://td-secure.example/confirm")
-PHONE_TEXTS = [TEXT, "From: Mom\nCall me when you land, love you",
+# Scam texts and ordinary ones that open with lines an email has too.
+LIKE_AN_EMAIL = "From: Canada Post\nDate: Monday\nYour parcel is held. Pay $1.99 today: https://parcel.example/pay"
+PHONE_TEXTS = [TEXT, LIKE_AN_EMAIL, "Received: 1 parcel\nLink: https://parcel.example/pay",
+               "From: Mom\nCall me when you land, love you",
                "Your parcel from: Canada Post is held. Subject: a $1.99 fee. Pay at https://parcel.example/pay"]
+SENDER = "+15550199988"
 
 
-@pytest.mark.parametrize("words, kind", [(PHONE_EMAIL, "email")] + [(words, "sms") for words in PHONE_TEXTS])
-def test_a_copied_email_is_checked_as_an_email_and_a_text_as_a_text(home, words, kind):
-    """A phone has no Email and Text switch, so a pasted email's own lines say what it is."""
+@pytest.mark.parametrize("words", PHONE_TEXTS)
+def test_a_copied_message_is_checked_as_a_text(home, words):
     page = home("done")
     _copy(page, plain=words)
     page.tap("#askPaste")
     page.locator("#results").wait_for()
-    assert [(m["raw"], m["kind"]) for m in page.evaluate("sent")] == [(words, kind)]
-
-
-RAW_EMAIL = ("Authentication-Results: mx.example; spf=fail dkim=fail dmarc=fail\nFrom: Canada Post <notice@cp-parcel.example>\n"
-             "Subject: Your parcel is on hold\n\nPay the redelivery fee here: https://cp-parcel.example/pay")
+    assert [(m["raw"], m["kind"]) for m in page.evaluate("sent")] == [(words, "sms")]
 
 
 @pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
-@pytest.mark.parametrize("words, kind", [(PHONE_EMAIL, "email"), (RAW_EMAIL, "email")]
-                         + [(words, "sms") for words in PHONE_TEXTS])
-def test_an_email_typed_in_on_a_phone_is_checked_as_an_email(home, site, words, kind, agent):  # noqa: F811
+def test_a_typed_message_is_checked_as_a_text_with_its_sender(home, site, agent):  # noqa: F811
     page = home("done", agent=agent)
     page.goto(site[1] + "/scan", wait_until="networkidle")
     page.tap("#quickType")
-    page.fill("#rawInput", words)
+    page.fill("#rawInput", LIKE_AN_EMAIL)
+    page.fill("#smsSender", SENDER)
     page.tap("#analyze")
     page.locator("#results").wait_for()
-    assert [(m["raw"], m["kind"]) for m in page.evaluate("sent")] == [(words, kind)]
+    assert [(m["raw"], m["kind"], m["sender"]) for m in page.evaluate("sent")] == [(LIKE_AN_EMAIL, "sms", SENDER)]
+
+
+# The smallest GIF there is.
+GIF = "R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
+
+
+def test_a_copied_gif_is_checked_like_any_picture(home, result):  # noqa: F811
+    page, seen = home("done"), []
+
+    def answer(route):
+        seen.append(route.request.post_data_buffer)
+        route.fulfill(json=result)
+    page.route("**/api/scan/image", answer)
+    page.evaluate("""data => { navigator.clipboard.read = async () => [{types: ["image/gif"],
+      getType: async type => new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))], {type})}]; }""", GIF)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert len(seen) == 1 and b"image/gif" in seen[0] and b"GIF89a" in seen[0]
 
 
 # Puts a message in this browser the way static/sw.js does for a share from Android.
@@ -540,9 +556,294 @@ def test_a_computer_keeps_back_as_it_was(scan_page):  # noqa: F811
     assert page.evaluate("[history.length, history.state]") == [before, None]
 
 
-def test_telling_an_email_from_a_text_stays_quick_on_any_paste(scan_page):
-    """Every paste on a phone is read for an email's lines, so none may take long."""
+def _scanner(home, site, *plan, agent=PHONE):  # noqa: F811
+    """The scan page, with the home page behind it for Back to leave to."""
+    page = home(*plan, agent=agent)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    return page
+
+
+def _pasted(page, words=TEXT):
+    _copy(page, plain=words)
+    page.tap("#quickPaste")
+    page.locator("#results").wait_for()
+
+
+def _typed(page, words=TEXT, sender=SENDER):
+    page.tap("#quickType")
+    page.fill("#rawInput", words)
+    page.fill("#smsSender", sender)
+
+
+def _form(page):
+    page.locator("#rawInput").wait_for()
+    return page.locator("#rawInput").input_value(), page.locator("#smsSender").input_value()
+
+
+def _only_the_step(page):
+    """Nothing of a message is ever written into the browser's history."""
+    assert page.evaluate("JSON.stringify(history.state)") in ("null", '{"scanAway":true}')
+
+
+def _leaves(page, site):  # noqa: F811
+    """One press of Back goes to the page before the scanner."""
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+@pytest.fixture
+def offered(scam):  # noqa: F811
+    """An answer with a circled fake page, a link we skipped, and what the server signed."""
+    scam["open_links"] = {"ticket": "offer-1", "more": [],
+                          "links": [{"domain": "claim.example", "defanged": "hxxps://claim[.]example/x", "opened": False}]}
+    scam["case_ticket"] = {"signed": "case-1"}
+    scam["case_id"] = "the-first-one"
+    return scam
+
+
+def _answered(scan_page, *answers, permissions=CLIPBOARD):  # noqa: F811
+    page = scan_page("refuse", answers=[{"json": answer} for answer in answers], user_agent=IPHONE,
+                     viewport={"width": 390, "height": 760}, has_touch=True, reduced_motion="reduce",
+                     permissions=permissions)
+    _typed(page)
+    page.tap("#analyze")
+    page.locator("#results").wait_for()
+    return page
+
+
+def _open_button(page):
+    return page.get_by_role("button", name=re.compile("^Open it anyway: link 1"))
+
+
+def _opened(case):
+    return {"case": {key: case[key] for key in ("outcome", "verdict", "verdict_label")},
+            "page": {"url": "https://claim.example/x", "domain": "claim.example", "threat_level": "malicious"},
+            "open_links": {"ticket": "offer-2", "links": [], "more": []}, "case_ticket": {"signed": "case-2"}}
+
+
+def test_forward_brings_the_answer_back_with_everything_on_it(scan_page, offered):  # noqa: F811
+    page, asked = _answered(scan_page, offered), []
+    for _ in range(2):
+        page.go_back()
+        assert _on_the_buttons(page)
+        assert not page.locator("#verdict").is_visible() and page.locator("#caseId").inner_text() == ""
+        page.go_forward()
+        page.locator("#results").wait_for()
+    assert page.locator("#verdict").is_visible() and page.locator("#pageTitle").inner_text() == "Your result"
+    assert page.locator("#trickPanel").is_visible() and page.locator(".tk-ring").count() == 3
+    assert page.locator("#sandboxShots .shot").count() == 2 and _open_button(page).is_visible()
+    assert page.evaluate("caseTicket") == {"signed": "case-1"}
+    kept = page.evaluate("JSON.stringify(currentCase)")
+    assert not any(part in kept for part in ('"trick"', '"open_links"', '"case_ticket"'))
+    _only_the_step(page)
+
+    def answer(route):
+        asked.append(route.request.post_data_json)
+        route.fulfill(json=_opened(offered))
+    page.route("**/api/open-link", answer)
+    _open_button(page).tap()
+    page.get_by_text("The result above now includes it.").wait_for()
+    assert asked == [{"ticket": "offer-1", "link": 0}]
+
+
+def test_an_answer_that_comes_after_back_waits_with_the_result(scan_page, offered):  # noqa: F811
+    page, held = _answered(scan_page, offered), []
+    page.route("**/api/open-link", held.append)
+    _open_button(page).tap()
+    page.wait_for_timeout(200)
+    page.go_back()
+    assert _on_the_buttons(page)
+    held[0].fulfill(json=_opened(offered))
+    page.wait_for_timeout(300)
+    assert _on_the_buttons(page) and not page.locator("#verdict").is_visible()
+    assert page.locator("#said").inner_text() == ""
+    page.go_forward()
+    page.locator("#results").wait_for()
+    assert "The result above now includes it." in page.locator("#askStatus").inner_text()
+    assert page.locator("#verdict").is_visible() and page.evaluate("caseTicket") == {"signed": "case-2"}
+
+
+def test_an_old_answer_never_lands_on_the_next_message(scan_page, offered, result):  # noqa: F811
+    page, held = _answered(scan_page, offered, result), []
+    page.route("**/api/open-link", held.append)
+    _open_button(page).tap()
+    page.wait_for_timeout(200)
+    page.go_back()
+    _pasted(page, "Lunch at noon tomorrow?")
+    held[0].fulfill(json=_opened(offered))
+    page.wait_for_timeout(300)
+    assert page.evaluate("currentCase.case_id") == result["case_id"]
+    assert not page.locator("#askPanel").is_visible() and not page.locator("#trickPanel").is_visible()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#results").wait_for()
+    assert page.locator("#caseId").inner_text() == f"Case #{result['case_id']}"
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_the_typed_sender_is_still_there_after_back_and_forward(home, site, agent):  # noqa: F811
+    page = _scanner(home, site, "done", agent=agent)
+    _typed(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER)
+    _only_the_step(page)
+
+
+def test_a_new_form_starts_empty_after_back(home, site):  # noqa: F811
+    page = _scanner(home, site, "done")
+    _typed(page)
+    page.go_back()
+    page.tap("#quickType")
+    assert _form(page) == ("", "")
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_during_a_typed_check_keeps_what_was_typed(home, site):  # noqa: F811
+    page = _scanner(home, site, "line")
+    _typed(page)
+    page.tap("#analyze")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER)
+    assert page.locator("#analyze").inner_text() == "Check it" and page.locator("#analyze").is_enabled()
+    page.evaluate("window.turn && turn()")
+    page.wait_for_timeout(300)
+    assert not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible()
+
+
+def test_forward_after_back_stopped_a_check_does_no_harm(home, site):  # noqa: F811
+    page = _scanner(home, site, "line")
+    _copy(page, plain=TEXT)
+    page.tap("#quickPaste")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+@pytest.mark.parametrize("button", ["#newCase", "#scanAnother"])
+def test_after_starting_another_message_one_back_leaves(home, site, button):  # noqa: F811
+    page = _scanner(home, site, "done")
+    _pasted(page)
+    page.locator(button).tap()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+@pytest.mark.parametrize("on", ["form", "answer"])
+def test_after_a_reload_one_back_leaves(home, site, on):  # noqa: F811
+    page = _scanner(home, site, "done")
+    _typed(page) if on == "form" else _pasted(page)
+    page.reload(wait_until="networkidle")
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_after_a_lost_connection_leaves_with_the_words_still_there(home, site):  # noqa: F811
+    page = _scanner(home, site, "refuse")
+    _copy(page, plain=TEXT)
+    page.route("**/api/scan", lambda route: route.abort("internetdisconnected"))
+    page.tap("#quickPaste")
+    page.locator("#quickNote .btn").wait_for()      # Try again
+    page.evaluate("""addEventListener("pagehide", () =>
+      sessionStorage.setItem("left-with", document.getElementById("quickNote").textContent))""")
+    _leaves(page, site)
+    assert "couldn't reach CatPhish" in page.evaluate("sessionStorage.getItem('left-with') || ''")
+
+
+def _share(page, site, way, picture=False):  # noqa: F811
+    if way == "shared":
+        page.evaluate(SHARE, ["" if picture else TEXT, picture])
+        page.goto(site[1] + "/scan?shared=1", wait_until="networkidle")
+    else:
+        page.goto(site[1] + "/scan#text=" + quote(TEXT), wait_until="networkidle")
+    page.locator("#sharedNotice").wait_for()
+
+
+@pytest.mark.parametrize("way", ["shared", "linked"])
+def test_back_keeps_a_message_that_arrived_from_elsewhere(home, site, way):  # noqa: F811
+    page = home("done", agent=PHONE)
+    _share(page, site, way)
+    page.fill("#smsSender", SENDER)
+    page.go_back()
+    assert _on_the_buttons(page) and not page.locator("#sharedNotice").is_visible()
+    page.go_forward()
+    assert _form(page) == (TEXT, SENDER) and page.locator("#sharedNotice").is_visible()
+    _only_the_step(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+def test_back_keeps_a_screenshot_that_was_shared_in(home, site):  # noqa: F811
+    page = home("done", agent=PHONE)
+    _share(page, site, "shared", picture=True)
+    page.locator("#sharedShot").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#sharedShot").wait_for()
+    assert page.evaluate("document.getElementById('smsShot').files.length") == 1
+
+
+@pytest.mark.parametrize("over", ["buttons", "an answer"])
+def test_back_from_a_link_opened_in_the_open_scanner(home, site, over):  # noqa: F811
+    page = _scanner(home, site, "done")
+    if over == "an answer":
+        _pasted(page, "Lunch at noon tomorrow?")
+    page.evaluate("words => { location.hash = '#text=' + encodeURIComponent(words); }", TEXT)
+    page.locator("#sharedNotice").wait_for()
+    page.wait_for_timeout(200)
+    assert _form(page) == (TEXT, "") and "#" not in page.url
+    _only_the_step(page)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    assert _form(page) == (TEXT, "")
+    page.go_back()
+    assert _on_the_buttons(page)
+    _leaves(page, site)
+
+
+# A photo with detail everywhere, and a picture with see-through parts.
+NOISE = """async side => {
+  const canvas = document.createElement("canvas"); canvas.width = canvas.height = side;
+  const pen = canvas.getContext("2d"), noise = pen.createImageData(side, side);
+  for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256 | 0;
+  pen.putImageData(noise, 0, 0);
+  const photo = await new Promise(done => canvas.toBlob(done, "image/png"));
+  const small = await fitPicture(new File([photo], "photo.png", {type: "image/png"}));
+  const seen = await createImageBitmap(small);
+  return [photo.size, small.size, seen.width * seen.height];
+}"""
+SEE_THROUGH = """async () => {
+  const canvas = document.createElement("canvas"); canvas.width = canvas.height = 3000;
+  const pen = canvas.getContext("2d");
+  pen.fillStyle = "#000"; pen.fillRect(1000, 1000, 1000, 1000);
+  const picture = await new Promise(done => canvas.toBlob(done, "image/png"));
+  const small = await createImageBitmap(await fitPicture(new File([picture], "a.png", {type: "image/png"})));
+  const out = document.createElement("canvas"); out.width = small.width; out.height = small.height;
+  const look = out.getContext("2d"); look.drawImage(small, 0, 0);
+  return [[5, 5], [small.width / 2, small.height / 2]].map(([x, y]) => look.getImageData(x, y, 1, 1).data[0]);
+}"""
+
+
+def test_a_detailed_photo_is_always_made_small_enough_to_send(scan_page):  # noqa: F811
     page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
-    for words in ['"\\n".repeat(20000)', '"\\n \\n>".repeat(7000)', '" ".repeat(20000)', '"From: x ".repeat(2000)']:
-        took = page.evaluate(f"() => {{ const t = Date.now(); readsAsEmail({words}); return Date.now() - t; }}")
-        assert took < 100, (words[:20], took)
+    before, after, pixels = page.evaluate(NOISE, 2800)
+    assert before > 5 * 1024 * 1024 and after <= 5 * 1024 * 1024 and pixels >= 1_000_000
+
+
+def test_see_through_parts_of_a_big_picture_turn_white_not_black(scan_page):  # noqa: F811
+    page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
+    corner, middle = page.evaluate(SEE_THROUGH)
+    assert corner > 240 and middle < 15

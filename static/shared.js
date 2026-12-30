@@ -81,7 +81,7 @@ const CatPhish = {
   async readCopied() {
     let text = "", html = "", picture = null;
     for (const item of await navigator.clipboard.read()) {
-      const type = item.types.find(t => /^image\/(png|jpeg|webp)$/.test(t));
+      const type = item.types.find(t => /^image\/(png|jpeg|webp|gif)$/.test(t));
       if (item.types.includes("text/plain")) text += await (await item.getType("text/plain")).text();
       else if (type) picture = await item.getType(type);
       if (item.types.includes("text/html")) html += await (await item.getType("text/html")).text();
