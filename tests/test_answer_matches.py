@@ -13,8 +13,9 @@ from test_email_stories import ORDINARY
 import app as app_module
 import test_senders
 from quick_db import no_disk_wait
-from threadline import agent, ai, db, gmail_addon, open_link, outcome, redirects, reputation, sandbox, scanner, wording
+from threadline import agent, ai, db, gmail_addon, open_link, outcome, redirects, reputation, sandbox, scanner, sms, wording
 from threadline.models import BAD, INFO, WARN, Finding
+from threadline.report import markdown_report as report_of
 
 CALM = {"risk_score": 0, "confidence": "HIGH", "summary": "This is genuine.",
         "actions": ["Open the link and sign in."], "scam_type": "other"}
@@ -232,6 +233,24 @@ def test_words_like_ours_from_an_ai_are_the_ai_s(ours):
     assert told["summary"] == f"{ai.NOTE} {opinion['summary']}" and told["summary"].endswith("Do not pay.")
     calm = ai.agree_with_result({**opinion, "risk_score": 0}, outcome.NOTHING_FOUND)
     assert (calm["summary"], calm["actions"], calm[ai.OURS]) == (opinion["summary"], CALM["actions"], False)
+
+
+def test_an_ai_s_steps_are_only_words():
+    """A step that isn't words is dropped, so none can bring our line with it."""
+    calm = ai.agree_with_result({**CALM, "actions": [[ai.NOTE], 5, "Check the sender."]}, outcome.NOTHING_FOUND)
+    assert calm["actions"] == ["Check the sender."]
+
+
+def test_a_report_shows_the_ai_words_below_the_steps_and_as_written():
+    """As on the website, the AI's words after our line come below what to do. A Markdown
+    viewer shows them as written: no character code or tag of theirs turns into something else."""
+    case = sms.scan_sms("Your parcel is held. Pay the fee at http://parcels.example/pay", offline=True)
+    written = f"{ai.NOTE} It says <b>pay now</b>. These are the AI review&#39;s own words. Cash & carry."
+    report = report_of(case, ai_summary=written, label=outcome.LABELS[outcome.LIKELY_SCAM])
+    assert report.index("## 1. Message Details") < report.index("## Why This Result") < report.index("## Automated Scan Details")
+    assert "&lt;b>pay now&lt;/b>" in report and "AI review&amp;#39;s" in report and "Cash & carry." in report
+    calm = report_of(case, ai_summary="Looks routine.", label=outcome.LABELS[outcome.NOTHING_FOUND])
+    assert calm.index("## Why This Result") < calm.index("## 1. Message Details")
 
 
 def test_the_steps_of_an_ai_never_carry_our_line():
