@@ -2070,7 +2070,7 @@ function answerLost(link){
     c.left_device.push({to: "The linked websites",
                         what: "Maybe a visit from our server to the link you asked us to open."});
   // In the saved report the domain is shown as written, and can't be pressed.
-  const written = "`" + String(link.domain).replace(/[`\s]+/g, "").replace(".", "[.]") + "`";
+  const written = "`" + String(link.domain).replace(/[\x60\s]+/g, "").replace(".", "[.]") + "`";
   c.report_markdown = `**${say(written)}**\n\n${c.report_markdown || ""}`;
   link.opened = true;   // not listed as skipped any more
   retireOffer();
