@@ -256,7 +256,7 @@
      (.typing), or when a message was shared in (.shared). */
   .quick,#quickBack,#quickTerms{display:none;}
   html[data-device="phone"] .quick{display:block;}
-  html[data-device="phone"] #intake.typing:not(.shared) #quickBack{display:block;}
+  html[data-device="phone"] #intake.typing #quickBack{display:block;}
   html[data-device="phone"] #intake .panel-body{display:flex;flex-direction:column;}
   html[data-device="phone"] #intake.typing #rawInput{order:1;margin-bottom:14px;min-height:150px !important;font-size:1rem;}
   html[data-device="phone"] #intake.typing #senderRow{order:2;max-width:none;}
@@ -532,7 +532,7 @@
           <button type="button" id="quickType">Type it in instead</button>
           <button type="button" id="quickExample">See an example</button>
         </div>
-        <input type="file" id="quickFile" accept="image/png,image/jpeg,image/webp" class="hidden" aria-label="Choose a screenshot">
+        <input type="file" id="quickFile" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" aria-label="Choose a screenshot">
       </div>
       <!-- Only after a share from an Android phone; see takeShared(). -->
       <div id="sharedNotice" class="hidden" role="status" style="margin-bottom:14px;padding:12px 14px;border-radius:10px;border:1px solid var(--line-strong);font-size:0.875rem;line-height:1.55;">
@@ -1137,6 +1137,19 @@ function readsAsText(raw) {
   return !(EMAIL_HEADER.test(text) || lines.size > 1 || PASSED_ON.test(text) || EMAIL_CODE.test(text));
 }
 
+/* A phone has no Email and Text switch, so a pasted email has to show itself:
+   two of its lines on top ("From:" and "Subject:", say), a line only email has,
+   or a forwarded email's line. One "From:" can start a text too. Any length of
+   paste comes here, so no pattern reaches past the end of a line. */
+const EMAIL_ONLY = /^(received|reply-to|return-path|delivered-to|message-id|mime-version|content-type|authentication-results|dkim-signature)[ \t]*:/im;
+const EMAIL_TOP = /^[>* \t\u00a0]*(from|subject|to|cc|date|sent|de|à|objet|envoyé|von|an|betreff|gesendet|para|asunto|enviado|fecha|assunto|data|da|a|oggetto|inviato)\*?[ \t\u00a0]*:/gim;
+const FORWARDED = /^[> \t]*-{2,}[ \t]*(forwarded message|original message|message transféré|message d.origine|weitergeleitete nachricht|ursprüngliche nachricht|mensaje (reenviado|original)|mensagem (encaminhada|original)|messaggio (inoltrato|originale))/im;
+function readsAsEmail(raw) {
+  const text = raw.trim();
+  const lines = new Set([...text.matchAll(EMAIL_TOP)].map(m => m[1].toLowerCase()));
+  return lines.size > 1 || EMAIL_ONLY.test(text) || FORWARDED.test(text);
+}
+
 function kindNote(checked = false) {
   $("kindNote").classList.toggle("hidden", !tookForText);
   $("kindSaid").textContent = !tookForText ? ""
@@ -1483,7 +1496,8 @@ function openTyping(words, text = "") {
 }
 
 $("quickBack").onclick = () => {
-  $("intake").classList.remove("typing");
+  $("intake").classList.remove("typing", "shared");
+  clearShot();
   $("rawInput").value = "";
   $("smsSender").value = "";
   setScanError("");
@@ -1558,12 +1572,12 @@ async function quickTake(copied) {
   const why = holdBack(text);
   if (why) { openTyping(why, text); return; }
   const email = emailFrom(html);
-  await quickRun(email ? "email" : "sms", email || text);
+  await quickRun(email || readsAsEmail(text) ? "email" : "sms", email || text);
 }
 
 /* Phone photos can be bigger than the server reads (5 MB, 8.5 megapixels),
    so a big one is made smaller here first. A screenshot already fits. */
-async function quickPicture(file) {
+async function fitPicture(file, name = "screenshot") {
   let shot = file;
   try {
     const bitmap = await createImageBitmap(file);
@@ -1576,7 +1590,11 @@ async function quickPicture(file) {
       shot = await new Promise(done => canvas.toBlob(done, "image/jpeg", 0.9)) || file;
     }
   } catch { /* the server says what's wrong with it */ }
-  await quickRun("sms", "", new File([shot], "screenshot", { type: shot.type }));
+  return new File([shot], name, { type: shot.type });
+}
+
+async function quickPicture(file) {
+  await quickRun("sms", "", await fitPicture(file));
 }
 
 $("quickPaste").onclick = quickPaste;
@@ -1610,7 +1628,7 @@ function offerToKeep() {
   $("keepHow").textContent = android
     ? "Add it to your phone, and you can also share a screenshot straight to CatPhish."
       + (prompt ? "" : " Open your browser’s ⋮ menu and choose Add to Home screen.")
-    : "Tap your browser’s Share button, then Add to Home Screen. Don’t see Share? First tap the button at the left end of the address bar. Next time, tap the cat.";
+    : "Tap your browser’s Share button, then Add to Home Screen. Don’t see Share? First tap the More button (•••) by the address bar. Next time, tap the cat.";
   $("keepAdd").classList.toggle("hidden", !prompt);
   $("keepAdd").onclick = () => {
     CatPhish.installPrompt = null;   // each prompt works once
@@ -1684,6 +1702,7 @@ function offerToKeep() {
     note(`This is the text you shared. Read it over, then tap Check it. ${sender}`);
     return;
   }
+  shot = await fitPicture(shot, shot.name);   // as big as a picked one may be
   const picked = new DataTransfer();
   picked.items.add(shot);
   $("smsShot").files = picked.files;
@@ -2457,7 +2476,8 @@ $("analyze").onclick = async () => {
 
   const payload = {
     raw,
-    kind,
+    // A phone has no Email and Text switch, so an email pasted there is sent as one.
+    kind: onPhone && kind === "sms" && readsAsEmail(raw) ? "email" : kind,
     sender: $("smsSender").value,
   };
 
