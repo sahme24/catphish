@@ -1,0 +1,117 @@
+/* "Try it here" on the front page: the inbox and the answer. The orange box
+   around them is in index.html, which loads this file and try-it-here.js when
+   somebody scrolls. The mail is white in both themes, as most is. */
+.stage .lynx { fill: none; stroke: currentColor; stroke-width: 4.2; stroke-linecap: round; stroke-linejoin: round; }
+.mail { display: grid; grid-template-columns: 20rem minmax(0, 1fr); }
+.inbox { margin: 0; padding: 0; list-style: none; border-right: 1px solid #E8E8E8; background: #FAFAFA; }
+.inbox button {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; width: 100%; padding: 16px 20px;
+  border: 0; border-bottom: 1px solid #E8E8E8; background: none; color: #5A5A5A;
+  font: 400 0.875rem/1.45 var(--font-body); text-align: left; cursor: pointer;
+  transition: background-color 0.15s var(--ease);
+}
+.inbox button:hover { background: #F0F0F0; }
+.inbox button[aria-current="true"] { background: #FFFFFF; box-shadow: inset 3px 0 0 #0F0F0F; }
+.inbox b { color: #0F0F0F; font-size: 0.9375rem; font-weight: 600; }
+.inbox time { font-variant-numeric: tabular-nums; }
+.inbox .line { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox .line.first { color: #0F0F0F; }
+/* The answer lies beside the words, or under them on a narrow screen. */
+.reader { position: relative; display: grid; grid-template: 1fr / minmax(0, 1fr); min-width: 0; }
+.reader .words { grid-area: 1 / 1; }
+.back { display: none; }
+/* Narrow enough that the answer card never covers the words. */
+.message { padding: 32px; max-width: min(30rem, 100% - 22.5rem - 32px); }
+.message p { margin: 20px 0 0; }
+.message .subject { margin: 0 0 20px; color: #0F0F0F; font-family: var(--font-body); font-size: 1.5625rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.message .subject:focus-visible { outline-offset: 3px; }   /* around the words, not across them */
+.from { display: flex; align-items: center; gap: 12px; font-size: 0.9375rem; line-height: 1.3; }
+.from b { font-weight: 600; }
+.from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 1.0625rem/40px var(--font-body); font-style: normal; text-align: center; }
+.from span { color: #5A5A5A; overflow-wrap: anywhere; }
+.pay { display: inline-block; margin-top: 22px; padding: 12px 20px; border-radius: 6px; background: #2456C9; color: #FFFFFF; font-weight: 600; }
+.stage [hidden] { display: none; }
+.result-card {
+  position: relative; grid-area: 1 / 1; align-self: end; justify-self: end; margin: 24px 24px 40px; width: 22.5rem;
+  padding: 18px 18px 8px; border: 1px solid #3D3D3D; border-radius: 14px;
+  background: #0A0A0A; color: #F6F6F6;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28); font-size: 0.875rem; line-height: 1.45;
+}
+.result-card .top { display: flex; align-items: center; gap: 7px; margin-bottom: 14px; color: #A8A8A8; font-size: 0.8125rem; font-weight: 500; }
+.result-card .top .lynx { width: 17px; height: 17px; color: var(--cat); }
+.result-card .top button { position: relative; margin: -8px -8px -8px auto; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; font: 400 1.25rem/1 Arial, sans-serif; cursor: pointer; }
+#demo .result-card .top button::after { content: ""; position: absolute; inset: -6px; }
+.result-card .top button:hover { color: #FFFFFF; }
+.result-card :focus-visible { outline-color: #FFFFFF; }
+.result-card .answer { margin: 0; color: #FF6257; font-family: var(--font-display); font-size: 2.75rem; font-weight: 700; line-height: 0.95; letter-spacing: -0.03em; }
+.result-card.ok .answer { color: #43C774; }
+.result-card .do { margin: 8px 0 14px; color: #A8A8A8; }
+.result-card ul { margin: 0; padding: 0; list-style: none; }
+.result-card li { display: grid; grid-template-columns: 1.125rem 1fr; gap: 0 8px; padding: 9px 0; border-top: 1px solid #2A2A2A; }
+.result-card li svg { width: 0.9375rem; height: 0.9375rem; margin-top: 0.1875rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.result-card li b { font-weight: 600; }
+.result-card li span { grid-column: 2; color: #A8A8A8; font-size: 0.8125rem; }
+.result-card .x { color: #FF6257; }
+.result-card .y { color: #43C774; }
+.cat-badge {
+  position: absolute; right: 24px; bottom: 28px; display: flex; align-items: center; gap: 10px;
+  height: 48px; padding: 0 18px 0 10px; border: 0; border-radius: 24px;
+  background: var(--cat); color: var(--cat-ink); font: 600 0.9375rem/1 var(--font-body); cursor: pointer;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); transition: background-color 0.15s var(--ease);
+}
+.cat-badge:hover { background: #FF9C49; }
+.cat-badge[aria-disabled] { cursor: default; }
+.cat-badge .lynx { width: 28px; height: 28px; }
+/* It plays by itself while it is on screen: see guide() in the script. The
+   cat's paw is drawn over it and never takes a click. */
+.inbox button, .back { position: relative; }
+.ghost {
+  position: absolute; z-index: 3; left: 0; top: 0; width: 0; height: 0; pointer-events: none;
+  opacity: 0; transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1), opacity 0.3s;
+}
+.ghost.on { opacity: 1; }
+.ghost svg { position: absolute; left: -26px; top: -16px; width: 52px; height: 1400px; transform-origin: 26px 16px; rotate: var(--lean); transition: scale 0.12s; }
+.ghost::before { content: ""; position: absolute; left: -36px; top: -36px; width: 72px; height: 72px; border: 3px solid var(--cat); border-radius: 50%; background: rgba(255, 140, 43, 0.3); opacity: 0; }
+.ghost.down::before { animation: ringOut 0.45s ease-out; }
+.ghost.down svg { scale: 0.88; }
+@keyframes ringOut { from { transform: scale(0.15); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+.inbox button.near { background: #F0F0F0; }
+.cat-badge.near { background: #FF9C49; }
+#demoEyes { transition: transform 0.15s ease-out; }
+.stage.playing #demoEyes { transition: transform 0.75s cubic-bezier(0.5, 0, 0.2, 1); }
+/* After the visitor takes over, a round pulse marks the next step. */
+.inbox .next-step::before, .inbox .next-step::after, .back.next-step::before, .back.next-step::after {
+  content: ""; position: absolute; right: 22px; top: calc(50% - 7px); width: 14px; height: 14px; border-radius: 50%; background: var(--cat);
+}
+.inbox .next-step::before, .back.next-step::before { animation: ping 1.5s cubic-bezier(0, 0, 0.2, 1) infinite; }
+.inbox .next-step .line { padding-right: 40px; }
+.back.next-step::before, .back.next-step::after { right: -26px; }
+.cat-badge.next-step { z-index: 1; }
+.cat-badge.next-step::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 24px; background: var(--cat); animation: catPulse 1.5s ease-out infinite; }
+@keyframes ping { 80%, to { transform: scale(2); opacity: 0; } }
+@keyframes catPulse {
+  from { transform: scale(1); opacity: 1; }
+  to { transform: scale(1.15, 1.6); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .next-step::before { animation: none !important; opacity: 0.35; }
+  .inbox .next-step::before, .back.next-step::before { transform: scale(2); }
+}
+
+@media (max-width: 77.5em) {
+  /* One pane at a time: the list, or the open email with a way back. */
+  .mail { grid-template-columns: minmax(0, 1fr); }
+  .mail.reading .inbox, .mail:not(.reading) .reader { display: none; }
+  .inbox { border-right: 0; }
+  #demo .inbox .line { padding-right: 56px; }
+  .back { display: inline-flex; align-items: center; gap: 6px; margin: 16px 0 -12px 24px; padding: 8px; border: 0; background: none; color: #5A5A5A; font: 500 0.9375rem/1 var(--font-body); cursor: pointer; }
+  .back svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+}
+@media (max-width: 56.25em) {
+  .reader { grid-template-rows: auto 1fr; }
+  .back { margin-left: 12px; }
+  .message { max-width: 30rem; padding: 22px 20px; }
+  .message .subject { font-size: 1.3125rem; }
+  .result-card { grid-area: 2 / 1; justify-self: stretch; margin: 0 16px 24px; width: auto; padding: 14px 14px 4px; }
+  .cat-badge { right: 16px; bottom: 20px; }
+}
