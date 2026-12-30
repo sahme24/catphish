@@ -19,6 +19,21 @@ SIZES = """() => {
   return sizes;
 }"""
 
+# The same for "Try it here", with the answer to the open email showing.
+TRY_IT_COVERED = """() => {
+  const box = el => el.getBoundingClientRect(), mail = document.querySelector('#demoMail'), card = document.querySelector('#demoCard');
+  const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const out = [];
+  for (const el of document.querySelectorAll('#demo .stage-try > *')) if (over(box(el), box(mail))) out.push(el.textContent);
+  for (const el of document.querySelectorAll('#demoMessage .subject, #demoMessage b, #demoMessage p, #demoMessage .pay')) {
+    const words = document.createRange();
+    words.selectNodeContents(el);
+    if (over(box(words), box(card))) out.push(el.textContent);
+  }
+  if (box(card).bottom > box(mail).bottom || box(card).top < box(mail).top) out.push('the answer is cut off');
+  return out;
+}"""
+
 # What lies over the words of the example, or reaches out of its window.
 COVERED = """() => {
   const out = [];
@@ -87,6 +102,29 @@ def test_the_example_never_covers_its_own_words(visit, width):  # noqa: F811
     page.evaluate(DOUBLE)
     page.wait_for_timeout(200)
     assert page.evaluate(COVERED) == []
+
+
+def _try_it(page):
+    page.locator("#demo").scroll_into_view_if_needed()
+    page.locator("#demoCat").click()
+    page.locator("#demoCard").wait_for(state="visible")
+
+
+@pytest.mark.parametrize("width", [500, 1000, 1280, 1440])
+def test_try_it_here_never_covers_its_own_words(visit, width):  # noqa: F811
+    page = visit("/", width)
+    _try_it(page)
+    assert page.evaluate(TRY_IT_COVERED) == []
+    page.evaluate(DOUBLE)
+    page.wait_for_timeout(200)
+    assert page.evaluate(TRY_IT_COVERED) == []
+
+
+def test_try_it_here_grows_with_the_browsers_letters(visit):  # noqa: F811
+    page = visit("/")
+    _larger_letters(page, "/")
+    _try_it(page)
+    assert page.evaluate(TRY_IT_COVERED) == []
 
 
 def test_the_example_grows_with_the_browsers_letters(visit):  # noqa: F811

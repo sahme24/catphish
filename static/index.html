@@ -286,7 +286,7 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     padding: 56px 0; border-top: 1px solid var(--line);
     scroll-margin-top: 16px;
   }
-  .sheet > section:first-child { border-top: 0; }
+  .sheet > section:first-of-type { border-top: 0; }
   .sheet h2 { font-size: clamp(1.75rem, 2.6vw, 2.25rem); line-height: 1.05; letter-spacing: -0.025em; text-wrap: balance; }
   .sheet p { margin: 0; }
   .sheet .under { margin-top: 12px; color: var(--dim); max-width: 30em; }
@@ -301,6 +301,26 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   dt.ok { color: var(--teal); }
   dd { margin: 0; color: var(--dim); }
   dl.plain dt { font-family: var(--font-body); font-size: inherit; font-weight: 600; line-height: inherit; letter-spacing: 0; }
+
+  /* "Try it here", on computers only. This is the box, at its full height from
+     the start, so nothing moves when the inbox arrives in it: see tryIt(). */
+  .stage {
+    position: relative; overflow: hidden; scroll-margin-top: 16px;
+    display: grid; grid-template: auto 1fr / minmax(0, 1fr); min-height: 40rem; border-radius: 28px;
+    background: var(--cat); color: var(--cat-ink);
+  }
+  .stage :focus-visible { outline-color: #0F0F0F; outline-offset: -3px; }
+  /* The words push the mail down when they need more room. */
+  .stage-try { min-height: 128px; padding: 36px calc(22% + 200px) 5px 56px; }
+  .stage-try h2 { color: inherit; font-size: 1.75rem; }
+  .stage-try p { margin-top: 6px; font-weight: 500; }
+  /* Looks out from behind the mail, however low that starts. */
+  .peek { position: absolute; grid-area: 1 / 1 / 2 / 2; top: calc(100% - 94px); right: 22%; width: 176px; }
+  .peek svg { display: block; width: 100%; }
+  .mail {
+    position: relative; margin: 0 56px -1px; border-radius: 14px 14px 0 0; overflow: hidden;   /* 1px lower, so no orange shows under it */
+    background: #FFFFFF; color: #0F0F0F; font-size: 1rem; line-height: 1.5;
+  }
 
   /* What CatPhish checks: one message goes down through the layers and each
      says what it found. */
@@ -397,8 +417,8 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   /* The floating button: shown once the hero's own buttons have scrolled
-     away, hidden while the picture of the checks or the footer is on screen
-     so it never covers their words. */
+     away, hidden while it would lie over "Try it here", the picture of the
+     checks or the footer, so it never covers their words. */
   .float-cta {
     position: fixed; left: 50%; bottom: 22px; z-index: 30;
     transform: translate(-50%, 200%);
@@ -417,9 +437,15 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
     .sheet { padding: 8px var(--side) 0; }
     .sheet > section { grid-template-columns: minmax(0, 1fr); padding: 32px 0; }
     dl > div { grid-template-columns: 1fr; gap: 4px; }
+    .stage { min-height: 56rem; border-radius: 20px; }
+    .stage-try { padding: 24px 20px 5px; }
+    .stage-try h2 { font-size: 1.5rem; }
+    .peek { display: none; }
+    .mail { margin: 0 20px -1px; }
     .foot-grid { grid-template-columns: 1fr; }
     .foot-cols { grid-template-columns: 1fr 1fr; }
   }
+  @media (max-width: 40em) { .stage { min-height: 64rem; } }
   @media (max-width: 26.25em) {
     .foot-cols { grid-template-columns: 1fr; }
   }
@@ -853,6 +879,16 @@ const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 </div>
 
 <main class="sheet" id="main">
+  <!-- ====================================================== try it here -->
+  <div class="stage for-desktop" id="demo" role="group" aria-labelledby="demoTitle">
+    <div class="stage-try">
+      <h2 id="demoTitle">Try it here</h2>
+      <p>Open an email, then select the cat. These are made-up examples, so nothing is sent.</p>
+    </div>
+    <div class="peek" aria-hidden="true"><svg viewBox="0 0 200 112"><path d="M24 120C17 84 18 50 25 16c17 7 33 19 46 33q29-7 58 0c13-14 29-26 46-33 7 34 8 68 1 104z" fill="#0A0A0A" stroke="#0A0A0A" stroke-width="12" stroke-linejoin="round"/><g fill="#fff"><ellipse cx="68" cy="84" rx="17" ry="15"/><ellipse cx="132" cy="84" rx="17" ry="15"/></g><g id="demoEyes" fill="#0A0A0A"><ellipse cx="70" cy="89" rx="6.5" ry="9"/><ellipse cx="134" cy="89" rx="6.5" ry="9"/></g></svg></div>
+    <div class="mail" id="demoMail"></div>
+  </div>
+
   <!-- ============================================ what the answer means -->
   <section id="answers">
     <div>
@@ -1171,6 +1207,28 @@ const firstScreen = (function () {
   });
 })();
 
+/* "Try it here", on computers. The box is on the page from the start. The inbox
+   in it is fetched with the first scroll, or at once when the box can be seen
+   already, so it never holds up the first screen. */
+(function tryIt() {
+  const demo = document.getElementById("demo");
+  if (document.documentElement.dataset.device !== "desktop") return;
+  let asked = false;
+  const add = (tag, how) => new Promise((done, fail) => {
+    document.head.append(Object.assign(document.createElement(tag), how, { onload: done, onerror: fail }));
+  });
+  function load() {
+    if (asked) return;
+    asked = true;
+    Promise.all([add("link", { rel: "stylesheet", href: "/static/art/try-it-here.css" }), add("script", { src: "/static/art/try-it-here.js" })])
+      .then(() => tryItHere(), () => demo.remove());   // no empty box when it can't be fetched
+  }
+  for (const sign of ["wheel", "scroll", "keydown"]) addEventListener(sign, load, { once: true, passive: true });
+  if (!("IntersectionObserver" in window)) return load();
+  const near = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { near.disconnect(); load(); } });
+  near.observe(demo);
+})();
+
 /* The picture of the checks. "Email" and "Text" show the two messages going
    through the same layers. Each layer moves once, as it comes into view, and
    not at all with less motion. The words are always there; only the line and the
@@ -1202,15 +1260,16 @@ const firstScreen = (function () {
 if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
 
 /* Floating button: visible once the hero buttons have scrolled away, hidden
-   while the picture of the checks or the footer is on screen. */
+   while the picture of the checks or the footer is on screen, or "Try it here"
+   is where the button goes. */
 (function floatingPill() {
   const pill = document.getElementById("floatCta"), store = document.getElementById("getExt");
   if (!store.hidden) Object.assign(pill, { textContent: store.textContent, href: store.href, target: "_blank", rel: "noopener noreferrer" });
   if (!("IntersectionObserver" in window)) return;
   let heroVisible = true;
-  let layersVisible = false, footVisible = false;
+  let demoUnder = false, layersVisible = false, footVisible = false;
   function update() {
-    const show = !heroVisible && !layersVisible && !footVisible;
+    const show = !heroVisible && !demoUnder && !layersVisible && !footVisible;
     pill.classList.toggle("show", show);
     // Only focusable while visible, so keyboard users never tab to a
     // button parked off the bottom of the screen.
@@ -1224,6 +1283,19 @@ if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
   const hero = () => { if (heroVisible === (above || covered)) { heroVisible = !heroVisible; update(); } };
   new IntersectionObserver(es => { above = !es[0].isIntersecting; hero(); }, { rootMargin: "0px 0px 100000px 0px" }).observe(buttons);
   firstScreen.watch(() => { covered = firstScreen.hides(buttons); hero(); });
+  // Only the lowest part of the window counts, where the button floats: the
+  // bottom 14%, or down from the button's top where a short window needs more.
+  const demo = document.getElementById("demo");
+  let lowest;
+  function watchDemo() {
+    if (lowest) lowest.disconnect();
+    const top = innerHeight - parseFloat(getComputedStyle(pill).bottom) - pill.offsetHeight;
+    lowest = new IntersectionObserver(es => { demoUnder = es[0].isIntersecting; update(); },
+      { rootMargin: `-${Math.max(0, Math.floor(Math.min(innerHeight * 0.86, top)))}px 0px 0px 0px` });
+    lowest.observe(demo);
+  }
+  watchDemo();
+  addEventListener("resize", watchDemo);
   new IntersectionObserver(es => { layersVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("layers"));
   // It would cover the last links.

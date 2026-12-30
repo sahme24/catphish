@@ -241,7 +241,7 @@ def test_the_floating_button_never_lies_over_words_with_no_way_past(visit):
     # The page's own buttons are further down, so nothing floats over the title,
     # also after a jump back up from further down the page.
     assert page.locator("#floatCta").get_attribute("aria-hidden") == "true"
-    past = page.evaluate("document.querySelector('.hero').getBoundingClientRect().bottom + 50")
+    past = page.evaluate("document.querySelector('#answers').getBoundingClientRect().top - 50")
     for top, hidden in ((past, "false"), (0, "true")):
         page.evaluate("top => scrollTo({top, behavior: 'instant'})", top)
         page.wait_for_timeout(300)
@@ -349,6 +349,17 @@ def test_an_ai_review_tried_again_is_read_out(visit, monkeypatch, works):
     else:
         page.get_by_text("No.", exact=True).wait_for()
         assert page.locator("#said").text_content() == "" and _focused(page) == "aiBtn"
+
+
+def test_a_lost_answers_note_in_the_report_shows_the_domain_as_written(visit, monkeypatch):
+    page = visit("/scan")
+    offer = {"ticket": "t", "more": [], "links": [{"domain": "re**fu`nd.example", "defanged": "hxxps://refund[.]example"}]}
+    page.route("**/api/open-link", lambda route: route.fulfill(json={}))
+    _checked(page, dict(_answer(monkeypatch), open_links=offer))
+    page.get_by_role("button", name=re.compile("^Open it anyway: link 1")).click()
+    page.wait_for_function("() => (currentCase.report_markdown || '').startsWith('**This result')")
+    first = page.evaluate("currentCase.report_markdown.split('\\n')[0]")
+    assert "We may have opened `re**fund[.]example`," in first, first
 
 
 @pytest.mark.parametrize("answered", [True, False])
