@@ -308,11 +308,6 @@ for ending in ("\r", "\n", "\r\n", "\r\n "):
     check(f"stub omits a multiline origin ({ending!r})", "Access-Control-Allow-Origin" not in sent)
 
 
-def strip_foot(view):
-    """Where the strip under the open message ends."""
-    return view.evaluate("document.querySelector('catphish-strip')?.getBoundingClientRect().bottom ?? 0")
-
-
 def walk(node):
     yield node
     for child in node.get("children", []) or []:
@@ -562,8 +557,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     body = visible_body_rect()
     check("badge is ~30px round", b and abs((b["right"] - b["left"]) - 30) < 1, b)
     check("badge right edge 10px inside the body's right edge", b and abs(b["right"] - (body["right"] - 10)) <= 2, (b, body))
-    check("badge sits just under the message, 10px above the end of its strip",
-          b and b["top"] >= body["rawBottom"] and abs(b["bottom"] - (strip_foot(page) - 10)) <= 2, (b, body))
+    check("badge bottom edge 10px inside the body's bottom edge", b and abs(b["bottom"] - (body["bottom"] - 10)) <= 2, (b, body))
     ba = attrs(badge())
     check("badge is a button with the right aria-label", badge()["nodeName"] == "BUTTON" and ba.get("aria-label") == "Check this email with CatPhish", ba)
     hit = page.evaluate(f"document.elementFromPoint({(b['left']+b['right'])/2}, {(b['top']+b['bottom'])/2})?.getAttribute('data-catphish')")
@@ -628,20 +622,11 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     check("the number sits in closed details", score and "open" not in attrs(score) and ctext.count("91") == 1, ctext)
     full = find(shadow_nodes()[1], lambda a, n: n["nodeName"] == "A" and "View scan history" in text_of(n))
     check("View scan history links to the site in a new tab", full and attrs(full).get("href", "").startswith(API) and attrs(full).get("target") == "_blank" and "noopener" in attrs(full).get("rel", ""), full and attrs(full))
-    # The badge rests under the message, so a tall card needs a tall window to
-    # open below it.
-    page.set_viewport_size({"width": 1280, "height": 900})
-    page.wait_for_timeout(300)
     cb, bb = box(card()), box(badge())
     room_above = bb["top"] - 10 - 8 >= cb["bottom"] - cb["top"]
     placed = (cb["bottom"] <= bb["top"]) if room_above else (cb["top"] >= bb["bottom"])
     check("card anchored to the badge (above when it fits, else below), right-aligned", cb and placed and abs(cb["right"] - bb["right"]) <= 2, (cb, bb))
     page.screenshot(path=str(SHOTS / "3-card-malicious.png"))
-    page.set_viewport_size({"width": 1280, "height": 800})
-    page.wait_for_timeout(300)
-    cb, bb = box(card()), box(badge())
-    check("card with no room above or below the badge: against the top of the window",
-          bb["top"] - 18 < cb["bottom"] - cb["top"] and abs(cb["top"] - 8) <= 1, (cb, bb))
 
     def style(node):
         object_id = cdp.send("DOM.resolveNode", {"backendNodeId": node["backendNodeId"]})["object"]["objectId"]
@@ -924,8 +909,7 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     page.wait_for_timeout(200)
     b2 = box(badge())
     body = visible_body_rect()
-    check("after scrolling to the end: badge just under the message", b2["top"] >= body["rawBottom"] - 0.5
-          and abs(b2["bottom"] - (strip_foot(page) - 10)) <= 2, (b2, body))
+    check("after scrolling to the end: badge at the body's bottom-right", abs(b2["bottom"] - (body["bottom"] - 10)) <= 2, (b2, body))
     page.screenshot(path=str(SHOTS / "8-long-message-scrolled.png"))
 
     # 9. Window resize follows.
@@ -1288,9 +1272,9 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
       const r = document.querySelector('[data-app-section="MessageBody"]').getBoundingClientRect();
       return {right: r.right, bottom: r.bottom};
     }""")
-    check("Outlook: badge sits just under the message, at its right",
-          b and abs(b["right"] - (body["right"] - 10)) <= 2 and b["top"] >= body["bottom"]
-          and abs(b["bottom"] - (strip_foot(opage) - 10)) <= 2, (b, body))
+    check("Outlook: badge sits at the message body's bottom-right",
+          b and abs(b["right"] - (body["right"] - 10)) <= 2 and abs(b["bottom"] - (body["bottom"] - 10)) <= 2,
+          (b, body))
 
     STATE["mode"] = "malicious"
     oclick_badge()
@@ -1362,34 +1346,34 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
           and "reader@mailbox.example" not in raw, raw[:300])
     opage.close()
 
-    # 12. The badge rests in an empty strip of our own under the open message, so
-    # the message's end is never stuck under it. The page's own elements are
-    # never restyled, and nothing else on the page is read.
-    sw.evaluate("chrome.storage.session.clear()")
+    # 12. Where the badge's corner would lie on the open message's words or links,
+    # it folds into a tab at a side of the reading pane. Nothing of the page is
+    # added, resized or restyled, and no draft is read.
     sw.evaluate("chrome.storage.local.set({scanConsent: 4})")
     STATE["mode"] = "malicious"
-    # What the badge, and its mark once there is a result, lie on.
-    under_js = """boxes => {
-      const hit = r => r.width > 1 && boxes.some(b => r.right > b.left + 0.5 && r.left < b.right - 0.5
+    # The message's words and links that the badge, or its mark, lies on.
+    under_js = """([message, boxes]) => {
+      const hit = r => r.width > 0 && r.height > 0 && boxes.some(b => r.right > b.left + 0.5 && r.left < b.right - 0.5
         && r.bottom > b.top + 0.5 && r.top < b.bottom - 0.5);
-      const found = [];
-      const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
+      const root = document.querySelector(message), found = [], range = document.createRange();
+      const texts = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
       for (let node; (node = texts.nextNode());) {
-        if (!node.nodeValue.trim() || !node.parentElement.checkVisibility({visibilityProperty: true})) continue;
+        if (!node.nodeValue.trim() || node.parentElement.closest('[contenteditable="true"]')) continue;
         range.selectNodeContents(node);
         if ([...range.getClientRects()].some(hit)) found.push(node.nodeValue.trim().slice(-30));
       }
-      for (const el of document.querySelectorAll('a[href], button, [role="button"], input, [contenteditable="true"]')) {
-        if (el.checkVisibility({visibilityProperty: true}) && [...el.getClientRects()].some(hit)) found.push(el.tagName);
+      for (const el of root.querySelectorAll('a[href], a[href] *, button, input')) {
+        if ([...el.getClientRects()].some(hit)) found.push(el.tagName);
       }
       return found;
     }"""
-    strip_errors = []
+    fold_errors = []
+    owa, owa_body = "https://outlook.live.com/mail/0/id/{0}?ItemID={0}{1}", '[data-app-section="MessageBody"]'
+    gmail, gmail_body = "https://mail.google.com/mail/u/0/#inbox", "[data-message-id] .a3s"
 
     def open_at(url, size, script=None):
         pg = ctx.new_page()
-        pg.on("pageerror", lambda e: strip_errors.append(str(e)))
+        pg.on("pageerror", lambda e: fold_errors.append(str(e)))
         pg.set_viewport_size({"width": size[0], "height": size[1]})
         pg.goto(url)
         if script:
@@ -1405,60 +1389,52 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         q = session.send("DOM.getBoxModel", {"backendNodeId": node["backendNodeId"]})["model"]["border"]
         return {"left": min(q[0::2]), "top": min(q[1::2]), "right": max(q[0::2]), "bottom": max(q[1::2])}
 
+    def node_of(session, name):
+        return next(n for n in shadow(session) if name in attrs(n).get("class", "").split())
+
     def parts(session):
         """The badge's box, then the mark's once it shows."""
         return [shape(session, node) for node in shadow(session)
                 if set(attrs(node).get("class", "").split()) & {"badge", "mark"} and "hidden" not in attrs(node)]
 
-    def under(pg, session):
-        return pg.evaluate(under_js, parts(session))
+    def folded(session):
+        return attrs(node_of(session, "badge")).get("data-tab")
 
-    def wait_until_clear(pg, session):
-        pg.wait_for_timeout(400)
-        return under(pg, session)
+    def under(pg, session, message):
+        return pg.evaluate(under_js, [message, parts(session)])
 
-    def strips(pg):
-        return pg.evaluate("document.querySelectorAll('catphish-strip').length")
-
-    def below(pg, session, selector):
-        """Under the message, at its right edge."""
-        b = parts(session)[0]
-        body = pg.evaluate("s => document.querySelector(s).getBoundingClientRect().toJSON()", selector)
-        return abs(b["right"] - (body["right"] - 10)) <= 2 and b["top"] >= body["bottom"] - 0.5
-
-    def above(pg, session, selector):
-        """Between the message and what the page put under it."""
-        top = pg.evaluate("s => document.querySelector(s).getBoundingClientRect().top", selector)
-        return parts(session)[0]["bottom"] <= top + 0.5
-
-    def links_take_clicks(pg, selector):
+    def links_take_clicks(pg, message):
         """The start, middle and end of every link shown in the message."""
         return pg.evaluate("""s => [...document.querySelectorAll(s + ' a[href]')].filter(a => a.checkVisibility()).every(a => {
           const r = [...a.getClientRects()].pop();
-          return r && r.width > 2 && [1, r.width / 2, r.width - 1].every(
-            dx => document.elementFromPoint(r.left + dx, r.top + r.height / 2)?.closest('a') === a); })""", selector)
+          return r && [1, r.width / 2, r.width - 1].every(dx => {
+            const x = r.left + dx, y = r.top + r.height / 2;
+            return x >= innerWidth || y >= innerHeight || document.elementFromPoint(x, y)?.closest('a') === a; }); })""", message)
 
-    def takes_the_click(pg, session):
+    def top_at(pg, box):
+        return pg.evaluate(f"(e => e?.getAttribute('data-catphish') || e?.tagName)(document.elementFromPoint("
+                           f"{(box['left'] + box['right']) / 2}, {(box['top'] + box['bottom']) / 2}))")
+
+    def at_side(pg, session, message, pane, side="right"):
+        """A tab at that side of the reading pane, level with the message."""
         b = parts(session)[0]
-        return pg.evaluate(f"document.elementFromPoint({(b['left'] + b['right']) / 2}, "
-                           f"{(b['top'] + b['bottom']) / 2})?.getAttribute('data-catphish')") == "badge"
+        left, right, top, bottom = pg.evaluate("""([m, p]) => { const pane = document.querySelector(p),
+          box = pane.getBoundingClientRect(), body = document.querySelector(m).getBoundingClientRect(),
+          left = box.left + pane.clientLeft;
+          return [left, left + pane.clientWidth, Math.max(body.top, box.top), Math.min(body.bottom, box.bottom)]; }""",
+                                              [message, pane])
+        edge = abs(b["right"] - right) <= 1 if side == "right" else abs(b["left"] - left) <= 1
+        return (folded(session) == side and round(b["right"] - b["left"]) == 24 and edge
+                and b["top"] >= top - 1 and b["bottom"] <= bottom + 1)
 
-    def click_the_badge(pg, session):
+    def at_corner(pg, session, message):
+        """Where it always was: inside the message's bottom right corner."""
         b = parts(session)[0]
-        pg.mouse.click((b["left"] + b["right"]) / 2, (b["top"] + b["bottom"]) / 2)
-        pg.wait_for_timeout(1600)
-        pg.keyboard.press("Escape")
-        pg.wait_for_timeout(300)
+        body = pg.evaluate("s => document.querySelector(s).getBoundingClientRect().toJSON()", message)
+        return folded(session) is None and abs(b["right"] - (body["right"] - 10)) <= 1
 
-    def to_the_end(pg, pane):
-        pg.evaluate("s => { document.querySelector(s).scrollTop = 1e6; }", pane)
-        pg.wait_for_timeout(300)
-
-    owa, owa_body = "https://outlook.live.com/mail/0/id/{0}?ItemID={0}{1}", '[data-app-section="MessageBody"]'
-    gmail, gmail_body = "https://mail.google.com/mail/u/0/#inbox", "[data-message-id] .a3s"
-    last_letter = """() => { const a = document.querySelector('[data-app-section="MessageBody"] a'), t = a.firstChild;
-      const r = document.createRange(); r.setStart(t, t.length - 1); r.setEnd(t, t.length); const box = r.getClientRects()[0];
-      return document.elementFromPoint(box.right - 1, box.bottom - 2) === a; }"""
+    def click_at(pg, box):
+        pg.mouse.click((box["left"] + box["right"]) / 2, (box["top"] + box["bottom"]) / 2)
 
     def gmail_message(html, key="A", extra=""):
         """Real mail has no space kept free at the right of a message, so its
@@ -1466,182 +1442,157 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
         return (f"openThread('{key}'); const b = document.querySelector('[data-message-id] .a3s');"
                 f"b.style.paddingRight = '0'; b.innerHTML = `{html}`; {extra}")
 
+    def owa_message(html):
+        return f"document.querySelector('[data-app-section=\"MessageBody\"] [role=\"document\"]').innerHTML = `{html}`"
+
     note = '<p style="margin:0">Your parcel is held.</p>'
-    at_the_corner = gmail_message(note + '<p style="margin:0;text-align:right">'
-                                  '<a href="https://example.com/pay">Pay the fee today</a></p>')
+    last = '<p style="margin:0;text-align:right"><a href="https://example.com/pay">Pay the fee today</a></p>'
+    at_the_corner = gmail_message(note + last)
 
     # 1280x800 at 200% zoom is a 640x400 window.
     zoomed, session = open_at(owa.format("narrow1", ""), (640, 400))
-    check("200% zoom, Outlook: no words or links under the badge", under(zoomed, session) == [], under(zoomed, session))
-    check("200% zoom, Outlook: the last letter of the link takes the click", zoomed.evaluate(last_letter))
-    check("200% zoom, Outlook: the badge is under the message and takes clicks",
-          below(zoomed, session, owa_body) and takes_the_click(zoomed, session), parts(session))
-    check("one strip is added for the badge", strips(zoomed) == 1, strips(zoomed))
-    zoomed.screenshot(path=str(SHOTS / "13-zoomed-outlook.png"))
+    check("200% zoom, Outlook: no words or links under the badge", under(zoomed, session, owa_body) == [],
+          under(zoomed, session, owa_body))
+    check("200% zoom, Outlook: it is a tab at the side, level with the message",
+          at_side(zoomed, session, owa_body, "#pane"), (folded(session), parts(session)))
+    check("200% zoom, Outlook: the links take their clicks, and so does the tab",
+          links_take_clicks(zoomed, owa_body) and top_at(zoomed, parts(session)[0]) == "badge")
+    glyph, button = shape(session, next(n for n in shadow(session) if n.get("nodeName", "").lower() == "svg")), parts(session)[0]
+    check("the cat sits in the middle of the tab",
+          all(abs((glyph[a] + glyph[b]) - (button[a] + button[b])) <= 1 for a, b in (("left", "right"), ("top", "bottom"))),
+          (glyph, button))
+    zoomed.screenshot(path=str(SHOTS / "13-zoomed-outlook-tab.png"))
     for tabs in range(12):
         zoomed.keyboard.press("Tab")
         if zoomed.evaluate("document.activeElement?.getAttribute('data-catphish')") == "badge":
             break
     zoomed.keyboard.press("Enter")
     zoomed.wait_for_timeout(1600)
-    dialog = next(n for n in shadow(session) if attrs(n).get("role") == "dialog")
-    check("200% zoom: the badge is reached and pressed from the keyboard", tabs < 11 and "hidden" not in attrs(dialog), tabs)
+    dialog = node_of(session, "card")
+    card = shape(session, dialog)
+    check("200% zoom: the tab is reached and pressed from the keyboard, and the card opens in the window",
+          tabs < 11 and "hidden" not in attrs(dialog) and card["left"] >= 0 and card["right"] <= 640, (tabs, card))
     zoomed.keyboard.press("Escape")
-    zoomed.wait_for_timeout(300)
-    check("200% zoom: with a result, neither the badge nor its mark covers anything",
-          len(parts(session)) == 2 and under(zoomed, session) == [] and below(zoomed, session, owa_body),
-          (under(zoomed, session), parts(session)))
+    zoomed.wait_for_timeout(400)
+    check("200% zoom: with a result, neither the tab nor its mark covers anything",
+          len(parts(session)) == 2 and under(zoomed, session, owa_body) == [],
+          (under(zoomed, session, owa_body), parts(session)))
     zoomed.screenshot(path=str(SHOTS / "13b-zoomed-outlook-result.png"))
     zoomed.evaluate("openList()")
     zoomed.wait_for_timeout(500)
-    check("leaving the message takes the strip away", strips(zoomed) == 0, strips(zoomed))
+    check("leaving the message takes the tab away", zoomed.evaluate(
+        "document.querySelector('[data-catphish]').style.display") == "none")
     zoomed.close()
 
     for name, key, size in (("500x700", "B", (500, 700)), ("700x500", "C", (700, 500))):
         narrow, session = open_at(owa.format("narrow" + key, "&m=" + key), size)
-        check(f"narrow window {name}, Outlook: nothing under the badge", under(narrow, session) == [], under(narrow, session))
+        check(f"narrow window {name}, Outlook: nothing under the badge", under(narrow, session, owa_body) == []
+              and links_take_clicks(narrow, owa_body), under(narrow, session, owa_body))
         narrow.close()
 
     for name, size in (("1280x800", (1280, 800)), ("640x400", (640, 400))):
         thread, session = open_at(gmail, size, at_the_corner)
-        check(f"Gmail {name}, words that end at the corner: nothing under the badge",
-              under(thread, session) == [] and below(thread, session, gmail_body), under(thread, session))
+        check(f"Gmail {name}, words that end at the corner: a tab at the side, on none of them",
+              under(thread, session, gmail_body) == [] and at_side(thread, session, gmail_body, "#main")
+              and links_take_clicks(thread, gmail_body), (under(thread, session, gmail_body), folded(session)))
         thread.screenshot(path=str(SHOTS / f"13c-gmail-{name}.png"))
         thread.close()
 
-    # One line, with reply buttons right under it.
-    reply = """openThread('B'); const b = document.querySelector('[data-message-id] .a3s'); b.style.padding = '0';
-      b.insertAdjacentHTML('afterend', '<div style="text-align:right"><button>Reply</button></div>');"""
-    thread, session = open_at(gmail, (640, 400), reply)
-    check("a one-line message: the badge stays off the reply button under it", under(thread, session) == [],
-          under(thread, session))
-    thread.screenshot(path=str(SHOTS / "13d-gmail-reply-button.png"))
+    # A free corner looks as it always did, and a tab unfolds when a resize frees
+    # the corner.
+    wide_link = gmail_message(note + '<a href="https://example.com/pay" style="display:block;width:340px">Pay the fee today</a>')
+    thread, session = open_at(gmail, (1280, 800), wide_link)
+    check("a free corner: the badge is where it always was", at_corner(thread, session, gmail_body), folded(session))
+    thread.set_viewport_size({"width": 640, "height": 800})
+    thread.wait_for_timeout(500)
+    check("after the window is made narrow: a tab, on no word or link", under(thread, session, gmail_body) == []
+          and at_side(thread, session, gmail_body, "#main") and links_take_clicks(thread, gmail_body),
+          (under(thread, session, gmail_body), folded(session)))
+    thread.set_viewport_size({"width": 1280, "height": 800})
+    thread.wait_for_timeout(500)
+    check("made wide again: back in the corner", at_corner(thread, session, gmail_body), folded(session))
     thread.close()
 
-    # A message that ends at the foot of the pane can be scrolled clear.
-    probe, session = open_at(gmail, (640, 800), at_the_corner)
-    end = probe.evaluate("s => document.querySelector(s).lastElementChild.getBoundingClientRect().bottom + 8", gmail_body)
-    probe.close()
-    low, session = open_at(gmail, (640, int(end) + 16), at_the_corner)
-    low.screenshot(path=str(SHOTS / "13e-gmail-ends-at-the-foot.png"))
-    to_the_end(low, "#main")
-    check("ends at the foot of the pane: scrolled down, nothing is under the badge",
-          under(low, session) == [] and below(low, session, gmail_body) and links_take_clicks(low, gmail_body),
-          under(low, session))
-    low.screenshot(path=str(SHOTS / "13f-gmail-scrolled-clear.png"))
-    low.close()
+    # Words that move inside the message without changing its size.
+    swung, session = open_at(gmail, (1280, 800), gmail_message(
+        note + '<p id="line" style="margin:0"><a href="https://example.com/pay">Pay the fee today</a></p>'))
+    was = at_corner(swung, session, gmail_body)
+    swung.evaluate("document.getElementById('line').style.textAlign = 'right'")
+    swung.wait_for_timeout(400)
+    check("a link moves into the corner inside the message: the badge moves off it",
+          was and under(swung, session, gmail_body) == [] and links_take_clicks(swung, gmail_body),
+          (was, under(swung, session, gmail_body)))
+    swung.close()
 
-    # A long message keeps the badge at the foot of the pane while you scroll,
-    # and ends clear of it.
-    long_text = """const doc = document.querySelector('[data-app-section="MessageBody"] [role="document"]');
-      doc.innerHTML = '<p>Please read this notice about your account before the end of the week.</p>'.repeat(12)
-        + '<p style="margin:0;text-align:right"><a href="https://example.com/pay">Confirm your account</a></p>';"""
+    # Words around a long message pass the corner while you scroll: the badge
+    # folds once, and lies on nothing at any point.
+    long_text = owa_message('<p>Please read this notice about your account before the end of the week.</p>' * 12
+                            + '<p style="margin:0;text-align:right"><a href="https://example.com/pay">Confirm your account</a></p>')
     longer, session = open_at(owa.format("narrowlong", ""), (640, 400), long_text)
-    height = longer.evaluate("document.getElementById('pane').scrollHeight")
-    end = height - 400
+    end = longer.evaluate("document.getElementById('pane').scrollHeight") - 400
     trace = []
-    for top in [*range(0, end, 40), *range(end - 60, end + 1, 8)]:
+    for top in [*range(0, end, 40), end, *range(end, 0, -90), 0]:
         longer.evaluate(f"document.getElementById('pane').scrollTop = {top}")
         longer.wait_for_timeout(60)
-        trace.append((top, parts(session)[0]["top"], min(400, strip_foot(longer)) - 40,
-                      longer.evaluate("document.getElementById('pane').scrollHeight")))
-    check("scrolling a long message: the badge rides the foot of the pane, then rests under the message",
-          all(abs(y - rest) <= 1 for _, y, rest, _ in trace), [t for t in trace if abs(t[1] - t[2]) > 1][:5])
-    check("scrolling a long message: nothing on the page changes size", {t[3] for t in trace} == {height},
-          sorted({t[3] for t in trace}))
-    to_the_end(longer, "#pane")
-    check("scrolled to the end of a long message: nothing under the badge", under(longer, session) == []
-          and links_take_clicks(longer, owa_body), under(longer, session))
+        trace.append((top, folded(session), under(longer, session, owa_body)))
+    states = [state for _, state, _ in trace]
+    check("scrolling a long message: nothing under the badge at any point", all(not found for _, _, found in trace),
+          [t for t in trace if t[2]][:4])
+    check("scrolling a long message: the badge folds once and stays folded",
+          sum(a != b for a, b in zip(states, states[1:])) <= 1 and "right" in states, states)
     longer.close()
 
-    # An unsent reply under the message is neither changed nor read. The second
-    # part of this looks from inside the content script's own world.
-    draft = """openThread('B'); const b = document.querySelector('[data-message-id] .a3s'); b.style.padding = '0';
-      b.insertAdjacentHTML('afterend', '<div id="draft" contenteditable="true" style="text-align:right">See you at noon, not sent yet</div>');"""
-    thread, session = open_at(gmail, (640, 400), draft)
-    written = thread.evaluate("document.getElementById('draft').outerHTML")
-    worlds = []
-    session.on("Runtime.executionContextCreated", lambda event: worlds.append(event["context"]))
-    session.send("Runtime.enable")
-    thread.wait_for_timeout(300)
-    world = next(w for w in worlds if w.get("auxData", {}).get("type") == "isolated" and "CatPhish" in w.get("name", ""))
+    # Text scrolled out of sight is under nothing.
+    gone = owa_message('<p>A long line about your account that runs right across the reading pane to its far side.</p>' * 12
+                       + '<p style="margin:0;text-align:right">Thank you for reading this to the very end.</p>')
+    past, session = open_at(owa.format("narrowpast", ""), (640, 400), gone + """;
+      document.getElementById('pane').insertAdjacentHTML('beforeend', '<div style="height:900px"></div>')""")
+    past.evaluate("""s => { const pane = document.getElementById('pane');
+      pane.scrollTop += document.querySelector(s).getBoundingClientRect().bottom - pane.getBoundingClientRect().top - 6; }""", owa_body)
+    past.wait_for_timeout(400)
+    past.set_viewport_size({"width": 640, "height": 401})
+    past.wait_for_timeout(400)
+    check("only the end of an email still in sight: the badge is where it always was",
+          at_corner(past, session, owa_body), (folded(session), parts(session)))
+    past.close()
 
-    def in_extension(expression):
-        return session.send("Runtime.evaluate", {"expression": expression, "contextId": world["id"],
-                                                 "returnByValue": True})["result"].get("value")
+    # An email that is one wide table runs past the pane's right side: the tab
+    # takes the left one.
+    rows = "".join(f'<tr><td style="white-space:nowrap">Row {n}: your statement is ready, see the full list of charges '
+                   'and pay the balance before Friday to avoid a late fee on your account</td></tr>' for n in range(30))
+    wide, session = open_at(gmail, (640, 600), gmail_message(f'<table>{rows}</table>'))
+    check("a message wider than the pane: a tab at the left side, on no word",
+          under(wide, session, gmail_body) == [] and at_side(wide, session, gmail_body, "#main", "left")
+          and top_at(wide, parts(session)[0]) == "badge", (under(wide, session, gmail_body), folded(session)))
+    wide.screenshot(path=str(SHOTS / "13d-gmail-wide-message.png"))
+    wide.close()
 
-    in_extension("""(() => {
-      window.__reads = [];
-      const seen = (node, how) => { const d = document.getElementById('draft');
-        if (d && node instanceof Node && d.contains(node)) window.__reads.push(how); };
-      for (const [proto, name] of [[Node.prototype, 'textContent'], [Node.prototype, 'nodeValue'], [CharacterData.prototype, 'data'],
-                                   [HTMLElement.prototype, 'innerText'], [Element.prototype, 'innerHTML']]) {
-        const own = Object.getOwnPropertyDescriptor(proto, name);
-        Object.defineProperty(proto, name, {configurable: true, set: own.set, get() { seen(this, name); return own.get.call(this); }});
-      }
-      for (const [owner, name] of [[Element.prototype, 'getBoundingClientRect'], [Element.prototype, 'getClientRects'],
-                                   [Element.prototype, 'querySelectorAll'], [Range.prototype, 'selectNodeContents'],
-                                   [Document.prototype, 'createTreeWalker'], [window, 'getComputedStyle']]) {
-        const real = owner[name];
-        owner[name] = function (...args) { seen(args[0] instanceof Node ? args[0] : this, name); return real.apply(this, args); };
-      }
-      document.getElementById('draft').textContent;
-    })()""")
-    sees = in_extension("window.__reads.splice(0).length")
-    thread.set_viewport_size({"width": 600, "height": 420})
-    thread.wait_for_timeout(500)
-    click_the_badge(thread, session)
-    reads = in_extension("window.__reads")
-    check("an unsent reply under the message is never read", sees > 0 and reads == [], (sees, reads))
-    check("an unsent reply is left as it was, and stays off the badge", under(thread, session) == []
-          and thread.evaluate("document.getElementById('draft').outerHTML") == written, under(thread, session))
-    thread.close()
+    # One link over the whole pane leaves no free place: the badge lets every
+    # click through, and the keyboard still finds it.
+    everywhere, session = open_at(gmail, (640, 600), gmail_message(
+        '<a href="https://example.com/all" style="display:block;height:900px;margin:0 -60px">Open</a>'))
+    box = parts(session)[0]
+    check("no free place: the badge takes no click",
+          folded(session) == "none" and top_at(everywhere, box) != "badge", (folded(session), top_at(everywhere, box)))
+    for tabs in range(12):
+        everywhere.keyboard.press("Tab")
+        if everywhere.evaluate("document.activeElement?.getAttribute('data-catphish')") == "badge":
+            break
+    seen = session.send("DOM.resolveNode", {"backendNodeId": node_of(session, "badge")["backendNodeId"]})["object"]
+    opacity = session.send("Runtime.callFunctionOn", {"objectId": seen["objectId"], "returnByValue": True,
+                           "functionDeclaration": "function () { return getComputedStyle(this).opacity; }"})
+    check("no free place: the keyboard reaches the badge and it shows", tabs < 11 and opacity["result"]["value"] == "1",
+          (tabs, opacity["result"]))
+    everywhere.close()
 
-    # Laid out so that added room inside the message would squeeze it: a link
-    # beside other words, and a wide table in a box that cuts off what sticks out.
-    flex = gmail_message(note + '<div style="display:flex;overflow:hidden"><span style="flex:0 0 330px">Track it here:</span>'
-                         '<a href="https://example.com/flexpay" style="flex:1 1 0;min-width:0;overflow:hidden;'
-                         'text-align:right">Pay</a></div>')
-    table = gmail_message(note + '<div id="wrap" style="overflow:hidden"><table id="news" style="width:352px" cellpadding="0" '
-                          'cellspacing="0"><tr><td style="text-align:right"><a href="https://example.com/news">Read more</a>'
-                          '</td></tr></table></div>')
-    for name, script in (("flex", flex), ("table", table)):
-        probe, session = open_at(gmail, (640, 800), script)
-        end = probe.evaluate("s => document.querySelector(s).lastElementChild.getBoundingClientRect().bottom + 8", gmail_body)
-        probe.close()
-        tight, session = open_at(gmail, (640, int(end) + 22), script)
-        if name == "flex":
-            width = tight.evaluate("document.querySelector('a[href$=flexpay]').getBoundingClientRect().width")
-            calls = len(STATE["calls"])
-            click_the_badge(tight, session)
-            raw = STATE["calls"][-1].get("raw", "") if len(STATE["calls"]) > calls else ""
-            check("a link squeezed between other words keeps its size and is still checked",
-                  width >= 20 and "https://example.com/flexpay" in raw, (width, raw[-200:]))
-        else:
-            cut = """() => [document.getElementById('wrap').getBoundingClientRect().width,
-              document.getElementById('news').getBoundingClientRect().width]"""
-            sizes = [tight.evaluate(cut)]
-            for size in ((1280, 800), (640, int(end) + 22)):
-                tight.set_viewport_size({"width": size[0], "height": size[1]})
-                tight.wait_for_timeout(400)
-                sizes.append(tight.evaluate(cut))
-            check("a wide newsletter table keeps its width and is never cut off",
-                  all(table_width == 352 and wrap >= table_width for wrap, table_width in sizes), sizes)
-        tight.close()
-
-    # After the window changes size, and after things arrive late, the badge is
-    # still under the message and every link takes its own click.
-    thread, session = open_at(gmail, (1280, 800), at_the_corner)
-    thread.set_viewport_size({"width": 640, "height": 800})
-    found = wait_until_clear(thread, session)
-    check("after the window is made narrow: nothing under the badge, links take clicks",
-          found == [] and below(thread, session, gmail_body) and links_take_clicks(thread, gmail_body), found)
+    # Things arrive or open around the message: the badge still lies on nothing.
+    thread, session = open_at(gmail, (640, 800), at_the_corner)
 
     def still_clear(name):
-        found = wait_until_clear(thread, session)
-        check(f"{name}: the badge follows, and the links take their clicks",
-              found == [] and below(thread, session, gmail_body) and links_take_clicks(thread, gmail_body),
-              (found, parts(session)))
+        thread.wait_for_timeout(500)
+        found = under(thread, session, gmail_body)
+        check(f"{name}: nothing under the badge, and the links take their clicks",
+              found == [] and links_take_clicks(thread, gmail_body), (found, parts(session)))
 
     thread.evaluate("""document.querySelector('.kv').insertAdjacentHTML('beforeend',
       '<div id="more" style="height:90px">The earlier message, opened.</div>')""")
@@ -1658,52 +1609,91 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
       'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="40" height="80"/>'""")
     still_clear("a picture above arrives late")
     thread.evaluate("""document.querySelector('[data-message-id] .a3s').insertAdjacentHTML('afterend',
-      '<div id="forward" style="text-align:right"><a href="https://example.com/forward">Forward</a></div>')""")
+      '<div style="text-align:right"><a href="https://example.com/forward">Forward</a></div>')""")
     still_clear("a Forward button is added under the message")
-    check("the badge stays between the message and the Forward button", above(thread, session, "#forward"), parts(session))
-    thread.screenshot(path=str(SHOTS / "13g-gmail-after-late-content.png"))
-    thread.evaluate("""document.querySelector('[data-message-id] .a3s').insertAdjacentHTML('afterend',
-      '<div id="files" style="text-align:right">' + '<a href="https://example.com/file">Attached file</a><br>'.repeat(60)
-      + '</div>')""")
-    still_clear("a long list of files is added right under the message")
-    check("the badge stays between the message and the files, on none of them", above(thread, session, "#files")
-          and strips(thread) == 1, (parts(session), strips(thread)))
-    thread.evaluate("openInbox()")
-    thread.wait_for_timeout(500)
-    check("back at the inbox: no strip left", strips(thread) == 0, strips(thread))
     thread.close()
 
-    # A row of boxes, or a box of fixed height, around the message: the strip
-    # goes after it, so nothing is squeezed or cut off.
-    for name, layout in (("side by side with its sender", "a.style.display = 'flex';"),
-                         ("in a box of fixed height", "a.style.boxSizing = 'border-box'; a.style.height = a.offsetHeight + 'px';"
-                                                          " a.style.overflow = 'hidden';")):
-        script = at_the_corner + " const a = b.parentElement; " + layout
-        boxed, session = open_at(gmail, (900, 700), script)
-        inside = boxed.evaluate("document.querySelector('catphish-strip')?.parentElement.classList.contains('adn')")
-        check(f"a message {name}: the strip goes after that box, and nothing is under the badge",
-              inside is False and under(boxed, session) == [], (inside, under(boxed, session)))
-        boxed.close()
+    # Something above the message is shown by a change of style, and later by one
+    # that no observer reports. In both, the link moves toward the corner.
+    free = owa_message('<p style="margin:0">Hello,</p><div style="height:60px"></div><p style="margin:0;text-align:right">'
+                       '<a href="https://example.com/pay">Pay the fee today</a></p><div style="height:44px"></div>')
+    row = free + """; document.querySelector('[data-app-section="MessageBody"]').insertAdjacentHTML('beforebegin',
+      '<div id="bar" style="display:none;height:24px">Shared with you</div>')"""
+    shown, session = open_at(owa.format("narrowrow", ""), (640, 700), row)
+    check("before the row shows: the badge is in the free corner", at_corner(shown, session, owa_body), folded(session))
+    shown.evaluate("document.getElementById('bar').style.display = 'block'")
+    shown.wait_for_timeout(400)
+    check("a hidden row above the message shows: the badge is not on the link",
+          under(shown, session, owa_body) == [] and links_take_clicks(shown, owa_body), under(shown, session, owa_body))
+    shown.close()
+    moved, session = open_at(owa.format("narrowmoved", ""), (640, 700), free)
+    moved.evaluate("""document.styleSheets[0].insertRule(
+      '[data-app-section="MessageBody"] [role="document"] { position: relative; top: 24px; }',
+      document.styleSheets[0].cssRules.length)""")
+    moved.wait_for_timeout(400)
+    box = parts(session)[0]
+    moved.mouse.move((box["left"] + box["right"]) / 2, (box["top"] + box["bottom"]) / 2)
+    moved.wait_for_timeout(300)
+    check("moved with nothing to report it: pointing at the badge moves it off the link",
+          under(moved, session, owa_body) == [] and links_take_clicks(moved, owa_body), under(moved, session, owa_body))
+    moved.close()
 
-    # The page's own elements are never restyled.
-    zoomed, session = open_at(owa.format("narrow3", ""), (1280, 800))
-    zoomed.evaluate("""window.__restyled = [];
-      new MutationObserver(records => records.forEach(r => window.__restyled.push(r.target.tagName)))
-        .observe(document.getElementById('pane'), {subtree: true, attributes: true, attributeFilter: ['style']});""")
-    for size in ((640, 400), (500, 700), (1280, 800), (640, 400)):
-        zoomed.set_viewport_size({"width": size[0], "height": size[1]})
-        zoomed.wait_for_timeout(300)
-    restyled = zoomed.evaluate("""[window.__restyled.length,
-      document.querySelectorAll('#pane [style]:not(catphish-strip)').length]""")
-    check("resizing restyles nothing of the page's", restyled == [0, 1], restyled)
-    zoomed.evaluate("""document.querySelector('[data-app-section="MessageBody"]').style.paddingBottom = '17px'""")
-    zoomed.wait_for_timeout(300)
-    zoomed.evaluate("openList()")
-    zoomed.wait_for_timeout(500)
-    left = zoomed.evaluate("""document.querySelector('[data-app-section="MessageBody"]').getAttribute('style')""")
-    check("the message's own spacing is what the page left there", left == "padding-bottom: 17px;", left)
-    zoomed.close()
-    check("no page errors with the strip", not strip_errors, strip_errors)
+    # The page is never changed, and drafts are never read: an unsent reply under
+    # the message, and one inside it.
+    drafts = gmail_message(note + last + '<div id="inner" contenteditable="true">half a line, not sent</div>', "B",
+                           """b.style.padding = '0'; b.insertAdjacentHTML('afterend',
+      '<div id="draft" contenteditable="true" style="text-align:right">See you at noon, not sent yet</div>');""")
+    quiet, session = open_at(gmail, (900, 700), drafts + """
+      window.__changes = [];
+      new MutationObserver(records => records.forEach(r => {
+        // Our own host, which hangs outside the page's body, is ours to change.
+        if (!r.target.dataset?.catphish && ![...r.addedNodes].some(node => node.dataset?.catphish))
+          window.__changes.push([r.type, r.target.id || r.target.nodeName, r.attributeName]);
+      })).observe(document.documentElement, {subtree: true, childList: true, attributes: true, characterData: true});""")
+    worlds = []
+    session.on("Runtime.executionContextCreated", lambda event: worlds.append(event["context"]))
+    session.send("Runtime.enable")
+    quiet.wait_for_timeout(300)
+    world = next(w for w in worlds if w.get("auxData", {}).get("type") == "isolated" and "CatPhish" in w.get("name", ""))
+
+    def in_extension(expression):
+        return session.send("Runtime.evaluate", {"expression": expression, "contextId": world["id"],
+                                                 "returnByValue": True})["result"].get("value")
+
+    in_extension("""(() => {
+      window.__reads = [];
+      const seen = (node, how) => { if (node instanceof Node && ['draft', 'inner'].some(
+        id => document.getElementById(id)?.contains(node))) window.__reads.push(how); };
+      for (const [proto, name] of [[Node.prototype, 'textContent'], [Node.prototype, 'nodeValue'], [CharacterData.prototype, 'data'],
+                                   [HTMLElement.prototype, 'innerText'], [Element.prototype, 'innerHTML']]) {
+        const own = Object.getOwnPropertyDescriptor(proto, name);
+        Object.defineProperty(proto, name, {configurable: true, set: own.set, get() { seen(this, name); return own.get.call(this); }});
+      }
+      for (const [owner, name] of [[Element.prototype, 'getBoundingClientRect'], [Element.prototype, 'getClientRects'],
+                                   [Element.prototype, 'querySelectorAll'], [Range.prototype, 'selectNodeContents'],
+                                   [Document.prototype, 'createTreeWalker'], [window, 'getComputedStyle']]) {
+        const real = owner[name];
+        owner[name] = function (...args) { seen(args[0] instanceof Node ? args[0] : this, name); return real.apply(this, args); };
+      }
+      document.getElementById('draft').textContent; document.getElementById('inner').textContent;
+    })()""")
+    sees = in_extension("window.__reads.splice(0).length")
+    for size in ((500, 500), (640, 370), (1280, 800), (640, 400)):
+        quiet.set_viewport_size({"width": size[0], "height": size[1]})
+        quiet.wait_for_timeout(400)
+    quiet.evaluate("document.getElementById('main').scrollTop = 1e6")
+    quiet.wait_for_timeout(400)
+    reads = in_extension("window.__reads")
+    check("drafts under and inside the message are never read", sees > 1 and reads == [], (sees, reads[:6]))
+    click_at(quiet, parts(session)[0])
+    quiet.wait_for_timeout(1600)
+    quiet.keyboard.press("Escape")
+    quiet.wait_for_timeout(400)
+    check("the page is never changed: nothing added, resized or restyled", quiet.evaluate("window.__changes") == []
+          and quiet.evaluate("document.querySelectorAll('[data-catphish]').length") == 1,
+          quiet.evaluate("window.__changes")[:6])
+    quiet.close()
+    check("no page errors with the tab", not fold_errors, fold_errors)
 
     check("every scan carried the new marker", len(STATE["markers"]) == len(STATE["calls"])
           and set(STATE["markers"]) == {"extension-v4"}, STATE["markers"])

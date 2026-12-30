@@ -1,13 +1,15 @@
 // CatPhish for Gmail and Outlook on the web: a small round badge in the
 // bottom-right corner of the message you have open. Click it to check that
 // message; the verdict shows on the badge and in a compact card above it.
+// Where that corner would lie on the message's words or links, the badge folds
+// into a tab at the side of the reading pane.
 //
 // Ground rules this file keeps:
 // - Nothing leaves the page until the user clicks the badge. Opening a message
 //   only reads the DOM to place the badge (and asks the extension's own
 //   session cache whether this message was already checked).
-// - The page is never restyled. Besides the badge, one empty strip of our own
-//   goes after the open message, and leaves with the badge.
+// - Nothing in the page is added, resized or restyled: the badge and card float
+//   over it from their own element beside the page's body.
 // - Idle when no message is open: one debounced MutationObserver, no polling,
 //   and it disconnects while the tab is hidden.
 // - All UI lives in a closed shadow root built with DOM APIs and textContent.
@@ -19,9 +21,14 @@
 
   const BADGE_SIZE = 30;
   const INSET = 10; // gap between the badge and the message body's corner
-  // The strip the badge rests in, under the open message: the badge, the gap
-  // under it, and room above it for the mark that a result puts on it.
-  const STRIP_HEIGHT = BADGE_SIZE + INSET + 9;
+  const TAB_WIDTH = 24; // the badge folded into a tab
+  const MARK_UP = 7; // how far a result's mark stands out above the badge
+  const MARK_LEFT = 10; // and to its left
+  const TAB_MARK_UP = 14; // a tab is narrow, so its mark stands above the cat
+  // What of a message can be clicked, with what is drawn inside it. Its words
+  // are found on their own.
+  const CLICKABLE = 'a[href], a[href] *, area[href], button, button *, input, select, textarea, summary, img[usemap], ' +
+    '[role="button"], [role="button"] *, [role="link"], [role="link"] *';
   const CARD_GAP = 10; // gap between the badge and the card above it
   const VIEW_MARGIN = 8;
   const CHECK_DELAY_MS = 150;
@@ -66,17 +73,23 @@
       box-shadow: 0 0 0 2px #FFFFFF, 0 3px 10px rgba(0, 0, 0, 0.28);
       transition: background-color 0.2s ease, box-shadow 0.15s ease;
     }
+    /* Folded into a tab at the side of the reading pane. */
+    .badge[data-tab] { width: ${TAB_WIDTH}px; border-radius: 15px 0 0 15px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
+    .badge[data-tab="left"] { border-radius: 0 15px 15px 0; }
+    .badge[data-tab="none"] { opacity: 0; pointer-events: none; }
+    .badge[data-tab="none"]:focus-visible { opacity: 1; }
     .badge:hover { box-shadow: 0 0 0 2px #FFFFFF, 0 5px 16px rgba(0, 0, 0, 0.34); }
     .badge:focus { outline: none; }
     .badge:focus-visible { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
     .badge svg { width: ${BADGE_SIZE}px; height: ${BADGE_SIZE}px; display: block; pointer-events: none; }
+    .badge[data-tab] svg { width: ${TAB_WIDTH}px; height: ${TAB_WIDTH}px; }
     .badge.clean { background: ${VERDICTS.clean.color}; }
     .badge.clean.checks-only { background: #94A3B8; }
     .badge.suspicious { background: ${VERDICTS.suspicious.color}; }
     .badge.malicious { background: ${VERDICTS.malicious.color}; }
 
     .mark {
-      position: absolute; top: -7px; left: -10px;
+      position: absolute; top: -${MARK_UP}px; left: -${MARK_LEFT}px;
       min-width: 19px; height: 17px; padding: 0 5px;
       border-radius: 9px; background: #0A0A0A; color: #FFFFFF;
       font: 700 11px/17px var(--font-body);
@@ -84,13 +97,16 @@
       box-shadow: 0 0 0 1.5px #FFFFFF;
       pointer-events: none;
     }
+    .badge[data-tab] .mark { top: -${TAB_MARK_UP}px; left: 2px; }
 
     .badge.scanning { cursor: progress; }
     .badge.scanning::after {
       content: ""; position: absolute; inset: -5px; border-radius: 50%;
       border: 2.5px solid rgba(255, 139, 43, 0.28); border-top-color: #FF8B2B;
       animation: cp-spin 0.8s linear infinite;
+      pointer-events: none;
     }
+    .badge[data-tab].scanning::after { inset: 3px 0; }
     @keyframes cp-spin { to { transform: rotate(360deg); } }
 
     /* The same colours as theme.css, which a page we don't own can't load;
@@ -312,10 +328,9 @@
   const results = new Map(); // Active message only. Drop live evidence on navigation.
   const inflight = new Set(); // message ids with a scan running
   let current = null; // { messageId, rawId, container, body, scroller, error }
-  let strip = null; // our empty element after the open message
-  let stripAfter = null; // the element it was put after
-  let stripFor = null; // the message it was placed for, or found no place for
-  let stripTries = 0;
+  let folded = false; // the badge stays a tab until the window or the message changes size
+  let drawn = null; // the open message's words and links, until its layout changes
+  let layoutObserver = null;
   let retryAfterSignIn = null; // the message whose scan runs again once signed in
   let ui = null; // built the first time a message is open
   let observer = null;
@@ -659,6 +674,11 @@
     document.documentElement.append(host);
 
     badge.addEventListener("click", onBadgeClick);
+    // Looks again before a click can come, whatever moved the message.
+    badge.addEventListener("pointerover", () => {
+      drawn = null;
+      positionNow();
+    });
     card.addEventListener("keydown", onCardKeydown);
     // Keep keystrokes inside CatPhish from reaching the page's shortcut keys
     // (for example "#" deletes the conversation).
@@ -711,6 +731,7 @@
     badge.title = `CatPhish: ${spokenResult(data)}`;
     mark.textContent = VERDICTS[verdict].mark;
     mark.hidden = false;
+    schedulePosition(); // the mark stands out further than the badge
   }
 
   // ---------------------------------------------------------------------------
@@ -1212,6 +1233,8 @@
   function attach(found) {
     const sameMessage = current && current.messageId === found.messageId;
     unwatchPosition();
+    folded = false;
+    drawn = null;
     if (!sameMessage) {
       closeCard(false);
       cancelCurrent();
@@ -1245,30 +1268,62 @@
     closeCard(false);
     unwatchPosition();
     cancelCurrent();
-    removeStrip();
     current = null;
     showHost(false);
   }
 
+  function remeasure() {
+    drawn = null;
+    schedulePosition();
+  }
+
+  function onResize() {
+    folded = false;
+    remeasure();
+  }
+
+  function onScroll(event) {
+    // A box inside the message that scrolls moves its words; the pane only
+    // moves the message as a whole.
+    if (current && current.body !== event.target && current.body.contains(event.target)) drawn = null;
+    schedulePosition();
+  }
+
+  // Something shown or hidden around the message can move it without resizing
+  // it, and a change inside it can move its words.
+  function onLayout(records) {
+    const body = current?.body;
+    if (body && records.some(({ target }) => body.contains(target) || target.contains(body))) drawn = null;
+    schedulePosition();
+  }
+
   function watchPosition() {
-    document.addEventListener("scroll", schedulePosition, { capture: true, passive: true });
-    // A picture that arrives late above the message moves it, and so does
-    // anything there that opens: then the boxes around the message grow.
-    document.addEventListener("load", schedulePosition, { capture: true, passive: true });
-    window.addEventListener("resize", schedulePosition, { passive: true });
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    document.addEventListener("load", remeasure, { capture: true, passive: true }); // a late picture
+    window.addEventListener("resize", onResize, { passive: true });
+    layoutObserver = new MutationObserver(onLayout);
+    layoutObserver.observe(document.body, {
+      subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["style", "class", "hidden", "open"],
+    });
     if (typeof ResizeObserver === "function") {
-      resizeObserver = new ResizeObserver(schedulePosition);
-      for (let node = current.body; node && node !== current.scroller && node !== document.body; node = node.parentElement) {
-        resizeObserver.observe(node);
-      }
+      resizeObserver = new ResizeObserver((entries) => {
+        if (entries.some((entry) => entry.target === current?.body)) {
+          folded = false;
+          drawn = null;
+        }
+        schedulePosition();
+      });
+      resizeObserver.observe(current.body);
       resizeObserver.observe(ui.card); // Opening a section makes the card taller.
     }
   }
 
   function unwatchPosition() {
-    document.removeEventListener("scroll", schedulePosition, { capture: true });
-    document.removeEventListener("load", schedulePosition, { capture: true });
-    window.removeEventListener("resize", schedulePosition);
+    document.removeEventListener("scroll", onScroll, { capture: true });
+    document.removeEventListener("load", remeasure, { capture: true });
+    window.removeEventListener("resize", onResize);
+    if (layoutObserver) layoutObserver.disconnect();
+    layoutObserver = null;
     if (resizeObserver) resizeObserver.disconnect();
     resizeObserver = null;
     if (positionFrame) cancelAnimationFrame(positionFrame);
@@ -1279,82 +1334,96 @@
     if (!positionFrame) positionFrame = requestAnimationFrame(positionNow);
   }
 
-  // ---------------------------------------------------------------------------
-  // A place for the badge under the message
-  // ---------------------------------------------------------------------------
-
-  // The badge rests in an empty strip of our own after the open message, so it
-  // doesn't sit on the message's last words and the end of the message can be
-  // scrolled above it. Nothing of the message is read or changed for this.
-  function makeStrip() {
-    const node = document.createElement("catphish-strip");
-    node.setAttribute("aria-hidden", "true");
-    for (const [prop, value] of [
-      ["all", "initial"],
-      ["display", "block"],
-      ["clear", "both"],
-      ["height", `${STRIP_HEIGHT}px`],
-      ["flex", "none"],
-      ["pointer-events", "none"],
-    ]) {
-      node.style.setProperty(prop, value, "important");
-    }
-    return node;
-  }
-
-  // Whether what follows a child of this box goes under it.
-  function stacks(box) {
-    const { display, flexDirection } = getComputedStyle(box);
-    return ["block", "flow-root", "list-item", "inline-block", "table-cell"].includes(display) ||
-      (display.endsWith("flex") && flexDirection === "column");
-  }
-
-  function removeStrip() {
-    if (strip) strip.remove();
-    strip = null;
-    stripAfter = null;
-    stripFor = null;
-  }
-
-  // The strip is still right after the message, and under it. What a page puts
-  // in between would leave the badge away from the message.
-  function stripStands(rect) {
-    return strip.isConnected && strip.previousElementSibling === stripAfter &&
-      strip.getBoundingClientRect().top >= rect.bottom - 1;
-  }
-
-  // Put the strip after the message, at the nearest level where it lands under
-  // the message and squeezes nothing. Where no level takes it, the badge stays
-  // in the message's corner.
-  function placeStrip(body, rect) {
-    if (stripFor === body && (!strip || stripStands(rect))) return;
-    stripTries = stripFor === body ? stripTries + 1 : 0;
-    removeStrip();
-    stripFor = body;
-    if (stripTries > 20) return; // the page keeps taking it out
-
-    const node = makeStrip();
-    for (let at = body; at !== current.scroller && at !== document.body && at.parentElement; at = at.parentElement) {
-      const parent = at.parentElement;
-      if (!stacks(parent)) continue;
-      at.after(node);
-      const now = body.getBoundingClientRect();
-      const end = node.getBoundingClientRect();
-      // A box of fixed height would cut the strip off or squeeze the message.
-      const whole = parent === current.scroller || parent === document.body ||
-        end.bottom <= parent.getBoundingClientRect().bottom + 0.5;
-      if (whole && end.top >= now.bottom - 1 && now.height >= rect.height - 0.5) {
-        strip = node;
-        stripAfter = at;
-        return;
+  // Where the open message's words and clickable things are drawn, measured
+  // from its top left corner. Only the message is read, and never a draft.
+  function measure(body) {
+    const at = body.getBoundingClientRect();
+    const boxes = [];
+    const add = (rects) => {
+      for (const { left, top, right, bottom, width, height } of rects) {
+        if (width && height) boxes.push({ left: left - at.left, top: top - at.top, right: right - at.left, bottom: bottom - at.top });
       }
-      node.remove();
+    };
+    const range = document.createRange();
+    const texts = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+    for (let node; (node = texts.nextNode());) {
+      if (PROVIDER.inCompose(node.parentElement) || !node.nodeValue.trim()) continue;
+      range.selectNodeContents(node);
+      add(range.getClientRects());
     }
+    for (const node of body.querySelectorAll(CLICKABLE)) {
+      if (!PROVIDER.inCompose(node)) add(node.getClientRects());
+    }
+    return boxes;
   }
 
-  // Pin the badge to the bottom-right, in the strip under the message body or,
-  // while the end of a message is still out of view, at the bottom edge of the
-  // reading pane.
+  // Those of them the reading pane shows now, inside its edges and scrollbar:
+  // what is scrolled out of sight is under nothing.
+  function inSight(body) {
+    const view = {
+      left: 0,
+      top: 0,
+      right: document.documentElement.clientWidth || window.innerWidth,
+      bottom: document.documentElement.clientHeight || window.innerHeight,
+    };
+    const pane = current.scroller;
+    if (pane && pane.isConnected) {
+      const clip = pane.getBoundingClientRect();
+      view.left = Math.max(view.left, clip.left + pane.clientLeft);
+      view.right = Math.min(view.right, clip.left + pane.clientLeft + pane.clientWidth);
+      view.top = Math.max(view.top, clip.top);
+      view.bottom = Math.min(view.bottom, clip.bottom);
+    }
+    drawn = drawn || measure(body);
+    const at = body.getBoundingClientRect();
+    const boxes = [];
+    for (const box of drawn) {
+      const left = Math.max(at.left + box.left, view.left);
+      const top = Math.max(at.top + box.top, view.top);
+      const right = Math.min(at.left + box.right, view.right);
+      const bottom = Math.min(at.top + box.bottom, view.bottom);
+      if (right > left && bottom > top) boxes.push({ left, top, right, bottom });
+    }
+    return { view, boxes };
+  }
+
+  function taken(boxes, left, top, right, bottom) {
+    return boxes.some((box) => box.left < right && box.right > left && box.top < bottom && box.bottom > top);
+  }
+
+  // The badge's own corner (x, y), unless words or links of the message are
+  // there. Then it folds into a tab at a side of the reading pane, level with
+  // the message, at the nearest height where it lies on none of them. It stays
+  // folded while you scroll, so it doesn't flip back and forth.
+  function placeBadge(body, x, y, top, bottom) {
+    const { view, boxes } = inSight(body);
+    const up = ui.mark.hidden ? 0 : MARK_UP;
+    const out = ui.mark.hidden ? 0 : MARK_LEFT;
+    folded = folded || taken(boxes, x - out, y - up, x + BADGE_SIZE, y + BADGE_SIZE);
+    if (!folded) {
+      delete ui.badge.dataset.tab;
+      return { x, y, width: BADGE_SIZE };
+    }
+    const tabUp = ui.mark.hidden ? 0 : TAB_MARK_UP;
+    const sides = { right: Math.round(view.right) - TAB_WIDTH, left: Math.round(view.left) };
+    const min = Math.min(y, Math.round(top));
+    const max = Math.max(y, Math.round(bottom) - BADGE_SIZE);
+    for (const [side, left] of Object.entries(sides)) {
+      for (let step = 0; step <= max - min; step += 4) {
+        for (const at of [y - step, y + step]) {
+          if (at < min || at > max || taken(boxes, left, at - tabUp, left + TAB_WIDTH, at + BADGE_SIZE)) continue;
+          ui.badge.dataset.tab = side;
+          return { x: left, y: at, width: TAB_WIDTH };
+        }
+      }
+    }
+    ui.badge.dataset.tab = "none"; // no free place: out of the pointer's way, still there for the keyboard
+    return { x: sides.right, y, width: TAB_WIDTH };
+  }
+
+  // Pin the badge to the bottom-right of the part of the message body that is
+  // on screen, so in a long email it rides the bottom edge of the reading pane
+  // until the end of the message scrolls into view.
   function positionNow() {
     positionFrame = 0;
     if (!current || !ui) return;
@@ -1363,24 +1432,20 @@
       scheduleCheck();
       return;
     }
-    const box = body.getBoundingClientRect();
-    if (box.width >= BADGE_SIZE && box.height > 0) placeStrip(body, box);
-    else removeStrip();
-    const rect = body.getBoundingClientRect(); // a scrollbar may have come with the strip
+    const rect = body.getBoundingClientRect();
     const viewW = document.documentElement.clientWidth || window.innerWidth;
     const viewH = document.documentElement.clientHeight || window.innerHeight;
     let top = Math.max(rect.top, 0);
-    let floor = viewH;
+    let bottom = Math.min(rect.bottom, viewH);
     let left = Math.max(rect.left, 0);
     let right = Math.min(rect.right, viewW);
     if (current.scroller && current.scroller.isConnected) {
       const clip = current.scroller.getBoundingClientRect();
       top = Math.max(top, clip.top);
-      floor = Math.min(floor, clip.bottom);
+      bottom = Math.min(bottom, clip.bottom);
       left = Math.max(left, clip.left);
       right = Math.min(right, clip.right);
     }
-    const bottom = Math.min(rect.bottom, floor);
 
     const onScreen = rect.width > 0 && rect.height > 0 && bottom - top > 4 && right - left >= BADGE_SIZE;
     if (!onScreen) {
@@ -1392,21 +1457,21 @@
     ui.badge.hidden = false;
 
     const x = Math.round(right - BADGE_SIZE - INSET);
-    const end = strip ? Math.max(rect.bottom, strip.getBoundingClientRect().bottom) : rect.bottom;
-    let y = Math.min(end, floor) - BADGE_SIZE - INSET;
+    let y = bottom - BADGE_SIZE - INSET;
     // A short message: keep the badge level with the body instead of above it.
     y = Math.round(Math.max(y, Math.min(rect.top, viewH - BADGE_SIZE - VIEW_MARGIN)));
-    ui.badge.style.transform = `translate(${x}px, ${y}px)`;
+    const spot = placeBadge(body, x, y, top, bottom);
+    ui.badge.style.transform = `translate(${spot.x}px, ${spot.y}px)`;
 
     if (!ui.card.hidden) {
       const card = ui.card;
       const cardW = card.offsetWidth;
       const cardH = card.offsetHeight;
-      const cardX = Math.max(VIEW_MARGIN, Math.min(x + BADGE_SIZE - cardW, viewW - cardW - VIEW_MARGIN));
-      let cardY = y - CARD_GAP - cardH;
+      const cardX = Math.max(VIEW_MARGIN, Math.min(spot.x + spot.width - cardW, viewW - cardW - VIEW_MARGIN));
+      let cardY = spot.y - CARD_GAP - cardH;
       if (cardY < VIEW_MARGIN) {
         // Not enough room above: open below the badge if it fits, else pin to the top.
-        const below = y + BADGE_SIZE + CARD_GAP;
+        const below = spot.y + BADGE_SIZE + CARD_GAP;
         cardY = below + cardH <= viewH - VIEW_MARGIN ? below : VIEW_MARGIN;
       }
       card.style.transform = `translate(${Math.round(cardX)}px, ${Math.round(cardY)}px)`;
