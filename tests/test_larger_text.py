@@ -1,6 +1,9 @@
 """Larger letters, a phone, a keyboard or a screen reader: nothing is covered, cut off or silent.
 Skipped where Playwright or Chromium isn't installed."""
 
+import re
+from pathlib import Path
+
 import pytest
 # app_module gives the checks here limits of their own: see conftest.py.
 from test_older_eyes import DOUBLE, PHONE, _answer, _checked, app_module, site, visit  # noqa: F401
@@ -194,7 +197,8 @@ def test_the_edge_of_the_text_box_can_be_seen(visit, theme):  # noqa: F811
 
 
 @pytest.mark.parametrize("path, after", [
-    ("/", "webScan"), ("/faq", None), ("/iphone", "/scan"), ("/privacy", None), ("/terms", None), ("/scan", "modeEmail")])
+    ("/", "webScan"), ("/faq", None), ("/iphone", "/scan"), ("/privacy", None), ("/terms", None), ("/scan", "modeEmail"),
+    ("/login", None), ("/guides", None), ("/guides/407-etr-text-scam", None)])
 def test_the_first_tab_skips_the_menu(visit, path, after):  # noqa: F811
     page = visit(path)
     skip = page.locator("#skip")
@@ -216,6 +220,42 @@ def test_the_first_tab_skips_the_menu(visit, path, after):  # noqa: F811
     assert page.evaluate("!document.activeElement.closest('#topbar, #skip, .brandmark') && document.activeElement !== document.body")
     if after:
         assert page.evaluate("document.activeElement.id || document.activeElement.getAttribute('href')") == after
+
+
+_STATIC = Path(__file__).resolve().parents[1] / "static"
+_OTHER_PAGES = ["auth.html", "email-signin.html", "dashboard.html", "history.html", "stats.html",
+                *sorted(f"guides/{page.name}" for page in (_STATIC / "guides").glob("*.html"))]
+
+
+@pytest.mark.parametrize("page", _OTHER_PAGES)
+def test_a_skip_link_and_a_banner_where_there_is_a_top_bar(page):
+    html = (_STATIC / page).read_text(encoding="utf-8")
+    assert '<a class="btn skip" id="skip" href="#main">Skip to content</a>\n<header id="topbar"></header>' in html
+    assert re.search(r'<main [^>]*id="main"', html)
+
+
+_LOOK = "el => { const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor, s.textDecorationLine]; }"
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("path, spot", [
+    ("/faq", "#topbar .nav-right .text-link"), ("/faq", ".faq-list summary"), ("/", ".navbar.overlay .theme-toggle"),
+    ("/scan", "#modeSms"), ("/scan", "#probe")])
+def test_the_pointer_shows_what_it_is_over(visit, path, spot, theme):  # noqa: F811
+    page = visit(path)
+    page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
+    if spot == "#probe":    # any plain button on a panel
+        page.evaluate("""document.querySelector('main').insertAdjacentHTML('afterbegin',
+          '<div class="panel"><button type="button" class="btn" id="probe">Try</button></div>')""")
+    target = page.locator(spot).first
+    page.wait_for_timeout(300)
+    before = target.evaluate(_LOOK)
+    target.hover()
+    page.wait_for_timeout(300)
+    after = target.evaluate(_LOOK)
+    assert after != before
+    if spot == "#probe":    # and not to the colour of the panel behind it
+        assert after[1] != target.evaluate("el => getComputedStyle(el.closest('.panel')).backgroundColor")
 
 
 def test_a_failed_sign_in_is_read_out(visit):  # noqa: F811
