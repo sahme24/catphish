@@ -85,7 +85,7 @@ async def _lifespan(_app):
 
 # The list of addresses programs can call, for people who build on their own copy.
 _API_DOCS = os.environ.get("REPORTIT_API_DOCS", "off").strip().lower() in ("1", "true", "on", "yes")
-app = FastAPI(title="CatPhish", version="1.9.3", lifespan=_lifespan,
+app = FastAPI(title="CatPhish", version="1.9.4", lifespan=_lifespan,
               openapi_url="/openapi.json" if _API_DOCS else None)    # /docs and /redoc need it too
 STATIC = Path(__file__).parent / "static"
 _REAL_STATIC = os.path.realpath(STATIC)    # where the files really are, as the file server finds them
