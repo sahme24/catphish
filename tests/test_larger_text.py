@@ -235,18 +235,31 @@ def test_a_skip_link_and_a_banner_where_there_is_a_top_bar(page):
 
 
 _LOOK = "el => { const s = getComputedStyle(el); return [s.color, s.backgroundColor, s.borderTopColor, s.textDecorationLine]; }"
+# How far a button's colour is from the colour behind it, on a scale of 0 to 255.
+_STANDS_OUT = """el => {
+  const paint = (under, node) => {
+    const [r, g, b, a = 1] = getComputedStyle(node).backgroundColor.match(/[\\d.]+/g).map(Number);
+    return [r, g, b].map((v, i) => v * a + under[i] * (1 - a));
+  };
+  const around = [];
+  for (let node = el.parentElement; node; node = node.parentElement) around.unshift(node);
+  const behind = around.reduce(paint, [0, 0, 0]);
+  return Math.max(...paint(behind, el).map((v, i) => Math.abs(v - behind[i])));
+}"""
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("path, spot", [
     ("/faq", "#topbar .nav-right .text-link"), ("/faq", ".faq-list summary"), ("/", ".navbar.overlay .theme-toggle"),
-    ("/scan", "#modeSms"), ("/scan", "#probe")])
+    ("/scan", "#modeSms"), ("/scan", "#probe"), ("/scan", "#noteProbe")])
 def test_the_pointer_shows_what_it_is_over(visit, path, spot, theme):  # noqa: F811
     page = visit(path)
     page.evaluate("theme => { document.documentElement.dataset.theme = theme; }", theme)
-    if spot == "#probe":    # any plain button on a panel
-        page.evaluate("""document.querySelector('main').insertAdjacentHTML('afterbegin',
-          '<div class="panel"><button type="button" class="btn" id="probe">Try</button></div>')""")
+    plain = {"#probe": "panel", "#noteProbe": "panel limit-note"}.get(spot)    # any plain button on a panel or a note
+    if plain:
+        page.evaluate("""([kind, id]) => document.querySelector('main').insertAdjacentHTML('afterbegin',
+          `<div class="panel"><div class="${kind.replace('panel', '')}"><button type="button" class="btn" id="${id}">Try</button></div></div>`)""",
+                      [plain, spot[1:]])
     target = page.locator(spot).first
     page.wait_for_timeout(300)
     before = target.evaluate(_LOOK)
@@ -254,8 +267,8 @@ def test_the_pointer_shows_what_it_is_over(visit, path, spot, theme):  # noqa: F
     page.wait_for_timeout(300)
     after = target.evaluate(_LOOK)
     assert after != before
-    if spot == "#probe":    # and not to the colour of the panel behind it
-        assert after[1] != target.evaluate("el => getComputedStyle(el.closest('.panel')).backgroundColor")
+    if plain:    # and not to the colour behind it
+        assert target.evaluate(_STANDS_OUT) >= 8
 
 
 def test_a_failed_sign_in_is_read_out(visit):  # noqa: F811
