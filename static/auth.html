@@ -35,14 +35,14 @@
     --ink:#0F0F0F;--dim:#5A5A5A;--line:#E2E2E2;--edge:#8A8A8A;--panel:#F4F4F4;
     --primary:#0F0F0F;--primary-hover:#333333;--primary-ink:#FFFFFF;--red:#C9271B;
     --amber:#8A5A00;--amber-wash:#F7EDD6;
-    position:relative;z-index:1;width:min(432px,100%);min-width:0;overflow-wrap:anywhere;
+    position:relative;z-index:1;width:min(432px,100%);
     background:#FFFFFF;color:var(--ink);border-radius:18px;padding:40px 40px 36px;
     box-shadow:0 24px 64px rgba(0,0,0,0.45);
   }
   :root[data-theme="light"] .auth-card{border:1px solid var(--line);box-shadow:0 24px 64px rgba(0,0,0,0.14);}
-  .auth-card h1{font-size:3rem;line-height:1;letter-spacing:-0.035em;color:var(--ink);}
-  .auth-card .lead{margin:14px 0 28px;color:var(--dim);font-size:1.125rem;line-height:1.45;}
-  .auth-card .btn{width:100%;min-height:52px;font-size:1rem;}
+  .auth-card h1{font-size:48px;line-height:1;letter-spacing:-0.035em;color:var(--ink);}
+  .auth-card .lead{margin:14px 0 28px;color:var(--dim);font-size:18px;line-height:1.45;}
+  .auth-card .btn{width:100%;min-height:52px;font-size:16px;}
   .auth-card .btn + .btn{margin-top:12px;}
   .google-btn svg,.ms-btn svg{flex:none;}
   /* Microsoft's light button: white, a #8C8C8C edge, #5E5E5E text, their logo
@@ -54,33 +54,30 @@
   /* Email sign-in: hidden until the server says it can send mail. */
   .email-signin[hidden],.email-sent[hidden]{display:none;}
   .or-line{display:flex;align-items:center;gap:12px;margin:20px 0 16px;
-    color:var(--dim);font-size:0.875rem;}
+    color:var(--dim);font-size:14px;}
   .or-line::before,.or-line::after{content:"";flex:1;border-top:1px solid var(--line);}
-  .email-signin label{display:block;margin-bottom:8px;font-size:0.875rem;font-weight:600;color:var(--ink);}
+  .email-signin label{display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:var(--ink);}
   .auth-card input[type=email]{background:#FFFFFF;color:var(--ink);border-color:var(--edge);
-    min-height:52px;font-size:1rem;}
+    min-height:52px;font-size:16px;}
   .auth-card input[type=email]::placeholder{color:#767676;}
   .auth-card input[type=email]:focus{border-color:#0F0F0F;box-shadow:0 0 0 3px rgba(15,15,15,0.12);}
   .email-signin .btn{margin-top:12px;}
   .email-signin .form-error{margin-top:8px;min-height:0;}
   .email-sent{margin:20px 0 0;padding:20px;border-radius:12px;background:var(--panel);
     border:1px solid var(--line);}
-  .email-sent h2{font-size:1.5rem;line-height:1.15;letter-spacing:-0.02em;color:var(--ink);margin:0 0 8px;}
-  .email-sent p{margin:0 0 10px;font-size:0.9375rem;line-height:1.5;color:var(--dim);overflow-wrap:anywhere;}
+  .email-sent h2{font-size:24px;line-height:1.15;letter-spacing:-0.02em;color:var(--ink);margin:0 0 8px;}
+  .email-sent p{margin:0 0 10px;font-size:15px;line-height:1.5;color:var(--dim);overflow-wrap:anywhere;}
   .email-sent p b{color:var(--ink);}
   .email-sent .link-btn{background:none;border:0;padding:0;font:inherit;font-weight:600;
     color:var(--ink);text-decoration:underline;cursor:pointer;}
   /* The code: one field, so phones can fill it from the email and a paste
      lands whole. Big, spaced digits so it reads like six boxes. */
-  .code-form{margin:16px 0 14px;container-type:inline-size;}
-  .code-form label{display:block;margin-bottom:8px;font-size:0.875rem;font-weight:600;color:var(--ink);}
+  .code-form{margin:16px 0 14px;}
+  .code-form label{display:block;margin-bottom:8px;font-size:14px;font-weight:600;color:var(--ink);}
   .auth-card .code-input{width:100%;min-height:60px;padding:8px 12px;background:#FFFFFF;
     color:var(--ink);border:1px solid var(--edge);border-radius:10px;
-    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-    /* Fit all six digits between the padding and borders, closing the gaps first. */
-    font-size:min(1.875rem,21cqi);font-weight:600;
-    --gap:clamp(0px,(100cqi - 26px - 6ch) / 7,0.4em);
-    letter-spacing:var(--gap);text-indent:var(--gap);text-align:center;
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:30px;
+    font-weight:600;letter-spacing:0.4em;text-indent:0.4em;text-align:center;
     font-variant-numeric:tabular-nums;}
   .auth-card .code-input::placeholder{color:#B5B5B5;}
   .auth-card .code-input:focus{outline:none;border-color:#0F0F0F;
@@ -92,22 +89,22 @@
   .email-sent .link-btn:disabled{color:var(--dim);text-decoration:none;cursor:default;
     font-variant-numeric:tabular-nums;}
   .after-email{margin-top:12px;}
-  .auth-note{font-size:0.875rem;color:var(--dim);margin:24px 0 0;line-height:1.55;}
+  .auth-note{font-size:14px;color:var(--dim);margin:24px 0 0;line-height:1.55;}
   .auth-note b{color:var(--ink);}
-  .auth-agree{margin:12px 0 0;font-size:0.875rem;color:var(--dim);line-height:1.55;}
+  .auth-agree{margin:12px 0 0;font-size:14px;color:var(--dim);line-height:1.55;}
   .auth-card a:not(.btn){color:var(--ink);}
   .config-warn{
     background:var(--amber-wash);color:var(--amber);
-    border-radius:10px;padding:14px 16px;font-size:0.875rem;line-height:1.6;
+    border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;
     margin-bottom:16px;display:none;
   }
-  .config-warn code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.78125rem;}
+  .config-warn code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;}
   @media (max-width:720px){
     .auth-stage{min-height:0;padding:28px 16px 48px;place-items:start center;}
     .wall{columns:2 150px;column-gap:10px;padding:0 10px;}
     .tile{margin-bottom:10px;padding:14px;font-size:14px;}
     .auth-card{padding:28px 22px 24px;}
-    .auth-card h1{font-size:2.5rem;}
+    .auth-card h1{font-size:40px;}
   }
 </style>
 </head>
