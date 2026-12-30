@@ -1503,6 +1503,7 @@ $("quickBack").onclick = backToButtons;
    Forward shows it as it was. The step holds no message text. A computer keeps
    Back as it was. */
 const AWAY = "scanAway";
+const SPARE = "scanSpare";   // what a link opened on that step leaves ahead of it
 const onStep = () => Boolean(history.state && history.state[AWAY]);
 let stepped = onStep();   // the step is where we are, also after a reload
 let fromStep = false;     // a link into this page was opened from the step
@@ -1556,6 +1557,16 @@ function bringBack() {
   if (kept.result) $("verdict").focus({preventScroll: true});
 }
 
+/* On a phone "Skip to the checker" moves there itself: a jump by the link would
+   add its own entry to the history, and Back and Forward would lose their places. */
+$("skip").onclick = e => {
+  if (!onPhone) return;
+  e.preventDefault();
+  $("main").tabIndex = -1;
+  $("main").scrollIntoView();
+  $("main").focus({preventScroll: true});
+};
+
 /* Something new starts, so what Back hid is gone, and so is an answer that was
    still on its way to it. */
 function forgetAway() {
@@ -1564,6 +1575,8 @@ function forgetAway() {
 }
 
 window.addEventListener("popstate", () => {
+  // It can't be taken out of the history, so Forward never stops on it.
+  if (history.state && history.state[SPARE]) { history.back(); return; }
   const was = stepped;
   stepped = onStep();
   if (!onPhone) return;
@@ -1830,7 +1843,10 @@ function takeLinkedText(jump) {
   $("sharedNotice").classList.remove("hidden");
   // On a phone it gets the step that Back comes back from.
   if (!jump) stepAway();
-  else if (onPhone && fromStep) history.back();   // the link added an entry on the step: drop it
+  else if (onPhone && fromStep) {                 // the link added an entry on the step: go back off it
+    history.replaceState({ [SPARE]: true }, "");
+    history.back();
+  }
   else if (onPhone) {                             // the entry the link added is the step
     history.replaceState({ [AWAY]: true }, "");
     stepped = true;
