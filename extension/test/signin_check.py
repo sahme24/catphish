@@ -491,6 +491,16 @@ def exercise(directory, api, db, outcome, scanner):
                 fits = view.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 check(f"{name} fits at {width}px", fits)
                 view.screenshot(path=str(OUT / f"{name}-{width}.png"), full_page=True)
+        # Signing out from the toolbar while the welcome tab is still open.
+        signout = ctx.new_page()
+        signout.goto(base + "/popup/popup.html")
+        signout.locator("#signOut").click()
+        signout.locator("#account").wait_for(state="hidden")
+        signout.close()
+        welcome.wait_for_timeout(400)
+        check("after signing out, the open welcome page offers sign-in again, no reload",
+              welcome.locator("#signIn").is_visible() and not welcome.locator("#signedIn").is_visible())
+        welcome.screenshot(path=str(OUT / "welcome-signed-out.png"), full_page=True)
         check("no request left this machine for Google", not outside, outside)
         ctx.close()
 

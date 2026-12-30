@@ -66,9 +66,9 @@ We test it on thousands of real messages and publish the misses too. Measured on
 | Real messages | Result |
 | --- | --- |
 | Phishing emails from public collections, 2022 to 2025 | **97.2%** caught (480 of 494) |
-| Scam texts that people posted on Reddit | **80.3%** caught (294 of 366) |
+| Real smishing texts | **80.3%** caught (294 of 366) |
 | Ordinary emails from a public collection | **0.5%** wrongly flagged (2 of 371) |
-| Genuine texts that looked odd enough to ask Reddit about | **39.0%** wrongly flagged (41 of 105) |
+| Genuine texts that looked suspicious | **39.0%** wrongly flagged (41 of 105) |
 
 That last row is the weak spot: CatPhish is too careful with genuine debt collectors and bank alerts. [How we tested](./docs/benchmark.md) has every number, and what each one can't tell you.
 

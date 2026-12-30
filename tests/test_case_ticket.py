@@ -179,7 +179,8 @@ def test_a_retry_goes_on_as_before(site, live):
     for field in ("kind", "headers", "auth", "urls", "findings", "body_preview"):
         assert asked[field] == result[field]
     assert asked["score"] == result["outcome"]["case_score"]
-    assert reply.json()["summary"] == OPINION["summary"] and reply.json()["score"] == 60
+    assert reply.json()["summary"] == f"{app_module.ai.NOTE} {OPINION['summary']}"
+    assert reply.json()["actions"] == [] and reply.json()["score"] == 60
     assert db.user_scans(site.uid)[0]["score"] == 60
 
 
