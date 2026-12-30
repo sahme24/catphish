@@ -2055,8 +2055,9 @@ function endAction(action){   // true when its result is still on the page
 /* The link may have been opened, but what we saw never reached this page. The
    result can't stay a plain "Nothing found", and everything saved from it says so. */
 function answerLost(link){
-  const note = `This result is incomplete. We may have opened ${link.domain}, but the answer never `
+  const say = domain => `This result is incomplete. We may have opened ${domain}, but the answer never `
     + "reached this page. Scan the message again.";
+  const note = say(link.domain);
   const c = currentCase;
   if (c.outcome && c.outcome.key === "nothing_found" && c.outcome.tone !== "neutral") {
     c.outcome.label = c.verdict_label = "Nothing found by our checks";
@@ -2068,7 +2069,9 @@ function answerLost(link){
   if (Array.isArray(c.left_device) && !c.left_device.some(s => s.to === "The linked websites"))
     c.left_device.push({to: "The linked websites",
                         what: "Maybe a visit from our server to the link you asked us to open."});
-  c.report_markdown = `**${note}**\n\n${c.report_markdown || ""}`;
+  // In the saved report the domain is shown as written, and can't be pressed.
+  const written = "`" + String(link.domain).replace(/[`\s]+/g, "").replace(".", "[.]") + "`";
+  c.report_markdown = `**${say(written)}**\n\n${c.report_markdown || ""}`;
   link.opened = true;   // not listed as skipped any more
   retireOffer();
   render(c);
