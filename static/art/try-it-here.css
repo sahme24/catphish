@@ -24,6 +24,7 @@
 .message { padding: 32px; max-width: min(30rem, 100% - 22.5rem - 32px); }
 .message p { margin: 20px 0 0; }
 .message .subject { margin: 0 0 20px; color: #0F0F0F; font-family: var(--font-body); font-size: 1.5625rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.message .subject:focus-visible { outline-offset: 3px; }   /* around the words, not across them */
 .from { display: flex; align-items: center; gap: 12px; font-size: 0.9375rem; line-height: 1.3; }
 .from b { font-weight: 600; }
 .from i { flex: none; width: 40px; height: 40px; border-radius: 50%; background: #0F0F0F; color: #FFFFFF; font: 600 1.0625rem/40px var(--font-body); font-style: normal; text-align: center; }
@@ -59,7 +60,7 @@
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2); transition: background-color 0.15s var(--ease);
 }
 .cat-badge:hover { background: #FF9C49; }
-.cat-badge:disabled { cursor: default; }
+.cat-badge[aria-disabled] { cursor: default; }
 .cat-badge .lynx { width: 28px; height: 28px; }
 /* It plays by itself while it is on screen: see guide() in the script. The
    cat's paw is drawn over it and never takes a click. */
