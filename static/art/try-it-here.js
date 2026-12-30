@@ -301,13 +301,21 @@ function tryItHere() {
     li.append(button);
     return li;
   }));
-  cat.addEventListener("click", () => {
+  cat.addEventListener("click", e => {
     if (checking()) return;
     guide.finish();
     show("checking");
-    timer = setTimeout(() => { answer(); $("demoClose").focus({ preventScroll: true }); }, reduceMotion ? 0 : 700);
+    timer = setTimeout(() => {
+      // The keyboard goes on to the answer only if it hasn't gone somewhere else while the cat looked.
+      const waiting = [cat, document.body].includes(document.activeElement);
+      answer();
+      if (!waiting) return;
+      $("demoClose").focus({ preventScroll: true });
+      // From the keyboard, the answer is brought into view too.
+      if (!e.detail) card.scrollIntoView({ block: card.offsetHeight > innerHeight ? "start" : "nearest", behavior: "instant" });
+    }, reduceMotion ? 0 : 700);
   });
-  $("demoClose").addEventListener("click", () => { show("unread"); cat.focus({ preventScroll: true }); });
+  $("demoClose").addEventListener("click", e => { show("unread"); goOn(cat, e); });
   function toList() {
     mail.classList.remove("reading");
     guide.pulse();
