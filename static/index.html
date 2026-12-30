@@ -1282,9 +1282,19 @@ if (/^#faq/.test(location.hash)) location.replace("/faq" + location.hash);
   const hero = () => { if (heroVisible === (above || covered)) { heroVisible = !heroVisible; update(); } };
   new IntersectionObserver(es => { above = !es[0].isIntersecting; hero(); }, { rootMargin: "0px 0px 100000px 0px" }).observe(buttons);
   firstScreen.watch(() => { covered = firstScreen.hides(buttons); hero(); });
-  // Only the lowest part of the window counts: that is where the button floats.
-  new IntersectionObserver(es => { demoUnder = es[0].isIntersecting; update(); }, { rootMargin: "-86% 0px 0px 0px" })
-    .observe(document.getElementById("demo"));
+  // Only the lowest part of the window counts, where the button floats: the
+  // bottom 14%, or down from the button's top where a short window needs more.
+  const demo = document.getElementById("demo");
+  let lowest;
+  function watchDemo() {
+    if (lowest) lowest.disconnect();
+    const top = innerHeight - parseFloat(getComputedStyle(pill).bottom) - pill.offsetHeight;
+    lowest = new IntersectionObserver(es => { demoUnder = es[0].isIntersecting; update(); },
+      { rootMargin: `-${Math.max(0, Math.floor(Math.min(innerHeight * 0.86, top)))}px 0px 0px 0px` });
+    lowest.observe(demo);
+  }
+  watchDemo();
+  addEventListener("resize", watchDemo);
   new IntersectionObserver(es => { layersVisible = es[0].isIntersecting; update(); })
     .observe(document.getElementById("layers"));
   // It would cover the last links.

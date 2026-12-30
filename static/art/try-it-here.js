@@ -249,19 +249,29 @@ function tryItHere() {
     clearTimeout(timer);
     card.hidden = state !== "answer";
     cat.hidden = state === "answer";
-    cat.disabled = state === "checking";
+    // Not `disabled`, which would take the keyboard off the button while it checks.
+    if (state === "checking") cat.setAttribute("aria-disabled", "true");
+    else cat.removeAttribute("aria-disabled");
     catWords.textContent = state === "checking" ? "Checking this message\u2026" : "Check this email";
     if (guide) guide.pulse();
+  }
+  const checking = () => cat.hasAttribute("aria-disabled");
+  // On to `el`, when the thing just pressed has made way for it. Firefox moves the page
+  // for the keyboard only when none of `el` shows, so ask for all of it.
+  function goOn(el, { detail }) {
+    el.focus({ preventScroll: detail > 0 });
+    if (!detail) el.scrollIntoView({ block: "nearest", behavior: "instant" });
   }
   function read(index) {
     open = index;
     const m = MAIL[index];
     [...rows()].forEach((b, i) => b.setAttribute("aria-current", String(i === index)));
-    const from = make("div", "", "from"), who = make("div"), face = make("i", m.from[0]);
+    const from = make("div", "", "from"), who = make("div"), face = make("i", m.from[0]), subject = make("h4", m.subject, "subject");
+    subject.tabIndex = -1;   // the keyboard comes here when the list makes way for the email
     face.setAttribute("aria-hidden", "true");
     who.append(make("b", m.from), make("br"), make("span", m.address));
     from.append(face, who);
-    message.replaceChildren(make("h4", m.subject, "subject"), from, ...m.body.map(line => make("p", line)));
+    message.replaceChildren(subject, from, ...m.body.map(line => make("p", line)));
     if (m.button) message.append(make("span", m.button, "pay"));
     mail.classList.add("reading");
     show("unread");
@@ -283,11 +293,16 @@ function tryItHere() {
     const li = make("li"), button = make("button");
     button.type = "button";
     button.append(make("b", m.from), make("time", m.time), make("span", m.subject, "line first"), make("span", m.body[0], "line"));
-    button.addEventListener("click", () => read(i));
+    button.addEventListener("click", e => {
+      read(i);
+      // With one pane the list is gone now, so the keyboard goes on to the email.
+      if (onePane.matches) goOn(message.querySelector(".subject"), e);
+    });
     li.append(button);
     return li;
   }));
   cat.addEventListener("click", () => {
+    if (checking()) return;
     guide.finish();
     show("checking");
     timer = setTimeout(() => { answer(); $("demoClose").focus({ preventScroll: true }); }, reduceMotion ? 0 : 700);
@@ -297,7 +312,7 @@ function tryItHere() {
     mail.classList.remove("reading");
     guide.pulse();
   }
-  $("demoBack").addEventListener("click", () => { toList(); rows()[open].focus({ preventScroll: true }); });
+  $("demoBack").addEventListener("click", e => { toList(); goOn(rows()[open], e); });
   read(FIRST);   // one email is open already, so the answer is one click on the cat away
 
   const eyes = $("demoEyes");
@@ -325,12 +340,12 @@ function tryItHere() {
     next: () => reading() && !cat.hidden ? cat : reading() && onePane.matches ? $("demoBack") : rows()[FIRST],
     stopped() {
       // Nothing changes by itself once the visitor is here.
-      if (cat.disabled) show("unread");
+      if (checking()) show("unread");
       card.removeAttribute("aria-live");
     },
     look(x, y) {
       const box = eyes.ownerSVGElement.getBoundingClientRect();
-      if (!box.width) return;
+      if (reduceMotion || !box.width) return;
       const across = x - box.left - box.width / 2, down = y - box.top - box.height * 0.75, far = Math.hypot(across, down) || 1;
       eyes.style.transform = `translate(${across / far * 8 - 2}px, ${down / far * 5 - 5}px)`;
     },

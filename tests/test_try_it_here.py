@@ -109,17 +109,31 @@ def test_no_empty_box_stays_when_it_cannot_be_fetched(site, name):  # noqa: F811
     page.context.close()
 
 
-def test_the_floating_button_never_lies_over_it(site):  # noqa: F811
+@pytest.mark.parametrize("height", [425, 450, 500, 800])
+def test_the_floating_button_never_lies_over_it(site, height):  # noqa: F811
+    """Also on a short window, where the button reaches above the lowest part that used to count."""
     browser, base = site
-    page = _on_screen(browser, base, viewport={"width": 1280, "height": 800}, reduced_motion="reduce")
+    page = _on_screen(browser, base, viewport={"width": 1280, "height": height}, reduced_motion="reduce")
     pill = page.locator("#floatCta")
     page.wait_for_timeout(600)
     assert pill.get_attribute("aria-hidden") == "true"
-    # Past it, the button is there next to the answers.
-    page.evaluate("scrollTo({top: document.getElementById('demo').getBoundingClientRect().bottom + scrollY - 600, behavior: 'instant'})")
-    until(page, "document.getElementById('floatCta').getAttribute('aria-hidden') === 'false'")
-    page.wait_for_timeout(600)
-    assert pill.bounding_box()["y"] > page.locator("#demo").bounding_box()["y"] + page.locator("#demo").bounding_box()["height"]
+
+    def put_the_end_at(y):
+        page.evaluate("y => scrollTo({top: document.getElementById('demo').getBoundingClientRect().bottom + scrollY - y, behavior: 'instant'})", y)
+        page.wait_for_timeout(600)
+
+    for now in (height, 450) if height == 800 else (height,):
+        page.set_viewport_size({"width": 1280, "height": now})
+        page.wait_for_timeout(300)
+        # The last pixels of the example are where the button would be.
+        top = pill.evaluate("el => innerHeight - parseFloat(getComputedStyle(el).bottom) - el.offsetHeight")
+        put_the_end_at(top + 2)
+        assert pill.get_attribute("aria-hidden") == "true", now
+        # Past it, the button is there next to the answers.
+        put_the_end_at(now * 0.7)
+        until(page, "document.getElementById('floatCta').getAttribute('aria-hidden') === 'false'")
+        page.wait_for_timeout(600)
+        assert pill.bounding_box()["y"] > page.locator("#demo").bounding_box()["y"] + page.locator("#demo").bounding_box()["height"]
     page.context.close()
 
 
@@ -257,7 +271,8 @@ def test_the_example_waits_for_the_visitor(site):  # noqa: F811
     """A visitor who steps in while it is checking gets the button back, not an answer nobody asked for."""
     browser, base = site
     page = _on_screen(browser, base)
-    the_moment(page, "document.querySelector('#demoCat').disabled", "document.querySelectorAll('#demoList button')[4].focus()")
+    the_moment(page, "document.querySelector('#demoCat').getAttribute('aria-disabled') === 'true'",
+               "document.querySelectorAll('#demoList button')[4].focus()")
     page.wait_for_timeout(1500)
     assert page.locator("#demo .ghost.on").count() == 0
     assert page.locator("#demoCat").is_enabled() and not page.locator("#demoCard").is_visible()
@@ -352,4 +367,81 @@ def test_less_motion_means_no_moving_paw(site):  # noqa: F811
     cat = page.locator("#demoCat")
     assert "next-step" in cat.get_attribute("class")
     assert cat.evaluate("el => getComputedStyle(el, '::before').animationName") == "none"
+    # The eyes don't follow the mouse either.
+    box = page.locator("#demo").bounding_box()
+    page.mouse.move(box["x"] + 40, box["y"] + 40)
+    page.mouse.move(box["x"] + box["width"] - 20, box["y"] + 60)
+    assert page.locator("#demoEyes").evaluate("el => el.style.transform") == ""
+    page.context.close()
+
+
+FOCUS = "document.activeElement.id || document.activeElement.tagName"
+ROW = "[...document.querySelectorAll('#demoList button')].indexOf(document.activeElement)"
+ON_THE_SCREEN = "(box => box.top > -1 && box.bottom < innerHeight + 1)(document.activeElement.getBoundingClientRect())"
+ON_THE_SUBJECT = "document.activeElement.matches('#demoMessage .subject')"
+
+
+@pytest.mark.parametrize("width, letters", [(500, 16), (1000, 16), (1240, 16), (1280, 32)])
+def test_the_keyboard_stays_in_the_example_with_one_pane(site, width, letters):  # noqa: F811
+    """Opening an email hides the list and going back hides the email: the focus goes along, both ways."""
+    browser, base = site
+    if letters != 16 and browser.browser_type.name != "chromium":
+        pytest.skip("Only Chromium lets a test change this setting")
+    page = _on_screen(browser, base, viewport={"width": width, "height": 600 if width == 500 else 900}, reduced_motion="reduce")
+    if letters != 16:
+        session = page.context.new_cdp_session(page)
+        session.send("Page.enable")
+        session.send("Page.setFontSizes", {"fontSizes": {"standard": letters, "fixed": letters}})
+        page.reload(wait_until="networkidle")
+        page.locator("#demo").evaluate("el => el.scrollIntoView({block: 'center', behavior: 'instant'})")
+        page.locator("#demoList button").first.wait_for(state="attached")
+    rows, ring = page.locator("#demoList button"), "document.activeElement.matches(':focus-visible')"
+    page.locator("#demoBack").press("Enter")        # the bank's email is open at first
+    assert page.evaluate(ROW) == 2
+    rows.nth(3).press("Enter")
+    # On the email that was opened, so it is in view: the cat is next, the way back before it.
+    assert page.evaluate(ON_THE_SUBJECT) and page.evaluate(ring) and page.evaluate(ON_THE_SCREEN)
+    page.keyboard.press("Tab")
+    assert page.evaluate(FOCUS) == "demoCat"
+    page.keyboard.press("Shift+Tab")
+    assert page.evaluate(FOCUS) == "demoBack"
+    page.keyboard.press("Enter")
+    assert page.evaluate(ROW) == 3 and page.evaluate(ring) and page.evaluate(ON_THE_SCREEN)
+    # Also with the way back at the bottom edge of the window, where the row would be below it.
+    rows.nth(4).press("Enter")
+    page.keyboard.press("Shift+Tab")
+    page.evaluate("() => scrollBy({top: document.getElementById('demoBack').getBoundingClientRect().bottom - innerHeight, behavior: 'instant'})")
+    page.keyboard.press("Enter")
+    assert page.evaluate(ROW) == 4 and page.evaluate(ring) and page.evaluate(ON_THE_SCREEN)
+    # A click with the mouse shows no ring anywhere, and the page stays where it is.
+    rows.nth(0).scroll_into_view_if_needed()
+    at = page.evaluate("scrollY")
+    rows.nth(0).click()
+    assert not page.evaluate(ring) and page.evaluate("scrollY") == at
+    assert page.problems == []
+    page.context.close()
+
+
+def test_the_keyboard_keeps_its_place_while_the_cat_checks(site):  # noqa: F811
+    browser, base = site
+    page = _on_screen(browser, base)
+    page.locator("#demoCat").focus()
+    page.evaluate("""() => {
+      const cat = document.getElementById('demoCat');
+      window.held = []; window.turns = 0;
+      new MutationObserver(records => {
+        if (cat.textContent.includes('Checking')) setTimeout(() => held.push(document.activeElement.id || document.activeElement.tagName), 100);
+        turns += records.filter(record => record.attributeName === 'aria-disabled').length;
+      }).observe(cat, {subtree: true, childList: true, attributes: true});
+    }""")
+    page.keyboard.press("Enter")
+    page.locator("#demoCard").wait_for(state="visible")
+    assert set(page.evaluate("held")) == {"demoCat"}
+    assert page.evaluate(FOCUS) == "demoClose"
+    # Asked again while it checks, it goes on with the check it has.
+    page.keyboard.press("Enter")
+    page.evaluate("() => { turns = 0; const cat = document.getElementById('demoCat'); cat.click(); cat.click(); }")
+    page.locator("#demoCard").wait_for(state="visible")
+    assert page.evaluate("turns") == 2
+    assert page.problems == []
     page.context.close()
