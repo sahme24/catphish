@@ -76,8 +76,6 @@
     /* Folded into a tab at the side of the reading pane. */
     .badge[data-tab] { width: ${TAB_WIDTH}px; border-radius: 15px 0 0 15px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); }
     .badge[data-tab="left"] { border-radius: 0 15px 15px 0; }
-    .badge[data-tab="none"] { opacity: 0; pointer-events: none; }
-    .badge[data-tab="none"]:focus-visible { opacity: 1; }
     .badge:hover { box-shadow: 0 0 0 2px #FFFFFF, 0 5px 16px rgba(0, 0, 0, 0.34); }
     .badge:focus { outline: none; }
     .badge:focus-visible { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
@@ -1417,7 +1415,7 @@
         }
       }
     }
-    ui.badge.dataset.tab = "none"; // no free place: out of the pointer's way, still there for the keyboard
+    ui.badge.dataset.tab = "right"; // no free place: still where it can be seen and pressed
     return { x: sides.right, y, width: TAB_WIDTH };
   }
 

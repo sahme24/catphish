@@ -1567,22 +1567,17 @@ with sync_playwright() as p, tempfile.TemporaryDirectory() as profile:
     wide.screenshot(path=str(SHOTS / "13d-gmail-wide-message.png"))
     wide.close()
 
-    # One link over the whole pane leaves no free place: the badge lets every
-    # click through, and the keyboard still finds it.
+    # One link over the whole pane leaves no free place: the badge stays a tab at
+    # the right side, where it can still be seen and pressed.
     everywhere, session = open_at(gmail, (640, 600), gmail_message(
         '<a href="https://example.com/all" style="display:block;height:900px;margin:0 -60px">Open</a>'))
     box = parts(session)[0]
-    check("no free place: the badge takes no click",
-          folded(session) == "none" and top_at(everywhere, box) != "badge", (folded(session), top_at(everywhere, box)))
-    for tabs in range(12):
-        everywhere.keyboard.press("Tab")
-        if everywhere.evaluate("document.activeElement?.getAttribute('data-catphish')") == "badge":
-            break
-    seen = session.send("DOM.resolveNode", {"backendNodeId": node_of(session, "badge")["backendNodeId"]})["object"]
-    opacity = session.send("Runtime.callFunctionOn", {"objectId": seen["objectId"], "returnByValue": True,
-                           "functionDeclaration": "function () { return getComputedStyle(this).opacity; }"})
-    check("no free place: the keyboard reaches the badge and it shows", tabs < 11 and opacity["result"]["value"] == "1",
-          (tabs, opacity["result"]))
+    check("no free place: a tab at the right side that can be seen and pressed",
+          folded(session) == "right" and round(box["right"] - box["left"]) == 24 and top_at(everywhere, box) == "badge",
+          (folded(session), box, top_at(everywhere, box)))
+    click_at(everywhere, box)
+    everywhere.wait_for_timeout(1600)
+    check("no free place: a click on the tab opens the card", "hidden" not in attrs(node_of(session, "card")))
     everywhere.close()
 
     # Things arrive or open around the message: the badge still lies on nothing.
