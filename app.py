@@ -1368,6 +1368,8 @@ class _ScanAccess:
     run: outcome.Run | None = None
     # The history row this scan was saved in.
     row: int | None = None
+    # The AI review's words and whether they are ours (ai.agree_with_result), for the ticket.
+    ai_words: tuple | None = None
     # The guest scan this used, given back if the server fails before any
     # costly step (see _refund).
     anon_use: int | None = None
@@ -1763,19 +1765,21 @@ def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: sen
     return ai.agree_with_result(opinion, shown["outcome"]["key"], case.findings, _own_result(case, run, view))
 
 
-def _words_after_a_page(summary: str, before: str, case, shown: dict, run: outcome.Run,
-                        view: senders.View | None) -> str:
-    """The AI's `summary` once a page was opened after it. An AI's own words stay
-    unless the page made the result more serious than the one `before`. Words of
-    ours are worked out again, because what the result comes from can change."""
+def _words_after_a_page(words: str | None, ours: bool, before: str, case, shown: dict, run: outcome.Run,
+                        view: senders.View | None) -> tuple:
+    """(words, ours) once a page was opened after the review: its `words`, which
+    are `ours` when we wrote them in place of an AI's (ai.OURS), None without a
+    review, and "" when the AI's had nothing to show. An AI's own words stay
+    unless the page made the result more serious than the one `before`. Words
+    of ours are worked out again, because what the result comes from can change."""
     key = shown["outcome"]["key"]
     milder = outcome.milder_than(key)
-    if not summary or not (before in milder or ai.is_ours(summary)):
-        return summary
+    if words is None or not (before in milder or ours):
+        return words, ours
     if _own_result(case, run, view) not in milder:
-        return ai.more_careful(case.findings)
+        return ai.more_careful(case.findings), True
     # This scan and its opened pages get there without another check, or they don't.
-    return ai.EARLIER if _alone(case, run, view) in milder else ai.LATER_PAGE
+    return ai.EARLIER if _alone(case, run, view) in milder else ai.LATER_PAGE, True
 
 
 def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
@@ -1944,6 +1948,7 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         result.update(_as_kept(user["id"], access.row, case, shown, run, view), history_row=access.row)
     if opinion:
         opinion = _fitting_words(opinion, case, result, run, view)
+        access.ai_words = (opinion[ai.WORDS], opinion[ai.OURS])
     if access.screenshot:
         result["from_screenshot"] = True
     result["report_markdown"] = _report(case, result, user, opinion["summary"] if opinion else None)
@@ -3570,10 +3575,10 @@ def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     if not access.full or access.offline or access.run is None:
         return
     links = open_link.choices(case, _SANDBOX_MAX_URLS) if sandbox.is_available() else []
-    opinion = result.get("ai_opinion") or {}
+    words, ours = access.ai_words or (None, False)
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
         case, access.run, access.view.key if access.view else result["outcome"]["key"], links, secrets.token_hex(16),
-        opinion.get("summary"), row=access.row, shown=result["outcome"]["key"]),
+        words, row=access.row, shown=result["outcome"]["key"], ai_ours=ours),
         int(time.time()) + open_link.TICKET_S, case, access.run)
     if offer["links"] or offer["more"]:
         result["open_links"] = offer
@@ -3679,20 +3684,22 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "scam_type": case.resolved_scam_type(),
                "links_opened": state["version"] + 1, **shown}
     key = shown["outcome"]["key"]
-    words = _words_after_a_page(state["ai_summary"], state.get("shown", state["ended"]), case, shown, run, view)
-    if words != state["ai_summary"]:
-        state["ai_summary"] = words
-        updated["ai_opinion"] = {"summary": words, "actions": []}
-    updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
-                                         state["ai_summary"])
+    ours = state.get("ai_ours") is True
+    words, now_ours = _words_after_a_page(state["ai_summary"], ours, state.get("shown", state["ended"]),
+                                          case, shown, run, view)
+    said = None if words is None else ai.with_note(words, now_ours, key)
+    # Under a warning the steps are always the result's, so the page drops any it had from the AI.
+    if words is not None and (words != state["ai_summary"] or now_ours != ours or key != outcome.NOTHING_FOUND):
+        updated["ai_opinion"] = {"summary": said, "actions": []}
+    updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None, said)
     # The page goes on from this result, so it needs this one signed too.
     # Inside the case as well: a page loaded before this release only takes that.
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
-        "ai_opinion": state["ai_summary"], **updated})}
+        "ai_opinion": words is not None, **updated})}
     ended = view.key if view else key    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
-                           state["ai_summary"], state["version"] + 1, state["row"], key)
+                           words, state["version"] + 1, state["row"], key, ai_ours=now_ours)
     return {"case": {**updated, **signed}, **signed,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],

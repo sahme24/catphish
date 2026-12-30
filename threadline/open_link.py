@@ -211,12 +211,15 @@ def choices(case: Case, limit: int) -> list:
 
 
 def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
-         ai_summary: str | None, version: int = 0, row: int | None = None, shown: str = "") -> dict:
+         ai_summary: str | None, version: int = 0, row: int | None = None, shown: str = "",
+         ai_ours: bool = False) -> dict:
     """`row` is the history row of this scan, if it has one. `ended` is the scan's
-    own result and `shown` the one the person reads, after their lists."""
+    own result and `shown` the one the person reads, after their lists. `ai_summary`
+    is the AI review's words without our line, and `ai_ours` says we wrote them in
+    place of an AI's (ai.OURS): only we sign the ticket, so no AI can set it."""
     return {"case": case.to_dict(), "ended": ended, "shown": shown or ended, "links": links, "nonce": nonce,
             "version": version, "row": row,
-            "ai_summary": ai_summary,
+            "ai_summary": ai_summary, "ai_ours": ai_ours is True,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
                     "own_key": run.own_key,
                     "screenshot": run.screenshot, "saved": run.saved,

@@ -26,7 +26,7 @@ from fastapi.testclient import TestClient
 import app as app_module
 from test_gmail_addon import HONEST, SCAM, check as gmail_check, gmail  # noqa: F401  (gmail is a fixture)
 from test_site_pages_browser import site, sync_api  # noqa: F401  (a fixture)
-from threadline import db, gmail_addon, outlook_addin, parser
+from threadline import ai, db, gmail_addon, outlook_addin, parser
 from threadline.outlook_addin import put_together
 from threadline.parser import parse_email, read_message
 from threadline.scanner import scan
@@ -396,6 +396,33 @@ def test_a_warning_never_comes_with_reassuring_reasons(outcome, summary, why):
     assert "Nothing" not in "\n".join(lines)
     bare = run(replies=[ok(answer(*outcome, calm, CHECKS[:1]))])["screens"][-1]["lines"]
     assert "Nothing unusual" not in "\n".join(bare) and "h2: Why" not in bare
+
+
+@needs_node
+def test_our_note_takes_no_room_from_what_the_ai_said():
+    """When our note goes before the AI's words, the pane still shows as much of them,
+    below the steps, as on the website, whether or not there are warning signs."""
+    calm = [{"severity": "info", "title": "Nothing odd", "detail": "All fine.", "weight": 0}]
+    signs = [{"severity": "bad", "title": "Fee", "detail": "It asks for a fee.", "weight": 20}]
+    def screen(summary, findings=calm):
+        return run(replies=[ok(answer(*BAD, findings, CHECKS, ["Don't pay."], summary))])["screens"][-1]["lines"]
+    def after_the_steps(summary, findings=calm):
+        lines = screen(summary, findings)
+        why = lines[lines.index("h2: Why"):lines.index("h2: What to do now")]
+        assert lines.count("h2: AI review") == 1 and not any(ai.NOTE in line for line in why)
+        return lines[lines.index("h2: AI review") + 1], lines.index("h2: What to do now") < lines.index("h2: AI review")
+    long = " ".join(f"Sign {n} that the bank account has changed." for n in range(30))
+    lines = screen(long)
+    title, alone = lines[lines.index("h2: Why") + 1:lines.index("h2: What to do now")]
+    assert title == "strong: AI review" and alone.endswith("...") and 590 < len(alone) - len("span: ") <= 600
+    assert after_the_steps(f"{ai.NOTE} {long}") == (f"p: {ai.NOTE} {alone[len('span: '):]}", True)
+    short = "This looks like a routine invoice. The bank details have changed."
+    for findings in (calm, signs):
+        assert after_the_steps(f"{ai.NOTE} {short}", findings) == (f"p: {ai.NOTE} {short}", True)
+
+
+def test_the_pane_knows_our_note():
+    assert f"const AI_NOTE = {json.dumps(ai.NOTE)};" in (ADDIN / "pane.js").read_text()
 
 
 @needs_node

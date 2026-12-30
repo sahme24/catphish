@@ -23,6 +23,9 @@
     words: "Outlook only gave us the words of this email. We didn't look at its attached files or pictures.",
     part: "Outlook only gave us a part of this email, so some checks couldn't run.",
   };
+  // Our line before the AI's words under a result that warns (threadline/ai.py). It has room
+  // of its own, so the words keep all of theirs.
+  const AI_NOTE = "Go by the result. These are the AI review's own words.";
   const TONES = ["bad", "warn", "ok", "neutral"];
   const NO_RESULT = "There is no result for this email. Until you know more, don't click its links, don't reply and don't pay.";
   const PROBLEMS = {
@@ -207,12 +210,17 @@
     return heading;
   }
 
+  /** An AI's words after our line: they go below the steps, as on the website. */
+  function noted(ai) {
+    return typeof ai === "string" && ai.startsWith(AI_NOTE);
+  }
+
   /** The warning signs. Without any, what our AI saw, or, only when nothing was
    *  found, what the checks that ran have to say. */
   function reasonsIn({ warned, tone, ai, reasons, checks }) {
     const calm = !warned && tone === "ok";
     // A check that saw nothing is no reason for a warning, so it isn't shown as one.
-    const found = warned || calm ? reasons : ai ? [{ title: "AI review", detail: ai }]
+    const found = warned || calm ? reasons : ai && !noted(ai) ? [{ title: "AI review", detail: ai }]
       : checks.filter((check) => check.status === "hit").map(({ name, detail }) => ({ title: name, detail }));
     return { heading: calm ? "What we noticed" : "Why",
       items: found.map((one) => [plain(one.title), plain(one.detail)]).filter(([title]) => title).slice(0, 3) };
@@ -239,6 +247,10 @@
       add(out, "h2", "What to do now");
       const list = steps.length > 1 ? add(out, "ol") : out;
       steps.forEach((step) => add(list, steps.length > 1 ? "li" : "p", step));
+    }
+    if (noted(reply.ai)) {
+      add(out, "h2", "AI review");
+      add(out, "p", plain(reply.ai, 601 + AI_NOTE.length));
     }
     add(out, "p", "A second opinion, not a guarantee.", "fine");
     heading.focus();
