@@ -400,17 +400,25 @@ def test_a_warning_never_comes_with_reassuring_reasons(outcome, summary, why):
 
 @needs_node
 def test_our_note_takes_no_room_from_what_the_ai_said():
-    """When our note goes before the AI's words, the pane still shows as much of them."""
+    """When our note goes before the AI's words, the pane still shows as much of them,
+    below the steps, as on the website, whether or not there are warning signs."""
     calm = [{"severity": "info", "title": "Nothing odd", "detail": "All fine.", "weight": 0}]
-    def why(summary):
-        lines = run(replies=[ok(answer(*BAD, calm, CHECKS, ["Don't pay."], summary))])["screens"][-1]["lines"]
-        return lines[lines.index("h2: Why") + 1:lines.index("h2: What to do now")]
+    signs = [{"severity": "bad", "title": "Fee", "detail": "It asks for a fee.", "weight": 20}]
+    def screen(summary, findings=calm):
+        return run(replies=[ok(answer(*BAD, findings, CHECKS, ["Don't pay."], summary))])["screens"][-1]["lines"]
+    def after_the_steps(summary, findings=calm):
+        lines = screen(summary, findings)
+        why = lines[lines.index("h2: Why"):lines.index("h2: What to do now")]
+        assert lines.count("h2: AI review") == 1 and not any(ai.NOTE in line for line in why)
+        return lines[lines.index("h2: AI review") + 1], lines.index("h2: What to do now") < lines.index("h2: AI review")
     long = " ".join(f"Sign {n} that the bank account has changed." for n in range(30))
-    title, alone = why(long)
+    lines = screen(long)
+    title, alone = lines[lines.index("h2: Why") + 1:lines.index("h2: What to do now")]
     assert title == "strong: AI review" and alone.endswith("...") and 590 < len(alone) - len("span: ") <= 600
-    assert why(f"{ai.NOTE} {long}") == [title, f"span: {ai.NOTE} {alone[len('span: '):]}"]
+    assert after_the_steps(f"{ai.NOTE} {long}") == (f"p: {ai.NOTE} {alone[len('span: '):]}", True)
     short = "This looks like a routine invoice. The bank details have changed."
-    assert why(f"{ai.NOTE} {short}") == [title, f"span: {ai.NOTE} {short}"]
+    for findings in (calm, signs):
+        assert after_the_steps(f"{ai.NOTE} {short}", findings) == (f"p: {ai.NOTE} {short}", True)
 
 
 def test_the_pane_knows_our_note():

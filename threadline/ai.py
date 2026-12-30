@@ -612,7 +612,7 @@ _OUR_LINE = re.compile(f"(?:[\\W_]|{_HIDDEN})*+".join(
     f"{_HIDDEN}*+".join(map(_letter, word)) for word in re.findall(r"[A-Za-z]+", NOTE)))
 _IS_HIDDEN = re.compile(_HIDDEN).fullmatch
 # A letter or digit a person can see: without one, words are nothing to read.
-_SEEN = re.compile(f"(?!{_HIDDEN})[^\\W_]")
+_SEEN = re.compile(f"[^\\W_](?<!{_HIDDEN})")    # the character first: most runs of spaces end there
 _OPENS = frozenset("*_\"'\u2018\u201c\u00ab([")
 _CLOSES = re.compile(f"(?:[.!?\u2026]|{_HIDDEN})*+(?:(?:[*_\"'\u2019\u201d\u00bb)\\]]|{_HIDDEN})++(?!\\w))?")
 _ROUNDS = 4
@@ -626,7 +626,8 @@ def _copies(words: str) -> list[tuple[int, int]]:
     spans, done = [], 0
     for found in _OUR_LINE.finditer(words):
         start = found.start()
-        while start > done and (words[start - 1] in _OPENS or _IS_HIDDEN(words[start - 1])):
+        first = max(done, start - 200)    # marks further out than this are left in the words
+        while start > first and (words[start - 1] in _OPENS or _IS_HIDDEN(words[start - 1])):
             start -= 1
         if start and words[start - 1].isalnum() and start < found.start():
             start = found.start()    # a mark that closes the words before it
@@ -705,7 +706,7 @@ def agree_with_result(opinion: dict, key: str, findings=(), own: str | None = No
     # nothing ("") when they were only our line: then nothing of the AI's shows.
     words = without_our_line(opinion[WORDS] if OURS in opinion else opinion["summary"])
     if key == outcome.NOTHING_FOUND:
-        actions = [without_our_line(a) if isinstance(a, str) else a for a in opinion["actions"]]
+        actions = [without_our_line(a) for a in opinion["actions"] if isinstance(a, str)]
         return {**opinion, "summary": words, "actions": [a for a in actions if a != ""], OURS: False, WORDS: words}
     return {**opinion, "actions": [], "summary": with_note(words, False, key), OURS: False, WORDS: words}
 

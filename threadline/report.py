@@ -13,6 +13,7 @@ import re
 from datetime import datetime, timezone
 
 from . import outcome
+from .ai import NOTE
 from .models import BAD, WARN, Case
 from .playbooks import action_plan
 from .urlscan import defang_text
@@ -142,6 +143,10 @@ def _checklist(case: Case, reporter: dict | None, warned: bool) -> list[str]:
     return lines
 
 
+# The start of a character reference or of a tag, which a Markdown viewer would not show as written.
+_NOT_AS_WRITTEN = re.compile(r"&(?=#?\w+;)|<(?=[A-Za-z/!?])")
+
+
 def markdown_report(case: Case, reporter: dict | None = None,
                     ai_summary: str | None = None, label: str = "") -> str:
     """`label` is the result the person saw. Without one, the case's checks
@@ -167,9 +172,18 @@ def markdown_report(case: Case, reporter: dict | None = None,
         "or paste this whole document.",
         "",
     ]
+    # An AI review can write anything, so it is shown as it was written. After our line
+    # (ai.NOTE) it goes below the steps, as on the website.
+    why = []
     if ai_summary:
-        lines += ["## Why This Result", "", ai_summary, ""]
+        written = _NOT_AS_WRITTEN.sub(lambda m: "&amp;" if m[0] == "&" else "&lt;", ai_summary)
+        why = ["## Why This Result", "", written, ""]
+    after = bool(ai_summary) and ai_summary.startswith(NOTE)
+    if not after:
+        lines += why
     lines += _checklist(case, reporter, warned=key in (outcome.LIKELY_SCAM, outcome.CANT_CONFIRM))
+    if after:
+        lines += ["", *why]
     lines += ["", "---", "", "## Automated Scan Details", ""]
 
     if case.kind == "sms":
