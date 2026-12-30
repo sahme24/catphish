@@ -22,7 +22,7 @@
       "text": "text",
       "url": "url",
       "files": [
-        { "name": "screenshot", "accept": ["image/png", "image/jpeg", "image/webp", ".png", ".jpg", ".jpeg", ".webp"] }
+        { "name": "screenshot", "accept": ["image/png", "image/jpeg", "image/webp", "image/gif", ".png", ".jpg", ".jpeg", ".webp", ".gif"] }
       ]
     }
   }
