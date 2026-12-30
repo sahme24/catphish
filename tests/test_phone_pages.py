@@ -138,9 +138,9 @@ def test_the_sign_in_code_is_big_on_a_small_phone(visit):  # noqa: F811
     page = visit("/login", width=320, user_agent=PHONE, has_touch=True, is_mobile=True)
     page.evaluate("document.getElementById('emailSent').hidden = false")   # the step after an address is given
     page.fill("#codeInput", "888888")
-    size, fits = page.locator("#codeInput").evaluate(
-        "e => [parseFloat(getComputedStyle(e).fontSize), e.scrollWidth <= e.clientWidth]")
-    assert size >= 28 and fits, (size, fits)
+    size, over = page.locator("#codeInput").evaluate(
+        "e => [parseFloat(getComputedStyle(e).fontSize), e.scrollWidth - e.clientWidth]")
+    assert size >= 28 and over <= 1, (size, over)   # WebKit counts one pixel over even when they fit
 
 
 def test_the_screenshot_hint_names_every_kind_of_picture():
