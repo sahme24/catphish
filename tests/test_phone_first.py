@@ -457,6 +457,88 @@ def test_a_shared_message_can_be_put_away_with_back(home, site, big):  # noqa: F
     assert page.evaluate("document.getElementById('smsShot').files.length") == 0
 
 
+def _on_the_buttons(page):
+    page.locator("#quickPaste").wait_for()
+    return (page.url.endswith("/scan") and not page.locator("#rawInput").is_visible()
+            and not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible())
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_back_from_the_typing_form_stays_in_the_scanner(home, site, agent):  # noqa: F811
+    page = home("done", agent=agent)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    page.tap("#quickType")
+    page.fill("#rawInput", TEXT)
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#rawInput").wait_for()
+    assert page.locator("#rawInput").input_value() == TEXT
+    page.go_back()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+def test_back_from_an_answer_goes_to_the_buttons_and_forward_brings_it_back(home, site, agent):  # noqa: F811
+    page = home("done", agent=agent)
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.go_forward()
+    page.locator("#results").wait_for()
+    assert page.locator("#verdict").is_visible() and len(_sent(page)) == 1
+    page.go_back()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+def test_back_during_a_check_stops_it(home, site):  # noqa: F811
+    page = home("line", agent=PHONE)
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#progressPanel").wait_for()
+    page.go_back()
+    assert _on_the_buttons(page)
+    page.evaluate("window.turn && turn()")
+    page.wait_for_timeout(300)
+    assert not page.locator("#results").is_visible() and not page.locator("#progressPanel").is_visible()
+    page.tap("#quickType")
+    assert page.locator("#analyze").inner_text() == "Check it" and page.locator("#analyze").is_enabled()
+
+
+def test_the_pages_own_back_then_the_phones_back_leaves_the_scanner(home, site):  # noqa: F811
+    page = home("done", agent=PHONE)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    page.tap("#quickType")
+    page.tap("#quickBack")
+    page.locator("#quickPaste").wait_for()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+def test_scan_another_then_the_phones_back_leaves_the_scanner(home, site):  # noqa: F811
+    page = home("done", agent=PHONE)
+    _copy(page, plain=TEXT)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    page.locator("#scanAnother").tap()
+    page.locator("#quickPaste").wait_for()
+    page.go_back()
+    page.wait_for_url(site[1] + "/")
+
+
+def test_a_computer_keeps_back_as_it_was(scan_page):  # noqa: F811
+    page = scan_page("done")
+    before = page.evaluate("history.length")
+    page.fill("#rawInput", TEXT)
+    page.click("#analyze")
+    page.locator("#results").wait_for()
+    assert page.evaluate("[history.length, history.state]") == [before, None]
+
+
 def test_telling_an_email_from_a_text_stays_quick_on_any_paste(scan_page):
     """Every paste on a phone is read for an email's lines, so none may take long."""
     page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
