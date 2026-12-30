@@ -144,7 +144,8 @@ def test_a_second_link_waits_only_where_one_author_made_both():
     ("https://www.paypal.com./invoice/p/INV2-ABC", False), ("https://www.facebook.com./alice/posts/123", False),
     ("https://www.facebook.com/alice/posts/123", False), ("https://fb.com/alice/posts/123", False),
     ("https://www.icloud.com/shortcuts/abc", False), ("https://www.dropbox.com/scl/fi/abc", False),
-    ("https://shop.example/", False), ("", False), (None, False), ("https://[", False)])
+    ("https://shop.example/", False), ("", False), (None, False), ("https://[", False),
+    ("https://www.td.com/ca/en/personal-banking;jsessionid=1", False), ("https://www.td.com/ca/en/personal-banking;", False)])
 def test_only_an_address_that_says_it_all_is_a_known_page(url, known):
     assert is_known_page(url) is known
 
@@ -183,7 +184,8 @@ def test_a_visit_is_never_spent_on_a_social_profile(url):
     "https://in\u017ftagram.com/shop", "https://facebook.com.evil.example/shop", "https://evilfacebook.com/shop", "https://x.com:8080/alice",
     "https://user@facebook.com/shop", "https://www.facebook.com/shop?next=https://evil.example",
     "https://www.facebook.com/shop#/alice/posts/123", "https://evil.x.com/shop", "ftp://x.com/shop",
-    "https://www.facebook.com/", "javascript:alert(1)", "https://[", "", None])
+    "https://www.facebook.com/", "javascript:alert(1)", "https://[", "", None,
+    "https://www.facebook.com/shop;x", "https://www.facebook.com/shop;"])
 def test_only_a_plain_profile_page_is_left_out(url):
     assert not is_profile(url)
 

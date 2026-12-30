@@ -26,7 +26,7 @@ from .reputation import reputation_findings
 from .stories import email_story_findings, picture
 from .sublime_rules import sublime_findings
 from .urlscan import (
-    ANYONES_PAGE, IP_ADDRESS, URL_RE, _safe_urlparse, analyze_url, unwrap_safe_links,
+    ANYONES_PAGE, IP_ADDRESS, UNPARSEABLE, URL_RE, _safe_urlparse, analyze_url, in_an_odd_wrapper, unwrap_safe_links,
 )
 
 _SEV_ORDER = {BAD: 0, WARN: 1, OK: 2, INFO: 3}
@@ -41,7 +41,34 @@ def _reachable(address: str) -> bool:
         return False
 
 
-def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
+def _link_severity(domain: str, flags: list[str]) -> tuple[str, int]:
+    # Words that name a site on a link to a bare number on the internet hide where it goes.
+    bare = IP_ADDRESS in flags and _reachable(domain) and any(
+        f.startswith("link text shows ") and " but points to " in f for f in flags)
+    severity = BAD if bare or any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
+    return severity, 20 if severity == BAD or ANYONES_PAGE in flags else 10
+
+
+def _odd_weight(domain: str, flagged: list[UrlInfo], only_shown: set[str], most: int) -> int:
+    """How much the oddly written links to a site count. Anybody can slip once, so
+    each one does, next to what is wrong with the site itself. A picture can't be
+    clicked, and a broken template has many of them. No more than `most` is needed."""
+    odd = {u.url for u in flagged if UNPARSEABLE in u.flags}
+    if not odd:
+        return 0
+    links = [url for url in odd if url not in only_shown or "://" in url]
+    if 10 * len(links) >= most:
+        return most
+    others: dict[str, None] = {}
+    for u in flagged:
+        new = [f for f in u.flags if f != UNPARSEABLE and f not in others]
+        if new and (u.url not in odd or in_an_odd_wrapper(u.url)):
+            others.update(dict.fromkeys(new))
+    weight = 0 if not others else 5 if mail_links.is_weak(list(others)) else _link_severity(domain, list(others))[1]
+    return max(20 if len(odd) > 1 else 10, 10 * len(links) + weight)
+
+
+def _url_findings(urls: list[UrlInfo], only_shown: set[str] = frozenset()) -> list[Finding]:
     # Aggregate per registered domain, so a newsletter with 30 links to one
     # bad domain is one finding, not 30 findings' worth of score.
     by_domain: dict[str, list[UrlInfo]] = {}
@@ -56,11 +83,8 @@ def _url_findings(urls: list[UrlInfo]) -> list[Finding]:
     remaining_weight = 40  # cap the url category's total score contribution
     for domain, flagged in by_domain.items():
         flags = list(dict.fromkeys(f for u in flagged for f in u.flags))
-        # Words that name a site on a link to a bare number on the internet hide where it goes.
-        bare = IP_ADDRESS in flags and _reachable(domain) and any(
-            f.startswith("link text shows ") and " but points to " in f for f in flags)
-        severity = BAD if bare or any("impersonates" in f or "@" in f or "disguised" in f for f in flags) else WARN
-        weight = min(20 if severity == BAD or ANYONES_PAGE in flags else 10, remaining_weight)
+        severity, weight = _link_severity(domain, flags)
+        weight = min(max(weight, _odd_weight(domain, flagged, only_shown, remaining_weight)), remaining_weight)
         remaining_weight -= weight
         count = f" ({len(flagged)} links to this domain)" if len(flagged) > 1 else ""
         findings.append(Finding(
@@ -296,7 +320,8 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
         said = getattr(email, part)
         email.cut = email.cut or len(said) > _MOST_LETTERS
         setattr(email, part, unwrap_safe_links(start_and_end(said, _MOST_LETTERS)))
-    urls = mail_links.read(email.body_text, email.pages, email.from_addr, vouched_sender(email))
+    only_shown: set[str] = set()
+    urls = mail_links.read(email.body_text, email.pages, email.from_addr, vouched_sender(email), only_shown)
     email.cut = email.cut or len(urls) >= mail_links.MOST_LINKS
 
     if on_progress:
@@ -358,7 +383,7 @@ def scan(raw: bytes | str, offline: bool = False, enrich=None, on_progress=None)
             "Scammers can do that to hide something from a checker.", weight=20, category="content"))
     findings += lang_findings
     findings += image_findings
-    findings += _url_findings(urls)
+    findings += _url_findings(urls, only_shown)
     findings += sublime_findings(email)
     findings += analyze_attachments(email.attachments, email.attachment_blobs)
     findings += reputation_findings(

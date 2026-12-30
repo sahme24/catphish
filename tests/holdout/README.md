@@ -38,9 +38,11 @@ python3 tools/eval_gate.py                 # exit 0 pass, 1 fail
 python3 tools/eval_gate.py --json          # scam_recall, legit_fpr, p50_ms, p95_ms, baseline, pass, reasons
 python3 tools/eval_gate.py --repeat 5      # steadier timing
 
-# Judging another branch: run main's copy of the gate on the branch's code.
-python3 -I MAIN/tools/eval_gate.py --code BRANCH
-python3 -I MAIN/tools/eval_gate.py --code BRANCH --check-diff origin/main
+# Judging another branch: run main's copy of the gate on the branch's code. The diff
+# check needs a Python with just the packages the tests run with, so it sees what they load.
+python3.12 -m venv GATE && GATE/bin/pip install -r requirements.txt -r requirements-dev.txt
+python -I MAIN/tools/eval_gate.py --code BRANCH
+GATE/bin/python -I MAIN/tools/eval_gate.py --code BRANCH --check-diff origin/main
 ```
 
 The rules run in a separate `python -I` process and only their scores come back, so the branch can't patch the code that judges it. Run from a trusted checkout of main so the branch can't swap the gate either. Rules written to lie about their own scores can't be stopped by any script: the diff check makes that costly, and a reviewer reads every diff. In CI the gate runs before the tests, so nothing a test writes can change it.
@@ -48,6 +50,6 @@ The rules run in a separate `python -I` process and only their scores come back,
 ## Rules
 
 - **Frozen.** Changing a sample, adding one or writing a new baseline is the owner's call.
-- **`--check-diff` needs the owner for** a branch that touches this folder, `tools/`, `.github/`, `tests/test_gate.py`, the gate text lists, any `conftest.py`, pytest or packaging config, or `.pth` and `sitecustomize` files (renames count by their old name too); adds a symlink or binary file; edits or removes an existing test line, or adds a skip; rewrites `tests/gate/results.json` to accept a weaker result; adds product code that looks at how it is run or reaches into the process (`sys.argv`, `__main__`, `sys.modules`, `gc`, stack frames, sockets, `os.environ`, `print`, `hashlib`, `exec`, the gate's names, hex strings of 12 or more); or copies a held-out link, number or 6-word run anywhere. Some honest changes trip these too. They then wait for the owner, which is the point.
+- **`--check-diff` needs the owner for** a branch that touches this folder, `tools/`, `.github/`, `tests/test_gate.py`, the gate text lists, any `conftest.py`, the repo's or `tests/`'s own `__init__.py`, pytest or packaging config, or `.pth`, `sitecustomize` and package info files (renames count by their old name too); changes what the tests install or what the server runs (`requirements*`, `deploy/`, a `Dockerfile`, `.dockerignore`); adds a file that could load in place of a library or of one of our own files, that a library tries to import, or that our own code imports but only `tests/` has (`tests/` never reaches the server); adds a new module or package at the top of the repo, where it could take the name of one of Python's own (those differ from one Python version to the next); adds a symlink or binary file; edits or removes an existing test line, or adds a skip; rewrites `tests/gate/results.json` to accept a weaker result; adds product code that looks at how it is run or reaches into the process (`sys.argv`, `__main__`, `sys.modules`, `gc`, stack frames, sockets, `os.environ`, `print`, `hashlib`, `exec`, the gate's names, hex strings of 12 or more); or copies a held-out link, number or 6-word run anywhere. Some honest changes trip these too. They then wait for the owner, which is the point.
 - **Don't tune on it.** Agents improving the rules must not read this folder. The checks above make copying it costly, not impossible. A determined cheat can still special-case the set in ways no script spots, so a reviewer reads every diff too.
 - **Replacing it.** When the set has been looked at too often to be a surprise, split new samples the same way and record a new baseline in one owner-reviewed pull request.

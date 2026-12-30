@@ -5,7 +5,7 @@ from urllib.parse import quote, urlsplit
 
 import pytest
 
-from threadline.privacy import model_text
+from threadline.privacy import is_sensitive_link, model_text
 from threadline.scanner import scan
 from threadline.sms import scan_sms
 from threadline.urlscan import (
@@ -53,7 +53,7 @@ def test_anything_else_stays_as_it_is(url):
 def test_decoding_adds_nothing_a_link_can_not_hold():
     url = "https://a.example/x\r\nHost: b\"'<script>\x00"
     assert unwrap_safe_link(wrapped(url)) == (
-        "https://a.example/x%0D%0AHost:%20b%22%27%3Cscript%3E%00")
+        "https://a.example/xHost:%20b%22%27%3Cscript%3E")
 
 
 def test_it_stops_after_a_few_layers():
@@ -168,3 +168,16 @@ def test_wrapped_and_plain_read_the_same_everywhere(read, before, url):
 def test_the_ai_reads_the_real_website_name_and_nothing_more(as_quoted):
     seen = model_text(as_quoted("Sign in at " + wrapped() + " today"))
     assert seen == "Sign in at hxxps://paypa1-login[.]example today"
+
+
+@pytest.mark.parametrize("n", [1_400, 4_000])
+def test_wide_spaces_in_a_link_too_long_to_open_take_little_room(n):
+    inner = "https://h0.top/" + "\u3000" * n + "y"
+    got = unwrap_safe_link(wrapped(inner))
+    assert 4096 < len(got) <= 3 * len(inner) and is_sensitive_link(got)
+
+
+@pytest.mark.parametrize("n", [300, 1_300])
+def test_wide_spaces_are_written_as_a_browser_writes_them(n):
+    inner = "https://h0.top/" + "\u3000" * n + "y"
+    assert unwrap_safe_link(wrapped(inner)) == "https://h0.top/" + quote("\u3000") * n + "y"

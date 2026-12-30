@@ -15,7 +15,7 @@ import ssl
 import threading
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import format_datetime
+from email.utils import format_datetime, parseaddr
 
 from . import db
 
@@ -42,6 +42,20 @@ CATEGORIES = {
 
 def configured() -> bool:
     return bool(os.environ.get("REPORTIT_SMTP_USER") and os.environ.get("REPORTIT_SMTP_PASSWORD"))
+
+
+# Resend's test sender delivers only to the Resend account's own address.
+_OWNER_ONLY_DOMAIN = "resend.dev"
+
+
+def reaches_anyone() -> bool:
+    """configured(), and the sender can write to any address, not only the
+    owner's. Sign-in codes need that. Notes to the owner don't."""
+    if not configured():
+        return False
+    sender = parseaddr(os.environ.get("REPORTIT_SMTP_FROM") or os.environ["REPORTIT_SMTP_USER"])[1]
+    domain = sender.rpartition("@")[2].lower().rstrip(".")
+    return domain != _OWNER_ONLY_DOMAIN and not domain.endswith("." + _OWNER_ONLY_DOMAIN)
 
 
 def _utc_words(stamp: str) -> str:

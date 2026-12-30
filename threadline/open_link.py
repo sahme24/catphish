@@ -21,7 +21,7 @@ from . import feeds, injection, link_notes, outcome, sandbox
 from .models import Case, Finding, UrlInfo, case_from_dict
 from .privacy import is_sensitive_link, may_ask_to_open
 from .scanner import _SEV_ORDER, _verdict
-from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, defang_text, is_legit_brand_domain
+from .urlscan import PLAIN_HTTP, _registered_domain, _safe_urlparse, as_opened, defang_text, is_legit_brand_domain
 
 TICKET_S = 900
 
@@ -116,9 +116,10 @@ def _plain(url) -> tuple:
     strings. Campaign tags are fine: they never change where a link goes. A dot
     at the end of the host isn't: it slips past every list of names."""
     try:
+        # Only a link that opens as it is written gets this far, so it is read as written.
         parts = urlsplit(url)
         host = parts.hostname or ""
-        extra = (parts.scheme not in ("http", "https") or parts.username is not None
+        extra = (as_opened(url) != url or parts.scheme not in ("http", "https") or parts.username is not None
                  or parts.port is not None or parts.fragment or host.endswith(".")
                  or any(not key.startswith("utm_")
                         for key, _ in parse_qsl(parts.query, keep_blank_values=True)))
@@ -210,9 +211,10 @@ def choices(case: Case, limit: int) -> list:
 
 
 def pack(case: Case, run: outcome.Run, ended: str, links: list, nonce: str,
-         ai_summary: str | None, version: int = 0, row: int | None = None) -> dict:
-    """`row` is the history row of this scan, if it has one."""
-    return {"case": case.to_dict(), "ended": ended, "links": links, "nonce": nonce,
+         ai_summary: str | None, version: int = 0, row: int | None = None, shown: str = "") -> dict:
+    """`row` is the history row of this scan, if it has one. `ended` is the scan's
+    own result and `shown` the one the person reads, after their lists."""
+    return {"case": case.to_dict(), "ended": ended, "shown": shown or ended, "links": links, "nonce": nonce,
             "version": version, "row": row,
             "ai_summary": ai_summary,
             "run": {"ai": run.ai, "ai_name": run.ai_name, "ai_flagged": run.ai_flagged,
@@ -231,11 +233,8 @@ def unpack(state: dict) -> tuple:
 
 def _site(url) -> str:
     """Only the website of an address: "https://shop.example/"."""
-    try:
-        parts = urlsplit(str(url or ""))
-        return f"{parts.scheme}://{parts.hostname}/" if parts.hostname else ""
-    except ValueError:
-        return ""
+    parts = _safe_urlparse(str(url or ""))
+    return f"{parts.scheme}://{parts.hostname}/" if parts.hostname else ""
 
 
 def skipped(case: Case, run: outcome.Run, offered: list) -> list:
@@ -276,39 +275,54 @@ def add_visit(case: Case, run: outcome.Run, url: str, page: dict) -> bool:
     run.deep_pages.append({k: v for k, v in page.items() if k != "screenshot"})
     named = next((u.defanged for u in case.urls if u.url == url), "") or defang_text(url)
     finding = sandbox.sandbox_finding(page, named)
-    return count_findings(case, ([finding] if finding is not None else []) + injection.page_findings(page))
+    return _count(case, ([finding] if finding is not None else []) + injection.page_findings(page))
 
 
-def _raise(case: Case, found: list[Finding]) -> bool:
+def _raise(case: Case, found: list[Finding], own: bool = False) -> bool:
     """Add findings and their weight to the case. A warning that an opened page
     brings is one of our own checks, so the rules' verdict goes up with it, and no
-    later AI review can turn it into "Nothing found". True if the score went up."""
+    later AI review can turn it into "Nothing found". True if they add anything.
+
+    After an AI review the case's score is that AI's. With `own`, small signs only
+    add up with what our own checks found, and never with what an AI made of it."""
     case.findings += found
     case.findings.sort(key=lambda f: _SEV_ORDER.get(f.severity, 9))
     weight = sum(f.weight for f in found)
     if weight <= 0:
         return False
-    rules, _ = _verdict(min(sum(f.weight for f in case.findings), 100))
+    total = min(sum(f.weight for f in case.findings), 100)
+    rules, _ = _verdict(total)
     before = case.rules_verdict or case.verdict
+    if own and case.rules_verdict:
+        case.score, case.rules_verdict = max(case.score, total), _worse(before, rules)
+        return True
     case.score = min(case.score + weight, 100)
     case.rules_verdict = _worse(before, rules, _verdict(case.score)[0])
     return True
 
 
-def new_findings(case: Case, found: list[Finding]) -> list[Finding]:
-    """The ones the case doesn't have yet, by their title."""
-    have, new = {f.title for f in case.findings}, []
+def new_findings(case: Case, found: list[Finding], by_site: bool = False) -> list[Finding]:
+    """The ones the case doesn't have yet, by their title. With `by_site`, two
+    websites with the same sign are two signs, the way a scan counts them
+    (reputation.py). Words written for an AI count once, wherever they are."""
+    def name(finding: Finding) -> tuple:
+        return finding.title, finding.detail if by_site and finding.title != injection.FINDING_TITLE else ""
+    have, new = {name(f) for f in case.findings}, []
     for finding in found:
-        if finding.title not in have:
-            have.add(finding.title)
+        if name(finding) not in have:
+            have.add(name(finding))
             new.append(finding)
     return new
 
 
 def count_findings(case: Case, found: list[Finding]) -> bool:
-    """Add what a deeper investigation found, and raise the score by it. Returns
-    True if that adds anything."""
-    if not _raise(case, new_findings(case, found)):
+    """Add what the tools of a deeper investigation found, the way a scan that
+    had found it would count it. Returns True if that adds anything."""
+    return _count(case, found, own=True)
+
+
+def _count(case: Case, found: list[Finding], own: bool = False) -> bool:
+    if not _raise(case, new_findings(case, found, by_site=own), own):
         return False
     verdict, confidence = _verdict(case.score)
     if _worse(case.verdict, verdict) != case.verdict:

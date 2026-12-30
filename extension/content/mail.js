@@ -42,6 +42,10 @@
     "M25.0 50.4 C26.8 54.8 29.2 56.2 32.0 56.2 C34.8 56.2 37.2 54.8 39.0 50.4",
   ];
 
+  // The badge shows the lynx a little smaller than its box, set by eye: the ears reach further
+  // out than the chin, so a cat centred by its outline looks crowded at the top of a circle.
+  const BADGE_VIEW = "-10.735 -12.05 85.47 85.47";
+
   const STYLES = `
     :host { all: initial; }
     *, *::before, *::after { box-sizing: border-box; }
@@ -60,7 +64,7 @@
     .badge:hover { box-shadow: 0 0 0 2px #FFFFFF, 0 5px 16px rgba(0, 0, 0, 0.34); }
     .badge:focus { outline: none; }
     .badge:focus-visible { box-shadow: 0 0 0 2px #FFFFFF, 0 0 0 4px #0A0A0A; }
-    .badge svg { width: 25px; height: 25px; display: block; pointer-events: none; }
+    .badge svg { width: ${BADGE_SIZE}px; height: ${BADGE_SIZE}px; display: block; pointer-events: none; }
     .badge.clean { background: ${VERDICTS.clean.color}; }
     .badge.clean.checks-only { background: #94A3B8; }
     .badge.suspicious { background: ${VERDICTS.suspicious.color}; }
@@ -329,9 +333,9 @@
     return node;
   }
 
-  function lynxSvg() {
+  function lynxSvg(view = "0 0 64 64") {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 64 64");
+    svg.setAttribute("viewBox", view);
     svg.setAttribute("fill", "none");
     svg.setAttribute("aria-hidden", "true");
     svg.setAttribute("focusable", "false");
@@ -627,7 +631,7 @@
       "aria-expanded": "false",
       "aria-controls": "cp-card",
     });
-    badge.append(lynxSvg());
+    badge.append(lynxSvg(BADGE_VIEW));
     const mark = el("span", { class: "mark", "aria-hidden": "true", hidden: true });
     badge.append(mark);
 
