@@ -351,6 +351,17 @@ def test_an_ai_review_tried_again_is_read_out(visit, monkeypatch, works):
         assert page.locator("#said").text_content() == "" and _focused(page) == "aiBtn"
 
 
+def test_a_lost_answers_note_in_the_report_shows_the_domain_as_written(visit, monkeypatch):
+    page = visit("/scan")
+    offer = {"ticket": "t", "more": [], "links": [{"domain": "re**fu`nd.example", "defanged": "hxxps://refund[.]example"}]}
+    page.route("**/api/open-link", lambda route: route.fulfill(json={}))
+    _checked(page, dict(_answer(monkeypatch), open_links=offer))
+    page.get_by_role("button", name=re.compile("^Open it anyway: link 1")).click()
+    page.wait_for_function("() => (currentCase.report_markdown || '').startsWith('**This result')")
+    first = page.evaluate("currentCase.report_markdown.split('\\n')[0]")
+    assert "We may have opened `re**fund[.]example`," in first, first
+
+
 @pytest.mark.parametrize("answered", [True, False])
 def test_a_link_opened_on_request_says_the_new_result(visit, monkeypatch, answered):
     page = visit("/scan")
