@@ -1,6 +1,7 @@
 """Offers and threats in emails, judged with who sent them. Every message is invented."""
 
 import re
+from dataclasses import replace
 from email.message import EmailMessage
 
 import pytest
@@ -8,7 +9,7 @@ from growth import growth
 from ordinary_mail import MAIL, NO_DMARC
 
 from threadline import mail_offers
-from threadline.auth import group_mail
+from threadline.auth import auth_findings, group_mail, vouched_sender
 from threadline.imposters import _links_above, imposter_findings
 from threadline.parser import parse_email
 from threadline.passed_on import first_sent, note_and_first_sent
@@ -127,6 +128,17 @@ def test_a_wallet_threat_from_a_company_that_says_who_it_is():
     assert any(f.title == "Threat to close a crypto wallet" for f in found)
 
 
+def test_a_long_address_does_not_slow_down_each_link_of_a_wallet_threat():
+    """The sender's site is worked out once, not again for every link."""
+    body = "Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet."
+    hosts = [f"h{i}.bluepeakwallet.example" for i in range(2_000)]
+
+    def read(length):
+        email = parse_email(f"From: help@{'a.' * length}bluepeakwallet.example\nSubject: Last reminder\n\n{body}\n".encode())
+        mail_offers.offer_findings(email, body, hosts)
+    assert growth(read, 10, 5_000, times=1) < 3     # the same links, once from a short address and once from a long one
+
+
 def test_a_threat_above_a_pretend_forward_means_the_link_below_it():
     body = ("Bluepeak Wallet has not received your papers. All unverified wallets will be suspended on Friday. Verify your wallet with the link below.\n\n"
             "From: Bluepeak Help <help@bluepeakwallet.example>\nSent: Friday, May 8, 2026\nSubject: Papers\n\nOpen https://go.bright.example/a")
@@ -149,6 +161,40 @@ def test_a_link_belongs_to_the_part_it_stands_in(line):
     assert _links_above(note, inner, sites[1:]) == sites[1:]
 
 
+def test_a_forward_with_a_site_for_every_link_is_read_in_time():
+    """All the sites are found in one reading: a long forwarded page with a different
+    site behind every link isn't searched again for each one."""
+    head = ("See <a href='https://first.example/'>first.example</a>!<br><br>From: Bo &lt;bo@far.example&gt;<br>"
+            "Date: Monday<br>Subject: hello<br><br>")
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Ana <ana@home.example>", "Fwd: hello"
+    m.set_content("<html><body>" + head + "Hi</body></html>", subtype="html")
+    note, inner = note_and_first_sent(parse_email(m.as_bytes()))
+    forwards = {}
+    for n in (150, 1200):
+        # One letter of every address is written as a character code, so no site stands in the page as it is.
+        sites = [f"{'a' * 60}.{i}.example" for i in range(n)]
+        page = head + "".join(f'<a href="http://&#97;{site[1:]}/">y</a>' for site in sites) + "~" * (1000 * n)
+        forwards[n] = replace(note, pages=[page]), ["first.example", *sites]
+    assert growth(lambda n: _links_above(forwards[n][0], inner, forwards[n][1]), 150, 1200) < 3
+
+
+@pytest.mark.parametrize("sites", [["sign-here.example", "docusign.net"], ["docusign.net", "sign-here.example"]])
+@pytest.mark.parametrize("alone, together", [(100, 300_000), (0, 300_000), (0, 0)])
+def test_a_docusign_link_below_clears_no_copy(monkeypatch, sites, alone, together):
+    """A copy of a DocuSign email that passes on another one, with DocuSign's own link only
+    in the part below, is still a copy, however the sites are looked for."""
+    monkeypatch.setattr("threadline.names_in._MOST_ALONE", alone)
+    monkeypatch.setattr("threadline.names_in._MOST_TOGETHER", together)
+    m = EmailMessage()
+    m["From"], m["Subject"] = "Ana <ana@home.example>", "Fwd: hello"
+    m.set_content("<html><body><p>Please review the document. Do not share this email. DocuSign</p>"
+                  "<p><a href='http://sign-here.example/x'>Open</a></p><p>From: Bo &lt;bo@far.example&gt;<br>Date: Monday<br>"
+                  "Subject: hello</p><p>Hi <a href='http://docusign.net/a'>here</a></p></body></html>", subtype="html")
+    email = parse_email(m.as_bytes())
+    assert [f.title for f in imposter_findings(email, sites)] == ["Copies a DocuSign email"]
+
+
 def test_ordinary_message_has_nothing_passed_on():
     assert first_sent(parse_email(mail("Jo <jo@gmail.com>", "Re: lunch", "From: the station, walk left.\nSubject: to change."))) is None
     assert first_sent(parse_email(mail("Jo <jo@gmail.com>", "Fwd: lunch", "See you at noon."))) is None
@@ -166,6 +212,35 @@ def test_discussion_group_mail():
     # The same headers on mail sent to one person prove nothing.
     assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?", {**group, "To": "sam@home.example"})))
     assert not group_mail(parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?")))
+
+
+def _to_a_group(sites, extra=""):
+    """An email to a mailing list that names these sites in its List-Post headers."""
+    posts = "".join("List-Post: " + " ".join(f"<g@{site}>" for site in sites[i:i + 100]) + "\n" for i in range(0, len(sites), 100))
+    return parse_email(f"{posts}To: g@{sites[0]}\nFrom: Ana <ana@home.example>\n{extra}Subject: Seeds\n\nAnyone?\n")
+
+
+def test_a_group_email_with_many_sites_is_read_in_time():
+    """Each site of the group is looked up once among the domains that passed, not compared with each of them."""
+    emails = {n: replace(_to_a_group([f"s{i}.example" for i in range(n // 16)]),
+                         proven_domains=tuple(f"p{i}.example" for i in range(n // 16))) for n in (1_200, 9_600)}
+    assert growth(lambda n: group_mail(emails[n]), 1_200, 9_600) < 3
+
+
+def test_a_long_reply_address_to_a_group_is_read_in_time():
+    """The site of the reply address is worked out once, not again for each site of the group."""
+    emails = {n: _to_a_group([f"s{i}.example" for i in range(n // 4)], f"Reply-To: y@{'b.' * (n // 2)}example\n")
+              for n in (1_200, 9_600)}
+    # Addresses are cut short, so the slow way shows less here than in the others.
+    assert growth(lambda n: auth_findings(emails[n]), 1_200, 9_600) < 2
+
+
+def test_a_long_sender_with_many_passed_domains_is_read_in_time():
+    """The sender's site is worked out once, not again for each domain that passed."""
+    email = parse_email(mail("Ana <ana@home.example>", "Seeds", "Anyone?"))
+    emails = {n: replace(email, from_addr="a@" + "a." * (n // 2) + "example",
+                         proven_domains=tuple(f"d{i}.example" for i in range(n // 8))) for n in (1_200, 9_600)}
+    assert growth(lambda n: vouched_sender(emails[n]), 1_200, 9_600) < 3
 
 
 def test_reply_address_at_the_senders_own_mailing_service():

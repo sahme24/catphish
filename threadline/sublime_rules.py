@@ -27,7 +27,7 @@ from .auth import FREEMAIL
 from .disguise import _OTHER_ALPHABETS
 from .models import BAD, WARN, Finding
 from .parser import ParsedEmail
-from .urlscan import _registered_domain
+from .urlscan import _registered_domain, _with_slashes
 
 SOURCE = "sublime-security/sublime-rules"
 SOURCE_COMMIT = "fed3decb2f"
@@ -105,7 +105,7 @@ def _headers(raw: bytes) -> dict[str, list[str]]:
 
 def _split(url: str):
     try:
-        parts = urlsplit(url if not url.startswith("//") else "https:" + url)
+        parts = urlsplit(_with_slashes(url if not url.startswith("//") else "https:" + url))
         parts.port  # noqa: B018 (raises on a broken port)
         return parts
     except ValueError:

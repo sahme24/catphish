@@ -204,11 +204,12 @@ def test_long_hostile_text_stays_fast(piece):
     text = piece * (200_000 // len(piece))
     message = parse_email(email("x@gmail.com", "Invoice", text))
     message.from_display = message.subject = text
-    # Reading a huge header takes Python itself seconds, so only our part is timed.
-    started = time.perf_counter()
+    # Reading a huge header takes Python itself seconds, so only our part is timed, and only its own
+    # work, so a busy machine doesn't fail it.
+    started = time.thread_time()
     auth_findings(message)
     email_story_findings(message, [], True)
-    assert time.perf_counter() - started < 3
+    assert time.thread_time() - started < 3
 
 
 # --- The common scam stories (parcel, fine, refund, prize, account) in emails.

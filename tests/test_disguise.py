@@ -85,6 +85,7 @@ def test_a_letter_and_its_mark_are_one_letter():
 
 @pytest.mark.parametrize("piece", ["a|", "0I1", "a​b", "bl0ck ", "a" * 30 + "@", "a\u0301", "a\u0301nd "])
 def test_long_hostile_text_stays_fast(piece):
-    start = time.perf_counter()
+    # Only this test's own work counts, so a busy machine doesn't fail it.
+    start = time.thread_time()
     reveal(piece * 100_000)
-    assert time.perf_counter() - start < 2
+    assert time.thread_time() - start < 2

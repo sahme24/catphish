@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable, Iterable
 from functools import lru_cache
 
 from .content import _patterns
@@ -278,6 +279,27 @@ def _same_owner(one: str, other: str) -> bool:
     return len(site) > 6 or site in (one, other)
 
 
+def _owned_by(domains: Iterable[str]) -> Callable[[str], bool]:
+    """Tells for any address whether _same_owner holds with one of these domains. Each site is
+    worked out once, not again for every pair, so a long list of either stays quick."""
+    names = {domain.lower() for domain in domains}
+    sites: dict[str, set[str]] = {}
+    for name in names:
+        sites.setdefault(_registered_domain(name), set()).add(name)
+
+    def owned(one: str) -> bool:
+        if not names:
+            return False
+        one = one.lower()
+        if one in names:
+            return True
+        site = _registered_domain(one)
+        if site not in sites or is_shared_site(one):
+            return False
+        return len(site) > 6 or site == one or site in sites[site]
+    return owned
+
+
 _GROUP_HEADER = re.compile(rb"^(list-post|list-id|mailing-list|x-mailing-list|x-beenthere|precedence|to|cc)[ \t]*:([^\n]*(?:\n[ \t][^\n]*)*)",
                            re.I | re.M)
 _ADDRESS = re.compile(r"[\w.+=-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,6}")
@@ -306,7 +328,7 @@ def _group_sites(email: ParsedEmail) -> set[str]:
         return set()
     sites = {address.rsplit("@", 1)[-1] for address in group}
     if email.proven_domains or {email.spf, email.dkim, email.dmarc} != {"unknown"}:
-        sites = {site for site in sites if any(_same_owner(site, proven) for proven in email.proven_domains)}
+        sites = set(filter(_owned_by(email.proven_domains), sites))
     return sites
 
 
@@ -322,7 +344,7 @@ def vouched_sender(email: ParsedEmail) -> bool:
     domain = email.from_addr.rsplit("@", 1)[-1].lower()
     if not domain or domain in FREEMAIL or email.dmarc == "fail":
         return False
-    return any(_same_owner(domain, proven) for proven in email.proven_domains)
+    return _owned_by(email.proven_domains)(domain)
 
 
 # Companies that send newsletters for others and first make a customer show that the
@@ -468,10 +490,7 @@ def auth_findings(email: ParsedEmail) -> list[Finding]:
         and not set(re.findall(r"[a-z]+", person)) & _OFFICE_WORDS
     lent = lent or len(label := _registered_domain(reply_domain.lower()).split(".")[0]) > 5 and label in \
         from_domain.lower().split(".")[:-2]
-    groups = _group_sites(email) if reply_domain or email.return_path else set()
-
-    def the_group(domain: str) -> bool:
-        return any(_same_owner(domain, site) for site in groups)
+    the_group = _owned_by(_group_sites(email) if reply_domain or email.return_path else ())
 
     if reply_domain and from_domain and not lent and not the_group(reply_domain) and not _same_owner(reply_domain, from_domain):
         if vouched and reply_domain.lower() not in FREEMAIL and b"" in _unsubscribe_headers(email):

@@ -796,7 +796,7 @@ def _email_link_origin(request: Request) -> str | None:
 
 
 def _email_signin_ready(request: Request) -> bool:
-    return mailer.configured() and _email_link_origin(request) is not None
+    return mailer.reaches_anyone() and _email_link_origin(request) is not None
 
 
 def _email_network(request: Request) -> str:
@@ -858,7 +858,7 @@ def auth_email_start(req: EmailSigninRequest, request: Request, response: Respon
     if not address:
         raise HTTPException(422, detail="Enter your full email address, like name@example.com.")
     origin = _email_link_origin(request)
-    if not mailer.configured() or origin is None:
+    if not mailer.reaches_anyone() or origin is None:
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
     return _issue_signin_email(request, response, origin, address,
@@ -923,7 +923,7 @@ def auth_email_resend(req: EmailSigninResend, request: Request, response: Respon
     if not _same_origin_fetch(request):
         raise HTTPException(403, detail="Ask from the CatPhish sign-in page.")
     origin = _email_link_origin(request)
-    if not mailer.configured() or origin is None:
+    if not mailer.reaches_anyone() or origin is None:
         raise HTTPException(503, detail="Email sign-in isn't available right now. "
                             "Continue with Google instead.")
     pending = request.cookies.get(_EMAIL_CODE_COOKIE, "")
@@ -1715,14 +1715,67 @@ def _as_kept(user_id: int, row, case, shown: dict, run: outcome.Run, view: sende
     history does."""
     kept, score = db.standing(user_id, row, case.case_id)
     if kept and shown["outcome"]["key"] in outcome.milder_than(kept):
-        view.quiet = False
+        quiet, view.quiet = view.quiet, False    # only for this result
         shown = _shown_result(case, replace(run, at_least=kept), view)
+        view.quiet = quiet
         shown["checks"] = [{"name": "Earlier check", "status": outcome.HIT, "detail":
                             "You checked this same message a short while ago, and that check found more. "
                             "Its warning still counts."}, *shown["checks"]]
     if shown["outcome"]["key"] == kept:
         shown["score"] = max(shown["score"], score)
     return shown
+
+
+def _alone(case, run: outcome.Run, view: senders.View | None) -> str:
+    """The result of this scan as it stands, without any other check of the message."""
+    run = replace(run, at_least="")
+    shown = outcome.present(case, run)
+    return (senders.apply(replace(view), shown, case, run) if view else shown)["outcome"]["key"]
+
+
+def _own_score(case) -> int:
+    """What our own checks found, added up the way a scan adds them up. The case's
+    score can hold an earlier AI's points instead."""
+    return min(sum(f.weight for f in case.findings), 100)
+
+
+def _later_opinion(case, opinion: dict) -> dict:
+    """ai.apply_opinion for a retry or an investigation. After an earlier review
+    the case's score is that AI's, so each calm review that started from it could
+    take the result one more band down. Like the first review, it starts from what
+    our own checks found when that is more."""
+    return ai.apply_opinion(max(case.score, _own_score(case)), opinion, case.findings)
+
+
+def _own_result(case, run: outcome.Run, view: senders.View | None) -> str:
+    """The result of our own checks: no AI's answer, now or before, and no earlier
+    check. It comes from the findings, the way a scan adds them up, because the
+    case's score and verdicts can hold an earlier AI's points."""
+    total = _own_score(case)
+    verdict = outcome.verdict_for(total)
+    # The AI still ran: without one, checks that lean on it would read as failed.
+    return _alone(replace(case, score=total, verdict=verdict, rules_verdict=verdict),
+                  replace(run, ai_flagged=False), view)
+
+
+def _fitting_words(opinion: dict, case, shown: dict, run: outcome.Run, view: senders.View | None) -> dict:
+    """The opinion with words that fit the result `shown`. Call it last."""
+    return ai.agree_with_result(opinion, shown["outcome"]["key"], case.findings, _own_result(case, run, view))
+
+
+def _words_after_a_page(summary: str, before: str, case, shown: dict, run: outcome.Run,
+                        view: senders.View | None) -> str:
+    """The AI's `summary` once a page was opened after it. An AI's own words stay
+    unless the page made the result more serious than the one `before`. Words of
+    ours are worked out again, because what the result comes from can change."""
+    key = shown["outcome"]["key"]
+    milder = outcome.milder_than(key)
+    if not summary or not (before in milder or ai.is_ours(summary)):
+        return summary
+    if _own_result(case, run, view) not in milder:
+        return ai.more_careful(case.findings)
+    # This scan and its opened pages get there without another check, or they don't.
+    return ai.EARLIER if _alone(case, run, view) in milder else ai.LATER_PAGE
 
 
 def _report(case, shown: dict, reporter: dict | None, ai_summary: str | None) -> str:
@@ -1889,6 +1942,8 @@ def _finalize_case(case, user: dict | None, access: _ScanAccess, evidence, own_k
         # Which saved scan this is, for an AI retry or an investigation of it.
         access.row = db.record_scan(user["id"], result, view)
         result.update(_as_kept(user["id"], access.row, case, shown, run, view), history_row=access.row)
+    if opinion:
+        opinion = _fitting_words(opinion, case, result, run, view)
     if access.screenshot:
         result["from_screenshot"] = True
     result["report_markdown"] = _report(case, result, user, opinion["summary"] if opinion else None)
@@ -3054,7 +3109,7 @@ def api_explain(req: ExplainRequest, request: Request,
                                                 api_key=own_key))
         # Same rule as a fresh scan: the AI's score (within the floor)
         # becomes the shown score, and the verdict is derived from it.
-        shown = ai.apply_opinion(heuristic, opinion, case.findings)
+        shown = _later_opinion(case, opinion)
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError,
             openrouter.KeyRejected) as e:
         if own_key is not None:
@@ -3107,6 +3162,7 @@ def api_explain(req: ExplainRequest, request: Request,
                           checks_only=outcome.grey(presented["outcome"]), view=view,
                           seen=("", 0) if sent.get("ai_opinion") else _result_sent(sent))
     presented = _as_kept(user["id"], row, case, presented, run, view)
+    opinion = _fitting_words(opinion, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], sent)
     reply = {"score": case.score, "verdict": case.verdict,
@@ -3439,7 +3495,7 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.deep_steps = result["steps"]
         # What the agent's tools read counts before its opinion does.
         open_link.count_findings(case, result.get("findings") or [])
-        shown = ai.apply_opinion(case.score, opinion, case.findings)
+        shown = _later_opinion(case, opinion)
         presented = _apply_later_opinion(case, shown, opinion, run, view)
         await admission.in_thread(
             db.update_scan_result, user["id"], row, case.case_id, case.verdict,
@@ -3454,6 +3510,8 @@ async def _investigate(case_data, user, own_key, extension, send):
         run.ai = outcome.AI_FAILED
         presented = _shown_result(case, run, view)
     presented = await admission.in_thread(_as_kept, user["id"], row, case, presented, run, view)
+    if result is not None:
+        opinion = _fitting_words(opinion, case, presented, run, view)
     report = _report(case, presented, user, opinion["summary"])
     _note_review(user["id"], case_data)
     data = {
@@ -3515,7 +3573,7 @@ def _offer_links(result: dict, case, user, access: _ScanAccess) -> None:
     opinion = result.get("ai_opinion") or {}
     offer = _open_ticket(str(user["id"]) if user else "guest", open_link.pack(
         case, access.run, access.view.key if access.view else result["outcome"]["key"], links, secrets.token_hex(16),
-        opinion.get("summary"), row=access.row),
+        opinion.get("summary"), row=access.row, shown=result["outcome"]["key"]),
         int(time.time()) + open_link.TICKET_S, case, access.run)
     if offer["links"] or offer["more"]:
         result["open_links"] = offer
@@ -3620,6 +3678,11 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
                "rules_verdict": case.rules_verdict,
                "scam_type": case.resolved_scam_type(),
                "links_opened": state["version"] + 1, **shown}
+    key = shown["outcome"]["key"]
+    words = _words_after_a_page(state["ai_summary"], state.get("shown", state["ended"]), case, shown, run, view)
+    if words != state["ai_summary"]:
+        state["ai_summary"] = words
+        updated["ai_opinion"] = {"summary": words, "actions": []}
     updated["report_markdown"] = _report(case, shown, user if uid != "guest" else None,
                                          state["ai_summary"])
     # The page goes on from this result, so it needs this one signed too.
@@ -3627,9 +3690,9 @@ async def api_open_link(req: OpenLinkRequest, request: Request, response: Respon
     signed = {} if uid == "guest" else {"case_ticket": _case_ticket(int(uid), {
         **case.to_dict(), "from_screenshot": run.screenshot, "history_row": state["row"],
         "ai_opinion": state["ai_summary"], **updated})}
-    ended = view.key if view else shown["outcome"]["key"]    # the scan's own result
+    ended = view.key if view else key    # the scan's own result
     state = open_link.pack(case, run, ended, state["links"], state["nonce"],
-                           state["ai_summary"], state["version"] + 1, state["row"])
+                           state["ai_summary"], state["version"] + 1, state["row"], key)
     return {"case": {**updated, **signed}, **signed,
             "open_links": _open_ticket(uid, state, req.ticket["expires"], case, run),
             "page": {"url": link["defanged"], "raw_url": link["url"], "domain": link["domain"],
@@ -3758,7 +3821,7 @@ def page_architecture() -> Response:
 
 @app.get("/iphone")
 def page_iphone() -> Response:
-    return _page("iphone.html")
+    return _page("iphone.html", whole=True)
 
 
 @app.get("/iphone/CatPhish-Quick-Check.shortcut")
@@ -3770,7 +3833,7 @@ def quick_check() -> FileResponse:
 
 @app.get("/scan")
 def page_scan() -> Response:
-    return _page("scan.html")
+    return _page("scan.html", whole=True)
 
 
 @app.get("/history")
@@ -3845,47 +3908,47 @@ app.router.routes += [Route(path, _OutlookButton(), include_in_schema=False)
 
 @app.get("/faq")
 def page_faq() -> Response:
-    return _page("faq.html")
+    return _page("faq.html", whole=True)
 
 
 @app.get("/guides")
 def page_guides() -> Response:
-    return _page("guides/index.html")
+    return _page("guides/index.html", whole=True)
 
 
 @app.get("/guides/unpaid-toll-text-scam")
 def page_guide_unpaid_toll() -> Response:
-    return _page("guides/unpaid-toll-text-scam.html")
+    return _page("guides/unpaid-toll-text-scam.html", whole=True)
 
 
 @app.get("/guides/parcel-delivery-text-scam")
 def page_guide_parcel() -> Response:
-    return _page("guides/parcel-delivery-text-scam.html")
+    return _page("guides/parcel-delivery-text-scam.html", whole=True)
 
 
 @app.get("/guides/tax-refund-text-scam")
 def page_guide_tax_refund() -> Response:
-    return _page("guides/tax-refund-text-scam.html")
+    return _page("guides/tax-refund-text-scam.html", whole=True)
 
 
 @app.get("/guides/fake-cra-message")
 def page_guide_cra() -> Response:
-    return _page("guides/fake-cra-message.html")
+    return _page("guides/fake-cra-message.html", whole=True)
 
 
 @app.get("/guides/canada-post-text-scam")
 def page_guide_canada_post() -> Response:
-    return _page("guides/canada-post-text-scam.html")
+    return _page("guides/canada-post-text-scam.html", whole=True)
 
 
 @app.get("/guides/407-etr-text-scam")
 def page_guide_407() -> Response:
-    return _page("guides/407-etr-text-scam.html")
+    return _page("guides/407-etr-text-scam.html", whole=True)
 
 
 @app.get("/guides/interac-e-transfer-scam")
 def page_guide_interac() -> Response:
-    return _page("guides/interac-e-transfer-scam.html")
+    return _page("guides/interac-e-transfer-scam.html", whole=True)
 
 
 @app.get("/dashboard")
