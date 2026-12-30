@@ -18,7 +18,7 @@ from threadline.sms import scan_sms  # noqa: E402
 db.init_db()
 _users = count()
 
-# Texts from strangers that people showed on Reddit in November and December 2025.
+# Texts from strangers that people received in November and December 2025.
 FROM_STRANGERS = (
     "I'm planning to cook Filipino food tonight, when are you coming over?",
     "Hey, I am moving to Springfield. Are you still in the area?",

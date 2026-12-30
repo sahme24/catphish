@@ -123,6 +123,9 @@ def app_db():
 
 
 def exercise(directory, api, token, sample, opened, calls, seen):
+    from threadline import ai
+    # The AI's score warns, so our line comes before its words (threadline/ai.py).
+    review = f"{ai.NOTE} A synthetic review."
     manifest = json.loads((EXT / "manifest.json").read_text())
     build = directory / "unpacked"
     with zipfile.ZipFile(EXT / "dist" / f"catphish-{manifest['version']}.zip") as z:
@@ -152,7 +155,7 @@ def exercise(directory, api, token, sample, opened, calls, seen):
         page.locator("#accept").click()
         page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
         seen.set()
-        page.get_by_text("A synthetic review.", exact=True).wait_for()
+        page.get_by_text(review, exact=True).wait_for()
         sent = page.locator(".cp-evidence").inner_text()
         assert "Opened 1 link in a separate browser" in sent and "The linked websites" in sent and "Our AI provider" in sent
         assert not page.get_by_text("Investigate deeper").count()
@@ -169,7 +172,7 @@ def exercise(directory, api, token, sample, opened, calls, seen):
             page.locator("#scanButton").click()
             page.get_by_text("Opening 1 of 1 link", exact=False).wait_for()
             seen.set()
-            page.get_by_text("A synthetic review.", exact=True).wait_for()
+            page.get_by_text(review, exact=True).wait_for()
             assert len(opened) == done
         print("PASS all three guest scans get the AI review and open the link")
         page.locator("#scanButton").click()
@@ -200,7 +203,7 @@ def exercise(directory, api, token, sample, opened, calls, seen):
                   worker.evaluate("chrome.storage.session.get(null)"),
                   worker.evaluate("chrome.storage.local.get(null)"))
             raise
-        page.get_by_text("A synthetic review.", exact=True).wait_for()
+        page.get_by_text(review, exact=True).wait_for()
         assert len(opened) == 4
         assert page.locator("#account").is_visible()
         stored = worker.evaluate("chrome.storage.local.get('account')")["account"]["token"]

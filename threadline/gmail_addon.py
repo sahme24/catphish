@@ -27,6 +27,7 @@ from typing import Callable
 import jwt
 
 from . import outcome
+from .ai import NOTE
 from .inbound import defang_contacts
 from .microsoft_signin import KeySet, SignInError, _fetch_json
 
@@ -86,6 +87,7 @@ def account(token: str, *, client_id: str, keys: KeySet) -> str:
 
 _REASONS = 3
 _DETAIL = 220
+_AI = 1_200            # letters of what the AI review said
 _LONGEST = 5_000        # letters of a name or a detail we look at: a card shows a few hundred
 # The dots in a website's address without http, such as shop.example.
 _ADDRESS_DOT = re.compile(r"(?<=[\w-])\.(?=[^\W\d_][\w-])")
@@ -135,6 +137,15 @@ def _line(text, limit: int = 600, ours: bool = False) -> str:
     return text[:whole + 1] if whole > 0 else text[:limit - 3].rstrip() + "..."
 
 
+def _ai_words(summary) -> str:
+    """What the AI review said. Our line before its words has room of its own, so
+    the words keep all of theirs."""
+    text = str(summary or "")
+    if text.startswith(NOTE):
+        return f"{NOTE} {_line(text[len(NOTE):], _AI)}".rstrip()
+    return _line(text, _AI)
+
+
 def _reasons(result: dict) -> list[dict]:
     """The warning signs, the heaviest first. Without any, what the checks that
     ran have to say."""
@@ -170,7 +181,7 @@ def answer(result: dict, words_only: bool = False) -> dict:
         "reasons": _reasons(result),
         "next": [_line(result["verification_step"], ours=True)] if nothing
         else [_line(step, ours=True) for step in plan["next_steps"]],
-        "ai": _line((result.get("ai_opinion") or {}).get("summary"), 1200),
+        "ai": _ai_words((result.get("ai_opinion") or {}).get("summary")),
         "checks": [{"name": _line(c["name"]), "status": c["status"], "detail": _line(c["detail"])}
                    for c in result["checks"]],
         "plan": [{"heading": _line(plan["headings"][part]),

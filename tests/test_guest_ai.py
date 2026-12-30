@@ -165,7 +165,7 @@ def test_streamed_review_sets_cookie_via_http(guest):
         while (event := ws.receive_json())["type"] != "scan_complete":
             assert event["type"] != "error"
     result = event["data"]
-    assert result["ai_opinion"]["summary"] == "Double-check."
+    assert result["ai_opinion"]["summary"] == f"{app_module.ai.NOTE} Double-check."
     response = client.post("/api/guest-ai-cookie", headers={"X-Guest-AI-Day": result["guest_ai_day"]})
     assert response.status_code == 204
     assert client.cookies["__guest_ai"] == db.utc_day()
