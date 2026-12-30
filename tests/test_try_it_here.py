@@ -445,3 +445,23 @@ def test_the_keyboard_keeps_its_place_while_the_cat_checks(site):  # noqa: F811
     assert page.evaluate("turns") == 2
     assert page.problems == []
     page.context.close()
+
+
+def test_the_answer_comes_into_view_for_the_keyboard_and_takes_nothing_back(site):  # noqa: F811
+    browser, base = site
+    page = _on_screen(browser, base, viewport={"width": 1100, "height": 425})
+    cat, card = page.locator("#demoCat"), page.locator("#demoCard")
+    cat.focus()
+    page.keyboard.press("Enter")
+    card.wait_for(state="visible")
+    assert page.evaluate(FOCUS) == "demoClose" and page.evaluate(ON_THE_SCREEN)
+    page.keyboard.press("Enter")   # close it again, with the cat still in view
+    assert page.evaluate(FOCUS) == "demoCat" and page.evaluate(ON_THE_SCREEN)
+    # Somebody who moves on while the cat looks isn't pulled back to the answer.
+    page.keyboard.press("Enter")
+    page.keyboard.press("Shift+Tab")
+    moved = page.evaluate(FOCUS)
+    card.wait_for(state="visible")
+    assert moved != "demoClose" and page.evaluate(FOCUS) == moved
+    assert page.problems == []
+    page.context.close()
