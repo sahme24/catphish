@@ -376,3 +376,90 @@ def test_a_computer_keeps_its_own_buttons(site):  # noqa: F811
 def test_no_page_sends_people_to_a_download_first(name):
     page = (STATIC / f"{name}.html").read_text(encoding="utf-8")
     assert not re.search(r"quick check|apple shortcut|iphone shortcut|\.shortcut\b", page, re.I)
+
+
+PHONE_EMAIL = ("From: TD Bank <alerts@td-secure.example>\nTo: you@home.example\nSubject: Your account is on hold\n\n"
+               "We noticed unusual sign-in activity. Confirm your details today: https://td-secure.example/confirm")
+PHONE_TEXTS = [TEXT, "From: Mom\nCall me when you land, love you",
+               "Your parcel from: Canada Post is held. Subject: a $1.99 fee. Pay at https://parcel.example/pay"]
+
+
+@pytest.mark.parametrize("words, kind", [(PHONE_EMAIL, "email")] + [(words, "sms") for words in PHONE_TEXTS])
+def test_a_copied_email_is_checked_as_an_email_and_a_text_as_a_text(home, words, kind):
+    """A phone has no Email and Text switch, so a pasted email's own lines say what it is."""
+    page = home("done")
+    _copy(page, plain=words)
+    page.tap("#askPaste")
+    page.locator("#results").wait_for()
+    assert [(m["raw"], m["kind"]) for m in page.evaluate("sent")] == [(words, kind)]
+
+
+RAW_EMAIL = ("Authentication-Results: mx.example; spf=fail dkim=fail dmarc=fail\nFrom: Canada Post <notice@cp-parcel.example>\n"
+             "Subject: Your parcel is on hold\n\nPay the redelivery fee here: https://cp-parcel.example/pay")
+
+
+@pytest.mark.parametrize("agent", [IPHONE, PHONE], ids=["iPhone", "Android"])
+@pytest.mark.parametrize("words, kind", [(PHONE_EMAIL, "email"), (RAW_EMAIL, "email")]
+                         + [(words, "sms") for words in PHONE_TEXTS])
+def test_an_email_typed_in_on_a_phone_is_checked_as_an_email(home, site, words, kind, agent):  # noqa: F811
+    page = home("done", agent=agent)
+    page.goto(site[1] + "/scan", wait_until="networkidle")
+    page.tap("#quickType")
+    page.fill("#rawInput", words)
+    page.tap("#analyze")
+    page.locator("#results").wait_for()
+    assert [(m["raw"], m["kind"]) for m in page.evaluate("sent")] == [(words, kind)]
+
+
+# Puts a message in this browser the way static/sw.js does for a share from Android.
+SHARE = """async ([text, big]) => {
+  const inbox = await caches.open("shared-message");
+  let name = "";
+  if (big) {   // a phone photo: noise, so it stays over 5 MB as a PNG
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1600;
+    const pen = canvas.getContext("2d"), noise = pen.createImageData(1600, 1600);
+    for (let i = 0; i < noise.data.length; i++) noise.data[i] = i % 4 === 3 ? 255 : Math.random() * 256 | 0;
+    pen.putImageData(noise, 0, 0);
+    const photo = await new Promise(done => canvas.toBlob(done, "image/png"));
+    await inbox.put("/shared/screenshot", new Response(photo, {headers: {"Content-Type": "image/png"}}));
+    name = "photo.png";
+  }
+  await inbox.put("/shared/message", new Response(JSON.stringify({text, file: name, at: Date.now()})));
+  return big ? (await (await inbox.match("/shared/screenshot")).blob()).size : 0;
+}"""
+
+
+def test_a_big_shared_photo_is_made_smaller_like_a_picked_one(home, site, result):  # noqa: F811
+    page, seen = home("done", agent=PHONE), []
+
+    def answer(route):
+        seen.append(len(route.request.post_data_buffer))
+        route.fulfill(json=result)
+    assert page.evaluate(SHARE, ["", True]) > 5 * 1024 * 1024
+    page.route("**/api/scan/image", answer)
+    page.goto(site[1] + "/scan?shared=1", wait_until="networkidle")
+    page.get_by_text("This is the screenshot you shared.").wait_for()
+    page.tap("#analyze")
+    page.locator("#results").wait_for()
+    assert len(seen) == 1 and seen[0] < 5 * 1024 * 1024
+
+
+@pytest.mark.parametrize("big", [False, True], ids=["text", "photo"])
+def test_a_shared_message_can_be_put_away_with_back(home, site, big):  # noqa: F811
+    page = home("done", agent=PHONE)
+    page.evaluate(SHARE, [TEXT, big])
+    page.goto(site[1] + "/scan?shared=1", wait_until="networkidle")
+    page.locator("#sharedNotice").wait_for()
+    page.tap("#quickBack")
+    page.locator("#quickPaste").wait_for()
+    assert not page.locator("#sharedNotice").is_visible() and not page.locator("#rawInput").is_visible()
+    assert page.evaluate("document.getElementById('smsShot').files.length") == 0
+
+
+def test_telling_an_email_from_a_text_stays_quick_on_any_paste(scan_page):
+    """Every paste on a phone is read for an email's lines, so none may take long."""
+    page = scan_page("done", user_agent=PHONE, viewport={"width": 375, "height": 700})
+    for words in ['"\\n".repeat(20000)', '"\\n \\n>".repeat(7000)', '" ".repeat(20000)', '"From: x ".repeat(2000)']:
+        took = page.evaluate(f"() => {{ const t = Date.now(); readsAsEmail({words}); return Date.now() - t; }}")
+        assert took < 100, (words[:20], took)

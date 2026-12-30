@@ -203,8 +203,12 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 .demo.is-playing .press.is-on .device::before, .demo.is-playing .press.is-on .device::after { animation: demo-side 2.2s linear .6s both; }
 @keyframes demo-side { 0% { background: #2a2a2a; } 20%, 100% { background: var(--cat); } }
 
-/* A phone with very large letters: the words get the whole width. */
+/* A phone with very large letters: the words get the whole width, and the
+   three choices go one under another. */
 @media (max-width: 16em) {
+  .demo { grid-template-columns: minmax(0, 1fr); }
+  #gotGmail, #gotGmail + label { grid-column: 1; grid-row: 2; }
+  #gotMail, #gotMail + label { grid-column: 1; grid-row: 3; }
   .demo:not(.is-playing) .frames > li { grid-template-columns: minmax(0, 1fr); }
   .demo:not(.is-playing) .art { width: 124px; }
 }
@@ -313,7 +317,7 @@ footer a { color: var(--dim); display:inline-flex; align-items:center; min-heigh
 </fieldset>
 
 <h2>Keep it one tap away</h2>
-<p>On the scan page, tap your browser’s <strong>Share</strong> button, then <strong>Add to Home Screen</strong>. Don’t see Share? First tap the button at the left end of the address bar. Next time, tap the cat.</p>
+<p>On the scan page, tap your browser’s <strong>Share</strong> button, then <strong>Add to Home Screen</strong>. Don’t see Share? First tap the <strong>More</strong> button (•••) by the address bar. Next time, tap the cat.</p>
 <footer><a href="/privacy">Privacy</a><a href="/terms">Terms</a></footer>
 </main>
 <script>
