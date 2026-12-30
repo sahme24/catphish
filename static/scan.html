@@ -1489,20 +1489,68 @@ setKind(onPhone ? "sms" : "email");
 function quickNote(words) { $("quickNote").textContent = words || ""; }
 
 function openTyping(words, text = "") {
+  stepAway();
   $("intake").classList.add("typing");
   setKind("sms");
   $("rawInput").value = text;
   quickNote(words);
 }
 
-$("quickBack").onclick = () => {
+function backToButtons() {
   $("intake").classList.remove("typing", "shared");
   clearShot();
   $("rawInput").value = "";
   $("smsSender").value = "";
   setScanError("");
   quickNote("");
-};
+}
+$("quickBack").onclick = () => { backToButtons(); stepBack(); };
+
+/* ------------------------------------------------ Back, on a phone
+   The typing form, a check and its answer each look like a page of their own,
+   so a phone's Back button (or swipe) steps back to the two buttons here
+   instead of leaving for the page before. Forward brings the answer or the
+   typed words back. A computer keeps Back as it was. */
+const AWAY = "scanAway";
+let awayAnswer = null, awayWords = null;   // what Back put away, for Forward
+let pushedAway = false;                    // this page added the step Back takes
+
+function stepAway() {
+  if (!onPhone || (history.state && history.state[AWAY])) return;
+  history.pushState({ [AWAY]: true }, "");
+  pushedAway = true;
+}
+
+// The page's own Back and "Check another message" take that step back too,
+// so the phone's Back button afterwards leaves the scanner as it should.
+function stepBack() {
+  if (onPhone && pushedAway && history.state && history.state[AWAY]) history.back();
+}
+
+window.addEventListener("popstate", (e) => {
+  if (!onPhone || location.hash) return;
+  if (e.state && e.state[AWAY]) {
+    if (running || !$("results").classList.contains("hidden")) return;
+    if (awayAnswer) {
+      currentCase = awayAnswer;
+      takeOffer(currentCase);
+      takeTricks(currentCase);
+      render(currentCase);
+    } else if (awayWords !== null) {
+      openTyping("", awayWords);
+    }
+    awayAnswer = awayWords = null;
+    return;
+  }
+  const answer = $("results").classList.contains("hidden") ? null : currentCase;
+  const words = $("intake").classList.contains("typing") ? $("rawInput").value : null;
+  replaceCheck();
+  if (answer) $("newCase").click();
+  backToButtons();
+  setKind("sms");   // also gives a stopped check's button its words back
+  awayAnswer = answer;
+  awayWords = answer ? null : words;
+});
 
 async function quickRun(k, raw, shot = null) {
   quickNote("");
@@ -2451,6 +2499,7 @@ $("analyze").onclick = async () => {
   }
   if (kind === "email" && !keepEmail && readsAsText(raw)) takeForText(true);
   $("kindNote").classList.add("hidden");
+  stepAway();
   const btn = $("analyze"), check = startCheck();
   const label = btn.textContent;
   btn.disabled = true;
@@ -3101,6 +3150,7 @@ $("scanAnother").onclick = () => {
   $("rawInput").value = "";
   $("smsSender").value = "";
   if (!onPhone) $("rawInput").focus();
+  stepBack();
 };
 
 /* ------------------- "how to get the raw email" walkthrough player ----- */
