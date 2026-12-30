@@ -751,7 +751,11 @@ def test_after_a_reload_one_back_leaves(home, site, on):  # noqa: F811
 def test_back_after_a_lost_connection_leaves_with_the_words_still_there(home, site):  # noqa: F811
     page = _scanner(home, site, "refuse")
     _copy(page, plain=TEXT)
-    page.route("**/api/scan", lambda route: route.abort("internetdisconnected"))
+    # The connection drops. Done in the page itself, because page.route can miss
+    # these requests in Safari's engine.
+    page.evaluate("""() => { const real = window.fetch;
+      window.fetch = (url, options) => String(url).startsWith("/api/scan")
+        ? Promise.reject(new TypeError("Load failed")) : real(url, options); }""")
     page.tap("#quickPaste")
     page.locator("#quickNote .btn").wait_for()      # Try again
     page.evaluate("""addEventListener("pagehide", () =>
